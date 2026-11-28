@@ -38,6 +38,7 @@ pub const SECOND_READING_MIN: f32 = 0.05;
 // Revision 2 limits the second reading to scores below the first.
 const SECOND_READING_REVISION: &str = "turbo-tagger:pii/second-reading/2";
 const BARE_CITY_AUDIT_REVISION: &str = "turbo-tagger:pii/bare-city-audit/1";
+const RESIDENCE_PRECEDENCE_REVISION: &str = "turbo-tagger:pii/residence-precedence/2";
 
 /// The configuration hash of a tagger that gives second readings from
 /// the share `min` up, over its hash `before` it gave any.
@@ -312,6 +313,11 @@ impl Annotator for PiiTagger {
         let hash = second_reading_config_hash(self.single_reading_config_hash(), SECOND_READING_MIN);
         // Resolved candidate rows changed when combining with rules;
         // older layers may be missing rejected Places candidates.
-        if self.rules.is_some() { Fnv1a::new().u64(hash).str(BARE_CITY_AUDIT_REVISION).finish() } else { hash }
+        let hash = if self.rules.is_some() {
+            Fnv1a::new().u64(hash).str(BARE_CITY_AUDIT_REVISION).finish()
+        } else {
+            hash
+        };
+        if self.rules.is_some() { Fnv1a::new().u64(hash).str(RESIDENCE_PRECEDENCE_REVISION).finish() } else { hash }
     }
 }
