@@ -29,6 +29,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod revoke;
+#[cfg(all(test, windows))]
+use revoke::REVOKES;
+#[cfg(test)]
+use revoke::{create_new, remove_by_rename_with, reserve};
+use revoke::{is_fresh_reservation, is_revoked_name, remove_by_rename};
+
 use turbo_zoo::{
     Acceptance, Acceptances, Artifact, Blobs, File, LicenceClass, Policy, Requirement, Sha256, Shown, Sources,
     Transport, Url, UserId, ZooError,
@@ -120,7 +127,7 @@ impl DataDir {
                 if let Some(a) = record(&e.path(), &name)? {
                     found.push((a.accepted_at, name, a));
                 }
-            } else if self.writable && is_revoked_name(&name) && !is_fresh_reservation(&e.path()) {
+            } else if self.writable && is_revoked_name(&name) && !e.metadata().is_ok_and(|m| is_fresh_reservation(&m)) {
                 let _ = fs::remove_file(e.path());
             }
         }
@@ -208,99 +215,6 @@ fn open_past_pending_delete<T>(
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             other => return other,
-        }
-    }
-}
-
-static REVOKES: AtomicU64 = AtomicU64::new(0);
-
-/// Whether `name` is a record a revoke renamed away, or the name reserved
-/// for one: `<key>.json.revoked.<pid>.<n>`.
-fn is_revoked_name(name: &str) -> bool {
-    name.contains(".json.revoked.")
-}
-
-/// Whether `path` is an empty reservation still waiting for its rename.
-fn is_fresh_reservation(path: &Path) -> bool {
-    const FRESH: std::time::Duration = std::time::Duration::from_secs(60);
-    fs::metadata(path)
-        .is_ok_and(|m| m.len() == 0 && m.modified().ok().and_then(|t| t.elapsed().ok()).is_none_or(|d| d < FRESH))
-}
-
-fn create_new(p: &Path) -> std::io::Result<()> {
-    fs::OpenOptions::new().write(true).create_new(true).open(p).map(drop)
-}
-
-/// Reserves, with `create`, a name beside the record `path` that the
-/// listing passes over; none when the directory is gone. A file left under
-/// a pid that came round again is passed over, never overwritten. On
-/// Windows one still held open and pending its delete refuses the create
-/// as `pending` says, not as a name that exists, so it is passed over too,
-/// a bounded number of times: a lasting denial still surfaces.
-fn reserve(
-    path: &Path,
-    mut create: impl FnMut(&Path) -> std::io::Result<()>,
-    pending: impl Fn(&std::io::Error) -> bool,
-) -> Result<Option<PathBuf>, ZooError> {
-    let base = path.file_name().unwrap_or_default().to_owned();
-    let mut refused = 1;
-    loop {
-        let mut name = base.clone();
-        name.push(format!(".revoked.{}.{}", std::process::id(), REVOKES.fetch_add(1, Ordering::Relaxed)));
-        let gone = path.with_file_name(name);
-        match create(&gone) {
-            Ok(()) => return Ok(Some(gone)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) if pending(&e) && refused < PENDING_TRIES => refused += 1,
-            Err(e) if is_gone(&e) => return Ok(None),
-            Err(e) => return Err(ZooError::Io { path: gone, message: e.to_string() }),
-        }
-    }
-}
-
-/// Removes the record `path` by renaming it to a name the listing passes
-/// over and then removing that name with `remove`; whether there was one.
-/// A Windows delete without POSIX semantics leaves the name in place until
-/// the last handle closes (#2450). A rename frees it at once, also while a
-/// reader has the file open. If the reserved target is held or pending its
-/// delete, the rename takes a fresh reserved name (#2573).
-fn remove_by_rename(path: &Path, remove: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<bool, ZooError> {
-    remove_by_rename_with(path, create_new, is_delete_pending, |from, to| fs::rename(from, to), remove)
-}
-
-fn remove_by_rename_with(
-    path: &Path,
-    mut create: impl FnMut(&Path) -> std::io::Result<()>,
-    pending: impl Fn(&std::io::Error) -> bool,
-    mut rename: impl FnMut(&Path, &Path) -> std::io::Result<()>,
-    remove: impl FnOnce(&Path) -> std::io::Result<()>,
-) -> Result<bool, ZooError> {
-    let mut tries = 1;
-    loop {
-        let Some(gone) = reserve(path, &mut create, &pending)? else { return Ok(false) };
-        match rename(path, &gone) {
-            Ok(()) => {
-                // Done at the rename; a failed delete is left for a listing.
-                if let Err(e) = remove(&gone)
-                    && !is_gone(&e)
-                {
-                    eprintln!("turbo-kserve: revoke: {}: {e}; left for a later listing to remove", gone.display());
-                }
-                return Ok(true);
-            }
-            Err(e) if is_gone(&e) => {
-                let _ = fs::remove_file(&gone);
-                return Ok(false);
-            }
-            Err(e) if pending(&e) && tries < PENDING_TRIES => {
-                let _ = fs::remove_file(&gone);
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            Err(e) => {
-                let _ = fs::remove_file(&gone);
-                return Err(ZooError::Io { path: path.to_path_buf(), message: e.to_string() });
-            }
         }
     }
 }

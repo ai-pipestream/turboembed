@@ -65,9 +65,14 @@ DIR/private/acceptances/<key>.json  one acceptance per file
   file; a revoke removes it. On Windows a revoke first renames the file
   to `<key>.json.revoked.<pid>.<n>`, which no licence check reads; a
   leftover is removed the next time a server that can write the directory
-  lists the acceptances, and a rename refused on its reserved name takes a
-  fresh one. A listing leaves a fresh empty reservation alone so it is
-  not held or pending its delete when the rename runs. An acceptance
+  lists the acceptances. A rename refused on its reserved name (a scanner
+  holding the new file, or the name pending its delete) keeps trying that
+  name for 100 ms, then takes a fresh one, up to four names, before the
+  refusal surfaces. A listing leaves an empty reservation stamped within a
+  minute of its own clock alone, so it is not held or pending its delete
+  when the rename runs; one stamped further off either way, or with no
+  readable time, is swept. On a shared directory the stamp comes from the
+  file server, so a clock skew over a minute ends that guard. An acceptance
   recorded through one server is honoured, listed and revoked through
   every other. The home's
   `acceptances.json` is not read while a data directory is set. A
