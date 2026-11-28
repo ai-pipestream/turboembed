@@ -54,10 +54,10 @@ pub(crate) fn infer_rerank(
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
     slot.session.write_pairs(&pairs, &opts)?;
-    let query =
-        slot.session.row_tokens(pairs.len())?.first().copied().ok_or_else(|| {
-            Failure::new(TURBO_E_INTERNAL, 0, "rerank write returned no query token counts".to_string())
-        })?;
+    let query = slot.session.row_tokens(pairs.len())?;
+    if query.is_empty() {
+        return Err(Failure::new(TURBO_E_INTERNAL, 0, "rerank write returned no query token counts".to_string()));
+    }
     check_before_exec(deadline, &loaded.metrics)?;
     loaded.metrics.record_batch_size(pairs.len());
     let result = slot.session.run()?;
@@ -77,14 +77,7 @@ pub(crate) fn infer_rerank(
     })?;
     let vectors = Vectors { data, _result: result, _held: held };
     let mut parameters = result_parameters(&info);
-    parameters.insert("query_tokens".into(), crate::kserve::int(query.kept as u64));
-    if query.seen_known != 0 {
-        parameters.insert("query_tokens_seen".into(), crate::kserve::int(query.seen as u64));
-    }
-    parameters.insert(
-        "truncated_query".into(),
-        InferParameter { parameter_choice: Some(ParameterChoice::BoolParam(query.truncated != 0)) },
-    );
+    query_parameters(&query, &mut parameters);
 
     Ok(ModelInferResponse {
         model_name: served.name.clone(),
@@ -100,6 +93,26 @@ pub(crate) fn infer_rerank(
         }],
         raw_output_contents: vec![Bytes::from_owner(vectors)],
     })
+}
+
+/// Request-level query counts. Pairs may carry different queries, so
+/// `query_tokens` and `query_tokens_seen` are sent only when every pair's
+/// query came to the same counts; `truncated_query` is true when any
+/// pair's query was cut.
+fn query_parameters(rows: &[turbo::turbo_row_tokens], parameters: &mut HashMap<String, InferParameter>) {
+    let counts = |t: &turbo::turbo_row_tokens| (t.kept, t.seen_known, if t.seen_known != 0 { t.seen } else { 0 });
+    let first = counts(&rows[0]);
+    if rows.iter().all(|t| counts(t) == first) {
+        parameters.insert("query_tokens".into(), crate::kserve::int(first.0 as u64));
+        if first.1 != 0 {
+            parameters.insert("query_tokens_seen".into(), crate::kserve::int(first.2 as u64));
+        }
+    }
+    let truncated = rows.iter().any(|t| t.truncated != 0);
+    parameters.insert(
+        "truncated_query".into(),
+        InferParameter { parameter_choice: Some(ParameterChoice::BoolParam(truncated)) },
+    );
 }
 
 fn rerank_pairs(req: &ModelInferRequest) -> Result<Vec<turbo_text_pair>> {

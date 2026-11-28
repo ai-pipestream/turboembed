@@ -436,6 +436,35 @@ async fn rerank_response_reports_query_truncation() {
 }
 
 #[tokio::test]
+async fn rerank_query_counts_are_request_level_only_when_every_pair_agrees() {
+    let bundle = make_rerank_bundle("PAIR_BERT");
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![cfg(&bundle.0, "rerank", 2)], MAX, Serve::default())
+        .await
+        .unwrap();
+    s.load().await.unwrap();
+    let mut k = common::kserve(&s).await;
+    let long = "query ".repeat(20);
+    for queries in [["q", long.as_str()], [long.as_str(), "q"]] {
+        let resp = k
+            .model_infer(ModelInferRequest {
+                model_name: "rerank".into(),
+                inputs: vec![
+                    bytes_input("query", &[2], &[queries[0].as_bytes(), queries[1].as_bytes()]),
+                    bytes_input("passages", &[2], &[b"p", b"p"]),
+                ],
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(resp.parameters["truncated_query"], param(ParameterChoice::BoolParam(true)), "{queries:?}");
+        assert!(!resp.parameters.contains_key("query_tokens"), "{queries:?}: {:?}", resp.parameters);
+        assert!(!resp.parameters.contains_key("query_tokens_seen"), "{queries:?}: {:?}", resp.parameters);
+    }
+    s.stop().await;
+}
+
+#[tokio::test]
 async fn select_refuses_a_cpu_for_rerank_and_qa() {
     if turbo_kserve::api::version().split_whitespace().skip(1).any(|b| b != "cpu") {
         return;
