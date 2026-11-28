@@ -30,9 +30,12 @@ fn with_verb_subject(doc: &mut Document) {
     doc.add(&Key::<Dependencies>::DEFAULT, deps, Provenance::by("test:deps")).unwrap();
 }
 
+/// `has` is governed through two adverbs (the third preceding token) and not
+/// through three (the fourth), so the window is pinned on both sides: a
+/// window of two or of four tokens fails one of the two cases.
 #[test]
 fn auxiliary_government_stops_after_three_preceding_tokens() {
-    for (distance, expected) in [(1, 1), (4, 2)] {
+    for (distance, expected) in [(2, 1), (3, 2)] {
         let tagged = format!("They/PRP has/VBZ {}is/VBZ", adverbs(distance));
         let mut doc = build_doc(&tagged, &tagged);
         with_verb_subject(&mut doc);

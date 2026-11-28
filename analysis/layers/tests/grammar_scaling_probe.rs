@@ -170,8 +170,11 @@ fn antecedent_fixture(clauses: usize) -> (Document, Sentences, Tokens, PosTags, 
     build_window_fixture("dog/NN ", ANTECEDENT_CLAUSE, 12, clauses)
 }
 
+/// No trigger word anywhere: an unbounded trigger search would scan back to the
+/// sentence start from every `were`, so the linear gate itself goes red. With
+/// `If` at the start the unbounded search would stop on its first read.
 fn subjunctive_fixture(clauses: usize) -> (Document, Sentences, Tokens, PosTags, Dependencies) {
-    build_window_fixture("If/IN ", SUBJUNCTIVE_CLAUSE, 6, clauses)
+    build_window_fixture("So/RB ", SUBJUNCTIVE_CLAUSE, 6, clauses)
 }
 
 fn exact_doubling(samples: &[(usize, GrammarCheckWork)]) {
