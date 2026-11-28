@@ -13,6 +13,7 @@
 //! and no ONNX Runtime.
 //! docs/npu.md says how to build and test it.
 
+mod accel;
 mod graph;
 mod ir;
 mod native;
@@ -235,14 +236,6 @@ unsafe impl Send for Device {}
 /// hardware is there and every device had to be skipped. The result,
 /// an Err too, is found once and kept for the life of the process: a
 /// driver fixed underneath a running process is seen by the next one.
-/// Whether an accel device node is there at all. Absence means the
-/// machine has no NPU for the driver to fail on.
-#[cfg(target_os = "linux")]
-fn accel_node_present() -> bool {
-    std::fs::read_dir("/dev/accel")
-        .is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("accel"))))
-}
-
 fn driver() -> Result<Option<&'static Driver>, &'static str> {
     static DRIVER: OnceLock<Result<Option<Driver>, String>> = OnceLock::new();
     crate::ze::opened(&DRIVER, Driver::open)
@@ -267,17 +260,7 @@ impl Driver {
         match unsafe { (api.init_drivers)(&mut n, std::ptr::null_mut(), &mut desc) } {
             0 if n > 0 => {}
             0 => return Ok(None),
-            ze::RESULT_ERROR_UNINITIALIZED => {
-                #[cfg(target_os = "linux")]
-                if !accel_node_present() {
-                    return Ok(None);
-                }
-                return Err(
-                    "npu: zeInitDrivers returned ZE_RESULT_ERROR_UNINITIALIZED. The loader is present and the driver \
-                     did not initialize, which on Linux is no access to the accel device node, not an absent NPU"
-                        .into(),
-                );
-            }
+            ze::RESULT_ERROR_UNINITIALIZED => return accel::uninitialized(accel::node_present()),
             rc => ze::check("zeInitDrivers", rc)?,
         }
         let mut drivers = vec![std::ptr::null_mut(); n as usize];
