@@ -45,7 +45,8 @@ fn cpu_index() -> u32 {
 /// CPU's index has moved and is refused as a typed index (#2508).
 fn cpu_index_moved() -> bool {
     let rt = Runtime::create().unwrap();
-    let backends: Vec<String> = (0..rt.device_count().unwrap()).map(|i| field(&rt.device_info(i).unwrap().backend)).collect();
+    let backends: Vec<String> =
+        (0..rt.device_count().unwrap()).map(|i| field(&rt.device_info(i).unwrap().backend)).collect();
     version().split_whitespace().skip(1).take_while(|b| *b != "cpu").any(|b| !backends.iter().any(|l| l == b))
 }
 

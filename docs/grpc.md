@@ -171,7 +171,8 @@ linked backend lists no device every later device moves up: on a CUDA
 build started without its GPU, index 0 is the CPU. An index (`device=N`,
 `LoadBundle.device`, `--bundle-dir` without `--bundle-device`) is
 therefore refused with `TURBO_E_DEVICE_NOT_FOUND` when a backend linked
-ahead of its device lists none; name the device instead. A backend that
+ahead of its device lists none, or when the runtime lists no device at
+that index; name the device instead. A backend that
 lists fewer devices than on another host (one GPU of two) moves the
 numbers too and is not seen: only a named device is held to the device
 it names.
