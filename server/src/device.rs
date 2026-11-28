@@ -29,7 +29,7 @@ pub struct Named {
 
 impl std::fmt::Display for Named {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.backend == "cpu" {
+        if self.backend == "cpu" && self.ordinal == 0 {
             return f.write_str("cpu");
         }
         write!(f, "{}:{}", self.backend, self.ordinal)
@@ -163,5 +163,7 @@ mod tests {
         }
         assert_eq!(Named::parse("cuda:3").unwrap().to_string(), "cuda:3");
         assert_eq!(Named::parse("cpu").unwrap().to_string(), "cpu");
+        // Only built, never parsed; a refusal must name what was asked.
+        assert_eq!(Named { backend: "cpu", ordinal: 7 }.to_string(), "cpu:7");
     }
 }

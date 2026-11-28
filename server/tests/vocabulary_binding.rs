@@ -377,6 +377,7 @@ async fn load_bundle_binds_default_vocabulary_and_request_overrides_it() {
     assert_eq!(matched_glossary(&over_doc), vec![("G_ZEP".to_owned(), "Zephyr".to_owned())]);
 
     // GLiNER bundles also advertise and apply their bound default vocabulary (#2036).
+    // load_req names the CPU, the one device GLiNER packages run on.
     let gliner_loaded = ac.load_bundle(load_req("bound-gliner", gliner_fixture::package())).await.unwrap().into_inner();
     assert_eq!(gliner_loaded.capabilities.as_ref().unwrap().vocabulary, Some(bundle_vocab.clone()));
     let caps = ac.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
