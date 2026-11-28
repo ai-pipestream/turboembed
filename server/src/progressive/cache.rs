@@ -24,7 +24,7 @@ use turbo_analysis_embed::{
 use turbo_sat::{SatAnnotator, SatOptions};
 use turbo_tagger::WordEncoder;
 
-use super::heads::group::{GroupHead, open_head};
+use super::heads::group::{GroupHead, SharedWords, open_head};
 use super::heads::{HeadGroup, HeadStep};
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, field};
 use crate::priority::{Held, Priority};
@@ -175,7 +175,7 @@ struct CachedProgressive {
     vectors: Option<Arc<VectorAnnotator>>,
     sparse: Option<Arc<SparseAnnotator>>,
     sat: Option<Arc<SatAnnotator>>,
-    words: Option<Arc<Mutex<WordEncoder>>>,
+    words: Option<Arc<SharedWords>>,
     heads: HashMap<(HeadStep, String), Arc<GroupHead>>,
 }
 
@@ -306,7 +306,7 @@ impl ProgressiveCache {
             Some(w) => Arc::clone(w),
             None => {
                 let opened = WordEncoder::open_with(&bundle, eo, |o| pool_encoder(loaded, o)).map_err(map_head)?;
-                let arc = Arc::new(Mutex::new(opened));
+                let arc = SharedWords::new(opened);
                 g.words = Some(Arc::clone(&arc));
                 arc
             }
