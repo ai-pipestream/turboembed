@@ -18,6 +18,15 @@ needs access to `/dev/accel/accel0` (usually the `render` group);
 [setup/intel-npu.md](setup/intel-npu.md) has both. Without the loader
 the archive still runs on cpu.
 
+On Linux a machine with the loader and no `/dev/accel/accel*` node is
+read as one with no NPU: the backend lists no device and logs no
+warning, even if the loader's driver did not initialize. That is also
+what a machine with an NPU sees when the kernel's `intel_vpu` module did
+not bind, or inside a container that was not given the node; give the
+container `/dev/accel/accel0`, or check `intel_vpu`, before reading an
+empty list as no hardware. With a node present, a driver that does not
+initialize is logged as a warning about access to the node.
+
 It is not the `levelzero` backend. That one is the Intel GPU path: its
 own kernels, compiled from OpenCL C to SPIR-V, on the loader's GPU
 drivers. The two features are separate, list separate devices, and may
