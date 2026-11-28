@@ -36,13 +36,18 @@ only changes you would run on these hosts yourself.
 
 Each runner also takes one job: supervise.sh asks GitHub for a
 just-in-time configuration, runs the job in a new container and removes
-it, so a job cannot leave anything for the next one. When the container
-does not start (`docker run` exits 125, such as with a full disk or a
-stale network endpoint of the same name), supervise.sh removes the
-runner it registered and waits a minute before the next try. Without
-that, each try left an offline registration, and a host that could not
-start containers filled the repository's limit of 10000 runners within
-hours, so no self-hosted job could start anywhere.
+it, so a job cannot leave anything for the next one. After each
+container, supervise.sh removes the runner it registered: after a job
+GitHub has removed it already, but when the container did not start or
+the runner in it never came online, the registration would stay. When
+`docker run` itself fails (exit 125 to 127, such as with a full disk or
+a stale network endpoint of the same name, or 255 when `DOCKER` is an
+ssh command that cannot reach its host), it also waits a minute before
+the next try. Without that, each try left an offline registration, and a
+host that could not start containers filled the repository's limit of
+10000 runners within hours, so no self-hosted job could start anywhere.
+`scripts/runner-supervise-test.sh` checks each of these cases against a
+fake gh and docker.
 
 ## Starting runners
 
