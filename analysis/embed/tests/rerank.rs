@@ -98,3 +98,25 @@ fn reranker_batches_documents_and_isolates_invalid_shortlists() {
     }
     assert!(a.annotate_batch(Vec::new()).is_empty());
 }
+
+#[test]
+fn an_empty_shortlist_in_a_batch_has_no_query_counts() {
+    let f = fixture();
+    let a = RerankAnnotator::open(&f.dir, 1, RerankOptions::default()).unwrap();
+    let d = Document::new("Paris Germany");
+    let view = d.get::<View>().unwrap();
+    let l = levels();
+    let empty = Shortlist { query: "France".into(), source: Key::DEFAULT, items: Vec::new() };
+    let long = Shortlist { query: "Europe ".repeat(40), source: Key::DEFAULT, items: vec![Ix::new(2)] };
+    let alone = a.annotate((view, &l, &long)).unwrap().0.query_tokens.unwrap();
+    assert_eq!(alone.truncated, 1, "the fixture must cut the long query");
+    let mut got = a.annotate_batch(vec![(view, &l, &empty), (view, &l, &long)]).into_iter();
+    let first = got.next().unwrap().unwrap().0;
+    assert!(first.items.is_empty());
+    assert_eq!(first.query_tokens.map(|t| (t.kept, t.seen, t.seen_known, t.truncated)), None);
+    let second = got.next().unwrap().unwrap().0.query_tokens.unwrap();
+    assert_eq!(
+        (second.kept, second.seen, second.seen_known, second.truncated),
+        (alone.kept, alone.seen, alone.seen_known, alone.truncated)
+    );
+}

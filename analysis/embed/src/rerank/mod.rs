@@ -73,7 +73,8 @@ impl Annotator for RerankAnnotator {
                 let (values, query_tokens) = match &scores {
                     Ok(scores) => {
                         let values = scores.scores[offset..offset + texts.len()].to_vec();
-                        let query = scores.query_tokens.get(offset).copied();
+                        // An empty shortlist scored no pair; offset already names the next document's.
+                        let query = if texts.is_empty() { None } else { scores.query_tokens.get(offset).copied() };
                         offset += texts.len();
                         (values, query)
                     }
