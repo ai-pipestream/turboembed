@@ -117,6 +117,92 @@ fn build_many_sentence_fixture(count: usize) -> (Document, Sentences, Tokens, Po
     (document, Sentences { spans: sentence_spans }, tokens, pos, deps)
 }
 
+const ANTECEDENT_CLAUSE: &str =
+    "very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB which/WDT is/VBZ and/CC ";
+const SUBJUNCTIVE_CLAUSE: &str = "very/RB very/RB very/RB very/RB very/RB they/PRP were/VBD rich/JJ and/CC ";
+
+fn build_window_fixture(
+    prefix: &str,
+    clause: &str,
+    verb: usize,
+    clauses: usize,
+) -> (Document, Sentences, Tokens, PosTags, Dependencies) {
+    let text = format!("{prefix}{}", clause.repeat(clauses));
+    let document = Document::new(text.clone());
+    let mut sentence_spans = Spans::new(ViewId::SOURCE);
+    sentence_spans.push(Span::new(0, text.len() as u32));
+    let sentences = Sentences { spans: sentence_spans };
+    let mut spans = Spans::new(ViewId::SOURCE);
+    let mut tags = Vec::new();
+    let mut head = Vec::new();
+    let mut relation = Vec::new();
+    let mut names = Vec::new();
+    let mut cursor = 0usize;
+    let clause_tokens: Vec<_> = clause.split_whitespace().collect();
+    let clause_len = clause_tokens.len();
+    for (index, spec) in
+        prefix.split_whitespace().chain(clause_tokens.into_iter().cycle().take(clauses * clause_len)).enumerate()
+    {
+        let (surface, pos) = spec.split_once('/').unwrap();
+        if !names.contains(&pos) {
+            names.push(pos);
+        }
+        let start = cursor + text[cursor..].find(surface).unwrap();
+        cursor = start + surface.len();
+        spans.push(Span::new(start as u32, cursor as u32));
+        tags.push(pos);
+        let local = index.saturating_sub(1) % clause_len;
+        let clause = index.saturating_sub(1) / clause_len;
+        head.push((index > 0 && local != verb).then(|| Ix::new((1 + clause * clause_len + verb) as u32)));
+        relation.push(if index == 0 || local == verb { "root" } else { "nsubj" });
+    }
+    let tagset = TagSet::new("penn", &names);
+    let relations = TagSet::new("ud", &["root", "nsubj"]);
+    let tags = tags.into_iter().map(|t| tagset.tag(t).unwrap()).collect();
+    let relation = relation.into_iter().map(|r| relations.tag(r).unwrap()).collect();
+    let tokens = Tokens { spans, sentence: None };
+    let pos = PosTags { tagset, tags, prob: None };
+    let deps = Dependencies { head, relation, relations };
+    (document, sentences, tokens, pos, deps)
+}
+
+fn antecedent_fixture(clauses: usize) -> (Document, Sentences, Tokens, PosTags, Dependencies) {
+    build_window_fixture("dog/NN ", ANTECEDENT_CLAUSE, 12, clauses)
+}
+
+fn subjunctive_fixture(clauses: usize) -> (Document, Sentences, Tokens, PosTags, Dependencies) {
+    build_window_fixture("If/IN ", SUBJUNCTIVE_CLAUSE, 6, clauses)
+}
+
+fn exact_doubling(samples: &[(usize, GrammarCheckWork)]) {
+    for pair in samples.windows(3) {
+        let before = pair[1].1.token_reads - pair[0].1.token_reads;
+        let after = pair[2].1.token_reads - pair[1].1.token_reads;
+        assert_eq!(after, before * 2, "token reads did not double exactly: {samples:?}");
+    }
+}
+
+fn exact_allocation_doubling(fixture: Fixture) {
+    let checker = GrammarChecker::new();
+    let (document, sentences, tokens, pos, deps) = fixture(1);
+    let view = document.get::<View>().unwrap();
+    checker.check_view(view, &sentences, &tokens, &pos, None, Some(&deps)).unwrap();
+    let mut samples = Vec::new();
+    for count in CLAUSE_COUNTS {
+        let (document, sentences, tokens, pos, _deps) = fixture(count);
+        let view = document.get::<View>().unwrap();
+        let (calls, bytes) = (CALLS.get(), BYTES.get());
+        let result = checker.check_view(view, &sentences, &tokens, &pos, None, None).unwrap();
+        assert!(result.is_empty());
+        samples.push((CALLS.get() - calls, BYTES.get() - bytes));
+    }
+    for pair in samples.windows(3) {
+        let before = (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1);
+        let after = (pair[2].0 - pair[1].0, pair[2].1 - pair[1].1);
+        assert_eq!(after, (before.0 * 2, before.1 * 2), "allocation did not double exactly: {samples:?}");
+    }
+}
+
 type Fixture = fn(usize) -> (Document, Sentences, Tokens, PosTags, Dependencies);
 
 /// Whether the checker is handed the fixture's dependency tree.
@@ -209,6 +295,25 @@ fn allocation_scaling() {
             }
         }
     }
+}
+
+#[test]
+fn antecedent_window_scaling() {
+    let samples = work_by_size("antecedent-no-tree", antecedent_fixture, Tree::Withheld);
+    GrammarCheckWork::check_linear_scaling(&samples).unwrap();
+    exact_doubling(&samples);
+    exact_allocation_doubling(antecedent_fixture);
+    assert_eq!(samples[0].1.token_reads, 58_242, "the no-tree antecedent search did not run");
+}
+
+#[test]
+fn subjunctive_window_scaling() {
+    let samples = work_by_size("subjunctive-no-tree", subjunctive_fixture, Tree::Withheld);
+    GrammarCheckWork::check_linear_scaling(&samples).unwrap();
+    exact_doubling(&samples);
+    exact_allocation_doubling(subjunctive_fixture);
+    let with_tree = work_by_size("subjunctive-with-tree", subjunctive_fixture, Tree::Given);
+    assert!(samples[0].1.token_reads > with_tree[0].1.token_reads, "the no-tree trigger search did not run");
 }
 
 #[test]
