@@ -32,6 +32,7 @@ use turbo_analysis_layers::{
 };
 use turbo_tagger::annotate::{HeadRunner, find_head, first_tap_alone, open_words};
 use turbo_tagger::multi::{Head, HeadLayer, Input};
+use turbo_tagger::words::TapLimits;
 use turbo_tagger::{CorefHead, RelationHead, SpanHead, WordEncoder};
 
 use super::HeadStep;
@@ -115,9 +116,38 @@ struct Cached {
     features: Features,
 }
 
+/// The word encoder every head group of one bundle shares, beside what a
+/// group reads from it, taken once when it opens. A group is built in the
+/// request's async handler, so it must never wait for the lock another
+/// request's encode holds (and that encode can be queued for a session).
+pub(crate) struct SharedWords {
+    encoder: Mutex<WordEncoder>,
+    execution: Execution,
+    width: usize,
+    hidden: usize,
+    limits: TapLimits,
+}
+
+impl SharedWords {
+    pub(crate) fn new(encoder: WordEncoder) -> Arc<SharedWords> {
+        let (execution, width, hidden, limits) =
+            (encoder.execution().clone(), encoder.width(), encoder.hidden(), encoder.tap_limits());
+        Arc::new(SharedWords { encoder: Mutex::new(encoder), execution, width, hidden, limits })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, WordEncoder> {
+        self.encoder.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether one pass can read `taps` encoder layers.
+    pub(crate) fn check_taps(&self, taps: u32) -> Result<(), CoreError> {
+        self.limits.check(taps)
+    }
+}
+
 /// The heads of one request and the encoder read they share.
 pub struct HeadGroup {
-    words: Arc<Mutex<WordEncoder>>,
+    words: Arc<SharedWords>,
     heads: Vec<(HeadStep, Arc<GroupHead>)>,
     poolings: Vec<WordPooling>,
     /// Whether the read is of the whole view as one sequence.
@@ -162,24 +192,21 @@ impl HeadGroup {
             heads.push((*s, Arc::new(open_head(*s, &bundle, spec)?)));
         }
         let taps = heads.iter().map(|(_, h)| h.taps()).max().unwrap_or(1);
-        let words = Arc::new(Mutex::new(open_words(dir, o, taps)?));
+        let words = SharedWords::new(open_words(dir, o, taps)?);
         Self::from_cached(&bundle, words, heads, CallScope::default())
     }
 
     pub(crate) fn from_cached(
         bundle: &Bundle,
-        words: Arc<Mutex<WordEncoder>>,
+        words: Arc<SharedWords>,
         heads: Vec<(HeadStep, Arc<GroupHead>)>,
         scope: CallScope,
     ) -> Result<Arc<HeadGroup>, CoreError> {
         let refuse = |m: String| CoreError::new(TURBO_E_INVALID_ARGUMENT, m);
         let taps = heads.iter().map(|(_, h)| h.taps()).max().unwrap_or(1);
         let alone = heads.iter().all(|(_, h)| h.reads_first_tap_alone(taps));
-        let (execution, width, hidden) = {
-            let w = words.lock().unwrap_or_else(PoisonError::into_inner);
-            w.check_taps(taps as u32)?;
-            (w.execution().clone(), w.width(), w.hidden())
-        };
+        words.check_taps(taps as u32)?;
+        let (execution, width, hidden) = (words.execution.clone(), words.width, words.hidden);
         for (_, h) in &heads {
             if let Some(&n) = h.hidden().iter().find(|&&n| n != hidden) {
                 return Err(refuse(format!(
@@ -266,7 +293,7 @@ impl HeadGroup {
             return Ok((seqs, Arc::clone(&c.features)));
         }
         let _guard = self.scope.enter();
-        let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut words = self.words.lock();
         words.set_taps(self.taps, self.alone);
         let before = words.rows();
         let f = Arc::new(words.token_features_pooled(view, read, &seqs, subwords, &self.poolings)?);
@@ -345,3 +372,7 @@ impl HeadGroup {
         Ok(tail_taps(f, self.taps, h.taps()).into_owned())
     }
 }
+
+#[cfg(test)]
+#[path = "group_tests.rs"]
+mod tests;
