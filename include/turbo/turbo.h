@@ -672,7 +672,10 @@ int32_t turbo_embed_write_text(turbo_session *s, const turbo_text *texts, uint32
  * what turbo_rerank_write_pairs made of one pair's query. A row that was
  * cut says so here: under TURBO_TRUNCATE_MODEL, RIGHT or LEFT a text
  * longer than the limit is embedded from the tokens kept alone, and the
- * vector or score by itself does not show it. */
+ * vector or score by itself does not show it. Rerank query counts are
+ * the query's content tokens alone: the query is encoded without special
+ * tokens, and the pair template's specials are counted in neither kept
+ * nor seen. */
 typedef struct turbo_row_tokens {
     uint32_t kept;         /* tokens in the row, special tokens included */
     uint32_t seen;         /* tokens the whole text gives, special tokens included;
