@@ -33,11 +33,11 @@ pub(super) fn put_cut(w: &mut Writer, cut: Cut) -> Result<(), ExportError> {
     match cut {
         Cut::Inside(block) => {
             w.u8(8);
-            w.u8(BLOCKS.iter().position(|b| *b == block).expect("a block in the table") as u8);
+            put_variant(w, &BLOCKS, block, "block")?;
         }
         Cut::Overlap(block) => {
             w.u8(9);
-            w.u8(BLOCKS.iter().position(|b| *b == block).expect("a block in the table") as u8);
+            put_variant(w, &BLOCKS, block, "block")?;
         }
         Cut::Item => w.u8(7),
         other => {
@@ -49,13 +49,10 @@ pub(super) fn put_cut(w: &mut Writer, cut: Cut) -> Result<(), ExportError> {
 }
 
 pub(super) fn get_cut(r: &mut Reader<'_>) -> Result<Cut, ExportError> {
-    let block = |r: &mut Reader<'_>| -> Result<Block, ExportError> {
-        BLOCKS.get(r.u8()? as usize).copied().ok_or_else(|| malformed("a block outside the block table"))
-    };
     Ok(match r.u8()? {
         7 => Cut::Item,
-        8 => Cut::Inside(block(r)?),
-        9 => Cut::Overlap(block(r)?),
+        8 => Cut::Inside(get_variant(r, &BLOCKS, "block")?),
+        9 => Cut::Overlap(get_variant(r, &BLOCKS, "block")?),
         tag => CUTS.get(tag as usize).map(|(_, c)| *c).ok_or_else(|| malformed(format!("a cut tag of {tag}")))?,
     })
 }
@@ -92,10 +89,7 @@ impl LayerCodec for Structure {
     fn export(&self, cx: &ExportCx) -> Result<Vec<u8>, ExportError> {
         let mut w = Writer::new();
         put_spans(&mut w, &self.spans, cx)?;
-        w.usize(self.kind.len())?;
-        for k in &self.kind {
-            w.u8(BLOCKS.iter().position(|b| b == k).expect("a block in the table") as u8);
-        }
+        put_variants(&mut w, &BLOCKS, &self.kind, "block")?;
         put_parents(&mut w, &self.parent)?;
         w.usize(self.depth.len())?;
         for d in &self.depth {
@@ -106,10 +100,7 @@ impl LayerCodec for Structure {
     fn import(data: &[u8], cx: &mut ImportCx, _doc: &Document) -> Result<Self, ExportError> {
         let mut r = Reader::new(data);
         let spans = get_spans(&mut r, cx)?;
-        let mut kind = Vec::new();
-        for _ in 0..r.usize()? {
-            kind.push(*BLOCKS.get(r.u8()? as usize).ok_or_else(|| malformed("a block outside the block table"))?);
-        }
+        let kind = get_variants(&mut r, &BLOCKS, "block")?;
         let parent = get_parents(&mut r)?;
         let mut depth = Vec::new();
         for _ in 0..r.usize()? {
