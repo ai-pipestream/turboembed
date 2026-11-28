@@ -1,5 +1,13 @@
-//! Seeded 48-bit linear congruential generator used for neural weight
-//! initialization, dropout masks, and sample shuffling.
+//! The seeded 48-bit linear congruential generator every crate draws
+//! from: the significance tests, the weight initialization, dropout masks
+//! and sample shuffles of the trainers, the corpus samplers, and the
+//! coordinate descent solvers.
+//!
+//! This is the `java.util.Random` algorithm (multiplier `0x5DEECE66D`,
+//! addend 11, 48-bit state). One seed gives one sequence on every machine,
+//! so a committed record, a trained model and a sampled corpus can be made
+//! again to the bit; [`JavaRng::next_gaussian`] is the one exception, and
+//! says why. `tests/draws.rs` holds every method to what a JDK prints.
 
 const MULTIPLIER: u64 = 0x5_DEEC_E66D;
 const ADDEND: u64 = 0xB;
@@ -49,6 +57,7 @@ impl JavaRng {
     /// # Panics
     ///
     /// If `bound` is not positive.
+    #[inline]
     pub fn next_int_bounded(&mut self, bound: i32) -> i32 {
         assert!(bound > 0, "bound must be positive, got {bound}");
         let mut r = self.next(31);
@@ -95,6 +104,10 @@ impl JavaRng {
     }
 
     /// Returns a standard normal value by the polar method.
+    ///
+    /// This is the one draw that leaves integer arithmetic: it takes the
+    /// platform's logarithm, so it can differ in its last bit from one
+    /// platform to another, and from the JDK's, whose logarithm is fdlibm's.
     pub fn next_gaussian(&mut self) -> f64 {
         if let Some(g) = self.next_next_gaussian.take() {
             return g;

@@ -5,11 +5,11 @@
 //! estimand by dividing sampled sums by sampled counts.
 use crate::{
     Result,
-    random::JavaRandom,
     set::LoadedSet,
     significance::{Bootstrap, percentile},
 };
 use std::collections::BTreeMap;
+use turbo_random::JavaRng;
 
 pub fn bootstrap(rows: &[(String, f64)], resamples: u32, seed: i64) -> Result<Bootstrap> {
     if rows.is_empty() || resamples == 0 {
@@ -26,7 +26,7 @@ pub fn bootstrap(rows: &[(String, f64)], resamples: u32, seed: i64) -> Result<Bo
     }
     let groups: Vec<_> = groups.into_values().collect();
     let n = i32::try_from(groups.len()).map_err(|_| "too many bootstrap groups")?;
-    let mut random = JavaRandom::new(seed);
+    let mut random = JavaRng::new(seed);
     let mut means = Vec::with_capacity(resamples as usize);
     for _ in 0..resamples {
         let (mut sum, mut count) = (0.0, 0);

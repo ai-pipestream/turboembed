@@ -50,8 +50,8 @@ mod sums;
 #[cfg(test)]
 mod tests;
 
-use crate::random::JavaRandom;
 use serde::{Deserialize, Serialize};
+use turbo_random::JavaRng;
 
 use crate::gate::FLOOR_POINTS;
 use crate::significance::{Bootstrap, percentile};
@@ -195,7 +195,7 @@ pub fn gate_models(measure: Measure, units: &[PairedUnit], resamples: u32, seed:
     }
     let candidate = total(units.iter().map(|u| &u.candidate)).score(measure);
     let reference = total(units.iter().map(|u| &u.reference)).score(measure);
-    let mut random = JavaRandom::new(seed);
+    let mut random = JavaRng::new(seed);
     let [cand, refr, diff] = sums::draws(measure, units, n, resamples, &mut random);
     let interval = |mut v: Vec<f64>| {
         v.sort_by(f64::total_cmp);
@@ -332,7 +332,7 @@ mod unit_tests {
         let units: Vec<PairedUnit> = (0..30)
             .map(|i| PairedUnit { candidate: Counts::accuracy(i % 2, 1), reference: Counts::accuracy(0, 1) })
             .collect();
-        let mut r = JavaRandom::new(SEED);
+        let mut r = JavaRng::new(SEED);
         let hits = (0..30).filter(|_| r.next_int_bounded(30) % 2 == 1).count();
         let want = 100.0 * hits as f64 / 30.0;
         let g = gate_models(Measure::Accuracy, &units, 1, SEED).unwrap();
@@ -357,7 +357,7 @@ mod unit_tests {
         let units: Vec<PairedUnit> = (0..40).map(unit).collect();
         // One draw, so both ends of the interval are that draw's score:
         // the F-measure of the drawn units' summed counts.
-        let mut r = JavaRandom::new(SEED);
+        let mut r = JavaRng::new(SEED);
         let mut sum = Totals::default();
         let mut unit_scores = Vec::new();
         for _ in 0..units.len() {

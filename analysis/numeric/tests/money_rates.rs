@@ -13,6 +13,7 @@ use std::cell::Cell;
 
 use money_common::{assert_rate, cur, day, dec, load, same, unscaled};
 use turbo_numeric::money::{Currency, Date, Decimal, EcbError, EcbRates, FxRates, MAX_STALENESS_DAYS, ScaleRangeError};
+use turbo_random::JavaRng;
 
 const FIXTURE: &str = "Date,USD,JPY,GBP,\n2026-07-10,1.2000,160.00,0.8500,\n2026-07-09,1.1000,155.00,N/A,\n2026-06-01,1.0000,150.00,0.9000,\n\n";
 
@@ -173,75 +174,41 @@ fn newest_available_date_is_selected() {
     assert!(rate(&r, "EUR", "JPY", "2026-07-15").is_none());
 }
 
-/// `java.util.Random`, for the generated cases, so they are the Java's.
-struct JavaRandom(u64);
-
-impl JavaRandom {
-    fn new(seed: i64) -> JavaRandom {
-        JavaRandom((seed as u64 ^ 0x5_DEEC_E66D) & ((1 << 48) - 1))
+/// `RandomSupport.boundedNextLong(rng, origin, bound)`, for the generated
+/// cases, so they are the Java's.
+fn next_long_in(random: &mut JavaRng, origin: i64, bound: i64) -> i64 {
+    let mut r = random.next_long();
+    let n = bound.wrapping_sub(origin);
+    let m = n.wrapping_sub(1);
+    if n & m == 0 {
+        return (r & m).wrapping_add(origin);
     }
-
-    fn next(&mut self, bits: u32) -> i32 {
-        self.0 = (self.0.wrapping_mul(0x5_DEEC_E66D).wrapping_add(0xB)) & ((1 << 48) - 1);
-        (self.0 >> (48 - bits)) as i64 as i32
-    }
-
-    fn next_long(&mut self) -> i64 {
-        (i64::from(self.next(32)) << 32).wrapping_add(i64::from(self.next(32)))
-    }
-
-    /// `Random.nextInt(int bound)`.
-    fn next_int(&mut self, bound: i32) -> i32 {
-        let mut r = self.next(31);
-        let m = bound - 1;
-        if bound & m == 0 {
-            return ((i64::from(bound) * i64::from(r)) >> 31) as i32;
-        }
-        let mut u = r;
+    if n > 0 {
+        let mut u = ((r as u64) >> 1) as i64;
         loop {
-            r = u % bound;
-            if u.wrapping_sub(r).wrapping_add(m) >= 0 {
-                return r;
+            r = u % n;
+            if u.wrapping_add(m).wrapping_sub(r) >= 0 {
+                return r + origin;
             }
-            u = self.next(31);
+            u = ((random.next_long() as u64) >> 1) as i64;
         }
     }
-
-    /// `RandomSupport.boundedNextLong(rng, origin, bound)`.
-    fn next_long_in(&mut self, origin: i64, bound: i64) -> i64 {
-        let mut r = self.next_long();
-        let n = bound.wrapping_sub(origin);
-        let m = n.wrapping_sub(1);
-        if n & m == 0 {
-            return (r & m).wrapping_add(origin);
-        }
-        if n > 0 {
-            let mut u = ((r as u64) >> 1) as i64;
-            loop {
-                r = u % n;
-                if u.wrapping_add(m).wrapping_sub(r) >= 0 {
-                    return r + origin;
-                }
-                u = ((self.next_long() as u64) >> 1) as i64;
-            }
-        }
-        while r < origin || r >= bound {
-            r = self.next_long();
-        }
-        r
+    while r < origin || r >= bound {
+        r = random.next_long();
     }
+    r
 }
 
 #[test]
 fn the_random_port_draws_what_the_jvm_draws() {
     // new Random(20260905L): nextLong(1, 1_000_000) twice, nextLong over
     // ±10^11, nextInt(6), nextLong over ±10^18, as printed by a JVM.
-    let mut r = JavaRandom::new(20260905);
-    assert_eq!(r.next_long_in(1, 1_000_000), 329747);
-    assert_eq!(r.next_long_in(1, 1_000_000), 51822);
-    assert_eq!(r.next_long_in(-100_000_000_000, 100_000_000_000), -70782120038);
-    assert_eq!(r.next_int(6), 0);
-    assert_eq!(r.next_long_in(-1_000_000_000_000_000, 1_000_000_000_000_000), -298132328991886);
+    let mut r = JavaRng::new(20260905);
+    assert_eq!(next_long_in(&mut r, 1, 1_000_000), 329747);
+    assert_eq!(next_long_in(&mut r, 1, 1_000_000), 51822);
+    assert_eq!(next_long_in(&mut r, -100_000_000_000, 100_000_000_000), -70782120038);
+    assert_eq!(r.next_int_bounded(6), 0);
+    assert_eq!(next_long_in(&mut r, -1_000_000_000_000_000, 1_000_000_000_000_000), -298132328991886);
 }
 
 /// `value` rounded to 16 significant digits, half to even, for a positive
@@ -275,11 +242,11 @@ fn reference(num: u128, den: u128, negative: bool, scale: i32) -> Decimal {
 
 #[test]
 fn generated_cross_rates() {
-    let mut random = JavaRandom::new(20260905);
+    let mut random = JavaRng::new(20260905);
     for i in 0..500 {
-        let usd = random.next_long_in(1, 1_000_000);
-        let jpy = random.next_long_in(1, 1_000_000);
-        let amount = random.next_long_in(-100_000_000_000, 100_000_000_000);
+        let usd = next_long_in(&mut random, 1, 1_000_000);
+        let jpy = next_long_in(&mut random, 1, 1_000_000);
+        let amount = next_long_in(&mut random, -100_000_000_000, 100_000_000_000);
         let (usd_d, jpy_d) = (unscaled(&usd.to_string(), 3), unscaled(&jpy.to_string(), 2));
         let r = load(&format!("Date,USD,JPY\n2026-07-14,{usd_d},{jpy_d}\n"));
         // JPY per USD is (jpy / 100) / (usd / 1000).
@@ -422,13 +389,13 @@ fn generated_scale_equivalence() {
     let shifts = [i32::MIN + 64, 0, i32::MAX - 64];
     for amount_scale in shifts {
         for quote_scale in shifts {
-            let mut random = JavaRandom::new(20260905);
+            let mut random = JavaRng::new(20260905);
             for i in 0..100 {
-                let from_c = random.next_long_in(1, 1_000_000);
-                let from_s = random.next_int(6);
-                let to_c = random.next_long_in(1, 1_000_000);
-                let to_s = random.next_int(6);
-                let amount = random.next_long_in(-1_000_000_000_000_000, 1_000_000_000_000_000);
+                let from_c = next_long_in(&mut random, 1, 1_000_000);
+                let from_s = random.next_int_bounded(6);
+                let to_c = next_long_in(&mut random, 1, 1_000_000);
+                let to_s = random.next_int_bounded(6);
+                let amount = next_long_in(&mut random, -1_000_000_000_000_000, 1_000_000_000_000_000);
                 // The unshifted values, divided as BigDecimal.divide does.
                 let plain = table(
                     &unscaled(&from_c.to_string(), from_s).to_string(),

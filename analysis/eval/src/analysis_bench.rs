@@ -40,13 +40,13 @@ mod masc;
 mod ner;
 mod tokenize;
 use crate::model_gate::{Counts, Measure};
-use crate::random::JavaRandom;
 use crate::significance::percentile;
 pub use conllu::{ConlluSentence, ConlluToken, parse_conllu};
 pub use language::{LangGold, parse_lang_gold, parse_lang_pred, score_language, script_fallback_predictions};
 pub use masc::{MASC_CORPUS_SHA256, MascGold, corpus_digest, masc_documents, masc_test_documents};
 pub use ner::{parse_ner_gold, parse_ner_pred, score_ner};
 pub use tokenize::{TokenDocument, TokenizerTier, score_tokenizer, score_tokenizer_documents};
+use turbo_random::JavaRng;
 use turbo_sha256::{sha256, to_hex};
 
 /// The fixed bootstrap seed of every analysis record.
@@ -90,7 +90,7 @@ impl MetricScore {
 /// draws. Each draw scores the summed counts, never a mean of scores.
 fn bootstrap(units: &[Counts], measure: Measure, resamples: u32) -> (f64, f64) {
     let n = units.len();
-    let mut random = JavaRandom::new(BOOTSTRAP_SEED);
+    let mut random = JavaRng::new(BOOTSTRAP_SEED);
     let mut scores = Vec::with_capacity(resamples as usize);
     for _ in 0..resamples {
         let mut total = Counts::default();

@@ -140,11 +140,9 @@ impl From<io::Error> for NeuralError {
     }
 }
 
-mod rng;
-
 /// Seeded 48-bit linear congruential generator used for weight initialization,
 /// dropout masks and shuffles.
-pub use self::rng::JavaRng;
+pub use turbo_random::JavaRng;
 
 /// Little-endian binary reader for native neural POS models.
 pub(crate) struct DataReader<R> {
