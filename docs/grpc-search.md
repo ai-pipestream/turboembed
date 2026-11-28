@@ -169,9 +169,11 @@ any change is committed to the target index:
 6. Each chunk's text is tokenized with `WordTokenizer`, lowercased, and
    stemmed with the English Snowball stemmer for BM25 indexing. After
    all documents in the stream stage cleanly, the BM25, dense, and token
-   indexes are rebuilt, collection statistics are updated (under
-   `IndexSpec.collection_name` when non-empty, or the resolved
-   `index_name` otherwise), and `IndexDocumentsResponse` returns the
+   indexes are rebuilt. If any builder rejects the batch, the documents,
+   chunks, compiled indexes, and statistics stay unchanged. On success,
+   the server updates collection statistics under `IndexSpec.collection_name`
+   when non-empty, or the resolved `index_name` otherwise.
+   `IndexDocumentsResponse` returns the
    resolved `index_name`, `indexed_documents`, `indexed_chunks`, and the
    batch's `VocabularyDriftReport`.
 
@@ -309,7 +311,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `IndexDocuments` | Target index is sealed (`SealIndex`) | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
 | `IndexDocuments` | `graph` exceeds `max_graph_bytes` (64 MiB), or a chunk exceeds the `embed_bundle` session's `max_seq` | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
 | `IndexDocuments` | Session priority queue of `embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
-| `IndexDocuments` | `grpc-timeout` expired before the documents were committed (while queued, acquiring or executing `embed_bundle`, or waiting for the index); nothing was written. A call whose commit has begun answers with its result even if the deadline passes during the commit | `DEADLINE_EXCEEDED` | (none) |
+| `IndexDocuments` | The deadline expired. If the server detects it before commit starts (for example, while waiting for the index), no documents are written. A transport timeout after commit starts can leave the outcome unknown | `DEADLINE_EXCEEDED` | (none) |
 | `IndexDocuments` | Frame or stream exceeds `--max-message-bytes` or `--max-stream-bytes` | `RESOURCE_EXHAUSTED` | (none) |
 | `Search` | Empty `index_name`, `top_k > 10_000`, `PhraseClause` over 64 terms, missing `QueryNode.clause`, unknown enum value, negative/non-finite `boost`, missing `BoostClause.child`, `query_vector` without `query_space` or with mismatched `SpaceSpec`/dimension/non-finite values, invalid `SemanticClause` or `LateInteractionClause`, or `rerank_bundle` without query text or naming a non-`TASK_RERANK` bundle | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Search` | Target index/alias, `embed_bundle`, or `rerank_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
@@ -325,7 +327,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `Reindex` | `source_index` or `target_spec.embed_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `target_spec.index_name` already exists | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
 | `Reindex` | Session priority queue of `target_spec.embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
-| `Reindex` | `grpc-timeout` expired before the target was published; no target index or alias was created. A call whose publish has begun answers with its result even if the deadline passes during it | `DEADLINE_EXCEEDED` | (none) |
+| `Reindex` | The deadline expired. If the server detects it before publication starts, no target index is created and no alias is changed. A transport timeout after publication starts can leave the outcome unknown | `DEADLINE_EXCEEDED` | (none) |
 | `SetAlias` | `alias` or `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SetAlias` | Concrete target `index_name` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `DeleteAlias` | `alias` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |

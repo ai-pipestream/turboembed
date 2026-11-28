@@ -6,7 +6,8 @@ use turbo::TURBO_PROMPT_DOCUMENT;
 use turbo_analysis::export::{DocumentGraph, import};
 use turbo_analysis::{Document, Layer, Span, ViewId};
 use turbo_analysis_layers::LayoutBoxes;
-use turbo_vector_index::{IndexBuilder, Normalization, Space, TokenIndexBuilder};
+use turbo_chunker::terms::{Bm25PostingIndex, Bm25PostingIndexBuilder};
+use turbo_vector_index::{IndexBuilder, Normalization, Space, TokenIndex, TokenIndexBuilder};
 
 use crate::api::Result;
 use crate::deadline::Deadline;
@@ -234,26 +235,31 @@ pub(crate) fn commit_staged_documents(
     staged: Vec<StagedDocument>,
     batch_chunk_terms: &mut Vec<Vec<String>>,
 ) -> Result<(u32, u32)> {
+    // Keep the live index untouched until every builder accepts the batch.
+    // Existing chunks keep their ordinals without copying them.
+    let chunks = ix.chunks.iter().chain(staged.iter().flat_map(|sd| sd.chunks.iter()));
+    let compiled = compile_indexes(ix, chunks)?;
+
     let mut indexed_docs = 0u32;
     let mut indexed_chunks = 0u32;
     for sd in staged {
-        for terms in &sd.chunk_terms {
+        for terms in sd.chunk_terms {
             let mut unique = BTreeSet::new();
-            for t in terms {
+            for t in &terms {
                 ix.seen_terms.insert(t.clone());
                 unique.insert(t.clone());
             }
             for t in unique {
                 *ix.term_df.entry(t).or_insert(0) += 1;
             }
-            batch_chunk_terms.push(terms.clone());
+            batch_chunk_terms.push(terms);
         }
         indexed_docs += 1;
         indexed_chunks += sd.chunks.len() as u32;
         ix.chunks.extend(sd.chunks);
         ix.docs.push(sd.retained);
     }
-    rebuild_compiled_indexes(ix)?;
+    compiled.install(ix);
     Ok((indexed_docs, indexed_chunks))
 }
 
@@ -306,53 +312,73 @@ fn validate_chunk_layout(ci: usize, c: &ChunkInput) -> Result<Option<(u32, u32)>
     }
 }
 
+struct CompiledIndexes {
+    bm25: Bm25PostingIndex,
+    dense: CompiledDense,
+    token_index: Option<TokenIndex<u32>>,
+    token_candidates: Vec<u32>,
+}
+
+impl CompiledIndexes {
+    fn install(self, ix: &mut HybridIndex) {
+        ix.bm25 = self.bm25;
+        ix.dense = self.dense;
+        ix.token_index = self.token_index;
+        ix.token_candidates = self.token_candidates;
+    }
+}
+
 pub fn rebuild_compiled_indexes(ix: &mut HybridIndex) -> Result<()> {
-    let mut b = turbo_chunker::terms::Bm25PostingIndexBuilder::new();
-    for c in &ix.chunks {
+    compile_indexes(ix, ix.chunks.iter())?.install(ix);
+    Ok(())
+}
+
+fn compile_indexes<'a>(
+    ix: &HybridIndex,
+    chunks: impl Iterator<Item = &'a StoredChunk> + Clone,
+) -> Result<CompiledIndexes> {
+    let mut b = Bm25PostingIndexBuilder::new();
+    for c in chunks.clone() {
         let refs: Vec<&str> = c.terms.iter().map(|(t, _)| t.as_str()).collect();
         b.add_row_tokens(&refs).map_err(bad_arg)?;
     }
-    ix.bm25 = b.build();
+    let bm25 = b.build();
 
-    let has_dense = ix.chunks.iter().any(|c| c.dense_vector.is_some());
-    if has_dense {
+    let dense = if chunks.clone().any(|c| c.dense_vector.is_some()) {
         let mut vb = IndexBuilder::new(ix.space.clone(), ix.metric).map_err(|e| bad_arg(e.to_string()))?;
-        for (row_idx, c) in ix.chunks.iter().enumerate() {
+        for (row_idx, c) in chunks.clone().enumerate() {
             if let Some(vec) = &c.dense_vector {
                 vb.push(vec, row_idx as u32).map_err(|e| bad_arg(e.to_string()))?;
             }
         }
-        ix.dense = match ix.storage {
+        match ix.storage {
             VectorStorageKind::FlatF32 => CompiledDense::Flat(vb.build()),
             VectorStorageKind::TurboQuant => {
                 let q = ix.quant.expect("validated TurboQuant config");
                 let q_ix = vb.build_quantized(q).map_err(|e| bad_arg(e.to_string()))?;
                 CompiledDense::Quantized(Box::new(q_ix))
             }
-        };
+        }
     } else {
-        ix.dense = CompiledDense::Empty;
-    }
+        CompiledDense::Empty
+    };
 
-    let has_tokens = ix.chunks.iter().any(|c| !c.token_vectors.is_empty());
-    if has_tokens {
+    let mut token_candidates = Vec::new();
+    let token_index = if chunks.clone().any(|c| !c.token_vectors.is_empty()) {
         let mut tb = TokenIndexBuilder::new(ix.space.clone()).map_err(|e| bad_arg(e.to_string()))?;
-        let mut candidates = Vec::new();
-        for (row_idx, c) in ix.chunks.iter().enumerate() {
+        for (row_idx, c) in chunks.enumerate() {
             if c.token_vectors.is_empty() {
                 continue;
             }
             let flat: Vec<f32> = c.token_vectors.iter().flat_map(|t| t.values.iter().copied()).collect();
             tb.push(&flat, row_idx as u32).map_err(|e| bad_arg(e.to_string()))?;
-            candidates.push(row_idx as u32);
+            token_candidates.push(row_idx as u32);
         }
-        ix.token_index = Some(tb.build());
-        ix.token_candidates = candidates;
+        Some(tb.build())
     } else {
-        ix.token_index = None;
-        ix.token_candidates.clear();
-    }
-    Ok(())
+        None
+    };
+    Ok(CompiledIndexes { bm25, dense, token_index, token_candidates })
 }
 
 pub fn analyze_chunk_terms(chunk_text: &str, chunk_offset: u32) -> Vec<(String, Span)> {
