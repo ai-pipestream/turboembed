@@ -49,6 +49,20 @@ fn reply<T>(r: crate::api::Result<T>) -> std::result::Result<Response<T>, Status
     })
 }
 
+/// The answer of a write (`IndexDocuments`, `Reindex`): a failure after
+/// the deadline passed is `DEADLINE_EXCEEDED`, but a write that committed
+/// answers with its result while the call is still open, never with
+/// `DEADLINE_EXCEEDED` for a write that happened.
+pub(crate) fn write_reply<T>(
+    res: crate::api::Result<T>,
+    deadline: &Deadline,
+) -> std::result::Result<Response<T>, Status> {
+    match res {
+        Err(_) if deadline.is_expired() => Err(deadline_status()),
+        res => reply(res),
+    }
+}
+
 fn check_rpc_headers<T>(
     state: &State,
     req: &Request<T>,
@@ -167,10 +181,7 @@ impl TurboSearchService for SearchService {
         }
         let res =
             run_index_documents(self.registry.clone(), self.state.clone(), items, priority, deadline.clone()).await;
-        if deadline.is_expired() {
-            return Err(deadline_status());
-        }
-        reply(res)
+        write_reply(res, &deadline)
     }
 
     async fn search(&self, req: Request<SearchRequest>) -> std::result::Result<Response<SearchResponse>, Status> {
@@ -225,10 +236,7 @@ impl TurboSearchService for SearchService {
         let (priority, deadline) = check_rpc_headers(&self.state, &req, Priority::Bulk)?;
         let r = req.into_inner();
         let res = run_reindex(self.registry.clone(), self.state.clone(), r, priority, deadline.clone()).await;
-        if deadline.is_expired() {
-            return Err(deadline_status());
-        }
-        reply(res)
+        write_reply(res, &deadline)
     }
 
     async fn set_alias(

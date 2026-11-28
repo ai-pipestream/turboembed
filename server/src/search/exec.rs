@@ -117,6 +117,9 @@ pub(crate) async fn run_index_documents(
         if ix.sealed {
             return Err(bad_state(format!("search index `{}` is sealed and accepts no writes", ix.spec.index_name)));
         }
+        // Under the write lock, the last point before the documents are
+        // indexed: a call already answered DEADLINE_EXCEEDED writes nothing.
+        deadline.check_alive()?;
         let mut batch_chunk_terms = Vec::new();
         let (indexed_docs, indexed_chunks) = commit_staged_documents(&mut ix, staged, &mut batch_chunk_terms)?;
         let col_name =
@@ -199,7 +202,10 @@ pub(crate) async fn run_reindex(
         let mut dst = dst;
         let mut batch_terms = Vec::new();
         commit_staged_documents(&mut dst, staged, &mut batch_terms)?;
-        let summary = registry.publish(dst)?;
+        // The target is visible from the publish on, so the deadline is
+        // checked under the registry's index writer: a call already
+        // answered DEADLINE_EXCEEDED publishes nothing and swaps no alias.
+        let summary = registry.publish_if(dst, || deadline.check_alive())?;
         if !swap_alias.is_empty() {
             let mut aliases = registry.aliases.write().unwrap_or_else(|e| e.into_inner());
             aliases.insert(swap_alias.clone(), target_name);

@@ -10,7 +10,6 @@ use turbo_vector_index::{IndexBuilder, Normalization, Space, TokenIndexBuilder};
 
 use crate::api::Result;
 use crate::deadline::Deadline;
-use crate::priority::Priority;
 use crate::proto::search::{ChunkInput, IndexDocumentRequest, IndexSpec, LayoutBoxInput, VectorStorageKind};
 use crate::results::document::codecs;
 use crate::results::{MAX_GRAPH_BYTES, over};
@@ -218,9 +217,12 @@ pub(crate) fn stage_document(ix: &HybridIndex, state: &State, req: IndexDocument
     if !ix.spec.embed_bundle.is_empty() && !docs[0].prepared_chunks.is_empty() {
         let loaded = verify_embed_bundle_matches_space(state, &ix.spec.embed_bundle, &ix.space)?;
         if docs[0].prepared_chunks.iter().any(|c| c.dense_vector.is_empty()) {
-            let deadline = Deadline::none();
-            let held = tokio::runtime::Handle::current().block_on(loaded.acquire_async(Priority::Bulk, &deadline))?;
-            embed_prepared_documents(state, &loaded, held.slot(), &ix.space, &mut docs, &deadline)?;
+            // Corpus training calls this on a blocking thread while it holds
+            // the one training slot, with no deadline and no way to see the
+            // client leave while it waits: it takes a free session or fails
+            // BUSY at once, never parks for one (#2614).
+            let held = loaded.take()?;
+            embed_prepared_documents(state, &loaded, held.slot(), &ix.space, &mut docs, &Deadline::none())?;
         }
     }
     let [doc] = docs;
