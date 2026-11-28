@@ -1,6 +1,6 @@
-//! A write answered `DEADLINE_EXCEEDED` leaves nothing behind, one that
-//! committed answers with its result, and corpus training never parks on
-//! a held embed session (#2614).
+//! Search writes check deadlines before committing and keep the previous
+//! index on a compile error. Corpus training does not wait on a held
+//! embed session (#2614).
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -15,7 +15,7 @@ use crate::proto::result::analysis_service_client::AnalysisServiceClient;
 use crate::proto::search::turbo_search_service_client::TurboSearchServiceClient;
 use crate::proto::search::*;
 use crate::search::ingest::stage_document;
-use crate::search::registry::HybridIndex;
+use crate::search::registry::{CompiledDense, HybridIndex};
 use crate::search::service::write_reply;
 use crate::{Serve, Server};
 
@@ -108,6 +108,98 @@ fn doc(index: &str, id: &str) -> IndexDocumentRequest {
 fn doc_count(srv: &Server, index: &str) -> usize {
     let (_, ix) = srv.search_registry.resolve_index(index).unwrap();
     ix.read().unwrap().docs.len()
+}
+
+fn chunk_doc(index: &str, id: &str, text: &str, dense: Vec<f32>, token: Vec<f32>) -> IndexDocumentRequest {
+    IndexDocumentRequest {
+        index_name: index.into(),
+        doc_id: id.into(),
+        text: text.into(),
+        chunks: vec![ChunkInput {
+            span_end: text.len() as u32,
+            dense_vector: dense,
+            token_vectors: vec![TokenVectorInput { values: token, ..Default::default() }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn index_documents_compile_error_leaves_the_previous_index_intact() {
+    const INDEX: &str = "atomic-append";
+    let srv = server_with_index(INDEX).await;
+    let mut client = TurboSearchServiceClient::connect(format!("http://{}", srv.local_addr())).await.unwrap();
+    let mut seed = vec![0.0; 8];
+    seed[0] = 1.0;
+    let mut next = vec![0.0; 8];
+    next[1] = 1.0;
+    client
+        .index_documents(tokio_stream::iter([chunk_doc(INDEX, "seed", "quartz quartz", seed.clone(), seed.clone())]))
+        .await
+        .unwrap();
+    let (_, lock) = srv.search_registry.resolve_index(INDEX).unwrap();
+    let (bm25, seen_terms, term_df) = {
+        let ix = lock.read().unwrap();
+        (ix.bm25.clone(), ix.seen_terms.clone(), ix.term_df.clone())
+    };
+
+    // Right dimension and all values finite, but not a unit vector. A
+    // late-interaction validation error occurs after dense compilation;
+    // also verify a dense validation error leaves previously compiled state.
+    let mut not_unit = next.clone();
+    not_unit[1] = 2.0;
+    for (dense, token) in [(next.clone(), not_unit.clone()), (not_unit, next.clone())] {
+        let batch = [
+            chunk_doc(INDEX, "not-written", "topaz", next.clone(), next.clone()),
+            chunk_doc(INDEX, "invalid", "beryl", dense, token),
+        ];
+        let err = client.index_documents(tokio_stream::iter(batch)).await.unwrap_err();
+        assert_eq!(err.code(), tonic::Code::InvalidArgument, "{err}");
+        assert!(err.message().contains("unit"), "{err}");
+        let ix = lock.read().unwrap();
+        assert_eq!(ix.bm25, bm25, "the compiled lexical index must not change");
+        let CompiledDense::Flat(dense) = &ix.dense else { panic!("expected the original flat dense index") };
+        assert_eq!(dense.len(), 1);
+        assert_eq!(dense.meta(0), &0);
+        assert_eq!(dense.row(0), seed);
+        let tokens = ix.token_index.as_ref().unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens.meta(0), &0);
+        assert_eq!(tokens.token(0, 0), Some(seed.as_slice()));
+        assert_eq!(ix.token_candidates, [0]);
+        assert_eq!(ix.seen_terms, seen_terms);
+        assert_eq!(ix.term_df, term_df);
+        assert_eq!(ix.docs.iter().map(|d| d.doc_id.as_str()).collect::<Vec<_>>(), ["seed"]);
+        assert_eq!(ix.chunks.iter().map(|c| c.chunk_id.as_str()).collect::<Vec<_>>(), ["seed#0"]);
+    }
+
+    let added = client
+        .index_documents(tokio_stream::iter([chunk_doc(INDEX, "next", "topaz", next.clone(), next.clone())]))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!((added.indexed_documents, added.indexed_chunks), (1, 1));
+    {
+        let ix = lock.read().unwrap();
+        assert_eq!(ix.docs.iter().map(|d| d.doc_id.as_str()).collect::<Vec<_>>(), ["seed", "next"]);
+        assert_eq!(ix.chunks.iter().map(|c| c.chunk_id.as_str()).collect::<Vec<_>>(), ["seed#0", "next#0"]);
+        assert_eq!(ix.bm25.rows(), 2);
+        assert_eq!(ix.bm25.postings("quartz"), &[(0, 2)]);
+        assert_eq!(ix.bm25.postings("topaz"), &[(1, 1)]);
+        assert!(ix.bm25.postings("beryl").is_empty());
+        assert_eq!(ix.term_df.get("topaz"), Some(&1));
+        let CompiledDense::Flat(dense) = &ix.dense else { panic!("expected the flat dense index") };
+        assert_eq!(dense.len(), 2);
+        assert_eq!(dense.meta(1), &1);
+        assert_eq!(dense.row(1), next);
+        let tokens = ix.token_index.as_ref().unwrap();
+        assert_eq!(tokens.len(), 2);
+        assert_eq!(tokens.meta(1), &1);
+        assert_eq!(tokens.token(1, 0), Some(next.as_slice()));
+        assert_eq!(ix.token_candidates, [0, 1]);
+    }
+    srv.stop().await;
 }
 
 const INDEX_DOCUMENTS: &str = "/turbo.search.v1.TurboSearchService/IndexDocuments";
