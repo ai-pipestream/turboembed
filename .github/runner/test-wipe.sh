@@ -6,6 +6,8 @@
 # scratch directory laid out as a job could leave it. Exits 1 on the first
 # failed check.
 set -u
+# ls and sort order names by locale; pin it so the listing check is stable.
+export LC_ALL=C
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] || { echo "test-wipe.sh: run as root" >&2; exit 2; }
 
