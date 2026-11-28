@@ -84,6 +84,7 @@ struct Adapter<'h, H> {
 }
 
 impl<H> Adapter<'_, H> {
+    #[inline]
     fn keep(&mut self, result: Result<()>) -> turbo_maxent::Result<()> {
         result.map_err(|e| {
             self.failed = Some(e);
@@ -93,29 +94,37 @@ impl<H> Adapter<'_, H> {
 }
 
 impl<H: Handler> turbo_maxent::xml::Handler for Adapter<'_, H> {
+    #[inline]
     fn start_element(&mut self, name: &str, attributes: &[Attribute<'_>], offset: usize) -> turbo_maxent::Result<()> {
         let result = self.handler.start_element(name, attributes, offset);
         self.keep(result)
     }
+    #[inline]
     fn end_element(&mut self, name: &str, offset: usize) -> turbo_maxent::Result<()> {
         let result = self.handler.end_element(name, offset);
         self.keep(result)
     }
+    #[inline]
     fn characters(&mut self, text: &str) {
         self.handler.characters(text);
     }
+    #[inline]
     fn element_closed(&mut self, end: usize) {
         self.handler.element_closed(end);
     }
+    #[inline]
     fn text_run(&mut self, start: usize, end: usize) {
         self.handler.text_run(start, end);
     }
+    #[inline]
     fn cdata_section(&mut self, start: usize, end: usize) {
         self.handler.cdata_section(start, end);
     }
+    #[inline]
     fn comment(&mut self, start: usize, end: usize) {
         self.handler.comment(start, end);
     }
+    #[inline]
     fn processing_instruction(&mut self, target: &str, start: usize, end: usize) {
         self.handler.processing_instruction(target, start, end);
     }
