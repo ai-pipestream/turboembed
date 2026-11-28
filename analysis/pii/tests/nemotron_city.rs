@@ -6,7 +6,7 @@
 use turbo_analysis::{Layer, Span, ViewId};
 use turbo_analysis_layers::{CustomKinds, PiiDisposition, PiiEvidence, PiiKind, RejectReason};
 use turbo_pii::nemotron::{ModelCandidate, ModelProvenance, ModelResolution, resolve_model_with_rules};
-use turbo_pii::{Pack, PiiDetector, PiiSink, Scanner, nemotron_custom_kinds};
+use turbo_pii::{AllowList, Pack, PiiDetector, PiiSink, Scanner, nemotron_custom_kinds};
 
 const PROVENANCE: ModelProvenance<'static> = ModelProvenance {
     detector_id: "turbo-tagger:pii",
@@ -32,6 +32,18 @@ fn resolve(
     kind: &str,
     probability: f32,
 ) -> (Vec<(String, String)>, Vec<(String, String, PiiDisposition)>) {
+    resolve_with_allow(rules, text, name, kind, probability, None)
+}
+
+#[allow(clippy::type_complexity)]
+fn resolve_with_allow(
+    rules: &PiiDetector,
+    text: &str,
+    name: &str,
+    kind: &str,
+    probability: f32,
+    extra_allow: Option<&AllowList>,
+) -> (Vec<(String, String)>, Vec<(String, String, PiiDisposition)>) {
     let kinds: CustomKinds = nemotron_custom_kinds();
     let kind = kinds.resolve(kind).unwrap();
     let opts = ModelResolution {
@@ -39,7 +51,7 @@ fn resolve(
         model_kinds: &kinds,
         provenance: PROVENANCE,
         min_score: Some(0.5),
-        extra_allow: None,
+        extra_allow,
     };
     let model = [ModelCandidate { span: span_of(text, name), kind, probability }];
     let (pii, candidates) = resolve_model_with_rules(text, ViewId::SOURCE, &opts, &model).unwrap();
@@ -186,4 +198,64 @@ fn adjacent_person_spans_that_together_cover_a_city_leave_it() {
     assert_eq!(mentions, [("Salt Lake City", "city")]);
     let nested = candidates.candidates().filter(|c| matches!(c.disposition, PiiDisposition::NestedIn { .. })).count();
     assert_eq!(nested, 2, "both person candidates nest in the city");
+}
+
+#[test]
+fn an_opening_residence_clause_keeps_the_same_span_city() {
+    let rules = PiiDetector::pack(Pack::Places);
+    for (text, name, kind) in
+        [("Boston where he lived", "Boston", "last-name"), ("Paris is where she grew up", "Paris", "first-name")]
+    {
+        let (mentions, rows) = resolve(&rules, text, name, kind, 0.9);
+        assert_eq!(mentions, owned(&[(name, "city")]), "{text:?}");
+        assert_eq!(rows.len(), 2, "{text:?}: {rows:?}");
+        assert!(rows.contains(&(
+            name.to_owned(),
+            kind.to_owned(),
+            PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }
+        )));
+        assert!(
+            rows.iter().any(|(covered, kind, d)| covered == name
+                && kind == "city"
+                && matches!(d, PiiDisposition::Kept { .. }))
+        );
+    }
+}
+
+#[test]
+fn the_residence_exception_cannot_crowd_out_a_person_with_an_allowed_city() {
+    let rules = PiiDetector::pack(Pack::Places);
+    let text = "São Paulo is where she grew up";
+    let name = "São Paulo";
+    // The rule has canonical "Sao Paulo"; the model person retains the accents.
+    let rule_only = rules.layer(text, ViewId::SOURCE);
+    let city = rule_only.mentions().find(|m| m.kind == PiiKind::City).unwrap();
+    assert_eq!(city.span, span_of(text, name));
+    assert_eq!(city.normalized, "Sao Paulo");
+    let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+    assert_eq!(mentions, owned(&[(name, "city")]));
+    let allow = AllowList::from_terms(["Sao Paulo"]).unwrap();
+    let (mentions, rows) = resolve_with_allow(&rules, text, name, "first-name", 0.9, Some(&allow));
+    assert_eq!(mentions, owned(&[(name, "first-name")]));
+    assert!(
+        rows.iter().any(|(covered, kind, d)| covered == name
+            && kind == "first-name"
+            && matches!(d, PiiDisposition::Kept { .. }))
+    );
+}
+
+#[test]
+fn neither_a_wider_name_nor_a_nonlocative_where_clause_loses_to_the_city() {
+    let rules = PiiDetector::pack(Pack::Places);
+    for (text, name) in [
+        ("Paris is where she grew up", "Paris is"),
+        ("They asked Paris where she grew up", "Paris"),
+        ("Paris, where she grew up", "Paris"),
+        ("Paris where she grew tomatoes", "Paris"),
+        ("Paris where she lived-in", "Paris"),
+        ("Paris where she livedé", "Paris"),
+    ] {
+        let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+        assert_eq!(mentions, owned(&[(name, "first-name")]), "{text:?}");
+    }
 }

@@ -272,6 +272,46 @@ pub(crate) fn person_context(text: &str, start: usize, end: usize) -> bool {
         || (before_speech(text, end) || person_after(text, end)) && !after_lead_word(text, start, before)
 }
 
+/// Whether the text starts with a place antecedent and a residence clause:
+/// `[place] where they lived` or `[place] is where she grew up`.
+/// This only protects an already detected city. It does not recognize one
+/// or resolve an ambiguous object of `visit`, `left`, or `tour`.
+pub(crate) fn residence_clause(text: &str, start: usize, end: usize) -> bool {
+    // A preceding verb might attach the name as a person object, and
+    // an opening quote can instead mark a vocative or reported name.
+    if !text[..start].trim_end_matches([' ', '\t', '\n', '\r']).is_empty() {
+        return false;
+    }
+    fn next<'a>(rest: &mut &'a str) -> Option<&'a str> {
+        let stripped = rest.trim_start_matches([' ', '\t']);
+        if stripped.len() == rest.len() {
+            return None;
+        }
+        let n = stripped.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(stripped.len());
+        let (word, tail) = stripped.split_at(n);
+        if word.is_empty() || tail.starts_with(['\'', '\u{2019}', '-']) || tail.starts_with(name_char) {
+            return None;
+        }
+        *rest = tail;
+        Some(word)
+    }
+    let mut rest = &text[end..];
+    let one_of = |word: &str, options: &[&str]| options.iter().any(|s| s.eq_ignore_ascii_case(word));
+    let mut word = next(&mut rest);
+    if word.is_some_and(|w| one_of(w, &["is", "was", "are", "were"])) {
+        word = next(&mut rest);
+    }
+    if !word.is_some_and(|w| w.eq_ignore_ascii_case("where"))
+        || !next(&mut rest).is_some_and(|w| one_of(w, &["i", "you", "he", "she", "we", "they"]))
+    {
+        return false;
+    }
+    next(&mut rest).is_some_and(|w| {
+        one_of(w, &["live", "lives", "lived", "reside", "resides", "resided", "dwell", "dwells", "dwelt"])
+            || one_of(w, &["grow", "grows", "grew"]) && next(&mut rest).is_some_and(|w| w.eq_ignore_ascii_case("up"))
+    }) && !person_context(text, start, end)
+}
+
 /// The verbs of speech and address a person's name stands before and a
 /// city's seldom does (`Madison said`, `Paris told her`).
 const SPEECH_VERBS: [&str; 12] =
