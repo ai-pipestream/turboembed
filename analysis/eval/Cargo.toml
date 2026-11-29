@@ -22,6 +22,8 @@ turbo-calibration = { path = "../calibration" }
 turbo = { path = "../../core" }
 # SQuAD scoring's lowercasing, whitespace and character classes.
 turbo-unicode = { path = "../unicode" }
+# The seeded generator of the significance tests.
+turbo-random = { path = "../random" }
 # The MASC corpus reader for the tokenizer tiers' gold side (#1645).
 turbo-formats = { path = "../formats" }
 # The pipeline: the document and its layers, sentences, structure, the

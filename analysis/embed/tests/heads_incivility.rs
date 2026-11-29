@@ -231,17 +231,8 @@ fn incivility_annotator_combines_lexicon_embedding_head_and_reply_context_cpu_de
     );
     assert!(metrics.micro_f1 >= 0.95, "expected micro_f1 >= 0.95, got {}", metrics.micro_f1);
 
-    // When TURBO_TEST_DEVICE or TURBO_TEST_REQUIRE_CUDA=1 is set, verify CPU vs GPU parity.
-    let want = match std::env::var("TURBO_TEST_DEVICE") {
-        Ok(w) => Some(w),
-        Err(_) if std::env::var("TURBO_TEST_REQUIRE_CUDA").as_deref() == Ok("1") => Some("cuda".to_string()),
-        Err(_) => None,
-    };
-    if let Some(want) = want {
-        let device = match want.parse() {
-            Ok(i) => Device::Index(i),
-            Err(_) => Device::Backend(want.clone()),
-        };
+    // On the device TURBO_TEST_DEVICE names, the annotator agrees with the CPU.
+    if let Some((want, device)) = device::named_device() {
         let dev_opts = VectorOptions {
             encoder: EncoderOptions { device, max_seq: 64, ..EncoderOptions::default() },
             ..VectorOptions::default()
@@ -249,6 +240,8 @@ fn incivility_annotator_combines_lexicon_embedding_head_and_reply_context_cpu_de
         let dev_vec = Arc::new(
             VectorAnnotator::open(&bert(), &dev_opts).unwrap_or_else(|e| panic!("TURBO_TEST_DEVICE={want}: {e}")),
         );
+        let exec = &dev_vec.info().execution;
+        assert_ne!(exec.backend, "cpu", "the device half ran on the CPU: {exec:?}");
         let dev_scorer: Arc<dyn IncivilityVectorScorer> = Arc::new(HeadIncivilityScorer(Arc::clone(&head)));
         let dev_ann = IncivilityAnnotator::new().with_vector_scorer(dev_scorer).with_reply_context(true);
         let dev_pipe = Analyzer::builder()
@@ -280,5 +273,7 @@ fn incivility_annotator_combines_lexicon_embedding_head_and_reply_context_cpu_de
             let dev: Vec<_> = dev_inciv.evidence_of(ix).collect();
             assert_eq!(cev, dev, "sentence {i} evidence spans mismatch between CPU and device");
         }
+    } else {
+        println!("device half skipped: TURBO_TEST_DEVICE names no device");
     }
 }

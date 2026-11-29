@@ -64,7 +64,6 @@ mod linear;
 mod model;
 mod newton;
 mod problem;
-mod rng;
 #[cfg(test)]
 mod tests;
 

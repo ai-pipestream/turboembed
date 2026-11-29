@@ -194,10 +194,7 @@ impl LayerCodec for Incivility {
         ] {
             put_f64s(&mut w, scores)?;
         }
-        w.usize(self.evidence_label.len())?;
-        for l in &self.evidence_label {
-            w.u8(*l as u8);
-        }
+        put_variants(&mut w, &IncivilityLabel::ALL, &self.evidence_label, "incivility label")?;
         w.usize(self.evidence_tokens.len())?;
         for t in &self.evidence_tokens {
             w.u32(t.start.get() as u32);
@@ -250,14 +247,7 @@ impl LayerCodec for Incivility {
             get_f64s(&mut r)?,
             get_f64s(&mut r)?,
         ];
-        let mut evidence_label = Vec::new();
-        for _ in 0..r.usize()? {
-            evidence_label.push(
-                *IncivilityLabel::ALL
-                    .get(r.u8()? as usize)
-                    .ok_or_else(|| malformed("an incivility label outside the table"))?,
-            );
-        }
+        let evidence_label = get_variants(&mut r, &IncivilityLabel::ALL, "incivility label")?;
         let mut evidence_tokens = Vec::new();
         for _ in 0..r.usize()? {
             let range = get_checked_range(&mut r, cx, &tokens_ref)?;

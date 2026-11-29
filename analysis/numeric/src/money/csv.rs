@@ -3,29 +3,9 @@
 
 use turbo_unicode::java;
 
-/// The lines of `text`: split at `\n`, `\r` or `\r\n`, with no empty line
-/// after a final terminator, as `BufferedReader.readLine` returns them.
-pub(crate) fn lines(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        match rest.find(['\n', '\r']) {
-            None => {
-                let line = rest;
-                rest = "";
-                Some(line)
-            }
-            Some(end) => {
-                let line = &rest[..end];
-                let terminator = if rest[end..].starts_with("\r\n") { 2 } else { 1 };
-                rest = &rest[end + terminator..];
-                Some(line)
-            }
-        }
-    })
-}
+/// The lines of a text as `BufferedReader.readLine` returns them: no
+/// empty line after a final terminator.
+pub(crate) use turbo_unicode::java::lines;
 
 pub(crate) use turbo_unicode::java::is_blank;
 

@@ -101,6 +101,12 @@ impl Runtime {
         &self.1
     }
 
+    pub fn device_count(&self) -> Result<u32> {
+        let mut n = 0;
+        check(|e| unsafe { turbo_runtime_device_count(self.0, &mut n, e) })?;
+        Ok(n)
+    }
+
     pub fn device_info(&self, index: u32) -> Result<turbo_device_info> {
         let mut info: turbo_device_info = sized();
         check(|e| unsafe { turbo_runtime_device_info(self.0, index, &mut info, e) })?;
@@ -170,6 +176,11 @@ unsafe impl Send for Model {}
 unsafe impl Sync for Model {}
 
 impl Model {
+    pub(crate) fn handle(&self) -> &turbo_model {
+        // This Model owns the non-null handle for the lifetime of the borrow.
+        unsafe { &*self.0 }
+    }
+
     pub fn info(&self) -> Result<turbo_model_info> {
         let mut info: turbo_model_info = sized();
         check(|e| unsafe { turbo_model_get_info(self.0, &mut info, e) })?;
@@ -242,6 +253,17 @@ impl Session {
         let count = u32::try_from(texts.len())
             .map_err(|_| Failure::new(TURBO_E_INVALID_SHAPE, 0, "more texts than a uint32_t holds"))?;
         check(|e| unsafe { turbo_embed_write_text(self.as_ptr(), texts.as_ptr(), count, opts, e) })
+    }
+
+    /// What the last write_text made of each text (#2511).
+    pub fn row_tokens(&self, rows: usize) -> Result<Vec<turbo_row_tokens>> {
+        let mut out = vec![turbo_row_tokens::default(); rows];
+        let mut n = 0u32;
+        let cap =
+            u32::try_from(rows).map_err(|_| Failure::new(TURBO_E_INVALID_SHAPE, 0, "more rows than a uint32_t"))?;
+        check(|e| unsafe { turbo_session_row_tokens(self.as_ptr(), out.as_mut_ptr(), cap, &mut n, e) })?;
+        out.truncate(n as usize);
+        Ok(out)
     }
 
     pub fn write_tokens(&self, batch: &turbo_token_batch, opts: &turbo_embed_options) -> Result<()> {

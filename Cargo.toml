@@ -78,6 +78,7 @@ members = [
     "analysis/hunspell",
     "analysis/pins",
     "analysis/scratch",
+    "analysis/random",
     "analysis/zoo",
     "analysis/zstd",
 ]

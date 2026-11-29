@@ -257,6 +257,11 @@ stubs must be regenerated.
 
 ### Added
 
+- The Windows x86_64 and Linux x86_64 release archives include the npu
+  backend. The backend opens the Level Zero loader at run time, so a
+  machine without Intel's NPU driver package lists no npu device and
+  keeps working on cpu. The published cpu image does not carry npu
+  (docs/release.md) (#2452).
 - `turbo_embed_options.layer_alone` (field 10, in the struct's spare
   word, so its size is unchanged): with `layers` K above 1 on a range
   write, 1 pools each range from the first of those K layers alone,
@@ -416,6 +421,10 @@ stubs must be regenerated.
 
 ### Changed
 
+- Metal at FASTEST: past 1024 packed tokens `linear=auto` runs the 64 x 32
+  F16 tile without range checks, in MLX's loop form; on the M2 a run of
+  all-minilm-l6-v2 at 16 x 128 to 32 x 256 takes 0.85 to 0.88 of the time,
+  the same bits (#812, docs/metal.md).
 - `AnalyzeDocumentProgressive`: in a request with `turbo:gliner`,
   `turbo-geo:names` writes the `places` instance of `turbo:entities` and
   GLiNER the default, so both run in one request; without GLiNER the
@@ -463,6 +472,16 @@ stubs must be regenerated.
 
 ### Fixed
 
+- `InspectDocumentGraph` with `pii_output.values`: a release build
+  validates the projection before it plans a release, as a debug build
+  does, so a graph whose `turbo:pii-edits` name a rule with no policy
+  digest is `INVALID_ARGUMENT` before any audit call. A release build
+  wrote the audit event for it and released the values (#2541).
+- cuda, built with `cuda-cublas`: `turbo_session_create` could fail with
+  `TURBO_E_RUNTIME` (`cudaErrorStreamCaptureInvalidated`) when another
+  thread released a context at the same time, because `cublasDestroy`
+  synchronizes the device in the middle of the session's graph capture.
+  Captures and cuBLAS handle releases now take turns (#2548).
 - Server flags and variables, `--model` settings and `turbo-kserve health`:
   a value that is refused, or an unknown `health` argument, is described
   by its length in the error and never repeated (#2196).

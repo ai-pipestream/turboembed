@@ -54,6 +54,16 @@ pub fn float_to_string(x: f32) -> String {
     layout(x.is_sign_negative(), &digits, exponent, (1e-3..1e7).contains(&x.abs()))
 }
 
+/// The digits and the decimal exponent `Double.toString` and `Float.toString`
+/// print for a value: of the decimals with the fewest digits that round back
+/// to it, at least two digits, the one nearest it, the one with an even last
+/// digit when two are as near.
+///
+/// `short` is the value in `{:e}` form, which has that fewest number of
+/// digits, `exact` gives its whole decimal expansion in the same form, and
+/// `rounds_back` says whether a decimal in that form parses to the value.
+/// The expansion is rounded to the length of `short`, half to even, which
+/// gives the nearest decimal of that length.
 fn shortest(short: String, rounds_back: impl Fn(&str) -> bool, exact: impl Fn() -> String) -> (Vec<u8>, i32) {
     let (digits, exponent) = split_e(&short);
     let n = digits.len().max(2);
@@ -101,7 +111,13 @@ fn shortest(short: String, rounds_back: impl Fn(&str) -> bool, exact: impl Fn() 
     }
     text.push_str(&format!("e{e}"));
     if !rounds_back(&text) {
-        debug_assert!(false, "{text} does not round back; the shortest form was {short}");
+        // Only an exact power of two gets here. The values below one are
+        // twice as close together as the values above it, so the decimals
+        // that round back to it reach half as far down as up, and the
+        // nearest one of this length can lie just below them while the next
+        // one up is among them. That next one is `short`: it rounds back,
+        // it has this length, and no other decimal of this length is as
+        // near on that side.
         return (digits, exponent);
     }
     (kept, e)

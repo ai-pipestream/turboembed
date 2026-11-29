@@ -13,6 +13,7 @@
 //! and no ONNX Runtime.
 //! docs/npu.md says how to build and test it.
 
+mod accel;
 mod graph;
 mod ir;
 mod native;
@@ -193,22 +194,6 @@ fn arch(vendor_id: u32, device_id: u32) -> String {
     }
 }
 
-/// Level Zero only promises that driverVersion increases. Intel's driver
-/// packs major, minor and build into it; another vendor's is shown as is.
-fn driver_version(vendor_id: u32, v: u32) -> String {
-    match vendor_id {
-        0x8086 => format!("{}.{}.{}", v >> 24, (v >> 16) & 0xff, v & 0xffff),
-        _ => v.to_string(),
-    }
-}
-
-fn vendor(vendor_id: u32) -> String {
-    match vendor_id {
-        0x8086 => "Intel".to_owned(),
-        v => format!("0x{v:04x}"),
-    }
-}
-
 /// The NPU drivers and their devices, found once per process: the loader
 /// and zeInitDrivers are process-wide, and devices do not come and go.
 pub(crate) struct Driver {
@@ -253,10 +238,7 @@ unsafe impl Send for Device {}
 /// driver fixed underneath a running process is seen by the next one.
 fn driver() -> Result<Option<&'static Driver>, &'static str> {
     static DRIVER: OnceLock<Result<Option<Driver>, String>> = OnceLock::new();
-    match DRIVER.get_or_init(Driver::open) {
-        Ok(d) => Ok(d.as_ref()),
-        Err(e) => Err(e),
-    }
+    crate::ze::opened(&DRIVER, Driver::open)
 }
 
 impl Driver {
@@ -270,19 +252,15 @@ impl Driver {
             flags: ze::INIT_DRIVER_TYPE_FLAG_NPU,
         };
         let mut n = 0u32;
-        // No NPU driver is installed: nothing to list. UNINITIALIZED is
-        // a driver that is present and did not start (on Linux, no
-        // access to the accel node), which is not an empty machine.
+        // No NPU driver is installed: nothing to list. The loader also
+        // answers UNINITIALIZED when it has no driver of this type at
+        // all, which on Linux the device nodes tell apart from a driver
+        // that is present and did not start (no access to the accel
+        // node): no accel node, no NPU, and nothing to warn about.
         match unsafe { (api.init_drivers)(&mut n, std::ptr::null_mut(), &mut desc) } {
             0 if n > 0 => {}
             0 => return Ok(None),
-            ze::RESULT_ERROR_UNINITIALIZED => {
-                return Err(
-                    "npu: zeInitDrivers returned ZE_RESULT_ERROR_UNINITIALIZED. The loader is present and the driver \
-                     did not initialize, which on Linux is no access to the accel device node, not an absent NPU"
-                        .into(),
-                );
-            }
+            ze::RESULT_ERROR_UNINITIALIZED => return accel::uninitialized(accel::node_present()),
             rc => ze::check("zeInitDrivers", rc)?,
         }
         let mut drivers = vec![std::ptr::null_mut(); n as usize];
@@ -403,8 +381,8 @@ impl Driver {
                     memory_total: mem.iter().map(|m| m.total_size).sum(),
                     arch: arch(p.vendor_id, p.device_id),
                     name: ze::string(&p.name),
-                    vendor: vendor(p.vendor_id),
-                    driver_version: driver_version(p.vendor_id, props.driver_version),
+                    vendor: crate::ze::vendor(p.vendor_id),
+                    driver_version: crate::ze::driver_version(p.vendor_id, props.driver_version),
                 });
             }
         }
@@ -471,8 +449,6 @@ mod tests {
         assert_eq!(arch(0x8086, 0xb03e), "ptl-npu");
         assert_eq!(arch(0x8086, 0x1234), "intel-npu-1234");
         assert_eq!(arch(0x10de, 0x2704), "10de-2704");
-        assert_eq!(vendor(0x8086), "Intel");
-        assert_eq!(driver_version(0x8086, 0x0103_909c), "1.3.37020");
     }
 
     #[test]

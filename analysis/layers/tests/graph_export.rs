@@ -38,6 +38,8 @@ mod refusals;
 mod sentiment;
 #[path = "graph_export/support.rs"]
 mod support;
+#[path = "graph_export/tables.rs"]
+mod tables;
 #[path = "graph_export/targets.rs"]
 mod targets;
 

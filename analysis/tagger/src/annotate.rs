@@ -12,7 +12,7 @@ use turbo::bundle::Bundle;
 use turbo::head::TokenTagger;
 use turbo::manifest::{HeadKind, HeadSpec, Scheme};
 use turbo::status::{Error as CoreError, INVALID_ARGUMENT};
-use turbo_analysis::{Execution, Ix, IxRange, Layer as _, ModelRef, Span, Spans, TagSet, View};
+use turbo_analysis::{Error, Execution, Ix, IxRange, Layer as _, ModelRef, Span, Spans, TagSet, View};
 use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Entities, PosTags, Sentences, Subwords, Tag, Tokens};
 
@@ -31,6 +31,12 @@ pub use turbo::head::run::{Decoded, same_layer};
 
 pub(crate) fn refuse(m: String) -> CoreError {
     CoreError::new(INVALID_ARGUMENT, m)
+}
+
+/// The one layer an annotator made, or why it could not, as the error
+/// of the annotator `annotator`.
+pub(crate) fn one_layer<T>(annotator: &'static str, made: Result<T, String>) -> Result<(T,), Error> {
+    made.map(|layer| (layer,)).map_err(|detail| Error::Annotator { annotator, detail })
 }
 
 /// The head of `bundle` named `name`, or, with no name, the one head that
@@ -92,7 +98,7 @@ impl HeadRunner {
     pub fn open(dir: &Path, name: Option<&str>, layer: &str, o: &EncoderOptions) -> Result<HeadRunner, CoreError> {
         let bundle = Bundle::open(dir)?;
         let spec = find_head(&bundle, name, layer, HeadKind::TokenTagger)?;
-        let tagger = TokenTagger::load(&bundle, &spec.name)?;
+        let mut tagger = TokenTagger::load(&bundle, &spec.name)?;
         let mut words = open_words(dir, o, tagger.taps())?;
         words.first_tap_alone(first_tap_alone(spec, tagger.taps()));
         if words.hidden() != tagger.hidden() {
@@ -102,6 +108,8 @@ impl HeadRunner {
                 words.hidden()
             )));
         }
+        let (dev, prec) = words.lstm_target();
+        tagger.on_device_at(dev, prec)?;
         Ok(HeadRunner {
             execution: words.execution().clone(),
             width: words.width(),
@@ -343,22 +351,22 @@ fn decode_scaled(
 ) -> Result<Vec<(Decoded, Vec<f32>)>, CoreError> {
     let (mut scores, mut work) = (Vec::new(), turbo::head::tagger::Work::default());
     let labels = tagger.labels().len();
-    let stride = tagger.taps() * tagger.hidden();
     let inv_t = 1.0 / temperature;
-    let mut out = Vec::with_capacity(features.len());
+    let lens = tagger.scores_sequences_language(features, forms, None, &mut scores, &mut work)?;
+    let mut out = Vec::with_capacity(lens.len());
     let mut sums = vec![0.0f64; groups.count];
-    for (f, forms) in features.iter().zip(forms) {
-        let n = f.len() / stride;
-        let word_ids: Vec<u32> = (0..n as u32).collect();
-        tagger.scores_language(f, &word_ids, Some(forms), None, &mut scores, &mut work)?;
+    let mut at = 0usize;
+    for n in lens {
+        let seq_scores = &scores[at * labels..][..n * labels];
+        at += n;
         let mut tags = Vec::new();
-        tagger.decode(&scores, n, &mut tags)?;
+        tagger.decode(seq_scores, n, &mut tags)?;
         let mut shares = Vec::with_capacity(n * groups.count);
         let prob = tags
             .iter()
             .enumerate()
             .map(|(w, &t)| {
-                let row = &scores[w * labels..][..labels];
+                let row = &seq_scores[w * labels..][..labels];
                 let m = row.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b)) as f64 * inv_t;
                 sums.fill(0.0);
                 let mut z = 0.0;
@@ -376,4 +384,16 @@ fn decode_scaled(
         out.push((Decoded { tags, prob }, shares));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod one_layer_tests {
+    use super::*;
+
+    #[test]
+    fn one_layer_wraps_the_layer_or_names_the_annotator_in_the_error() {
+        assert_eq!(one_layer("tagger", Ok::<_, String>(7)), Ok((7,)));
+        let err = one_layer::<u8>("tagger", Err("no head".into())).unwrap_err();
+        assert_eq!(err, Error::Annotator { annotator: "tagger", detail: "no head".into() });
+    }
 }

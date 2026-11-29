@@ -15,5 +15,7 @@ turbo-unicode = { path = "../unicode" }
 
 [dev-dependencies]
 turbo-scratch = { path = "../scratch" }
+# The seeded generator of the generated money cases.
+turbo-random = { path = "../random" }
 turbo-goldens = { path = "../goldens" }
 turbo-grammar = { path = "../grammar" }

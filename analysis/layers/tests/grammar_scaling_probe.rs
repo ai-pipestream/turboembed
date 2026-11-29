@@ -1,6 +1,6 @@
-//! Linear scaling probe for `GrammarChecker` with dependency trees.
+//! Linear scaling probe for `GrammarChecker`, with and without dependency trees.
 //!
-//! Three measures, none of them wall-clock, so parallel `nextest` load cannot
+//! Four measures, none of them wall-clock, so parallel `nextest` load cannot
 //! cause false failures:
 //!
 //! - `dependency_lookup_scaling`: [`GrammarCheckWork`] counters on one long
@@ -9,8 +9,12 @@
 //!   (`src/quality/scaling_tests.rs` proves that with quadratic passes).
 //! - `many_sentence_scaling`: the same counters on many short sentences, which
 //!   covers the per-sentence index build.
-//! - `allocation_scaling`: bytes and calls seen by a counting allocator. This
-//!   does not depend on the checker reporting anything.
+//! - `no_dependency_subject_window_scaling`: the same counters on the long
+//!   sentence with no tree given, where every verb's subject is found by the
+//!   search that walks back over a bounded token window.
+//! - `allocation_scaling`: bytes and calls seen by a counting allocator, for
+//!   each of the three cases above. This does not depend on the checker
+//!   reporting anything.
 //!
 //! Use `dependency_lookup_wall_clock_timing` with `--ignored --nocapture` for manual timing.
 
@@ -113,9 +117,114 @@ fn build_many_sentence_fixture(count: usize) -> (Document, Sentences, Tokens, Po
     (document, Sentences { spans: sentence_spans }, tokens, pos, deps)
 }
 
+const ANTECEDENT_CLAUSE: &str =
+    "very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB very/RB which/WDT is/VBZ and/CC ";
+const SUBJUNCTIVE_CLAUSE: &str = "very/RB very/RB very/RB very/RB very/RB they/PRP were/VBD rich/JJ and/CC ";
+
+fn build_window_fixture(
+    prefix: &str,
+    clause: &str,
+    verb: usize,
+    clauses: usize,
+) -> (Document, Sentences, Tokens, PosTags, Dependencies) {
+    let text = format!("{prefix}{}", clause.repeat(clauses));
+    let document = Document::new(text.clone());
+    let mut sentence_spans = Spans::new(ViewId::SOURCE);
+    sentence_spans.push(Span::new(0, text.len() as u32));
+    let sentences = Sentences { spans: sentence_spans };
+    let mut spans = Spans::new(ViewId::SOURCE);
+    let mut tags = Vec::new();
+    let mut head = Vec::new();
+    let mut relation = Vec::new();
+    let mut names = Vec::new();
+    let mut cursor = 0usize;
+    let clause_tokens: Vec<_> = clause.split_whitespace().collect();
+    let clause_len = clause_tokens.len();
+    for (index, spec) in
+        prefix.split_whitespace().chain(clause_tokens.into_iter().cycle().take(clauses * clause_len)).enumerate()
+    {
+        let (surface, pos) = spec.split_once('/').unwrap();
+        if !names.contains(&pos) {
+            names.push(pos);
+        }
+        let start = cursor + text[cursor..].find(surface).unwrap();
+        cursor = start + surface.len();
+        spans.push(Span::new(start as u32, cursor as u32));
+        tags.push(pos);
+        let local = index.saturating_sub(1) % clause_len;
+        let clause = index.saturating_sub(1) / clause_len;
+        head.push((index > 0 && local != verb).then(|| Ix::new((1 + clause * clause_len + verb) as u32)));
+        relation.push(if index == 0 || local == verb { "root" } else { "nsubj" });
+    }
+    let tagset = TagSet::new("penn", &names);
+    let relations = TagSet::new("ud", &["root", "nsubj"]);
+    let tags = tags.into_iter().map(|t| tagset.tag(t).unwrap()).collect();
+    let relation = relation.into_iter().map(|r| relations.tag(r).unwrap()).collect();
+    let tokens = Tokens { spans, sentence: None };
+    let pos = PosTags { tagset, tags, prob: None };
+    let deps = Dependencies { head, relation, relations };
+    (document, sentences, tokens, pos, deps)
+}
+
+fn antecedent_fixture(clauses: usize) -> (Document, Sentences, Tokens, PosTags, Dependencies) {
+    build_window_fixture("dog/NN ", ANTECEDENT_CLAUSE, 12, clauses)
+}
+
+/// No trigger word anywhere: an unbounded trigger search would scan back to the
+/// sentence start from every `were`, so the linear gate itself goes red. With
+/// `If` at the start the unbounded search would stop on its first read.
+fn subjunctive_fixture(clauses: usize) -> (Document, Sentences, Tokens, PosTags, Dependencies) {
+    build_window_fixture("So/RB ", SUBJUNCTIVE_CLAUSE, 6, clauses)
+}
+
+fn exact_doubling(samples: &[(usize, GrammarCheckWork)]) {
+    for pair in samples.windows(3) {
+        let before = pair[1].1.token_reads - pair[0].1.token_reads;
+        let after = pair[2].1.token_reads - pair[1].1.token_reads;
+        assert_eq!(after, before * 2, "token reads did not double exactly: {samples:?}");
+    }
+}
+
+fn exact_allocation_doubling(fixture: Fixture) {
+    let checker = GrammarChecker::new();
+    let (document, sentences, tokens, pos, deps) = fixture(1);
+    let view = document.get::<View>().unwrap();
+    checker.check_view(view, &sentences, &tokens, &pos, None, Some(&deps)).unwrap();
+    let mut samples = Vec::new();
+    for count in CLAUSE_COUNTS {
+        let (document, sentences, tokens, pos, _deps) = fixture(count);
+        let view = document.get::<View>().unwrap();
+        let (calls, bytes) = (CALLS.get(), BYTES.get());
+        let result = checker.check_view(view, &sentences, &tokens, &pos, None, None).unwrap();
+        assert!(result.is_empty());
+        samples.push((CALLS.get() - calls, BYTES.get() - bytes));
+    }
+    for pair in samples.windows(3) {
+        let before = (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1);
+        let after = (pair[2].0 - pair[1].0, pair[2].1 - pair[1].1);
+        assert_eq!(after, (before.0 * 2, before.1 * 2), "allocation did not double exactly: {samples:?}");
+    }
+}
+
 type Fixture = fn(usize) -> (Document, Sentences, Tokens, PosTags, Dependencies);
 
-fn work_by_size(label: &str, fixture: Fixture) -> Vec<(usize, GrammarCheckWork)> {
+/// Whether the checker is handed the fixture's dependency tree.
+#[derive(Clone, Copy)]
+enum Tree {
+    Given,
+    Withheld,
+}
+
+impl Tree {
+    fn of(self, deps: &Dependencies) -> Option<&Dependencies> {
+        match self {
+            Tree::Given => Some(deps),
+            Tree::Withheld => None,
+        }
+    }
+}
+
+fn work_by_size(label: &str, fixture: Fixture, tree: Tree) -> Vec<(usize, GrammarCheckWork)> {
     let checker = GrammarChecker::new();
     CLAUSE_COUNTS
         .iter()
@@ -123,9 +232,12 @@ fn work_by_size(label: &str, fixture: Fixture) -> Vec<(usize, GrammarCheckWork)>
             let (document, sentences, tokens, pos, deps) = fixture(count);
             let view = document.get::<View>().unwrap();
             let (diagnostics, work) =
-                checker.check_view_with_work(view, &sentences, &tokens, &pos, None, Some(&deps)).unwrap();
+                checker.check_view_with_work(view, &sentences, &tokens, &pos, None, tree.of(&deps)).unwrap();
             assert!(diagnostics.is_empty(), "expected clean fixture, got {} diagnostics", diagnostics.len());
-            assert!(work.dep_lookups >= count * 3, "every head is read at least once: {work:?}");
+            match tree {
+                Tree::Given => assert!(work.dep_lookups >= count * 3, "every head is read at least once: {work:?}"),
+                Tree::Withheld => assert_eq!(work.dep_lookups, 0, "no tree was given, so none can be read: {work:?}"),
+            }
             assert!(work.token_reads >= count * 3, "every token is read at least once: {work:?}");
             println!("{label} tokens={} token_reads={} dep_lookups={}", count * 3, work.token_reads, work.dep_lookups);
             (count * 3, work)
@@ -135,28 +247,41 @@ fn work_by_size(label: &str, fixture: Fixture) -> Vec<(usize, GrammarCheckWork)>
 
 #[test]
 fn dependency_lookup_scaling() {
-    let samples = work_by_size("one-sentence", build_multi_clause_fixture);
+    let samples = work_by_size("one-sentence", build_multi_clause_fixture, Tree::Given);
     GrammarCheckWork::check_linear_scaling(&samples).unwrap();
 }
 
 #[test]
 fn many_sentence_scaling() {
-    let samples = work_by_size("many-sentences", build_many_sentence_fixture);
+    let samples = work_by_size("many-sentences", build_many_sentence_fixture, Tree::Given);
+    GrammarCheckWork::check_linear_scaling(&samples).unwrap();
+}
+
+/// With no tree, each verb's subject comes from the search that walks back
+/// from the verb over a bounded token window. The long sentence has no
+/// punctuation to end that walk early, so every verb walks its whole window:
+/// a search with no bound would walk to the sentence start and grow
+/// quadratically here.
+#[test]
+fn no_dependency_subject_window_scaling() {
+    let samples = work_by_size("one-sentence-no-tree", build_multi_clause_fixture, Tree::Withheld);
     GrammarCheckWork::check_linear_scaling(&samples).unwrap();
 }
 
 #[test]
 fn allocation_scaling() {
     let checker = GrammarChecker::new();
-    for (label, fixture) in
-        [("one-sentence", build_multi_clause_fixture as Fixture), ("many-sentences", build_many_sentence_fixture)]
-    {
+    for (label, fixture, tree) in [
+        ("one-sentence", build_multi_clause_fixture as Fixture, Tree::Given),
+        ("many-sentences", build_many_sentence_fixture, Tree::Given),
+        ("one-sentence-no-tree", build_multi_clause_fixture, Tree::Withheld),
+    ] {
         let mut samples = Vec::new();
         for count in CLAUSE_COUNTS {
             let (document, sentences, tokens, pos, deps) = fixture(count);
             let view = document.get::<View>().unwrap();
             let (calls, bytes) = (CALLS.get(), BYTES.get());
-            let result = checker.check_view(view, &sentences, &tokens, &pos, None, Some(&deps)).unwrap();
+            let result = checker.check_view(view, &sentences, &tokens, &pos, None, tree.of(&deps)).unwrap();
             let (calls, bytes) = (CALLS.get() - calls, BYTES.get() - bytes);
             assert!(result.is_empty());
             println!("{label} tokens={} alloc_calls={calls} alloc_bytes={bytes}", count * 3);
@@ -173,6 +298,25 @@ fn allocation_scaling() {
             }
         }
     }
+}
+
+#[test]
+fn antecedent_window_scaling() {
+    let samples = work_by_size("antecedent-no-tree", antecedent_fixture, Tree::Withheld);
+    GrammarCheckWork::check_linear_scaling(&samples).unwrap();
+    exact_doubling(&samples);
+    exact_allocation_doubling(antecedent_fixture);
+    assert_eq!(samples[0].1.token_reads, 58_242, "the no-tree antecedent search did not run");
+}
+
+#[test]
+fn subjunctive_window_scaling() {
+    let samples = work_by_size("subjunctive-no-tree", subjunctive_fixture, Tree::Withheld);
+    GrammarCheckWork::check_linear_scaling(&samples).unwrap();
+    exact_doubling(&samples);
+    exact_allocation_doubling(subjunctive_fixture);
+    let with_tree = work_by_size("subjunctive-with-tree", subjunctive_fixture, Tree::Given);
+    assert!(samples[0].1.token_reads > with_tree[0].1.token_reads, "the no-tree trigger search did not run");
 }
 
 #[test]

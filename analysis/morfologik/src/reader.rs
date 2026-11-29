@@ -6,7 +6,7 @@ use std::path::Path;
 
 use turbo_analysis::{Annotator, Error, ModelRef, Refs, View};
 use turbo_analysis_layers::{Lemmas, PosTags, Strs, Tokens};
-use turbo_unicode::java::to_lowercase;
+use turbo_unicode::java::{lines as java_lines, to_lowercase};
 
 use crate::charset::DictionaryCharset;
 use crate::encoding::{BaseFormEncoding, decode_base_form};
@@ -321,22 +321,4 @@ impl PoliMorfDictionaryReader {
             "turbo:PoliMorfDictionaryReader",
         ))
     }
-}
-
-fn java_lines(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        let line = &rest[..end];
-        rest = &rest[end..];
-        if rest.starts_with("\r\n") {
-            rest = &rest[2..];
-        } else if !rest.is_empty() {
-            rest = &rest[1..];
-        }
-        Some(line)
-    })
 }

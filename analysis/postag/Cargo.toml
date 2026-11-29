@@ -19,6 +19,9 @@ turbo-maxent = { path = "../maxent" }
 # dictionary and the tag format conversion.
 turbo-sequence = { path = "../sequence" }
 turbo-unicode = { path = "../unicode" }
+# The seeded generator of the weight initialization, dropout masks and
+# shuffles.
+turbo-random = { path = "../random" }
 
 [features]
 # The BiLSTM tagger's recurrences on NVIDIA GPUs (BilstmPosTagger::on_device).
@@ -28,5 +31,7 @@ levelzero = ["turbo/levelzero"]
 
 [dev-dependencies]
 turbo-goldens = { path = "../goldens" }
+# What TURBO_TEST_REQUIRE_<BACKEND> asks of a device test.
+turbo-pins = { path = "../pins" }
 # Writes a small model whose outcome holds half of a surrogate pair.
 turbo-train = { path = "../train" }

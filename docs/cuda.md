@@ -527,6 +527,10 @@ in #2454.
   more; the bins past `max_batch` × `max_seq` do not exist for the
   session) whose kernel choices differ, all bins sharing one graph when
   they choose alike, as they do unless their choices were forced apart.
+  The process captures one graph at a time, and a context's cuBLAS
+  handle is released only between captures: `cublasDestroy`
+  synchronizes the device, which would invalidate a capture running on
+  another thread, on any context.
   With more than one graph, `embed_write` counts the packed tokens on
   the host and the run launches its bin's graph; with one, it counts
   nothing.
@@ -946,9 +950,8 @@ input projections in one product, then runs one kernel per step over the
 sequences still running and every direction at once, and copies the
 states out. A non-finite gate or state is refused at the end of the run,
 as INVALID_ARGUMENT, as the CPU form refuses it. `core/tests/device_lstm.rs`
-holds it to the CPU form at 1e-5; with `TURBO_TEST_REQUIRE_CUDA=1` (or
-`TURBO_TEST_DEVICE=cuda`) it runs on the GPU and fails when the LSTM
-cannot be made there.
+holds it to the CPU form at 1e-5; with `TURBO_TEST_DEVICE=cuda` it runs
+on the GPU and fails when the LSTM cannot be made there.
 
 At FASTEST (`Lstm::new_at` with `Precision::Fastest`) the input and
 recurrent weights are rounded to F16 on the device once, when the LSTM is
@@ -963,10 +966,14 @@ CPU is refused with UNSUPPORTED.
 ## Testing on a GPU machine
 
 With `TURBO_CUDA_ROOT` set as above, from the workspace root.
-`TURBO_TEST_REQUIRE_CUDA=1` makes every test in `core/tests/cuda_*.rs` that
-needs a device fail when the backend lists none, where without it the
-test passes with a line saying it was skipped; set it on a GPU machine,
-so a run that found no GPU cannot pass.
+Every test in `core/tests/cuda_*.rs` that needs a device fails when the
+backend lists none: a build with the cuda backend that finds no GPU has
+run nothing on one. `TURBO_TEST_REQUIRE_CUDA=0` lets such a test pass
+with a line saying it was skipped, for a host that has no GPU.
+Some tests run only under `TURBO_TEST_DEVICE=cuda` and say they were
+skipped without it, so a green run with neither variable set is not a
+full device run. `TURBO_TEST_REQUIRE_CUDA=1` fails those tests when
+`TURBO_TEST_DEVICE` is not set; set both on a GPU machine.
 
 ```
 export TURBO_TEST_REQUIRE_CUDA=1
