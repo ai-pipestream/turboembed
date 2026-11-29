@@ -74,13 +74,12 @@ Zipf's law on the host. The quality texts also use that teacher. An
 accelerator teacher must report device execution for every encoder
 batch; a refused or host encoder run fails training without a CPU
 retry. Training opens exact-precision sessions on the loaded model,
-separate from its serving session pool. A teacher served on a device
-that reports `PRECISION_EXACT` unsupported (an NPU, whose compiled
-graph computes in the dtype its IR fixed) is instead distilled from its
-bundle on the CPU; that choice is made when the request is admitted,
-never as a retry after a device refusal. The bundle is then sealed: its
-reference is written, and every reference case and quality text is
-checked on the library's CPU device.
+separate from its serving session pool. If the teacher's explicitly
+requested accelerator reports `PRECISION_EXACT` unsupported, training
+refuses the teacher before admission with `TURBO_E_UNSUPPORTED_OPTION`.
+With `device=select`, a teacher on such an accelerator is distilled
+from its bundle on the CPU. Sealing the bundle writes its reference and
+checks every reference case and quality text on the library's CPU device.
 
 The stream is progress, then one `trained` message last. Each progress
 message has a `stage`:

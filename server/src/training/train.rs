@@ -21,6 +21,7 @@ use turbo_bundle::distill::{self, Progress};
 use super::{STAGING, blocking, check_name, describe::describe, invalid, plain, runtime, serving, teacher};
 use crate::api::{
     Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_BUSY, TURBO_E_CAPACITY, TURBO_E_INTERNAL, TURBO_E_INVALID_STATE,
+    TURBO_E_UNSUPPORTED_OPTION, field,
 };
 use crate::config::{Device, ModelConfig};
 use crate::proto::training::train_static_model_update::Update;
@@ -209,7 +210,19 @@ pub(super) fn plan(job: &Job, r: TrainStaticModelRequest, at: Option<u32>) -> Re
     let rt = job.state.runtime().map_err(plain)?;
     let info = rt.device_info(device).map_err(plain)?;
     let exact = rt.capability(device, turbo::TURBO_TASK_EMBED, turbo::TURBO_PRECISION_EXACT).map_err(plain)?;
-    let teacher_run = teacher_run(device, info.kind, exact.status);
+    let teacher_run = teacher_run(served.config.device, device, info.kind, exact.status).ok_or_else(|| {
+        failed(
+            TURBO_E_UNSUPPORTED_OPTION,
+            2,
+            format!(
+                "teacher {} on {}:{} cannot distil at PRECISION_EXACT: {}",
+                r.teacher,
+                field(&info.backend),
+                info.ordinal,
+                field(&exact.reason)
+            ),
+        )
+    })?;
     let pca_dims = if r.pca_dims == 0 { DEFAULT_PCA_DIMS.min(t.hidden) } else { r.pca_dims };
     if pca_dims > t.hidden || pca_dims >= t.vocab_size {
         return Err(invalid(
@@ -302,11 +315,7 @@ pub(super) fn staging(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{STAGING}{name}-{}", SEQ.fetch_add(1, Ordering::Relaxed)))
 }
 
-/// Where the teacher's entries are embedded. Distillation runs at
-/// PRECISION_EXACT (F32 throughout). A teacher served on a device that
-/// cannot compute EXACT (an NPU runs a compiled graph in the dtype its IR
-/// fixed) is distilled from its bundle on the CPU, decided here before
-/// admission and never as a retry after a device refusal.
+/// Where the teacher's entries are embedded. Distillation requires EXACT.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TeacherRun {
     /// The loaded teacher, on the device it is served on; an accelerator's
@@ -316,13 +325,15 @@ pub(super) enum TeacherRun {
     Cpu,
 }
 
-pub(super) fn teacher_run(device: u32, kind: u32, exact: u32) -> TeacherRun {
+/// Only automatic placement permits a fresh CPU run when the selected
+/// accelerator cannot compute EXACT. An explicit placement must be refused.
+fn teacher_run(placement: Device, device: u32, kind: u32, exact: u32) -> Option<TeacherRun> {
     if kind == turbo::TURBO_DEVICE_CPU {
-        TeacherRun::Loaded { require_accelerator: None }
+        Some(TeacherRun::Loaded { require_accelerator: None })
     } else if exact == turbo::backend::TURBO_CAP_UNSUPPORTED {
-        TeacherRun::Cpu
+        (placement == Device::Select).then_some(TeacherRun::Cpu)
     } else {
-        TeacherRun::Loaded { require_accelerator: Some(device) }
+        Some(TeacherRun::Loaded { require_accelerator: Some(device) })
     }
 }
 
@@ -415,29 +426,33 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{TeacherRun, teacher_run};
+    use super::{Device, TeacherRun, teacher_run};
     use turbo::backend::{TURBO_CAP_EXPERIMENTAL, TURBO_CAP_SUPPORTED, TURBO_CAP_UNSUPPORTED};
     use turbo::{TURBO_DEVICE_CPU, TURBO_DEVICE_GPU, TURBO_DEVICE_NPU};
 
     #[test]
-    fn a_teacher_on_a_device_without_exact_distils_on_the_cpu() {
-        // The NPU backend reports EXACT unsupported; reusing its loaded
-        // model would refuse every F32 session and fail the training.
-        assert_eq!(teacher_run(3, TURBO_DEVICE_NPU, TURBO_CAP_UNSUPPORTED), TeacherRun::Cpu);
+    fn only_automatic_placement_can_distil_on_cpu_when_the_accelerator_lacks_exact() {
+        for placement in [Device::parse("npu").unwrap(), Device::Index(3), Device::Position(3)] {
+            assert_eq!(teacher_run(placement, 3, TURBO_DEVICE_NPU, TURBO_CAP_UNSUPPORTED), None);
+        }
+        assert_eq!(teacher_run(Device::Select, 3, TURBO_DEVICE_NPU, TURBO_CAP_UNSUPPORTED), Some(TeacherRun::Cpu));
     }
 
     #[test]
     fn an_exact_capable_accelerator_teacher_is_reused_and_guarded() {
         for cap in [TURBO_CAP_EXPERIMENTAL, TURBO_CAP_SUPPORTED] {
-            assert_eq!(teacher_run(1, TURBO_DEVICE_GPU, cap), TeacherRun::Loaded { require_accelerator: Some(1) });
+            assert_eq!(
+                teacher_run(Device::Index(1), 1, TURBO_DEVICE_GPU, cap),
+                Some(TeacherRun::Loaded { require_accelerator: Some(1) })
+            );
         }
     }
 
     #[test]
     fn a_cpu_teacher_is_reused_without_a_device_guard() {
         assert_eq!(
-            teacher_run(0, TURBO_DEVICE_CPU, TURBO_CAP_SUPPORTED),
-            TeacherRun::Loaded { require_accelerator: None }
+            teacher_run(Device::parse("cpu").unwrap(), 0, TURBO_DEVICE_CPU, TURBO_CAP_SUPPORTED),
+            Some(TeacherRun::Loaded { require_accelerator: None })
         );
     }
 }

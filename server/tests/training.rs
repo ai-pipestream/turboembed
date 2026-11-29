@@ -320,8 +320,12 @@ async fn a_failed_distillation_is_a_runtime_error_with_no_files() {
 async fn distillation_reuses_the_loaded_teacher_weights() {
     let d = scratch("reuse-teacher");
     let teacher = copy_teacher(&d);
-    let config =
-        ModelConfig { bundle: teacher.to_str().unwrap().into(), name: Some(TEACHER.into()), ..bundle(TEACHER) };
+    let config = ModelConfig {
+        bundle: teacher.to_str().unwrap().into(),
+        name: Some(TEACHER.into()),
+        device: Device::parse("cpu").unwrap(),
+        ..bundle(TEACHER)
+    };
     let serve = Serve { admin: true, training: Some(d.join("training")), ..Serve::default() };
     let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![config], MAX, serve).await.unwrap();
     s.load().await.unwrap();
@@ -397,5 +401,71 @@ async fn accelerator_teacher_distils_with_cpu_parity() {
     for (cpu, device) in pairs[0].into_iter().zip(pairs[1]) {
         assert!((cpu - device).abs() <= 0.01, "static similarity: CPU {cpu}, {want} {device}");
     }
+    s.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a loadable teacher on an accelerator without EXACT: TURBO_TEST_DEVICE and TURBO_TEST_BUNDLE"]
+async fn an_explicit_teacher_without_exact_is_refused_before_admission() {
+    let target = std::env::var("TURBO_TEST_DEVICE").expect("name the accelerator backend and ordinal");
+    let named = turbo_kserve::device::Named::parse(&target).expect("name an accelerator");
+    assert_ne!(named.backend, "cpu");
+    let rt = turbo_kserve::api::Runtime::create().unwrap();
+    let index = (0..rt.device_count().unwrap())
+        .find(|&i| {
+            let info = rt.device_info(i).unwrap();
+            info.kind != turbo::TURBO_DEVICE_CPU
+                && turbo_kserve::api::field(&info.backend) == named.backend
+                && info.ordinal == named.ordinal
+        })
+        .expect("required accelerator is absent");
+    assert_eq!(
+        rt.capability(index, turbo::TURBO_TASK_EMBED, turbo::TURBO_PRECISION_EXACT).unwrap().status,
+        turbo::backend::TURBO_CAP_UNSUPPORTED,
+        "this test requires an accelerator without EXACT embedding"
+    );
+
+    let d = scratch("explicit-no-exact");
+    let training = d.join("training");
+    let serve = Serve {
+        admin: true,
+        training: Some(training.clone()),
+        vocabulary: Some(d.join("vocabulary")),
+        ..Serve::default()
+    };
+    let teacher = ModelConfig {
+        name: Some(TEACHER.into()),
+        device: Device::Named(named),
+        bundle: std::env::var("TURBO_TEST_BUNDLE").expect("a teacher this accelerator can serve"),
+        ..bundle(TEACHER)
+    };
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![teacher], MAX, serve).await.unwrap();
+    s.load().await.unwrap();
+    let mut k = common::kserve(&s).await;
+    let metadata = k
+        .model_metadata(turbo_kserve::proto::ModelMetadataRequest { name: TEACHER.into(), version: String::new() })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(metadata.properties["device_info.backend"], named.backend);
+    let mut c = Client::connect(format!("http://{}", s.local_addr())).await.unwrap();
+    let model = request("no-exact");
+    let direct = c.train_static_model(model.clone()).await.expect_err("training must refuse before admission");
+    let corpus = CorpusTraining {
+        vocabulary: Some(CorpusVocabulary { min_term_frequency: 2, ..Default::default() }),
+        model: Some(model),
+        index: Some(CorpusIndex { index_name: "no-exact-index".into(), ..Default::default() }),
+    };
+    let start = StreamingTrainingStart { job: Some(streaming_training_start::Job::Corpus(corpus)) };
+    let frames = [StreamingTrainingRequest { part: Some(streaming_training_request::Part::Start(start)) }];
+    let streamed = c.streaming_training(tokio_stream::iter(frames)).await.expect_err("corpus must refuse at start");
+    for e in [direct, streamed] {
+        assert_eq!(refusal(&e), (Code::Unimplemented, turbo_kserve::api::TURBO_E_UNSUPPORTED_OPTION));
+        assert_eq!(e.metadata().get("turbo-field").unwrap(), "2");
+        assert!(e.message().contains("PRECISION_EXACT") && e.message().contains(named.backend), "{e}");
+    }
+    assert!(c.list_static_models(ListStaticModelsRequest {}).await.unwrap().into_inner().models.is_empty());
+    assert_eq!(fs::read_dir(training).unwrap().count(), 0);
+    assert_eq!(k.model_infer(common::texts_req("no-exact", &[b"hello"])).await.unwrap_err().code(), Code::NotFound);
     s.stop().await;
 }
