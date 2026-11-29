@@ -5,66 +5,12 @@ use turbo_analysis::export::{export, import};
 use turbo_analysis::{Document, Ix, Key, Layer, Provenance, Span, Spans, TagSet, View, ViewBuilder, ViewId};
 use turbo_analysis_layers::export::codecs;
 use turbo_analysis_layers::{
-    Dependencies, GrammarCategory, GrammarChecker, GrammarDiagnostic, GrammarDiagnostics, Lemmas,
-    MAX_DIAGNOSTIC_REPLACEMENTS, MorphFeatures, PosTags, Sentences, Strs, Tokens,
+    Dependencies, GrammarCategory, GrammarChecker, GrammarDiagnostic, GrammarDiagnostics, MAX_DIAGNOSTIC_REPLACEMENTS,
+    MorphFeatures, PosTags, Sentences, Strs, Tokens,
 };
 
-fn build_doc(text: &str, tagged_tokens: &str) -> Document {
-    let mut doc = Document::new(text);
-    let mut sentences = Sentences { spans: Spans::new(ViewId::SOURCE) };
-    sentences.spans.push(Span::new(0, text.len() as u32));
-
-    let parsed: Vec<(&str, &str, Option<&str>)> = tagged_tokens
-        .split_whitespace()
-        .map(|tok| {
-            let parts: Vec<&str> = tok.split('/').collect();
-            assert!(parts.len() >= 2, "invalid tagged token: {tok}");
-            (parts[0], parts[1], parts.get(2).copied())
-        })
-        .collect();
-
-    let mut unique_pos: Vec<&str> = parsed.iter().map(|&(_, pos, _)| pos).collect();
-    unique_pos.sort_unstable();
-    unique_pos.dedup();
-    let tagset = TagSet::new("penn", &unique_pos);
-
-    let mut tok_spans = Spans::new(ViewId::SOURCE);
-    let mut tok_sentence = Vec::new();
-    let mut tags = Vec::new();
-    let mut lemmas = Strs::default();
-    let mut has_lemmas = false;
-
-    let mut cursor = 0usize;
-    for &(surf, pos, lemma) in &parsed {
-        let rel =
-            text[cursor..].find(surf).unwrap_or_else(|| panic!("token {surf:?} not found after {cursor} in {text:?}"));
-        let start = cursor + rel;
-        let end = start + surf.len();
-        cursor = end;
-        tok_spans.push(Span::new(start as u32, end as u32));
-        tok_sentence.push(Ix::new(0));
-        tags.push(tagset.tag(pos).unwrap());
-        if let Some(l) = lemma {
-            has_lemmas = true;
-            lemmas.push(l);
-        } else {
-            lemmas.push(&surf.to_ascii_lowercase());
-        }
-    }
-
-    doc.add(&Key::<Sentences>::DEFAULT, sentences, Provenance::by("test:sent")).unwrap();
-    doc.add(
-        &Key::<Tokens>::DEFAULT,
-        Tokens { spans: tok_spans, sentence: Some(tok_sentence) },
-        Provenance::by("test:tok"),
-    )
-    .unwrap();
-    doc.add(&Key::<PosTags>::DEFAULT, PosTags { tagset, tags, prob: None }, Provenance::by("test:pos")).unwrap();
-    if has_lemmas {
-        doc.add(&Key::<Lemmas>::DEFAULT, Lemmas { lemma: lemmas }, Provenance::by("test:lemma")).unwrap();
-    }
-    doc
-}
+mod common;
+use common::{adverbs, build_doc};
 
 #[test]
 fn common_correct_sentences_are_not_rewritten() {
@@ -448,4 +394,22 @@ fn invalid_pos_tags_are_rejected_without_panic() {
     let tokens = doc.get::<Tokens>().unwrap();
     let pos = PosTags { tagset: TagSet::new("penn", &["NN"]), tags: vec![turbo_analysis::Tag(10); 3], prob: None };
     assert!(GrammarChecker::new().check_view(view, sentences, tokens, &pos, None, None).is_err());
+}
+
+#[test]
+fn antecedent_search_stops_at_twelve_tokens() {
+    for (distance, expected) in [(11, 1), (12, 0)] {
+        let tagged = format!("dog/NN {}that/WDT are/VBP", adverbs(distance));
+        let d = GrammarChecker::new().check_document(&build_doc(&tagged, &tagged)).unwrap();
+        assert_eq!(d.iter().filter(|x| x.rule_id == "SVA-001").count(), expected, "{tagged}: {d:?}");
+    }
+}
+
+#[test]
+fn subjunctive_trigger_search_stops_at_six_tokens() {
+    for (distance, expected) in [(4, 0), (5, 1)] {
+        let tagged = format!("If/IN {}I/PRP were/VBD rich/JJ", adverbs(distance));
+        let d = GrammarChecker::new().check_document(&build_doc(&tagged, &tagged)).unwrap();
+        assert_eq!(d.iter().filter(|x| x.rule_id == "SVA-001").count(), expected, "{tagged}: {d:?}");
+    }
 }
