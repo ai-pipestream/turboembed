@@ -88,4 +88,10 @@ fn a_variant_outside_its_table_is_refused_by_name() {
     put_variant(&mut w, &long, 255, "code").unwrap();
     assert_eq!(refusal(put_variant(&mut w, &long, 256, "code")), "a code table longer than a u8 can index");
     assert_eq!(w.finish(), [255]);
+
+    // A name that begins with a vowel takes `an`, in all three.
+    assert_eq!(refusal(get_variant(&mut Reader::new(&[9]), &SHADES, "ink shade")), "an ink shade discriminant of 9");
+    let mut w = Writer::new();
+    assert_eq!(refusal(put_variant(&mut w, &short, Shade::Blue, "ink shade")), "an ink shade outside its table");
+    assert_eq!(refusal(put_variant(&mut w, &long, 256, "old code")), "an old code table longer than a u8 can index");
 }
