@@ -93,8 +93,9 @@ Set WORK_IMAGE to the canonical path of the provisioned image on the
 Docker host, from the administrator's per-runner settings. Its filename
 must be NAME.img. Keep its parent directories and the image under
 administrator control. Both paths must be absolute and use only letters,
-digits, slash, dot, underscore and hyphen. Existing WORK_DIR installations
-need WORK_IMAGE before the supervisor will take another job.
+digits, slash, dot, underscore and hyphen. Set both values for a capped
+runner or omit both for an uncapped runner. With only one value set, the
+supervisor exits before cleanup or registration and names the missing setting.
 
 supervise.sh mounts WORK_DIR as the runner's `_work` directory, points
 TMPDIR into it, and empties it before and after every job. A job that
