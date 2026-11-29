@@ -100,7 +100,7 @@ fn bad(msg: impl Into<String>) -> Failure {
 /// the complete graph the client was handed is then forwarded to it, after
 /// the reply has ended: a full queue drops and counts it.
 pub(crate) async fn start_progressive(
-    state: &State,
+    state: &Arc<State>,
     req: Request<AnalyzePipelineRequest>,
     sink: Option<Arc<SinkForwarder>>,
     pii_policy: PiiOutputPolicy,
@@ -117,8 +117,18 @@ pub(crate) async fn start_progressive(
     let disclosure = Disclosure::decide(req.pii_output.as_ref(), pii_policy).map_err(plain)?;
 
     let typed = req.typed_result.as_ref().map(typed::target).transpose().map_err(plain)?;
-    let doc = build_initial_document(&req, offsets)?;
-    let analyzer = build_pipeline(state, &req, &doc, cache::CallScope::new(priority, Arc::clone(&cancel)))?;
+    let planning_state = Arc::clone(state);
+    let scope = cache::CallScope::new(priority, Arc::clone(&cancel));
+    let planning_deadline = deadline.clone();
+    // A cold cache opens files under its registration's mutex. Await planning
+    // before opening the stream so constructor errors remain RPC refusals.
+    let (req, doc, analyzer) = tokio::task::spawn_blocking(move || {
+        planning_deadline.check()?;
+        let doc = build_initial_document(&req, offsets)?;
+        build_pipeline(&planning_state, &req, &doc, scope).map(|analyzer| (req, doc, analyzer))
+    })
+    .await
+    .map_err(|_| Status::internal("the progressive planning task did not finish"))??;
     let mut op = Operation::start(&req.operation_key);
     op.requested_steps = analyzer.step_ids().into_iter().map(str::to_owned).collect();
 
