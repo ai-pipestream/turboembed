@@ -17,7 +17,7 @@ mod head_bundle;
 use std::fs;
 use std::path::Path;
 
-use common::{Analysis, cpu};
+use common::{Analysis, cpu, cpu_name};
 use serde_json::{Value, json};
 use tokio_stream::StreamExt as _;
 use tonic::Code;
@@ -288,7 +288,7 @@ async fn warm_progressive_reuses_loaded_cache_after_bundle_deletion_and_unloads_
         .load_bundle(LoadBundleRequest {
             name: "prog".into(),
             bundle: dir_v1.to_str().unwrap().to_owned(),
-            device: cpu(),
+            device_name: cpu_name(),
             sessions: 1,
             max_batch: 8,
             max_seq: 64,
@@ -304,7 +304,7 @@ async fn warm_progressive_reuses_loaded_cache_after_bundle_deletion_and_unloads_
         .load_bundle(LoadBundleRequest {
             name: "prog".into(),
             bundle: dir_v2.to_str().unwrap().to_owned(),
-            device: cpu(),
+            device_name: cpu_name(),
             sessions: 1,
             max_batch: 8,
             max_seq: 64,
