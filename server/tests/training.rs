@@ -436,7 +436,10 @@ async fn an_explicit_teacher_without_exact_is_refused_before_admission() {
     let teacher = ModelConfig {
         name: Some(TEACHER.into()),
         device: Device::Named(named),
-        bundle: std::env::var("TURBO_TEST_BUNDLE").expect("a teacher this accelerator can serve"),
+        bundle: turbo_pins::require(std::env::var("TURBO_TEST_BUNDLE").expect("a teacher this accelerator can serve"))
+            .to_str()
+            .unwrap()
+            .into(),
         ..bundle(TEACHER)
     };
     let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![teacher], MAX, serve).await.unwrap();
