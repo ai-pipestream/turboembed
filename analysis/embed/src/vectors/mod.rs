@@ -105,6 +105,7 @@ pub struct VectorAnnotator {
     tail: Vec<i32>,
     max_batch: u32,
     max_ranges: u32,
+    window_width: u32,
     stride: u32,
     /// The settings every vector depends on besides the model and where
     /// it runs: the row length and the prompt, as `config_hash` takes
@@ -241,6 +242,7 @@ impl VectorAnnotator {
             tail,
             max_batch: info.max_batch,
             max_ranges: info.max_ranges,
+            window_width: width,
             stride,
             settings: [info.max_seq, prompt],
         })
@@ -364,7 +366,7 @@ impl VectorAnnotator {
 
     /// The most pieces one window holds.
     pub fn width(&self) -> u32 {
-        self.lock().plan.width()
+        self.window_width
     }
 
     /// What every row holds besides its text: the template's

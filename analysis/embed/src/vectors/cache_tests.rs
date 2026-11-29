@@ -70,3 +70,25 @@ fn projection_changes_token_vectors_but_not_raw_span_pooling() {
     assert_eq!(tokens.dim, 7);
     assert_eq!(actual.data, pooled.data);
 }
+
+#[test]
+fn planner_can_read_window_width_while_execution_holds_state() {
+    let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle");
+    let options = VectorOptions {
+        encoder: EncoderOptions { device: Device::Cpu, max_seq: 16, ..Default::default() },
+        prompt: PromptRole::Query,
+        ..Default::default()
+    };
+    let vectors = VectorAnnotator::open(&bundle, &options).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+
+    std::thread::scope(|scope| {
+        let execution = vectors.lock();
+        let expected = execution.plan.width();
+        assert_eq!(expected, options.encoder.max_seq - vectors.overhead());
+        scope.spawn(|| tx.send(vectors.width()).unwrap());
+        let width = rx.recv_timeout(std::time::Duration::from_secs(10));
+        drop(execution);
+        assert_eq!(width.expect("planner waited for vector execution"), expected);
+    });
+}
