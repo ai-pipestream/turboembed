@@ -273,7 +273,17 @@ impl Api {
         who: &str,
         open_error: impl FnOnce(libloading::Error) -> Option<String>,
     ) -> Result<Option<Api>, String> {
-        let lib = match unsafe { libloading::Library::new(LOADER) } {
+        Api::load_from(std::ffi::OsStr::new(LOADER), who, open_error)
+    }
+
+    /// `load` with the library named by `loader`, so a test can open one
+    /// that is certain to be absent.
+    pub(crate) fn load_from(
+        loader: &std::ffi::OsStr,
+        who: &str,
+        open_error: impl FnOnce(libloading::Error) -> Option<String>,
+    ) -> Result<Option<Api>, String> {
+        let lib = match unsafe { libloading::Library::new(loader) } {
             Ok(lib) => lib,
             Err(error) => return open_error(error).map_or(Ok(None), Err),
         };

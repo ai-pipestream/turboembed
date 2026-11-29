@@ -21,19 +21,38 @@ pub(super) fn node_present() -> bool {
     true
 }
 
-/// An unopened loader gives no driver-type information. Warn only for a
-/// visible character device whose bound kernel driver identifies an Intel NPU.
-#[cfg(target_os = "linux")]
-pub(super) fn loader_error(error: libloading::Error) -> Option<String> {
-    use std::path::Path;
-    loader_error_in(Path::new("/dev/accel"), Path::new("/sys/dev/char"), error)
+/// Opens the Level Zero loader for the npu backend. A loader that cannot
+/// open is reported only when loader_error says an Intel NPU is visible.
+pub(super) fn open_api() -> Result<Option<crate::ze::Api>, String> {
+    #[cfg(target_os = "linux")]
+    return open_api_in(
+        std::ffi::OsStr::new(crate::ze::LOADER),
+        std::path::Path::new("/dev/accel"),
+        std::path::Path::new("/sys/dev/char"),
+    );
+    #[cfg(not(target_os = "linux"))]
+    crate::ze::Api::load("npu", loader_error)
 }
 
+/// open_api with the loader name and device evidence passed in.
+#[cfg(target_os = "linux")]
+fn open_api_in(
+    loader: &std::ffi::OsStr,
+    accel_dir: &std::path::Path,
+    sys_char: &std::path::Path,
+) -> Result<Option<crate::ze::Api>, String> {
+    crate::ze::Api::load_from(loader, "npu", |error| loader_error_in(accel_dir, sys_char, error))
+}
+
+/// An unopened loader gives no driver-type information, and off Linux
+/// there is no device evidence to read, so nothing is reported.
 #[cfg(not(target_os = "linux"))]
 pub(super) fn loader_error(_: libloading::Error) -> Option<String> {
     None
 }
 
+/// Warn only for a visible character device whose bound kernel driver
+/// identifies an Intel NPU.
 #[cfg(target_os = "linux")]
 fn loader_error_in(
     accel_dir: &std::path::Path,
@@ -141,6 +160,114 @@ mod tests {
 
         std::fs::remove_file(nodes.join("accel0")).unwrap();
         assert_eq!(warning(), None); // sysfs alone does not make the node visible.
+    }
+
+    /// A library name no system carries, so opening it always fails with
+    /// the dynamic linker's own message.
+    #[cfg(target_os = "linux")]
+    const ABSENT: &str = "libturbo_absent_ze_loader.so.1";
+
+    /// Writes `sys/<id>/device/uevent` with `record`.
+    #[cfg(target_os = "linux")]
+    fn uevent(sys: &std::path::Path, id: &str, record: &str) {
+        let dir = sys.join(id).join("device");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("uevent"), record).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn dl_error() -> libloading::Error {
+        libloading::Error::DlOpen { source: c"missing dependency".into() }
+    }
+
+    // Real /dev/accel holds by-path beside its nodes, and a host can carry a
+    // foreign accelerator beside the Intel NPU. The scan must reach the Intel
+    // node wherever readdir puts it, so the Intel node takes every name and is
+    // created both first and last.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn loader_warning_finds_the_intel_node_among_by_path_and_foreign_nodes() {
+        let names = ["accel0", "accel1", "accel2"];
+        for intel in 0..names.len() {
+            for intel_first in [true, false] {
+                let d = Dir::new(&format!("multi-{intel}-{intel_first}"));
+                let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
+                std::fs::create_dir_all(nodes.join("by-path")).unwrap();
+                // /dev/null is 1:3 and /dev/zero is 1:5.
+                uevent(&sys, "1:3", "DRIVER=intel_vpu\n");
+                uevent(&sys, "1:5", "DRIVER=amdxdna\n");
+                let link = |i: usize| {
+                    let target = if i == intel { "/dev/null" } else { "/dev/zero" };
+                    std::os::unix::fs::symlink(target, nodes.join(names[i])).unwrap();
+                };
+                let mut order: Vec<usize> = (0..names.len()).filter(|&i| i != intel).collect();
+                if intel_first {
+                    order.insert(0, intel)
+                } else {
+                    order.push(intel)
+                }
+                order.into_iter().for_each(link);
+                let case = format!("intel={} first={intel_first}", names[intel]);
+                assert!(loader_error_in(&nodes, &sys, dl_error()).is_some(), "{case}");
+                std::fs::remove_file(nodes.join(names[intel])).unwrap();
+                assert_eq!(loader_error_in(&nodes, &sys, dl_error()), None, "foreign only, {case}");
+            }
+        }
+    }
+
+    // A regular file has no device ID: its rdev is 0, which reads as 0:0.
+    // Matching sysfs for 0:0 must not make it an Intel NPU.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_regular_file_is_not_an_intel_node_even_with_matching_sysfs() {
+        let d = Dir::new("regular");
+        let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
+        std::fs::create_dir_all(&nodes).unwrap();
+        std::fs::write(nodes.join("accel0"), b"").unwrap();
+        std::os::unix::fs::symlink(nodes.join("accel0"), nodes.join("accel1")).unwrap();
+        uevent(&sys, "0:0", "DRIVER=intel_vpu\n");
+        assert_eq!(loader_error_in(&nodes, &sys, dl_error()), None);
+    }
+
+    // The loader-open arm of Api::load_from: the callback's Some is the Err,
+    // its None lists no devices, and it receives the real open error.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unopenable_loader_is_the_callbacks_answer() {
+        let absent = std::ffi::OsStr::new(ABSENT);
+        let quiet = crate::ze::Api::load_from(absent, "npu", |_| None);
+        assert!(matches!(quiet, Ok(None)), "quiet callback must list no devices");
+        let mut seen = String::new();
+        let loud = crate::ze::Api::load_from(absent, "npu", |error| {
+            seen = std::error::Error::source(&error).map(ToString::to_string).unwrap_or_default();
+            Some("reported".into())
+        });
+        assert!(matches!(&loud, Err(e) if e == "reported"), "callback's message must be the Err");
+        assert!(seen.contains(ABSENT), "{seen}");
+    }
+
+    // The npu backend's open path: an absent loader is an Err naming the
+    // loader and the OS cause only beside a visible intel_vpu node.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_npu_open_path_reports_an_absent_loader_only_for_an_intel_node() {
+        let d = Dir::new("open-api");
+        let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
+        let open = || open_api_in(std::ffi::OsStr::new(ABSENT), &nodes, &sys);
+        assert!(matches!(open(), Ok(None)), "missing accel dir");
+        std::fs::create_dir_all(nodes.join("by-path")).unwrap();
+        assert!(matches!(open(), Ok(None)), "accel dir without nodes");
+        std::os::unix::fs::symlink("/dev/null", nodes.join("accel0")).unwrap();
+        uevent(&sys, "1:3", "DRIVER=amdxdna\n");
+        assert!(matches!(open(), Ok(None)), "foreign node");
+        uevent(&sys, "1:3", "DRIVER=intel_vpu\n");
+        match open() {
+            Err(message) => {
+                assert!(message.contains(crate::ze::LOADER), "{message}");
+                assert!(message.contains(ABSENT), "OS cause: {message}");
+            }
+            Ok(_) => panic!("an absent loader beside an Intel NPU must be reported"),
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
