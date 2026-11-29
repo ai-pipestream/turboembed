@@ -26,6 +26,7 @@ on:
       - "server/proto/**"
       - "clients/**"
       - "examples/docling/**"
+      - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
       - "scripts/maven-ci.sh"
 
@@ -93,16 +94,8 @@ jobs:
           printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$RUNNER_TEMP/h.c"
           cc  -std=c11   -Wall -Wextra -Werror -pedantic -fsyntax-only -Iinclude "$RUNNER_TEMP/h.c"
           c++ -std=c++17 -Wall -Wextra -Werror -pedantic -fsyntax-only -x c++ -Iinclude "$RUNNER_TEMP/h.c"
-      - name: a C program links the library and it lists the cuda and npu backends; the server starts
+      - name: the server starts
         run: |
-          printf '#include <stdio.h>\n#include <turbo/turbo.h>\nint main(void) { puts(turbo_version()); return 0; }\n' > "$RUNNER_TEMP/v.c"
-          cc -std=c11 -Wall -Wextra -Werror -Iinclude "$RUNNER_TEMP/v.c" -Ltarget/release -lturbo \
-            -Wl,-rpath,"$PWD/target/release" -o "$RUNNER_TEMP/v"
-          v="$("$RUNNER_TEMP/v")"
-          echo "$v"
-          case "$v" in *" cuda npu cpu") ;; *) echo "turbo_version() does not list cuda, npu and cpu"; exit 1 ;; esac
-          # The hosted runner has no Level Zero loader, so this is the no-loader path:
-          # the library loads and the server starts.
           set +e; target/release/turbo-kserve --listen 127.0.0.1:0 2> "$RUNNER_TEMP/usage"; rc=$?; set -e
           head -1 "$RUNNER_TEMP/usage"
           [ "$rc" = 2 ]
@@ -133,6 +126,18 @@ jobs:
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: enumerate devices from the archive in driverless Ubuntu
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          tar xzf "$ARCHIVE.tar.gz" -C "$RUNNER_TEMP"
+          pkg="$RUNNER_TEMP/$ARCHIVE"
+          cc -std=c11 -Wall -Wextra -Werror -I"$pkg/include" scripts/release-devices.c \
+            -L"$pkg/lib" -lturbo '-Wl,-rpath,$ORIGIN/../lib' -o "$pkg/bin/release-devices"
+          # runc receives only the archive: no host CUDA or Level Zero drivers or device nodes.
+          docker run --rm --runtime=runc --network=none --mount "type=bind,src=$pkg,dst=/archive,readonly" \
+            ubuntu:24.04@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b \
+            /archive/bin/release-devices "cuda npu cpu"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -289,14 +294,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.98
       - name: build
         run: cargo build --locked --release -p turbo -p turbo-kserve --features npu
-      - name: the library loads and lists the npu and cpu backends; the server starts
+      - name: the server starts
         run: |
-          v="$(python -c "import ctypes, os; l = ctypes.CDLL(os.path.abspath('target/release/turbo.dll')); l.turbo_version.restype = ctypes.c_char_p; print(l.turbo_version().decode())")"
-          echo "$v"
-          case "$v" in *" npu cpu") ;; *) echo "turbo_version() does not list npu and cpu"; exit 1 ;; esac
-          # The hosted runner has no Intel NPU driver, so this is the no-loader path:
-          # the DLL loads and the server starts. No model and no --admin is a usage
-          # error, exit 2: the binary loads and parses.
           set +e; target/release/turbo-kserve.exe --listen 127.0.0.1:0 2> "$RUNNER_TEMP/usage"; rc=$?; set -e
           head -1 "$RUNNER_TEMP/usage"
           [ "$rc" = 2 ]
@@ -323,6 +322,21 @@ jobs:
           sha256sum "$name.zip" > "$name.zip.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: enumerate devices from the archive on the driverless Windows runner
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          Expand-Archive "$env:ARCHIVE.zip" -DestinationPath $env:RUNNER_TEMP
+          $pkg = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
+          if (!(Test-Path -LiteralPath "$pkg/bin/turbo.dll" -PathType Leaf)) { throw "archive is missing bin/turbo.dll" }
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" scripts/release-devices.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/release-devices.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$pkg/bin/release-devices.exe" "npu cpu"
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
