@@ -33,9 +33,10 @@
 //!   frequency, its minimum and maximum weighted value in training, and
 //!   the feature string.
 //!
-//! Numbers are written as `Double.toString` and `Integer.toString` write
-//! them and read with Java's grammar, so each reads back to the bits that
-//! were written. A name is the last field and is escaped as golden files
+//! Numbers are written as `Double.toString` and `Integer.toString` write them.
+//! Integers and non-NaN doubles round-trip exactly, including signed zero.
+//! Every NaN is written as `NaN`, so its sign and payload are lost.
+//! A name is the last field and is escaped as golden files
 //! escape `str` fields: `\t`, `\n`, `\r`, `\\`, and `\uXXXX` for any other
 //! character below U+0020.
 
