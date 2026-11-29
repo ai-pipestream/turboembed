@@ -90,7 +90,11 @@ impl<'a> JavaData<'a> {
     pub fn read_chunked_utf(&mut self) -> Result<Cow<'a, [u8]>> {
         let start = self.pos;
         let first = self.read_utf()?;
-        let Some(rest) = first.strip_prefix(CHUNKED_SIGNATURE) else {
+        // Java compares after decoding, so match on the canonical form to
+        // catch overlong encodings of the signature. Only detection and
+        // counting use it; returned bytes stay the original chunk bytes.
+        let canonical = canonical_modified_utf8(first);
+        let Some(rest) = canonical.strip_prefix(CHUNKED_SIGNATURE) else {
             return Ok(Cow::Borrowed(first));
         };
         let count = parse_chunk_count(rest).ok_or(Error::Data {
@@ -112,6 +116,8 @@ impl<'a> JavaData<'a> {
 /// accepted; `Integer.parseInt` would also accept other Unicode decimal
 /// digits, which no OpenNLP writer produces.
 fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
+    let canonical = canonical_modified_utf8(rest);
+    let rest = &canonical[..];
     let mut digits: Vec<u8> = Vec::with_capacity(rest.len());
     let mut i = 0;
     while i < rest.len() {
@@ -325,6 +331,32 @@ mod tests {
         assert_eq!(parse_chunk_count(b"1CHUNKED-MODEL-PARAMS:2"), Some(12));
         let d = utf(b"CHUNKED-MODEL-PARAMS:x");
         assert!(matches!(JavaData::new(&d).read_chunked_utf(), Err(Error::Data { offset: 2, .. })));
+    }
+
+    #[test]
+    fn chunked_signature_is_matched_after_decoding() {
+        // The signature with 'C' written overlong as C1 83 decodes to the
+        // signature, so it reads as chunked as it does in Java.
+        let mut sig = vec![0xC1, 0x83];
+        sig.extend_from_slice(b"HUNKED-MODEL-PARAMS:2");
+        let mut d = utf(&sig);
+        d.extend(utf(b"ab"));
+        d.extend(utf(b"cd"));
+        assert_eq!(&*JavaData::new(&d).read_chunked_utf().unwrap(), b"abcd");
+        // An overlong copy of the signature in the count region is removed
+        // before counting, leaving "12".
+        let mut rest = b"1".to_vec();
+        rest.extend_from_slice(&[0xC1, 0x83]);
+        rest.extend_from_slice(b"HUNKED-MODEL-PARAMS:2");
+        assert_eq!(parse_chunk_count(&rest), Some(12));
+        // Chunk bytes are joined as written, overlong forms included.
+        let mut d = utf(&sig);
+        d.extend(utf(&[0xC1, 0x81]));
+        d.extend(utf(b"z"));
+        assert_eq!(&*JavaData::new(&d).read_chunked_utf().unwrap(), &[0xC1, 0x81, b'z']);
+        // An ordinary overlong string is returned as written.
+        let d = utf(&[0xC1, 0x81]);
+        assert_eq!(&*JavaData::new(&d).read_chunked_utf().unwrap(), &[0xC1, 0x81]);
     }
 
     #[test]
