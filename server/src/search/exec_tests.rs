@@ -57,15 +57,13 @@ async fn call_status<M: Message>(server: &Server, path: &str, msg: M, timeout_hd
     status.expect("server returned grpc-status")
 }
 
-/// Holds a lock on another thread until [`HELD`] has passed, once it
-/// reports the lock taken.
-fn hold_for<F: FnOnce() + Send + 'static>(hold: F) -> std::thread::JoinHandle<()> {
+/// Runs `hold` on another thread and returns once it reports, through the
+/// sender it is given, that it holds its lock; it keeps the lock until
+/// [`HELD`] has passed.
+fn hold_for<F: FnOnce(mpsc::Sender<()>) + Send + 'static>(hold: F) -> std::thread::JoinHandle<()> {
     let (taken, wait) = mpsc::channel();
-    let t = std::thread::spawn(move || {
-        let _ = taken.send(());
-        hold();
-    });
-    wait.recv().unwrap();
+    let t = std::thread::spawn(move || hold(taken));
+    wait.recv().expect("the holder takes its lock");
     t
 }
 
@@ -227,8 +225,9 @@ async fn index_documents_past_its_deadline_before_commit_writes_nothing() {
     let srv = server_with_index("commit-late").await;
     // The commit waits for the index's write lock until the deadline passed.
     let (_, ix) = srv.search_registry.resolve_index("commit-late").unwrap();
-    let holder = hold_for(move || {
+    let holder = hold_for(move |taken| {
         let _ix = ix.read().unwrap();
+        taken.send(()).unwrap();
         std::thread::sleep(HELD);
     });
     let status = call_status(&srv, INDEX_DOCUMENTS, doc("commit-late", "d1"), TIMEOUT).await;
@@ -248,8 +247,9 @@ async fn reindex_past_its_deadline_before_publish_creates_nothing() {
     // The publish waits for the registry's index writer until the deadline
     // passed.
     let reg = srv.search_registry.clone();
-    let holder = hold_for(move || {
+    let holder = hold_for(move |taken| {
         let _indexes = reg.indexes.read().unwrap();
+        taken.send(()).unwrap();
         std::thread::sleep(HELD);
     });
     let req = ReindexRequest {
