@@ -156,22 +156,17 @@ pub fn get_f64s(r: &mut Reader<'_>) -> Result<Vec<f64>, ExportError> {
     Ok(values)
 }
 
-/// `a` or `an`, as `what` begins: the refusals below name what the
-/// caller calls its variant, and read as a sentence either way.
-fn article(what: &str) -> &'static str {
-    if what.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }
-}
-
 /// A variant as one byte, its position in `table`: the wire order of
 /// the variants is the order of the table. A value the table does not
 /// hold is refused, naming `what`, and so is one at a position above
 /// 255, which a byte cannot hold: the first 256 variants of a longer
 /// table are still written.
 pub fn put_variant<E: Copy + PartialEq>(w: &mut Writer, table: &[E], value: E, what: &str) -> Result<(), ExportError> {
-    let a = article(what);
-    let at =
-        table.iter().position(|v| *v == value).ok_or_else(|| malformed(format!("{a} {what} outside its table")))?;
-    w.u8(u8::try_from(at).map_err(|_| malformed(format!("{a} {what} table longer than a u8 can index")))?);
+    let at = table
+        .iter()
+        .position(|v| *v == value)
+        .ok_or_else(|| malformed(format!("{what}: a variant outside its table")))?;
+    w.u8(u8::try_from(at).map_err(|_| malformed(format!("{what}: a table longer than a u8 can index")))?);
     Ok(())
 }
 
@@ -179,7 +174,7 @@ pub fn put_variant<E: Copy + PartialEq>(w: &mut Writer, table: &[E], value: E, w
 /// refused, naming `what`, and never read as some other variant.
 pub fn get_variant<E: Copy>(r: &mut Reader<'_>, table: &[E], what: &str) -> Result<E, ExportError> {
     let at = r.u8()? as usize;
-    table.get(at).copied().ok_or_else(|| malformed(format!("{} {what} discriminant of {at}", article(what))))
+    table.get(at).copied().ok_or_else(|| malformed(format!("{what}: no variant at position {at}")))
 }
 
 /// A column of variants: its length, then each as [`put_variant`]

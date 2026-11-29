@@ -69,29 +69,39 @@ fn a_variant_is_one_byte_its_place_in_the_table() {
 #[test]
 fn a_variant_outside_its_table_is_refused_by_name() {
     // Read: the position is past the table, alone and in a column.
-    assert_eq!(refusal(get_variant(&mut Reader::new(&[3]), &SHADES, "shade")), "a shade discriminant of 3");
+    assert_eq!(refusal(get_variant(&mut Reader::new(&[3]), &SHADES, "shade")), "shade: no variant at position 3");
     assert_eq!(
         refusal(get_variants(&mut Reader::new(&[2, 0, 0, 0, 1, 7]), &SHADES, "shade")),
-        "a shade discriminant of 7"
+        "shade: no variant at position 7"
     );
 
     // Written: the table does not hold the value, or is longer than a
     // byte can index. Nothing is written for the value refused.
     let short = [Shade::Red, Shade::Green];
     let mut w = Writer::new();
-    assert_eq!(refusal(put_variant(&mut w, &short, Shade::Blue, "shade")), "a shade outside its table");
-    assert_eq!(refusal(put_variants(&mut w, &short, &[Shade::Red, Shade::Blue], "shade")), "a shade outside its table");
+    assert_eq!(refusal(put_variant(&mut w, &short, Shade::Blue, "shade")), "shade: a variant outside its table");
+    assert_eq!(
+        refusal(put_variants(&mut w, &short, &[Shade::Red, Shade::Blue], "shade")),
+        "shade: a variant outside its table"
+    );
     assert_eq!(w.finish(), [2, 0, 0, 0, 0]);
 
     let long: Vec<u16> = (0..=256).collect();
     let mut w = Writer::new();
     put_variant(&mut w, &long, 255, "code").unwrap();
-    assert_eq!(refusal(put_variant(&mut w, &long, 256, "code")), "a code table longer than a u8 can index");
+    assert_eq!(refusal(put_variant(&mut w, &long, 256, "code")), "code: a table longer than a u8 can index");
     assert_eq!(w.finish(), [255]);
 
-    // A name that begins with a vowel takes `an`, in all three.
-    assert_eq!(refusal(get_variant(&mut Reader::new(&[9]), &SHADES, "ink shade")), "an ink shade discriminant of 9");
+    // The name leads each refusal as it was given, whatever it begins
+    // with: no article is chosen for it.
+    assert_eq!(
+        refusal(get_variant(&mut Reader::new(&[9]), &SHADES, "unit kind")),
+        "unit kind: no variant at position 9"
+    );
     let mut w = Writer::new();
-    assert_eq!(refusal(put_variant(&mut w, &short, Shade::Blue, "ink shade")), "an ink shade outside its table");
-    assert_eq!(refusal(put_variant(&mut w, &long, 256, "old code")), "an old code table longer than a u8 can index");
+    assert_eq!(
+        refusal(put_variant(&mut w, &short, Shade::Blue, "ink shade")),
+        "ink shade: a variant outside its table"
+    );
+    assert_eq!(refusal(put_variant(&mut w, &long, 256, "hour kind")), "hour kind: a table longer than a u8 can index");
 }
