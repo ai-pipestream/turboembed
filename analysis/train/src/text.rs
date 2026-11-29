@@ -267,3 +267,18 @@ pub fn parse_int(s: &str) -> Result<i32, ParseError> {
 pub fn parse_boolean(s: &str) -> bool {
     s.eq_ignore_ascii_case("true")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_integer_is_a_sign_and_ascii_digits() {
+        assert_eq!(parse_int("12"), Ok(12));
+        assert_eq!(parse_int("-2147483648"), Ok(i32::MIN));
+        assert_eq!(parse_int("+7"), Ok(7));
+        for text in ["", "-", "1a", "2147483648", "\u{661}\u{662}", "1\u{662}", "\u{ff13}"] {
+            assert_eq!(parse_int(text), Err(ParseError::NotANumber(text.into())), "{text:?}");
+        }
+    }
+}

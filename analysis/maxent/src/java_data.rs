@@ -305,6 +305,7 @@ mod tests {
         assert_eq!(parse_chunk_count(b""), None);
         assert_eq!(parse_chunk_count(b"-"), None);
         assert_eq!(parse_chunk_count(b"1 "), None);
+        assert_eq!(parse_chunk_count("\u{661}\u{662}".as_bytes()), None);
         assert_eq!(parse_chunk_count(b"1CHUNKED-MODEL-PARAMS:2"), Some(12));
         let d = utf(b"CHUNKED-MODEL-PARAMS:x");
         assert!(matches!(JavaData::new(&d).read_chunked_utf(), Err(Error::Data { offset: 2, .. })));

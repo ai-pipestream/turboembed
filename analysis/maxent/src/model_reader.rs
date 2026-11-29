@@ -355,6 +355,9 @@ mod tests {
         assert_eq!(parse_int(b"2147483648"), None);
         assert_eq!(parse_int(b"1a"), None);
         assert_eq!(parse_int(b"+"), None);
+        // Only ASCII digits are digits here.
+        assert_eq!(parse_int("\u{661}\u{662}".as_bytes()), None);
+        assert_eq!(parse_int("1\u{ff12}".as_bytes()), None);
     }
 
     #[test]

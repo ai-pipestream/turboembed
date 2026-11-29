@@ -411,6 +411,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_count_is_a_sign_and_ascii_digits() {
+        assert_eq!(parse_int("12"), Some(12));
+        assert_eq!(parse_int("-3"), Some(-3));
+        assert_eq!(parse_int("2147483648"), None);
+        assert_eq!(parse_int("\u{661}\u{662}"), None);
+        assert_eq!(parse_int("1\u{662}"), None);
+    }
+
+    #[test]
     fn removed_slots_are_reclaimed() {
         let mut model = NGramModel::new();
         model.add(&["kept"]).unwrap();
