@@ -267,12 +267,15 @@ pub fn page_faults_off() -> &'static Faults {
 }
 
 impl Api {
-    /// None when the loader is not installed. A loader without
-    /// zeInitDrivers predates Level Zero 1.10 and is an error. `who` is
-    /// the backend name on that error.
-    pub fn load(who: &str) -> Result<Option<Api>, String> {
-        let Ok(lib) = (unsafe { libloading::Library::new(LOADER) }) else {
-            return Ok(None);
+    /// If the loader cannot open, the backend decides whether to report the
+    /// error or list no devices. A missing required symbol is always an error.
+    pub fn load(
+        who: &str,
+        open_error: impl FnOnce(libloading::Error) -> Option<String>,
+    ) -> Result<Option<Api>, String> {
+        let lib = match unsafe { libloading::Library::new(LOADER) } {
+            Ok(lib) => lib,
+            Err(error) => return open_error(error).map_or(Ok(None), Err),
         };
         // The loader opens the drivers at zeInitDrivers, not here, so the
         // runtime has not read its environment yet. A box with no loader

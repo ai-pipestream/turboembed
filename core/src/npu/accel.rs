@@ -1,8 +1,6 @@
-//! What a ZE_RESULT_ERROR_UNINITIALIZED from zeInitDrivers means. The
-//! loader answers it both when it has no driver of the NPU type at all
-//! and when a driver is there and did not start. On Linux the accel
-//! device nodes tell the two apart: no node, no NPU, nothing to list and
-//! nothing to warn about; a node, a driver that could not reach it.
+//! Linux accel nodes distinguish an absent NPU from a loader or driver
+//! failure. A loader that cannot open and a driver that returns
+//! ZE_RESULT_ERROR_UNINITIALIZED both warrant a warning with a visible node.
 
 /// The warning for a driver that is present and did not initialize.
 pub(super) const UNINITIALIZED: &str = "npu: zeInitDrivers returned ZE_RESULT_ERROR_UNINITIALIZED. The loader is \
@@ -23,6 +21,14 @@ pub(super) fn node_present() -> bool {
     return node_in(std::path::Path::new("/dev/accel"));
     #[cfg(not(target_os = "linux"))]
     true
+}
+
+/// Only Linux has a node visibility signal for a failed loader open.
+pub(super) fn loader_error(node_present: bool, error: libloading::Error) -> Option<String> {
+    (cfg!(target_os = "linux") && node_present).then(|| {
+        let cause = std::error::Error::source(&error).unwrap_or(&error);
+        format!("npu: an accel device node is visible but libze_loader.so.1 could not be opened: {cause}")
+    })
 }
 
 /// The answer to UNINITIALIZED: Ok(None) (no NPU) without a node, the
@@ -76,6 +82,27 @@ mod tests {
         std::fs::create_dir(d.0.join("by-path")).unwrap();
         std::fs::write(d.0.join("accel0"), b"").unwrap();
         assert!(node_in(&d.0));
+    }
+
+    #[test]
+    fn an_unopenable_loader_without_a_visible_node_is_quiet() {
+        assert_eq!(loader_error(false, libloading::Error::DlOpenUnknown), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unopenable_loader_with_a_visible_node_names_the_loader_and_cause() {
+        let error = libloading::Error::DlOpen { source: c"missing dependency".into() };
+        let warning = loader_error(true, error).unwrap();
+        assert!(warning.contains("accel device node"), "{warning}");
+        assert!(warning.contains("libze_loader.so.1"), "{warning}");
+        assert!(warning.contains("missing dependency"), "{warning}");
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn off_linux_an_unopenable_loader_is_quiet() {
+        assert_eq!(loader_error(node_present(), libloading::Error::DlOpenUnknown), None);
     }
 
     #[test]
