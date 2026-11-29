@@ -425,8 +425,8 @@ stubs must be regenerated.
   `TurboPiiDisposition.RejectReason.RULE_PRECEDENCE` now name all three
   uses of the reason (a scored model candidate overlapping a rule
   mention, a scored model city the city scanner's person rules refuse
-  as a bare city, and an unscored bare rule city yielding to an
-  admitted model person span), so a client no longer reads every such
+  as a bare city, and an unscored bare rule city yielding to a model
+  person span), so a client no longer reads every such
   row as a scored model candidate; comment-only, no wire change (#2627).
 - Metal at FASTEST: past 1024 packed tokens `linear=auto` runs the 64 x 32
   F16 tile without range checks, in MLX's loop form; on the M2 a run of

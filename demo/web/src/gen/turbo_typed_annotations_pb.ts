@@ -7412,10 +7412,11 @@ export enum PiiRejectReason {
    * overlaps a mention a rule found, other than as its repeat, or
    * strictly inside it when nested mentions are not kept. Second, a
    * model's scored city candidate on a name the city scanner's person
-   * rules refuse as a bare city (a person word around it, no state
-   * after it and no city label before it), though no rule mention
-   * overlaps it. Third, a bare city a rule found (an unscored rule
-   * row, no state after it and no city label before it) that lies
+   * rules refuse as a bare city (a person word around it, and not one
+   * the scanner reads as a city before a state or after a city
+   * label), though no rule mention overlaps it. Third, a bare city a
+   * rule found (an unscored rule row, no state after it and no city
+   * label before it) that lies
    * inside a person span of the model: the city yields to that person
    * candidate, which can itself end allow-suppressed.
    *
