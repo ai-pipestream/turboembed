@@ -67,8 +67,8 @@ DIR/private/acceptances/<key>.json  one acceptance per file
   leftover is removed the next time a server that can write the directory
   lists the acceptances. A rename refused on its reserved name (a scanner
   holding the new file, or the name pending its delete) keeps trying that
-  name for 100 ms, then takes a fresh one, up to four names, before the
-  refusal surfaces. A listing leaves an empty reservation stamped within a
+  name for about 100 ms, then takes a fresh one, up to four names, so a
+  lasting refusal surfaces after about half a second. A listing leaves an empty reservation stamped within a
   minute of its own clock alone, so it is not held or pending its delete
   when the rename runs; one stamped further off either way, or with no
   readable time, is swept. On a shared directory the stamp comes from the
