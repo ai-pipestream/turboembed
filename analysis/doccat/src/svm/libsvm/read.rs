@@ -15,7 +15,8 @@
 
 use super::model::{Kernel, LibsvmModel, PairwiseSigmoid, SparseRows, SvmType};
 use crate::svm::error::{File, LineError, ModelError, once};
-use crate::svm::text::{lines, parse_double, parse_int};
+use crate::svm::text::lines;
+use turbo_train::text::{parse_double, parse_int};
 
 /// The number of `prob_density_marks` LIBSVM writes.
 const DENSITY_MARKS: usize = 10;
