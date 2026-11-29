@@ -108,9 +108,10 @@ public sealed interface TurboPiiDisposition
      * rules refuse as a bare city (a person word around it, and not one the
      * scanner reads as a city before a state or after a city label), though
      * no rule mention overlaps it.
-     * Third, a bare city a rule found (an unscored rule row, no state after
-     * it and no city label before it) that lies inside a person span of the
-     * model: the city yields to that person candidate, which can itself end
+     * Third, a bare city a rule found (an unscored rule row that no
+     * following state or preceding city label anchors) that lies inside a
+     * person span of the model: the city yields to that person candidate,
+     * which can itself end
      * allow-suppressed.
      */
     enum RejectReason {
