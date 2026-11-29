@@ -108,10 +108,10 @@ impl<'a> JavaData<'a> {
 /// Java's `data.replace(SIGNATURE, "")` followed by `Integer.parseInt`:
 /// every further copy of the signature is removed, then the rest must be
 /// an optional sign and decimal digits that fit an `i32`. A negative
-/// count reads no chunks, as the Java loop does. A digit of any script
-/// in the Basic Multilingual Plane is encoded in modified UTF-8 as in
-/// UTF-8; a NUL and half of a surrogate pair are not, and neither is a
-/// digit.
+/// count reads no chunks, as the Java loop does. The bytes are modified
+/// UTF-8, decoded first as `readUTF` decoded them for the Java caller:
+/// an overlong encoding of a digit or a sign is read as that character,
+/// and a lone surrogate half becomes U+FFFD, which is no digit.
 fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
     let mut digits: Vec<u8> = Vec::with_capacity(rest.len());
     let mut i = 0;
@@ -123,7 +123,7 @@ fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
             i += 1;
         }
     }
-    let count = turbo_unicode::java::parse_int(std::str::from_utf8(&digits).ok()?)?;
+    let count = turbo_unicode::java::parse_int(&decode_modified_utf8(&digits))?;
     Some(u32::try_from(count).unwrap_or(0))
 }
 
@@ -300,6 +300,10 @@ mod tests {
         assert_eq!(parse_chunk_count(b"12"), Some(12));
         assert_eq!(parse_chunk_count("\u{661}\u{662}".as_bytes()), Some(12));
         assert_eq!(parse_chunk_count("\u{1d7cf}".as_bytes()), None);
+        // Overlong modified UTF-8, as readUTF accepts it: C0 B2 is "2" and
+        // C0 AD is "-", so both read as counts, the negative as none.
+        assert_eq!(parse_chunk_count(&[0xC0, 0xB2]), Some(2));
+        assert_eq!(parse_chunk_count(&[0xC0, 0xAD, b'5']), Some(0));
         assert_eq!(parse_chunk_count(b"+2"), Some(2));
         assert_eq!(parse_chunk_count(b"-5"), Some(0));
         assert_eq!(parse_chunk_count(b"2147483647"), Some(i32::MAX as u32));
