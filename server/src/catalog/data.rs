@@ -14,7 +14,8 @@
 //!   the SHA-256 of its user and terms, so servers that record at once
 //!   never rewrite each other's file. On Windows a revoke renames the file
 //!   to `<key>.json.revoked.<pid>.<n>` before deleting it (#2450); the
-//!   listing passes such a name over and removes one that was left behind.
+//!   listing passes such a name over and removes a leftover, but leaves a
+//!   fresh empty reservation alone so a rename onto it is not refused (#2573).
 //!
 //! Every file is written whole under a temporary name and renamed into
 //! place, so a reader never sees part of one and two servers writing the
@@ -27,6 +28,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+mod revoke;
+#[cfg(all(test, windows))]
+use revoke::REVOKES;
+#[cfg(test)]
+use revoke::{create_new, remove_by_rename_with, reserve};
+use revoke::{is_fresh_reservation, is_revoked_name, remove_by_rename};
 
 use turbo_zoo::{
     Acceptance, Acceptances, Artifact, Blobs, File, LicenceClass, Policy, Requirement, Sha256, Shown, Sources,
@@ -119,9 +127,7 @@ impl DataDir {
                 if let Some(a) = record(&e.path(), &name)? {
                     found.push((a.accepted_at, name, a));
                 }
-            } else if self.writable && is_revoked_name(&name) {
-                // Left by a revoke that could not delete it, or that stopped
-                // before it did. One still held stays for a later listing.
+            } else if self.writable && is_revoked_name(&name) && !e.metadata().is_ok_and(|m| is_fresh_reservation(&m)) {
                 let _ = fs::remove_file(e.path());
             }
         }
@@ -211,75 +217,6 @@ fn open_past_pending_delete<T>(
             other => return other,
         }
     }
-}
-
-static REVOKES: AtomicU64 = AtomicU64::new(0);
-
-/// Whether `name` is a record a revoke renamed away, or the name reserved
-/// for one: `<key>.json.revoked.<pid>.<n>`.
-fn is_revoked_name(name: &str) -> bool {
-    name.contains(".json.revoked.")
-}
-
-fn create_new(p: &Path) -> std::io::Result<()> {
-    fs::OpenOptions::new().write(true).create_new(true).open(p).map(drop)
-}
-
-/// Reserves, with `create`, a name beside the record `path` that the
-/// listing passes over; none when the directory is gone. A file left under
-/// a pid that came round again is passed over, never overwritten. On
-/// Windows one still held open and pending its delete refuses the create
-/// as `pending` says, not as a name that exists, so it is passed over too,
-/// a bounded number of times: a lasting denial still surfaces.
-fn reserve(
-    path: &Path,
-    mut create: impl FnMut(&Path) -> std::io::Result<()>,
-    pending: impl Fn(&std::io::Error) -> bool,
-) -> Result<Option<PathBuf>, ZooError> {
-    let base = path.file_name().unwrap_or_default().to_owned();
-    let mut refused = 1;
-    loop {
-        let mut name = base.clone();
-        name.push(format!(".revoked.{}.{}", std::process::id(), REVOKES.fetch_add(1, Ordering::Relaxed)));
-        let gone = path.with_file_name(name);
-        match create(&gone) {
-            Ok(()) => return Ok(Some(gone)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) if pending(&e) && refused < PENDING_TRIES => refused += 1,
-            Err(e) if is_gone(&e) => return Ok(None),
-            Err(e) => return Err(ZooError::Io { path: gone, message: e.to_string() }),
-        }
-    }
-}
-
-/// Removes the record `path` by renaming it to a name the listing passes
-/// over and then removing that name with `remove`; whether there was one.
-/// A Windows delete without POSIX semantics leaves the name in place until
-/// the last handle to the file closes, and meanwhile every open of that
-/// name, and every rename onto it, is refused (#2450). A rename frees the
-/// name at once, also while a reader has the file open, so only the renamed
-/// file can be left pending its delete.
-fn remove_by_rename(path: &Path, remove: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<bool, ZooError> {
-    // The rename replaces only our empty reservation.
-    let Some(gone) = reserve(path, create_new, is_delete_pending)? else { return Ok(false) };
-    // The record pending another server's delete is waited out as a read does.
-    if let Err(e) = open_past_pending_delete(|| fs::rename(path, &gone), is_delete_pending) {
-        let _ = fs::remove_file(&gone); // Our empty reservation, not a record.
-        return if is_gone(&e) {
-            Ok(false)
-        } else {
-            Err(ZooError::Io { path: path.to_path_buf(), message: e.to_string() })
-        };
-    }
-    // The rename revoked the acceptance for every reader, so a delete that
-    // fails does not fail the revoke, and it is not retried: the record
-    // name is free, and the next listing removes what is left here.
-    if let Err(e) = remove(&gone)
-        && !is_gone(&e)
-    {
-        eprintln!("turbo-kserve: revoke: {}: {e}; left for a later listing to remove", gone.display());
-    }
-    Ok(true)
 }
 
 fn is_not_plain_file(e: &std::io::Error, path: &Path) -> bool {
