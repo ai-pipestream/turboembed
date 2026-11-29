@@ -110,13 +110,17 @@ fn an_empty_shortlist_in_a_batch_has_no_query_counts() {
     let long = Shortlist { query: "Europe ".repeat(40), source: Key::DEFAULT, items: vec![Ix::new(2)] };
     let alone = a.annotate((view, &l, &long)).unwrap().0.query_tokens.unwrap();
     assert_eq!(alone.truncated, 1, "the fixture must cut the long query");
-    let mut got = a.annotate_batch(vec![(view, &l, &empty), (view, &l, &long)]).into_iter();
+    let empty_query = Shortlist { query: String::new(), source: Key::DEFAULT, items: vec![Ix::new(1)] };
+    let mut got = a.annotate_batch(vec![(view, &l, &empty), (view, &l, &long), (view, &l, &empty_query)]).into_iter();
     let first = got.next().unwrap().unwrap().0;
-    assert!(first.items.is_empty());
-    assert_eq!(first.query_tokens.map(|t| (t.kept, t.seen, t.seen_known, t.truncated)), None);
+    assert!(first.items.is_empty() && first.scores.is_empty());
+    assert_eq!(first.query_tokens, None);
     let second = got.next().unwrap().unwrap().0.query_tokens.unwrap();
     assert_eq!(
         (second.kept, second.seen, second.seen_known, second.truncated),
         (alone.kept, alone.seen, alone.seen_known, alone.truncated)
     );
+    let scored = got.next().unwrap().unwrap().0;
+    assert_eq!(scored.scores.len(), 1);
+    assert_eq!(scored.query_tokens, Some(turbo::turbo_row_tokens { kept: 0, seen: 0, seen_known: 1, truncated: 0 }));
 }
