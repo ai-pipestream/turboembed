@@ -127,7 +127,7 @@ pub(crate) fn model_to_proto(m: &ModelRef) -> proto::ModelRef {
     proto::ModelRef { id: m.id.clone(), revision: m.revision.clone(), sha256: m.sha256.clone() }
 }
 
-fn model_from_proto(m: &proto::ModelRef) -> ModelRef {
+pub(crate) fn model_from_proto(m: &proto::ModelRef) -> ModelRef {
     ModelRef { id: m.id.clone(), revision: m.revision.clone(), sha256: m.sha256.clone() }
 }
 

@@ -266,3 +266,29 @@ fn a_model_without_probabilities_says_so() {
     assert!(s.probabilities().is_empty());
     assert_eq!(s.decision_values(), [1.75]);
 }
+
+#[test]
+fn huge_unbacked_total_sv_fails_immediately_without_oom() {
+    let one_class = "svm_type one_class\nkernel_type linear\nnr_class 2\ntotal_sv 2147483647\nrho 0\nSV\n";
+    assert!(matches!(
+        libsvm::read(one_class),
+        Err(ModelError::Invalid { file: File::Libsvm, detail })
+            if detail == "2147483647 support vectors expected, 0 found"
+    ));
+
+    let multi_class = "svm_type c_svc\nkernel_type linear\nnr_class 4\ntotal_sv 2147483647\n\
+        rho 0 0 0 0 0 0\nlabel 0 1 2 3\nnr_sv 2147483647 0 0 0\nSV\n1.0 2.0 3.0 1:1.0\n";
+    assert!(matches!(
+        libsvm::read(multi_class),
+        Err(ModelError::Invalid { file: File::Libsvm, detail })
+            if detail == "2147483647 support vectors expected, 1 found"
+    ));
+
+    let nr_sv_overflow = "svm_type c_svc\nkernel_type linear\nnr_class 3\ntotal_sv 1\n\
+        rho 0 0 0\nlabel 0 1 2\nnr_sv 2147483647 2147483647 0\nSV\n";
+    assert!(matches!(
+        libsvm::read(nr_sv_overflow),
+        Err(ModelError::Invalid { file: File::Libsvm, detail })
+            if detail == "nr_sv [2147483647, 2147483647, 0] does not add up to total_sv 1"
+    ));
+}

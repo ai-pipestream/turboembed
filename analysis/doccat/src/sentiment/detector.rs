@@ -4,15 +4,12 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use turbo_analysis::{Annotator, Bound, Error, Key, Layer, ModelRef, Refs, Tag, TagSet, View};
+use turbo_analysis::{Annotator, Bound, Error, Layer, ModelRef, Refs, Tag, TagSet, View};
 use turbo_analysis_layers::{Categories, Tokens};
 use turbo_maxent::best_outcome;
 
+use super::SENTIMENT;
 use super::model::SentimentModel;
-
-/// The instance of `turbo:categories` [`SentimentMe::bound`] writes, so
-/// that sentiment sits beside a topic categorizer's default instance.
-pub const SENTIMENT: Key<Categories> = Key::named("sentiment");
 
 /// The buffers one call of [`SentimentMe::probabilities`] reuses.
 #[derive(Debug, Default)]
@@ -113,5 +110,90 @@ impl Annotator for SentimentMe {
 
     fn model(&self) -> Option<ModelRef> {
         Some(self.model.model_ref().clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use turbo_analysis::{Analyzer, Document, Key, Provenance, Span, Spans, ViewId};
+    use turbo_train::{JavaString, Manifest, ModelPackage, WritableModel, write_gis_writable};
+
+    use super::*;
+    use crate::sentiment::model::{COMPONENT, MODEL_ENTRY, TOKEN_FACTORY};
+
+    struct TwoOutcomeGis {
+        labels: [JavaString; 2],
+        features: [JavaString; 2],
+        pattern: [u32; 2],
+        weights: [[f64; 2]; 2],
+    }
+
+    impl WritableModel for TwoOutcomeGis {
+        fn outcome_labels(&self) -> &[JavaString] {
+            &self.labels
+        }
+
+        fn pred_labels(&self) -> &[JavaString] {
+            &self.features
+        }
+
+        fn pattern(&self, _: usize) -> &[u32] {
+            &self.pattern
+        }
+
+        fn parameters(&self, p: usize) -> &[f64] {
+            &self.weights[p]
+        }
+    }
+
+    fn fixture_sentiment_me() -> SentimentMe {
+        let gis = TwoOutcomeGis {
+            labels: [JavaString::new("positive"), JavaString::new("negative")],
+            features: [JavaString::new("good"), JavaString::new("bad")],
+            pattern: [0, 1],
+            weights: [[2.0, -2.0], [-2.0, 2.0]],
+        };
+        let mut manifest = Manifest::new(COMPONENT, "en", 1_700_000_000_000);
+        manifest.set("factory", TOKEN_FACTORY);
+        let mut package = ModelPackage::new(manifest);
+        package.add_entry(MODEL_ENTRY, write_gis_writable(&gis).unwrap());
+        let model = SentimentModel::from_trained_archive(package.to_bytes()).unwrap();
+        SentimentMe::new(model)
+    }
+
+    fn single_token_doc(word: &str) -> Document {
+        let mut doc = Document::new(word);
+        let mut spans = Spans::new(ViewId::SOURCE);
+        spans.push(Span::new(0, word.len() as u32));
+        doc.add(&Key::DEFAULT, Tokens { spans, sentence: None }, Provenance::by("test")).unwrap();
+        let topic_tags = TagSet::new(<Categories>::ID, &["sports", "finance"]);
+        doc.add(&Key::DEFAULT, Categories::document(topic_tags, Tag(0), &[0.8, 0.2]), Provenance::by("test")).unwrap();
+        doc
+    }
+
+    #[test]
+    fn bound_writes_canonical_sentiment_key_beside_default_categories() {
+        assert_eq!(crate::sentiment::SENTIMENT.name, "sentiment");
+        assert_eq!(crate::SENTIMENT.name, "sentiment");
+
+        let analyzer = Analyzer::builder()
+            .given(Key::<Tokens>::DEFAULT)
+            .given(Key::<Categories>::DEFAULT)
+            .step(fixture_sentiment_me().bound())
+            .build()
+            .unwrap();
+
+        let mut docs = [single_token_doc("good"), single_token_doc("bad")];
+        for result in analyzer.run(&mut docs) {
+            result.unwrap();
+        }
+
+        let pos = docs[0].get_key(&crate::sentiment::SENTIMENT).unwrap();
+        assert_eq!(pos.best_category(0), "positive");
+        assert_eq!(docs[0].get_key(&Key::<Categories>::DEFAULT).unwrap().best_category(0), "sports");
+
+        let neg = docs[1].get_key(&crate::SENTIMENT).unwrap();
+        assert_eq!(neg.best_category(0), "negative");
+        assert_eq!(docs[1].get_key(&Key::<Categories>::DEFAULT).unwrap().best_category(0), "sports");
     }
 }
