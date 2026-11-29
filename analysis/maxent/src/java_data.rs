@@ -122,25 +122,8 @@ fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
             i += 1;
         }
     }
-    let (negative, body) = match digits.split_first() {
-        Some((b'-', body)) => (true, body),
-        Some((b'+', body)) => (false, body),
-        _ => (false, &digits[..]),
-    };
-    if body.is_empty() || !body.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let mut value: i64 = 0;
-    for &d in body {
-        value = value * 10 + i64::from(d - b'0');
-        if value > i64::from(i32::MAX) + 1 {
-            return None;
-        }
-    }
-    if negative {
-        return Some(0);
-    }
-    u32::try_from(i32::try_from(value).ok()?).ok()
+    let count = turbo_unicode::integer::parse_i32_ascii(&digits)?;
+    Some(u32::try_from(count).unwrap_or(0))
 }
 
 /// Steps through modified UTF-8, one UTF-16 code unit per sequence.
@@ -322,6 +305,7 @@ mod tests {
         assert_eq!(parse_chunk_count(b""), None);
         assert_eq!(parse_chunk_count(b"-"), None);
         assert_eq!(parse_chunk_count(b"1 "), None);
+        assert_eq!(parse_chunk_count("\u{661}\u{662}".as_bytes()), None);
         assert_eq!(parse_chunk_count(b"1CHUNKED-MODEL-PARAMS:2"), Some(12));
         let d = utf(b"CHUNKED-MODEL-PARAMS:x");
         assert!(matches!(JavaData::new(&d).read_chunked_utf(), Err(Error::Data { offset: 2, .. })));
