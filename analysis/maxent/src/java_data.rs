@@ -108,10 +108,8 @@ impl<'a> JavaData<'a> {
 /// Java's `data.replace(SIGNATURE, "")` followed by `Integer.parseInt`:
 /// every further copy of the signature is removed, then the rest must be
 /// an optional sign and decimal digits that fit an `i32`. A negative
-/// count reads no chunks, as the Java loop does. The bytes are modified
-/// UTF-8, decoded first as `readUTF` decoded them for the Java caller:
-/// an overlong encoding of a digit or a sign is read as that character,
-/// and a lone surrogate half becomes U+FFFD, which is no digit.
+/// count reads no chunks, as the Java loop does. The digits are read as
+/// [`parse_int`] reads modified UTF-8.
 fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
     let mut digits: Vec<u8> = Vec::with_capacity(rest.len());
     let mut i = 0;
@@ -123,8 +121,19 @@ fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
             i += 1;
         }
     }
-    let count = turbo_unicode::java::parse_int(&decode_modified_utf8(&digits))?;
-    Some(u32::try_from(count).unwrap_or(0))
+    Some(u32::try_from(parse_int(&digits)?).unwrap_or(0))
+}
+
+/// `Integer.parseInt` of a string held as modified UTF-8, read as
+/// `readUTF` hands it to Java: an overlong encoding of a digit or a sign
+/// is that character, and a NUL and half of a surrogate pair are no
+/// digit. ASCII digits, nearly every number in a model, are read from the
+/// bytes as they are; only a byte above 0x7F has the string decoded.
+pub(crate) fn parse_int(bytes: &[u8]) -> Option<i32> {
+    match turbo_unicode::java::parse_int_ascii(bytes) {
+        Ok(value) => value,
+        Err(turbo_unicode::java::NotAscii) => turbo_unicode::java::parse_int(&decode_modified_utf8(bytes)),
+    }
 }
 
 /// Steps through modified UTF-8, one UTF-16 code unit per sequence.

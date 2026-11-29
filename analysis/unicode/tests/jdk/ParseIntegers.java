@@ -8,9 +8,10 @@ import java.util.Random;
  * a {@code NumberFormatException}. The texts are signs, zeros, the ends of
  * both ranges, texts that are no integer, every decimal digit the JDK
  * knows as a text of its own, inside the Basic Multilingual Plane and
- * outside it, and seeded random numbers, some with their digits written
- * in another script. {@code tests/vectors/parse-integers.txt} is this
- * program's output, and the integers test of turbo-unicode reads it.
+ * outside it, numbers that pass from ASCII digits to another script's, and
+ * seeded random numbers, some with their digits written in another
+ * script. {@code tests/vectors/parse-integers.txt} is this program's
+ * output, and the integers test of turbo-unicode reads it.
  */
 public final class ParseIntegers {
 
@@ -27,6 +28,9 @@ public final class ParseIntegers {
       "٢١٤٧٤٨٣٦٤٧",
       "٢١٤٧٤٨٣٦٤٨",
       "-٩٢٢٣٣٧٢٠٣٦٨٥٤٧٧٥٨٠٨",
+      "922337203685477580\u0667", "922337203685477580\u0668", "-922337203685477580\u0668",
+      "-922337203685477580\u0669", "214748364\u0667", "214748364\u0668", "-214748364\u0668", "-214748364\u0669",
+      "99999999999999999999\u0663", "1a\u0663", "\u06631", "1\u06632", "+1\u0663", "-1\u0663", "12\u00e9",
   };
 
   private static final StringBuilder OUT = new StringBuilder(1 << 16);

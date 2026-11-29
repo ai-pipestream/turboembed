@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use turbo_unicode::java::{digit, parse_int, parse_long};
+use turbo_unicode::java::{NotAscii, digit, parse_int, parse_int_ascii, parse_long};
 
 const PARSED: &str = include_str!("vectors/parse-integers.txt");
 
@@ -39,7 +39,29 @@ fn every_text_reads_as_the_jdk_reads_it() {
         assert_eq!(parse_long(&text), long, "Long.parseLong of {text:?} ({line})");
         cases += 1;
     }
-    assert_eq!(cases, 1056);
+    assert_eq!(cases, 1071);
+}
+
+/// Read by the byte, a text of ASCII alone always has its answer, the
+/// JDK's. A text with other characters has the JDK's answer or none yet,
+/// and some are settled before their first such character.
+#[test]
+fn the_bytes_of_a_text_read_as_the_jdk_reads_it_or_ask_for_the_text() {
+    let (mut settled_early, mut open) = (0, 0);
+    for line in PARSED.lines() {
+        let (text, int, _) = case(line);
+        match parse_int_ascii(text.as_bytes()) {
+            Ok(read) => {
+                assert_eq!(read, int, "Integer.parseInt of {text:?} ({line})");
+                settled_early += usize::from(!text.is_ascii());
+            }
+            Err(NotAscii) => {
+                assert!(!text.is_ascii(), "{text:?} is ASCII and has no answer ({line})");
+                open += 1;
+            }
+        }
+    }
+    assert!(settled_early > 0 && open > 0, "{settled_early} settled early, {open} left open");
 }
 
 /// The fixture has every decimal digit its JDK knows as a text of its

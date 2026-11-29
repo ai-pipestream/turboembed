@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use crate::error::{Error, Result};
+use crate::java_data::parse_int;
 use crate::java_string::JavaString;
 use crate::model::{MaxentModel, ModelKind, outcome_texts};
 
@@ -192,13 +193,6 @@ impl Pattern {
     }
 }
 
-/// `Integer.parseInt` of a token in modified UTF-8. A digit of any script
-/// in the Basic Multilingual Plane is encoded there as in UTF-8; a NUL and
-/// half of a surrogate pair are not, and neither is a digit.
-fn parse_int(token: &[u8]) -> Option<i32> {
-    turbo_unicode::java::parse_int(std::str::from_utf8(token).ok()?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,6 +361,11 @@ mod tests {
         assert_eq!(parse_int("\u{1d7cf}".as_bytes()), None);
         // A NUL as modified UTF-8 has it.
         assert_eq!(parse_int(&[b'1', 0xC0, 0x80]), None);
+        // Overlong forms, which readUTF decodes: C0 B2 is "2" and C0 AD
+        // is "-".
+        assert_eq!(parse_int(&[0xC0, 0xB2]), Some(2));
+        assert_eq!(parse_int(&[b'1', 0xC0, 0xB2]), Some(12));
+        assert_eq!(parse_int(&[0xC0, 0xAD, b'5']), Some(-5));
     }
 
     #[test]
