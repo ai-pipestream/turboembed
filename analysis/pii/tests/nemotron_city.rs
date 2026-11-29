@@ -259,3 +259,36 @@ fn neither_a_wider_name_nor_a_nonlocative_where_clause_loses_to_the_city() {
         assert_eq!(mentions, owned(&[(name, "first-name")]), "{text:?}");
     }
 }
+
+#[test]
+fn a_residence_clause_after_other_text_does_not_keep_the_city() {
+    // The rules alone admit each city here, so only the opening guard of
+    // the residence exception lets the exact-span person win.
+    let rules = PiiDetector::pack(Pack::Places);
+    for text in [
+        "They saw Paris where she grew up",
+        "We left early. Paris where she grew up had changed",
+        "\"Paris where she grew up",
+    ] {
+        let rule_only = rules.layer(text, ViewId::SOURCE);
+        let cities: Vec<Span> = rule_only.mentions().filter(|m| m.kind == PiiKind::City).map(|m| m.span).collect();
+        assert_eq!(cities, [span_of(text, "Paris")], "{text:?}: the rules admit the city");
+        let (mentions, _) = resolve(&rules, text, "Paris", "first-name", 0.9);
+        assert_eq!(mentions, owned(&[("Paris", "first-name")]), "{text:?}");
+    }
+}
+
+#[test]
+fn a_detector_allowlist_lifts_the_residence_exception() {
+    let text = "São Paulo is where she grew up";
+    let name = "São Paulo";
+    let allow = || AllowList::from_terms(["Sao Paulo"]).unwrap();
+    for rules in [
+        PiiDetector::pack(Pack::Places).with_allow_list(allow()),
+        PiiDetector::pack(Pack::Places).with_kind_allow_list(PiiKind::City, allow()).unwrap(),
+    ] {
+        assert!(rules.layer(text, ViewId::SOURCE).mentions().all(|m| m.kind != PiiKind::City));
+        let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+        assert_eq!(mentions, owned(&[(name, "first-name")]));
+    }
+}
