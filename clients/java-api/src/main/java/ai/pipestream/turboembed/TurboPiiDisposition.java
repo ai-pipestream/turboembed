@@ -96,9 +96,10 @@ public sealed interface TurboPiiDisposition
     /**
      * Native {@code TURBO_PII_REJECT_*} codes.
      *
-     * <p>{@link #RULE_PRECEDENCE} covers three uses, so a row with it is not
-     * always a scored model candidate: tell them apart by the row's detector
-     * and score. First, a model's scored candidate that overlaps a mention a
+     * <p>{@link #RULE_PRECEDENCE} covers three uses: the third is told apart
+     * by its rule detector and missing score, while the first two are both
+     * scored model candidates, told apart by whether a rule mention overlaps
+     * the span. First, a model's scored candidate that overlaps a mention a
      * rule found, other than as its repeat, or strictly inside it when
      * nested mentions are not kept: the rule's mention stands. Second, a
      * model's scored city candidate on a name the city scanner's person
