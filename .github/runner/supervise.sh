@@ -156,7 +156,9 @@ while :; do
   id=${reply%% *} jit=${reply#* }
   case $id in ''|*[!0-9]*) echo "turbo-ci: $name: missing ID for $registration" >&2; exit 1 ;; esac
   checkpoint || { echo "turbo-ci: $name: could not checkpoint runner $id" >&2; exit 1; }
-  if [ "$reply" = "$id" ] || [ -z "$jit" ] || [ "$jit" = null ]; then
+  missing_jit=
+  case $jit in *[![:space:]]*) ;; *) missing_jit=yes ;; esac
+  if [ "$reply" = "$id" ] || [ -n "$missing_jit" ] || [ "$jit" = null ]; then
     trap stop TERM INT
     if [ "$stopping" = yes ]; then stop; fi
     echo "turbo-ci: $name: missing JIT configuration for runner $id" >&2

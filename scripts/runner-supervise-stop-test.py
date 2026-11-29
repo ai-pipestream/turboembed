@@ -28,6 +28,7 @@ case "${0##*/}:$1" in
         if [ "$mode" = at-post ]; then kill -TERM "$owner"; fi
         case "$mode" in
           null-jit) echo '4242 null' ;;
+          space-jit) printf '4242  \n' ;;
           empty-jit) printf '4242 %s\\n' '' ;;
           id-only-jit) echo 4242 ;;
           unknown-id) echo 'null null' ;;
@@ -178,6 +179,7 @@ def incomplete_registration(directory):
     pending = directory / "journal/test-runner.pending"
     for mode, api, removal in (("null-jit", "ok", ["delete 4242"]),
                                ("empty-jit", "absent", ["delete 4242", "lookup"]),
+                               ("space-jit", "ok", ["delete 4242"]),
                                ("id-only-jit", "ok", ["delete 4242"])):
         assert run(directory, mode, api=api) == ["post", *removal, "sleep 30"]
         assert not pending.exists()
