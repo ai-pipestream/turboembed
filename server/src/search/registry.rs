@@ -167,7 +167,7 @@ impl SearchRegistry {
     }
 
     pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
-        self.publish(HybridIndex::empty(state, spec)?)
+        self.publish_if(HybridIndex::empty(state, spec)?, || Ok(()))
     }
 
     /// Registers an index under a name that no index and no alias has,
@@ -194,13 +194,14 @@ impl SearchRegistry {
         Ok(summary)
     }
 
-    /// Registers an index under its name, which no index may have.
-    pub(crate) fn publish(&self, index: HybridIndex) -> Result<IndexSummary> {
+    /// Registers an index under a name no index has, once `ready` (a live deadline) passes under the writer.
+    pub(crate) fn publish_if(&self, index: HybridIndex, ready: impl FnOnce() -> Result<()>) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
         if indexes.contains_key(&name) {
             return Err(already_exists(format!("search index `{name}` already exists")));
         }
+        ready()?;
         let summary = index.summary();
         indexes.insert(name, Arc::new(RwLock::new(index)));
         Ok(summary)
