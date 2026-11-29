@@ -54,6 +54,10 @@ mod tests {
         for text in ["", "+", "-", "--5", "+-5", "5-", " 5", "5 ", "1a", "a1", "1.0", "1e3", "0x10", "1_000"] {
             assert_eq!(parse_i32_ascii(text.as_bytes()), None, "{text:?}");
         }
+        // The characters beside the digits in ASCII: `/` before `0`, `:` after `9`.
+        for text in ["/", "1/", ":", "1:", ":1"] {
+            assert_eq!(parse_i32_ascii(text.as_bytes()), None, "{text:?}");
+        }
         assert_eq!(parse_i32_ascii(b"2147483648"), None);
         assert_eq!(parse_i32_ascii(b"-2147483649"), None);
         assert_eq!(parse_i32_ascii(b"9223372036854775808"), None);
