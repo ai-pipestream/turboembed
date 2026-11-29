@@ -1,9 +1,10 @@
 //! Annotators over a bundle's token tagger heads (`manifest.heads`):
-//! [`PosTagger`] writes a tag per token, [`EntityTagger`] writes the
-//! spans a BIO or BILOU head marks. Each token is a word; the words are
-//! read a sentence at a time (`Tokens.sentence`, else the sentence layer,
-//! else the whole view) through [`WordEncoder`], then scored and decoded
-//! by the core's `TokenTagger` on the host (`turbo::head::run`).
+//! [`PosTagger`](crate::PosTagger) writes a tag per token,
+//! [`EntityTagger`](crate::EntityTagger) writes the spans a BIO or BILOU
+//! head marks. Each token is a word; the words are read a sentence at a
+//! time (`Tokens.sentence`, else the sentence layer, else the whole view)
+//! through [`WordEncoder`], then scored and decoded by the core's
+//! `TokenTagger` on the host (`turbo::head::run`).
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
