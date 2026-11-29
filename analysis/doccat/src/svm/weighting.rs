@@ -115,13 +115,19 @@ pub fn scale(value: f64, min: f64, max: f64, lower: f64, upper: f64) -> f64 {
         return lower;
     }
     let clamped = value.clamp(min, max);
-    let result = lower + (upper - lower) * (clamped - min) / (max - min);
-    if result.is_finite() {
-        result
+    let width = max - min;
+    let t = if width.is_finite() {
+        let offset = clamped - min;
+        let result = lower + (upper - lower) * offset / width;
+        if result.is_finite() {
+            return result;
+        }
+        offset / width
     } else {
-        let t = (clamped * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5);
-        ((1.0 - t) * lower + t * upper).clamp(lower.min(upper), lower.max(upper))
-    }
+        // Halve before subtracting so both differences stay finite.
+        (clamped * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5)
+    };
+    ((1.0 - t) * lower + t * upper).clamp(lower.min(upper), lower.max(upper))
 }
 
 #[cfg(test)]
@@ -181,6 +187,23 @@ mod tests {
         // Equal bounds give the lower end, whatever the value.
         assert_eq!(scale(7.0, 3.0, 3.0, -1.0, 1.0), -1.0);
         assert_eq!(scale(0.0, -0.0, 0.0, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn scaling_across_wide_finite_ranges_preserves_midpoints_and_endpoints() {
+        let max = f64::MAX;
+        assert_eq!(scale(0.0, -max, max, 0.0, 1.0), 0.5);
+        assert_eq!(scale(-max, -max, max, 0.0, 1.0), 0.0);
+        assert_eq!(scale(max, -max, max, 0.0, 1.0), 1.0);
+
+        // Only the output span overflows. Halving the input would lose its midpoint.
+        let tiny = f64::from_bits(1);
+        assert_eq!(scale(tiny, 0.0, 2.0 * tiny, -max, max), 0.0);
+        assert_eq!(scale(0.0, 0.0, 2.0 * tiny, -max, max), -max);
+        assert_eq!(scale(2.0 * tiny, 0.0, 2.0 * tiny, -max, max), max);
+
+        // Dividing before multiplying would round this ordinary result down one ULP.
+        assert_eq!(scale(3.0, 0.0, 10.0, 0.0, 3.0), 0.9);
     }
 
     #[test]
