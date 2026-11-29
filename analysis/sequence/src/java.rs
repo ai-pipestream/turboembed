@@ -145,29 +145,8 @@ pub(crate) fn parse_long(s: &str) -> Option<i64> {
     if negative { Some(value) } else { value.checked_neg() }
 }
 
-/// The lines of a text as `BufferedReader.readLine` returns them: split at
-/// `\n`, `\r` and `\r\n`, with no empty line after a final line end.
-pub(crate) fn lines(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        match rest.find(['\n', '\r']) {
-            Some(end) => {
-                let line = &rest[..end];
-                let skip = if rest[end..].starts_with("\r\n") { 2 } else { 1 };
-                rest = &rest[end + skip..];
-                Some(line)
-            }
-            None => {
-                let line = rest;
-                rest = "";
-                Some(line)
-            }
-        }
-    })
-}
+/// The lines of a text as `BufferedReader.readLine` returns them.
+pub(crate) use turbo_unicode::java::lines;
 
 /// `StringUtil.split(input, separator)`: the fields between separators,
 /// with trailing empty fields removed; an empty input is one empty field.

@@ -15,15 +15,11 @@ pub(crate) const BYTE_ORDER_MARK: char = '\u{FEFF}';
 /// a line feed, and the text after the last line end is a line when it is
 /// not empty. Each item is the line's one-based number, its byte offset in
 /// `text`, and the line without its end.
-pub(crate) struct Lines<'a> {
-    text: &'a str,
-    at: usize,
-    number: usize,
-}
+pub(crate) struct Lines<'a>(turbo_unicode::java::Lines<'a>);
 
 impl<'a> Lines<'a> {
     pub(crate) fn new(text: &'a str) -> Lines<'a> {
-        Lines { text, at: 0, number: 0 }
+        Lines(turbo_unicode::java::Lines::new(text))
     }
 }
 
@@ -31,19 +27,9 @@ impl<'a> Iterator for Lines<'a> {
     type Item = (usize, usize, &'a str);
 
     fn next(&mut self) -> Option<(usize, usize, &'a str)> {
-        let rest = &self.text.as_bytes()[self.at..];
-        if rest.is_empty() {
-            return None;
-        }
-        let start = self.at;
-        let (len, end_len) = match rest.iter().position(|&b| b == b'\n' || b == b'\r') {
-            None => (rest.len(), 0),
-            Some(i) if rest[i] == b'\r' && rest.get(i + 1) == Some(&b'\n') => (i, 2),
-            Some(i) => (i, 1),
-        };
-        self.at = start + len + end_len;
-        self.number += 1;
-        Some((self.number, start, &self.text[start..start + len]))
+        let start = self.0.offset();
+        let line = self.0.next()?;
+        Some((self.0.line_number(), start, line))
     }
 }
 

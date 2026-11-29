@@ -1,43 +1,9 @@
 //! Reading text files line by line as the Java readers do: the lines
 //! `BufferedReader.readLine` returns, and `StringUtil.trimUnicodeWhitespace`.
 
-/// The lines of `text` as `BufferedReader.readLine` returns them: ended by
-/// `\n`, `\r` or `\r\n`, the end itself left out, and no empty last line
-/// after a final line end.
-pub(crate) struct Lines<'a> {
-    rest: &'a str,
-}
-
-impl<'a> Lines<'a> {
-    pub(crate) fn new(text: &'a str) -> Lines<'a> {
-        Lines { rest: text }
-    }
-
-    /// The text not yet returned.
-    pub(crate) fn rest(&self) -> &'a str {
-        self.rest
-    }
-}
-
-impl<'a> Iterator for Lines<'a> {
-    type Item = &'a str;
-
-    fn next(&mut self) -> Option<&'a str> {
-        if self.rest.is_empty() {
-            return None;
-        }
-        let bytes = self.rest.as_bytes();
-        let Some(end) = bytes.iter().position(|&b| b == b'\n' || b == b'\r') else {
-            let line = self.rest;
-            self.rest = "";
-            return Some(line);
-        };
-        let line = &self.rest[..end];
-        let skip = if bytes[end] == b'\r' && bytes.get(end + 1) == Some(&b'\n') { 2 } else { 1 };
-        self.rest = &self.rest[end + skip..];
-        Some(line)
-    }
-}
+/// The lines of a text as `BufferedReader.readLine` returns them, with
+/// the text not yet returned.
+pub(crate) use turbo_unicode::java::Lines;
 
 pub(crate) use turbo_unicode::whitespace::trim as trim_unicode_whitespace;
 

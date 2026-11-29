@@ -151,8 +151,7 @@ impl<'a> Line<'a> {
 #[derive(Clone, Debug)]
 pub struct Lines<'a> {
     source: &'a str,
-    pos: usize,
-    number: u32,
+    lines: turbo_unicode::java::Lines<'a>,
 }
 
 impl<'a> Lines<'a> {
@@ -160,7 +159,7 @@ impl<'a> Lines<'a> {
     /// ([`FormatError::TooLong`]).
     pub fn new(source: &'a str) -> Result<Lines<'a>, FormatError> {
         check_len(source)?;
-        Ok(Lines { source, pos: 0, number: 0 })
+        Ok(Lines { source, lines: turbo_unicode::java::Lines::new(source) })
     }
 
     /// The source text.
@@ -187,20 +186,12 @@ impl<'a> Iterator for Lines<'a> {
     type Item = Line<'a>;
 
     fn next(&mut self) -> Option<Line<'a>> {
-        let bytes = self.source.as_bytes();
-        if self.pos >= bytes.len() {
-            return None;
-        }
-        let start = self.pos;
-        let end = bytes[start..].iter().position(|&b| b == b'\n' || b == b'\r').map_or(bytes.len(), |i| start + i);
-        self.pos = match bytes.get(end) {
-            Some(b'\r') if bytes.get(end + 1) == Some(&b'\n') => end + 2,
-            Some(_) => end + 1,
-            None => end,
-        };
-        self.number += 1;
-        let span = Span::new(start as u32, end as u32);
-        Some(Line { piece: Piece { text: &self.source[start..end], span }, number: self.number })
+        let start = self.lines.offset();
+        let text = self.lines.next()?;
+        // `new` checked that every offset of the source fits a `u32`, and
+        // a text has no more lines than bytes.
+        let span = Span::new(start as u32, (start + text.len()) as u32);
+        Some(Line { piece: Piece { text, span }, number: self.lines.line_number() as u32 })
     }
 }
 

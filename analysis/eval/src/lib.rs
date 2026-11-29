@@ -59,7 +59,6 @@ pub mod lexical;
 pub mod metrics;
 pub mod model_gate;
 pub mod pipeline;
-pub mod random;
 pub mod read;
 pub mod record;
 pub mod retrieve;

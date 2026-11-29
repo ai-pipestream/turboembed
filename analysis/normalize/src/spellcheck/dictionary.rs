@@ -13,7 +13,7 @@
 
 use std::fmt;
 
-use turbo_unicode::java;
+use turbo_unicode::java::{self, lines};
 
 use super::symspell::SymSpell;
 
@@ -108,25 +108,6 @@ impl FrequencyDictionary {
     pub fn load_bigrams(engine: &mut SymSpell, text: &str) -> Result<u64, MalformedLine> {
         FrequencyDictionary::read_bigrams(text, |w1, w2, count| engine.add_bigram(w1, w2, count))
     }
-}
-
-/// The lines of `text` as `BufferedReader.readLine` returns them.
-fn lines(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        let line = &rest[..end];
-        let after = match &rest.as_bytes()[end..] {
-            [b'\r', b'\n', ..] => end + 2,
-            [] => end,
-            _ => end + 1,
-        };
-        rest = &rest[after..];
-        Some(line)
-    })
 }
 
 fn read(
