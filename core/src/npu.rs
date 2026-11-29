@@ -243,7 +243,7 @@ fn driver() -> Result<Option<&'static Driver>, &'static str> {
 
 impl Driver {
     fn open() -> Result<Option<Driver>, String> {
-        let Some(api) = ze::Api::load("npu", accel::loader_error)? else {
+        let Some(api) = accel::open_api()? else {
             return Ok(None);
         };
         let mut desc = ze::InitDriverTypeDesc {
