@@ -2,7 +2,11 @@
 
 use std::collections::HashSet;
 
+use turbo_analysis::ModelRef;
+use turbo_analysis_embed::compute_inv_norm;
 use turbo_query::QueryComparisonOp;
+use turbo_sha256::sha256;
+use turbo_vector_index::{Metric, Normalization, QuantizedIndex, UNIT_TOLERANCE};
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::{OffsetMode, Offsetter};
@@ -10,7 +14,10 @@ use crate::proto::result::{
     AnalyzeQueryResponse, QueryDenseResultProto, QueryFieldPlanProto, QueryOrdinalTermProto, QuerySpladeResultProto,
     QueryStructuredFilterProto, QueryVectorSliceProto,
 };
-use crate::results::{Wire, f32s, mismatched};
+use crate::results::{Wire, f32s, mismatched, model_from_proto};
+
+/// Relative tolerance on precomputed reciprocal L2 norms, matching `MultiResVectorsWire`.
+const INV_NORM_REL_TOL: f32 = 1e-5;
 
 fn bad(msg: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg)
@@ -113,7 +120,7 @@ fn check_filter(offsetter: &Offsetter, query: &str, f: &QueryStructuredFilterPro
     Ok(())
 }
 
-fn check_slice(what: &str, s: &QueryVectorSliceProto) -> Result<(), Failure> {
+fn check_slice(what: &str, model: &ModelRef, allow_turboquant: bool, s: &QueryVectorSliceProto) -> Result<(), Failure> {
     if s.dim == 0 {
         return Err(bad(format!("{what}.dim must be > 0")));
     }
@@ -121,38 +128,88 @@ fn check_slice(what: &str, s: &QueryVectorSliceProto) -> Result<(), Failure> {
         return Err(bad(format!("{what}.data byte length {} != dim * 4", s.data.len())));
     }
     let vals = f32s(&s.data);
-    if vals.iter().any(|v| !v.is_finite()) || !s.inv_norm.is_finite() || s.inv_norm < 0.0 {
+    if vals.iter().any(|v| !v.is_finite()) {
         return Err(bad(format!("{what} contains non-finite float values")));
+    }
+    let want_inv_norm = compute_inv_norm(&vals);
+    if !s.inv_norm.is_finite()
+        || !want_inv_norm.is_finite()
+        || s.inv_norm < 0.0
+        || (s.inv_norm - want_inv_norm).abs() > INV_NORM_REL_TOL * (1.0 + want_inv_norm)
+    {
+        return Err(bad(format!("{what}.inv_norm is {}, expected {want_inv_norm}", s.inv_norm)));
     }
     if s.sha256.len() != 32 {
         return Err(bad(format!("{what}.sha256 must be 32 bytes")));
     }
-    if !matches!(s.turboquant_bits, 0 | 2..=4) {
-        return Err(bad(format!("{what}.turboquant_bits {} must be 0 or 2..=4", s.turboquant_bits)));
+    if s.sha256.as_slice() != sha256(&s.data).0 {
+        return Err(bad(format!("{what}.sha256 does not match payload SHA-256")));
+    }
+    if !allow_turboquant && s.turboquant_bits != 0 {
+        return Err(bad(format!("{what}.turboquant_bits must be 0 on Matryoshka slices")));
+    }
+    match s.turboquant_bits {
+        0 => {
+            if s.turboquant_calibrate || !s.turboquant_codes.is_empty() {
+                return Err(bad(format!("{what}: turboquant fields set while turboquant_bits is 0")));
+            }
+        }
+        2..=4 => {
+            if !s.dim.is_multiple_of(8) {
+                return Err(bad(format!("{what}.dim {} must be a multiple of 8 for TurboQuant", s.dim)));
+            }
+            if vals.iter().all(|&v| v == 0.0) {
+                if !s.turboquant_codes.is_empty() {
+                    return Err(bad(format!("{what}.turboquant_codes must be empty for an all-zero slice")));
+                }
+            } else {
+                let idx = QuantizedIndex::from_compact_bytes(&s.turboquant_codes, vec![0u32])
+                    .map_err(|e| bad(format!("{what}.turboquant_codes: {e}")))?;
+                let unit_space = idx.space().normalization == Normalization::Unit;
+                let cosine_metric = idx.metric() == Metric::Cosine;
+                if idx.space().model != *model
+                    || idx.space().dim != s.dim
+                    || idx.config().bits != s.turboquant_bits as u8
+                    || idx.config().calibrate != s.turboquant_calibrate
+                    || unit_space != cosine_metric
+                {
+                    return Err(bad(format!("{what}.turboquant_codes metadata disagrees with slice")));
+                }
+                if unit_space {
+                    let norm = vals.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>().sqrt();
+                    if (norm - 1.0).abs() > UNIT_TOLERANCE {
+                        return Err(bad(format!(
+                            "{what}.turboquant_codes declares unit normalization for non-unit slice"
+                        )));
+                    }
+                }
+            }
+        }
+        other => return Err(bad(format!("{what}.turboquant_bits {other} must be 0 or 2..=4"))),
     }
     Ok(())
 }
 
-fn check_model_ref(what: &str, m: Option<&crate::proto::result::ModelRef>) -> Result<(), Failure> {
+fn check_model_ref(what: &str, m: Option<&crate::proto::result::ModelRef>) -> Result<ModelRef, Failure> {
     let Some(m) = m else {
         return Err(bad(format!("{what}.model is required")));
     };
     if m.id.trim().is_empty() {
         return Err(bad(format!("{what}.model.id must be non-empty")));
     }
-    Ok(())
+    Ok(model_from_proto(m))
 }
 
 fn check_dense(d: &QueryDenseResultProto) -> Result<(), Failure> {
     if d.target_id.is_empty() {
         return Err(bad("QueryDenseResultProto.target_id must be non-empty"));
     }
-    check_model_ref("QueryDenseResultProto", d.model.as_ref())?;
+    let model = check_model_ref("QueryDenseResultProto", d.model.as_ref())?;
     let full = d.full.as_ref().ok_or_else(|| bad("QueryDenseResultProto.full is required"))?;
-    check_slice("dense.full", full)?;
+    check_slice("dense.full", &model, true, full)?;
     let mut prev_dim = 0u32;
     for m in &d.matryoshka {
-        check_slice("dense.matryoshka", m)?;
+        check_slice("dense.matryoshka", &model, false, m)?;
         if m.dim >= full.dim || m.dim <= prev_dim {
             return Err(bad("dense.matryoshka dims must be strictly ascending and < full.dim"));
         }

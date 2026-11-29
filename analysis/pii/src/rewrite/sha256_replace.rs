@@ -1,21 +1,4 @@
 //! Unkeyed SHA-256 hex digest replacement ([`Sha256Tokenizer`]).
-//!
-//! By default, each mention is replaced with the 64 lowercase hexadecimal
-//! digits of the SHA-256 digest ([`turbo_sha256::sha256`]) of its
-//! normalized UTF-8 value. Callers may also request a shorter prefix (4 to
-//! 64 hex digits) or prepend the uppercase kind tag (`EMAIL-<hex>`) or a
-//! custom prefix.
-//!
-//! # Security warning
-//!
-//! Plain SHA-256 uses no secret key: any party hashing the same normalized
-//! value obtains the exact same digest. As a consequence, unkeyed SHA-256
-//! digests are linkable across documents and datasets, and low-entropy or
-//! bounded-domain identifiers (such as 9-digit US SSNs, 10-digit phone
-//! numbers, or known e-mail lists) can be recovered by brute-force search or
-//! precomputed rainbow tables. Prefer [`super::HmacTokenizer`] with a secret
-//! key of at least 32 bytes whenever unkeyed interoperability is not
-//! explicitly required.
 
 use turbo_analysis::View;
 use turbo_analysis_layers::{Pii, PiiStrategyKind};
@@ -25,12 +8,24 @@ use super::{PiiRewrite, RewriteError, TokenizerError, kind_name};
 
 const HEX: &[u8; 16] = b"0123456789abcdef";
 
-/// Replaces each mention with the lowercase hexadecimal SHA-256 digest of
-/// its normalized value.
+/// Replaces each mention with the lowercase hexadecimal SHA-256 digest
+/// ([`turbo_sha256::sha256`]) of its normalized UTF-8 value.
 ///
-/// See the [module documentation](self) for the linkability and brute-force
-/// risks of unkeyed SHA-256 over low-entropy identifiers; prefer
-/// [`super::HmacTokenizer`] when a secret key can be held.
+/// By default, each mention is replaced with all 64 lowercase hexadecimal
+/// digits of the digest. Callers may also request a shorter prefix (4 to
+/// 64 hex digits) or prepend the uppercase kind tag (`EMAIL-<hex>`) or a
+/// custom prefix.
+///
+/// # Security warning
+///
+/// Plain SHA-256 uses no secret key: any party hashing the same normalized
+/// value obtains the exact same digest. As a consequence, unkeyed SHA-256
+/// digests are linkable across documents and datasets, and low-entropy or
+/// bounded-domain identifiers (such as 9-digit US SSNs, 10-digit phone
+/// numbers, or known e-mail lists) can be recovered by brute-force search or
+/// precomputed rainbow tables. Prefer [`HmacTokenizer`](super::HmacTokenizer)
+/// with a secret key of at least 32 bytes whenever unkeyed interoperability
+/// is not explicitly required.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sha256Tokenizer {
     length: usize,
