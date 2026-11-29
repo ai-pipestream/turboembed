@@ -68,8 +68,9 @@ DIR/private/acceptances/<key>.json  one acceptance per file
   lists the acceptances. A rename refused on its reserved name (a scanner
   holding the new file, or the name pending its delete) keeps trying that
   name for about 100 ms, then takes a fresh one, up to four names, so a
-  lasting refusal surfaces after about half a second. A listing leaves an empty reservation stamped within a
-  minute of its own clock alone, so it is not held or pending its delete
+  lasting refusal surfaces after about half a second. A listing leaves
+  an empty reservation stamped within a minute of its own clock alone,
+  so it is not held or pending its delete
   when the rename runs; one stamped further off either way, or with no
   readable time, is swept. On a shared directory the stamp comes from the
   file server, so a clock skew over a minute ends that guard. An acceptance
