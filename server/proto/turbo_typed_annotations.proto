@@ -1392,14 +1392,14 @@ enum PiiRejectReason
   // mention can itself end allow-suppressed, leaving no overlapping
   // mention in the result. First, a model's scored candidate that
   // overlaps a mention a rule found, other than as its repeat, or
-  // strictly inside it when nested mentions are not kept: the rule's
-  // mention stands. Second, a
+  // strictly inside it when nested mentions are not kept. Second, a
   // model's scored city candidate on a name the city scanner's person
   // rules refuse as a bare city (a person word around it, no state
   // after it and no city label before it), though no rule mention
   // overlaps it. Third, a bare city a rule found (an unscored rule
   // row, no state after it and no city label before it) that lies
-  // inside a person span a model admitted: the person reading stands.
+  // inside a person span of the model: the city yields to that person
+  // candidate, which can itself end allow-suppressed.
   PII_REJECT_REASON_RULE_PRECEDENCE = 3;
 }
 
