@@ -156,3 +156,54 @@ async fn the_call_keeps_one_analyzer_for_the_requests_of_one_profile() {
     call(spanish).await.unwrap();
     assert_eq!(state.query_analyzers.len(), 2);
 }
+
+#[test]
+fn dense_query_write_uses_model_default_when_bundle_is_unnormalized() {
+    use crate::api::{Failure, TURBO_E_UNSUPPORTED_OPTION};
+    use turbo::{TURBO_NORMALIZE_MODEL, TURBO_NORMALIZE_NONE, TURBO_PROMPT_QUERY};
+
+    let mut seen = Vec::new();
+    encode::write_dense_query_with(TURBO_NORMALIZE_NONE, |opts| {
+        seen.push((opts.prompt_role, opts.normalize));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(seen, vec![(TURBO_PROMPT_QUERY, TURBO_NORMALIZE_MODEL)]);
+
+    let mut prompt_calls = 0usize;
+    let err = encode::write_dense_query_with(TURBO_NORMALIZE_NONE, |_opts| {
+        prompt_calls += 1;
+        Err(Failure::new(TURBO_E_UNSUPPORTED_OPTION, 3, "prompt_role unsupported"))
+    })
+    .unwrap_err();
+    assert_eq!(prompt_calls, 1);
+    assert_eq!((err.code, err.field), (TURBO_E_UNSUPPORTED_OPTION, 3));
+}
+
+#[test]
+fn dense_query_write_requires_unnormalized_without_fallback_for_l2_bundles() {
+    use crate::api::{Failure, TURBO_E_UNSUPPORTED_OPTION};
+    use crate::status::grpc_code;
+    use tonic::Code;
+    use turbo::{TURBO_NORMALIZE_L2, TURBO_NORMALIZE_NONE, TURBO_PROMPT_QUERY};
+
+    let mut seen = Vec::new();
+    encode::write_dense_query_with(TURBO_NORMALIZE_L2, |opts| {
+        seen.push((opts.prompt_role, opts.normalize));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(seen, vec![(TURBO_PROMPT_QUERY, TURBO_NORMALIZE_NONE)]);
+
+    for field in [0u32, 3, 4] {
+        let mut calls = Vec::new();
+        let err = encode::write_dense_query_with(TURBO_NORMALIZE_L2, |opts| {
+            calls.push(opts.normalize);
+            Err(Failure::new(TURBO_E_UNSUPPORTED_OPTION, field, "option unsupported"))
+        })
+        .unwrap_err();
+        assert_eq!(calls, vec![TURBO_NORMALIZE_NONE], "field {field} must not retry with model normalize");
+        assert_eq!((err.code, err.field), (TURBO_E_UNSUPPORTED_OPTION, field));
+        assert_eq!(grpc_code(err.code), Code::Unimplemented);
+    }
+}
