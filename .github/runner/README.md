@@ -95,6 +95,55 @@ A host with docker but no gh login is driven from one that has both, with
 `DOCKER=ssh -T <host> docker` in the settings file; the image must be
 loaded on that host.
 
+## Disk
+
+Give every runner a work volume of its own. Without one, a job's
+checkout, `target/` and temporary files go to the container's writable
+layer under /var/lib/docker, on the host's root filesystem, shared with
+every other runner and everything else on the host. When that filesystem
+fills, every running job fails at once (#2552).
+
+work-volumes.sh, run as root, makes a preallocated ext4 image per runner
+under BASE, adds a loop mount for it to /etc/fstab and mounts it:
+
+    sudo sh .github/runner/work-volumes.sh /work/turbo-ci 150G x86-64-1 x86-64-2
+
+Then name the mount in each runner's settings file:
+
+    WORK_DIR=/work/turbo-ci/x86-64-1
+    WORK_IMAGE=/work/turbo-ci/x86-64-1.img
+
+Set WORK_IMAGE to the canonical path of the provisioned image on the
+Docker host, from the administrator's per-runner settings. Its filename
+must be NAME.img. Keep its parent directories and the image under
+administrator control. Both paths must be absolute and use only letters,
+digits, slash, dot, underscore and hyphen. Set both values for a capped
+runner or omit both for an uncapped runner. With only one value set, the
+supervisor exits before cleanup or registration and names the missing setting.
+
+supervise.sh mounts WORK_DIR as the runner's `_work` directory, points
+TMPDIR into it, and empties it before and after every job. A job that
+fills it fails alone, and the host's root filesystem is untouched. The
+wipe helper checks its private bind mount before cleanup. It requires the
+root of one ext4 filesystem without nested mounts and matches its device
+number to the kernel's loop backing_file on the Docker host. The root
+marker must also be present. Missing kernel metadata or a mismatched
+image stops the wipe before registration. Keep BASE on a local disk, never on
+a network share: a Rust build writes many small files and takes file
+locks. With `DOCKER=ssh ...`, BASE and the image are on that host; where
+its firmware owns /etc/fstab, mount the image from a systemd unit
+instead.
+
+The wipe keeps nothing but the marker, not even `lost+found`: the
+volume's root belongs to the job's user, so a job could swap in a
+`lost+found` of its own and leave files there for the next job.
+`sudo sh .github/runner/test-wipe.sh` checks the wipe on a scratch
+directory without docker. `sh .github/runner/test-wipe-identity.sh`
+checks mount identity with synthetic metadata and a cleanup spy.
+
+The images are preallocated, so each one's size is reserved on BASE's
+filesystem whether or not a job is running.
+
 Name runners by architecture, not by host name: runner names show in the
 public job logs.
 

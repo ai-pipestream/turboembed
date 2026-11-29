@@ -39,6 +39,7 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     /// The name the handler is given for `name` as written.
+    #[inline]
     fn reported(&self, name: &'a str) -> &'a str {
         match self.names {
             Names::Local => local(name),
@@ -46,10 +47,12 @@ impl<'a> Parser<'a> {
         }
     }
 
+    #[inline]
     fn err<T>(&self, offset: usize, message: &'static str) -> Result<T> {
         Err(Error::Xml { offset, message })
     }
 
+    #[inline]
     fn rest(&self) -> &'a str {
         &self.text[self.pos..]
     }
@@ -148,6 +151,7 @@ impl<'a> Parser<'a> {
         Ok(&rest[..end])
     }
 
+    #[inline]
     fn skip_spaces(&mut self) -> bool {
         let start = self.pos;
         while self.text.as_bytes().get(self.pos).is_some_and(|&b| is_space(b)) {
@@ -196,6 +200,7 @@ impl<'a> Parser<'a> {
         }
     }
 
+    #[inline(always)]
     fn open(&mut self, name: &'a str, start: usize, handler: &mut impl Handler) -> Result<()> {
         self.stack.push(name);
         self.root_seen = true;
@@ -222,7 +227,7 @@ impl<'a> Parser<'a> {
         };
         self.pos += len + 1;
         let raw = &self.text[value_start..value_start + len];
-        if let Some(i) = raw.find('<') {
+        if let Some(i) = raw.bytes().position(|b| b == b'<') {
             return self.err(value_start + i, "'<' in an attribute value");
         }
         let twice = if self.qualified.len() < SCANNED_ATTRIBUTES {

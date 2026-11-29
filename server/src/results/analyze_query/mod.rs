@@ -274,3 +274,5 @@ pub(crate) async fn analyze_query(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod validate_tests;

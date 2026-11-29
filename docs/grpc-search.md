@@ -169,9 +169,11 @@ any change is committed to the target index:
 6. Each chunk's text is tokenized with `WordTokenizer`, lowercased, and
    stemmed with the English Snowball stemmer for BM25 indexing. After
    all documents in the stream stage cleanly, the BM25, dense, and token
-   indexes are rebuilt, collection statistics are updated (under
-   `IndexSpec.collection_name` when non-empty, or the resolved
-   `index_name` otherwise), and `IndexDocumentsResponse` returns the
+   indexes are rebuilt. If any builder rejects the batch, the documents,
+   chunks, compiled indexes, and statistics stay unchanged. On success,
+   the server updates collection statistics under `IndexSpec.collection_name`
+   when non-empty, or the resolved `index_name` otherwise.
+   `IndexDocumentsResponse` returns the
    resolved `index_name`, `indexed_documents`, `indexed_chunks`, and the
    batch's `VocabularyDriftReport`.
 
@@ -217,9 +219,9 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   applied.
 - `rerank_bundle`: when non-empty, cross-encodes the top candidates
   against `natural_query` (or the first non-empty `SemanticClause.query_text`
-  in `query_ast`) using the named `TURBO_TASK_RERANK` bundle, replaces
-  candidate scores with the reranker logits, and appends a `"rerank"`
-  `MatchedSpan`.
+  in `query_ast`) using the named `TURBO_TASK_RERANK` bundle across
+  `max_batch`-sized batches, replaces candidate scores with the reranker
+  logits, and appends a `"rerank"` `MatchedSpan`.
 - `parent_expansion`: when `enabled` is true, populates `SearchHit.parent_text`
   for chunks with a parent span whose whitespace word count is within
   `max_parent_tokens` (0 allows any length).
@@ -308,11 +310,13 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `IndexDocuments` | Target index/alias does not exist, or the index's `embed_bundle` is not loaded | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `IndexDocuments` | Target index is sealed (`SealIndex`) | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
 | `IndexDocuments` | `graph` exceeds `max_graph_bytes` (64 MiB), or a chunk exceeds the `embed_bundle` session's `max_seq` | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
-| `IndexDocuments` | All sessions of `embed_bundle` are busy | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `IndexDocuments` | Session priority queue of `embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `IndexDocuments` | The deadline expired. If the server detects it before commit starts (for example, while waiting for the index), no documents are written. A transport timeout after commit starts can leave the outcome unknown | `DEADLINE_EXCEEDED` | (none) |
 | `IndexDocuments` | Frame or stream exceeds `--max-message-bytes` or `--max-stream-bytes` | `RESOURCE_EXHAUSTED` | (none) |
 | `Search` | Empty `index_name`, `top_k > 10_000`, `PhraseClause` over 64 terms, missing `QueryNode.clause`, unknown enum value, negative/non-finite `boost`, missing `BoostClause.child`, `query_vector` without `query_space` or with mismatched `SpaceSpec`/dimension/non-finite values, invalid `SemanticClause` or `LateInteractionClause`, or `rerank_bundle` without query text or naming a non-`TASK_RERANK` bundle | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Search` | Target index/alias, `embed_bundle`, or `rerank_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `Search` | All sessions of `embed_bundle` or `rerank_bundle` are busy | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `Search` | Session priority queue of `embed_bundle` or `rerank_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `Search` | `grpc-timeout` expired before or while acquiring or executing `embed_bundle` or `rerank_bundle` | `DEADLINE_EXCEEDED` | (none) |
 | `PersistIndex` | Server was started without `--admin` | `UNIMPLEMENTED` | `512` (`TURBO_E_UNSUPPORTED`) |
 | `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `PersistIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
@@ -322,6 +326,8 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, or `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle` | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Reindex` | `source_index` or `target_spec.embed_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `target_spec.index_name` already exists | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
+| `Reindex` | Session priority queue of `target_spec.embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
+| `Reindex` | The deadline expired. If the server detects it before publication starts, no target index is created and no alias is changed. A transport timeout after publication starts can leave the outcome unknown | `DEADLINE_EXCEEDED` | (none) |
 | `SetAlias` | `alias` or `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SetAlias` | Concrete target `index_name` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `DeleteAlias` | `alias` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |

@@ -9,7 +9,8 @@ use turbo_analysis_embed::Reranked;
 
 use super::{MAX_RERANK_ITEMS, Wire, mismatched, model_from_proto, model_to_proto, over};
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
-use crate::proto::result::RerankScoresResult;
+use crate::proto::result::{InputTokens, RerankScoresResult};
+use crate::stream::run::input_tokens;
 
 /// The reranked shortlist unbundled from its layer: the source layer's
 /// name and the instance the key names (two instances of one layer
@@ -25,6 +26,7 @@ pub struct RerankScores {
     pub instance: String,
     pub items: Vec<u32>,
     pub scores: Vec<f32>,
+    pub query: Option<InputTokens>,
 }
 
 impl RerankScores {
@@ -36,6 +38,7 @@ impl RerankScores {
             instance: r.source.name.to_string(),
             items: r.items.iter().map(|i| i.get() as u32).collect(),
             scores: r.scores.clone(),
+            query: r.query_tokens.map(|t| input_tokens(&t)),
         }
     }
 
@@ -54,6 +57,22 @@ impl RerankScores {
         if self.items.iter().collect::<BTreeSet<_>>().len() != self.items.len() {
             return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "reranked items must be unique"));
         }
+        if let Some(q) = &self.query {
+            if self.scores.is_empty() {
+                return Err(Failure::new(
+                    TURBO_E_INVALID_ARGUMENT,
+                    0,
+                    "rerank query token counts require a scored item",
+                ));
+            }
+            let valid = match q.seen {
+                Some(seen) => q.kept <= seen && q.truncated == (q.kept < seen),
+                None => q.truncated,
+            };
+            if !valid {
+                return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "rerank query token counts disagree"));
+            }
+        }
         Ok(())
     }
 }
@@ -68,6 +87,7 @@ impl Wire for RerankScores {
             source_instance: self.instance.clone(),
             item: self.items.clone(),
             score: self.scores.clone(),
+            query: self.query,
         }
     }
 
@@ -85,6 +105,7 @@ impl Wire for RerankScores {
             instance: msg.source_instance.clone(),
             items: msg.item.clone(),
             scores: msg.score.clone(),
+            query: msg.query,
         };
         out.check()?;
         Ok(out)
@@ -109,6 +130,7 @@ mod tests {
             items: vec![turbo_analysis::Ix::new(7), turbo_analysis::Ix::new(2)],
             scores: vec![9.5, 1.25],
             model: model(),
+            query_tokens: Some(turbo::turbo_row_tokens { kept: 4, seen: 20, seen_known: 1, truncated: 1 }),
         };
         r.check().unwrap();
         r
@@ -125,6 +147,51 @@ mod tests {
         assert_eq!(back.items, r.items.iter().map(|i| i.get() as u32).collect::<Vec<_>>());
         assert_eq!(back.scores, r.scores);
         assert_eq!(back.instance, "candidates");
+        assert_eq!(back.query, m.query);
+        assert_eq!(back.query.unwrap().seen, Some(20));
+    }
+
+    #[test]
+    fn query_counts_agree_in_the_layer_and_typed_result() {
+        let row =
+            |kept, seen, seen_known, truncated| Some(turbo::turbo_row_tokens { kept, seen, seen_known, truncated });
+        for (scored, counts, accepted) in [
+            (false, None, true),
+            (false, row(0, 0, 1, 0), false),
+            (false, row(4, 20, 1, 1), false),
+            (true, None, true), // Legacy results carry no counts.
+            (true, row(0, 0, 1, 0), true),
+            (true, row(4, 4, 1, 0), true),
+            (true, row(4, 20, 1, 1), true),
+            (true, row(4, 0, 0, 1), true),
+            (true, row(4, 0, 0, 0), false),
+            (true, row(4, 3, 1, 0), false),
+            (true, row(4, 4, 1, 1), false),
+            (true, row(4, 20, 1, 0), false),
+        ] {
+            let mut layer = sample();
+            if !scored {
+                layer.items.clear();
+                layer.scores.clear();
+            }
+            layer.query_tokens = counts;
+            let typed = RerankScores::new(&layer);
+            assert_eq!((layer.check().is_ok(), typed.check().is_ok()), (accepted, accepted), "{scored}, {counts:?}");
+        }
+    }
+
+    #[test]
+    fn the_layer_requires_canonical_row_token_fields() {
+        let mut layer = sample();
+        for counts in [
+            turbo::turbo_row_tokens { kept: 4, seen: 4, seen_known: 2, truncated: 0 },
+            turbo::turbo_row_tokens { kept: 4, seen: 0, seen_known: 0, truncated: 2 },
+            turbo::turbo_row_tokens { kept: 4, seen: 8, seen_known: 1, truncated: 2 },
+            turbo::turbo_row_tokens { kept: 4, seen: 8, seen_known: 0, truncated: 1 },
+        ] {
+            layer.query_tokens = Some(counts);
+            assert!(layer.check().is_err(), "{counts:?}");
+        }
     }
 
     #[test]
@@ -137,6 +204,7 @@ mod tests {
                 items: vec![turbo_analysis::Ix::new(0)],
                 scores: vec![1.0],
                 model: model(),
+                query_tokens: None,
             };
             r.check().unwrap();
             let m = RerankScores::new(&r);
@@ -150,6 +218,7 @@ mod tests {
             items: vec![turbo_analysis::Ix::new(3)],
             scores: vec![2.0],
             model: model(),
+            query_tokens: None,
         };
         let m = RerankScores::new(&r);
         assert_eq!(m.instance, "");
@@ -180,6 +249,10 @@ mod tests {
             m.item[1] = 7;
         });
         assert!(e.message.contains("unique"), "{e:?}");
+        let e = refused(|m| {
+            m.query = Some(InputTokens { kept: 5, seen: Some(4), truncated: false });
+        });
+        assert!(e.message.contains("counts"), "{e:?}");
         // Equal scores are allowed; the layer's own check agrees.
         let mut msg = RerankScores::new(&sample()).to_msg();
         msg.score[1] = msg.score[0];

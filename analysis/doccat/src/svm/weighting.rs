@@ -104,11 +104,11 @@ pub enum Scaling {
 }
 
 /// `DocumentCategorizerSVM.scale`: `lower` for a feature whose training
-/// minimum and maximum are equal, otherwise the value clamped to the
-/// training range and mapped linearly onto `lower..=upper`.
+/// minimum and maximum are equal (or inverted), otherwise the value clamped
+/// to the training range and mapped linearly onto `lower..=upper`.
 #[inline]
 pub fn scale(value: f64, min: f64, max: f64, lower: f64, upper: f64) -> f64 {
-    if max == min {
+    if min >= max {
         return lower;
     }
     let clamped = if value.is_nan() || min.is_nan() || max.is_nan() { f64::NAN } else { value.clamp(min, max) };
@@ -172,5 +172,17 @@ mod tests {
         // Equal bounds give the lower end, whatever the value.
         assert_eq!(scale(7.0, 3.0, 3.0, -1.0, 1.0), -1.0);
         assert_eq!(scale(0.0, -0.0, 0.0, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn scaling_rejects_inverted_and_non_finite_inputs_without_panicking() {
+        assert_eq!(scale(1.0, 5.0, 2.0, -1.0, 1.0), -1.0);
+        assert_eq!(scale(1.0, 5.0, 2.0, 0.0, 1.0), 0.0);
+        assert!(scale(f64::NAN, 0.0, 2.0, 0.0, 1.0).is_nan());
+        assert!(scale(1.0, f64::NAN, 2.0, 0.0, 1.0).is_nan());
+        assert!(scale(1.0, 0.0, f64::NAN, 0.0, 1.0).is_nan());
+        assert_eq!(scale(f64::INFINITY, 0.0, 2.0, -1.0, 1.0), 1.0);
+        assert_eq!(scale(f64::NEG_INFINITY, 0.0, 2.0, -1.0, 1.0), -1.0);
+        assert_eq!(scale(1.0, 0.0, f64::INFINITY, 0.0, 1.0), 0.0);
     }
 }

@@ -87,6 +87,8 @@ fn malformed_documents_name_the_offset() {
     let tags = format!("<d{many}><e{many}/><e a1='1' a2='2'/></d>");
     assert!(parse(&tags, &mut Log::default()).is_ok());
     assert_eq!(error("<d a='<'/>"), (6, "'<' in an attribute value"));
+    // A byte offset, past two- and three-byte characters in the value.
+    assert_eq!(error("<d a='\u{e9}\u{20ac}<'/>"), (11, "'<' in an attribute value"));
     assert_eq!(error("<d a=1/>"), (5, "an attribute value must be quoted"));
     assert_eq!(error("<d>"), (3, "the document ends inside an element"));
     assert_eq!(error(""), (0, "the document has no root element"));
