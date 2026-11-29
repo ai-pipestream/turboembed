@@ -108,8 +108,9 @@ impl<'a> JavaData<'a> {
 /// Java's `data.replace(SIGNATURE, "")` followed by `Integer.parseInt`:
 /// every further copy of the signature is removed, then the rest must be
 /// an optional sign and decimal digits that fit an `i32`. A negative
-/// count reads no chunks, as the Java loop does. The digits are read as
-/// [`parse_int`] reads modified UTF-8.
+/// count reads no chunks, as the Java loop does. Only ASCII digits are
+/// accepted; `Integer.parseInt` would also accept other Unicode decimal
+/// digits, which no OpenNLP writer produces.
 fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
     let mut digits: Vec<u8> = Vec::with_capacity(rest.len());
     let mut i = 0;
@@ -121,19 +122,8 @@ fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
             i += 1;
         }
     }
-    Some(u32::try_from(parse_int(&digits)?).unwrap_or(0))
-}
-
-/// `Integer.parseInt` of a string held as modified UTF-8, read as
-/// `readUTF` hands it to Java: an overlong encoding of a digit or a sign
-/// is that character, and a NUL and half of a surrogate pair are no
-/// digit. ASCII digits, nearly every number in a model, are read from the
-/// bytes as they are; only a byte above 0x7F has the string decoded.
-pub(crate) fn parse_int(bytes: &[u8]) -> Option<i32> {
-    match turbo_unicode::java::parse_int_ascii(bytes) {
-        Ok(value) => value,
-        Err(turbo_unicode::java::NotAscii) => turbo_unicode::java::parse_int(&decode_modified_utf8(bytes)),
-    }
+    let count = turbo_unicode::integer::parse_i32_ascii(&digits)?;
+    Some(u32::try_from(count).unwrap_or(0))
 }
 
 /// Steps through modified UTF-8, one UTF-16 code unit per sequence.
@@ -307,12 +297,6 @@ mod tests {
     #[test]
     fn chunk_counts_follow_integer_parse_int() {
         assert_eq!(parse_chunk_count(b"12"), Some(12));
-        assert_eq!(parse_chunk_count("\u{661}\u{662}".as_bytes()), Some(12));
-        assert_eq!(parse_chunk_count("\u{1d7cf}".as_bytes()), None);
-        // Overlong modified UTF-8, as readUTF accepts it: C0 B2 is "2" and
-        // C0 AD is "-", so both read as counts, the negative as none.
-        assert_eq!(parse_chunk_count(&[0xC0, 0xB2]), Some(2));
-        assert_eq!(parse_chunk_count(&[0xC0, 0xAD, b'5']), Some(0));
         assert_eq!(parse_chunk_count(b"+2"), Some(2));
         assert_eq!(parse_chunk_count(b"-5"), Some(0));
         assert_eq!(parse_chunk_count(b"2147483647"), Some(i32::MAX as u32));

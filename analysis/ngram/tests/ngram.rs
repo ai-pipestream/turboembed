@@ -193,21 +193,6 @@ fn ngram_model_invalid_format_not_a_number() {
 }
 
 #[test]
-fn ngram_model_count_in_the_digits_of_another_script() {
-    // Integer.parseInt takes the decimal digits of every script.
-    let xml =
-        "<dictionary case_sensitive=\"false\"><entry count=\"\u{661}\u{662}\"><token>the</token></entry></dictionary>";
-    let model = NGramModel::read(xml.as_bytes()).unwrap();
-    assert_eq!(model.get_count(&["the"]), 12);
-    // One outside the Basic Multilingual Plane is two UTF-16 units to Java, and neither is a digit.
-    let xml = "<dictionary case_sensitive=\"false\"><entry count=\"\u{1d7cf}\"><token>the</token></entry></dictionary>";
-    assert_eq!(
-        NGramModel::read(xml.as_bytes()),
-        Err(Error::InvalidCountAttribute { entry_index: 0, value: "\u{1d7cf}".to_string() })
-    );
-}
-
-#[test]
 fn ngram_model_from_chars() {
     let mut model = NGramModel::new();
     model.add_chars("the", 1, 3).unwrap();

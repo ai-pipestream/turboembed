@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 
 use crate::error::{Error, Result};
-use crate::java_data::parse_int;
 use crate::java_string::JavaString;
 use crate::model::{MaxentModel, ModelKind, outcome_texts};
 
@@ -193,6 +192,10 @@ impl Pattern {
     }
 }
 
+fn parse_int(token: &[u8]) -> Option<i32> {
+    turbo_unicode::integer::parse_i32_ascii(token)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,20 +355,6 @@ mod tests {
         assert_eq!(parse_int(b"2147483648"), None);
         assert_eq!(parse_int(b"1a"), None);
         assert_eq!(parse_int(b"+"), None);
-        // Arabic-Indic and fullwidth digits are decimal digits to Java.
-        assert_eq!(parse_int("-\u{661}\u{662}".as_bytes()), Some(-12));
-        assert_eq!(parse_int("\u{ff13}".as_bytes()), Some(3));
-        // U+1D7CF as modified UTF-8 has it, a surrogate pair of three bytes
-        // each, and as UTF-8 has it: no digit either way.
-        assert_eq!(parse_int(&[0xED, 0xA0, 0xB5, 0xED, 0xBF, 0x8F]), None);
-        assert_eq!(parse_int("\u{1d7cf}".as_bytes()), None);
-        // A NUL as modified UTF-8 has it.
-        assert_eq!(parse_int(&[b'1', 0xC0, 0x80]), None);
-        // Overlong forms, which readUTF decodes: C0 B2 is "2" and C0 AD
-        // is "-".
-        assert_eq!(parse_int(&[0xC0, 0xB2]), Some(2));
-        assert_eq!(parse_int(&[b'1', 0xC0, 0xB2]), Some(12));
-        assert_eq!(parse_int(&[0xC0, 0xAD, b'5']), Some(-5));
     }
 
     #[test]

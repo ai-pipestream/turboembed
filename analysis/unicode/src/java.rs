@@ -25,7 +25,7 @@ pub use codepoint_strings::{
     eq_lowercase_code_points, lowercase_code_points, lowercase_code_points_changes, to_lowercase_code_points,
 };
 pub use ignore_case::equals_ignore_case;
-pub use integers::{NotAscii, parse_int, parse_int_ascii, parse_long};
+pub use integers::{parse_int, parse_long};
 pub use lines::{Lines, lines};
 pub use sigma::{SigmaCursor, WordClass, word_class};
 pub use strings::is_blank;

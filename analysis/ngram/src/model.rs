@@ -11,7 +11,6 @@ use std::hash::{BuildHasher, Hasher};
 
 use turbo_maxent::{Dictionary, Entries};
 use turbo_unicode::java::code_point::to_lower_case;
-use turbo_unicode::java::parse_int;
 
 use crate::error::{Error, Result};
 
@@ -353,6 +352,12 @@ impl fmt::Display for NGramModel {
 
 fn tokens_eq<S: AsRef<str>>(stored: &[String], probe: &[S]) -> bool {
     stored.len() == probe.len() && stored.iter().zip(probe).all(|(a, b)| a.as_str() == b.as_ref())
+}
+
+/// Parses an optional ASCII sign followed by ASCII decimal digits in the
+/// range of `i32`.
+fn parse_int(s: &str) -> Option<i32> {
+    turbo_unicode::integer::parse_i32_ascii(s.as_bytes())
 }
 
 /// Converts `text` to UTF-16 code units after lowercasing each code point with

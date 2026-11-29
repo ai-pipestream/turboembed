@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use turbo_train::text::{ParseError, double_to_string, float_to_string, parse_double, parse_float, parse_int};
+use turbo_train::text::{double_to_string, float_to_string, parse_double, parse_float};
 
 const FIXTURE: &str = include_str!("fixtures/number-text.txt");
 
@@ -70,14 +70,4 @@ fn a_power_of_two_takes_the_next_decimal_up_when_the_nearest_does_not_round_back
     assert_eq!(double_to_string(2f64.powi(-1017)), "7.120236347223045E-307");
     assert_eq!(float_to_string(2f32.powi(-96)), "1.2621775E-29");
     assert_eq!(float_to_string(2f32.powi(87)), "1.5474251E26");
-}
-
-/// `parse_int` takes what `Integer.parseInt` takes: the decimal digits of
-/// every script in the Basic Multilingual Plane, and none outside it.
-#[test]
-fn an_integer_reads_in_the_digits_of_another_script() {
-    assert_eq!(parse_int("-\u{661}\u{662}\u{663}"), Ok(-123));
-    assert_eq!(parse_int("\u{ff13}"), Ok(3));
-    assert_eq!(parse_int("\u{1d7cf}"), Err(ParseError::NotANumber("\u{1d7cf}".into())));
-    assert_eq!(parse_int(" 1"), Err(ParseError::NotANumber(" 1".into())));
 }
