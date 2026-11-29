@@ -60,6 +60,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
+      - name: runner supervisor removes its registration
+        run: scripts/runner-supervise-test.sh
       - name: header compiles as C11 and C++17 with no padding
         run: |
           printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$RUNNER_TEMP/h.c"

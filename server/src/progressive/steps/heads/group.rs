@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
+use turbo::device::{Device, Precision};
 use turbo::head::run::tail_taps;
 use turbo::manifest::{HeadSpec, WordPooling};
 use turbo::status::Error as CoreError;
@@ -92,6 +93,28 @@ impl GroupHead {
             _ => self.spec().layer_mix.map_or(1, |m| m.layers as usize),
         }
     }
+
+    /// Moves the head's word-BiLSTM adapters (a lemmatizer's POS tagger's
+    /// too) to `device` at `precision`, as each tagger crate annotator does
+    /// beside its own encoder (#2610).
+    fn on_device_at(&mut self, device: Device, precision: Precision) -> Result<(), CoreError> {
+        match self {
+            GroupHead::Layer(h) => h.on_device_at(device, precision),
+            GroupHead::Span(h) => h.on_device_at(device, precision),
+            GroupHead::Relation(h) => h.on_device_at(device, precision),
+            GroupHead::Coref(h) => h.on_device_at(device, precision),
+        }
+    }
+
+    /// Where the head's own word-BiLSTM adapter runs, or `None` without one.
+    fn lstm_device(&self) -> Option<Device> {
+        match self {
+            GroupHead::Layer(h) => h.lstm_device(),
+            GroupHead::Span(h) => h.head().lstm_device(),
+            GroupHead::Relation(h) => h.head().lstm_device(),
+            GroupHead::Coref(h) => h.head().lstm_device(),
+        }
+    }
 }
 
 pub(crate) fn open_head(step: HeadStep, bundle: &Bundle, spec: &HeadSpec) -> Result<GroupHead, CoreError> {
@@ -126,13 +149,22 @@ pub(crate) struct SharedWords {
     width: usize,
     hidden: usize,
     limits: TapLimits,
+    lstm: (Device, Precision),
 }
 
 impl SharedWords {
     pub(crate) fn new(encoder: WordEncoder) -> Arc<SharedWords> {
         let (execution, width, hidden, limits) =
             (encoder.execution().clone(), encoder.width(), encoder.hidden(), encoder.tap_limits());
-        Arc::new(SharedWords { encoder: Mutex::new(encoder), execution, width, hidden, limits })
+        let lstm = encoder.lstm_target();
+        Arc::new(SharedWords { encoder: Mutex::new(encoder), execution, width, hidden, limits, lstm })
+    }
+
+    /// Moves `head`'s word-BiLSTM adapters to where this encoder runs
+    /// them (#2610), before the head is shared: every head a cache holds
+    /// decodes beside the one encoder the cache holds.
+    pub(crate) fn bind(&self, head: &mut GroupHead) -> Result<(), CoreError> {
+        head.on_device_at(self.lstm.0, self.lstm.1)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, WordEncoder> {
@@ -189,10 +221,16 @@ impl HeadGroup {
         let mut heads = Vec::with_capacity(steps.len());
         for (s, name) in steps {
             let spec = find_head(&bundle, Some(name), s.layer(), s.kind())?;
-            heads.push((*s, Arc::new(open_head(*s, &bundle, spec)?)));
+            heads.push((*s, open_head(*s, &bundle, spec)?));
         }
         let taps = heads.iter().map(|(_, h)| h.taps()).max().unwrap_or(1);
         let words = SharedWords::new(open_words(dir, o, taps)?);
+        let mut bound = Vec::with_capacity(heads.len());
+        for (s, mut h) in heads {
+            words.bind(&mut h)?;
+            bound.push((s, Arc::new(h)));
+        }
+        let heads = bound;
         Self::from_cached(&bundle, words, heads, CallScope::default())
     }
 
@@ -248,6 +286,17 @@ impl HeadGroup {
     /// The steps' heads, in the order opened.
     pub fn steps(&self) -> Vec<HeadStep> {
         self.heads.iter().map(|(s, _)| *s).collect()
+    }
+
+    /// The backend, device and precision the group's encoder runs at.
+    pub fn execution(&self) -> &Execution {
+        &self.execution
+    }
+
+    /// Where each step's word-BiLSTM adapter runs, in the order opened:
+    /// `None` for a head without one.
+    pub fn lstm_devices(&self) -> Vec<(HeadStep, Option<Device>)> {
+        self.heads.iter().map(|(s, h)| (*s, h.lstm_device())).collect()
     }
 
     /// Whether the group reads the whole view as one sequence.
