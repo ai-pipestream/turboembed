@@ -124,46 +124,9 @@ impl Event {
     }
 }
 
-/// The lines of `text` as `BufferedReader.readLine` returns them: ended by
-/// `\n`, `\r` or `\r\n`, the end itself left out, and no empty last line
-/// after a final line end.
-pub struct Lines<'a> {
-    rest: &'a str,
-    /// The 1-based number of the line returned last.
-    line: usize,
-}
-
-impl<'a> Lines<'a> {
-    pub fn new(text: &'a str) -> Lines<'a> {
-        Lines { rest: text, line: 0 }
-    }
-
-    /// The 1-based number of the line returned last, 0 before the first.
-    pub fn line_number(&self) -> usize {
-        self.line
-    }
-}
-
-impl<'a> Iterator for Lines<'a> {
-    type Item = &'a str;
-
-    fn next(&mut self) -> Option<&'a str> {
-        if self.rest.is_empty() {
-            return None;
-        }
-        self.line += 1;
-        let bytes = self.rest.as_bytes();
-        let Some(end) = bytes.iter().position(|&b| b == b'\n' || b == b'\r') else {
-            let line = self.rest;
-            self.rest = "";
-            return Some(line);
-        };
-        let line = &self.rest[..end];
-        let skip = if bytes[end] == b'\r' && bytes.get(end + 1) == Some(&b'\n') { 2 } else { 1 };
-        self.rest = &self.rest[end + skip..];
-        Some(line)
-    }
-}
+/// The lines of a text as `BufferedReader.readLine` returns them, with
+/// the number of the line returned last.
+pub use turbo_unicode::java::Lines;
 
 /// `StringTokenizer`'s default delimiters: space, tab, newline, carriage
 /// return and form feed. Not Unicode whitespace.

@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use std::borrow::Cow;
-use turbo_unicode::java::lowercase_cow;
+use turbo_unicode::java::{Lines, lowercase_cow};
 
 use crate::charset::DictionaryCharset;
 use crate::encoding::{BaseFormEncoding, trim_java_string};
@@ -224,17 +224,7 @@ fn parse_java_properties(text: &str) -> Result<HashMap<String, String>, Morfolog
 fn logical_property_lines(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let mut current: Option<String> = None;
-    let mut rest = text;
-    while !rest.is_empty() {
-        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        let natural = &rest[..end];
-        rest = &rest[end..];
-        if rest.starts_with("\r\n") {
-            rest = &rest[2..];
-        } else if !rest.is_empty() {
-            rest = &rest[1..];
-        }
-
+    for natural in Lines::new(text) {
         let line = natural.trim_start_matches([' ', '\t', '\u{000c}']);
         if current.is_none() && (line.is_empty() || line.starts_with('#') || line.starts_with('!')) {
             continue;
