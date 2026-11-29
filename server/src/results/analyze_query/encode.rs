@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 
 use turbo::sparse::{SparseOptions as Cut, SparseTerm};
 use turbo::{
-    TURBO_DTYPE_F32, TURBO_NORMALIZE_L2, TURBO_NORMALIZE_NONE, TURBO_PROMPT_QUERY, TURBO_TASK_EMBED,
-    turbo_embed_options, turbo_text,
+    TURBO_DTYPE_F32, TURBO_NORMALIZE_L2, TURBO_NORMALIZE_MODEL, TURBO_NORMALIZE_NONE, TURBO_PROMPT_QUERY,
+    TURBO_TASK_EMBED, turbo_embed_options, turbo_text,
 };
 use turbo_analysis::ModelRef;
 use turbo_analysis_embed::{
@@ -74,7 +74,7 @@ fn default_query_opts(normalize: u32) -> turbo_embed_options {
     }
 }
 
-fn tier_to_slice_proto(tier: &VectorTier) -> QueryVectorSliceProto {
+pub(super) fn tier_to_slice_proto(tier: &VectorTier) -> QueryVectorSliceProto {
     QueryVectorSliceProto {
         dim: tier.dim,
         data: f32_bytes(&tier.data),
@@ -84,6 +84,23 @@ fn tier_to_slice_proto(tier: &VectorTier) -> QueryVectorSliceProto {
         turboquant_calibrate: tier.turboquant_calibrate,
         turboquant_codes: tier.turboquant_compact.clone(),
     }
+}
+
+/// Selects `turbo_embed_options.normalize` so the encoder emits unnormalized
+/// vectors for [`build_tier_from_unnormalized`]: `TURBO_NORMALIZE_MODEL` (`0`)
+/// when the bundle itself is unnormalized (avoiding requiring `options_honored`
+/// bit 3), or `TURBO_NORMALIZE_NONE` without fallback when the bundle defaults
+/// to L2 normalization.
+fn dense_query_normalize_opt(model_normalize: u32) -> u32 {
+    if model_normalize == TURBO_NORMALIZE_NONE { TURBO_NORMALIZE_MODEL } else { TURBO_NORMALIZE_NONE }
+}
+
+pub(super) fn write_dense_query_with<F>(model_normalize: u32, mut write: F) -> Result<()>
+where
+    F: FnMut(&turbo_embed_options) -> Result<()>,
+{
+    let opts = default_query_opts(dense_query_normalize_opt(model_normalize));
+    write(&opts)
 }
 
 pub(super) async fn encode_dense_targets(
@@ -145,15 +162,7 @@ pub(super) async fn encode_dense_targets(
         let res = tokio::task::spawn_blocking(move || {
             let slot = held.slot();
             let raw_text = [turbo_text { ptr: text.as_ptr().cast(), len: text.len() as u64 }];
-            let mut opts = default_query_opts(TURBO_NORMALIZE_NONE);
-            if let Err(f) = slot.session.write_text(&raw_text, &opts) {
-                if f.code == TURBO_E_UNSUPPORTED_OPTION {
-                    opts.normalize = 0;
-                    slot.session.write_text(&raw_text, &opts)?;
-                } else {
-                    return Err(f);
-                }
-            }
+            write_dense_query_with(mi.normalize, |opts| slot.session.write_text(&raw_text, opts))?;
             check_before_exec(&deadline_c, &loaded.metrics)?;
             state_c.stream.metrics.record_batch_size(1);
             state_c.stream.runs.fetch_add(1, Ordering::Relaxed);
