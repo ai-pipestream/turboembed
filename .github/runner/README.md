@@ -36,18 +36,24 @@ only changes you would run on these hosts yourself.
 
 Each runner also takes one job: supervise.sh asks GitHub for a
 just-in-time configuration, runs the job in a new container and removes
-it, so a job cannot leave anything for the next one. After each
-container, supervise.sh removes the runner it registered: after a job
-GitHub has removed it already, but when the container did not start or
-the runner in it never came online, the registration would stay. When
-`docker run` itself fails (exit 125 to 127, such as with a full disk or
-a stale network endpoint of the same name, or 255 when `DOCKER` is an
-ssh command that cannot reach its host), it also waits a minute before
-the next try. Without that, each try left an offline registration, and a
-host that could not start containers filled the repository's limit of
-10000 runners within hours, so no self-hosted job could start anywhere.
-`scripts/runner-supervise-test.sh` checks each of these cases against a
-fake gh and docker.
+it, so a job cannot leave anything for the next one. After each container,
+the supervisor deletes its registration by ID. If deletion fails, it lists
+runners with that registration name and checks every page for the ID.
+It retries the same ID every minute until deletion succeeds or a successful
+listing confirms its absence. Normal completion has a two-second restart
+delay. Docker exits 125, 126, 127 and 255 have a one-minute delay.
+
+A lost SSH connection (exit 255) leaves the remote outcome unknown.
+Before deleting the registration, the supervisor waits until Docker can
+list containers and the exact container name is absent. A running job
+can finish. If a stopped container remains, inspect it and remove it
+once it is safe. Startup only removes stopped containers. When using a
+custom `DOCKER` command, the operator handles explicit container shutdown.
+The pending registration ID lives in the supervisor process. After a stop
+or crash, outstanding registrations require reconciliation.
+
+`scripts/runner-supervise-test.sh` checks the command sequence with stubbed
+GitHub, Docker and SSH commands.
 
 ## Starting runners
 

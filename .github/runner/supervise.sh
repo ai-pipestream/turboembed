@@ -20,42 +20,63 @@ for l in self-hosted Linux X64 $(echo "$labels" | tr , ' '); do
   label_args="$label_args -f labels[]=$l"
 done
 
-# The container is named after the runner, so a stop of this script, or a
-# container left from a crash, is cleaned up by name.
-trap '$docker rm -f "$name" >/dev/null 2>&1; exit 0' TERM INT
+# A replacement supervisor may find an older remote job still running.
+# Only the plain docker command gets the explicit operator stop by name.
+trap 'exit 0' TERM INT
+
+# grep exits 1 for an absent line; an error leaves the outcome unknown.
+omits_line() {
+  grep -Fx -e "$1" >/dev/null
+  [ "$?" -eq 1 ]
+}
+
+container_gone() {
+  names=$($docker ps -a --format '{{.Names}}') || return 1
+  printf '%s\n' "$names" | omits_line "$name"
+}
+
+registration_gone() {
+  ids=$(gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id') || return 1
+  printf '%s\n' "$ids" | omits_line "$id"
+}
 
 while :; do
-  $docker rm -f "$name" >/dev/null 2>&1
+  $docker rm "$name" >/dev/null 2>&1
   # A runner killed mid-job stays registered until GitHub drops it, so
   # each configuration gets a name of its own.
+  registration="$name-$(date +%s)"
   # shellcheck disable=SC2086
   reply=$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
-          -f name="$name-$(date +%s)" -F runner_group_id=1 $label_args \
+          -f name="$registration" -F runner_group_id=1 $label_args \
           --jq '"\(.runner.id) \(.encoded_jit_config)"') || { sleep 30; continue; }
   id=${reply%% *} jit=${reply#* }
+  if [ "$docker" = docker ]; then
+    trap 'docker rm -f "$name" >/dev/null 2>&1; exit 0' TERM INT
+  fi
   # shellcheck disable=SC2086
   printf 'RUNNER_JITCONFIG=%s\n' "$jit" \
     | $docker run --rm --name "$name" --env-file /dev/stdin "$@" "$image"
   status=$?
-  # The runner takes at most one job, and once docker run returns it can
-  # take none, so its registration is removed whatever the status. After
-  # a job GitHub has removed it already and the call fails quietly. When
-  # the container did not start, or the runner in it never came online,
-  # this keeps it from counting toward the repository's limit of runners.
-  removed=yes
-  gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 \
-    || removed=no
-  case $status in
-    # 125 to 127: docker run itself failed, or the docker command could
-    # not run. 255: ssh failed, with DOCKER set to an ssh command. No
-    # container started, so the next try waits a minute instead of
-    # registering another runner at once.
-    125|126|127|255)
-      echo "turbo-ci: $name: the container did not start ($status);" \
-        "runner $id removed: $removed" >&2
+  trap 'exit 0' TERM INT
+  # A disconnected ssh client can return while its container still works.
+  if [ "$status" -eq 255 ]; then
+    until container_gone; do
+      echo "turbo-ci: $name: waiting to confirm the container is gone (exit 255)" >&2
       sleep 60
-      continue
-      ;;
+    done
+  fi
+
+  # After a normal job GitHub usually removed the registration already.
+  # A failed DELETE alone cannot tell us that. Keep this ID until removal
+  # succeeds or the repository's named-runner listing confirms its absence.
+  until gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 || registration_gone; do
+    echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2
+    sleep 60
+  done
+  case $status in
+    125|126|127|255)
+      echo "turbo-ci: $name: docker command exited $status; runner $id cleanup complete" >&2
+      sleep 60 ;;
+    *) sleep 2 ;;
   esac
-  sleep 2
 done
