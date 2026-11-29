@@ -229,6 +229,14 @@ fn a_model_the_categorizer_cannot_run_is_refused() {
         model_error(one_class, SIDECAR),
         "LIBSVM model: a one_class model gives no class labels to categorize with"
     );
+    assert_eq!(
+        model_error(MODEL, &SIDECAR.replace("0.0\t1.0\tbow=x", "2.0\t1.0\tbow=x")),
+        "SVM doccat sidecar line 9: feature: \"2.0\\t1.0\" does not parse"
+    );
+    assert_eq!(
+        model_error(MODEL, &SIDECAR.replace("scaling\tnone", "scaling\t0.0\tInfinity")),
+        "SVM doccat sidecar line 5: scaling: \"0.0\\tInfinity\" does not parse"
+    );
     assert!(matches!(
         SvmDoccatModel::open(std::path::Path::new("/nonexistent/model.txt"), std::path::Path::new("x")),
         Err(ModelError::Io { .. })

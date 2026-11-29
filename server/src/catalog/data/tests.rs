@@ -6,6 +6,8 @@ use turbo_zoo::Licence;
 
 use super::*;
 
+mod revoke;
+
 fn scratch(name: &str) -> Scratch {
     let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-kserve-data-{name}-{}", std::process::id())));
     fs::create_dir_all(&dir).unwrap();
@@ -352,4 +354,35 @@ fn a_reservation_passes_over_a_name_pending_its_delete_but_not_a_lasting_denial(
     // The real create reserves an empty file beside the record.
     let real = reserve(&path, create_new, is_delete_pending).unwrap().unwrap();
     assert_eq!(fs::read(&real).unwrap(), b"");
+}
+
+/// A listing must not remove a fresh empty reservation (that would leave
+/// the name pending its delete for the rename). A stale empty leftover is
+/// still swept, as is a renamed record that could not be deleted.
+#[test]
+fn a_listing_leaves_a_fresh_empty_reservation_and_sweeps_a_stale_one() {
+    let dir = scratch("revoke-fresh");
+    let data = DataDir::open(&*dir).unwrap();
+    let r = Requirement::of(Licence::CcBySa40).unwrap();
+    let bob: UserId = "bob".parse().unwrap();
+    data.record(&bob, &r, &Shown::default()).unwrap();
+    let (bob_key, _) = data.key(&bob, &r);
+    let fresh = data.records().join("fresh.json.revoked.1.0");
+    let stale = data.records().join("stale.json.revoked.1.0");
+    fs::write(&fresh, b"").unwrap();
+    fs::write(&stale, b"").unwrap();
+    let now = std::time::SystemTime::now();
+    fs::File::options().write(true).open(&fresh).unwrap().set_modified(now).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&stale)
+        .unwrap()
+        .set_modified(now - std::time::Duration::from_secs(3600))
+        .unwrap();
+    let a = data.acceptances().unwrap();
+    assert!(a.has(&bob, &r));
+    let mut want = vec![bob_key, "fresh.json.revoked.1.0".into()];
+    want.sort();
+    assert_eq!(names(&data), want);
+    assert!(!stale.exists());
 }
