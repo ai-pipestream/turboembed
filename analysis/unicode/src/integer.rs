@@ -6,52 +6,31 @@
 /// allowed.
 #[inline]
 pub fn parse_i32_ascii(bytes: &[u8]) -> Option<i32> {
-    match ascii(bytes) {
-        Ascii::Settled(value) => i32::try_from(value?).ok(),
-        Ascii::Beyond { .. } => None,
-    }
+    i32::try_from(parse_i64_ascii(bytes)?).ok()
 }
 
-/// How far the ASCII bytes of a text settle the integer it holds.
-pub(crate) enum Ascii {
-    /// The whole answer: every byte read was ASCII, or the text was
-    /// refused on the way.
-    Settled(Option<i64>),
-    /// The digits before the byte at `at`, the first above 0x7F, make
-    /// `value`, held negatively.
-    Beyond { negative: bool, value: i64, at: usize },
-}
-
-/// Reads the sign and the ASCII digits by the byte. A refusal settles
-/// the text whatever follows: no later character undoes a character that
-/// is no digit, or a value already out of the range of an `i64`.
+/// As [`parse_i32_ascii`], for the range of an `i64`.
 #[inline]
-pub(crate) fn ascii(bytes: &[u8]) -> Ascii {
-    let (negative, start) = match bytes.first() {
-        None => return Ascii::Settled(None),
-        Some(b'-') => (true, 1),
-        Some(b'+') => (false, 1),
-        Some(_) => (false, 0),
+pub fn parse_i64_ascii(bytes: &[u8]) -> Option<i64> {
+    let (negative, digits) = match bytes.split_first()? {
+        (b'-', rest) => (true, rest),
+        (b'+', rest) => (false, rest),
+        _ => (false, bytes),
     };
-    if start == bytes.len() {
-        return Ascii::Settled(None);
+    if digits.is_empty() {
+        return None;
     }
     // Accumulate negatively, so that the most negative value parses.
     let mut value: i64 = 0;
-    for (at, &byte) in bytes.iter().enumerate().skip(start) {
-        if byte > 0x7F {
-            return Ascii::Beyond { negative, value, at };
-        }
+    for &byte in digits {
+        // A byte below `0` wraps far above 9, as does every byte above `9`.
         let digit = byte.wrapping_sub(b'0');
         if digit > 9 {
-            return Ascii::Settled(None);
+            return None;
         }
-        match value.checked_mul(10).and_then(|v| v.checked_sub(i64::from(digit))) {
-            Some(next) => value = next,
-            None => return Ascii::Settled(None),
-        }
+        value = value.checked_mul(10)?.checked_sub(i64::from(digit))?;
     }
-    Ascii::Settled(if negative { Some(value) } else { value.checked_neg() })
+    if negative { Some(value) } else { value.checked_neg() }
 }
 
 #[cfg(test)]
@@ -88,5 +67,20 @@ mod tests {
         assert_eq!(parse_i32_ascii("1\u{662}".as_bytes()), None);
         assert_eq!(parse_i32_ascii("\u{ff13}".as_bytes()), None);
         assert_eq!(parse_i32_ascii(&[b'1', 0xC0, 0xB2]), None);
+    }
+
+    #[test]
+    fn the_wide_parser_reads_the_whole_range_of_an_i64() {
+        assert_eq!(parse_i64_ascii(b"2147483648"), Some(2_147_483_648));
+        assert_eq!(parse_i64_ascii(b"-00012"), Some(-12));
+        assert_eq!(parse_i64_ascii(b"9223372036854775807"), Some(i64::MAX));
+        assert_eq!(parse_i64_ascii(b"+9223372036854775807"), Some(i64::MAX));
+        assert_eq!(parse_i64_ascii(b"-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(parse_i64_ascii(b"9223372036854775808"), None);
+        assert_eq!(parse_i64_ascii(b"-9223372036854775809"), None);
+        assert_eq!(parse_i64_ascii(b"92233720368547758070"), None);
+        for text in ["", "+", "-", "++1", "1 ", "1a", "1.0", "\u{663}\u{660}", "1\u{ff12}", "\u{1d7cf}"] {
+            assert_eq!(parse_i64_ascii(text.as_bytes()), None, "{text:?}");
+        }
     }
 }

@@ -54,8 +54,8 @@ use crate::java::{compare_doubles, parse_int};
 pub const BEAM_SIZE_PROPERTY: &str = "BeamSize";
 
 /// The beam size the model's manifest gives, or `default` when it gives
-/// none, as the taggers read it. A value `Integer.parseInt` rejects, or a
-/// negative one, is an error.
+/// none, as the taggers read it. A value that is no `i32` in ASCII digits,
+/// or a negative one, is an error.
 pub fn manifest_beam_size(model: &ModelFile, default: usize) -> Result<usize> {
     match model.manifest().get(BEAM_SIZE_PROPERTY) {
         None => Ok(default),

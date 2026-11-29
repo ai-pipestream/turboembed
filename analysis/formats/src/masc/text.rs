@@ -77,9 +77,11 @@ pub(crate) fn decode_utf8(bytes: &[u8]) -> String {
     out
 }
 
-/// `Integer.parseInt`: `٣` and `３` are digits, and one outside the Basic
-/// Multilingual Plane is not.
-pub(crate) use turbo_unicode::java::parse_int;
+/// An optional `+` or `-` and one or more ASCII digits in the range of an
+/// `i32`. Nothing is trimmed, and `٣` and `３` are not digits here.
+pub(crate) fn parse_int(s: &str) -> Option<i32> {
+    turbo_unicode::integer::parse_i32_ascii(s.as_bytes())
+}
 
 pub(crate) use turbo_unicode::java::equals_ignore_case as equals_ignore_case_ascii;
 
@@ -133,16 +135,14 @@ mod tests {
     }
 
     #[test]
-    fn integers_are_signed_i32_values_with_bmp_digits() {
+    fn integers_are_signed_i32_values_in_ascii_digits() {
         assert_eq!(parse_int("42"), Some(42));
         assert_eq!(parse_int("+7"), Some(7));
         assert_eq!(parse_int("-0"), Some(0));
-        assert_eq!(parse_int("\u{0662}\u{0664}"), Some(24));
-        assert_eq!(parse_int("\u{ff13}"), Some(3));
         assert_eq!(parse_int("2147483647"), Some(i32::MAX));
         assert_eq!(parse_int("-2147483648"), Some(i32::MIN));
         assert_eq!(parse_int("2147483648"), None);
-        for value in ["", "+", " 1", "1a", "\u{1d7cf}"] {
+        for value in ["", "+", " 1", "1a", "\u{0662}\u{0664}", "2\u{0664}", "\u{ff13}", "\u{1d7cf}"] {
             assert_eq!(parse_int(value), None, "{value:?}");
         }
     }
