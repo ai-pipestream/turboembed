@@ -49,6 +49,7 @@ cat > "$work/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
 case "$1" in
+  info) echo engine-one ;;
   run)
     [[ "$(cat)" == RUNNER_JITCONFIG=ZW5jb2RlZA== ]]
     echo "run $status" >> "$log"
@@ -100,7 +101,7 @@ run_case() {
   mkdir "$state"
   if [[ $scenario == disconnect* ]]; then docker='ssh -T example.invalid docker'; fi
   export scenario status state log
-  DOCKER="$docker" "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
+  STATE_DIRECTORY="$state/journal" DOCKER="$docker" "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
   local trace
   trace=$(paste -sd '|' "$log")
   if [[ "$trace" != "post|run $status|$expected$ending" ]]; then
@@ -118,8 +119,10 @@ run_case absent-other-id 0 'delete 4242|lookup|sleep 2'
 run_case retry 125 'delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|sleep 60'
 run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|sleep 60'
 
-run_case persistent 125 'delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60' ''
-run_case disconnect-stop 255 'inspect|sleep 60' ''
+run_case persistent 125 'delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|inspect' ''
+run_case disconnect-stop 255 'inspect|sleep 60|inspect' ''
 
 if (( failures )); then exit 1; fi
 echo 'runner supervise: all cases pass'
+
+python3 "$(dirname "$0")/runner-supervise-stop-test.py"
