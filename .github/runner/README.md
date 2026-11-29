@@ -49,9 +49,10 @@ list containers and the exact container name is absent. A running job
 can finish. If a stopped container remains, inspect it and remove it
 once it is safe. Startup only removes stopped containers.
 
-When stopping the service, the supervisor checks the original Docker
-daemon for the container. If it confirms absence, it makes one cleanup
-attempt for the registered ID. A job that is still active can finish.
+When stopped during attachment, the supervisor terminates the local
+client and leaves the pending registration for restart. The container can
+finish on its daemon. At other shutdown points the supervisor checks the
+original daemon and makes one cleanup attempt if it confirms absence.
 The unit sends TERM to the service control group and gives it 15 seconds
 to stop. Each Docker or GitHub call during shutdown has a two-second
 timeout and one additional second for forced termination of that client.

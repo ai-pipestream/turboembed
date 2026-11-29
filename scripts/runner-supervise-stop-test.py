@@ -43,11 +43,17 @@ case "${0##*/}:$1" in
     case " $* " in *' --sig-proxy=false '*) :;; *) echo signal-proxy >> "$trace";; esac
     cat >/dev/null
     echo run >> "$trace"
-    if [ "$mode" = group-stop ]; then echo attached; exec /bin/sleep 90; fi
-    if [ "$mode" = crash ]; then kill -KILL "$owner"; else kill -TERM "$owner"; fi
-    exit 125 ;;
+    case "$mode" in
+      group-stop|direct-stop|direct-int|crash)
+        trap '' TERM INT
+        echo attached
+        exec /bin/sleep 90 ;;
+    esac
+    kill -TERM "$owner"
+    exec /bin/sleep 90 ;;
   docker:rm)
     case " $* " in *' -f '*) echo force >> "$trace";; esac ;;
+  docker:stop|docker:kill) echo force >> "$trace" ;;
   sleep:*) kill -TERM "$owner" ;;
   *) exit 9 ;;
 esac
@@ -64,18 +70,34 @@ def run(directory, mode, remote="absent", api="ok", engine="engine-one", expecte
     command = [shell, "-c", 'export owner=$$; exec "$@"', "_", shell, str(SCRIPT), "test-runner", "test"]
     process = subprocess.Popen(command, env=env, start_new_session=True,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    attached = mode in ("group-stop", "direct-stop", "direct-int", "crash")
     try:
-        if mode == "group-stop":
+        if attached:
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ)
-                if not selector.select(10) or process.stdout.readline() != b"attached\n":
-                    raise AssertionError("Docker client did not reach its foreground wait")
-            os.killpg(process.pid, signal.SIGTERM)
-        _, err = process.communicate(timeout=15)
-    finally:
-        if process.poll() is None:
+                assert selector.select(10), "Docker client did not attach"
+                assert process.stdout.readline() == b"attached\n"
+            if mode == "crash":
+                process.kill()
+                process.wait(timeout=5)
+                # The attached stub is still running. A replacement must
+                # be able to lock the journal without waiting for it.
+                with (directory / "journal/test-runner.lock").open("r+") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                os.killpg(process.pid, signal.SIGKILL)
+            elif mode == "group-stop":
+                os.killpg(process.pid, signal.SIGTERM)
+            else:
+                process.send_signal(signal.SIGINT if mode == "direct-int" else signal.SIGTERM)
+        _, err = process.communicate(timeout=5 if attached else 15)
+    except BaseException:
+        # A surviving client can still own the pipes after the supervisor exits.
+        try:
             os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+        except ProcessLookupError:
+            pass
+        process.communicate()
+        raise
     wanted = -signal.SIGKILL if mode == "crash" else 0
     assert process.returncode == (wanted if expected_status is None else expected_status), (mode, process.returncode, err)
     return trace.read_text().splitlines()
@@ -95,8 +117,8 @@ def check(case):
 
 
 def stopped(directory):
-    events = run(directory, "at-run")
-    assert events == ["post", "run", "inspect", "delete 4242"], events
+    assert run(directory, "at-run") == ["post", "run"]
+    assert run(directory, "restart") == ["inspect", "delete 4242", "post"]
 
 
 def stopped_at_registration(directory):
@@ -121,9 +143,13 @@ def already_owned(directory):
 
 def pending(directory, mode, remote, api):
     first = run(directory, mode, remote, api)
-    assert "force" not in first, first
-    if remote != "absent":
-        assert "delete 4242" not in first, first
+    if mode == "at-post":
+        expected = ["post", "inspect"]
+        if remote == "absent":
+            expected.extend(["delete 4242", "lookup"])
+        assert first == expected, first
+    else:
+        assert first == ["post", "run"], first
     journal = directory / "journal"
     contents = [p.read_bytes() for p in journal.rglob("*") if p.is_file()]
     marker = journal / "test-runner.pending"
@@ -144,8 +170,9 @@ if __name__ == "__main__":
     check(stopped_at_registration)
     check(lost_reply)
     check(already_owned)
-    for mode, remote, api in (("at-run", "active", "ok"), ("at-run", "hung", "ok"),
-                              ("at-run", "absent", "down"), ("crash", "active", "ok"),
-                              ("group-stop", "active", "ok")):
+    for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
+                              ("at-post", "absent", "down"), ("crash", "active", "ok"),
+                              ("group-stop", "active", "ok"), ("direct-stop", "active", "ok"),
+                              ("direct-int", "active", "ok")):
         check(lambda d: pending(d, mode, remote, api))
     print("runner supervisor: bounded stop and restart cases passed")

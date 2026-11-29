@@ -84,6 +84,15 @@ stop() {
   exit 0
 }
 
+stop_attached() {
+  # The local client may ignore TERM. Leave the job and its pending
+  # registration alone: the daemon may still be starting the container.
+  trap '' TERM INT
+  kill -KILL "$attached" 2>/dev/null || :
+  wait "$attached" 2>/dev/null || :
+  exit 0
+}
+
 checkpoint() {
   # Only recovery coordinates go to disk. The encoded JIT configuration
   # remains in memory. Rename publishes the complete record atomically.
@@ -133,12 +142,18 @@ while :; do
   id=${reply%% *} jit=${reply#* }
   case $id in ''|*[!0-9]*) echo "turbo-ci: $name: missing ID for $registration" >&2; exit 1 ;; esac
   checkpoint || { echo "turbo-ci: $name: could not checkpoint runner $id" >&2; exit 1; }
-  trap stop TERM INT
   if [ "$stopping" = yes ]; then stop; fi
+  # Keep the deferred trap until the PID is known. The shell can
+  # interrupt wait even if the attached process ignores the signal.
   # shellcheck disable=SC2086
   printf 'RUNNER_JITCONFIG=%s\n' "$jit" \
-    | $docker run --rm --sig-proxy=false --name "$name" --env-file /dev/stdin "$@" "$image"
+    | $docker run --rm --sig-proxy=false --name "$name" --env-file /dev/stdin "$@" "$image" 9>&- &
+  attached=$!
+  trap stop_attached TERM INT
+  if [ "$stopping" = yes ]; then stop_attached; fi
+  wait "$attached"
   status=$?
+  trap stop TERM INT
   # A disconnected ssh client can return while its container still works.
   if [ "$status" -eq 255 ]; then
     until original_container_gone; do
