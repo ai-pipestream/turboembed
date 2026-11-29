@@ -77,14 +77,14 @@ esac
 """
 
 
-def start(directory, mode, remote="absent", api="ok", engine="engine-one"):
+def start(directory, mode, remote="absent", api="ok", engine="engine-one", name="test-runner"):
     trace = directory / f"trace-{mode}"
     trace.write_text("")
     env = dict(PATH=f"{directory}/bin:/usr/bin:/bin", HOME=str(directory),
                STATE_DIRECTORY=str(directory / "journal"), RUNNER_REPO="test/project",
                mode=mode, remote=remote, api=api, fixture_engine=engine, trace=str(trace))
     shell = os.environ.get("SUPERVISOR_SHELL", "/bin/sh")
-    command = [shell, "-c", 'export owner=$$; exec "$@"', "_", shell, str(SCRIPT), "test-runner", "test"]
+    command = [shell, "-c", 'export owner=$$; exec "$@"', "_", shell, str(SCRIPT), name, "test"]
     process = subprocess.Popen(command, env=env, start_new_session=True,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return process, trace
@@ -190,6 +190,34 @@ def surviving_helper(directory, mode):
         end_session(process)
 
 
+def refused(directory, diagnostic, name="test-runner"):
+    # A rejected start must exit 1 before it touches Docker or GitHub.
+    process, trace = start(directory, "restart", name=name)
+    try:
+        _, err = process.communicate(timeout=15)
+    except BaseException:
+        end_session(process)
+        raise
+    assert process.returncode == 1, (name, process.returncode, err)
+    assert trace.read_text() == "", (name, trace.read_text())
+    assert diagnostic in err.decode(), (name, err)
+
+
+def bad_name(directory, name):
+    refused(directory, "invalid runner name", name=name)
+    outside = [p.name for p in directory.iterdir() if p.suffix in (".lock", ".pending")]
+    assert outside == [], outside
+
+
+def bad_pending(directory, record):
+    journal = directory / "journal"
+    journal.mkdir()
+    marker = journal / "test-runner.pending"
+    marker.write_text(record)
+    refused(directory, f"inspect the pending registration in {marker}")
+    assert marker.read_text() == record
+
+
 def pending(directory, mode, remote, api):
     first = run(directory, mode, remote, api)
     if mode == "at-post":
@@ -219,6 +247,11 @@ if __name__ == "__main__":
     check(stopped_at_registration)
     check(lost_reply)
     check(already_owned)
+    for name in ("", "../escape", "a/b", "a b", "a*"):
+        check(lambda d: bad_name(d, name))
+    for record in ("other/project engine-one test-runner-1 4242\n",
+                   "test/project engine-one test-runner-1 4242"):
+        check(lambda d: bad_pending(d, record))
     for mode in ("info-crash", "info-stop"):
         check(lambda d: surviving_helper(d, mode))
     for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
