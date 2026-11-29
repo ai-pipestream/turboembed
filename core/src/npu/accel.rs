@@ -27,7 +27,7 @@ pub(super) fn node_present() -> bool {
 pub(super) fn loader_error(node_present: bool, error: libloading::Error) -> Option<String> {
     (cfg!(target_os = "linux") && node_present).then(|| {
         let cause = std::error::Error::source(&error).unwrap_or(&error);
-        format!("npu: an accel device node is visible but libze_loader.so.1 could not be opened: {cause}")
+        format!("npu: an accel device node is visible but {} could not be opened: {cause}", crate::ze::LOADER)
     })
 }
 
