@@ -79,7 +79,7 @@ pub(super) struct Plan {
     pub(super) name: String,
     base: PathBuf,
     loaded_teacher: Arc<Loaded>,
-    require_accelerator: Option<u32>,
+    teacher_run: TeacherRun,
     options: Options,
     terms: Vec<String>,
     vocabulary: (String, String),
@@ -206,8 +206,10 @@ pub(super) fn plan(job: &Job, r: TrainStaticModelRequest, at: Option<u32>) -> Re
     })?;
     let loaded_teacher = served.loaded.get().cloned().ok_or_else(|| invalid(2, "teacher is not loaded".into()))?;
     let device = loaded_teacher.device;
-    let info = job.state.runtime().and_then(|rt| rt.device_info(device)).map_err(plain)?;
-    let require_accelerator = (info.kind != turbo::TURBO_DEVICE_CPU).then_some(device);
+    let rt = job.state.runtime().map_err(plain)?;
+    let info = rt.device_info(device).map_err(plain)?;
+    let exact = rt.capability(device, turbo::TURBO_TASK_EMBED, turbo::TURBO_PRECISION_EXACT).map_err(plain)?;
+    let teacher_run = teacher_run(device, info.kind, exact.status);
     let pca_dims = if r.pca_dims == 0 { DEFAULT_PCA_DIMS.min(t.hidden) } else { r.pca_dims };
     if pca_dims > t.hidden || pca_dims >= t.vocab_size {
         return Err(invalid(
@@ -257,7 +259,7 @@ pub(super) fn plan(job: &Job, r: TrainStaticModelRequest, at: Option<u32>) -> Re
         dtype: dtype.into(),
         max_length,
     };
-    Ok(Plan { name: r.name, base, loaded_teacher, require_accelerator, options, terms, vocabulary, sessions })
+    Ok(Plan { name: r.name, base, loaded_teacher, teacher_run, options, terms, vocabulary, sessions })
 }
 
 /// Checks and admits the request, then streams the training. Every
@@ -300,6 +302,30 @@ pub(super) fn staging(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{STAGING}{name}-{}", SEQ.fetch_add(1, Ordering::Relaxed)))
 }
 
+/// Where the teacher's entries are embedded. Distillation runs at
+/// PRECISION_EXACT (F32 throughout). A teacher served on a device that
+/// cannot compute EXACT (an NPU runs a compiled graph in the dtype its IR
+/// fixed) is distilled from its bundle on the CPU, decided here before
+/// admission and never as a retry after a device refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TeacherRun {
+    /// The loaded teacher, on the device it is served on; an accelerator's
+    /// every batch must report a device encode on that runtime index.
+    Loaded { require_accelerator: Option<u32> },
+    /// A fresh CPU load of the teacher's bundle.
+    Cpu,
+}
+
+pub(super) fn teacher_run(device: u32, kind: u32, exact: u32) -> TeacherRun {
+    if kind == turbo::TURBO_DEVICE_CPU {
+        TeacherRun::Loaded { require_accelerator: None }
+    } else if exact == turbo::backend::TURBO_CAP_UNSUPPORTED {
+        TeacherRun::Cpu
+    } else {
+        TeacherRun::Loaded { require_accelerator: Some(device) }
+    }
+}
+
 /// The CPU's runtime index: a static model runs on the CPU backend.
 fn cpu(state: &State) -> Result<u32, Status> {
     let rt = state.runtime().map_err(plain)?;
@@ -318,15 +344,19 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
     let mut recipe =
         from_base::recipe(&plan.base, &plan.options, &staging.join("work")).map_err(fail("the static recipe"))?;
     let bundle = staging.join("bundle");
-    let staged = distill::stage_with_teacher(
-        &recipe,
-        &plan.base,
-        &bundle,
-        &plan.terms,
-        &mut |p| tx.step(step(p)),
-        plan.loaded_teacher.model.handle(),
-        plan.require_accelerator,
-    )
+    let observe = &mut |p| tx.step(step(p));
+    let staged = match plan.teacher_run {
+        TeacherRun::Loaded { require_accelerator } => distill::stage_with_teacher(
+            &recipe,
+            &plan.base,
+            &bundle,
+            &plan.terms,
+            observe,
+            plan.loaded_teacher.model.handle(),
+            require_accelerator,
+        ),
+        TeacherRun::Cpu => distill::stage_with(&recipe, &plan.base, &bundle, &plan.terms, observe),
+    }
     .map_err(fail("distillation"))?;
     gone()?;
     distill::seal(&mut recipe, &bundle).map_err(fail("sealing"))?;
@@ -381,4 +411,33 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
         vocabulary_artifact_id: plan.vocabulary.0.clone(),
         vocabulary_sha256: plan.vocabulary.1.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TeacherRun, teacher_run};
+    use turbo::backend::{TURBO_CAP_EXPERIMENTAL, TURBO_CAP_SUPPORTED, TURBO_CAP_UNSUPPORTED};
+    use turbo::{TURBO_DEVICE_CPU, TURBO_DEVICE_GPU, TURBO_DEVICE_NPU};
+
+    #[test]
+    fn a_teacher_on_a_device_without_exact_distils_on_the_cpu() {
+        // The NPU backend reports EXACT unsupported; reusing its loaded
+        // model would refuse every F32 session and fail the training.
+        assert_eq!(teacher_run(3, TURBO_DEVICE_NPU, TURBO_CAP_UNSUPPORTED), TeacherRun::Cpu);
+    }
+
+    #[test]
+    fn an_exact_capable_accelerator_teacher_is_reused_and_guarded() {
+        for cap in [TURBO_CAP_EXPERIMENTAL, TURBO_CAP_SUPPORTED] {
+            assert_eq!(teacher_run(1, TURBO_DEVICE_GPU, cap), TeacherRun::Loaded { require_accelerator: Some(1) });
+        }
+    }
+
+    #[test]
+    fn a_cpu_teacher_is_reused_without_a_device_guard() {
+        assert_eq!(
+            teacher_run(0, TURBO_DEVICE_CPU, TURBO_CAP_SUPPORTED),
+            TeacherRun::Loaded { require_accelerator: None }
+        );
+    }
 }
