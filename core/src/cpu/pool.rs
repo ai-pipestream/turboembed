@@ -22,7 +22,10 @@
 //! after the last had taken and left it.
 //!
 //! Nothing here allocates after `new`: a job is published through
-//! atomics.
+//! atomics. `new` returns only once every worker it spawned has started,
+//! so what a thread does as it starts (on Windows the standard library
+//! allocates there, for the thread's name and its thread-local
+//! destructors) happens inside `new`, not in a later run (#2492).
 
 use std::hint::spin_loop;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
@@ -82,6 +85,8 @@ struct Shared {
     /// The workers' threads, worker 1 first, from when `new` has made
     /// them.
     threads: OnceLock<Box<[Thread]>>,
+    /// Workers that have started: `new` waits for all it spawned.
+    started: AtomicUsize,
 }
 
 pub(crate) struct Pool {
@@ -115,6 +120,13 @@ impl Pool {
 
     /// The same, with workers that spin for `spin` before they park.
     pub(crate) fn with_spin(threads: usize, spin: Duration) -> Pool {
+        Pool::starting(threads, spin, || {})
+    }
+
+    /// The same, with `before` run on each worker as it starts, before it
+    /// counts as started: a stand-in, in tests, for what a thread's start
+    /// costs on a system whose start is slow or allocates.
+    fn starting(threads: usize, spin: Duration, before: fn()) -> Pool {
         let shared = Arc::new(Shared {
             claim: AtomicU64::new(0),
             job: AtomicPtr::new(std::ptr::null_mut()),
@@ -126,17 +138,27 @@ impl Pool {
             want: AtomicUsize::new(0),
             parked: (0..threads.max(1)).map(|_| AtomicBool::new(false)).collect(),
             threads: OnceLock::new(),
+            started: AtomicUsize::new(0),
         });
         let mut workers = Vec::with_capacity(threads.saturating_sub(1));
         for id in 1..threads.max(1) {
             let s = Arc::clone(&shared);
-            let spawned = std::thread::Builder::new().name(format!("turbo-cpu-{id}")).spawn(move || worker(&s, id));
+            let spawned = std::thread::Builder::new().name(format!("turbo-cpu-{id}")).spawn(move || {
+                before();
+                s.started.fetch_add(1, Ordering::Release);
+                worker(&s, id)
+            });
             match spawned {
                 Ok(h) => workers.push(h),
                 Err(_) => break,
             }
         }
         let _ = shared.threads.set(workers.iter().map(|w| w.thread().clone()).collect());
+        // A worker still starting when a run begins would make its
+        // start's allocations inside that run.
+        while shared.started.load(Ordering::Acquire) < workers.len() {
+            std::thread::yield_now();
+        }
         Pool { shared, workers, jobs: 0 }
     }
 
@@ -387,6 +409,29 @@ mod tests {
         });
         let used = threads.iter().filter(|t| t.load(Ordering::Relaxed)).count();
         assert!(used > 1 + FAN, "{used} threads took tasks");
+    }
+
+    /// What a worker does as it starts is done when `new` returns, not
+    /// in the first run: on Windows the standard library allocates as a
+    /// thread starts, and a worker that started late put those
+    /// allocations inside a session's first run (#2492). `before` stands
+    /// in for that start here: slow, and allocating.
+    #[test]
+    fn a_pool_is_made_once_every_worker_has_started() {
+        static STARTED: AtomicUsize = AtomicUsize::new(0);
+        fn slow_start() {
+            std::thread::sleep(Duration::from_millis(30));
+            drop(std::hint::black_box(vec![0u8; 16]));
+            STARTED.fetch_add(1, Ordering::SeqCst);
+        }
+        let mut p = Pool::starting(4, SPIN, slow_start);
+        assert_eq!(STARTED.load(Ordering::SeqCst), 3, "every worker started before new returned");
+        let n = AtomicUsize::new(0);
+        p.run(8, &|_, _| {
+            n.fetch_add(1, Ordering::Relaxed);
+        });
+        assert_eq!(n.load(Ordering::Relaxed), 8);
+        assert_eq!(STARTED.load(Ordering::SeqCst), 3, "a run starts no worker");
     }
 
     /// Many short jobs back to back, as a run's steps are.
