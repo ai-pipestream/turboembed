@@ -14,11 +14,8 @@ use turbo_kserve::proto::health::health_check_response::ServingStatus;
 use turbo_kserve::proto::health::health_client::HealthClient;
 
 async fn package_readiness(name: &str, path: &Path, revision: &str) {
-    let config = ModelConfig {
-        name: Some(name.into()),
-        device: Device::Named(Named::parse("cpu").unwrap()),
-        ..model(path, 1)
-    };
+    let config =
+        ModelConfig { name: Some(name.into()), device: Device::Named(Named::parse("cpu").unwrap()), ..model(path, 1) };
     let server = Server::start("127.0.0.1:0".parse().unwrap(), vec![config], MAX, Serve::default()).await.unwrap();
     let mut kserve = client(&server).await;
     let mut health = HealthClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
