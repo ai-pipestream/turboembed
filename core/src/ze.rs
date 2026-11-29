@@ -162,9 +162,9 @@ pub struct Api {
 }
 
 #[cfg(windows)]
-const LOADER: &str = "ze_loader.dll";
+pub(crate) const LOADER: &str = "ze_loader.dll";
 #[cfg(not(windows))]
-const LOADER: &str = "libze_loader.so.1";
+pub(crate) const LOADER: &str = "libze_loader.so.1";
 
 /// The Intel compute runtime's switch for recoverable page faults, read
 /// from the environment when the driver starts, and the switch that has
