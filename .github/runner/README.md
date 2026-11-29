@@ -87,13 +87,23 @@ under BASE, adds a loop mount for it to /etc/fstab and mounts it:
 Then name the mount in each runner's settings file:
 
     WORK_DIR=/work/turbo-ci/x86-64-1
+    WORK_IMAGE=/work/turbo-ci/x86-64-1.img
+
+Set WORK_IMAGE to the canonical path of the provisioned image on the
+Docker host, from the administrator's per-runner settings. Its filename
+must be NAME.img. Keep its parent directories and the image under
+administrator control. Both paths must be absolute and use only letters,
+digits, slash, dot, underscore and hyphen. Existing WORK_DIR installations
+need WORK_IMAGE before the supervisor will take another job.
 
 supervise.sh mounts WORK_DIR as the runner's `_work` directory, points
 TMPDIR into it, and empties it before and after every job. A job that
 fills it fails alone, and the host's root filesystem is untouched. The
-volume's root holds a `.turbo-ci-volume` marker; when it is missing, as
-when the image is not mounted, the runner takes no job rather than
-falling back to the root filesystem. Keep BASE on a local disk, never on
+wipe helper checks its private bind mount before cleanup. It requires the
+root of one ext4 filesystem without nested mounts and matches its device
+number to the kernel's loop backing_file on the Docker host. The root
+marker must also be present. Missing kernel metadata or a mismatched
+image stops the wipe before registration. Keep BASE on a local disk, never on
 a network share: a Rust build writes many small files and takes file
 locks. With `DOCKER=ssh ...`, BASE and the image are on that host; where
 its firmware owns /etc/fstab, mount the image from a systemd unit
@@ -103,7 +113,8 @@ The wipe keeps nothing but the marker, not even `lost+found`: the
 volume's root belongs to the job's user, so a job could swap in a
 `lost+found` of its own and leave files there for the next job.
 `sudo sh .github/runner/test-wipe.sh` checks the wipe on a scratch
-directory without docker.
+directory without docker. `sh .github/runner/test-wipe-identity.sh`
+checks mount identity with synthetic metadata and a cleanup spy.
 
 The images are preallocated, so each one's size is reserved on BASE's
 filesystem whether or not a job is running.

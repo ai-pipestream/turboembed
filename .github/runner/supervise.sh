@@ -13,9 +13,8 @@
 # runner's own size-capped filesystem is mounted (a loop-mounted ext4
 # image, see /etc/fstab). It becomes the runner's _work directory, so the
 # checkout, target/ and TMPDIR live there and a full disk stops at this
-# runner instead of filling the host's root filesystem. The filesystem
-# root holds a .turbo-ci-volume marker; without it (not mounted) no job
-# is taken. The directory is wiped before and after every job.
+# runner instead of filling the host's root filesystem. Each wipe checks the mount against
+# WORK_IMAGE (the expected loop backing file) and requires its root marker.
 set -u
 name=$1 labels=$2
 shift 2
@@ -23,12 +22,31 @@ repo=${RUNNER_REPO:-ai-pipestream/turboembed}
 image=${RUNNER_IMAGE:-turbo-ci-runner}
 docker=${DOCKER:-docker}
 work_dir=${WORK_DIR:-}
+work_image=${WORK_IMAGE:-}
 work=/home/runner/actions-runner/_work
 
 label_args=
 for l in self-hosted Linux X64 $(echo "$labels" | tr , ' '); do
   label_args="$label_args -f labels[]=$l"
 done
+
+# Run in the wipe helper, after Docker has bound the source. The device
+# number and backing file come from the Docker host's kernel. A private
+# bind pins the checked filesystem until the cleanup script finishes.
+verify_script() {
+  cat <<'VERIFY'
+set -eu
+mount=$(findmnt --kernel --nocanonicalize --mountpoint "$1" --submounts --noheadings --raw --output FSROOT,FSTYPE,MAJ:MIN)
+device=$(stat --format '%Hd:%Ld' -- "$1")
+# Additional rows identify nested mounts. Only the root of a single
+# ext4 filesystem on the device we are actually addressing is eligible.
+[ "$mount" = "/ ext4 $device" ] || { echo "turbo-ci: unexpected work mount" >&2; exit 1; }
+if ! printf '%s\n' "$2" | cmp -s - "/sys/dev/block/$device/loop/backing_file"; then
+  echo "turbo-ci: unexpected or unavailable loop backing file" >&2
+  exit 1
+fi
+VERIFY
+}
 
 # The script that empties the runner's filesystem, given as $1, keeping
 # only the marker, and recreates TMPDIR. It fails when the marker is
@@ -48,8 +66,16 @@ wipe_script() {
 
 wipe() {
   [ -n "$work_dir" ] || return 0
-  wipe_script | $docker run -i --rm --user root --network none -v "$work_dir:/w" \
-      --entrypoint sh "$image" -s /w
+  # ssh joins its command arguments. Accept only literal absolute paths
+  # that retain their meaning in a remote shell and Docker mount spec.
+  for path in "$work_dir" "$work_image"; do
+    case $path in *[!a-zA-Z0-9_./-]*) return 1 ;; /*) ;; *) return 1 ;; esac
+  done
+  [ "${work_image##*/}" = "$name.img" ] || return 1
+  script=$(verify_script && wipe_script) || return 1
+  printf '%s\n' "$script" | $docker run -i --rm --user root --network none \
+      --mount "type=bind,src=$work_dir,dst=/w,bind-propagation=rprivate" \
+      --entrypoint sh "$image" -s /w "$work_image"
 }
 
 # The container is named after the runner, so a stop of this script, or a
