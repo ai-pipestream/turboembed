@@ -74,7 +74,7 @@ wipe_script() {
 }
 
 wipe() {
-  [ -n "$work_dir" ] || return 0
+  [ -n "$work_dir" ] || [ -n "$work_image" ] || return 0
   # ssh joins its command arguments. Accept only literal absolute paths
   # that retain their meaning in a remote shell and Docker mount spec.
   for path in "$work_dir" "$work_image"; do

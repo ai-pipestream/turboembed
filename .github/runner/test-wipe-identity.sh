@@ -132,6 +132,16 @@ for docker in "$t/docker" "$t/ssh -T fixture $t/docker"; do
   : > "$t/binds"
   work_image=
   refuses 'missing configured image'
+  work_dir=
+  work_image=/images/lane.img
+  refuses 'missing configured directory'
+  work_dir='/volumes/la,ne'
+  refuses 'comma in work directory'
+  work_dir='volumes/lane'
+  refuses 'relative work directory'
+  work_dir=/volumes/lane
+  work_image='/images/la ne.img'
+  refuses 'space in configured image'
   work_image=/images/other.img
   refuses 'image assigned to another runner'
   [ ! -s "$t/binds" ]
