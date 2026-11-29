@@ -73,7 +73,7 @@ async fn a_model_loaded_on_a_gpu_runs_on_that_gpu() {
         assert_eq!(rows.len(), cpu_rows.len());
         let cos = cosine(&rows[0], &cpu_rows[0]);
         assert!(cos > 0.999, "{backend}: cosine {cos} against the CPU");
-        println!("{backend}: device {device} ran the encode stage");
+        println!("{backend}:{ordinal} ran the encode stage");
         s.stop().await;
     }
 }
