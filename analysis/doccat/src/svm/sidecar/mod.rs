@@ -34,8 +34,8 @@
 //!   the feature string.
 //!
 //! Numbers are written as `Double.toString` and `Integer.toString` write them.
-//! Integers and non-NaN doubles round-trip exactly, including signed zero.
-//! Every NaN is written as `NaN`, so its sign and payload are lost.
+//! Integers and finite doubles round-trip exactly, including signed zero.
+//! NaN and infinities are rejected when read.
 //! A name is the last field and is escaped as golden files
 //! escape `str` fields: `\t`, `\n`, `\r`, `\\`, and `\uXXXX` for any other
 //! character below U+0020.
