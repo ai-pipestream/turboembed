@@ -38,10 +38,17 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 
 #include <cuda_runtime.h>
 
 namespace turbo_cuda {
+
+/* The one lock serializing graph captures against work another thread
+ * does that CUDA forbids during a capture: releasing a cuBLAS handle,
+ * and growing or releasing an LSTM run's buffers. Defined in
+ * backend.cpp. */
+std::mutex &capture_lock();
 
 /* What a run's write sets: the rows' shape, the embed options, and the
  * ranges a range write holds (0 after embed_write, whose run pools one
