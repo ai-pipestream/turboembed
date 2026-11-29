@@ -128,7 +128,7 @@ pub(crate) async fn start_progressive(
         build_pipeline(&planning_state, &req, &doc, scope).map(|analyzer| (req, doc, analyzer))
     })
     .await
-    .map_err(|_| Status::internal("the progressive planning task did not finish"))??;
+    .map_err(|e| plain(Failure::new(TURBO_E_INTERNAL, 0, format!("the progressive planning task failed: {e}"))))??;
     let mut op = Operation::start(&req.operation_key);
     op.requested_steps = analyzer.step_ids().into_iter().map(str::to_owned).collect();
 
