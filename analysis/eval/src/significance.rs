@@ -1,14 +1,13 @@
 //! Paired significance tests over per query score differences.
 //!
-//! Both tests draw from [`JavaRandom`](crate::random::JavaRandom), the
-//! historical seeded sequence reproduced in [`crate::random`], with a
-//! fixed seed, so the same differences give the same result to the bit
-//! on every machine. Each test makes its own generator from the seed,
+//! Both tests draw from [`JavaRng`], the seeded sequence they have always
+//! drawn from, with a fixed seed, so the same differences give the same
+//! result to the bit on every machine. Each test makes its own generator from the seed,
 //! so one result does not depend on whether the other was computed
 //! first.
 
-use crate::random::JavaRandom;
 use serde::{Deserialize, Serialize};
+use turbo_random::JavaRng;
 
 use crate::Result;
 use crate::metrics::mean;
@@ -56,7 +55,7 @@ pub fn bootstrap(diffs: &[f64], resamples: u32, seed: i64) -> Result<Bootstrap> 
     if resamples == 0 {
         return Err("no resamples".into());
     }
-    let mut random = JavaRandom::new(seed);
+    let mut random = JavaRng::new(seed);
     let mut means: Vec<f64> = (0..resamples)
         .map(|_| {
             let sum: f64 = (0..n).map(|_| diffs[random.next_int_bounded(n) as usize]).sum();
@@ -92,7 +91,7 @@ pub fn permutation_p(diffs: &[f64], resamples: u32, seed: i64) -> Result<f64> {
     }
     let observed = mean(diffs.iter().copied()).abs();
     let at_least = observed - 1e-12 * observed.max(1.0);
-    let mut random = JavaRandom::new(seed);
+    let mut random = JavaRng::new(seed);
     let mut count: u32 = 0;
     for _ in 0..resamples {
         let sum: f64 = diffs.iter().map(|&d| if random.next_boolean() { -d } else { d }).sum();
@@ -141,7 +140,7 @@ mod tests {
         // the generator alone. With one resample the interval is that
         // single mean at both ends.
         let d = [0.0, 1.0];
-        let mut r = JavaRandom::new(SEED);
+        let mut r = JavaRng::new(SEED);
         let want = (d[r.next_int_bounded(2) as usize] + d[r.next_int_bounded(2) as usize]) / 2.0;
         let b = bootstrap(&d, 1, SEED).unwrap();
         assert_eq!((b.low, b.high), (want, want));

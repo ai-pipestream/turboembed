@@ -17,3 +17,5 @@ turbo-maxent = { path = "../maxent" }
 # The Unicode White_Space set that event lines are split on, Java's per
 # character case mapping, and modified UTF-8 lengths.
 turbo-unicode = { path = "../unicode" }
+# The seeded generator the coordinate descent solvers shuffle with.
+turbo-random = { path = "../random" }

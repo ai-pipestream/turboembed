@@ -1,6 +1,6 @@
 use std::ops::AddAssign;
 
-use crate::random::JavaRandom;
+use turbo_random::JavaRng;
 
 use super::{Counts, Measure, PairedUnit};
 
@@ -55,7 +55,7 @@ pub(super) fn draws(
     units: &[PairedUnit],
     n: i32,
     resamples: u32,
-    random: &mut JavaRandom,
+    random: &mut JavaRng,
 ) -> [Vec<f64>; 3] {
     let largest = units
         .iter()
@@ -75,7 +75,7 @@ fn draw<T: Copy + Default + AddAssign + From<u64> + Into<u128>>(
     units: &[PairedUnit],
     n: i32,
     resamples: u32,
-    random: &mut JavaRandom,
+    random: &mut JavaRng,
 ) -> [Vec<f64>; 3] {
     let len = resamples as usize;
     let (mut cand, mut refr, mut diff) = (Vec::with_capacity(len), Vec::with_capacity(len), Vec::with_capacity(len));
@@ -105,16 +105,16 @@ mod tests {
         let units: Vec<PairedUnit> =
             (0..40).map(|i| PairedUnit { candidate: f(i % 7, 8, 9), reference: f(i % 5, 7, 9) }).collect();
         for measure in [Measure::FMeasure, Measure::Accuracy] {
-            let narrow = draw::<u64>(measure, &units, 40, 50, &mut JavaRandom::new(SEED));
-            let wide = draw::<u128>(measure, &units, 40, 50, &mut JavaRandom::new(SEED));
+            let narrow = draw::<u64>(measure, &units, 40, 50, &mut JavaRng::new(SEED));
+            let wide = draw::<u128>(measure, &units, 40, 50, &mut JavaRng::new(SEED));
             assert_eq!(narrow, wide);
-            assert_eq!(draws(measure, &units, 40, 50, &mut JavaRandom::new(SEED)), narrow);
+            assert_eq!(draws(measure, &units, 40, 50, &mut JavaRng::new(SEED)), narrow);
         }
         // 40 draws of u64::MAX / 39 pass u64::MAX: summed in u128, the
         // half stays a half.
         let big = u64::MAX / 39;
         let units = vec![PairedUnit { candidate: f(big / 2, big, big), reference: f(big, big, big) }; 40];
-        let [cand, refr, _] = draws(Measure::Accuracy, &units, 40, 3, &mut JavaRandom::new(SEED));
+        let [cand, refr, _] = draws(Measure::Accuracy, &units, 40, 3, &mut JavaRng::new(SEED));
         assert!(cand.iter().all(|&c| (c - 50.0).abs() < 1e-9), "{cand:?}");
         assert!(refr.iter().all(|&r| r == 100.0), "{refr:?}");
     }

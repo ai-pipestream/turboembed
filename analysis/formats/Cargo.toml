@@ -18,6 +18,8 @@ turbo-stopword-layers = { path = "../stopword-layers" }
 # Unicode White_Space, which splits the lines of the whitespace
 # separated formats.
 turbo-unicode = { path = "../unicode" }
+# The seeded generator the Leipzig sampler shuffles and skips with.
+turbo-random = { path = "../random" }
 # The detokenizer the conversion streams rebuild text with.
 turbo-tokenize = { path = "../tokenize" }
 # The SAX-style XML reader the MASC stand-off files are parsed with.
