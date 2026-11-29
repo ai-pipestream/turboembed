@@ -28,6 +28,8 @@ state_dir=${STATE_DIRECTORY:-${XDG_STATE_HOME:-"$HOME/.local/state"}/turbo-ci}
 umask 077
 mkdir -p "$state_dir" || exit 1
 pending="$state_dir/$name.pending"
+# Only this shell keeps the flock. Close fd 9 before spawning helpers,
+# including in command substitutions that can outlive the supervisor.
 exec 9>"$state_dir/$name.lock"
 flock -n 9 || { echo "turbo-ci: $name: supervisor lock unavailable" >&2; exit 1; }
 id=
@@ -35,23 +37,25 @@ stopping=no
 
 # Bound each external call of the single shutdown reconciliation attempt.
 call() {
-  if [ "$stopping" = yes ]; then timeout -k 1 2 "$@"; else "$@"; fi
+  if [ "$stopping" = yes ]; then set -- timeout -k 1 2 "$@"; fi
+  "$@" 9>&-
 }
 
 # grep exits 1 for an absent line; an error leaves the outcome unknown.
-omits_line() {
-  grep -Fx -e "$1" >/dev/null
+omits_line() (
+  exec 9>&-
+  printf '%s\n' "$2" | grep -Fx -e "$1" >/dev/null
   [ "$?" -eq 1 ]
-}
+)
 
 container_gone() {
-  names=$(call $docker ps -a --format '{{.Names}}') || return 1
-  printf '%s\n' "$names" | omits_line "$name"
+  names=$(exec 9>&-; call $docker ps -a --format '{{.Names}}') || return 1
+  omits_line "$name" "$names"
 }
 
 registration_gone() {
-  ids=$(call gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id') || return 1
-  printf '%s\n' "$ids" | omits_line "$id"
+  ids=$(exec 9>&-; call gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id') || return 1
+  omits_line "$id" "$ids"
 }
 
 engine_id() {
@@ -63,14 +67,14 @@ remove_registration() {
 }
 
 clear_pending() {
-  rm -f "$pending" || exit 1
+  rm -f "$pending" 9>&- || exit 1
   id=
 }
 
 # Use the daemon that issued this run. A different Docker context or a
 # failed listing cannot confirm that the old container is gone.
 original_container_gone() {
-  current=$(engine_id) && [ "$current" = "$engine" ] && container_gone
+  current=$(exec 9>&-; engine_id) && [ "$current" = "$engine" ] && container_gone
 }
 
 reconcile() {
@@ -97,7 +101,7 @@ checkpoint() {
   # Only recovery coordinates go to disk. The encoded JIT configuration
   # remains in memory. Rename publishes the complete record atomically.
   printf '%s %s %s %s\n' "$repo" "$engine" "$registration" "$id" >"$pending.tmp" &&
-    mv -f "$pending.tmp" "$pending"
+    mv -f "$pending.tmp" "$pending" 9>&-
 }
 
 if [ -f "$pending" ]; then
@@ -114,29 +118,29 @@ if [ -f "$pending" ]; then
   trap stop TERM INT
   until reconcile; do
     echo "turbo-ci: $name: cleanup of previous runner $id unconfirmed" >&2
-    sleep 60
+    sleep 60 9>&-
   done
   clear_pending
 fi
 
 trap stop TERM INT
 while :; do
-  engine=$(engine_id) && [ -n "$engine" ] || { sleep 30; continue; }
-  $docker rm "$name" >/dev/null 2>&1
-  registration="$name-$(date +%s)"
+  engine=$(exec 9>&-; engine_id) && [ -n "$engine" ] || { sleep 30 9>&-; continue; }
+  $docker rm "$name" 9>&- >/dev/null 2>&1
+  registration="$name-$(exec 9>&-; date +%s)"
   # Leave the name for an operator if the unit dies before GitHub returns
   # an ID. Defer TERM across the POST and publication of its returned ID.
   trap 'stopping=yes' TERM INT
   checkpoint || exit 1
   if [ "$stopping" = yes ]; then clear_pending; exit 0; fi
   # shellcheck disable=SC2086
-  if ! reply=$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
+  if ! reply=$(exec 9>&-; gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
           -f name="$registration" -F runner_group_id=1 $label_args \
           --jq '"\(.runner.id) \(.encoded_jit_config)"'); then
     if [ "$stopping" = yes ]; then exit 0; fi
     trap stop TERM INT
     clear_pending
-    sleep 30
+    sleep 30 9>&-
     continue
   fi
   id=${reply%% *} jit=${reply#* }
@@ -146,7 +150,7 @@ while :; do
   # Keep the deferred trap until the PID is known. The shell can
   # interrupt wait even if the attached process ignores the signal.
   # shellcheck disable=SC2086
-  printf 'RUNNER_JITCONFIG=%s\n' "$jit" \
+  { exec 9>&-; printf 'RUNNER_JITCONFIG=%s\n' "$jit"; } \
     | $docker run --rm --sig-proxy=false --name "$name" --env-file /dev/stdin "$@" "$image" 9>&- &
   attached=$!
   trap stop_attached TERM INT
@@ -158,7 +162,7 @@ while :; do
   if [ "$status" -eq 255 ]; then
     until original_container_gone; do
       echo "turbo-ci: $name: waiting to confirm the container is gone (exit 255)" >&2
-      sleep 60
+      sleep 60 9>&-
     done
   fi
 
@@ -167,13 +171,13 @@ while :; do
   # succeeds or the repository's named-runner listing confirms its absence.
   until remove_registration; do
     echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2
-    sleep 60
+    sleep 60 9>&-
   done
   clear_pending
   case $status in
     125|126|127|255)
       echo "turbo-ci: $name: docker command exited $status; registration cleanup complete" >&2
-      sleep 60 ;;
-    *) sleep 2 ;;
+      sleep 60 9>&- ;;
+    *) sleep 2 9>&- ;;
   esac
 done

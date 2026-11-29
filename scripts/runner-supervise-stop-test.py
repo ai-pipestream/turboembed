@@ -10,6 +10,12 @@ import tempfile
 SCRIPT = Path(__file__).resolve().parents[1] / ".github/runner/supervise.sh"
 STUB = """#!/bin/sh
 set -eu
+[ -d "/proc/$$/fd" ] || { echo "cannot inspect helper descriptors" >&2; exit 9; }
+for fd in /proc/$$/fd/*; do
+  if [ "$fd" -ef "$STATE_DIRECTORY/test-runner.lock" ]; then
+    echo "lock inherited by ${0##*/} $1 on ${fd##*/}" >> "$trace"
+  fi
+done
 case "${0##*/}:$1" in
   gh:api)
     case "$3" in
@@ -30,7 +36,15 @@ case "${0##*/}:$1" in
         [ "$api" = ok ] && echo 4242 ;;
       *) exit 9 ;;
     esac ;;
-  docker:info) echo "$fixture_engine" ;;
+  docker:info)
+    case "$mode" in
+      info-crash) echo "$$" >&2; exec /bin/sleep 90 ;;
+      info-stop)
+        /bin/sleep 90 </dev/null >/dev/null 2>&1 &
+        echo "$!" >&2
+        kill -TERM "$owner" ;;
+    esac
+    echo "$fixture_engine" ;;
   docker:ps)
     echo inspect >> "$trace"
     case "$remote" in
@@ -55,13 +69,16 @@ case "${0##*/}:$1" in
     case " $* " in *' -f '*) echo force >> "$trace";; esac ;;
   docker:stop|docker:kill) echo force >> "$trace" ;;
   sleep:*) kill -TERM "$owner" ;;
+  date:*|mv:*|rm:*|grep:*|timeout:*)
+    utility=$(PATH=/usr/bin:/bin command -v "${0##*/}")
+    exec "$utility" "$@" ;;
   *) exit 9 ;;
 esac
 """
 
 
-def run(directory, mode, remote="absent", api="ok", engine="engine-one", expected_status=None):
-    trace = directory / "trace"
+def start(directory, mode, remote="absent", api="ok", engine="engine-one"):
+    trace = directory / f"trace-{mode}"
     trace.write_text("")
     env = dict(PATH=f"{directory}/bin:/usr/bin:/bin", HOME=str(directory),
                STATE_DIRECTORY=str(directory / "journal"), RUNNER_REPO="test/project",
@@ -70,17 +87,35 @@ def run(directory, mode, remote="absent", api="ok", engine="engine-one", expecte
     command = [shell, "-c", 'export owner=$$; exec "$@"', "_", shell, str(SCRIPT), "test-runner", "test"]
     process = subprocess.Popen(command, env=env, start_new_session=True,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return process, trace
+
+
+def ready_line(stream):
+    with selectors.DefaultSelector() as selector:
+        selector.register(stream, selectors.EVENT_READ)
+        assert selector.select(10), "Docker stub did not reach its wait"
+        return stream.readline()
+
+
+def end_session(process):
+    # A surviving helper can still own the pipes after the supervisor exits.
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    process.communicate()
+
+
+def run(directory, mode, remote="absent", api="ok", engine="engine-one", expected_status=None):
+    process, trace = start(directory, mode, remote, api, engine)
     attached = mode in ("group-stop", "direct-stop", "direct-int", "crash")
     try:
         if attached:
-            with selectors.DefaultSelector() as selector:
-                selector.register(process.stdout, selectors.EVENT_READ)
-                assert selector.select(10), "Docker client did not attach"
-                assert process.stdout.readline() == b"attached\n"
+            assert ready_line(process.stdout) == b"attached\n"
             if mode == "crash":
                 process.kill()
                 process.wait(timeout=5)
-                # The attached stub is still running. A replacement must
+                # The Docker stub is still running. A replacement must
                 # be able to lock the journal without waiting for it.
                 with (directory / "journal/test-runner.lock").open("r+") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -91,16 +126,13 @@ def run(directory, mode, remote="absent", api="ok", engine="engine-one", expecte
                 process.send_signal(signal.SIGINT if mode == "direct-int" else signal.SIGTERM)
         _, err = process.communicate(timeout=5 if attached else 15)
     except BaseException:
-        # A surviving client can still own the pipes after the supervisor exits.
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        process.communicate()
+        end_session(process)
         raise
     wanted = -signal.SIGKILL if mode == "crash" else 0
     assert process.returncode == (wanted if expected_status is None else expected_status), (mode, process.returncode, err)
-    return trace.read_text().splitlines()
+    events = trace.read_text().splitlines()
+    assert not any(e.startswith("lock inherited") for e in events), events
+    return events
 
 
 def check(case):
@@ -111,7 +143,7 @@ def check(case):
         stub = bin_dir / "stub"
         stub.write_text(STUB)
         stub.chmod(0o755)
-        for command in ("docker", "gh", "sleep"):
+        for command in ("docker", "gh", "sleep", "date", "mv", "rm", "grep", "timeout"):
             (bin_dir / command).symlink_to(stub)
         case(directory)
 
@@ -139,6 +171,23 @@ def already_owned(directory):
     with (journal / "test-runner.lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert run(directory, "restart", expected_status=1) == []
+
+
+def surviving_helper(directory, mode):
+    process, trace = start(directory, mode)
+    try:
+        helper = int(ready_line(process.stderr))
+        if mode == "info-crash":
+            assert run(directory, "restart", expected_status=1) == []
+            process.kill()
+            assert process.wait(timeout=5) == -signal.SIGKILL
+        else:
+            assert process.wait(timeout=5) == 0
+        os.kill(helper, 0)  # Still alive while the replacement takes the lock.
+        assert run(directory, "restart") == ["post"]
+        assert trace.read_text() == ""
+    finally:
+        end_session(process)
 
 
 def pending(directory, mode, remote, api):
@@ -170,6 +219,8 @@ if __name__ == "__main__":
     check(stopped_at_registration)
     check(lost_reply)
     check(already_owned)
+    for mode in ("info-crash", "info-stop"):
+        check(lambda d: surviving_helper(d, mode))
     for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
                               ("at-post", "absent", "down"), ("crash", "active", "ok"),
                               ("group-stop", "active", "ok"), ("direct-stop", "active", "ok"),
