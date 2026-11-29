@@ -7,7 +7,7 @@
 //! `turbo_goldens::matches_golden` on the layers, and the rules of
 //! `turbo_goldens::expect` where the port differs from the JVM by design
 //! (a tokenizer split inside a surrogate pair, the keep new lines defects
-//! of `SimpleTokenizer`, WordPiece spans over stripped marks, edits
+//! of the plain tokenizers, WordPiece spans over stripped marks, edits
 //! reconstructed by a diff). Each difference comes back as an `Outcome`:
 //! a match, a documented difference, a divergence to look into, or a
 //! golden that cannot be compared.

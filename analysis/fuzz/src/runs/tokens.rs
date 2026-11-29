@@ -169,20 +169,17 @@ impl Run for Plain {
         compare_whole_characters(doc, golden)
     }
 
-    /// `SimpleTokenizer` with `keepNewLines` has two defects the port
-    /// fixes (it throws when a line break comes before the first token,
-    /// and gives a line break after whitespace a stale span), so the
-    /// port's spans are checked against the plain spans plus a span per
-    /// line break, as the golden test does, and the JVM's against the
-    /// model of its loop, `jvm_simple_newline_spans`, exactly: a JVM result
-    /// the model gives is a documented difference where it is not the
-    /// port's, and anything else is a divergence.
+    /// With `keepNewLines` the JVM keeps only CR and LF; the port keeps every line
+    /// break. `SimpleTokenizer` also throws before the first token and gives stale
+    /// spans. Port spans must equal plain spans plus a span per break; JVM spans
+    /// must equal the CR/LF-only model (`jvm_simple_newline_spans`, or plain plus
+    /// CR/LF spans) to count as documented, else they are a divergence.
     fn check(&self, text: &str, golden: &Golden) -> Checked {
         let doc = match self.annotate(text, Some(golden)) {
             Ok(doc) => doc,
             Err(e) => return Checked { doc: None, outcome: Outcome::Divergence(format!("the port failed: {e}")) },
         };
-        if !(self.simple && self.options.keep_newlines) {
+        if !self.options.keep_newlines {
             let outcome = jvm_threw(golden).unwrap_or_else(|| self.compare(&doc, golden));
             return Checked { doc: Some(doc), outcome };
         }
@@ -194,11 +191,37 @@ impl Run for Plain {
             );
             return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
         }
+        if !self.simple {
+            let outcome = match jvm_threw(golden) {
+                Some(what) => what,
+                None => match self.compare(&doc, golden) {
+                    Outcome::Match => Outcome::Match,
+                    Outcome::Divergence(what) => {
+                        let jvm = match jvm_spans(golden, text) {
+                            Ok(j) => match whole_character_spans(text, &j) {
+                                Ok(w) => w.iter().map(|s| s.utf8).collect::<Vec<_>>(),
+                                Err(e) => return Checked { doc: Some(doc), outcome: Outcome::Skipped(e) },
+                            },
+                            Err(o) => return Checked { doc: Some(doc), outcome: o },
+                        };
+                        if jvm == without_extra_line_breaks(text, &corrected) {
+                            Outcome::Documented(format!(
+                                "WhitespaceTokenizer with keepNewLines keeps only CR and LF as line breaks; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, whitespace_newlines; {what})"
+                            ))
+                        } else {
+                            Outcome::Divergence(what)
+                        }
+                    }
+                    other => other,
+                },
+            };
+            return Checked { doc: Some(doc), outcome };
+        }
         let model = jvm_simple_newline_spans(text);
         let outcome = match (&golden.header.error, model) {
             (Some(e), Err(class)) if e.class.ends_with("IllegalArgumentException") && class == e.class => {
                 Outcome::Documented(format!(
-                    "SimpleTokenizer with keepNewLines threw {}: {}, as modelled (a line break before the first token asks for a span from -1); the port gives the plain spans plus the line breaks (analysis/tokenize/tests/golden.rs, simple_newlines)",
+                    "SimpleTokenizer with keepNewLines threw {}: {}, as modelled (a line break before the first token asks for a span from -1); the port gives the plain spans plus the line breaks (analysis/tokenize/tests/golden.rs, simple_newlines_unicode)",
                     e.class, e.message
                 ))
             }
@@ -227,9 +250,16 @@ impl Run for Plain {
                 } else {
                     match self.compare(&doc, golden) {
                         Outcome::Match => Outcome::Match,
-                        Outcome::Divergence(what) => Outcome::Documented(format!(
-                            "SimpleTokenizer with keepNewLines gives a line break after whitespace the span starting where the last token or line break ended, as modelled; the port gives the plain spans plus the line breaks (analysis/tokenize/tests/golden.rs, simple_newlines; {what})"
-                        )),
+                        Outcome::Divergence(what) => {
+                            let set = if has_line_break_beyond_cr_lf(text) {
+                                "keeps only CR and LF as line breaks and "
+                            } else {
+                                ""
+                            };
+                            Outcome::Documented(format!(
+                                "SimpleTokenizer with keepNewLines {set}gives a line break after whitespace the span starting where the last token or line break ended, as modelled; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, simple_newlines_unicode; {what})"
+                            ))
+                        }
                         other => other,
                     }
                 }
@@ -237,6 +267,22 @@ impl Run for Plain {
         };
         Checked { doc: Some(doc), outcome }
     }
+}
+
+/// Whether `text` holds a line break beyond CR and LF (VT, FF, NEL, LS, PS).
+fn has_line_break_beyond_cr_lf(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, '\u{B}' | '\u{C}' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+}
+
+/// `spans` without spans holding exactly one such break: what keeping only CR and LF gives.
+fn without_extra_line_breaks(text: &str, spans: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    spans
+        .iter()
+        .copied()
+        .filter(|&(a, b)| {
+            !matches!(&text[a as usize..b as usize], "\u{B}" | "\u{C}" | "\u{85}" | "\u{2028}" | "\u{2029}")
+        })
+        .collect()
 }
 
 /// The port's tokens against the JVM's, exactly; skipped when a JVM token
