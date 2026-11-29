@@ -57,10 +57,21 @@ impl RerankScores {
         if self.items.iter().collect::<BTreeSet<_>>().len() != self.items.len() {
             return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "reranked items must be unique"));
         }
-        if let Some(q) = &self.query
-            && q.seen.is_some_and(|seen| q.kept > seen || q.truncated != (q.kept < seen))
-        {
-            return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "rerank query token counts disagree"));
+        if let Some(q) = &self.query {
+            if self.scores.is_empty() {
+                return Err(Failure::new(
+                    TURBO_E_INVALID_ARGUMENT,
+                    0,
+                    "rerank query token counts require a scored item",
+                ));
+            }
+            let valid = match q.seen {
+                Some(seen) => q.kept <= seen && q.truncated == (q.kept < seen),
+                None => q.truncated,
+            };
+            if !valid {
+                return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "rerank query token counts disagree"));
+            }
         }
         Ok(())
     }
@@ -138,6 +149,49 @@ mod tests {
         assert_eq!(back.instance, "candidates");
         assert_eq!(back.query, m.query);
         assert_eq!(back.query.unwrap().seen, Some(20));
+    }
+
+    #[test]
+    fn query_counts_agree_in_the_layer_and_typed_result() {
+        let row =
+            |kept, seen, seen_known, truncated| Some(turbo::turbo_row_tokens { kept, seen, seen_known, truncated });
+        for (scored, counts, accepted) in [
+            (false, None, true),
+            (false, row(0, 0, 1, 0), false),
+            (false, row(4, 20, 1, 1), false),
+            (true, None, true), // Legacy results carry no counts.
+            (true, row(0, 0, 1, 0), true),
+            (true, row(4, 4, 1, 0), true),
+            (true, row(4, 20, 1, 1), true),
+            (true, row(4, 0, 0, 1), true),
+            (true, row(4, 0, 0, 0), false),
+            (true, row(4, 3, 1, 0), false),
+            (true, row(4, 4, 1, 1), false),
+            (true, row(4, 20, 1, 0), false),
+        ] {
+            let mut layer = sample();
+            if !scored {
+                layer.items.clear();
+                layer.scores.clear();
+            }
+            layer.query_tokens = counts;
+            let typed = RerankScores::new(&layer);
+            assert_eq!((layer.check().is_ok(), typed.check().is_ok()), (accepted, accepted), "{scored}, {counts:?}");
+        }
+    }
+
+    #[test]
+    fn the_layer_requires_canonical_row_token_fields() {
+        let mut layer = sample();
+        for counts in [
+            turbo::turbo_row_tokens { kept: 4, seen: 4, seen_known: 2, truncated: 0 },
+            turbo::turbo_row_tokens { kept: 4, seen: 0, seen_known: 0, truncated: 2 },
+            turbo::turbo_row_tokens { kept: 4, seen: 8, seen_known: 1, truncated: 2 },
+            turbo::turbo_row_tokens { kept: 4, seen: 8, seen_known: 0, truncated: 1 },
+        ] {
+            layer.query_tokens = Some(counts);
+            assert!(layer.check().is_err(), "{counts:?}");
+        }
     }
 
     #[test]

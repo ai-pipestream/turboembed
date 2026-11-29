@@ -79,11 +79,18 @@ impl<L: Layer> Layer for Reranked<L> {
         if self.items.iter().map(|i| i.get()).collect::<BTreeSet<_>>().len() != self.items.len() {
             return Err("reranked items must be unique".into());
         }
-        if let Some(t) = self.query_tokens
-            && t.seen_known != 0
-            && (t.kept > t.seen || t.truncated != u32::from(t.kept < t.seen))
-        {
-            return Err("rerank query token counts disagree".into());
+        if let Some(t) = self.query_tokens {
+            if self.scores.is_empty() {
+                return Err("rerank query token counts require a scored item".into());
+            }
+            let valid = match t.seen_known {
+                0 => t.seen == 0 && t.truncated == 1,
+                1 => t.kept <= t.seen && t.truncated == u32::from(t.kept < t.seen),
+                _ => false,
+            };
+            if !valid {
+                return Err("rerank query token counts disagree".into());
+            }
         }
         Ok(())
     }
