@@ -71,6 +71,16 @@ clear_pending() {
   id=
 }
 
+# Keep the checkpoint until removal succeeds or the repository's
+# named-runner listing confirms that this exact ID is absent.
+finish_registration() {
+  until remove_registration; do
+    echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2
+    sleep 60 9>&-
+  done
+  clear_pending
+}
+
 # Use the daemon that issued this run. A different Docker context or a
 # failed listing cannot confirm that the old container is gone.
 original_container_gone() {
@@ -146,6 +156,14 @@ while :; do
   id=${reply%% *} jit=${reply#* }
   case $id in ''|*[!0-9]*) echo "turbo-ci: $name: missing ID for $registration" >&2; exit 1 ;; esac
   checkpoint || { echo "turbo-ci: $name: could not checkpoint runner $id" >&2; exit 1; }
+  if [ "$reply" = "$id" ] || [ -z "$jit" ] || [ "$jit" = null ]; then
+    trap stop TERM INT
+    if [ "$stopping" = yes ]; then stop; fi
+    echo "turbo-ci: $name: missing JIT configuration for runner $id" >&2
+    finish_registration
+    sleep 30 9>&-
+    continue
+  fi
   if [ "$stopping" = yes ]; then stop; fi
   # Keep the deferred trap until the PID is known. The shell can
   # interrupt wait even if the attached process ignores the signal.
@@ -166,14 +184,7 @@ while :; do
     done
   fi
 
-  # After a normal job GitHub usually removed the registration already.
-  # A failed DELETE alone cannot tell us that. Keep this ID until removal
-  # succeeds or the repository's named-runner listing confirms its absence.
-  until remove_registration; do
-    echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2
-    sleep 60 9>&-
-  done
-  clear_pending
+  finish_registration
   case $status in
     125|126|127|255)
       echo "turbo-ci: $name: docker command exited $status; registration cleanup complete" >&2
