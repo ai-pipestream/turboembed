@@ -313,8 +313,8 @@ impl Annotator for PiiTagger {
         let hash = second_reading_config_hash(self.single_reading_config_hash(), SECOND_READING_MIN);
         // Resolved candidate rows changed when combining with rules;
         // older layers may be missing rejected Places candidates.
-        let hash = if self.rules.is_some() {
-            Fnv1a::new().u64(hash).str(BARE_CITY_AUDIT_REVISION).finish()
+        if self.rules.is_some() {
+            Fnv1a::new().u64(hash).str(BARE_CITY_AUDIT_REVISION).str(RESIDENCE_PRECEDENCE_REVISION).finish()
         } else {
             hash
         };
