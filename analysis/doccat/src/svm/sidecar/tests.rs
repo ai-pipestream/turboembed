@@ -62,6 +62,23 @@ fn checked_writer_rejects_invalid_in_memory_numbers() {
 }
 
 #[test]
+fn checked_writer_requires_representable_spans() {
+    let mut scaling = Sidecar::read(SIDECAR).unwrap();
+    let mut features = scaling.clone();
+    scaling.scaling = Scaling::Range { lower: -f64::MAX, upper: f64::MAX };
+    assert!(features.vocabulary.push("new", 1.0, -f64::MAX, f64::MAX));
+    let refused =
+        |sidecar: &Sidecar| matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, .. }));
+    assert_eq!((refused(&scaling), refused(&features)), (true, true));
+
+    // A span may reach the largest finite width. A constant feature is valid too.
+    scaling.scaling = Scaling::Range { lower: -f64::MAX, upper: 0.0 };
+    assert!(scaling.vocabulary.push("wide", 1.0, 0.0, f64::MAX));
+    assert!(scaling.vocabulary.push("constant", 1.0, f64::MAX, f64::MAX));
+    assert_eq!(scaling.try_write().unwrap(), scaling.write());
+}
+
+#[test]
 fn checked_writer_checks_public_generator_and_category_fields() {
     let mut sidecar = Sidecar::read(SIDECAR).unwrap();
     for (min, max) in [(0, 2), (2, 1), (1, i32::MAX as u32 + 1)] {
@@ -146,6 +163,15 @@ fn inverted_and_non_finite_bounds_are_refused() {
     assert_eq!(
         error(&SIDECAR.replace("0.0\t2.0794415416798357", "3.0\t2.0")),
         "SVM doccat sidecar line 10: feature: \"3.0\\t2.0\" does not parse"
+    );
+    let overflow = "-1.7976931348623157E308\t1.7976931348623157E308";
+    assert_eq!(
+        error(&SIDECAR.replace("scaling\t-1.0\t1.0", &format!("scaling\t{overflow}"))),
+        "SVM doccat sidecar line 5: scaling: \"-1.7976931348623157E308\\t1.7976931348623157E308\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("0.0\t2.0794415416798357", overflow)),
+        "SVM doccat sidecar line 10: feature: \"-1.7976931348623157E308\\t1.7976931348623157E308\" does not parse"
     );
     for bad in ["NaN", "Infinity", "-Infinity"] {
         assert_eq!(

@@ -154,11 +154,11 @@ fn finite_double(field: &'static str, text: &str) -> Result<f64, LineError> {
 }
 
 fn valid_scaling_bounds(lower: f64, upper: f64) -> bool {
-    lower.is_finite() && upper.is_finite() && lower < upper
+    lower.is_finite() && upper.is_finite() && lower < upper && (upper - lower).is_finite()
 }
 
 fn valid_feature_values(idf: f64, min: f64, max: f64) -> bool {
-    idf.is_finite() && min.is_finite() && max.is_finite() && min <= max
+    idf.is_finite() && min.is_finite() && max.is_finite() && min <= max && (max - min).is_finite()
 }
 
 fn int(field: &'static str, text: &str) -> Result<i32, LineError> {
@@ -380,7 +380,7 @@ impl Sidecar {
             let index = i as u32 + 1;
             let (min, max) = self.vocabulary.range(index);
             if !valid_feature_values(self.vocabulary.idf(index), min, max) {
-                return Err(invalid(format!("feature {index} needs finite idf and ordered finite bounds")));
+                return Err(invalid(format!("feature {index} needs finite idf, ordered bounds and a finite span")));
             }
         }
         Ok(())
