@@ -146,8 +146,8 @@ mod models;
 
 pub use models::{Models, PLACES, compile_analyzer_with_models};
 
-pub(crate) use embed::EmbedContext;
 use embed::resolve_embed_context;
+pub(crate) use embed::{EmbedContext, served_encoder_options};
 
 fn add_norm<N: Normalizer>(
     builder: Builder,

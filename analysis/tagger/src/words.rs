@@ -30,12 +30,15 @@ use std::path::Path;
 
 use turbo::bundle::Bundle;
 use turbo::manifest::{PromptRole, Truncation, WordPooling};
-use turbo::status::{Error, INVALID_ARGUMENT, Result, UNSUPPORTED_OPTION};
+use turbo::status::{Error, INVALID_ARGUMENT, Result};
 use turbo::tokenizer::{Encode, Tokenizer};
 use turbo::turbo_token_range;
 use turbo_analysis::{Execution, Ix, Layer as _, View};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows};
 use turbo_analysis_layers::{Subwords, Tokens};
+
+pub use crate::words_taps::TapLimits;
+use crate::words_taps::validate_taps;
 
 /// The encoder, its tokenizer, and how rows are laid out.
 pub struct WordEncoder {
@@ -83,30 +86,6 @@ struct Owner {
 
 const BARE: Encode =
     Encode { add_special_tokens: false, truncation: Truncation::None, max_tokens: u32::MAX, prompt: PromptRole::None };
-
-fn validate_taps(layers: u32, max_layers: u32, max_batch: u32) -> Result<()> {
-    if layers > 1 && max_layers == 0 {
-        return Err(Error::new(UNSUPPORTED_OPTION, "static_embedding has no encoder layers"));
-    }
-    if layers > 1 && (layers > max_layers || layers > max_batch) {
-        return Err(Error::new(INVALID_ARGUMENT, format!("{layers} layers: 1 to {}", max_layers.min(max_batch))));
-    }
-    Ok(())
-}
-
-/// What bounds the encoder layers one pass of a [`WordEncoder`] reads.
-#[derive(Clone, Copy, Debug)]
-pub struct TapLimits {
-    max_layers: u32,
-    max_batch: u32,
-}
-
-impl TapLimits {
-    /// Whether one pass can read `taps` encoder layers.
-    pub fn check(&self, taps: u32) -> Result<()> {
-        validate_taps(taps, self.max_layers, self.max_batch)
-    }
-}
 
 impl WordEncoder {
     /// The encoder of the bundle at `dir`. A 0 in `o.max_batch` or
@@ -158,7 +137,7 @@ impl WordEncoder {
     /// The model's layers and the session's rows, which bound the taps
     /// one pass reads ([`TapLimits::check`]).
     pub fn tap_limits(&self) -> TapLimits {
-        TapLimits { max_layers: self.max_layers, max_batch: self.max_batch as u32 }
+        TapLimits::new(self.max_layers, self.max_batch as u32)
     }
 
     /// Words tokenized by this encoder so far, not read from subwords.
