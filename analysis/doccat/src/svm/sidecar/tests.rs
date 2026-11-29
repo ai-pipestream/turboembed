@@ -28,6 +28,7 @@ fn a_sidecar_reads_and_writes_back_the_same_text() {
     assert_eq!(s.vocabulary.idf(1), std::f64::consts::LN_2);
     assert_eq!(s.vocabulary.idf(2), 1e-5);
     assert_eq!(s.vocabulary.range(2).0.to_bits(), (-0.0f64).to_bits());
+    assert_eq!(s.try_write().unwrap(), SIDECAR);
     assert_eq!(s.write(), SIDECAR);
 }
 
@@ -37,7 +38,53 @@ fn no_scaling_and_no_language_are_allowed() {
     let s = Sidecar::read(&text).unwrap();
     assert_eq!(s.scaling, Scaling::None);
     assert_eq!(s.language, None);
+    assert_eq!(s.try_write().unwrap(), text);
     assert_eq!(s.write(), text);
+}
+
+#[test]
+fn checked_writer_rejects_invalid_in_memory_numbers() {
+    let mut sidecar = Sidecar::read(SIDECAR).unwrap();
+    for (lower, upper) in [(0.0, f64::INFINITY), (f64::NAN, 1.0), (1.0, 1.0), (2.0, 1.0)] {
+        sidecar.scaling = Scaling::Range { lower, upper };
+        assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+            if detail.contains("scaling bounds")));
+    }
+    sidecar.scaling = Scaling::None;
+    for (idf, min, max) in
+        [(f64::NAN, 0.0, 1.0), (0.0, f64::NEG_INFINITY, 0.0), (0.0, 0.0, f64::INFINITY), (1.0, 3.0, 2.0)]
+    {
+        let mut sidecar = sidecar.clone();
+        assert!(sidecar.vocabulary.push("new", idf, min, max));
+        assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+            if detail.contains("feature 3")));
+    }
+}
+
+#[test]
+fn checked_writer_checks_public_generator_and_category_fields() {
+    let mut sidecar = Sidecar::read(SIDECAR).unwrap();
+    for (min, max) in [(0, 2), (2, 1), (1, i32::MAX as u32 + 1)] {
+        sidecar.generators = vec![FeatureGenerator::NGram { min, max }];
+        assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+            if detail.contains("n-gram range")));
+    }
+    sidecar.generators.clear();
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Missing { file: File::Sidecar, field: "generator" })));
+    sidecar.generators.push(FeatureGenerator::BagOfWords);
+    sidecar.categories.push(sidecar.categories[0].clone());
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+        if detail.contains("category")));
+    sidecar.categories.clear();
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Missing { file: File::Sidecar, field: "category" })));
+}
+
+#[test]
+#[should_panic(expected = "invalid SVM doccat sidecar configuration")]
+fn legacy_writer_refuses_invalid_in_memory_configuration() {
+    let mut sidecar = Sidecar::read(SIDECAR).unwrap();
+    sidecar.scaling = Scaling::Range { lower: 1.0, upper: 0.0 };
+    sidecar.write();
 }
 
 fn error(text: &str) -> String {

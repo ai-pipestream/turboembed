@@ -153,6 +153,14 @@ fn finite_double(field: &'static str, text: &str) -> Result<f64, LineError> {
     Ok(v)
 }
 
+fn valid_scaling_bounds(lower: f64, upper: f64) -> bool {
+    lower.is_finite() && upper.is_finite() && lower < upper
+}
+
+fn valid_feature_values(idf: f64, min: f64, max: f64) -> bool {
+    idf.is_finite() && min.is_finite() && max.is_finite() && min <= max
+}
+
 fn int(field: &'static str, text: &str) -> Result<i32, LineError> {
     parse_int(text).map_err(|_| LineError::BadValue { field, text: text.into() })
 }
@@ -200,7 +208,7 @@ impl Records {
                     let (lower, upper) = (double("scaling", f[1])?, double("scaling", f[2])?);
                     // SvmDoccatConfiguration.Builder.setScaleRange refuses
                     // an upper end not above the lower.
-                    if !lower.is_finite() || !upper.is_finite() || upper <= lower {
+                    if !valid_scaling_bounds(lower, upper) {
                         return Err(LineError::BadValue { field: "scaling", text: format!("{}\t{}", f[1], f[2]) });
                     }
                     Scaling::Range { lower, upper }
@@ -238,7 +246,7 @@ impl Records {
                 }
                 let (idf, min, max) =
                     (finite_double("feature", f[2])?, finite_double("feature", f[3])?, finite_double("feature", f[4])?);
-                if min > max {
+                if !valid_feature_values(idf, min, max) {
                     return Err(LineError::BadValue { field: "feature", text: format!("{}\t{}", f[3], f[4]) });
                 }
                 let n = name("feature", f[5])?;
@@ -250,6 +258,20 @@ impl Records {
             other => Err(LineError::UnknownKeyword(other.into())),
         }
     }
+}
+
+fn check_required_lists(generators: &[FeatureGenerator], categories: &[String]) -> Result<(), ModelError> {
+    if generators.is_empty() {
+        return Err(ModelError::Missing { file: File::Sidecar, field: "generator" });
+    }
+    if categories.is_empty() {
+        return Err(ModelError::Missing { file: File::Sidecar, field: "category" });
+    }
+    let mut seen = std::collections::HashSet::new();
+    if let Some(c) = categories.iter().find(|c| !seen.insert(c.as_str())) {
+        return Err(ModelError::Invalid { file: File::Sidecar, detail: format!("the category {c:?} is given twice") });
+    }
+    Ok(())
 }
 
 impl Sidecar {
@@ -270,19 +292,7 @@ impl Sidecar {
         }
         let missing = |field| ModelError::Missing { file: File::Sidecar, field };
         let (selection, max_features) = r.selection.ok_or(missing("selection"))?;
-        if r.generators.is_empty() {
-            return Err(missing("generator"));
-        }
-        if r.categories.is_empty() {
-            return Err(missing("category"));
-        }
-        let mut seen = std::collections::HashSet::new();
-        if let Some(c) = r.categories.iter().find(|c| !seen.insert(c.as_str())) {
-            return Err(ModelError::Invalid {
-                file: File::Sidecar,
-                detail: format!("the category {c:?} is given twice"),
-            });
-        }
+        check_required_lists(&r.generators, &r.categories)?;
         Ok(Sidecar {
             language: r.language,
             weighting: r.weighting.ok_or(missing("weighting"))?,
@@ -295,8 +305,19 @@ impl Sidecar {
         })
     }
 
-    /// The sidecar's text, as `read` reads it back.
+    /// Returns the sidecar text. Use [`Self::try_write`] for caller-supplied configuration.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the configuration cannot be represented as a readable sidecar.
+    #[track_caller]
     pub fn write(&self) -> String {
+        self.try_write().expect("invalid SVM doccat sidecar configuration")
+    }
+
+    /// Returns the sidecar text after checking that its configuration can be read back.
+    pub fn try_write(&self) -> Result<String, ModelError> {
+        self.check_writable()?;
         let mut out = String::new();
         out.push_str(HEADER);
         out.push('\n');
@@ -334,7 +355,36 @@ impl Sidecar {
                 escape(name)
             );
         }
-        out
+        Ok(out)
+    }
+
+    fn check_writable(&self) -> Result<(), ModelError> {
+        let invalid = |detail| ModelError::Invalid { file: File::Sidecar, detail };
+        check_required_lists(&self.generators, &self.categories)?;
+        if let Scaling::Range { lower, upper } = self.scaling
+            && !valid_scaling_bounds(lower, upper)
+        {
+            return Err(invalid(format!("invalid scaling bounds {lower}..{upper}")));
+        }
+        for generator in &self.generators {
+            if let FeatureGenerator::NGram { min, max } = *generator
+                && (i32::try_from(max).is_err() || FeatureGenerator::ngram(i64::from(min), i64::from(max)).is_err())
+            {
+                return Err(invalid(format!("invalid sidecar n-gram range {min}..={max}")));
+            }
+        }
+        // The text format uses signed 32-bit indexes, with categories starting at zero.
+        if self.categories.len() - 1 > i32::MAX as usize || self.vocabulary.len() > i32::MAX as usize {
+            return Err(invalid("category or feature index exceeds the sidecar format".into()));
+        }
+        for i in 0..self.vocabulary.len() {
+            let index = i as u32 + 1;
+            let (min, max) = self.vocabulary.range(index);
+            if !valid_feature_values(self.vocabulary.idf(index), min, max) {
+                return Err(invalid(format!("feature {index} needs finite idf and ordered finite bounds")));
+            }
+        }
+        Ok(())
     }
 }
 
