@@ -126,7 +126,7 @@ itself.
 | Setting | Meaning | Absent |
 |---|---|---|
 | `bundle` | The bundle directory (docs/bundle.md). | Required. |
-| `device` | The device by name: `cpu`, or a backend and its ordinal there, `cuda:0`, `levelzero:0`, `metal:0`, `hailo:0` or `npu:0` (the backend alone is its device 0). Or `select` for the device `turbo_runtime_select` picks for the bundle's task, or a runtime device index (Device names and indices, below). `select` never picks a CPU for embedding; on a host with no other device, name `cpu`. | Required. |
+| `device` | The device by name: `cpu`, or a backend and its ordinal there, `cuda:0`, `levelzero:0`, `metal:0`, `hailo:0` or `npu:0` (the backend alone is its device 0). Or `select` for the device `turbo_runtime_select` picks for the bundle's task, or a runtime device index (Device names and indices, below). `select` never picks a CPU; on a host with no other device, name `cpu`. | Required. |
 | `sessions` | How many sessions the model has. One request holds one; a request that finds none idle is refused at once with `UNAVAILABLE`, which a client may retry. | Required, at least 1. |
 | `name` | The model name requests use. | The last component of the bundle path. |
 | `precision` | The tier every session of this model runs at: `PRECISION_MODEL`, `PRECISION_FASTEST` or `PRECISION_EXACT` (docs/autotune.md). | `PRECISION_MODEL`. |
@@ -157,9 +157,11 @@ old, or the device node is not there, the model is refused with
 server exits at startup. It never loads on another device.
 `LoadBundle` takes the same choice as `device_name`, a backend
 (`DEVICE_BACKEND_*`) and an ordinal. The GLiNER and GLiNER2 relation
-package loaders run on CPU: they accept a named `cpu` and refuse any named
-accelerator with `TURBO_E_DEVICE_NOT_FOUND`. For these loaders, `select`
-and legacy numeric settings keep their existing CPU behavior.
+package loaders run on the CPU: they load on `select`, a named `cpu` or
+the CPU's index. A device the runtime does not list, or an index whose
+number has moved, is `TURBO_E_DEVICE_NOT_FOUND`; a listed device that is
+not the CPU, or a precision other than `PRECISION_MODEL` or
+`PRECISION_EXACT`, is `TURBO_E_UNSUPPORTED_OPTION`.
 
 Device indices are the runtime's: every device of each linked backend,
 in the order `turbo_version()` lists the backends, the cpu last. With
@@ -169,7 +171,8 @@ linked backend lists no device every later device moves up: on a CUDA
 build started without its GPU, index 0 is the CPU. An index (`device=N`,
 `LoadBundle.device`, `--bundle-dir` without `--bundle-device`) is
 therefore refused with `TURBO_E_DEVICE_NOT_FOUND` when a backend linked
-ahead of its device lists none; name the device instead. A backend that
+ahead of its device lists none, or when the runtime lists no device at
+that index; name the device instead. A backend that
 lists fewer devices than on another host (one GPU of two) moves the
 numbers too and is not seen: only a named device is held to the device
 it names.

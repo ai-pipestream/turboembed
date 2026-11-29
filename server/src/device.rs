@@ -29,7 +29,7 @@ pub struct Named {
 
 impl std::fmt::Display for Named {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.backend == "cpu" {
+        if self.backend == "cpu" && self.ordinal == 0 {
             return f.write_str("cpu");
         }
         write!(f, "{}:{}", self.backend, self.ordinal)
@@ -91,62 +91,112 @@ fn not_found(message: String) -> Failure {
 
 /// The runtime index `device` names; `task` is what `select` picks for.
 /// A named device the runtime does not list is DEVICE_NOT_FOUND, and so
-/// is a typed position when a backend linked ahead of its device lists
-/// none, as its number has moved.
+/// is a typed position the runtime does not list, or one where a backend
+/// linked ahead of its device lists none, as its number has moved.
 pub fn resolve(rt: &Runtime, device: Device, task: u32) -> Result<u32, Failure> {
     match device {
         Device::Index(i) => Ok(i),
         Device::Select => rt.select(task),
-        Device::Named(n) => {
-            let devices = listed(rt)?;
-            if let Some(d) = devices.iter().find(|d| d.backend == n.backend && d.ordinal == n.ordinal) {
-                return Ok(d.index);
-            }
-            let linked = linked();
-            if !linked.iter().any(|b| b == n.backend) {
-                let msg = format!(
-                    "device {n}: the {} backend is not in this build (linked: {})",
-                    n.backend,
-                    linked.join(" ")
-                );
-                return Err(not_found(msg));
-            }
-            let msg = format!(
-                "device {n}: the {} backend lists no such device; the runtime lists {}",
-                n.backend,
-                listing(&devices)
-            );
-            Err(not_found(msg))
-        }
-        Device::Position(i) => {
-            let devices = listed(rt)?;
-            // Only an empty backend linked before index i's own backend
-            // moves i; past the end of the list, any empty one may have.
-            let linked = linked();
-            let own = devices.iter().find(|d| d.index == i).map(|d| d.backend.as_str());
-            let before = own.and_then(|b| linked.iter().position(|l| l == b)).unwrap_or(linked.len());
-            let empty: Vec<&str> = linked[..before]
-                .iter()
-                .filter(|b| !devices.iter().any(|d| d.backend == **b))
-                .map(String::as_str)
-                .collect();
-            if !empty.is_empty() {
-                let msg = format!(
-                    "device {i}: the {} backend lists no device, so the runtime's device numbers have moved \
-                     (it lists {}); name the device instead, as cpu or backend:N",
-                    empty.join(" and "),
-                    listing(&devices)
-                );
-                return Err(not_found(msg));
-            }
-            Ok(i)
-        }
+        Device::Named(n) => named(&listed(rt)?, &linked(), n),
+        Device::Position(i) => position(&listed(rt)?, &linked(), i),
     }
+}
+
+/// [`resolve`] for a named device, given what the runtime lists and the
+/// backends linked, in device order.
+fn named(devices: &[Listed], linked: &[String], n: Named) -> Result<u32, Failure> {
+    if let Some(d) = devices.iter().find(|d| d.backend == n.backend && d.ordinal == n.ordinal) {
+        return Ok(d.index);
+    }
+    if !linked.iter().any(|b| b == n.backend) {
+        let msg = format!("device {n}: the {} backend is not in this build (linked: {})", n.backend, linked.join(" "));
+        return Err(not_found(msg));
+    }
+    let msg =
+        format!("device {n}: the {} backend lists no such device; the runtime lists {}", n.backend, listing(devices));
+    Err(not_found(msg))
+}
+
+/// [`resolve`] for a typed position, as [`named`] is for a name.
+fn position(devices: &[Listed], linked: &[String], i: u32) -> Result<u32, Failure> {
+    // Only an empty backend linked before index i's own backend
+    // moves i; past the end of the list, any empty one may have.
+    let own = devices.iter().find(|d| d.index == i).map(|d| d.backend.as_str());
+    let before = own.and_then(|b| linked.iter().position(|l| l == b)).unwrap_or(linked.len());
+    let empty: Vec<&str> =
+        linked[..before].iter().filter(|b| !devices.iter().any(|d| d.backend == **b)).map(String::as_str).collect();
+    if !empty.is_empty() {
+        let msg = format!(
+            "device {i}: the {} backend lists no device, so the runtime's device numbers have moved \
+             (it lists {}); name the device instead, as cpu or backend:N",
+            empty.join(" and "),
+            listing(devices)
+        );
+        return Err(not_found(msg));
+    }
+    if own.is_none() {
+        return Err(not_found(format!("device {i}: the runtime lists no such device (it lists {})", listing(devices))));
+    }
+    Ok(i)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Named;
+    use super::{Listed, Named, named, position};
+    use crate::api::TURBO_E_DEVICE_NOT_FOUND;
+
+    /// A runtime listing, in index order, from `backend:ordinal` names.
+    fn listing(names: &[(&str, u32)]) -> Vec<Listed> {
+        let at = |(i, (b, o)): (usize, &(&str, u32))| Listed { index: i as u32, backend: b.to_string(), ordinal: *o };
+        names.iter().enumerate().map(at).collect()
+    }
+
+    fn linked(names: &[&str]) -> Vec<String> {
+        names.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn refused(r: Result<u32, crate::api::Failure>) -> String {
+        let f = r.unwrap_err();
+        assert_eq!(f.code, TURBO_E_DEVICE_NOT_FOUND, "{}", f.message);
+        f.message
+    }
+
+    #[test]
+    fn a_named_device_is_found_by_backend_and_ordinal() {
+        let gpus = listing(&[("levelzero", 0), ("levelzero", 1), ("cpu", 0)]);
+        let l = linked(&["levelzero", "cpu"]);
+        let name = |s| Named::parse(s).unwrap();
+        assert_eq!(named(&gpus, &l, name("levelzero:1")).unwrap(), 1);
+        assert_eq!(named(&gpus, &l, name("levelzero")).unwrap(), 0);
+        assert_eq!(named(&gpus, &l, name("cpu")).unwrap(), 2);
+        let m = refused(named(&gpus, &l, name("levelzero:2")));
+        assert!(m.contains("lists no such device; the runtime lists levelzero:0, levelzero:1, cpu"), "{m}");
+        let m = refused(named(&gpus, &l, name("cuda:0")));
+        assert!(m.contains("the cuda backend is not in this build (linked: levelzero cpu)"), "{m}");
+    }
+
+    #[test]
+    fn a_position_moves_only_behind_an_empty_backend() {
+        // levelzero lists its GPU, npu lists nothing: the GPU keeps 0, the
+        // CPU moved from 2 to 1.
+        let devices = listing(&[("levelzero", 0), ("cpu", 0)]);
+        let l = linked(&["levelzero", "npu", "cpu"]);
+        assert_eq!(position(&devices, &l, 0).unwrap(), 0);
+        let m = refused(position(&devices, &l, 1));
+        assert!(m.contains("the npu backend lists no device, so the runtime's device numbers have moved"), "{m}");
+        let m = refused(position(&devices, &l, 7));
+        assert!(m.contains("numbers have moved"), "{m}");
+        // Every backend lists a device: an index loads where it names.
+        let full = listing(&[("cuda", 0), ("cpu", 0)]);
+        assert_eq!(position(&full, &linked(&["cuda", "cpu"]), 1).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_position_past_the_listing_is_refused_naming_what_is_listed() {
+        let cpu = listing(&[("cpu", 0)]);
+        let m = refused(position(&cpu, &linked(&["cpu"]), 9999));
+        assert!(m.contains("device 9999: the runtime lists no such device (it lists cpu)"), "{m}");
+    }
 
     #[test]
     fn names_parse() {
@@ -163,5 +213,7 @@ mod tests {
         }
         assert_eq!(Named::parse("cuda:3").unwrap().to_string(), "cuda:3");
         assert_eq!(Named::parse("cpu").unwrap().to_string(), "cpu");
+        // Only built, never parsed; a refusal must name what was asked.
+        assert_eq!(Named { backend: "cpu", ordinal: 7 }.to_string(), "cpu:7");
     }
 }
