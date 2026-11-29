@@ -7402,8 +7402,18 @@ export enum PiiRejectReason {
   THRESHOLD = 2,
 
   /**
-   * A model's candidate that overlaps a mention a rule found, other than
-   * as its repeat or strictly inside it: the rule's mention stands.
+   * A candidate that yielded to the other side's reading of its span.
+   * Three uses share this reason, so a row with it is not always a
+   * scored model candidate: tell them apart by the row's detector and
+   * score. First, a model's scored candidate that overlaps a mention a
+   * rule found, other than as its repeat, or strictly inside it when
+   * nested mentions are not kept: the rule's mention stands. Second, a
+   * model's scored city candidate on a name the city scanner's person
+   * rules refuse as a bare city (a person word around it, no state
+   * after it and no city label before it), though no rule mention
+   * overlaps it. Third, a bare city a rule found (an unscored rule
+   * row, no state after it and no city label before it) that lies
+   * inside a person span a model admitted: the person reading stands.
    *
    * @generated from enum value: PII_REJECT_REASON_RULE_PRECEDENCE = 3;
    */

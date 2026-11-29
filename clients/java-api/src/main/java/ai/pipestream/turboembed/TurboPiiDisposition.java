@@ -93,7 +93,21 @@ public sealed interface TurboPiiDisposition
         }
     }
 
-    /** Native {@code TURBO_PII_REJECT_*} codes. */
+    /**
+     * Native {@code TURBO_PII_REJECT_*} codes.
+     *
+     * <p>{@link #RULE_PRECEDENCE} covers three uses, so a row with it is not
+     * always a scored model candidate: tell them apart by the row's detector
+     * and score. First, a model's scored candidate that overlaps a mention a
+     * rule found, other than as its repeat, or strictly inside it when
+     * nested mentions are not kept: the rule's mention stands. Second, a
+     * model's scored city candidate on a name the city scanner's person
+     * rules refuse as a bare city (a person word around it, no state after
+     * it and no city label before it), though no rule mention overlaps it.
+     * Third, a bare city a rule found (an unscored rule row, no state after
+     * it and no city label before it) that lies inside a person span a model
+     * admitted: the person reading stands.
+     */
     enum RejectReason {
         LABEL_REQUIRED(1),
         THRESHOLD(2),
