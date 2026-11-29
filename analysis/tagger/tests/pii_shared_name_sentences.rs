@@ -125,21 +125,49 @@ const MEMOS: [(&str, &str, usize); 3] = [
     ("places-person-names-3.txt", "labels-places-person-3.tsv", 8),
 ];
 
-/// Each memo's counts of false-positive and missed city spans.
-type MemoErrors = [(usize, usize); 3];
+/// What one bundle read on one memo.
+#[derive(Clone, Debug, Default)]
+struct MemoScore {
+    false_cities: usize,
+    missed: usize,
+    /// Missed city uses that no `city` candidate covers either.
+    unread: Vec<String>,
+}
+
+type MemoErrors = [MemoScore; 3];
 
 fn memo_errors(analyzer: &Analyzer, mode: &str) -> MemoErrors {
     MEMOS.map(|(file, labels, expected_gold)| {
         let memo = pii_memo::read(analyzer, file, labels);
         assert_eq!(memo.gold_count, expected_gold, "{file}: the held-out gold changed");
-        let (false_cities, missed) = (memo.false_cities.len(), memo.missed.len());
+        let score = MemoScore { false_cities: memo.false_cities.len(), missed: memo.missed.len(), unread: memo.unread };
         println!(
-            "{file} ({mode}): {} true, {false_cities} false, {missed} missed, no city candidate for {:?}",
-            expected_gold - missed,
-            memo.unread
+            "{file} ({mode}): {} true, {} false, {} missed, no city candidate for {:?}",
+            expected_gold - score.missed,
+            score.false_cities,
+            score.missed,
+            score.unread
         );
-        (false_cities, missed)
+        score
     })
+}
+
+/// The #2410 memo gate on the with-Places run of memos 1 and 2. Both bundles
+/// must keep every city reading, the catalog must stay within its recorded
+/// errors, and the refit must not regress against it. Memo 3 and the
+/// head-only run are printed only.
+fn memo_gate(catalog: &MemoErrors, refit: &MemoErrors) {
+    for (who, scores) in [("catalog", catalog), ("refit", refit)] {
+        for (i, s) in scores[..2].iter().enumerate() {
+            assert!(s.unread.is_empty(), "{who} {}: lost city readings {:?}", MEMOS[i].0, s.unread);
+        }
+    }
+    for (i, (old, new)) in catalog[..2].iter().zip(&refit[..2]).enumerate() {
+        let (old, new) = ((old.false_cities, old.missed), (new.false_cities, new.missed));
+        assert!(old.0 <= [4, 5][i] && old.1 == 0, "catalog memo {} exceeded its measured errors: {old:?}", i + 1);
+        assert!(new.0 <= old.0 && new.1 <= old.1, "memo {} regressed: (false, missed) {old:?} -> {new:?}", i + 1);
+        assert!(new.0 <= [4, 3][i] && new.1 == 0, "refit memo {} exceeded its measured errors: {new:?}", i + 1);
+    }
 }
 
 /// Counts from the user-facing head plus Places, alongside the head in isolation.
@@ -204,10 +232,55 @@ fn single_sentences_on_names_a_person_and_a_city_share() {
     at_least(refit.cities, (19, 20), "refit cities");
     at_least(refit.reported, (6, 7), "refit reported subjects");
     assert!(refit.reported.1 > baseline.reported.1, "the refit must retain more reported city subjects with Places");
-    println!("memo errors (false, missed): {:?} -> {:?} (head only)", baseline.memo_head, refit.memo_head);
-    println!("memo errors (false, missed): {:?} -> {:?} (with Places)", baseline.memo_places, refit.memo_places);
-    for (i, (old, new)) in baseline.memo_places[..2].iter().zip(&refit.memo_places[..2]).enumerate() {
-        assert!(new.0 <= old.0 && new.1 <= old.1, "memo {} regressed: (false, missed) {old:?} -> {new:?}", i + 1);
-        assert!(new.0 <= [4, 3][i] && new.1 == 0, "refit memo {} exceeded its measured errors: {new:?}", i + 1);
-    }
+    let pairs = |m: &MemoErrors| m.clone().map(|s| (s.false_cities, s.missed));
+    println!(
+        "memo errors (false, missed): {:?} -> {:?} (head only)",
+        pairs(&baseline.memo_head),
+        pairs(&refit.memo_head)
+    );
+    println!(
+        "memo errors (false, missed): {:?} -> {:?} (with Places)",
+        pairs(&baseline.memo_places),
+        pairs(&refit.memo_places)
+    );
+    memo_gate(&baseline.memo_places, &refit.memo_places);
+}
+
+/// The with-Places memo errors recorded in nemotron-pii-serving-2596.
+fn recorded() -> (MemoErrors, MemoErrors) {
+    let at = |false_cities, missed| MemoScore { false_cities, missed, unread: Vec::new() };
+    ([at(4, 0), at(5, 0), at(5, 0)], [at(4, 0), at(3, 0), at(4, 1)])
+}
+
+#[test]
+fn memo_gate_passes_the_recorded_counts() {
+    let (catalog, mut refit) = recorded();
+    refit[2].unread = vec!["Vienna".to_owned()];
+    memo_gate(&catalog, &refit);
+}
+
+#[test]
+#[should_panic(expected = "catalog places-person-names.txt: lost city readings")]
+fn memo_gate_fails_a_catalog_that_loses_a_reading() {
+    let (mut catalog, refit) = recorded();
+    catalog[0].missed = 2;
+    catalog[0].unread = vec!["Madison".to_owned(), "Madison".to_owned()];
+    memo_gate(&catalog, &refit);
+}
+
+#[test]
+#[should_panic(expected = "catalog memo 1 exceeded its measured errors")]
+fn memo_gate_fails_a_catalog_that_misses_cities() {
+    let (mut catalog, refit) = recorded();
+    catalog[0].missed = 2;
+    memo_gate(&catalog, &refit);
+}
+
+#[test]
+#[should_panic(expected = "refit places-person-names-2.txt: lost city readings")]
+fn memo_gate_fails_a_refit_that_loses_a_reading() {
+    let (catalog, mut refit) = recorded();
+    refit[1].missed = 1;
+    refit[1].unread = vec!["Milan".to_owned()];
+    memo_gate(&catalog, &refit);
 }
