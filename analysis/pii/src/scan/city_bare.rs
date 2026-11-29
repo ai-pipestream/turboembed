@@ -275,7 +275,9 @@ pub(crate) fn person_context(text: &str, start: usize, end: usize) -> bool {
 /// Whether the text starts with a place antecedent and a residence clause:
 /// `[place] where they lived` or `[place] is where she grew up`.
 /// This only protects an already detected city. It does not recognize one
-/// or resolve an ambiguous object of `visit`, `left`, or `tour`.
+/// or resolve an ambiguous object of `visit`, `left`, or `tour`. No
+/// [`person_context`] check is needed: with nothing before the name and
+/// a copula or `where` after it, none of its rules can match.
 pub(crate) fn residence_clause(text: &str, start: usize, end: usize) -> bool {
     // A preceding verb might attach the name as a person object, and
     // an opening quote can instead mark a vocative or reported name.
@@ -309,7 +311,7 @@ pub(crate) fn residence_clause(text: &str, start: usize, end: usize) -> bool {
     next(&mut rest).is_some_and(|w| {
         one_of(w, &["live", "lives", "lived", "reside", "resides", "resided", "dwell", "dwells", "dwelt"])
             || one_of(w, &["grow", "grows", "grew"]) && next(&mut rest).is_some_and(|w| w.eq_ignore_ascii_case("up"))
-    }) && !person_context(text, start, end)
+    })
 }
 
 /// The verbs of speech and address a person's name stands before and a
