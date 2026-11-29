@@ -95,10 +95,9 @@ fn not_found(message: String) -> Failure {
 /// linked ahead of its device lists none, as its number has moved.
 pub fn resolve(rt: &Runtime, device: Device, task: u32) -> Result<u32, Failure> {
     match device {
-        Device::Index(i) => Ok(i),
         Device::Select => rt.select(task),
         Device::Named(n) => named(&listed(rt)?, &linked(), n),
-        Device::Position(i) => position(&listed(rt)?, &linked(), i),
+        Device::Index(i) | Device::Position(i) => position(&listed(rt)?, &linked(), i),
     }
 }
 

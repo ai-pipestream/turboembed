@@ -122,7 +122,7 @@ fn model_cfg(sessions: u32) -> ModelConfig {
     ModelConfig {
         bundle: tiny().to_str().unwrap().to_string(),
         name: None,
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,
@@ -299,7 +299,7 @@ async fn grpc_timeout_expires_on_unary_and_mid_stream_without_leaking_sessions()
         vec![ModelConfig {
             bundle: tiny().to_str().unwrap().to_string(),
             name: None,
-            device: Device::Index(cpu()),
+            device: Device::CPU,
             precision: 0,
             max_batch: 2,
             max_seq: 0,

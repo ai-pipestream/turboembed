@@ -43,7 +43,7 @@ fn model_cfg(name: &str) -> ModelConfig {
     ModelConfig {
         bundle: tiny_bundle_path().to_str().unwrap().into(),
         name: Some(name.into()),
-        device: Device::Index(0),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

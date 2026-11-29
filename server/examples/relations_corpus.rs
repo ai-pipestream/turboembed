@@ -334,7 +334,7 @@ async fn main() -> Result<(), Fail> {
     let head_model = ModelConfig {
         bundle: head.to_string_lossy().into_owned(),
         name: Some("head".into()),
-        device: Device::Index(cpu),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,
@@ -351,7 +351,7 @@ async fn main() -> Result<(), Fail> {
         .load_bundle(LoadBundleRequest {
             name: "gliner2".into(),
             bundle: gliner2.to_string_lossy().into_owned(),
-            device: cpu,
+            device_name: Some(DeviceName { backend: DeviceBackend::Cpu as i32, ordinal: 0 }),
             sessions: 1,
             ..Default::default()
         })

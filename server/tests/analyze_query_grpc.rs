@@ -131,7 +131,7 @@ async fn analyze_query_end_to_end_offsets_synonyms_filters_and_query_prompt_pari
     let models = vec![ModelConfig {
         name: Some("hybrid".into()),
         bundle: bundle.0.to_str().unwrap().into(),
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         sessions: 2,
         precision: 0,
         max_batch: 4,

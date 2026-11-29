@@ -14,8 +14,8 @@ use tonic::Code;
 use turbo_kserve::api::{Runtime, TURBO_E_DEVICE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT, field, version};
 use turbo_kserve::config::{Args, DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use turbo_kserve::device::Named;
-use turbo_kserve::proto::ModelMetadataRequest;
 use turbo_kserve::proto::result::{CapabilitiesRequest, DeviceBackend, DeviceName};
+use turbo_kserve::proto::{ModelMetadataRequest, ModelReadyRequest, ServerReadyRequest};
 use turbo_kserve::{Serve, Server};
 
 fn config(device: Device) -> ModelConfig {
@@ -136,6 +136,35 @@ async fn index_outcome(s: &Server, r: Result<(), String>, i: u32) {
     } else {
         let e = r.unwrap_err();
         assert!(e.contains(&format!("the {} backend lists no device", moved.join(" and "))), "{e}");
+    }
+}
+
+/// A Rust startup caller can construct Index directly. A missing backend
+/// ahead of the CPU must leave both readiness endpoints false, while
+/// naming the CPU must still load it on the same host.
+#[tokio::test]
+async fn public_startup_index_checks_placement_before_reporting_ready() {
+    let i = cpu();
+    let stable = moved_ahead_of(i).is_empty();
+    for (device, expected_ready) in [(Device::Index(i), stable), (Device::Named(Named::parse("cpu").unwrap()), true)] {
+        let (s, result) = start_on(device).await;
+        let mut k = kserve(&s).await;
+        let server = k.server_ready(ServerReadyRequest {}).await.unwrap().into_inner().ready;
+        let model = k
+            .model_ready(ModelReadyRequest { name: NAME.into(), version: String::new() })
+            .await
+            .unwrap()
+            .into_inner()
+            .ready;
+        assert_eq!((server, model), (expected_ready, expected_ready), "{device:?}: {result:?}");
+        if expected_ready {
+            result.unwrap();
+            assert_eq!(served_backend(&s).await, "cpu");
+        } else {
+            let e = result.unwrap_err();
+            assert!(e.contains("TURBO_E_DEVICE_NOT_FOUND") && e.contains("numbers have moved"), "{e}");
+        }
+        s.stop().await;
     }
 }
 

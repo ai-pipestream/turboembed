@@ -169,7 +169,8 @@ the cpu backend alone, the CPU is device 0; `turbo_runtime_device_info`
 reports each index's kind and name. An index is a position, so when a
 linked backend lists no device every later device moves up: on a CUDA
 build started without its GPU, index 0 is the CPU. An index (`device=N`,
-`LoadBundle.device`, `--bundle-dir` without `--bundle-device`) is
+`LoadBundle.device`, `--bundle-dir` without `--bundle-device`, or a Rust
+`Device::Index` or `Device::Position` passed to `Server::start`) is
 therefore refused with `TURBO_E_DEVICE_NOT_FOUND` when a backend linked
 ahead of its device lists none, or when the runtime lists no device at
 that index; name the device instead. A backend that

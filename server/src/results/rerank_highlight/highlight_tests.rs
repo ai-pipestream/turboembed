@@ -31,7 +31,7 @@ fn embed_state() -> Arc<State> {
     let cfg = ModelConfig {
         bundle: bundle.to_str().unwrap().to_owned(),
         name: Some("embed".into()),
-        device: Device::Index(0),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

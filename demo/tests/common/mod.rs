@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use prost::Message;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use turbo_kserve::api::Runtime;
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, Device, ModelConfig};
 use turbo_kserve::{Serve, Server};
 use turbo_kserve_demo::{Allow, Demo, Options};
@@ -22,17 +21,11 @@ pub fn testdata(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata").join(name)
 }
 
-/// The runtime index of the CPU.
-pub fn cpu() -> u32 {
-    let rt = Runtime::create().unwrap();
-    (0..16).find(|&i| rt.device_info(i).map(|d| d.kind == turbo::TURBO_DEVICE_CPU).unwrap_or(false)).expect("a CPU")
-}
-
 pub fn bundle(name: &str) -> ModelConfig {
     ModelConfig {
         bundle: testdata(name).to_str().unwrap().into(),
         name: None,
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

@@ -133,7 +133,7 @@ async fn each_named_profile_runs_from_single_request_and_produces_exact_listed_l
     let models = vec![ModelConfig {
         bundle: splade.0.to_str().unwrap().to_string(),
         name: Some("splade-embed".into()),
-        device: Device::Index(0),
+        device: Device::CPU,
         precision: 0,
         max_batch: 8,
         max_seq: 64,
@@ -305,7 +305,7 @@ async fn end_to_end_normalize_tokenize_subwords_chunk_embed_projects_bidirection
     let models = vec![ModelConfig {
         bundle: splade.0.to_str().unwrap().to_string(),
         name: Some("splade-embed".into()),
-        device: Device::Index(0),
+        device: Device::CPU,
         precision: 0,
         max_batch: 8,
         max_seq: 64,

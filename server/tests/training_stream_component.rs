@@ -36,7 +36,7 @@ async fn server(admin: bool) -> (Server, Client) {
     let tiny = ModelConfig {
         bundle: common::tiny().to_str().unwrap().into(),
         name: None,
-        device: Device::Index(common::cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

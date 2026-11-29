@@ -42,7 +42,7 @@ fn bundle(name: &str) -> ModelConfig {
     ModelConfig {
         bundle: Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata").join(name).to_str().unwrap().into(),
         name: None,
-        device: Device::Index(common::cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

@@ -49,7 +49,7 @@ async fn stream_multires_vectors_single_pass_and_round_trip() {
     let models = vec![ModelConfig {
         name: Some("mrl".into()),
         bundle: bundle.0.to_str().unwrap().into(),
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         sessions: 1,
         precision: 0,
         max_batch: 8,

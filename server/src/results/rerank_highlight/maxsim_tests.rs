@@ -2,23 +2,17 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::api::Runtime;
-
 use super::*;
 use crate::config::{DEFAULT_MAX_MESSAGE_BYTES, Device, ModelConfig};
 use crate::proto::result::RerankCandidateInputProto;
 use crate::{Serve, Server};
 
 async fn serve_embed() -> Server {
-    let rt = Runtime::create().unwrap();
-    let cpu = (0..16)
-        .find(|&i| rt.device_info(i).map(|d| d.kind == turbo::TURBO_DEVICE_CPU).unwrap_or(false))
-        .expect("a CPU");
     let bundle = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle");
     let model = ModelConfig {
         name: Some("embed".into()),
         bundle: bundle.to_str().unwrap().into(),
-        device: Device::Index(cpu),
+        device: Device::CPU,
         sessions: 1,
         precision: 0,
         max_batch: 0,

@@ -89,7 +89,7 @@ async fn serve(bundle: &Path) -> (Server, Analysis, Kserve) {
     let model = ModelConfig {
         bundle: bundle.to_str().unwrap().to_string(),
         name: Some(MODEL.into()),
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

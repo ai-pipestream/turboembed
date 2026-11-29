@@ -48,13 +48,12 @@ fn matryoshka_bundle(tag: &str) -> TempBundle {
 }
 
 async fn serve_models(models: Vec<(&str, &Path)>) -> (Server, Analysis) {
-    let cpu_idx = cpu();
     let configs = models
         .into_iter()
         .map(|(name, path)| ModelConfig {
             bundle: path.to_str().unwrap().into(),
             name: Some(name.into()),
-            device: Device::Index(cpu_idx),
+            device: Device::CPU,
             precision: 0,
             max_batch: 0,
             max_seq: 0,

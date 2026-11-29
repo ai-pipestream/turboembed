@@ -148,7 +148,7 @@ fn model_config(sessions: u32) -> turbo_kserve::config::ModelConfig {
     turbo_kserve::config::ModelConfig {
         bundle: tiny().to_str().unwrap().to_string(),
         name: None,
-        device: turbo_kserve::config::Device::Index(cpu()),
+        device: turbo_kserve::config::Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

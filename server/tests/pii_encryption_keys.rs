@@ -39,7 +39,7 @@ fn model() -> ModelConfig {
     ModelConfig {
         bundle: bundle.to_str().unwrap().into(),
         name: None,
-        device: Device::Index(0),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

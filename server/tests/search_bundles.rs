@@ -50,12 +50,11 @@ fn default_models() -> Vec<ModelConfig> {
 #[tokio::test]
 async fn embed_bundle_and_rerank_bundle_with_real_models() {
     let rerank_dir = common::make_rerank_bundle("PAIR_BERT");
-    let cpu = common::cpu();
     let models = vec![
         ModelConfig {
             bundle: common::tiny().to_str().unwrap().into(),
             name: Some("tiny-embed".into()),
-            device: Device::Index(cpu),
+            device: Device::CPU,
             precision: 0,
             max_batch: 0,
             max_seq: 0,
@@ -64,7 +63,7 @@ async fn embed_bundle_and_rerank_bundle_with_real_models() {
         ModelConfig {
             bundle: rerank_dir.0.to_str().unwrap().into(),
             name: Some("tiny-rerank".into()),
-            device: Device::Index(cpu),
+            device: Device::CPU,
             precision: 0,
             max_batch: 0,
             max_seq: 0,

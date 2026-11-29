@@ -41,7 +41,7 @@ async fn infer_token_is_denied_on_every_mounted_state_mutating_service() {
     let model = ModelConfig {
         bundle: tiny().to_str().unwrap().to_string(),
         name: None,
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

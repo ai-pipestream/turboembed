@@ -44,7 +44,7 @@ async fn rerank_and_highlight_modes_calibration_offsets_and_c50_benchmark() {
         ModelConfig {
             name: Some("rerank".into()),
             bundle: rerank_dir.0.to_str().unwrap().into(),
-            device: Device::Index(cpu()),
+            device: Device::CPU,
             sessions: 2,
             precision: 0,
             max_batch: 0,
@@ -53,7 +53,7 @@ async fn rerank_and_highlight_modes_calibration_offsets_and_c50_benchmark() {
         ModelConfig {
             name: Some("embed".into()),
             bundle: embed_dir.to_str().unwrap().into(),
-            device: Device::Index(cpu()),
+            device: Device::CPU,
             sessions: 2,
             precision: 0,
             max_batch: 0,
@@ -62,7 +62,7 @@ async fn rerank_and_highlight_modes_calibration_offsets_and_c50_benchmark() {
         ModelConfig {
             name: Some("qa".into()),
             bundle: qa_dir.0.to_str().unwrap().into(),
-            device: Device::Index(cpu()),
+            device: Device::CPU,
             sessions: 2,
             precision: 0,
             max_batch: 0,
@@ -294,7 +294,7 @@ async fn bundle_sidecar_calibrator_loads_once_overrides_and_reloads() {
     let model_cfg = ModelConfig {
         name: Some("rerank".into()),
         bundle: rerank_dir.0.to_str().unwrap().into(),
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         sessions: 1,
         precision: 0,
         max_batch: 0,

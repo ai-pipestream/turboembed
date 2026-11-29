@@ -12,12 +12,12 @@ use turbo_kserve::{Serve, Server};
 fn param(v: ParameterChoice) -> InferParameter {
     InferParameter { parameter_choice: Some(v) }
 }
-async fn compare(backend: &str, device: u32) {
+async fn compare(backend: &'static str, ordinal: u32) {
     let bundle = common::make_qa_bundle();
     let config = ModelConfig {
         bundle: bundle.0.to_str().unwrap().into(),
         name: Some("qa".into()),
-        device: Device::Index(device),
+        device: Device::Named(turbo_kserve::device::Named { backend, ordinal }),
         precision: turbo::TURBO_PRECISION_EXACT,
         max_batch: 2,
         max_seq: 0,
@@ -98,7 +98,7 @@ async fn compare(backend: &str, device: u32) {
 }
 #[tokio::test]
 async fn cpu_qa_long_context_matches_single_window_runs() {
-    compare("cpu", common::cpu()).await;
+    compare("cpu", 0).await;
 }
 #[cfg(feature = "cuda")]
 #[tokio::test]
@@ -113,5 +113,5 @@ async fn cuda_qa_long_context_matches_single_window_runs() {
         eprintln!("CUDA unavailable; skipped");
         return;
     };
-    compare("cuda", device).await;
+    compare("cuda", rt.device_info(device).unwrap().ordinal).await;
 }

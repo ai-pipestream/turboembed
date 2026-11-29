@@ -12,7 +12,7 @@ pub async fn start() -> (Server, AnalysisServiceClient<tonic::transport::Channel
     let config = ModelConfig {
         bundle: root.join("testdata/tiny-bert-bundle").to_string_lossy().into_owned(),
         name: Some("tiny".into()),
-        device: Device::Index(0),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

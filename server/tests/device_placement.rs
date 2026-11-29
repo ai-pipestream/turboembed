@@ -17,9 +17,9 @@ use kserve::*;
 /// The backends whose devices run the tiny BERT bundle's embed task.
 const GPU_BACKENDS: [&str; 3] = ["cuda", "levelzero", "metal"];
 
-/// The runtime index of the first device `backend` lists.
+/// The backend ordinal of the first device `backend` lists.
 fn first_of(rt: &Runtime, backend: &str) -> Option<u32> {
-    (0..64).find(|&i| rt.device_info(i).is_ok_and(|d| field(&d.backend) == backend))
+    (0..64).map_while(|i| rt.device_info(i).ok()).find(|d| field(&d.backend) == backend).map(|d| d.ordinal)
 }
 
 fn text(p: &HashMap<String, InferParameter>, key: &str) -> String {
@@ -46,7 +46,7 @@ async fn a_model_loaded_on_a_gpu_runs_on_that_gpu() {
         rows
     };
     for backend in backends {
-        let Some(device) = first_of(&rt, backend) else {
+        let Some(ordinal) = first_of(&rt, backend) else {
             assert!(
                 turbo_pins::device_skip_allowed(backend),
                 "the {backend} backend is in this build and lists no device; TURBO_TEST_REQUIRE_{}=0 lets the test skip",
@@ -55,7 +55,8 @@ async fn a_model_loaded_on_a_gpu_runs_on_that_gpu() {
             println!("{backend}: skipped: the backend lists no device");
             continue;
         };
-        let on_device = ModelConfig { device: Device::Index(device), ..model(&tiny(), 1) };
+        let device = Device::Named(turbo_kserve::device::Named { backend, ordinal });
+        let on_device = ModelConfig { device, ..model(&tiny(), 1) };
         let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![on_device], MAX, Serve::default()).await.unwrap();
         s.load().await.unwrap();
         let mut c = client(&s).await;

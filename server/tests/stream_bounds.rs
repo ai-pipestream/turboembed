@@ -136,7 +136,7 @@ async fn cancelling_while_the_session_pool_is_held_drops_the_stream() {
         vec![turbo_kserve::config::ModelConfig {
             bundle: tiny().to_str().unwrap().to_string(),
             name: None,
-            device: turbo_kserve::config::Device::Index(cpu()),
+            device: turbo_kserve::config::Device::CPU,
             precision: 0,
             max_batch: 0,
             max_seq: 0,

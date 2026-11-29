@@ -19,7 +19,7 @@ async fn serve_with_limit() -> (Server, Analysis) {
     let model = ModelConfig {
         bundle: tiny().to_str().unwrap().to_string(),
         name: None,
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

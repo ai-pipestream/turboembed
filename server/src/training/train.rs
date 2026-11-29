@@ -326,16 +326,6 @@ pub(super) fn teacher_run(device: u32, kind: u32, exact: u32) -> TeacherRun {
     }
 }
 
-/// The CPU's runtime index: a static model runs on the CPU backend.
-fn cpu(state: &State) -> Result<u32, Status> {
-    let rt = state.runtime().map_err(plain)?;
-    (0..)
-        .map_while(|i| rt.device_info(i).ok().map(|d| (i, d)))
-        .find(|(_, d)| d.kind == turbo::TURBO_DEVICE_CPU)
-        .map(|(i, _)| i)
-        .ok_or_else(|| runtime("the runtime lists no CPU"))
-}
-
 /// Distils, seals, moves and serves the model. The client going away is
 /// seen between steps: before the move, the training stops there.
 pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Result<TrainedStaticModel, Status> {
@@ -364,7 +354,7 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
     let config = ModelConfig {
         bundle: job.dir.join(&plan.name).to_string_lossy().into_owned(),
         name: Some(plan.name.clone()),
-        device: Device::Index(cpu(&job.state)?),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

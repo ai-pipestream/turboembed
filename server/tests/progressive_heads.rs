@@ -64,7 +64,7 @@ fn model(bundle: &Path, name: &str) -> ModelConfig {
     ModelConfig {
         bundle: bundle.to_str().unwrap().to_string(),
         name: Some(name.into()),
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,

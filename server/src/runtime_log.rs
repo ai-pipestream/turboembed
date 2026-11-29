@@ -149,13 +149,10 @@ mod tests {
         use crate::config::{DEFAULT_MAX_MESSAGE_BYTES, Device, ModelConfig};
         use crate::proto::result::CapabilitiesRequest;
         use crate::proto::result::analysis_service_client::AnalysisServiceClient;
-        let rt = crate::api::Runtime::create().unwrap();
-        let cpu = (0..16).find(|&i| rt.device_info(i).is_ok_and(|d| d.kind == turbo::TURBO_DEVICE_CPU)).unwrap();
-        drop(rt);
         let model = ModelConfig {
             bundle: concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-bundle").into(),
             name: None,
-            device: Device::Index(cpu),
+            device: Device::CPU,
             precision: 0,
             max_batch: 0,
             max_seq: 0,

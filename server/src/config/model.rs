@@ -6,7 +6,7 @@ use crate::api::names;
 /// Where the model runs (crate::device::resolve).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Device {
-    /// A runtime index the server already resolved, used as it is.
+    /// A runtime index with the same placement checks as `Position`.
     Index(u32),
     /// A runtime index as the caller wrote it (`device=N`): refused when
     /// a backend linked ahead of its device lists none, as it has moved.
@@ -18,6 +18,9 @@ pub enum Device {
 }
 
 impl Device {
+    /// The first CPU, independent of where it appears in the runtime list.
+    pub const CPU: Self = Self::Named(crate::device::Named { backend: "cpu", ordinal: 0 });
+
     /// One `device=` value: `select`, a device name or a runtime index.
     pub fn parse(v: &str) -> Result<Device, String> {
         if v == "select" {

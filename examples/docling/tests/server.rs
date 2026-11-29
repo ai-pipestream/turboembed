@@ -15,7 +15,6 @@ use turbo_analysis_layers::{Chunks, Entities};
 use turbo_example_docling::report::close;
 use turbo_example_docling::server::{self, MODEL, Remote};
 use turbo_example_docling::{docling::Docling, remote};
-use turbo_kserve::api::Runtime;
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, Device, ModelConfig};
 use turbo_kserve::proto::result::OffsetMode;
 use turbo_kserve::{Serve, Server};
@@ -28,18 +27,12 @@ fn input() -> String {
     std::fs::read_to_string(here().join("data/report.docling.json")).unwrap()
 }
 
-/// The runtime index of the CPU; `Device::Select` never picks it.
-fn cpu() -> u32 {
-    let rt = Runtime::create().unwrap();
-    (0..16).find(|&i| rt.device_info(i).map(|d| d.kind == turbo::TURBO_DEVICE_CPU).unwrap_or(false)).expect("a CPU")
-}
-
 async fn start() -> Server {
     let bundle = here().join("../../testdata/tiny-bert-bundle");
     let model = ModelConfig {
         bundle: bundle.to_str().unwrap().to_owned(),
         name: Some(MODEL.to_owned()),
-        device: Device::Index(cpu()),
+        device: Device::CPU,
         precision: 0,
         max_batch: 0,
         max_seq: 0,
