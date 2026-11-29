@@ -21,6 +21,7 @@ pub mod segment;
 pub mod span;
 pub mod words;
 pub mod words_lang;
+mod words_taps;
 pub mod zoo;
 
 use std::path::Path;
