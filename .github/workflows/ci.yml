@@ -581,13 +581,6 @@ jobs:
         with:
           key: java-jni
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # One Maven cache for the whole job, saved once after both the Java 21
-      # and Java 25 resolutions, under a key of its own (issue #2587).
-      - uses: actions/cache@v4
-        with:
-          path: ~/.m2/repository
-          key: maven-java-clients-${{ runner.os }}-${{ hashFiles('clients/pom.xml', 'clients/java-*/pom.xml', 'scripts/maven-ci.sh') }}
-          restore-keys: maven-java-clients-${{ runner.os }}-
       - uses: actions/setup-java@v4
         if: github.event_name != 'push' || steps.maven-cache.outputs.cache-hit != 'true'
         with:
