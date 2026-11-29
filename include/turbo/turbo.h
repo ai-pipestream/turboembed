@@ -677,9 +677,10 @@ int32_t turbo_embed_write_text(turbo_session *s, const turbo_text *texts, uint32
  * tokens, and the pair template's specials are counted in neither kept
  * nor seen. */
 typedef struct turbo_row_tokens {
-    uint32_t kept;         /* tokens in the row, special tokens included */
-    uint32_t seen;         /* tokens the whole text gives, special tokens included;
-                              meaningful when seen_known is 1 */
+    uint32_t kept;         /* tokens kept in the embedding row (special tokens included)
+                              or in the rerank query (content tokens only) */
+    uint32_t seen;         /* tokens in the full embedding text (special tokens included)
+                              or the full rerank query (content tokens only), when seen_known is 1 */
     uint32_t seen_known;   /* 0 when the text was cut by characters before it was
                               tokenized, as a static model does under
                               TURBO_TRUNCATE_RIGHT: the count was never made */
