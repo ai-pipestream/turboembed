@@ -1,6 +1,4 @@
-//! Linux accel nodes distinguish an absent NPU from a loader or driver
-//! failure. A loader that cannot open and a driver that returns
-//! ZE_RESULT_ERROR_UNINITIALIZED both warrant a warning with a visible node.
+//! Linux device evidence for NPU loader and driver diagnostics.
 
 /// The warning for a driver that is present and did not initialize.
 pub(super) const UNINITIALIZED: &str = "npu: zeInitDrivers returned ZE_RESULT_ERROR_UNINITIALIZED. The loader is \
@@ -23,11 +21,41 @@ pub(super) fn node_present() -> bool {
     true
 }
 
-/// Only Linux has a node visibility signal for a failed loader open.
-pub(super) fn loader_error(node_present: bool, error: libloading::Error) -> Option<String> {
-    (cfg!(target_os = "linux") && node_present).then(|| {
+/// An unopened loader gives no driver-type information. Warn only for a
+/// visible character device whose bound kernel driver identifies an Intel NPU.
+#[cfg(target_os = "linux")]
+pub(super) fn loader_error(error: libloading::Error) -> Option<String> {
+    use std::path::Path;
+    loader_error_in(Path::new("/dev/accel"), Path::new("/sys/dev/char"), error)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(super) fn loader_error(_: libloading::Error) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn loader_error_in(
+    accel_dir: &std::path::Path,
+    sys_char: &std::path::Path,
+    error: libloading::Error,
+) -> Option<String> {
+    use std::fs;
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+
+    let entries = fs::read_dir(accel_dir).ok()?;
+    let mut nodes = entries.flatten().filter_map(|entry| fs::metadata(entry.path()).ok());
+    let intel_npu = nodes.any(|node| {
+        if !node.file_type().is_char_device() {
+            return false;
+        }
+        let dev = node.rdev();
+        let uevent = sys_char.join(format!("{}:{}/device/uevent", libc::major(dev), libc::minor(dev)));
+        fs::read_to_string(uevent).is_ok_and(|s| s.lines().any(|line| line == "DRIVER=intel_vpu"))
+    });
+    intel_npu.then(|| {
         let cause = std::error::Error::source(&error).unwrap_or(&error);
-        format!("npu: an accel device node is visible but {} could not be opened: {cause}", crate::ze::LOADER)
+        format!("npu: an Intel NPU accel device node is visible but {} could not be opened: {cause}", crate::ze::LOADER)
     })
 }
 
@@ -84,25 +112,41 @@ mod tests {
         assert!(node_in(&d.0));
     }
 
-    #[test]
-    fn an_unopenable_loader_without_a_visible_node_is_quiet() {
-        assert_eq!(loader_error(false, libloading::Error::DlOpenUnknown), None);
-    }
-
     #[cfg(target_os = "linux")]
     #[test]
-    fn an_unopenable_loader_with_a_visible_node_names_the_loader_and_cause() {
-        let error = libloading::Error::DlOpen { source: c"missing dependency".into() };
-        let warning = loader_error(true, error).unwrap();
-        assert!(warning.contains("accel device node"), "{warning}");
-        assert!(warning.contains("libze_loader.so.1"), "{warning}");
-        assert!(warning.contains("missing dependency"), "{warning}");
+    fn loader_warning_requires_a_visible_node_bound_to_intel_vpu() {
+        let d = Dir::new("loader-driver");
+        let nodes = d.0.join("nodes");
+        let sys = d.0.join("sys");
+        let warning = || {
+            let error = libloading::Error::DlOpen { source: c"missing dependency".into() };
+            loader_error_in(&nodes, &sys, error)
+        };
+        std::fs::create_dir(&nodes).unwrap();
+        // /dev/null supplies a character-device ID (1:3) without opening a device.
+        std::os::unix::fs::symlink("/dev/null", nodes.join("accel0")).unwrap();
+        assert_eq!(warning(), None); // No visible sysfs.
+        let parent = sys.join("1:3/device");
+        std::fs::create_dir_all(&parent).unwrap();
+        let uevent = parent.join("uevent");
+        for record in ["PCI_ID=8086:7D1D\n", "DRIVER=amdxdna\n", "DRIVER=intel_vpu_extra\n"] {
+            std::fs::write(&uevent, record).unwrap();
+            assert_eq!(warning(), None, "{record}");
+        }
+        std::fs::write(&uevent, "DRIVER=intel_vpu\nPCI_ID=8086:7D1D\n").unwrap();
+        let message = warning().unwrap();
+        assert!(message.contains("Intel NPU"), "{message}");
+        assert!(message.contains("libze_loader.so.1"), "{message}");
+        assert!(message.contains("missing dependency"), "{message}");
+
+        std::fs::remove_file(nodes.join("accel0")).unwrap();
+        assert_eq!(warning(), None); // sysfs alone does not make the node visible.
     }
 
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn off_linux_an_unopenable_loader_is_quiet() {
-        assert_eq!(loader_error(node_present(), libloading::Error::DlOpenUnknown), None);
+        assert_eq!(loader_error(libloading::Error::DlOpenUnknown), None);
     }
 
     #[test]
