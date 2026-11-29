@@ -5,8 +5,6 @@
 //! `Long.parseLong`, and the decimal numbers of the coordinate and metric
 //! columns.
 
-use turbo_unicode::java::digit;
-
 /// The byte order mark, which OpenNLP removes from the start of a table.
 pub(crate) const BYTE_ORDER_MARK: char = '\u{FEFF}';
 
@@ -46,22 +44,7 @@ pub(crate) struct NotALong;
 /// Multilingual Plane, since Java reads the text one UTF-16 unit at a time
 /// and the half of a surrogate pair is no digit. Nothing is trimmed.
 pub(crate) fn parse_long(s: &str) -> Result<i64, NotALong> {
-    let (negative, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        Some(_) => (false, s),
-        None => return Err(NotALong),
-    };
-    if digits.is_empty() {
-        return Err(NotALong);
-    }
-    // Accumulate negatively, as Java does, so i64::MIN parses.
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        let d = if (c as u32) <= 0xFFFF { digit(c) } else { None }.ok_or(NotALong)?;
-        value = value.checked_mul(10).and_then(|v| v.checked_sub(i64::from(d))).ok_or(NotALong)?;
-    }
-    if negative { Ok(value) } else { value.checked_neg().ok_or(NotALong) }
+    turbo_unicode::java::parse_long(s).ok_or(NotALong)
 }
 
 /// A decimal number as the tables write one: an optional `+` or `-`, ASCII

@@ -192,23 +192,11 @@ impl Pattern {
     }
 }
 
+/// `Integer.parseInt` of a token in modified UTF-8. A digit of any script
+/// in the Basic Multilingual Plane is encoded there as in UTF-8; a NUL and
+/// half of a surrogate pair are not, and neither is a digit.
 fn parse_int(token: &[u8]) -> Option<i32> {
-    let (negative, digits) = match token.split_first()? {
-        (b'-', rest) => (true, rest),
-        (b'+', rest) => (false, rest),
-        _ => (false, token),
-    };
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let mut value: i64 = 0;
-    for &d in digits {
-        value = value * 10 + i64::from(d - b'0');
-        if value > i64::from(i32::MAX) + 1 {
-            return None;
-        }
-    }
-    i32::try_from(if negative { -value } else { value }).ok()
+    turbo_unicode::java::parse_int(std::str::from_utf8(token).ok()?)
 }
 
 #[cfg(test)]
@@ -370,6 +358,15 @@ mod tests {
         assert_eq!(parse_int(b"2147483648"), None);
         assert_eq!(parse_int(b"1a"), None);
         assert_eq!(parse_int(b"+"), None);
+        // Arabic-Indic and fullwidth digits are decimal digits to Java.
+        assert_eq!(parse_int("-\u{661}\u{662}".as_bytes()), Some(-12));
+        assert_eq!(parse_int("\u{ff13}".as_bytes()), Some(3));
+        // U+1D7CF as modified UTF-8 has it, a surrogate pair of three bytes
+        // each, and as UTF-8 has it: no digit either way.
+        assert_eq!(parse_int(&[0xED, 0xA0, 0xB5, 0xED, 0xBF, 0x8F]), None);
+        assert_eq!(parse_int("\u{1d7cf}".as_bytes()), None);
+        // A NUL as modified UTF-8 has it.
+        assert_eq!(parse_int(&[b'1', 0xC0, 0x80]), None);
     }
 
     #[test]

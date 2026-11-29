@@ -117,33 +117,8 @@ pub fn compare_doubles(a: f64, b: f64) -> Ordering {
     }
 }
 
-/// `Integer.parseInt(s)`: an optional `+` or `-`, then one or more
-/// decimal digits of any script (`Character.digit(c, 10)`), within the
-/// `int` range. `None` where Java throws `NumberFormatException`.
-pub(crate) fn parse_int(s: &str) -> Option<i32> {
-    let i = parse_long(s)?;
-    i32::try_from(i).ok()
-}
-
-/// `Long.parseLong(s)`, as [`parse_int`] for the `long` range.
-pub(crate) fn parse_long(s: &str) -> Option<i64> {
-    let (negative, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    // Accumulate negatively, as Java does, so that the most negative
-    // value parses.
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        let d = turbo_unicode::java::digit(c)?;
-        value = value.checked_mul(10)?.checked_sub(i64::from(d))?;
-    }
-    if negative { Some(value) } else { value.checked_neg() }
-}
+/// `Integer.parseInt` and `Long.parseLong`.
+pub(crate) use turbo_unicode::java::{parse_int, parse_long};
 
 /// The lines of a text as `BufferedReader.readLine` returns them.
 pub(crate) use turbo_unicode::java::lines;
@@ -220,6 +195,10 @@ mod tests {
         assert_eq!(parse_int(""), None);
         // Arabic-Indic digits are decimal digits to Java.
         assert_eq!(parse_int("\u{663}\u{664}"), Some(34));
+        // A digit outside the Basic Multilingual Plane is two UTF-16 units
+        // to Java, and neither is a digit.
+        assert_eq!(parse_int("\u{1d7cf}\u{1d7d0}"), None);
+        assert_eq!(parse_long("\u{104a1}"), None);
         assert_eq!(parse_long("-9223372036854775808"), Some(i64::MIN));
     }
 

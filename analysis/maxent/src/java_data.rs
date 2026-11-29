@@ -108,9 +108,10 @@ impl<'a> JavaData<'a> {
 /// Java's `data.replace(SIGNATURE, "")` followed by `Integer.parseInt`:
 /// every further copy of the signature is removed, then the rest must be
 /// an optional sign and decimal digits that fit an `i32`. A negative
-/// count reads no chunks, as the Java loop does. Only ASCII digits are
-/// accepted; `Integer.parseInt` would also accept other Unicode decimal
-/// digits, which no OpenNLP writer produces.
+/// count reads no chunks, as the Java loop does. A digit of any script
+/// in the Basic Multilingual Plane is encoded in modified UTF-8 as in
+/// UTF-8; a NUL and half of a surrogate pair are not, and neither is a
+/// digit.
 fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
     let mut digits: Vec<u8> = Vec::with_capacity(rest.len());
     let mut i = 0;
@@ -122,25 +123,8 @@ fn parse_chunk_count(rest: &[u8]) -> Option<u32> {
             i += 1;
         }
     }
-    let (negative, body) = match digits.split_first() {
-        Some((b'-', body)) => (true, body),
-        Some((b'+', body)) => (false, body),
-        _ => (false, &digits[..]),
-    };
-    if body.is_empty() || !body.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let mut value: i64 = 0;
-    for &d in body {
-        value = value * 10 + i64::from(d - b'0');
-        if value > i64::from(i32::MAX) + 1 {
-            return None;
-        }
-    }
-    if negative {
-        return Some(0);
-    }
-    u32::try_from(i32::try_from(value).ok()?).ok()
+    let count = turbo_unicode::java::parse_int(std::str::from_utf8(&digits).ok()?)?;
+    Some(u32::try_from(count).unwrap_or(0))
 }
 
 /// Steps through modified UTF-8, one UTF-16 code unit per sequence.
@@ -314,6 +298,8 @@ mod tests {
     #[test]
     fn chunk_counts_follow_integer_parse_int() {
         assert_eq!(parse_chunk_count(b"12"), Some(12));
+        assert_eq!(parse_chunk_count("\u{661}\u{662}".as_bytes()), Some(12));
+        assert_eq!(parse_chunk_count("\u{1d7cf}".as_bytes()), None);
         assert_eq!(parse_chunk_count(b"+2"), Some(2));
         assert_eq!(parse_chunk_count(b"-5"), Some(0));
         assert_eq!(parse_chunk_count(b"2147483647"), Some(i32::MAX as u32));

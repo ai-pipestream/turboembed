@@ -257,26 +257,10 @@ fn body(s: &str) -> Result<(bool, Number<'_>), ParseError> {
     Ok((negative, Number::Decimal(body)))
 }
 
-/// Parses an `i32` from an optional sign and ASCII decimal digits.
+/// Parses an `i32` as `Integer.parseInt` does: an optional `+` or `-`, then
+/// one or more decimal digits of any script in the Basic Multilingual Plane.
 pub fn parse_int(s: &str) -> Result<i32, ParseError> {
-    let error = || ParseError::NotANumber(s.into());
-    let (negative, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        Some(_) => (false, s),
-        None => return Err(error()),
-    };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(error());
-    }
-    let mut value: i64 = 0;
-    for b in digits.bytes() {
-        value = value * 10 + i64::from(b - b'0');
-        if value > i64::from(i32::MAX) + 1 {
-            return Err(error());
-        }
-    }
-    i32::try_from(if negative { -value } else { value }).map_err(|_| error())
+    turbo_unicode::java::parse_int(s).ok_or_else(|| ParseError::NotANumber(s.into()))
 }
 
 /// Returns `true` when `s` is `"true"` ignoring ASCII case, and `false`
