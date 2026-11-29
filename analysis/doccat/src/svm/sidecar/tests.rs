@@ -80,11 +80,12 @@ fn checked_writer_checks_public_generator_and_category_fields() {
 }
 
 #[test]
-#[should_panic(expected = "invalid SVM doccat sidecar configuration")]
-fn legacy_writer_refuses_invalid_in_memory_configuration() {
+fn legacy_writer_preserves_unchecked_values_while_checked_writer_returns_an_error() {
     let mut sidecar = Sidecar::read(SIDECAR).unwrap();
     sidecar.scaling = Scaling::Range { lower: 1.0, upper: 0.0 };
-    sidecar.write();
+    let expected = SIDECAR.replace("scaling\t-1.0\t1.0", "scaling\t1.0\t0.0");
+    assert_eq!(sidecar.write(), expected);
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, .. })));
 }
 
 fn error(text: &str) -> String {

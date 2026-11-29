@@ -305,19 +305,11 @@ impl Sidecar {
         })
     }
 
-    /// Returns the sidecar text. Use [`Self::try_write`] for caller-supplied configuration.
+    /// Formats the sidecar as supplied, without validating its configuration.
     ///
-    /// # Panics
-    ///
-    /// Panics if the configuration cannot be represented as a readable sidecar.
-    #[track_caller]
+    /// A manually constructed or modified sidecar can produce text that [`Self::read`]
+    /// rejects. Use [`Self::try_write`] to validate before saving.
     pub fn write(&self) -> String {
-        self.try_write().expect("invalid SVM doccat sidecar configuration")
-    }
-
-    /// Returns the sidecar text after checking that its configuration can be read back.
-    pub fn try_write(&self) -> Result<String, ModelError> {
-        self.check_writable()?;
         let mut out = String::new();
         out.push_str(HEADER);
         out.push('\n');
@@ -355,7 +347,14 @@ impl Sidecar {
                 escape(name)
             );
         }
-        Ok(out)
+        out
+    }
+
+    /// Validates the configuration before formatting any text. Obtain the returned
+    /// string before opening or truncating a destination file.
+    pub fn try_write(&self) -> Result<String, ModelError> {
+        self.check_writable()?;
+        Ok(self.write())
     }
 
     fn check_writable(&self) -> Result<(), ModelError> {
