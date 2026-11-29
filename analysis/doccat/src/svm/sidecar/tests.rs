@@ -86,6 +86,36 @@ fn a_malformed_sidecar_names_the_line() {
 }
 
 #[test]
+fn inverted_and_non_finite_bounds_are_refused() {
+    assert_eq!(
+        error(&SIDECAR.replace("scaling\t-1.0\t1.0", "scaling\t0.0\tInfinity")),
+        "SVM doccat sidecar line 5: scaling: \"0.0\\tInfinity\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("scaling\t-1.0\t1.0", "scaling\t-Infinity\tInfinity")),
+        "SVM doccat sidecar line 5: scaling: \"-Infinity\\tInfinity\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("0.0\t2.0794415416798357", "3.0\t2.0")),
+        "SVM doccat sidecar line 10: feature: \"3.0\\t2.0\" does not parse"
+    );
+    for bad in ["NaN", "Infinity", "-Infinity"] {
+        assert_eq!(
+            error(&SIDECAR.replace("0.6931471805599453", bad)),
+            format!("SVM doccat sidecar line 10: feature: {bad:?} does not parse")
+        );
+        assert_eq!(
+            error(&SIDECAR.replace("0.0\t2.0794415416798357", &format!("{bad}\t2.0"))),
+            format!("SVM doccat sidecar line 10: feature: {bad:?} does not parse")
+        );
+        assert_eq!(
+            error(&SIDECAR.replace("0.0\t2.0794415416798357", &format!("0.0\t{bad}"))),
+            format!("SVM doccat sidecar line 10: feature: {bad:?} does not parse")
+        );
+    }
+}
+
+#[test]
 fn names_escape_controls_and_backslashes() {
     let names = ["plain", "tab\there", "line\nend", "cr\rhere", "back\\slash", "bell\u{7}", "emoji \u{1f600}", ""];
     for n in names {
@@ -99,5 +129,18 @@ fn names_escape_controls_and_backslashes() {
     assert_eq!(unescape("\\x"), None);
     assert_eq!(unescape("\\u12"), None);
     assert_eq!(unescape("raw\ttab"), None);
+    for byte in 0u8..0x20 {
+        let c = char::from(byte);
+        assert_eq!(unescape(&format!("a{c}b")), None, "raw {byte:#04x}");
+        assert_eq!(unescape(&format!("a\\tb{c}")), None, "escaped+raw {byte:#04x}");
+    }
+    assert_eq!(
+        error(&SIDECAR.replace("bow=goal", "bow=\0goal")),
+        "SVM doccat sidecar line 10: feature: \"bow=\\0goal\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("sports", "spo\x1frts")),
+        "SVM doccat sidecar line 8: category: \"spo\\u{1f}rts\" does not parse"
+    );
     assert_eq!(unescape("trailing\\"), None);
 }

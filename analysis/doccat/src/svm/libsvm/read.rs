@@ -76,7 +76,8 @@ impl Header {
     /// The number of class pairs, which the per-pair records need first.
     fn pairs(&self, field: &'static str) -> Result<usize, LineError> {
         let k = self.nr_class.ok_or(LineError::Before { field, needs: "nr_class" })?;
-        Ok(k * (k - 1) / 2)
+        let pairs = (k as u64) * (k as u64 - 1) / 2;
+        usize::try_from(pairs).map_err(|_| LineError::BadValue { field, text: k.to_string() })
     }
 
     fn classes(&self, field: &'static str) -> Result<usize, LineError> {
@@ -164,16 +165,16 @@ impl Header {
 pub fn read(text: &str) -> Result<LibsvmModel, ModelError> {
     let mut lines = lines(text);
     let mut header = Header::default();
-    loop {
+    let sv_end = loop {
         let Some((n, line)) = lines.next() else {
             return Err(ModelError::Missing { file: File::Libsvm, field: "SV" });
         };
         if line == "SV" {
-            break;
+            break (line.as_ptr() as usize - text.as_ptr() as usize) + line.len();
         }
         let (keyword, args) = line.split_once(' ').unwrap_or((line, ""));
         header.record(keyword, args).map_err(|e| line_error(n, e))?;
-    }
+    };
     let missing = |field| ModelError::Missing { file: File::Libsvm, field };
     let svm_type = header.svm_type.ok_or(missing("svm_type"))?;
     let kernel = header.kernel()?;
@@ -183,7 +184,7 @@ pub fn read(text: &str) -> Result<LibsvmModel, ModelError> {
     let (label, n_sv) = if svm_type.is_classification() {
         let label = header.label.take().ok_or(missing("label"))?;
         let n_sv = header.n_sv.take().ok_or(missing("nr_sv"))?;
-        if n_sv.iter().any(|&c| c < 0) || n_sv.iter().map(|&c| c as usize).sum::<usize>() != l {
+        if n_sv.iter().any(|&c| c < 0) || n_sv.iter().map(|&c| c as u64).sum::<u64>() != l as u64 {
             return Err(invalid(format!("nr_sv {n_sv:?} does not add up to total_sv {l}")));
         }
         (label, n_sv.into_iter().map(|c| c as u32).collect())
@@ -207,15 +208,22 @@ pub fn read(text: &str) -> Result<LibsvmModel, ModelError> {
     let density_marks = header.density_marks.take().filter(|_| svm_type == SvmType::OneClass);
 
     let columns = nr_class - 1;
-    let mut sv_coef = vec![0.0; columns * l];
+    let total_coefs = columns
+        .checked_mul(l)
+        .ok_or_else(|| invalid(format!("nr_class {nr_class} and total_sv {l} overflow sv_coef")))?;
+    let remaining_bytes = text.strip_suffix('\n').unwrap_or(text).len().saturating_sub(sv_end);
+    let initial_coefs =
+        if total_coefs.checked_mul(2).is_some_and(|min_bytes| remaining_bytes >= min_bytes) { total_coefs } else { 0 };
+    let mut row_coef = Vec::with_capacity(initial_coefs);
     let mut sv = SparseRows::new();
     for i in 0..l {
         let (n, line) = lines.next().ok_or_else(|| invalid(format!("{l} support vectors expected, {i} found")))?;
-        read_vector(line, i, l, columns, &mut sv_coef, &mut sv).map_err(|e| line_error(n, e))?;
+        read_vector(line, columns, &mut row_coef, &mut sv).map_err(|e| line_error(n, e))?;
     }
     if let Some((n, _)) = lines.find(|(_, line)| !line.is_empty()) {
         return Err(line_error(n, LineError::Trailing));
     }
+    let sv_coef = transpose_coefs(row_coef, l, columns);
     Ok(LibsvmModel {
         svm_type,
         kernel,
@@ -231,20 +239,28 @@ pub fn read(text: &str) -> Result<LibsvmModel, ModelError> {
     })
 }
 
+/// Converts `l` rows of `columns` coefficients into LIBSVM's column-major
+/// layout (`sv_coef[j * l + i]`).
+fn transpose_coefs(row_coef: Vec<f64>, l: usize, columns: usize) -> Vec<f64> {
+    if columns <= 1 {
+        return row_coef;
+    }
+    let mut out = Vec::with_capacity(row_coef.len());
+    for j in 0..columns {
+        for i in 0..l {
+            out.push(row_coef[i * columns + j]);
+        }
+    }
+    out
+}
+
 /// One support vector line: `columns` coefficients, then `index:value`
 /// pairs with ascending indexes.
-fn read_vector(
-    line: &str,
-    i: usize,
-    l: usize,
-    columns: usize,
-    sv_coef: &mut [f64],
-    sv: &mut SparseRows,
-) -> Result<(), LineError> {
+fn read_vector(line: &str, columns: usize, row_coef: &mut Vec<f64>, sv: &mut SparseRows) -> Result<(), LineError> {
     let mut fields = line.split_ascii_whitespace();
     for j in 0..columns {
         let text = fields.next().ok_or(LineError::Count { field: "sv_coef", expected: columns, found: j })?;
-        sv_coef[j * l + i] = double("sv_coef", text)?;
+        row_coef.push(double("sv_coef", text)?);
     }
     let mut last: Option<i32> = None;
     for pair in fields {

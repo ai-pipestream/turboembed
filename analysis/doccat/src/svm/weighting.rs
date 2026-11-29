@@ -103,16 +103,25 @@ pub enum Scaling {
     Range { lower: f64, upper: f64 },
 }
 
-/// `DocumentCategorizerSVM.scale`: `lower` for a feature whose training
-/// minimum and maximum are equal, otherwise the value clamped to the
-/// training range and mapped linearly onto `lower..=upper`.
+/// Maps `value` linearly from `min..=max` onto `lower..=upper` after clamping
+/// to `min..=max`. Returns `0.0` if any input is non-finite, and `lower` when
+/// `min >= max`.
 #[inline]
 pub fn scale(value: f64, min: f64, max: f64, lower: f64, upper: f64) -> f64 {
-    if max == min {
+    if !value.is_finite() || !min.is_finite() || !max.is_finite() || !lower.is_finite() || !upper.is_finite() {
+        return 0.0;
+    }
+    if min >= max {
         return lower;
     }
-    let clamped = if value.is_nan() || min.is_nan() || max.is_nan() { f64::NAN } else { value.clamp(min, max) };
-    lower + (upper - lower) * (clamped - min) / (max - min)
+    let clamped = value.clamp(min, max);
+    let result = lower + (upper - lower) * (clamped - min) / (max - min);
+    if result.is_finite() {
+        result
+    } else {
+        let t = (clamped * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5);
+        ((1.0 - t) * lower + t * upper).clamp(lower.min(upper), lower.max(upper))
+    }
 }
 
 #[cfg(test)]
@@ -172,5 +181,18 @@ mod tests {
         // Equal bounds give the lower end, whatever the value.
         assert_eq!(scale(7.0, 3.0, 3.0, -1.0, 1.0), -1.0);
         assert_eq!(scale(0.0, -0.0, 0.0, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn scaling_rejects_inverted_and_non_finite_inputs_without_panicking() {
+        assert_eq!(scale(1.0, 5.0, 2.0, -1.0, 1.0), -1.0);
+        assert_eq!(scale(f64::NAN, 0.0, 2.0, 0.0, 1.0), 0.0);
+        assert_eq!(scale(f64::INFINITY, 0.0, 2.0, 0.0, 1.0), 0.0);
+        assert_eq!(scale(1.0, f64::NAN, 2.0, 0.0, 1.0), 0.0);
+        assert_eq!(scale(1.0, 0.0, f64::INFINITY, 0.0, 1.0), 0.0);
+        assert_eq!(scale(1.0, 0.0, 2.0, f64::NEG_INFINITY, 1.0), 0.0);
+        assert_eq!(scale(1.0, 0.0, 2.0, 0.0, f64::INFINITY), 0.0);
+        assert_eq!(scale(0.0, -f64::MAX, f64::MAX, -1.0, 1.0), 0.0);
+        assert_eq!(scale(f64::MAX, -f64::MAX, f64::MAX, -f64::MAX, f64::MAX), f64::MAX);
     }
 }
