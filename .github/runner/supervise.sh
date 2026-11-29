@@ -25,6 +25,15 @@ work_dir=${WORK_DIR:-}
 work_image=${WORK_IMAGE:-}
 work=/home/runner/actions-runner/_work
 
+if [ -n "$work_image" ] && [ -z "$work_dir" ]; then
+  echo "turbo-ci: $name: WORK_IMAGE requires WORK_DIR" >&2
+  exit 1
+fi
+if [ -n "$work_dir" ] && [ -z "$work_image" ]; then
+  echo "turbo-ci: $name: WORK_DIR requires WORK_IMAGE" >&2
+  exit 1
+fi
+
 label_args=
 for l in self-hosted Linux X64 $(echo "$labels" | tr , ' '); do
   label_args="$label_args -f labels[]=$l"
@@ -65,7 +74,7 @@ wipe_script() {
 }
 
 wipe() {
-  [ -n "$work_dir" ] || return 0
+  [ -n "$work_dir" ] || [ -n "$work_image" ] || return 0
   # ssh joins its command arguments. Accept only literal absolute paths
   # that retain their meaning in a remote shell and Docker mount spec.
   for path in "$work_dir" "$work_image"; do
