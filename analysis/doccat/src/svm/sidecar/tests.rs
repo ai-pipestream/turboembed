@@ -99,6 +99,15 @@ fn inverted_and_non_finite_bounds_are_refused() {
         error(&SIDECAR.replace("0.0\t2.0794415416798357", "3.0\t2.0")),
         "SVM doccat sidecar line 10: feature: \"3.0\\t2.0\" does not parse"
     );
+    let overflow = "-1.7976931348623157E308\t1.7976931348623157E308";
+    assert_eq!(
+        error(&SIDECAR.replace("scaling\t-1.0\t1.0", &format!("scaling\t{overflow}"))),
+        "SVM doccat sidecar line 5: scaling: \"-1.7976931348623157E308\\t1.7976931348623157E308\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("0.0\t2.0794415416798357", overflow)),
+        "SVM doccat sidecar line 10: feature: \"-1.7976931348623157E308\\t1.7976931348623157E308\" does not parse"
+    );
     for bad in ["NaN", "Infinity", "-Infinity"] {
         assert_eq!(
             error(&SIDECAR.replace("0.6931471805599453", bad)),

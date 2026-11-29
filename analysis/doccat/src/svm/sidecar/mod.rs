@@ -200,7 +200,7 @@ impl Records {
                     let (lower, upper) = (double("scaling", f[1])?, double("scaling", f[2])?);
                     // SvmDoccatConfiguration.Builder.setScaleRange refuses
                     // an upper end not above the lower.
-                    if !lower.is_finite() || !upper.is_finite() || upper <= lower {
+                    if !lower.is_finite() || !upper.is_finite() || upper <= lower || !(upper - lower).is_finite() {
                         return Err(LineError::BadValue { field: "scaling", text: format!("{}\t{}", f[1], f[2]) });
                     }
                     Scaling::Range { lower, upper }
@@ -238,7 +238,7 @@ impl Records {
                 }
                 let (idf, min, max) =
                     (finite_double("feature", f[2])?, finite_double("feature", f[3])?, finite_double("feature", f[4])?);
-                if min > max {
+                if min > max || !(max - min).is_finite() {
                     return Err(LineError::BadValue { field: "feature", text: format!("{}\t{}", f[3], f[4]) });
                 }
                 let n = name("feature", f[5])?;
