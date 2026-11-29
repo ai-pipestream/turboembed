@@ -327,14 +327,17 @@ jobs:
         env:
           ARCHIVE: ${{ steps.package.outputs.name }}
         run: |
+          $ErrorActionPreference = 'Stop'
           Expand-Archive "$env:ARCHIVE.zip" -DestinationPath $env:RUNNER_TEMP
           $pkg = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
           if (!(Test-Path -LiteralPath "$pkg/bin/turbo.dll" -PathType Leaf)) { throw "archive is missing bin/turbo.dll" }
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "vswhere found no Visual Studio installation with the VC x64 tools" }
           & "$vs/Common7/Tools/Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           cl.exe /nologo /std:c11 /W4 /WX "/I$pkg/include" scripts/release-devices.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/release-devices.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
           & "$pkg/bin/release-devices.exe" "npu cpu"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
