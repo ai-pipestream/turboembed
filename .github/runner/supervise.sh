@@ -30,19 +30,26 @@ for l in self-hosted Linux X64 $(echo "$labels" | tr , ' '); do
   label_args="$label_args -f labels[]=$l"
 done
 
-# Empties the runner's filesystem, keeping only the marker and
-# lost+found, and recreates TMPDIR. Fails when the marker is missing.
-# The script goes on standard input so that it survives DOCKER being ssh.
-wipe() {
-  [ -n "$work_dir" ] || return 0
+# The script that empties the runner's filesystem, given as $1, keeping
+# only the marker, and recreates TMPDIR. It fails when the marker is
+# missing. lost+found is not kept: the volume's root belongs to the job's
+# user, so a job can replace that directory with one of its own and leave
+# files in it for the next job (e2fsck makes it again when it needs it).
+# It goes on standard input so that it survives DOCKER being ssh.
+# test-wipe.sh runs it against a scratch directory.
+wipe_script() {
   # shellcheck disable=SC2016
   printf '%s\n' \
     'set -e' \
-    'test -f /w/.turbo-ci-volume || { echo "turbo-ci: /w is not the runner volume" >&2; exit 1; }' \
-    'find /w -mindepth 1 -maxdepth 1 ! -name .turbo-ci-volume ! -name lost+found -exec rm -rf {} +' \
-    'mkdir -p /w/_tmp && chown 1001:1001 /w /w/_tmp && chmod 1777 /w/_tmp' \
-  | $docker run -i --rm --user root --network none -v "$work_dir:/w" \
-      --entrypoint sh "$image" -s
+    'test -f "$1/.turbo-ci-volume" || { echo "turbo-ci: $1 is not the runner volume" >&2; exit 1; }' \
+    'find "$1" -mindepth 1 -maxdepth 1 ! -name .turbo-ci-volume -exec rm -rf {} +' \
+    'mkdir -p "$1/_tmp" && chown 1001:1001 "$1" "$1/_tmp" && chmod 1777 "$1/_tmp"'
+}
+
+wipe() {
+  [ -n "$work_dir" ] || return 0
+  wipe_script | $docker run -i --rm --user root --network none -v "$work_dir:/w" \
+      --entrypoint sh "$image" -s /w
 }
 
 # The container is named after the runner, so a stop of this script, or a

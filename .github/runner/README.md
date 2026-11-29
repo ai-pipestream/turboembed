@@ -88,6 +88,12 @@ locks. With `DOCKER=ssh ...`, BASE and the image are on that host; where
 its firmware owns /etc/fstab, mount the image from a systemd unit
 instead.
 
+The wipe keeps nothing but the marker, not even `lost+found`: the
+volume's root belongs to the job's user, so a job could swap in a
+`lost+found` of its own and leave files there for the next job.
+`sudo sh .github/runner/test-wipe.sh` checks the wipe on a scratch
+directory without docker.
+
 The images are preallocated, so each one's size is reserved on BASE's
 filesystem whether or not a job is running.
 
