@@ -42,8 +42,10 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use turbo_train::text::{double_to_string, parse_double, parse_int};
+
 use super::error::{File, LineError, ModelError, once};
-use super::text::{double_to_string, lines, parse_double, parse_int};
+use super::text::lines;
 use super::weighting::{FeatureSelection, Scaling, TermWeighting};
 use crate::features::FeatureGenerator;
 use crate::hash::BuildFoldHasher;
@@ -143,6 +145,14 @@ fn double(field: &'static str, text: &str) -> Result<f64, LineError> {
     parse_double(text).map_err(|_| LineError::BadValue { field, text: text.into() })
 }
 
+fn finite_double(field: &'static str, text: &str) -> Result<f64, LineError> {
+    let v = double(field, text)?;
+    if !v.is_finite() {
+        return Err(LineError::BadValue { field, text: text.into() });
+    }
+    Ok(v)
+}
+
 fn int(field: &'static str, text: &str) -> Result<i32, LineError> {
     parse_int(text).map_err(|_| LineError::BadValue { field, text: text.into() })
 }
@@ -190,7 +200,7 @@ impl Records {
                     let (lower, upper) = (double("scaling", f[1])?, double("scaling", f[2])?);
                     // SvmDoccatConfiguration.Builder.setScaleRange refuses
                     // an upper end not above the lower.
-                    if upper <= lower || upper.is_nan() || lower.is_nan() {
+                    if !lower.is_finite() || !upper.is_finite() || upper <= lower || !(upper - lower).is_finite() {
                         return Err(LineError::BadValue { field: "scaling", text: format!("{}\t{}", f[1], f[2]) });
                     }
                     Scaling::Range { lower, upper }
@@ -226,7 +236,11 @@ impl Records {
                 if i64::from(i) != self.vocabulary.len() as i64 + 1 {
                     return Err(LineError::Unordered { field: "feature", index: i64::from(i) });
                 }
-                let (idf, min, max) = (double("feature", f[2])?, double("feature", f[3])?, double("feature", f[4])?);
+                let (idf, min, max) =
+                    (finite_double("feature", f[2])?, finite_double("feature", f[3])?, finite_double("feature", f[4])?);
+                if min > max || !(max - min).is_finite() {
+                    return Err(LineError::BadValue { field: "feature", text: format!("{}\t{}", f[3], f[4]) });
+                }
                 let n = name("feature", f[5])?;
                 if !self.vocabulary.push(&n, idf, min, max) {
                     return Err(LineError::BadValue { field: "feature", text: f[5].into() });
@@ -345,17 +359,17 @@ pub fn escape(s: &str) -> String {
 
 /// The reverse of [`escape`]; also takes a character outside the Basic
 /// Multilingual Plane as two `\u` units. `None` for a lone surrogate, a
-/// raw tab or line end, or an escape the format does not have.
+/// raw character below U+0020, or an escape the format does not have.
 pub fn unescape(s: &str) -> Option<String> {
     if !s.contains('\\') {
-        return if s.contains(['\t', '\n', '\r']) { None } else { Some(s.to_string()) };
+        return if s.bytes().any(|b| b < 0x20) { None } else { Some(s.to_string()) };
     }
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
     let mut high: Option<u32> = None;
     while let Some(c) = chars.next() {
         if c != '\\' {
-            if high.is_some() || matches!(c, '\t' | '\n' | '\r') {
+            if high.is_some() || c < '\x20' {
                 return None;
             }
             out.push(c);

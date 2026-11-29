@@ -2,6 +2,9 @@
 //! over gRPC (`TurboSearchService`, issue `#1221`).
 
 pub mod clauses;
+pub(crate) mod exec;
+#[cfg(test)]
+mod exec_tests;
 pub mod ingest;
 pub mod query;
 pub mod registry;

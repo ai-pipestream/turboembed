@@ -21,6 +21,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
+use turbo::device::{Device, Precision};
 use turbo::head::run::tail_taps;
 use turbo::manifest::{HeadSpec, WordPooling};
 use turbo::status::Error as CoreError;
@@ -87,6 +88,28 @@ impl GroupHead {
         match self {
             GroupHead::Layer(h) => h.taps().into_iter().max().unwrap_or(1),
             _ => self.spec().layer_mix.map_or(1, |m| m.layers as usize),
+        }
+    }
+
+    /// Moves the head's word-BiLSTM adapters (a lemmatizer's POS tagger's
+    /// too) to `device` at `precision`, as each tagger crate annotator does
+    /// beside its own encoder (#2610).
+    fn on_device_at(&mut self, device: Device, precision: Precision) -> Result<(), CoreError> {
+        match self {
+            GroupHead::Layer(h) => h.on_device_at(device, precision),
+            GroupHead::Span(h) => h.on_device_at(device, precision),
+            GroupHead::Relation(h) => h.on_device_at(device, precision),
+            GroupHead::Coref(h) => h.on_device_at(device, precision),
+        }
+    }
+
+    /// Where the head's own word-BiLSTM adapter runs, or `None` without one.
+    fn lstm_device(&self) -> Option<Device> {
+        match self {
+            GroupHead::Layer(h) => h.lstm_device(),
+            GroupHead::Span(h) => h.head().lstm_device(),
+            GroupHead::Relation(h) => h.head().lstm_device(),
+            GroupHead::Coref(h) => h.head().lstm_device(),
         }
     }
 }
@@ -161,6 +184,10 @@ impl HeadGroup {
         let mut words = open_words(dir, o, taps)?;
         // Heads that all read one same layer need no other from the encoder.
         words.first_tap_alone(heads.iter().all(|(_, h)| h.reads_first_tap_alone(taps)));
+        let (device, precision) = words.lstm_target();
+        for (_, h) in &mut heads {
+            h.on_device_at(device, precision)?;
+        }
         for (_, h) in &heads {
             if let Some(&n) = h.hidden().iter().find(|&&n| n != words.hidden()) {
                 return Err(refuse(format!(
@@ -200,6 +227,17 @@ impl HeadGroup {
     /// The steps' heads, in the order opened.
     pub fn steps(&self) -> Vec<HeadStep> {
         self.heads.iter().map(|(s, _)| *s).collect()
+    }
+
+    /// The backend, device and precision the group's encoder runs at.
+    pub fn execution(&self) -> &Execution {
+        &self.execution
+    }
+
+    /// Where each step's word-BiLSTM adapter runs, in the order opened:
+    /// `None` for a head without one.
+    pub fn lstm_devices(&self) -> Vec<(HeadStep, Option<Device>)> {
+        self.heads.iter().map(|(s, h)| (*s, h.lstm_device())).collect()
     }
 
     /// Whether the group reads the whole view as one sequence.
