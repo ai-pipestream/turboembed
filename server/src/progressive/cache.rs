@@ -289,19 +289,6 @@ impl ProgressiveCache {
             let spec = step.resolve(&bundle, selected).map_err(|e| e.failure(who, &loaded.bundle))?;
             resolved.push((step, spec.clone()));
         }
-        let mut heads = Vec::with_capacity(resolved.len());
-        for (step, spec) in resolved {
-            let key = (step, spec.name.clone());
-            let head = match g.heads.get(&key) {
-                Some(h) => Arc::clone(h),
-                None => {
-                    let opened = Arc::new(open_head(step, &bundle, &spec).map_err(map_head)?);
-                    g.heads.insert(key, Arc::clone(&opened));
-                    opened
-                }
-            };
-            heads.push((step, head));
-        }
         let words = match &g.words {
             Some(w) => Arc::clone(w),
             None => {
@@ -311,6 +298,21 @@ impl ProgressiveCache {
                 arc
             }
         };
+        let mut heads = Vec::with_capacity(resolved.len());
+        for (step, spec) in resolved {
+            let key = (step, spec.name.clone());
+            let head = match g.heads.get(&key) {
+                Some(h) => Arc::clone(h),
+                None => {
+                    let mut opened = open_head(step, &bundle, &spec).map_err(map_head)?;
+                    words.bind(&mut opened).map_err(map_head)?;
+                    let opened = Arc::new(opened);
+                    g.heads.insert(key, Arc::clone(&opened));
+                    opened
+                }
+            };
+            heads.push((step, head));
+        }
         HeadGroup::from_cached(&bundle, words, heads, scope).map_err(map_head)
     }
 }

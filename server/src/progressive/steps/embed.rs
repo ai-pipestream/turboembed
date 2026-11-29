@@ -18,6 +18,26 @@ use super::heads::{self, HeadGroup, HeadStep};
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND};
 use crate::state::{Loaded, Served, State};
 
+/// The encoder options a progressive call over `loaded` opens its
+/// encoders with: the loaded session's device, precision and shape.
+pub(crate) fn served_encoder_options(loaded: &Loaded) -> EncoderOptions {
+    let slot = &loaded.slots[0];
+    let precision = match slot.desc.precision {
+        TURBO_PRECISION_FASTEST => Precision::Fastest,
+        TURBO_PRECISION_EXACT => Precision::Exact,
+        _ => Precision::Model,
+    };
+    EncoderOptions {
+        device: Device::Index(loaded.device),
+        precision,
+        max_batch: slot.info.max_batch,
+        max_seq: slot.info.max_seq,
+        max_ranges: 0,
+        cpu_threads: 0,
+        layers: 0,
+    }
+}
+
 pub(crate) struct EmbedContext {
     pub(super) served: Arc<Served>,
     pub(super) loaded: Arc<Loaded>,
@@ -26,21 +46,7 @@ pub(crate) struct EmbedContext {
 
 impl EmbedContext {
     pub(super) fn encoder_options(&self) -> EncoderOptions {
-        let slot = &self.loaded.slots[0];
-        let precision = match slot.desc.precision {
-            TURBO_PRECISION_FASTEST => Precision::Fastest,
-            TURBO_PRECISION_EXACT => Precision::Exact,
-            _ => Precision::Model,
-        };
-        EncoderOptions {
-            device: Device::Index(self.loaded.device),
-            precision,
-            max_batch: slot.info.max_batch,
-            max_seq: slot.info.max_seq,
-            max_ranges: 0,
-            cpu_threads: 0,
-            layers: 0,
-        }
+        served_encoder_options(&self.loaded)
     }
 
     pub(super) fn scope<A>(&self, annotator: A) -> ScopedAnnotator<A> {
