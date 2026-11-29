@@ -21,7 +21,8 @@ for l in self-hosted Linux X64 $(echo "$labels" | tr , ' '); do
 done
 
 # The system and user services each keep one supervisor per runner name.
-# Serialize recovery and registration, including when two units use one name.
+# Serialize recovery and registration, including when two units use one name;
+# units pointed at different state directories do not share this lock.
 case $name in ''|*[!a-zA-Z0-9_.-]*) echo "invalid runner name" >&2; exit 1 ;; esac
 state_dir=${STATE_DIRECTORY:-${XDG_STATE_HOME:-"$HOME/.local/state"}/turbo-ci}
 umask 077
@@ -91,7 +92,7 @@ checkpoint() {
 }
 
 if [ -f "$pending" ]; then
-  IFS=' ' read -r saved_repo engine registration id <"$pending" || exit 1
+  IFS=' ' read -r saved_repo engine registration id <"$pending" || { echo "turbo-ci: $name: inspect the pending registration in $pending" >&2; exit 1; }
   stamp=${registration#"$name-"}
   if [ "$saved_repo" != "$repo" ] || [ -z "$engine" ] || [ "$stamp" = "$registration" ]; then
     echo "turbo-ci: $name: inspect the pending registration in $pending" >&2
