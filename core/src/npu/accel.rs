@@ -35,37 +35,59 @@ fn intel_node_in(accel_dir: &std::path::Path, sys_char: &std::path::Path) -> boo
     })
 }
 
-/// Whether this machine has a visible Intel NPU accel device node. Off
-/// Linux there are no such nodes to look at, so the driver is taken as
-/// present.
-pub(super) fn node_present() -> bool {
+/// Device and sysfs roots consulted when classifying loader and driver errors.
+/// Off Linux there are no `/dev/accel` nodes to inspect, so the driver is taken
+/// as present when `zeInitDrivers` answers `UNINITIALIZED`.
+#[derive(Clone, Copy)]
+pub(super) struct Roots<'a> {
     #[cfg(target_os = "linux")]
-    return intel_node_in(std::path::Path::new(ACCEL_DIR), std::path::Path::new(SYS_CHAR));
+    accel_dir: &'a std::path::Path,
+    #[cfg(target_os = "linux")]
+    sys_char: &'a std::path::Path,
     #[cfg(not(target_os = "linux"))]
-    true
+    _host: std::marker::PhantomData<&'a ()>,
+}
+
+impl<'a> Roots<'a> {
+    /// Host device and sysfs paths used in production.
+    pub(super) fn host() -> Roots<'static> {
+        Roots {
+            #[cfg(target_os = "linux")]
+            accel_dir: std::path::Path::new(ACCEL_DIR),
+            #[cfg(target_os = "linux")]
+            sys_char: std::path::Path::new(SYS_CHAR),
+            #[cfg(not(target_os = "linux"))]
+            _host: std::marker::PhantomData,
+        }
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn new(accel_dir: &'a std::path::Path, sys_char: &'a std::path::Path) -> Self {
+        Self { accel_dir, sys_char }
+    }
+
+    /// Whether these roots expose a visible Intel NPU accel device node.
+    pub(super) fn node_present(self) -> bool {
+        #[cfg(target_os = "linux")]
+        return intel_node_in(self.accel_dir, self.sys_char);
+        #[cfg(not(target_os = "linux"))]
+        true
+    }
 }
 
 /// Opens the Level Zero loader for the npu backend. A loader that cannot
 /// open is reported only when loader_error says an Intel NPU is visible.
 pub(super) fn open_api() -> Result<Option<crate::ze::Api>, String> {
     #[cfg(target_os = "linux")]
-    return open_api_in(
-        std::ffi::OsStr::new(crate::ze::LOADER),
-        std::path::Path::new(ACCEL_DIR),
-        std::path::Path::new(SYS_CHAR),
-    );
+    return open_api_in(std::ffi::OsStr::new(crate::ze::LOADER), Roots::host());
     #[cfg(not(target_os = "linux"))]
     crate::ze::Api::load("npu", loader_error)
 }
 
 /// open_api with the loader name and device evidence passed in.
 #[cfg(target_os = "linux")]
-fn open_api_in(
-    loader: &std::ffi::OsStr,
-    accel_dir: &std::path::Path,
-    sys_char: &std::path::Path,
-) -> Result<Option<crate::ze::Api>, String> {
-    crate::ze::Api::load_from(loader, "npu", |error| loader_error_in(accel_dir, sys_char, error))
+fn open_api_in(loader: &std::ffi::OsStr, roots: Roots<'_>) -> Result<Option<crate::ze::Api>, String> {
+    crate::ze::Api::load_from(loader, "npu", |error| loader_error_in(roots, error))
 }
 
 /// An unopened loader gives no driver-type information, and off Linux
@@ -78,38 +100,37 @@ fn loader_error(_: libloading::Error) -> Option<String> {
 /// Warn only for a visible character device whose bound kernel driver
 /// identifies an Intel NPU.
 #[cfg(target_os = "linux")]
-fn loader_error_in(
-    accel_dir: &std::path::Path,
-    sys_char: &std::path::Path,
-    error: libloading::Error,
-) -> Option<String> {
-    intel_node_in(accel_dir, sys_char).then(|| {
+fn loader_error_in(roots: Roots<'_>, error: libloading::Error) -> Option<String> {
+    roots.node_present().then(|| {
         let cause = std::error::Error::source(&error).unwrap_or(&error);
         format!("npu: an Intel NPU accel device node is visible but {} could not be opened: {cause}", crate::ze::LOADER)
     })
 }
 
-/// The answer to UNINITIALIZED: Ok(None) (no NPU) without a node, the
-/// warning with one.
-pub(super) fn uninitialized<T>(node_present: bool) -> Result<Option<T>, String> {
-    if node_present { Err(UNINITIALIZED.into()) } else { Ok(None) }
+/// The answer to UNINITIALIZED: Ok(None) (no NPU) without a visible Intel NPU
+/// node, the warning with one.
+pub(super) fn uninitialized<T>(roots: Roots<'_>) -> Result<Option<T>, String> {
+    if roots.node_present() { Err(UNINITIALIZED.into()) } else { Ok(None) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::npu::Driver;
 
     #[test]
-    fn uninitialized_with_a_node_is_the_accel_warning() {
-        let err = uninitialized::<()>(true).unwrap_err();
-        assert_eq!(err, UNINITIALIZED);
-        assert!(err.contains("ZE_RESULT_ERROR_UNINITIALIZED"), "{err}");
-        assert!(err.contains("accel device node"), "{err}");
+    fn uninitialized_warning_names_status_and_accel_node() {
+        assert!(UNINITIALIZED.contains("ZE_RESULT_ERROR_UNINITIALIZED"), "{UNINITIALIZED}");
+        assert!(UNINITIALIZED.contains("accel device node"), "{UNINITIALIZED}");
     }
 
     #[test]
-    fn uninitialized_without_a_node_lists_nothing_and_warns_nothing() {
-        assert_eq!(uninitialized::<()>(false), Ok(None));
+    fn init_count_passes_positive_counts_drops_zero_and_reports_other_errors() {
+        let host = Roots::host();
+        assert_eq!(Driver::init_count(0, 2, host), Ok(Some(2)));
+        assert_eq!(Driver::init_count(0, 0, host), Ok(None));
+        let err = Driver::init_count(crate::ze::RESULT_ERROR_OUT_OF_HOST_MEMORY, 3, host).unwrap_err();
+        assert_eq!(err, "npu: zeInitDrivers failed with 0x70000002");
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -121,8 +142,9 @@ mod tests {
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn off_linux_uninitialized_is_always_the_warning() {
-        assert!(node_present());
-        assert_eq!(uninitialized::<()>(node_present()), Err(UNINITIALIZED.into()));
+        let host = Roots::host();
+        assert!(host.node_present());
+        assert_eq!(Driver::init_count(crate::ze::RESULT_ERROR_UNINITIALIZED, 0, host), Err(UNINITIALIZED.into()));
     }
 
     #[cfg(target_os = "linux")]
@@ -163,14 +185,21 @@ mod tests {
             libloading::Error::DlOpen { source: c"missing dependency".into() }
         }
 
+        /// Runs the production `zeInitDrivers` count-status handler on synthetic
+        /// `ZE_RESULT_ERROR_UNINITIALIZED` against `roots`.
+        fn init_uninitialized(roots: Roots<'_>) -> Result<Option<u32>, String> {
+            Driver::init_count(crate::ze::RESULT_ERROR_UNINITIALIZED, 0, roots)
+        }
+
         #[test]
         fn missing_empty_or_non_device_accel_entries_hold_no_intel_node() {
             let d = Dir::new("non-device");
             let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
+            let roots = Roots::new(&nodes, &sys);
             let check_absent = |label: &str| {
-                assert!(!intel_node_in(&nodes, &sys), "{label}");
-                assert_eq!(uninitialized::<()>(intel_node_in(&nodes, &sys)), Ok(None), "{label}");
-                assert_eq!(loader_error_in(&nodes, &sys, dl_error()), None, "{label}");
+                assert!(!roots.node_present(), "{label}");
+                assert_eq!(init_uninitialized(roots), Ok(None), "{label}");
+                assert_eq!(loader_error_in(roots, dl_error()), None, "{label}");
             };
 
             check_absent("missing accel directory");
@@ -187,7 +216,8 @@ mod tests {
             let d = Dir::new("loader-driver");
             let nodes = d.0.join("nodes");
             let sys = d.0.join("sys");
-            let warning = || loader_error_in(&nodes, &sys, dl_error());
+            let roots = Roots::new(&nodes, &sys);
+            let warning = || loader_error_in(roots, dl_error());
             std::fs::create_dir(&nodes).unwrap();
             // /dev/null supplies a character-device ID (1:3) without opening a device.
             std::os::unix::fs::symlink("/dev/null", nodes.join("accel0")).unwrap();
@@ -210,21 +240,22 @@ mod tests {
         fn uninitialized_requires_a_visible_node_bound_to_intel_vpu() {
             let d = Dir::new("uninit-driver");
             let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
-            let probe = || uninitialized::<()>(intel_node_in(&nodes, &sys));
-            assert_eq!(probe(), Ok(None)); // Missing accel directory.
+            let roots = Roots::new(&nodes, &sys);
+            assert_eq!(init_uninitialized(roots), Ok(None)); // Missing accel directory.
             std::fs::create_dir_all(nodes.join("by-path")).unwrap();
-            assert_eq!(probe(), Ok(None)); // No device nodes.
+            assert_eq!(init_uninitialized(roots), Ok(None)); // No device nodes.
             std::os::unix::fs::symlink("/dev/null", nodes.join("accel0")).unwrap();
-            assert_eq!(probe(), Ok(None)); // No visible sysfs.
+            assert_eq!(init_uninitialized(roots), Ok(None)); // No visible sysfs.
             for record in NON_INTEL_UEVENTS {
                 uevent(&sys, "1:3", record);
-                assert_eq!(probe(), Ok(None), "{record}");
+                assert_eq!(init_uninitialized(roots), Ok(None), "{record}");
             }
             uevent(&sys, "1:3", "DRIVER=intel_vpu\nPCI_ID=8086:7D1D\n");
-            assert_eq!(probe(), Err(UNINITIALIZED.into()));
+            let err = init_uninitialized(roots).unwrap_err();
+            assert_eq!(err, UNINITIALIZED);
 
             std::fs::remove_file(nodes.join("accel0")).unwrap();
-            assert_eq!(probe(), Ok(None)); // sysfs alone does not make the node visible.
+            assert_eq!(init_uninitialized(roots), Ok(None)); // sysfs alone does not make the node visible.
         }
 
         // Real /dev/accel holds by-path beside its nodes, and a host can carry
@@ -238,6 +269,7 @@ mod tests {
                 for intel_first in [true, false] {
                     let d = Dir::new(&format!("multi-{intel}-{intel_first}"));
                     let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
+                    let roots = Roots::new(&nodes, &sys);
                     std::fs::create_dir_all(nodes.join("by-path")).unwrap();
                     std::os::unix::fs::symlink(d.0.join("missing-target"), nodes.join("accel9")).unwrap();
                     // /dev/null is 1:3 and /dev/zero is 1:5.
@@ -255,11 +287,11 @@ mod tests {
                     }
                     order.into_iter().for_each(link);
                     let case = format!("intel={} first={intel_first}", names[intel]);
-                    assert!(loader_error_in(&nodes, &sys, dl_error()).is_some(), "{case}");
-                    assert_eq!(uninitialized::<()>(intel_node_in(&nodes, &sys)), Err(UNINITIALIZED.into()), "{case}");
+                    assert!(loader_error_in(roots, dl_error()).is_some(), "{case}");
+                    assert_eq!(init_uninitialized(roots), Err(UNINITIALIZED.into()), "{case}");
                     std::fs::remove_file(nodes.join(names[intel])).unwrap();
-                    assert_eq!(loader_error_in(&nodes, &sys, dl_error()), None, "foreign only, {case}");
-                    assert_eq!(uninitialized::<()>(intel_node_in(&nodes, &sys)), Ok(None), "foreign only, {case}");
+                    assert_eq!(loader_error_in(roots, dl_error()), None, "foreign only, {case}");
+                    assert_eq!(init_uninitialized(roots), Ok(None), "foreign only, {case}");
                 }
             }
         }
@@ -270,12 +302,13 @@ mod tests {
         fn a_regular_file_is_not_an_intel_node_even_with_matching_sysfs() {
             let d = Dir::new("regular");
             let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
+            let roots = Roots::new(&nodes, &sys);
             std::fs::create_dir_all(&nodes).unwrap();
             std::fs::write(nodes.join("accel0"), b"").unwrap();
             std::os::unix::fs::symlink(nodes.join("accel0"), nodes.join("accel1")).unwrap();
             uevent(&sys, "0:0", "DRIVER=intel_vpu\n");
-            assert_eq!(loader_error_in(&nodes, &sys, dl_error()), None);
-            assert_eq!(uninitialized::<()>(intel_node_in(&nodes, &sys)), Ok(None));
+            assert_eq!(loader_error_in(roots, dl_error()), None);
+            assert_eq!(init_uninitialized(roots), Ok(None));
         }
 
         // The loader-open arm of Api::load_from: the callback's Some is the
@@ -300,7 +333,8 @@ mod tests {
         fn the_npu_open_path_reports_an_absent_loader_only_for_an_intel_node() {
             let d = Dir::new("open-api");
             let (nodes, sys) = (d.0.join("nodes"), d.0.join("sys"));
-            let open = || open_api_in(std::ffi::OsStr::new(ABSENT), &nodes, &sys);
+            let roots = Roots::new(&nodes, &sys);
+            let open = || open_api_in(std::ffi::OsStr::new(ABSENT), roots);
             assert!(matches!(open(), Ok(None)), "missing accel dir");
             std::fs::create_dir_all(nodes.join("by-path")).unwrap();
             assert!(matches!(open(), Ok(None)), "accel dir without nodes");
@@ -318,8 +352,11 @@ mod tests {
         }
 
         #[test]
-        fn node_present_reads_the_host_intel_node_evidence() {
-            assert_eq!(node_present(), intel_node_in(Path::new(ACCEL_DIR), Path::new(SYS_CHAR)));
+        fn host_roots_read_dev_accel_and_sys_dev_char() {
+            let host = Roots::host();
+            assert_eq!(host.accel_dir, Path::new("/dev/accel"));
+            assert_eq!(host.sys_char, Path::new("/sys/dev/char"));
+            assert_eq!(host.node_present(), intel_node_in(Path::new(ACCEL_DIR), Path::new(SYS_CHAR)));
         }
     }
 }
