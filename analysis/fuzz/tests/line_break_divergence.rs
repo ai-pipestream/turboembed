@@ -394,9 +394,17 @@ fn a_golden_whose_utf16_length_is_not_the_texts_is_a_divergence() {
         ("whitespace+keep-new-lines", "line-separators"),
         ("simple+keep-new-lines", "line-separators"),
         ("simple+keep-new-lines", "leading-trailing"),
+        // Records the JVM's throw, so it takes the recorded-error path.
+        ("simple+keep-new-lines", "whitespace-only"),
     ] {
-        let out = tampered(run_name, id, |g, _| g.header.input.utf16_len += 1);
-        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("UTF-16 length")), "{run_name}/{id}: {out}");
+        // One more and one fewer: a check for only one direction stays red.
+        for delta in [-1i32, 1] {
+            let out = tampered(run_name, id, |g, _| {
+                g.header.input.utf16_len = g.header.input.utf16_len.saturating_add_signed(delta)
+            });
+            let what = format!("{run_name}/{id} by {delta}: {out}");
+            assert!(matches!(&out, Outcome::Divergence(w) if w.contains("UTF-16 length")), "{what}");
+        }
     }
 }
 
