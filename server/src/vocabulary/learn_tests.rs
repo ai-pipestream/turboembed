@@ -135,6 +135,8 @@ fn what_the_learner_writes_the_spellchecker_reads() {
 fn a_word_is_written_without_the_white_space_around_it() {
     // A run of letters near the tokenizer's 255-unit cut, then U+202F.
     let mut docs: Vec<String> = (250..=258).map(|n| format!("{}\u{202f}more text", "a".repeat(n))).collect();
+    // The cut can leave U+202F alone as a piece, which is no word.
+    docs.push(format!("{}\u{202f}\u{202f} z", "a".repeat(254)));
     docs.extend(["x\t\u{ff9e} y".to_owned(), "x \u{301} y".to_owned(), "Bonjour\u{202f}! 10\u{202f}000".to_owned()]);
     let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
     let (learned, rows) = learn(&header(), &docs, &[]);
@@ -145,6 +147,17 @@ fn a_word_is_written_without_the_white_space_around_it() {
     }
     assert!(row(&rows, "\u{ff9e}").is_some() && row(&rows, "bonjour").is_some(), "{rows:?}");
     assert!(row(&rows, "10\u{202f}000").is_some(), "{rows:?}");
+    // The words on both sides of the skipped piece are counted, as one run.
+    assert_eq!(row(&rows, "z").map(|r| r[2].as_str()), Some("1"), "{rows:?}");
+    assert!(row(&rows, &format!("{} z", "a".repeat(254))).is_some(), "{rows:?}");
     let cfg = turbo_suggest::SpellcheckConfig::default();
     turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
+}
+
+#[test]
+fn a_word_that_starts_with_a_space_and_ends_in_ascii_is_trimmed() {
+    // The tokenizer joins the space to the joiner and symbol after it.
+    let h = LearnVocabularyHeader { lowercase: false, ..header() };
+    let (_, rows) = learn(&h, &["x \u{200d}\u{2139}A y"], &[]);
+    assert!(row(&rows, "\u{200d}\u{2139}A").is_some(), "{rows:?}");
 }
