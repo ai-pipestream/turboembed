@@ -267,12 +267,15 @@ fn floats_print_and_parse_independently() {
     expect_float(9_999_999.0, "9999999.0");
     let mut powers = BTreeSet::new();
     for e in -149..=127 {
-        let bits = if e < -126 { 1u32 << (e + 149) } else { ((e + 126) as u32) << 23 };
+        let bits = if e < -126 { 1u32 << (e + 149) } else { ((e + 127) as u32) << 23 };
         powers.insert(bits);
         check_float(f32::from_bits(bits));
         check_float(f32::from_bits(bits | 1 << 31));
     }
     assert_eq!(powers.len(), 277);
+    assert_eq!(powers.first(), Some(&0x0000_0001));
+    assert!(powers.contains(&f32::MIN_POSITIVE.to_bits()));
+    assert_eq!(powers.last(), Some(&0x7f00_0000));
     for e in -44..=38 {
         let p: f32 = format!("1e{e}").parse().unwrap();
         for x in [p.next_down(), p, p.next_up()] {
