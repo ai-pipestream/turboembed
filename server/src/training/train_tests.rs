@@ -72,41 +72,42 @@ fn a_learned_term_that_starts_with_a_hash_is_one_of_the_vocabulary_s_terms() {
     assert_eq!(vocabulary_terms(&tsv).unwrap(), LEARNED);
 }
 
-/// The lines before the column header are the file's own, however many
-/// there are, and each begins with `#`. After the header every row is
+/// The `#` lines between the format line and the column header are the
+/// file's own, however many there are. After the header every row is
 /// read, and a row is a term's by its kind alone.
 #[test]
 fn only_the_hash_lines_before_the_column_header_are_skipped() {
-    let rows = "#x\tterm\t1\n#y\tngram\t1\nz\tterm\t1\n#w\ttermx\t1\nv\tterm\n";
-    for before in ["", "# a\n", "# a\n# b\n", "# a\n# b\n# c\n", "#\n#\n#\n#\n"] {
-        let tsv = format!("{before}term\tkind\ttf\n{rows}");
-        assert_eq!(vocabulary_terms(tsv.as_bytes()).unwrap(), ["#x", "z"], "{before:?}");
+    let head = "term\tkind\ttf\tdf\tidf\tpmi\tseed\n";
+    let rows = "#x\tterm\t1\t1\t0.1\t\t0\n#y z\tngram\t1\t1\t0.1\t1.0\t0\nz\tterm\t1\t1\t0.1\t\t0\n";
+    for meta in ["", "# a\n", "# a\n# b\n", "#\n#\n#\n"] {
+        let tsv = format!("# turbo-vocabulary 1\n{meta}{head}{rows}");
+        assert_eq!(vocabulary_terms(tsv.as_bytes()).unwrap(), ["#x", "z"], "{meta:?}");
     }
     // A file that ends its lines with a carriage return and a line feed.
-    assert_eq!(
-        vocabulary_terms(b"# a\r\nterm\tkind\ttf\r\n#x\tterm\t1\r\napple\tterm\t2\r\n").unwrap(),
-        ["#x", "apple"]
-    );
+    let crlf = format!("# turbo-vocabulary 1\n{head}{rows}").replace('\n', "\r\n");
+    assert_eq!(vocabulary_terms(crlf.as_bytes()).unwrap(), ["#x", "z"]);
     // A header and no rows is a vocabulary of no terms.
-    assert_eq!(vocabulary_terms(b"# a\nterm\tkind\ttf\n").unwrap(), [""; 0]);
+    assert_eq!(vocabulary_terms(format!("# turbo-vocabulary 1\n{head}").as_bytes()).unwrap(), [""; 0]);
 }
 
-/// A file is refused when the first line that does not begin with `#` is
-/// not the column header: no header, a row before it, a header cut
-/// short, or bytes that are not UTF-8.
+/// A file is refused, not read for fewer terms, when it breaks the format
+/// the learner writes: no format line, no column header where it belongs,
+/// a row cut short or of an unknown kind, or bytes that are not UTF-8.
 #[test]
-fn a_vocabulary_without_its_column_header_where_it_belongs_is_refused() {
-    let refused: [&[u8]; 8] = [
-        b"",
-        b"# turbo-vocabulary 1\n",
-        b"# turbo-vocabulary 1\n#x\tterm\t1\n",
-        b"apple\tterm\t1\nterm\tkind\ttf\n#x\tterm\t1\n",
-        b"# a\napple\tterm\t1\nterm\tkind\ttf\n#x\tterm\t1\n",
-        b"# a\n\nterm\tkind\ttf\n#x\tterm\t1\n",
-        b"# a\nterm\tkind\n#x\tterm\t1\n",
-        b"# a\nterm\tkind\ttf\n\xff\xfe\tterm\t1\n",
+fn a_vocabulary_that_breaks_the_format_is_refused() {
+    let head = "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n";
+    let row = "apple\tterm\t2\t1\t0.1\t\t0\n";
+    let refused: [Vec<u8>; 8] = [
+        Vec::new(),
+        b"# turbo-vocabulary 1\n".to_vec(),
+        format!("term\tkind\ttf\tdf\tidf\tpmi\tseed\n{row}").into_bytes(),
+        format!("# turbo-vocabulary 1\n{row}term\tkind\ttf\tdf\tidf\tpmi\tseed\n").into_bytes(),
+        format!("# turbo-vocabulary 1\nterm\tkind\ttf\n{row}").into_bytes(),
+        format!("{head}{row}v\tterm\n").into_bytes(),
+        format!("{head}{row}#w\ttermx\t1\t1\t0.1\t\t0\n").into_bytes(),
+        [head.as_bytes(), b"\xff\xfe\tterm\t1\t1\t0.1\t\t0\n"].concat(),
     ];
-    for tsv in refused {
+    for tsv in &refused {
         assert!(vocabulary_terms(tsv).is_err(), "{:?}", String::from_utf8_lossy(tsv));
     }
 }

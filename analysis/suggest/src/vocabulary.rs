@@ -2,7 +2,9 @@
 //! writes it (docs/grpc-vocabulary.md): the format line, `#` metadata
 //! lines, the column line, then one row of seven tab separated fields per
 //! term or n-gram. Anything else is refused with its line number, so a
-//! damaged artifact never loads as a smaller vocabulary.
+//! damaged artifact never loads as a smaller vocabulary. Every reader of
+//! the artifact (the spellchecker, the pipeline binding, training) reads
+//! it through [`rows`], so they accept and refuse the same files.
 
 /// The first line of every artifact.
 const FORMAT_LINE: &str = "# turbo-vocabulary 1";
@@ -15,7 +17,7 @@ const FIELDS: usize = 7;
 
 /// What a row counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     /// One word as the tokenizer cut it.
     Term,
     /// Words joined by spaces.
@@ -24,15 +26,25 @@ pub(crate) enum Kind {
 
 /// The fields of a row the spellchecker uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Row<'a> {
-    pub(crate) term: &'a str,
-    pub(crate) kind: Kind,
+pub struct Row<'a> {
+    /// The term or the n-gram's words, as written.
+    pub term: &'a str,
+    /// What the row counts.
+    pub kind: Kind,
     /// The corpus count; 0 for a seed the corpus never has.
-    pub(crate) tf: u64,
+    pub tf: u64,
 }
 
-/// Every row of `text`, in file order.
-pub(crate) fn rows(text: &str) -> Result<Vec<Row<'_>>, String> {
+/// Every row of `text`, in file order, or the first line that breaks the
+/// format, named by its number.
+///
+/// # Errors
+///
+/// The text is not a `# turbo-vocabulary 1` artifact as the learner writes
+/// it: no format line first, no column line, a row without seven fields,
+/// an unknown kind, a term of white space alone, a one-word n-gram, a `tf`
+/// that is not a whole number, or a stray carriage return.
+pub fn rows(text: &str) -> Result<Vec<Row<'_>>, String> {
     // `lines` takes LF and CRLF ends; a CR anywhere else is refused.
     let mut lines = text.lines().enumerate().map(|(i, l)| {
         let n = i + 1;

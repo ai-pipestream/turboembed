@@ -80,33 +80,17 @@ fn sorted_stopwords(words: impl IntoIterator<Item = String>) -> Result<Arc<[Box<
     Ok(Arc::from(list))
 }
 
-/// Parses a `# turbo-vocabulary 1` TSV artifact into `(term, kind)` rows,
-/// skipping `#` metadata lines only before the column header.
+/// The `(term, kind)` rows of a `# turbo-vocabulary 1` artifact, read by
+/// the same reader as the spellchecker's, so an artifact one refuses the
+/// other refuses too. An artifact with no rows binds nothing and is refused.
 fn parse_learned_vocabulary(bytes: &[u8]) -> Result<Vec<(&str, &str)>, ResolveError> {
     let text = std::str::from_utf8(bytes).map_err(|_| ResolveError::Unreadable)?;
-    let mut rows = Vec::new();
-    let mut saw_header = false;
-    for line in text.lines() {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if line.is_empty() || (!saw_header && line.starts_with('#')) {
-            continue;
-        }
-        if !saw_header {
-            if !line.starts_with("term\tkind\t") {
-                return Err(ResolveError::Unreadable);
-            }
-            saw_header = true;
-            continue;
-        }
-        let mut cols = line.split('\t');
-        let term = cols.next().map(str::trim).filter(|s| !s.is_empty()).ok_or(ResolveError::Unreadable)?;
-        let kind = cols.next().map(str::trim).filter(|s| !s.is_empty()).ok_or(ResolveError::Unreadable)?;
-        rows.push((term, kind));
-    }
-    if !saw_header || rows.is_empty() {
+    let rows = turbo_suggest::vocabulary::rows(text).map_err(|_| ResolveError::Unreadable)?;
+    if rows.is_empty() {
         return Err(ResolveError::Unreadable);
     }
-    Ok(rows)
+    let kind = |k| if k == turbo_suggest::vocabulary::Kind::Term { "term" } else { "ngram" };
+    Ok(rows.into_iter().map(|r| (r.term, kind(r.kind))).collect())
 }
 
 fn hash_with_model(base: u64, model: &ModelRef) -> u64 {

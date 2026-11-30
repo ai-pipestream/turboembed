@@ -109,15 +109,17 @@ n-grams, each most frequent first with ties in byte order. The artifact
 id is derived from the bytes, so the same documents in the same order
 with the same header are one artifact.
 
-`SpellcheckQuery` reads a vocabulary in exactly this shape: the format
+`SpellcheckQuery`, a pipeline binding and a training all read a
+vocabulary in exactly this shape, with one reader: the format
 line first, `#` lines only before the column line (after it, a term
 may start with `#`), LF or CRLF line ends with no other carriage
 return, and seven fields per row: a `term` must hold something other
 than white space (a word keeps any white space the tokenizer left in
 it, such as U+202F in `10 000`), an `ngram` must also hold a space
-between its words, and `tf` is a whole number. A vocabulary that breaks the shape is
-refused with `INVALID_ARGUMENT` naming the first line that breaks it,
-rather than loaded without the rows it cannot read.
+between its words, and `tf` is a whole number. A vocabulary that breaks
+the shape is refused rather than loaded without the rows it cannot
+read; `SpellcheckQuery` refuses it with `INVALID_ARGUMENT` naming the
+first line that breaks it.
 
 ## Binding into an analysis pipeline (issue #2013)
 

@@ -212,7 +212,7 @@ fn stored_learned_artifact_preserves_hash_as_first_or_only_row_in_both_bindings(
 
 #[test]
 fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
-    let valid = b"\n# turbo-vocabulary 1\r\n# language=en\tdocuments=2\r\n#\n\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\r\n\
+    let valid = b"# turbo-vocabulary 1\r\n# language=en\tdocuments=2\r\n#\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\r\n\
                   #1\tterm\t4\t2\t0.100000\t\t0\r\n\napple\tterm\t2\t1\t0.200000\t\t0\n#a b\tngram\t1\t1\t0.3\t1.0\t1\n\n";
     let got = parse_learned_vocabulary(valid).unwrap();
     assert_eq!(got, [("#1", "term"), ("apple", "term"), ("#a b", "ngram")]);
@@ -228,6 +228,12 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
         ("hash comment after header without tab", b"# turbo-vocabulary 1\nterm\tkind\ttf\n# trailing comment\n"),
         ("blank term", b"# turbo-vocabulary 1\nterm\tkind\ttf\n \tterm\t1\n"),
         ("blank kind", b"# turbo-vocabulary 1\nterm\tkind\ttf\n#hashtag\t \t1\n"),
+        ("no format line", b"term\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t2\t1\t0.2\t\t0\n"),
+        (
+            "short row after good ones",
+            b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t2\t1\t0.2\t\t0\npear\tterm\n",
+        ),
+        ("unknown kind", b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tword\t2\t1\t0.2\t\t0\n"),
     ];
     for &(label, input) in bad {
         assert_eq!(parse_learned_vocabulary(input), Err(ResolveError::Unreadable), "{label}");

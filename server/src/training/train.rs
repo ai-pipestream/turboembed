@@ -171,21 +171,13 @@ fn step(p: Progress) -> TrainStaticModelProgress {
 }
 
 /// The single terms of a learned vocabulary (vocabulary/learn.rs), in its
-/// order: the rows whose kind is `term`, after the `#` lines that open
-/// the file and the column header. A `#` begins a line of the file's own
-/// only before that header: after it a row is a term's, and a term may
-/// start with `#`.
+/// order: the rows whose kind is `term`. The artifact is read by the same
+/// reader as the spellchecker's, so a file one refuses the other refuses
+/// too, and after the column header a term may start with `#`.
 fn vocabulary_terms(tsv: &[u8]) -> Result<Vec<String>, String> {
     let text = std::str::from_utf8(tsv).map_err(|e| format!("the vocabulary is not UTF-8: {e}"))?;
-    let mut rows = text.lines().skip_while(|l| l.starts_with('#'));
-    if !rows.next().is_some_and(|h| h.starts_with("term\tkind\t")) {
-        return Err("the vocabulary has no term\\tkind column header".into());
-    }
-    Ok(rows
-        .filter_map(|r| r.split_once('\t'))
-        .filter(|(_, rest)| rest.starts_with("term\t"))
-        .map(|(t, _)| t.into())
-        .collect())
+    let rows = turbo_suggest::vocabulary::rows(text)?;
+    Ok(rows.into_iter().filter(|r| r.kind == turbo_suggest::vocabulary::Kind::Term).map(|r| r.term.into()).collect())
 }
 
 /// The request's checks, its defaults, and the vocabulary's terms. A
