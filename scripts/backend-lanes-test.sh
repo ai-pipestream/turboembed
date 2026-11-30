@@ -221,6 +221,20 @@ expect "a file deleted from core needs every lane" merge_group true true true
 echo more >> docs/page.md; change
 expect "the scheduled run needs every lane" schedule true true true
 
+# Run from a subdirectory with diff.relative set, Git would list only the
+# paths under it, relative to it; the script reads the whole change.
+git config diff.relative true
+echo more >> core/metal/backend.mm; echo more >> docs/page.md; change
+got="$(cd docs && "$lanes" pull_request "$base" HEAD 2>/dev/null | tr '\n' ' ')"
+git reset -q --hard "$base"
+git config --unset diff.relative
+if [ "$got" != "linux=true macos=true windows=true " ]; then
+  echo "FAIL diff.relative from a subdirectory: got '$got'" >&2
+  failed=1
+else
+  echo "ok   diff.relative from a subdirectory leaves the whole change read"
+fi
+
 # The script removes the file it lists the changed paths in.
 mkdir "$spare/tmp"
 echo more >> core/metal/backend.mm; change
