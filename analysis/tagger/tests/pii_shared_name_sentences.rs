@@ -284,3 +284,19 @@ fn memo_gate_fails_a_refit_that_loses_a_reading() {
     refit[1].unread = vec!["Milan".to_owned()];
     memo_gate(&catalog, &refit);
 }
+
+#[test]
+#[should_panic(expected = "memo 1 regressed")]
+fn memo_gate_fails_a_refit_that_regresses_within_its_cap() {
+    let (mut catalog, refit) = recorded();
+    catalog[0].false_cities = 3;
+    memo_gate(&catalog, &refit);
+}
+
+#[test]
+#[should_panic(expected = "refit memo 2 exceeded its measured errors")]
+fn memo_gate_fails_a_refit_above_its_cap_despite_improving_on_catalog() {
+    let (catalog, mut refit) = recorded();
+    refit[1].false_cities = 4;
+    memo_gate(&catalog, &refit);
+}
