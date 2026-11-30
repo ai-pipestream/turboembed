@@ -203,8 +203,9 @@ async fn skipped_source_layout_counts_the_projector_as_skipped_without_a_failure
 /// The keywords arrive with the document, and their step is put off
 /// when the stemmer fails before the sentences are made. Its own skip,
 /// stored later, is refused. The step is still reported once, as the
-/// stemmer's skipped dependent: never as a second failed step, and never
-/// counted again, whatever state the layer that refused the skip came in.
+/// stemmer's skipped dependent: never as a failed step or as one that
+/// ran, and never counted again, whatever state the layer that refused
+/// the skip came in.
 #[tokio::test]
 async fn a_dependent_put_off_and_then_refused_is_reported_once() {
     let (keywords, by) = (Key::<Keywords>::DEFAULT, || Provenance::by("test:keywords"));
@@ -238,15 +239,29 @@ async fn put_off_and_refused(initial: Document) {
         ..Default::default()
     };
     let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
-    let mut failed = Vec::new();
+    let (mut failed, mut ready, mut executed, mut left) = (Vec::new(), Vec::new(), None, None);
     while let Some(event) = stream.next().await {
-        if let Some(Event::StepFailed(f)) = event.unwrap().event {
-            failed.push((f.step_id, f.skipped_dependents));
+        match event.unwrap().event.unwrap() {
+            Event::StepFailed(f) => failed.push((f.step_id, f.skipped_dependents)),
+            Event::LayersReady(batch) => ready.push(batch.completed_step),
+            Event::Receipt(receipt) => executed = Some(receipt.executed_steps),
+            Event::Complete(c) => left = c.layers.iter().find(|l| l.layer == "turbo:keywords").map(|l| l.status),
+            Event::Started(_) => {}
         }
     }
     let metrics = server.metrics();
     server.stop().await;
     assert_eq!(failed, [("turbo-stem:terms".to_owned(), vec!["turbo-keywords:yake".to_owned()])], "{came:?}");
+    // The step ran on no document: no batch is its own, the receipt does
+    // not list it as run, and the layer is left as it came.
+    let ran = [ready, executed.expect("a receipt")].concat();
+    assert!(!ran.is_empty() && ran.iter().all(|step| step != "turbo-keywords:yake"), "{came:?}: {ran:?}");
+    let as_it_came = match &came {
+        Some(Status::Skipped(_)) => LayerWireStatus::Skipped,
+        Some(Status::Failed(_)) => LayerWireStatus::Failed,
+        _ => LayerWireStatus::Ok,
+    };
+    assert_eq!(left, Some(as_it_came as i32), "{came:?}");
     let counted: Vec<&str> = metrics
         .lines()
         .filter(|l| l.starts_with("turbo_kserve_steps_total") && l.contains("turbo-keywords:yake"))

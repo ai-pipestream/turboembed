@@ -1,6 +1,11 @@
 //! A step put off behind a failure, where a layer came with the
 //! document: what the failure names, and what is reported after.
 
+use std::any::Any;
+
+use turbo_analysis::annotate::AnchorUse;
+use turbo_analysis::{KeyId, Layer, Step};
+
 use super::*;
 
 fn english() -> Language {
@@ -89,7 +94,8 @@ fn a_layer_that_came_with_the_document_keeps_its_readers_running() {
 /// A step skipped for a failure is reported once, as the failed step's
 /// dependent, whatever state its own layer came in and whichever of its
 /// producers finished first. Its skip is stored or is refused by the
-/// layer, and neither is a failure of its own: it ran on no document.
+/// layer, and neither is a failure or an event of its own: it ran on no
+/// document.
 #[test]
 fn a_skipped_dependent_is_reported_once_whatever_state_its_layer_came_in() {
     let language = Key::<Language>::DEFAULT;
@@ -114,16 +120,19 @@ fn a_skipped_dependent_is_reported_once_whatever_state_its_layer_came_in() {
             Status::Failed(error) => docs[0].fail(language.id(), error.clone(), by).unwrap(),
             Status::Complete => docs[0].add(&language, english(), by).unwrap(),
         }
-        let mut failed = Vec::new();
+        let (mut failed, mut reported) = (Vec::new(), Vec::new());
         analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
             if ["test:tokens", "test:sentence-embed"].contains(&ev.timing.step_id) {
                 open.store(true, Ordering::SeqCst);
             }
+            reported.push(ev.timing.step_id);
             if ev.failure.is_some() {
                 failed.push((ev.timing.step_id, ev.skipped_dependents));
             }
         });
         assert_eq!(failed, [("test:tokens", vec!["test:language-of-both"])], "{came:?}, {held} held");
+        reported.sort_unstable();
+        assert_eq!(reported, ["test:sentence-embed", "test:sentences", "test:tokens"], "{came:?}, {held} held");
         assert_eq!(docs[0].status(language.id()), Some(came), "{came:?}, {held} held");
     }
 }
@@ -163,31 +172,196 @@ fn a_refused_store_over_a_complete_layer_names_no_step_that_reads_it() {
     }
 }
 
-/// A step put off is stored with the failure that settles the last of
-/// its inputs, and has no event of its own after it. The tokenizer fails
-/// while the language is still being made, so the step that reads both
-/// is put off. The language's store is then refused, the layer having
-/// come with the document: that failure names no one, and the step put
-/// off is stored skipped with it.
+/// A step put off is named once though a second failure settles the last
+/// of its inputs. The tokenizer fails while the language is still being
+/// made, so the step that reads both is put off and named. The
+/// language's store is then refused, the layer having come with the
+/// document, complete or skipped: that failure names no one, and the
+/// step put off is stored skipped with it.
 #[test]
-fn a_step_put_off_is_stored_with_the_failure_that_settles_its_inputs() {
-    let open = Arc::new(AtomicBool::new(false));
+fn a_step_put_off_is_named_by_the_first_failure_alone() {
+    for complete in [true, false] {
+        let open = Arc::new(AtomicBool::new(false));
+        let analyzer = Analyzer::builder()
+            .add(Sentencer)
+            .add(Tokenizer { fail_on_marker: true })
+            .add(Held(LangDetector, open.clone()))
+            .add(LemmasByLanguage)
+            .build()
+            .unwrap();
+        let mut docs = vec![Document::new("FAIL_TOKENS now")];
+        if complete {
+            docs = vec![with_language("FAIL_TOKENS now")];
+        } else {
+            let language = Key::<Language>::DEFAULT.id();
+            docs[0].skip(language, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+        }
+        let mut events = Vec::new();
+        analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+            if ev.failure.is_some() {
+                open.store(true, Ordering::SeqCst);
+            }
+            events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
+        });
+        let by_tokens = ("test:tokens", true, vec!["test:lemmas-by-language"]);
+        let all = [("test:sentences", false, vec![]), by_tokens, ("test:lang", true, vec![])];
+        assert_eq!(events, all, "complete: {complete}");
+        assert!(matches!(docs[0].status(Key::<Lemmas>::DEFAULT.id()), Some(Status::Skipped(_))));
+    }
+}
+
+/// A step that reads what a skipped step would have written is named
+/// with it. The tokenizer fails, so the step that makes the language
+/// from the tokens and the sentence vectors is skipped, and behind it
+/// the step that copies the language, which the document does not have
+/// yet. The tokenizer names both and neither has an event, whether the
+/// first is stored skipped on the spot or waits for the embedder.
+#[test]
+fn a_failed_step_names_the_steps_behind_a_step_put_off() {
+    let (language, copy) = (Key::<Language>::DEFAULT.id(), Key::<Language>::named("copy").id());
+    for held in ["test:tokens", "test:sentence-embed"] {
+        let open = Arc::new(AtomicBool::new(false));
+        let gate = |step: &str| if step == held { open.clone() } else { Arc::new(AtomicBool::new(true)) };
+        let embedder = SlowSentenceEmbedder { sleep_ms: 0, ran: Arc::default() };
+        let analyzer = Analyzer::builder()
+            .add(Sentencer)
+            .add(Held(Tokenizer { fail_on_marker: true }, gate("test:tokens")))
+            .add(Held(embedder, gate("test:sentence-embed")))
+            .add(LanguageOfBoth)
+            .step(Bound::new(LanguageCopy { fails: false }).write(0, "copy"))
+            .build()
+            .unwrap();
+        let mut docs = vec![Document::new("FAIL_TOKENS now")];
+        let (mut failed, mut reported) = (Vec::new(), Vec::new());
+        analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+            if ["test:tokens", "test:sentence-embed"].contains(&ev.timing.step_id) {
+                open.store(true, Ordering::SeqCst);
+            }
+            reported.push(ev.timing.step_id);
+            if ev.failure.is_some() {
+                failed.push((ev.timing.step_id, ev.skipped_dependents));
+            }
+        });
+        let both = vec!["test:language-of-both", "test:language-copy"];
+        assert_eq!(failed, [("test:tokens", both)], "{held} held");
+        reported.sort_unstable();
+        assert_eq!(reported, ["test:sentence-embed", "test:sentences", "test:tokens"], "{held} held");
+        for key in [language, copy] {
+            assert!(matches!(docs[0].status(key), Some(Status::Skipped(_))), "{held} held");
+        }
+    }
+}
+
+/// A step that can run on no document is the dependent of the failure
+/// that stopped it on one of them. The tokenizer fails on the first
+/// document, and the second came with its language skipped, so the step
+/// that reads both layers runs on neither. It is the tokenizer's
+/// dependent, though the second document has its tokens, and the refused
+/// store of the language names no one, whichever reports first.
+#[test]
+fn a_step_stopped_on_one_document_by_a_failure_is_its_dependent() {
+    let (language, lemmas) = (Key::<Language>::DEFAULT.id(), Key::<Lemmas>::DEFAULT.id());
+    let by_language = ("test:lang", vec![]);
+    let by_tokens = ("test:tokens", vec!["test:lemmas-by-language"]);
+    for held in ["test:lang", "test:tokens"] {
+        let open = Arc::new(AtomicBool::new(false));
+        let gate = |step: &str| if step == held { open.clone() } else { Arc::new(AtomicBool::new(true)) };
+        let analyzer = Analyzer::builder()
+            .add(Held(LangDetector, gate("test:lang")))
+            .add(Sentencer)
+            .add(Held(Tokenizer { fail_on_marker: true }, gate("test:tokens")))
+            .add(LemmasByLanguage)
+            .build()
+            .unwrap();
+        let mut docs = vec![Document::new("FAIL_TOKENS now"), Document::new("Hello world")];
+        docs[1].skip(language, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+        let (mut failed, mut reported) = (Vec::new(), Vec::new());
+        analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+            reported.push(ev.timing.step_id);
+            if ev.failure.is_some() {
+                open.store(true, Ordering::SeqCst);
+                failed.push((ev.timing.step_id, ev.skipped_dependents));
+            }
+        });
+        let first_then_held = if held == "test:lang" { [&by_tokens, &by_language] } else { [&by_language, &by_tokens] };
+        assert_eq!(failed.iter().collect::<Vec<_>>(), first_then_held, "{held} held");
+        assert!(!reported.contains(&"test:lemmas-by-language"), "{held} held");
+        for doc in &docs {
+            assert!(matches!(doc.status(lemmas), Some(Status::Skipped(_))), "{held} held");
+        }
+    }
+}
+
+/// Makes the language where the document has its tokens. It is a step
+/// written out by hand: its store adds the layer or skips it, and does
+/// nothing else to the document.
+struct LanguageByHand;
+impl Step for LanguageByHand {
+    fn id(&self) -> &'static str {
+        "test:language-by-hand"
+    }
+
+    fn reads(&self) -> Vec<KeyId> {
+        vec![Key::<Tokens>::DEFAULT.id()]
+    }
+
+    fn required(&self) -> Vec<bool> {
+        vec![true]
+    }
+
+    fn writes(&self) -> Vec<KeyId> {
+        vec![Key::<Language>::DEFAULT.id()]
+    }
+
+    fn anchors(&self) -> Vec<AnchorUse> {
+        vec![AnchorUse::None]
+    }
+
+    fn compute(&self, _: &[Document]) -> Box<dyn Any + Send> {
+        Box::new(())
+    }
+
+    fn store(&self, _: Box<dyn Any + Send>, docs: &mut [Document], status: &mut [Result<(), Error>]) {
+        let key = Key::<Language>::DEFAULT;
+        for (doc, status) in docs.iter_mut().zip(status) {
+            let by = self.expected_provenance(doc);
+            let stored = match doc.present(Key::<Tokens>::DEFAULT.id()) {
+                true => doc.add(&key, english(), by),
+                false => doc.skip(key.id(), "no tokens".into(), by),
+            };
+            if status.is_ok() {
+                *status = stored;
+            }
+        }
+    }
+}
+
+/// A layer that came with the document, and that a skipped step would
+/// have written, is left as a run stage by stage leaves it: the same
+/// record, with what a layer under a key the pipeline writes carries.
+#[test]
+fn a_skipped_step_leaves_a_layer_that_came_as_a_run_stage_by_stage_does() {
     let analyzer = Analyzer::builder()
         .add(Sentencer)
         .add(Tokenizer { fail_on_marker: true })
-        .add(Held(LangDetector, open.clone()))
-        .add(LemmasByLanguage)
+        .step(LanguageByHand)
         .build()
         .unwrap();
-    let mut docs = vec![with_language("FAIL_TOKENS now")];
-    let mut events = Vec::new();
-    analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+    let record = |doc: &Document| {
+        let graph = export(doc, &codecs()).unwrap();
+        graph.layers.into_iter().find(|l| l.layer == Language::NAME.id).unwrap()
+    };
+    let mut staged = vec![with_language("FAIL_TOKENS now")];
+    assert!(analyzer.run(&mut staged)[0].is_err());
+
+    let mut streamed = vec![with_language("FAIL_TOKENS now")];
+    let mut failed = Vec::new();
+    analyzer.run_progressive(&mut streamed, &AtomicBool::new(false), |ev| {
         if ev.failure.is_some() {
-            open.store(true, Ordering::SeqCst);
+            failed.push((ev.timing.step_id, ev.skipped_dependents));
         }
-        events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
     });
-    let by_tokens = ("test:tokens", true, vec!["test:lemmas-by-language"]);
-    assert_eq!(events, [("test:sentences", false, vec![]), by_tokens, ("test:lang", true, vec![])]);
-    assert!(matches!(docs[0].status(Key::<Lemmas>::DEFAULT.id()), Some(Status::Skipped(_))));
+    assert_eq!(failed, [("test:tokens", vec!["test:language-by-hand"])]);
+    assert!(record(&staged[0]).provenance.provenance_digest.is_some());
+    assert_eq!(record(&streamed[0]), record(&staged[0]));
 }

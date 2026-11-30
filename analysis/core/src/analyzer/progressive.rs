@@ -39,7 +39,8 @@ pub struct StepEvent<'a> {
     pub failure: Option<Error>,
     /// Downstream step IDs whose required inputs were failed or skipped on all
     /// documents as a result of this step's failure. A reported step can still
-    /// await another input producer before storing its skipped outputs.
+    /// await another input producer before storing its skipped outputs; it has
+    /// no event of its own, then or later.
     pub skipped_dependents: Vec<&'static str>,
 }
 
@@ -195,23 +196,13 @@ impl Analyzer {
                 stored.clear();
                 stored.resize_with(docs.len(), || Ok(()));
                 self.steps[step_ix].store(out, docs, &mut stored);
-                for doc in docs.iter_mut() {
-                    for &w in &written {
-                        doc.mark_pipeline_stored(w);
-                    }
-                }
+                mark_stored(docs, &written);
 
                 // The step's failure is the first error its store gave. A
                 // store that is refused gives one too, though it leaves the
-                // layer as it was and no failed status to read. A step put
-                // off below was named as skipped by the failure that took
-                // its inputs, and is not reported again as failed. It runs
-                // on no document, since each is missing an input for good,
-                // so all its store can give is the refusal of a skip, and
-                // that is the documents' alone, as it is for a step skipped
-                // on the spot.
-                let failure: Option<Error> =
-                    if deferred_skips[step_ix] { None } else { stored.iter().find_map(|s| s.as_ref().err().cloned()) };
+                // layer as it was and no failed status to read.
+                debug_assert!(!deferred_skips[step_ix], "a step skipped for a failure is never run");
+                let failure: Option<Error> = stored.iter().find_map(|s| s.as_ref().err().cloned());
                 for (first, this) in status.iter_mut().zip(stored.drain(..)) {
                     if first.is_ok() {
                         *first = this;
@@ -226,7 +217,7 @@ impl Analyzer {
                     // this step's dependent, and is left to its own cause.
                     let mut lost = written.clone();
                     for &dep_ix in &topo_steps {
-                        if step_state[dep_ix] != 0 {
+                        if step_state[dep_ix] != 0 || deferred_skips[dep_ix] {
                             continue;
                         }
                         let req_reads: Vec<KeyId> = self.steps[dep_ix]
@@ -237,7 +228,7 @@ impl Analyzer {
                             .map(|(k, _)| k)
                             .collect();
                         // A layer the document has stays as it is. One it
-                        // has not is missing once its step is put off: that
+                        // has not is missing once its step is skipped: that
                         // step will store it skipped.
                         let missing = |d: &Document, rk: KeyId| match d.status(rk) {
                             Some(Status::Failed(_) | Status::Skipped(_)) => true,
@@ -245,23 +236,30 @@ impl Analyzer {
                             None => producer_of.get(&rk).is_some_and(|&p| deferred_skips[p]),
                         };
                         let all_docs_blocked = docs.iter().all(|d| req_reads.iter().any(|&rk| missing(d, rk)));
-                        let by_this_step = deferred_skips[dep_ix]
-                            || docs.iter().any(|d| req_reads.iter().any(|&rk| lost.contains(&rk) && missing(d, rk)));
+                        let by_this_step =
+                            docs.iter().any(|d| req_reads.iter().any(|&rk| lost.contains(&rk) && missing(d, rk)));
                         if all_docs_blocked && by_this_step {
                             lost.extend(self.steps[dep_ix].writes());
-                            if !deferred_skips[dep_ix] {
-                                skipped_dependents.push(self.steps[dep_ix].id());
-                            }
-                            if deps_ready(dep_ix, &step_state) {
-                                step_state[dep_ix] = 2;
-                                let dep_out = self.steps[dep_ix].compute(docs);
-                                self.steps[dep_ix].store(dep_out, docs, &mut status);
-                            } else {
-                                // Report the failure cascade now, but let normal
-                                // readiness store this skip after its other inputs.
-                                deferred_skips[dep_ix] = true;
-                            }
+                            skipped_dependents.push(self.steps[dep_ix].id());
+                            deferred_skips[dep_ix] = true;
                         }
+                    }
+                }
+
+                // A step skipped for a failure stores its skips once the
+                // steps that make its other inputs have settled, so that
+                // what its records name is on the document: now, or with
+                // the event that settles the last of them. Each document
+                // lacks one of its inputs for good, so it runs on none and
+                // has no event of its own; what its store gives, a skip
+                // refused by a layer that came with the document, is the
+                // documents' alone.
+                for &dep_ix in &topo_steps {
+                    if step_state[dep_ix] == 0 && deferred_skips[dep_ix] && deps_ready(dep_ix, &step_state) {
+                        step_state[dep_ix] = 2;
+                        let dep_out = self.steps[dep_ix].compute(docs);
+                        self.steps[dep_ix].store(dep_out, docs, &mut status);
+                        mark_stored(docs, &self.steps[dep_ix].writes());
                     }
                 }
 
@@ -290,5 +288,15 @@ impl Analyzer {
         }
 
         status
+    }
+}
+
+/// Marks what a step's store left under the keys it writes as the
+/// pipeline's own, on every document.
+fn mark_stored(docs: &mut [Document], written: &[KeyId]) {
+    for doc in docs.iter_mut() {
+        for &w in written {
+            doc.mark_pipeline_stored(w);
+        }
     }
 }

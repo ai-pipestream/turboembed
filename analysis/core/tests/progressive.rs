@@ -411,37 +411,42 @@ impl Annotator for LemmasByLanguage {
 
 /// A step put off: its tokens failed while its other input, the
 /// language, was still being made. It is named once, as skipped by the
-/// tokenizer. When its own skip is stored later it is not reported
-/// again as failed, even where that store is refused because the layer
-/// came with the document.
+/// tokenizer, and has no event of its own: its skip is stored with the
+/// event of the language, and is on the document that event shows.
+/// Where the layer came with the document that store is refused, and
+/// still nothing more is reported.
 #[test]
-fn a_dependent_put_off_is_reported_once_though_its_store_is_refused() {
-    let open = Arc::new(AtomicBool::new(false));
-    let analyzer = Analyzer::builder()
-        .add(Sentencer)
-        .add(Tokenizer { fail_on_marker: true })
-        .add(Held(LangDetector, open.clone()))
-        .add(LemmasByLanguage)
-        .build()
-        .unwrap();
-    let lemmas = Key::<Lemmas>::DEFAULT.id();
-    let mut docs = vec![Document::new("FAIL_TOKENS now")];
-    docs[0].skip(lemmas, "it came skipped".into(), Provenance::by("test:given")).unwrap();
-    let mut events = Vec::new();
-    let status = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
-        if ev.failure.is_some() {
-            open.store(true, Ordering::SeqCst);
-        }
-        events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
-    });
+fn a_dependent_put_off_has_no_event_of_its_own() {
     let put_off = "test:lemmas-by-language";
-    let by_tokens = ("test:tokens", true, vec![put_off]);
-    assert_eq!(
-        events,
-        [("test:sentences", false, vec![]), by_tokens, ("test:lang", false, vec![]), (put_off, false, vec![])]
-    );
-    assert!(matches!(status[0], Err(Error::Annotator { annotator: "test:tokens", .. })));
-    assert!(matches!(docs[0].status(lemmas), Some(Status::Skipped(why)) if why == "it came skipped"));
+    let lemmas = Key::<Lemmas>::DEFAULT.id();
+    for came in [false, true] {
+        let open = Arc::new(AtomicBool::new(false));
+        let analyzer = Analyzer::builder()
+            .add(Sentencer)
+            .add(Tokenizer { fail_on_marker: true })
+            .add(Held(LangDetector, open.clone()))
+            .add(LemmasByLanguage)
+            .build()
+            .unwrap();
+        let mut docs = vec![Document::new("FAIL_TOKENS now")];
+        if came {
+            docs[0].skip(lemmas, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+        }
+        let mut events = Vec::new();
+        let status = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+            if ev.failure.is_some() {
+                open.store(true, Ordering::SeqCst);
+            }
+            let skipped = matches!(ev.docs[0].status(lemmas), Some(Status::Skipped(_)));
+            events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents, skipped));
+        });
+        let by_tokens = ("test:tokens", true, vec![put_off], came);
+        let then = ("test:lang", false, vec![], true);
+        assert_eq!(events, [("test:sentences", false, vec![], came), by_tokens, then], "came: {came}");
+        assert!(matches!(status[0], Err(Error::Annotator { annotator: "test:tokens", .. })));
+        let as_it_came = matches!(docs[0].status(lemmas), Some(Status::Skipped(why)) if why == "it came skipped");
+        assert_eq!(as_it_came, came);
+    }
 }
 
 /// Reads the stems alone: nothing the tokenizer writes.
