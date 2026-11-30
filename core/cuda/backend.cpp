@@ -3696,6 +3696,9 @@ int32_t gemm_check(uint32_t ordinal, int32_t m, int32_t n, int32_t k, int32_t ep
                    double *max_ref) {
     turbo_error e0{};
     turbo_error *err = &e0;
+    if (heads <= 0) return refuse(err, TURBO_E_INVALID_ARGUMENT, "heads must be positive");
+    if (epilogue == EPI_QKV && (n <= 0 || n % 3 != 0 || (n / 3) % heads != 0))
+        return refuse(err, TURBO_E_INVALID_ARGUMENT, "QKV width must be three positive projections divisible by heads");
 #ifndef TURBO_CUDA_CUBLAS
     return refuse(err, TURBO_E_UNSUPPORTED, "this build has no cuBLAS to check a GEMM against (cuda-cublas)");
 #endif

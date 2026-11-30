@@ -287,6 +287,28 @@ fn both_fma_attentions_match_the_cpu() {
     }
 }
 
+#[test]
+fn gemm_check_rejects_invalid_head_layouts_before_device_selection() {
+    use turbo::cuda::{Epilogue, Tile};
+    use turbo::status::INVALID_ARGUMENT;
+
+    for (epilogue, n, heads) in [
+        (Epilogue::Plain, 8, 0),
+        (Epilogue::Qkv, 24, 0),
+        (Epilogue::Qkv, 24, -1),
+        (Epilogue::Qkv, 0, 1),
+        (Epilogue::Qkv, 25, 2),
+        (Epilogue::Qkv, 24, 3),
+        (Epilogue::Qkv, 24, 9),
+    ] {
+        assert_eq!(
+            turbo::cuda::gemm_check(u32::MAX, 1, n, 8, epilogue, false, false, Tile::Default, 0, heads),
+            Err(INVALID_ARGUMENT),
+            "{epilogue:?}, width {n}, heads {heads}",
+        );
+    }
+}
+
 /// The backend's GEMMs against cuBLAS on random operands, every epilogue,
 /// F32 with FMAs, F32 as TF32 on the tensor cores (MODEL), F16 on the
 /// tensor cores and F16 with FMAs (the path of devices before sm_80),
