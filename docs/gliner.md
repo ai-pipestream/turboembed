@@ -16,6 +16,10 @@ registered checkpoints from their publisher after the user accepts the dataset
 page's terms, and never bundles them (decision 2026-10-28). See `docs/licences.md`.
 No encoder attention or matrix-multiplication loop is changed here.
 
+`turbo-kserve` runs GLiNER packages on the CPU encoder only; see
+[Progressive serving](#progressive-serving). The device encoders below are
+the Rust library API.
+
 `Model::new` takes the CPU encoder. `Model::open_on` takes the encoder as
 a core bundle of `FAMILY_DEBERTA_V2` instead, through the backend table, on
 the device `EncoderOptions` names: cpu, cuda, levelzero or metal (#883). One run
@@ -316,6 +320,28 @@ Connect are tested against the same real two-model graph, including model
 digests, evidence, source offsets, deterministic output, and graph re-import.
 The small fixture suite also checks hot loading, Unicode, empty input,
 long-document windows, and schema refusals without downloading a checkpoint.
+
+### Device and precision in the server
+
+`turbo-kserve` runs GLiNER and GLiNER2 packages on the CPU encoder, which
+computes in F32. It never opens their encoder on a GPU: `Model::open_on`
+and the device sections of this page and of
+[gliner2-relations.md](gliner2-relations.md) describe the library, not the
+server. A load is refused with `TURBO_E_UNSUPPORTED_OPTION` before the
+package is read when:
+
+- `device=` names a listed device that is not the CPU. `select`, or no `device=`,
+  loads on the CPU. The message names the device asked for, its backend and
+  its name, and ends `GLiNER packages run only on cpu`.
+- `precision=` is anything but `PRECISION_MODEL` or `PRECISION_EXACT`
+  (both run the same F32 encoder). The message is, for example,
+  `precision PRECISION_FASTEST: GLiNER packages run at PRECISION_MODEL or
+  PRECISION_EXACT on the cpu`.
+
+`LoadBundle` takes the same device and precision and refuses them the
+same way. A device the runtime does not list, or an index whose number has
+moved, is `TURBO_E_DEVICE_NOT_FOUND`, as for any other bundle
+([grpc.md](grpc.md#device-names-and-indices)).
 
 ## Long documents
 
