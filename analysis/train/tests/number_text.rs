@@ -200,11 +200,15 @@ fn expect_float(x: f32, text: &str) {
 
 #[test]
 fn division_carries_between_limbs_and_trims_the_quotient() {
-    for (dividend, remainder) in [(1_000_000_000, 0), (1_000_000_009, 9)] {
-        let mut quotient = Natural::from_u64(dividend);
-        assert_eq!(quotient.div_small(10), remainder);
-        assert_eq!(quotient, Natural::from_u64(100_000_000));
-        assert_eq!(quotient.to_string(), "100000000");
+    for (dividend, remainder, quotient, text) in [
+        (1_000_000_000, 0, 100_000_000, "100000000"),
+        (1_000_000_009, 9, 100_000_000, "100000000"),
+        (19_999_999_999, 9, 1_999_999_999, "1999999999"),
+    ] {
+        let mut divided = Natural::from_u64(dividend);
+        assert_eq!(divided.div_small(10), remainder);
+        assert_eq!(divided, Natural::from_u64(quotient));
+        assert_eq!(divided.to_string(), text);
     }
 }
 
