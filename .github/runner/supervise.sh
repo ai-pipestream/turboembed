@@ -107,12 +107,11 @@ recover_registration() {
           return 0
         fi
         empty=yes
-        sleep 60 9>&-
-        continue
-      fi
-      empty=
-      if [ "$#" -eq 1 ]; then
-        case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
+      else
+        empty=
+        if [ "$#" -eq 1 ]; then
+          case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
+        fi
       fi
     fi
     if [ "$stopping" = yes ]; then exit 0; fi
