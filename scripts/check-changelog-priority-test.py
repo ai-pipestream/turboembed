@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Red/green cases for scripts/check-changelog-priority.py.
 
-Runs the checker against the repository and against mutated copies of
-CHANGELOG.md and docs/grpc.md, and against trees with no server source.
+Runs the checker against the repository, against mutated copies of
+CHANGELOG.md and docs/grpc.md, against trees with no server source, and
+against a copy of server/src with a handler the checker cannot classify.
 Usage: python3 -I scripts/check-changelog-priority-test.py
 """
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,6 +31,25 @@ MERGED_2816 = """- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`
 """
 
 
+# A handler that parses the header in one statement and defaults it in the next.
+TWO_STATEMENT_HANDLER = """impl Sneaky {
+    async fn sneaky_call(&self, req: Request<SneakyRequest>) -> Reply<SneakyResponse> {
+        let parsed = crate::priority::Priority::from_metadata(req.metadata())?;
+        let priority = parsed.unwrap_or(crate::priority::Priority::Bulk);
+        todo!()
+    }
+}
+"""
+
+# The AnalyzeStream sentences as #2855 merged them, and as docs/grpc.md had it at b53f5ad7.
+STREAM_2855 = """`AnalyzeStream`
+  ignores the header: its batches take a free session as `bulk` work,
+  yield to queued `interactive` calls, and otherwise wait in the
+  stream's own backlog (#2370)."""
+STREAM_DOC_B53F = """`AnalyzeStream` ignores the header: its model-backed batches take an idle
+session as `bulk` work, and its document-graph batches take none."""
+
+
 def paragraph(text):
     start = text.index("- Per-call `x-turbo-priority`")
     end = text.index("\n- ", start + 1) + 1
@@ -49,7 +70,10 @@ def run(tmp, repo=ROOT, changelog=CHANGELOG, grpc=GRPC):
     c = tmp / "CHANGELOG.md"
     g = tmp / "grpc.md"
     c.write_text(changelog)
-    g.write_text(grpc)
+    if grpc is None:
+        g.unlink(missing_ok=True)
+    else:
+        g.write_text(grpc)
     out = subprocess.run([sys.executable, "-I", str(CHECK), str(repo), str(c), str(g)], capture_output=True,
                          text=True)
     return out.returncode, out.stdout
@@ -85,8 +109,23 @@ def main():
          {"changelog": with_paragraph(replaced(para, "`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,",
                                                "`BogusCall`, `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,"))},
          1),
+        ("CHANGELOG AnalyzeStream sentence as #2855 merged it",
+         {"changelog": with_paragraph(para[:para.index("`AnalyzeStream`")] + STREAM_2855 + "\n")}, 1),
+        ("ModelInfer said to wait without the header",
+         {"changelog": with_paragraph(replaced(para, "a call never\n  waits", "a call\n  waits"))}, 1),
         ('"always queue" put back',
          {"changelog": with_paragraph(replaced(para, "use the queue whenever", "always queue whenever"))}, 1),
+        ("docs/grpc.md missing", {"grpc": None}, 2),
+        ("docs/grpc.md routing list with BogusCall for Search",
+         {"grpc": replaced(GRPC, "`AnalyzeDocumentProgressive`, `Search`, `IndexDocuments`, and `Reindex`\nthrough",
+                           "`AnalyzeDocumentProgressive`, `BogusCall`, `IndexDocuments`, and `Reindex`\nthrough")},
+         1),
+        ("docs/grpc.md routing list without ModelInfer",
+         {"grpc": replaced(GRPC, "routes\n`ModelInfer`, `AnalyzeQuery`", "routes\n`AnalyzeQuery`")}, 1),
+        ("docs/grpc.md AnalyzeStream sentence as b53f5ad7 had it",
+         {"grpc": GRPC[:GRPC.index("`AnalyzeStream` ignores the header.")] + STREAM_DOC_B53F
+          + GRPC[GRPC.index("backlog.", GRPC.index("`AnalyzeStream` ignores the header.")) + len("backlog."):]}, 1),
+        ("server/src with a two-statement handler", {"repo": "SNEAKY"}, 2, "sneaky_call"),
         ("docs/grpc.md without the missing-header sentence",
          {"grpc": replaced(GRPC, "When the header is absent,", "Without the header,")}, 1),
         ("docs/grpc.md with Reindex in both lanes",
@@ -100,8 +139,10 @@ def main():
         (tmp / "EMPTY").mkdir()
         (tmp / "NOHANDLERS/server/src").mkdir(parents=True)
         (tmp / "NOHANDLERS/server/src/lib.rs").write_text("pub fn nothing() {}\n")
+        shutil.copytree(ROOT / "server/src", tmp / "SNEAKY/server/src")
+        (tmp / "SNEAKY/server/src/sneaky.rs").write_text(TWO_STATEMENT_HANDLER)
         for name, kw, want, *expect in cases:
-            if kw.get("repo") in ("EMPTY", "NOHANDLERS"):
+            if kw.get("repo") in ("EMPTY", "NOHANDLERS", "SNEAKY"):
                 kw = dict(kw, repo=tmp / kw["repo"])
             rc, out = run(tmp, **kw)
             ok = rc == want and all(e in out for e in expect)

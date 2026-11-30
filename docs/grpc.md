@@ -396,6 +396,10 @@ takes none). `interactive`
 preempts queued `bulk` work while yielding one slot every
 `MAX_INTERACTIVE_BURST` grants so bulk ingest never starves; excess queued
 callers are refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`).
+The value may also be spelled `PRIORITY_INTERACTIVE` or `PRIORITY_BULK`,
+and surrounding whitespace is ignored; any other value, or one that is not
+ASCII, is refused with `INVALID_ARGUMENT` by every call that reads the
+header.
 
 When the header is absent, `AnalyzeQuery`, `RerankAndHighlight`,
 `ProjectChunks`, `AnalyzeDocumentProgressive`, and `Search` queue as
@@ -403,8 +407,13 @@ When the header is absent, `AnalyzeQuery`, `RerankAndHighlight`,
 `ModelInfer` without the header does not queue: it takes an idle session
 at once, and is refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`)
 when every session is held or when either priority lane has waiters.
-`AnalyzeStream` ignores the header: its model-backed batches take an idle
-session as `bulk` work, and its document-graph batches take none.
+`AnalyzeStream` ignores the header. Its document-graph batches take no
+session. Its model-backed batches never join either lane: a batch takes an
+idle session as `bulk` work without waiting behind queued `bulk` calls,
+except that while `interactive` calls are queued it yields until they have
+had `MAX_INTERACTIVE_BURST` (8) grants in a row and then takes the idle
+session anyway; a batch that gets no session waits in the stream's own
+backlog.
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
 `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `Reindex`)
