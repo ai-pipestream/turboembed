@@ -10,6 +10,10 @@ set -euo pipefail
 # the file `git config` writes, so it is cleared before the scratch
 # repository gets its identity; the file it named is checked at the end.
 caller_config="${GIT_CONFIG:-}"
+case "$caller_config" in
+  "" | /*) ;;
+  *) caller_config="$PWD/$caller_config" ;;
+esac
 unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=true
@@ -213,6 +217,19 @@ expect "a file deleted from core needs every lane" merge_group true true true
 
 echo more >> docs/page.md; change
 expect "the scheduled run needs every lane" schedule true true true
+
+# The script removes the file it lists the changed paths in.
+mkdir "$spare/tmp"
+echo more >> core/metal/backend.mm; change
+got="$(TMPDIR="$spare/tmp" "$lanes" merge_group "$base" HEAD 2>/dev/null | tr '\n' ' ')"
+git reset -q --hard "$base"
+if [ "$got" != "linux=true macos=true windows=true " ] || [ -n "$(ls -A "$spare/tmp")" ]; then
+  echo "FAIL the list of changed paths is left behind: got '$got'" >&2
+  ls -A "$spare/tmp" >&2
+  failed=1
+else
+  echo "ok   the list of changed paths is removed"
+fi
 
 # every_lane <name> <words the error must have> <command...>: the script
 # answers every lane, says why, and leaves no file behind.
