@@ -20,11 +20,13 @@ startup() (
   [ -z "$1" ] || export WORK_DIR="$1"
   [ -z "$2" ] || export WORK_IMAGE="$2"
   DOCKER=record_docker RUNNER_IMAGE=test-image RUNNER_REPO=test/repo
+  STATE_DIRECTORY="$t/state"
   record_docker() {
     printf 'docker %s\n' "$*" >> "$t/startup"
+    [ "$1" != info ] || echo fixture-engine
     [ "$1" != run ] || cat >/dev/null
   }
-  gh() { echo register >> "$t/startup"; echo '1 fixture'; }
+  gh() { echo register >> "$t/startup"; echo '4242 ZW5jb2RlZA=='; }
   sleep() { [ "$1" = 2 ] || exit 43; exit 42; }
   set -- lane test
   . "$here/supervise.sh"
@@ -38,7 +40,7 @@ check_startup() {
       grep -F "$3" "$t/stderr" >/dev/null
   else
     [ "$status" -eq 42 ] && grep -Fx register "$t/startup" >/dev/null &&
-      grep -Fx "docker run --rm --name lane --env-file /dev/stdin${4-} test-image" "$t/startup" >/dev/null
+      grep -Fx "docker run --rm --sig-proxy=false --name lane --env-file /dev/stdin${4-} test-image" "$t/startup" >/dev/null
   fi
 }
 failed=0

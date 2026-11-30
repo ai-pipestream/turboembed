@@ -60,8 +60,9 @@ jobs:
         run: cargo fmt --all --check
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
+      - uses: astral-sh/setup-uv@v7
       - name: runner supervisor removes its registration
-        run: scripts/runner-supervise-test.sh
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
         run: sh .github/runner/test-wipe-identity.sh
       - name: header compiles as C11 and C++17 with no padding
