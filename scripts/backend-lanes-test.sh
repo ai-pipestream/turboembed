@@ -10,10 +10,14 @@ cd "$repo"
 git init -q -b main .
 git config user.name test
 git config user.email test@example.invalid
-mkdir -p core/metal analysis/unicode/src docs .github/actions/apt-install
+mkdir -p core/metal analysis/unicode/src server/src docs .github/actions/apt-install
 echo kernel > core/metal/backend.mm
 echo text > docs/page.md
+echo manifest > analysis/unicode/Cargo.toml
 echo parser > analysis/unicode/src/lib.rs
+echo manifest > server/Cargo.toml
+echo script > server/build.rs
+echo server > server/src/main.rs
 echo action > .github/actions/apt-install/action.yml
 git add -A
 git commit -q -m base
@@ -59,10 +63,10 @@ expect "a lock file change needs every lane" pull_request true true true
 mkdir -p analysis/unicode; echo lock > analysis/unicode/Cargo.lock; change
 expect "a file named as the lock file under analysis needs two" merge_group true true false
 
-echo manifest > analysis/unicode/Cargo.toml; change
+echo more >> analysis/unicode/Cargo.toml; change
 expect "a crate manifest under analysis needs every lane" pull_request true true true
 
-echo manifest > analysis/unicode/Cargo.toml; change
+echo more >> analysis/unicode/Cargo.toml; change
 expect "a crate manifest under analysis in a merge group needs every lane" merge_group true true true
 
 mkdir -p analysis/unicode/gen; echo manifest > analysis/unicode/gen/Cargo.toml; change
@@ -76,6 +80,36 @@ expect "a source file named as a build script needs two" merge_group true true f
 
 echo other > analysis/unicode/Cargo.toml.orig; echo other > analysis/unicode/xbuild.rs; change
 expect "files named nearly as a manifest or a build script need two" pull_request true true false
+
+echo more >> server/src/main.rs; change
+expect "a source change in a crate outside core and analysis needs no lane" pull_request false false false
+
+echo more >> server/Cargo.toml; change
+expect "a crate manifest outside core and analysis needs the Windows lane" pull_request false false true
+
+echo more >> server/Cargo.toml; change
+expect "a crate manifest outside core and analysis in a merge group needs the Windows lane" merge_group false false true
+
+mkdir -p trainer/recipes; echo manifest > trainer/recipes/Cargo.toml; change
+expect "a new crate's manifest deeper outside analysis needs the Windows lane" merge_group false false true
+
+echo more >> server/build.rs; change
+expect "a build script outside core and analysis needs the Windows lane" pull_request false false true
+
+git rm -q server/build.rs; change
+expect "a build script deleted beside its manifest needs the Windows lane" merge_group false false true
+
+git rm -q -r server; change
+expect "a crate deleted outside core and analysis needs the Windows lane" pull_request false false true
+
+echo source > server/src/build.rs; change
+expect "a source file named as a build script outside analysis needs no lane" merge_group false false false
+
+echo more >> server/Cargo.toml; echo more >> analysis/unicode/src/lib.rs; change
+expect "a manifest outside analysis and an analysis source need every lane" merge_group true true true
+
+echo more >> server/Cargo.toml; echo more >> .github/actions/apt-install/action.yml; change
+expect "a manifest outside analysis and an apt-install change need Linux and Windows" pull_request true false true
 
 echo more >> .github/actions/apt-install/action.yml; change
 expect "an apt-install change needs the Linux lane" pull_request true false false
