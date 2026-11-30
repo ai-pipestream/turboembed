@@ -171,3 +171,17 @@ fn each_hands_over_the_rows_before_the_first_broken_line() {
     assert_eq!(e, "line 6: tf \"x\" is not a whole number");
     assert_eq!(got, [("office", Kind::Term, 5), ("new york", Kind::Ngram, 3)]);
 }
+
+#[test]
+fn the_last_row_is_read_without_its_line_feed() {
+    let got = read("a\tterm\t2\t1\t0.1\t\t0\nb\tterm\t1\t1\t0.1\t\t0").unwrap();
+    assert_eq!(got, [row("a", Kind::Term, 2), row("b", Kind::Term, 1)]);
+    assert_eq!(read("a\tterm\t2\t1\t0.1\t\t0\nb\tterm\t1").unwrap_err(), "line 5: 3 fields, expected 7");
+}
+
+#[test]
+fn a_space_after_the_term_does_not_count_a_word() {
+    let e = read("a\tngram\t1\t1 2\t0.5\t\t0\n").unwrap_err();
+    assert_eq!(e, "line 4: \"a\" ngram is not two or more words");
+    assert_eq!(read("a b\tngram\t1\t1\t0.5\t3 4\t0\n").unwrap(), [row("a b", Kind::Ngram, 1)]);
+}
