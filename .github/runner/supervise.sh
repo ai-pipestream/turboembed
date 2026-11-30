@@ -82,7 +82,11 @@ engine_id() {
 }
 
 remove_registration() {
-  call gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 || registration_gone
+  response=$(exec 9>&-; call gh api -i -X DELETE "repos/$repo/actions/runners/$id" 2>&1) && return 0
+  case $response in
+    HTTP/*\ 404\ *) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 clear_pending() {

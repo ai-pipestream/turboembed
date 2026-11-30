@@ -34,8 +34,10 @@ case "$1 $2 $3 $4" in
     esac
     echo '4242 ZW5jb2RlZA=='
     ;;
-  "api -X DELETE $endpoint/4242")
+  "api -i -X DELETE")
+    [[ "$5" == "$endpoint/4242" ]]
     echo 'delete 4242' >> "$log"
+    if [[ $scenario == absent ]]; then echo 'HTTP/2.0 404 Not Found'; exit 1; fi
     if [[ $scenario == lagging-absent && ! -f "$state/delete-retried" ]]; then
       touch "$state/delete-retried"
       exit 1
@@ -189,7 +191,7 @@ for status in 125 126 127; do
 done
 run_case runner-failed 1 'delete 4242|sleep 2'
 run_case completed 0 'delete 4242|sleep 2'
-run_case absent 0 'delete 4242|sleep 60|lookup|sleep 2'
+run_case absent 0 'delete 4242|sleep 2'
 run_case absent-other-id 0 'delete 4242|sleep 60|lookup|sleep 2'
 run_case lagging-absent 0 'delete 4242|sleep 60|lookup|delete 4242|sleep 2'
 run_case retry 125 'inspect|delete 4242|sleep 60|lookup|delete 4242|sleep 60|lookup|delete 4242|sleep 60|lookup|delete 4242|sleep 60'
