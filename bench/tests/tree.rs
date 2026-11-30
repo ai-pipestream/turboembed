@@ -10,8 +10,10 @@
 //! README describes its committed cut reports (tree/cut_reports.rs), the
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
-//! function is written twice inside one crate (tree/duplicates.rs), and every
-//! committed Rust file is under 500 lines (tree/line_limit.rs).
+//! function is written twice inside one crate (tree/duplicates.rs), every
+//! committed Rust file is under 500 lines (tree/line_limit.rs), and the
+//! `x-turbo-priority` text in CHANGELOG.md and docs/grpc.md matches the
+//! server's handlers (tree/priority_text.rs).
 
 mod common;
 #[path = "tree/cut_reports.rs"]
@@ -30,6 +32,8 @@ mod line_limit;
 mod opennlp;
 #[path = "tree/orphans.rs"]
 mod orphans;
+#[path = "tree/priority_text.rs"]
+mod priority_text;
 #[path = "tree/retired_opennlp.rs"]
 mod retired_opennlp;
 #[path = "tree/rust_lex.rs"]

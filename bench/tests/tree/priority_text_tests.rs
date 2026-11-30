@@ -1,0 +1,248 @@
+//! The checks of `priority_text.rs` on the committed texts and on mutated
+//! copies: each case is a regression a reviewer of #2816, #2855 or #2879
+//! found by hand, or a way the check itself could pass on nothing.
+
+use super::{check, is_test_file, server_sources};
+
+/// The x-turbo-priority line as #2816 merged it.
+const MERGED_2816: &str = "- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): a call
+  that sends it waits in a bounded two-lane queue in front of the
+  model's session pool, within its `grpc-timeout`, before an excess
+  caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
+  `ModelInfer` the queue is opt-in: without the header a call with every
+  session held is still refused at once with `UNAVAILABLE`, as in
+  v0.1.0. The search service and `ProjectChunks` always queue, with a
+  default priority when the header is absent: `interactive` for
+  `Search` and `ProjectChunks`, `bulk` for `IndexDocuments` and
+  `Reindex` (#2614).
+";
+
+/// The AnalyzeStream sentence as #2855 merged it.
+const STREAM_2855: &str = "`AnalyzeStream`
+  ignores the header: its batches take a free session as `bulk` work,
+  yield to queued `interactive` calls, and otherwise wait in the
+  stream's own backlog (#2370).
+";
+
+/// The docs/grpc.md AnalyzeStream sentence as it stood at b53f5ad7.
+const STREAM_DOC_B53F: &str = "`AnalyzeStream` ignores the header: its model-backed batches take an idle
+session as `bulk` work, and its document-graph batches take none.";
+
+/// A handler that reads the header in one statement and defaults it in the
+/// next, the shape kserve.rs uses for ModelInfer.
+const TWO_STATEMENT_HANDLER: &str = "impl Sneaky {
+    async fn sneaky_call(&self, req: Request<SneakyRequest>) -> Reply<SneakyResponse> {
+        let parsed = crate::priority::Priority::from_metadata(req.metadata())?;
+        let priority = parsed.unwrap_or(crate::priority::Priority::Bulk);
+        todo!()
+    }
+}
+";
+
+struct Tree {
+    files: Vec<(String, String)>,
+    changelog: String,
+    grpc: String,
+}
+
+fn tree() -> Tree {
+    let root = crate::common::workspace();
+    Tree {
+        files: server_sources(&root),
+        changelog: std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap(),
+        grpc: std::fs::read_to_string(root.join("docs/grpc.md")).unwrap(),
+    }
+}
+
+fn replaced(text: &str, old: &str, new: &str) -> String {
+    assert!(text.contains(old), "fixture text not found: {old:?}");
+    text.replacen(old, new, 1)
+}
+
+/// The CHANGELOG with its x-turbo-priority paragraph, `(start, end)`.
+fn paragraph(changelog: &str) -> (usize, usize) {
+    let start = changelog.find("- Per-call `x-turbo-priority`").unwrap();
+    (start, start + 1 + changelog[start + 1..].find("\n- ").unwrap() + 1)
+}
+
+fn with_paragraph(changelog: &str, edit: impl Fn(&str) -> String) -> String {
+    let (start, end) = paragraph(changelog);
+    format!("{}{}{}", &changelog[..start], edit(&changelog[start..end]), &changelog[end..])
+}
+
+fn problems(t: &Tree, changelog: &str, grpc: &str) -> Vec<String> {
+    check(&t.files, changelog, Some(grpc)).unwrap_or_else(|e| panic!("unusable input: {e}"))
+}
+
+/// `problems` holds one naming `expect`, so a case fails for its own reason.
+fn says(problems: &[String], expect: &str) {
+    assert!(problems.iter().any(|p| p.contains(expect)), "no problem says {expect:?}: {problems:#?}");
+}
+
+fn refused_changelog(expect: &str, edit: impl Fn(&str) -> String) {
+    let t = tree();
+    let changelog = with_paragraph(&t.changelog, edit);
+    says(&problems(&t, &changelog, &t.grpc), expect);
+}
+
+fn refused_grpc(expect: &str, old: &str, new: &str) {
+    let t = tree();
+    let grpc = replaced(&t.grpc, old, new);
+    says(&problems(&t, &t.changelog, &grpc), expect);
+}
+
+fn with_extra_file(name: &str) -> Result<Vec<String>, String> {
+    let t = tree();
+    let mut files = t.files.clone();
+    files.push((format!("server/src/{name}"), TWO_STATEMENT_HANDLER.to_owned()));
+    check(&files, &t.changelog, Some(&t.grpc))
+}
+
+#[test]
+fn the_committed_texts_pass() {
+    let t = tree();
+    assert_eq!(problems(&t, &t.changelog, &t.grpc), Vec::<String>::new());
+}
+
+#[test]
+fn the_line_as_2816_merged_it_is_refused() {
+    refused_changelog("is not named among the calls", |_| MERGED_2816.to_owned());
+}
+
+#[test]
+fn no_server_source_is_an_error() {
+    let t = tree();
+    assert!(check(&[], &t.changelog, Some(&t.grpc)).is_err());
+}
+
+#[test]
+fn server_source_without_handlers_is_an_error() {
+    let t = tree();
+    let files = [("server/src/lib.rs".to_owned(), "pub fn nothing() {}\n".to_owned())];
+    assert!(check(&files, &t.changelog, Some(&t.grpc)).is_err());
+}
+
+#[test]
+fn an_rpc_in_both_lanes_is_refused() {
+    refused_changelog(r#"AnalyzeQuery is in ["interactive", "bulk"]"#, |p| {
+        replaced(p, "`bulk` for `IndexDocuments`", "`bulk` for `AnalyzeQuery`, `IndexDocuments`")
+    });
+}
+
+#[test]
+fn an_rpc_in_both_lanes_after_the_bulk_attribution_is_refused() {
+    refused_changelog(r#"AnalyzeQuery is in ["interactive", "bulk"]"#, |p| {
+        replaced(
+            p,
+            "`Reindex` (#2614). `AnalyzeStream`",
+            "`Reindex` (#2614) and `AnalyzeQuery` (#2370). `AnalyzeStream`",
+        )
+    });
+}
+
+#[test]
+fn an_rpc_in_the_wrong_lane_is_refused() {
+    refused_changelog(r#"Search is in ["bulk"]"#, |p| {
+        let p = replaced(p, "`Search` and\n  `ProjectChunks` (#2614)", "`ProjectChunks` (#2614)");
+        replaced(&p, "`bulk` for `IndexDocuments`", "`bulk` for `Search`, `IndexDocuments`")
+    });
+}
+
+#[test]
+fn an_rpc_missing_from_the_calls_that_use_the_queue_is_refused() {
+    refused_changelog("RerankAndHighlight is not named among", |p| {
+        replaced(p, "`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,", "`AnalyzeQuery`, `ProjectChunks`,")
+    });
+}
+
+#[test]
+fn an_unknown_rpc_in_a_lane_is_refused() {
+    refused_changelog("BogusCall is in a lane", |p| {
+        replaced(p, "`interactive` for\n  `AnalyzeQuery`", "`interactive` for\n  `BogusCall`, `AnalyzeQuery`")
+    });
+}
+
+#[test]
+fn an_unknown_rpc_among_the_calls_that_use_the_queue_is_refused() {
+    refused_changelog("BogusCall is named among", |p| {
+        replaced(p, "`AnalyzeQuery`, `RerankAndHighlight`,", "`BogusCall`, `AnalyzeQuery`, `RerankAndHighlight`,")
+    });
+}
+
+#[test]
+fn the_analyze_stream_sentence_as_2855_merged_it_is_refused() {
+    refused_changelog(r#"no longer says "document-graph batches take no session""#, |p| {
+        format!("{}{STREAM_2855}", &p[..p.find("`AnalyzeStream`").unwrap()])
+    });
+}
+
+#[test]
+fn model_infer_said_to_wait_without_the_header_is_refused() {
+    refused_changelog(r#"no longer says "never waits""#, |p| replaced(p, "a call never\n  waits", "a call\n  waits"));
+}
+
+#[test]
+fn always_queue_is_refused() {
+    refused_changelog(r#"says "always queue""#, |p| replaced(p, "use the queue whenever", "always queue whenever"));
+}
+
+#[test]
+fn a_missing_grpc_doc_is_an_error() {
+    let t = tree();
+    assert!(check(&t.files, &t.changelog, None).is_err());
+}
+
+#[test]
+fn an_unknown_rpc_in_the_grpc_routing_list_is_refused() {
+    refused_grpc(
+        "BogusCall is in the list of routed calls",
+        "`AnalyzeDocumentProgressive`, `Search`, `IndexDocuments`, and `Reindex`\nthrough",
+        "`AnalyzeDocumentProgressive`, `BogusCall`, `IndexDocuments`, and `Reindex`\nthrough",
+    );
+}
+
+#[test]
+fn model_infer_missing_from_the_grpc_routing_list_is_refused() {
+    refused_grpc(
+        "ModelInfer is not in the list of routed calls",
+        "routes\n`ModelInfer`, `AnalyzeQuery`",
+        "routes\n`AnalyzeQuery`",
+    );
+}
+
+#[test]
+fn the_grpc_analyze_stream_sentence_as_b53f5ad7_had_it_is_refused() {
+    let t = tree();
+    let start = t.grpc.find("`AnalyzeStream` ignores the header.").unwrap();
+    let end = start + t.grpc[start..].find("backlog.").unwrap() + "backlog.".len();
+    let grpc = format!("{}{STREAM_DOC_B53F}{}", &t.grpc[..start], &t.grpc[end..]);
+    says(&problems(&t, &t.changelog, &grpc), r#"no longer says "MAX_INTERACTIVE_BURST""#);
+}
+
+#[test]
+fn a_two_statement_handler_is_an_error() {
+    let err = with_extra_file("sneaky.rs").expect_err("an unclassified header read passed");
+    assert!(err.contains("sneaky_call"), "{err}");
+}
+
+#[test]
+fn a_two_statement_handler_in_a_file_named_like_a_test_is_an_error() {
+    let err = with_extra_file("latest_handler.rs").expect_err("a file with \"test\" in its name was skipped");
+    assert!(err.contains("sneaky_call"), "{err}");
+    assert!(!is_test_file("server/src/attest.rs") && is_test_file("server/src/a/b_tests.rs"));
+    assert!(is_test_file("server/src/stream/testing.rs") && is_test_file("server/src/catalog/data/tests/x.rs"));
+}
+
+#[test]
+fn a_grpc_doc_without_the_missing_header_sentence_is_refused() {
+    refused_grpc(r#"no "When the header is absent" sentence"#, "When the header is absent,", "Without the header,");
+}
+
+#[test]
+fn an_rpc_in_both_grpc_lanes_is_refused() {
+    refused_grpc(
+        r#"Reindex is in ["interactive", "bulk"]"#,
+        "`Search` queue as\n`interactive`",
+        "`Search`, and `Reindex` queue as\n`interactive`",
+    );
+}
