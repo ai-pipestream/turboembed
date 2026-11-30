@@ -197,14 +197,6 @@ impl std::ops::Sub<u8> for Natural {
     }
 }
 
-impl std::ops::Rem<u64> for Natural {
-    type Output = Self;
-    fn rem(self, other: u64) -> Self {
-        assert_eq!(other, 2);
-        Self::from_u64((!self.is_even()) as u64)
-    }
-}
-
 impl std::fmt::Display for Natural {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.decimal_string())
