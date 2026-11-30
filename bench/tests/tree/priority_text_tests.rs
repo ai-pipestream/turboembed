@@ -1,11 +1,13 @@
 //! The checks of `priority_text.rs` on the committed texts and on mutated
-//! copies: each case is a regression a reviewer of #2816, #2855 or #2879
-//! found by hand, or a way the check itself could pass on nothing.
+//! copies: each case is a wrong claim the texts could make, a handler shape
+//! that could change a lane unseen, or a way the check could pass on nothing.
 
 use super::{check, is_test_file, server_sources};
 
-/// The x-turbo-priority line as #2816 merged it.
-const MERGED_2816: &str = "- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): a call
+/// A line that says the search service always queues and leaves out the
+/// `AnalyzeQuery`, `RerankAndHighlight` and `AnalyzeDocumentProgressive`
+/// defaults.
+const ALWAYS_QUEUE_LINE: &str = "- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): a call
   that sends it waits in a bounded two-lane queue in front of the
   model's session pool, within its `grpc-timeout`, before an excess
   caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
@@ -17,15 +19,16 @@ const MERGED_2816: &str = "- Per-call `x-turbo-priority` metadata (`interactive`
   `Reindex` (#2614).
 ";
 
-/// The AnalyzeStream sentence as #2855 merged it.
-const STREAM_2855: &str = "`AnalyzeStream`
+/// An `AnalyzeStream` sentence with no fairness bound, which also has
+/// document-graph batches take a session.
+const STREAM_UNBOUNDED: &str = "`AnalyzeStream`
   ignores the header: its batches take a free session as `bulk` work,
   yield to queued `interactive` calls, and otherwise wait in the
   stream's own backlog (#2370).
 ";
 
-/// The docs/grpc.md AnalyzeStream sentence as it stood at b53f5ad7.
-const STREAM_DOC_B53F: &str = "`AnalyzeStream` ignores the header: its model-backed batches take an idle
+/// A docs/grpc.md `AnalyzeStream` sentence with no fairness bound.
+const STREAM_DOC_UNBOUNDED: &str = "`AnalyzeStream` ignores the header: its model-backed batches take an idle
 session as `bulk` work, and its document-graph batches take none.";
 
 /// A handler that reads the header in one statement and defaults it in the
@@ -105,8 +108,8 @@ fn the_committed_texts_pass() {
 }
 
 #[test]
-fn the_line_as_2816_merged_it_is_refused() {
-    refused_changelog("is not named among the calls", |_| MERGED_2816.to_owned());
+fn a_line_saying_the_search_service_always_queues_is_refused() {
+    refused_changelog("is not named among the calls", |_| ALWAYS_QUEUE_LINE.to_owned());
 }
 
 #[test]
@@ -170,9 +173,9 @@ fn an_unknown_rpc_among_the_calls_that_use_the_queue_is_refused() {
 }
 
 #[test]
-fn the_analyze_stream_sentence_as_2855_merged_it_is_refused() {
+fn an_analyze_stream_sentence_without_its_bound_is_refused() {
     refused_changelog(r#"no longer says "document-graph batches take no session""#, |p| {
-        format!("{}{STREAM_2855}", &p[..p.find("`AnalyzeStream`").unwrap()])
+        format!("{}{STREAM_UNBOUNDED}", &p[..p.find("`AnalyzeStream`").unwrap()])
     });
 }
 
@@ -211,12 +214,12 @@ fn model_infer_missing_from_the_grpc_routing_list_is_refused() {
 }
 
 #[test]
-fn the_grpc_analyze_stream_sentence_as_b53f5ad7_had_it_is_refused() {
+fn a_grpc_analyze_stream_sentence_without_its_bound_is_refused() {
     let t = tree();
     let start = t.grpc.find("`AnalyzeStream` ignores the header.").unwrap();
     let end = start + t.grpc[start..].find("backlog.").unwrap() + "backlog.".len();
-    let grpc = format!("{}{STREAM_DOC_B53F}{}", &t.grpc[..start], &t.grpc[end..]);
-    says(&problems(&t, &t.changelog, &grpc), r#"no longer says "MAX_INTERACTIVE_BURST""#);
+    let grpc = format!("{}{STREAM_DOC_UNBOUNDED}{}", &t.grpc[..start], &t.grpc[end..]);
+    says(&problems(&t, &t.changelog, &grpc), "MAX_INTERACTIVE_BURST` (8)");
 }
 
 /// The sources with kserve.rs's ModelInfer header read replaced by `read`.
@@ -293,14 +296,14 @@ fn an_rpc_in_both_grpc_lanes_is_refused() {
     );
 }
 
-const ACQUIRE_2967: &str = "loaded.take_or_acquire_async(priority, &deadline).await";
+const MODEL_INFER_ACQUIRE: &str = "loaded.take_or_acquire_async(priority, &deadline).await";
 
 fn with_model_infer_acquire(other_path: &str) -> Result<Vec<String>, String> {
-    let two_paths = format!("if loaded.task == TURBO_TASK_EMBED {{ {ACQUIRE_2967} }} else {{ {other_path} }}");
+    let two_paths = format!("if loaded.task == TURBO_TASK_EMBED {{ {MODEL_INFER_ACQUIRE} }} else {{ {other_path} }}");
     let t = tree();
     let mut files = t.files.clone();
     let kserve = files.iter_mut().find(|(p, _)| p == "server/src/kserve.rs").unwrap();
-    kserve.1 = replaced(&kserve.1, ACQUIRE_2967, &two_paths);
+    kserve.1 = replaced(&kserve.1, MODEL_INFER_ACQUIRE, &two_paths);
     check(&files, &t.changelog, Some(&t.grpc))
 }
 
@@ -327,6 +330,74 @@ fn a_model_infer_second_path_acquiring_another_way_is_an_error() {
 
 #[test]
 fn a_model_infer_second_path_forwarding_the_read_stays_opt_in() {
-    let found = with_model_infer_acquire(ACQUIRE_2967).expect("two forwarding paths are still opt-in");
+    let found = with_model_infer_acquire(MODEL_INFER_ACQUIRE).expect("two forwarding paths are still opt-in");
     assert_eq!(found, Vec::<String>::new());
+}
+
+#[test]
+fn a_model_infer_second_path_taking_a_session_directly_is_an_error() {
+    let err = with_model_infer_acquire("loaded.take()").expect_err("a bare take() on a second path passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_second_path_after_a_string_holding_fn_is_an_error() {
+    let other = "let _s = \"fn helper\"; loaded.acquire_async(Priority::Bulk, &deadline).await";
+    let err = with_model_infer_acquire(other).expect_err("an acquisition after \"fn \" in a string was not seen");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_string_holding_fn_and_braces_stays_opt_in() {
+    let one_path = format!("{{ let _s = \"fn helper }} }} '\"; {MODEL_INFER_ACQUIRE} }}");
+    let t = tree();
+    let mut files = t.files.clone();
+    let kserve = files.iter_mut().find(|(p, _)| p == "server/src/kserve.rs").unwrap();
+    kserve.1 = replaced(&kserve.1, MODEL_INFER_ACQUIRE, &one_path);
+    assert_eq!(check(&files, &t.changelog, Some(&t.grpc)), Ok(Vec::new()));
+}
+
+const HELPER_READ: &str = "let priority = Priority::from_metadata(req.metadata())?.unwrap_or(default_priority);";
+
+/// The sources with search/service.rs's `check_rpc_headers` text `old`
+/// replaced by `new`.
+fn with_helper(old: &str, new: &str) -> Result<Vec<String>, String> {
+    let t = tree();
+    let mut files = t.files.clone();
+    let service = files.iter_mut().find(|(p, _)| p == "server/src/search/service.rs").unwrap();
+    service.1 = replaced(&service.1, old, new);
+    check(&files, &t.changelog, Some(&t.grpc))
+}
+
+#[test]
+fn a_helper_overriding_its_callers_lane_is_an_error() {
+    let read =
+        "let priority = Priority::from_metadata(req.metadata())?.or(Some(Priority::Bulk)).unwrap_or(default_priority);";
+    let err = with_helper(HELPER_READ, read).expect_err("a helper that ignores its caller's lane passed");
+    assert!(err.contains("check_rpc_headers"), "{err}");
+}
+
+#[test]
+fn a_helper_with_a_fixed_lane_is_an_error() {
+    let read = "let _ = default_priority;\n    let priority = Priority::from_metadata(req.metadata())?.unwrap_or(Priority::Bulk);";
+    let err = with_helper(HELPER_READ, read).expect_err("a helper with a fixed lane passed");
+    assert!(err.contains("check_rpc_headers"), "{err}");
+}
+
+#[test]
+fn a_helper_returning_a_fixed_lane_is_an_error() {
+    let err = with_helper("Ok((priority, deadline))", "Ok((Priority::Bulk, deadline))")
+        .expect_err("a helper that returns a fixed lane passed");
+    assert!(err.contains("check_rpc_headers"), "{err}");
+}
+
+#[test]
+fn a_burst_value_that_differs_from_the_code_is_refused() {
+    let t = tree();
+    let mut files = t.files.clone();
+    let priority = files.iter_mut().find(|(p, _)| p == "server/src/priority.rs").unwrap();
+    priority.1 = replaced(&priority.1, "MAX_INTERACTIVE_BURST: u32 = 8;", "MAX_INTERACTIVE_BURST: u32 = 4;");
+    let found = check(&files, &t.changelog, Some(&t.grpc)).expect("usable input");
+    says(&found, "CHANGELOG: the x-turbo-priority text no longer says \"`MAX_INTERACTIVE_BURST` (4)\"");
+    says(&found, "docs/grpc.md: the x-turbo-priority text no longer says \"`MAX_INTERACTIVE_BURST` (4)\"");
 }

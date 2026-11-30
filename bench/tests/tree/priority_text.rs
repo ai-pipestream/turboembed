@@ -11,7 +11,11 @@
 //!   read the header with no default (`ModelInfer`), and its "When the
 //!   header is absent" sentence puts each RPC in its one lane;
 //! - both texts keep the phrases that carry the `ModelInfer` and
-//!   `AnalyzeStream` claims the lane lists cannot.
+//!   `AnalyzeStream` claims the lane lists cannot, and give
+//!   `MAX_INTERACTIVE_BURST` with its value in server/src/priority.rs;
+//! - `ModelInfer` forwards its plain header read to every session
+//!   acquisition, and `check_rpc_headers` defaults to the lane its caller
+//!   passes.
 //!
 //! A header read in any other shape, no server source, or no handler found
 //! is an error rather than a pass, so a handler written another way cannot
@@ -26,16 +30,14 @@ use std::collections::{BTreeMap, BTreeSet};
 const NO_DEFAULT: [(&str, &str); 1] = [("model_infer", "ModelInfer")];
 const HELPERS: [&str; 1] = ["check_rpc_headers"];
 
-/// Phrases carrying claims the lane lists cannot check. Losing one is the
-/// regression #2855 and #2879 fixed.
-const CHANGELOG_PHRASES: [&str; 4] = [
-    "never waits",
-    "either priority lane has waiters",
-    "document-graph batches take no session",
-    "MAX_INTERACTIVE_BURST",
-];
-const GRPC_PHRASES: [&str; 4] =
-    ["does not queue", "either priority lane has waiters", "document-graph batches take no", "MAX_INTERACTIVE_BURST"];
+/// Phrases carrying claims the lane lists cannot check: that `ModelInfer`
+/// without the header never waits, and that `AnalyzeStream` document-graph
+/// batches take no session. Both texts must also give `MAX_INTERACTIVE_BURST`
+/// with its value in server/src/priority.rs.
+const CHANGELOG_PHRASES: [&str; 3] =
+    ["never waits", "either priority lane has waiters", "document-graph batches take no session"];
+const GRPC_PHRASES: [&str; 3] =
+    ["does not queue", "either priority lane has waiters", "document-graph batches take no"];
 
 /// What the server's source says: the default lane of each RPC, and the
 /// RPCs that read the header with no default.
@@ -72,19 +74,94 @@ fn ident_start(s: &str) -> &str {
     &s[..end]
 }
 
-/// The name of the last `fn` declared before `pos`.
-fn enclosing_fn(text: &str, pos: usize) -> Option<&str> {
+/// Where the last `fn` declared before `pos` starts, and its name.
+fn enclosing_fn_at(text: &str, pos: usize) -> Option<(usize, &str)> {
     let head = &text[..pos];
     let mut at = head.len();
     while let Some(i) = head[..at].rfind("fn ") {
-        let boundary = i == 0 || !(head.as_bytes()[i - 1].is_ascii_alphanumeric() || head.as_bytes()[i - 1] == b'_');
         let name = ident_start(&head[i + 3..]);
-        if boundary && !name.is_empty() {
-            return Some(name);
+        if !head[..i].bytes().next_back().is_some_and(is_ident) && !name.is_empty() {
+            return Some((i, name));
         }
         at = i;
     }
     None
+}
+
+fn enclosing_fn(text: &str, pos: usize) -> Option<&str> {
+    enclosing_fn_at(text, pos).map(|(_, name)| name)
+}
+
+/// `text[from..]` up to the `}` that closes the block `from` is in. String
+/// and char literals and `//` comments are skipped, so a brace or `fn ` in
+/// one does not end it.
+fn rest_of_block(text: &str, from: usize) -> &str {
+    let b = text.as_bytes();
+    let (mut depth, mut i) = (0usize, from);
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+            }
+            b'\'' if b.get(i + 2) == Some(&b'\'') => i += 2,
+            b'\'' if b.get(i + 1) == Some(&b'\\') => i += text[i + 2..].find('\'').map_or(0, |e| e + 2),
+            b'/' if b.get(i + 1) == Some(&b'/') => i += text[i..].find('\n').unwrap_or(b.len() - i),
+            b'{' => depth += 1,
+            b'}' if depth == 0 => return &text[from..i],
+            b'}' => depth -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    &text[from..]
+}
+
+/// The enclosing fn's signature and body, with the body's offset in `text`.
+fn fn_parts(text: &str, pos: usize) -> Option<(&str, usize, &str)> {
+    let (at, _) = enclosing_fn_at(text, pos)?;
+    let open = at + text[at..].find('{')?;
+    Some((&text[at..open], open + 1, rest_of_block(text, open + 1)))
+}
+
+fn compact(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The statement around `pos`, whitespace removed, as `(name, value)` for a
+/// `let name = value`, with any `crate::priority::` prefix dropped, and the
+/// offset where the statement ends.
+fn let_statement(text: &str, pos: usize) -> Option<(String, String, usize)> {
+    let start = text[..pos].rfind([';', '{', '}']).map_or(0, |i| i + 1);
+    let end = pos + text[pos..].find(';')?;
+    let stmt = compact(&text[start..end]);
+    let rest = stmt.strip_prefix("let")?;
+    let var = ident_start(rest);
+    let value = rest[var.len()..].strip_prefix('=')?;
+    let value = value.strip_prefix("crate::priority::").unwrap_or(value);
+    (!var.is_empty()).then(|| (var.to_owned(), value.to_owned(), end))
+}
+
+/// The one shape the helper's own read may take, so the lane each caller
+/// passes is the lane it gets:
+/// `fn check_rpc_headers(.., p: Priority) { let v = Priority::from_metadata(req.metadata())?.unwrap_or(p); .. Ok((v, ..)) }`,
+/// with `p` used nowhere else and `v` used only in that `Ok((v, ..))`.
+fn plain_helper_read(text: &str, pos: usize) -> bool {
+    let (Some((var, value, end)), Some((sig, at, body))) = (let_statement(text, pos), fn_parts(text, pos)) else {
+        return false;
+    };
+    let Some(param) = value.strip_prefix("Priority::from_metadata(req.metadata())?.unwrap_or(") else { return false };
+    let param = ident_start(param);
+    let sig = compact(sig);
+    let after = &text[end + 1..at + body.len()];
+    !param.is_empty()
+        && value.ends_with(&format!("({param})"))
+        && (sig.contains(&format!("{param}:Priority,")) || sig.contains(&format!("{param}:Priority)")))
+        && standalone(body, param).count() == 1
+        && standalone(after, &var).count() > 0
+        && standalone(after, &var).all(|u| after[..u].trim_end().ends_with("Ok(("))
 }
 
 /// The lane a statement starting at `pos` defaults to, read with the
@@ -111,8 +188,9 @@ fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-/// Calls that hand a request a model session. In an opt-in handler each one
-/// must be `take_or_acquire_async(v, ..)` with the plain read `v`.
+/// Calls that hand a request a model session (and `.take()`, below). In an
+/// opt-in handler each one must be `take_or_acquire_async(v, ..)` with the
+/// plain read `v`.
 const ACQUIRE: [&str; 4] = ["take_or_acquire_async", "acquire_async", "acquire_blocking", "try_take_bulk"];
 
 /// Where `word` stands alone in `text`, not inside a longer name.
@@ -124,33 +202,28 @@ fn standalone<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> +
 }
 
 /// The one shape a no-default read may take: `let v = Priority::from_metadata(req.metadata())?;`,
-/// then every session acquisition in the rest of the handler is
-/// `take_or_acquire_async(v, ..)`, and `v` is used nowhere else. Anything that
-/// could give a headerless call a lane on some path (`.or(..)`, a rebinding,
-/// an assignment, a method call on `v`, a second acquisition with a fixed
-/// lane) is not this shape.
+/// then every session acquisition anywhere in the handler's body (brace
+/// matched) is `take_or_acquire_async(v, ..)`, there is no bare `.take()`,
+/// and `v` is used nowhere else. Anything that could give a call a lane, or
+/// skip the queue it asked for, on some path (`.or(..)`, a rebinding, an
+/// assignment, a method call on `v`, a second acquisition with a fixed lane)
+/// is not this shape.
 fn plain_opt_in_read(text: &str, pos: usize) -> bool {
-    let start = text[..pos].rfind([';', '{', '}']).map_or(0, |i| i + 1);
-    let Some(end) = text[pos..].find(';').map(|e| pos + e) else { return false };
-    let compact: String = text[start..end].chars().filter(|c| !c.is_whitespace()).collect();
-    let Some(rest) = compact.strip_prefix("let") else { return false };
-    let var = ident_start(rest);
-    let read = rest[var.len()..].strip_prefix('=').unwrap_or("");
-    let read = read.strip_prefix("crate::priority::").unwrap_or(read);
-    if var.is_empty() || read != "Priority::from_metadata(req.metadata())?" {
+    let (Some((var, value, end)), Some((_, at, body))) = (let_statement(text, pos), fn_parts(text, pos)) else {
+        return false;
+    };
+    if value != "Priority::from_metadata(req.metadata())?" {
         return false;
     }
-    let body = &text[end + 1..];
-    let body = &body[..body.find("fn ").unwrap_or(body.len())];
+    let after = &text[end + 1..at + body.len()];
     let forward = format!("take_or_acquire_async({var},");
-    let forwards = |i: usize| {
-        let next: String = body[i..].chars().filter(|c| !c.is_whitespace()).take(forward.len()).collect();
-        next == forward
-    };
+    let next = |i: usize, n: usize| -> String { body[i..].chars().filter(|c| !c.is_whitespace()).take(n).collect() };
     let calls: Vec<usize> = ACQUIRE.iter().flat_map(|a| standalone(body, a)).collect();
+    let bare_take = standalone(body, "take").any(|i| next(i, 6) == "take()");
     !calls.is_empty()
-        && calls.into_iter().all(forwards)
-        && standalone(body, var).all(|u| body[..u].trim_end().ends_with("take_or_acquire_async("))
+        && !bare_take
+        && calls.into_iter().all(|i| next(i, forward.len()) == forward)
+        && standalone(after, &var).all(|u| after[..u].trim_end().ends_with("take_or_acquire_async("))
 }
 
 /// Reads the handlers out of `files` (path, text). An error for no source,
@@ -175,13 +248,18 @@ pub fn discover(files: &[(String, String)]) -> Result<Handlers, String> {
         for (pos, helper_call) in sites {
             let line = text[..pos].matches('\n').count() + 1;
             let name = enclosing_fn(text, pos).unwrap_or("");
+            if !helper_call && HELPERS.contains(&name) {
+                if !plain_helper_read(text, pos) {
+                    unknown.push(format!("{path}:{line} in fn {name} does not default to its caller's lane"));
+                }
+                continue;
+            }
             match (default_lane(text, pos, helper_call), name) {
                 (Some(lane), "") => unknown.push(format!("{path}:{line} defaults to {lane} outside any fn")),
                 (Some(lane), name) => {
                     let name = if name == "start_progressive" { "analyze_document_progressive" } else { name };
                     found.lanes.insert(camel(name), lane);
                 }
-                (None, name) if !helper_call && HELPERS.contains(&name) => {}
                 (None, name) => match NO_DEFAULT.iter().find(|(f, _)| *f == name) {
                     Some((_, rpc)) if !helper_call && plain_opt_in_read(text, pos) => {
                         found.opt_in.insert((*rpc).to_owned());
@@ -259,6 +337,12 @@ fn require(place: &str, text: &str, phrases: &[&str], problems: &mut Vec<String>
 /// `Ok` list holds every mismatch, empty when the texts match the code.
 pub fn check(files: &[(String, String)], changelog: &str, grpc: Option<&str>) -> Result<Vec<String>, String> {
     let h = discover(files)?;
+    let burst = files
+        .iter()
+        .find(|(p, _)| p.ends_with("/priority.rs"))
+        .and_then(|(_, t)| between(t, "pub const MAX_INTERACTIVE_BURST: u32 = ", ";"))
+        .ok_or("server/src/priority.rs has no MAX_INTERACTIVE_BURST")?;
+    let burst = format!("`MAX_INTERACTIVE_BURST` ({burst})");
     let grpc = grpc.ok_or("docs/grpc.md is missing")?;
     let start = changelog.find("- Per-call `x-turbo-priority`").ok_or("CHANGELOG has no x-turbo-priority paragraph")?;
     let rest = &changelog[start..];
@@ -284,6 +368,7 @@ pub fn check(files: &[(String, String)], changelog: &str, grpc: Option<&str>) ->
         problems.push("CHANGELOG: says \"always queue\"; a call queues only when it needs a model session".into());
     }
     require("CHANGELOG", &para, &CHANGELOG_PHRASES, &mut problems);
+    require("CHANGELOG", &para, &[burst.as_str()], &mut problems);
 
     let doc = flat(grpc);
     match between(&doc, "metadata (`interactive` or `bulk`) routes ", " through a bounded") {
@@ -305,6 +390,7 @@ pub fn check(files: &[(String, String)], changelog: &str, grpc: Option<&str>) ->
     });
     let absent = flat(absent);
     require("docs/grpc.md", &absent, &GRPC_PHRASES, &mut problems);
+    require("docs/grpc.md", &absent, &[burst.as_str()], &mut problems);
     match (
         between(&absent, "When the header is absent, ", " queue as `interactive`"),
         absent
