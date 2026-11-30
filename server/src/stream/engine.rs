@@ -228,7 +228,7 @@ impl Engine {
         }
         self.drop_queued();
         if self.dropped {
-            self.shared.metrics.record_cancelled_before_exec();
+            dead.record_cancelled_before_exec(&self.shared.metrics);
         }
     }
 

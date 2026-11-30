@@ -218,3 +218,54 @@ async fn a_document_handed_over_as_the_stream_ends_counts_the_stream_once() {
     let stats = shared.stats();
     assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
 }
+
+#[tokio::test]
+async fn cancellation_while_waiting_for_admission_counts_valid_work_once() {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    use tokio::sync::Semaphore;
+
+    use crate::state::State;
+    use crate::stream::MAX_QUEUED_BYTES_PER_STREAM;
+    use crate::stream::reader::Reader;
+    use crate::stream::testing::input;
+
+    for (message, queued, count) in [(QUEUED, false, 1), (QUEUED, true, 1), (REFUSED, false, 0)] {
+        let state = Arc::new(State::new(Vec::new(), Vec::new()));
+        let shared = state.stream.clone();
+        let capacity = (shared.queued_items.available_permits(), shared.queued_bytes.available_permits());
+        let stream_items = Arc::new(Semaphore::new(1));
+        let stream_bytes = Arc::new(Semaphore::new(MAX_QUEUED_BYTES_PER_STREAM));
+        let held = (!queued).then(|| stream_items.clone().try_acquire_owned().unwrap());
+        let (sender, work) = mpsc::channel(8);
+        let dead = Dead::new();
+        let reader = Reader {
+            state,
+            shared: shared.clone(),
+            stream_items: stream_items.clone(),
+            stream_bytes: stream_bytes.clone(),
+            work: sender,
+            dead: dead.clone(),
+        };
+        let messages = [QUEUED, message];
+        let (inbound, mark) = input(&messages[usize::from(!queued)..], None);
+        let mut reading = std::pin::pin!(reader.run(inbound, mark));
+        poll_fn(|cx| {
+            assert!(reading.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(work.len(), usize::from(queued));
+        assert_eq!(shared.queued_items.available_permits(), capacity.0 - work.len() - 1);
+        let (answers, answered) = mpsc::channel(8);
+        drop(answered);
+        tokio::join!(Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, dead), reading);
+        assert_eq!(shared.metrics.cancelled_before_exec(), count, "{message:?}, queued={queued}");
+        let stats = shared.stats();
+        assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
+        assert_eq!((shared.queued_items.available_permits(), shared.queued_bytes.available_permits()), capacity);
+        assert_eq!(stream_bytes.available_permits(), MAX_QUEUED_BYTES_PER_STREAM);
+        drop(held);
+        assert_eq!(stream_items.available_permits(), 1);
+    }
+}
