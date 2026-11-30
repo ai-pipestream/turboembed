@@ -308,6 +308,7 @@ counter above the largest `int64_t` is clamped to it.
 
 | `stage_count` | the same |
 | `truncated_rows` | `TASK_EMBED` text requests only: how many rows were cut at the session's token limit (`turbo_session_row_tokens`, issue #2511); absent for token requests, whose rows are the caller's own |
+| `empty_rows` | `TASK_EMBED` text requests only: how many rows kept no token (`kept` of 0 in `turbo_session_row_tokens`): the empty text, whitespace, or only characters outside the vocabulary. A static model answers such a row with the zero vector, which stays zero under `NORMALIZE_L2` (docs/static.md); an encoder refuses it, so its answers carry 0. Absent for token requests |
 | `query_tokens` | `TASK_RERANK` only: query tokens kept, counted without special tokens (`turbo_session_row_tokens`); sent only when every pair's query kept the same count and the same `query_tokens_seen`, so a request whose pairs carry different queries may leave it out |
 | `query_tokens_seen` | `TASK_RERANK` only: query tokens in the whole query, without special tokens; sent with `query_tokens` and only when known |
 | `truncated_query` | `TASK_RERANK` only: `bool_param`, true when any pair's query was cut at its token budget |
