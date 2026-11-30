@@ -17,7 +17,7 @@ impl Snapshot {
         // The configured root must already exist, avoiding implicit permission changes.
         let mut random = [0; 16];
         SystemRandom::new().fill(&mut random).map_err(|_| Error::Entropy)?;
-        let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let name = turbo_sha256::to_hex(random);
         let directory = root.join(format!(".artifact-{name}"));
         // Only the Unix mode call below changes the builder.
         #[cfg_attr(not(unix), allow(unused_mut))]

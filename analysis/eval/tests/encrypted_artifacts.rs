@@ -208,6 +208,35 @@ fn minimum_budget_and_opaque_identifiers_are_enforced() {
     assert!(store.delete(&sensitive).is_err());
 }
 
+/// An artifact key is 32 lowercase hex digits and nothing else. A key
+/// of another length or spelling is refused before the provider is
+/// asked, and a provider file under such a name is not listed. A
+/// generated key is one, and the provider's name for an artifact is the
+/// principal's hex, a dot, and the key.
+#[test]
+fn an_artifact_key_is_thirty_two_lowercase_hex_digits() {
+    use turbo_eval::artifact::ArtifactKey;
+    let fixture = Fixture::new();
+    let store = fixture.store(1);
+    let made = new_artifact_key().unwrap();
+    assert_eq!(made.as_str().len(), 32);
+    assert!(made.as_str().bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "{}", made.as_str());
+    let good = "00112233445566778899aabbccddeeff";
+    let kept = ArtifactKey::new(good).unwrap();
+    store.begin(&kept).unwrap().finalize().unwrap();
+    assert!(fixture.root.join("objects").join(format!("{}.{good}", "01".repeat(16))).exists());
+    let upper = good.to_ascii_uppercase();
+    let (short, long, other) = (&good[1..], format!("{good}0"), good.replace('f', "g"));
+    for bad in [upper.as_str(), short, long.as_str(), other.as_str()] {
+        let key = ArtifactKey::new(bad).unwrap();
+        assert!(matches!(store.begin(&key), Err(StorageError::InvalidKey)), "{bad}");
+        assert!(matches!(store.open(&key), Err(StorageError::InvalidKey)), "{bad}");
+        assert!(matches!(store.delete(&key), Err(StorageError::InvalidKey)), "{bad}");
+        fs::write(fixture.physical(1, &key), b"left by another writer").unwrap();
+    }
+    assert_eq!(store.list().unwrap(), [kept]);
+}
+
 #[test]
 #[ignore = "explicit bounded-memory adapter measurement"]
 fn bounded_adapter_measurement() {
