@@ -3,8 +3,9 @@
 //! parity with the single-document call in both ordering modes,
 //! micro-batching that leaves every result unchanged, backpressure that
 //! holds a non-reading client to the advertised caps, cancellation that
-//! drops queued work counted in model executions, and per-document
-//! failures the stream continues past. Nothing is mocked.
+//! drops queued work counted in dispatched batches and model executions,
+//! and per-document failures the stream continues past. Nothing is
+//! mocked.
 
 mod common;
 
@@ -81,6 +82,7 @@ async fn documents_waiting_on_one_model_run_as_one_batch_with_the_same_results()
     let texts: Vec<String> = harness_texts().iter().take(8).cloned().collect();
     let want = unary_each(&mut k, &texts).await;
     let before = s.stream_stats().runs;
+    let dispatched = s.stream_stats().dispatched;
 
     let mut stream = open_stream(&mut c, 1, 0, 1000).await;
     for (i, text) in texts.iter().enumerate() {
@@ -97,6 +99,10 @@ async fn documents_waiting_on_one_model_run_as_one_batch_with_the_same_results()
     // Eight documents of one model and one options ran as one model
     // execution, not eight: the batch gathered them.
     assert_eq!(s.stream_stats().runs - before, 1, "8 same-key documents, 1 model execution");
+    assert_eq!(s.stream_stats().dispatched - dispatched, 1, "8 same-key documents, 1 batch dispatched");
+    // The end of this input was the client's half-close, and was read
+    // as one: every document answered, and no cancel is counted.
+    assert_eq!(s.stream_stats().cancelled, 0, "a half-close read as a cancel");
 }
 
 #[tokio::test]
@@ -176,12 +182,17 @@ async fn cancelling_a_stream_drops_its_queued_work_across_clock_jumps() {
 /// waits on what the server reports, never on elapsed time, and the
 /// clock is stopped while the seven wait: only the cancel can end their
 /// linger. The thread then stalls for longer than the linger before it
-/// cancels, as a loaded machine stalls it. `jump` advances the paused
-/// clock while the first document lingers and once the stream is torn
-/// down.
+/// cancels, as a loaded machine stalls it. The server must read the
+/// reset as a cancel, never as the end of the input, which would
+/// dispatch the seven past their linger (#2711): the count of cancelled
+/// streams says how it was read, and the count of dispatched batches,
+/// which includes a batch stopped before its session ran, says nothing
+/// was dispatched after it. `jump` advances the paused clock while the
+/// first document lingers and once the stream is torn down.
 async fn cancel_with_work_queued(jump: Option<Duration>) {
     let (s, mut c) = serve().await;
     let before = s.stream_stats().runs;
+    assert_eq!(s.stream_stats().dispatched, 0);
     let common::Stream { tx, mut responses, .. } = open_stream(&mut c, 1, 1, CANCEL_LINGER.as_millis() as u32).await;
     tx.send(stream_doc("a", NAME, "first", None)).await.unwrap();
     if let Some(d) = jump {
@@ -209,12 +220,16 @@ async fn cancel_with_work_queued(jump: Option<Duration>) {
     // The whole thread stands still past the linger: on a running clock
     // the queue would dispatch before the cancel below is read.
     std::thread::sleep(CANCEL_STALL);
+    let queued = s.stream_stats();
+    assert_eq!((queued.dispatched, queued.cancelled), (1, 0), "{queued:?}");
     // Cancel: both halves go. Dropping the response half alone is no
     // cancellation on the wire: the call stays open, and the server runs
     // and answers every queued document. The response half goes first so
     // the call is already abandoned when the sender's end arrives.
     drop(responses);
     drop(tx);
+    // The reset is read as the client's cancel.
+    wait_for("the cancel counted", Duration::from_secs(5), || s.stream_stats().cancelled == 1).await;
     // The server drops the stream's work: every room it held is released.
     wait_for("the stream's queue dropped", Duration::from_secs(5), || s.stream_stats().queued_items == 0).await;
     if let Some(d) = jump {
@@ -222,6 +237,7 @@ async fn cancel_with_work_queued(jump: Option<Duration>) {
         tokio::task::yield_now().await;
     }
     let stats = s.stream_stats();
+    assert_eq!(stats.dispatched, queued.dispatched, "queued work was dispatched after the cancellation");
     assert_eq!(stats.runs, before + 1, "queued work ran after the cancellation");
     assert_eq!((stats.queued_items, stats.queued_bytes), (0, 0), "{stats:?}");
 }

@@ -8,14 +8,21 @@
 //! moment the stream dies, so a fast client is held by backpressure
 //! alone and a cancelled stream leaks nothing it had not yet handed
 //! over.
+//!
+//! tonic gives the reader a client's cancel as the end of the input,
+//! the same `Ok(None)` as a half-close, so the reader asks the body's
+//! [`InputFailed`] which one it was given: a half-close drains what is
+//! queued, a cancel drops it (#2711).
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use tokio::sync::{Semaphore, mpsc};
 use tonic::{Status, Streaming};
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_UTF8};
+use crate::ceiling::InputFailed;
 use crate::proto::result::analyze_stream_request::Kind;
 use crate::proto::result::{AnalyzeDocument, AnalyzeOutput, AnalyzeStreamRequest, InputBinding};
 use crate::results::typed::identity::check_binding;
@@ -152,13 +159,16 @@ fn check(state: &State, d: AnalyzeDocument, mut room: Room) -> Result<Doc, Box<R
 /// Reads and admits until the input closes, the client cancels, or the
 /// engine dies. The input's half-close is handed over as
 /// [`Envelope::End`] once the backlog is admitted; dropping the sender
-/// without it tells the engine the reader was lost.
+/// without it tells the engine the reader was lost. `input` is the mark
+/// of `inbound`'s body.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn run(
     state: Arc<State>,
     shared: Arc<Shared>,
     stream_items: Arc<Semaphore>,
     stream_bytes: Arc<Semaphore>,
     mut inbound: Streaming<AnalyzeStreamRequest>,
+    input: InputFailed,
     work: mpsc::Sender<Envelope>,
     dead: Arc<Dead>,
 ) {
@@ -193,19 +203,29 @@ pub(crate) async fn run(
                         return;
                     }
                 },
+                // The client cancelled: its reset ends the body in an
+                // error that tonic hands over as the end of the input.
+                // What is queued for this stream is dropped like any
+                // other failed input's, where an end taken for a
+                // half-close would dispatch it past the linger (#2711).
+                Ok(None) if input.is_set() => {
+                    shared.cancelled.fetch_add(1, Ordering::Relaxed);
+                    let _ = work.send(Envelope::Abort(Status::cancelled("the client cancelled the call"))).await;
+                    return;
+                }
                 // The client half-closed: the documents in flight and
                 // queued still answer.
                 Ok(None) => {
                     input_closed = true;
                     continue;
                 }
-                // The input failed: the client cancelled or went away, or
-                // a message broke a limit or did not decode. What is queued
-                // for this stream is dropped, not drained, and the stream
-                // ends with the input's own status, so a message over the
-                // limit names the limit instead of passing for a cancel
-                // (#2517). The abort waits for room: dropped, the engine
-                // would see a reader that ended without a word.
+                // The input failed some other way: the client went away,
+                // or a message broke a limit or did not decode. What is
+                // queued for this stream is dropped, not drained, and the
+                // stream ends with the input's own status, so a message
+                // over the limit names the limit instead of passing for a
+                // cancel (#2517). The abort waits for room: dropped, the
+                // engine would see a reader that ended without a word.
                 Err(status) => {
                     let _ = work.send(Envelope::Abort(status)).await;
                     return;

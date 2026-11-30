@@ -156,6 +156,15 @@ pub(crate) struct Shared {
     /// cancellation and batching proofs read.
     pub(crate) runs: AtomicU64,
 
+    /// Batches handed to a session since the server started. A batch
+    /// counts here before it counts in `runs`, and counts even when its
+    /// stream dies before the session runs it.
+    pub(crate) dispatched: AtomicU64,
+
+    /// Streams whose input the client cancelled, since the server
+    /// started.
+    pub(crate) cancelled: AtomicU64,
+
     /// Documents admitted and not yet answered across every stream,
     /// right now: queued, executing and buffered for ordering.
     pub(crate) queued_item_count: AtomicUsize,
@@ -173,6 +182,8 @@ impl Shared {
             queued_items: Arc::new(Semaphore::new(MAX_QUEUED_ITEMS_SERVER)),
             queued_bytes: Arc::new(Semaphore::new(MAX_QUEUED_BYTES_SERVER)),
             runs: AtomicU64::new(0),
+            dispatched: AtomicU64::new(0),
+            cancelled: AtomicU64::new(0),
             queued_item_count: AtomicUsize::new(0),
             queued_byte_count: AtomicUsize::new(0),
             metrics,
@@ -181,12 +192,22 @@ impl Shared {
 }
 
 /// The gauges `Server::stream_stats` answers: what is admitted and not
-/// yet answered, and how many model executions have run, at the moment
-/// of the read.
+/// yet answered, and how many batches were dispatched, how many model
+/// executions have run and how many streams were cancelled, at the
+/// moment of the read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stats {
     /// Model executions since the server started.
     pub runs: u64,
+
+    /// Batches handed to a session since the server started: every one
+    /// `runs` counts, and those whose stream died before the session
+    /// ran them.
+    pub dispatched: u64,
+
+    /// Streams whose input the client cancelled, since the server
+    /// started.
+    pub cancelled: u64,
 
     /// Documents admitted and not yet answered across every stream:
     /// queued, executing, and buffered for ordering.
@@ -200,6 +221,8 @@ impl Shared {
     pub(crate) fn stats(&self) -> Stats {
         Stats {
             runs: self.runs.load(Ordering::Relaxed),
+            dispatched: self.dispatched.load(Ordering::Relaxed),
+            cancelled: self.cancelled.load(Ordering::Relaxed),
             queued_items: self.queued_item_count.load(Ordering::Relaxed),
             queued_bytes: self.queued_byte_count.load(Ordering::Relaxed),
         }

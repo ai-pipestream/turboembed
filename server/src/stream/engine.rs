@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
@@ -318,7 +319,7 @@ impl Engine {
         if docs.first().is_some_and(|d| d.output == crate::proto::result::AnalyzeOutput::DocumentGraph) {
             let shared = self.shared.clone();
             let dead = dead.clone();
-            self.inflight.spawn_blocking(move || run::run_document_graph(&shared, dead.flag(), docs, permits));
+            self.start(move || run::run_document_graph(&shared, dead.flag(), docs, permits));
             return;
         }
         let Some(loaded) = docs.first().and_then(|d| d.loaded.clone()) else { return };
@@ -327,10 +328,17 @@ impl Engine {
                 let opts = docs[0].opts;
                 let shared = self.shared.clone();
                 let dead = dead.clone();
-                self.inflight.spawn_blocking(move || run::run(&shared, dead.flag(), held, docs, &opts, permits));
+                self.start(move || run::run(&shared, dead.flag(), held, docs, &opts, permits));
             }
             Err(_) => self.stash(docs, permits),
         }
+    }
+
+    /// Hands one batch to its session on a blocking thread, counted as
+    /// dispatched from here, whether or not the session then runs it.
+    fn start(&mut self, batch: impl FnOnce() -> Outcome + Send + 'static) {
+        self.shared.dispatched.fetch_add(1, Ordering::Relaxed);
+        self.inflight.spawn_blocking(batch);
     }
 
     /// A batch waits for a session, retried from the timer.
@@ -380,9 +388,7 @@ impl Engine {
                     if doc.output == crate::proto::result::AnalyzeOutput::DocumentGraph {
                         let shared = self.shared.clone();
                         let dead = dead.clone();
-                        self.inflight.spawn_blocking(move || {
-                            run::run_document_graph(&shared, dead.flag(), vec![doc], vec![permit])
-                        });
+                        self.start(move || run::run_document_graph(&shared, dead.flag(), vec![doc], vec![permit]));
                         continue;
                     }
                     let Some(loaded) = doc.loaded.clone() else { continue };
@@ -391,9 +397,7 @@ impl Engine {
                             let opts = doc.opts;
                             let shared = self.shared.clone();
                             let dead = dead.clone();
-                            self.inflight.spawn_blocking(move || {
-                                run::run(&shared, dead.flag(), held, vec![doc], &opts, vec![permit])
-                            });
+                            self.start(move || run::run(&shared, dead.flag(), held, vec![doc], &opts, vec![permit]));
                         }
                         Err(_) => self.stash(vec![doc], vec![permit]),
                     }

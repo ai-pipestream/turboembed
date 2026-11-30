@@ -479,6 +479,10 @@ stubs must be regenerated.
 
 ### Fixed
 
+- `AnalyzeStream`: a client's cancel drops the documents queued for
+  the stream. The server took the cancel for the end of the input, so
+  it could dispatch what was queued past the linger and, now and then,
+  run it for a client that was gone (#2711).
 - `InspectDocumentGraph` with `pii_output.values`: a release build
   validates the projection before it plans a release, as a debug build
   does, so a graph whose `turbo:pii-edits` name a rule with no policy

@@ -15,6 +15,7 @@ use tokio_stream::{Stream, StreamExt};
 use tonic::{Response, Status, Streaming};
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM, TURBO_E_UNSUPPORTED_OPTION, names};
+use crate::ceiling::InputFailed;
 use crate::deadline::{Deadline, deadline_status};
 use crate::kserve::Reply;
 use crate::metrics::TrackedStream;
@@ -162,12 +163,14 @@ fn config(header: crate::proto::result::AnalyzeStreamHeader, deadline: Deadline)
 
 /// Serves one AnalyzeStream call: reads the header, then hands the
 /// rest to the reader and the engine, whose answers fill the bounded
-/// response channel the client reads.
+/// response channel the client reads. `input` is the mark of
+/// `inbound`'s body.
 pub(crate) async fn start(
     state: Arc<State>,
     mut inbound: Streaming<AnalyzeStreamRequest>,
     sink: Option<Arc<SinkForwarder>>,
     deadline: Deadline,
+    input: InputFailed,
 ) -> Reply<AnswerStream> {
     deadline.check()?;
     let first = match deadline.stop_at() {
@@ -199,6 +202,7 @@ pub(crate) async fn start(
         stream_items,
         stream_bytes,
         inbound,
+        input,
         work_tx,
         dead.clone(),
     ));
