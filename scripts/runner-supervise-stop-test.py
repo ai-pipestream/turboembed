@@ -13,10 +13,10 @@ set -eu
 [ -d "/proc/$$/fd" ] || { echo "cannot inspect helper descriptors" >&2; exit 9; }
 for fd in /proc/$$/fd/*; do
   if [ "$fd" -ef "$STATE_DIRECTORY/test-runner.lock" ]; then
-    echo "lock inherited by ${0##*/} $1 on ${fd##*/}" >> "$trace"
+    echo "lock inherited by ${0##*/} ${1-} on ${fd##*/}" >> "$trace"
   fi
 done
-case "${0##*/}:$1" in
+case "${0##*/}:${1-}" in
   gh:api)
     case "$3" in
       POST)
@@ -62,7 +62,17 @@ case "${0##*/}:$1" in
       hung) exec /bin/sleep 90 ;;
     esac ;;
   docker:run)
-    case " $* " in *' -i '*) cat >/dev/null; echo wipe >> "$trace"; exit 0 ;; esac
+    case " $* " in *' -i '*)
+      cat >/dev/null
+      echo wipe >> "$trace"
+      if [ "$mode" = volume-stop ]; then
+        /bin/sleep 90 </dev/null >/dev/null 2>&1 &
+        echo "$!" >&2
+        kill -TERM "$owner"
+      fi
+      exit 0
+      ;;
+    esac
     case " $* " in *' --sig-proxy=false '*) :;; *) echo signal-proxy >> "$trace";; esac
     cat >/dev/null
     echo run >> "$trace"
@@ -80,7 +90,7 @@ case "${0##*/}:$1" in
   sleep:*)
     case "$mode" in *-jit) echo "sleep $1" >> "$trace" ;; esac
     kill -TERM "$owner" ;;
-  date:*|mv:*|rm:*|grep:*|timeout:*)
+  cat:*|date:*|mv:*|rm:*|grep:*|timeout:*)
     utility=$(PATH=/usr/bin:/bin command -v "${0##*/}")
     exec "$utility" "$@" ;;
   *) exit 9 ;;
@@ -94,7 +104,7 @@ def start(directory, mode, remote="absent", api="ok", engine="engine-one", name=
     env = dict(PATH=f"{directory}/bin:/usr/bin:/bin", HOME=str(directory),
                STATE_DIRECTORY=str(directory / "journal"), RUNNER_REPO="test/project",
                mode=mode, remote=remote, api=api, fixture_engine=engine, trace=str(trace))
-    if mode == "volume":
+    if mode in ("volume", "volume-stop"):
         env.update(WORK_DIR="/volumes/test-runner", WORK_IMAGE="/images/test-runner.img")
     shell = os.environ.get("SUPERVISOR_SHELL", "/bin/sh")
     command = [shell, "-c", 'export owner=$$; exec "$@"', "_", shell, str(SCRIPT), name, "test"]
@@ -156,7 +166,7 @@ def check(case):
         stub = bin_dir / "stub"
         stub.write_text(STUB)
         stub.chmod(0o755)
-        for command in ("docker", "gh", "sleep", "date", "mv", "rm", "grep", "timeout"):
+        for command in ("docker", "gh", "sleep", "date", "mv", "rm", "grep", "timeout", "cat"):
             (bin_dir / command).symlink_to(stub)
         case(directory)
 
@@ -216,9 +226,16 @@ def surviving_helper(directory, mode):
             assert process.wait(timeout=5) == -signal.SIGKILL
         else:
             assert process.wait(timeout=5) == 0
-        os.kill(helper, 0)  # Still alive while the replacement takes the lock.
-        assert run(directory, "restart") == ["post"]
-        assert trace.read_text() == ""
+        proc_fd = os.open(f"/proc/{helper}", os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            assert run(directory, "restart") == ["post"]
+            with open(os.open("stat", os.O_RDONLY, dir_fd=proc_fd)) as stat:
+                state = stat.read().rpartition(") ")[2].split()[0]
+            assert state not in ("Z", "X", "x"), f"{mode} helper exited ({state}) before the replacement registered"
+        finally:
+            os.close(proc_fd)
+        expected = ["wipe"] if mode == "volume-stop" else []
+        assert trace.read_text().splitlines() == expected
     finally:
         end_session(process)
 
@@ -303,7 +320,7 @@ if __name__ == "__main__":
         check(lambda d: bad_pending(d, record))
     check(volume)
     check(unusable)
-    for mode in ("info-crash", "info-stop"):
+    for mode in ("info-crash", "info-stop", "volume-stop"):
         check(lambda d: surviving_helper(d, mode))
     for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
                               ("at-post", "absent", "down"), ("crash", "active", "ok"),
