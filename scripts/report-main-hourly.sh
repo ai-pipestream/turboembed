@@ -18,8 +18,9 @@ jobs_api="repos/${repo}/actions/runs/${run_id}/jobs?per_page=100"
 # cancellation, so a cancelled lane is named only when an annotation says
 # the maximum execution time was exceeded. The "check" aggregator and this
 # reporter are never named.
-failed_names="$(gh api "$jobs_api" --jq '[.jobs[] | select((.conclusion=="failure" or .conclusion=="timed_out") and .name != "check" and .name != "report-main-hourly") | .name] | .[]')"
-cancelled="$(gh api "$jobs_api" --jq '.jobs[] | select(.conclusion=="cancelled" and .name != "check" and .name != "report-main-hourly") | "\(.id) \(.name)"')"
+jobs="$(gh api --paginate "$jobs_api")"
+failed_names="$(jq -r '.jobs[] | select((.conclusion=="failure" or .conclusion=="timed_out") and .name != "check" and .name != "report-main-hourly") | .name' <<<"$jobs")"
+cancelled="$(jq -r '.jobs[] | select(.conclusion=="cancelled" and .name != "check" and .name != "report-main-hourly") | "\(.id) \(.name)"' <<<"$jobs")"
 timeout_names="$(
   printf '%s\n' "$cancelled" | while IFS=' ' read -r job_id job_name; do
     [ -n "$job_id" ] || continue

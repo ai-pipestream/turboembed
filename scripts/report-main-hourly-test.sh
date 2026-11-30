@@ -6,12 +6,10 @@ set -euo pipefail
 # stubbed gh serves.
 here="$(cd "$(dirname "$0")" && pwd)"
 
-gh() {
-  case "$1 $2" in
-    'api repos/ai-pipestream/turboembed/actions/runs/1/jobs?per_page=100')
-      case "${FIXTURE:-}" in
-        mixed)
-          jq -r "$4" <<'JSON'
+jobs_response() {
+  case "${FIXTURE:-}" in
+    mixed)
+      cat <<'JSON'
 {"jobs":[
   {"id":1101,"name":"test (shard 1/4)","conclusion":"timed_out"},
   {"id":1102,"name":"fuzz","conclusion":"failure"},
@@ -24,18 +22,18 @@ gh() {
   {"id":1109,"name":"report-main-hourly","conclusion":"failure"}
 ]}
 JSON
-          ;;
-        cancelled-timeout | large-annotations)
-          jq -r "$4" <<'JSON'
+      ;;
+    cancelled-timeout | large-annotations)
+      cat <<'JSON'
 {"jobs":[
   {"id":1101,"name":"test (shard 1/4)","conclusion":"cancelled"},
   {"id":1108,"name":"check","conclusion":"cancelled"},
   {"id":1109,"name":"report-main-hourly","conclusion":"cancelled"}
 ]}
 JSON
-          ;;
-        fallback)
-          jq -r "$4" <<'JSON'
+      ;;
+    fallback)
+      cat <<'JSON'
 {"jobs":[
   {"id":1106,"name":"proto","conclusion":"success"},
   {"id":1107,"name":"docs","conclusion":"skipped"},
@@ -43,31 +41,51 @@ JSON
   {"id":1109,"name":"report-main-hourly","conclusion":"failure"}
 ]}
 JSON
-          ;;
-        empty)
-          jq -r "$4" <<'JSON'
+      ;;
+    empty)
+      cat <<'JSON'
 {"jobs":[]}
 JSON
-          ;;
-        annotations-fail)
-          jq -r "$4" <<'JSON'
+      ;;
+    annotations-fail)
+      cat <<'JSON'
 {"jobs":[
   {"id":1101,"name":"test (shard 1/4)","conclusion":"cancelled"},
   {"id":1108,"name":"check","conclusion":"failure"}
 ]}
 JSON
-          ;;
-        api-fail)
-          echo "gh: HTTP 500" >&2
+      ;;
+    paginated | second-page-fail)
+      jq -n '{total_count: 101, jobs: [range(100) | {id: ., name: "passing lane", conclusion: "success"}]}'
+      if [ "$1" = paginated ]; then
+        if [ "$FIXTURE" = second-page-fail ]; then
+          echo "gh: HTTP 500 on page two" >&2
           return 1
-          ;;
-        *)
-          echo "gh: no jobs fixture for ${FIXTURE:-unset}" >&2
-          return 1
-          ;;
-      esac
+        fi
+        printf '%s\n' '{"total_count":101,"jobs":[{"id":101,"name":"page two failure","conclusion":"failure"}]}'
+      fi
+      ;;
+    api-fail)
+      echo "gh: HTTP 500" >&2
+      return 1
+      ;;
+    *)
+      echo "gh: no jobs fixture for ${FIXTURE:-unset}" >&2
+      return 1
+      ;;
+  esac
+}
+
+gh() {
+  case "$1 $2" in
+    'api repos/ai-pipestream/turboembed/actions/runs/1/jobs?per_page=100')
+      jobs_response first-page | jq -r "$4"
       ;;
     'api --paginate')
+      if [ "$3" = 'repos/ai-pipestream/turboembed/actions/runs/1/jobs?per_page=100' ]; then
+        jobs_response paginated
+        return
+      fi
       if [ "${FIXTURE:-}" = annotations-fail ]; then
         echo "gh: HTTP 500" >&2
         return 1
@@ -115,7 +133,7 @@ JSON
     *) return 1 ;;
   esac
 }
-export -f gh
+export -f gh jobs_response
 export GITHUB_REPOSITORY=ai-pipestream/turboembed GITHUB_RUN_ID=1
 export GITHUB_SHA=0000000000000000000000000000000000000000
 
@@ -148,9 +166,11 @@ expect_lanes cancelled-timeout '- Failed lanes: test (shard 1/4)'
 expect_lanes large-annotations '- Failed lanes: test (shard 1/4)'
 # No nameable lane: only the aggregators failed, or nothing ran at all.
 expect_lanes fallback '- Failed lanes: (see the run; the check aggregator failed)'
+expect_lanes paginated '- Failed lanes: page two failure'
 expect_lanes empty '- Failed lanes: (see the run; the check aggregator failed)'
 # A gh failure must abort the report, never fall back to a masked message.
 expect_fail api-fail 'the jobs API fails'
+expect_fail second-page-fail 'the jobs API fails on page two'
 expect_fail annotations-fail 'the annotations API fails'
 
 # The GITHUB_TOKEN needs this scope to read check-run annotations.
