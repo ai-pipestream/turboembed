@@ -162,10 +162,6 @@ run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|s
 run_case persistent 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|inspect|delete 4242|lookup' ''
 run_case disconnect-stop 255 'inspect|sleep 60|inspect' ''
 
-# A stop during the attached run is handled once the client returns: the
-# supervisor never force-removes the container, it reconciles the pending
-# registration against the original daemon and removes it when gone.
-run_case stop-during-run 0 'inspect|delete 4242' ''
 
 run_trace_case() {
   local scenario=$1 status=$2 docker=$3 want=$4 work_dir=${5-} work_image=${6-}
@@ -182,9 +178,18 @@ run_trace_case() {
   fi
 }
 
-# Over ssh the container may outlive the client: the stop keeps the
-# pending registration until the original daemon confirms absence.
-run_trace_case disconnect-during-run 255 'ssh -T example.invalid docker' 'post|run 255|inspect'
+# A stop during the attached run ends the client only. The container is
+# never force-removed, locally or over ssh: the pending record keeps the
+# runner ID for the next start to reconcile.
+run_trace_case stop-during-run 0 docker 'post|run 0'
+run_trace_case disconnect-during-run 255 'ssh -T example.invalid docker' 'post|run 255'
+for scenario in stop-during-run disconnect-during-run; do
+  read -r -a record < "$work/$scenario/journal/runner-1.pending" || record=()
+  if [[ ${record[3]-} != 4242 ]]; then
+    echo "FAIL $scenario: runner ID not kept: ${record[*]-}" >&2
+    failures=$((failures + 1))
+  fi
+done
 
 # An unusable successful reply launches nothing. Reconcile the registration
 # before retrying; an inconclusive unknown-ID lookup parks without another POST.
