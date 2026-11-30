@@ -6,7 +6,7 @@ use tonic::Code;
 use super::*;
 use crate::proto::result::analyze_stream_response::Outcome as Answer;
 use crate::stream::testing::read;
-use crate::stream::{DEFAULT_BATCH_LINGER, MAX_INFLIGHT_ITEMS_PER_STREAM};
+use crate::stream::{MAX_BATCH_LINGER, MAX_INFLIGHT_ITEMS_PER_STREAM};
 
 type Answers = mpsc::Receiver<std::result::Result<AnalyzeStreamResponse, Status>>;
 
@@ -18,10 +18,13 @@ async fn run(end: Option<Status>, client: impl FnOnce(Answers) -> Option<Answers
     let (shared, work) = read(end).await;
     let (answers, answered) = mpsc::channel(8);
     let answered = client(answered);
+    // The linger is one no test outlasts: what the engine dispatches
+    // here it dispatches for the end of the input, never for a linger
+    // that ran out on a slow machine.
     let config = Config {
         order: AnalyzeOrder::Input,
         window: MAX_INFLIGHT_ITEMS_PER_STREAM,
-        linger: DEFAULT_BATCH_LINGER,
+        linger: MAX_BATCH_LINGER,
         deadline: Deadline::none(),
     };
     let dead = Dead::new();
