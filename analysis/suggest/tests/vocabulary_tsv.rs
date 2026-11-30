@@ -75,6 +75,12 @@ fn seeds_the_corpus_never_has_change_nothing() {
     let seeded = load(&court_or_cart("supreme court", &seeds)).unwrap().check_query("supreme cort", &[]);
     assert_eq!(plain.corrected_query, "supreme court");
     assert_eq!((seeded.corrected_query, seeded.confidence), (plain.corrected_query, plain.confidence));
+    // One word leans on the unigram counts alone, where a counted seed
+    // would shift the answer's confidence.
+    let plain = load(&court_or_cart("supreme court", "")).unwrap().check_query("supreem", &[]);
+    let seeded = load(&court_or_cart("supreme court", &seeds)).unwrap().check_query("supreem", &[]);
+    assert_eq!(plain.corrected_query, "supreme");
+    assert_eq!((seeded.corrected_query, seeded.confidence), (plain.corrected_query, plain.confidence));
 }
 
 #[test]
