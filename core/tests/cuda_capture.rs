@@ -13,38 +13,212 @@ mod common;
 #[path = "cuda_support/mod.rs"]
 mod cuda_support;
 
+use std::ffi::{c_char, c_int, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use common::*;
 use cuda_support::*;
+use turbo::device::Device;
+use turbo::device::lstm::{Lstm, Table, Weights, Work};
 use turbo::*;
 
-/// Sessions opened (each capturing its graphs) while another thread's
-/// LSTM runs grow their work buffers and drop them: growing a buffer
-/// frees the old one, and dropping a workspace frees them all, and a
-/// free synchronizes the device, which must not land inside another
-/// thread's capture.
-#[test]
-fn sessions_open_while_an_lstm_grows_its_buffers() {
-    let _t = turn();
-    let test = "sessions_open_while_an_lstm_grows_its_buffers";
-    let Some(_) = cuda_device(test) else { return };
-    let l = on_cuda(&tiny_bundle());
-    let ordinal = rt_ordinal(&l) as u32;
-    // The LSTM is made before any capture can start, so only its runs'
-    // buffer growth and its workspaces' frees are beside the captures.
+unsafe extern "C" {
+    fn turbo_cuda_during_capture(
+        ordinal: c_int,
+        during: extern "C" fn(*mut c_void),
+        arg: *mut c_void,
+        msg: *mut c_char,
+        len: usize,
+    ) -> c_int;
+}
+
+/// Pins sessions made during its lifetime to CUDA graph mode (`cublas = 0`),
+/// restoring the ambient `TURBO_CUDA_CUBLAS` behavior on drop.
+struct GraphCaptureMode;
+
+impl GraphCaptureMode {
+    fn pin() -> Self {
+        turbo::cuda::use_cublas(Some(0));
+        Self
+    }
+}
+
+impl Drop for GraphCaptureMode {
+    fn drop(&mut self) {
+        turbo::cuda::use_cublas(None);
+    }
+}
+
+/// Runs `f` on the current thread while `turbo_cuda::capture_lock()` is held
+/// across a live thread-local stream capture on `ordinal`.
+fn during_capture<F: FnOnce()>(ordinal: u32, f: F) {
+    struct Call<F> {
+        f: Option<F>,
+        panic: Option<Box<dyn std::any::Any + Send + 'static>>,
+    }
+    extern "C" fn trampoline<F: FnOnce()>(raw: *mut c_void) {
+        let call = unsafe { &mut *(raw as *mut Call<F>) };
+        if let Some(f) = call.f.take() {
+            call.panic = catch_unwind(AssertUnwindSafe(f)).err();
+        }
+    }
+    let mut call = Call { f: Some(f), panic: None };
+    let mut msg = [0 as c_char; 256];
+    let rc = unsafe {
+        turbo_cuda_during_capture(
+            ordinal as c_int,
+            trampoline::<F>,
+            (&mut call as *mut Call<F>).cast::<c_void>(),
+            msg.as_mut_ptr(),
+            msg.len(),
+        )
+    };
+    if let Some(p) = call.panic {
+        resume_unwind(p);
+    }
+    if rc != 0 {
+        let err = unsafe { std::ffi::CStr::from_ptr(msg.as_ptr()) }.to_string_lossy();
+        panic!("turbo_cuda_during_capture on cuda:{ordinal} failed ({rc}): {err}");
+    }
+}
+
+/// Proves that `op` cannot complete while `capture_lock` is held across an
+/// active stream capture: `capturing` is cleared before `during_capture`
+/// releases the lock, so a guarded `op` never observes `capturing == true`
+/// regardless of scheduler jitter, while an unguarded `op` finishes inside
+/// the hold window and fails.
+fn assert_waits_out_capture(ordinal: u32, label: &str, op: impl FnOnce() + Send) {
+    let capturing = AtomicBool::new(false);
+    let ready = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            ready.wait();
+            op();
+            assert!(!capturing.load(Ordering::Acquire), "{label} finished while a graph capture held capture_lock");
+        });
+        during_capture(ordinal, || {
+            capturing.store(true, Ordering::Release);
+            ready.wait();
+            std::thread::sleep(Duration::from_millis(25));
+            capturing.store(false, Ordering::Release);
+        });
+        worker.join().unwrap();
+    });
+}
+
+fn make_lstm(ordinal: u32) -> (Lstm, Table) {
     let (input, hidden) = (32usize, 32usize);
     let g = 4 * hidden;
     let w = vec![0.01f32; g * input];
     let u = vec![0.01f32; g * hidden];
     let b = vec![0.0f32; g];
-    let dirs = [
-        turbo::device::lstm::Weights { w: &w, u: &u, b: &b, reverse: false },
-        turbo::device::lstm::Weights { w: &w, u: &u, b: &b, reverse: true },
-    ];
-    let lstm = turbo::device::lstm::Lstm::new(turbo::device::Device::Cuda(ordinal), input, hidden, &dirs)
-        .unwrap_or_else(|e| panic!("the LSTM on cuda:{ordinal}: {}", e.message));
+    let dirs = [Weights { w: &w, u: &u, b: &b, reverse: false }, Weights { w: &w, u: &u, b: &b, reverse: true }];
+    let lstm = Lstm::new(Device::Cuda(ordinal), input, hidden, &dirs)
+        .unwrap_or_else(|e| panic!("LSTM on cuda:{ordinal}: {e:?}"));
+    let table_vals = vec![0.02f32; 4 * lstm.projected_width()];
+    let table = lstm.table(&table_vals).unwrap_or_else(|e| panic!("LSTM table on cuda:{ordinal}: {e:?}"));
+    (lstm, table)
+}
+
+/// Warm LSTM runs (dense and gathered) allocate nothing and complete while
+/// another thread holds `capture_lock` mid-capture; first-use stream
+/// creation, dense buffer growth, gathered index buffer growth, and
+/// workspace teardown each block on `capture_lock` until capture ends.
+#[test]
+fn lstm_allocations_and_frees_wait_out_capture_while_warm_runs_do_not() {
+    let _t = turn();
+    let test = "lstm_allocations_and_frees_wait_out_capture_while_warm_runs_do_not";
+    let Some(_) = cuda_device(test) else { return };
+    let l = on_cuda(&tiny_bundle());
+    let ordinal = rt_ordinal(&l) as u32;
+    let (lstm, table) = make_lstm(ordinal);
+    let (input, width) = (lstm.input(), lstm.width());
+
+    let small = vec![0.5f32; input];
+    let mut warm_dense = Work::default();
+    let mut small_out = vec![0.0f32; width];
+    lstm.run(&small, &[1], &mut small_out, &mut warm_dense).unwrap();
+
+    let mut warm_gathered = Work::default();
+    lstm.run_gathered(&table, &[0], &[1], &mut small_out, &mut warm_gathered).unwrap();
+
+    // Joined inside during_capture while the outer thread holds capture_lock:
+    // any lock acquisition on a warm fit would deadlock here.
+    during_capture(ordinal, || {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let mut out = vec![0.0f32; width];
+                    lstm.run(&small, &[1], &mut out, &mut warm_dense).unwrap();
+                    lstm.run_gathered(&table, &[0], &[1], &mut out, &mut warm_gathered).unwrap();
+                })
+                .join()
+                .unwrap();
+        });
+    });
+
+    // 1. First-use workspace stream creation and initial buffer fits
+    // (fresh outlives the closure so turbo_cuda_lstm_work_free is not what blocks).
+    let mut fresh = Work::default();
+    assert_waits_out_capture(ordinal, "first-use LSTM workspace creation", || {
+        let mut out = vec![0.0f32; width];
+        lstm.run(&small, &[1], &mut out, &mut fresh).unwrap();
+    });
+
+    let big_lengths = [4usize; 512];
+    let big_rows: usize = big_lengths.iter().sum();
+    let big = vec![0.5f32; big_rows * input];
+
+    // 2. Growing dense run buffers from 1 row to big_rows.
+    assert_waits_out_capture(ordinal, "dense LSTM buffer growth", || {
+        let mut out = vec![0.0f32; big_rows * width];
+        lstm.run(&big, &big_lengths, &mut out, &mut warm_dense).unwrap();
+    });
+
+    // 3. Growing w->index alone: warm_dense already sized out, len, start,
+    // state, cell, and bad for big_rows, while w->index is still empty.
+    let big_index = vec![0usize; big_rows];
+    assert_waits_out_capture(ordinal, "gathered LSTM index buffer growth", || {
+        let mut out = vec![0.0f32; big_rows * width];
+        lstm.run_gathered(&table, &big_index, &big_lengths, &mut out, &mut warm_dense).unwrap();
+    });
+
+    // 4. Growing w->x and w->proj alone: size warm_gathered's shared buffers
+    // to big_rows via run_gathered first, while w->x and w->proj stay empty.
+    {
+        let mut out = vec![0.0f32; big_rows * width];
+        lstm.run_gathered(&table, &big_index, &big_lengths, &mut out, &mut warm_gathered).unwrap();
+    }
+    assert_waits_out_capture(ordinal, "dense LSTM x/proj buffer growth", || {
+        let mut out = vec![0.0f32; big_rows * width];
+        lstm.run(&big, &big_lengths, &mut out, &mut warm_gathered).unwrap();
+    });
+
+    // 5. Workspace drop (turbo_cuda_lstm_work_free: stream destroy + frees).
+    assert_waits_out_capture(ordinal, "LSTM workspace free", move || {
+        drop(warm_dense);
+    });
+}
+
+/// Sessions opened in pinned graph-capture mode while four threads allocate,
+/// grow (dense and gathered), and drop LSTM workspaces concurrently.
+#[test]
+fn sessions_open_while_an_lstm_grows_its_buffers() {
+    let _t = turn();
+    let test = "sessions_open_while_an_lstm_grows_its_buffers";
+    let Some(_) = cuda_device(test) else { return };
+    let _graphs = GraphCaptureMode::pin();
+    let l = on_cuda(&tiny_bundle());
+    let ordinal = rt_ordinal(&l) as u32;
+    let (lstm, table) = make_lstm(ordinal);
+    let (input, width) = (lstm.input(), lstm.width());
     let m = l.m as usize;
-    let done = std::sync::atomic::AtomicBool::new(false);
-    let lstm_runs = std::thread::scope(|scope| {
+    let started = Barrier::new(5);
+    let done = AtomicBool::new(false);
+    let (opened, grown) = std::thread::scope(|scope| {
         let growers: Vec<_> = (0..4)
             .map(|_| {
                 scope.spawn(|| {
@@ -52,26 +226,32 @@ fn sessions_open_while_an_lstm_grows_its_buffers() {
                     let big_lengths = [4usize; 1024];
                     let big_rows: usize = big_lengths.iter().sum();
                     let big = vec![0.5f32; big_rows * input];
+                    let big_index = vec![0usize; big_rows];
                     let mut runs = 0usize;
-                    while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                        // A fresh workspace each round: the small run
-                        // allocates, the large one frees and regrows every
-                        // buffer, and the drop frees them all.
-                        let mut work = turbo::device::lstm::Work::default();
-                        let mut out = vec![0.0f32; 2 * hidden];
-                        if let Err(e) = lstm.run(&small, &[1], &mut out, &mut work) {
-                            return Err(format!("the small LSTM run: {}", e.message));
-                        }
-                        let mut out = vec![0.0f32; big_rows * 2 * hidden];
-                        if let Err(e) = lstm.run(&big, &big_lengths, &mut out, &mut work) {
-                            return Err(format!("the growing LSTM run: {}", e.message));
-                        }
+                    loop {
+                        let mut work = Work::default();
+                        let mut out = vec![0.0f32; width];
+                        lstm.run(&small, &[1], &mut out, &mut work)
+                            .map_err(|e| format!("small LSTM run: {}", e.message))?;
+                        let mut out = vec![0.0f32; big_rows * width];
+                        lstm.run(&big, &big_lengths, &mut out, &mut work)
+                            .map_err(|e| format!("growing dense LSTM run: {}", e.message))?;
+                        lstm.run_gathered(&table, &big_index, &big_lengths, &mut out, &mut work)
+                            .map_err(|e| format!("growing gathered LSTM run: {}", e.message))?;
+                        drop(work);
                         runs += 1;
+                        if runs == 1 {
+                            started.wait();
+                        }
+                        if done.load(Ordering::Relaxed) {
+                            break;
+                        }
                     }
-                    Ok(runs)
+                    Ok::<usize, String>(runs)
                 })
             })
             .collect();
+        started.wait();
         let mut opened = Ok(());
         for i in 0..1000 {
             if let Err(e) = Session::create(m as *mut turbo_model, None) {
@@ -79,7 +259,7 @@ fn sessions_open_while_an_lstm_grows_its_buffers() {
                 break;
             }
         }
-        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        done.store(true, Ordering::Relaxed);
         let grown = growers
             .into_iter()
             .map(|g| g.join().unwrap_or_else(|_| Err("an LSTM thread panicked".to_string())))
@@ -87,8 +267,8 @@ fn sessions_open_while_an_lstm_grows_its_buffers() {
             .map(|rounds| rounds.iter().sum::<usize>());
         (opened, grown)
     });
-    let (opened, grown) = lstm_runs;
     assert!(opened.is_ok(), "{}", opened.err().unwrap());
     let runs = grown.unwrap_or_else(|e| panic!("{e}"));
-    println!("{test}: {runs} growing LSTM rounds beside 1000 captured sessions");
+    assert!(runs >= 4, "expected positive grower rounds, got {runs}");
+    println!("{test}: {runs} growing LSTM rounds beside 1000 graph-captured sessions");
 }

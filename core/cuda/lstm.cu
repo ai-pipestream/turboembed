@@ -431,4 +431,31 @@ int turbo_cuda_lstm_run(const turbo_cuda_lstm *l, turbo_cuda_lstm_work **work, c
     return OK;
 }
 
+/* Holds capture_lock across a live thread-local stream capture on ordinal
+ * while during(arg) runs, so tests can verify deterministically that warm
+ * LSTM runs proceed without the lock and growing or freeing ones wait it
+ * out. */
+int turbo_cuda_during_capture(int ordinal, void (*during)(void *), void *arg, char *msg, size_t len) {
+    Scope scope(ordinal);
+    TRY(scope.status(), "cudaSetDevice");
+    cudaStream_t st = nullptr;
+    TRY(cudaStreamCreateWithFlags(&st, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
+    cudaError_t end_err = cudaSuccess;
+    {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+        const cudaError_t begin_err = cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal);
+        if (begin_err != cudaSuccess) {
+            cudaStreamDestroy(st);
+            return failed(begin_err, "cudaStreamBeginCapture", msg, len);
+        }
+        during(arg);
+        cudaGraph_t graph = nullptr;
+        end_err = cudaStreamEndCapture(st, &graph);
+        if (graph) cudaGraphDestroy(graph);
+    }
+    cudaStreamDestroy(st);
+    if (end_err != cudaSuccess) return failed(end_err, "cudaStreamEndCapture", msg, len);
+    return OK;
+}
+
 } /* extern "C" */
