@@ -330,9 +330,12 @@ and the device sections of this page and of
 server. A load is refused with `TURBO_E_UNSUPPORTED_OPTION` before the
 package is read when:
 
-- `device=` names a listed device that is not the CPU. `select`, or no `device=`,
-  loads on the CPU. The message names the device asked for, its backend and
-  its name, and ends `GLiNER packages run only on cpu`.
+- `device=` names a listed device that is not the CPU. `device=cpu`,
+  `device=select`, or the CPU's own runtime index loads on the CPU; an
+  index is a position, so `device=0` (also `LoadBundle`'s default and
+  `--bundle-dir` without `--bundle-device`) is refused on a build that
+  lists a GPU first. The message names the device asked for, its backend
+  and its name, and ends `GLiNER packages run only on cpu`.
 - `precision=` is anything but `PRECISION_MODEL` or `PRECISION_EXACT`
   (both run the same F32 encoder). The message is, for example,
   `precision PRECISION_FASTEST: GLiNER packages run at PRECISION_MODEL or
