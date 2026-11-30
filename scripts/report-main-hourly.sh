@@ -12,7 +12,7 @@ short="${sha:0:12}"
 title_prefix="main hourly CI failed"
 
 failed="$(gh api "repos/${repo}/actions/runs/${run_id}/jobs?per_page=100" \
-  --jq '[.jobs[] | select(.conclusion=="failure" and .name != "check" and .name != "report-main-hourly") | .name] | unique | join(", ")')"
+  --jq '[.jobs[] | select((.conclusion=="failure" or .conclusion=="timed_out") and .name != "check" and .name != "report-main-hourly") | .name] | unique | join(", ")')"
 if [ -z "$failed" ]; then
   failed="(see the run; the check aggregator failed)"
 fi
