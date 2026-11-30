@@ -32,13 +32,17 @@ pub struct RerankScores {
 impl RerankScores {
     /// The layer result the rerank came from.
     pub fn new<L: Layer>(r: &Reranked<L>) -> RerankScores {
+        debug_assert!(r.check().is_ok(), "invalid Reranked layer: {:?}", r.check().err());
+        let query = r
+            .query_tokens
+            .map(|t| input_tokens(&t).expect("Reranked::query_tokens must satisfy the turbo_row_tokens contract"));
         RerankScores {
             model: r.model.clone(),
             source: r.source.id().layer.to_string(),
             instance: r.source.name.to_string(),
             items: r.items.iter().map(|i| i.get() as u32).collect(),
             scores: r.scores.clone(),
-            query: r.query_tokens.map(|t| input_tokens(&t)),
+            query,
         }
     }
 
@@ -175,8 +179,28 @@ mod tests {
                 layer.scores.clear();
             }
             layer.query_tokens = counts;
-            let typed = RerankScores::new(&layer);
-            assert_eq!((layer.check().is_ok(), typed.check().is_ok()), (accepted, accepted), "{scored}, {counts:?}");
+            let raw_typed = RerankScores {
+                model: layer.model.clone(),
+                source: layer.source.id().layer.to_string(),
+                instance: layer.source.name.to_string(),
+                items: layer.items.iter().map(|i| i.get() as u32).collect(),
+                scores: layer.scores.clone(),
+                query: counts.map(|t| InputTokens {
+                    kept: t.kept,
+                    seen: (t.seen_known != 0).then_some(t.seen),
+                    truncated: t.truncated != 0,
+                }),
+            };
+            assert_eq!(
+                (layer.check().is_ok(), raw_typed.check().is_ok()),
+                (accepted, accepted),
+                "{scored}, {counts:?}"
+            );
+            if accepted {
+                assert!(RerankScores::new(&layer).check().is_ok(), "{scored}, {counts:?}");
+            } else if cfg!(debug_assertions) {
+                assert!(std::panic::catch_unwind(|| RerankScores::new(&layer)).is_err(), "{scored}, {counts:?}");
+            }
         }
     }
 
@@ -191,6 +215,29 @@ mod tests {
         ] {
             layer.query_tokens = Some(counts);
             assert!(layer.check().is_err(), "{counts:?}");
+            assert!(std::panic::catch_unwind(|| RerankScores::new(&layer)).is_err(), "{counts:?}");
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn new_requires_a_valid_layer_in_debug_builds() {
+        let base = || {
+            let mut r = sample();
+            r.query_tokens = None;
+            r
+        };
+        let mut short_scores = base();
+        short_scores.scores.pop();
+        let mut nan_score = base();
+        nan_score.scores[0] = f32::NAN;
+        let mut unsorted = base();
+        unsorted.scores.swap(0, 1);
+        let mut duplicate = base();
+        duplicate.items[1] = duplicate.items[0];
+        for bad in [short_scores, nan_score, unsorted, duplicate] {
+            assert!(bad.check().is_err());
+            assert!(std::panic::catch_unwind(|| RerankScores::new(&bad)).is_err());
         }
     }
 
