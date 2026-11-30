@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use tokio::sync::watch;
 use turbo::{
-    TURBO_DTYPE_I32, TURBO_PLACE_PINNED, TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK,
-    turbo_model_info, turbo_session_desc, turbo_session_info,
+    TURBO_DEVICE_NPU, TURBO_DTYPE_I32, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_TASK_EMBED,
+    TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_model_info, turbo_session_desc, turbo_session_info,
 };
 
 use crate::api::{self, *};
@@ -409,6 +409,8 @@ impl State {
             cpu_threads: 0,
             max_ranges,
         };
+        // The NPU allocator exposes host memory for token input buffers.
+        let input_placement = if device_info.kind == TURBO_DEVICE_NPU { TURBO_PLACE_HOST } else { TURBO_PLACE_PINNED };
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
             let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
@@ -416,7 +418,7 @@ impl State {
             let slot_ranges = if desc.max_ranges == 0 { si.max_batch } else { desc.max_ranges };
             let alloc = || {
                 let b = ctx
-                    .alloc(TURBO_PLACE_PINNED, TURBO_DTYPE_I32, si.max_batch, si.max_seq)
+                    .alloc(input_placement, TURBO_DTYPE_I32, si.max_batch, si.max_seq)
                     .map_err(fail("turbo_buffer_alloc", &[]))?;
                 Ok::<_, LoadError>((b.host_ptr().map_err(fail("turbo_buffer_host_ptr", &[]))?, b))
             };
