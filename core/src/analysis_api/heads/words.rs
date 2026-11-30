@@ -13,7 +13,9 @@
 use std::path::Path;
 use std::ptr;
 
+use crate::backend::cstr;
 use crate::bundle::Bundle;
+use crate::ffi::new_error;
 use crate::head::run::plan;
 use crate::manifest::{PromptRole, Truncation, WordPooling};
 use crate::status::{DEVICE_NOT_FOUND, Error, INTERNAL, INVALID_ARGUMENT, Result, UNSUPPORTED_OPTION};
@@ -69,17 +71,12 @@ impl Drop for Words {
     }
 }
 
-fn new_error() -> turbo_error {
-    turbo_error { struct_size: size_of::<turbo_error>() as u32, code: 0, field: 0, message: [0; 496] }
-}
-
 /// A status from the C interface as the core's error, with its message.
 fn check(rc: i32, err: &turbo_error) -> Result<()> {
     if rc == 0 {
         return Ok(());
     }
-    let bytes: Vec<u8> = err.message.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
-    Err(Error::field(rc, err.field, String::from_utf8_lossy(&bytes).into_owned()))
+    Err(Error::field(rc, err.field, cstr(&err.message)))
 }
 
 /// Rows of token ids for one run, `stride` apart, padded with `fill`
@@ -202,8 +199,8 @@ impl Words {
                 max_ranges: w.max_ranges as u32,
             };
             check(turbo_session_create(w.model, &desc, &mut w.session, &mut err), &err)?;
-            w.backend = c_field(&info.backend);
-            w.device = c_field(&info.name);
+            w.backend = cstr(&info.backend);
+            w.device = cstr(&info.name);
         }
         Ok(w)
     }
@@ -433,10 +430,4 @@ impl Words {
         }
         Ok(())
     }
-}
-
-/// A fixed-size C string field as a String.
-fn c_field(b: &[std::ffi::c_char]) -> String {
-    let bytes: Vec<u8> = b.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
-    String::from_utf8_lossy(&bytes).into_owned()
 }

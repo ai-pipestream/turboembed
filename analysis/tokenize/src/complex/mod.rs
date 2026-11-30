@@ -12,7 +12,7 @@
 //! always start and end on grapheme cluster boundaries (docs/segmentation.md
 //! lists the differences).
 //!
-//! - [`zerotrie`]: the trie the dictionaries are stored in.
+//! - `zerotrie`: the trie the dictionaries are stored in.
 //! - [`dictionary`]: the dictionary file and the dictionary segmenter.
 //! - [`lstm`]: the `.lstm` file and the bidirectional LSTM segmenter.
 //! - [`script`]: which characters form complex script runs.

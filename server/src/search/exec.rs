@@ -11,7 +11,7 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::deadline::Deadline;
 use crate::priority::Priority;
 use crate::proto::search::{
-    IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
+    ChunkInput, IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
     SearchRequest, SearchResponse, SpanProto,
 };
 use crate::search::ingest::{
@@ -22,8 +22,9 @@ use crate::search::query::{
     retrieve_candidates, validate_search_header,
 };
 use crate::search::registry::{
-    HybridIndex, SearchRegistry, already_exists, bad_arg, bad_state, parse_space, verify_embed_bundle_matches_space,
+    HybridIndex, RetainedDocument, SearchRegistry, bad_arg, bad_state, parse_space, verify_embed_bundle_matches_space,
 };
+use crate::search::retry::{ReindexCall, ReindexOrigin, publish_or_retry, target_free, unique_source_documents};
 use crate::state::State;
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
 use crate::tasks::score_rerank_batches;
@@ -125,50 +126,33 @@ pub(crate) async fn run_index_documents(
         let col_name =
             if !ix.spec.collection_name.is_empty() { ix.spec.collection_name.clone() } else { resolved_name.clone() };
         drop(ix);
-        let drift = registry.record_collection_update(&col_name, &resolved_name, &batch_chunk_terms);
+        // A retry that found every document already written changes no
+        // collection statistics and raises no drift event.
+        let drift = if indexed_docs == 0 {
+            None
+        } else {
+            registry.record_collection_update(&col_name, &resolved_name, &batch_chunk_terms)
+        };
         Ok(IndexDocumentsResponse { index_name: resolved_name, indexed_documents: indexed_docs, indexed_chunks, drift })
     })
     .await
     .map_err(|e| task_failed("index_documents commit", e))?
 }
 
-pub(crate) async fn run_reindex(
-    registry: Arc<SearchRegistry>,
-    state: Arc<State>,
-    req: ReindexRequest,
-    priority: Priority,
-    deadline: Deadline,
-) -> Result<ReindexResponse> {
-    let target_spec = req.target_spec.ok_or_else(|| bad_arg("ReindexRequest.target_spec is required"))?;
-    let target_space = parse_space(target_spec.space.as_ref())?;
-    let target_name = target_spec.index_name.clone();
-    let (_, src_lock) = registry.resolve_index(&req.source_index)?;
-    let (src_space, src_budget, src_had_vectors, retained_docs) = {
-        let src = src_lock.read().unwrap_or_else(|e| e.into_inner());
-        let had_vecs = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
-        (src.space.clone(), src.spec.chunk_budget_tokens, had_vecs, src.docs.clone())
-    };
-    let space_changed = target_space != src_space;
-    let budget_changed = target_spec.chunk_budget_tokens != src_budget;
-    if space_changed && src_had_vectors && target_spec.embed_bundle.is_empty() {
-        return Err(bad_arg(
-            "cannot reindex vectors into a different SpaceSpec without a matching target embed_bundle",
-        ));
-    }
-
-    if registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&target_name) {
-        return Err(already_exists(format!("search index `{target_name}` already exists")));
-    }
-
-    let state_empty = Arc::clone(&state);
-    let spec_empty = target_spec.clone();
-    let dst = tokio::task::spawn_blocking(move || HybridIndex::empty(&state_empty, spec_empty))
-        .await
-        .map_err(|e| task_failed("reindex init", e))??;
-
-    let doc_reqs: Vec<IndexDocumentRequest> = retained_docs
+/// The requests a `Reindex` stages its target from, and the chunks each
+/// document was sent with, which the target keeps whatever it is staged
+/// from.
+fn reindex_requests(
+    docs: Vec<RetainedDocument>,
+    target_name: &str,
+    space_changed: bool,
+    budget_changed: bool,
+) -> (Vec<IndexDocumentRequest>, Vec<Vec<ChunkInput>>) {
+    let mut sent = Vec::with_capacity(docs.len());
+    let reqs = docs
         .into_iter()
         .map(|d| {
+            sent.push(d.raw_chunks.clone());
             let chunks = if space_changed {
                 let mut stripped = d.raw_chunks;
                 for c in &mut stripped {
@@ -182,34 +166,86 @@ pub(crate) async fn run_reindex(
                 d.chunks
             };
             IndexDocumentRequest {
-                index_name: target_name.clone(),
+                index_name: target_name.to_owned(),
                 doc_id: d.doc_id,
                 text: d.text,
                 graph: d.graph,
                 chunks,
                 attributes: d.attributes.into_iter().collect(),
-                layout_boxes: Vec::new(),
+                layout_boxes: d.layout_boxes,
             }
         })
         .collect();
+    (reqs, sent)
+}
 
+pub(crate) async fn run_reindex(
+    registry: Arc<SearchRegistry>,
+    state: Arc<State>,
+    req: ReindexRequest,
+    priority: Priority,
+    deadline: Deadline,
+) -> Result<ReindexResponse> {
+    let target_spec = req.target_spec.ok_or_else(|| bad_arg("ReindexRequest.target_spec is required"))?;
+    let target_space = parse_space(target_spec.space.as_ref())?;
+    let target_name = target_spec.index_name.clone();
+    let swap_alias = req.swap_alias;
+    // A source named by the alias the first call moved onto this target
+    // resolves to the target, so the retry check runs after resolving and
+    // before the source's documents are read.
+    let (_, src_lock) = registry.resolve_index(&req.source_index)?;
+    let call = ReindexCall {
+        source_index: &req.source_index,
+        spec: &target_spec,
+        swap_alias: &swap_alias,
+        deadline: &deadline,
+    };
+    if let Some(summary) = target_free(&registry, call)? {
+        return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
+    }
+    let (src_space, src_budget, src_had_vectors, retained_docs, src_generation) = {
+        let src = src_lock.read().unwrap_or_else(|e| e.into_inner());
+        let had_vecs = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
+        let docs = unique_source_documents(&src.spec.index_name, &src.docs)?;
+        (src.space.clone(), src.spec.chunk_budget_tokens, had_vecs, docs, src.generation)
+    };
+    let space_changed = target_space != src_space;
+    let budget_changed = target_spec.chunk_budget_tokens != src_budget;
+    if space_changed && src_had_vectors && target_spec.embed_bundle.is_empty() {
+        return Err(bad_arg(
+            "cannot reindex vectors into a different SpaceSpec without a matching target embed_bundle",
+        ));
+    }
+
+    let (source_arg, spec_arg) = (req.source_index.clone(), target_spec.clone());
+    let origin = ReindexOrigin::new(req.source_index, &src_lock, src_generation, target_spec.clone(), &swap_alias);
+
+    let state_empty = Arc::clone(&state);
+    let spec_empty = target_spec.clone();
+    let mut dst = tokio::task::spawn_blocking(move || HybridIndex::empty(&state_empty, spec_empty))
+        .await
+        .map_err(|e| task_failed("reindex init", e))??;
+    dst.origin = Some(origin);
+
+    let (doc_reqs, sent) = reindex_requests(retained_docs, &target_name, space_changed, budget_changed);
     let dst_spec = dst.spec.clone();
     let dst_space = dst.space.clone();
-    let staged = stage_documents_async(&state, dst_spec, dst_space, false, doc_reqs, priority, &deadline).await?;
+    let mut staged = stage_documents_async(&state, dst_spec, dst_space, false, doc_reqs, priority, &deadline).await?;
+    for (sd, raw) in staged.iter_mut().zip(sent) {
+        sd.retained.raw_chunks = raw;
+    }
 
-    let swap_alias = req.swap_alias;
     tokio::task::spawn_blocking(move || {
         let mut dst = dst;
         let mut batch_terms = Vec::new();
         commit_staged_documents(&mut dst, staged, &mut batch_terms)?;
-        // The target is visible from the publish on, so the deadline is
-        // checked under the registry's index writer: a call already
-        // answered DEADLINE_EXCEEDED publishes nothing and swaps no alias.
-        let summary = registry.publish_if(dst, || deadline.check_alive())?;
-        if !swap_alias.is_empty() {
-            let mut aliases = registry.aliases.write().unwrap_or_else(|e| e.into_inner());
-            aliases.insert(swap_alias.clone(), target_name);
+        let built = dst.generation;
+        if let Some(origin) = dst.origin.as_mut() {
+            origin.target_generation = built;
         }
+        let call =
+            ReindexCall { source_index: &source_arg, spec: &spec_arg, swap_alias: &swap_alias, deadline: &deadline };
+        let summary = publish_or_retry(&registry, dst, call)?;
         Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias })
     })
     .await
@@ -254,7 +290,7 @@ pub(crate) async fn run_search(
         let dim = space.dim;
         embedded_queries = tokio::task::spawn_blocking(move || {
             let opts = prompt_embed_options(TURBO_PROMPT_QUERY, unit, loaded.model_info.dim, dim);
-            let _docs = loaded.metrics.track_docs(unique_texts.len(), Some(loaded.device));
+            let _docs = loaded.metrics.track_docs(unique_texts.len(), Some(loaded.device_label));
             let vecs = embed_f32_batches(&state_q, &loaded, held.slot(), &unique_texts, &opts, &deadline_q)?;
             drop(held);
             Ok::<_, Failure>(unique_texts.into_iter().zip(vecs).collect())
@@ -297,7 +333,7 @@ pub(crate) async fn run_search(
             max_tokens: 0,
             stride: 0,
         };
-        let _docs = rerank_loaded.metrics.track_docs(passages.len(), Some(rerank_loaded.device));
+        let _docs = rerank_loaded.metrics.track_docs(passages.len(), Some(rerank_loaded.device_label));
         let logits =
             score_rerank_batches(&state, &rerank_loaded, held.slot(), &query_text, &passages, &opts, &deadline)?;
         drop(held);

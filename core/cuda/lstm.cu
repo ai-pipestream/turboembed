@@ -24,10 +24,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+
+#include "kernels.h"
 
 namespace {
 
@@ -191,6 +194,19 @@ struct Buffer {
     template <typename T> T *as() const { return static_cast<T *>(p); }
 };
 
+/* A run's Buffer::fit under capture_lock when it will allocate: growing
+ * frees the old buffer and allocates the new one, and a free
+ * synchronizes the device, so neither may land inside another thread's
+ * graph capture. A fit the buffer already covers allocates nothing and
+ * takes no lock, so a warm run never waits on a capture. The lock is
+ * held only across this one allocation, never across a run, and fit
+ * itself calls nothing that takes it again. */
+cudaError_t fit_outside_capture(Buffer &b, size_t want) {
+    if (want <= b.bytes) return cudaSuccess;
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+    return b.fit(want);
+}
+
 } // namespace
 
 struct turbo_cuda_lstm {
@@ -218,6 +234,9 @@ int turbo_cuda_lstm_new(int ordinal, int input, int hidden, int dirs, const floa
                         const int *reverse, int f16, turbo_cuda_lstm **out, char *msg, size_t len) {
     Scope scope(ordinal);
     TRY(scope.status(), "cudaSetDevice");
+    /* The allocations, synchronous copies and device sync below are
+     * forbidden while another thread captures a graph. */
+    std::lock_guard<std::mutex> capture_guard(turbo_cuda::capture_lock());
     auto *l = new turbo_cuda_lstm{ordinal, input, hidden, dirs, f16 != 0, {}, {}, {}, {}, {}, {}};
     const size_t g = 4 * (size_t)hidden * dirs;
     const struct {
@@ -265,6 +284,7 @@ int turbo_cuda_lstm_new(int ordinal, int input, int hidden, int dirs, const floa
 void turbo_cuda_lstm_free(turbo_cuda_lstm *l) {
     if (!l) return;
     Scope scope(l->ordinal);
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     delete l;
 }
 
@@ -272,6 +292,7 @@ int turbo_cuda_lstm_table_new(const turbo_cuda_lstm *l, const float *values, siz
                               char *msg, size_t len) {
     Scope scope(l->ordinal);
     TRY(scope.status(), "cudaSetDevice");
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     auto *t = new turbo_cuda_lstm_table{l->ordinal, {}};
     cudaError_t e = t->values.fit(count ? count * sizeof(float) : 1);
     if (e == cudaSuccess && count) e = cudaMemcpy(t->values.p, values, count * sizeof(float), cudaMemcpyHostToDevice);
@@ -288,12 +309,18 @@ int turbo_cuda_lstm_table_new(const turbo_cuda_lstm *l, const float *values, siz
 void turbo_cuda_lstm_table_free(turbo_cuda_lstm_table *t) {
     if (!t) return;
     Scope scope(t->ordinal);
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     delete t;
 }
 
 void turbo_cuda_lstm_work_free(turbo_cuda_lstm_work *w) {
     if (!w) return;
     Scope scope(w->ordinal);
+    /* Destroying the stream and freeing every work buffer synchronize
+     * the device, as a growing fit does: not inside another thread's
+     * capture. The Buffers' release takes no lock, so this cannot
+     * deadlock against itself. */
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     if (w->stream) cudaStreamDestroy(w->stream);
     delete w;
 }
@@ -316,7 +343,11 @@ int turbo_cuda_lstm_run(const turbo_cuda_lstm *l, turbo_cuda_lstm_work **work, c
     if (!w) {
         w = new turbo_cuda_lstm_work();
         w->ordinal = l->ordinal;
-        const cudaError_t e = cudaStreamCreateWithFlags(&w->stream, cudaStreamNonBlocking);
+        cudaError_t e;
+        {
+            std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+            e = cudaStreamCreateWithFlags(&w->stream, cudaStreamNonBlocking);
+        }
         if (e != cudaSuccess) {
             delete w;
             return failed(e, "cudaStreamCreateWithFlags", msg, len);
@@ -327,17 +358,17 @@ int turbo_cuda_lstm_run(const turbo_cuda_lstm *l, turbo_cuda_lstm_work **work, c
     w->starts.assign(batch, 0);
     for (int64_t s = 1; s < batch; s++) w->starts[s] = w->starts[s - 1] + lengths[s - 1];
     const size_t f = sizeof(float), state = (size_t)dirs * batch * h * f;
-    TRY(w->out.fit(rows * width * f), "allocating the LSTM output");
-    TRY(w->len.fit(batch * sizeof(int64_t)), "allocating the LSTM lengths");
-    TRY(w->start.fit(batch * sizeof(int64_t)), "allocating the LSTM starts");
-    TRY(w->state.fit(2 * state), "allocating the LSTM states");
-    TRY(w->cell.fit(state), "allocating the LSTM cells");
-    TRY(w->bad.fit(sizeof(unsigned long long)), "allocating the LSTM flag");
+    TRY(fit_outside_capture(w->out, rows * width * f), "allocating the LSTM output");
+    TRY(fit_outside_capture(w->len, batch * sizeof(int64_t)), "allocating the LSTM lengths");
+    TRY(fit_outside_capture(w->start, batch * sizeof(int64_t)), "allocating the LSTM starts");
+    TRY(fit_outside_capture(w->state, 2 * state), "allocating the LSTM states");
+    TRY(fit_outside_capture(w->cell, state), "allocating the LSTM cells");
+    TRY(fit_outside_capture(w->bad, sizeof(unsigned long long)), "allocating the LSTM flag");
     cudaStream_t st = w->stream;
     const float *proj;
     if (x) {
-        TRY(w->x.fit(rows * l->input * f), "allocating the LSTM input");
-        TRY(w->proj.fit(rows * pw * f), "allocating the LSTM projections");
+        TRY(fit_outside_capture(w->x, rows * l->input * f), "allocating the LSTM input");
+        TRY(fit_outside_capture(w->proj, rows * pw * f), "allocating the LSTM projections");
         TRY(cudaMemcpyAsync(w->x.p, x, rows * l->input * f, cudaMemcpyHostToDevice, st), "copying the LSTM input");
         const dim3 grid((pw + TILE - 1) / TILE, (unsigned)((rows + TILE - 1) / TILE));
         if (l->f16)
@@ -349,7 +380,7 @@ int turbo_cuda_lstm_run(const turbo_cuda_lstm *l, turbo_cuda_lstm_work **work, c
         TRY(cudaGetLastError(), "launching the LSTM projection");
         proj = w->proj.as<float>();
     } else {
-        TRY(w->index.fit(rows * sizeof(int64_t)), "allocating the LSTM index");
+        TRY(fit_outside_capture(w->index, rows * sizeof(int64_t)), "allocating the LSTM index");
         TRY(cudaMemcpyAsync(w->index.p, index, rows * sizeof(int64_t), cudaMemcpyHostToDevice, st),
             "copying the LSTM index");
         proj = table->values.as<float>();
@@ -397,6 +428,33 @@ int turbo_cuda_lstm_run(const turbo_cuda_lstm *l, turbo_cuda_lstm_work **work, c
         *bad_row = (int64_t)bad;
         return NOT_FINITE;
     }
+    return OK;
+}
+
+/* Holds capture_lock across a live thread-local stream capture on ordinal
+ * while during(arg) runs, so tests can verify deterministically that warm
+ * LSTM runs proceed without the lock and growing or freeing ones wait it
+ * out. */
+int turbo_cuda_during_capture(int ordinal, void (*during)(void *), void *arg, char *msg, size_t len) {
+    Scope scope(ordinal);
+    TRY(scope.status(), "cudaSetDevice");
+    cudaStream_t st = nullptr;
+    TRY(cudaStreamCreateWithFlags(&st, cudaStreamNonBlocking), "cudaStreamCreateWithFlags");
+    cudaError_t end_err = cudaSuccess;
+    {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+        const cudaError_t begin_err = cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal);
+        if (begin_err != cudaSuccess) {
+            cudaStreamDestroy(st);
+            return failed(begin_err, "cudaStreamBeginCapture", msg, len);
+        }
+        during(arg);
+        cudaGraph_t graph = nullptr;
+        end_err = cudaStreamEndCapture(st, &graph);
+        if (graph) cudaGraphDestroy(graph);
+    }
+    cudaStreamDestroy(st);
+    if (end_err != cudaSuccess) return failed(end_err, "cudaStreamEndCapture", msg, len);
     return OK;
 }
 

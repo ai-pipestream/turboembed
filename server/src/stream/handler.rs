@@ -26,7 +26,8 @@ use crate::sink::SinkForwarder;
 use crate::state::State;
 use crate::status::to_status;
 use crate::stream::engine::{self, Config};
-use crate::stream::reader;
+use crate::stream::input::InputFailed;
+use crate::stream::reader::Reader;
 use crate::stream::{
     DEFAULT_BATCH_LINGER, Dead, MAX_BATCH_LINGER, MAX_INFLIGHT_ITEMS_PER_STREAM, MAX_QUEUED_BYTES_PER_STREAM,
     MAX_QUEUED_ITEMS_PER_STREAM, Shared,
@@ -162,12 +163,14 @@ fn config(header: crate::proto::result::AnalyzeStreamHeader, deadline: Deadline)
 
 /// Serves one AnalyzeStream call: reads the header, then hands the
 /// rest to the reader and the engine, whose answers fill the bounded
-/// response channel the client reads.
+/// response channel the client reads. `input` is the mark of
+/// `inbound`'s body.
 pub(crate) async fn start(
     state: Arc<State>,
     mut inbound: Streaming<AnalyzeStreamRequest>,
     sink: Option<Arc<SinkForwarder>>,
     deadline: Deadline,
+    input: InputFailed,
 ) -> Reply<AnswerStream> {
     deadline.check()?;
     let first = match deadline.stop_at() {
@@ -193,15 +196,15 @@ pub(crate) async fn start(
     let (work_tx, work_rx) = mpsc::channel(MAX_QUEUED_ITEMS_PER_STREAM);
     let (answers_tx, answers_rx) = mpsc::channel(window);
     let dead = Dead::new();
-    tokio::spawn(reader::run(
-        state.clone(),
-        shared.clone(),
+    let reader = Reader {
+        state: state.clone(),
+        shared: shared.clone(),
         stream_items,
         stream_bytes,
-        inbound,
-        work_tx,
-        dead.clone(),
-    ));
+        work: work_tx,
+        dead: dead.clone(),
+    };
+    tokio::spawn(reader.run(inbound, input));
     engine::start(shared, config, work_rx, answers_tx, dead);
     let answers = ReceiverStream::new(answers_rx);
     match sink {

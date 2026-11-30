@@ -5,11 +5,11 @@
 //! right context id (of the earlier word), a left context id (of the later
 //! word) and the cost, separated by Unicode whitespace.
 //! Every pair must be listed exactly once. Lines are trimmed of Unicode
-//! `White_Space`, and each number is read as `Integer.parseInt` reads it.
+//! `White_Space`, and each number is a sign and ASCII digits.
 
 use super::error::{DictionaryError, DictionaryFile};
 use super::limits::DictionaryLimits;
-use super::number::parse_java_int;
+use super::number::parse_int;
 use super::prebuilt::Table;
 use crate::lines::{Lines, trim_unicode_whitespace, whitespace_fields};
 
@@ -47,7 +47,7 @@ impl Matrix {
 
     pub(crate) fn parse(text: &str, limits: DictionaryLimits) -> Result<Matrix, DictionaryError> {
         let number = |field: &str, line: usize| {
-            parse_java_int(trim_unicode_whitespace(field), 10)
+            parse_int(trim_unicode_whitespace(field), 10)
                 .ok_or(DictionaryError::Number { file: DictionaryFile::Matrix, line })
         };
         let mut lines = Lines::new(text);
@@ -203,9 +203,12 @@ mod tests {
             message("1 3\n0 0 1\n0 1 2\n           \n"),
             "matrix.def declares 3 connection costs but only 2 pairs are listed"
         );
-        // A count in fullwidth digits and a sign are numbers to Java.
-        let m = parse("1 1\n+0 \u{ff10} \u{ff11}\u{ff12}\n").unwrap();
+        // A sign and leading zeros are read; fullwidth digits are not.
+        let m = parse("1 1\n+0 00 012\n").unwrap();
         assert_eq!(m.cost(0, 0), 12);
+        assert_eq!(message("1 1\n0 \u{ff10} 12\n"), "malformed number in matrix.def line 2");
+        assert_eq!(message("1 1\n0 0 1\u{ff12}\n"), "malformed number in matrix.def line 2");
+        assert_eq!(message("\u{ff11} 1\n0 0 12\n"), "malformed number in matrix.def line 1");
     }
 
     #[test]

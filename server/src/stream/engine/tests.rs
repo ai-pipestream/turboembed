@@ -1,0 +1,220 @@
+//! What the engine does with the queue a reader left it, at each end
+//! of the input and with the client gone.
+
+use std::future::{Future, poll_fn};
+use std::task::Poll;
+
+use tonic::{Code, Status};
+
+use super::*;
+use crate::proto::result::AnalyzeOutput;
+use crate::proto::result::analyze_stream_response::Outcome as Answer;
+use crate::stream::testing::{QUEUED, REFUSED, read_of};
+use crate::stream::{MAX_BATCH_LINGER, MAX_INFLIGHT_ITEMS_PER_STREAM};
+
+type Answered = mpsc::Receiver<std::result::Result<AnalyzeStreamResponse, Status>>;
+
+/// The header of the streams here. The linger is one no test outlasts:
+/// what the engine dispatches it dispatches for the end of the input,
+/// never for a linger that ran out on a slow machine.
+fn config(deadline: Deadline) -> Config {
+    Config { order: AnalyzeOrder::Input, window: MAX_INFLIGHT_ITEMS_PER_STREAM, linger: MAX_BATCH_LINGER, deadline }
+}
+
+/// [`run_of`] two documents, one queued and then one refused.
+async fn run(
+    end: Option<Status>,
+    client: impl FnOnce(Answered) -> Option<Answered>,
+) -> (Arc<Shared>, Option<Answered>) {
+    run_of(&[QUEUED, REFUSED], end, client).await
+}
+
+/// The engine run to its end over the queue the reader left for a
+/// stream of `documents` whose body ends in `end`. `client` is given
+/// the answers' receiving end before the engine starts, to keep or to
+/// drop. Returns the server's counts, and what the client kept.
+async fn run_of(
+    documents: &[(&str, AnalyzeOutput)],
+    end: Option<Status>,
+    client: impl FnOnce(Answered) -> Option<Answered>,
+) -> (Arc<Shared>, Option<Answered>) {
+    let (shared, work) = read_of(documents, end).await;
+    let (answers, answered) = mpsc::channel(8);
+    let answered = client(answered);
+    let dead = Dead::new();
+    Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, dead.clone()).await;
+    assert!(dead.is_set());
+    (shared, answered)
+}
+
+/// The client gone before the engine starts.
+fn gone(answered: Answered) -> Option<Answered> {
+    drop(answered);
+    None
+}
+
+#[tokio::test]
+async fn a_cancelled_input_ends_the_stream_cancelled_and_nothing_is_dispatched() {
+    let (shared, answered) = run(Some(Status::cancelled("reset")), Some).await;
+    let mut answered = answered.unwrap();
+    assert_eq!(answered.recv().await.unwrap().unwrap_err().code(), Code::Cancelled);
+    assert!(answered.recv().await.is_none());
+    assert_eq!(shared.stats().dispatched, 0);
+}
+
+#[tokio::test]
+async fn a_half_closed_input_is_dispatched_once_and_both_documents_answer() {
+    let (shared, answered) = run(None, Some).await;
+    let mut answered = answered.unwrap();
+    let a = answered.recv().await.unwrap().unwrap();
+    assert_eq!(a.id, "a");
+    assert!(!matches!(a.outcome, None | Some(Answer::Failure(_))), "{a:?}");
+    let b = answered.recv().await.unwrap().unwrap();
+    assert_eq!(b.id, "b");
+    assert!(matches!(b.outcome, Some(Answer::Failure(_))), "{b:?}");
+    assert!(answered.recv().await.is_none());
+    let stats = shared.stats();
+    assert_eq!((stats.dispatched, stats.cancelled), (1, 0));
+}
+
+/// A client that half-closed and then went away: the end of the input
+/// and the closed answers are ready together, and the engine may take
+/// either first. Whichever it takes, nothing is dispatched. Each round
+/// is a new stream, so a dispatch that happens on one branch order
+/// alone shows within the rounds.
+#[tokio::test]
+async fn nothing_is_dispatched_once_the_answers_are_closed() {
+    for round in 0..300 {
+        let (shared, _) = run(None, gone).await;
+        assert_eq!(shared.stats().dispatched, 0, "round {round}");
+    }
+}
+
+/// A deadline that runs out while the reader waits for the client. The
+/// reader ends with the stream and closes the queue, so the deadline
+/// and the queue's end are ready together and the engine may take
+/// either first. Whichever it takes, the stream ends by its deadline
+/// and never with a clean end. Each round is a new stream, so an end
+/// that one branch order alone gives shows within the rounds.
+#[tokio::test(start_paused = true)]
+async fn a_deadline_that_closes_the_queue_ends_the_stream_by_its_deadline() {
+    for round in 0..300 {
+        let (open, work) = mpsc::channel::<Envelope>(8);
+        let (answers, mut answered) = mpsc::channel(8);
+        let dead = Dead::new();
+        let deadline = Deadline::with_timeout(Duration::from_secs(1));
+        let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+        let mut engine = std::pin::pin!(Engine::new(shared, config(deadline)).run(work, answers, dead.clone()));
+        // The engine waits on an empty queue. It is not polled again
+        // until the deadline has marked the stream dead and the reader,
+        // ending with the stream, has let go of the queue.
+        assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await, "round {round}");
+        dead.wait().await;
+        drop(open);
+        engine.await;
+        let end = answered.recv().await.unwrap_or_else(|| panic!("round {round}: a clean end"));
+        assert_eq!(end.unwrap_err().code(), Code::DeadlineExceeded, "round {round}");
+        assert!(answered.recv().await.is_none(), "round {round}");
+    }
+}
+
+/// A stream that ends with a document no session was given counts once
+/// as cancelled before execution, whatever ended it: the client's
+/// cancel, any other failed input, or the client gone, where the
+/// document may still be on its way from the reader when the engine
+/// stops (#2722).
+#[tokio::test]
+async fn a_stream_that_ends_with_a_document_queued_counts_once_as_cancelled_before_execution() {
+    for end in [Status::cancelled("reset"), Status::unavailable("gone")] {
+        let (shared, _) = run(Some(end.clone()), Some).await;
+        assert_eq!(shared.metrics.cancelled_before_exec(), 1, "{end:?}");
+    }
+    for round in 0..300 {
+        let (shared, _) = run(None, gone).await;
+        assert_eq!(shared.metrics.cancelled_before_exec(), 1, "round {round}");
+    }
+}
+
+/// A stream that dropped no document does not count: one whose every
+/// document ran or was refused, however it then ended.
+#[tokio::test]
+async fn a_stream_that_drops_no_document_is_not_counted() {
+    let (shared, _) = run(None, Some).await;
+    assert_eq!(shared.metrics.cancelled_before_exec(), 0, "a half-close with every document answered");
+    for end in [Some(Status::cancelled("reset")), Some(Status::unavailable("gone")), None] {
+        let (shared, _) = run_of(&[REFUSED], end.clone(), Some).await;
+        assert_eq!(shared.metrics.cancelled_before_exec(), 0, "one refused document, then {end:?}");
+        // With the client gone the engine may stop before it takes
+        // the refusal from the reader, or after: neither counts.
+        for round in 0..100 {
+            let (shared, _) = run_of(&[REFUSED], end.clone(), gone).await;
+            assert_eq!(shared.metrics.cancelled_before_exec(), 0, "{end:?}, the client gone, round {round}");
+        }
+    }
+}
+
+/// A reader that is lost with a document queued counts the stream
+/// once: the input closes with no end of its own, which is the
+/// server's failure and neither a cancel nor a deadline.
+#[tokio::test]
+async fn a_reader_lost_with_a_document_queued_counts_the_stream_once() {
+    let (shared, mut left) = read_of(&[QUEUED], None).await;
+    let (lost, work) = mpsc::channel(8);
+    assert!(lost.send(left.recv().await.expect("the queued document")).await.is_ok());
+    drop(lost);
+    let (answers, mut answered) = mpsc::channel(8);
+    Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, Dead::new()).await;
+    assert_eq!(answered.recv().await.unwrap().unwrap_err().code(), Code::Internal);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 1);
+    assert_eq!(shared.stats().dispatched, 0);
+}
+
+/// A deadline that runs out on a queued document counts the stream
+/// once. The input stays open and the linger is far, so the document
+/// is still queued when the deadline, on a paused clock, comes.
+#[tokio::test(start_paused = true)]
+async fn a_deadline_that_runs_out_on_a_queued_document_counts_the_stream_once() {
+    let (shared, mut left) = read_of(&[QUEUED], None).await;
+    let (open, work) = mpsc::channel(8);
+    assert!(open.send(left.recv().await.expect("the queued document")).await.is_ok());
+    let (answers, mut answered) = mpsc::channel(8);
+    let deadline = Deadline::with_timeout(Duration::from_secs(1));
+    Engine::new(shared.clone(), config(deadline)).run(work, answers, Dead::new()).await;
+    assert_eq!(answered.recv().await.unwrap().unwrap_err().code(), Code::DeadlineExceeded);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 1);
+    assert_eq!(shared.stats().dispatched, 0);
+    drop(open);
+}
+
+/// A document the reader is handing over as the stream ends still
+/// counts. The reader takes its place in the queue before it puts the
+/// document there, and a queue closed between the two looks empty, so
+/// the engine reads the closed queue until every place taken before
+/// the close is used. Here the client is gone and two places are held
+/// through the engine's end: a refusal goes into the first and the
+/// stream's only queued document into the second, so the document is
+/// counted only by an engine that reads past the refusal to the end.
+#[tokio::test]
+async fn a_document_handed_over_as_the_stream_ends_counts_the_stream_once() {
+    let (shared, mut left) = read_of(&[REFUSED, QUEUED], None).await;
+    let refused = left.recv().await.expect("the refusal");
+    let document = left.recv().await.expect("the queued document");
+    assert!(matches!((&refused, &document), (Envelope::Failed { .. }, Envelope::Doc(_))));
+    let (reader, work) = mpsc::channel(8);
+    let first = reader.clone().reserve_owned().await.expect("a place in the queue");
+    let second = reader.reserve_owned().await.expect("a second place");
+    let (answers, answered) = mpsc::channel(8);
+    drop(answered);
+    let dead = Dead::new();
+    let hand_over = async {
+        while !dead.is_set() {
+            tokio::task::yield_now().await;
+        }
+        drop(first.send(refused));
+        drop(second.send(document));
+    };
+    tokio::join!(Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, dead.clone()), hand_over);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 1);
+    let stats = shared.stats();
+    assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
+}

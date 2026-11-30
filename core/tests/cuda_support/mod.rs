@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+pub mod capture;
 pub mod nvml;
 pub mod rows;
 
@@ -12,6 +13,8 @@ use std::ptr;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::common::*;
+#[allow(unused_imports)]
+pub use capture::*;
 #[allow(unused_imports)]
 pub use rows::*;
 use turbo::*;
@@ -109,6 +112,14 @@ pub fn cuda(rt: *mut turbo_runtime) -> u32 {
 
 pub fn on_cuda(dir: &std::path::Path) -> Loaded {
     Loaded::load_on(dir, cuda).unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+/// The loaded CUDA device's own ordinal, as the runtime reports it.
+pub fn rt_ordinal(l: &Loaded) -> u64 {
+    let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
+    info.struct_size = size_of::<turbo_device_info>() as u32;
+    assert_eq!(unsafe { turbo_runtime_device_info(l.rt, cuda(l.rt), &mut info, null_err()) }, 0);
+    info.ordinal as u64
 }
 
 /// A context, released on drop when `owned`.

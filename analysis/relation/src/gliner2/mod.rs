@@ -1,5 +1,5 @@
 //! GLiNER2's relation extraction on the native DeBERTa-v3 encoder, as a
-//! [`RelationScorer`](crate::RelationScorer) and on its own.
+//! [`RelationScorer`] and on its own.
 //!
 //! [`Gliner2Relations`] reads a GLiNER2 checkpoint (`fastino/gliner2-base-v1`
 //! is Apache-2.0) as two parts: the encoder as `turbo-bundle

@@ -4,8 +4,8 @@
 //! Every built-in [`DocumentFormatter`] renders an analyzed [`Document`] into a
 //! standard NLP or document interchange format, projecting spans from any text
 //! view back to source text (`ViewId::SOURCE`) via [`Document::to_source`] and
-//! converting byte offsets through [`OffsetTable`] according to the caller's
-//! [`ExportOffsetMode`].
+//! converting byte offsets through [`OffsetTable`](turbo_analysis::OffsetTable)
+//! according to the caller's [`ExportOffsetMode`].
 
 pub mod brat_export;
 pub mod conllu_export;
@@ -53,7 +53,8 @@ impl ExportOffsetMode {
     }
 
     /// Converts a UTF-8 byte [`Span`] on `ViewId::SOURCE` into `(start, end)`
-    /// in this offset unit using the document's cached [`OffsetTable`].
+    /// in this offset unit using the document's cached
+    /// [`OffsetTable`](turbo_analysis::OffsetTable).
     pub fn convert_source_span(self, doc: &Document, source_span: Span) -> Result<(u32, u32), FormatExportError> {
         let source_text = doc.source();
         let len = source_text.len();

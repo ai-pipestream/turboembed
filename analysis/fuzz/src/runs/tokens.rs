@@ -183,6 +183,9 @@ impl Run for Plain {
             let outcome = jvm_threw(golden).unwrap_or_else(|| self.compare(&doc, golden));
             return Checked { doc: Some(doc), outcome };
         }
+        if let Err(what) = input_matches(golden, text) {
+            return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
+        }
         let corrected = simple_newline_spans(text, &self.plain_spans(text));
         let got = token_spans(&doc);
         if let Some(outcome) = port_divergence(&got, &corrected) {
@@ -197,9 +200,6 @@ impl Run for Plain {
                 },
             };
             return Checked { doc: Some(doc), outcome };
-        }
-        if let Err(what) = input_matches(golden, text) {
-            return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
         }
         let outcome = match &golden.header.error {
             Some(e) if is_recorded_simple_throw(text, &e.class, &e.message) => Outcome::Documented(format!(
@@ -235,6 +235,9 @@ fn compare_whole_characters(doc: &Document, golden: &Golden) -> Outcome {
         return outcome(matches_golden::<Tokens>(doc, golden, Tolerance::exact()));
     }
     let text = doc.source();
+    if let Err(what) = input_matches(golden, text) {
+        return Outcome::Divergence(format!("turbo:tokens: {what}"));
+    }
     let jvm = match jvm_spans(golden, text) {
         Ok(j) => j,
         Err(o) => return o,

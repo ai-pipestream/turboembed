@@ -12,7 +12,7 @@
 //!   numbers and [`ENGLISH_TIMES`], which adds the time rules.
 //! - [`time`] is the language-free form of a time value, its TIMEX3 text
 //!   and its resolution against a reference date-time.
-//! - [`unit`] types the units of measure and of money that
+//! - [`mod@unit`] types the units of measure and of money that
 //!   [`ENGLISH_UNITS`] reads after a number (`6 ft 2 in`, `$3.5m`).
 //! - [`GrammarAnnotator`] and [`TimeAnnotator`] write what a grammar finds
 //!   as layers.
@@ -20,6 +20,14 @@
 //! Values are [`Dec`] decimals, exact for what a text can state and cut
 //! at 34 significant digits for a quotient such as `one third`.
 //! docs/grammar.md describes the rules and the conformance tests.
+
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
 
 pub mod annotator;
 pub mod dec;

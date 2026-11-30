@@ -483,6 +483,8 @@ request, per loaded bundle:
 | `batch_limit` | Rows per run; a larger batch is `TURBO_E_CAPACITY` naming `max_batch`. |
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
+| `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle` (`#2013`). |
+| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`). For session-backed bundles, the device and session report these values. GLiNER and GLiNER2 report the resolved CPU device, F32 compute, and the accepted precision setting. |
 
 The limits are the session's: what a request is actually held to, where a
 server started below the model's limits. The response's `limits` field
@@ -1475,6 +1477,13 @@ that fails ends the stream with the input's own status: a message over
 naming that limit, with no `turbo-code`, as docs/grpc.md says, a
 message that does not decode is reported as such, and only the client's
 own cancel answers CANCELLED (issue #2517).
+Either way the documents still queued for the stream are dropped, not
+run: a cancel is never taken for the half-close, which would dispatch
+them (issue #2711). A stream that ends with documents no session was
+given counts once in `turbo_kserve_cancelled_before_exec_total`,
+whatever ended it: its deadline, the client's cancel, input that fails,
+the client gone, or the server's own failure, a batch task that failed
+or a reader that was lost (issue #2722).
 
 Documents waiting on the same load with the same output kind, offset
 mode, and options gather into one batch up to the bundle's `batch_limit`,

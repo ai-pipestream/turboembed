@@ -7,7 +7,7 @@
 //! an `edge` from the node to each Penn token it covers, in no particular
 //! order. [`MascDocument::add_chunks`] places each chunk in the sentence
 //! that has all of its tokens, as the places of those tokens in the
-//! sentence; [`MascChunkReader`](super::MascChunkReader) makes chunk
+//! sentence; [`MascChunkReader`] makes chunk
 //! samples of them.
 
 mod reader;

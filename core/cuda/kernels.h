@@ -38,10 +38,23 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 
 #include <cuda_runtime.h>
 
 namespace turbo_cuda {
+
+/* The one leaf lock serializing graph captures against work another
+ * thread does on the device that can synchronize or disturb an active
+ * capture: releasing a context, session, model, or owned device or
+ * page-locked buffer; destroying cached graphs, tuner events, quantize
+ * scratch, or GEMM-check handles; and allocating, copying, or freeing
+ * LSTM weights, tables, and run buffers.
+ *
+ * Lock hierarchy: Model::{widen,narrow,relative}_lock -> Context::lock
+ * -> capture_lock(). Callers holding capture_lock() never acquire any
+ * other mutex or invoke user log callbacks. Defined in backend.cpp. */
+std::mutex &capture_lock();
 
 /* What a run's write sets: the rows' shape, the embed options, and the
  * ranges a range write holds (0 after embed_write, whose run pools one

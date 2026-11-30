@@ -1,6 +1,6 @@
 //! Routing unpunctuated scripts (`Thai`, `Lao`, `Khmer`) from
-//! [`RuleSplitter`](turbo_sentdetect::RuleSplitter) and
-//! [`RuleSentenceDetector`](turbo_sentdetect::RuleSentenceDetector) to
+//! [`RuleSplitter`] and
+//! [`RuleSentenceDetector`] to
 //! [`SatAnnotator`].
 
 use std::fmt;

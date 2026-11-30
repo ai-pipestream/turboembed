@@ -49,7 +49,7 @@ impl From<CapacityError> for IndexError {
     }
 }
 
-/// A number field Java's `Double.parseDouble` or `Long.parseLong` refuses.
+/// A number field that is no decimal number, or no integer, as its column asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NumberFormat(pub String);
 

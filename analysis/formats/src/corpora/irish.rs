@@ -150,7 +150,7 @@ fn attribute<'e>(e: &'e Element, name: &str) -> Result<&'e str, FormatError> {
     e.attribute(name).ok_or(corpus(CorpusError::IrishMissingAttribute))
 }
 
-/// `Integer.parseInt` of a slot.
+/// The integer of a slot.
 fn slot(e: &Element) -> Result<i32, FormatError> {
     let s = attribute(e, "slot")?;
     parse_int(s).ok_or_else(|| corpus(CorpusError::NotANumber { text: s.into() }))

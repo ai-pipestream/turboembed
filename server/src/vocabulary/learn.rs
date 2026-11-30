@@ -143,21 +143,34 @@ impl Learner {
         self.spans.clear();
         self.types.clear();
         word_tokens(text, MAX_WORD, &mut self.spans, &mut self.types);
-        let words: Vec<String> = self
-            .spans
-            .iter()
-            .map(|s| {
-                let w = &text[s.start as usize..s.end as usize];
-                if self.o.lowercase { w.to_lowercase() } else { w.to_owned() }
-            })
-            .collect();
-        // Words share a run while only whitespace lies between them.
-        let mut run = Vec::with_capacity(words.len());
+        // A token can start with white space the tokenizer joined to a mark
+        // after it (a tab or space before U+FF9E), and a cut at MAX_WORD can
+        // leave a piece of white space alone. A word is written without
+        // that white space, and a piece with nothing else is not a word. No
+        // tab or line break is left inside: the tokenizer only joins marks
+        // after them, so they can stand only at a token's start. Words
+        // share a run while only whitespace lies between them.
+        let mut words: Vec<String> = Vec::with_capacity(self.spans.len());
+        let mut run = Vec::with_capacity(self.spans.len());
         let mut r = 0u32;
-        for (i, s) in self.spans.iter().enumerate() {
-            if i > 0 && !text[self.spans[i - 1].end as usize..s.start as usize].chars().all(char::is_whitespace) {
+        let mut end = None;
+        for s in &self.spans {
+            let (mut start, mut w) = (s.start as usize, &text[s.start as usize..s.end as usize]);
+            // An ASCII byte above the space at both ends is the usual word,
+            // taken as it is without decoding anything.
+            let plain = |b: Option<&u8>| b.is_some_and(|&b| b > b' ' && b.is_ascii());
+            if !plain(w.as_bytes().first()) || !plain(w.as_bytes().last()) {
+                start += w.len() - w.trim_start_matches(char::is_whitespace).len();
+                w = w.trim_matches(char::is_whitespace);
+                if w.is_empty() {
+                    continue;
+                }
+            }
+            if end.is_some_and(|e| !text[e..start].chars().all(char::is_whitespace)) {
                 r += 1;
             }
+            end = Some(start + w.len());
+            words.push(if self.o.lowercase { w.to_lowercase() } else { w.to_owned() });
             run.push(r);
         }
         let mut local: HashMap<String, u64> = HashMap::new();

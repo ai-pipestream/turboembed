@@ -112,9 +112,10 @@ caller supplies; nothing is downloaded:
   empty field.
 - Each row has a strict ISO date (`YYYY-MM-DD`) that no other row has,
   and a field per currency. An empty field or `N/A` means no quote; a
-  quote is parsed as a decimal (including an exponent and any decimal
-  digits of the Basic Multilingual Plane) and must be above zero. An
-  `EUR` quote must equal 1.
+  quote is a decimal of ASCII digits, with an optional sign, at most one
+  point and an optional exponent, and must be above zero. A digit of
+  another script refuses the file like any other character. An `EUR`
+  quote must equal 1.
 
 A lookup takes the latest row on or before the date asked for, at most
 `MAX_STALENESS_DAYS` (7) days earlier, inclusive, so a weekend or holiday

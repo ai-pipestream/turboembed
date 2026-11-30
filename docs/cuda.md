@@ -963,6 +963,25 @@ magnitude) would round to infinity, so a model with one is refused at
 FASTEST with INVALID_ARGUMENT when the LSTM is made, checked on the host. The CPU form has no F16 weights, so FASTEST on the
 CPU is refused with UNSUPPORTED.
 
+## The MLM head for SPLADE
+
+`turbo::device::mlm::MlmHead` (`core/src/device/mlm.rs`) runs SPLADE's
+masked language model head and `relu` peak pooling (`turbo::mlm::MlmHead`)
+on an NVIDIA GPU (`#2612`), backing `SparseAnnotator` in `analysis/embed`
+and `ANALYZE_OUTPUT_SPARSE_TERMS` and `AnalyzeQuery.splade_targets` in
+`server`. `core/cuda/mlm.cu` holds its kernels. Transform and vocabulary
+decoder weights stay in device memory; a run checks active hidden states
+for finiteness, computes `dense` + GELU (`erff`) + LayerNorm (mean and
+variance summed in F64), streams the vocabulary decoder in bounded token
+chunks, reduces each document span's peak `relu(logit)` on the device, and
+downloads `[num_spans, vocab]` peaks over PCIe. Non-finite hidden states
+and non-finite logits return `INVALID_ARGUMENT`, matching the CPU head.
+`core/tests/device_mlm.rs` holds MODEL within `1e-5` and FASTEST within
+`1e-2` of the CPU head. At FASTEST, transform and decoder weights are
+narrowed to F16 on construction (refusing weights past `65504` in magnitude
+with `INVALID_ARGUMENT` on the host) while biases, LayerNorm parameters
+and sums stay F32.
+
 ## Testing on a GPU machine
 
 With `TURBO_CUDA_ROOT` set as above, from the workspace root.

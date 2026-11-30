@@ -7,26 +7,10 @@ pub use turbo_sha256::to_hex;
 /// Exactly `2 * N` lowercase hex digits as `N` bytes. Uppercase digits are
 /// refused: the format writes lowercase only, so a file with uppercase
 /// digits was not written by a conforming writer.
-pub fn parse_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
-    let b = s.as_bytes();
-    if b.len() != 2 * N {
-        return None;
-    }
-    let mut out = [0u8; N];
-    for (o, pair) in out.iter_mut().zip(b.as_chunks::<2>().0) {
-        *o = (digit(pair[0])? << 4) | digit(pair[1])?;
-    }
-    Some(out)
-}
+pub use turbo_sha256::parse_hex;
 
 /// One lowercase hex digit's value.
-pub(crate) fn digit(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        _ => None,
-    }
-}
+pub(crate) use turbo_sha256::hex_digit as digit;
 
 #[cfg(test)]
 mod tests {

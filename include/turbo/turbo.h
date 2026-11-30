@@ -677,9 +677,10 @@ int32_t turbo_embed_write_text(turbo_session *s, const turbo_text *texts, uint32
  * tokens, and the pair template's specials are counted in neither kept
  * nor seen. */
 typedef struct turbo_row_tokens {
-    uint32_t kept;         /* tokens in the row, special tokens included */
-    uint32_t seen;         /* tokens the whole text gives, special tokens included;
-                              meaningful when seen_known is 1 */
+    uint32_t kept;         /* tokens kept in the embedding row (special tokens included)
+                              or in the rerank query (content tokens only) */
+    uint32_t seen;         /* tokens in the full embedding text (special tokens included)
+                              or the full rerank query (content tokens only), when seen_known is 1 */
     uint32_t seen_known;   /* 0 when the text was cut by characters before it was
                               tokenized, as a static model does under
                               TURBO_TRUNCATE_RIGHT: the count was never made */
@@ -986,6 +987,23 @@ void    turbo_result_release(turbo_result *r);
 
 #define TURBO_PII_REJECT_LABEL_REQUIRED 1
 #define TURBO_PII_REJECT_THRESHOLD      2
+/* A candidate that yielded to the other side's reading of its span.
+ * Three uses share this reason: the third is told apart by its rule
+ * detector and missing score. The first two are both scored model
+ * candidates, and the answer does not always separate them: the
+ * first overlapped a rule mention when it was decided, but that
+ * mention can itself end allow-suppressed, leaving no overlapping
+ * mention in the result. First, a model's scored candidate that
+ * overlaps a mention a rule found, other than as its repeat, or
+ * strictly inside it when nested mentions are not kept. Second, a
+ * model's scored city candidate on a name the city scanner's person
+ * rules refuse as a bare city (a person word around it, and not one
+ * the scanner reads as a city before a state or after a city
+ * label), though no rule mention overlaps it. Third, a bare city a
+ * rule found (an unscored rule row that no following state or
+ * preceding city label anchors) that lies inside a person span of
+ * the model: the city yields to that person candidate, which can
+ * itself end allow-suppressed. */
 #define TURBO_PII_REJECT_RULE_PRECEDENCE 3
 
 /* Stable PII kind ids, the same numbers as the Rust kind registry, the

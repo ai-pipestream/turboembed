@@ -342,7 +342,7 @@ fn dual_basis(centred: &[f64], m: usize, d: usize) -> (Vec<f64>, Vec<f64>, Vec<f
     (values, vecs, signs)
 }
 
-/// The drift computation of [`crate::drift`] with every intermediate
+/// The drift computation of [`fn@crate::drift`] with every intermediate
 /// series kept, per sentence gap (one entry per sentence, the last for
 /// the gap after it), for inspection and tuning tools.
 ///
@@ -352,7 +352,7 @@ fn dual_basis(centred: &[f64], m: usize, d: usize) -> (Vec<f64>, Vec<f64>, Vec<f
 /// and `depth_score_micro` the score the cost is taken from before the
 /// floor: the TextTiling depth under [`crate::Score::Depth`], the
 /// distance under [`crate::Score::Distance`], and 0 at unscored gaps.
-/// `cost` and `reason` are exactly what [`crate::drift`] returns for
+/// `cost` and `reason` are exactly what [`fn@crate::drift`] returns for
 /// the same inputs, bit for bit, because both come from the one
 /// scoring routine.
 #[derive(Clone, Debug, PartialEq, Eq)]

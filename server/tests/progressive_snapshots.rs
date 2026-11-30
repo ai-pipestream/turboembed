@@ -6,9 +6,10 @@ use std::sync::atomic::AtomicBool;
 
 use tokio_stream::StreamExt;
 use turbo_analysis::export::{DocumentGraph, export, import};
-use turbo_analysis::{Analyzer, Bound, Document, Key, Status};
-use turbo_analysis_layers::{Sentences, Terms};
+use turbo_analysis::{Analyzer, Bound, Document, Key, Provenance, Status};
+use turbo_analysis_layers::{LayoutBoxes, Sentences, Terms};
 use turbo_keywords::Keywords;
+use turbo_kserve::api::TURBO_E_INTERNAL;
 use turbo_kserve::progressive::compile_analyzer;
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
@@ -38,6 +39,15 @@ fn seed() -> Document {
 
 fn graph(d: &Document) -> Vec<u8> {
     export(d, codecs()).unwrap().to_bytes().unwrap()
+}
+
+/// The step series of a metrics page, as the page writes them.
+fn step_series(metrics: &str) -> Vec<&str> {
+    metrics.lines().filter_map(|l| l.strip_prefix("turbo_kserve_steps_total")).collect()
+}
+
+fn series(step: &str, outcome: &str, code: &str) -> String {
+    format!("{{step=\"{step}\",outcome=\"{outcome}\",turbo_code=\"{code}\"}} 1")
 }
 
 fn check_snapshot(bytes: &[u8]) -> Result<(), String> {
@@ -97,6 +107,7 @@ async fn rpc_failure_cascade_keeps_every_layer_batch_importable() {
     let mut sequence = 0;
     let mut invalid = Vec::new();
     let mut reported_skip = false;
+    let mut failed_with = None;
     let mut complete = None;
     while let Some(event) = stream.next().await {
         let event = event.unwrap();
@@ -107,6 +118,7 @@ async fn rpc_failure_cascade_keeps_every_layer_batch_importable() {
             Event::StepFailed(f) => {
                 assert_eq!(f.step_id, "turbo-stem:terms");
                 reported_skip = f.skipped_dependents.iter().any(|s| s == "turbo-keywords:yake");
+                failed_with = f.failure.map(|failure| failure.turbo_code);
             }
             Event::LayersReady(batch) => {
                 if let Err(error) = check_snapshot(&batch.graph) {
@@ -127,18 +139,63 @@ async fn rpc_failure_cascade_keeps_every_layer_batch_importable() {
     assert!(reported_skip);
     // Each step is counted once (#2517 F11): the deferred skip, which
     // stores its skipped outputs after the failure names it, is not
-    // counted again, and never as ok.
-    let counted: Vec<&str> = metrics.lines().filter(|l| l.starts_with("turbo_kserve_steps_total{")).collect();
-    for step in STEPS {
-        let series: Vec<&&str> = counted.iter().filter(|l| l.contains(&format!("step=\"{step}\""))).collect();
-        assert!(series.len() == 1 && series[0].ends_with(" 1"), "{step} is not counted once: {counted:?}");
-    }
-    for (step, outcome) in [("turbo-stem:terms", "failed"), ("turbo-keywords:yake", "skipped")] {
-        let want = format!("step=\"{step}\",outcome=\"{outcome}\"");
-        assert!(counted.iter().any(|l| l.contains(&want)), "no {want} in {counted:?}");
-    }
+    // counted again, and never as ok. It carries the status of the
+    // failure it depends on, the one the failure's own event gave.
+    assert_eq!(failed_with, Some(TURBO_E_INTERNAL));
+    let want = [
+        series("turbo-keywords:yake", "skipped", "TURBO_E_INTERNAL"),
+        series("turbo-sentdetect:rules", "ok", "TURBO_OK"),
+        series("turbo-stem:terms", "failed", "TURBO_E_INTERNAL"),
+        series("turbo-structure:blocks", "ok", "TURBO_OK"),
+    ];
+    assert_eq!(step_series(&metrics), want);
     let complete = complete.expect("a failed branch still yields a terminal graph");
     check_snapshot(&complete.graph).unwrap();
     assert_eq!(complete.graph, graph(&expected));
     assert!(invalid.is_empty(), "RPC layer batches cannot cross the graph transport: {invalid:?}");
+}
+
+/// The projector writes a fresh layout on the normalized view. A skipped
+/// source layout makes it skip the projection without a failed step.
+#[tokio::test]
+async fn skipped_source_layout_counts_the_projector_as_skipped_without_a_failure() {
+    const STEPS: [&str; 2] = ["turbo:normalize:unicode-form", "turbo-structure:project-layout"];
+    let source = Key::<LayoutBoxes>::DEFAULT.id();
+    let projected = Key::<LayoutBoxes>::named("normalized").id();
+    let mut initial = Document::new("Layout fixture");
+    initial.skip(source, "layout unavailable".into(), Provenance::by("test:layout")).unwrap();
+    assert!(!initial.has(projected));
+    let mut expected = initial.clone();
+    let analyzer = compile_analyzer(&initial, &STEPS).unwrap();
+    assert_eq!(analyzer.run(std::slice::from_mut(&mut expected)), [Ok(())]);
+    assert!(matches!(expected.status(projected), Some(Status::Skipped(why)) if why.contains("layout unavailable")));
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![],
+        8 * 1024 * 1024,
+        Serve { admin: true, ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    let request = AnalyzePipelineRequest {
+        initial_graph: graph(&initial),
+        steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
+        ..Default::default()
+    };
+    let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
+    let mut complete = None;
+    while let Some(event) = stream.next().await {
+        match event.unwrap().event.unwrap() {
+            Event::StepFailed(f) => panic!("no step fails here: {f:?}"),
+            Event::Complete(c) => complete = Some(c),
+            Event::Started(_) | Event::LayersReady(_) | Event::Receipt(_) => {}
+        }
+    }
+    let metrics = server.metrics();
+    server.stop().await;
+    let complete = complete.expect("a complete graph");
+    assert_eq!(complete.graph, graph(&expected));
+    let want = [series(STEPS[1], "skipped", "TURBO_OK"), series(STEPS[0], "ok", "TURBO_OK")];
+    assert_eq!(step_series(&metrics), want);
 }

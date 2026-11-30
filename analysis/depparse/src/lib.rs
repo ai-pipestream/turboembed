@@ -12,6 +12,15 @@
 //!     graph.children(token).unwrap();
 //! }
 //! ```
+
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 mod annotator;
 mod context;
 mod encoding;

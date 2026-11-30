@@ -111,3 +111,77 @@ fn refused_settings() {
             .is_ok()
     );
 }
+
+#[test]
+fn what_the_learner_writes_the_spellchecker_reads() {
+    let docs = ["Bonjour cour supr\u{ea}me. New York. Dix mille. San Francisco. filler filler."];
+    let h = LearnVocabularyHeader { min_term_frequency: 2, max_ngram_size: 3, language: "fr".into(), ..header() };
+    let untidy = [
+        "  Bonjour  ",
+        "  Cour  Supr\u{ca}me ",
+        "  New \u{a0} York  ",
+        "dix\u{3000}mille",
+        "San\tFrancisco",
+        "bonjour",
+        "New",
+        "York",
+    ];
+    let format = crate::vocabulary::formats::find("plain-word-list").unwrap();
+    let mut seeds = crate::vocabulary::formats::headwords(format, untidy.join("\n").as_bytes(), "fr", false).unwrap();
+    let xml = br#"<dictionary><entry><token>   </token></entry><entry><token>  Bonjour  </token></entry></dictionary>"#;
+    let format = crate::vocabulary::formats::find("opennlp-dictionary-xml").unwrap();
+    let xml_seeds = crate::vocabulary::formats::headwords(format, xml, "fr", false).unwrap();
+    assert_eq!(xml_seeds, ["Bonjour"]);
+    seeds.extend(xml_seeds);
+    let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
+    let (learned, rows) = learn(&h, &docs, &seeds);
+
+    let bonjour = row(&rows, "bonjour").unwrap();
+    assert_eq!(bonjour[1..4], ["term", "1", "1"], "{rows:?}");
+    assert_eq!((bonjour[5].as_str(), bonjour[6].as_str()), ("", "1"));
+    assert_eq!(rows.iter().filter(|r| r[0] == "bonjour").count(), 1, "{rows:?}");
+    let pmi = ((1.0f64 / 6.0) / ((1.0 / 11.0) * (1.0 / 11.0))).log2();
+    for phrase in ["cour supr\u{ea}me", "new york", "dix mille", "san francisco"] {
+        let seeded = row(&rows, phrase).unwrap();
+        assert_eq!(seeded[1..4], ["ngram", "1", "1"], "{rows:?}");
+        assert_eq!((seeded[5].as_str(), seeded[6].as_str()), (format!("{pmi:.6}").as_str(), "1"), "{rows:?}");
+    }
+    assert!(row(&rows, "bonjour cour").is_none(), "{rows:?}");
+    assert!(row(&rows, "").is_none(), "{rows:?}");
+
+    let cfg = turbo_suggest::SpellcheckConfig::default();
+    let checker = turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
+    assert_eq!(checker.check_query("bonjou", &[]).corrected_query, "bonjour");
+    assert_eq!(checker.check_query("new yrok", &[]).corrected_query, "new york");
+}
+
+#[test]
+fn a_word_is_written_without_the_white_space_around_it() {
+    // A run of letters near the tokenizer's 255-unit cut, then U+202F.
+    let mut docs: Vec<String> = (250..=258).map(|n| format!("{}\u{202f}more text", "a".repeat(n))).collect();
+    // The cut can leave U+202F alone as a piece, which is no word.
+    docs.push(format!("{}\u{202f}\u{202f} z", "a".repeat(254)));
+    docs.extend(["x\t\u{ff9e} y".to_owned(), "x \u{301} y".to_owned(), "Bonjour\u{202f}! 10\u{202f}000".to_owned()]);
+    let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
+    let (learned, rows) = learn(&header(), &docs, &[]);
+    for r in &rows {
+        assert_eq!(r.len(), 7, "{r:?}");
+        assert_eq!(r[0].trim_matches(char::is_whitespace), r[0], "{r:?}");
+        assert!(!r[0].is_empty());
+    }
+    assert!(row(&rows, "\u{ff9e}").is_some() && row(&rows, "bonjour").is_some(), "{rows:?}");
+    assert!(row(&rows, "10\u{202f}000").is_some(), "{rows:?}");
+    // The words on both sides of the skipped piece are counted, as one run.
+    assert_eq!(row(&rows, "z").map(|r| r[2].as_str()), Some("1"), "{rows:?}");
+    assert!(row(&rows, &format!("{} z", "a".repeat(254))).is_some(), "{rows:?}");
+    let cfg = turbo_suggest::SpellcheckConfig::default();
+    turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
+}
+
+#[test]
+fn a_word_that_starts_with_a_space_and_ends_in_ascii_is_trimmed() {
+    // The tokenizer joins the space to the joiner and symbol after it.
+    let h = LearnVocabularyHeader { lowercase: false, ..header() };
+    let (_, rows) = learn(&h, &["x \u{200d}\u{2139}A y"], &[]);
+    assert!(row(&rows, "\u{200d}\u{2139}A").is_some(), "{rows:?}");
+}

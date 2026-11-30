@@ -18,6 +18,7 @@
 //! rows, and later steps over the same view and tokens reuse the cache.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
@@ -32,10 +33,12 @@ use turbo_analysis_layers::{
 };
 use turbo_tagger::annotate::{HeadRunner, find_head, first_tap_alone, open_words};
 use turbo_tagger::multi::{Head, HeadLayer, Input};
+use turbo_tagger::words::TapLimits;
 use turbo_tagger::{CorefHead, RelationHead, SpanHead, WordEncoder};
 
 use super::HeadStep;
 use crate::api::TURBO_E_INVALID_ARGUMENT;
+use crate::progressive::cache::CallScope;
 
 /// A head of the group, as its step decodes it.
 pub(crate) enum GroupHead {
@@ -114,7 +117,7 @@ impl GroupHead {
     }
 }
 
-fn open_head(step: HeadStep, bundle: &Bundle, spec: &HeadSpec) -> Result<GroupHead, CoreError> {
+pub(crate) fn open_head(step: HeadStep, bundle: &Bundle, spec: &HeadSpec) -> Result<GroupHead, CoreError> {
     Ok(match step {
         HeadStep::Pos => GroupHead::Layer(Box::new(PosTags::open(bundle, spec)?)),
         HeadStep::Morphology => GroupHead::Layer(Box::new(MorphFeatures::<Tokens>::open(bundle, spec)?)),
@@ -136,15 +139,56 @@ struct Cached {
     features: Features,
 }
 
+/// The word encoder every head group of one bundle shares, beside what a
+/// group reads from it, taken once when it opens. A group is built in the
+/// request's async handler, so it must never wait for the lock another
+/// request's encode holds (and that encode can be queued for a session).
+pub(crate) struct SharedWords {
+    encoder: Mutex<WordEncoder>,
+    execution: Execution,
+    width: usize,
+    hidden: usize,
+    limits: TapLimits,
+    lstm: (Device, Precision),
+}
+
+impl SharedWords {
+    pub(crate) fn new(encoder: WordEncoder) -> Arc<SharedWords> {
+        let (execution, width, hidden, limits) =
+            (encoder.execution().clone(), encoder.width(), encoder.hidden(), encoder.tap_limits());
+        let lstm = encoder.lstm_target();
+        Arc::new(SharedWords { encoder: Mutex::new(encoder), execution, width, hidden, limits, lstm })
+    }
+
+    /// Moves `head`'s word-BiLSTM adapters to where this encoder runs
+    /// them (#2610), before the head is shared: every head a cache holds
+    /// decodes beside the one encoder the cache holds.
+    pub(crate) fn bind(&self, head: &mut GroupHead) -> Result<(), CoreError> {
+        head.on_device_at(self.lstm.0, self.lstm.1)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, WordEncoder> {
+        self.encoder.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether one pass can read `taps` encoder layers.
+    pub(crate) fn check_taps(&self, taps: u32) -> Result<(), CoreError> {
+        self.limits.check(taps)
+    }
+}
+
 /// The heads of one request and the encoder read they share.
 pub struct HeadGroup {
-    words: Mutex<WordEncoder>,
-    heads: Vec<(HeadStep, GroupHead)>,
+    words: Arc<SharedWords>,
+    heads: Vec<(HeadStep, Arc<GroupHead>)>,
     poolings: Vec<WordPooling>,
     /// Whether the read is of the whole view as one sequence.
     whole: bool,
     taps: usize,
+    alone: bool,
     hidden: usize,
+    rows: AtomicU64,
+    scope: CallScope,
     cache: Mutex<Option<Cached>>,
     pub(crate) model: ModelRef,
     pub(crate) execution: Execution,
@@ -174,26 +218,38 @@ impl HeadGroup {
         o: &EncoderOptions,
     ) -> Result<Arc<HeadGroup>, CoreError> {
         let bundle = Bundle::open(dir)?;
-        let refuse = |m: String| CoreError::new(TURBO_E_INVALID_ARGUMENT, m);
         let mut heads = Vec::with_capacity(steps.len());
         for (s, name) in steps {
             let spec = find_head(&bundle, Some(name), s.layer(), s.kind())?;
             heads.push((*s, open_head(*s, &bundle, spec)?));
         }
         let taps = heads.iter().map(|(_, h)| h.taps()).max().unwrap_or(1);
-        let mut words = open_words(dir, o, taps)?;
-        // Heads that all read one same layer need no other from the encoder.
-        words.first_tap_alone(heads.iter().all(|(_, h)| h.reads_first_tap_alone(taps)));
-        let (device, precision) = words.lstm_target();
-        for (_, h) in &mut heads {
-            h.on_device_at(device, precision)?;
+        let words = SharedWords::new(open_words(dir, o, taps)?);
+        let mut bound = Vec::with_capacity(heads.len());
+        for (s, mut h) in heads {
+            words.bind(&mut h)?;
+            bound.push((s, Arc::new(h)));
         }
+        let heads = bound;
+        Self::from_cached(&bundle, words, heads, CallScope::default())
+    }
+
+    pub(crate) fn from_cached(
+        bundle: &Bundle,
+        words: Arc<SharedWords>,
+        heads: Vec<(HeadStep, Arc<GroupHead>)>,
+        scope: CallScope,
+    ) -> Result<Arc<HeadGroup>, CoreError> {
+        let refuse = |m: String| CoreError::new(TURBO_E_INVALID_ARGUMENT, m);
+        let taps = heads.iter().map(|(_, h)| h.taps()).max().unwrap_or(1);
+        let alone = heads.iter().all(|(_, h)| h.reads_first_tap_alone(taps));
+        words.check_taps(taps as u32)?;
+        let (execution, width, hidden) = (words.execution.clone(), words.width, words.hidden);
         for (_, h) in &heads {
-            if let Some(&n) = h.hidden().iter().find(|&&n| n != words.hidden()) {
+            if let Some(&n) = h.hidden().iter().find(|&&n| n != hidden) {
                 return Err(refuse(format!(
-                    "head {:?} reads {n} values a word, the encoder gives {}",
+                    "head {:?} reads {n} values a word, the encoder gives {hidden}",
                     h.spec().name,
-                    words.hidden()
                 )));
             }
         }
@@ -206,12 +262,15 @@ impl HeadGroup {
         let m = &bundle.manifest.model;
         Ok(Arc::new(HeadGroup {
             model: ModelRef { id: m.id.clone(), revision: m.revision.clone(), sha256: bundle.manifest_sha256.clone() },
-            execution: words.execution().clone(),
-            width: words.width(),
+            execution,
+            width,
             whole: heads.iter().any(|(s, _)| s.whole_view()),
-            taps: words.taps(),
-            hidden: words.hidden(),
-            words: Mutex::new(words),
+            taps,
+            alone,
+            hidden,
+            rows: AtomicU64::new(0),
+            scope,
+            words,
             heads,
             poolings,
             cache: Mutex::new(None),
@@ -221,7 +280,7 @@ impl HeadGroup {
     /// Rows the encoder has read: one a window, however many steps
     /// decoded from it.
     pub fn rows(&self) -> u64 {
-        self.words.lock().unwrap_or_else(PoisonError::into_inner).rows()
+        self.rows.load(Ordering::Relaxed)
     }
 
     /// The steps' heads, in the order opened.
@@ -249,7 +308,7 @@ impl HeadGroup {
         self.heads
             .iter()
             .find(|(s, _)| *s == step)
-            .map(|(_, h)| h)
+            .map(|(_, h)| &**h)
             .ok_or_else(|| format!("{} was not opened with this group", step.name()))
     }
 
@@ -282,8 +341,12 @@ impl HeadGroup {
         {
             return Ok((seqs, Arc::clone(&c.features)));
         }
-        let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = self.scope.enter();
+        let mut words = self.words.lock();
+        words.set_taps(self.taps, self.alone);
+        let before = words.rows();
         let f = Arc::new(words.token_features_pooled(view, read, &seqs, subwords, &self.poolings)?);
+        self.rows.fetch_add(words.rows() - before, Ordering::Relaxed);
         *cache = Some(Cached { key, seqs: seqs.clone(), features: Arc::clone(&f) });
         Ok((seqs, f))
     }
@@ -358,3 +421,7 @@ impl HeadGroup {
         Ok(tail_taps(f, self.taps, h.taps()).into_owned())
     }
 }
+
+#[cfg(test)]
+#[path = "group_tests.rs"]
+mod tests;

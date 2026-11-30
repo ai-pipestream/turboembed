@@ -27,15 +27,17 @@
 //! - `scaling`: `none`, or the lower and upper end of the range.
 //! - `generator` (one or more, in the order the categorizer runs them):
 //!   `bag-of-words` (`BagOfWordsFeatureGenerator()`) or `ngram` with its
-//!   minimum and maximum (`NGramFeatureGenerator`).
+//!   minimum and maximum (`NGramFeatureGenerator`), each from 1 to
+//!   4294967295, the minimum not above the maximum.
 //! - `category`: the category index, from 0 in order, and its name.
 //! - `feature`: the feature index, from 1 in order, its inverse document
 //!   frequency, its minimum and maximum weighted value in training, and
 //!   the feature string.
 //!
-//! Numbers are written as `Double.toString` and `Integer.toString` write
-//! them and read with Java's grammar, so each reads back to the bits that
-//! were written. A name is the last field and is escaped as golden files
+//! Integers are written in decimal. Doubles are written as `Double.toString` writes them.
+//! Integers and finite doubles round-trip exactly, including signed zero.
+//! NaN and infinities are rejected when read.
+//! A name is the last field and is escaped as golden files
 //! escape `str` fields: `\t`, `\n`, `\r`, `\\`, and `\uXXXX` for any other
 //! character below U+0020.
 
@@ -153,8 +155,25 @@ fn finite_double(field: &'static str, text: &str) -> Result<f64, LineError> {
     Ok(v)
 }
 
+fn valid_scaling_bounds(lower: f64, upper: f64) -> bool {
+    lower.is_finite() && upper.is_finite() && lower < upper && (upper - lower).is_finite()
+}
+
+fn valid_feature_values(idf: f64, min: f64, max: f64) -> bool {
+    idf.is_finite() && min.is_finite() && max.is_finite() && min <= max && (max - min).is_finite()
+}
+
 fn int(field: &'static str, text: &str) -> Result<i32, LineError> {
     parse_int(text).map_err(|_| LineError::BadValue { field, text: text.into() })
+}
+
+/// One bound of an `ngram` generator: an optional sign and ASCII digits,
+/// read wider than [`int`] reads. A bound is held as a `u32` and written
+/// as one, and half of that range is past what `int` takes, so through
+/// `int` a sidecar `write` wrote could be one `read` refused (#2686).
+/// `FeatureGenerator::ngram` then holds the pair to its range.
+fn bound(text: &str) -> Result<i64, LineError> {
+    text.parse().map_err(|_| LineError::BadValue { field: "generator", text: text.into() })
 }
 
 fn name(field: &'static str, text: &str) -> Result<String, LineError> {
@@ -200,7 +219,7 @@ impl Records {
                     let (lower, upper) = (double("scaling", f[1])?, double("scaling", f[2])?);
                     // SvmDoccatConfiguration.Builder.setScaleRange refuses
                     // an upper end not above the lower.
-                    if !lower.is_finite() || !upper.is_finite() || upper <= lower || !(upper - lower).is_finite() {
+                    if !valid_scaling_bounds(lower, upper) {
                         return Err(LineError::BadValue { field: "scaling", text: format!("{}\t{}", f[1], f[2]) });
                     }
                     Scaling::Range { lower, upper }
@@ -212,8 +231,8 @@ impl Records {
                     Some("bag-of-words") if f.len() == 2 => FeatureGenerator::BagOfWords,
                     Some("ngram") => {
                         count("generator", f, 4)?;
-                        let (min, max) = (int("generator", f[2])?, int("generator", f[3])?);
-                        FeatureGenerator::ngram(i64::from(min), i64::from(max))
+                        let (min, max) = (bound(f[2])?, bound(f[3])?);
+                        FeatureGenerator::ngram(min, max)
                             .map_err(|_| LineError::BadValue { field: "generator", text: f[2..].join("\t") })?
                     }
                     _ => return Err(LineError::BadValue { field: "generator", text: f[1..].join("\t") }),
@@ -238,7 +257,7 @@ impl Records {
                 }
                 let (idf, min, max) =
                     (finite_double("feature", f[2])?, finite_double("feature", f[3])?, finite_double("feature", f[4])?);
-                if min > max || !(max - min).is_finite() {
+                if !valid_feature_values(idf, min, max) {
                     return Err(LineError::BadValue { field: "feature", text: format!("{}\t{}", f[3], f[4]) });
                 }
                 let n = name("feature", f[5])?;
@@ -250,6 +269,20 @@ impl Records {
             other => Err(LineError::UnknownKeyword(other.into())),
         }
     }
+}
+
+fn check_required_lists(generators: &[FeatureGenerator], categories: &[String]) -> Result<(), ModelError> {
+    if generators.is_empty() {
+        return Err(ModelError::Missing { file: File::Sidecar, field: "generator" });
+    }
+    if categories.is_empty() {
+        return Err(ModelError::Missing { file: File::Sidecar, field: "category" });
+    }
+    let mut seen = std::collections::HashSet::new();
+    if let Some(c) = categories.iter().find(|c| !seen.insert(c.as_str())) {
+        return Err(ModelError::Invalid { file: File::Sidecar, detail: format!("the category {c:?} is given twice") });
+    }
+    Ok(())
 }
 
 impl Sidecar {
@@ -270,19 +303,7 @@ impl Sidecar {
         }
         let missing = |field| ModelError::Missing { file: File::Sidecar, field };
         let (selection, max_features) = r.selection.ok_or(missing("selection"))?;
-        if r.generators.is_empty() {
-            return Err(missing("generator"));
-        }
-        if r.categories.is_empty() {
-            return Err(missing("category"));
-        }
-        let mut seen = std::collections::HashSet::new();
-        if let Some(c) = r.categories.iter().find(|c| !seen.insert(c.as_str())) {
-            return Err(ModelError::Invalid {
-                file: File::Sidecar,
-                detail: format!("the category {c:?} is given twice"),
-            });
-        }
+        check_required_lists(&r.generators, &r.categories)?;
         Ok(Sidecar {
             language: r.language,
             weighting: r.weighting.ok_or(missing("weighting"))?,
@@ -295,7 +316,10 @@ impl Sidecar {
         })
     }
 
-    /// The sidecar's text, as `read` reads it back.
+    /// Formats the sidecar as supplied, without validating its configuration.
+    ///
+    /// A manually constructed or modified sidecar can produce text that [`Self::read`]
+    /// rejects. Use [`Self::try_write`] to validate before saving.
     pub fn write(&self) -> String {
         let mut out = String::new();
         out.push_str(HEADER);
@@ -335,6 +359,42 @@ impl Sidecar {
             );
         }
         out
+    }
+
+    /// Validates the configuration before formatting any text. Obtain the returned
+    /// string before opening or truncating a destination file.
+    pub fn try_write(&self) -> Result<String, ModelError> {
+        self.check_writable()?;
+        Ok(self.write())
+    }
+
+    fn check_writable(&self) -> Result<(), ModelError> {
+        let invalid = |detail| ModelError::Invalid { file: File::Sidecar, detail };
+        check_required_lists(&self.generators, &self.categories)?;
+        if let Scaling::Range { lower, upper } = self.scaling
+            && !valid_scaling_bounds(lower, upper)
+        {
+            return Err(invalid(format!("invalid scaling bounds {lower}..{upper}")));
+        }
+        for generator in &self.generators {
+            if let FeatureGenerator::NGram { min, max } = *generator
+                && FeatureGenerator::ngram(i64::from(min), i64::from(max)).is_err()
+            {
+                return Err(invalid(format!("invalid sidecar n-gram range {min}..={max}")));
+            }
+        }
+        // The text format uses signed 32-bit indexes, with categories starting at zero.
+        if self.categories.len() - 1 > i32::MAX as usize || self.vocabulary.len() > i32::MAX as usize {
+            return Err(invalid("category or feature index exceeds the sidecar format".into()));
+        }
+        for i in 0..self.vocabulary.len() {
+            let index = i as u32 + 1;
+            let (min, max) = self.vocabulary.range(index);
+            if !valid_feature_values(self.vocabulary.idf(index), min, max) {
+                return Err(invalid(format!("feature {index} needs finite idf, ordered bounds and a finite span")));
+            }
+        }
+        Ok(())
     }
 }
 

@@ -155,13 +155,6 @@ fn a_run_leaves_its_vectors_on_the_device_and_counts_what_crossed() {
     assert_eq!((i.batch, i.d2h_bytes), (1, 0), "a run's count starts again");
 }
 
-fn rt_ordinal(l: &Loaded) -> u64 {
-    let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
-    info.struct_size = size_of::<turbo_device_info>() as u32;
-    assert_eq!(unsafe { turbo_runtime_device_info(l.rt, cuda(l.rt), &mut info, null_err()) }, 0);
-    info.ordinal as u64
-}
-
 /// Rows in page-locked memory the caller got from a PINNED buffer go to
 /// the device from where they are, and give the same vectors.
 #[test]

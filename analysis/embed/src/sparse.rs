@@ -5,11 +5,11 @@
 //!
 //! The encoder runs each window of the text's subword pieces once with a
 //! range of one token per piece, exactly as the SaT step reads per-token
-//! states (analysis/sat), and the MLM head pools
-//! `log(1 + relu(logit))` over them on the host (turbo::mlm,
-//! turbo::sparse). Max pooling composes over windows, so a long text is
-//! read in sequential windows of what a row holds and pools as one span;
-//! a text of no pieces has no logits and no terms.
+//! states (analysis/sat), and the MLM head (`turbo::device::mlm`) pools
+//! `log(1 + relu(logit))` over them on CUDA when the encoder runs on CUDA,
+//! or on the host otherwise. Max pooling composes over windows, so a long
+//! text is read in sequential windows of what a row holds and pools as one
+//! span; a text of no pieces has no logits and no terms.
 //!
 //! A term whose id is among the input's pieces is an input term: its
 //! span runs from its first occurrence's start to its last occurrence's
@@ -20,6 +20,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
+use turbo::device::mlm::{MlmHead as DeviceMlmHead, Work as MlmWork};
 use turbo::manifest::PromptRole;
 use turbo::mlm::MlmHead;
 use turbo::sparse::{MaxLogPool, SparseOptions as Cut, SparseTerm};
@@ -60,9 +61,9 @@ impl Default for SparseOptions {
 /// Writes `turbo:sparse-terms` over the view: the document's learned
 /// sparse vector, one unit holding every term. See the module comment.
 pub struct SparseAnnotator {
+    mlm: DeviceMlmHead,
     state: Mutex<State>,
     tokenizer: Tokenizer,
-    mlm: MlmHead,
     model: ModelRef,
     execution: Execution,
     /// The template's leading special tokens, then the prompt's prefix.
@@ -85,13 +86,16 @@ struct State {
 /// The run being built: its rows, a one-token range per piece, whose
 /// piece each range is, and the session it goes to.
 struct Run {
-    encoder: Encoder,
+    mlm_work: MlmWork,
     rows: Rows,
     ranges: Vec<turbo_token_range>,
     /// `(document, piece)` per range, `document` the index into the
     /// batch's `pools`.
     owners: Vec<(u32, u32)>,
+    spans: Vec<(usize, usize)>,
+    docs: Vec<usize>,
     states: Vec<f32>,
+    encoder: Encoder,
 }
 
 impl SparseAnnotator {
@@ -99,15 +103,25 @@ impl SparseAnnotator {
     /// as the core loads it on seal.
     pub fn open(dir: &Path, o: &SparseOptions) -> Result<SparseAnnotator, CoreError> {
         let bundle = Bundle::open(dir)?;
-        let tokenizer = Tokenizer::load(&bundle)?;
-        let mlm = MlmHead::load(&bundle)?;
+        Self::open_with(&bundle, o, |eo| Encoder::open(dir, eo))
+    }
+
+    /// Builds a [`SparseAnnotator`] from an already-opened [`Bundle`] and a
+    /// caller-supplied [`Encoder`] factory.
+    pub fn open_with(
+        bundle: &Bundle,
+        o: &SparseOptions,
+        make_encoder: impl FnOnce(&EncoderOptions) -> Result<Encoder, CoreError>,
+    ) -> Result<SparseAnnotator, CoreError> {
+        let tokenizer = Tokenizer::load(bundle)?;
+        let mlm = MlmHead::load(bundle)?;
         let mut eo = o.encoder.clone();
         let max_batch = if eo.max_batch == 0 { bundle.manifest.embed().max_batch } else { eo.max_batch };
         let max_seq = if eo.max_seq == 0 { bundle.manifest.embed().max_seq } else { eo.max_seq };
         eo.max_batch = max_batch;
         eo.max_seq = max_seq;
         eo.max_ranges = max_batch.saturating_mul(max_seq);
-        let encoder = Encoder::open(dir, &eo)?;
+        let encoder = make_encoder(&eo)?;
         let info = encoder.info().clone();
         if mlm.hidden != info.dim as usize {
             return Err(CoreError::new(
@@ -145,20 +159,25 @@ impl SparseAnnotator {
             PromptRole::Query => 1,
             PromptRole::Document => 2,
         };
+        let (mlm_dev, mlm_prec) = encoder.device_mlm_target();
+        let mlm = DeviceMlmHead::new_at(mlm_dev, mlm_prec, mlm)?;
         let cut = Cut { top_k: o.top_k, floor: o.floor };
         Ok(SparseAnnotator {
+            mlm,
             state: Mutex::new(State {
                 run: Run {
+                    mlm_work: MlmWork::default(),
                     rows: Rows::new(info.max_seq, tokenizer.fill_id()),
                     ranges: Vec::new(),
                     owners: Vec::new(),
+                    spans: Vec::new(),
+                    docs: Vec::new(),
                     states: Vec::new(),
                     encoder,
                 },
             }),
             tokenizer,
-            mlm,
-            model: model_ref(&bundle),
+            model: model_ref(bundle),
             execution: info.execution,
             row_head: head_tokens,
             row_tail: tail,
@@ -169,6 +188,16 @@ impl SparseAnnotator {
             max_ranges: (max_batch as usize).saturating_mul(max_seq as usize),
             settings: [info.max_seq, prompt, o.top_k, o.floor.to_bits()],
         })
+    }
+
+    /// Device on which the MLM vocabulary projection and max-pool run.
+    pub fn mlm_device(&self) -> turbo::device::Device {
+        self.mlm.device()
+    }
+
+    /// Precision tier at which the MLM head weights are held.
+    pub fn mlm_precision(&self) -> turbo::device::Precision {
+        self.mlm.precision()
     }
 
     pub fn model(&self) -> &ModelRef {
@@ -311,17 +340,26 @@ impl SparseAnnotator {
             return Ok(());
         }
         run.encoder.run_ranges(&run.rows, &run.ranges, &mut run.states)?;
+        run.spans.clear();
+        run.docs.clear();
         let mut at = 0usize;
         while at < run.owners.len() {
-            // Pool the states of one document together: a run is built a
-            // document at a time, so each document's states are a run of
-            // its owners.
             let d = run.owners[at].0;
             let end = run.owners[at..].iter().position(|&(x, _)| x != d).map_or(run.owners.len(), |k| at + k);
-            let pool = pools[d as usize].as_mut().expect("a document with rows has a pool");
-            self.mlm.relu_peak_into(&run.states[at * self.mlm.hidden..end * self.mlm.hidden], pool)?;
+            run.spans.push((at, end));
+            run.docs.push(d as usize);
             at = end;
         }
+        let mut refs: Vec<&mut MaxLogPool> = Vec::with_capacity(run.docs.len());
+        let mut k = 0usize;
+        for (d, slot) in pools.iter_mut().enumerate() {
+            if k < run.docs.len() && run.docs[k] == d {
+                refs.push(slot.as_mut().expect("a document with rows has a pool"));
+                k += 1;
+            }
+        }
+        debug_assert_eq!(k, run.docs.len());
+        self.mlm.relu_peaks_into(&run.states, &run.spans, &mut refs, &mut run.mlm_work)?;
         run.rows.clear();
         run.ranges.clear();
         run.owners.clear();
