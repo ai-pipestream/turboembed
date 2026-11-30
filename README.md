@@ -312,6 +312,13 @@ target/release/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
 
+Without building: a release archive carries `libturbo`, `turbo-kserve`
+and the headers, and the same example and server run from it on a
+machine that has never built the tree. The example's source, the test
+bundle and the proto files are not in the archive;
+[setup/release-archive.md](docs/setup/release-archive.md) has the steps
+from unpacking to a first `ModelInfer` call and a first chunking call.
+
 `scripts/setup/check.sh` reports what a machine is missing for each
 backend, and each backend script installs it with `--install`
 ([setup/README.md](docs/setup/README.md)).
