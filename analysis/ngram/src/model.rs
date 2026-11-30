@@ -357,23 +357,7 @@ fn tokens_eq<S: AsRef<str>>(stored: &[String], probe: &[S]) -> bool {
 /// Parses an optional ASCII sign followed by ASCII decimal digits in the
 /// range of `i32`.
 fn parse_int(s: &str) -> Option<i32> {
-    let (negative, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        Some(_) => (false, s),
-        None => return None,
-    };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let mut value: i64 = 0;
-    for b in digits.bytes() {
-        value = value * 10 + i64::from(b - b'0');
-        if value > i64::from(i32::MAX) + 1 {
-            return None;
-        }
-    }
-    i32::try_from(if negative { -value } else { value }).ok()
+    turbo_unicode::integer::parse_i32_ascii(s.as_bytes())
 }
 
 /// Converts `text` to UTF-16 code units after lowercasing each code point with
@@ -425,6 +409,15 @@ fn push_xml_text(out: &mut String, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_is_a_sign_and_ascii_digits() {
+        assert_eq!(parse_int("12"), Some(12));
+        assert_eq!(parse_int("-3"), Some(-3));
+        assert_eq!(parse_int("2147483648"), None);
+        assert_eq!(parse_int("\u{661}\u{662}"), None);
+        assert_eq!(parse_int("1\u{662}"), None);
+    }
 
     #[test]
     fn removed_slots_are_reclaimed() {

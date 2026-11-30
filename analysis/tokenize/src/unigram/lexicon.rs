@@ -137,7 +137,7 @@ impl UnigramLexicon {
             let rest = line[word_end..].trim_start_matches(|c: char| is_whitespace(c as u32));
             let count_end = rest.find(|c: char| is_whitespace(c as u32)).unwrap_or(rest.len());
             let count =
-                parse_java_long(&rest[..count_end]).ok_or(LexiconError::MalformedCount { line: line_number })?;
+                java::parse_long(&rest[..count_end]).ok_or(LexiconError::MalformedCount { line: line_number })?;
             if count <= 0 {
                 return Err(LexiconError::CountNotPositive { line: line_number });
             }
@@ -204,33 +204,6 @@ pub(crate) fn java_log(x: f64) -> f64 {
     x.ln()
 }
 
-/// `Long.parseLong(s)`: an optional sign (not alone), then one or more
-/// characters `Character.digit(c, 10)` accepts, within the range of a
-/// Java `long`. `Character.digit` sees UTF-16 code units, so a digit
-/// outside the Basic Multilingual Plane is two units that are not digits.
-/// Leading zeros are allowed, and `-9223372036854775808` is read.
-fn parse_java_long(s: &str) -> Option<i64> {
-    let (negative, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    // Accumulate negatively, as the Java does, so that the most negative
-    // value is reachable.
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        if c as u32 > 0xFFFF {
-            return None;
-        }
-        let d = java::digit(c)?;
-        value = value.checked_mul(10)?.checked_sub(i64::from(d))?;
-    }
-    if negative { Some(value) } else { value.checked_neg() }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,27 +218,27 @@ mod tests {
 
     #[test]
     fn java_long_parsing() {
-        assert_eq!(parse_java_long("42"), Some(42));
-        assert_eq!(parse_java_long("+42"), Some(42));
-        assert_eq!(parse_java_long("-42"), Some(-42));
-        assert_eq!(parse_java_long("0007"), Some(7));
-        assert_eq!(parse_java_long("9223372036854775807"), Some(i64::MAX));
-        assert_eq!(parse_java_long("-9223372036854775808"), Some(i64::MIN));
-        assert_eq!(parse_java_long("9223372036854775808"), None);
-        assert_eq!(parse_java_long("+"), None);
-        assert_eq!(parse_java_long("-"), None);
-        assert_eq!(parse_java_long(""), None);
-        assert_eq!(parse_java_long("1a"), None);
-        assert_eq!(parse_java_long("1.0"), None);
-        assert_eq!(parse_java_long("++1"), None);
+        assert_eq!(java::parse_long("42"), Some(42));
+        assert_eq!(java::parse_long("+42"), Some(42));
+        assert_eq!(java::parse_long("-42"), Some(-42));
+        assert_eq!(java::parse_long("0007"), Some(7));
+        assert_eq!(java::parse_long("9223372036854775807"), Some(i64::MAX));
+        assert_eq!(java::parse_long("-9223372036854775808"), Some(i64::MIN));
+        assert_eq!(java::parse_long("9223372036854775808"), None);
+        assert_eq!(java::parse_long("+"), None);
+        assert_eq!(java::parse_long("-"), None);
+        assert_eq!(java::parse_long(""), None);
+        assert_eq!(java::parse_long("1a"), None);
+        assert_eq!(java::parse_long("1.0"), None);
+        assert_eq!(java::parse_long("++1"), None);
         // Fullwidth, Arabic-Indic and Devanagari digits are digits to Java.
-        assert_eq!(parse_java_long("\u{ff11}\u{ff12}"), Some(12));
-        assert_eq!(parse_java_long("\u{663}\u{660}"), Some(30));
-        assert_eq!(parse_java_long("\u{967}"), Some(1));
+        assert_eq!(java::parse_long("\u{ff11}\u{ff12}"), Some(12));
+        assert_eq!(java::parse_long("\u{663}\u{660}"), Some(30));
+        assert_eq!(java::parse_long("\u{967}"), Some(1));
         // A mathematical digit is outside the BMP: two code units, no digit.
-        assert_eq!(parse_java_long("\u{1d7cf}"), None);
+        assert_eq!(java::parse_long("\u{1d7cf}"), None);
         // Chinese numerals are letters (Lo), not digits.
-        assert_eq!(parse_java_long("\u{4e00}"), None);
+        assert_eq!(java::parse_long("\u{4e00}"), None);
     }
 
     #[test]

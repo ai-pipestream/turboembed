@@ -77,33 +77,9 @@ pub(crate) fn decode_utf8(bytes: &[u8]) -> String {
     out
 }
 
-/// An optional `+` or `-`, then one or more digits, in the `i32` range. A
-/// digit is a decimal digit (`Nd`) of the Basic Multilingual Plane, so `٣`
-/// and `３` are digits and one outside the BMP is not. `None` for anything
-/// else.
-pub(crate) fn parse_int(s: &str) -> Option<i32> {
-    let (negative, digits) = match s.as_bytes().first()? {
-        b'-' => (true, &s[1..]),
-        b'+' => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    let limit: i64 = if negative { 1 << 31 } else { (1 << 31) - 1 };
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        if u32::from(c) > 0xFFFF {
-            return None;
-        }
-        value = value * 10 + i64::from(turbo_unicode::java::digit(c)?);
-        if value > limit {
-            return None;
-        }
-    }
-    let value = if negative { -value } else { value };
-    i32::try_from(value).ok()
-}
+/// `Integer.parseInt`: `٣` and `３` are digits, and one outside the Basic
+/// Multilingual Plane is not.
+pub(crate) use turbo_unicode::java::parse_int;
 
 pub(crate) use turbo_unicode::java::equals_ignore_case as equals_ignore_case_ascii;
 

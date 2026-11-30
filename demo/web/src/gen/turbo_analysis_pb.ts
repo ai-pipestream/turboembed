@@ -992,8 +992,9 @@ export type RerankScoresResult = Message<"turbo.result.v1.RerankScoresResult"> &
   score: number[];
 
   /**
-   * What the shared rerank query came to against its token budget (#2511).
-   * Absent on a legacy result or one where no rerank run was made.
+   * The shared query's content tokens, counted before the pair template adds
+   * its special tokens. A scored empty query has kept = seen = 0. This field is
+   * absent when no pair was scored or the result predates query counts.
    *
    * @generated from field: turbo.result.v1.InputTokens query = 6;
    */
@@ -1745,8 +1746,9 @@ export const AnalyzeVectorsSchema: GenMessage<AnalyzeVectors> = /*@__PURE__*/
   messageDesc(file_turbo_analysis, 25);
 
 /**
- * What the bundle's tokenizer made of one text against the token limit
- * of the request: `max_tokens`, or the bundle's max_seq. Under
+ * What the bundle's tokenizer made of an embedding input or a rerank query
+ * against its token budget. For embeddings the limit is the request's
+ * `max_tokens` or the bundle's max_seq. Under
  * TURBO_TRUNCATE_MODEL, RIGHT or LEFT a longer text is embedded from
  * the tokens kept alone; this says so, where the vector by itself does
  * not (issue #2511). TURBO_TRUNCATE_NONE refuses such a text instead.
@@ -1755,16 +1757,17 @@ export const AnalyzeVectorsSchema: GenMessage<AnalyzeVectors> = /*@__PURE__*/
  */
 export type InputTokens = Message<"turbo.result.v1.InputTokens"> & {
   /**
-   * Tokens the model read, special tokens included. 0 is a text that
-   * gave no tokens: a static model answers it with the zero vector,
-   * which this marks (issue #2517); an encoder refuses it.
+   * Tokens kept. Embedding rows include their special tokens. For an
+   * embedding row with zero tokens, a static model returns the zero vector
+   * (issue #2517) and an encoder refuses the row. A rerank query counts
+   * only its content tokens and may have zero.
    *
    * @generated from field: uint32 kept = 1;
    */
   kept: number;
 
   /**
-   * Tokens the whole text gives, special tokens included. Absent when
+   * Tokens in the whole input, counted on the same basis as kept. Absent when
    * the text was cut by characters before it was tokenized, as a static
    * model does under TURBO_TRUNCATE_RIGHT: the count was never made.
    * A static model leaves unknown tokens out of its row and out of this

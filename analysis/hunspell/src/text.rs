@@ -51,33 +51,8 @@ pub(crate) fn split_lines(content: &str) -> Vec<&str> {
     lines
 }
 
-/// `Integer.parseInt(s)`: an optional `+` or `-` and at least one decimal
-/// digit of any script (`Character.digit(c, 10)`), within the range of an
-/// `int`.
-pub(crate) fn parse_int(s: &str) -> Option<i32> {
-    let (negative, digits) = match s.as_bytes().first()? {
-        b'-' => (true, &s[1..]),
-        b'+' => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        // Character.digit(char, 10) reads one UTF-16 unit, so a digit
-        // outside the Basic Multilingual Plane is two units, neither a digit.
-        if java::is_supplementary(c) {
-            return None;
-        }
-        value = value * 10 + i64::from(java::digit(c)?);
-        if value > i64::from(i32::MAX) + 1 {
-            return None;
-        }
-    }
-    let value = if negative { -value } else { value };
-    i32::try_from(value).ok()
-}
+/// `Integer.parseInt`.
+pub(crate) use turbo_unicode::java::parse_int;
 
 /// A non-empty run of ASCII digits: the reader's `isCount`.
 pub(crate) fn is_count(s: &str) -> bool {
