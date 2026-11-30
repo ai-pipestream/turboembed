@@ -5,7 +5,6 @@ use std::cmp::Ordering;
 use std::fmt;
 
 use turbo_analysis_layers::DecimalRef;
-use turbo_unicode::java;
 
 use super::ScaleRangeError;
 use super::natural::Natural;
@@ -74,12 +73,12 @@ impl Decimal {
         Decimal { negative: false, digits: "1".into(), scale: 0 }
     }
 
-    /// Reads a decimal as `new BigDecimal(String)` does: an optional `+`
-    /// or `-`, digits with at most one `.` among them, and an optional
-    /// exponent, `e` or `E` with an optional sign and digits. The digits
-    /// may be any Unicode decimal digits (category Nd) of the Basic
-    /// Multilingual Plane, as `Character.isDigit(char)` allows; nothing
-    /// else, not even whitespace, may appear.
+    /// Reads a decimal: an optional `+` or `-`, digits with at most one
+    /// `.` among them, and an optional exponent, `e` or `E` with an
+    /// optional sign and digits. The digits are the ASCII ones: the one
+    /// file read through here, the reference rates history, writes no
+    /// other, and a digit of another script is refused like any other
+    /// character. Nothing else, not even whitespace, may appear.
     pub fn parse(s: &str) -> Result<Decimal, DecimalParseError> {
         let mut chars = s.chars().peekable();
         let negative = match chars.peek() {
@@ -107,7 +106,7 @@ impl Decimal {
             } else if c == 'e' || c == 'E' {
                 exponent = parse_exponent(chars.by_ref())?;
                 break;
-            } else if let Some(d) = java_digit(c) {
+            } else if let Some(d) = ascii_digit(c) {
                 any_digit = true;
                 if d != 0 || !digits.is_empty() {
                     digits.push(char::from(b'0' + d));
@@ -268,12 +267,9 @@ pub(crate) fn saturate(scale: i64) -> i32 {
     scale.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
-/// `Character.digit(c, 10)` for the characters `Character.isDigit(char)`
-/// accepts: a decimal digit of the Basic Multilingual Plane. A digit
-/// outside it is a surrogate pair to the Java, and neither half is a
-/// digit.
-fn java_digit(c: char) -> Option<u8> {
-    if java::is_supplementary(c) { None } else { java::digit(c) }
+/// The value of an ASCII digit, and of no other character.
+fn ascii_digit(c: char) -> Option<u8> {
+    c.to_digit(10).map(|d| d as u8)
 }
 
 /// `BigDecimal.parseExp`, after the mark: an optional sign, then at most
@@ -296,7 +292,7 @@ fn parse_exponent(chars: impl Iterator<Item = char>) -> Result<i64, DecimalParse
     let mut count = 0;
     let mut significant = 0;
     for c in chars {
-        let d = java_digit(c).ok_or(DecimalParseError::Exponent)?;
+        let d = ascii_digit(c).ok_or(DecimalParseError::Exponent)?;
         count += 1;
         if significant > 0 || d != 0 {
             significant += 1;
@@ -370,9 +366,6 @@ mod tests {
         // The exponent leaves the int range, the scale does not.
         assert_eq!(parsed("2e2147483648"), (false, "2".into(), i32::MIN));
         assert_eq!(parsed("1.5e2147483649"), (false, "15".into(), i32::MIN));
-        // Unicode decimal digits, Arabic-Indic and fullwidth.
-        assert_eq!(parsed("\u{0661}.\u{0665}"), (false, "15".into(), 1));
-        assert_eq!(parsed("\u{FF13}e\u{FF12}"), (false, "3".into(), -2));
     }
 
     #[test]
@@ -386,6 +379,9 @@ mod tests {
             ("e5", NoDigits),
             ("1.2.3", TwoPoints),
             ("1.2x", Character('x')),
+            ("1a", Character('a')),
+            ("0x1F", Character('x')),
+            ("1e1f", Exponent),
             ("NaN", Character('N')),
             ("Infinity", Character('I')),
             (" 1", Character(' ')),
@@ -398,8 +394,17 @@ mod tests {
             ("1.5e-2147483647", ScaleRange),
             ("0.1E-2147483647", ScaleRange),
             ("1e12345678901", ScaleRange),
-            // A mathematical digit is outside the Basic Multilingual Plane.
+            // The digits of another script are no digits here: Arabic-Indic,
+            // fullwidth, and a mathematical digit outside the Basic
+            // Multilingual Plane, alone, among ASCII digits and in the
+            // exponent.
+            ("\u{0661}.\u{0665}", Character('\u{0661}')),
+            ("1.\u{0665}", Character('\u{0665}')),
+            ("\u{FF13}e2", Character('\u{FF13}')),
+            ("3e\u{FF12}", Exponent),
+            ("3e1\u{0662}", Exponent),
             ("\u{1D7D9}", Character('\u{1D7D9}')),
+            ("1e\u{1D7D9}", Exponent),
         ];
         for (s, want) in cases {
             assert_eq!(Decimal::parse(s), Err(want), "{s:?}");
