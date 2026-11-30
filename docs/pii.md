@@ -1291,8 +1291,9 @@ an attached residence clause, such as `Boston where he lived` or
 `Paris is where she grew up`. It stays a city over an exact-span person
 candidate, which retains its model score and a `rule-precedence` audit
 row. A wider person span still takes precedence. The exception does not
-apply if the caller allowlist excludes the city, even when only the
-city's canonical spelling matches the allowlist.
+apply if the caller allowlist excludes the city by its canonical spelling
+alone or by a City-scoped match on its surface text. A global surface-text
+match also allows the person candidate on that span.
 
 The head also tags cities of its own, and the person rules above decide
 those too (#2388): a `city` candidate of the head on a name with a
