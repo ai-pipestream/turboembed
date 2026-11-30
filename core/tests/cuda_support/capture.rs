@@ -72,11 +72,8 @@ pub fn during_capture<F: FnOnce()>(ordinal: u32, f: F) {
     }
 }
 
-/// Proves that `op` cannot complete while `capture_lock` is held across an
-/// active stream capture: `capturing` is cleared before `during_capture`
-/// releases the lock, so a guarded `op` never observes `capturing == true`
-/// regardless of scheduler jitter, while an unguarded `op` finishes inside
-/// the hold window and fails.
+/// Fails if `op` completes during the capture window. An unguarded operation
+/// may still pass if it completes after the window closes.
 pub fn assert_waits_out_capture(ordinal: u32, label: &str, op: impl FnOnce() + Send) {
     let capturing = AtomicBool::new(false);
     let ready = Barrier::new(2);
