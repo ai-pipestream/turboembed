@@ -1,58 +1,61 @@
-//! `java::Lines` against what a JDK reads.
-//!
-//! `tests/vectors/read-lines.txt` is the output of
-//! `tests/jdk/ReadLines.java`: every text of up to five characters over a
-//! letter, a line feed and a carriage return, and a few more, each with
-//! the lines `BufferedReader.readLine` returns for it.
+//! `java::Lines` against the documented CR, LF and CRLF line-ending contract.
 
 use turbo_unicode::java::{Lines, lines};
 
-const READ: &str = include_str!("vectors/read-lines.txt");
-
-/// A fixture field as text: `\n`, `\r` and `\uXXXX` (a UTF-16 unit, two of
-/// them for a character above U+FFFF) written out.
-fn unescape(field: &str) -> String {
-    let mut units: Vec<u16> = Vec::new();
-    let mut chars = field.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            units.push(c as u16);
+/// The lines of `text`, derived here independently of the iterator under test.
+fn expected(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if c != '\n' && c != '\r' {
             continue;
         }
-        match chars.next().unwrap() {
-            'n' => units.push(0x0a),
-            'r' => units.push(0x0d),
-            'u' => {
-                let hex: String = chars.by_ref().take(4).collect();
-                units.push(u16::from_str_radix(&hex, 16).unwrap());
-            }
-            other => panic!("an escape the fixture does not write: {other}"),
+        out.push(&text[start..i]);
+        start = i + c.len_utf8();
+        if c == '\r' && chars.peek().is_some_and(|&(_, next)| next == '\n') {
+            let (j, _) = chars.next().unwrap();
+            start = j + 1;
         }
     }
-    String::from_utf16(&units).unwrap()
-}
-
-/// The text of a fixture line and the lines the JDK read from it.
-fn case(line: &str) -> (String, Vec<String>) {
-    let (text, read) = line.split_once(" [").unwrap_or((line, ""));
-    let read = match read.strip_suffix(']') {
-        Some(inner) => inner.split("] [").map(unescape).collect(),
-        None => Vec::new(),
-    };
-    (unescape(text), read)
+    if start < text.len() {
+        out.push(&text[start..]);
+    }
+    out
 }
 
 #[test]
-fn lines_are_what_the_jdk_reads() {
+fn every_short_combination_of_letters_and_line_endings_matches_the_contract() {
     let mut cases = 0;
-    for line in READ.lines() {
-        let (text, expected) = case(line);
-        let got: Vec<&str> = lines(&text).collect();
-        assert_eq!(got, expected, "{line}");
-        cases += 1;
+    for length in 0..=5usize {
+        for n in 0..3usize.pow(length as u32) {
+            let mut text = String::new();
+            let mut rest = n;
+            for _ in 0..length {
+                text.push(['a', '\n', '\r'][rest % 3]);
+                rest /= 3;
+            }
+            let got: Vec<&str> = lines(&text).collect();
+            assert_eq!(got, expected(&text), "{text:?}");
+            cases += 1;
+        }
     }
-    // 1 + 3 + 9 + 27 + 81 + 243 texts over three characters, and five more.
-    assert_eq!(cases, 364 + 5);
+    assert_eq!(cases, 364);
+}
+
+#[test]
+fn other_unicode_line_separators_stay_in_the_line() {
+    for (text, want) in [
+        ("a\u{85}b\u{2028}c\u{2029}d\n", &["a\u{85}b\u{2028}c\u{2029}d"][..]),
+        ("\u{b}x\u{c}y\n", &["\u{b}x\u{c}y"][..]),
+        ("é\r日\n😀\r\n", &["é", "日", "😀"][..]),
+        ("one\r\ntwo\rthree\nfour", &["one", "two", "three", "four"][..]),
+        ("\u{feff}a\n\n\nb\r\r\rc\r\n\r\n\r\n", &["\u{feff}a", "", "", "b", "", "", "c", "", ""][..]),
+    ] {
+        let got: Vec<&str> = lines(text).collect();
+        assert_eq!(got, want, "{text:?}");
+        assert_eq!(got, expected(text), "{text:?}");
+    }
 }
 
 #[test]
