@@ -5,7 +5,7 @@
 //! - Startup and `LoadBundle` print one structured placement line per loaded model on stderr.
 //! - Prometheus device gauges (`turbo_kserve_device_*`) carry `device`, `backend`, and `kind`.
 //! - `AnalyzeStream` documents with `ANALYZE_OUTPUT_DOCUMENT_GRAPH` naming a model do not count
-//!   against that model's device queue gauge.
+//!   against that model's device queue gauge. Graph batches respect the load identity and batch limit.
 
 mod common;
 #[path = "gliner_progressive/fixture.rs"]
@@ -302,19 +302,20 @@ async fn binary_logs_placement_line_at_startup_and_on_load_bundle() {
 }
 
 #[tokio::test]
-async fn stream_document_graph_naming_model_does_not_inflate_model_device_queue_depth() {
+async fn stream_document_graph_respects_model_batches_without_charging_device_queue() {
     let cpu_idx = cpu();
+    let config = |name: &str, max_batch| ModelConfig {
+        bundle: tiny().to_str().unwrap().into(),
+        name: Some(name.into()),
+        device: Device::Index(cpu_idx),
+        precision: 0,
+        max_batch,
+        max_seq: 0,
+        sessions: 1,
+    };
     let s = Server::start(
         "127.0.0.1:0".parse().unwrap(),
-        vec![ModelConfig {
-            bundle: tiny().to_str().unwrap().into(),
-            name: Some(NAME.into()),
-            device: Device::Index(cpu_idx),
-            precision: 0,
-            max_batch: 4,
-            max_seq: 0,
-            sessions: 1,
-        }],
+        vec![config(NAME, 1), config("batch-a", 4), config("batch-b", 4)],
         MAX,
         Serve::default(),
     )
@@ -326,27 +327,26 @@ async fn stream_document_graph_naming_model_does_not_inflate_model_device_queue_
     // Long batch linger holds admitted stream documents in the pending queue so we
     // can inspect the device queue gauge while each document is queued in flight.
     let mut graph_stream = open_stream(&mut c, 0, 4, 60_000).await;
-    graph_stream
-        .tx
-        .send(AnalyzeStreamRequest {
-            kind: Some(Kind::Document(AnalyzeDocument {
-                id: "dg-1".into(),
-                model: NAME.into(),
-                text: b"Document graph runs on the CPU progressive pipeline.".to_vec(),
-                output: AnalyzeOutput::DocumentGraph as i32,
-                ..Default::default()
-            })),
-        })
-        .await
-        .unwrap();
-    graph_stream.sent.push("dg-1".into());
-    wait_for("document graph queued", Duration::from_secs(5), || s.stream_stats().queued_items == 1).await;
+    let graph_request = |id: &str, name: &str| AnalyzeStreamRequest {
+        kind: Some(Kind::Document(AnalyzeDocument {
+            id: id.into(),
+            model: name.into(),
+            text: b"Document graph runs on the CPU progressive pipeline.".to_vec(),
+            output: AnalyzeOutput::DocumentGraph as i32,
+            ..Default::default()
+        })),
+    };
+    for id in ["dg-1", "dg-2"] {
+        graph_stream.tx.send(graph_request(id, NAME)).await.unwrap();
+        graph_stream.sent.push(id.into());
+    }
+    wait_for("both graphs queued", Duration::from_secs(5), || s.stream_stats().queued_items == 2).await;
 
     let during_graph = s.metrics();
     let zero_queue = format!("turbo_kserve_device_queue_depth{{device=\"{cpu_idx}\",backend=\"cpu\",kind=\"cpu\"}} 0");
     assert!(
-        during_graph.lines().any(|l| l == "turbo_kserve_inflight_documents 1"),
-        "inflight_documents must count queued DocumentGraph item:\n{during_graph}"
+        during_graph.lines().any(|l| l == "turbo_kserve_inflight_documents 2"),
+        "inflight_documents must count both queued graph documents:\n{during_graph}"
     );
     assert!(
         during_graph.lines().any(|l| l == zero_queue),
@@ -354,6 +354,22 @@ async fn stream_document_graph_naming_model_does_not_inflate_model_device_queue_
     );
     let graph_answers = by_id(graph_stream.half_close()).await;
     assert!(matches!(graph_answers.get("dg-1"), Some(Outcome::DocumentGraph(_))));
+    assert!(matches!(graph_answers.get("dg-2"), Some(Outcome::DocumentGraph(_))));
+    assert_eq!(s.stream_stats().dispatched, 2, "each graph gets its own batch when max_batch=1");
+
+    // A shared vocabulary and spare batch capacity still require one batch per model load.
+    let before = s.stream_stats().dispatched;
+    let mut mixed = open_stream(&mut c, 0, 4, 60_000).await;
+    for name in ["batch-a", "batch-b"] {
+        mixed.tx.send(graph_request(name, name)).await.unwrap();
+        mixed.sent.push(name.into());
+    }
+    wait_for("both models queued", Duration::from_secs(5), || s.stream_stats().queued_items == 2).await;
+    let answers = by_id(mixed.half_close()).await;
+    for name in ["batch-a", "batch-b"] {
+        assert!(matches!(answers.get(name), Some(Outcome::DocumentGraph(_))));
+    }
+    assert_eq!(s.stream_stats().dispatched - before, 2, "graph batches must respect load identity");
 
     // Conversely, a vector document on the same model DOES count on that device's queue gauge.
     let mut vec_stream = open_stream(&mut c, 0, 4, 60_000).await;
