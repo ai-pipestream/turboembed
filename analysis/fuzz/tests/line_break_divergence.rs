@@ -170,16 +170,25 @@ fn with_disagreeing_units(golden: &mut turbo_goldens::Golden, text: &str) {
 /// The outcome of `run_name` on golden `id` after `tamper`, the golden
 /// written out and read back as a file would be.
 fn tampered(run_name: &str, id: &str, tamper: impl FnOnce(&mut turbo_goldens::Golden, &str)) -> Outcome {
-    let (run, mut golden, text) = open(run_name, id);
-    tamper(&mut golden, &text);
+    let (run, golden, text) = open(run_name, id);
+    round_tripped(run.as_ref(), golden, &text, tamper)
+}
+
+/// The outcome of `run` on `golden` after `tamper`, written out and read back.
+fn round_tripped(
+    run: &dyn runs::Run,
+    mut golden: turbo_goldens::Golden,
+    text: &str,
+    tamper: impl FnOnce(&mut turbo_goldens::Golden, &str),
+) -> Outcome {
+    tamper(&mut golden, text);
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let file = std::env::temp_dir().join(format!("turbo-fuzz-{}-{n}-{run_name}-{id}.golden", std::process::id()));
+    let file = std::env::temp_dir().join(format!("turbo-fuzz-{}-{n}.golden", std::process::id()));
     std::fs::write(&file, golden.to_text().unwrap()).unwrap();
-    let golden =
-        read_golden(&file).unwrap_or_else(|e| panic!("{run_name}/{id}: the tampered golden does not read: {e}"));
+    let golden = read_golden(&file).unwrap_or_else(|e| panic!("the tampered golden does not read: {e}"));
     std::fs::remove_file(&file).unwrap();
-    run.check(&text, &golden).outcome
+    run.check(text, &golden).outcome
 }
 
 #[test]
@@ -329,16 +338,33 @@ fn a_half_of_a_character_without_its_other_half_is_a_divergence() {
         }
     });
     assert!(matches!(out, Outcome::Divergence(_)), "simple: {out}");
-    // The whitespace run's token 1 is U+1F600 whole: make it its first half
-    // alone, which would otherwise read as a skip.
-    let (run, golden, text) = open("whitespace+keep-new-lines", "emoji-single");
+    // The whitespace run on hand-written spans of the same text, token 1
+    // U+1F600 whole: a match, until token 1 is made its first half alone,
+    // which would otherwise read as a skip.
+    let run_name = "whitespace+keep-new-lines";
+    let (run, _, text) = open(run_name, "emoji-single");
+    let words = [(0, 5), (6, 10), (11, 13), (14, 22), (23, 27), (28, 34), (35, 38), (39, 42), (42, 43)];
+    let golden = hand_golden(run_name, &text, &words);
     assert_eq!(run.check(&text, &golden).outcome, Outcome::Match);
-    let out = tampered("whitespace+keep-new-lines", "emoji-single", |g, t| {
+    let out = round_tripped(run.as_ref(), golden, &text, |g, t| {
         add_sidecar(g, t);
         column(g, "turbo:utf16<turbo:tokens>", "end16")[1] -= 1;
         column(g, "turbo:utf16<turbo:tokens>", "cut")[1] = 1;
     });
     assert!(matches!(out, Outcome::Divergence(_)), "whitespace: {out}");
+}
+
+#[test]
+fn a_separator_alone_is_documented_as_a_missing_break_not_a_stale_span() {
+    // Codex on #2709: no CR or LF, so nothing is stale; the only difference
+    // is that the JVM gives U+2028 no token.
+    let run_name = "simple+keep-new-lines";
+    let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
+    let text = "a\u{2028}b";
+    let out = run.check(text, &hand_golden(run_name, text, &[(0, 1), (4, 5)])).outcome;
+    let Outcome::Documented(what) = &out else { panic!("{out}") };
+    assert!(what.contains("only CR and LF") && what.contains("[(1, 2)] get no token"), "{what}");
+    assert!(!what.contains("ended") && !what.contains("simple_newlines_unicode"), "{what}");
 }
 
 /// A golden of `text` whose tokens are the hand-written `spans`, on the

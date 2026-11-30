@@ -18,7 +18,7 @@ use turbo_tokenize::{
 use turbo_unicode::utf16::byte_to_utf16;
 
 use super::sentences::no_options;
-use super::tokens_lines::{port_divergence, simple_break_set, whitespace_outcome};
+use super::tokens_lines::{port_divergence, simple_difference, whitespace_outcome};
 use super::tokens_sound::{input_matches, sound_tokens};
 use super::{Checked, Outcome, Run, RustError, analyze, has_cut, jvm_threw, outcome, token_spans};
 use crate::resources::{Resources, Unavailable};
@@ -237,9 +237,9 @@ impl Run for Plain {
                     match self.compare(&doc, golden) {
                         Outcome::Match => Outcome::Match,
                         Outcome::Divergence(what) => {
-                            let set = simple_break_set(text);
+                            let differs = simple_difference(text, &model, &corrected);
                             Outcome::Documented(format!(
-                                "SimpleTokenizer with keepNewLines {set}gives a line break after whitespace the span starting where the last token or line break ended, as modelled; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, simple_newlines_unicode; {what})"
+                                "SimpleTokenizer with keepNewLines, as modelled, {differs}; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as a token of its own after the plain spans ({what})"
                             ))
                         }
                         other => other,
