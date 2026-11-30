@@ -18,7 +18,8 @@ use turbo_tokenize::{
 use turbo_unicode::utf16::byte_to_utf16;
 
 use super::sentences::no_options;
-use super::tokens_lines::{consistent_spans, port_divergence, simple_break_set, tokens_shape, whitespace_outcome};
+use super::tokens_lines::{port_divergence, simple_break_set, whitespace_outcome};
+use super::tokens_sound::sound_tokens;
 use super::{Checked, Outcome, Run, RustError, analyze, has_cut, jvm_threw, outcome, token_spans};
 use crate::resources::{Resources, Unavailable};
 
@@ -192,9 +193,10 @@ impl Run for Plain {
         if !self.simple {
             let outcome = match jvm_threw(golden) {
                 Some(what) => what,
-                None => whitespace_outcome(text, golden, &corrected, self.compare(&doc, golden), || {
-                    jvm_spans(golden, text).ok()
-                }),
+                None => match sound_tokens(golden, text) {
+                    Ok(jvm) => whitespace_outcome(text, &jvm, &corrected, self.compare(&doc, golden)),
+                    Err(what) => Outcome::Divergence(what),
+                },
             };
             return Checked { doc: Some(doc), outcome };
         }
@@ -218,16 +220,12 @@ impl Run for Plain {
                 "the model of SimpleTokenizer with keepNewLines throws {class} where the JVM gave spans"
             )),
             (None, Ok(model)) => {
-                let jvm = match jvm_spans(golden, text) {
+                let jvm = match sound_tokens(golden, text) {
                     Ok(j) => j,
-                    Err(o) => return Checked { doc: Some(doc), outcome: Outcome::Divergence(o.to_string()) },
+                    Err(what) => return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) },
                 };
                 let jvm16: Vec<(u32, u32)> = jvm.iter().map(|s| s.utf16).collect();
-                if let Err(what) = tokens_shape(golden) {
-                    Outcome::Divergence(what)
-                } else if !consistent_spans(text, &jvm) {
-                    Outcome::Divergence("the golden's UTF-8 token spans disagree with its UTF-16 ones".to_string())
-                } else if jvm16 != model {
+                if jvm16 != model {
                     let i = (0..jvm16.len().max(model.len())).find(|&i| jvm16.get(i) != model.get(i)).unwrap_or(0);
                     Outcome::Divergence(format!(
                         "the JVM's spans with keepNewLines are not the modelled stale start spans: token {i} is {:?} on the JVM and {:?} in the model, in UTF-16 units ({} and {} tokens)",
