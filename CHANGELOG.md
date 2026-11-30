@@ -584,11 +584,16 @@ In the server's flags and variables (docs/grpc.md, Flags):
   `--addr`, `--service` and `--timeout-ms` (#1327), and a TLS or mTLS
   client with `--tls-ca`, `--tls-cert`, `--tls-key` and `--tls-name`
   (`TURBO_KSERVE_HEALTH_TLS_CA`, `_CERT`, `_KEY`, `_NAME`) (#1692).
-- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): calls
-  wait in a bounded two-lane queue in front of each model's session
-  pool, within their `grpc-timeout`, before an excess caller is refused
-  with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370, #2614). In v0.1.0 a
-  `ModelInfer` with every session held was refused at once.
+- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): a call
+  that sends it waits in a bounded two-lane queue in front of the
+  model's session pool, within its `grpc-timeout`, before an excess
+  caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
+  `ModelInfer` the queue is opt-in: without the header a call with every
+  session held is still refused at once with `UNAVAILABLE`, as in
+  v0.1.0. The search service and `ProjectChunks` always queue, with a
+  default priority when the header is absent: `interactive` for
+  `Search` and `ProjectChunks`, `bulk` for `IndexDocuments` and
+  `Reindex` (#2614).
 - The catalog and the zoo: `--catalog-dir` and `--catalog-index`
   (#1254), `--catalog-store` (#1676), `--zoo` (#1680),
   `--catalog-prefetch` (#1691) and `--catalog-data` (#2217), each with
