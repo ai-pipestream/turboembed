@@ -177,20 +177,26 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
     out
 }
 
+/// Refuses a header that is not a snapshot, or names a version this server
+/// does not read.
+fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
+    if magic == SNAPSHOT_MAGIC {
+        return Ok(());
+    }
+    let (name, version) = magic.split_at(SNAPSHOT_MAGIC.len() - 1);
+    if name == &SNAPSHOT_MAGIC[..SNAPSHOT_MAGIC.len() - 1] {
+        return Err(corrupt_snapshot(format!(
+            "search index snapshot version {} is not supported: this server reads version {} only",
+            version[0],
+            SNAPSHOT_MAGIC[SNAPSHOT_MAGIC.len() - 1]
+        )));
+    }
+    Err(corrupt_snapshot("not a valid TurboSearchService snapshot"))
+}
+
 pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
     let mut r = SnapReader(bytes);
-    let magic = r.take(SNAPSHOT_MAGIC.len())?;
-    if magic != SNAPSHOT_MAGIC {
-        let (name, version) = magic.split_at(SNAPSHOT_MAGIC.len() - 1);
-        if name == &SNAPSHOT_MAGIC[..SNAPSHOT_MAGIC.len() - 1] {
-            return Err(corrupt_snapshot(format!(
-                "search index snapshot version {} is not supported: this server reads version {} only",
-                version[0],
-                SNAPSHOT_MAGIC[SNAPSHOT_MAGIC.len() - 1]
-            )));
-        }
-        return Err(corrupt_snapshot("not a valid TurboSearchService snapshot"));
-    }
+    check_snapshot_magic(r.take(SNAPSHOT_MAGIC.len())?)?;
     let spec_bytes = r.bytes()?;
     let spec = IndexSpec::decode(spec_bytes).map_err(|e| corrupt_snapshot(format!("decode IndexSpec: {e}")))?;
     let space = parse_space(spec.space.as_ref()).map_err(|f| corrupt_snapshot(f.message))?;

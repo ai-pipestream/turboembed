@@ -11,7 +11,7 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::deadline::Deadline;
 use crate::priority::Priority;
 use crate::proto::search::{
-    IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
+    ChunkInput, IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
     SearchRequest, SearchResponse, SpanProto,
 };
 use crate::search::ingest::{
@@ -22,10 +22,9 @@ use crate::search::query::{
     retrieve_candidates, validate_search_header,
 };
 use crate::search::registry::{
-    ALREADY_EXISTS_FIELD, HybridIndex, SearchRegistry, already_exists, bad_arg, bad_state, parse_space,
-    verify_embed_bundle_matches_space,
+    HybridIndex, RetainedDocument, SearchRegistry, bad_arg, bad_state, parse_space, verify_embed_bundle_matches_space,
 };
-use crate::search::retry::{ReindexOrigin, rebuilt_target, unique_source_documents};
+use crate::search::retry::{ReindexOrigin, publish_or_retry, retry_answer, target_free, unique_source_documents};
 use crate::state::State;
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
 use crate::tasks::score_rerank_batches;
@@ -140,6 +139,46 @@ pub(crate) async fn run_index_documents(
     .map_err(|e| task_failed("index_documents commit", e))?
 }
 
+/// The requests a `Reindex` stages its target from, and the chunks each
+/// document was sent with, which the target keeps whatever it is staged
+/// from.
+fn reindex_requests(
+    docs: Vec<RetainedDocument>,
+    target_name: &str,
+    space_changed: bool,
+    budget_changed: bool,
+) -> (Vec<IndexDocumentRequest>, Vec<Vec<ChunkInput>>) {
+    let mut sent = Vec::with_capacity(docs.len());
+    let reqs = docs
+        .into_iter()
+        .map(|d| {
+            sent.push(d.raw_chunks.clone());
+            let chunks = if space_changed {
+                let mut stripped = d.raw_chunks;
+                for c in &mut stripped {
+                    c.dense_vector.clear();
+                    c.token_vectors.clear();
+                }
+                stripped
+            } else if budget_changed && d.raw_chunks.is_empty() {
+                Vec::new()
+            } else {
+                d.chunks
+            };
+            IndexDocumentRequest {
+                index_name: target_name.to_owned(),
+                doc_id: d.doc_id,
+                text: d.text,
+                graph: d.graph,
+                chunks,
+                attributes: d.attributes.into_iter().collect(),
+                layout_boxes: d.layout_boxes,
+            }
+        })
+        .collect();
+    (reqs, sent)
+}
+
 pub(crate) async fn run_reindex(
     registry: Arc<SearchRegistry>,
     state: Arc<State>,
@@ -153,9 +192,7 @@ pub(crate) async fn run_reindex(
     let swap_alias = req.swap_alias;
     // Before the source is resolved: the first call may have moved an
     // alias named as the source onto this target.
-    // A retry writes nothing, so a deadline that passed fails it.
-    if let Some(summary) = rebuilt_target(&registry, &req.source_index, &target_spec, &swap_alias) {
-        deadline.check_alive()?;
+    if let Some(summary) = retry_answer(&registry, &req.source_index, &target_spec, &swap_alias, &deadline)? {
         return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
     }
     let (_, src_lock) = registry.resolve_index(&req.source_index)?;
@@ -175,8 +212,8 @@ pub(crate) async fn run_reindex(
 
     let (source_arg, spec_arg) = (req.source_index.clone(), target_spec.clone());
     let origin = ReindexOrigin::new(req.source_index, &src_lock, src_generation, target_spec.clone(), &swap_alias);
-    if registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&target_name) {
-        return Err(already_exists(format!("search index `{target_name}` already exists")));
+    if let Some(summary) = target_free(&registry, &source_arg, &spec_arg, &swap_alias, &deadline)? {
+        return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
     }
 
     let state_empty = Arc::clone(&state);
@@ -186,37 +223,7 @@ pub(crate) async fn run_reindex(
         .map_err(|e| task_failed("reindex init", e))??;
     dst.origin = Some(origin);
 
-    // What each document was sent with is carried as it was, whatever
-    // chunks the target is staged from.
-    let mut sent = Vec::with_capacity(retained_docs.len());
-    let doc_reqs: Vec<IndexDocumentRequest> = retained_docs
-        .into_iter()
-        .map(|d| {
-            sent.push(d.raw_chunks.clone());
-            let chunks = if space_changed {
-                let mut stripped = d.raw_chunks;
-                for c in &mut stripped {
-                    c.dense_vector.clear();
-                    c.token_vectors.clear();
-                }
-                stripped
-            } else if budget_changed && d.raw_chunks.is_empty() {
-                Vec::new()
-            } else {
-                d.chunks
-            };
-            IndexDocumentRequest {
-                index_name: target_name.clone(),
-                doc_id: d.doc_id,
-                text: d.text,
-                graph: d.graph,
-                chunks,
-                attributes: d.attributes.into_iter().collect(),
-                layout_boxes: d.layout_boxes,
-            }
-        })
-        .collect();
-
+    let (doc_reqs, sent) = reindex_requests(retained_docs, &target_name, space_changed, budget_changed);
     let dst_spec = dst.spec.clone();
     let dst_space = dst.space.clone();
     let mut staged = stage_documents_async(&state, dst_spec, dst_space, false, doc_reqs, priority, &deadline).await?;
@@ -232,19 +239,7 @@ pub(crate) async fn run_reindex(
         if let Some(origin) = dst.origin.as_mut() {
             origin.target_generation = built;
         }
-        // The target is visible from the publish on, so the deadline is
-        // checked under the registry's index writer, which also binds the
-        // alias: a call already answered DEADLINE_EXCEEDED publishes nothing
-        // and swaps no alias. An identical Reindex that published first
-        // answers this one too, while its deadline holds.
-        let summary = match registry.publish_if(dst, &swap_alias, || deadline.check_alive()) {
-            Err(f) if f.field == ALREADY_EXISTS_FIELD => {
-                let summary = rebuilt_target(&registry, &source_arg, &spec_arg, &swap_alias).ok_or(f)?;
-                deadline.check_alive()?;
-                summary
-            }
-            other => other?,
-        };
+        let summary = publish_or_retry(&registry, dst, &source_arg, &spec_arg, &swap_alias, &deadline)?;
         Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias })
     })
     .await

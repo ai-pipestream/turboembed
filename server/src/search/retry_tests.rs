@@ -18,9 +18,9 @@ use crate::search::registry::RetainedDocument;
 use crate::search::snapshot::{decode_snapshot, encode_snapshot};
 use crate::{Serve, Server};
 
-type Client = TurboSearchServiceClient<tonic::transport::Channel>;
+pub(super) type Client = TurboSearchServiceClient<tonic::transport::Channel>;
 
-fn spec(name: &str, budget: u32) -> IndexSpec {
+pub(super) fn spec(name: &str, budget: u32) -> IndexSpec {
     IndexSpec {
         index_name: name.into(),
         space: Some(SpaceSpec {
@@ -39,7 +39,7 @@ fn spec(name: &str, budget: u32) -> IndexSpec {
     }
 }
 
-async fn server_with_index(name: &str) -> (Server, Client) {
+pub(super) async fn server_with_index(name: &str) -> (Server, Client) {
     let srv = Server::start("127.0.0.1:0".parse().unwrap(), vec![tiny_embed()], MAX, Serve::default()).await.unwrap();
     let mut client = TurboSearchServiceClient::connect(format!("http://{}", srv.local_addr())).await.unwrap();
     client
@@ -49,11 +49,14 @@ async fn server_with_index(name: &str) -> (Server, Client) {
     (srv, client)
 }
 
-fn doc(index: &str, id: &str, text: &str) -> IndexDocumentRequest {
+pub(super) fn doc(index: &str, id: &str, text: &str) -> IndexDocumentRequest {
     IndexDocumentRequest { index_name: index.into(), doc_id: id.into(), text: text.into(), ..Default::default() }
 }
 
-async fn send(client: &mut Client, docs: Vec<IndexDocumentRequest>) -> Result<IndexDocumentsResponse, tonic::Status> {
+pub(super) async fn send(
+    client: &mut Client,
+    docs: Vec<IndexDocumentRequest>,
+) -> Result<IndexDocumentsResponse, tonic::Status> {
     client.index_documents(tokio_stream::iter(docs)).await.map(tonic::Response::into_inner)
 }
 
@@ -68,7 +71,7 @@ fn collection_units(srv: &Server, name: &str) -> u64 {
     srv.search_registry.collections.read().unwrap()[name].total_units
 }
 
-const TEXT: &str = "Alpha beta gamma. Delta epsilon zeta.";
+pub(super) const TEXT: &str = "Alpha beta gamma. Delta epsilon zeta.";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_retried_index_documents_call_writes_no_second_copy() {
@@ -78,7 +81,10 @@ async fn a_retried_index_documents_call_writes_no_second_copy() {
     let written = counts(&srv, "retry");
     let units = collection_units(&srv, "retry");
 
+    let generation = srv.search_registry.resolve_index("retry").unwrap().1.read().unwrap().generation;
     let again = send(&mut client, vec![doc("retry", "d1", TEXT), doc("retry", "d2", "Eta theta.")]).await.unwrap();
+    let after = srv.search_registry.resolve_index("retry").unwrap().1.read().unwrap().generation;
+    assert_eq!(after, generation, "a retry that writes nothing is not a write");
     assert_eq!((again.indexed_documents, again.indexed_chunks), (0, 0), "the retry finds both documents written");
     assert!(again.drift.is_none(), "a retry that writes nothing reports no drift");
     assert_eq!(counts(&srv, "retry"), written, "no document or chunk is written twice");
@@ -141,7 +147,7 @@ async fn a_retried_reindex_answers_the_target_it_built() {
     let other_alias = client.reindex(req(32, "other")).await.unwrap_err();
     assert_eq!(other_alias.code(), Code::AlreadyExists, "a different swap_alias is another reindex");
 
-    let other_spec = client.reindex(req(64, "")).await.unwrap_err();
+    let other_spec = client.reindex(req(64, "live")).await.unwrap_err();
     assert_eq!(other_spec.code(), Code::AlreadyExists, "a different spec is another reindex");
 
     let created = CreateIndexRequest { spec: Some(spec("made", 32)), load_from_path: String::new() };
@@ -406,6 +412,8 @@ async fn a_snapshot_keeps_the_layout_boxes_and_names_a_version_it_does_not_read(
     let loaded = decode_snapshot(&bytes).unwrap();
     assert_eq!(loaded.docs[0].layout_boxes, with_box("pages", "p1", 2).layout_boxes);
 
+    let not_ours = decode_snapshot(b"NOTASNAP\x02").err().expect("another file is refused");
+    assert!(not_ours.message.contains("not a valid TurboSearchService snapshot"), "{}", not_ours.message);
     let mut old = bytes;
     old[7] = 1;
     let err = decode_snapshot(&old).err().expect("a version 1 snapshot is refused");

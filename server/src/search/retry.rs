@@ -10,9 +10,12 @@ use std::collections::hash_map::Entry;
 use std::sync::{Arc, RwLock, Weak};
 
 use crate::api::Result;
+use crate::deadline::Deadline;
 use crate::proto::search::{IndexSpec, IndexSummary};
 use crate::search::ingest::StagedDocument;
-use crate::search::registry::{HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state};
+use crate::search::registry::{
+    ALREADY_EXISTS_FIELD, HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state,
+};
 
 /// The `Reindex` request that built an index and the state it left: the
 /// source as the caller named it, the source index it read (held weakly and
@@ -106,7 +109,8 @@ pub(crate) fn drop_already_indexed(
 /// the `Reindex` that built it: the same `source_index`, `spec` and
 /// `swap_alias`, and nothing changed since. The source index it read is
 /// still registered and no write reached it, no write reached the target,
-/// and `swap_alias`, when set, still names the target. `source_index` still
+/// the target is not sealed, and `swap_alias`, when set, still names the
+/// target. `source_index` still
 /// resolves to the index that call read, unless it is the alias that call
 /// moved onto this target.
 pub(crate) fn rebuilt_target(
@@ -124,7 +128,7 @@ pub(crate) fn rebuilt_target(
         let origin = ix.origin.as_ref()?;
         let same_request =
             origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
-        if !same_request || ix.generation != origin.target_generation {
+        if !same_request || ix.sealed || ix.generation != origin.target_generation {
             return None;
         }
         (origin.clone(), ix.summary())
@@ -148,6 +152,58 @@ pub(crate) fn rebuilt_target(
         indexes.get(name).is_some_and(|ix| Arc::ptr_eq(ix, &source))
     };
     reads_the_same_source.then_some(summary)
+}
+
+/// [`rebuilt_target`], failed once the deadline passed: a retry writes
+/// nothing, so it cannot answer after its deadline.
+pub(crate) fn retry_answer(
+    registry: &SearchRegistry,
+    source_index: &str,
+    spec: &IndexSpec,
+    swap_alias: &str,
+    deadline: &Deadline,
+) -> Result<Option<IndexSummary>> {
+    let Some(summary) = rebuilt_target(registry, source_index, spec, swap_alias) else { return Ok(None) };
+    deadline.check_alive()?;
+    Ok(Some(summary))
+}
+
+/// Before a `Reindex` stages its target: the retry's answer, `ALREADY_EXISTS`
+/// for any other index of the target's name, or `None` when it is free.
+pub(crate) fn target_free(
+    registry: &SearchRegistry,
+    source_index: &str,
+    spec: &IndexSpec,
+    swap_alias: &str,
+    deadline: &Deadline,
+) -> Result<Option<IndexSummary>> {
+    if let Some(summary) = retry_answer(registry, source_index, spec, swap_alias, deadline)? {
+        return Ok(Some(summary));
+    }
+    if registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&spec.index_name) {
+        return Err(already_exists(format!("search index `{}` already exists", spec.index_name)));
+    }
+    Ok(None)
+}
+
+/// Publishes a built target and binds `swap_alias` to it. The deadline is
+/// checked under the registry's index writer, so a call already answered
+/// `DEADLINE_EXCEEDED` publishes nothing and swaps no alias. When an
+/// identical `Reindex` published first, its target answers this one.
+pub(crate) fn publish_or_retry(
+    registry: &SearchRegistry,
+    dst: HybridIndex,
+    source_index: &str,
+    spec: &IndexSpec,
+    swap_alias: &str,
+    deadline: &Deadline,
+) -> Result<IndexSummary> {
+    match registry.publish_if(dst, swap_alias, || deadline.check_alive()) {
+        Err(f) if f.field == ALREADY_EXISTS_FIELD => {
+            retry_answer(registry, source_index, spec, swap_alias, deadline)?.ok_or(f)
+        }
+        other => other,
+    }
 }
 
 /// The retained documents of a `Reindex` source, each `doc_id` once. An

@@ -11,6 +11,8 @@ pub mod query;
 pub mod registry;
 pub(crate) mod retry;
 #[cfg(test)]
+mod retry_race_tests;
+#[cfg(test)]
 mod retry_tests;
 pub mod segment;
 pub mod service;
