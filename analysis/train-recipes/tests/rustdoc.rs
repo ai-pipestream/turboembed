@@ -7,7 +7,7 @@
 //! target, and `RUSTDOCFLAGS` overrides stripped.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -189,6 +189,8 @@ fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, args: &[&str]) -> Out
             "--locked",
             "--offline",
             "--no-deps",
+            "--target",
+            "host-tuple",
             "--target-dir",
         ])
         .arg(target_dir)
@@ -199,36 +201,11 @@ fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, args: &[&str]) -> Out
     cmd.output().expect("cargo doc executes")
 }
 
-/// Locates the active `doc` output directory in `target_dir`, matching `<target_dir>/doc`
-/// when no Cargo target triple is configured and `<target_dir>/<triple>/doc` when
-/// `[build] target` is set in Cargo configuration.
-fn resolve_doc_root(target_dir: &Path, marker_crate: &str) -> PathBuf {
-    let marker = Path::new(marker_crate).join("index.html");
-    let mut roots = Vec::new();
-    let host_doc = target_dir.join("doc");
-    if host_doc.join(&marker).is_file() {
-        roots.push(host_doc);
-    }
-    let mut entries: Vec<PathBuf> = fs::read_dir(target_dir)
-        .unwrap_or_else(|e| panic!("read scratch target_dir {}: {e}", target_dir.display()))
-        .map(|entry| entry.expect("scratch target_dir entry").path())
-        .collect();
-    entries.sort();
-    for entry in entries {
-        if entry.file_name().is_some_and(|name| name != "doc") && entry.is_dir() {
-            let target_doc = entry.join("doc");
-            if target_doc.join(&marker).is_file() {
-                roots.push(target_doc);
-            }
-        }
-    }
-    assert_eq!(
-        roots.len(),
-        1,
-        "expected one generated doc root for {marker_crate} under {}, found {roots:?}",
-        target_dir.display()
-    );
-    roots.pop().unwrap()
+fn cargo_host() -> String {
+    let output = Command::new(env!("CARGO")).arg("-vV").output().expect("cargo -vV executes");
+    assert!(output.status.success(), "cargo -vV failed: {}", String::from_utf8_lossy(&output.stderr));
+    let version = String::from_utf8(output.stdout).expect("cargo -vV output is UTF-8");
+    version.lines().find_map(|line| line.strip_prefix("host: ")).expect("cargo reports a host triple").to_owned()
 }
 
 fn package_lib_args(extra: &[&'static str]) -> Vec<&'static str> {
@@ -288,7 +265,7 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
         "cargo doc (cross-crate prerequisites) failed:\n{}",
         String::from_utf8_lossy(&prereq_out.stderr)
     );
-    let doc_root = resolve_doc_root(target_dir.path(), "turbo_depparse");
+    let doc_root = target_dir.join(cargo_host()).join("doc");
     for page in PREREQ_PAGES {
         assert!(doc_root.join(page).is_file(), "missing prerequisite doc page {page}");
     }

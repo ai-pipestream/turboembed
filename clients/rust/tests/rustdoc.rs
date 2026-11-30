@@ -7,7 +7,7 @@
 //! hygiene under `cargo test`.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -48,6 +48,8 @@ fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, extra_args: &[&str]) 
             "--locked",
             "--offline",
             "--no-deps",
+            "--target",
+            "host-tuple",
             "--target-dir",
         ])
         .arg(target_dir)
@@ -59,35 +61,11 @@ fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, extra_args: &[&str]) 
     cmd.output().expect("cargo doc executes")
 }
 
-/// Locates the generated crate documentation directory in `target_dir`, matching
-/// `<target_dir>/doc/<crate_dir>` when no Cargo target triple is configured and
-/// `<target_dir>/<triple>/doc/<crate_dir>` when `[build] target` is set in TOML.
-fn resolve_crate_doc_root(target_dir: &Path, crate_dir: &str) -> PathBuf {
-    let mut roots = Vec::new();
-    let host_crate_doc = target_dir.join("doc").join(crate_dir);
-    if host_crate_doc.join("index.html").is_file() {
-        roots.push(host_crate_doc);
-    }
-    let mut entries: Vec<PathBuf> = fs::read_dir(target_dir)
-        .unwrap_or_else(|e| panic!("read scratch target_dir {}: {e}", target_dir.display()))
-        .map(|entry| entry.expect("scratch target_dir entry").path())
-        .collect();
-    entries.sort();
-    for entry in entries {
-        if entry.file_name().is_some_and(|name| name != "doc") && entry.is_dir() {
-            let target_crate_doc = entry.join("doc").join(crate_dir);
-            if target_crate_doc.join("index.html").is_file() {
-                roots.push(target_crate_doc);
-            }
-        }
-    }
-    assert_eq!(
-        roots.len(),
-        1,
-        "expected one generated doc root for {crate_dir} under {}, found {roots:?}",
-        target_dir.display()
-    );
-    roots.pop().unwrap()
+fn cargo_host() -> String {
+    let output = Command::new(env!("CARGO")).arg("-vV").output().expect("cargo -vV executes");
+    assert!(output.status.success(), "cargo -vV failed: {}", String::from_utf8_lossy(&output.stderr));
+    let version = String::from_utf8(output.stdout).expect("cargo -vV output is UTF-8");
+    version.lines().find_map(|line| line.strip_prefix("host: ")).expect("cargo reports a host triple").to_owned()
 }
 
 fn assert_clean_doc(output: &Output, mode: &str) {
@@ -179,7 +157,7 @@ fn rustdoc_builds_cleanly_across_feature_sets_and_proto_stubs() {
 
     let minimal_public = run_cargo_doc(&workspace_root, target_dir.path(), &["--no-default-features"]);
     assert_clean_doc(&minimal_public, "no-default-features-public");
-    let doc_root = resolve_crate_doc_root(target_dir.path(), "turbo_client");
+    let doc_root = target_dir.join(cargo_host()).join("doc/turbo_client");
     assert_minimal_public_docs(&doc_root);
 
     let minimal_private =
