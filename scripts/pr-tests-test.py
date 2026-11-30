@@ -17,6 +17,8 @@ SELECTOR = Path(__file__).with_name("pr-tests.py").resolve()
 # dependency edges of their own.
 CRATES = {
     "core": "turbo",
+    "stubs/analysis": "turbo-analysis",
+    "analysis/bpe-trainer": "turbo-bpe-trainer",
     "analysis/shared": "shared",
     "analysis/leaf": "leaf",
     "analysis/mid": "mid",
@@ -150,7 +152,7 @@ class PullRequestTests(unittest.TestCase):
         self.write("clients/java-api/src/Example.java")
         self.write("clients/python/client.py")
         plan = self.plan()
-        self.assertEqual(plan["packages"], [])
+        self.assertEqual(plan["packages"], ["turbo-kserve"])
         self.assertEqual(plan["lanes"], ["java", "proto"])
 
     def test_core_and_fuzz_have_dedicated_tests(self):
@@ -184,7 +186,8 @@ class PullRequestTests(unittest.TestCase):
         # crates that have no Cargo.toml edge to the file's owner.
         ("server/proto/turbo_analysis.proto",
          ["turbo-client", "turbo-kserve", "turbo-kserve-demo", "turbo-zoo-remote"], ["proto"]),
-        ("docs/analysis.md", ["turbo-structure"], []),
+        ("server/src/lib.rs", ["turbo-analysis", "turbo-kserve"], ["proto"]),
+        ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
         ("docs/grpc.md", ["turbo-kserve"], []),
         ("docs/pii.md", ["turbo-pii"], []),
@@ -192,6 +195,7 @@ class PullRequestTests(unittest.TestCase):
         ("docs/splate.md", ["turbo-eval"], []),
         ("NOTICE", ["turbo-matcher"], []),
         ("clients/java/src/test/resources/mapping-cases.txt", ["turbo-kserve"], ["java", "proto"]),
+        ("clients/java-api/src/main/java/TurboPiiKind.java", ["turbo-kserve"], ["java", "proto"]),
         ("include/turbo/turbo.h", ["turbo"], ["backend-linux", "backend-macos", "java", "static"]),
         ("bundle/recipes/bge-m3.json", ["turbo", "turbo-bundle", "turbo-eval"],
          ["backend-linux", "backend-macos", "java", "static"]),

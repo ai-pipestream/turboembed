@@ -31,7 +31,8 @@ import sys
 #                           read by the goldens-tool recipe tests
 CROSS_CRATE_INPUTS = (
     ("server/proto/", ("turbo-client", "turbo-zoo-remote", "turbo-kserve-demo")),
-    ("docs/analysis.md", ("turbo-structure",)),
+    ("server/src/", ("turbo-analysis",)),
+    ("docs/analysis.md", ("turbo-structure", "turbo-bpe-trainer")),
     ("docs/normalizers.md", ("turbo-normalize",)),
     ("docs/grpc.md", ("turbo-kserve",)),
     ("docs/pii.md", ("turbo-pii",)),
@@ -39,6 +40,7 @@ CROSS_CRATE_INPUTS = (
     ("docs/splate.md", ("turbo-eval",)),
     ("NOTICE", ("turbo-matcher",)),
     ("clients/java/src/test/resources/mapping-cases.txt", ("turbo-kserve",)),
+    ("clients/java-api/", ("turbo-kserve",)),
     ("include/", ("turbo",)),
     ("bundle/recipes/", ("turbo", "turbo-eval")),
     ("analysis/sat/tests/data/texts.jsonl", ("turbo",)),
