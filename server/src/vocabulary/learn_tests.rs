@@ -150,3 +150,11 @@ fn a_word_is_written_without_the_white_space_around_it() {
     let cfg = turbo_suggest::SpellcheckConfig::default();
     turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
 }
+
+#[test]
+fn a_word_that_starts_with_a_space_and_ends_in_ascii_is_trimmed() {
+    // The tokenizer joins the space to the joiner and symbol after it.
+    let h = LearnVocabularyHeader { lowercase: false, ..header() };
+    let (_, rows) = learn(&h, &["x \u{200d}\u{2139}A y"], &[]);
+    assert!(row(&rows, "\u{200d}\u{2139}A").is_some(), "{rows:?}");
+}
