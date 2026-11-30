@@ -1,12 +1,12 @@
 # Self-hosted CI runner
 
-ci.yml's Linux lanes run on the hosted `ubuntu-24.04` runner unless the
-repository variable `TURBO_CI_LINUX` names runner labels as JSON:
+Trusted pull requests can send their selected Rust tests to self-hosted
+runners by setting the repository variable `TURBO_CI_LINUX` to their labels.
 
     gh variable set TURBO_CI_LINUX --body '["self-hosted", "turbo-ci"]'
 
-Deleting that variable sends its jobs back to the hosted runner. The Windows
-lanes are hosted regardless of its value.
+Deleting that variable sends those jobs to hosted Ubuntu. The common lint
+checks, merge queue and hourly suite use GitHub-hosted runners.
 
 ## Model training runs
 
@@ -16,9 +16,8 @@ checked by `analysis/train-recipes/tests/retired_commands.rs`. The
 `ci:models` label no longer starts training, and `TURBO_TRAIN_LINUX`
 does not select runners for any current workflow.
 
-The required check `check` comes from ci.yml (lint, the test shards,
-parity and the other fast lanes), and runs on pull requests and merge
-groups. It is not evidence of a full model-training or benchmark run.
+The required `check` in ci.yml collects the selected PR tests and the
+checks on each merge group. It is not evidence of a full model-training or benchmark run.
 Changes requiring that evidence must record the actual commands, data,
 device and results separately; do not count the retired label or a
 missing workflow as a model pass.

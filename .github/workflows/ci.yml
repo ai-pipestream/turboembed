@@ -1,8 +1,6 @@
 name: ci
 
 on:
-  push:
-    branches: [main]
   pull_request:
   # The merge queue's run on the queued pull requests stacked on main.
   merge_group:
@@ -14,12 +12,6 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run still going on its older
-# head. On main the run going is never cancelled, but only the newest
-# push waits behind it: GitHub keeps one pending run per group and
-# cancels the older one, whose commit the newer run also tests. The hourly
-# run has a group of its own, so it never cancels a pending push run, whose
-# Windows lanes and main-only steps it does not run.
 concurrency:
   group: ci-${{ github.event_name == 'schedule' && 'schedule-' || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -38,26 +30,14 @@ env:
 #
 # merge_group is the fast hosted gate: fmt, clippy, headers, proto, the
 # throughput build tests, line-limit plus workspace lib tests, windows-lint,
-# and the Linux and macOS backend clippy lanes when backend-lanes.sh says
-# they are needed. The full test shards, fuzz, features, java-jni, parity,
-# static-parity, and windows-cuda do not run in the merge queue. They run
-# on pull requests as before, and on main in the hourly schedule (and, for
-# the lanes that already did, on push).
-#
-# The Linux lanes use GitHub-hosted ubuntu-24.04 on merge_group, push, and
-# schedule. Pull requests still use the self-hosted turbo-ci runners when
-# the repository variable TURBO_CI_LINUX names those labels as JSON, such
-# as ["self-hosted", "turbo-ci"]. Pull requests from forks are sent to the
-# hosted runner, but a fork can edit this file: what keeps outside code
-# off the self-hosted runners is the approval the repository requires for
-# every outside collaborator's run (.github/runner/README.md). The Windows
-# and macOS lanes are always hosted. No job in this workflow needs a GPU
-# or an NPU device (TURBO_TEST_REQUIRE_NPU is 0; windows-cuda compiles and
-# links only). Device tests, if they are turned on later, must stay on
-# machines that have the hardware.
+# and path-selected Linux and macOS backend checks. PRs run lint and tree
+# checks plus tests selected by scripts/pr-tests.py. The hourly run on
+# main covers every CI lane, including the four Windows test shards.
+# Trusted PR package tests can use TURBO_CI_LINUX. The common lint job,
+# merge gate, hourly suite, and fork PRs use hosted runners.
 jobs:
   lint:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -71,6 +51,9 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: fmt
         run: cargo fmt --all --check
+      - name: repository tree checks
+        if: github.event_name == 'pull_request'
+        run: cargo test --locked -p turbo-bench -p turbo-pins --test tree
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
       - uses: astral-sh/setup-uv@v7
@@ -126,6 +109,8 @@ jobs:
   # server (issue #1297, docs/grpc.md, docs/release.md). Its last steps run
   # the demo page in a browser (issue #2149).
   proto:
+    needs: changes
+    if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'proto')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -222,8 +207,7 @@ jobs:
       # catalog filter. It reuses this job's Node and its build of
       # turbo-kserve, and runs only when what it serves or tests changed: on
       # a pull request against its base, in the merge queue against the main
-      # the group is stacked on. The hourly run always runs it; a push to
-      # main does not, since the merge queue ran that commit.
+      # the group is stacked on. The hourly run always runs it.
       - name: whether the demo page's browser test runs
         id: page
         env:
@@ -268,7 +252,9 @@ jobs:
   # goldens inputs, so a pull request that adds an input fails here, and
   # in lint it showed as a red lint and skipped the lint steps after it.
   bench-throughput:
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    needs: changes
+    if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-bench')
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -283,7 +269,7 @@ jobs:
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: "1"
           CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "true"
-          TURBO_BENCH_REQUIRE_THROUGHPUT: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '1' || '0' }}
+          TURBO_BENCH_REQUIRE_THROUGHPUT: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: cargo test --locked -p turbo-bench --features lattice,grammar --test throughput_build
 
   # The workspace tests other than the core's and turbo-fuzz's, the
@@ -292,17 +278,14 @@ jobs:
   # fuzz job below, the shards run what `cargo test --workspace --exclude
   # turbo` ran.
   test:
-    name: test (shard ${{ matrix.shard }}/4)
-    # Skipped on the merge queue and on pushes to main. Pull requests
-    # still run the shards. On main they run in the hourly schedule. A
-    # push that bypasses the queue is not tested by these lanes, nor by
-    # fuzz and parity, until the next hourly run.
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+    name: ${{ github.event_name == 'pull_request' && needs.changes.outputs.shards == '[1]' && 'changed crate tests' || format('test (shard {0}/4)', matrix.shard) }}
+    needs: changes
+    if: github.event_name == 'schedule' || needs.changes.outputs.ordinary == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.changes.outputs.shards || '[1,2,3,4]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -311,12 +294,20 @@ jobs:
           key: shard-${{ matrix.shard }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: the shard's crates
+        env:
+          SELECTED: ${{ needs.changes.outputs.packages || '[]' }}
+          COUNT: ${{ strategy.job-total }}
+          SHARD: ${{ matrix.shard }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          cargo metadata --no-deps --format-version 1 \
-            | jq -r '.packages[] | select(.name != "turbo" and .name != "turbo-fuzz") | .name' \
+          cargo metadata --locked --no-deps --format-version 1 \
+            | jq -r --argjson selected "$SELECTED" --arg event "$EVENT" '
+                .packages[].name | select(. != "turbo" and . != "turbo-fuzz")
+                | select($event == "schedule" or IN($selected[]))' \
             | sort \
-            | awk -v n="${{ matrix.shard }}" -v k=4 '(NR - 1) % k == n - 1 { printf "-p %s ", $0 }' > "$RUNNER_TEMP/packages"
+            | awk -v n="$SHARD" -v k="$COUNT" '(NR - 1) % k == n - 1 { printf "-p %s ", $0 }' > "$RUNNER_TEMP/packages"
+          test -s "$RUNNER_TEMP/packages"
           echo "PACKAGES=$(cat "$RUNNER_TEMP/packages")" >> "$GITHUB_ENV"
           cat "$RUNNER_TEMP/packages"
       - uses: taiki-e/install-action@v2
@@ -357,8 +348,8 @@ jobs:
   # target directory of their own so the other jobs' builds are untouched.
   fuzz:
     name: test (turbo-fuzz)
-    # Skipped on the merge queue and on pushes to main, as the shards are.
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+    needs: changes
+    if: github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-fuzz')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
@@ -375,10 +366,16 @@ jobs:
         run: cargo test -p turbo-fuzz
 
   features:
-    # Feature and core tests stay on pull requests and on main (push and
-    # the hourly run). The merge queue uses gate-tests instead.
-    if: github.event_name != 'merge_group'
+    needs: changes
+    if: github.event_name == 'schedule' || needs.changes.outputs.features == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    env:
+      CORE: ${{ github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo') }}
+      SERVER: ${{ github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-kserve') }}
+      PII: ${{ github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-pii') }}
+      QUANT: ${{ github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-vector-index') }}
+      TRAINER: ${{ github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-trainer') }}
+      GOLDENS_TOOL: ${{ github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-goldens-tool') }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -396,14 +393,17 @@ jobs:
         run: echo "TEST_SCRATCH=$(mktemp -d /tmp/turbo-features-scratch.XXXXXX)" >> "$GITHUB_ENV"
       # TurboQuant storage is behind a feature that brings in turbovec.
       - name: test (turboquant)
+        if: env.QUANT == 'true'
         run: scripts/test-in-scratch.sh cargo test -p turbo-vector-index --features turboquant
       # Reversible PII protection is behind a feature that brings in the
       # RustCrypto AES-GCM and FF1 crates.
       - name: test (pii reversible)
+        if: env.PII == 'true'
         run: >-
           scripts/test-in-scratch.sh
           cargo test -p turbo-pii --features reversible --lib --test reversible --test reversible_policy
       - name: test (server pii-reversible)
+        if: env.SERVER == 'true'
         run: >-
           scripts/test-in-scratch.sh
           cargo test -p turbo-kserve --features pii-reversible --lib
@@ -413,6 +413,7 @@ jobs:
       # it validates there itself (#2541). The other server tests run in
       # debug, where the projection validates anyway.
       - name: test (server pii release, release build)
+        if: env.SERVER == 'true'
         run: scripts/test-in-scratch.sh cargo test --release -p turbo-kserve --test pii_release_policy
       # The server with the npu backend linked on a host with no Intel NPU:
       # the backend lists no device, so the runtime's device 0 is the CPU,
@@ -420,13 +421,16 @@ jobs:
       # the CPU (#2508). The whole suite runs, so every test names the
       # device it loads on.
       - name: test (server, npu linked)
+        if: env.SERVER == 'true'
         run: scripts/test-in-scratch.sh cargo test -p turbo-kserve --features npu
       - name: test (fuzz command)
+        if: env.GOLDENS_TOOL == 'true'
         run: scripts/test-in-scratch.sh cargo test -p turbo-goldens-tool --features fuzz
       # The encoder trainer's CUDA kernels as plain C++ on the host
       # (trainer/cuda/shim.h), against the CPU encoder. A green step is
       # not a device run: docs/cuda.md, "The trainer's kernels".
       - name: test (trainer cuda-shim)
+        if: env.TRAINER == 'true'
         run: scripts/test-in-scratch.sh cargo test -p turbo-trainer --features cuda-shim --test encoder_cuda
       # The core's own tests build it with its `internals` feature, and
       # the core is a cdylib as well, so its rlib has no hash in its name:
@@ -438,6 +442,7 @@ jobs:
       # nextest runs the core's test binaries side by side; the doctests
       # run after it.
       - name: test (core)
+        if: env.CORE == 'true'
         env:
           CARGO_TARGET_DIR: target/core
         run: |
@@ -447,6 +452,7 @@ jobs:
           TMPDIR="$scratch" cargo nextest run -p turbo
           cargo test --doc -p turbo
       - name: no core test leaves files in the temp directory
+        if: env.CORE == 'true'
         run: |
           left=$(ls -A "$CORE_SCRATCH")
           if [ -n "$left" ]; then
@@ -466,6 +472,7 @@ jobs:
       # self-hosted NPU runner. A green job is not a device run.
       # docs/npu.md, "Host-only blocker".
       - name: test (npu)
+        if: env.CORE == 'true'
         env:
           CARGO_TARGET_DIR: target/core
           TURBO_TEST_REQUIRE_NPU: "0"
@@ -482,8 +489,8 @@ jobs:
         if: always()
         run: |
           if [ -n "${TEST_SCRATCH:-}" ]; then rm -rf "$TEST_SCRATCH"; fi
-      - name: a benchmark record end to end, from the pushed commit
-        if: github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - name: a benchmark record end to end on main
+        if: github.event_name == 'schedule'
         env:
           TURBO_BENCH_REQUIRE_RECORD: "1"
         run: cargo test -p turbo-bench --test tool a_cpu_record_is_measured_and_without_a_reference_backs_nothing
@@ -501,12 +508,17 @@ jobs:
   # under analysis/ and not for the sources there. Its server build also
   # watches the crate manifests and build scripts in server/, bundle/ and trainer/
   # (scripts/backend-lanes.sh says why). `changes` decides
-  # that on a Linux runner first, so that a lane with nothing to do asks
+  # that on a Linux runner. PRs also check core Cargo dependencies before
+  # requesting Linux or macOS. A lane with nothing to do asks
   # for no runner: a macOS runner that is never assigned fails the run.
   changes:
-    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     outputs:
+      packages: ${{ steps.pr.outputs.packages }}
+      shards: ${{ steps.pr.outputs.shards }}
+      lanes: ${{ steps.pr.outputs.lanes }}
+      ordinary: ${{ steps.pr.outputs.ordinary }}
+      features: ${{ steps.pr.outputs.features }}
       workflow: ${{ steps.workflow.outputs.changed }}
       linux: ${{ steps.lanes.outputs.linux }}
       macos: ${{ steps.lanes.outputs.macos }}
@@ -515,6 +527,18 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: test the PR selection rules
+        if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+        run: python3 scripts/pr-tests-test.py
+      - name: select PR tests
+        id: pr
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 scripts/pr-tests.py "$BASE" "$HEAD_SHA" > "$RUNNER_TEMP/pr-tests"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/pr-tests"
       - name: check whether the PR changes this workflow
         id: workflow
         if: github.event_name == 'pull_request'
@@ -529,8 +553,8 @@ jobs:
       - name: which backend lanes the change needs
         id: lanes
         env:
-          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
-          HEAD_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || 'HEAD' }}
+          BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
         run: |
           scripts/backend-lanes.sh "${{ github.event_name }}" "$BASE" "$HEAD_SHA" > lanes.txt
           cat lanes.txt
@@ -538,7 +562,7 @@ jobs:
 
   backends-linux:
     needs: changes
-    if: needs.changes.outputs.linux == 'true'
+    if: needs.changes.outputs.linux == 'true' && (github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux'))
     runs-on: ubuntu-24.04
     env:
       CUDA_VERSION: "12.8"
@@ -582,7 +606,7 @@ jobs:
 
   backends-macos:
     needs: changes
-    if: needs.changes.outputs.macos == 'true'
+    if: needs.changes.outputs.macos == 'true' && (github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-macos'))
     runs-on: macos-15
     env:
       CARGO_TARGET_DIR: target/core
@@ -600,77 +624,57 @@ jobs:
   # Both Java bridges consume the same pure API and conformance modules.
   # JNI runs on Java 21, then Panama on Java 25, against the same native library.
   java-jni:
-    if: github.event_name != 'merge_group'
+    needs: changes
+    if: github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'java')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      # On main pushes, probe the exact key before installing toolchains.
-      # A miss continues through the usual prefix restore and post-job save.
-      - name: check for the main JNI Maven cache
-        if: github.event_name == 'push'
-        id: jni-probe
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.m2/repository
-          key: &jni-maven-key maven-java-clients-${{ runner.os }}-${{ hashFiles('clients/pom.xml', 'clients/java-*/pom.xml', 'scripts/maven-ci.sh') }}
-          lookup-only: true
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.jni-probe.outputs.cache-hit != 'true'
       - uses: Swatinem/rust-cache@v2
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         with:
           key: java-jni
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # One Maven cache for the whole job, saved once after both the Java 21
       # and Java 25 resolutions, under a key of its own (issue #2587).
       - uses: actions/cache@v4
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         with:
           path: ~/.m2/repository
-          key: *jni-maven-key
+          key: maven-java-clients-${{ runner.os }}-${{ hashFiles('clients/pom.xml', 'clients/java-*/pom.xml', 'scripts/maven-ci.sh') }}
           restore-keys: maven-java-clients-${{ runner.os }}-
       - uses: actions/setup-java@v4
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         with:
           distribution: temurin
           java-version: "21"
       - name: libturbo exports the Java entry points
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         run: |
           cargo build --locked -p turbo
           nm -D --defined-only target/debug/libturbo.so | grep -c " Java_ai_pipestream_turboembed_jni_TurboJni_"
       - name: resolve the Java 21 Maven reactor with bounded retries
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         run: scripts/maven-ci.sh resolve -f clients/pom.xml -pl java-jni -am
       - name: shared API, conformance and JNI tests on Java 21
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         run: mvn -B -ntp -o -f clients/pom.xml -pl java-jni -am test
       - uses: actions/setup-java@v4
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         with:
           distribution: temurin
           java-version: "25"
       - name: resolve the Java 25 Maven reactor with bounded retries
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         run: scripts/maven-ci.sh resolve -f clients/pom.xml -pl java-panama -am
       - name: shared API, conformance and Panama tests on Java 25
-        if: steps.jni-probe.outputs.cache-hit != 'true'
         run: mvn -B -ntp -o -f clients/pom.xml -pl java-panama -am test
       - name: the Android targets compile
-        if: github.event_name != 'push'
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo check --locked -p turbo --target aarch64-linux-android
           cargo check --locked -p turbo --target x86_64-linux-android
       # actions/cache saves the Maven cache after the job's ordinary steps.
       - name: keep transient Maven misses out of the saved cache
-        if: always() && steps.jni-probe.outputs.cache-hit != 'true'
+        if: always()
         run: scripts/maven-ci.sh clean-cache
 
   parity:
-    # Skipped on the merge queue and on pushes to main, as the shards are.
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    # PRs touching sentdetect run its conformance test in the owning crate.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -696,9 +700,8 @@ jobs:
   # those files changes. The goldens are made from the repository's
   # tokenizer texts, with no network in the container.
   static-parity:
-    # Skipped on the merge queue. Pull requests, pushes to main, and the
-    # hourly run still run this lane.
-    if: github.event_name != 'merge_group'
+    needs: changes
+    if: github.event_name == 'schedule' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'static')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -740,10 +743,10 @@ jobs:
 
   # Fast tests for the merge queue: the 500-line tree check, and the
   # workspace library tests. Integration tests, fuzz, and the feature
-  # lanes stay on pull requests and on the hourly run.
+  # lanes run on affected pull requests and on the hourly run.
   gate-tests:
     needs: changes
-    # changes is skipped on pushes. Workflow PRs exercise this job before merge.
+    # Workflow PRs exercise the queue test job before merge.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true')"
     runs-on: ubuntu-24.04
     steps:
@@ -776,8 +779,6 @@ jobs:
             echo "gate-tests was required and returned $GATE_RESULT" >&2
             exit 1
           fi
-          # The Windows test lanes are skipped on pull requests and in the merge
-          # queue. The heavy Linux lanes are skipped in the merge queue.
           for r in $RESULTS; do [ "$r" = success ] || [ "$r" = skipped ] || exit 1; done
 
   # On a failed hourly run on main, open or comment on a tracked issue.
@@ -805,15 +806,9 @@ jobs:
   # shards, turbo-fuzz optimized, and the core with its C ABI tests.
   # Skipped in the shards: two docker runner tests (unix exit status
   # text, unix mount paths; the docker runners are Linux-only).
-  # The test lanes run on pushes to main, not on pull requests or in the
-  # merge queue: the hosted pool runs few Windows jobs at once, and six per
-  # pull request push queued every run behind them. windows-lint is one
-  # job, so it also runs on pull requests and in the merge queue: a
-  # Windows-only clippy error otherwise lands green and turns every push
-  # run on main red (#2394, #2432). It also runs the catalog data tests,
-  # whose Windows-only paths nothing else checks before merge (#2407).
+  # Windows lint covers every event. The hourly run adds the full Windows
+  # test matrix and core and fuzz suites.
   windows-lint:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: windows-latest
     steps:
       # The goldens and fixtures are compared byte for byte; a checkout
@@ -855,7 +850,7 @@ jobs:
   # windows-core, the shards run what `cargo test --workspace` ran.
   windows-test:
     name: windows test (shard ${{ matrix.shard }}/4)
-    if: github.event_name == 'push'
+    if: github.event_name == 'schedule'
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -896,7 +891,7 @@ jobs:
   # overflow checks kept on.
   windows-fuzz:
     name: windows test (turbo-fuzz)
-    if: github.event_name == 'push'
+    if: github.event_name == 'schedule'
     runs-on: windows-latest
     steps:
       # The goldens and fixtures are compared byte for byte; a checkout
@@ -920,7 +915,7 @@ jobs:
   # The core and its C ABI tests, in their own target directory, as in
   # the features job (#358).
   windows-core:
-    if: github.event_name == 'push'
+    if: github.event_name == 'schedule'
     runs-on: windows-latest
     steps:
       # The goldens and fixtures are compared byte for byte; a checkout
