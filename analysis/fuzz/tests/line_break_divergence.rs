@@ -127,3 +127,70 @@ fn the_simple_run_refuses_a_golden_of_another_text_or_without_tokens() {
     let out = run.check(&text, &golden).outcome;
     assert!(matches!(out, Outcome::Divergence(_)), "{out}");
 }
+
+/// `golden` with a `turbo:utf16<turbo:tokens>` layer that keeps its UTF-16
+/// spans, then its first UTF-8 token end moved back one byte: the two units
+/// of that token disagree.
+fn with_disagreeing_units(golden: &mut turbo_goldens::Golden, text: &str) {
+    use turbo_goldens::format::{Column, ColumnData, GoldenAnchor, GoldenLayer};
+    let spans = turbo_goldens::expect::jvm_token_spans(golden, text).unwrap();
+    let col = |name: &str, v: Vec<u32>| Column { name: name.into(), data: ColumnData::U32(v) };
+    golden.layers.push(GoldenLayer {
+        id: "turbo:utf16<turbo:tokens>".into(),
+        anchor: GoldenAnchor::Aligned("turbo:tokens".into()),
+        columns: vec![
+            col("start16", spans.iter().map(|s| s.utf16.0).collect()),
+            col("end16", spans.iter().map(|s| s.utf16.1).collect()),
+            col("cut", vec![0; spans.len()]),
+        ],
+    });
+    let tokens = golden.layers.iter_mut().find(|l| l.id == "turbo:tokens").unwrap();
+    let end = tokens.columns.iter_mut().find(|c| c.name == "end").unwrap();
+    let ColumnData::U32(ends) = &mut end.data else { panic!("end is not u32") };
+    ends[0] -= 1;
+}
+
+#[test]
+fn a_golden_whose_utf8_and_utf16_spans_disagree_is_not_documented() {
+    for run_name in ["whitespace+keep-new-lines", "simple+keep-new-lines"] {
+        let (run, golden, text) = open(run_name, "line-separators");
+        assert!(matches!(run.check(&text, &golden).outcome, Outcome::Documented(_)), "{run_name}");
+        let mut tampered = golden.clone();
+        with_disagreeing_units(&mut tampered, &text);
+        let out = run.check(&text, &tampered).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}: {out}");
+    }
+}
+
+#[test]
+fn a_tokens_layer_of_another_shape_is_not_documented() {
+    use turbo_goldens::format::GoldenAnchor;
+    for (run_name, id) in [
+        ("whitespace+keep-new-lines", "line-separators"),
+        ("simple+keep-new-lines", "line-separators"),
+        ("simple+keep-new-lines", "crlf"),
+    ] {
+        let (run, mut golden, text) = open(run_name, id);
+        golden.layers.iter_mut().find(|l| l.id == "turbo:tokens").unwrap().anchor = GoldenAnchor::Document;
+        let out = run.check(&text, &golden).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}
+
+#[test]
+fn every_token_moved_to_the_first_character_is_not_documented() {
+    // carbon's probe: UTF-8 spans all (0, 1), UTF-16 spans kept as a sidecar.
+    for (run_name, id) in [("whitespace+keep-new-lines", "line-separators"), ("simple+keep-new-lines", "crlf")] {
+        let (run, mut golden, text) = open(run_name, id);
+        with_disagreeing_units(&mut golden, &text);
+        let tokens = golden.layers.iter_mut().find(|l| l.id == "turbo:tokens").unwrap();
+        for c in tokens.columns.iter_mut() {
+            if let turbo_goldens::format::ColumnData::U32(v) = &mut c.data {
+                let x = if c.name == "start" { 0 } else { 1 };
+                v.iter_mut().for_each(|e| *e = x);
+            }
+        }
+        let out = run.check(&text, &golden).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}

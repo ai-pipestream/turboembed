@@ -6,8 +6,9 @@
 //! port's without the spans of those breaks. Anything else stays a
 //! divergence.
 
+use turbo_analysis_layers::Tokens;
 use turbo_goldens::expect::JvmSpan;
-use turbo_goldens::{Golden, check_input};
+use turbo_goldens::{Golden, check_input, check_shape, shape_of};
 
 use turbo_unicode::utf16::byte_to_utf16;
 
@@ -60,19 +61,51 @@ fn utf16_spans(text: &str, spans: &[(u32, u32)]) -> Option<Vec<(u32, u32)>> {
         .collect()
 }
 
-/// Whether the JVM's exact UTF-16 spans `jvm16` are the port's `corrected`
-/// UTF-8 spans without the extra breaks, for a text that holds one, from a
-/// golden made from this text (`input_ok`). The JVM's spans are compared as
-/// written, so a JVM token boundary inside a character is never waived.
+/// Why the golden's `turbo:tokens` layer cannot stand behind a documented
+/// difference: there is none, or it is of another anchor or columns.
+pub(crate) fn tokens_shape(golden: &Golden) -> Result<(), String> {
+    let layer = golden.layer("turbo:tokens").ok_or("no turbo:tokens layer")?;
+    check_shape("turbo:tokens", &shape_of::<Tokens>(), layer).map_err(|m| m.to_string())
+}
+
+/// Whether each of the JVM's spans says the same in its two units: the
+/// UTF-8 span is the UTF-16 span, widened by one unit at an end that cuts a
+/// surrogate pair. The golden reader checks each unit's bounds and order
+/// only, so a file whose UTF-8 spans disagree with its UTF-16 spans reads.
+pub(crate) fn consistent_spans(text: &str, jvm: &[JvmSpan]) -> bool {
+    let unit = |b: u32| byte_to_utf16(text, b as usize).map(|u| u as u32);
+    jvm.iter().all(|s| {
+        let (Some(a), Some(b)) = (unit(s.utf8.0), unit(s.utf8.1)) else {
+            return false;
+        };
+        let (a16, b16) = s.utf16;
+        let exact = !s.cut && (a, b) == (a16, b16);
+        let widened = s.cut && (a16 == a || a16 == a + 1) && (b16 == b || b16 + 1 == b) && (a16, b16) != (a, b);
+        exact || widened
+    })
+}
+
+/// Whether the JVM's spans `jvm` are the port's `corrected` UTF-8 spans
+/// without the extra breaks, for a text that holds one, from a golden made
+/// from this text whose tokens layer has the right shape (`input_ok`). Both units must agree: the exact UTF-16
+/// spans, so a JVM token boundary inside a character is never waived, and
+/// the UTF-8 spans, so a golden whose two units disagree is never waived.
 pub(crate) fn documents_extra_breaks(
     text: &str,
     input_ok: bool,
-    jvm16: Option<&[(u32, u32)]>,
+    jvm: Option<&[JvmSpan]>,
     corrected: &[(u32, u32)],
 ) -> bool {
-    input_ok
-        && has_line_break_beyond_cr_lf(text)
-        && jvm16.is_some_and(|j| utf16_spans(text, &without_extra_line_breaks(text, corrected)).as_deref() == Some(j))
+    if !input_ok || !has_line_break_beyond_cr_lf(text) {
+        return false;
+    }
+    let Some(jvm) = jvm else {
+        return false;
+    };
+    let model = without_extra_line_breaks(text, corrected);
+    let jvm8: Vec<(u32, u32)> = jvm.iter().map(|s| s.utf8).collect();
+    let jvm16: Vec<(u32, u32)> = jvm.iter().map(|s| s.utf16).collect();
+    jvm8 == model && utf16_spans(text, &model) == Some(jvm16) && consistent_spans(text, jvm)
 }
 
 /// The whitespace tokenizer's keep-new-lines outcome, given what the exact
@@ -89,13 +122,9 @@ pub(crate) fn whitespace_outcome(
     let Outcome::Divergence(what) = compared else {
         return compared;
     };
-    let input_ok = check_input(golden, text).is_ok();
-    let jvm16 = if input_ok && has_line_break_beyond_cr_lf(text) {
-        jvm().map(|j| j.iter().map(|s| s.utf16).collect::<Vec<_>>())
-    } else {
-        None
-    };
-    if documents_extra_breaks(text, input_ok, jvm16.as_deref(), corrected) {
+    let input_ok = check_input(golden, text).is_ok() && tokens_shape(golden).is_ok();
+    let spans = if input_ok && has_line_break_beyond_cr_lf(text) { jvm() } else { None };
+    if documents_extra_breaks(text, input_ok, spans.as_deref(), corrected) {
         Outcome::Documented(format!(
             "WhitespaceTokenizer with keepNewLines keeps only CR and LF as line breaks; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, whitespace_newlines; {what})"
         ))
@@ -107,6 +136,25 @@ pub(crate) fn whitespace_outcome(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use turbo_unicode::utf16::utf16_to_byte;
+
+    /// The JVM spans of exact UTF-16 spans `utf16`, with UTF-8 spans that
+    /// agree: widened to whole characters where one cuts a pair.
+    fn jvm(text: &str, utf16: &[(u32, u32)]) -> Vec<JvmSpan> {
+        let byte = |u: u32, step: i64| {
+            utf16_to_byte(text, u as usize)
+                .map(|b| (b as u32, false))
+                .or_else(|| utf16_to_byte(text, (u as i64 + step) as usize).map(|b| (b as u32, true)))
+                .unwrap()
+        };
+        utf16
+            .iter()
+            .map(|&(a, b)| {
+                let ((a8, ca), (b8, cb)) = (byte(a, -1), byte(b, 1));
+                JvmSpan { utf8: (a8, b8), utf16: (a, b), cut: ca || cb, prob: None, kind: None }
+            })
+            .collect()
+    }
 
     /// "a" + break + "b": plain spans plus the break's span.
     fn corrected(brk: char) -> (String, Vec<(u32, u32)>) {
@@ -119,7 +167,11 @@ mod tests {
     fn each_extra_break_alone_is_documented() {
         for brk in ['\u{B}', '\u{C}', '\u{85}', '\u{2028}', '\u{2029}'] {
             let (text, spans) = corrected(brk);
-            assert!(documents_extra_breaks(&text, true, Some(&[(0, 1), (2, 3)]), &spans), "{:?}", brk as u32);
+            assert!(
+                documents_extra_breaks(&text, true, Some(&jvm(&text, &[(0, 1), (2, 3)])), &spans),
+                "{:?}",
+                brk as u32
+            );
         }
     }
 
@@ -128,8 +180,8 @@ mod tests {
         for brk in ['\n', '\r'] {
             let (text, spans) = corrected(brk);
             assert!(!has_line_break_beyond_cr_lf(&text));
-            assert!(!documents_extra_breaks(&text, true, Some(&spans), &spans), "{:?}", brk as u32);
-            assert!(!documents_extra_breaks(&text, true, Some(&[(0, 1), (2, 3)]), &spans));
+            assert!(!documents_extra_breaks(&text, true, Some(&jvm(&text, &spans)), &spans), "{:?}", brk as u32);
+            assert!(!documents_extra_breaks(&text, true, Some(&jvm(&text, &[(0, 1), (2, 3)])), &spans));
         }
     }
 
@@ -138,10 +190,16 @@ mod tests {
         // "a" LS "b" LF "c": the JVM keeps the LF and drops the LS.
         let text = "a\u{2028}b\nc";
         let spans = [(0, 1), (1, 4), (4, 5), (5, 6), (6, 7)];
-        assert!(documents_extra_breaks(text, true, Some(&[(0, 1), (2, 3), (3, 4), (4, 5)]), &spans));
-        assert!(!documents_extra_breaks(text, true, Some(&[(0, 1), (2, 3), (4, 5)]), &spans), "LF dropped");
-        assert!(!documents_extra_breaks(text, true, Some(&[(0, 1), (3, 4), (4, 5)]), &spans), "word dropped");
-        assert!(!documents_extra_breaks(text, true, Some(&[(0, 1), (2, 4), (4, 5)]), &spans), "word shifted");
+        assert!(documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (2, 3), (3, 4), (4, 5)])), &spans));
+        assert!(!documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (2, 3), (4, 5)])), &spans), "LF dropped");
+        assert!(
+            !documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (3, 4), (4, 5)])), &spans),
+            "word dropped"
+        );
+        assert!(
+            !documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (2, 4), (4, 5)])), &spans),
+            "word shifted"
+        );
     }
 
     #[test]
@@ -149,8 +207,8 @@ mod tests {
         // "a" VT "b" PS "c": the JVM keeps the PS.
         let text = "a\u{B}b\u{2029}c";
         let spans = [(0, 1), (1, 2), (2, 3), (3, 6), (6, 7)];
-        assert!(!documents_extra_breaks(text, true, Some(&[(0, 1), (2, 3), (3, 4), (4, 5)]), &spans));
-        assert!(documents_extra_breaks(text, true, Some(&[(0, 1), (2, 3), (4, 5)]), &spans));
+        assert!(!documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (2, 3), (3, 4), (4, 5)])), &spans));
+        assert!(documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (2, 3), (4, 5)])), &spans));
     }
 
     #[test]
@@ -158,15 +216,48 @@ mod tests {
         // "a" LS U+1F600: the JVM drops the LS; splitting the pair is another difference.
         let text = "a\u{2028}\u{1F600}";
         let spans = [(0, 1), (1, 4), (4, 8)];
-        assert!(documents_extra_breaks(text, true, Some(&[(0, 1), (2, 4)]), &spans));
-        assert!(!documents_extra_breaks(text, true, Some(&[(0, 1), (2, 3), (3, 4)]), &spans));
+        assert!(documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (2, 4)])), &spans));
+        assert!(!documents_extra_breaks(text, true, Some(&jvm(text, &[(0, 1), (2, 3), (3, 4)])), &spans));
     }
 
     #[test]
     fn a_golden_of_another_text_or_without_tokens_is_not_documented() {
         let (text, spans) = corrected('\u{85}');
-        assert!(!documents_extra_breaks(&text, false, Some(&[(0, 1), (2, 3)]), &spans));
+        assert!(!documents_extra_breaks(&text, false, Some(&jvm(&text, &[(0, 1), (2, 3)])), &spans));
         assert!(!documents_extra_breaks(&text, true, None, &spans));
+    }
+
+    #[test]
+    fn a_golden_whose_utf8_spans_disagree_with_its_utf16_spans_is_not_documented() {
+        // "a" VT U+1F600 " b" LF: the JVM drops the VT, and its UTF-16 spans
+        // match, but a UTF-8 span shifted inside the emoji must not be waived.
+        let text = "a\u{B}\u{1F600} b\n";
+        let spans = [(0, 1), (1, 2), (2, 6), (7, 8), (8, 9)];
+        let good = jvm(text, &[(0, 1), (2, 4), (5, 6), (6, 7)]);
+        assert!(consistent_spans(text, &good));
+        assert!(documents_extra_breaks(text, true, Some(&good), &spans));
+        let mut shifted = good.clone();
+        shifted[1].utf8 = (2, 5);
+        assert!(!consistent_spans(text, &shifted));
+        assert!(!documents_extra_breaks(text, true, Some(&shifted), &spans));
+        let mut moved = good.clone();
+        moved[2].utf8 = (6, 8);
+        assert!(!consistent_spans(text, &moved));
+        assert!(!documents_extra_breaks(text, true, Some(&moved), &spans));
+    }
+
+    #[test]
+    fn a_cut_span_agrees_only_when_widened_by_one_unit() {
+        let text = "a\u{1F600}";
+        let cut = jvm(text, &[(0, 2)]);
+        assert_eq!((cut[0].utf8, cut[0].cut), ((0, 5), true));
+        assert!(consistent_spans(text, &cut));
+        let mut unmarked = cut.clone();
+        unmarked[0].cut = false;
+        assert!(!consistent_spans(text, &unmarked));
+        let mut marked = jvm(text, &[(0, 3)]);
+        marked[0].cut = true;
+        assert!(!consistent_spans(text, &marked), "a cut flag on a whole span");
     }
 
     #[test]

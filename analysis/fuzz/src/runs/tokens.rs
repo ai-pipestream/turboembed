@@ -18,7 +18,7 @@ use turbo_tokenize::{
 use turbo_unicode::utf16::byte_to_utf16;
 
 use super::sentences::no_options;
-use super::tokens_lines::{port_divergence, simple_break_set, whitespace_outcome};
+use super::tokens_lines::{consistent_spans, port_divergence, simple_break_set, tokens_shape, whitespace_outcome};
 use super::{Checked, Outcome, Run, RustError, analyze, has_cut, jvm_threw, outcome, token_spans};
 use crate::resources::{Resources, Unavailable};
 
@@ -223,7 +223,11 @@ impl Run for Plain {
                     Err(o) => return Checked { doc: Some(doc), outcome: Outcome::Divergence(o.to_string()) },
                 };
                 let jvm16: Vec<(u32, u32)> = jvm.iter().map(|s| s.utf16).collect();
-                if jvm16 != model {
+                if let Err(what) = tokens_shape(golden) {
+                    Outcome::Divergence(what)
+                } else if !consistent_spans(text, &jvm) {
+                    Outcome::Divergence("the golden's UTF-8 token spans disagree with its UTF-16 ones".to_string())
+                } else if jvm16 != model {
                     let i = (0..jvm16.len().max(model.len())).find(|&i| jvm16.get(i) != model.get(i)).unwrap_or(0);
                     Outcome::Divergence(format!(
                         "the JVM's spans with keepNewLines are not the modelled stale start spans: token {i} is {:?} on the JVM and {:?} in the model, in UTF-16 units ({} and {} tokens)",
