@@ -121,10 +121,9 @@ fn check(state: &State, d: AnalyzeDocument, mut room: Room) -> Result<Doc, Box<R
         }
         Some((served, None)) => {
             let version = served
-                .loaded
+                .gliner
                 .get()
-                .map(|l| l.revision.clone())
-                .or_else(|| served.gliner.get().map(|g| g.identity().revision.clone()))
+                .map(|g| g.identity().revision.clone())
                 .or_else(|| served.relations.get().map(|r| r.model().revision.clone()))
                 .unwrap_or_default();
             (None, served.name.clone(), version, crate::stream::MAX_INFLIGHT_ITEMS_PER_STREAM as u32)
