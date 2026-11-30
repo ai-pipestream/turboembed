@@ -185,6 +185,10 @@ impl Run for Plain {
             let outcome = jvm_threw(golden).unwrap_or_else(|| self.compare(&doc, golden));
             return Checked { doc: Some(doc), outcome };
         }
+        if check_input(golden, text).is_err() {
+            let what = "turbo:tokens: the source byte length or SHA-256 differs from the golden".to_string();
+            return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
+        }
         let corrected = simple_newline_spans(text, &self.plain_spans(text));
         let got = token_spans(&doc);
         if let Some(outcome) = port_divergence(&got, &corrected) {

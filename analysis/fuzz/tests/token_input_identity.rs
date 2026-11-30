@@ -31,3 +31,16 @@ fn a_cut_token_golden_must_match_the_source_digest() {
     let outcome = run.check(text, &golden).outcome;
     assert!(matches!(&outcome, Outcome::Divergence(why) if why.contains("SHA-256")), "{outcome}");
 }
+
+#[test]
+fn a_cut_token_golden_must_match_the_source_digest_with_keep_new_lines() {
+    let path = turbo_goldens::data_dir().join("tokenize/simple+keep-new-lines/edge/emoji-single.golden");
+    let mut golden = turbo_fuzz::differential::read_golden(&path).unwrap();
+    let text = golden.input_text(turbo_goldens::data_dir()).unwrap();
+    let run = runs::open("tokenize", "simple+keep-new-lines", &Resources::new("unused-model-directory")).unwrap();
+    assert_eq!(run.check(&text, &golden).outcome, Outcome::Match);
+
+    golden.header.input.sha256[0] ^= 1;
+    let outcome = run.check(&text, &golden).outcome;
+    assert!(matches!(&outcome, Outcome::Divergence(why) if why.contains("SHA-256")), "{outcome}");
+}
