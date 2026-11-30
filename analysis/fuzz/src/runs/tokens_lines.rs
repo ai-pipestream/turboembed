@@ -54,7 +54,8 @@ pub(crate) fn port_divergence(got: &[(u32, u32)], corrected: &[(u32, u32)]) -> O
 /// the fixture cut are joined first, as on the plain run. The difference
 /// is documented only when the text holds a line break, every span only
 /// the port gives is a line break, and every span only the fixture gives
-/// is one UTF-16 unit long, so the plain tokens of both agree. The note
+/// is one UTF-16 unit long, and the spans both give come in the same
+/// order, so the plain tokens of both agree. The note
 /// names what was observed, in UTF-16 units.
 pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32, u32)], compared: Outcome) -> Outcome {
     let Outcome::Divergence(what) = compared else {
@@ -94,9 +95,27 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     if !port_other.is_empty() {
         parts.push(format!("does not have the port's {port_other:?}"));
     }
-    let parts = parts.join("; ");
     let distinct = in_fixture.len() == fixture.len();
-    if breaks.is_empty() || !fixture_other.is_empty() || !port_other.is_empty() || !distinct {
+    // The spans both give must come in the same order, so a reordered
+    // fixture is never waived as a set.
+    let shared_in_order =
+        fixture.iter().filter(|s| in_port.contains(s)).eq(port.iter().filter(|s| in_fixture.contains(s)));
+    if !shared_in_order {
+        parts.insert(0, "gives the spans both have in another order".into());
+    }
+    if !distinct {
+        parts.insert(0, "repeats a span".into());
+    }
+    // A note that names nothing documents nothing.
+    let named = !parts.is_empty();
+    let parts = parts.join("; ");
+    if !named
+        || breaks.is_empty()
+        || !fixture_other.is_empty()
+        || !port_other.is_empty()
+        || !distinct
+        || !shared_in_order
+    {
         return Outcome::Divergence(format!(
             "the fixture's spans with keepNewLines differ from the port's beyond line breaks: it {parts}, in UTF-16 units ({what})"
         ));
@@ -329,6 +348,22 @@ mod tests {
             Outcome::Documented(what) => Ok(what),
             other => Err(other),
         }
+    }
+
+    #[test]
+    fn a_fixture_in_another_order_is_a_divergence() {
+        // The port's own spans reordered, and reordered with a line break
+        // missing: the same sets, never waived.
+        let text = "a\u{2028}b";
+        let spans = [(0, 1), (1, 4), (4, 5)];
+        let out = simple(text, &[(1, 2), (0, 1), (2, 3)], &spans);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("in another order")), "{out}");
+        let out = simple(text, &[(2, 3), (0, 1)], &spans);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("in another order")), "{out}");
+        // A diverging comparison whose spans show no difference names nothing,
+        // so it documents nothing.
+        let out = simple("a\nb", &[(0, 1), (1, 2), (2, 3)], &[(0, 1), (1, 2), (2, 3)]);
+        assert!(matches!(out, Outcome::Divergence(_)), "{out}");
     }
 
     #[test]
