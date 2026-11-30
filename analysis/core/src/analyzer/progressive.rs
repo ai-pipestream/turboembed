@@ -63,17 +63,22 @@ impl Analyzer {
     ///
     /// When a step completes:
     /// 1. Its outputs are stored onto `docs` immediately.
-    /// 2. If the step failed on all documents in `docs`, any downstream steps
-    ///    whose required inputs are now failed or skipped on all documents have
-    ///    their IDs reported in [`StepEvent::skipped_dependents`]. Outputs are
-    ///    marked `Status::Skipped` immediately when their dependencies are
-    ///    ready; otherwise the step waits for normal readiness so graph
-    ///    snapshots never name a producer's still-absent outputs.
+    /// 2. If its store gave an error on any document, each unstarted
+    ///    downstream step that can now run on no document, and that the error
+    ///    stops on at least one of them, has its ID reported in
+    ///    [`StepEvent::skipped_dependents`]. One document's failure is enough
+    ///    when every other document lacks a required input for a reason of
+    ///    its own. A step reported this way is never run and has no event of
+    ///    its own. Its outputs are marked `Status::Skipped` once the steps
+    ///    that make its other inputs have settled: before this event, or
+    ///    before the event that settles the last of them, so graph snapshots
+    ///    never name a producer's still-absent outputs.
     /// 3. `on_step` is invoked with the [`StepEvent`].
     /// 4. If `cancel` is not set, any downstream steps whose `reads()` are now
     ///    satisfied are spawned immediately.
     ///
-    /// Setting `cancel` to `true` stops any unstarted steps from being spawned.
+    /// Setting `cancel` to `true` stops any unstarted steps from being spawned,
+    /// and the outputs of a step reported as skipped from being stored.
     /// When all steps complete without cancellation, each document's layer
     /// entries are placed in canonical stage order so the final [`Document`]s
     /// match [`Analyzer::run`] identically.
@@ -203,6 +208,13 @@ impl Analyzer {
                 // layer as it was and no failed status to read.
                 debug_assert!(!deferred_skips[step_ix], "a step skipped for a failure is never run");
                 let failure: Option<Error> = stored.iter().find_map(|s| s.as_ref().err().cloned());
+                // What the failure takes from each document: the layers the
+                // step writes, where its store gave an error, then those of
+                // each step it stops there.
+                let mut lost: Vec<Vec<KeyId>> = match failure {
+                    Some(_) => stored.iter().map(|s| if s.is_err() { written.clone() } else { Vec::new() }).collect(),
+                    None => Vec::new(),
+                };
                 for (first, this) in status.iter_mut().zip(stored.drain(..)) {
                     if first.is_ok() {
                         *first = this;
@@ -211,11 +223,10 @@ impl Analyzer {
 
                 let mut skipped_dependents = Vec::new();
                 if failure.is_some() && !docs.is_empty() {
-                    // What this failure takes with it: the layers the step
-                    // writes, then those of each step skipped for it. A step
-                    // whose inputs are all missing for another reason is not
-                    // this step's dependent, and is left to its own cause.
-                    let mut lost = written.clone();
+                    // A step that can run on no document is this step's
+                    // dependent when the failure stops it on one of them. A
+                    // step whose inputs are all missing for another reason
+                    // is not, and is left to its own cause.
                     for &dep_ix in &topo_steps {
                         if step_state[dep_ix] != 0 || deferred_skips[dep_ix] {
                             continue;
@@ -236,10 +247,16 @@ impl Analyzer {
                             None => producer_of.get(&rk).is_some_and(|&p| deferred_skips[p]),
                         };
                         let all_docs_blocked = docs.iter().all(|d| req_reads.iter().any(|&rk| missing(d, rk)));
-                        let by_this_step =
-                            docs.iter().any(|d| req_reads.iter().any(|&rk| lost.contains(&rk) && missing(d, rk)));
-                        if all_docs_blocked && by_this_step {
-                            lost.extend(self.steps[dep_ix].writes());
+                        let stopped: Vec<bool> = docs
+                            .iter()
+                            .zip(&lost)
+                            .map(|(d, lost)| req_reads.iter().any(|&rk| lost.contains(&rk) && missing(d, rk)))
+                            .collect();
+                        if all_docs_blocked && stopped.contains(&true) {
+                            let dep_writes = self.steps[dep_ix].writes();
+                            for (lost, _) in lost.iter_mut().zip(&stopped).filter(|&(_, &stopped)| stopped) {
+                                lost.extend(dep_writes.iter().copied());
+                            }
                             skipped_dependents.push(self.steps[dep_ix].id());
                             deferred_skips[dep_ix] = true;
                         }
@@ -253,9 +270,11 @@ impl Analyzer {
                 // lacks one of its inputs for good, so it runs on none and
                 // has no event of its own; what its store gives, a skip
                 // refused by a layer that came with the document, is the
-                // documents' alone.
+                // documents' alone. A cancelled run stores no more of them.
+                let settling = !cancel.load(Ordering::Relaxed);
                 for &dep_ix in &topo_steps {
-                    if step_state[dep_ix] == 0 && deferred_skips[dep_ix] && deps_ready(dep_ix, &step_state) {
+                    let marked = settling && step_state[dep_ix] == 0 && deferred_skips[dep_ix];
+                    if marked && deps_ready(dep_ix, &step_state) {
                         step_state[dep_ix] = 2;
                         let dep_out = self.steps[dep_ix].compute(docs);
                         self.steps[dep_ix].store(dep_out, docs, &mut status);

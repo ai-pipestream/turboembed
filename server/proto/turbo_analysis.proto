@@ -1391,6 +1391,13 @@ message AnalysisLayerBatch
 // Emitted when a step fails on the document, naming the step, its
 // structured AnalyzeFailure, and any downstream steps whose required
 // inputs were skipped as a consequence.
+//
+// A step named in skipped_dependents is not run. No AnalysisLayerBatch
+// and no AnalysisStepFailure of its own follows, and the receipt does
+// not list it among the executed steps. Its layers are skipped. They
+// are in this event's layers when the step's other inputs were made by
+// then; otherwise their status first shows in a later event's graph or
+// in the terminal graph.
 message AnalysisStepFailure
 {
   string step_id = 1;

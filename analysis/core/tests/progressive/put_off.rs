@@ -8,14 +8,14 @@ use turbo_analysis::{KeyId, Layer, Step};
 
 use super::*;
 
-fn english() -> Language {
+pub(super) fn english() -> Language {
     let mut code = Strs::default();
     code.push("eng");
     Language { code, score: vec![0.99] }
 }
 
 /// A document that came with its language.
-fn with_language(text: &str) -> Document {
+pub(super) fn with_language(text: &str) -> Document {
     let mut d = Document::new(text);
     d.add(&Key::<Language>::DEFAULT, english(), Provenance::by("test:given")).unwrap();
     d
@@ -364,4 +364,56 @@ fn a_skipped_step_leaves_a_layer_that_came_as_a_run_stage_by_stage_does() {
     assert_eq!(failed, [("test:tokens", vec!["test:language-by-hand"])]);
     assert!(record(&staged[0]).provenance.provenance_digest.is_some());
     assert_eq!(record(&streamed[0]), record(&staged[0]));
+}
+
+/// A cancelled run stores nothing for a step skipped for a failure. In
+/// the first round the tokenizer fails while the language is still being
+/// made, and the run is cancelled in that event: the step that reads
+/// both is named, and has no lemmas when the language comes in. In the
+/// second the run is cancelled while the tokenizer is still at work: the
+/// stemmer is named when it fails, and has no stems.
+#[test]
+fn a_cancelled_run_stores_no_skip_for_a_step_skipped_for_a_failure() {
+    let (lemmas, stems) = (Key::<Lemmas>::DEFAULT.id(), Key::<Stems>::DEFAULT.id());
+    let (open, cancel) = (Arc::new(AtomicBool::new(false)), AtomicBool::new(false));
+    let analyzer = Analyzer::builder()
+        .add(Sentencer)
+        .add(Tokenizer { fail_on_marker: true })
+        .add(Held(LangDetector, open.clone()))
+        .add(LemmasByLanguage)
+        .build()
+        .unwrap();
+    let mut docs = vec![Document::new("FAIL_TOKENS now")];
+    let mut events = Vec::new();
+    analyzer.run_progressive(&mut docs, &cancel, |ev| {
+        if ev.failure.is_some() {
+            cancel.store(true, Ordering::SeqCst);
+            open.store(true, Ordering::SeqCst);
+        }
+        events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
+    });
+    let by_tokens = ("test:tokens", true, vec!["test:lemmas-by-language"]);
+    assert_eq!(events, [("test:sentences", false, vec![]), by_tokens, ("test:lang", false, vec![])]);
+    assert_eq!(docs[0].status(lemmas), None);
+
+    let (open, cancel) = (Arc::new(AtomicBool::new(false)), AtomicBool::new(false));
+    let analyzer = Analyzer::builder()
+        .add(Sentencer)
+        .add(Held(Tokenizer { fail_on_marker: true }, open.clone()))
+        .add(SlowSentenceEmbedder { sleep_ms: 0, ran: Arc::default() })
+        .add(Stemmer)
+        .build()
+        .unwrap();
+    let mut docs = vec![Document::new("FAIL_TOKENS now")];
+    let mut events = Vec::new();
+    analyzer.run_progressive(&mut docs, &cancel, |ev| {
+        if ev.timing.step_id == "test:sentence-embed" {
+            cancel.store(true, Ordering::SeqCst);
+            open.store(true, Ordering::SeqCst);
+        }
+        events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
+    });
+    let by_tokens = ("test:tokens", true, vec!["test:stems"]);
+    assert_eq!(events, [("test:sentences", false, vec![]), ("test:sentence-embed", false, vec![]), by_tokens]);
+    assert_eq!(docs[0].status(stems), None);
 }

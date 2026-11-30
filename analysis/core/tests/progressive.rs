@@ -8,6 +8,8 @@ use turbo_analysis::{
 };
 use turbo_analysis_layers::{Language, Lemmas, PosTags, Sentences, Stems, Strs, Tokens, Vectors, export::codecs};
 
+#[path = "progressive/batch.rs"]
+mod batch;
 #[path = "progressive/put_off.rs"]
 mod put_off;
 
