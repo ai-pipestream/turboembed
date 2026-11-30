@@ -9,7 +9,27 @@ initialize and execute. It is Rust in `core/src/npu.rs` and
 `core/src/npu/`, and the core reaches it only through its
 `turbo_backend` table (`include/turbo/turbo_backend.h`). It is off by
 default: the `npu` feature of the `turbo` crate links it, and
-`turbo_version()` then names `npu`.
+`turbo_version()` then names `npu`. The Linux x86_64 and Windows
+x86_64 release archives are built with that feature (docs/release.md).
+On Windows the Intel NPU driver package installs the Level Zero
+loader. On Linux the loader is the distribution's own package and the
+NPU driver is Intel's separate linux-npu-driver release, and the user
+needs access to `/dev/accel/accel0` (usually the `render` group);
+[setup/intel-npu.md](setup/intel-npu.md) has both. Without the loader
+the archive still runs on cpu.
+
+On Linux a machine with the loader and no `/dev/accel/accel*` node is
+read as one with no NPU: the backend lists no device and logs no
+warning, even if the loader's driver did not initialize. That is also
+what a machine with an NPU sees when the kernel's `intel_vpu` module did
+not bind, or inside a container that was not given the node; give the
+container `/dev/accel/accel0`, or check `intel_vpu`, before reading an
+empty list as no hardware. With a node present, a driver that does not
+initialize is logged as a warning about access to the node. If the
+Level Zero loader itself cannot open, the backend warns with the system
+loader error only when sysfs identifies a visible character device under
+`/dev/accel` as bound to `intel_vpu`. A different driver, missing or
+unreadable sysfs metadata, or no visible node leaves this probe quiet.
 
 It is not the `levelzero` backend. That one is the Intel GPU path: its
 own kernels, compiled from OpenCL C to SPIR-V, on the loader's GPU

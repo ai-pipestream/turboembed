@@ -15,14 +15,14 @@
 //! the index, and `D<index><unit>` deletes the unit at the index. A word
 //! equal to its lemma has the class `O`.
 //!
-//! Decoding reads one unit as the index, as `Integer.parseInt` of a one
-//! character string does, while encoding writes an index of ten or more
-//! as all of its digits. A script with such an index decodes into
-//! something else, and the published models' classes have them: this is
-//! OpenNLP's behaviour and is reproduced, not fixed.
+//! Decoding reads one unit as the index, an ASCII digit as the encoder
+//! writes it, while encoding writes an index of ten or more as all of
+//! its digits. A script with such an index decodes into something else,
+//! and the published models' classes have them: that much of OpenNLP's
+//! behaviour is reproduced, not fixed.
 
 use turbo_maxent::JavaString;
-use turbo_unicode::java::{digit, to_lowercase};
+use turbo_unicode::java::to_lowercase;
 
 use crate::error::EditScriptError;
 
@@ -187,10 +187,10 @@ fn decode_units_into(
         if !delimited {
             let unit = at(*p)?;
             *p += 1;
-            return char::from_u32(u32::from(unit))
-                .and_then(digit)
-                .map(usize::from)
-                .ok_or(EditScriptError::NotADigit { unit });
+            if !(u16::from(b'0')..=u16::from(b'9')).contains(&unit) {
+                return Err(EditScriptError::NotADigit { unit });
+            }
+            return Ok(usize::from(unit - u16::from(b'0')));
         }
         let mut value = 0usize;
         let start = *p;

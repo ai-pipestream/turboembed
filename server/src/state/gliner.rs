@@ -20,7 +20,8 @@ fn failure(served: &Served, call: &'static str, message: String) -> LoadError {
 
 /// These package loaders run the CPU encoder, so anything the config
 /// asks for that would not run there is refused before the package is
-/// read: a device index the runtime does not list, one that is not the
+/// read: a device the runtime does not list (a named one, or an index
+/// whose number has moved, crate::device::resolve), one that is not the
 /// CPU, or a precision other than the model's. `select` leaves the
 /// choice to the server, and the CPU encoder is the choice it has.
 fn require_cpu(state: &State, served: &Served, call: &'static str) -> Result<(), LoadError> {
@@ -42,19 +43,15 @@ fn require_cpu(state: &State, served: &Served, call: &'static str) -> Result<(),
             fields: &[],
         });
     }
-    let Device::Index(index) = c.device else { return Ok(()) };
-    let rt = state.runtime().map_err(|failure| LoadError {
-        model: served.name.clone(),
-        call: "turbo_runtime_create",
-        failure,
-        fields: &[],
-    })?;
-    let info = rt.device_info(index).map_err(|failure| LoadError {
-        model: served.name.clone(),
-        call: "turbo_runtime_device_info",
-        failure,
-        fields: &[],
-    })?;
+    let asked = match c.device {
+        Device::Select => return Ok(()),
+        Device::Named(n) => n.to_string(),
+        Device::Index(i) | Device::Position(i) => i.to_string(),
+    };
+    let fail = |call, failure| LoadError { model: served.name.clone(), call, failure, fields: &[] };
+    let rt = state.runtime().map_err(|f| fail("turbo_runtime_create", f))?;
+    let index = crate::device::resolve(rt, c.device, 0).map_err(|f| fail(call, f))?;
+    let info = rt.device_info(index).map_err(|f| fail("turbo_runtime_device_info", f))?;
     if info.kind == turbo::TURBO_DEVICE_CPU {
         return Ok(());
     }
@@ -65,7 +62,7 @@ fn require_cpu(state: &State, served: &Served, call: &'static str) -> Result<(),
             TURBO_E_UNSUPPORTED_OPTION,
             0,
             format!(
-                "device {index} ({} {}): GLiNER packages run only on cpu",
+                "device {asked} ({} {}): GLiNER packages run only on cpu",
                 crate::api::field(&info.backend),
                 crate::api::field(&info.name)
             ),

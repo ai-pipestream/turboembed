@@ -81,7 +81,7 @@ pub(crate) fn double(cell: &str) -> Result<f64, NumberFormat> {
     parse_decimal(cell).ok_or_else(|| NumberFormat(cell.to_string()))
 }
 
-/// `Long.parseLong` of a trimmed cell, 0 for an empty one.
+/// The integer of a trimmed cell, 0 for an empty one.
 pub(crate) fn population(cell: &str) -> Result<i64, NumberFormat> {
     let cell = trim(cell);
     if cell.is_empty() { Ok(0) } else { parse_long(cell).map_err(|_| NumberFormat(cell.to_string())) }

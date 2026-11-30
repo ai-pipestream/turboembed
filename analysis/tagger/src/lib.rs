@@ -21,6 +21,7 @@ pub mod segment;
 pub mod span;
 pub mod words;
 pub mod words_lang;
+mod words_taps;
 pub mod zoo;
 
 use std::path::Path;
@@ -76,6 +77,10 @@ impl PosTagger {
     pub fn tagset(&self) -> &Arc<TagSet> {
         &self.tagset
     }
+
+    pub fn tagger(&self) -> &turbo::head::TokenTagger {
+        self.run.tagger()
+    }
 }
 
 impl Annotator for PosTagger {
@@ -120,6 +125,10 @@ impl EntityTagger {
 
     pub fn kinds(&self) -> &Arc<TagSet> {
         &self.kinds
+    }
+
+    pub fn tagger(&self) -> &turbo::head::TokenTagger {
+        self.run.tagger()
     }
 }
 

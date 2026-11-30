@@ -60,6 +60,10 @@ jobs:
         run: cargo fmt --all --check
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
+      - name: runner supervisor removes its registration
+        run: scripts/runner-supervise-test.sh
+      - name: runner work volume guards
+        run: sh .github/runner/test-wipe-identity.sh
       - name: header compiles as C11 and C++17 with no padding
         run: |
           printf '#include <turbo/turbo.h>\n#include <turbo/turbo_backend.h>\n' > "$RUNNER_TEMP/h.c"
@@ -187,7 +191,7 @@ jobs:
         run: |
           cargo build --locked -p turbo-kserve
           target/debug/turbo-kserve --listen 127.0.0.1:18089 \
-            --model bundle=testdata/tiny-bert-bundle,device=0,sessions=2 &
+            --model bundle=testdata/tiny-bert-bundle,device=cpu,sessions=2 &
           SERVER_PID=$!
           trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
           for _ in $(seq 60); do
@@ -393,6 +397,13 @@ jobs:
       # debug, where the projection validates anyway.
       - name: test (server pii release, release build)
         run: scripts/test-in-scratch.sh cargo test --release -p turbo-kserve --test pii_release_policy
+      # The server with the npu backend linked on a host with no Intel NPU:
+      # the backend lists no device, so the runtime's device 0 is the CPU,
+      # and a numbered or npu-named device must be refused, not loaded on
+      # the CPU (#2508). The whole suite runs, so every test names the
+      # device it loads on.
+      - name: test (server, npu linked)
+        run: scripts/test-in-scratch.sh cargo test -p turbo-kserve --features npu
       - name: test (fuzz command)
         run: scripts/test-in-scratch.sh cargo test -p turbo-goldens-tool --features fuzz
       # The encoder trainer's CUDA kernels as plain C++ on the host
@@ -468,7 +479,10 @@ jobs:
   # Hailo is left out: HailoRT's headers are not published as a package
   # this runner can install. Each lane runs only when the commits under
   # test change the core, analysis/, the headers, the root Cargo.toml,
-  # the lock file or this file, and in the daily run. `changes` decides
+  # the lock file or this file, and in the daily run; the Windows CUDA
+  # lane, the slowest job of a run, runs for a manifest or a build script
+  # under analysis/ and not for the sources there
+  # (scripts/backend-lanes.sh says why). `changes` decides
   # that on a Linux runner first, so that a lane with nothing to do asks
   # for no runner: a macOS runner that is never assigned fails the run.
   changes:
@@ -477,6 +491,7 @@ jobs:
     outputs:
       linux: ${{ steps.lanes.outputs.linux }}
       macos: ${{ steps.lanes.outputs.macos }}
+      windows: ${{ steps.lanes.outputs.windows }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -833,18 +848,26 @@ jobs:
         run: cargo test -p turbo --features npu
 
   # The CUDA backend built with MSVC (#2453), when the change touches what
-  # the backend lanes cover. The hosted runner has no GPU, so this checks
+  # the Windows lane covers. The hosted runner has no GPU, so this checks
   # the compile, the link (no CUDA DLL, as on Linux) and that the library
   # loads and names cuda; the GPU tests run on a Windows machine with an
   # NVIDIA card (docs/cuda.md, "Windows"; #2454).
   windows-cuda:
     needs: changes
-    if: needs.changes.outputs.linux == 'true'
+    if: needs.changes.outputs.windows == 'true'
     # windows-2022: its Visual Studio 2022 is an MSVC that CUDA 12.8
     # supports; windows-latest carries Visual Studio 2026.
     runs-on: windows-2022
     env:
       CUDA_VERSION: "12.8"
+      # Nothing here measures or runs the Rust this builds beyond one
+      # call, so the release profile keeps its settings (the C runtime of
+      # the link, no debug assertions) with the optimizer off: optimizing
+      # the server's crates was most of this lane's time. The kernels and
+      # the C++ host side are compiled by core/build.rs with flags of its
+      # own, whatever the profile.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
     steps:
       - name: keep line endings as committed
         run: git config --global core.autocrlf false

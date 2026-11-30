@@ -77,32 +77,10 @@ pub(crate) fn decode_utf8(bytes: &[u8]) -> String {
     out
 }
 
-/// An optional `+` or `-`, then one or more digits, in the `i32` range. A
-/// digit is a decimal digit (`Nd`) of the Basic Multilingual Plane, so `٣`
-/// and `３` are digits and one outside the BMP is not. `None` for anything
-/// else.
+/// An optional `+` or `-` and one or more ASCII digits in the range of an
+/// `i32`. Nothing is trimmed, and `٣` and `３` are not digits here.
 pub(crate) fn parse_int(s: &str) -> Option<i32> {
-    let (negative, digits) = match s.as_bytes().first()? {
-        b'-' => (true, &s[1..]),
-        b'+' => (false, &s[1..]),
-        _ => (false, s),
-    };
-    if digits.is_empty() {
-        return None;
-    }
-    let limit: i64 = if negative { 1 << 31 } else { (1 << 31) - 1 };
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        if u32::from(c) > 0xFFFF {
-            return None;
-        }
-        value = value * 10 + i64::from(turbo_unicode::java::digit(c)?);
-        if value > limit {
-            return None;
-        }
-    }
-    let value = if negative { -value } else { value };
-    i32::try_from(value).ok()
+    turbo_unicode::integer::parse_i32_ascii(s.as_bytes())
 }
 
 pub(crate) use turbo_unicode::java::equals_ignore_case as equals_ignore_case_ascii;
@@ -157,16 +135,14 @@ mod tests {
     }
 
     #[test]
-    fn integers_are_signed_i32_values_with_bmp_digits() {
+    fn integers_are_signed_i32_values_in_ascii_digits() {
         assert_eq!(parse_int("42"), Some(42));
         assert_eq!(parse_int("+7"), Some(7));
         assert_eq!(parse_int("-0"), Some(0));
-        assert_eq!(parse_int("\u{0662}\u{0664}"), Some(24));
-        assert_eq!(parse_int("\u{ff13}"), Some(3));
         assert_eq!(parse_int("2147483647"), Some(i32::MAX));
         assert_eq!(parse_int("-2147483648"), Some(i32::MIN));
         assert_eq!(parse_int("2147483648"), None);
-        for value in ["", "+", " 1", "1a", "\u{1d7cf}"] {
+        for value in ["", "+", " 1", "1a", "\u{0662}\u{0664}", "2\u{0664}", "\u{ff13}", "\u{1d7cf}"] {
             assert_eq!(parse_int(value), None, "{value:?}");
         }
     }

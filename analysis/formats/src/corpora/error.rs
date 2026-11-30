@@ -26,7 +26,7 @@ pub enum CorpusError {
     /// null.
     NkjpEmptyParagraph,
     /// A number of an NKJP `corresp` pointer or an Irish Sentence Bank
-    /// `slot` that `Integer.parseInt` refuses. `text` is the string.
+    /// `slot` that is no `i32` in ASCII digits. `text` is the string.
     NotANumber { text: String },
     /// An NKJP pointer whose offset and length make no span: the
     /// `IllegalArgumentException` of `Span`'s constructor.

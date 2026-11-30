@@ -42,6 +42,55 @@ fn no_scaling_and_no_language_are_allowed() {
     assert_eq!(s.write(), text);
 }
 
+/// Every pair of bounds `FeatureGenerator::ngram` takes is written as
+/// text `read` takes back, the ones past `i32::MAX` included (#2686).
+#[test]
+fn every_ngram_range_a_generator_holds_reads_back() {
+    for (min, max) in [(1, 1), (2, 2147483647), (2147483648, 2147483648), (3000000000, 3000000001), (1, 4294967295)] {
+        let generator = FeatureGenerator::ngram(min, max).unwrap();
+        let mut s = Sidecar::read(SIDECAR).unwrap();
+        s.generators = vec![generator];
+        let text = s.try_write().unwrap_or_else(|e| panic!("{min}..={max}: {e}"));
+        assert_eq!(s.write(), text);
+        assert!(text.contains(&format!("generator\tngram\t{min}\t{max}\n")), "{text}");
+        let back = Sidecar::read(&text).unwrap_or_else(|e| panic!("{min}..={max}: {e}"));
+        assert_eq!(back.generators, [generator]);
+        assert_eq!(back.write(), text);
+    }
+    // A signed bound reads as its number.
+    let s = Sidecar::read(&SIDECAR.replace("ngram\t2\t3", "ngram\t+2\t+4294967295")).unwrap();
+    assert_eq!(s.generators[1], FeatureGenerator::NGram { min: 2, max: u32::MAX });
+}
+
+#[test]
+fn ngram_bounds_out_of_range_or_not_numbers_are_refused() {
+    let refused = |bounds: &str, named: &str| {
+        assert_eq!(
+            error(&SIDECAR.replace("ngram\t2\t3", &format!("ngram\t{bounds}"))),
+            format!("SVM doccat sidecar line 7: generator: {named:?} does not parse"),
+            "{bounds:?}"
+        );
+    };
+    // A pair outside the range is named whole.
+    for bounds in
+        ["1\t4294967296", "0\t3", "-1\t3", "2\t-3", "4294967295\t1", "9223372036854775807\t9223372036854775807"]
+    {
+        refused(bounds, bounds);
+    }
+    // A value that is no integer at all is named alone.
+    for (bounds, named) in [
+        ("2\t9223372036854775808", "9223372036854775808"),
+        ("x\t3", "x"),
+        ("2\t", ""),
+        ("2\t3.0", "3.0"),
+        ("2\t-", "-"),
+        ("\u{662}\t3", "\u{662}"),
+        ("2\t\u{ff13}", "\u{ff13}"),
+    ] {
+        refused(bounds, named);
+    }
+}
+
 #[test]
 fn checked_writer_rejects_invalid_in_memory_numbers() {
     let mut sidecar = Sidecar::read(SIDECAR).unwrap();
@@ -81,7 +130,7 @@ fn checked_writer_requires_representable_spans() {
 #[test]
 fn checked_writer_checks_public_generator_and_category_fields() {
     let mut sidecar = Sidecar::read(SIDECAR).unwrap();
-    for (min, max) in [(0, 2), (2, 1), (1, i32::MAX as u32 + 1)] {
+    for (min, max) in [(0, 2), (2, 1)] {
         sidecar.generators = vec![FeatureGenerator::NGram { min, max }];
         assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
             if detail.contains("n-gram range")));

@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use turbo::bundle::Bundle;
 use turbo::tokenizer::Tokenizer;
 use turbo::{
-    TURBO_DTYPE_F32, TURBO_NORMALIZE_NONE, TURBO_PROMPT_DOCUMENT, TURBO_PROMPT_QUERY, TURBO_TASK_EXTRACTIVE_QA,
-    turbo_embed_options, turbo_text, turbo_token_range,
+    TURBO_DTYPE_F32, TURBO_NORMALIZE_MODEL, TURBO_NORMALIZE_NONE, TURBO_PROMPT_DOCUMENT, TURBO_PROMPT_QUERY,
+    TURBO_TASK_EXTRACTIVE_QA, turbo_embed_options, turbo_text, turbo_token_range,
 };
 use turbo_analysis::{ModelRef, Span};
 use turbo_analysis_embed::window::{Placed, Plan, Target, Which, pieces_of};
@@ -41,6 +41,27 @@ pub(super) fn embed_opts(prompt_role: u32, normalize: u32) -> turbo_embed_option
         int8_ranges: std::ptr::null(),
         layers: 0,
         layer_alone: 0,
+    }
+}
+
+/// 1-based field index of `normalize` in `turbo_embed_options`.
+const EMBED_NORMALIZE_FIELD: u32 = 4;
+
+/// Writes the query row for `score_spans_pooled_cosine`, which is scale-invariant:
+/// if a backend does not honor explicit `normalize` (`field == 4`), falls back to
+/// `TURBO_NORMALIZE_MODEL` (`0`) without masking unrelated option failures.
+fn write_query_for_cosine_with<F>(mut write: F) -> Result<()>
+where
+    F: FnMut(&turbo_embed_options) -> Result<()>,
+{
+    let mut q_opts = embed_opts(TURBO_PROMPT_QUERY, TURBO_NORMALIZE_NONE);
+    match write(&q_opts) {
+        Ok(()) => Ok(()),
+        Err(f) if f.code == TURBO_E_UNSUPPORTED_OPTION && f.field == EMBED_NORMALIZE_FIELD => {
+            q_opts.normalize = TURBO_NORMALIZE_MODEL;
+            write(&q_opts)
+        }
+        Err(f) => Err(f),
     }
 }
 
@@ -170,15 +191,7 @@ async fn run_range_pool_highlights(
         let passages = build_passages(&req, &top, offsets)?;
         let q_clean = clean_query_text(&req.query).map_err(|e| bad(e.to_string()))?;
         let q_raw = [turbo_text { ptr: q_clean.as_ptr().cast(), len: q_clean.len() as u64 }];
-        let mut q_opts = embed_opts(TURBO_PROMPT_QUERY, TURBO_NORMALIZE_NONE);
-        if let Err(f) = slot.session.write_text(&q_raw, &q_opts) {
-            if f.code == TURBO_E_UNSUPPORTED_OPTION {
-                q_opts.normalize = 0;
-                slot.session.write_text(&q_raw, &q_opts)?;
-            } else {
-                return Err(f);
-            }
-        }
+        write_query_for_cosine_with(|opts| slot.session.write_text(&q_raw, opts))?;
         state.stream.metrics.record_batch_size(1);
         state.stream.runs.fetch_add(1, Ordering::Relaxed);
         let q_res = slot.session.run()?;
@@ -384,4 +397,46 @@ async fn run_qa_highlights(
     })
     .await
     .map_err(|e| Failure::new(TURBO_E_INTERNAL, 0, format!("qa highlight task failed: {e}")))?
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use turbo::{TURBO_NORMALIZE_MODEL, TURBO_NORMALIZE_NONE};
+
+    use super::write_query_for_cosine_with;
+    use crate::api::{Failure, TURBO_E_UNSUPPORTED_OPTION};
+
+    #[test]
+    fn query_write_falls_back_only_for_unsupported_normalize_field() {
+        let mut direct = Vec::new();
+        write_query_for_cosine_with(|opts| {
+            direct.push(opts.normalize);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(direct, vec![TURBO_NORMALIZE_NONE]);
+
+        let mut fallback = Vec::new();
+        write_query_for_cosine_with(|opts| {
+            fallback.push(opts.normalize);
+            if fallback.len() == 1 {
+                Err(Failure::new(TURBO_E_UNSUPPORTED_OPTION, 4, "normalize unsupported"))
+            } else {
+                Ok(())
+            }
+        })
+        .unwrap();
+        assert_eq!(fallback, vec![TURBO_NORMALIZE_NONE, TURBO_NORMALIZE_MODEL]);
+
+        for field in [0u32, 1, 3, 6] {
+            let mut calls = Vec::new();
+            let err = write_query_for_cosine_with(|opts| {
+                calls.push(opts.normalize);
+                Err(Failure::new(TURBO_E_UNSUPPORTED_OPTION, field, "other option unsupported"))
+            })
+            .unwrap_err();
+            assert_eq!(calls, vec![TURBO_NORMALIZE_NONE], "field {field} must not retry");
+            assert_eq!((err.code, err.field), (TURBO_E_UNSUPPORTED_OPTION, field));
+        }
+    }
 }

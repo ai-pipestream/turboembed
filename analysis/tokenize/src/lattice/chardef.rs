@@ -15,7 +15,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 use super::error::{CharDefProblem, DictionaryError, DictionaryFile};
-use super::number::{after_two_units, parse_java_int};
+use super::number::{after_two_units, parse_int};
 use super::prebuilt::Table;
 use crate::lines::{Lines, trim_unicode_whitespace, whitespace_fields};
 
@@ -157,7 +157,7 @@ impl CharDefSource {
                 let (Some(invoke), Some(group)) = (flag(fields[1]), flag(fields[2])) else {
                     return Err(problem(CharDefProblem::MalformedFlag));
                 };
-                let length = parse_java_int(trim_unicode_whitespace(fields[3]), 10)
+                let length = parse_int(trim_unicode_whitespace(fields[3]), 10)
                     .ok_or(DictionaryError::Number { file: DictionaryFile::CharDef, line })?;
                 if !(0..=MAX_LENGTH).contains(&length) {
                     return Err(problem(CharDefProblem::Length));
@@ -305,8 +305,8 @@ impl CharDef {
 fn code_point(field: &str, line: usize) -> Result<u32, DictionaryError> {
     let malformed = DictionaryError::CharDef { line, problem: CharDefProblem::MalformedCodePoint };
     let digits = after_two_units(trim_unicode_whitespace(field)).ok_or(malformed)?;
-    let value = parse_java_int(digits, 16)
-        .ok_or(DictionaryError::CharDef { line, problem: CharDefProblem::MalformedCodePoint })?;
+    let value =
+        parse_int(digits, 16).ok_or(DictionaryError::CharDef { line, problem: CharDefProblem::MalformedCodePoint })?;
     if !(0..=MAX_CODE_POINT).contains(&value) {
         return Err(DictionaryError::CharDef { line, problem: CharDefProblem::CodePointOutOfRange });
     }
@@ -373,14 +373,18 @@ mod tests {
     }
 
     #[test]
-    fn code_points_are_read_as_the_java_reads_them() {
-        let def = parse(&format!("{BASE}0x+41 KANJI\n0x0042..ab0043 NUM\n0x\u{ff14}\u{ff14} KANJI\n")).unwrap();
+    fn code_points_are_hexadecimal_after_two_units() {
+        let def = parse(&format!("{BASE}0x+41 KANJI\n0x0042..ab0043 NUM\n0x44 KANJI\n")).unwrap();
         // "0x+41": substring(2) is "+41", a hexadecimal int.
         assert_eq!(primary(&def, 0x41), "KANJI");
         // The end of a range skips two code units whatever they are.
         assert_eq!(primary(&def, 0x43), "NUM");
-        // Fullwidth digits are hexadecimal digits too.
         assert_eq!(primary(&def, 0x44), "KANJI");
+        // Fullwidth digits and letters are not hexadecimal digits.
+        for field in ["0x\u{ff14}\u{ff14}", "0x4\u{ff14}", "0x\u{ff21}", "0x41..0x\u{ff14}\u{ff12}"] {
+            let text = format!("{BASE}{field} KANJI\n");
+            assert_eq!(message(&text), "malformed code point at char.def line 4", "{field:?}");
+        }
     }
 
     #[test]

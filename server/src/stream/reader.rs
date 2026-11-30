@@ -8,9 +8,14 @@
 //! moment the stream dies, so a fast client is held by backpressure
 //! alone and a cancelled stream leaks nothing it had not yet handed
 //! over.
+//!
+//! tonic gives the reader a client's cancel as the end of the input,
+//! the same `Ok(None)` as a half-close, so the reader asks the body's
+//! [`InputFailed`] which one it was given: a half-close drains what is
+//! queued, a cancel drops it (#2711).
 
-use std::collections::VecDeque;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use tokio::sync::{Semaphore, mpsc};
 use tonic::{Status, Streaming};
@@ -21,6 +26,7 @@ use crate::proto::result::{AnalyzeDocument, AnalyzeOutput, AnalyzeStreamRequest,
 use crate::results::typed::identity::check_binding;
 use crate::state::State;
 use crate::stream::handler;
+use crate::stream::input::InputFailed;
 use crate::stream::run::Doc;
 use crate::stream::{
     Dead, Envelope, MAX_QUEUED_BYTES_PER_STREAM, Room, Shared, admit, admit_refusal, bound_retained_id, over_byte_cap,
@@ -149,69 +155,87 @@ fn check(state: &State, d: AnalyzeDocument, mut room: Room) -> Result<Doc, Box<R
     })
 }
 
-/// Reads and admits until the input closes, the client cancels, or the
-/// engine dies. The input's half-close is handed over as
-/// [`Envelope::End`] once the backlog is admitted; dropping the sender
-/// without it tells the engine the reader was lost.
-pub(crate) async fn run(
-    state: Arc<State>,
-    shared: Arc<Shared>,
-    stream_items: Arc<Semaphore>,
-    stream_bytes: Arc<Semaphore>,
-    mut inbound: Streaming<AnalyzeStreamRequest>,
-    work: mpsc::Sender<Envelope>,
-    dead: Arc<Dead>,
-) {
-    let mut backlog: VecDeque<AnalyzeDocument> = VecDeque::new();
-    let mut input_closed = false;
-    loop {
-        if dead.is_set() {
+/// How the reading of a stream's input ends.
+enum Last {
+    /// The half-close, the one clean end of the input.
+    End,
+    Abort(Status),
+}
+
+/// One stream's reader: what it validates and admits against, and where
+/// it hands over.
+pub(crate) struct Reader {
+    pub(crate) state: Arc<State>,
+    pub(crate) shared: Arc<Shared>,
+    /// The stream's own queue room, in documents and in bytes.
+    pub(crate) stream_items: Arc<Semaphore>,
+    pub(crate) stream_bytes: Arc<Semaphore>,
+    pub(crate) work: mpsc::Sender<Envelope>,
+    pub(crate) dead: Arc<Dead>,
+}
+
+impl Reader {
+    /// Reads and admits until the input closes, the client cancels, or
+    /// the engine dies. `input` is the mark of `inbound`'s body. The
+    /// envelope that ends the reading waits for room like any other:
+    /// dropped, the engine would see a reader that ended without a
+    /// word, and takes the closed channel for a reader that died.
+    pub(crate) async fn run(self, mut inbound: Streaming<AnalyzeStreamRequest>, input: InputFailed) {
+        while !self.dead.is_set() {
+            let last = match self.next(&mut inbound, &input).await {
+                Ok(document) => match self.admit(document).await {
+                    Some(()) => continue,
+                    None => return,
+                },
+                Err(Last::End) => Envelope::End,
+                Err(Last::Abort(status)) => Envelope::Abort(status),
+            };
+            let _ = self.work.send(last).await;
             return;
         }
-        let mut document = match backlog.pop_front() {
-            Some(d) => d,
-            // The one clean end of the input: without it the engine
-            // takes the closed channel for a reader that died.
-            None if input_closed => {
-                let _ = work.send(Envelope::End).await;
-                return;
-            }
-            None => match inbound.message().await {
-                Ok(Some(r)) => match r.kind {
-                    Some(Kind::Document(d)) => d,
-                    Some(Kind::Header(_)) => {
-                        let _ = work
-                            .send(Envelope::Abort(Status::invalid_argument(
-                                "the header must be the stream's first message",
-                            )))
-                            .await;
-                        return;
-                    }
-                    None => {
-                        let _ =
-                            work.send(Envelope::Abort(Status::invalid_argument("a request message has no kind"))).await;
-                        return;
-                    }
-                },
-                // The client half-closed: the documents in flight and
-                // queued still answer.
-                Ok(None) => {
-                    input_closed = true;
-                    continue;
+    }
+
+    /// The input's next document, or how the reading ends: with the
+    /// half-close, or with what aborts the stream.
+    async fn next(
+        &self,
+        inbound: &mut Streaming<AnalyzeStreamRequest>,
+        input: &InputFailed,
+    ) -> Result<AnalyzeDocument, Last> {
+        match inbound.message().await {
+            Ok(Some(r)) => match r.kind {
+                Some(Kind::Document(d)) => Ok(d),
+                Some(Kind::Header(_)) => {
+                    Err(Last::Abort(Status::invalid_argument("the header must be the stream's first message")))
                 }
-                // The input failed: the client cancelled or went away, or
-                // a message broke a limit or did not decode. What is queued
-                // for this stream is dropped, not drained, and the stream
-                // ends with the input's own status, so a message over the
-                // limit names the limit instead of passing for a cancel
-                // (#2517). The abort waits for room: dropped, the engine
-                // would see a reader that ended without a word.
-                Err(status) => {
-                    let _ = work.send(Envelope::Abort(status)).await;
-                    return;
-                }
+                None => Err(Last::Abort(Status::invalid_argument("a request message has no kind"))),
             },
-        };
+            // The client cancelled: its reset ends the body in an error
+            // that tonic hands over as the end of the input. What is
+            // queued for this stream is dropped like any other failed
+            // input's, where an end taken for a half-close would
+            // dispatch it past the linger (#2711).
+            Ok(None) if input.is_set() => {
+                self.shared.cancelled.fetch_add(1, Ordering::Relaxed);
+                Err(Last::Abort(Status::cancelled("the client cancelled the call")))
+            }
+            // The client half-closed: the documents in flight and
+            // queued still answer.
+            Ok(None) => Err(Last::End),
+            // The input failed some other way: the client went away, or
+            // a message broke a limit or did not decode. What is queued
+            // for this stream is dropped, not drained, and the stream
+            // ends with the input's own status, so a message over the
+            // limit names the limit instead of passing for a cancel
+            // (#2517).
+            Err(status) => Err(Last::Abort(status)),
+        }
+    }
+
+    /// Takes queue room for one document and hands it, or its refusal,
+    /// to the engine. `None` once the stream died or the engine is gone.
+    async fn admit(&self, mut document: AnalyzeDocument) -> Option<()> {
+        let (shared, items, bytes_room) = (&self.shared, &self.stream_items, &self.stream_bytes);
         let id = document.id.clone();
         let binding_len = document.binding.as_ref().map_or(0, prost::Message::encoded_len);
         let vocab_len = document.vocabulary.as_ref().map_or(0, prost::Message::encoded_len);
@@ -233,30 +257,22 @@ pub(crate) async fn run(
             // text or the id's original over-cap allocation.
             drop(document);
             let held = id.len() + binding.as_ref().map_or(0, |_| binding_len);
-            let mut admit = Box::pin(admit_refusal(shared.clone(), stream_items.clone(), stream_bytes.clone(), held));
-            let Some(room) = wait_room(&mut admit, &dead).await else { return };
-            if work.send(Envelope::Failed { id, binding, failure, room: Some(room) }).await.is_err() {
-                return;
-            }
-            continue;
+            let mut admit = Box::pin(admit_refusal(shared.clone(), items.clone(), bytes_room.clone(), held));
+            let room = wait_room(&mut admit, &self.dead).await?;
+            return self.work.send(Envelope::Failed { id, binding, failure, room: Some(room) }).await.ok();
         }
-        let mut admit = Box::pin(admit(shared.clone(), stream_items.clone(), stream_bytes.clone(), bytes));
-        let Some(room) = wait_room(&mut admit, &dead).await else { return };
+        let mut admit = Box::pin(admit(shared.clone(), items.clone(), bytes_room.clone(), bytes));
+        let room = wait_room(&mut admit, &self.dead).await?;
         // Every admitted message holds its room from here on, the
         // failures included: the room frees where the answer frees.
-        match check(&state, document, room) {
-            Ok(doc) => {
-                if work.send(Envelope::Doc(doc)).await.is_err() {
-                    return;
-                }
-            }
+        let envelope = match check(&self.state, document, room) {
+            Ok(doc) => Envelope::Doc(doc),
             Err(failed) => {
                 let (id, binding, failure, room) = *failed;
-                if work.send(Envelope::Failed { id, binding, failure, room: Some(room) }).await.is_err() {
-                    return;
-                }
+                Envelope::Failed { id, binding, failure, room: Some(room) }
             }
-        }
+        };
+        self.work.send(envelope).await.ok()
     }
 }
 
@@ -271,3 +287,6 @@ async fn wait_room(admit: &mut (impl std::future::Future<Output = Room> + Unpin)
         _ = dead.wait() => None,
     }
 }
+
+#[cfg(test)]
+mod tests;
