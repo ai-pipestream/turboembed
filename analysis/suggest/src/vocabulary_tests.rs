@@ -66,7 +66,7 @@ fn a_row_needs_every_field() {
     assert_eq!(read("office\tterm\t5\n").unwrap_err(), "line 4: 3 fields, expected 7");
     assert_eq!(read("office\tterm\t5\t3\t0.1\t\t0\t\n").unwrap_err(), "line 4: 8 fields, expected 7");
     assert_eq!(read("office\tterm\t5\t3\t0.1\t\t0\n# note\n").unwrap_err(), "line 5: 1 fields, expected 7");
-    assert_eq!(read("\tterm\t5\t3\t0.1\t\t0\n").unwrap_err(), "line 4: \"\" term is not one word");
+    assert_eq!(read("\tterm\t5\t3\t0.1\t\t0\n").unwrap_err(), "line 4: \"\" term has no word in it");
 }
 
 #[test]
@@ -93,19 +93,33 @@ fn the_first_bad_row_is_named() {
 }
 
 #[test]
-fn a_term_is_one_word_and_an_ngram_two_or_more() {
+fn a_row_needs_a_word_and_an_ngram_a_space() {
     let e = read("   \tngram\t40\t40\t0.9\t6.5\t0\n").unwrap_err();
-    assert_eq!(e, "line 4: \"   \" ngram is not two or more words joined by single spaces");
-    assert!(read("supreme\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
-    assert!(read("supreme  court\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
-    assert!(read(" supreme court\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
-    assert!(read("supreme\u{a0}court\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
-    let e = read("supreme court\tterm\t40\t40\t0.9\t\t0\n").unwrap_err();
-    assert_eq!(e, "line 4: \"supreme court\" term is not one word");
-    assert!(read("   \tterm\t40\t40\t0.9\t\t0\n").is_err());
-    assert!(read("\tterm\t5\t3\t0.1\t\t0\n").is_err());
-    let got = read("united states supreme\tngram\t3\t2\t0.4\t2.0\t0\n").unwrap();
-    assert_eq!(got, [row("united states supreme", Kind::Ngram, 3)]);
+    assert_eq!(e, "line 4: \"   \" ngram has no word in it");
+    assert_eq!(read("   \tterm\t40\t40\t0.9\t\t0\n").unwrap_err(), "line 4: \"   \" term has no word in it");
+    assert!(read("\u{202f}\tterm\t4\t1\t0.9\t\t0\n").is_err());
+    let e = read("supreme\tngram\t40\t40\t0.9\t6.5\t0\n").unwrap_err();
+    assert_eq!(e, "line 4: \"supreme\" ngram is one word");
+    assert!(read("10\u{202f}000\tngram\t4\t1\t0.9\t1.0\t0\n").is_err());
+}
+
+#[test]
+fn words_keep_the_white_space_the_tokenizer_left_in_them() {
+    // U+202F inside a number, and a space the tokenizer joined to a
+    // combining mark after it, are written by the learner as they are.
+    let got = read(concat!(
+        "10\u{202f}000\tterm\t4\t1\t0.9\t\t0\n",
+        " \u{ff9e}\tterm\t2\t1\t0.9\t\t0\n",
+        "10\u{202f}000 d\u{e9}cisions\tngram\t2\t1\t0.9\t1.0\t0\n",
+        "a  \u{ff9e}\tngram\t2\t1\t0.9\t1.0\t0\n",
+        "united states supreme\tngram\t3\t2\t0.4\t2.0\t0\n",
+    ))
+    .unwrap();
+    let terms: Vec<&str> = got.iter().map(|r| r.0.as_str()).collect();
+    assert_eq!(
+        terms,
+        ["10\u{202f}000", " \u{ff9e}", "10\u{202f}000 d\u{e9}cisions", "a  \u{ff9e}", "united states supreme"]
+    );
 }
 
 #[test]
@@ -117,4 +131,11 @@ fn a_carriage_return_only_ends_a_line_before_its_line_feed() {
     assert_eq!(e, "line 4: a carriage return that does not end the line");
     assert!(read("office\tterm\t5\t3\t0.1\t\t0\r\r\n").is_err());
     assert!(read("office\tterm\t5\t3\t0.1\t\t0\r").is_err());
+}
+
+#[test]
+fn the_first_broken_line_is_named_whatever_breaks_it() {
+    assert_eq!(rows("not a header\nsup\rreme\n").unwrap_err(), "line 1: expected \"# turbo-vocabulary 1\"");
+    let e = read("office\tterm\tx\t3\t0.1\t\t0\nsup\rreme\tterm\t4\t1\t0.9\t\t0\n").unwrap_err();
+    assert_eq!(e, "line 4: tf \"x\" is not a whole number");
 }

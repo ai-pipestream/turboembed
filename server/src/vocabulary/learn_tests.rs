@@ -111,3 +111,22 @@ fn refused_settings() {
             .is_ok()
     );
 }
+
+#[test]
+fn what_the_learner_writes_the_spellchecker_reads() {
+    // U+202F stays inside `10 000` and `bonjour `; a halfwidth voiced
+    // mark after a space makes a word that starts with the space.
+    let docs = [
+        "Bonjour\u{202f}! La cour supr\u{ea}me a rendu 10\u{202f}000 d\u{e9}cisions.",
+        "a \u{ff9e} b",
+        "The  court\tand\u{a0}the court.",
+    ];
+    let h = LearnVocabularyHeader { max_ngram_size: 3, language: "fr".into(), ..header() };
+    let seeds = ["  cour  supr\u{ea}me ", "dix\u{3000}mille"];
+    let (learned, rows) = learn(&h, &docs, &seeds);
+    assert!(row(&rows, "10\u{202f}000").is_some(), "{rows:?}");
+    let cfg = turbo_suggest::SpellcheckConfig::default();
+    if let Err(e) = turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg) {
+        panic!("{e}\n{}", String::from_utf8_lossy(&learned.bytes));
+    }
+}
