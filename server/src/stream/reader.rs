@@ -209,7 +209,12 @@ impl Reader {
         inbound: &mut Streaming<AnalyzeStreamRequest>,
         input: &InputFailed,
     ) -> Result<AnalyzeDocument, Last> {
+        // The message is polled first: a message that is there is read
+        // without a waiter being made for the stream's death, which is
+        // made only when the reader really has to wait. A dead stream
+        // still stops the reader, at the loop's check or at admission.
         let message = tokio::select! {
+            biased;
             message = inbound.message() => message,
             () = self.dead.wait() => return Err(Last::Dead),
         };

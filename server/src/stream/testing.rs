@@ -38,15 +38,20 @@ impl HttpBody for Frames {
     }
 }
 
-/// A request body the client keeps open and sends nothing on.
-struct Open;
+/// A request body the client keeps open and sends nothing on: nothing
+/// is there when it is first read, and after that only the error it
+/// holds, if it holds one.
+struct Open(Option<Status>, bool);
 
 impl HttpBody for Open {
     type Data = Bytes;
     type Error = Status;
 
-    fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
-        Poll::Pending
+    fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+        if !std::mem::replace(&mut self.1, true) {
+            return Poll::Pending;
+        }
+        self.0.take().map_or(Poll::Pending, |status| Poll::Ready(Some(Err(status))))
     }
 }
 
@@ -115,9 +120,24 @@ fn reader() -> (Reader, mpsc::Receiver<Envelope>) {
 /// nothing on, while `stream` runs beside it with the stream's mark of
 /// death: the queue as the reader left it.
 pub(crate) async fn read_open<F: Future<Output = ()>>(stream: impl FnOnce(Arc<Dead>) -> F) -> mpsc::Receiver<Envelope> {
-    let (inbound, mark) = input_of(Body::new(Open));
+    let (inbound, mark) = input_of(Body::new(Open(None, false)));
     let (reader, queued) = reader();
     let stream = stream(reader.dead.clone());
     tokio::join!(reader.run(inbound, mark), stream);
     queued
+}
+
+/// The reader run over a request that has nothing when first read and
+/// fails with `then` after, the stream dying in between: the reader
+/// wakes to both at once. The counts of its server, and the queue as
+/// the reader left it.
+pub(crate) async fn read_dying(then: Status) -> (Arc<Shared>, mpsc::Receiver<Envelope>) {
+    let (inbound, mark) = input_of(Body::new(Open(Some(then), false)));
+    let (reader, queued) = reader();
+    let (shared, dead) = (reader.shared.clone(), reader.dead.clone());
+    let mut run = std::pin::pin!(reader.run(inbound, mark));
+    assert!(std::future::poll_fn(|cx| Poll::Ready(run.as_mut().poll(cx).is_pending())).await);
+    dead.set();
+    run.await;
+    (shared, queued)
 }
