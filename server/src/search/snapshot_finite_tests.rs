@@ -85,7 +85,7 @@ async fn a_snapshot_holding_a_non_finite_value_is_refused() {
     // A snapshot carries floats in the stored chunks, in the chunks a
     // retained document was sent with, in the chunks prepared from them, and
     // in the document's layout boxes. Each place is corrupted on its own, so
-    // each check must refuse it — in the first position of a list and behind
+    // each check must refuse it, in the first position of a list and behind
     // a finite neighbour, so a scan may not stop at the first float it sees.
     for place in 0..12 {
         for second in [false, true] {
