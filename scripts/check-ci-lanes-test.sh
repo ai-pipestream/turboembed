@@ -68,4 +68,9 @@ for event in merge_group pull_request schedule; do
 done
 check pull_request test skipped fail '{"packages":null}'
 check pull_request test skipped fail '{"lanes":"not JSON"}'
+check merge_group windows-cuda skipped pass '{"windows":"true"}'
+for output in '{"lanes":"null"}' '{"packages":"null"}' '{"ordinary":"123"}' '{"features":"123"}'; do
+  check pull_request lint success fail "$output"
+done
+check push lint success fail
 echo "$cases CI lane result cases passed"
