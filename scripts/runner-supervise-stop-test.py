@@ -13,10 +13,10 @@ set -eu
 [ -d "/proc/$$/fd" ] || { echo "cannot inspect helper descriptors" >&2; exit 9; }
 for fd in /proc/$$/fd/*; do
   if [ "$fd" -ef "$STATE_DIRECTORY/test-runner.lock" ]; then
-    echo "lock inherited by ${0##*/} $1 on ${fd##*/}" >> "$trace"
+    echo "lock inherited by ${0##*/} ${1-} on ${fd##*/}" >> "$trace"
   fi
 done
-case "${0##*/}:$1" in
+case "${0##*/}:${1-}" in
   gh:api)
     case "$3" in
       POST)
@@ -90,7 +90,7 @@ case "${0##*/}:$1" in
   sleep:*)
     case "$mode" in *-jit) echo "sleep $1" >> "$trace" ;; esac
     kill -TERM "$owner" ;;
-  date:*|mv:*|rm:*|grep:*|timeout:*)
+  cat:*|date:*|mv:*|rm:*|grep:*|timeout:*)
     utility=$(PATH=/usr/bin:/bin command -v "${0##*/}")
     exec "$utility" "$@" ;;
   *) exit 9 ;;
@@ -166,7 +166,7 @@ def check(case):
         stub = bin_dir / "stub"
         stub.write_text(STUB)
         stub.chmod(0o755)
-        for command in ("docker", "gh", "sleep", "date", "mv", "rm", "grep", "timeout"):
+        for command in ("docker", "gh", "sleep", "date", "mv", "rm", "grep", "timeout", "cat"):
             (bin_dir / command).symlink_to(stub)
         case(directory)
 
@@ -226,8 +226,14 @@ def surviving_helper(directory, mode):
             assert process.wait(timeout=5) == -signal.SIGKILL
         else:
             assert process.wait(timeout=5) == 0
-        os.kill(helper, 0)  # Still alive while the replacement takes the lock.
-        assert run(directory, "restart") == ["post"]
+        pidfd = os.pidfd_open(helper)
+        try:
+            assert run(directory, "restart") == ["post"]
+            with selectors.DefaultSelector() as selector:
+                selector.register(pidfd, selectors.EVENT_READ)
+                assert not selector.select(0), f"{mode} helper exited before the replacement registered"
+        finally:
+            os.close(pidfd)
         expected = ["wipe"] if mode == "volume-stop" else []
         assert trace.read_text().splitlines() == expected
     finally:
