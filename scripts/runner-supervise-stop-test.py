@@ -26,6 +26,7 @@ case "${0##*/}:$1" in
         fi
         if [ "$mode" = lost-reply ]; then kill -TERM "$owner"; exit 1; fi
         if [ "$mode" = at-post ]; then kill -TERM "$owner"; fi
+        if [ "$mode" = unusable ]; then echo 'null null'; exit 0; fi
         echo '4242 ZW5jb2RlZA=='
         ;;
       DELETE)
@@ -54,6 +55,7 @@ case "${0##*/}:$1" in
       hung) exec /bin/sleep 90 ;;
     esac ;;
   docker:run)
+    case " $* " in *' -i '*) cat >/dev/null; echo wipe >> "$trace"; exit 0 ;; esac
     case " $* " in *' --sig-proxy=false '*) :;; *) echo signal-proxy >> "$trace";; esac
     cat >/dev/null
     echo run >> "$trace"
@@ -83,6 +85,8 @@ def start(directory, mode, remote="absent", api="ok", engine="engine-one", name=
     env = dict(PATH=f"{directory}/bin:/usr/bin:/bin", HOME=str(directory),
                STATE_DIRECTORY=str(directory / "journal"), RUNNER_REPO="test/project",
                mode=mode, remote=remote, api=api, fixture_engine=engine, trace=str(trace))
+    if mode == "volume":
+        env.update(WORK_DIR="/volumes/test-runner", WORK_IMAGE="/images/test-runner.img")
     shell = os.environ.get("SUPERVISOR_SHELL", "/bin/sh")
     command = [shell, "-c", 'export owner=$$; exec "$@"', "_", shell, str(SCRIPT), name, "test"]
     process = subprocess.Popen(command, env=env, start_new_session=True,
@@ -218,6 +222,19 @@ def bad_pending(directory, record):
     assert marker.read_text() == record
 
 
+def volume(directory):
+    # The wipe helper runs before registration and never sees the lock.
+    assert run(directory, "volume") == ["wipe", "post", "run"]
+
+
+def unusable(directory):
+    # An unusable reply whose runner cannot be found by name parks; a stop
+    # there keeps the name-only record. No helper sees the lock.
+    assert run(directory, "unusable", api="down") == ["post", "lookup"]
+    marker = (directory / "journal/test-runner.pending").read_text().split()
+    assert len(marker) == 3 and marker[2].startswith("test-runner-"), marker
+
+
 def pending(directory, mode, remote, api):
     first = run(directory, mode, remote, api)
     if mode == "at-post":
@@ -250,8 +267,12 @@ if __name__ == "__main__":
     for name in ("", "../escape", "a/b", "a b", "a*"):
         check(lambda d: bad_name(d, name))
     for record in ("other/project engine-one test-runner-1 4242\n",
-                   "test/project engine-one test-runner-1 4242"):
+                   "test/project engine-one test-runner-1 4242",
+                   "test/project engine-one other-runner-1 4242\n",
+                   "test/project\n"):
         check(lambda d: bad_pending(d, record))
+    check(volume)
+    check(unusable)
     for mode in ("info-crash", "info-stop"):
         check(lambda d: surviving_helper(d, mode))
     for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
