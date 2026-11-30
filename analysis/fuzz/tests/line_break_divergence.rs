@@ -39,9 +39,11 @@ fn simple_keep_new_lines_reports_the_line_break_set_as_documented() {
 }
 
 #[test]
-fn whitespace_keep_new_lines_still_matches_on_cr_and_lf_only() {
+fn keep_new_lines_still_matches_on_cr_and_lf_only() {
     assert_eq!(check("whitespace+keep-new-lines", "crlf"), Outcome::Match);
     assert_eq!(check("whitespace+keep-new-lines", "lone-cr"), Outcome::Match);
+    assert_eq!(check("simple+keep-new-lines", "crlf"), Outcome::Match);
+    assert_eq!(check("simple+keep-new-lines", "lone-cr"), Outcome::Match);
 }
 
 #[test]
@@ -116,7 +118,7 @@ fn the_simple_note_on_cr_and_lf_only_does_not_name_the_break_set() {
 
 #[test]
 fn the_simple_run_refuses_a_golden_of_another_text_or_without_tokens() {
-    for id in ["line-separators", "crlf"] {
+    for id in ["line-separators", "crlf", "leading-trailing", "whitespace-only"] {
         let (run, mut golden, text) = open("simple+keep-new-lines", id);
         golden.header.input.sha256[0] ^= 1;
         let out = run.check(&text, &golden).outcome;
