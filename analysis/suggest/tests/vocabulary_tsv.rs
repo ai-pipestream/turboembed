@@ -51,11 +51,12 @@ fn a_bad_count_or_kind_is_refused() {
 }
 
 /// `court`, `supreme` and the more frequent `cart`, with fillers, so that
-/// only the bigram picks `court` for `cort` after `supreme`.
+/// only the bigram picks `court` for `cort` after `supreme`. `extra` rows
+/// come before the n-gram, where the learner writes its seeds.
 fn court_or_cart(ngram: &str, extra: &str) -> String {
     let terms = "court\tterm\t2\t2\t0.9\t\t0\nsupreme\tterm\t2\t2\t0.9\t\t0\ncart\tterm\t3\t3\t0.5\t\t0\n\
                  alpha\tterm\t1\t1\t1.0\t\t0\nbravo\tterm\t1\t1\t1.0\t\t0\ndelta\tterm\t1\t1\t1.0\t\t0\n";
-    format!("{HEAD}{terms}{ngram}\tngram\t2\t2\t0.9\t6.5\t0\n{extra}")
+    format!("{HEAD}{terms}{extra}{ngram}\tngram\t2\t2\t0.9\t6.5\t0\n")
 }
 
 #[test]
@@ -70,17 +71,18 @@ fn an_ngram_with_doubled_spaces_still_counts_as_its_bigram() {
 
 #[test]
 fn seeds_the_corpus_never_has_change_nothing() {
-    let seeds: String = (0..10).map(|i| format!("seed{i}\tterm\t0\t0\t1.0\t\t1\n")).collect();
-    let plain = load(&court_or_cart("supreme court", "")).unwrap().check_query("supreme cort", &[]);
-    let seeded = load(&court_or_cart("supreme court", &seeds)).unwrap().check_query("supreme cort", &[]);
-    assert_eq!(plain.corrected_query, "supreme court");
-    assert_eq!((seeded.corrected_query, seeded.confidence), (plain.corrected_query, plain.confidence));
-    // One word leans on the unigram counts alone, where a counted seed
-    // would shift the answer's confidence.
-    let plain = load(&court_or_cart("supreme court", "")).unwrap().check_query("supreem", &[]);
-    let seeded = load(&court_or_cart("supreme court", &seeds)).unwrap().check_query("supreem", &[]);
-    assert_eq!(plain.corrected_query, "supreme");
-    assert_eq!((seeded.corrected_query, seeded.confidence), (plain.corrected_query, plain.confidence));
+    // Term seeds and an n-gram seed, ahead of the counted n-gram.
+    let mut seeds: String = (0..10).map(|i| format!("seed{i}\tterm\t0\t0\t1.0\t\t1\n")).collect();
+    seeds.push_str("supreme cart\tngram\t0\t0\t1.0\t\t1\n");
+    let plain = load(&court_or_cart("supreme court", "")).unwrap();
+    let seeded = load(&court_or_cart("supreme court", &seeds)).unwrap();
+    // Two words lean on the bigram; one word on the unigram counts alone,
+    // where a counted seed would shift the confidence; `bravo` is counted once.
+    for (query, fixed) in [("supreme cort", "supreme court"), ("supreem", "supreme"), ("bravoo", "bravo")] {
+        let (p, s) = (plain.check_query(query, &[]), seeded.check_query(query, &[]));
+        assert_eq!(p.corrected_query, fixed);
+        assert_eq!((s.corrected_query, s.confidence), (p.corrected_query, p.confidence), "{query}");
+    }
 }
 
 #[test]
