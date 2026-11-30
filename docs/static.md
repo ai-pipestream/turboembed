@@ -21,7 +21,8 @@ the library differs on purpose ([Fixed in the library](#fixed-in-the-library)).
 
 A text becomes ids by these steps, with `max_tokens` (the bundle's
 `static_embedding.max_length` under `TRUNCATE_MODEL`, 512 for the
-potion models):
+potion models; `Capabilities` lists it as `truncate_limit`, beside a
+`context_limit` of `embed.max_seq`, 8192 for the potion models):
 
 1. Under `TRUNCATE_RIGHT` or `TRUNCATE_MODEL`, the text is cut to
    `max_tokens` times the vocabulary's median entry length, in

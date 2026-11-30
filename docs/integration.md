@@ -70,9 +70,11 @@ grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
 | Exporting an analyzed document | `ListOutputFormats`, `FormatDocument` | [grpc-inspect.md](grpc-inspect.md) |
 | Loading or unloading a bundle at run time (`--admin`) | `LoadBundle`, `UnloadBundle` | [grpc-analysis.md](grpc-analysis.md) |
 
-Read `Capabilities` first: `context_limit` and `batch_limit` per bundle,
-the stream caps under `server.stream`, and the result-message limits
-under `limits`. A request past one is refused, never truncated.
+Read `Capabilities` first: `context_limit`, `truncate_limit` and
+`batch_limit` per bundle, the stream caps under `server.stream`, and the
+result-message limits under `limits`. A request past one is refused,
+never truncated, except that a `TRUNCATE_MODEL` text is cut to
+`truncate_limit` tokens.
 
 ### Offsets
 

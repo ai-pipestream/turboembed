@@ -664,7 +664,7 @@ On a fixed-shape artifact, `turbo_model_info` reports the smaller
 `max_seq`. `fixed_batch` is the frame the artifact runs, handed to the
 backend in `turbo_backend_model.fixed_batch`; the backend runs as many
 frames as a batch needs, so `max_batch` stays `embed.max_batch`. `TURBO_TRUNCATE_MODEL` still cuts at
-`embed.max_seq`, so a row that fits the model but not the artifact fails
+`embed.max_seq` (`truncate_limit` in the server's `Capabilities`), so a row that fits the model but not the artifact fails
 with `CAPACITY` rather than being cut differently on one device.
 
 The artifact hash reported for a multi-file artifact is the SHA-256 of

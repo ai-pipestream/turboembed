@@ -30,3 +30,24 @@ pub fn peek_task(bundle_path: &str) -> Result<u32, Failure> {
         _ => TURBO_TASK_EMBED,
     })
 }
+
+/// The tokens a text keeps under `TURBO_TRUNCATE_MODEL` when a request
+/// names no `max_tokens` (`Manifest::truncate_seq`): for a `TASK_EMBED`
+/// model the bundle's own length, read from the manifest the model was
+/// loaded from; for every other task the session's `max_seq`.
+pub fn truncate_seq(bundle_path: &str, info: &turbo::turbo_model_info, session_max_seq: u32) -> Result<u32, Failure> {
+    if info.task != TURBO_TASK_EMBED {
+        return Ok(session_max_seq);
+    }
+    let bundle =
+        turbo::bundle::Bundle::open(Path::new(bundle_path)).map_err(|e| Failure::new(e.code, e.field, e.message))?;
+    let expected = crate::api::field(&info.manifest_sha256);
+    if bundle.manifest_sha256 != expected {
+        let msg = format!(
+            "manifest.json: SHA-256 is {}, the loaded model was created from {expected}",
+            bundle.manifest_sha256
+        );
+        return Err(Failure::new(crate::api::TURBO_E_BUNDLE_INTEGRITY, 0, msg));
+    }
+    Ok(bundle.manifest.truncate_seq())
+}
