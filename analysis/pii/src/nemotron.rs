@@ -233,6 +233,12 @@ pub struct ModelResolution<'a> {
 /// candidate (#2312): the city candidate records a rule-precedence
 /// rejection and the person candidate stands, so `Paris won the race`
 /// names a person.
+/// An eligible Places city in an opening residence clause, such as
+/// `Boston where he lived`, takes precedence over a person candidate
+/// with the exact same span. The person receives a rule-precedence
+/// rejection in `PiiCandidates`. A wider person span still wins.
+/// A caller allowlist match on either the city's surface text or its
+/// canonical spelling lifts the residence exception.
 ///
 /// The person rules of the city scanner also decide the head's own `city`
 /// candidates (#2388): one on a name they refuse as a bare city (`we met
