@@ -600,10 +600,17 @@ jobs:
     needs: [linux-x86_64, macos-arm64, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
     runs-on: ubuntu-24.04
     steps:
+      # The script that publishes, and the origin whose tags it reads.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      # A tag with a pre-release suffix is published as a pre-release, and
+      # a full release is Latest only when no higher one is tagged
+      # (scripts/publish-release.sh, docs/release.md).
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -612,5 +619,5 @@ jobs:
           cd dist
           ls -l
           for b in *.BUILD; do cat "$b"; echo; done > notes
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes \
+          ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
             *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256

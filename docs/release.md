@@ -355,6 +355,35 @@ Once the tag is pushed, the next pull request that changes a promised
 surface adds a new top heading to `CHANGELOG.md`, `## v<next> (not yet
 tagged)`, above the tagged one, and the tagged heading gets its date.
 
+A tag with a pre-release suffix, such as `v0.2.0-alpha.1`, is published
+as a GitHub pre-release. A full `v<version>` release is marked Latest
+when no higher full version is tagged on the repository; a fix tagged on
+an older line is published and leaves Latest where it is. The workflow's
+last job decides this from the tag with `scripts/publish-release.sh`,
+which refuses a tag that begins like a version and is neither form. With
+`--dry-run` the script prints the `gh release create` command it would
+run and runs nothing:
+
+```
+scripts/publish-release.sh --dry-run v0.2.0-alpha.1 <notes file> <asset>...
+```
+
+## Model, data and bundle releases
+
+The repository's Latest release is the newest library release. A release
+under any other tag, such as a `models-<name>-<n>` or `data-<name>-<n>`
+tag or a sealed bundle's, is made with the same script, which creates it
+with `--latest=false`, so it does not take Latest from the library:
+
+```
+scripts/publish-release.sh models-<name>-<n> <notes file> <asset>...
+```
+
+`gh release create` without `--latest=false` gives Latest to the release
+made last, whatever its tag. When that has happened,
+`gh release edit v<version> --latest` puts it back on the newest library
+release.
+
 ## Versions and compatibility
 
 One version names everything a release ships: the tag, the `turbo`

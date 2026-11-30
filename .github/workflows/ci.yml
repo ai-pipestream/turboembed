@@ -73,6 +73,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
+      - name: release publishing marks pre-releases and the latest release
+        run: scripts/publish-release-test.sh
       - uses: astral-sh/setup-uv@v7
       - name: runner supervisor removes its registration
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
