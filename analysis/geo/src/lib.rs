@@ -88,6 +88,13 @@
 //!   over every character Unicode 15.0 assigns, alone and between letters,
 //!   and over 400,000 random names found no other difference.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links
+)]
+
 mod bundled;
 mod checksum;
 mod containment;

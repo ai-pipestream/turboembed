@@ -19,6 +19,13 @@
 //! request time instead, scoring mention pairs with a model behind
 //! [`RelationScorer`], and writes the same layers.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links
+)]
+
 pub mod annotator;
 pub mod defaults;
 pub mod discover;

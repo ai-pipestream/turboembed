@@ -2,6 +2,13 @@
 //! document classification tasks and structured record types together
 //! (docs/schema-extract.md).
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links
+)]
+
 pub mod annotator;
 mod config_hash;
 pub mod decode;

@@ -8,7 +8,7 @@
 //! returns for its text (n-grams of 1 to 3 UTF-16 units of the text after
 //! the factory's five normalizers, lowercased), in the iteration order of
 //! the `HashMap` that counted them
-//! ([`turbo_langdetect::ContextGenerator::training_features`]). A text the
+//! ([`ContextGenerator::training_features`]). A text the
 //! normalizers leave empty gives an event with no predicates; the stream
 //! keeps it and the indexer drops it, as it drops every event left with
 //! no predicate after the cutoff (its outcome is still numbered).

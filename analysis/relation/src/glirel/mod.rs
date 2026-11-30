@@ -1,5 +1,5 @@
 //! GLiREL's zero-shot relation classification on the native DeBERTa-v3
-//! encoder, as a [`RelationScorer`](crate::RelationScorer) and on its own.
+//! encoder, as a [`RelationScorer`] and on its own.
 //!
 //! GLiREL (`jackboyla/glirel-large-v0`, CC BY-NC-SA 4.0) takes the
 //! entities as given and scores every ordered pair of them against each

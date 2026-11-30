@@ -23,6 +23,13 @@
 //! - [`EntityConsolidator`] and [`EntitySalienceAnnotator`]: the document-level
 //!   entity graph and how central each of its entities is.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links
+)]
+
 pub mod consolidate;
 mod fuzzy_index;
 pub use fuzzy_index::FuzzyLookupWork;
