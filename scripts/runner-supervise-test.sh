@@ -46,14 +46,14 @@ case "$1 $2 $3 $4" in
         echo 'HTTP/2.0 404 Not Found'
         exit 1
         ;;
-      lagging-absent|not-found-prefix)
+      lagging-absent|not-found-prefix|not-http-status)
         if [[ ! -f "$state/delete-retried" ]]; then
           touch "$state/delete-retried"
-          if [[ $scenario == lagging-absent ]]; then
-            printf 'HTTP/1.1 502 Upstream:404\r\n\r\n'
-          else
-            echo 'HTTP/2.0 4040 Not A Status'
-          fi
+          case "$scenario" in
+            lagging-absent) printf 'HTTP/1.1 502 Upstream:404\r\n\r\n' ;;
+            not-http-status) echo 'error 404 upstream' ;;
+            *) echo 'HTTP/2.0 4040 Not A Status' ;;
+          esac
           exit 1
         fi
         ;;
@@ -214,6 +214,7 @@ run_case absent-other-id 0 'delete 4242|lookup|sleep 2'
 run_case absent-reasonless 0 'delete 4242|lookup|sleep 2'
 run_case lagging-absent 0 'delete 4242|sleep 60|delete 4242|sleep 2'
 run_case not-found-prefix 0 'delete 4242|sleep 60|delete 4242|sleep 2'
+run_case not-http-status 0 'delete 4242|sleep 60|delete 4242|sleep 2'
 run_case lagging-404 0 'delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 2'
 run_case retry 125 'inspect|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60'
 run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|sleep 60'
