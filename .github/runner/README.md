@@ -47,13 +47,31 @@ A lost SSH connection (exit 255) leaves the remote outcome unknown.
 Before deleting the registration, the supervisor waits until Docker can
 list containers and the exact container name is absent. A running job
 can finish. If a stopped container remains, inspect it and remove it
-once it is safe. Startup only removes stopped containers. When using a
-custom `DOCKER` command, the operator handles explicit container shutdown.
-The pending registration ID lives in the supervisor process. After a stop
-or crash, outstanding registrations require reconciliation.
+once it is safe. Startup only removes stopped containers.
 
-`scripts/runner-supervise-test.sh` checks the command sequence with stubbed
-GitHub, Docker and SSH commands.
+When stopped during attachment, the supervisor terminates the local
+client and leaves the pending registration for restart. The container can
+finish on its daemon. At other shutdown points the supervisor checks the
+original daemon and makes one cleanup attempt if it confirms absence.
+The unit sends TERM to the service control group and gives it 15 seconds
+to stop. Each Docker or GitHub call during shutdown has a two-second
+timeout and one additional second for forced termination of that client.
+
+The Linux supervisor uses `flock` for exclusive access and `timeout` to
+bound shutdown calls. It keeps a private pending file per runner name in its systemd
+state directory. A direct invocation uses `$XDG_STATE_HOME/turbo-ci`
+(default `~/.local/state/turbo-ci`). The file holds the repository, Docker
+daemon ID, registration name and acknowledged runner ID. On restart the
+supervisor locks that runner's state and reconciles it before requesting a
+new registration. Keep the same state directory and Docker target when
+restarting an instance. If a stop interrupts registration before GitHub
+returns its ID, the file holds the registration name. Check that name on
+GitHub and resolve it before removing the pending file and restarting.
+Different daemons, unreachable services and unconfirmed cleanup leave the
+record in place.
+
+`scripts/runner-supervise-test.sh` exercises the command sequence, process
+signals and restart recovery with stubbed GitHub and Docker commands.
 
 ## Starting runners
 
@@ -133,6 +151,7 @@ Runners can be added without root, as transient user units of the same
 account (with `loginctl enable-linger` so they outlive the login):
 
     systemd-run --user --unit=turbo-ci-runner-extra-1 --property=Restart=always \
+      --property=StateDirectory=turbo-ci --property=TimeoutStopSec=15s \
       /opt/turbo-ci/supervise.sh x86-64-extra-1 turbo-ci,x86-64 \
       --cpus 8 --memory 16g --memory-swap 16g -e CARGO_BUILD_JOBS=8
 

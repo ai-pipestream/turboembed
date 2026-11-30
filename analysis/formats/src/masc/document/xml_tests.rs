@@ -4,6 +4,87 @@ use crate::masc::{AnnotationFile, MascChunkFiles, MascCorpus, MascDocument, Masc
 use crate::xml::Error as XmlError;
 
 #[test]
+fn segment_regions_refuse_non_integer_anchors_at_the_region() {
+    let refuse = |xml: String, expected| {
+        let err = super::parse_segments(xml.as_bytes()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                MascError::Annotation {
+                    file: AnnotationFile::Segments,
+                    cause: XmlError::Xml { offset: 7, message: actual },
+                } if actual == expected
+            ),
+            "{xml}: {err}"
+        );
+    };
+    for (anchors, expected) in [
+        ("word 1", "a region anchor is not an int"),
+        ("0 word", "a region anchor is not an int"),
+        ("", "a region's anchors are not two numbers"),
+        ("0", "a region's anchors are not two numbers"),
+        ("0 1 2", "a region's anchors are not two numbers"),
+        ("\u{0662}\u{0664} 1", "a region anchor is not an int"),
+        ("0 \u{0664}", "a region anchor is not an int"),
+        ("2147483648 1", "a region anchor is not an int"),
+        ("0 2147483648", "a region anchor is not an int"),
+        ("-2147483649 1", "a region anchor is not an int"),
+        ("0 -2147483649", "a region anchor is not an int"),
+        ("+ 1", "a region anchor is not an int"),
+        ("0 -", "a region anchor is not an int"),
+        ("0x10 1", "a region anchor is not an int"),
+        ("0 1_000", "a region anchor is not an int"),
+        ("-1 1", "a region's anchors are not a span"),
+        ("0 -1", "a region's anchors are not a span"),
+        ("4 2", "a region's anchors are not a span"),
+    ] {
+        refuse(format!("<graph><region xml:id=\"seg-r0\" anchors=\"{anchors}\"/></graph>"), expected);
+    }
+    refuse("<graph><region xml:id=\"seg-r0\"/></graph>".into(), "a region has no anchors");
+}
+
+#[test]
+fn sentence_regions_refuse_invalid_anchors_at_the_region() {
+    let refuse = |xml: String, expected| {
+        let err = super::parse_sentences(xml.as_bytes()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                MascError::Annotation {
+                    file: AnnotationFile::Sentences,
+                    cause: XmlError::Xml { offset: 7, message: actual },
+                } if actual == expected
+            ),
+            "{xml}: {err}"
+        );
+    };
+    for (anchors, expected) in [
+        ("word 1", "a region's first two anchors are not ints"),
+        ("0 word", "a region's first two anchors are not ints"),
+        ("", "a region's first two anchors are not ints"),
+        ("0", "a region's first two anchors are not ints"),
+        ("\u{0662}\u{0664} 1", "a region's first two anchors are not ints"),
+        ("0 \u{0664}", "a region's first two anchors are not ints"),
+        ("2147483648 1", "a region's first two anchors are not ints"),
+        ("0 2147483648", "a region's first two anchors are not ints"),
+        ("-2147483649 1", "a region's first two anchors are not ints"),
+        ("0 -2147483649", "a region's first two anchors are not ints"),
+        ("+ 1", "a region's first two anchors are not ints"),
+        ("0 -", "a region's first two anchors are not ints"),
+        ("0x10 1", "a region's first two anchors are not ints"),
+        ("0 1_000", "a region's first two anchors are not ints"),
+        ("-1 1", "a region's anchors are not a span"),
+        ("0 -1", "a region's anchors are not a span"),
+        ("4 2", "a region's anchors are not a span"),
+    ] {
+        refuse(format!("<graph><region anchors=\"{anchors}\"/></graph>"), expected);
+    }
+    refuse("<graph><region/></graph>".into(), "a region has no anchors");
+    let extra = "<graph><region anchors=\"0 1 2\"/></graph>";
+    assert_eq!(super::parse_sentences(extra.as_bytes()).unwrap(), (vec![(0, 1)], vec![]));
+}
+
+#[test]
 fn malformed_annotation_xml_preserves_byte_offsets_and_refused_encodings() {
     let valid_seg = br#"<graph><region xml:id="seg-r0" anchors="0 1"/></graph>"#;
     let valid_s = br#"<graph><region anchors="0 1"/></graph>"#;

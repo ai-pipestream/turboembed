@@ -28,6 +28,7 @@ fn a_sidecar_reads_and_writes_back_the_same_text() {
     assert_eq!(s.vocabulary.idf(1), std::f64::consts::LN_2);
     assert_eq!(s.vocabulary.idf(2), 1e-5);
     assert_eq!(s.vocabulary.range(2).0.to_bits(), (-0.0f64).to_bits());
+    assert_eq!(s.try_write().unwrap(), SIDECAR);
     assert_eq!(s.write(), SIDECAR);
 }
 
@@ -37,6 +38,7 @@ fn no_scaling_and_no_language_are_allowed() {
     let s = Sidecar::read(&text).unwrap();
     assert_eq!(s.scaling, Scaling::None);
     assert_eq!(s.language, None);
+    assert_eq!(s.try_write().unwrap(), text);
     assert_eq!(s.write(), text);
 }
 
@@ -48,7 +50,8 @@ fn every_ngram_range_a_generator_holds_reads_back() {
         let generator = FeatureGenerator::ngram(min, max).unwrap();
         let mut s = Sidecar::read(SIDECAR).unwrap();
         s.generators = vec![generator];
-        let text = s.write();
+        let text = s.try_write().unwrap_or_else(|e| panic!("{min}..={max}: {e}"));
+        assert_eq!(s.write(), text);
         assert!(text.contains(&format!("generator\tngram\t{min}\t{max}\n")), "{text}");
         let back = Sidecar::read(&text).unwrap_or_else(|e| panic!("{min}..={max}: {e}"));
         assert_eq!(back.generators, [generator]);
@@ -86,6 +89,69 @@ fn ngram_bounds_out_of_range_or_not_numbers_are_refused() {
     ] {
         refused(bounds, named);
     }
+}
+
+#[test]
+fn checked_writer_rejects_invalid_in_memory_numbers() {
+    let mut sidecar = Sidecar::read(SIDECAR).unwrap();
+    for (lower, upper) in [(0.0, f64::INFINITY), (f64::NAN, 1.0), (1.0, 1.0), (2.0, 1.0)] {
+        sidecar.scaling = Scaling::Range { lower, upper };
+        assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+            if detail.contains("scaling bounds")));
+    }
+    sidecar.scaling = Scaling::None;
+    for (idf, min, max) in
+        [(f64::NAN, 0.0, 1.0), (0.0, f64::NEG_INFINITY, 0.0), (0.0, 0.0, f64::INFINITY), (1.0, 3.0, 2.0)]
+    {
+        let mut sidecar = sidecar.clone();
+        assert!(sidecar.vocabulary.push("new", idf, min, max));
+        assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+            if detail.contains("feature 3")));
+    }
+}
+
+#[test]
+fn checked_writer_requires_representable_spans() {
+    let mut scaling = Sidecar::read(SIDECAR).unwrap();
+    let mut features = scaling.clone();
+    scaling.scaling = Scaling::Range { lower: -f64::MAX, upper: f64::MAX };
+    assert!(features.vocabulary.push("new", 1.0, -f64::MAX, f64::MAX));
+    let refused =
+        |sidecar: &Sidecar| matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, .. }));
+    assert_eq!((refused(&scaling), refused(&features)), (true, true));
+
+    // A span may reach the largest finite width. A constant feature is valid too.
+    scaling.scaling = Scaling::Range { lower: -f64::MAX, upper: 0.0 };
+    assert!(scaling.vocabulary.push("wide", 1.0, 0.0, f64::MAX));
+    assert!(scaling.vocabulary.push("constant", 1.0, f64::MAX, f64::MAX));
+    assert_eq!(scaling.try_write().unwrap(), scaling.write());
+}
+
+#[test]
+fn checked_writer_checks_public_generator_and_category_fields() {
+    let mut sidecar = Sidecar::read(SIDECAR).unwrap();
+    for (min, max) in [(0, 2), (2, 1)] {
+        sidecar.generators = vec![FeatureGenerator::NGram { min, max }];
+        assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+            if detail.contains("n-gram range")));
+    }
+    sidecar.generators.clear();
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Missing { file: File::Sidecar, field: "generator" })));
+    sidecar.generators.push(FeatureGenerator::BagOfWords);
+    sidecar.categories.push(sidecar.categories[0].clone());
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, detail })
+        if detail.contains("category")));
+    sidecar.categories.clear();
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Missing { file: File::Sidecar, field: "category" })));
+}
+
+#[test]
+fn legacy_writer_preserves_unchecked_values_while_checked_writer_returns_an_error() {
+    let mut sidecar = Sidecar::read(SIDECAR).unwrap();
+    sidecar.scaling = Scaling::Range { lower: 1.0, upper: 0.0 };
+    let expected = SIDECAR.replace("scaling\t-1.0\t1.0", "scaling\t1.0\t0.0");
+    assert_eq!(sidecar.write(), expected);
+    assert!(matches!(sidecar.try_write(), Err(ModelError::Invalid { file: File::Sidecar, .. })));
 }
 
 fn error(text: &str) -> String {
