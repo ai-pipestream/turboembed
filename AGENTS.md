@@ -28,3 +28,18 @@ These rules apply to the whole repository. Follow the pull request template and 
 - A reviewer cannot approve a head containing that reviewer's own commit. Pushing a fix voids the pusher's own verdict and requires fresh independent review.
 - Exception: a `krick-1` `PASS` counts as one of the two even on a head carrying `krick-1`'s own commits. The other `PASS` must then come from a different agent that has no commit on that head.
 - Do not merge with an unresolved `BLOCK`, and do not treat skipped hardware evidence as a passing hardware result.
+
+For a submitted review on an already queued main PR, use the leading lines
+`ROLE: REVIEWER (<name>)`, `COMMIT: <40-character head>`, and
+`VERDICT: BLOCK`. The short form `BLOCK <40-character head>` after the
+role is also recognized. The corrected verdict uses `PASS` in the same
+header. Keep the reviewer name stable on a shared account. A PASS from
+another reviewer cannot withdraw the BLOCK.
+
+The queued-review workflow checks the review author's current push access
+and rereads the verdict, PR head and queue entry before requesting removal.
+It uses the default-branch workflow and the job's pull-request write token.
+It is best effort: GitHub can finish a merge before delivery, and its
+dequeue mutation takes only a PR ID. If the workflow is delayed, denied or
+reports a different entry, inspect the PR and queue manually. A BLOCK
+already present before enqueue still needs the normal pre-enqueue review.
