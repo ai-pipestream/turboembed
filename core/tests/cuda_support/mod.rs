@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+pub mod capture;
 pub mod nvml;
 pub mod rows;
 
@@ -12,6 +13,8 @@ use std::ptr;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::common::*;
+#[allow(unused_imports)]
+pub use capture::*;
 #[allow(unused_imports)]
 pub use rows::*;
 use turbo::*;
