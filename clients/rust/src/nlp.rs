@@ -173,12 +173,12 @@ impl Default for OnePassNlpBuilder {
 }
 
 impl OnePassNlpBuilder {
-    /// Creates a builder with `"eng"` sentence breaking, `NumberNotation::LatinUs`,
+    /// Creates a builder with `"en"` sentence breaking, `NumberNotation::LatinUs`,
     /// bundled Natural Earth geocoding, polarity, quality/noise/artifact scoring,
     /// built-in regex entities, modality, and 3-word shingle sketching.
     pub fn new() -> Self {
         Self {
-            language: "eng".to_owned(),
+            language: "en".to_owned(),
             notation: NumberNotation::LatinUs,
             reference_date: None,
             ecb: None,
@@ -189,7 +189,9 @@ impl OnePassNlpBuilder {
         }
     }
 
-    /// Sets the sentence segmentation language code.
+    /// Sets the sentence segmentation language, a BCP 47 tag such as
+    /// `"en"` or `"de-AT"`. An ISO 639-3 code such as `"eng"` selects no
+    /// abbreviations, and a sentence then ends after every one.
     pub fn with_language(mut self, lang: impl Into<String>) -> Self {
         self.language = lang.into();
         self

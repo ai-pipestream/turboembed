@@ -168,7 +168,10 @@ pub struct FieldAnalysisConfig {
     pub stemmer: StemmerKind,
     /// Lexical source used for index/query terms.
     pub term_source: TermSourceKind,
-    /// Sentence break language code (`"eng"` by default).
+    /// Sentence break language as a BCP 47 tag (`"en"` by default). The
+    /// abbreviations that end no sentence are chosen by its primary subtag,
+    /// so a tag without them, an ISO 639-3 code such as `"eng"` among
+    /// them, ends a sentence after every abbreviation.
     pub sentence_language: String,
     /// Whether to emit dehyphenation and inline-hyphen lattice arcs (`#2340`).
     pub emit_lattice: bool,
@@ -186,7 +189,7 @@ impl Default for FieldAnalysisConfig {
             tokenizer: TokenizerKind::Uax29,
             stemmer: StemmerKind::Porter,
             term_source: TermSourceKind::Stems,
-            sentence_language: "eng".to_owned(),
+            sentence_language: "en".to_owned(),
             emit_lattice: true,
         }
     }
