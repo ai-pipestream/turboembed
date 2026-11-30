@@ -231,20 +231,19 @@ pub fn jvm_simple_newline_spans(text: &str) -> Result<Vec<(u32, u32)>, String> {
     simple_newline_walk(text).map(|(tokens, _)| tokens)
 }
 
-/// For each line feed and carriage return of `text`, in order, the span
-/// [`jvm_simple_newline_spans`] gives it and the UTF-16 index of the line
-/// break itself: they differ where the span is stale.
-pub fn jvm_simple_newline_breaks(text: &str) -> Result<Vec<SimpleBreak>, String> {
-    simple_newline_walk(text).map(|(_, breaks)| breaks)
-}
-
 /// The span `SimpleTokenizer` gives a CR or LF, and the line break's own
-/// UTF-16 index.
+/// UTF-16 index: they differ where the span is stale.
 pub type SimpleBreak = ((u32, u32), u32);
 
-/// The tokens of [`jvm_simple_newline_spans`] and the line breaks of
-/// [`jvm_simple_newline_breaks`].
-type SimpleWalk = (Vec<(u32, u32)>, Vec<SimpleBreak>);
+/// The tokens of [`jvm_simple_newline_spans`] and, for each line feed and
+/// carriage return in order, its [`SimpleBreak`].
+pub type SimpleWalk = (Vec<(u32, u32)>, Vec<SimpleBreak>);
+
+/// [`jvm_simple_newline_spans`] with the line breaks of the same walk, for
+/// a caller that reports them.
+pub fn jvm_simple_newline_walk(text: &str) -> Result<SimpleWalk, String> {
+    simple_newline_walk(text)
+}
 
 fn simple_newline_walk(text: &str) -> Result<SimpleWalk, String> {
     #[derive(Clone, Copy, PartialEq, Eq)]

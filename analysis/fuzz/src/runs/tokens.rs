@@ -6,7 +6,7 @@
 use turbo_analysis::{Analyzer, Annotator, Document, Key, Provenance, View};
 use turbo_analysis_layers::{Confidence, Tokens};
 use turbo_goldens::expect::{
-    JvmSpan, joined_me_spans, jvm_simple_newline_spans, jvm_token_spans, simple_newline_spans, whole_character_spans,
+    JvmSpan, joined_me_spans, jvm_simple_newline_walk, jvm_token_spans, simple_newline_spans, whole_character_spans,
 };
 use turbo_goldens::{Golden, Tolerance, matches_golden};
 use turbo_tokenize::lattice::Scratch as LatticeScratch;
@@ -174,7 +174,7 @@ impl Run for Plain {
     /// With `keepNewLines` the JVM keeps only CR and LF; the port keeps every line
     /// break. `SimpleTokenizer` also throws before the first token and gives stale
     /// spans. Port spans must equal plain spans plus a span per break; JVM spans
-    /// must equal the CR/LF-only model (`jvm_simple_newline_spans`, or plain plus
+    /// must equal the CR/LF-only model (`jvm_simple_newline_walk`, or plain plus
     /// CR/LF spans) to count as documented, else they are a divergence.
     fn check(&self, text: &str, golden: &Golden) -> Checked {
         let doc = match self.annotate(text, Some(golden)) {
@@ -203,7 +203,7 @@ impl Run for Plain {
         if let Err(what) = input_matches(golden, text) {
             return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
         }
-        let model = jvm_simple_newline_spans(text);
+        let model = jvm_simple_newline_walk(text);
         let outcome = match (&golden.header.error, model) {
             (Some(e), Err(class)) if e.class.ends_with("IllegalArgumentException") && class == e.class => {
                 Outcome::Documented(format!(
@@ -218,7 +218,7 @@ impl Run for Plain {
             (None, Err(class)) => Outcome::Divergence(format!(
                 "the model of SimpleTokenizer with keepNewLines throws {class} where the JVM gave spans"
             )),
-            (None, Ok(model)) => {
+            (None, Ok((model, breaks))) => {
                 let jvm = match sound_tokens(golden, text) {
                     Ok(j) => j,
                     Err(what) => return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) },
@@ -237,7 +237,7 @@ impl Run for Plain {
                     match self.compare(&doc, golden) {
                         Outcome::Match => Outcome::Match,
                         Outcome::Divergence(what) => {
-                            let differs = simple_difference(text, &model, &corrected);
+                            let differs = simple_difference(text, &model, &breaks, &corrected);
                             Outcome::Documented(format!(
                                 "SimpleTokenizer with keepNewLines, as modelled, {differs}; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as a token of its own after the plain spans ({what})"
                             ))
