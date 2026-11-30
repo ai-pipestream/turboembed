@@ -604,6 +604,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: read the Maven version for the JNI cache
+        id: maven-version
+        shell: bash
+        run: |
+          version=$(mvn -B --version | awk '$1 == "Apache" && $2 == "Maven" {print $3}')
+          [[ "$version" =~ ^[0-9][0-9A-Za-z.+_-]*$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       # On main pushes, probe the exact key before installing toolchains.
       # A miss continues through the usual prefix restore and post-job save.
       - name: check for the main JNI Maven cache
@@ -612,7 +619,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository
-          key: &jni-maven-key maven-java-clients-${{ runner.os }}-${{ hashFiles('clients/pom.xml', 'clients/java-*/pom.xml', 'scripts/maven-ci.sh') }}
+          key: &jni-maven-key maven-java-clients-${{ runner.os }}-${{ steps.maven-version.outputs.version }}-${{ hashFiles('clients/pom.xml', 'clients/java-*/pom.xml', 'scripts/maven-ci.sh') }}
           lookup-only: true
       - uses: dtolnay/rust-toolchain@stable
         if: steps.jni-probe.outputs.cache-hit != 'true'
