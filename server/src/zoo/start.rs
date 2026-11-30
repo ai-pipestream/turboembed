@@ -217,10 +217,12 @@ mod tests {
         let code = supervise(&mut failing, &mut sleeper, std::future::pending()).await;
         assert_eq!(code, ExitCode::from(7));
 
+        // The mock shells must close their children's output pipes on shutdown.
+        let wait_for_term = ["-c", r#"trap 'kill "$!" 2>/dev/null; wait; exit 0' TERM; sleep 30 & wait"#];
         let mut sleeper_a = Command::new("sh");
-        sleeper_a.args(["-c", "trap 'exit 0' TERM; sleep 30 & wait $!"]);
+        sleeper_a.args(wait_for_term);
         let mut sleeper_b = Command::new("sh");
-        sleeper_b.args(["-c", "trap 'exit 0' TERM; sleep 30 & wait $!"]);
+        sleeper_b.args(wait_for_term);
         let stop = async {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             "SIGTERM"
