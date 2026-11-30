@@ -30,8 +30,9 @@ pub struct RerankScores {
 }
 
 impl RerankScores {
-    /// The layer result projected without changing its legacy behavior.
-    pub fn new<L: Layer>(r: &Reranked<L>) -> RerankScores {
+    /// The layer result projected as is; only `new` may call it, so no
+    /// unchecked result leaves this module.
+    fn project<L: Layer>(r: &Reranked<L>) -> RerankScores {
         let query = r.query_tokens.map(|t| InputTokens {
             kept: t.kept,
             seen: (t.seen_known != 0).then_some(t.seen),
@@ -47,13 +48,15 @@ impl RerankScores {
         }
     }
 
-    /// A layer result whose counts and columns pass the checked projection.
-    pub fn try_new<L: Layer>(r: &Reranked<L>) -> Result<Self, Failure> {
+    /// The layer result projected, refused unless its raw query token
+    /// counts are canonical and its columns pass the typed check, so a
+    /// layer failing `Reranked::check` never becomes a result that passes.
+    pub fn new<L: Layer>(r: &Reranked<L>) -> Result<Self, Failure> {
         if let Some(t) = r.query_tokens {
             input_tokens(&t)
                 .map_err(|_| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "rerank query token counts disagree"))?;
         }
-        let out = Self::new(r);
+        let out = Self::project(r);
         out.check()?;
         Ok(out)
     }
@@ -155,7 +158,7 @@ mod tests {
     #[test]
     fn the_wire_round_trip_is_unchanged() {
         let r = sample();
-        let m = RerankScores::new(&r);
+        let m = RerankScores::new(&r).unwrap();
         assert_eq!(m.source, "turbo:chunks");
         assert_eq!(m.instance, "candidates");
         let back = RerankScores::from_msg(&m.to_msg()).unwrap();
@@ -191,12 +194,12 @@ mod tests {
                 layer.scores.clear();
             }
             layer.query_tokens = counts;
-            let checked = RerankScores::try_new(&layer);
+            let checked = RerankScores::new(&layer);
             assert_eq!((layer.check().is_ok(), checked.is_ok()), (accepted, accepted), "{scored}, {counts:?}");
             if accepted {
                 let typed = checked.unwrap();
                 assert!(typed.check().is_ok(), "{scored}, {counts:?}");
-                assert_eq!(typed.query, RerankScores::new(&layer).query, "{scored}, {counts:?}");
+                assert_eq!(typed.query, RerankScores::project(&layer).query, "{scored}, {counts:?}");
             } else {
                 assert_eq!(checked.unwrap_err().code, TURBO_E_INVALID_ARGUMENT, "{scored}, {counts:?}");
             }
@@ -214,17 +217,11 @@ mod tests {
         ] {
             layer.query_tokens = Some(counts);
             assert!(layer.check().is_err(), "{counts:?}");
-            assert_eq!(RerankScores::try_new(&layer).unwrap_err().code, TURBO_E_INVALID_ARGUMENT, "{counts:?}");
-            let projected = RerankScores::new(&layer);
-            assert_eq!(
-                projected.query,
-                Some(InputTokens {
-                    kept: counts.kept,
-                    seen: (counts.seen_known != 0).then_some(counts.seen),
-                    truncated: counts.truncated != 0,
-                }),
-                "{counts:?}"
-            );
+            assert_eq!(RerankScores::new(&layer).unwrap_err().code, TURBO_E_INVALID_ARGUMENT, "{counts:?}");
+            // The plain projection folds these fields to values the typed
+            // check accepts, which is why only the refusing `new` is public.
+            let projected = RerankScores::project(&layer);
+            assert!(projected.check().is_ok(), "{counts:?}");
         }
     }
 
@@ -241,7 +238,7 @@ mod tests {
                 query_tokens: None,
             };
             r.check().unwrap();
-            let m = RerankScores::new(&r);
+            let m = RerankScores::new(&r).unwrap();
             assert_eq!(m.instance, name);
             let back = RerankScores::from_msg(&m.to_msg()).unwrap();
             assert_eq!((back.source.as_str(), back.instance.as_str()), ("turbo:chunks", name));
@@ -254,13 +251,13 @@ mod tests {
             model: model(),
             query_tokens: None,
         };
-        let m = RerankScores::new(&r);
+        let m = RerankScores::new(&r).unwrap();
         assert_eq!(m.instance, "");
         assert_eq!(RerankScores::from_msg(&m.to_msg()).unwrap().instance, "");
     }
 
     fn refused(mut f: impl FnMut(&mut RerankScoresResult)) -> Failure {
-        let mut msg = RerankScores::new(&sample()).to_msg();
+        let mut msg = RerankScores::new(&sample()).unwrap().to_msg();
         f(&mut msg);
         RerankScores::from_msg(&msg).unwrap_err()
     }
@@ -288,7 +285,7 @@ mod tests {
         });
         assert!(e.message.contains("counts"), "{e:?}");
         // Equal scores are allowed; the layer's own check agrees.
-        let mut msg = RerankScores::new(&sample()).to_msg();
+        let mut msg = RerankScores::new(&sample()).unwrap().to_msg();
         msg.score[1] = msg.score[0];
         let back = RerankScores::from_msg(&msg).unwrap();
         assert_eq!(back.scores[0], back.scores[1]);

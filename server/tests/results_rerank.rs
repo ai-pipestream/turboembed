@@ -12,7 +12,7 @@ use common::*;
 async fn rerank_scores_cross_the_wire_unchanged() {
     let (_s, mut c) = serve().await;
     let r = reranked();
-    let m = RerankScores::new(&r);
+    let m = RerankScores::new(&r).unwrap();
     let msg = m.to_msg();
     let back = c.round_trip_rerank_scores(msg.clone()).await.unwrap().into_inner();
     assert_eq!(back, msg);
@@ -32,7 +32,7 @@ async fn rerank_scores_cross_the_wire_unchanged() {
             model: model_ref(),
             query_tokens: None,
         };
-        let decoded = RerankScores::from_msg(&RerankScores::new(&r).to_msg()).unwrap();
+        let decoded = RerankScores::from_msg(&RerankScores::new(&r).unwrap().to_msg()).unwrap();
         assert_eq!(decoded.instance, name);
     }
 }
