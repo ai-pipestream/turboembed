@@ -113,7 +113,14 @@ if [ -n "$work_dir" ]; then
 fi
 
 while :; do
-  $docker rm "$name" >/dev/null 2>&1
+  # A non-force remove refuses a live container. After any failure,
+  # confirm absence before wiping its volume or registering another job.
+  if ! $docker rm "$name" >/dev/null 2>&1; then
+    until container_gone; do
+      echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
+      sleep 60
+    done
+  fi
   wipe || { echo "turbo-ci: $name: work volume $work_dir unavailable, not taking jobs" >&2; sleep 60; continue; }
   # A runner killed mid-job stays registered until GitHub drops it, so
   # each configuration gets a name of its own.
@@ -136,10 +143,10 @@ while :; do
     | $docker run --rm --name "$name" --env-file /dev/stdin $work_args "$@" "$image"
   status=$?
   trap 'exit 0' TERM INT
-  # A disconnected ssh client can return while its container still works.
-  if [ "$status" -eq 255 ]; then
+  # A disconnected ssh client or a name conflict can leave another container working.
+  if [ "$status" -eq 125 ] || [ "$status" -eq 255 ]; then
     until container_gone; do
-      echo "turbo-ci: $name: waiting to confirm the container is gone (exit 255)" >&2
+      echo "turbo-ci: $name: waiting to confirm the container is gone (exit $status)" >&2
       sleep 60
     done
   fi
