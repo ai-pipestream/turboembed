@@ -334,7 +334,7 @@ fn gap_shift_micro(signals: &[SentenceSignal], g: usize, cfg: SentimentShift) ->
 
 /// Scores every sentence boundary in `sents` for sentiment, aspect, and incivility shift.
 ///
-/// Like [`drift`](crate::drift), returns a [`Boundaries`] layer aligned to `sents`
+/// Like [`drift`](fn@crate::drift), returns a [`Boundaries`] layer aligned to `sents`
 /// (`cost.len() == sents.spans.len()`), where entry `g` (`0 <= g < n - 1`) is the cost of
 /// cutting after sentence `g`, and the final entry after the last sentence is `(0, Cut::Sentence)`.
 pub fn sentiment_shift(
