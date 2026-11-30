@@ -1,19 +1,96 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Exercise the real report with a local Actions response and capture its issue body.
+# Exercise the real report with local Actions responses and capture its
+# issue body. FIXTURE selects which jobs and annotations payloads the
+# stubbed gh serves.
+here="$(cd "$(dirname "$0")" && pwd)"
+
 gh() {
   case "$1 $2" in
     'api repos/ai-pipestream/turboembed/actions/runs/1/jobs?per_page=100')
-      jq -r "$4" <<'JSON'
+      case "${FIXTURE:-}" in
+        mixed)
+          jq -r "$4" <<'JSON'
 {"jobs":[
-  {"name":"lint","conclusion":"timed_out"},
-  {"name":"proto","conclusion":"success"},
-  {"name":"parity","conclusion":"skipped"},
-  {"name":"check","conclusion":"failure"},
-  {"name":"report-main-hourly","conclusion":"failure"}
+  {"id":1101,"name":"lint","conclusion":"timed_out"},
+  {"id":1102,"name":"fuzz","conclusion":"failure"},
+  {"id":1103,"name":"fuzz","conclusion":"failure"},
+  {"id":1104,"name":"build","conclusion":"cancelled"},
+  {"id":1105,"name":"parity","conclusion":"cancelled"},
+  {"id":1106,"name":"proto","conclusion":"success"},
+  {"id":1107,"name":"docs","conclusion":"skipped"},
+  {"id":1108,"name":"check","conclusion":"failure"},
+  {"id":1109,"name":"report-main-hourly","conclusion":"failure"}
 ]}
 JSON
+          ;;
+        cancelled-timeout)
+          jq -r "$4" <<'JSON'
+{"jobs":[
+  {"id":1101,"name":"lint","conclusion":"cancelled"},
+  {"id":1108,"name":"check","conclusion":"failure"}
+]}
+JSON
+          ;;
+        fallback)
+          jq -r "$4" <<'JSON'
+{"jobs":[
+  {"id":1106,"name":"proto","conclusion":"success"},
+  {"id":1107,"name":"docs","conclusion":"skipped"},
+  {"id":1108,"name":"check","conclusion":"failure"},
+  {"id":1109,"name":"report-main-hourly","conclusion":"failure"}
+]}
+JSON
+          ;;
+        empty)
+          jq -r "$4" <<'JSON'
+{"jobs":[]}
+JSON
+          ;;
+        annotations-fail)
+          jq -r "$4" <<'JSON'
+{"jobs":[
+  {"id":1101,"name":"lint","conclusion":"cancelled"},
+  {"id":1108,"name":"check","conclusion":"failure"}
+]}
+JSON
+          ;;
+        api-fail)
+          echo "gh: HTTP 500" >&2
+          return 1
+          ;;
+        *)
+          echo "gh: no jobs fixture for ${FIXTURE:-unset}" >&2
+          return 1
+          ;;
+      esac
+      ;;
+    'api --paginate')
+      if [ "${FIXTURE:-}" = annotations-fail ]; then
+        echo "gh: HTTP 500" >&2
+        return 1
+      fi
+      case "$3" in
+        *'/jobs/1101/annotations'* | *'/jobs/1104/annotations'*)
+          jq -r "$5" <<'JSON'
+[
+  {"job_id":1101,"is_current_attempt":true,"message":"The job has exceeded the maximum execution time of 6h0m0s"}
+]
+JSON
+          ;;
+        *'/jobs/1105/annotations'*)
+          jq -r "$5" <<'JSON'
+[
+  {"job_id":1105,"is_current_attempt":true,"message":"Canceling since a higher priority waiting request for 'ci' exists"}
+]
+JSON
+          ;;
+        *)
+          echo "gh: unexpected annotations call $3" >&2
+          return 1
+          ;;
+      esac
       ;;
     'issue list') return 0 ;;
     'issue create')
@@ -26,8 +103,36 @@ JSON
 export -f gh
 export GITHUB_REPOSITORY=ai-pipestream/turboembed GITHUB_RUN_ID=1
 export GITHUB_SHA=0000000000000000000000000000000000000000
-report=$(bash "$(dirname "$0")/report-main-hourly.sh")
-if ! grep -Fx -- '- Failed lanes: lint' <<< "$report"; then
-  printf '%s\n' "$report" >&2
-  exit 1
-fi
+
+expect_lanes() {
+  local fixture="$1" expected="$2" report
+  report="$(FIXTURE="$fixture" bash "$here/report-main-hourly.sh")"
+  if ! grep -Fx -- "$expected" <<<"$report"; then
+    printf 'fixture %s: expected the line:\n%s\nreported issue body:\n%s\n' \
+      "$fixture" "$expected" "$report" >&2
+    exit 1
+  fi
+}
+
+expect_fail() {
+  local fixture="$1" why="$2"
+  if FIXTURE="$fixture" bash "$here/report-main-hourly.sh" >/dev/null 2>&1; then
+    echo "expected the reporter to fail when $why" >&2
+    exit 1
+  fi
+}
+
+# An ordinary failure next to a timed-out lane, a timeout that the API
+# reports as cancelled, a fail-fast-cancelled lane that must stay unnamed,
+# and duplicate lane names, with the aggregators excluded.
+expect_lanes mixed '- Failed lanes: build, fuzz, lint'
+# A lone job-level timeout reported as cancelled still names the lane.
+expect_lanes cancelled-timeout '- Failed lanes: lint'
+# No nameable lane: only the aggregators failed, or nothing ran at all.
+expect_lanes fallback '- Failed lanes: (see the run; the check aggregator failed)'
+expect_lanes empty '- Failed lanes: (see the run; the check aggregator failed)'
+# A gh failure must abort the report, never fall back to a masked message.
+expect_fail api-fail 'the jobs API fails'
+expect_fail annotations-fail 'the annotations API fails'
+
+echo "report-main-hourly-test: all fixtures passed"
