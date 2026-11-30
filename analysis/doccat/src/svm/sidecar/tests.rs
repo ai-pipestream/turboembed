@@ -40,6 +40,54 @@ fn no_scaling_and_no_language_are_allowed() {
     assert_eq!(s.write(), text);
 }
 
+/// Every pair of bounds `FeatureGenerator::ngram` takes is written as
+/// text `read` takes back, the ones past `i32::MAX` included (#2686).
+#[test]
+fn every_ngram_range_a_generator_holds_reads_back() {
+    for (min, max) in [(1, 1), (2, 2147483647), (2147483648, 2147483648), (3000000000, 3000000001), (1, 4294967295)] {
+        let generator = FeatureGenerator::ngram(min, max).unwrap();
+        let mut s = Sidecar::read(SIDECAR).unwrap();
+        s.generators = vec![generator];
+        let text = s.write();
+        assert!(text.contains(&format!("generator\tngram\t{min}\t{max}\n")), "{text}");
+        let back = Sidecar::read(&text).unwrap_or_else(|e| panic!("{min}..={max}: {e}"));
+        assert_eq!(back.generators, [generator]);
+        assert_eq!(back.write(), text);
+    }
+    // A signed bound reads as its number.
+    let s = Sidecar::read(&SIDECAR.replace("ngram\t2\t3", "ngram\t+2\t+4294967295")).unwrap();
+    assert_eq!(s.generators[1], FeatureGenerator::NGram { min: 2, max: u32::MAX });
+}
+
+#[test]
+fn ngram_bounds_out_of_range_or_not_numbers_are_refused() {
+    let refused = |bounds: &str, named: &str| {
+        assert_eq!(
+            error(&SIDECAR.replace("ngram\t2\t3", &format!("ngram\t{bounds}"))),
+            format!("SVM doccat sidecar line 7: generator: {named:?} does not parse"),
+            "{bounds:?}"
+        );
+    };
+    // A pair outside the range is named whole.
+    for bounds in
+        ["1\t4294967296", "0\t3", "-1\t3", "2\t-3", "4294967295\t1", "9223372036854775807\t9223372036854775807"]
+    {
+        refused(bounds, bounds);
+    }
+    // A value that is no integer at all is named alone.
+    for (bounds, named) in [
+        ("2\t9223372036854775808", "9223372036854775808"),
+        ("x\t3", "x"),
+        ("2\t", ""),
+        ("2\t3.0", "3.0"),
+        ("2\t-", "-"),
+        ("\u{662}\t3", "\u{662}"),
+        ("2\t\u{ff13}", "\u{ff13}"),
+    ] {
+        refused(bounds, named);
+    }
+}
+
 fn error(text: &str) -> String {
     Sidecar::read(text).unwrap_err().to_string()
 }
@@ -86,6 +134,45 @@ fn a_malformed_sidecar_names_the_line() {
 }
 
 #[test]
+fn inverted_and_non_finite_bounds_are_refused() {
+    assert_eq!(
+        error(&SIDECAR.replace("scaling\t-1.0\t1.0", "scaling\t0.0\tInfinity")),
+        "SVM doccat sidecar line 5: scaling: \"0.0\\tInfinity\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("scaling\t-1.0\t1.0", "scaling\t-Infinity\tInfinity")),
+        "SVM doccat sidecar line 5: scaling: \"-Infinity\\tInfinity\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("0.0\t2.0794415416798357", "3.0\t2.0")),
+        "SVM doccat sidecar line 10: feature: \"3.0\\t2.0\" does not parse"
+    );
+    let overflow = "-1.7976931348623157E308\t1.7976931348623157E308";
+    assert_eq!(
+        error(&SIDECAR.replace("scaling\t-1.0\t1.0", &format!("scaling\t{overflow}"))),
+        "SVM doccat sidecar line 5: scaling: \"-1.7976931348623157E308\\t1.7976931348623157E308\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("0.0\t2.0794415416798357", overflow)),
+        "SVM doccat sidecar line 10: feature: \"-1.7976931348623157E308\\t1.7976931348623157E308\" does not parse"
+    );
+    for bad in ["NaN", "Infinity", "-Infinity"] {
+        assert_eq!(
+            error(&SIDECAR.replace("0.6931471805599453", bad)),
+            format!("SVM doccat sidecar line 10: feature: {bad:?} does not parse")
+        );
+        assert_eq!(
+            error(&SIDECAR.replace("0.0\t2.0794415416798357", &format!("{bad}\t2.0"))),
+            format!("SVM doccat sidecar line 10: feature: {bad:?} does not parse")
+        );
+        assert_eq!(
+            error(&SIDECAR.replace("0.0\t2.0794415416798357", &format!("0.0\t{bad}"))),
+            format!("SVM doccat sidecar line 10: feature: {bad:?} does not parse")
+        );
+    }
+}
+
+#[test]
 fn names_escape_controls_and_backslashes() {
     let names = ["plain", "tab\there", "line\nend", "cr\rhere", "back\\slash", "bell\u{7}", "emoji \u{1f600}", ""];
     for n in names {
@@ -99,5 +186,18 @@ fn names_escape_controls_and_backslashes() {
     assert_eq!(unescape("\\x"), None);
     assert_eq!(unescape("\\u12"), None);
     assert_eq!(unescape("raw\ttab"), None);
+    for byte in 0u8..0x20 {
+        let c = char::from(byte);
+        assert_eq!(unescape(&format!("a{c}b")), None, "raw {byte:#04x}");
+        assert_eq!(unescape(&format!("a\\tb{c}")), None, "escaped+raw {byte:#04x}");
+    }
+    assert_eq!(
+        error(&SIDECAR.replace("bow=goal", "bow=\0goal")),
+        "SVM doccat sidecar line 10: feature: \"bow=\\0goal\" does not parse"
+    );
+    assert_eq!(
+        error(&SIDECAR.replace("sports", "spo\x1frts")),
+        "SVM doccat sidecar line 8: category: \"spo\\u{1f}rts\" does not parse"
+    );
     assert_eq!(unescape("trailing\\"), None);
 }

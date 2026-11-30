@@ -97,8 +97,8 @@ fn malformed_classes_are_errors() {
     assert_eq!(decode_lemma("dogs", &class("D9")), Err(EditScriptError::Truncated));
     assert_eq!(decode_lemma("dogs", &class("R0s")), Err(EditScriptError::Truncated));
     assert_eq!(decode_lemma("dogs", &class("I0")), Err(EditScriptError::Truncated));
-    // Any decimal digit is an index, as Integer.parseInt reads it.
-    assert_eq!(dec("dogs", "D\u{0660}s"), "dog");
+    // Only an ASCII digit is an index.
+    assert_eq!(decode_lemma("dogs", &class("D\u{0660}s")), Err(EditScriptError::NotADigit { unit: 0x0660 }));
 }
 
 #[test]

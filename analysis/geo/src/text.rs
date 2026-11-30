@@ -1,11 +1,9 @@
 //! The Java string handling the table loaders depend on: line splitting as
 //! `BufferedReader.readLine` does it, Unicode `White_Space` trimming and
 //! blank tests (`StringUtil.trimUnicodeWhitespace`, `isUnicodeBlank`),
-//! `String.split` with a single separator that keeps empty fields,
-//! `Long.parseLong`, and the decimal numbers of the coordinate and metric
+//! `String.split` with a single separator that keeps empty fields, and the
+//! integers and decimal numbers of the population, coordinate and metric
 //! columns.
-
-use turbo_unicode::java::digit;
 
 /// The byte order mark, which OpenNLP removes from the start of a table.
 pub(crate) const BYTE_ORDER_MARK: char = '\u{FEFF}';
@@ -15,15 +13,11 @@ pub(crate) const BYTE_ORDER_MARK: char = '\u{FEFF}';
 /// a line feed, and the text after the last line end is a line when it is
 /// not empty. Each item is the line's one-based number, its byte offset in
 /// `text`, and the line without its end.
-pub(crate) struct Lines<'a> {
-    text: &'a str,
-    at: usize,
-    number: usize,
-}
+pub(crate) struct Lines<'a>(turbo_unicode::java::Lines<'a>);
 
 impl<'a> Lines<'a> {
     pub(crate) fn new(text: &'a str) -> Lines<'a> {
-        Lines { text, at: 0, number: 0 }
+        Lines(turbo_unicode::java::Lines::new(text))
     }
 }
 
@@ -31,51 +25,23 @@ impl<'a> Iterator for Lines<'a> {
     type Item = (usize, usize, &'a str);
 
     fn next(&mut self) -> Option<(usize, usize, &'a str)> {
-        let rest = &self.text.as_bytes()[self.at..];
-        if rest.is_empty() {
-            return None;
-        }
-        let start = self.at;
-        let (len, end_len) = match rest.iter().position(|&b| b == b'\n' || b == b'\r') {
-            None => (rest.len(), 0),
-            Some(i) if rest[i] == b'\r' && rest.get(i + 1) == Some(&b'\n') => (i, 2),
-            Some(i) => (i, 1),
-        };
-        self.at = start + len + end_len;
-        self.number += 1;
-        Some((self.number, start, &self.text[start..start + len]))
+        let start = self.0.offset();
+        let line = self.0.next()?;
+        Some((self.0.line_number(), start, line))
     }
 }
 
 pub(crate) use turbo_unicode::whitespace::{is_blank, trim};
 
-/// The text [`parse_long`] refused, where Java throws a
-/// `NumberFormatException`.
+/// The text [`parse_long`] refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NotALong;
 
-/// `Long.parseLong(s)`: an optional `+` or `-` and one or more decimal
-/// digits in the range of an `i64`. Like Java it takes the decimal digits
-/// of every script (`Character.digit`), but only those in the Basic
-/// Multilingual Plane, since Java reads the text one UTF-16 unit at a time
-/// and the half of a surrogate pair is no digit. Nothing is trimmed.
+/// An optional `+` or `-` and one or more ASCII digits in the range of an
+/// `i64`. Nothing is trimmed, and the digits of other scripts are not
+/// digits here.
 pub(crate) fn parse_long(s: &str) -> Result<i64, NotALong> {
-    let (negative, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        Some(_) => (false, s),
-        None => return Err(NotALong),
-    };
-    if digits.is_empty() {
-        return Err(NotALong);
-    }
-    // Accumulate negatively, as Java does, so i64::MIN parses.
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        let d = if (c as u32) <= 0xFFFF { digit(c) } else { None }.ok_or(NotALong)?;
-        value = value.checked_mul(10).and_then(|v| v.checked_sub(i64::from(d))).ok_or(NotALong)?;
-    }
-    if negative { Ok(value) } else { value.checked_neg().ok_or(NotALong) }
+    turbo_unicode::integer::parse_i64_ascii(s.as_bytes()).ok_or(NotALong)
 }
 
 /// A decimal number as the tables write one: an optional `+` or `-`, ASCII
@@ -149,20 +115,23 @@ mod tests {
     }
 
     #[test]
-    fn longs_parse_as_java_parses_them() {
+    fn longs_are_a_sign_and_ascii_digits() {
         assert_eq!(parse_long("42"), Ok(42));
         assert_eq!(parse_long("+42"), Ok(42));
         assert_eq!(parse_long("-0"), Ok(0));
         assert_eq!(parse_long("9223372036854775807"), Ok(i64::MAX));
         assert_eq!(parse_long("-9223372036854775808"), Ok(i64::MIN));
         assert_eq!(parse_long("9223372036854775808"), Err(NotALong));
-        assert_eq!(parse_long("\u{0661}\u{0662}"), Ok(12));
+        assert_eq!(parse_long("-9223372036854775809"), Err(NotALong));
         assert_eq!(parse_long(" 1"), Err(NotALong));
         assert_eq!(parse_long("1.0"), Err(NotALong));
         assert_eq!(parse_long("-"), Err(NotALong));
         assert_eq!(parse_long(""), Err(NotALong));
-        // MATHEMATICAL BOLD DIGIT ONE is outside the BMP.
-        assert_eq!(parse_long("\u{1D7CF}"), Err(NotALong));
+        // Arabic-Indic, fullwidth and mathematical digits are not digits
+        // to this reader, alone or after an ASCII digit.
+        for text in ["\u{0661}\u{0662}", "1\u{0662}", "\u{FF11}", "\u{1D7CF}"] {
+            assert_eq!(parse_long(text), Err(NotALong), "{text:?}");
+        }
     }
 
     #[test]

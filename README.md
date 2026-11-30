@@ -309,7 +309,7 @@ cargo run --release -p turbo-bundle -- make \
     minishlab/potion-base-8M upstream/potion-base-8M bundles/potion-base-8M
 cargo build --release -p turbo-kserve             # add --features cuda for CUDA
 target/release/turbo-kserve --listen 127.0.0.1:8081 \
-    --model bundle=bundles/potion-base-8M,device=0,sessions=2
+    --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
 
 `scripts/setup/check.sh` reports what a machine is missing for each
@@ -333,12 +333,20 @@ each with its SHA-256 sum ([release.md](docs/release.md),
 
 | Archive | Backends | Contents |
 |---|---|---|
-| `linux-x86_64.tar.gz` | CPU and CUDA | `lib/libturbo.so`, `bin/turbo-kserve`, the C headers |
+| `linux-x86_64.tar.gz` | CPU, CUDA and NPU | `lib/libturbo.so`, `bin/turbo-kserve`, the C headers |
 | `macos-arm64.tar.gz` | Metal and CPU | `lib/libturbo.dylib`, the C headers |
 | `linux-aarch64.tar.gz` | CPU | `lib/libturbo.so`, `bin/turbo-kserve`, the C headers |
-| `windows-x86_64.zip` | CPU, built with MSVC | `bin/turbo.dll`, `lib/turbo.lib`, `bin/turbo-kserve.exe`, the C headers |
+| `windows-x86_64.zip` | CPU and NPU, built with MSVC | `bin/turbo.dll`, `lib/turbo.lib`, `bin/turbo-kserve.exe`, the C headers |
 | `android.tar.gz` | CPU | `jniLibs/arm64-v8a/libturbo.so` and `jniLibs/x86_64/libturbo.so` for the JNI binding |
 | `turboembed-proto-v<version>.tar.gz` | none | the `server/proto/*.proto` definitions and `buf.yaml` |
+
+The NPU backend in the Linux x86_64 and Windows x86_64 archives opens the
+Level Zero loader at run time. On Windows the Intel NPU driver package
+installs the loader. On Linux the loader is the distribution's own
+package and the NPU driver is Intel's separate linux-npu-driver release,
+and the user needs access to `/dev/accel/accel0` (usually the `render`
+group); `docs/setup/intel-npu.md` has both. Without them the archive
+still runs on CPU.
 
 The release also carries the generated Java gRPC stubs
 (`ai.pipestream:turboembed-grpc`, a jar, sources jar and pom) and the
@@ -393,7 +401,7 @@ Clients in other languages are generated from `server/proto`
 | `analysis/embed`, `analysis/tagger`, `analysis/namefind-dl`, `analysis/gliner`, `analysis/schema-extract`, `analysis/relation`, `analysis/entity-linker`, `analysis/calibration` | neural annotators, extraction and calibration |
 | `analysis/chunker`, `analysis/vector-index`, `analysis/query`, `analysis/group`, `analysis/keywords`, `analysis/eval` | chunking, retrieval and evaluation |
 | `analysis/train`, `analysis/train-components`, `analysis/train-recipes`, `analysis/bpe-trainer`, `analysis/formats` | training |
-| `analysis/zoo`, `analysis/pins`, `analysis/goldens`, `analysis/goldens-tool`, `analysis/fuzz`, `analysis/scratch`, `analysis/sha256` | the model zoo, the pins of tested models, golden fixtures, fuzzing, test scratch directories, and the SHA-256, SHA-512 and HMAC-SHA-256 implementation every crate hashes with |
+| `analysis/zoo`, `analysis/pins`, `analysis/goldens`, `analysis/goldens-tool`, `analysis/fuzz`, `analysis/scratch`, `analysis/sha256`, `analysis/random` | the model zoo, the pins of tested models, golden fixtures, fuzzing, test scratch directories, the SHA-256, SHA-512 and HMAC-SHA-256 implementation every crate hashes with, and the seeded generator every crate draws from |
 | `docs/` | documentation; `docs/setup/` has per-machine setup |
 
 Crates with a `-layers` or `-gen` suffix next to these hold layer types
@@ -415,8 +423,10 @@ fails when a test leaves anything there (`scripts/test-in-scratch.sh`;
 tests hold such files in `turbo_scratch::Scratch`). The CUDA and Level
 Zero clippy lane and the Metal clippy lane run for a pull request or
 the merge queue only when the change touches a path they build from
-(`scripts/backend-lanes.sh`), and in the daily run. The Windows lint, test, fuzz and core lanes run on
-pushes to main.
+(`scripts/backend-lanes.sh`), and in the daily run; the Windows CUDA
+build lane likewise, but under `analysis/` only for a crate's manifest
+or build script, not for its sources. The Windows lint, test, fuzz and
+core lanes run on pushes to main.
 
 ## Documentation
 

@@ -1,0 +1,78 @@
+//! Test support: one stream's input built without a connection, and
+//! the reader run over it. The request passes through `input::mark`
+//! as a served one does. Nothing here waits on another task, so the
+//! tests built on it do not race.
+
+use std::collections::VecDeque;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+
+use http_body::{Body as HttpBody, Frame};
+use prost::Message;
+use tokio::sync::{Semaphore, mpsc};
+use tonic::body::Body;
+use tonic::codec::Codec;
+use tonic::codegen::{Bytes, http};
+use tonic::{Status, Streaming};
+
+use crate::proto::result::analyze_stream_request::Kind;
+use crate::proto::result::{AnalyzeDocument, AnalyzeOutput, AnalyzeStreamRequest};
+use crate::state::State;
+use crate::stream::input::{self, InputFailed};
+use crate::stream::reader::Reader;
+use crate::stream::{Dead, Envelope, MAX_QUEUED_BYTES_PER_STREAM, METHOD_PATH, Shared};
+
+/// The frames of a request body, and then its end: clean, or an error.
+struct Frames(VecDeque<Bytes>, Option<Status>);
+
+impl HttpBody for Frames {
+    type Data = Bytes;
+    type Error = Status;
+
+    fn poll_frame(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+        match self.0.pop_front() {
+            Some(frame) => Poll::Ready(Some(Ok(Frame::data(frame)))),
+            None => Poll::Ready(self.1.take().map(Err)),
+        }
+    }
+}
+
+/// One document as gRPC frames it: a zero flag, the length, the message.
+fn framed(id: &str, output: AnalyzeOutput) -> Bytes {
+    let document =
+        AnalyzeDocument { id: id.into(), text: b"some text".to_vec(), output: output as i32, ..Default::default() };
+    let message = AnalyzeStreamRequest { kind: Some(Kind::Document(document)) }.encode_to_vec();
+    let mut frame = vec![0u8];
+    frame.extend_from_slice(&(message.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&message);
+    frame.into()
+}
+
+/// The input of a stream of two documents whose body then ends in
+/// `end`, and the body's mark. Document `a` needs no model and is
+/// queued; document `b` names no model where one is needed and is
+/// refused.
+fn two_documents(end: Option<Status>) -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
+    type Wire = tonic_prost::ProstCodec<AnalyzeStreamRequest, AnalyzeStreamRequest>;
+    let frames = [framed("a", AnalyzeOutput::DocumentGraph), framed("b", AnalyzeOutput::Vectors)].into_iter().collect();
+    let request = http::Request::builder().uri(METHOD_PATH).body(Body::new(Frames(frames, end))).unwrap();
+    let request = input::mark(request);
+    let mark = InputFailed::of(request.extensions());
+    (Streaming::new_request(Wire::default().decoder(), request.into_body(), None, None), mark)
+}
+
+/// The reader run to its end over [`two_documents`]: the counts of a
+/// server of its own, and the queue as the reader left it for the
+/// engine.
+pub(crate) async fn read(end: Option<Status>) -> (Arc<Shared>, mpsc::Receiver<Envelope>) {
+    let (inbound, mark) = two_documents(end);
+    let state = Arc::new(State::new(Vec::new(), Vec::new()));
+    let shared = state.stream.clone();
+    let (work, queued) = mpsc::channel(8);
+    let room = || Arc::new(Semaphore::new(MAX_QUEUED_BYTES_PER_STREAM));
+    let reader =
+        Reader { state, shared: shared.clone(), stream_items: room(), stream_bytes: room(), work, dead: Dead::new() };
+    reader.run(inbound, mark).await;
+    (shared, queued)
+}

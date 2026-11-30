@@ -45,7 +45,7 @@ request:
 |---|---|---|
 | `bundle` | `bundle_path` of `turbo_model_load` | Required. |
 | `name` | The model name requests use; no header call. | The last component of `bundle`. |
-| `device` | the runtime device index for `turbo_context_create`, or `select` for the index `turbo_runtime_select` gives for the bundle's `TURBO_TASK_*` | Required. The header has no default device. For `TURBO_TASK_EMBED`, `turbo_runtime_select` never picks a CPU, so on a host with no other device `select` fails with `TURBO_E_DEVICE_NOT_FOUND` and the server exits; for `TURBO_TASK_RERANK` and `TURBO_TASK_EXTRACTIVE_QA`, `select` also considers the CPU; their cells tie as experimental, so it picks the first device in order that runs the task, a GPU when one is listed and the CPU otherwise. Reranking runs only on the CPU and CUDA, so `select` picks a CUDA device when there is one and the CPU otherwise. |
+| `device` | the runtime device index for `turbo_context_create`, or `select` for the index `turbo_runtime_select` gives for the bundle's `TURBO_TASK_*` | Required. The header has no default device. For every task, `turbo_runtime_select` never picks a CPU, so on a host with no other device that runs the bundle's task `select` fails with `TURBO_E_DEVICE_NOT_FOUND` and the server exits; name the CPU's index explicitly to run on it. |
 | `precision` | `turbo_session_desc.precision`: `PRECISION_MODEL`, `PRECISION_FASTEST` or `PRECISION_EXACT` | 0, `TURBO_PRECISION_MODEL`. |
 | `max_batch` | `turbo_session_desc.max_batch` | 0, the model's. |
 | `max_seq` | `turbo_session_desc.max_seq` | 0, the model's. |
@@ -306,6 +306,9 @@ counter above the largest `int64_t` is clamped to it.
 
 | `stage_count` | the same |
 | `truncated_rows` | `TASK_EMBED` text requests only: how many rows were cut at the session's token limit (`turbo_session_row_tokens`, issue #2511); absent for token requests, whose rows are the caller's own |
+| `query_tokens` | `TASK_RERANK` only: query tokens kept, counted without special tokens (`turbo_session_row_tokens`); sent only when every pair's query kept the same count and the same `query_tokens_seen`, so a request whose pairs carry different queries may leave it out |
+| `query_tokens_seen` | `TASK_RERANK` only: query tokens in the whole query, without special tokens; sent with `query_tokens` and only when known |
+| `truncated_query` | `TASK_RERANK` only: `bool_param`, true when any pair's query was cut at its token budget |
 | `stage.<stage>` | `stage[i]` for each i below `stage_count`, keyed by the task's stage constant without `TURBO_` (`stage.EMBED_STAGE_TOKENIZE`), valued by the `TURBO_STAGE_*` constant without `TURBO_` (`STAGE_HOST`) |
 
 ## Parameters

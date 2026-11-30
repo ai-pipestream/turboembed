@@ -111,18 +111,8 @@ fn malformed_unigram_lines_name_the_reason() {
 }
 
 #[test]
-fn counts_in_any_decimal_digits() {
-    for (count, value) in [
-        ("\u{665}", 5),
-        ("\u{FF15}", 5),
-        ("5\u{665}", 55),
-        ("\u{661}\u{662}\u{663}", 123),
-        ("\u{FF19}\u{FF12}\u{FF12}\u{FF13}", 9223),
-        ("\u{1D7CE}", 0),
-        ("0", 0),
-        ("007", 7),
-        ("\u{660}\u{665}", 5),
-    ] {
+fn counts_are_ascii_digits() {
+    for (count, value) in [("0", 0), ("5", 5), ("007", 7), ("9223", 9223), ("9223372036854775807", i64::MAX as u64)] {
         assert_eq!(unigrams(&format!("caf\u{E9}\t{count}\n")).unwrap(), pairs(&[("caf\u{E9}", value)]));
         assert_eq!(bigrams(&format!("\u{4E2D}\u{6587} caf\u{E9}\t{count}\n")).unwrap(), pairs(&[("中文 café", value)]));
     }
@@ -131,9 +121,18 @@ fn counts_in_any_decimal_digits() {
 #[test]
 fn counts_that_are_not_digits_are_refused() {
     for (count, reason) in [
+        // The digits of other scripts are not digits, with a sign or without.
+        ("\u{665}", MalformedReason::CountNotInteger),
+        ("\u{FF15}", MalformedReason::CountNotInteger),
+        ("5\u{665}", MalformedReason::CountNotInteger),
+        ("\u{661}\u{662}\u{663}", MalformedReason::CountNotInteger),
+        ("\u{1D7CE}", MalformedReason::CountNotInteger),
         ("+\u{FF15}", MalformedReason::CountNotInteger),
-        ("-\u{660}", MalformedReason::CountNegative),
-        ("-\u{665}", MalformedReason::CountNegative),
+        ("-\u{660}", MalformedReason::CountNotInteger),
+        ("-5\u{665}", MalformedReason::CountNotInteger),
+        ("-5", MalformedReason::CountNegative),
+        ("-99999999999999999999", MalformedReason::CountNegative),
+        ("9223372036854775808", MalformedReason::CountNotInteger),
         ("+5", MalformedReason::CountNotInteger),
         ("-", MalformedReason::CountNotInteger),
         ("\u{1F600}", MalformedReason::CountNotInteger),

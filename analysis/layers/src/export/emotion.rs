@@ -22,10 +22,7 @@ impl LayerCodec for EmotionLayer {
             w.u32(i as u32);
         }
         put_f64s(&mut w, &self.scores)?;
-        w.usize(self.evidence_label.len())?;
-        for l in &self.evidence_label {
-            w.u8(*l as u8);
-        }
+        put_variants(&mut w, &EmotionDimension::ALL, &self.evidence_label, "emotion label")?;
         w.usize(self.evidence_tokens.len())?;
         for t in &self.evidence_tokens {
             w.u32(t.start.get() as u32);
@@ -63,12 +60,7 @@ impl LayerCodec for EmotionLayer {
             });
         }
         let scores = get_f64s(&mut r)?;
-        let mut evidence_label = Vec::new();
-        for _ in 0..r.usize()? {
-            let l = EmotionDimension::from_index(r.u8()? as usize)
-                .ok_or_else(|| malformed("an emotion label outside the table"))?;
-            evidence_label.push(l);
-        }
+        let evidence_label = get_variants(&mut r, &EmotionDimension::ALL, "emotion label")?;
         let mut evidence_tokens = Vec::new();
         for _ in 0..r.usize()? {
             evidence_tokens.push(get_checked_range(&mut r, cx, &tokens_ref)?);

@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Run the actual supervisor for one registration; all external services and
+# waits are stubs. Check the sequence up to the next registration attempt.
+set -euo pipefail
+
+script="$(cd "$(dirname "$0")/.." && pwd)/.github/runner/supervise.sh"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/bin"
+export PATH="$work/bin:$PATH"
+export RUNNER_REPO=example/test
+
+cat > "$work/bin/gh" <<'FAKE'
+#!/usr/bin/env bash
+set -eu
+endpoint="repos/$RUNNER_REPO/actions/runners"
+case "$1 $2 $3 $4" in
+  "api -X POST $endpoint/generate-jitconfig")
+    echo post >> "$log"
+    if [[ -f "$state/name" ]]; then exit 1; fi
+    for arg in "$@"; do
+      if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
+    done
+    case "$scenario" in
+      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial)
+        echo 'null null'; exit 0
+        ;;
+      bad-reply-space) echo '4242'; exit 0 ;;
+      bad-reply-id) echo ' ZW5jb2RlZA=='; exit 0 ;;
+      bad-reply-jit) echo '4242 null'; exit 0 ;;
+      bad-reply-empty-jit) echo '4242 '; exit 0 ;;
+      bad-reply-whitespace) echo '4242   '; exit 0 ;;
+    esac
+    echo '4242 ZW5jb2RlZA=='
+    ;;
+  "api -X DELETE $endpoint/4242")
+    echo 'delete 4242' >> "$log"
+    if [[ $scenario == absent* || $scenario == persistent ]]; then exit 1; fi
+    if [[ $scenario == retry && ! -f "$state/recovered" ]]; then exit 1; fi
+    ;;
+  "api -X GET $endpoint")
+    [[ " $* " == *" -f $(cat "$state/name") "* && " $* " == *' --paginate --jq .runners[].id '* ]]
+    echo lookup >> "$log"
+    if [[ $scenario == absent || $scenario == bad-reply-no-runner ]]; then exit 0; fi
+    if [[ $scenario == absent-other-id ]]; then echo 14242; exit 0; fi
+    if [[ $scenario == bad-reply-multiple ]]; then echo 4242; echo 4243; exit 0; fi
+    if [[ $scenario == bad-reply-nonnumeric ]]; then echo null; exit 0; fi
+    if [[ $scenario == bad-reply-partial ]]; then echo 4242; exit 1; fi
+    if [[ $scenario == persistent || $scenario == bad-reply-unknown ]]; then exit 1; fi
+    case "$(grep -cx lookup "$log")" in
+      1) echo 4242 ;;          # DELETE failed and the runner still exists.
+      2) echo 14242; exit 1 ;;  # Failed lookup cannot confirm absence.
+      3) touch "$state/recovered"; echo 4242 ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  *) exit 9 ;;
+esac
+FAKE
+
+cat > "$work/bin/docker" <<'FAKE'
+#!/usr/bin/env bash
+set -eu
+case "$1" in
+  run)
+    if [[ " $* " == *" -i "* ]]; then
+      cat >/dev/null
+      echo wipe >> "$log"
+      exit 0
+    fi
+    [[ "$(cat)" == RUNNER_JITCONFIG=ZW5jb2RlZA== ]]
+    echo "run $status" >> "$log"
+    if [[ $scenario == *during-run ]]; then kill -TERM "$PPID"; fi
+    exit "$status"
+    ;;
+  ps)
+    [[ "$*" == 'ps -a --format {{.Names}}' ]]
+    echo inspect >> "$log"
+    case "$scenario" in
+      live-volume|conflict-running)
+        echo runner-1
+        ;;
+      disconnect*)
+        case "$(grep -cx inspect "$log")" in
+          1) exit 1 ;;            # Remote unreachable.
+          2) echo runner-1 ;;     # It started before the connection was lost.
+          3) echo runner-10 ;;    # Only a different container remains.
+          *) exit 1 ;;
+        esac
+        ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  rm)
+    if [[ $scenario == live-volume ]]; then
+      echo remove >> "$log"
+      exit 1
+    fi
+    if [[ " $* " == *' -f '* ]]; then echo forced-removal >> "$log"; fi
+    ;;
+  *) exit 9 ;;
+esac
+FAKE
+
+cat > "$work/bin/ssh" <<'FAKE'
+#!/usr/bin/env bash
+set -eu
+[[ "$1 $2 $3" == '-T example.invalid docker' ]]
+shift 3
+exec docker "$@"
+FAKE
+
+cat > "$work/bin/sleep" <<'FAKE'
+#!/usr/bin/env bash
+echo "sleep $1" >> "$log"
+# Failed second POST ends each case. Bound retries so a broken supervisor
+# reports its trace instead of hanging the test job.
+if [[ $scenario == bad-reply-loop && $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then exit 0; fi
+if [[ $1 == 30 || $(wc -l < "$log") -gt 32 ||
+      ($scenario == persistent && $(grep -cx 'sleep 60' "$log") == 3) ||
+      ($scenario == disconnect-stop && $1 == 60) ||
+      ($scenario == live-volume && $1 == 60) ||
+      ($scenario == conflict-running && $1 == 60) ||
+      (($scenario == bad-reply-unknown || $scenario == bad-reply-multiple ||
+        $scenario == bad-reply-nonnumeric || $scenario == bad-reply-partial ||
+        $scenario == wipe-fails) && $1 == 60) ]]; then
+  kill -TERM "$PPID"
+fi
+FAKE
+chmod +x "$work/bin/"*
+
+run_case() {
+  local scenario=$1 status=$2 expected=$3 ending=${4-"|post|sleep 30"}
+  local state="$work/$scenario" log="$work/$scenario/trace" docker=docker
+  mkdir "$state"
+  if [[ $scenario == disconnect* ]]; then docker='ssh -T example.invalid docker'; fi
+  export scenario status state log
+  DOCKER="$docker" "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
+  local trace
+  trace=$(paste -sd '|' "$log")
+  if [[ "$trace" != "post|run $status|$expected$ending" ]]; then
+    echo "FAIL $scenario: $trace" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+failures=0
+for status in 125 126 127; do
+  expected='delete 4242|sleep 60'
+  if [[ $status == 125 ]]; then expected='inspect|delete 4242|sleep 60'; fi
+  run_case "docker-$status" "$status" "$expected"
+done
+run_case runner-failed 1 'delete 4242|sleep 2'
+run_case completed 0 'delete 4242|sleep 2'
+run_case absent 0 'delete 4242|lookup|sleep 2'
+run_case absent-other-id 0 'delete 4242|lookup|sleep 2'
+run_case retry 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|sleep 60'
+run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|sleep 60'
+
+run_case persistent 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60' ''
+run_case disconnect-stop 255 'inspect|sleep 60' ''
+
+# A stop during the attached run itself: the local trap force-removes
+# the container, the ssh path must not (it may still be working).
+run_case stop-during-run 0 'forced-removal' ''
+
+run_trace_case() {
+  local scenario=$1 status=$2 docker=$3 want=$4 work_dir=${5-} work_image=${6-}
+  local state="$work/$scenario" log="$work/$scenario/trace"
+  mkdir "$state"
+  export scenario status state log
+  WORK_DIR="$work_dir" WORK_IMAGE="$work_image" DOCKER="$docker" \
+    "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
+  local trace
+  trace=$(paste -sd '|' "$log")
+  if [[ "$trace" != "$want" ]]; then
+    echo "FAIL $scenario: $trace" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+run_trace_case disconnect-during-run 255 'ssh -T example.invalid docker' 'post|run 255'
+
+# An unusable successful reply launches nothing. Reconcile the registration
+# before retrying; an inconclusive unknown-ID lookup parks without another POST.
+run_trace_case bad-reply 0 docker 'post|lookup|delete 4242|sleep 30'
+run_trace_case bad-reply-space 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-id 0 docker 'post|lookup|delete 4242|sleep 30'
+run_trace_case bad-reply-jit 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-empty-jit 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-whitespace 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-loop 0 docker 'post|lookup|delete 4242|sleep 30|post|sleep 30'
+run_trace_case bad-reply-no-runner 0 docker 'post|lookup|sleep 30'
+run_trace_case bad-reply-unknown 0 docker 'post|lookup|sleep 60'
+run_trace_case bad-reply-multiple 0 docker 'post|lookup|sleep 60'
+run_trace_case bad-reply-nonnumeric 0 docker 'post|lookup|sleep 60'
+run_trace_case bad-reply-partial 0 docker 'post|lookup|sleep 60'
+run_trace_case wipe-fails 0 docker 'sleep 60' /volumes/runner-1 /images/other.img
+
+# A live container's volume is never wiped, whether startup finds it or
+# the new run collides with its name. A disconnect wipes only after absence.
+run_trace_case live-volume 0 'ssh -T example.invalid docker' 'remove|inspect|sleep 60' \
+  /volumes/runner-1 /images/runner-1.img
+run_trace_case conflict-running 125 'ssh -T example.invalid docker' 'wipe|post|run 125|inspect|sleep 60' \
+  /volumes/runner-1 /images/runner-1.img
+run_trace_case disconnect-volume 255 'ssh -T example.invalid docker' \
+  'wipe|post|run 255|inspect|sleep 60|inspect|sleep 60|inspect|wipe|delete 4242|sleep 60|wipe|post|sleep 30' \
+  /volumes/runner-1 /images/runner-1.img
+
+if (( failures )); then exit 1; fi
+echo 'runner supervise: all cases pass'

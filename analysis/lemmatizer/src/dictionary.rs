@@ -7,7 +7,7 @@ use std::path::Path;
 use turbo_analysis::{Annotator, Error, Key, Locality, ModelRef, Refs, View};
 use turbo_analysis_layers::{Lemmas, PosTags, Sentences, Strs, Tokens};
 use turbo_maxent::sha256;
-use turbo_unicode::java::lowercase_cow;
+use turbo_unicode::java::{lines as java_lines, lowercase_cow};
 
 use crate::error::DictionaryError;
 use crate::maxent::words;
@@ -92,26 +92,6 @@ impl DictionaryLemmatizer {
     pub fn model_ref(&self) -> &ModelRef {
         &self.model_ref
     }
-}
-
-/// `BufferedReader.readLine`: lines ended by LF, CR or CR LF, the last
-/// one without an end if the text has one.
-fn java_lines(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        let line = &rest[..end];
-        rest = &rest[end..];
-        if rest.starts_with("\r\n") {
-            rest = &rest[2..];
-        } else if !rest.is_empty() {
-            rest = &rest[1..];
-        }
-        Some(line)
-    })
 }
 
 /// `StringUtil.split(input, separator)`: the fields around every

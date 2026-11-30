@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
-# Says which accelerator lint lanes a CI run needs, as lines for
-# $GITHUB_OUTPUT: `linux=true|false` (CUDA and Level Zero) and
-# `macos=true|false` (Metal). A lane is needed when the run is not for a
-# pull request or a merge group, or when the commits it tests change a
-# path the lane builds from. When the changed paths cannot be read, both
-# lanes are needed.
+# Says which accelerator lanes a CI run needs, as lines for
+# $GITHUB_OUTPUT: `linux=true|false` (CUDA and Level Zero),
+# `macos=true|false` (Metal) and `windows=true|false` (CUDA built with
+# MSVC). A lane is needed when the run is not for a pull request or a
+# merge group, or when the commits it tests change a path the lane builds
+# from. When the changed paths cannot be read, every lane is needed.
+#
+# The Windows lane is the slowest job of a run, so it is asked for by
+# fewer paths: what it adds to the others is the native side of the
+# backend and its link under MSVC. A change to the Rust sources under
+# analysis/ alone does not need it. That Rust is compiled for Windows by
+# windows-lint in every run, and with the cuda feature by the Linux lane.
+# A crate's manifest or build script under analysis/ does need it: a
+# manifest can turn on a feature of the core, which changes what the
+# native side compiles and links, with no change to the lock file.
 #
 #   scripts/backend-lanes.sh <event> [<base> <head>]
 #
@@ -13,11 +22,17 @@
 set -uo pipefail
 
 event="${1:?event name}"
-both='^(core/|analysis/|include/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$|scripts/backend-lanes\.sh$)'
+every='^(core/|include/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$|scripts/backend-lanes\.sh$)'
+# A manifest at any depth, and the build script beside a crate's manifest
+# (every crate is analysis/<name>/). A source file named build.rs deeper
+# in a crate is not one.
+analysis_build='^analysis/((.*/)?Cargo\.toml|[^/]+/build\.rs)$'
+linux_and_macos='^analysis/'
 linux_only='^\.github/actions/apt-install/'
 
 linux=true
 macos=true
+windows=true
 case "$event" in
   pull_request | merge_group)
     # Without rename detection: a file moved out of a watched directory
@@ -27,16 +42,22 @@ case "$event" in
     if paths="$(git diff --name-only --no-renames "$base...$head")"; then
       linux=false
       macos=false
-      if grep -qE "$both" <<<"$paths"; then
+      windows=false
+      if grep -qE "$every" <<<"$paths" || grep -qE "$analysis_build" <<<"$paths"; then
+        linux=true
+        macos=true
+        windows=true
+      elif grep -qE "$linux_and_macos" <<<"$paths"; then
         linux=true
         macos=true
       elif grep -qE "$linux_only" <<<"$paths"; then
         linux=true
       fi
     else
-      echo "cannot read the changed paths between $base and $head: both lanes run" >&2
+      echo "cannot read the changed paths between $base and $head: every lane runs" >&2
     fi
     ;;
 esac
 echo "linux=$linux"
 echo "macos=$macos"
+echo "windows=$windows"

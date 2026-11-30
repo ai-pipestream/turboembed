@@ -24,10 +24,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+
+#include "kernels.h"
 
 namespace {
 
@@ -218,6 +221,9 @@ int turbo_cuda_lstm_new(int ordinal, int input, int hidden, int dirs, const floa
                         const int *reverse, int f16, turbo_cuda_lstm **out, char *msg, size_t len) {
     Scope scope(ordinal);
     TRY(scope.status(), "cudaSetDevice");
+    /* The allocations, synchronous copies and device sync below are
+     * forbidden while another thread captures a graph. */
+    std::lock_guard<std::mutex> capture_guard(turbo_cuda::capture_lock());
     auto *l = new turbo_cuda_lstm{ordinal, input, hidden, dirs, f16 != 0, {}, {}, {}, {}, {}, {}};
     const size_t g = 4 * (size_t)hidden * dirs;
     const struct {
@@ -265,6 +271,7 @@ int turbo_cuda_lstm_new(int ordinal, int input, int hidden, int dirs, const floa
 void turbo_cuda_lstm_free(turbo_cuda_lstm *l) {
     if (!l) return;
     Scope scope(l->ordinal);
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     delete l;
 }
 
@@ -272,6 +279,7 @@ int turbo_cuda_lstm_table_new(const turbo_cuda_lstm *l, const float *values, siz
                               char *msg, size_t len) {
     Scope scope(l->ordinal);
     TRY(scope.status(), "cudaSetDevice");
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     auto *t = new turbo_cuda_lstm_table{l->ordinal, {}};
     cudaError_t e = t->values.fit(count ? count * sizeof(float) : 1);
     if (e == cudaSuccess && count) e = cudaMemcpy(t->values.p, values, count * sizeof(float), cudaMemcpyHostToDevice);
@@ -288,6 +296,7 @@ int turbo_cuda_lstm_table_new(const turbo_cuda_lstm *l, const float *values, siz
 void turbo_cuda_lstm_table_free(turbo_cuda_lstm_table *t) {
     if (!t) return;
     Scope scope(t->ordinal);
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     delete t;
 }
 

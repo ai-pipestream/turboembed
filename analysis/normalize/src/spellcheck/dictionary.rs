@@ -4,8 +4,9 @@
 //!
 //! Columns are separated by runs of TAB and space; any other whitespace
 //! (a no-break space, a vertical tab) is part of a column. The count is
-//! decimal digits of any script (`Character.digit`), with no sign, point
-//! or exponent, and at most `Long.MAX_VALUE`. Columns after the count are
+//! ASCII digits, with no sign, point or exponent, and at most
+//! `i64::MAX`; the digits of other scripts are not digits here, though
+//! OpenNLP reads them. Columns after the count are
 //! ignored. A U+FEFF at the start of a line is dropped; a line that is
 //! empty, blank (Java `String.isBlank`: `Character.isWhitespace` only) or
 //! starts with `#` is skipped but still counts for the line numbers.
@@ -13,7 +14,7 @@
 
 use std::fmt;
 
-use turbo_unicode::java;
+use turbo_unicode::java::{self, lines};
 
 use super::symspell::SymSpell;
 
@@ -110,25 +111,6 @@ impl FrequencyDictionary {
     }
 }
 
-/// The lines of `text` as `BufferedReader.readLine` returns them.
-fn lines(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        let end = rest.find(['\n', '\r']).unwrap_or(rest.len());
-        let line = &rest[..end];
-        let after = match &rest.as_bytes()[end..] {
-            [b'\r', b'\n', ..] => end + 2,
-            [] => end,
-            _ => end + 1,
-        };
-        rest = &rest[after..];
-        Some(line)
-    })
-}
-
 fn read(
     text: &str,
     columns_needed: usize,
@@ -155,21 +137,21 @@ fn read(
     Ok(entries)
 }
 
-/// A count column: decimal digits of any script. A leading minus sign is
-/// reported as negative only when the rest is digits, as OpenNLP checks it.
+/// A count column: ASCII digits. A leading minus sign is reported as
+/// negative only when the rest is digits, as OpenNLP checks it.
 fn parse_count(raw: &str) -> Result<u64, MalformedReason> {
     let digits = raw.strip_prefix('-');
     let negative = digits.is_some();
     let digits = digits.unwrap_or(raw);
-    if digits.is_empty() || digits.chars().any(|c| java::digit(c).is_none()) {
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return Err(MalformedReason::CountNotInteger);
     }
     if negative {
         return Err(MalformedReason::CountNegative);
     }
     let mut count: u64 = 0;
-    for c in digits.chars() {
-        let d = u64::from(java::digit(c).expect("checked above"));
+    for b in digits.bytes() {
+        let d = u64::from(b - b'0');
         count = count
             .checked_mul(10)
             .and_then(|v| v.checked_add(d))

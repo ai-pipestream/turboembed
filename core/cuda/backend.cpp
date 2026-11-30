@@ -494,10 +494,19 @@ constexpr uint32_t LOG_WARNING = 1;
 constexpr uint32_t LOG_INFO = 2;
 constexpr uint32_t LOG_DEBUG = 3;
 
+/* Held across each graph capture and each release of a cuBLAS handle
+ * (turbo_cuda::capture_lock(), below). cublasDestroy synchronizes the
+ * device, and a synchronization that lands inside another thread's
+ * capture invalidates that capture, even one on another context's
+ * stream in thread-local mode. */
+
 void release_context(Context *c) {
     DeviceScope scope(c->ordinal);
 #ifdef TURBO_CUDA_CUBLAS
-    if (c->blas) cublasDestroy(c->blas);
+    if (c->blas) {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+        cublasDestroy(c->blas);
+    }
 #endif
     if (c->stream) cudaStreamDestroy(c->stream);
     if (c->workspace) cudaFree(c->workspace);
@@ -2396,6 +2405,9 @@ int32_t encode_rotary(Session &s, int bin, bool taps, turbo_error *err) {
 int32_t capture(Session &s, int bin, bool taps, Graph *out, turbo_error *err) {
     cudaStream_t st = s.ctx->stream;
     out->bin = bin;
+    // No cuBLAS handle is released on another thread while the capture
+    // runs (capture_lock).
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     TRY_CUDA(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "capturing the run");
     const int32_t rc = encode(s, bin, taps, err);
     cudaGraph_t graph = nullptr;
@@ -3802,6 +3814,15 @@ int32_t gemm_check(uint32_t ordinal, int32_t m, int32_t n, int32_t k, int32_t ep
 }
 
 } // namespace
+
+namespace turbo_cuda {
+
+std::mutex &capture_lock() {
+    static std::mutex lock;
+    return lock;
+}
+
+} // namespace turbo_cuda
 
 extern "C" {
 

@@ -3,8 +3,9 @@
 //! parity with the single-document call in both ordering modes,
 //! micro-batching that leaves every result unchanged, backpressure that
 //! holds a non-reading client to the advertised caps, cancellation that
-//! drops queued work counted in model executions, and per-document
-//! failures the stream continues past. Nothing is mocked.
+//! drops queued work counted in dispatched batches and model executions,
+//! and per-document failures the stream continues past. Nothing is
+//! mocked.
 
 mod common;
 
@@ -81,6 +82,7 @@ async fn documents_waiting_on_one_model_run_as_one_batch_with_the_same_results()
     let texts: Vec<String> = harness_texts().iter().take(8).cloned().collect();
     let want = unary_each(&mut k, &texts).await;
     let before = s.stream_stats().runs;
+    let dispatched = s.stream_stats().dispatched;
 
     let mut stream = open_stream(&mut c, 1, 0, 1000).await;
     for (i, text) in texts.iter().enumerate() {
@@ -97,6 +99,10 @@ async fn documents_waiting_on_one_model_run_as_one_batch_with_the_same_results()
     // Eight documents of one model and one options ran as one model
     // execution, not eight: the batch gathered them.
     assert_eq!(s.stream_stats().runs - before, 1, "8 same-key documents, 1 model execution");
+    assert_eq!(s.stream_stats().dispatched - dispatched, 1, "8 same-key documents, 1 batch dispatched");
+    // The end of this input was the client's half-close, and was read
+    // as one: every document answered, and no cancel is counted.
+    assert_eq!(s.stream_stats().cancelled, 0, "a half-close read as a cancel");
 }
 
 #[tokio::test]
@@ -149,6 +155,14 @@ async fn a_client_that_sends_without_reading_is_held_to_the_advertised_caps() {
     assert_eq!(s.stream_stats().queued_items, 0);
 }
 
+/// The linger of the cancellation streams, and a stall longer than it.
+const CANCEL_LINGER: Duration = Duration::from_millis(200);
+const CANCEL_STALL: Duration = Duration::from_millis(300);
+
+/// The first document waits out its linger on the running clock, the
+/// timer the server really keeps. From its answer on the clock stands
+/// still, so the linger of the seven queued behind it never runs out
+/// before the cancel, however slow the machine (#2693).
 #[tokio::test]
 async fn cancelling_a_stream_drops_the_work_queued_for_it() {
     cancel_with_work_queued(None).await;
@@ -163,15 +177,23 @@ async fn cancelling_a_stream_drops_its_queued_work_across_clock_jumps() {
     cancel_with_work_queued(Some(Duration::from_secs(11))).await;
 }
 
-/// One document runs alone (window 1, a 1 s linger), seven more are
-/// admitted behind it, and the client cancels. Every step waits on what
-/// the server reports, never on elapsed time. `jump` advances the paused
-/// clock while the first document lingers and once the stream is torn
-/// down.
+/// One document runs alone (window 1, a linger of [`CANCEL_LINGER`]),
+/// seven more are admitted behind it, and the client cancels. Every step
+/// waits on what the server reports, never on elapsed time, and the
+/// clock is stopped while the seven wait: only the cancel can end their
+/// linger. The thread then stalls for longer than the linger before it
+/// cancels, as a loaded machine stalls it. The server must read the
+/// reset as a cancel, never as the end of the input, which would
+/// dispatch the seven past their linger (#2711): the count of cancelled
+/// streams says how it was read, and the count of dispatched batches,
+/// which includes a batch stopped before its session ran, says nothing
+/// was dispatched after it. `jump` advances the paused clock while the
+/// first document lingers and once the stream is torn down.
 async fn cancel_with_work_queued(jump: Option<Duration>) {
     let (s, mut c) = serve().await;
     let before = s.stream_stats().runs;
-    let common::Stream { tx, mut responses, .. } = open_stream(&mut c, 1, 1, 1000).await;
+    assert_eq!(s.stream_stats().dispatched, 0);
+    let common::Stream { tx, mut responses, .. } = open_stream(&mut c, 1, 1, CANCEL_LINGER.as_millis() as u32).await;
     tx.send(stream_doc("a", NAME, "first", None)).await.unwrap();
     if let Some(d) = jump {
         tokio::time::advance(d).await;
@@ -185,17 +207,29 @@ async fn cancel_with_work_queued(jump: Option<Duration>) {
     assert_eq!(first.id, "a");
     assert!(matches!(first.outcome, Some(Outcome::Vectors(_))), "{:?}", first.outcome);
     assert_eq!(s.stream_stats().runs, before + 1, "the first document ran once");
+    // Nothing is queued, so no linger is running: the clock stops here
+    // and the seven wait on a timer that cannot fire behind the test.
+    if jump.is_none() {
+        tokio::time::pause();
+    }
     for i in 0..7 {
         tx.send(stream_doc(&format!("q-{i}"), NAME, "queued then dropped", None)).await.unwrap();
     }
     // All seven are admitted and waiting on the linger.
     wait_for("seven documents queued", Duration::from_secs(5), || s.stream_stats().queued_items == 7).await;
+    // The whole thread stands still past the linger: on a running clock
+    // the queue would dispatch before the cancel below is read.
+    std::thread::sleep(CANCEL_STALL);
+    let queued = s.stream_stats();
+    assert_eq!((queued.dispatched, queued.cancelled), (1, 0), "{queued:?}");
     // Cancel: both halves go. Dropping the response half alone is no
     // cancellation on the wire: the call stays open, and the server runs
     // and answers every queued document. The response half goes first so
     // the call is already abandoned when the sender's end arrives.
     drop(responses);
     drop(tx);
+    // The reset is read as the client's cancel.
+    wait_for("the cancel counted", Duration::from_secs(5), || s.stream_stats().cancelled == 1).await;
     // The server drops the stream's work: every room it held is released.
     wait_for("the stream's queue dropped", Duration::from_secs(5), || s.stream_stats().queued_items == 0).await;
     if let Some(d) = jump {
@@ -203,6 +237,7 @@ async fn cancel_with_work_queued(jump: Option<Duration>) {
         tokio::task::yield_now().await;
     }
     let stats = s.stream_stats();
+    assert_eq!(stats.dispatched, queued.dispatched, "queued work was dispatched after the cancellation");
     assert_eq!(stats.runs, before + 1, "queued work ran after the cancellation");
     assert_eq!((stats.queued_items, stats.queued_bytes), (0, 0), "{stats:?}");
 }
@@ -255,6 +290,35 @@ async fn a_failed_document_returns_its_error_with_its_id_and_the_stream_continue
         }
         o => panic!("over-limit: {o:?}"),
     }
+}
+
+/// A batch that fails whole is retried one document at a time, and
+/// every hand-over to a session is counted as dispatched: the batch,
+/// and each of the two retries. The model ran once, for the sound
+/// document's retry.
+#[tokio::test]
+async fn each_retry_of_a_batch_that_failed_whole_is_counted_as_dispatched() {
+    let (s, mut c) = serve().await;
+    let mut k = kserve(&s).await;
+    let good = "a perfectly ordinary document";
+    let want_good = unary(&mut k, good).await;
+    let before = s.stream_stats();
+
+    // The linger is long, so the half-close gathers the two documents
+    // of one options into one batch.
+    let mut stream = open_stream(&mut c, 0, 0, 1000).await;
+    let options = Some(AnalyzeOptions { truncate: 1, ..Default::default() });
+    stream.send("sound", NAME, good, options.clone()).await;
+    stream.send("over-limit", NAME, &"x ".repeat(200), options).await;
+    let got = by_id(stream.half_close()).await;
+    match got.get("sound").unwrap() {
+        Outcome::Vectors(v) => assert_eq!(v.data, want_good),
+        o => panic!("sound: {o:?}"),
+    }
+    assert!(matches!(got.get("over-limit").unwrap(), Outcome::Failure(_)));
+    let after = s.stream_stats();
+    assert_eq!(after.dispatched - before.dispatched, 3, "one batch and its two retries");
+    assert_eq!(after.runs - before.runs, 1, "the model ran for the sound document alone");
 }
 
 /// The single-document call's refusal for the over-limit document, the

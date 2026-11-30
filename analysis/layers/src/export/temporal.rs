@@ -7,10 +7,7 @@ impl LayerCodec for Temporals {
     fn export(&self, cx: &ExportCx) -> Result<Vec<u8>, ExportError> {
         let mut w = Writer::new();
         put_spans(&mut w, &self.spans, cx)?;
-        w.usize(self.granularity.len())?;
-        for g in &self.granularity {
-            w.u8(GRANULARITIES.iter().position(|x| x == g).expect("a granularity in the table") as u8);
-        }
+        put_variants(&mut w, &GRANULARITIES, &self.granularity, "granularity")?;
         w.usize(self.origin.len())?;
         for o in &self.origin {
             w.u8(match o {
@@ -36,12 +33,7 @@ impl LayerCodec for Temporals {
         let mut r = Reader::new(data);
         let spans = get_spans(&mut r, cx)?;
         let n = spans.len();
-        let mut granularity = Vec::new();
-        for _ in 0..r.usize()? {
-            granularity.push(
-                *GRANULARITIES.get(r.u8()? as usize).ok_or_else(|| malformed("a granularity outside the table"))?,
-            );
-        }
+        let granularity = get_variants(&mut r, &GRANULARITIES, "granularity")?;
         let mut origin = Vec::new();
         for _ in 0..r.usize()? {
             origin.push(match r.u8()? {

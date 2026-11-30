@@ -3,7 +3,7 @@ generator	turbo-goldens-java	1
 opennlp	cdf33c653d5d61d5af7d37ffee189a83bd8392ea	3.0.0-SNAPSHOT
 jdk	21.0.12.1	21.0.12.1+1-LTS	Eclipse Adoptium
 unicode	15.0
-input	formats/masc-xml	3931	3926	0126a55d57735a1cc952d021a003152e8dcbde3340e903f18668f542b5d34d64
+input	formats/masc-xml	3902	3901	75eff73da6f8b70310e9d9a692ae4b6a97f5268c980c177a7e61821b08bbd897
 annotator	opennlp.tools.formats.masc.MascSentenceSampleStream	read
 config	sentencesPerSample	2
 layer	turbo:samples	document	2	pass:u32	written:str

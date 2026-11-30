@@ -10,19 +10,20 @@ cd "$repo"
 git init -q -b main .
 git config user.name test
 git config user.email test@example.invalid
-mkdir -p core/metal docs .github/actions/apt-install
+mkdir -p core/metal analysis/unicode/src docs .github/actions/apt-install
 echo kernel > core/metal/backend.mm
 echo text > docs/page.md
+echo parser > analysis/unicode/src/lib.rs
 echo action > .github/actions/apt-install/action.yml
 git add -A
 git commit -q -m base
 base="$(git rev-parse HEAD)"
 
 failed=0
-# expect <name> <event> <linux> <macos>: compares the script's answer for
-# base...HEAD, then goes back to the base.
+# expect <name> <event> <linux> <macos> <windows>: compares the script's
+# answer for base...HEAD, then goes back to the base.
 expect() {
-  local got want="linux=$3 macos=$4"
+  local got want="linux=$3 macos=$4 windows=$5"
   got="$("$lanes" "$2" "$base" HEAD 2>/dev/null | tr '\n' ' ')"
   if [ "$got" != "$want " ]; then
     echo "FAIL $1: got '$got', want '$want'" >&2
@@ -38,32 +39,68 @@ change() {
 }
 
 echo more >> docs/page.md; change
-expect "a docs change needs neither lane" merge_group false false
+expect "a docs change needs no lane" merge_group false false false
 
 echo more >> core/metal/backend.mm; change
-expect "a core change needs both lanes" merge_group true true
+expect "a core change needs every lane" merge_group true true true
+
+echo more >> analysis/unicode/src/lib.rs; change
+expect "an analysis change needs the Linux and macOS lanes" merge_group true true false
+
+echo more >> analysis/unicode/src/lib.rs; echo more >> docs/page.md; change
+expect "an analysis and docs change in a pull request needs the same two" pull_request true true false
+
+echo more >> analysis/unicode/src/lib.rs; echo more >> core/metal/backend.mm; change
+expect "an analysis and core change needs every lane" merge_group true true true
+
+echo lock > Cargo.lock; change
+expect "a lock file change needs every lane" pull_request true true true
+
+mkdir -p analysis/unicode; echo lock > analysis/unicode/Cargo.lock; change
+expect "a file named as the lock file under analysis needs two" merge_group true true false
+
+echo manifest > analysis/unicode/Cargo.toml; change
+expect "a crate manifest under analysis needs every lane" pull_request true true true
+
+echo manifest > analysis/unicode/Cargo.toml; change
+expect "a crate manifest under analysis in a merge group needs every lane" merge_group true true true
+
+mkdir -p analysis/unicode/gen; echo manifest > analysis/unicode/gen/Cargo.toml; change
+expect "a manifest deeper under analysis needs every lane" merge_group true true true
+
+echo script > analysis/unicode/build.rs; change
+expect "a build script under analysis needs every lane" pull_request true true true
+
+echo source > analysis/unicode/src/build.rs; change
+expect "a source file named as a build script needs two" merge_group true true false
+
+echo other > analysis/unicode/Cargo.toml.orig; echo other > analysis/unicode/xbuild.rs; change
+expect "files named nearly as a manifest or a build script need two" pull_request true true false
 
 echo more >> .github/actions/apt-install/action.yml; change
-expect "an apt-install change needs the Linux lane" pull_request true false
+expect "an apt-install change needs the Linux lane" pull_request true false false
 
 mkdir -p docs/archive; git mv core/metal/backend.mm docs/archive/backend.mm; change
-expect "a file moved out of core needs both lanes" merge_group true true
+expect "a file moved out of core needs every lane" merge_group true true true
 
 git mv docs/page.md core/page.md; change
-expect "a file moved into core needs both lanes" pull_request true true
+expect "a file moved into core needs every lane" pull_request true true true
+
+git mv core/metal/backend.mm analysis/unicode/backend.mm; change
+expect "a file moved from core to analysis needs every lane" merge_group true true true
 
 git rm -q core/metal/backend.mm; change
-expect "a file deleted from core needs both lanes" merge_group true true
+expect "a file deleted from core needs every lane" merge_group true true true
 
 echo more >> docs/page.md; change
-expect "the daily run needs both lanes" schedule true true
+expect "the daily run needs every lane" schedule true true true
 
 got="$("$lanes" merge_group no-such-commit HEAD 2>/dev/null | tr '\n' ' ')"
-if [ "$got" != "linux=true macos=true " ]; then
+if [ "$got" != "linux=true macos=true windows=true " ]; then
   echo "FAIL unreadable paths: got '$got'" >&2
   failed=1
 else
-  echo "ok   unreadable paths need both lanes"
+  echo "ok   unreadable paths need every lane"
 fi
 
 # A pull request or merge group without both ends is a usage error that

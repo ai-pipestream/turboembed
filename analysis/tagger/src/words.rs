@@ -30,12 +30,15 @@ use std::path::Path;
 
 use turbo::bundle::Bundle;
 use turbo::manifest::{PromptRole, Truncation, WordPooling};
-use turbo::status::{Error, INVALID_ARGUMENT, Result, UNSUPPORTED_OPTION};
+use turbo::status::{Error, INVALID_ARGUMENT, Result};
 use turbo::tokenizer::{Encode, Tokenizer};
 use turbo::turbo_token_range;
 use turbo_analysis::{Execution, Ix, Layer as _, View};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows};
 use turbo_analysis_layers::{Subwords, Tokens};
+
+pub use crate::words_taps::TapLimits;
+use crate::words_taps::validate_taps;
 
 /// The encoder, its tokenizer, and how rows are laid out.
 pub struct WordEncoder {
@@ -47,6 +50,7 @@ pub struct WordEncoder {
     width: usize,
     max_batch: usize,
     max_ranges: usize,
+    max_layers: u32,
     hidden: usize,
     /// The bundle's manifest digest, which names the model of its subwords.
     manifest: String,
@@ -89,22 +93,24 @@ impl WordEncoder {
     /// rows can be read one word a token.
     pub fn open(dir: &Path, o: &EncoderOptions) -> Result<WordEncoder> {
         let bundle = Bundle::open(dir)?;
+        Self::open_with(&bundle, o, |eo| Encoder::open(dir, eo))
+    }
+
+    /// Builds a [`WordEncoder`] from an already-opened [`Bundle`] and a
+    /// caller-supplied [`Encoder`] factory.
+    pub fn open_with(
+        bundle: &Bundle,
+        o: &EncoderOptions,
+        make_encoder: impl FnOnce(&EncoderOptions) -> Result<Encoder>,
+    ) -> Result<WordEncoder> {
         let max_layers = bundle.manifest.architecture.as_ref().map_or(0, |a| a.layers);
         let embed = bundle.manifest.embed();
         let max_batch = if o.max_batch == 0 { embed.max_batch } else { o.max_batch };
         let max_seq = if o.max_seq == 0 { embed.max_seq } else { o.max_seq };
-        if o.layers > 1 && max_layers == 0 {
-            return Err(Error::new(UNSUPPORTED_OPTION, "static_embedding has no encoder layers"));
-        }
-        if o.layers > 1 && (o.layers > max_layers || o.layers > max_batch) {
-            return Err(Error::new(
-                INVALID_ARGUMENT,
-                format!("{} layers: 1 to {}", o.layers, max_layers.min(max_batch)),
-            ));
-        }
+        validate_taps(o.layers, max_layers, max_batch)?;
         let (taps, tokenizer, max_ranges) =
-            (o.layers.max(1) as usize, Tokenizer::load(&bundle)?, max_batch.saturating_mul(max_seq));
-        let encoder = Encoder::open(dir, &EncoderOptions { max_batch, max_seq, max_ranges, layers: 0, ..o.clone() })?;
+            (o.layers.max(1) as usize, Tokenizer::load(bundle)?, max_batch.saturating_mul(max_seq));
+        let encoder = make_encoder(&EncoderOptions { max_batch, max_seq, max_ranges, layers: 0, ..o.clone() })?;
         let (cls, sep) = tokenizer.template_ends();
         let (overhead, info) = (cls.len() + sep.len(), encoder.info().clone());
         if info.max_seq as usize <= overhead {
@@ -114,6 +120,7 @@ impl WordEncoder {
             width: info.max_seq as usize - overhead,
             max_batch: info.max_batch as usize,
             max_ranges: info.max_ranges as usize,
+            max_layers,
             hidden: info.dim as usize,
             encoder,
             tokenizer,
@@ -125,6 +132,12 @@ impl WordEncoder {
             taps,
             alone: false,
         })
+    }
+
+    /// The model's layers and the session's rows, which bound the taps
+    /// one pass reads ([`TapLimits::check`]).
+    pub fn tap_limits(&self) -> TapLimits {
+        TapLimits::new(self.max_layers, self.max_batch as u32)
     }
 
     /// Words tokenized by this encoder so far, not read from subwords.
@@ -222,6 +235,12 @@ impl WordEncoder {
         self.features_of(&pieces, poolings).map(|raw| self.pack(raw, poolings.len())).map_err(|e| e.to_string())
     }
 
+    /// Configures `(taps, alone)` for the next feature extraction call.
+    pub fn set_taps(&mut self, taps: usize, alone: bool) {
+        self.taps = taps.max(1);
+        self.alone = alone;
+    }
+
     /// A word's pieces as a row holds them: the unknown piece for none,
     /// the first row's worth of many.
     fn bounded(&self, mut ids: Vec<i32>) -> Vec<i32> {
@@ -253,6 +272,11 @@ impl WordEncoder {
     }
     pub fn execution(&self) -> &Execution {
         &self.encoder.info().execution
+    }
+
+    /// The [`turbo::device`] placement and precision matching this encoder session.
+    pub fn lstm_target(&self) -> (turbo::device::Device, turbo::device::Precision) {
+        self.encoder.device_lstm_target()
     }
 
     /// Each word's pieces, read as the module comment says.

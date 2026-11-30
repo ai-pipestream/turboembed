@@ -10,8 +10,11 @@
 mod engine;
 pub(crate) mod guard;
 pub(crate) mod handler;
+pub(crate) mod input;
 mod reader;
 pub(crate) mod run;
+#[cfg(test)]
+mod testing;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -90,6 +93,10 @@ pub(crate) enum Envelope {
     End,
 }
 
+/// The path of the stream call, the one call whose request carries the
+/// mark of a body that ended in an error ([`input::mark`]).
+pub(crate) const METHOD_PATH: &str = "/turbo.result.v1.AnalysisService/AnalyzeStream";
+
 /// Documents one stream may have queued, not yet executing; the
 /// capability listing shows it. A send past it waits for the queue to
 /// drain, never a mid-stream error.
@@ -156,6 +163,16 @@ pub(crate) struct Shared {
     /// cancellation and batching proofs read.
     pub(crate) runs: AtomicU64,
 
+    /// Batches handed to a session since the server started, each
+    /// counted as it is handed over. `runs` counts the model executions
+    /// alone, so this is the count that shows a batch whose session
+    /// never ran it.
+    pub(crate) dispatched: AtomicU64,
+
+    /// Streams whose input the client cancelled, since the server
+    /// started.
+    pub(crate) cancelled: AtomicU64,
+
     /// Documents admitted and not yet answered across every stream,
     /// right now: queued, executing and buffered for ordering.
     pub(crate) queued_item_count: AtomicUsize,
@@ -173,6 +190,8 @@ impl Shared {
             queued_items: Arc::new(Semaphore::new(MAX_QUEUED_ITEMS_SERVER)),
             queued_bytes: Arc::new(Semaphore::new(MAX_QUEUED_BYTES_SERVER)),
             runs: AtomicU64::new(0),
+            dispatched: AtomicU64::new(0),
+            cancelled: AtomicU64::new(0),
             queued_item_count: AtomicUsize::new(0),
             queued_byte_count: AtomicUsize::new(0),
             metrics,
@@ -181,12 +200,24 @@ impl Shared {
 }
 
 /// The gauges `Server::stream_stats` answers: what is admitted and not
-/// yet answered, and how many model executions have run, at the moment
-/// of the read.
+/// yet answered, and how many batches were dispatched, how many model
+/// executions have run and how many streams were cancelled, at the
+/// moment of the read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stats {
     /// Model executions since the server started.
     pub runs: u64,
+
+    /// Batches handed to a session since the server started, each
+    /// counted as it is handed over, whether or not the session then
+    /// runs it. Beside every batch `runs` counts, that is a batch whose
+    /// stream died first, a batch that failed before its execution,
+    /// and each retry of one document of a batch that failed whole.
+    pub dispatched: u64,
+
+    /// Streams whose input the client cancelled, since the server
+    /// started.
+    pub cancelled: u64,
 
     /// Documents admitted and not yet answered across every stream:
     /// queued, executing, and buffered for ordering.
@@ -200,6 +231,8 @@ impl Shared {
     pub(crate) fn stats(&self) -> Stats {
         Stats {
             runs: self.runs.load(Ordering::Relaxed),
+            dispatched: self.dispatched.load(Ordering::Relaxed),
+            cancelled: self.cancelled.load(Ordering::Relaxed),
             queued_items: self.queued_item_count.load(Ordering::Relaxed),
             queued_bytes: self.queued_byte_count.load(Ordering::Relaxed),
         }

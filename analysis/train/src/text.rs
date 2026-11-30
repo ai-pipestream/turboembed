@@ -54,6 +54,16 @@ pub fn float_to_string(x: f32) -> String {
     layout(x.is_sign_negative(), &digits, exponent, (1e-3..1e7).contains(&x.abs()))
 }
 
+/// The digits and the decimal exponent `Double.toString` and `Float.toString`
+/// print for a value: of the decimals with the fewest digits that round back
+/// to it, at least two digits, the one nearest it, the one with an even last
+/// digit when two are as near.
+///
+/// `short` is the value in `{:e}` form, which has that fewest number of
+/// digits, `exact` gives its whole decimal expansion in the same form, and
+/// `rounds_back` says whether a decimal in that form parses to the value.
+/// The expansion is rounded to the length of `short`, half to even, which
+/// gives the nearest decimal of that length.
 fn shortest(short: String, rounds_back: impl Fn(&str) -> bool, exact: impl Fn() -> String) -> (Vec<u8>, i32) {
     let (digits, exponent) = split_e(&short);
     let n = digits.len().max(2);
@@ -101,7 +111,13 @@ fn shortest(short: String, rounds_back: impl Fn(&str) -> bool, exact: impl Fn() 
     }
     text.push_str(&format!("e{e}"));
     if !rounds_back(&text) {
-        debug_assert!(false, "{text} does not round back; the shortest form was {short}");
+        // Only an exact power of two gets here. The values below one are
+        // twice as close together as the values above it, so the decimals
+        // that round back to it reach half as far down as up, and the
+        // nearest one of this length can lie just below them while the next
+        // one up is among them. That next one is `short`: it rounds back,
+        // it has this length, and no other decimal of this length is as
+        // near on that side.
         return (digits, exponent);
     }
     (kept, e)
@@ -243,28 +259,26 @@ fn body(s: &str) -> Result<(bool, Number<'_>), ParseError> {
 
 /// Parses an `i32` from an optional sign and ASCII decimal digits.
 pub fn parse_int(s: &str) -> Result<i32, ParseError> {
-    let error = || ParseError::NotANumber(s.into());
-    let (negative, digits) = match s.as_bytes().first() {
-        Some(b'-') => (true, &s[1..]),
-        Some(b'+') => (false, &s[1..]),
-        Some(_) => (false, s),
-        None => return Err(error()),
-    };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(error());
-    }
-    let mut value: i64 = 0;
-    for b in digits.bytes() {
-        value = value * 10 + i64::from(b - b'0');
-        if value > i64::from(i32::MAX) + 1 {
-            return Err(error());
-        }
-    }
-    i32::try_from(if negative { -value } else { value }).map_err(|_| error())
+    turbo_unicode::integer::parse_i32_ascii(s.as_bytes()).ok_or_else(|| ParseError::NotANumber(s.into()))
 }
 
 /// Returns `true` when `s` is `"true"` ignoring ASCII case, and `false`
 /// otherwise.
 pub fn parse_boolean(s: &str) -> bool {
     s.eq_ignore_ascii_case("true")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_integer_is_a_sign_and_ascii_digits() {
+        assert_eq!(parse_int("12"), Ok(12));
+        assert_eq!(parse_int("-2147483648"), Ok(i32::MIN));
+        assert_eq!(parse_int("+7"), Ok(7));
+        for text in ["", "-", "1a", "2147483648", "\u{661}\u{662}", "1\u{662}", "\u{ff13}"] {
+            assert_eq!(parse_int(text), Err(ParseError::NotANumber(text.into())), "{text:?}");
+        }
+    }
 }

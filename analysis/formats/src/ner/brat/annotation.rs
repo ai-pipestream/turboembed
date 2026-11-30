@@ -80,7 +80,7 @@ pub(crate) enum Parsed {
 pub enum BratCause {
     /// A text-bound annotation line of fewer than five fields.
     SpanFields,
-    /// An offset `Integer.parseInt` refuses.
+    /// An offset that is no `i32` in ASCII digits.
     NotANumber(String),
     /// A relation argument of fewer than five UTF-16 code units.
     Argument(String),

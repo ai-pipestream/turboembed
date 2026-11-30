@@ -10,6 +10,7 @@
 pub mod code_point;
 mod codepoint_strings;
 mod ignore_case;
+mod lines;
 pub mod locale;
 mod sigma;
 mod strings;
@@ -23,6 +24,7 @@ pub use codepoint_strings::{
     eq_lowercase_code_points, lowercase_code_points, lowercase_code_points_changes, to_lowercase_code_points,
 };
 pub use ignore_case::equals_ignore_case;
+pub use lines::{Lines, lines};
 pub use sigma::{SigmaCursor, WordClass, word_class};
 pub use strings::is_blank;
 

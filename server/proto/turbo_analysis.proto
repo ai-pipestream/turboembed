@@ -352,7 +352,9 @@ message LoadBundleRequest
   // The bundle directory (docs/bundle.md).
   string bundle = 2;
 
-  // A runtime device index (docs/grpc.md, Device indices).
+  // A runtime device index (docs/grpc.md, Device names and indices). Refused with
+  // DEVICE_NOT_FOUND when a backend linked ahead of its device lists
+  // none, as its number has moved; `device_name` names one device instead.
   uint32 device = 3;
 
   // Sessions the model pools; at least 1.
@@ -369,6 +371,11 @@ message LoadBundleRequest
   // instead of indexing `device` (must leave `device` at 0).
   bool select_device = 11;
 
+  // The device by its backend and its ordinal there, instead of `device`
+  // (which must be left at 0) or `select_device`. DEVICE_NOT_FOUND when
+  // the runtime lists no such device; the model never loads elsewhere.
+  optional DeviceName device_name = 14;
+
   // Who loads the bundle. On a server with a model catalog
   // (--catalog-dir), a bundle whose manifest names a licence that needs
   // acceptance (docs/zoo.md) loads only for a user who accepted it in the
@@ -381,6 +388,26 @@ message LoadBundleRequest
   // vocabulary store (--vocabulary-dir) before the bundle is registered
   // and bound as defaults for requests against it (#2013).
   optional VocabularyBinding vocabulary = 13;
+}
+
+// A device's backend, as turbo_device_info.backend names it.
+enum DeviceBackend
+{
+  DEVICE_BACKEND_UNSPECIFIED = 0;
+  DEVICE_BACKEND_CPU = 1;
+  DEVICE_BACKEND_CUDA = 2;
+  DEVICE_BACKEND_LEVELZERO = 3;
+  DEVICE_BACKEND_METAL = 4;
+  DEVICE_BACKEND_HAILO = 5;
+  DEVICE_BACKEND_NPU = 6;
+}
+
+// One device: its backend and its ordinal within that backend (the CPU
+// is ordinal 0).
+message DeviceName
+{
+  DeviceBackend backend = 1;
+  uint32 ordinal = 2;
 }
 
 message LoadBundleResponse
@@ -526,6 +553,11 @@ message RerankScoresResult
 
   // The relevance score per item: finite, descending.
   repeated float score = 4;
+
+  // The shared query's content tokens, counted before the pair template adds
+  // its special tokens. A scored empty query has kept = seen = 0. This field is
+  // absent when no pair was scored or the result predates query counts.
+  InputTokens query = 6;
 }
 
 // The ranked answers of an extraction or question-answering run: the
@@ -881,19 +913,21 @@ message AnalyzeVectors
   InputTokens tokens = 6;
 }
 
-// What the bundle's tokenizer made of one text against the token limit
-// of the request: `max_tokens`, or the bundle's max_seq. Under
+// What the bundle's tokenizer made of an embedding input or a rerank query
+// against its token budget. For embeddings the limit is the request's
+// `max_tokens` or the bundle's max_seq. Under
 // TURBO_TRUNCATE_MODEL, RIGHT or LEFT a longer text is embedded from
 // the tokens kept alone; this says so, where the vector by itself does
 // not (issue #2511). TURBO_TRUNCATE_NONE refuses such a text instead.
 message InputTokens
 {
-  // Tokens the model read, special tokens included. 0 is a text that
-  // gave no tokens: a static model answers it with the zero vector,
-  // which this marks (issue #2517); an encoder refuses it.
+  // Tokens kept. Embedding rows include their special tokens. For an
+  // embedding row with zero tokens, a static model returns the zero vector
+  // (issue #2517) and an encoder refuses the row. A rerank query counts
+  // only its content tokens and may have zero.
   uint32 kept = 1;
 
-  // Tokens the whole text gives, special tokens included. Absent when
+  // Tokens in the whole input, counted on the same basis as kept. Absent when
   // the text was cut by characters before it was tokenized, as a static
   // model does under TURBO_TRUNCATE_RIGHT: the count was never made.
   // A static model leaves unknown tokens out of its row and out of this

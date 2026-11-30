@@ -15,7 +15,8 @@ pub(super) fn done(r: &Reader<'_>, what: &str) -> Result<(), ExportError> {
     if r.is_done() { Ok(()) } else { Err(malformed(format!("trailing bytes in a {what} payload"))) }
 }
 
-pub(super) fn put_strs(w: &mut Writer, strs: &Strs) -> Result<(), ExportError> {
+/// A column of strings: its length, then each string.
+pub fn put_strs(w: &mut Writer, strs: &Strs) -> Result<(), ExportError> {
     w.usize(strs.len())?;
     for s in strs.iter() {
         w.str(s)?;
@@ -23,7 +24,8 @@ pub(super) fn put_strs(w: &mut Writer, strs: &Strs) -> Result<(), ExportError> {
     Ok(())
 }
 
-pub(super) fn get_strs(r: &mut Reader<'_>) -> Result<Strs, ExportError> {
+/// The column [`put_strs`] wrote.
+pub fn get_strs(r: &mut Reader<'_>) -> Result<Strs, ExportError> {
     let mut strs = Strs::default();
     for _ in 0..r.usize()? {
         strs.push(&r.string()?);
@@ -82,22 +84,6 @@ pub(super) fn get_f32s(r: &mut Reader<'_>) -> Result<Vec<f32>, ExportError> {
     let mut values = Vec::new();
     for _ in 0..r.usize()? {
         values.push(f32::from_bits(r.u32()?));
-    }
-    Ok(values)
-}
-
-pub(super) fn put_f64s(w: &mut Writer, values: &[f64]) -> Result<(), ExportError> {
-    w.usize(values.len())?;
-    for v in values {
-        w.f64(*v);
-    }
-    Ok(())
-}
-
-pub(super) fn get_f64s(r: &mut Reader<'_>) -> Result<Vec<f64>, ExportError> {
-    let mut values = Vec::new();
-    for _ in 0..r.usize()? {
-        values.push(r.f64()?);
     }
     Ok(values)
 }
@@ -164,22 +150,6 @@ pub(super) fn get_bools(r: &mut Reader<'_>) -> Result<Vec<bool>, ExportError> {
     Ok(values)
 }
 
-pub(super) fn put_u32s(w: &mut Writer, values: &[u32]) -> Result<(), ExportError> {
-    w.usize(values.len())?;
-    for v in values {
-        w.u32(*v);
-    }
-    Ok(())
-}
-
-pub(super) fn get_u32s(r: &mut Reader<'_>) -> Result<Vec<u32>, ExportError> {
-    let mut values = Vec::new();
-    for _ in 0..r.usize()? {
-        values.push(r.u32()?);
-    }
-    Ok(values)
-}
-
 pub(super) fn put_i32s(w: &mut Writer, values: &[i32]) -> Result<(), ExportError> {
     w.usize(values.len())?;
     for v in values {
@@ -234,31 +204,6 @@ pub(super) fn get_opt_i64s(r: &mut Reader<'_>) -> Result<Vec<Option<i64>>, Expor
             1 => Some(r.u64()? as i64),
             tag => return Err(malformed(format!("an optional number tag of {tag}"))),
         });
-    }
-    Ok(values)
-}
-
-/// A fieldless enum as its position in `table`, the declared order.
-pub(super) fn put_variant<E: Copy + PartialEq>(w: &mut Writer, table: &[E], value: E) {
-    w.u8(table.iter().position(|v| *v == value).expect("a variant in the table") as u8);
-}
-
-pub(super) fn get_variant<E: Copy>(r: &mut Reader<'_>, table: &[E], what: &str) -> Result<E, ExportError> {
-    table.get(r.u8()? as usize).copied().ok_or_else(|| malformed(format!("a {what} outside the table")))
-}
-
-pub(super) fn put_variants<E: Copy + PartialEq>(w: &mut Writer, table: &[E], values: &[E]) -> Result<(), ExportError> {
-    w.usize(values.len())?;
-    for v in values {
-        put_variant(w, table, *v);
-    }
-    Ok(())
-}
-
-pub(super) fn get_variants<E: Copy>(r: &mut Reader<'_>, table: &[E], what: &str) -> Result<Vec<E>, ExportError> {
-    let mut values = Vec::new();
-    for _ in 0..r.usize()? {
-        values.push(get_variant(r, table, what)?);
     }
     Ok(values)
 }
