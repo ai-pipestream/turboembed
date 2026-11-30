@@ -307,6 +307,42 @@ fn session_and_context_releases_wait_out_capture() {
     });
 }
 
+/// An owned device buffer is freed under the same lock, never inside
+/// another thread's capture.
+#[test]
+fn buffer_release_waits_out_capture() {
+    let _t = turn();
+    let test = "buffer_release_waits_out_capture";
+    let Some(_) = cuda_device(test) else { return };
+    let l = on_cuda(&tiny_bundle());
+    let ordinal = rt_ordinal(&l) as u32;
+    let buffer = Ctx(l.ctx, false).alloc(TURBO_PLACE_DEVICE, 32).unwrap();
+    let buffer = std::mem::ManuallyDrop::new(buffer).0 as usize;
+    assert_waits_out_capture(ordinal, "a device buffer's release", move || unsafe {
+        turbo_buffer_release(buffer as *mut turbo_buffer)
+    });
+}
+
+/// Model tensors are freed under the same lock, never inside another
+/// thread's capture.
+#[test]
+fn model_release_waits_out_capture() {
+    let _t = turn();
+    let test = "model_release_waits_out_capture";
+    let Some(_) = cuda_device(test) else { return };
+    let l = on_cuda(&tiny_bundle());
+    let ordinal = rt_ordinal(&l) as u32;
+    let (rt, ctx, model) = l.into_raw();
+    let model = model as usize;
+    assert_waits_out_capture(ordinal, "a model's release", move || unsafe {
+        turbo_model_release(model as *mut turbo_model)
+    });
+    unsafe {
+        turbo_context_release(ctx);
+        turbo_runtime_release(rt);
+    }
+}
+
 /// Rounds of `round` until `done`, counted. The first round's end is
 /// reported at `started` whether it failed or not, so the thread waiting
 /// there never waits on a round that will not come.
