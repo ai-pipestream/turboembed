@@ -177,10 +177,19 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
     out
 }
 
-/// `chunks`, refused when a sparse term holds a weight no index accepts.
-fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
-    if chunks.iter().flat_map(|c| &c.sparse_terms).any(|t| !t.weight.is_finite()) {
-        return Err(corrupt_snapshot(format!("non-finite weight in snapshot {what} sparse term")));
+/// Whether every float `chunk` carries is one ingest accepts.
+fn chunk_is_finite(chunk: &ChunkInput) -> bool {
+    let boxes = chunk.page_boxes.iter().flat_map(|b| [b.x0, b.y0, b.x1, b.y1]);
+    let tokens = chunk.token_vectors.iter().flat_map(|t| t.values.iter().copied());
+    let weights = chunk.sparse_terms.iter().map(|t| t.weight);
+    chunk.dense_vector.iter().copied().chain(tokens).chain(weights).chain(boxes).all(f32::is_finite)
+}
+
+/// `chunks`, refused when one carries a value no index accepts: a
+/// `Reindex` stages a document's chunks through ingest again.
+fn finite_chunks(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
+    if !chunks.iter().all(chunk_is_finite) {
+        return Err(corrupt_snapshot(format!("non-finite value in snapshot {what}")));
     }
     Ok(chunks)
 }
@@ -229,10 +238,13 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let doc_id = r.str()?;
         let text = r.str()?;
         let graph = r.bytes()?.to_vec();
-        let raw_chunks = finite_weights(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
-        let chunks = finite_weights(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
+        let raw_chunks = finite_chunks(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
+        let chunks = finite_chunks(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
         let attributes = r.map()?;
         let layout_boxes = r.messages::<LayoutBoxInput>("layout_boxes")?;
+        if !layout_boxes.iter().flat_map(|b| [b.x0, b.y0, b.x1, b.y1]).all(f32::is_finite) {
+            return Err(corrupt_snapshot("non-finite value in snapshot layout_boxes"));
+        }
         docs.push(RetainedDocument { doc_id, text, graph, raw_chunks, chunks, attributes, layout_boxes });
     }
 
@@ -329,8 +341,11 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let mut token_vectors = Vec::with_capacity(n_tv);
         for _ in 0..n_tv {
             let tvb = r.bytes()?;
-            token_vectors
-                .push(TokenVectorInput::decode(tvb).map_err(|e| corrupt_snapshot(format!("decode TokenVec: {e}")))?);
+            let tv = TokenVectorInput::decode(tvb).map_err(|e| corrupt_snapshot(format!("decode TokenVec: {e}")))?;
+            if !tv.values.iter().all(|v| v.is_finite()) {
+                return Err(corrupt_snapshot("non-finite value in snapshot token vector"));
+            }
+            token_vectors.push(tv);
         }
         let attributes = r.map()?;
         let dc = doc_chunks.get(ci).copied();

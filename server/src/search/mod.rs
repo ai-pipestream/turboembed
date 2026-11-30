@@ -17,6 +17,8 @@ mod retry_tests;
 pub mod segment;
 pub mod service;
 pub mod snapshot;
+#[cfg(test)]
+mod snapshot_finite_tests;
 mod snapshot_io;
 
 pub use registry::SearchRegistry;
