@@ -51,10 +51,20 @@ fn difference(value: &Decimal, significand: u64, binary_exponent: i32) -> Natura
         (coefficient, Natural::pow(10, (-value.exponent) as u32))
     };
     if binary_exponent >= 0 {
-        numerator - significand * Natural::pow(2, binary_exponent as u32) * denominator
+        numerator.abs_diff(significand * Natural::pow(2, binary_exponent as u32) * denominator)
     } else {
-        numerator * Natural::pow(2, (-binary_exponent) as u32) - significand * denominator
+        (numerator * Natural::pow(2, (-binary_exponent) as u32)).abs_diff(significand * denominator)
     }
+}
+
+fn compare_distances(a: &Decimal, b: &Decimal, significand: u64, binary_exponent: i32) -> std::cmp::Ordering {
+    let a_distance = difference(a, significand, binary_exponent);
+    let b_distance = difference(b, significand, binary_exponent);
+    let a_scale = (-a.exponent).max(0) as u32;
+    let b_scale = (-b.exponent).max(0) as u32;
+    let a_scaled = a_distance * Natural::pow(10, b_scale);
+    let b_scaled = b_distance * Natural::pow(10, a_scale);
+    a_scaled.cmp_magnitude(&b_scaled)
 }
 
 fn render(value: &Decimal) -> String {
@@ -95,28 +105,53 @@ fn render(value: &Decimal) -> String {
 fn verify(value: &Decimal, significand: u64, binary_exponent: i32, roundtrips: impl Fn(&Decimal) -> bool) {
     let scientific_exponent = value.exponent + value.digits as i32 - 1;
     assert_eq!(value.scientific, !(-3..=6).contains(&scientific_exponent), "layout {value:?}");
-    if value.digits <= 2 {
-        return;
+    let grid_digits = value.digits.max(2);
+    let mut center = value.coefficient.clone();
+    let mut exponent = value.exponent;
+    if value.digits == 1 {
+        center.mul_small(10);
+        exponent -= 1;
     }
-    let distance = difference(value, significand, binary_exponent).abs();
-    for adjacent in [value.coefficient.clone() - 1u8, value.coefficient.clone() + 1u8] {
+    let mut lower = center.clone() - 1u8;
+    let mut lower_exponent = exponent;
+    if lower.to_string().len() < grid_digits {
+        lower = Natural::from_digits(&vec![9; grid_digits]);
+        lower_exponent -= 1;
+    }
+    let mut upper = center.clone() + 1u8;
+    let mut upper_exponent = exponent;
+    if upper.to_string().len() > grid_digits {
+        upper = Natural::pow(10, (grid_digits - 1) as u32);
+        upper_exponent += 1;
+    }
+    for (coefficient, exponent) in [(lower, lower_exponent), (upper, upper_exponent)] {
         let other = Decimal {
             negative: value.negative,
-            coefficient: adjacent.clone(),
-            exponent: value.exponent,
+            digits: coefficient.to_string().len(),
+            coefficient,
+            exponent,
             scientific: value.scientific,
-            digits: adjacent.to_string().len(),
         };
-        let other_distance = difference(&other, significand, binary_exponent).abs();
-        let also_roundtrips = roundtrips(&other);
-        if also_roundtrips {
-            assert!(other_distance >= distance, "a closer decimal exists: {other:?}");
-            if other_distance == distance {
-                assert!((value.coefficient.clone() % 2u64) == Natural::zero(), "an odd digit wins a tie: {value:?}");
+        if roundtrips(&other) {
+            let ordering = compare_distances(&other, value, significand, binary_exponent);
+            assert!(ordering != std::cmp::Ordering::Less, "a closer decimal exists: {other:?}");
+            if ordering == std::cmp::Ordering::Equal {
+                assert!(center.is_even(), "an odd digit wins a tie: {value:?}");
             }
         }
-        if other.digits < value.digits {
-            assert!(!also_roundtrips, "a shorter decimal rounds back: {other:?}");
+    }
+    if value.digits > 2 {
+        let mut shorter = value.coefficient.clone();
+        shorter.div_small(10);
+        for coefficient in [shorter.clone(), shorter + 1u8] {
+            let other = Decimal {
+                negative: value.negative,
+                digits: coefficient.to_string().len(),
+                coefficient,
+                exponent: value.exponent + 1,
+                scientific: value.scientific,
+            };
+            assert!(!roundtrips(&other), "a shorter decimal rounds back: {other:?}");
         }
     }
 }
@@ -127,12 +162,14 @@ fn check_double(x: f64) {
     if !x.is_finite() || x == 0.0 {
         return;
     }
+    let parsed = decimal(&text);
+    assert_eq!(render(&parsed), text);
     let bits = x.to_bits();
     let exponent = ((bits >> 52) & 0x7ff) as i32;
     let fraction = bits & ((1u64 << 52) - 1);
     let (significand, binary_exponent) =
         if exponent == 0 { (fraction, -1074) } else { (fraction | 1 << 52, exponent - 1075) };
-    verify(&decimal(&text), significand, binary_exponent, |other| render(other).parse::<f64>().ok() == Some(x));
+    verify(&parsed, significand, binary_exponent, |other| render(other).parse::<f64>().ok() == Some(x));
 }
 
 fn check_float(x: f32) {
@@ -141,12 +178,14 @@ fn check_float(x: f32) {
     if !x.is_finite() || x == 0.0 {
         return;
     }
+    let parsed = decimal(&text);
+    assert_eq!(render(&parsed), text);
     let bits = x.to_bits();
     let exponent = ((bits >> 23) & 0xff) as i32;
     let fraction = bits & ((1u32 << 23) - 1);
     let (significand, binary_exponent) =
         if exponent == 0 { (fraction as u64, -149) } else { ((fraction | 1 << 23) as u64, exponent - 150) };
-    verify(&decimal(&text), significand, binary_exponent, |other| render(other).parse::<f32>().ok() == Some(x));
+    verify(&parsed, significand, binary_exponent, |other| render(other).parse::<f32>().ok() == Some(x));
 }
 
 fn expect_double(x: f64, text: &str) {
@@ -162,15 +201,18 @@ fn expect_float(x: f32, text: &str) {
 #[test]
 fn unequal_limb_subtraction_keeps_high_limbs() {
     let nines = |count: usize| Natural::from_digits(&vec![9u8; count]);
-    assert_eq!(Natural::pow(10, 18) - Natural::from_u64(1), nines(18));
+    assert_eq!(Natural::pow(10, 18).abs_diff(Natural::from_u64(1)), nines(18));
+    assert_eq!(Natural::from_u64(1).abs_diff(Natural::pow(10, 18)), nines(18));
     let mut digits = vec![9u8; 9];
     digits.extend([0u8; 9]);
-    assert_eq!(Natural::pow(10, 18) - Natural::pow(10, 9), Natural::from_digits(&digits));
+    assert_eq!(Natural::pow(10, 18).abs_diff(Natural::pow(10, 9)), Natural::from_digits(&digits));
 }
 
 #[test]
 fn doubles_print_and_parse_independently() {
-    for x in [0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::MIN_POSITIVE, -f64::MIN_POSITIVE, f64::MAX, -f64::MAX] {
+    expect_double(0.0, "0.0");
+    expect_double(-0.0, "-0.0");
+    for x in [f64::INFINITY, f64::NEG_INFINITY, f64::MIN_POSITIVE, -f64::MIN_POSITIVE, f64::MAX, -f64::MAX] {
         check_double(x);
     }
     expect_double(f64::from_bits(1), "4.9E-324");
@@ -183,18 +225,14 @@ fn doubles_print_and_parse_independently() {
         let bits = if e < -1022 { 1u64 << (e + 1074) } else { ((e + 1023) as u64) << 52 };
         powers.insert(bits);
         check_double(f64::from_bits(bits));
+        check_double(f64::from_bits(bits | 1 << 63));
     }
     assert_eq!(powers.len(), 2098);
     for e in -323..=308 {
         let p: f64 = format!("1e{e}").parse().unwrap();
-        check_double(p.next_down());
-        check_double(p);
-        check_double(p.next_up());
-    }
-    for e in -3..=3 {
-        let p: f64 = format!("1e{e}").parse().unwrap();
         for x in [p.next_down(), p, p.next_up()] {
-            expect_double(-x, &double_to_string(-x));
+            check_double(x);
+            check_double(-x);
         }
     }
     expect_double(f64::from_bits(0x4310000000000001), "1.1258999068426242E15");
@@ -217,7 +255,9 @@ fn doubles_print_and_parse_independently() {
 
 #[test]
 fn floats_print_and_parse_independently() {
-    for x in [0.0, -0.0, f32::INFINITY, f32::NEG_INFINITY, f32::MIN_POSITIVE, -f32::MIN_POSITIVE, f32::MAX, -f32::MAX] {
+    expect_float(0.0, "0.0");
+    expect_float(-0.0, "-0.0");
+    for x in [f32::INFINITY, f32::NEG_INFINITY, f32::MIN_POSITIVE, -f32::MIN_POSITIVE, f32::MAX, -f32::MAX] {
         check_float(x);
     }
     expect_float(f32::from_bits(1), "1.4E-45");
@@ -230,18 +270,14 @@ fn floats_print_and_parse_independently() {
         let bits = if e < -126 { 1u32 << (e + 149) } else { ((e + 126) as u32) << 23 };
         powers.insert(bits);
         check_float(f32::from_bits(bits));
+        check_float(f32::from_bits(bits | 1 << 31));
     }
     assert_eq!(powers.len(), 277);
     for e in -44..=38 {
         let p: f32 = format!("1e{e}").parse().unwrap();
-        check_float(p.next_down());
-        check_float(p);
-        check_float(p.next_up());
-    }
-    for e in -3..=3 {
-        let p: f32 = format!("1e{e}").parse().unwrap();
         for x in [p.next_down(), p, p.next_up()] {
-            expect_float(-x, &float_to_string(-x));
+            check_float(x);
+            check_float(-x);
         }
     }
     expect_float(f32::from_bits(0x4a000001), "2097152.2");

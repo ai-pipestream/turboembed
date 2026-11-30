@@ -2,13 +2,12 @@ const BASE: u64 = 1_000_000_000;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Natural {
-    negative: bool,
     limbs: Vec<u32>,
 }
 
 impl Natural {
     pub(crate) fn zero() -> Self {
-        Self { negative: false, limbs: Vec::new() }
+        Self { limbs: Vec::new() }
     }
 
     pub(crate) fn from_u64(mut value: u64) -> Self {
@@ -17,7 +16,7 @@ impl Natural {
             limbs.push((value % BASE) as u32);
             value /= BASE;
         }
-        Self { negative: false, limbs }
+        Self { limbs }
     }
 
     pub(crate) fn from_digits(digits: &[u8]) -> Self {
@@ -81,6 +80,17 @@ impl Natural {
         }
     }
 
+    pub(crate) fn div_small(&mut self, value: u32) -> u32 {
+        let mut remainder = 0u64;
+        for limb in self.limbs.iter_mut().rev() {
+            let next = remainder * BASE + *limb as u64;
+            *limb = (next / value as u64) as u32;
+            remainder = next % value as u64;
+        }
+        self.trim();
+        remainder as u32
+    }
+
     pub(crate) fn pow(base: u32, exponent: u32) -> Self {
         let mut out = Self::from_u64(1);
         for _ in 0..exponent {
@@ -113,9 +123,17 @@ impl Natural {
                 next as u32
             });
         }
-        let mut out = Self { negative: false, limbs };
+        let mut out = Self { limbs };
         out.trim();
         out
+    }
+
+    pub(crate) fn abs_diff(self, other: Self) -> Self {
+        if self.cmp_magnitude(&other) == std::cmp::Ordering::Less {
+            other.sub_magnitude(&self)
+        } else {
+            self.sub_magnitude(&other)
+        }
     }
 
     pub(crate) fn multiply(&self, other: &Self) -> Self {
@@ -132,13 +150,9 @@ impl Natural {
             }
             limbs[i + other.limbs.len()] += carry;
         }
-        let mut out = Self { negative: false, limbs: limbs.into_iter().map(|x| x as u32).collect() };
+        let mut out = Self { limbs: limbs.into_iter().map(|x| x as u32).collect() };
         out.trim();
         out
-    }
-
-    pub(crate) fn abs(self) -> Self {
-        Self { negative: false, ..self }
     }
 
     pub(crate) fn decimal_string(&self) -> String {
@@ -150,28 +164,6 @@ impl Natural {
             out.push_str(&format!("{limb:09}"));
         }
         out
-    }
-}
-
-impl std::ops::Sub for Natural {
-    type Output = Self;
-    fn sub(self, other: Self) -> Self {
-        match self.cmp_magnitude(&other) {
-            std::cmp::Ordering::Less => Self { negative: true, ..other.sub_magnitude(&self) },
-            _ => self.sub_magnitude(&other),
-        }
-    }
-}
-
-impl PartialOrd for Natural {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(std::cmp::Ord::cmp(self, other))
-    }
-}
-
-impl Ord for Natural {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.cmp_magnitude(other)
     }
 }
 
