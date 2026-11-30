@@ -80,5 +80,7 @@ fn load_error_preserves_status() {
 #[test]
 fn hailo_token_inputs_use_host_memory() {
     assert_eq!(token_input_placement("hailo"), TURBO_PLACE_HOST);
-    assert_eq!(token_input_placement("cpu"), TURBO_PLACE_PINNED);
+    for backend in ["cpu", "cuda", "levelzero", "metal"] {
+        assert_eq!(token_input_placement(backend), TURBO_PLACE_PINNED, "{backend}");
+    }
 }
