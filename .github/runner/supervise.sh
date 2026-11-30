@@ -90,6 +90,31 @@ clear_pending() {
   id=
 }
 
+# Resolve a successful reply whose ID was unusable. A clean empty listing
+# confirms absence, one numeric ID can be deleted, and every other result
+# waits. A stop while waiting keeps the name-only record for the operator.
+recover_registration() {
+  while :; do
+    if ids=$(exec 9>&-; call gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id'); then
+      set -f
+      # shellcheck disable=SC2086
+      set -- $ids
+      set +f
+      if [ "$#" -eq 0 ]; then
+        id=
+        return 0
+      fi
+      if [ "$#" -eq 1 ]; then
+        case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
+      fi
+    fi
+    if [ "$stopping" = yes ]; then exit 0; fi
+    echo "turbo-ci: $name: registration ID for $registration unconfirmed; retrying in 60 seconds" >&2
+    sleep 60 9>&-
+    if [ "$stopping" = yes ]; then exit 0; fi
+  done
+}
+
 # Keep the checkpoint until removal succeeds or the repository's
 # named-runner listing confirms that this exact ID is absent.
 finish_registration() {
@@ -208,7 +233,14 @@ fi
 trap stop TERM INT
 while :; do
   engine=$(exec 9>&-; engine_id) && [ -n "$engine" ] || { sleep 30 9>&-; continue; }
-  $docker rm "$name" 9>&- >/dev/null 2>&1
+  # A non-force remove refuses a live container. After any failure,
+  # confirm absence before wiping its volume or registering another job.
+  if ! $docker rm "$name" 9>&- >/dev/null 2>&1; then
+    until container_gone; do
+      echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
+      sleep 60 9>&-
+    done
+  fi
   wipe || { echo "turbo-ci: $name: work volume $work_dir unavailable, not taking jobs" >&2; sleep 60 9>&-; continue; }
   registration="$name-$(exec 9>&-; date +%s)"
   # Leave the name for an operator if the unit dies before GitHub returns
@@ -227,18 +259,36 @@ while :; do
     continue
   fi
   id=${reply%% *} jit=${reply#* }
-  case $id in ''|*[!0-9]*) echo "turbo-ci: $name: missing ID for $registration" >&2; exit 1 ;; esac
-  checkpoint || { echo "turbo-ci: $name: could not checkpoint runner $id" >&2; exit 1; }
-  missing_jit=
-  case $jit in *[![:space:]]*) ;; *) missing_jit=yes ;; esac
-  if [ "$reply" = "$id" ] || [ -n "$missing_jit" ] || [ "$jit" = null ]; then
+  # A successful POST may already hold a registration. Never replace it
+  # without reconciling its numeric ID, recovered by name when necessary.
+  unusable=
+  case $reply in *' '*) ;; *) unusable=yes ;; esac
+  case $id in ''|*[!0-9]*)
+    unusable=yes
+    id=
+    recover_registration
+    ;;
+  esac
+  case $jit in null) unusable=yes ;; *[![:space:]]*) ;; *) unusable=yes ;; esac
+  if [ -n "$unusable" ]; then
+    if [ -n "$id" ]; then
+      checkpoint || { echo "turbo-ci: $name: could not checkpoint runner $id" >&2; exit 1; }
+    fi
     trap stop TERM INT
-    if [ "$stopping" = yes ]; then stop; fi
-    echo "turbo-ci: $name: missing JIT configuration for runner $id" >&2
-    finish_registration
+    if [ "$stopping" = yes ]; then
+      [ -n "$id" ] || clear_pending
+      stop
+    fi
+    if [ -n "$id" ]; then
+      echo "turbo-ci: $name: unusable registration reply; reconciling runner $id" >&2
+      finish_registration
+    else
+      clear_pending
+    fi
     sleep 30 9>&-
     continue
   fi
+  checkpoint || { echo "turbo-ci: $name: could not checkpoint runner $id" >&2; exit 1; }
   if [ "$stopping" = yes ]; then stop; fi
   # Keep the deferred trap until the PID is known. The shell can
   # interrupt wait even if the attached process ignores the signal.
@@ -251,16 +301,17 @@ while :; do
   wait "$attached"
   status=$?
   trap stop TERM INT
-  # A disconnected ssh client can return while its container still works.
-  if [ "$status" -eq 255 ]; then
+  # A disconnected ssh client or a name conflict can leave another container working.
+  if [ "$status" -eq 125 ] || [ "$status" -eq 255 ]; then
     until original_container_gone; do
-      echo "turbo-ci: $name: waiting to confirm the container is gone (exit 255)" >&2
+      echo "turbo-ci: $name: waiting to confirm the container is gone (exit $status)" >&2
       sleep 60 9>&-
     done
   fi
   # The container is gone: empty the volume before the next job.
   wipe
 
+  # After a normal job GitHub usually removed the registration already.
   finish_registration
   case $status in
     125|126|127|255)
