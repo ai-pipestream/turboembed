@@ -254,9 +254,10 @@ impl Driver {
         let mut n = 0u32;
         // No NPU driver is installed: nothing to list. The loader also
         // answers UNINITIALIZED when it has no driver of this type at
-        // all, which on Linux the device nodes tell apart from a driver
-        // that is present and did not start (no access to the accel
-        // node): no accel node, no NPU, and nothing to warn about.
+        // all, which on Linux an intel_vpu accel node tells apart from a
+        // driver that is present and did not start (no access to the
+        // accel node): no Intel NPU node, no NPU, and nothing to warn
+        // about.
         match unsafe { (api.init_drivers)(&mut n, std::ptr::null_mut(), &mut desc) } {
             0 if n > 0 => {}
             0 => return Ok(None),
