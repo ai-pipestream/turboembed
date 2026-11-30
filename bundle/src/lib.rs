@@ -8,6 +8,14 @@
 //! and each `produced_by` from what actually ran, writes the manifest, and
 //! loads the result through the core. Nothing it writes is typed by hand.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod added_tokens;
 pub mod api;
 pub mod bpe_files;
