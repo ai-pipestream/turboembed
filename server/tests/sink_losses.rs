@@ -221,7 +221,7 @@ async fn held_sink() -> (Server, mpsc::Sender<()>) {
     let hold = move |_| {
         // The channel never carries a message: `recv` returns when the
         // test drops its end.
-        tokio::task::block_in_place(|| drop(gate.lock().unwrap().recv()));
+        let _ = tokio::task::block_in_place(|| gate.lock().unwrap().recv());
     };
     let serve = Serve { sink_receiver: Some(SinkReceiver::new(hold)), ..Serve::default() };
     let sink = Server::start("127.0.0.1:0".parse().unwrap(), vec![model()], MAX, serve).await.unwrap();
