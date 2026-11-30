@@ -185,6 +185,12 @@ mod tests {
     }
 
     #[test]
+    fn only_a_span_of_one_extra_break_is_dropped() {
+        let text = "\u{85}a\u{85}";
+        assert_eq!(without_extra_line_breaks(text, &[(0, 3), (3, 5)]), [(0, 3)]);
+    }
+
+    #[test]
     fn a_port_span_off_the_plain_spans_is_a_divergence() {
         let spans = [(0, 1), (1, 2), (2, 3)];
         assert_eq!(port_divergence(&spans, &spans), None);

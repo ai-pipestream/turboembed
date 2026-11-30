@@ -335,3 +335,29 @@ fn a_half_of_a_character_without_its_other_half_is_a_divergence() {
     });
     assert!(matches!(out, Outcome::Divergence(_)), "whitespace: {out}");
 }
+
+#[test]
+fn the_plain_runs_still_match_on_line_breaks() {
+    for run_name in ["whitespace", "simple"] {
+        for id in ["crlf", "line-separators"] {
+            assert_eq!(check(run_name, id), Outcome::Match, "{run_name}/{id}");
+        }
+    }
+}
+
+#[test]
+fn a_whitespace_golden_that_records_a_jvm_throw_stays_a_divergence() {
+    let thrown = || {
+        Some(turbo_goldens::format::JvmError {
+            class: "java.lang.IllegalArgumentException".into(),
+            message: "boom".into(),
+        })
+    };
+    let (run, mut golden, text) = open("whitespace+keep-new-lines", "line-separators");
+    golden.header.error = thrown();
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(&out, Outcome::Divergence(w) if w.contains("threw")), "tokens kept: {out}");
+    golden.layers.clear();
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(&out, Outcome::Divergence(w) if w.contains("threw")), "no layers: {out}");
+}
