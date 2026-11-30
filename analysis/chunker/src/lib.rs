@@ -13,6 +13,14 @@
 //! and `hashes` gives every unit a content-addressed ID. `eval` scores a
 //! chunking against a gold one and sweeps the chunker's settings.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod attribution;
 mod boundaries;
 pub use attribution::{ChunkAttribution, DocumentHeat, HeatSegment, LateMatch, LexicalTerm, MatchSignal, MatchedSpan};

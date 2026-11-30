@@ -1,5 +1,5 @@
 //! The UAX #29 word tokenizer: the segmenter ([`segmenter`]), the word
-//! type of a segment ([`word_type`]) and the annotators ([`tokenizer`]).
+//! type of a segment ([`mod@word_type`]) and the annotators ([`tokenizer`]).
 
 pub mod segmenter;
 pub mod tokenizer;

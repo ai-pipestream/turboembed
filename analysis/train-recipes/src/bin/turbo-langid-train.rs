@@ -1,5 +1,13 @@
 //! Trains the native language model on the checked Tatoeba and FineWeb plans.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 use std::error::Error;
 use std::path::Path;
 

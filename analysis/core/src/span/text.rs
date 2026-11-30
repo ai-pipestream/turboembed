@@ -4,8 +4,8 @@ use crate::text::ViewId;
 
 use super::{Overlap, Span};
 
-/// A borrowed view of a [`Spans<L>`]'s envelope columns and optional
-/// fragment columns, returned by [`Spans::text_spans`] and
+/// A borrowed view of a [`Spans<L>`](crate::Spans)'s envelope columns and optional
+/// fragment columns, returned by [`Spans::text_spans`](crate::Spans::text_spans) and
 /// [`crate::Layer::text_spans`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct TextSpans<'a> {

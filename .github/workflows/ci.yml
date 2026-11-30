@@ -543,11 +543,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml; then
+          if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: the lane decision gives the right answer on known changes
         run: scripts/backend-lanes-test.sh
+      - name: the required-lane check gives the right answer on known results
+        run: scripts/check-ci-lanes-test.sh
       - name: which backend lanes the change needs
         id: lanes
         env:
@@ -781,18 +783,11 @@ jobs:
     # wait behind the queue of test jobs.
     runs-on: ubuntu-24.04
     steps:
-      - name: every lane passed
+      - uses: actions/checkout@v7
+      - name: every required lane passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          REQUIRE_GATE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true' }}
-          GATE_RESULT: ${{ needs.gate-tests.result }}
-        run: |
-          echo "$RESULTS"
-          if [ "$REQUIRE_GATE" = true ] && [ "$GATE_RESULT" != success ]; then
-            echo "gate-tests was required and returned $GATE_RESULT" >&2
-            exit 1
-          fi
-          for r in $RESULTS; do [ "$r" = success ] || [ "$r" = skipped ] || exit 1; done
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/check-ci-lanes.sh "$RESULTS" "$GITHUB_EVENT_NAME"
 
   # On a failed hourly run on main, open or comment on a tracked issue.
   # Failures are treated as real breaks, never as flakes.

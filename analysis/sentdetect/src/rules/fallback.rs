@@ -3,10 +3,10 @@
 //!
 //! UAX #29 and the language tailorings have no rule for finding sentence
 //! boundaries inside unpunctuated text, so a paragraph of Thai, Lao or Khmer
-//! without ASCII or script punctuation comes out of [`RuleSplitter`](super::RuleSplitter)
+//! without ASCII or script punctuation comes out of [`RuleSplitter`]
 //! as a single sentence span. When an [`UnpunctuatedSplitter`] (such as
-//! `turbo-sat`'s `SatAnnotator`) is attached to a [`RuleSplitter`](super::RuleSplitter)
-//! or [`RuleSentenceDetector`](super::RuleSentenceDetector), any candidate
+//! `turbo-sat`'s `SatAnnotator`) is attached to a [`RuleSplitter`]
+//! or [`RuleSentenceDetector`], any candidate
 //! sentence span that contains a character of [`UNPUNCTUATED_SCRIPTS`] is
 //! handed to that fallback splitter, and its sub-spans are validated, trimmed
 //! of Unicode `White_Space` and shifted back into the document's byte offsets.
