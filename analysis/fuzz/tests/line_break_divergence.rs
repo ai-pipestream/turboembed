@@ -460,6 +460,12 @@ fn a_documented_match_on_many_tokens_stays_linear() {
     let start = std::time::Instant::now();
     let out = run.check(&text, &golden).outcome;
     assert!(matches!(out, Outcome::Documented(_)), "{out}");
+    // Then one-unit spans in every run: "a", a space with a span, a line
+    // feed without one, 50,000 times, so each run pairs a span and a break.
+    let text = "a \n".repeat(n / 2);
+    let spans: Vec<(u32, u32)> = (0..n as u32).map(|i| (3 * (i / 2) + i % 2, 3 * (i / 2) + i % 2 + 1)).collect();
+    let out = run.check(&text, &hand_golden(run_name, &text, &spans)).outcome;
+    assert!(matches!(out, Outcome::Documented(_)), "{out}");
     let took = start.elapsed();
     assert!(took < std::time::Duration::from_secs(30), "{n} tokens took {took:?}");
 }

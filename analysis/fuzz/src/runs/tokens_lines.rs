@@ -115,9 +115,11 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     let in_text_order = fixture.windows(2).all(|w| w[0].1 <= w[1].0);
     let plain_ends: Vec<u32> = port.iter().filter(|s| !breaks.contains(*s)).map(|s| s.1).collect();
     let run_of = |s: &(u32, u32)| plain_ends.partition_point(|&end| end <= s.0);
-    let in_run = |spans: &[&(u32, u32)], run| spans.iter().filter(|s| run_of(s) == run).count();
-    let unpaired: Vec<_> =
-        one_unit.iter().filter(|u| in_run(&one_unit, run_of(u)) > in_run(&missing, run_of(u))).collect();
+    // One count per run, filled in one pass over each list.
+    let mut surplus = vec![0i64; plain_ends.len() + 1];
+    one_unit.iter().for_each(|u| surplus[run_of(u)] += 1);
+    missing.iter().for_each(|m| surplus[run_of(m)] -= 1);
+    let unpaired: Vec<_> = one_unit.iter().filter(|u| surplus[run_of(u)] > 0).collect();
     let few_enough = unpaired.is_empty();
     if !in_text_order {
         parts.insert(0, "gives spans that overlap or are out of text order".into());
