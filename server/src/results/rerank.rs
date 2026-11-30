@@ -30,16 +30,32 @@ pub struct RerankScores {
 }
 
 impl RerankScores {
-    /// The layer result the rerank came from.
+    /// The layer result projected without changing its legacy behavior.
     pub fn new<L: Layer>(r: &Reranked<L>) -> RerankScores {
+        let query = r.query_tokens.map(|t| InputTokens {
+            kept: t.kept,
+            seen: (t.seen_known != 0).then_some(t.seen),
+            truncated: t.truncated != 0,
+        });
         RerankScores {
             model: r.model.clone(),
             source: r.source.id().layer.to_string(),
             instance: r.source.name.to_string(),
             items: r.items.iter().map(|i| i.get() as u32).collect(),
             scores: r.scores.clone(),
-            query: r.query_tokens.map(|t| input_tokens(&t)),
+            query,
         }
+    }
+
+    /// A layer result whose counts and columns pass the checked projection.
+    pub fn try_new<L: Layer>(r: &Reranked<L>) -> Result<Self, Failure> {
+        if let Some(t) = r.query_tokens {
+            input_tokens(&t)
+                .map_err(|_| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "rerank query token counts disagree"))?;
+        }
+        let out = Self::new(r);
+        out.check()?;
+        Ok(out)
     }
 
     /// The layer's own check, re-proved on the plain columns: one finite
@@ -175,8 +191,15 @@ mod tests {
                 layer.scores.clear();
             }
             layer.query_tokens = counts;
-            let typed = RerankScores::new(&layer);
-            assert_eq!((layer.check().is_ok(), typed.check().is_ok()), (accepted, accepted), "{scored}, {counts:?}");
+            let checked = RerankScores::try_new(&layer);
+            assert_eq!((layer.check().is_ok(), checked.is_ok()), (accepted, accepted), "{scored}, {counts:?}");
+            if accepted {
+                let typed = checked.unwrap();
+                assert!(typed.check().is_ok(), "{scored}, {counts:?}");
+                assert_eq!(typed.query, RerankScores::new(&layer).query, "{scored}, {counts:?}");
+            } else {
+                assert_eq!(checked.unwrap_err().code, TURBO_E_INVALID_ARGUMENT, "{scored}, {counts:?}");
+            }
         }
     }
 
@@ -191,6 +214,17 @@ mod tests {
         ] {
             layer.query_tokens = Some(counts);
             assert!(layer.check().is_err(), "{counts:?}");
+            assert_eq!(RerankScores::try_new(&layer).unwrap_err().code, TURBO_E_INVALID_ARGUMENT, "{counts:?}");
+            let projected = RerankScores::new(&layer);
+            assert_eq!(
+                projected.query,
+                Some(InputTokens {
+                    kept: counts.kept,
+                    seen: (counts.seen_known != 0).then_some(counts.seen),
+                    truncated: counts.truncated != 0,
+                }),
+                "{counts:?}"
+            );
         }
     }
 
