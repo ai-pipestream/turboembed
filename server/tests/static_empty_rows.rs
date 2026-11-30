@@ -53,8 +53,9 @@ fn int_param(r: &ModelInferResponse, name: &str) -> Option<i64> {
 fn rows(r: &ModelInferResponse) -> Vec<Vec<f32>> {
     assert_eq!(r.outputs[0].datatype, "FP32");
     let dim = r.outputs[0].shape[1] as usize;
-    let floats: Vec<f32> =
-        r.raw_output_contents[0].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+    let (whole, rest) = r.raw_output_contents[0].as_chunks::<4>();
+    assert!(rest.is_empty());
+    let floats: Vec<f32> = whole.iter().map(|c| f32::from_le_bytes(*c)).collect();
     floats.chunks_exact(dim).map(<[f32]>::to_vec).collect()
 }
 
