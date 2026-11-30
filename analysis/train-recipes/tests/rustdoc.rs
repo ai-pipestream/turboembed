@@ -66,7 +66,7 @@ fn assert_contains(doc_root: &Path, rel_path: &str, expected: &[&str]) {
     }
 }
 
-fn assert_public_anchors_and_encapsulation(doc_root: &Path) {
+fn assert_public_anchors(doc_root: &Path) {
     assert_contains(doc_root, "turbo_analysis/markup/index.html", &[r#"href="../text/struct.Alignment.html""#]);
     assert_contains(
         doc_root,
@@ -83,16 +83,12 @@ fn assert_public_anchors_and_encapsulation(doc_root: &Path) {
     );
     assert_contains(doc_root, "turbo_tokenize/complex/index.html", &["<li><code>zerotrie</code>:"]);
     assert_contains(doc_root, "turbo_tokenize/complex/dictionary/index.html", &["stored in a <code>zerotrie</code>"]);
-    assert!(!doc_root.join("turbo_tokenize/constant.WHITESPACE_DEFINITION.html").exists());
-    assert!(!doc_root.join("turbo_tokenize/complex/zerotrie/index.html").exists());
 
     assert_contains(doc_root, "turbo_grammar/index.html", &[r#"href="unit/index.html""#]);
     assert_contains(doc_root, "turbo_grammar/time/index.html", &[r#"href="resolve/index.html""#]);
     assert_contains(doc_root, "turbo_grammar/time/spec/index.html", &[r#"href="../resolve/fn.resolve.html""#]);
     assert_contains(doc_root, "turbo_grammar/lang/es/index.html", &["(<code>split</code>)"]);
     assert_contains(doc_root, "turbo_grammar/lang/nl/index.html", &["(<code>split</code>)"]);
-    assert!(!doc_root.join("turbo_grammar/lang/es/split/index.html").exists());
-    assert!(!doc_root.join("turbo_grammar/lang/nl/split/index.html").exists());
 
     assert_contains(doc_root, "turbo_chunker/strategy/index.html", &[r#"href="../struct.StructureBoundaries.html""#]);
     assert_contains(
@@ -126,16 +122,27 @@ fn assert_public_anchors_and_encapsulation(doc_root: &Path) {
     assert_contains(
         doc_root,
         "turbo_train_recipes/depparse/index.html",
-        &["<code>turbo_depparse::DependencyGraph::projectivize</code>"],
+        &[
+            r#"href="../../turbo_depparse/graph/struct.DependencyGraph.html#method.projectivize""#,
+            r#"href="../../turbo_depparse/graph/struct.DependencyGraph.html#method.deprojectivize""#,
+        ],
     );
     assert_contains(
         doc_root,
         "turbo_train_recipes/namefind/index.html",
         &[
-            "<code>turbo_formats::masc::MascSentence::entities</code>",
-            "<code>turbo_formats::masc::MascDocument::unplaced_entities</code>",
+            r#"href="../../turbo_formats/masc/document/struct.MascSentence.html#method.entities""#,
+            r#"href="../../turbo_formats/masc/document/struct.MascDocument.html#method.unplaced_entities""#,
         ],
     );
+}
+
+fn assert_public_encapsulation(doc_root: &Path) {
+    assert!(!doc_root.join("turbo_tokenize/constant.WHITESPACE_DEFINITION.html").exists());
+    assert!(!doc_root.join("turbo_tokenize/complex/zerotrie/index.html").exists());
+    assert!(!doc_root.join("turbo_grammar/lang/es/split/index.html").exists());
+    assert!(!doc_root.join("turbo_grammar/lang/nl/split/index.html").exists());
+    assert!(!doc_root.join("turbo_chunker/terms/posting/constant.MAX_PHRASE_SLOP.html").exists());
 }
 
 fn assert_private_anchors(doc_root: &Path) {
@@ -160,12 +167,25 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
     );
     let doc_root = target_dir.join("doc");
 
+    let prereq_out =
+        run_cargo_doc(&workspace_root, target_dir.path(), &["-p", "turbo-depparse", "-p", "turbo-formats"]);
+    assert!(
+        prereq_out.status.success(),
+        "cargo doc (cross-crate prerequisites) failed:\n{}",
+        String::from_utf8_lossy(&prereq_out.stderr)
+    );
+    assert!(doc_root.join("turbo_depparse/graph/struct.DependencyGraph.html").is_file());
+    assert!(doc_root.join("turbo_formats/masc/document/struct.MascSentence.html").is_file());
+    assert!(doc_root.join("turbo_formats/masc/document/struct.MascDocument.html").is_file());
+
     let public_out = run_cargo_doc(&workspace_root, target_dir.path(), &package_args(&[]));
     assert_clean_doc(&public_out, "public");
-    assert_public_anchors_and_encapsulation(&doc_root);
+    assert_public_anchors(&doc_root);
+    assert_public_encapsulation(&doc_root);
 
     let private_out = run_cargo_doc(&workspace_root, target_dir.path(), &package_args(&["--document-private-items"]));
     assert_clean_doc(&private_out, "document-private-items");
+    assert_public_anchors(&doc_root);
     assert_private_anchors(&doc_root);
 
     for &bin in EXTRA_BINS {
