@@ -226,14 +226,14 @@ def surviving_helper(directory, mode):
             assert process.wait(timeout=5) == -signal.SIGKILL
         else:
             assert process.wait(timeout=5) == 0
-        pidfd = os.pidfd_open(helper)
+        proc_fd = os.open(f"/proc/{helper}", os.O_RDONLY | os.O_DIRECTORY)
         try:
             assert run(directory, "restart") == ["post"]
-            with selectors.DefaultSelector() as selector:
-                selector.register(pidfd, selectors.EVENT_READ)
-                assert not selector.select(0), f"{mode} helper exited before the replacement registered"
+            with open(os.open("stat", os.O_RDONLY, dir_fd=proc_fd)) as stat:
+                state = stat.read().rpartition(") ")[2].split()[0]
+            assert state not in ("Z", "X", "x"), f"{mode} helper exited ({state}) before the replacement registered"
         finally:
-            os.close(pidfd)
+            os.close(proc_fd)
         expected = ["wipe"] if mode == "volume-stop" else []
         assert trace.read_text().splitlines() == expected
     finally:
