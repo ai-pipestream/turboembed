@@ -17,11 +17,14 @@ use crate::api::{
     TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED, field,
 };
 use crate::proto::search::{
-    ChunkInput, CollectionEvent, CollectionInfo, DistanceMetric, IndexSpec, IndexSummary, ModelIdentity,
-    NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TermFrequencyEntry,
-    TokenVectorInput, VectorStorageKind, VocabularyDriftReport,
+    ChunkInput, CollectionEvent, DistanceMetric, IndexSpec, IndexSummary, LayoutBoxInput, ModelIdentity,
+    NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput,
+    VectorStorageKind, VocabularyDriftReport,
 };
 use crate::state::{Loaded, State};
+
+pub use crate::search::collection::{CollectionState, top_df_entries};
+pub use crate::search::retry::ReindexOrigin;
 
 pub const ALREADY_EXISTS_FIELD: u32 = u32::MAX;
 
@@ -56,6 +59,7 @@ pub struct RetainedDocument {
     pub raw_chunks: Vec<ChunkInput>,
     pub chunks: Vec<ChunkInput>,
     pub attributes: BTreeMap<String, String>,
+    pub layout_boxes: Vec<LayoutBoxInput>,
 }
 
 pub enum CompiledDense {
@@ -79,37 +83,10 @@ pub struct HybridIndex {
     pub token_candidates: Vec<u32>,
     pub seen_terms: BTreeSet<String>,
     pub term_df: BTreeMap<String, u64>,
-}
-
-#[derive(Clone)]
-pub struct CollectionState {
-    pub name: String,
-    pub baseline_terms: BTreeSet<String>,
-    pub known_terms: BTreeSet<String>,
-    pub term_df: BTreeMap<String, u64>,
-    pub total_units: u64,
-    pub total_length: u64,
-    pub oov_alert_threshold: f64,
-}
-
-impl CollectionState {
-    pub fn to_info(&self) -> CollectionInfo {
-        let mean_length = if self.total_units == 0 { 0.0 } else { self.total_length as f64 / self.total_units as f64 };
-        CollectionInfo {
-            collection_name: self.name.clone(),
-            total_units: self.total_units,
-            mean_length,
-            vocabulary_size: self.known_terms.len() as u64,
-            oov_alert_threshold: self.oov_alert_threshold,
-            top_terms: top_df_entries(&self.term_df, 16),
-        }
-    }
-}
-
-pub fn top_df_entries(df: &BTreeMap<String, u64>, limit: usize) -> Vec<TermFrequencyEntry> {
-    let mut items: Vec<(&String, &u64)> = df.iter().collect();
-    items.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-    items.into_iter().take(limit).map(|(t, &c)| TermFrequencyEntry { term: t.clone(), document_frequency: c }).collect()
+    /// The `Reindex` that built this index, if one did (`#2634`).
+    pub origin: Option<ReindexOrigin>,
+    /// Counts the commits that wrote documents into this index.
+    pub generation: u64,
 }
 
 pub struct SearchRegistry {
@@ -167,7 +144,7 @@ impl SearchRegistry {
     }
 
     pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
-        self.publish_if(HybridIndex::empty(state, spec)?, || Ok(()))
+        self.publish_if(HybridIndex::empty(state, spec)?, "", || Ok(()))
     }
 
     /// Registers an index under a name that no index and no alias has,
@@ -194,8 +171,15 @@ impl SearchRegistry {
         Ok(summary)
     }
 
-    /// Registers an index under a name no index has, once `ready` (a live deadline) passes under the writer.
-    pub(crate) fn publish_if(&self, index: HybridIndex, ready: impl FnOnce() -> Result<()>) -> Result<IndexSummary> {
+    /// Registers an index under a name no index has, once `ready` (a live
+    /// deadline) passes under the writer, and binds `alias` to it, when set,
+    /// before the writer is let go.
+    pub(crate) fn publish_if(
+        &self,
+        index: HybridIndex,
+        alias: &str,
+        ready: impl FnOnce() -> Result<()>,
+    ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
         if indexes.contains_key(&name) {
@@ -203,7 +187,10 @@ impl SearchRegistry {
         }
         ready()?;
         let summary = index.summary();
-        indexes.insert(name, Arc::new(RwLock::new(index)));
+        indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
+        if !alias.is_empty() {
+            self.aliases.write().unwrap_or_else(|e| e.into_inner()).insert(alias.to_owned(), name);
+        }
         Ok(summary)
     }
 
@@ -316,6 +303,8 @@ impl HybridIndex {
             token_candidates: Vec::new(),
             seen_terms: BTreeSet::new(),
             term_df: BTreeMap::new(),
+            origin: None,
+            generation: 0,
         })
     }
 

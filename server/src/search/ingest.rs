@@ -17,6 +17,7 @@ use crate::results::{MAX_GRAPH_BYTES, over};
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, bad_state, verify_embed_bundle_matches_space,
 };
+use crate::search::retry::drop_already_indexed;
 use crate::search::segment::{apply_layout_boxes_to_chunks, extract_chunks_from_doc, segment_raw_text};
 use crate::state::{Loaded, Slot, State};
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
@@ -28,6 +29,7 @@ pub(crate) struct PreparedDocument {
     pub raw_chunks: Vec<ChunkInput>,
     pub prepared_chunks: Vec<ChunkInput>,
     pub doc_attrs: BTreeMap<String, String>,
+    pub layout_boxes: Vec<LayoutBoxInput>,
 }
 
 pub(crate) struct StagedDocument {
@@ -88,7 +90,15 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         apply_layout_boxes_to_chunks(Some(d), ViewId::SOURCE, layout, &mut prepared_chunks);
     }
 
-    Ok(PreparedDocument { doc_id: req.doc_id, doc_text, graph: req.graph, raw_chunks, prepared_chunks, doc_attrs })
+    Ok(PreparedDocument {
+        doc_id: req.doc_id,
+        doc_text,
+        graph: req.graph,
+        raw_chunks,
+        prepared_chunks,
+        doc_attrs,
+        layout_boxes: req.layout_boxes,
+    })
 }
 
 pub(crate) fn embed_prepared_documents(
@@ -207,6 +217,7 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
             raw_chunks: doc.raw_chunks,
             chunks: doc.prepared_chunks,
             attributes: doc.doc_attrs,
+            layout_boxes: doc.layout_boxes,
         },
         chunks: staged_chunks,
         chunk_terms,
@@ -235,6 +246,11 @@ pub(crate) fn commit_staged_documents(
     staged: Vec<StagedDocument>,
     batch_chunk_terms: &mut Vec<Vec<String>>,
 ) -> Result<(u32, u32)> {
+    // A retry of a commit that outlived its deadline writes nothing twice.
+    let staged = drop_already_indexed(&ix.spec.index_name, &ix.docs, staged)?;
+    if staged.is_empty() {
+        return Ok((0, 0));
+    }
     // Keep the live index untouched until every builder accepts the batch.
     // Existing chunks keep their ordinals without copying them.
     let chunks = ix.chunks.iter().chain(staged.iter().flat_map(|sd| sd.chunks.iter()));
@@ -260,6 +276,7 @@ pub(crate) fn commit_staged_documents(
         ix.docs.push(sd.retained);
     }
     compiled.install(ix);
+    ix.generation += 1;
     Ok((indexed_docs, indexed_chunks))
 }
 

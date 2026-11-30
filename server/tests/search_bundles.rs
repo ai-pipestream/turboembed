@@ -295,7 +295,7 @@ async fn admin_gate_snapshot_confinement_and_error_codes() {
     }
 
     // Corrupt snapshot file with huge untrusted count fails fast with DataLoss (not OOM)
-    let mut corrupt = b"TSRCHIX\x01".to_vec();
+    let mut corrupt = b"TSRCHIX\x02".to_vec();
     corrupt.extend_from_slice(&[0u8; 24]);
     std::fs::write(snap_dir.join("corrupt.snap"), &corrupt).unwrap();
     assert_eq!(
