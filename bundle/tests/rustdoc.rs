@@ -1,11 +1,13 @@
 //! Hermetic `rustdoc` verification for `turbo-bundle`: builds library and
-//! binary crate documentation across public, `--document-private-items`, and
-//! `--no-default-features` modes with ambient color, target, and `RUSTDOCFLAGS`
-//! overrides stripped so crate-level `rustdoc` lint denies enforce link and
-//! HTML-tag hygiene under `cargo test`.
+//! binary crate documentation across public and `--document-private-items`
+//! modes while stripping ambient color, target, and `RUSTDOCFLAGS` overrides.
+//! Runs `--no-default-features` unconditionally so standalone minimal builds
+//! succeed offline without `ureq` cached, and additionally gates default `http`
+//! documentation whenever the `http` feature is enabled on the test target.
 
+use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -24,17 +26,60 @@ const STRIPPED_ENV: &[&str] = &[
     "CARGO_BUILD_RUSTDOCFLAGS",
 ];
 
-fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, extra_args: &[&str]) -> Output {
-    let mut cmd = Command::new(env!("CARGO"));
-    cmd.current_dir(workspace_root)
-        .env("CARGO_TARGET_DIR", target_dir)
-        .env("CARGO_TERM_COLOR", "never")
-        .args(["doc", "--color", "never", "--locked", "--offline", "--no-deps", "-p", "turbo-bundle"])
-        .args(extra_args);
-    for var in STRIPPED_ENV {
-        cmd.env_remove(var);
+struct DocBuild<'a> {
+    workspace_root: &'a Path,
+    target_dir: &'a Path,
+    host_triple: &'a str,
+}
+
+impl DocBuild<'_> {
+    fn doc_root(&self) -> PathBuf {
+        self.target_dir.join(self.host_triple).join("doc/turbo_bundle")
     }
-    cmd.output().expect("cargo doc executes")
+
+    fn run(&self, extra_args: &[&str]) -> Output {
+        let target_rustdocflags = format!("target.{}.rustdocflags=[]", self.host_triple);
+        let mut cmd = Command::new(env!("CARGO"));
+        cmd.current_dir(self.workspace_root)
+            .env("CARGO_TARGET_DIR", self.target_dir)
+            .env("CARGO_TERM_COLOR", "never")
+            .args([
+                "doc",
+                "--color",
+                "never",
+                "--config",
+                "term.quiet=false",
+                "--config",
+                "build.rustdocflags=[]",
+                "--config",
+                &target_rustdocflags,
+                "--locked",
+                "--offline",
+                "--no-deps",
+                "--target-dir",
+            ])
+            .arg(self.target_dir)
+            .args(["--target", self.host_triple, "-p", "turbo-bundle"])
+            .args(extra_args);
+        for var in STRIPPED_ENV {
+            cmd.env_remove(var);
+        }
+        cmd.output().expect("cargo doc executes")
+    }
+}
+
+fn host_target() -> String {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
+    let output = Command::new(rustc).arg("-vV").output().expect("rustc -vV executes");
+    assert!(output.status.success(), "rustc -vV failed:\n{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8(output.stdout).expect("rustc -vV writes UTF-8");
+    stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .map(str::trim)
+        .filter(|triple| !triple.is_empty())
+        .expect("rustc -vV reports host target triple")
+        .to_owned()
 }
 
 fn assert_clean_doc(output: &Output, mode: &str, allow_bin_collision: bool) {
@@ -58,57 +103,67 @@ fn top_docblock<'a>(html: &'a str, page: &str) -> &'a str {
     &doc_rest[..doc_end]
 }
 
-#[test]
-fn rustdoc_builds_cleanly_for_lib_and_bin_across_public_and_private_items() {
-    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
-    let run_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let target_dir = Scratch::at(
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bundle-rustdoc-{}-{run_id}", std::process::id())),
-    );
-    let doc_root = target_dir.join("doc/turbo_bundle");
-
-    let public_lib = run_cargo_doc(&workspace_root, target_dir.path(), &["--lib"]);
-    assert_clean_doc(&public_lib, "lib-public", false);
+fn verify_feature_set(cfg: &DocBuild<'_>, doc_root: &Path, label: &str, feature_args: &[&str]) {
+    let mut lib_public_args = vec!["--lib"];
+    lib_public_args.extend_from_slice(feature_args);
+    let public_lib = cfg.run(&lib_public_args);
+    assert_clean_doc(&public_lib, &format!("{label}-lib-public"), false);
 
     let distill_html = fs::read_to_string(doc_root.join("distill/index.html")).expect("distill/index.html generated");
-    let distill_doc = top_docblock(&distill_html, "distill/index.html");
     assert!(
-        distill_doc.contains("(<code>[CLS]</code>, <code>[SEP]</code>, <code>[MASK]</code>: every"),
-        "distill/index.html docblock missing backticked BERT token spans"
+        top_docblock(&distill_html, "distill/index.html")
+            .contains("(<code>[CLS]</code>, <code>[SEP]</code>, <code>[MASK]</code>: every"),
+        "{label}: distill/index.html docblock missing backticked BERT token spans"
     );
     assert!(
         !doc_root.join("static_reference/fn.safetensors_file.html").exists(),
-        "safetensors_file must remain private in public lib docs"
+        "{label}: safetensors_file must remain private in public lib docs"
     );
 
-    let private_lib = run_cargo_doc(&workspace_root, target_dir.path(), &["--lib", "--document-private-items"]);
-    assert_clean_doc(&private_lib, "lib-document-private-items", false);
+    let mut lib_private_args = vec!["--lib", "--document-private-items"];
+    lib_private_args.extend_from_slice(feature_args);
+    let private_lib = cfg.run(&lib_private_args);
+    assert_clean_doc(&private_lib, &format!("{label}-lib-document-private-items"), false);
 
     let safetensors_html = fs::read_to_string(doc_root.join("static_reference/fn.safetensors_file.html"))
         .expect("static_reference/fn.safetensors_file.html generated");
     let safetensors_doc = top_docblock(&safetensors_html, "static_reference/fn.safetensors_file.html");
     for shape in ["<code>[n, width]</code>", "<code>[n]</code>", "<code>[n, dim]</code>"] {
-        assert!(safetensors_doc.contains(shape), "fn.safetensors_file.html docblock missing {shape}");
+        assert!(safetensors_doc.contains(shape), "{label}: fn.safetensors_file.html docblock missing {shape}");
     }
 
-    let minimal_lib = run_cargo_doc(
-        &workspace_root,
-        target_dir.path(),
-        &["--lib", "--no-default-features", "--document-private-items"],
-    );
-    assert_clean_doc(&minimal_lib, "lib-no-default-features-private", false);
-
     // Cargo documents binary targets with private items enabled by default.
-    fs::remove_dir_all(&doc_root).expect("remove lib doc_root before bin doc pass");
-    let bin_out = run_cargo_doc(&workspace_root, target_dir.path(), &["--bins"]);
-    assert_clean_doc(&bin_out, "bins", true);
+    fs::remove_dir_all(doc_root).expect("remove lib doc_root before bin doc pass");
+    let mut bin_args = vec!["--bins"];
+    bin_args.extend_from_slice(feature_args);
+    let bin_out = cfg.run(&bin_args);
+    assert_clean_doc(&bin_out, &format!("{label}-bins"), true);
 
     let bin_index = fs::read_to_string(doc_root.join("index.html")).expect("bin index.html generated");
     assert!(
         top_docblock(&bin_index, "bin index.html").contains("<p>turbo-bundle: make and check model bundles.</p>"),
-        "bin index.html docblock missing crate header"
+        "{label}: bin index.html docblock missing crate header"
     );
     for page in ["constant.USAGE.html", "fn.main.html", "fn.run.html"] {
-        assert!(doc_root.join(page).is_file(), "bin docs missing {page}");
+        assert!(doc_root.join(page).is_file(), "{label}: bin docs missing {page}");
+    }
+}
+
+#[test]
+fn rustdoc_builds_cleanly_for_lib_and_bin_across_public_and_private_items() {
+    let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
+    let host_triple = host_target();
+    let run_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let target_dir = Scratch::at(
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bundle-rustdoc-{}-{run_id}", std::process::id())),
+    );
+    let cfg = DocBuild { workspace_root: &workspace_root, target_dir: target_dir.path(), host_triple: &host_triple };
+    let doc_root = cfg.doc_root();
+
+    verify_feature_set(&cfg, &doc_root, "no-default-features", &["--no-default-features"]);
+
+    if cfg!(feature = "http") {
+        fs::remove_dir_all(&doc_root).expect("clear minimal doc_root before default-features pass");
+        verify_feature_set(&cfg, &doc_root, "default-features", &[]);
     }
 }
