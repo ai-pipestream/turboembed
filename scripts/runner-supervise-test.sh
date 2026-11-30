@@ -17,12 +17,12 @@ endpoint="repos/$RUNNER_REPO/actions/runners"
 case "$1 $2 $3 $4" in
   "api -X POST $endpoint/generate-jitconfig")
     echo post >> "$log"
-    if [[ -f "$state/name" ]]; then exit 1; fi
+    if [[ -f "$state/name" && $scenario != bad-reply-two-cycles ]]; then exit 1; fi
     for arg in "$@"; do
       if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
     done
     case "$scenario" in
-      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial|bad-reply-lagging-empty|bad-reply-ambiguous-empty)
+      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial|bad-reply-lagging-empty|bad-reply-ambiguous-empty|bad-reply-two-cycles)
         echo 'null null'; exit 0
         ;;
       bad-reply-space) echo '4242'; exit 0 ;;
@@ -73,7 +73,7 @@ case "$1 $2 $3 $4" in
       esac
     fi
     if [[ $scenario == lagging-absent ]]; then exit 0; fi
-    if [[ $scenario == absent || $scenario == absent-reasonless || $scenario == bad-reply-no-runner ]]; then exit 0; fi
+    if [[ $scenario == absent || $scenario == absent-reasonless || $scenario == bad-reply-no-runner || $scenario == bad-reply-two-cycles ]]; then exit 0; fi
     if [[ $scenario == bad-reply-lagging-empty ]]; then
       if [[ $(grep -cx lookup "$log") -gt 1 ]]; then echo 4242; fi
       exit 0
@@ -179,6 +179,7 @@ echo "sleep $1" >> "$log"
 # Failed second POST ends each case. Bound retries so a broken supervisor
 # reports its trace instead of hanging the test job.
 if [[ $scenario == bad-reply-loop && $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then exit 0; fi
+if [[ $scenario == bad-reply-two-cycles && $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then exit 0; fi
 if [[ $1 == 30 || $(wc -l < "$log") -gt 32 ||
       ($scenario == persistent* && $(grep -cx 'sleep 60' "$log") == 3) ||
       ($scenario == disconnect-stop && $1 == 60) ||
@@ -268,6 +269,7 @@ run_trace_case bad-reply-empty-jit 0 docker 'post|delete 4242|sleep 30'
 run_trace_case bad-reply-whitespace 0 docker 'post|delete 4242|sleep 30'
 run_trace_case bad-reply-loop 0 docker 'post|lookup|delete 4242|sleep 30|post|sleep 30'
 run_trace_case bad-reply-no-runner 0 docker 'post|lookup|sleep 60|lookup|sleep 30'
+run_trace_case bad-reply-two-cycles 0 docker 'post|lookup|sleep 60|lookup|sleep 30|post|lookup|sleep 60|lookup|sleep 30'
 run_trace_case bad-reply-lagging-empty 0 docker 'post|lookup|sleep 60|lookup|delete 4242|sleep 30'
 run_trace_case bad-reply-ambiguous-empty 0 docker 'post|lookup|sleep 60|lookup|sleep 60|lookup|sleep 60|lookup|sleep 30'
 run_trace_case bad-reply-unknown 0 docker 'post|lookup|sleep 60'
