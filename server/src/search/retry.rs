@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::{Arc, RwLock, RwLockReadGuard, TryLockError, Weak};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError, TryLockResult, Weak};
 use std::time::Duration;
 
 use crate::api::Result;
@@ -151,7 +151,12 @@ fn poll_until<T>(deadline: &Deadline, mut ready: impl FnMut() -> Option<T>) -> R
 
 /// `lock`'s read guard, waited for by polling until `deadline`.
 pub(crate) fn read_until<'a, T>(lock: &'a RwLock<T>, deadline: &Deadline) -> Result<RwLockReadGuard<'a, T>> {
-    poll_until(deadline, || read_now(lock))
+    poll_until(deadline, || available(lock.try_read()))
+}
+
+/// The publication writer, waited for with the same cancellable backoff as reads.
+pub(super) fn write_until<'a, T>(lock: &'a RwLock<T>, deadline: &Deadline) -> Result<RwLockWriteGuard<'a, T>> {
+    poll_until(deadline, || available(lock.try_write()))
 }
 
 /// [`SearchRegistry::resolve_index`], with each registry read waited for
@@ -184,10 +189,10 @@ enum Check {
 /// write holds or waits for ends the pass as `Busy`.
 fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
-    let Some(indexes) = read_now(&registry.indexes) else { return Check::Busy };
-    let Some(aliases) = read_now(&registry.aliases) else { return Check::Busy };
+    let Some(indexes) = available(registry.indexes.try_read()) else { return Check::Busy };
+    let Some(aliases) = available(registry.aliases.try_read()) else { return Check::Busy };
     let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Check::Other };
-    let Some(ix) = read_now(&target) else { return Check::Busy };
+    let Some(ix) = available(target.try_read()) else { return Check::Busy };
     let Some(origin) = ix.origin.as_ref() else { return Check::Other };
     let same_request =
         origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
@@ -208,7 +213,7 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
         return Check::Other;
     }
     // The source is never the target: a Reindex builds a new index.
-    let Some(src) = read_now(&source) else { return Check::Busy };
+    let Some(src) = available(source.try_read()) else { return Check::Busy };
     if src.generation != origin.source_generation {
         return Check::Other;
     }
@@ -218,10 +223,9 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
     Check::Retry(ix.summary())
 }
 
-/// The lock's read guard when no write holds it or waits for it, without
-/// waiting.
-fn read_now<T>(lock: &RwLock<T>) -> Option<RwLockReadGuard<'_, T>> {
-    match lock.try_read() {
+/// Recover poisoned guards as on the blocking path. Only contention needs a retry.
+fn available<T>(guard: TryLockResult<T>) -> Option<T> {
+    match guard {
         Ok(guard) => Some(guard),
         Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
         Err(TryLockError::WouldBlock) => None,
@@ -260,7 +264,7 @@ pub(crate) fn publish_or_retry(
     dst: HybridIndex,
     call: ReindexCall<'_>,
 ) -> Result<IndexSummary> {
-    match registry.publish_if(dst, call.swap_alias, || call.deadline.check_alive()) {
+    match registry.publish_if(dst, call.swap_alias, Some(call.deadline)) {
         Err(f) if f.field == ALREADY_EXISTS_FIELD => retry_answer(registry, call)?.ok_or(f),
         other => other,
     }

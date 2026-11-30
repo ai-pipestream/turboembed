@@ -16,6 +16,7 @@ use crate::api::{
     Failure, Result, TURBO_E_BUNDLE_INTEGRITY, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT,
     TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED, field,
 };
+use crate::deadline::Deadline;
 use crate::proto::search::{
     ChunkInput, CollectionEvent, DistanceMetric, IndexSpec, IndexSummary, LayoutBoxInput, ModelIdentity,
     NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput,
@@ -144,7 +145,7 @@ impl SearchRegistry {
     }
 
     pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
-        self.publish_if(HybridIndex::empty(state, spec)?, "", || Ok(()))
+        self.publish_if(HybridIndex::empty(state, spec)?, "", None)
     }
 
     /// Registers an index under a name that no index and no alias has,
@@ -171,21 +172,25 @@ impl SearchRegistry {
         Ok(summary)
     }
 
-    /// Registers an index under a name no index has, once `ready` (a live
-    /// deadline) passes under the writer, and binds `alias` to it, when set,
-    /// before the writer is let go.
+    /// Registers the index and its optional alias under one index writer.
+    /// A Reindex deadline bounds the wait and is checked again before commit.
     pub(crate) fn publish_if(
         &self,
         index: HybridIndex,
         alias: &str,
-        ready: impl FnOnce() -> Result<()>,
+        deadline: Option<&Deadline>,
     ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
-        let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
+        let mut indexes = match deadline {
+            Some(d) => super::retry::write_until(&self.indexes, d)?,
+            None => self.indexes.write().unwrap_or_else(|e| e.into_inner()),
+        };
         if indexes.contains_key(&name) {
             return Err(already_exists(format!("search index `{name}` already exists")));
         }
-        ready()?;
+        if let Some(d) = deadline {
+            d.check_alive()?;
+        }
         let summary = index.summary();
         indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
         if !alias.is_empty() {

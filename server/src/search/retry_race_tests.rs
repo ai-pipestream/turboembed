@@ -244,3 +244,41 @@ fn the_retry_checks_never_wait_on_a_held_registry_past_the_deadline() {
         check.join().unwrap();
     }
 }
+
+#[tokio::test]
+async fn a_fresh_publish_stops_waiting_for_the_registry_writer() {
+    let (srv, mut client) = server_with_index("src").await;
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    for cancel in [false, true] {
+        let reg = Arc::clone(&srv.search_registry);
+        let dst = spec("dst", 32);
+        let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+        let deadline = if cancel { Deadline::none() } else { Deadline::with_timeout(Duration::from_millis(150)) };
+        let cancel_token = deadline.clone();
+        let writer = reg.indexes.write().unwrap();
+        let worker_reg = Arc::clone(&reg);
+        let (started, entered) = mpsc::channel();
+        let (send, done) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            let result = publish_or_retry(&worker_reg, built, call(&dst, "live", &deadline));
+            send.send(result).unwrap();
+        });
+        entered.recv_timeout(Duration::from_secs(3)).unwrap();
+        if cancel {
+            assert!(matches!(done.recv_timeout(Duration::from_millis(50)), Err(mpsc::RecvTimeoutError::Timeout)));
+            cancel_token.trip();
+        }
+        let outcome = done.recv_timeout(Duration::from_secs(2));
+        drop(writer);
+        worker.join().unwrap();
+        let error = outcome.expect("publication worker must exit while the writer is held").unwrap_err();
+        assert!(error.message.contains("deadline"), "{error:?}");
+        assert!(reg.resolve_index("dst").is_err());
+        assert_eq!(reg.resolve_index("live").unwrap().0, "src");
+    }
+    let first = reindexed(&mut client).await;
+    assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "dst");
+    assert_eq!(client.reindex(req("live")).await.unwrap().into_inner().summary.unwrap(), first);
+    srv.stop().await;
+}
