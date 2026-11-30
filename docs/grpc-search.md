@@ -141,9 +141,10 @@ every retained document into the destination index:
   with the same `source_index` (as written in the request, so an alias
   the first call moved onto the target still matches), an identical
   `target_spec` and the same `swap_alias` built, and nothing changed
-  since (the index that call read is still registered and took no
-  write, the target took no write, and `swap_alias`, when set, still
-  names the target), the call is a retry: it answers that index's
+  since (`source_index` still resolves to the index that call read,
+  unless it is the `swap_alias` that call moved onto the target; that
+  index is still registered and took no write; the target took no
+  write; and `swap_alias`, when set, still names the target), the call is a retry: it answers that index's
   current `IndexSummary` and builds nothing. A source deleted and
   created again under the same name is another source. Any other
   existing index of that name is refused with

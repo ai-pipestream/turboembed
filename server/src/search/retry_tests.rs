@@ -168,6 +168,30 @@ async fn a_retried_reindex_from_an_alias_it_moved_onto_its_target_answers_again(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_from_an_input_alias_moved_to_another_source_is_not_a_retry() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    let other = CreateIndexRequest { spec: Some(spec("other", 64)), load_from_path: String::new() };
+    client.create_index(other).await.unwrap();
+    send(&mut client, vec![doc("other", "o1", "Other content entirely.")]).await.unwrap();
+    client.set_alias(SetAliasRequest { alias: "input".into(), index_name: "src".into() }).await.unwrap();
+    let req = || ReindexRequest {
+        source_index: "input".into(),
+        target_spec: Some(spec("dst", 32)),
+        swap_alias: "output".into(),
+    };
+    let first = client.reindex(req()).await.unwrap().into_inner();
+    let again = client.reindex(req()).await.unwrap().into_inner();
+    assert_eq!(again.summary, first.summary, "an unchanged retry answers again");
+
+    client.set_alias(SetAliasRequest { alias: "input".into(), index_name: "other".into() }).await.unwrap();
+    let err = client.reindex(req()).await.unwrap_err();
+    assert_eq!(err.code(), Code::AlreadyExists, "`input` now names another source");
+    assert_eq!(counts(&srv, "dst").0, ["d1"]);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reindex_from_a_source_created_again_under_its_name_is_not_a_retry() {
     let (srv, mut client) = server_with_index("src").await;
     send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();

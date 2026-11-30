@@ -102,9 +102,9 @@ pub(crate) fn drop_already_indexed(
 /// the `Reindex` that built it: the same `source_index`, `spec` and
 /// `swap_alias`, and nothing changed since. The source index it read is
 /// still registered and no write reached it, no write reached the target,
-/// and `swap_alias`, when set, still names the target. The source name is
-/// not resolved again, since the first call may have moved an alias named
-/// as its source onto this target.
+/// and `swap_alias`, when set, still names the target. `source_index` still
+/// resolves to the index that call read, unless it is the alias that call
+/// moved onto this target.
 pub(crate) fn rebuilt_target(
     registry: &SearchRegistry,
     source_index: &str,
@@ -136,7 +136,14 @@ pub(crate) fn rebuilt_target(
         }
     }
     let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
-    indexes.values().any(|ix| Arc::ptr_eq(ix, &source)).then_some(summary)
+    let reads_the_same_source = if !swap_alias.is_empty() && source_index == swap_alias {
+        indexes.values().any(|ix| Arc::ptr_eq(ix, &source))
+    } else {
+        let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
+        let name = aliases.get(source_index).map_or(source_index, String::as_str);
+        indexes.get(name).is_some_and(|ix| Arc::ptr_eq(ix, &source))
+    };
+    reads_the_same_source.then_some(summary)
 }
 
 /// The retained documents of a `Reindex` source, each `doc_id` once. An
