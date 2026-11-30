@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::{Arc, RwLock, RwLockReadGuard, TryLockError, Weak};
 
 use crate::api::Result;
 use crate::deadline::Deadline;
@@ -126,10 +126,12 @@ pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
     // Every check reads one view: the index map, then the alias map, then
     // the indexes' own locks, the order every other path takes them in. No
-    // alias move or registration lands between two of the checks.
+    // alias move or registration lands between two of the checks. An index
+    // lock is never waited for under the registry's guards: an index that a
+    // write holds is not as the first call left it, so it is not a retry.
     let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
     let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
-    let ix = indexes.get(&spec.index_name)?.read().unwrap_or_else(|e| e.into_inner());
+    let ix = read_now(indexes.get(&spec.index_name)?)?;
     let origin = ix.origin.as_ref()?;
     let same_request =
         origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
@@ -147,8 +149,18 @@ pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -
         indexes.get(name).is_some_and(|ix| Arc::ptr_eq(ix, &source))
     };
     // The source is never the target: a Reindex builds a new index.
-    let source_unchanged = || source.read().unwrap_or_else(|e| e.into_inner()).generation == origin.source_generation;
+    let source_unchanged = || read_now(&source).is_some_and(|src| src.generation == origin.source_generation);
     (reads_the_same_source && source_unchanged()).then(|| ix.summary())
+}
+
+/// The lock's read guard when no write holds it or waits for it, without
+/// waiting.
+fn read_now<T>(lock: &RwLock<T>) -> Option<RwLockReadGuard<'_, T>> {
+    match lock.try_read() {
+        Ok(guard) => Some(guard),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
 }
 
 /// [`rebuilt_target`], failed once the deadline passed: a retry writes

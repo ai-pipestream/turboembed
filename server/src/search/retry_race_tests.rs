@@ -1,14 +1,14 @@
 //! The `Reindex` retry checks taken before staging and at publish, where
 //! another identical call may have published first (#2634).
 
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 use tonic::Code;
 
 use crate::deadline::Deadline;
 use crate::proto::search::*;
-use crate::search::registry::HybridIndex;
+use crate::search::registry::{HybridIndex, SearchRegistry};
 use crate::search::retry::{ReindexCall, publish_or_retry, rebuilt_target, target_free};
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
@@ -102,29 +102,29 @@ async fn a_sealed_target_and_an_all_skipped_source_write() {
     srv.stop().await;
 }
 
+/// [`rebuilt_target`] on another thread, answered within a few seconds.
+fn check_soon(reg: &Arc<SearchRegistry>) -> Option<IndexSummary> {
+    let (tx, rx) = mpsc::channel();
+    let checker = Arc::clone(reg);
+    std::thread::spawn(move || {
+        let (dst, none) = (spec("dst", 32), Deadline::none());
+        let _ = tx.send(rebuilt_target(&checker, call(&dst, "live", &none)));
+    });
+    rx.recv_timeout(Duration::from_secs(5)).expect("the retry check waited on a write instead of answering")
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_retry_check_holds_one_view_of_the_aliases_while_it_runs() {
+async fn a_retry_check_never_waits_on_an_index_a_write_holds() {
     let (srv, mut client) = server_with_index("src").await;
     let first = reindexed(&mut client).await;
     let reg = Arc::clone(&srv.search_registry);
-    let (_, src) = reg.resolve_index("src").unwrap();
-    let retry = {
-        // A commit into the source is in progress: the check waits on it.
-        let commit = src.write().unwrap();
-        let checker = Arc::clone(&reg);
-        let retry = std::thread::spawn(move || {
-            let (dst, none) = (spec("dst", 32), Deadline::none());
-            rebuilt_target(&checker, call(&dst, "live", &none))
-        });
-        // While it waits, no alias can move under the aliases it already read.
-        let give_up = Instant::now() + Duration::from_secs(30);
-        while reg.aliases.try_write().is_ok() {
-            assert!(Instant::now() < give_up, "the check let an alias move while it was still running");
-            std::thread::yield_now();
-        }
-        drop(commit);
-        retry
-    };
-    assert_eq!(retry.join().unwrap(), Some(first));
+    for name in ["src", "dst"] {
+        let (_, ix) = reg.resolve_index(name).unwrap();
+        let write = ix.write().unwrap();
+        assert_eq!(check_soon(&reg), None, "`{name}` is being written, so this is not a retry");
+        assert!(reg.aliases.try_write().is_ok(), "the check holds no registry guard once it answered");
+        drop(write);
+    }
+    assert_eq!(check_soon(&reg), Some(first), "with no write in progress the retry answers");
     srv.stop().await;
 }
