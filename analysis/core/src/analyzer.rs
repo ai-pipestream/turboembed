@@ -4,6 +4,7 @@
 pub mod dag;
 mod incremental;
 mod locality;
+mod order;
 pub mod pool;
 mod progressive;
 mod splice;

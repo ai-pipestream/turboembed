@@ -90,6 +90,7 @@ impl Analyzer {
         if n == 0 || cancel.load(Ordering::Relaxed) {
             return status;
         }
+        let arrived = self.arrived(docs);
 
         let mut stage_of = vec![0usize; n];
         let mut topo_steps = Vec::with_capacity(n);
@@ -262,9 +263,7 @@ impl Analyzer {
 
         if !cancel.load(Ordering::Relaxed) {
             debug_assert!(step_state.iter().all(|&s| s == 2), "all steps must complete when not cancelled");
-            for doc in docs.iter_mut() {
-                doc.entries.sort_by_key(|e| self.order_map.get(&e.key).copied().map_or((0, 0), |pos| (1, pos)));
-            }
+            self.settle_order(docs, &arrived);
         }
 
         status
