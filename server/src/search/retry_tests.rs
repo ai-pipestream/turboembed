@@ -311,6 +311,14 @@ async fn a_replay_with_sparse_weights_is_skipped_and_a_non_finite_weight_is_neve
             let err = send(&mut client, vec![with_weight("bad", w)]).await.unwrap_err();
             assert_eq!(err.code(), Code::InvalidArgument, "weight {w}, first call and replay: {err:?}");
         }
+        // The same weight behind a finite first term is refused too: the
+        // scan may not stop at the first term it sees.
+        let finite = SparseEntryProto { term_text: "alpha".into(), weight: 0.5, ..Default::default() };
+        let bad_second = SparseEntryProto { term_text: "beta".into(), weight: w, ..Default::default() };
+        let chunk = ChunkInput { span_end: 5, sparse_terms: vec![finite, bad_second], ..Default::default() };
+        let req = IndexDocumentRequest { chunks: vec![chunk], ..doc("sparse", "bad-second", TEXT) };
+        let err = send(&mut client, vec![req]).await.unwrap_err();
+        assert_eq!(err.code(), Code::InvalidArgument, "second-term weight {w}: {err:?}");
     }
     assert_eq!(counts(&srv, "sparse").0, ["w1", "w2", "w3", "w4"]);
     srv.stop().await;
