@@ -114,8 +114,8 @@ fn refused_settings() {
 
 #[test]
 fn what_the_learner_writes_the_spellchecker_reads() {
-    // U+202F stays inside `10 000` and `bonjour `; a halfwidth voiced
-    // mark after a space makes a word that starts with the space.
+    // U+202F stays inside `10 000`; the tokenizer joins a space to the
+    // halfwidth voiced mark after it, and the learner drops that space.
     let docs = [
         "Bonjour\u{202f}! La cour supr\u{ea}me a rendu 10\u{202f}000 d\u{e9}cisions.",
         "a \u{ff9e} b",
@@ -129,4 +129,22 @@ fn what_the_learner_writes_the_spellchecker_reads() {
     if let Err(e) = turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg) {
         panic!("{e}\n{}", String::from_utf8_lossy(&learned.bytes));
     }
+}
+
+#[test]
+fn a_word_is_written_without_the_white_space_around_it() {
+    // A run of letters near the tokenizer's 255-unit cut, then U+202F.
+    let mut docs: Vec<String> = (250..=258).map(|n| format!("{}\u{202f}more text", "a".repeat(n))).collect();
+    docs.extend(["x\t\u{ff9e} y".to_owned(), "x \u{301} y".to_owned(), "Bonjour\u{202f}! 10\u{202f}000".to_owned()]);
+    let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
+    let (learned, rows) = learn(&header(), &docs, &[]);
+    for r in &rows {
+        assert_eq!(r.len(), 7, "{r:?}");
+        assert_eq!(r[0].trim_matches(char::is_whitespace), r[0], "{r:?}");
+        assert!(!r[0].is_empty());
+    }
+    assert!(row(&rows, "\u{ff9e}").is_some() && row(&rows, "bonjour").is_some(), "{rows:?}");
+    assert!(row(&rows, "10\u{202f}000").is_some(), "{rows:?}");
+    let cfg = turbo_suggest::SpellcheckConfig::default();
+    turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
 }

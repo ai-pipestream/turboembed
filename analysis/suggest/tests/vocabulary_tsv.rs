@@ -49,3 +49,43 @@ fn a_bad_count_or_kind_is_refused() {
     let e = load(&format!("{HEAD}{ROWS}courts\tplural\t3\t1\t0.1\t\t0\n")).err().unwrap();
     assert_eq!(e, "line 8: kind \"plural\", expected \"term\" or \"ngram\"");
 }
+
+/// `court`, `supreme` and the more frequent `cart`, with fillers, so that
+/// only the bigram picks `court` for `cort` after `supreme`.
+fn court_or_cart(ngram: &str, extra: &str) -> String {
+    let terms = "court\tterm\t2\t2\t0.9\t\t0\nsupreme\tterm\t2\t2\t0.9\t\t0\ncart\tterm\t3\t3\t0.5\t\t0\n\
+                 alpha\tterm\t1\t1\t1.0\t\t0\nbravo\tterm\t1\t1\t1.0\t\t0\ndelta\tterm\t1\t1\t1.0\t\t0\n";
+    format!("{HEAD}{terms}{ngram}\tngram\t2\t2\t0.9\t6.5\t0\n{extra}")
+}
+
+#[test]
+fn an_ngram_with_doubled_spaces_still_counts_as_its_bigram() {
+    for ngram in ["supreme court", "supreme  court"] {
+        let checker = load(&court_or_cart(ngram, "")).unwrap();
+        assert_eq!(checker.check_query("supreme cort", &[]).corrected_query, "supreme court", "{ngram:?}");
+    }
+    let checker = load(&court_or_cart("alpha bravo", "")).unwrap();
+    assert_eq!(checker.check_query("supreme cort", &[]).corrected_query, "supreme cart");
+}
+
+#[test]
+fn seeds_the_corpus_never_has_change_nothing() {
+    let seeds: String = (0..10).map(|i| format!("seed{i}\tterm\t0\t0\t1.0\t\t1\n")).collect();
+    let plain = load(&court_or_cart("supreme court", "")).unwrap().check_query("supreme cort", &[]);
+    let seeded = load(&court_or_cart("supreme court", &seeds)).unwrap().check_query("supreme cort", &[]);
+    assert_eq!(plain.corrected_query, "supreme court");
+    assert_eq!((seeded.corrected_query, seeded.confidence), (plain.corrected_query, plain.confidence));
+}
+
+#[test]
+fn an_ngram_row_counts_with_its_tf() {
+    let vocab = |bigram: u64| {
+        format!(
+            "{HEAD}court\tterm\t2\t2\t0.9\t\t0\nsupreme\tterm\t2\t2\t0.9\t\t0\ncart\tterm\t20\t3\t0.5\t\t0\n\
+             alpha\tterm\t1\t1\t1.0\t\t0\nsupreme court\tngram\t{bigram}\t2\t0.9\t6.5\t0\n"
+        )
+    };
+    let fix = |bigram| load(&vocab(bigram)).unwrap().check_query("supreme cort", &[]).corrected_query;
+    assert_eq!(fix(40), "supreme court");
+    assert_eq!(fix(1), "supreme cart");
+}

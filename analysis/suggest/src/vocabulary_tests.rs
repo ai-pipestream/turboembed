@@ -66,7 +66,7 @@ fn a_row_needs_every_field() {
     assert_eq!(read("office\tterm\t5\n").unwrap_err(), "line 4: 3 fields, expected 7");
     assert_eq!(read("office\tterm\t5\t3\t0.1\t\t0\t\n").unwrap_err(), "line 4: 8 fields, expected 7");
     assert_eq!(read("office\tterm\t5\t3\t0.1\t\t0\n# note\n").unwrap_err(), "line 5: 1 fields, expected 7");
-    assert_eq!(read("\tterm\t5\t3\t0.1\t\t0\n").unwrap_err(), "line 4: \"\" term has no word in it");
+    assert_eq!(read("\tterm\t5\t3\t0.1\t\t0\n").unwrap_err(), "line 4: \"\" term has a piece that is no word");
 }
 
 #[test]
@@ -95,18 +95,31 @@ fn the_first_bad_row_is_named() {
 #[test]
 fn a_row_needs_a_word_and_an_ngram_a_space() {
     let e = read("   \tngram\t40\t40\t0.9\t6.5\t0\n").unwrap_err();
-    assert_eq!(e, "line 4: \"   \" ngram has no word in it");
-    assert_eq!(read("   \tterm\t40\t40\t0.9\t\t0\n").unwrap_err(), "line 4: \"   \" term has no word in it");
+    assert_eq!(e, "line 4: \"   \" ngram has a piece that is no word");
+    assert_eq!(read("   \tterm\t40\t40\t0.9\t\t0\n").unwrap_err(), "line 4: \"   \" term has a piece that is no word");
     assert!(read("\u{202f}\tterm\t4\t1\t0.9\t\t0\n").is_err());
     let e = read("supreme\tngram\t40\t40\t0.9\t6.5\t0\n").unwrap_err();
-    assert_eq!(e, "line 4: \"supreme\" ngram is one word");
+    assert_eq!(e, "line 4: \"supreme\" ngram is not two or more words");
     assert!(read("10\u{202f}000\tngram\t4\t1\t0.9\t1.0\t0\n").is_err());
+    // A space at an end does not make a second word.
+    for t in [" supreme", "supreme ", " \u{ff9e}"] {
+        let e = read(&format!("{t}\tngram\t1\t1\t0.9\t6.5\t0\n")).unwrap_err();
+        assert_eq!(e, format!("line 4: {t:?} ngram is not two or more words"));
+    }
+    let e = read("supreme \u{a0}\tngram\t40\t40\t0.9\t6.5\t0\n").unwrap_err();
+    assert_eq!(e, "line 4: \"supreme \\u{a0}\" ngram has a piece that is no word");
+}
+
+#[test]
+fn a_blank_line_among_the_rows_is_passed_over() {
+    let got = read("office\tterm\t5\t3\t0.1\t\t0\n\nhome\tterm\t4\t3\t0.1\t\t0\n").unwrap();
+    assert_eq!(got, [row("office", Kind::Term, 5), row("home", Kind::Term, 4)]);
 }
 
 #[test]
 fn words_keep_the_white_space_the_tokenizer_left_in_them() {
-    // U+202F inside a number, and a space the tokenizer joined to a
-    // combining mark after it, are written by the learner as they are.
+    // U+202F inside a number stays in the word; spaces around words are
+    // passed over.
     let got = read(concat!(
         "10\u{202f}000\tterm\t4\t1\t0.9\t\t0\n",
         " \u{ff9e}\tterm\t2\t1\t0.9\t\t0\n",

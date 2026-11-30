@@ -77,15 +77,15 @@ fn row(line: &str) -> Result<Row<'_>, String> {
         "ngram" => Kind::Ngram,
         other => return Err(format!("kind {other:?}, expected \"term\" or \"ngram\"")),
     };
-    // The learner writes a word as the tokenizer cut it, which may hold
-    // white space (U+202F inside `10 000`, a space before a combining
-    // mark), so only a term with no word at all, or an n-gram with no
-    // space between words, is out of shape.
-    if !term.chars().any(|c| !c.is_whitespace()) {
-        return Err(format!("{term:?} {} has no word in it", fields[1]));
+    // Words are the pieces between spaces. A word may hold other white
+    // space the tokenizer keeps inside it (U+202F in `10 000`), but each
+    // must hold something else too; an n-gram needs two or more.
+    let mut words = term.split(' ').filter(|w| !w.is_empty()).peekable();
+    if words.peek().is_none() || words.clone().any(|w| w.chars().all(char::is_whitespace)) {
+        return Err(format!("{term:?} {} has a piece that is no word", fields[1]));
     }
-    if kind == Kind::Ngram && !term.contains(' ') {
-        return Err(format!("{term:?} ngram is one word"));
+    if kind == Kind::Ngram && words.count() < 2 {
+        return Err(format!("{term:?} ngram is not two or more words"));
     }
     let tf = fields[2]
         .parse::<u64>()

@@ -89,7 +89,9 @@ lies between them, so no n-gram crosses punctuation. The header sets:
 | `min_pmi` | An n-gram's PMI must reach this many bits: `log2(P(w1 .. wn) / (P(w1) * .. * P(wn)))`, with `P(g)` the n-gram's count over the n-gram positions of its size and `P(w)` a word's count over all words. |
 | `dictionary_artifact_id` | A stored dictionary whose headwords are kept whatever their counts, and marked as seeds. |
 
-At most `max_learn_bytes` (1 GiB) of document text is read. The
+At most `max_learn_bytes` (1 GiB) of document text is read. A word is
+counted without white space at its ends, and a token that is only
+white space, or holds a tab or line break, is not counted. The
 vocabulary is tab separated UTF-8 text:
 
 ```
