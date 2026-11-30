@@ -3007,10 +3007,10 @@ export const AnalysisLayerBatchSchema: GenMessage<AnalysisLayerBatch> = /*@__PUR
  *
  * A step named in skipped_dependents is not run. No AnalysisLayerBatch
  * and no AnalysisStepFailure of its own follows, and the receipt does
- * not list it among the executed steps. Its layers are skipped. They
- * are in this event's layers when the step's other inputs were made by
- * then; otherwise their status first shows in a later event's graph or
- * in the terminal graph.
+ * not list it among the executed steps. Newly stored skips appear in
+ * this event's layers if the step's other inputs have settled. Otherwise
+ * they can appear in a later event's graph snapshot or in the terminal
+ * graph. A refused skip leaves an imported layer's status intact.
  *
  * @generated from message turbo.result.v1.AnalysisStepFailure
  */
