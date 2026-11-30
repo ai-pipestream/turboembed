@@ -54,8 +54,9 @@ pub(crate) fn port_divergence(got: &[(u32, u32)], corrected: &[(u32, u32)]) -> O
 /// the fixture cut are joined first, as on the plain run. The difference
 /// is documented only when the text holds a line break, every span only
 /// the port gives is a line break, and every span only the fixture gives
-/// is one UTF-16 unit long, and the spans both give come in the same
-/// order, so the plain tokens of both agree. The note
+/// is one UTF-16 unit long, there are no more of those than line breaks
+/// without a token, and the fixture's spans are in text order and
+/// disjoint, so the plain tokens of both agree. The note
 /// names what was observed, in UTF-16 units.
 pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32, u32)], compared: Outcome) -> Outcome {
     let Outcome::Divergence(what) = compared else {
@@ -95,27 +96,26 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     if !port_other.is_empty() {
         parts.push(format!("does not have the port's {port_other:?}"));
     }
-    let distinct = in_fixture.len() == fixture.len();
-    // The spans both give must come in the same order, so a reordered
-    // fixture is never waived as a set.
-    let shared_in_order =
-        fixture.iter().filter(|s| in_port.contains(s)).eq(port.iter().filter(|s| in_fixture.contains(s)));
-    if !shared_in_order {
-        parts.insert(0, "gives the spans both have in another order".into());
+    // The fixture's spans must be in text order and disjoint,
+    // which also rules out a repeated or reordered span. One-unit spans
+    // the port does not give can stand only for line breaks the fixture
+    // gives no token, so there are never more of them than of those.
+    let in_text_order = fixture.windows(2).all(|w| w[0].1 <= w[1].0);
+    let few_enough = one_unit.len() <= missing.len();
+    if !in_text_order {
+        parts.insert(0, "gives spans that overlap or are out of text order".into());
     }
-    if !distinct {
-        parts.insert(0, "repeats a span".into());
+    if !few_enough {
+        parts.push(format!("has {} one-unit spans for {} line breaks without a token", one_unit.len(), missing.len()));
     }
     // A note that names nothing documents nothing.
-    let named = !parts.is_empty();
+    if parts.is_empty() {
+        return Outcome::Divergence(what);
+    }
     let parts = parts.join("; ");
-    if !named
-        || breaks.is_empty()
-        || !fixture_other.is_empty()
-        || !port_other.is_empty()
-        || !distinct
-        || !shared_in_order
-    {
+    // Without a line break nothing is missing, so no one-unit span passes
+    // and the note names only a divergence.
+    if !fixture_other.is_empty() || !port_other.is_empty() || !in_text_order || !few_enough {
         return Outcome::Divergence(format!(
             "the fixture's spans with keepNewLines differ from the port's beyond line breaks: it {parts}, in UTF-16 units ({what})"
         ));
@@ -357,13 +357,47 @@ mod tests {
         let text = "a\u{2028}b";
         let spans = [(0, 1), (1, 4), (4, 5)];
         let out = simple(text, &[(1, 2), (0, 1), (2, 3)], &spans);
-        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("in another order")), "{out}");
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("out of text order")), "{out}");
         let out = simple(text, &[(2, 3), (0, 1)], &spans);
-        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("in another order")), "{out}");
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("out of text order")), "{out}");
         // A diverging comparison whose spans show no difference names nothing,
         // so it documents nothing.
         let out = simple("a\nb", &[(0, 1), (1, 2), (2, 3)], &[(0, 1), (1, 2), (2, 3)]);
         assert!(matches!(out, Outcome::Divergence(_)), "{out}");
+    }
+
+    #[test]
+    fn overlapping_or_misplaced_fixture_spans_are_a_divergence() {
+        // A word overlapped by a spurious span, with the separator missing.
+        let out = simple("ab\u{2028}c", &[(0, 1), (0, 2), (3, 4)], &[(0, 2), (2, 5), (5, 6)]);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("overlap")), "{out}");
+        let spans = [(0, 2), (2, 3), (3, 4)];
+        let out = simple("ab\nc", &[(0, 1), (0, 2), (1, 2), (2, 3), (3, 4)], &spans);
+        assert!(matches!(out, Outcome::Divergence(_)), "{out}");
+        // A one-unit span placed after a later token.
+        let out = simple("a \nb", &[(0, 1), (3, 4), (1, 2)], &[(0, 1), (2, 3), (3, 4)]);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("out of text order")), "{out}");
+    }
+
+    #[test]
+    fn more_one_unit_spans_than_missing_line_breaks_are_a_divergence() {
+        // Every line break has its token, yet a space has one too.
+        let out = simple("a b\nc", &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)], &[(0, 1), (2, 3), (3, 4), (4, 5)]);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("1 one-unit spans for 0 line breaks")), "{out}");
+        // One line break without a token, two spaces with one each.
+        let out = simple("a   \nb", &[(0, 1), (1, 2), (2, 3), (5, 6)], &[(0, 1), (4, 5), (5, 6)]);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("2 one-unit spans for 1 line breaks")), "{out}");
+        // As many as there are line breaks without a token is documented.
+        assert!(
+            documented_or(simple("a  \n\nb", &[(0, 1), (1, 2), (2, 3), (5, 6)], &[(0, 1), (3, 4), (4, 5), (5, 6)]))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_diverging_comparison_with_no_span_difference_keeps_its_own_words() {
+        let out = simple("a\nb", &[(0, 1), (1, 2), (2, 3)], &[(0, 1), (1, 2), (2, 3)]);
+        assert_eq!(out, Outcome::Divergence("compared".into()));
     }
 
     #[test]
