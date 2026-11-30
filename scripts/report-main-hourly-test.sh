@@ -13,7 +13,7 @@ gh() {
         mixed)
           jq -r "$4" <<'JSON'
 {"jobs":[
-  {"id":1101,"name":"lint","conclusion":"timed_out"},
+  {"id":1101,"name":"test (shard 1/4)","conclusion":"timed_out"},
   {"id":1102,"name":"fuzz","conclusion":"failure"},
   {"id":1103,"name":"fuzz","conclusion":"failure"},
   {"id":1104,"name":"build","conclusion":"cancelled"},
@@ -28,7 +28,7 @@ JSON
         cancelled-timeout | large-annotations)
           jq -r "$4" <<'JSON'
 {"jobs":[
-  {"id":1101,"name":"lint","conclusion":"cancelled"},
+  {"id":1101,"name":"test (shard 1/4)","conclusion":"cancelled"},
   {"id":1108,"name":"check","conclusion":"cancelled"},
   {"id":1109,"name":"report-main-hourly","conclusion":"cancelled"}
 ]}
@@ -52,7 +52,7 @@ JSON
         annotations-fail)
           jq -r "$4" <<'JSON'
 {"jobs":[
-  {"id":1101,"name":"lint","conclusion":"cancelled"},
+  {"id":1101,"name":"test (shard 1/4)","conclusion":"cancelled"},
   {"id":1108,"name":"check","conclusion":"failure"}
 ]}
 JSON
@@ -75,9 +75,12 @@ JSON
       if [ "${FIXTURE:-}" = large-annotations ]; then
         case "$3" in
           *'/check-runs/1101/annotations'*)
-            printf '%s\n' 'The job has exceeded the maximum execution time of 6h0m0s'
-            head -c 1000000 /dev/zero | tr '\0' x
-            printf '\n'
+            {
+              printf '%s\n' '[{"path":".github/workflows/ci.yml","start_line":1,"end_line":1,"annotation_level":"failure","title":"Job timeout","message":"The job has exceeded the maximum execution time of 6h0m0s","raw_details":null},'
+              printf '%s' '{"path":".github/workflows/ci.yml","start_line":2,"end_line":2,"annotation_level":"notice","title":"Log","message":"'
+              head -c 1000000 /dev/zero | tr '\0' x
+              printf '%s\n' '","raw_details":null}]'
+            } | jq -r "$5"
             return 0
             ;;
           *) return 1 ;;
@@ -87,14 +90,14 @@ JSON
         *'/check-runs/1101/annotations'* | *'/check-runs/1104/annotations'*)
           jq -r "$5" <<'JSON'
 [
-  {"job_id":1101,"is_current_attempt":true,"message":"The job has exceeded the maximum execution time of 6h0m0s"}
+  {"path":".github/workflows/ci.yml","start_line":1,"end_line":1,"annotation_level":"failure","title":"Job timeout","message":"The job has exceeded the maximum execution time of 6h0m0s","raw_details":null}
 ]
 JSON
           ;;
         *'/check-runs/1105/annotations'*)
           jq -r "$5" <<'JSON'
 [
-  {"job_id":1105,"is_current_attempt":true,"message":"Canceling since a higher priority waiting request for 'ci' exists"}
+  {"path":".github/workflows/ci.yml","start_line":2,"end_line":2,"annotation_level":"notice","title":"Cancelled","message":"Canceling since a higher priority waiting request for 'ci' exists","raw_details":null}
 ]
 JSON
           ;;
@@ -137,12 +140,12 @@ expect_fail() {
 # An ordinary failure next to a timed-out lane, a timeout that the API
 # reports as cancelled, a fail-fast-cancelled lane that must stay unnamed,
 # and duplicate lane names, with the aggregators excluded.
-expect_lanes mixed '- Failed lanes: build, fuzz, lint'
+expect_lanes mixed '- Failed lanes: build, fuzz, test (shard 1/4)'
 # A lone job-level timeout reported as cancelled still names the lane.
 # Cancelled aggregators stay excluded, and an early match in a payload
 # larger than the pipe buffer cannot hide the lane through SIGPIPE.
-expect_lanes cancelled-timeout '- Failed lanes: lint'
-expect_lanes large-annotations '- Failed lanes: lint'
+expect_lanes cancelled-timeout '- Failed lanes: test (shard 1/4)'
+expect_lanes large-annotations '- Failed lanes: test (shard 1/4)'
 # No nameable lane: only the aggregators failed, or nothing ran at all.
 expect_lanes fallback '- Failed lanes: (see the run; the check aggregator failed)'
 expect_lanes empty '- Failed lanes: (see the run; the check aggregator failed)'
