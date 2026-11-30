@@ -39,6 +39,54 @@ for l in self-hosted Linux X64 $(echo "$labels" | tr , ' '); do
   label_args="$label_args -f labels[]=$l"
 done
 
+# A replacement supervisor may find an older remote job still running.
+# Only the plain docker command gets the explicit operator stop by name.
+trap 'exit 0' TERM INT
+
+# grep exits 1 for an absent line; an error leaves the outcome unknown.
+omits_line() {
+  grep -Fx -e "$1" >/dev/null
+  [ "$?" -eq 1 ]
+}
+
+container_gone() {
+  names=$($docker ps -a --format '{{.Names}}') || return 1
+  printf '%s\n' "$names" | omits_line "$name"
+}
+
+registration_gone() {
+  ids=$(gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id') || return 1
+  printf '%s\n' "$ids" | omits_line "$id"
+}
+
+# Resolve a successful reply whose ID was unusable. A clean empty listing
+# confirms absence, one numeric ID can be deleted, and every other result waits.
+recover_registration() {
+  while :; do
+    if ids=$(gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id'); then
+      set -f
+      set -- $ids
+      set +f
+      if [ "$#" -eq 0 ]; then
+        id=
+        return 0
+      fi
+      if [ "$#" -eq 1 ]; then
+        case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
+      fi
+    fi
+    echo "turbo-ci: $name: registration ID for $registration unconfirmed; retrying in 60 seconds" >&2
+    sleep 60
+  done
+}
+
+finish_registration() {
+  until gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 || registration_gone; do
+    echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2
+    sleep 60
+  done
+}
+
 # Run in the wipe helper, after Docker has bound the source. The device
 # number and backing file come from the Docker host's kernel. A private
 # bind pins the checked filesystem until the cleanup script finishes.
@@ -87,49 +135,71 @@ wipe() {
       --entrypoint sh "$image" -s /w "$work_image"
 }
 
-# The container is named after the runner, so a stop of this script, or a
-# container left from a crash, is cleaned up by name.
-trap '$docker rm -f "$name" >/dev/null 2>&1; exit 0' TERM INT
-
 work_args=
 if [ -n "$work_dir" ]; then
   work_args="-v $work_dir:$work -e TMPDIR=$work/_tmp"
 fi
 
 while :; do
-  $docker rm -f "$name" >/dev/null 2>&1
+  # A non-force remove refuses a live container. After any failure,
+  # confirm absence before wiping its volume or registering another job.
+  if ! $docker rm "$name" >/dev/null 2>&1; then
+    until container_gone; do
+      echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
+      sleep 60
+    done
+  fi
   wipe || { echo "turbo-ci: $name: work volume $work_dir unavailable, not taking jobs" >&2; sleep 60; continue; }
   # A runner killed mid-job stays registered until GitHub drops it, so
   # each configuration gets a name of its own.
+  registration="$name-$(date +%s)"
   # shellcheck disable=SC2086
   reply=$(gh api -X POST "repos/$repo/actions/runners/generate-jitconfig" \
-          -f name="$name-$(date +%s)" -F runner_group_id=1 $label_args \
+          -f name="$registration" -F runner_group_id=1 $label_args \
           --jq '"\(.runner.id) \(.encoded_jit_config)"') || { sleep 30; continue; }
   id=${reply%% *} jit=${reply#* }
+  # A successful POST may already hold a registration. Never replace it
+  # without reconciling its numeric ID, recovered by name when necessary.
+  unusable=
+  case $reply in *' '*) ;; *) unusable=yes ;; esac
+  case $id in ''|*[!0-9]*)
+    unusable=yes
+    recover_registration
+    ;;
+  esac
+  case $jit in null) unusable=yes ;; *[![:space:]]*) ;; *) unusable=yes ;; esac
+  if [ -n "$unusable" ]; then
+    if [ -n "$id" ]; then
+      echo "turbo-ci: $name: unusable registration reply; reconciling runner $id" >&2
+      finish_registration
+    fi
+    sleep 30
+    continue
+  fi
+  if [ "$docker" = docker ]; then
+    trap 'docker rm -f "$name" >/dev/null 2>&1; exit 0' TERM INT
+  fi
   # shellcheck disable=SC2086
   printf 'RUNNER_JITCONFIG=%s\n' "$jit" \
     | $docker run --rm --name "$name" --env-file /dev/stdin $work_args "$@" "$image"
   status=$?
-  wipe
-  # The runner takes at most one job, and once docker run returns it can
-  # take none, so its registration is removed whatever the status. After
-  # a job GitHub has removed it already and the call fails quietly. When
-  # the container did not start, or the runner in it never came online,
-  # this keeps it from counting toward the repository's limit of runners.
-  removed=yes
-  gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 \
-    || removed=no
-  case $status in
-    # 125 to 127: docker run itself failed, or the docker command could
-    # not run. 255: ssh failed, with DOCKER set to an ssh command. No
-    # container started, so the next try waits a minute instead of
-    # registering another runner at once.
-    125|126|127|255)
-      echo "turbo-ci: $name: the container did not start ($status);" \
-        "runner $id removed: $removed" >&2
+  trap 'exit 0' TERM INT
+  # A disconnected ssh client or a name conflict can leave another container working.
+  if [ "$status" -eq 125 ] || [ "$status" -eq 255 ]; then
+    until container_gone; do
+      echo "turbo-ci: $name: waiting to confirm the container is gone (exit $status)" >&2
       sleep 60
-      continue
-      ;;
+    done
+  fi
+  # The container is gone: empty the volume before the next job.
+  wipe
+
+  # After a normal job GitHub usually removed the registration already.
+  finish_registration
+  case $status in
+    125|126|127|255)
+      echo "turbo-ci: $name: docker command exited $status; runner $id cleanup complete" >&2
+      sleep 60 ;;
+    *) sleep 2 ;;
   esac
-  sleep 2
 done

@@ -24,7 +24,7 @@ startup() (
     printf 'docker %s\n' "$*" >> "$t/startup"
     [ "$1" != run ] || cat >/dev/null
   }
-  gh() { echo register >> "$t/startup"; echo fixture; }
+  gh() { echo register >> "$t/startup"; echo '1 fixture'; }
   sleep() { [ "$1" = 2 ] || exit 43; exit 42; }
   set -- lane test
   . "$here/supervise.sh"
