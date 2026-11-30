@@ -49,13 +49,19 @@ pub(crate) fn port_divergence(got: &[(u32, u32)], corrected: &[(u32, u32)]) -> O
 }
 
 /// Whether a simple keep-new-lines fixture's recorded throw is the one the
-/// checked in fixture `edge/whitespace-only` records: that exact class and
-/// message, on a text that holds a CR or LF, the breaks those fixtures keep.
-/// Any other class, message or text stays a divergence.
-pub(crate) fn is_recorded_simple_throw(text: &str, class: &str, message: &str) -> bool {
+/// checked in fixture `edge/whitespace-only` records, on a text of that
+/// shape: that exact class and message, on a text that holds a CR or LF
+/// (the breaks those fixtures keep) with none of the port's plain tokens,
+/// `corrected` without its line breaks, before the first of them. Any other
+/// class, message or text stays a divergence.
+pub(crate) fn is_recorded_simple_throw(text: &str, corrected: &[(u32, u32)], class: &str, message: &str) -> bool {
+    let Some(first) = text.find(['\r', '\n']) else {
+        return false;
+    };
+    let is_break = |&(a, b): &(u32, u32)| text[a as usize..b as usize].chars().all(|c| is_line_break(c as u32));
     class == "java.lang.IllegalArgumentException"
         && message == "start index must be zero or greater: -1"
-        && text.contains(['\r', '\n'])
+        && corrected.iter().all(|s| s.0 as usize >= first || is_break(s))
 }
 
 /// The simple tokenizer's keep-new-lines outcome for a fixture whose spans
@@ -109,17 +115,11 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     // The fixture's spans must be in text order and disjoint,
     // which also rules out a repeated or reordered span. One-unit spans
     // the port does not give can stand only for line breaks the fixture
-    // gives no token, each a distinct one in the same run of blank space,
-    // between the same two plain tokens of the port: in no run are there
-    // more of them than of those.
+    // gives no token, each a distinct one after it in the same run of blank
+    // space, between the same two plain tokens of the port.
     let in_text_order = fixture.windows(2).all(|w| w[0].1 <= w[1].0);
     let plain_ends: Vec<u32> = port.iter().filter(|s| !breaks.contains(*s)).map(|s| s.1).collect();
-    let run_of = |s: &(u32, u32)| plain_ends.partition_point(|&end| end <= s.0);
-    // One count per run, filled in one pass over each list.
-    let mut surplus = vec![0i64; plain_ends.len() + 1];
-    one_unit.iter().for_each(|u| surplus[run_of(u)] += 1);
-    missing.iter().for_each(|m| surplus[run_of(m)] -= 1);
-    let unpaired: Vec<_> = one_unit.iter().filter(|u| surplus[run_of(u)] > 0).collect();
+    let unpaired = unpaired_one_unit_spans(&one_unit, &missing, &plain_ends);
     let few_enough = unpaired.is_empty();
     if !in_text_order {
         parts.insert(0, "gives spans that overlap or are out of text order".into());
@@ -144,6 +144,37 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     Outcome::Documented(format!(
         "SimpleTokenizer with keepNewLines, as the fixture records it, {parts}, in UTF-16 units; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as a token of its own, in source order among the plain tokens ({what})"
     ))
+}
+
+/// The one-unit spans that no line break without a token pairs with: each
+/// pairs with the first such break after it in the same run of blank space
+/// (between the same two plain token ends `plain_ends`) not already taken.
+/// One walk over both lists in source order, so it stays linear.
+fn unpaired_one_unit_spans<'s>(
+    one_unit: &[&'s (u32, u32)],
+    missing: &[&(u32, u32)],
+    plain_ends: &[u32],
+) -> Vec<&'s (u32, u32)> {
+    let run_of = |s: &(u32, u32)| plain_ends.partition_point(|&end| end <= s.0);
+    let mut events: Vec<(u32, bool, usize)> = one_unit.iter().enumerate().map(|(i, s)| (s.0, true, i)).collect();
+    events.extend(missing.iter().map(|m| (m.0, false, 0)));
+    events.sort_unstable();
+    let (mut unpaired, mut waiting, mut run) = (Vec::new(), Vec::new(), usize::MAX);
+    for (start, is_span, i) in events {
+        let here = run_of(&(start, start));
+        if here != run {
+            unpaired.append(&mut waiting);
+            run = here;
+        }
+        if is_span {
+            waiting.push(one_unit[i]);
+        } else {
+            waiting.pop();
+        }
+    }
+    unpaired.append(&mut waiting);
+    unpaired.sort_unstable();
+    unpaired
 }
 
 /// `spans` in UTF-8 bytes of `text` as UTF-16 units, the unit of the JVM's spans.
@@ -408,7 +439,7 @@ mod tests {
         // One line break without a token, two spaces with one each.
         let out = simple("a   \nb", &[(0, 1), (1, 2), (2, 3), (5, 6)], &[(0, 1), (4, 5), (5, 6)]);
         assert!(
-            matches!(&out, Outcome::Divergence(w) if w.contains("[(1, 2), (2, 3)], more than the line breaks")),
+            matches!(&out, Outcome::Divergence(w) if w.contains("the one-unit spans [(1, 2)], more than the line breaks")),
             "{out}"
         );
         // A line feed without a token and a one-unit span on a space with
@@ -421,6 +452,9 @@ mod tests {
         let out =
             simple("a\nb \nc", &[(0, 1), (2, 3), (3, 4), (4, 5), (5, 6)], &[(0, 1), (1, 2), (2, 3), (4, 5), (5, 6)]);
         assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(3, 4)], more than")), "{out}");
+        // A one-unit span after the line feed in its run cannot stand for it.
+        let out = simple("a\n b", &[(0, 1), (2, 3), (3, 4)], &[(0, 1), (1, 2), (3, 4)]);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(2, 3)], more than")), "{out}");
         // As many as there are line breaks without a token is documented.
         assert!(
             documented_or(simple("a  \n\nb", &[(0, 1), (1, 2), (2, 3), (5, 6)], &[(0, 1), (3, 4), (4, 5), (5, 6)]))

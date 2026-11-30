@@ -1,8 +1,9 @@
 //! What the simple keep-new-lines run may document, through `Run::check`
 //! on hand-written goldens that are written out and read back as a file
 //! would be: a recorded throw only as the checked in fixture records it,
-//! and a one-unit span only for a line break without a token in the same
-//! run of blank space. No JVM output is the oracle.
+//! on a text with no plain token before its first CR or LF, and a one-unit
+//! span only for a line break without a token after it in the same run of
+//! blank space. No JVM output is the oracle.
 
 use turbo_fuzz::differential::read_golden;
 use turbo_fuzz::runs::Outcome;
@@ -51,6 +52,8 @@ fn a_recorded_throw_is_documented_only_as_the_checked_in_fixture_records_it() {
         ("\nab", iae, msg, true),
         ("  \t\n  \r\n ", iae, msg, true),
         ("ab cd", iae, msg, false),
+        ("a\nb", iae, msg, false),
+        (" a\r\n", iae, msg, false),
         ("a\u{2028}b", iae, msg, false),
         ("\u{85}ab\u{2029}", iae, msg, false),
         ("\nab", "example.OtherIllegalArgumentException", msg, false),
@@ -72,6 +75,11 @@ fn a_one_unit_span_stands_only_for_a_line_break_in_its_own_run_of_blank_space() 
     let text = "a\nb c";
     let out = round_tripped(text, &hand_golden(text, &[(0, 1), (2, 3), (3, 4), (4, 5)]));
     assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(3, 4)], more than the line breaks")), "{out}");
+    // A one-unit span after the line feed it would stand for, in the same
+    // run: the span cannot be the break's, which comes before it.
+    let text = "a\n b";
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (2, 3), (3, 4)]));
+    assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(2, 3)], more than the line breaks")), "{out}");
     // The same spans in one run of blank space are documented.
     let text = "a \nb";
     let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (3, 4)]));
