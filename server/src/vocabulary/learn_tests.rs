@@ -147,6 +147,9 @@ fn a_word_is_written_without_the_white_space_around_it() {
     }
     assert!(row(&rows, "\u{ff9e}").is_some() && row(&rows, "bonjour").is_some(), "{rows:?}");
     assert!(row(&rows, "10\u{202f}000").is_some(), "{rows:?}");
+    // The words on both sides of the skipped piece are counted, as one run.
+    assert_eq!(row(&rows, "z").map(|r| r[2].as_str()), Some("1"), "{rows:?}");
+    assert!(row(&rows, &format!("{} z", "a".repeat(254))).is_some(), "{rows:?}");
     let cfg = turbo_suggest::SpellcheckConfig::default();
     turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
 }
