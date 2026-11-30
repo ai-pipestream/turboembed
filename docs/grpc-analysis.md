@@ -1480,7 +1480,8 @@ run: a cancel is never taken for the half-close, which would dispatch
 them (issue #2711). A stream that ends with documents no session was
 given counts once in `turbo_kserve_cancelled_before_exec_total`,
 whatever ended it: its deadline, the client's cancel, input that fails,
-or the client gone (issue #2722).
+the client gone, or the server's own failure, a batch task that failed
+or a reader that was lost (issue #2722).
 
 Documents waiting on the same load with the same output kind, offset
 mode, and options gather into one batch up to the bundle's `batch_limit`,

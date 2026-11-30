@@ -129,8 +129,9 @@ impl Metrics {
         self.bundle_unloads.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Records a request or stream item aborted by deadline/cancellation before
-    /// device execution (`#2346`).
+    /// Records a call ended before device execution: cancelled, expired, or
+    /// a stream that ended with documents no session was given, whatever
+    /// ended it (`#2346`, `#2722`).
     pub fn record_cancelled_before_exec(&self) {
         self.cancelled_before_exec.fetch_add(1, Ordering::Relaxed);
     }
@@ -336,7 +337,7 @@ impl Metrics {
         let cancelled = self.cancelled_before_exec.load(Ordering::Relaxed);
         let _ = writeln!(
             out,
-            "# HELP turbo_kserve_cancelled_before_exec_total Requests aborted by deadline or cancellation before device execution."
+            "# HELP turbo_kserve_cancelled_before_exec_total Calls ended before device execution: cancelled, expired, or a stream that ended with documents no session was given."
         );
         let _ = writeln!(out, "# TYPE turbo_kserve_cancelled_before_exec_total counter");
         let _ = writeln!(out, "turbo_kserve_cancelled_before_exec_total {cancelled}");
