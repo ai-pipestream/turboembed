@@ -402,7 +402,7 @@ When the header is absent, `AnalyzeQuery`, `RerankAndHighlight`,
 `interactive`, and `IndexDocuments` and `Reindex` queue as `bulk`.
 `ModelInfer` without the header does not queue: it takes an idle session
 at once, and is refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`)
-when every session is held or when calls that sent the header are queued.
+when every session is held or when either priority lane has waiters.
 `AnalyzeStream` ignores the header: its model-backed batches take an idle
 session as `bulk` work, and its document-graph batches take none.
 

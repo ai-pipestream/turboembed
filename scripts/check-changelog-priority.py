@@ -113,7 +113,8 @@ def main(argv):
             problems.append(f"MISSING CHANGELOG: {rpc} is not named among the calls that use the queue")
     lists = {
         "interactive": names((re.search(r"`interactive` for (.*?), `bulk` for", para) or [None, ""])[1]),
-        "bulk": names((re.search(r"`bulk` for (.*?)\(#", para) or [None, ""])[1]),
+        # The whole bulk clause, attributions included, up to the end of its sentence.
+        "bulk": names((re.search(r"`bulk` for (.*?)\.(?:\s|$)", para) or [None, ""])[1]),
     }
     check_lanes("CHANGELOG", lists, found, problems)
     if "always queue" in para:
