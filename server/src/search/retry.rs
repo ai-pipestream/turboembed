@@ -124,39 +124,31 @@ pub(crate) struct ReindexCall<'a> {
 /// unless it is the alias that call moved onto this target.
 pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<IndexSummary> {
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
-    let target = {
-        let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
-        Arc::clone(indexes.get(&spec.index_name)?)
-    };
-    let (origin, summary) = {
-        let ix = target.read().unwrap_or_else(|e| e.into_inner());
-        let origin = ix.origin.as_ref()?;
-        let same_request =
-            origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
-        if !same_request || ix.sealed || ix.generation != origin.target_generation {
-            return None;
-        }
-        (origin.clone(), ix.summary())
-    };
-    let source = origin.source.upgrade()?;
-    if source.read().unwrap_or_else(|e| e.into_inner()).generation != origin.source_generation {
+    // Every check reads one view: the index map, then the alias map, then
+    // the indexes' own locks, the order every other path takes them in. No
+    // alias move or registration lands between two of the checks.
+    let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
+    let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
+    let ix = indexes.get(&spec.index_name)?.read().unwrap_or_else(|e| e.into_inner());
+    let origin = ix.origin.as_ref()?;
+    let same_request =
+        origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
+    if !same_request || ix.sealed || ix.generation != origin.target_generation {
         return None;
     }
-    if !swap_alias.is_empty() {
-        let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
-        if aliases.get(swap_alias) != Some(&spec.index_name) {
-            return None;
-        }
+    if !swap_alias.is_empty() && aliases.get(swap_alias) != Some(&spec.index_name) {
+        return None;
     }
-    let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
+    let source = origin.source.upgrade()?;
     let reads_the_same_source = if !swap_alias.is_empty() && source_index == swap_alias {
         indexes.values().any(|ix| Arc::ptr_eq(ix, &source))
     } else {
-        let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
         let name = aliases.get(source_index).map_or(source_index, String::as_str);
         indexes.get(name).is_some_and(|ix| Arc::ptr_eq(ix, &source))
     };
-    reads_the_same_source.then_some(summary)
+    // The source is never the target: a Reindex builds a new index.
+    let source_unchanged = || source.read().unwrap_or_else(|e| e.into_inner()).generation == origin.source_generation;
+    (reads_the_same_source && source_unchanged()).then(|| ix.summary())
 }
 
 /// [`rebuilt_target`], failed once the deadline passed: a retry writes

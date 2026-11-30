@@ -202,7 +202,8 @@ any change is committed to the target index:
    `dense_vector` is embedded on the bundle's session pool with
    `TURBO_PROMPT_DOCUMENT` and the index space's normalization and width.
 5. Every non-empty `dense_vector` and `token_vectors` entry must have
-   length `space.dim` and contain only finite `f32` values.
+   length `space.dim` and contain only finite `f32` values. Every
+   `sparse_terms` weight must be finite.
 6. Each chunk's text is tokenized with `WordTokenizer`, lowercased, and
    stemmed with the English Snowball stemmer for BM25 indexing. After
    all documents in the stream stage cleanly, the BM25, dense, and token
@@ -345,7 +346,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `CreateIndex` | Filesystem I/O failure reading snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `DeleteIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `DeleteIndex` | No concrete index named `index_name` exists | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `IndexDocuments` | Empty stream, more than 4,096 documents, stream frames with differing `index_name`, empty `index_name` or `doc_id`, a `doc_id` sent twice in the stream with different content, neither `text` nor `graph` set, invalid `DocumentGraph`, out-of-bounds or mid-codepoint spans, invalid `layout_boxes` or `page_boxes`/`page_span`, vector dimension mismatch, or non-finite vector values | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
+| `IndexDocuments` | Empty stream, more than 4,096 documents, stream frames with differing `index_name`, empty `index_name` or `doc_id`, a `doc_id` sent twice in the stream with different content, neither `text` nor `graph` set, invalid `DocumentGraph`, out-of-bounds or mid-codepoint spans, invalid `layout_boxes` or `page_boxes`/`page_span`, vector dimension mismatch, non-finite vector values, or a non-finite `sparse_terms` weight | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `IndexDocuments` | Target index/alias does not exist, or the index's `embed_bundle` is not loaded | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `IndexDocuments` | Target index is sealed (`SealIndex`) | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
 | `IndexDocuments` | A `doc_id` the index already holds with different content | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`) |

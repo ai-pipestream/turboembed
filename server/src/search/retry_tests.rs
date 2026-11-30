@@ -294,6 +294,24 @@ async fn other_chunks_or_another_graph_under_a_written_doc_id_are_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replay_with_sparse_weights_is_skipped_and_a_non_finite_weight_is_never_written() {
+    let (srv, mut client) = server_with_index("sparse").await;
+    let with_weight = |id: &str, weight: f32| {
+        let term = SparseEntryProto { term_text: "alpha".into(), weight, ..Default::default() };
+        let chunk = ChunkInput { span_end: 5, sparse_terms: vec![term], ..Default::default() };
+        IndexDocumentRequest { chunks: vec![chunk], ..doc("sparse", id, TEXT) }
+    };
+    assert_eq!(send(&mut client, vec![with_weight("w1", 0.5)]).await.unwrap().indexed_documents, 1);
+    assert_eq!(send(&mut client, vec![with_weight("w1", 0.5)]).await.unwrap().indexed_documents, 0, "replay");
+    for _ in 0..2 {
+        let err = send(&mut client, vec![with_weight("nan", f32::NAN)]).await.unwrap_err();
+        assert_eq!(err.code(), Code::InvalidArgument, "a NaN weight, first call and replay: {err:?}");
+    }
+    assert_eq!(counts(&srv, "sparse").0, ["w1"]);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reindex_source_holding_a_doc_id_twice_carries_it_once_or_names_the_source() {
     let (srv, mut client) = server_with_index("old").await;
     send(&mut client, vec![doc("old", "d1", TEXT)]).await.unwrap();
