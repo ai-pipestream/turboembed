@@ -292,3 +292,41 @@ fn an_rpc_in_both_grpc_lanes_is_refused() {
         "`Search`, and `Reindex` queue as\n`interactive`",
     );
 }
+
+const ACQUIRE_2967: &str = "loaded.take_or_acquire_async(priority, &deadline).await";
+
+fn with_model_infer_acquire(other_path: &str) -> Result<Vec<String>, String> {
+    let two_paths = format!("if loaded.task == TURBO_TASK_EMBED {{ {ACQUIRE_2967} }} else {{ {other_path} }}");
+    let t = tree();
+    let mut files = t.files.clone();
+    let kserve = files.iter_mut().find(|(p, _)| p == "server/src/kserve.rs").unwrap();
+    kserve.1 = replaced(&kserve.1, ACQUIRE_2967, &two_paths);
+    check(&files, &t.changelog, Some(&t.grpc))
+}
+
+#[test]
+fn a_model_infer_second_path_defaulting_the_read_is_an_error() {
+    let other = "loaded.take_or_acquire_async(priority.or(Some(Priority::Bulk)), &deadline).await";
+    let err = with_model_infer_acquire(other).expect_err("a bulk default on a second path passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_second_path_with_a_fixed_lane_is_an_error() {
+    let other = "loaded.take_or_acquire_async(Some(Priority::Bulk), &deadline).await";
+    let err = with_model_infer_acquire(other).expect_err("a fixed lane on a second path passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_second_path_acquiring_another_way_is_an_error() {
+    let other = "loaded.acquire_async(Priority::Bulk, &deadline).await";
+    let err = with_model_infer_acquire(other).expect_err("acquire_async on a second path passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_second_path_forwarding_the_read_stays_opt_in() {
+    let found = with_model_infer_acquire(ACQUIRE_2967).expect("two forwarding paths are still opt-in");
+    assert_eq!(found, Vec::<String>::new());
+}

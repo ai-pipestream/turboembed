@@ -111,10 +111,24 @@ fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+/// Calls that hand a request a model session. In an opt-in handler each one
+/// must be `take_or_acquire_async(v, ..)` with the plain read `v`.
+const ACQUIRE: [&str; 4] = ["take_or_acquire_async", "acquire_async", "acquire_blocking", "try_take_bulk"];
+
+/// Where `word` stands alone in `text`, not inside a longer name.
+fn standalone<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
+    text.match_indices(word).map(|(i, _)| i).filter(move |&i| {
+        !text[..i].bytes().next_back().is_some_and(is_ident)
+            && !text[i + word.len()..].bytes().next().is_some_and(is_ident)
+    })
+}
+
 /// The one shape a no-default read may take: `let v = Priority::from_metadata(req.metadata())?;`,
-/// with `v` then handed unchanged to `take_or_acquire_async(v, ..)`. Anything
-/// that could give it a default on the way (`.or(..)`, a rebinding, an
-/// assignment, a method call on `v`) is not this shape.
+/// then every session acquisition in the rest of the handler is
+/// `take_or_acquire_async(v, ..)`, and `v` is used nowhere else. Anything that
+/// could give a headerless call a lane on some path (`.or(..)`, a rebinding,
+/// an assignment, a method call on `v`, a second acquisition with a fixed
+/// lane) is not this shape.
 fn plain_opt_in_read(text: &str, pos: usize) -> bool {
     let start = text[..pos].rfind([';', '{', '}']).map_or(0, |i| i + 1);
     let Some(end) = text[pos..].find(';').map(|e| pos + e) else { return false };
@@ -128,13 +142,15 @@ fn plain_opt_in_read(text: &str, pos: usize) -> bool {
     }
     let body = &text[end + 1..];
     let body = &body[..body.find("fn ").unwrap_or(body.len())];
-    let Some(call) = body.find(&format!("take_or_acquire_async({var},")) else { return false };
-    // `v` appears nowhere before that call, other than inside a longer name
-    let head = &body[..call];
-    head.match_indices(var).all(|(i, _)| {
-        head[..i].bytes().next_back().is_some_and(is_ident)
-            || head[i + var.len()..].bytes().next().is_some_and(is_ident)
-    })
+    let forward = format!("take_or_acquire_async({var},");
+    let forwards = |i: usize| {
+        let next: String = body[i..].chars().filter(|c| !c.is_whitespace()).take(forward.len()).collect();
+        next == forward
+    };
+    let calls: Vec<usize> = ACQUIRE.iter().flat_map(|a| standalone(body, a)).collect();
+    !calls.is_empty()
+        && calls.into_iter().all(forwards)
+        && standalone(body, var).all(|u| body[..u].trim_end().ends_with("take_or_acquire_async("))
 }
 
 /// Reads the handlers out of `files` (path, text). An error for no source,
