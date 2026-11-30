@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use tokio::sync::watch;
 use turbo::{
-    TURBO_DEVICE_NPU, TURBO_DTYPE_I32, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_TASK_EMBED,
-    TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_model_info, turbo_session_desc, turbo_session_info,
+    TURBO_DTYPE_I32, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA,
+    TURBO_TASK_RERANK, turbo_model_info, turbo_session_desc, turbo_session_info,
 };
 
 use crate::api::{self, *};
@@ -24,7 +24,7 @@ use crate::status::SESSION_DESC;
 use crate::stream;
 pub(crate) use error::LoadError;
 
-/// One session of a model, with its three pinned I32 buffers for raw token
+/// One session of a model, with its three host-accessible I32 buffers for raw token
 /// rows, each [max_batch, max_seq]. Fields are dropped in order, children
 /// first: the MLM workspace and buffers, then the session.
 pub(crate) struct Slot {
@@ -133,7 +133,7 @@ impl Served {
     }
 }
 
-/// The most a server serves: sessions pile up pinned buffers, and every
+/// The most a server serves: sessions accumulate input buffers, and every
 /// served name holds a loaded model. LoadBundle refuses past these with
 /// TURBO_E_CAPACITY naming the limit; the capability listing shows them.
 pub(crate) const MAX_SESSIONS_PER_MODEL: u32 = 32;
@@ -338,7 +338,7 @@ impl State {
         Ok(())
     }
 
-    /// One model's load: its context, model, sessions and pinned buffers,
+    /// One model's load: its context, model, sessions and input buffers,
     /// published on its entry. The loading mutex is held by the caller, so
     /// this entry cannot load twice.
     fn load_model(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
@@ -409,8 +409,7 @@ impl State {
             cpu_threads: 0,
             max_ranges,
         };
-        // The NPU allocator exposes host memory for token input buffers.
-        let input_placement = if device_info.kind == TURBO_DEVICE_NPU { TURBO_PLACE_HOST } else { TURBO_PLACE_PINNED };
+        let input_placement = token_input_placement(&api::field(&device_info.backend));
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
             let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
@@ -460,6 +459,11 @@ impl State {
         self.notify_health();
         Ok(())
     }
+}
+
+fn token_input_placement(backend: &str) -> u32 {
+    // The Intel NPU allocator accepts only host placement.
+    if backend == "npu" { TURBO_PLACE_HOST } else { TURBO_PLACE_PINNED }
 }
 
 #[cfg(test)]
