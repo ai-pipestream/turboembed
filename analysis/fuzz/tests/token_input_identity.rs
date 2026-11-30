@@ -35,6 +35,10 @@ fn a_cut_token_golden_must_match_the_source_digest() {
     golden.header.input.utf16_len = 99;
     let outcome = run.check(text, &golden).outcome;
     assert!(matches!(&outcome, Outcome::Divergence(_)), "{outcome}");
+
+    golden.header.input.utf16_len = 2;
+    let outcome = run.check("abcd", &golden).outcome;
+    assert!(matches!(&outcome, Outcome::Divergence(_)), "{outcome}");
 }
 
 #[test]
