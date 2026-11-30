@@ -287,7 +287,11 @@ impl Api {
     /// None when the loader is not installed. A loader without
     /// zeInitDrivers predates Level Zero 1.10 and is an error.
     pub fn load() -> Result<Option<Api>, String> {
-        let Some(core) = CoreApi::load("levelzero")? else {
+        Self::load_from(std::ffi::OsStr::new(crate::ze::LOADER))
+    }
+
+    fn load_from(loader: &std::ffi::OsStr) -> Result<Option<Api>, String> {
+        let Some(core) = CoreApi::load_from(loader, "levelzero", |_| None)? else {
             return Ok(None);
         };
         // A closure is one type. Each symbol is a different function
@@ -369,6 +373,12 @@ pub fn list(what: &str, f: impl FnMut(*mut u32, *mut Handle) -> Status) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unopenable_gpu_loader_is_quiet() {
+        let absent = std::env::temp_dir().join(format!("turbo-absent-levelzero-loader-{}", std::process::id()));
+        assert!(matches!(Api::load_from(absent.as_os_str()), Ok(None)));
+    }
 
     // The sizes and offsets the C compiler gives these structs on
     // x86_64 and aarch64 with the 1.28 headers.

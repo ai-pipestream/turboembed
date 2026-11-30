@@ -46,8 +46,9 @@ namespace turbo_cuda {
 
 /* The one lock serializing graph captures against work another thread
  * does that CUDA forbids during a capture: releasing a cuBLAS handle,
- * and growing or releasing an LSTM run's buffers. Defined in
- * backend.cpp. */
+ * the allocating and synchronizing copies that put or free LSTM weights
+ * and tables on the device, and growing or releasing an LSTM run's
+ * buffers. Defined in backend.cpp. */
 std::mutex &capture_lock();
 
 /* What a run's write sets: the rows' shape, the embed options, and the

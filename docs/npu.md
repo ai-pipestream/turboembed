@@ -25,7 +25,11 @@ what a machine with an NPU sees when the kernel's `intel_vpu` module did
 not bind, or inside a container that was not given the node; give the
 container `/dev/accel/accel0`, or check `intel_vpu`, before reading an
 empty list as no hardware. With a node present, a driver that does not
-initialize is logged as a warning about access to the node.
+initialize is logged as a warning about access to the node. If the
+Level Zero loader itself cannot open, the backend warns with the system
+loader error only when sysfs identifies a visible character device under
+`/dev/accel` as bound to `intel_vpu`. A different driver, missing or
+unreadable sysfs metadata, or no visible node leaves this probe quiet.
 
 It is not the `levelzero` backend. That one is the Intel GPU path: its
 own kernels, compiled from OpenCL C to SPIR-V, on the loader's GPU
