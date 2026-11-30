@@ -24,7 +24,8 @@ pub const MAX_STALENESS_DAYS: i64 = 7;
 /// whitespace. Each row has a unique ISO date and a field per column; a
 /// header or row may end with one more, empty field. An empty field or
 /// `N/A` marks a currency with no quote that day; a quote must be a
-/// positive `BigDecimal`, and an explicit `EUR` quote must be 1.
+/// positive decimal as [`Decimal::parse`] reads one, in ASCII digits,
+/// and an explicit `EUR` quote must be 1.
 ///
 /// A lookup takes the latest row on or before the date asked for, at most
 /// [`MAX_STALENESS_DAYS`] earlier; both currencies must be quoted in that

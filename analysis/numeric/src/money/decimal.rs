@@ -23,7 +23,7 @@ pub struct Decimal {
     pub scale: i32,
 }
 
-/// Why a string is not a decimal `new BigDecimal(String)` accepts.
+/// Why a string is not a decimal [`Decimal::parse`] reads.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum DecimalParseError {
     /// No digit in the significand.
