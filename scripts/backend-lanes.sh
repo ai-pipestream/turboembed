@@ -8,9 +8,12 @@
 #
 # The Windows lane is the slowest job of a run, so it is asked for by
 # fewer paths: what it adds to the others is the native side of the
-# backend and its link under MSVC. A change under analysis/ alone does
-# not need it. That Rust is compiled for Windows by windows-lint in every
-# run, and with the cuda feature by the Linux lane.
+# backend and its link under MSVC. A change to the Rust sources under
+# analysis/ alone does not need it. That Rust is compiled for Windows by
+# windows-lint in every run, and with the cuda feature by the Linux lane.
+# A crate's manifest or build script under analysis/ does need it: a
+# manifest can turn on a feature of the core, which changes what the
+# native side compiles and links, with no change to the lock file.
 #
 #   scripts/backend-lanes.sh <event> [<base> <head>]
 #
@@ -20,6 +23,10 @@ set -uo pipefail
 
 event="${1:?event name}"
 every='^(core/|include/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$|scripts/backend-lanes\.sh$)'
+# A manifest at any depth, and the build script beside a crate's manifest
+# (every crate is analysis/<name>/). A source file named build.rs deeper
+# in a crate is not one.
+analysis_build='^analysis/((.*/)?Cargo\.toml|[^/]+/build\.rs)$'
 linux_and_macos='^analysis/'
 linux_only='^\.github/actions/apt-install/'
 
@@ -36,7 +43,7 @@ case "$event" in
       linux=false
       macos=false
       windows=false
-      if grep -qE "$every" <<<"$paths"; then
+      if grep -qE "$every" <<<"$paths" || grep -qE "$analysis_build" <<<"$paths"; then
         linux=true
         macos=true
         windows=true

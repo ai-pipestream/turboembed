@@ -59,6 +59,24 @@ expect "a lock file change needs every lane" pull_request true true true
 mkdir -p analysis/unicode; echo lock > analysis/unicode/Cargo.lock; change
 expect "a file named as the lock file under analysis needs two" merge_group true true false
 
+echo manifest > analysis/unicode/Cargo.toml; change
+expect "a crate manifest under analysis needs every lane" pull_request true true true
+
+echo manifest > analysis/unicode/Cargo.toml; change
+expect "a crate manifest under analysis in a merge group needs every lane" merge_group true true true
+
+mkdir -p analysis/unicode/gen; echo manifest > analysis/unicode/gen/Cargo.toml; change
+expect "a manifest deeper under analysis needs every lane" merge_group true true true
+
+echo script > analysis/unicode/build.rs; change
+expect "a build script under analysis needs every lane" pull_request true true true
+
+echo source > analysis/unicode/src/build.rs; change
+expect "a source file named as a build script needs two" merge_group true true false
+
+echo other > analysis/unicode/Cargo.toml.orig; echo other > analysis/unicode/xbuild.rs; change
+expect "files named nearly as a manifest or a build script need two" pull_request true true false
+
 echo more >> .github/actions/apt-install/action.yml; change
 expect "an apt-install change needs the Linux lane" pull_request true false false
 
