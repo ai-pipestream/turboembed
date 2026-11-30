@@ -185,3 +185,57 @@ async fn a_deadline_that_runs_out_on_a_queued_document_counts_the_stream_once() 
     assert_eq!(shared.stats().dispatched, 0);
     drop(open);
 }
+
+enum HalfClose {
+    Healthy,
+    ExpiresDuringDrain,
+    AfterExpiry,
+}
+
+/// Poll the production scheduler up to its wait for input, then control when it next sees End.
+async fn assert_half_close_status(timing: HalfClose) {
+    let (open, work) = mpsc::channel(1);
+    let (answers, mut answered) = mpsc::channel(1);
+    let dead = Dead::new();
+    let deadline = Deadline::with_timeout(Duration::from_secs(1));
+    let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+    let mut engine = std::pin::pin!(Engine::new(shared.clone(), config(deadline)).run(work, answers, dead.clone()));
+    assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await);
+
+    match timing {
+        HalfClose::AfterExpiry => {
+            dead.wait().await;
+            open.send(Envelope::End).await.unwrap();
+        }
+        HalfClose::Healthy | HalfClose::ExpiresDuringDrain => {
+            // Only End is ready. The scheduler consumes it and yields before finishing the drain.
+            open.send(Envelope::End).await.unwrap();
+            assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await);
+            assert_eq!(open.capacity(), 1);
+            if matches!(timing, HalfClose::ExpiresDuringDrain) {
+                dead.wait().await;
+            }
+        }
+    }
+    engine.await;
+    if !matches!(timing, HalfClose::Healthy) {
+        let status = answered.recv().await.expect("an expired stream ended cleanly").unwrap_err();
+        assert_eq!(status.code(), Code::DeadlineExceeded);
+    }
+    assert!(answered.recv().await.is_none());
+    assert_eq!(shared.metrics.cancelled_before_exec(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_half_close_that_is_draining_ends_by_its_deadline_only_if_it_expires() {
+    assert_half_close_status(HalfClose::Healthy).await;
+    assert_half_close_status(HalfClose::ExpiresDuringDrain).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_half_close_after_expiry_ends_by_its_deadline() {
+    // End and the timer are both ready on the next poll. Exercise either select order.
+    for _ in 0..64 {
+        assert_half_close_status(HalfClose::AfterExpiry).await;
+    }
+}
