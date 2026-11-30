@@ -88,6 +88,7 @@ mod tests {
         assert_eq!(utf8_of(TEXT, (1, 3)), Some(((1, 5), false)));
         assert_eq!(utf8_of(TEXT, (1, 2)), Some(((1, 5), true)));
         assert_eq!(utf8_of(TEXT, (2, 4)), Some(((1, 6), true)));
+        assert_eq!(utf8_of(TEXT, (1, 1)), Some(((1, 1), false)), "empty");
         assert_eq!(utf8_of(TEXT, (3, 2)), None, "out of order");
         assert_eq!(utf8_of(TEXT, (0, 5)), None, "past the end");
         assert_eq!(utf8_of(TEXT, (0, u32::MAX)), None, "far past the end, where one more unit overflows");

@@ -335,3 +335,48 @@ fn a_half_of_a_character_without_its_other_half_is_a_divergence() {
     });
     assert!(matches!(out, Outcome::Divergence(_)), "whitespace: {out}");
 }
+
+/// A golden of `text` whose tokens are the hand-written `spans`, on the
+/// header of `run_name`'s crlf golden: no JVM output is the oracle.
+fn hand_golden(run_name: &str, text: &str, spans: &[(u32, u32)]) -> turbo_goldens::Golden {
+    let (_, mut golden, _) = open(run_name, "crlf");
+    let input = &mut golden.header.input;
+    input.utf8_len = text.len() as u32;
+    input.utf16_len = text.encode_utf16().count() as u32;
+    input.sha256 = turbo_goldens::sha256(text.as_bytes()).0;
+    golden.header.error = None;
+    golden.layers.retain(|l| l.id == "turbo:tokens");
+    *column(&mut golden, "turbo:tokens", "start") = spans.iter().map(|s| s.0).collect();
+    *column(&mut golden, "turbo:tokens", "end") = spans.iter().map(|s| s.1).collect();
+    golden
+}
+
+#[test]
+fn the_plain_runs_still_match_on_line_breaks() {
+    // Without keepNewLines both tokenizers drop every line break: hand-written
+    // spans of the two words, around CR LF and around LS.
+    for run_name in ["whitespace", "simple"] {
+        let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
+        for (text, spans) in [("a\r\nb", [(0, 1), (3, 4)]), ("a\u{2028}b", [(0, 1), (4, 5)])] {
+            let golden = hand_golden(run_name, text, &spans);
+            assert_eq!(run.check(text, &golden).outcome, Outcome::Match, "{run_name} {text:?}");
+        }
+    }
+}
+
+#[test]
+fn a_whitespace_golden_that_records_a_jvm_throw_stays_a_divergence() {
+    let thrown = || {
+        Some(turbo_goldens::format::JvmError {
+            class: "java.lang.IllegalArgumentException".into(),
+            message: "boom".into(),
+        })
+    };
+    let (run, mut golden, text) = open("whitespace+keep-new-lines", "line-separators");
+    golden.header.error = thrown();
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(&out, Outcome::Divergence(w) if w.contains("threw")), "tokens kept: {out}");
+    golden.layers.clear();
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(&out, Outcome::Divergence(w) if w.contains("threw")), "no layers: {out}");
+}
