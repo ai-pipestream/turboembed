@@ -1,9 +1,9 @@
 //! Hermetic `rustdoc` verification for `turbo-client`: builds public and
-//! private-item crate documentation across optional (`local-core`, `grpc`,
-//! `server-stubs`, `tls`) and minimal (`--no-default-features`) feature sets
-//! with ambient color, target, and `RUSTDOCFLAGS` overrides stripped so
-//! crate-level `rustdoc` lint denies enforce link and HTML-tag hygiene under
-//! `cargo test`.
+//! `--document-private-items` crate documentation across default (`local-core`,
+//! `grpc`), full portable (`server-stubs`, `tls`), and minimal
+//! (`--no-default-features`) feature sets with ambient color, target, and
+//! `RUSTDOCFLAGS` overrides stripped so crate-level `rustdoc` lint denies
+//! enforce link and HTML-tag hygiene under `cargo test`.
 
 use std::fs;
 use std::path::Path;
@@ -25,10 +25,12 @@ const STRIPPED_ENV: &[&str] = &[
     "CARGO_BUILD_RUSTDOCFLAGS",
 ];
 
-const INDEX_ANCHORS: &[&str] = &[
-    r#"href="fingerprint/struct.AnalysisFingerprint.html""#,
-    r#"href="fingerprint/struct.BundleScoringFingerprint.html""#,
+const INDEX_TOP_DOC_ANCHORS: &[&str] = &[
+    r#"<a href="fingerprint/struct.AnalysisFingerprint.html" title="struct turbo_client::fingerprint::AnalysisFingerprint"><code>AnalysisFingerprint</code></a>"#,
+    r#"<a href="fingerprint/struct.BundleScoringFingerprint.html" title="struct turbo_client::fingerprint::BundleScoringFingerprint"><code>BundleScoringFingerprint</code></a>"#,
 ];
+
+const REMOTE_TOP_DOC_ANCHOR: &str = r#"<a href="../fingerprint/struct.BundleScoringFingerprint.html" title="struct turbo_client::fingerprint::BundleScoringFingerprint"><code>BundleScoringFingerprint</code></a>"#;
 
 fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, extra_args: &[&str]) -> Output {
     let mut cmd = Command::new(env!("CARGO"));
@@ -49,6 +51,24 @@ fn assert_clean_doc(output: &Output, mode: &str) {
     assert!(!stderr.contains("warning:"), "cargo doc ({mode}) emitted warnings:\n{stderr}");
 }
 
+fn top_docblock<'a>(html: &'a str, page: &str) -> &'a str {
+    let start_marker = r#"<details class="toggle top-doc" open>"#;
+    let end_marker = "</div></details>";
+    let rest = &html[html.find(start_marker).unwrap_or_else(|| panic!("{page} missing top-doc block"))..];
+    let doc_start = rest.find(r#"<div class="docblock">"#).unwrap_or_else(|| panic!("{page} missing docblock div"));
+    let doc_rest = &rest[doc_start..];
+    let doc_end = doc_rest.find(end_marker).unwrap_or_else(|| panic!("{page} missing top-doc closing tag"));
+    &doc_rest[..doc_end]
+}
+
+fn assert_index_top_doc(doc_root: &Path, mode: &str) {
+    let index_html = fs::read_to_string(doc_root.join("index.html")).expect("index.html generated");
+    let doc = top_docblock(&index_html, "index.html");
+    for &anchor in INDEX_TOP_DOC_ANCHORS {
+        assert!(doc.contains(anchor), "({mode}) index.html top-doc missing {anchor}");
+    }
+}
+
 #[test]
 fn rustdoc_builds_cleanly_across_feature_sets_and_proto_stubs() {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
@@ -60,18 +80,21 @@ fn rustdoc_builds_cleanly_across_feature_sets_and_proto_stubs() {
 
     let full_public = run_cargo_doc(&workspace_root, target_dir.path(), &["--features", "server-stubs,tls"]);
     assert_clean_doc(&full_public, "server-stubs-and-tls-public");
-
-    let index_html = fs::read_to_string(doc_root.join("index.html")).expect("index.html generated");
-    for anchor in INDEX_ANCHORS {
-        assert!(index_html.contains(anchor), "index.html missing {anchor}");
-    }
+    assert_index_top_doc(&doc_root, "server-stubs-and-tls-public");
+    let remote_html = fs::read_to_string(doc_root.join("remote/index.html")).expect("remote/index.html generated");
+    assert!(
+        top_docblock(&remote_html, "remote/index.html").contains(REMOTE_TOP_DOC_ANCHOR),
+        "remote/index.html top-doc missing BundleScoringFingerprint anchor"
+    );
+    assert!(doc_root.join("local/index.html").is_file(), "local docs generated");
     assert!(doc_root.join("remote/struct.RemoteTlsConfig.html").is_file(), "RemoteTlsConfig docs generated");
-    assert!(doc_root.join("remote/proto/result/index.html").is_file(), "result proto docs generated");
-    assert!(doc_root.join("remote/proto/training/index.html").is_file(), "training proto docs generated");
+    assert!(doc_root.join("remote/proto/result/v1/index.html").is_file(), "result.v1 proto docs generated");
+    assert!(doc_root.join("remote/proto/training/v1/index.html").is_file(), "training.v1 proto docs generated");
     assert!(
         doc_root.join("remote/proto/result/v1/analysis_service_server/index.html").is_file(),
         "server-stubs proto docs generated"
     );
+    assert!(!doc_root.join("remote_auth/index.html").exists(), "remote_auth must remain private in public docs");
 
     let full_private = run_cargo_doc(
         &workspace_root,
@@ -79,6 +102,33 @@ fn rustdoc_builds_cleanly_across_feature_sets_and_proto_stubs() {
         &["--features", "server-stubs,tls", "--document-private-items"],
     );
     assert_clean_doc(&full_private, "server-stubs-and-tls-private");
+    assert!(doc_root.join("remote_auth/index.html").is_file(), "remote_auth documented under private items");
+
+    fs::remove_dir_all(&doc_root).expect("clear full doc_root before default-features pass");
+    let default_public = run_cargo_doc(&workspace_root, target_dir.path(), &[]);
+    assert_clean_doc(&default_public, "default-public");
+    assert_index_top_doc(&doc_root, "default-public");
+    assert!(doc_root.join("local/index.html").is_file(), "local docs generated under default features");
+    assert!(doc_root.join("remote/index.html").is_file(), "remote docs generated under default features");
+    assert!(
+        !doc_root.join("remote/struct.RemoteTlsConfig.html").exists(),
+        "RemoteTlsConfig must not exist without tls feature"
+    );
+    assert!(
+        !doc_root.join("remote/proto/result/v1/analysis_service_server/index.html").exists(),
+        "server-stubs must not exist without server-stubs feature"
+    );
+
+    let default_private = run_cargo_doc(&workspace_root, target_dir.path(), &["--document-private-items"]);
+    assert_clean_doc(&default_private, "default-private");
+
+    fs::remove_dir_all(&doc_root).expect("clear default doc_root before no-default-features pass");
+    let minimal_public = run_cargo_doc(&workspace_root, target_dir.path(), &["--no-default-features"]);
+    assert_clean_doc(&minimal_public, "no-default-features-public");
+    assert_index_top_doc(&doc_root, "no-default-features-public");
+    for gated in ["local/index.html", "remote/index.html", "coalesce/index.html"] {
+        assert!(!doc_root.join(gated).exists(), "{gated} must not exist under --no-default-features");
+    }
 
     let minimal_private =
         run_cargo_doc(&workspace_root, target_dir.path(), &["--no-default-features", "--document-private-items"]);

@@ -1,9 +1,10 @@
 //! Hermetic `rustdoc` verification for `turbo-analysis`, `turbo-tokenize`,
 //! `turbo-sentdetect`, `turbo-grammar`, `turbo-chunker`, and
-//! `turbo-train-recipes`: builds public, private-item, and binary crate
-//! documentation with ambient color, target, and `RUSTDOCFLAGS` overrides
-//! stripped so crate-level `rustdoc` lint denies enforce link and HTML-tag
-//! hygiene under `cargo test`.
+//! `turbo-train-recipes`: documents cross-crate `turbo-depparse` and
+//! `turbo-formats` prerequisites in a scratch target, then verifies library and
+//! binary crate documentation across public, `--no-default-features`,
+//! `--all-features`, and `--document-private-items` passes with ambient color,
+//! target, and `RUSTDOCFLAGS` overrides stripped.
 
 use std::fs;
 use std::path::Path;
@@ -28,7 +29,148 @@ const STRIPPED_ENV: &[&str] = &[
 const PACKAGES: &[&str] =
     &["turbo-analysis", "turbo-tokenize", "turbo-sentdetect", "turbo-grammar", "turbo-chunker", "turbo-train-recipes"];
 
-const EXTRA_BINS: &[&str] = &["turbo-langid-flores", "turbo-langid-train", "turbo-sentence-eval"];
+const PREREQ_PAGES: &[&str] = &[
+    "turbo_depparse/graph/struct.DependencyGraph.html",
+    "turbo_formats/masc/document/struct.MascSentence.html",
+    "turbo_formats/masc/document/struct.MascDocument.html",
+];
+
+const UNEXPORTED_IN_PUBLIC_DOCS: &[&str] = &[
+    "turbo_tokenize/constant.WHITESPACE_DEFINITION.html",
+    "turbo_tokenize/complex/zerotrie/index.html",
+    "turbo_grammar/lang/en/time/index.html",
+    "turbo_grammar/lang/es/split/index.html",
+    "turbo_grammar/lang/nl/split/index.html",
+    "turbo_chunker/drift/index.html",
+    "turbo_chunker/terms/posting/constant.MAX_PHRASE_SLOP.html",
+    "turbo_chunker/terms/posting/ext/index.html",
+];
+
+const PUBLIC_TOP_DOC_CHECKS: &[(&str, &[&str])] = &[
+    (
+        "turbo_analysis/markup/index.html",
+        &[
+            r#"<a href="../text/struct.Alignment.html" title="struct turbo_analysis::text::Alignment"><code>Alignment</code></a>"#,
+        ],
+    ),
+    (
+        "turbo_analysis/span/struct.TextSpans.html",
+        &[
+            r#"<a href="struct.Spans.html" title="struct turbo_analysis::span::Spans"><code>Spans&lt;L&gt;</code></a>"#,
+            r#"<a href="struct.Spans.html#method.text_spans" title="method turbo_analysis::span::Spans::text_spans"><code>Spans::text_spans</code></a>"#,
+        ],
+    ),
+    (
+        "turbo_tokenize/index.html",
+        &[r#"<a href="unit/index.html" title="mod turbo_tokenize::unit"><code>unit</code></a>"#],
+    ),
+    (
+        "turbo_tokenize/uax29/index.html",
+        &[r#"<a href="word_type/index.html" title="mod turbo_tokenize::uax29::word_type"><code>word_type</code></a>"#],
+    ),
+    ("turbo_tokenize/complex/index.html", &["<li><code>zerotrie</code>: the trie"]),
+    ("turbo_tokenize/complex/dictionary/index.html", &["stored in a <code>zerotrie</code>\ntrie"]),
+    (
+        "turbo_sentdetect/rules/fallback/index.html",
+        &[
+            r#"comes out of <a href="../struct.RuleSplitter.html" title="struct turbo_sentdetect::rules::RuleSplitter"><code>RuleSplitter</code></a>"#,
+            "attached to a <a href=\"../struct.RuleSplitter.html\" title=\"struct turbo_sentdetect::rules::RuleSplitter\"><code>RuleSplitter</code></a>\nor <a href=\"../struct.RuleSentenceDetector.html\" title=\"struct turbo_sentdetect::rules::RuleSentenceDetector\"><code>RuleSentenceDetector</code></a>",
+        ],
+    ),
+    (
+        "turbo_grammar/index.html",
+        &[r#"<a href="unit/index.html" title="mod turbo_grammar::unit"><code>unit</code></a>"#],
+    ),
+    (
+        "turbo_grammar/time/index.html",
+        &[r#"<a href="resolve/index.html" title="mod turbo_grammar::time::resolve"><code>resolve</code></a>"#],
+    ),
+    (
+        "turbo_grammar/time/spec/index.html",
+        &[
+            r#"<a href="../resolve/fn.resolve.html" title="fn turbo_grammar::time::resolve::resolve"><code>super::resolve</code></a>"#,
+        ],
+    ),
+    ("turbo_grammar/lang/es/index.html", &["pieces (<code>split</code>)."]),
+    ("turbo_grammar/lang/nl/index.html", &["glued pieces (<code>split</code>)."]),
+    (
+        "turbo_chunker/strategy/index.html",
+        &[
+            r#"<a href="../struct.StructureBoundaries.html" title="struct turbo_chunker::StructureBoundaries"><code>StructureBoundaries</code></a>"#,
+        ],
+    ),
+    (
+        "turbo_chunker/fn.sentiment_shift.html",
+        &[r#"<a href="fn.drift.html" title="fn turbo_chunker::drift"><code>drift</code></a>"#],
+    ),
+    (
+        "turbo_chunker/projection/struct.BoundaryDriftCurve.html",
+        &[
+            r#"computation of <a href="../fn.drift.html" title="fn turbo_chunker::drift"><code>crate::drift</code></a> with every"#,
+            r#"what <a href="../fn.drift.html" title="fn turbo_chunker::drift"><code>crate::drift</code></a> returns"#,
+        ],
+    ),
+    ("turbo_train_recipes/card/struct.ChunksCard.html", &["by why (<code>chunk::chunk_counts</code>), and"]),
+    (
+        "turbo_train_recipes/depparse/index.html",
+        &[
+            r#"<a href="../../turbo_depparse/graph/struct.DependencyGraph.html#method.projectivize" title="method turbo_depparse::graph::DependencyGraph::projectivize"><code>turbo_depparse::DependencyGraph::projectivize</code></a>"#,
+            r#"<a href="../../turbo_depparse/graph/struct.DependencyGraph.html#method.deprojectivize" title="method turbo_depparse::graph::DependencyGraph::deprojectivize"><code>turbo_depparse::DependencyGraph::deprojectivize</code></a>"#,
+        ],
+    ),
+    (
+        "turbo_train_recipes/namefind/index.html",
+        &[
+            r#"<a href="../../turbo_formats/masc/document/struct.MascSentence.html#method.entities" title="method turbo_formats::masc::document::MascSentence::entities"><code>turbo_formats::masc::MascSentence::entities</code></a>"#,
+            r#"<a href="../../turbo_formats/masc/document/struct.MascDocument.html#method.unplaced_entities" title="method turbo_formats::masc::document::MascDocument::unplaced_entities"><code>turbo_formats::masc::MascDocument::unplaced_entities</code></a>"#,
+        ],
+    ),
+];
+
+const PUBLIC_ITEM_DOC_CHECKS: &[(&str, &[&str])] = &[
+    ("turbo_tokenize/struct.TokenizerOptions.html", &["over <code>WHITESPACE_DEFINITION</code> and one byte"]),
+    (
+        "turbo_chunker/terms/posting/struct.Bm25PostingIndex.html",
+        &["movements, capped at <code>MAX_PHRASE_SLOP</code>) and returns"],
+    ),
+    (
+        "turbo_train_recipes/langdetect_web/struct.WebLanguageCard.html",
+        &[
+            r#"Reads a card written by <a href="fn.write_web_language_dir.html" title="fn turbo_train_recipes::langdetect_web::write_web_language_dir"><code>write_web_language_dir</code></a>."#,
+        ],
+    ),
+    (
+        "turbo_train_recipes/struct.Trained.html",
+        &[
+            "<code>chunk::MAX_SKIPPED_SENTENCES</code> for the chunker.",
+            "reader reads (<code>chunk::chunk_counts</code>); <code>None</code>",
+        ],
+    ),
+    ("turbo_train_recipes/error/enum.Error.html", &["(<code>chunk::RECORDED_SKIPPED_SENTENCES</code>)."]),
+];
+
+const PRIVATE_TOP_DOC_CHECKS: &[(&str, &[&str])] = &[(
+    "turbo_grammar/lang/en/time/index.html",
+    &[
+        r#"<a href="../../../time/resolve/fn.resolve.html" title="fn turbo_grammar::time::resolve::resolve"><code>crate::time::resolve</code></a>"#,
+    ],
+)];
+
+const BIN_TOP_DOC_CHECKS: &[(&str, &str)] = &[
+    (
+        "turbo_train_recipes/index.html",
+        "<p>Dataset download helpers. Classical model commands are disabled under #1511.</p>",
+    ),
+    ("turbo_langid_flores/index.html", "<p>Scores a native language model on converted, pinned FLORES+ gold text.</p>"),
+    (
+        "turbo_langid_train/index.html",
+        "<p>Trains the native language model on the checked Tatoeba and FineWeb plans.</p>",
+    ),
+    (
+        "turbo_sentence_eval/index.html",
+        "<p>Offline gold-label sentence evaluation. Never downloads or trains anything.</p>",
+    ),
+];
 
 fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, args: &[&str]) -> Output {
     let mut cmd = Command::new(env!("CARGO"));
@@ -43,119 +185,46 @@ fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, args: &[&str]) -> Out
     cmd.output().expect("cargo doc executes")
 }
 
-fn package_args(extra: &[&'static str]) -> Vec<&'static str> {
-    let mut args = Vec::with_capacity(PACKAGES.len() * 2 + extra.len());
+fn package_lib_args(extra: &[&'static str]) -> Vec<&'static str> {
+    let mut args = Vec::with_capacity(PACKAGES.len() * 2 + 1 + extra.len());
     for &pkg in PACKAGES {
         args.push("-p");
         args.push(pkg);
     }
+    args.push("--lib");
     args.extend_from_slice(extra);
     args
 }
 
-fn assert_clean_doc(output: &Output, mode: &str) {
+fn assert_clean_doc(output: &Output, mode: &str, allow_bin_collision: bool) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "cargo doc ({mode}) failed:\n{stderr}");
-    assert!(!stderr.contains("warning:"), "cargo doc ({mode}) emitted warnings:\n{stderr}");
+    let filtered: String = stderr
+        .lines()
+        .filter(|line| !(allow_bin_collision && line.starts_with("warning: output filename collision at ")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!filtered.contains("warning:"), "cargo doc ({mode}) emitted warnings:\n{stderr}");
 }
 
-fn assert_contains(doc_root: &Path, rel_path: &str, expected: &[&str]) {
-    let html = fs::read_to_string(doc_root.join(rel_path)).unwrap_or_else(|e| panic!("{rel_path}: {e}"));
-    for &needle in expected {
-        assert!(html.contains(needle), "{rel_path} missing {needle:?}");
+fn top_docblock<'a>(html: &'a str, page: &str) -> &'a str {
+    let start_marker = r#"<details class="toggle top-doc" open>"#;
+    let end_marker = "</div></details>";
+    let rest = &html[html.find(start_marker).unwrap_or_else(|| panic!("{page} missing top-doc block"))..];
+    let doc_start = rest.find(r#"<div class="docblock">"#).unwrap_or_else(|| panic!("{page} missing docblock div"));
+    let doc_rest = &rest[doc_start..];
+    let doc_end = doc_rest.find(end_marker).unwrap_or_else(|| panic!("{page} missing top-doc closing tag"));
+    &doc_rest[..doc_end]
+}
+
+fn assert_doc_checks(doc_root: &Path, checks: &[(&str, &[&str])], use_top_doc: bool, mode: &str) {
+    for &(rel_path, needles) in checks {
+        let html = fs::read_to_string(doc_root.join(rel_path)).unwrap_or_else(|e| panic!("({mode}) {rel_path}: {e}"));
+        let scope = if use_top_doc { top_docblock(&html, rel_path) } else { html.as_str() };
+        for &needle in needles {
+            assert!(scope.contains(needle), "({mode}) {rel_path} missing {needle:?}");
+        }
     }
-}
-
-fn assert_public_anchors(doc_root: &Path) {
-    assert_contains(doc_root, "turbo_analysis/markup/index.html", &[r#"href="../text/struct.Alignment.html""#]);
-    assert_contains(
-        doc_root,
-        "turbo_analysis/span/struct.TextSpans.html",
-        &[r#"href="struct.Spans.html""#, r#"href="struct.Spans.html#method.text_spans""#],
-    );
-
-    assert_contains(doc_root, "turbo_tokenize/index.html", &[r#"href="unit/index.html""#]);
-    assert_contains(doc_root, "turbo_tokenize/uax29/index.html", &[r#"href="word_type/index.html""#]);
-    assert_contains(
-        doc_root,
-        "turbo_tokenize/struct.TokenizerOptions.html",
-        &["over <code>WHITESPACE_DEFINITION</code>"],
-    );
-    assert_contains(doc_root, "turbo_tokenize/complex/index.html", &["<li><code>zerotrie</code>:"]);
-    assert_contains(doc_root, "turbo_tokenize/complex/dictionary/index.html", &["stored in a <code>zerotrie</code>"]);
-
-    assert_contains(doc_root, "turbo_grammar/index.html", &[r#"href="unit/index.html""#]);
-    assert_contains(doc_root, "turbo_grammar/time/index.html", &[r#"href="resolve/index.html""#]);
-    assert_contains(doc_root, "turbo_grammar/time/spec/index.html", &[r#"href="../resolve/fn.resolve.html""#]);
-    assert_contains(doc_root, "turbo_grammar/lang/es/index.html", &["(<code>split</code>)"]);
-    assert_contains(doc_root, "turbo_grammar/lang/nl/index.html", &["(<code>split</code>)"]);
-
-    assert_contains(doc_root, "turbo_chunker/strategy/index.html", &[r#"href="../struct.StructureBoundaries.html""#]);
-    assert_contains(
-        doc_root,
-        "turbo_chunker/terms/posting/struct.Bm25PostingIndex.html",
-        &["capped at <code>MAX_PHRASE_SLOP</code>)"],
-    );
-    assert_contains(doc_root, "turbo_chunker/fn.sentiment_shift.html", &[r#"href="fn.drift.html""#]);
-    assert_contains(
-        doc_root,
-        "turbo_chunker/projection/struct.BoundaryDriftCurve.html",
-        &[r#"href="../fn.drift.html""#],
-    );
-
-    assert_contains(
-        doc_root,
-        "turbo_train_recipes/langdetect_web/struct.WebLanguageCard.html",
-        &[r#"href="fn.write_web_language_dir.html""#],
-    );
-    assert_contains(
-        doc_root,
-        "turbo_train_recipes/struct.Trained.html",
-        &["<code>chunk::MAX_SKIPPED_SENTENCES</code>", "<code>chunk::chunk_counts</code>"],
-    );
-    assert_contains(doc_root, "turbo_train_recipes/card/struct.ChunksCard.html", &["<code>chunk::chunk_counts</code>"]);
-    assert_contains(
-        doc_root,
-        "turbo_train_recipes/error/enum.Error.html",
-        &["<code>chunk::RECORDED_SKIPPED_SENTENCES</code>"],
-    );
-    assert_contains(
-        doc_root,
-        "turbo_train_recipes/depparse/index.html",
-        &[
-            r#"href="../../turbo_depparse/graph/struct.DependencyGraph.html#method.projectivize""#,
-            r#"href="../../turbo_depparse/graph/struct.DependencyGraph.html#method.deprojectivize""#,
-        ],
-    );
-    assert_contains(
-        doc_root,
-        "turbo_train_recipes/namefind/index.html",
-        &[
-            r#"href="../../turbo_formats/masc/document/struct.MascSentence.html#method.entities""#,
-            r#"href="../../turbo_formats/masc/document/struct.MascDocument.html#method.unplaced_entities""#,
-        ],
-    );
-}
-
-fn assert_public_encapsulation(doc_root: &Path) {
-    assert!(!doc_root.join("turbo_tokenize/constant.WHITESPACE_DEFINITION.html").exists());
-    assert!(!doc_root.join("turbo_tokenize/complex/zerotrie/index.html").exists());
-    assert!(!doc_root.join("turbo_grammar/lang/es/split/index.html").exists());
-    assert!(!doc_root.join("turbo_grammar/lang/nl/split/index.html").exists());
-    assert!(!doc_root.join("turbo_chunker/terms/posting/constant.MAX_PHRASE_SLOP.html").exists());
-}
-
-fn assert_private_anchors(doc_root: &Path) {
-    assert_contains(
-        doc_root,
-        "turbo_sentdetect/rules/fallback/index.html",
-        &[r#"href="../struct.RuleSplitter.html""#, r#"href="../struct.RuleSentenceDetector.html""#],
-    );
-    assert_contains(
-        doc_root,
-        "turbo_grammar/lang/en/time/index.html",
-        &[r#"href="../../../time/resolve/fn.resolve.html""#],
-    );
 }
 
 #[test]
@@ -174,27 +243,50 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
         "cargo doc (cross-crate prerequisites) failed:\n{}",
         String::from_utf8_lossy(&prereq_out.stderr)
     );
-    assert!(doc_root.join("turbo_depparse/graph/struct.DependencyGraph.html").is_file());
-    assert!(doc_root.join("turbo_formats/masc/document/struct.MascSentence.html").is_file());
-    assert!(doc_root.join("turbo_formats/masc/document/struct.MascDocument.html").is_file());
+    for page in PREREQ_PAGES {
+        assert!(doc_root.join(page).is_file(), "missing prerequisite doc page {page}");
+    }
 
-    let public_out = run_cargo_doc(&workspace_root, target_dir.path(), &package_args(&[]));
-    assert_clean_doc(&public_out, "public");
-    assert_public_anchors(&doc_root);
-    assert_public_encapsulation(&doc_root);
+    let public_out = run_cargo_doc(&workspace_root, target_dir.path(), &package_lib_args(&[]));
+    assert_clean_doc(&public_out, "lib-public", false);
+    for unexported in UNEXPORTED_IN_PUBLIC_DOCS {
+        assert!(!doc_root.join(unexported).exists(), "{unexported} must not be generated in public docs");
+    }
+    assert_doc_checks(&doc_root, PUBLIC_TOP_DOC_CHECKS, true, "lib-public");
+    assert_doc_checks(&doc_root, PUBLIC_ITEM_DOC_CHECKS, false, "lib-public");
 
-    let private_out = run_cargo_doc(&workspace_root, target_dir.path(), &package_args(&["--document-private-items"]));
-    assert_clean_doc(&private_out, "document-private-items");
-    assert_public_anchors(&doc_root);
-    assert_private_anchors(&doc_root);
+    let minimal_out = run_cargo_doc(&workspace_root, target_dir.path(), &package_lib_args(&["--no-default-features"]));
+    assert_clean_doc(&minimal_out, "lib-no-default-features", false);
 
-    for &bin in EXTRA_BINS {
-        let bin_out = run_cargo_doc(
-            &workspace_root,
-            target_dir.path(),
-            &["-p", "turbo-train-recipes", "--bin", bin, "--document-private-items"],
+    let private_out = run_cargo_doc(
+        &workspace_root,
+        target_dir.path(),
+        &package_lib_args(&["--all-features", "--document-private-items"]),
+    );
+    assert_clean_doc(&private_out, "lib-all-features-private", false);
+    assert_doc_checks(&doc_root, PUBLIC_TOP_DOC_CHECKS, true, "lib-private");
+    assert_doc_checks(&doc_root, PUBLIC_ITEM_DOC_CHECKS, false, "lib-private");
+    assert_doc_checks(&doc_root, PRIVATE_TOP_DOC_CHECKS, true, "lib-private");
+
+    fs::remove_dir_all(doc_root.join("turbo_train_recipes")).expect("clear lib docs before binary doc pass");
+    let bins_out = run_cargo_doc(
+        &workspace_root,
+        target_dir.path(),
+        &["-p", "turbo-train-recipes", "--bins", "--document-private-items"],
+    );
+    assert_clean_doc(&bins_out, "train-recipes-bins", true);
+    for &(rel_path, expected_header) in BIN_TOP_DOC_CHECKS {
+        let html = fs::read_to_string(doc_root.join(rel_path)).unwrap_or_else(|e| panic!("(bins) {rel_path}: {e}"));
+        assert!(
+            top_docblock(&html, rel_path).contains(expected_header),
+            "(bins) {rel_path} top-doc missing {expected_header:?}"
         );
-        assert_clean_doc(&bin_out, bin);
-        assert!(doc_root.join(format!("{}/index.html", bin.replace('-', "_"))).is_file(), "{bin} index.html generated");
+    }
+    for bin_page in [
+        "turbo_train_recipes/cli/index.html",
+        "turbo_train_recipes/commands/index.html",
+        "turbo_train_recipes/fn.main.html",
+    ] {
+        assert!(doc_root.join(bin_page).is_file(), "missing binary doc page {bin_page}");
     }
 }
