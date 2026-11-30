@@ -50,25 +50,24 @@ struct Marked {
     failed: InputFailed,
 }
 
-/// A request to `path` with its body's [`InputFailed`] among its
-/// extensions; any other request as it came.
-pub(crate) fn mark(path: &'static str) -> impl Fn(http::Request<Body>) -> http::Request<Body> + Clone {
-    move |mut r: http::Request<Body>| {
-        if r.uri().path() != path {
-            return r;
-        }
-        let failed = InputFailed::default();
-        r.extensions_mut().insert(failed.clone());
-        r.map(|inner| Body::new(Marked { inner, failed }))
+/// A request of the stream call with its body's [`InputFailed`] among
+/// its extensions; any other request as it came.
+pub(crate) fn mark(mut r: http::Request<Body>) -> http::Request<Body> {
+    if r.uri().path() != METHOD_PATH {
+        return r;
     }
+    let failed = InputFailed::default();
+    r.extensions_mut().insert(failed.clone());
+    r.map(|inner| Body::new(Marked { inner, failed }))
 }
+
+/// What [`marked`] maps a request through: [`mark`].
+type Mark = fn(http::Request<Body>) -> http::Request<Body>;
 
 /// `service`, the one that has the stream call, with that call's
 /// requests marked. It keeps the name it is routed by.
-pub(crate) fn marked<S>(
-    service: S,
-) -> Layered<MapRequest<S, impl Fn(http::Request<Body>) -> http::Request<Body> + Clone>, S> {
-    MapRequestLayer::new(mark(METHOD_PATH)).named_layer(service)
+pub(crate) fn marked<S>(service: S) -> Layered<MapRequest<S, Mark>, S> {
+    MapRequestLayer::new(mark as Mark).named_layer(service)
 }
 
 impl HttpBody for Marked {
@@ -101,7 +100,7 @@ mod tests {
     use super::*;
     use crate::proto::result::AnalyzeStreamRequest;
 
-    const PATH: &str = "/a.Service/Stream";
+    const PATH: &str = METHOD_PATH;
 
     /// A request to `path` whose body has no frame and ends cleanly or
     /// in `error`.
@@ -123,8 +122,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_body_that_ends_in_an_error_is_marked_and_a_clean_end_is_not() {
-        let mut reset = mark(PATH)(request(PATH, Some(Status::cancelled("reset"))));
-        let mut clean = mark(PATH)(request(PATH, None));
+        let mut reset = mark(request(PATH, Some(Status::cancelled("reset"))));
+        let mut clean = mark(request(PATH, None));
         assert!(reset.extensions().get::<InputFailed>().is_some());
         assert!(!InputFailed::of(reset.extensions()).is_set(), "nothing is marked before the body is read");
         assert_eq!(frame(&mut reset).await.unwrap().unwrap_err().code(), Code::Cancelled);
@@ -137,8 +136,9 @@ mod tests {
     /// and its body gives its error as it came.
     #[tokio::test]
     async fn only_a_request_to_the_marked_path_carries_a_mark() {
-        for path in ["/a.Service/Unary", "/a.Service/Stream/", "/a.Service/Strea", "/"] {
-            let mut r = mark(PATH)(request(path, Some(Status::cancelled("reset"))));
+        let (sibling, longer, shorter) = (PATH.replace("Stream", "Query"), format!("{PATH}/"), &PATH[..PATH.len() - 1]);
+        for path in [sibling.as_str(), longer.as_str(), shorter, "/"] {
+            let mut r = mark(request(path, Some(Status::cancelled("reset"))));
             assert!(r.extensions().get::<InputFailed>().is_none(), "{path}");
             assert_eq!(frame(&mut r).await.unwrap().unwrap_err().code(), Code::Cancelled, "{path}");
             assert!(!InputFailed::of(r.extensions()).is_set(), "{path}");
@@ -152,13 +152,13 @@ mod tests {
     async fn tonic_ends_a_cancelled_request_stream_like_a_half_closed_one() {
         type Wire = tonic_prost::ProstCodec<AnalyzeStreamRequest, AnalyzeStreamRequest>;
         for (error, marked) in [(None, false), (Some(Status::cancelled("reset")), true)] {
-            let r = mark(PATH)(request(PATH, error));
+            let r = mark(request(PATH, error));
             let input = InputFailed::of(r.extensions());
             let mut stream = tonic::Streaming::new_request(Wire::default().decoder(), r.into_body(), None, None);
             assert!(stream.message().await.unwrap().is_none());
             assert_eq!(input.is_set(), marked);
         }
-        let r = mark(PATH)(request(PATH, Some(Status::unavailable("gone"))));
+        let r = mark(request(PATH, Some(Status::unavailable("gone"))));
         let mut stream = tonic::Streaming::new_request(Wire::default().decoder(), r.into_body(), None, None);
         assert_eq!(stream.message().await.unwrap_err().code(), Code::Unavailable);
     }

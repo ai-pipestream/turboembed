@@ -57,7 +57,7 @@ fn two_documents(end: Option<Status>) -> (Streaming<AnalyzeStreamRequest>, Input
     type Wire = tonic_prost::ProstCodec<AnalyzeStreamRequest, AnalyzeStreamRequest>;
     let frames = [framed("a", AnalyzeOutput::DocumentGraph), framed("b", AnalyzeOutput::Vectors)].into_iter().collect();
     let request = http::Request::builder().uri(METHOD_PATH).body(Body::new(Frames(frames, end))).unwrap();
-    let request = input::mark(METHOD_PATH)(request);
+    let request = input::mark(request);
     let mark = InputFailed::of(request.extensions());
     (Streaming::new_request(Wire::default().decoder(), request.into_body(), None, None), mark)
 }
