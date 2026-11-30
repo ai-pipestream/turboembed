@@ -26,6 +26,8 @@ use crate::proto::*;
 use crate::state::{Held, Loaded, Served, State};
 use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 
+mod row_tokens;
+
 /// The vectors of one result, owned until the response that carries them is
 /// encoded; dropping them releases the buffer, then the result, then the
 /// session.
@@ -245,7 +247,8 @@ fn infer_embed(
     // Token requests are the caller's own rows.
     let truncated_rows = match &plan.rows {
         Rows::Texts(texts, _) => {
-            Some(slot.session.row_tokens(texts.len())?.iter().filter(|t| t.truncated != 0).count())
+            let rows = slot.session.row_tokens(texts.len())?;
+            Some(row_tokens::truncated_rows(&rows, texts.len())?)
         }
         _ => None,
     };

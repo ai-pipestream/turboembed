@@ -2,7 +2,7 @@
 //! goldens run, derived from the upstream export [`fetch`] downloaded.
 //!
 //! SentenceVectorsDL returns the first row of a graph's first output,
-//! which in the upstream export is the [CLS] row of the last hidden
+//! which in the upstream export is the `[CLS]` row of the last hidden
 //! states. `container/mean_pool_onnx.py` writes a copy whose first output
 //! is the mean over the positions the attention mask keeps, so the
 //! generator gets the vector sentence-transformers pools. It runs in the

@@ -1,5 +1,5 @@
 //! Arc-standard with Nivre's monotonic SWAP and canonical projective order.
-//! https://aclanthology.org/P09-1040/
+//! <https://aclanthology.org/P09-1040/>
 use crate::{ArcStandardOracle, ArcStandardState, DependencyGraph, Position, Result, Transition, error};
 use turbo_analysis::Ix;
 use turbo_analysis_layers::WordOrTokenAnchor;

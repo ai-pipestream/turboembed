@@ -90,10 +90,11 @@ clear_pending() {
   id=
 }
 
-# Resolve a successful reply whose ID was unusable. A clean empty listing
-# confirms absence, one numeric ID can be deleted, and every other result
-# waits. A stop while waiting keeps the name-only record for the operator.
+# Resolve a successful reply whose ID was unusable. One backoff precedes a
+# clean empty absence check, one numeric ID can be deleted, and every other
+# result waits. A stop while waiting keeps the name-only record for the operator.
 recover_registration() {
+  empty=
   while :; do
     if ids=$(exec 9>&-; call gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id'); then
       set -f
@@ -101,11 +102,16 @@ recover_registration() {
       set -- $ids
       set +f
       if [ "$#" -eq 0 ]; then
-        id=
-        return 0
-      fi
-      if [ "$#" -eq 1 ]; then
-        case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
+        if [ -n "$empty" ]; then
+          id=
+          return 0
+        fi
+        empty=yes
+      else
+        empty=
+        if [ "$#" -eq 1 ]; then
+          case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
+        fi
       fi
     fi
     if [ "$stopping" = yes ]; then exit 0; fi
@@ -233,14 +239,12 @@ fi
 trap stop TERM INT
 while :; do
   engine=$(exec 9>&-; engine_id) && [ -n "$engine" ] || { sleep 30 9>&-; continue; }
-  # A non-force remove refuses a live container. After any failure,
-  # confirm absence before wiping its volume or registering another job.
-  if ! $docker rm "$name" 9>&- >/dev/null 2>&1; then
-    until container_gone; do
-      echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
-      sleep 60 9>&-
-    done
-  fi
+  # A non-force remove refuses a live container. Retry it alongside the
+  # exact-name absence check before wiping or registering another job.
+  until $docker rm "$name" 9>&- >/dev/null 2>&1 || container_gone; do
+    echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
+    sleep 60 9>&-
+  done
   wipe || { echo "turbo-ci: $name: work volume $work_dir unavailable, not taking jobs" >&2; sleep 60 9>&-; continue; }
   registration="$name-$(exec 9>&-; date +%s)"
   # Leave the name for an operator if the unit dies before GitHub returns

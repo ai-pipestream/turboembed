@@ -85,7 +85,7 @@ to an account with docker access and a gh login that may create
 runners, then give each runner a settings file and start it:
 
     # /etc/turbo-ci/1.env
-    NAME=x86-64-1
+    NAME=runner-a
     LABELS=turbo-ci,x86-64
     DOCKER_OPTS=--cpus 8 --memory 16g --memory-swap 16g -e CARGO_BUILD_JOBS=8
 
@@ -106,12 +106,12 @@ fills, every running job fails at once (#2552).
 work-volumes.sh, run as root, makes a preallocated ext4 image per runner
 under BASE, adds a loop mount for it to /etc/fstab and mounts it:
 
-    sudo sh .github/runner/work-volumes.sh /work/turbo-ci 150G x86-64-1 x86-64-2
+    sudo sh .github/runner/work-volumes.sh /work/turbo-ci 150G runner-a runner-b
 
 Then name the mount in each runner's settings file:
 
-    WORK_DIR=/work/turbo-ci/x86-64-1
-    WORK_IMAGE=/work/turbo-ci/x86-64-1.img
+    WORK_DIR=/work/turbo-ci/runner-a
+    WORK_IMAGE=/work/turbo-ci/runner-a.img
 
 Set WORK_IMAGE to the canonical path of the provisioned image on the
 Docker host, from the administrator's per-runner settings. Its filename
@@ -144,7 +144,7 @@ checks mount identity with synthetic metadata and a cleanup spy.
 The images are preallocated, so each one's size is reserved on BASE's
 filesystem whether or not a job is running.
 
-Name runners by architecture, not by host name: runner names show in the
+Choose runner names that do not identify a host: runner names show in the
 public job logs.
 
 Runners can be added without root, as transient user units of the same
@@ -152,7 +152,7 @@ account (with `loginctl enable-linger` so they outlive the login):
 
     systemd-run --user --unit=turbo-ci-runner-extra-1 --property=Restart=always \
       --property=StateDirectory=turbo-ci --property=TimeoutStopSec=15s \
-      /opt/turbo-ci/supervise.sh x86-64-extra-1 turbo-ci,x86-64 \
+      /opt/turbo-ci/supervise.sh runner-extra-a turbo-ci,x86-64 \
       --cpus 8 --memory 16g --memory-swap 16g -e CARGO_BUILD_JOBS=8
 
 A transient unit is gone after a reboot. To keep one, make it a system
