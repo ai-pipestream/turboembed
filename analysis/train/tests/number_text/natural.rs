@@ -102,8 +102,9 @@ impl Natural {
     pub(crate) fn sub_magnitude(&self, other: &Self) -> Self {
         let mut limbs = Vec::with_capacity(self.limbs.len());
         let mut borrow = 0i64;
-        for (a, b) in self.limbs.iter().zip(&other.limbs) {
-            let next = *a as i64 - *b as i64 - borrow;
+        for (i, a) in self.limbs.iter().enumerate() {
+            let b = other.limbs.get(i).copied().unwrap_or(0);
+            let next = *a as i64 - b as i64 - borrow;
             limbs.push(if next < 0 {
                 borrow = 1;
                 (next + BASE as i64) as u32

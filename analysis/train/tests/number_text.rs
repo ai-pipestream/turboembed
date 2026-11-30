@@ -160,6 +160,15 @@ fn expect_float(x: f32, text: &str) {
 }
 
 #[test]
+fn unequal_limb_subtraction_keeps_high_limbs() {
+    let nines = |count: usize| Natural::from_digits(&vec![9u8; count]);
+    assert_eq!(Natural::pow(10, 18) - Natural::from_u64(1), nines(18));
+    let mut digits = vec![9u8; 9];
+    digits.extend([0u8; 9]);
+    assert_eq!(Natural::pow(10, 18) - Natural::pow(10, 9), Natural::from_digits(&digits));
+}
+
+#[test]
 fn doubles_print_and_parse_independently() {
     for x in [0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::MIN_POSITIVE, -f64::MIN_POSITIVE, f64::MAX, -f64::MAX] {
         check_double(x);
