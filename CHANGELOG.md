@@ -28,11 +28,15 @@ commit before them must be regenerated where a line says
   (1, 2, 3) are deprecated and a mention that sets any of them is
   refused (#1914, #1918). **Regenerate: yes.**
 - `LayerWireStatus` is renumbered with `LAYER_WIRE_STATUS_UNSPECIFIED = 0`,
-  and a layer that sends `UNSPECIFIED` is refused (#1912). **Regenerate:
+  and a layer that sends `UNSPECIFIED` is refused (#1913). **Regenerate:
   yes**: stubs from before it read every status under the wrong name.
-- `TypedLayer.status_detail` is replaced by the typed `LayerError`
-  (`error`, field 11, with `LayerErrorKind`); the old field is reserved
-  (#1912). **Regenerate: yes.**
+- The string `status_detail` is replaced by the typed `LayerError`
+  (with `LayerErrorKind`) in three messages, each old field reserved:
+  `TypedLayer.status_detail` (4) by `error` (11), `ViewInfo.status_detail`
+  (3) by `error` (6), and `LayerInfo.status_detail` (4) by `error` (10)
+  (#1913). **Regenerate: yes**: a reader generated before it finds no
+  failure reason, and must move from the `status_detail` accessors to
+  `error`.
 - Results are findings only by default: PII values, the source text
   and rewritten text leave the server only when the request's
   `PiiOutputOptions` asks and the server's `--pii-output-allow` allows
@@ -786,10 +790,18 @@ In what a release holds:
 
 ### Breaking
 
-None of these touch a surface v0.1.0 shipped: its C ABI had no analyzer
-or PII calls, and its gRPC was the Open Inference Protocol alone. Each
-says whether a gRPC client generated from main before it must be
-regenerated (**Regenerate**).
+Apart from the first, none of these touch a surface v0.1.0 shipped:
+its C ABI had no analyzer or PII calls, and its gRPC was the Open
+Inference Protocol alone, unchanged since. Each says whether a gRPC
+client generated from main before it must be regenerated
+(**Regenerate**).
+
+- Backend interface (`turbo_backend.h`): v0.1.0's
+  `turbo_backend_embed_rows.reserved` is now `head`, at the same offset
+  (52) with the same type, so a backend built against v0.1.0 runs
+  unchanged, but source that names `.reserved` no longer compiles (#1087).
+  A backend author removes uses of the old field and zero-initializes
+  the struct. **Regenerate: no.**
 
 - Wire changes on main before this release, for a client generated
   from main before them: the `turbo.*` packages became
