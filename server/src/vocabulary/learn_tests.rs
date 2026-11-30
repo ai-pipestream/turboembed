@@ -114,21 +114,45 @@ fn refused_settings() {
 
 #[test]
 fn what_the_learner_writes_the_spellchecker_reads() {
-    // U+202F stays inside `10 000`; the tokenizer joins a space to the
-    // halfwidth voiced mark after it, and the learner drops that space.
-    let docs = [
-        "Bonjour\u{202f}! La cour supr\u{ea}me a rendu 10\u{202f}000 d\u{e9}cisions.",
-        "a \u{ff9e} b",
-        "The  court\tand\u{a0}the court.",
+    let docs = ["Bonjour cour supr\u{ea}me. New York. Dix mille. San Francisco. filler filler."];
+    let h = LearnVocabularyHeader { min_term_frequency: 2, max_ngram_size: 3, language: "fr".into(), ..header() };
+    let untidy = [
+        "  Bonjour  ",
+        "  Cour  Supr\u{ca}me ",
+        "  New \u{a0} York  ",
+        "dix\u{3000}mille",
+        "San\tFrancisco",
+        "bonjour",
+        "New",
+        "York",
     ];
-    let h = LearnVocabularyHeader { max_ngram_size: 3, language: "fr".into(), ..header() };
-    let seeds = ["  cour  supr\u{ea}me ", "dix\u{3000}mille"];
+    let format = crate::vocabulary::formats::find("plain-word-list").unwrap();
+    let mut seeds = crate::vocabulary::formats::headwords(format, untidy.join("\n").as_bytes(), "fr", false).unwrap();
+    let xml = br#"<dictionary><entry><token>   </token></entry><entry><token>  Bonjour  </token></entry></dictionary>"#;
+    let format = crate::vocabulary::formats::find("opennlp-dictionary-xml").unwrap();
+    let xml_seeds = crate::vocabulary::formats::headwords(format, xml, "fr", false).unwrap();
+    assert_eq!(xml_seeds, ["Bonjour"]);
+    seeds.extend(xml_seeds);
+    let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
     let (learned, rows) = learn(&h, &docs, &seeds);
-    assert!(row(&rows, "10\u{202f}000").is_some(), "{rows:?}");
-    let cfg = turbo_suggest::SpellcheckConfig::default();
-    if let Err(e) = turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg) {
-        panic!("{e}\n{}", String::from_utf8_lossy(&learned.bytes));
+
+    let bonjour = row(&rows, "bonjour").unwrap();
+    assert_eq!(bonjour[1..4], ["term", "1", "1"], "{rows:?}");
+    assert_eq!((bonjour[5].as_str(), bonjour[6].as_str()), ("", "1"));
+    assert_eq!(rows.iter().filter(|r| r[0] == "bonjour").count(), 1, "{rows:?}");
+    let pmi = ((1.0f64 / 6.0) / ((1.0 / 11.0) * (1.0 / 11.0))).log2();
+    for phrase in ["cour supr\u{ea}me", "new york", "dix mille", "san francisco"] {
+        let seeded = row(&rows, phrase).unwrap();
+        assert_eq!(seeded[1..4], ["ngram", "1", "1"], "{rows:?}");
+        assert_eq!((seeded[5].as_str(), seeded[6].as_str()), (format!("{pmi:.6}").as_str(), "1"), "{rows:?}");
     }
+    assert!(row(&rows, "bonjour cour").is_none(), "{rows:?}");
+    assert!(row(&rows, "").is_none(), "{rows:?}");
+
+    let cfg = turbo_suggest::SpellcheckConfig::default();
+    let checker = turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
+    assert_eq!(checker.check_query("bonjou", &[]).corrected_query, "bonjour");
+    assert_eq!(checker.check_query("new yrok", &[]).corrected_query, "new york");
 }
 
 #[test]
