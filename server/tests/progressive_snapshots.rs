@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use tokio_stream::StreamExt;
 use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Analyzer, Bound, Document, Key, Provenance, Status};
-use turbo_analysis_layers::{Sentences, Terms, Tokens};
+use turbo_analysis_layers::{LayoutBoxes, Sentences, Terms};
 use turbo_keywords::Keywords;
 use turbo_kserve::api::TURBO_E_INTERNAL;
 use turbo_kserve::progressive::compile_analyzer;
@@ -155,15 +155,20 @@ async fn rpc_failure_cascade_keeps_every_layer_batch_importable() {
     assert!(invalid.is_empty(), "RPC layer batches cannot cross the graph transport: {invalid:?}");
 }
 
-/// A step that stores skipped outputs with no failure before it
-/// declined on its own: it counts once as skipped and carries no
-/// failure's status. Here the tokens arrive skipped, so the tokenizer
-/// and the stemmer after it both decline.
+/// The projector writes a fresh layout on the normalized view. A skipped
+/// source layout makes it skip the projection without a failed step.
 #[tokio::test]
-async fn a_step_that_declines_on_its_own_counts_as_skipped_with_no_failure_status() {
-    const DECLINED: [&str; 2] = ["turbo-tokenize:uax29-untyped", "turbo-stem:terms"];
-    let mut initial = Document::new("Ann went home.");
-    initial.skip(Key::<Tokens>::DEFAULT.id(), "upstream declined".into(), Provenance::by("test:tokens")).unwrap();
+async fn skipped_source_layout_counts_the_projector_as_skipped_without_a_failure() {
+    const STEPS: [&str; 2] = ["turbo:normalize:unicode-form", "turbo-structure:project-layout"];
+    let source = Key::<LayoutBoxes>::DEFAULT.id();
+    let projected = Key::<LayoutBoxes>::named("normalized").id();
+    let mut initial = Document::new("Layout fixture");
+    initial.skip(source, "layout unavailable".into(), Provenance::by("test:layout")).unwrap();
+    assert!(!initial.has(projected));
+    let mut expected = initial.clone();
+    let analyzer = compile_analyzer(&initial, &STEPS).unwrap();
+    assert_eq!(analyzer.run(std::slice::from_mut(&mut expected)), [Ok(())]);
+    assert!(matches!(expected.status(projected), Some(Status::Skipped(why)) if why.contains("layout unavailable")));
     let server = Server::start(
         "127.0.0.1:0".parse().unwrap(),
         vec![],
@@ -175,7 +180,7 @@ async fn a_step_that_declines_on_its_own_counts_as_skipped_with_no_failure_statu
     let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
     let request = AnalyzePipelineRequest {
         initial_graph: graph(&initial),
-        steps: DECLINED.iter().map(|s| (*s).to_owned()).collect(),
+        steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
         ..Default::default()
     };
     let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
@@ -190,13 +195,7 @@ async fn a_step_that_declines_on_its_own_counts_as_skipped_with_no_failure_statu
     let metrics = server.metrics();
     server.stop().await;
     let complete = complete.expect("a complete graph");
-    for layer in ["turbo:tokens", "turbo:terms"] {
-        assert!(
-            complete.layers.iter().any(|l| l.layer == layer && l.status == LayerWireStatus::Skipped as i32),
-            "{layer}: {:?}",
-            complete.layers
-        );
-    }
-    let want = [series(DECLINED[1], "skipped", "TURBO_OK"), series(DECLINED[0], "skipped", "TURBO_OK")];
+    assert_eq!(complete.graph, graph(&expected));
+    let want = [series(STEPS[1], "skipped", "TURBO_OK"), series(STEPS[0], "ok", "TURBO_OK")];
     assert_eq!(step_series(&metrics), want);
 }
