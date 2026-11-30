@@ -14,8 +14,8 @@ query($owner: String!, $repo: String!, $number: Int!, $before: String) {
     pullRequest(number: $number) {
       id state baseRefName headRefOid headRefName headRepository { databaseId } mergeQueueEntry { id enqueuedAt }
       reviews(last: 100, before: $before, states: [APPROVED, COMMENTED, CHANGES_REQUESTED]) {
-        nodes { id state body submittedAt isMinimized authorCanPushToRepository commit { oid }
-                author { login ... on User { databaseId } } editor { login } }
+        nodes { id state body submittedAt lastEditedAt isMinimized authorCanPushToRepository commit { oid }
+                author { ... on User { databaseId } } editor { login } }
         pageInfo { hasPreviousPage startCursor }
       }
     }
@@ -32,7 +32,10 @@ mutation($id: ID!) {
 def graphql(query, **variables):
     request = json.dumps({"query": query, "variables": variables})
     response = subprocess.check_output(["gh", "api", "graphql", "--input", "-"], input=request, text=True)
-    return json.loads(response)["data"]
+    result = json.loads(response)
+    if result.get("errors"):
+        raise RuntimeError("GitHub returned GraphQL errors. Inspect the run before retrying.")
+    return result["data"]
 
 
 def signal(event, repository):
@@ -62,9 +65,10 @@ def verdict(body, head):
     if re.fullmatch(r"COMMIT: " + head, lines[0], re.I):
         if len(lines) < 2:
             return None
-        decision = re.fullmatch(r"VERDICT: (BLOCK|PASS)(?: \([^)]+\))?", lines[1], re.I)
+        decision = re.fullmatch(r"(?:VERDICT|DECISION): (BLOCK|PASS)(?: \([^)]+\))?", lines[1], re.I)
     else:
-        decision = re.fullmatch(r"(?:VERDICT: )?(BLOCK|PASS) (?:at )?`?" + head + r"`?\.?", lines[0], re.I)
+        decision = re.fullmatch(rf"(?:(?:VERDICT|DECISION): )?(BLOCK|PASS) (?:at )?(?:{head}|`{head}`)\.?",
+                                lines[0], re.I)
     if decision:
         return role[1].strip().casefold(), decision[1].upper()
     return None
@@ -75,7 +79,7 @@ def review_lane(row, head, actor):
     if (row["state"] not in {"COMMENTED", "CHANGES_REQUESTED", "APPROVED"} or not author
             or not row["authorCanPushToRepository"] or row["isMinimized"]
             or author.get("databaseId") != actor or (row["commit"] or {}).get("oid") != head
-            or (row["editor"] and row["editor"]["login"] != author["login"])):
+            or row["lastEditedAt"] is not None or row["editor"] is not None):
         return None
     return verdict(row["body"], head)
 
@@ -90,6 +94,19 @@ def associated(run, pr, number, head):
     return (source is not None and pr["headRepository"] is not None
             and source["id"] == pr["headRepository"]["databaseId"]
             and run["head_sha"] == head and run["head_branch"] == pr["headRefName"])
+
+
+def later_tied_pass(repository, number, block_id, pass_ids):
+    # GitHub documents chronological order for the REST list-reviews
+    # endpoint. Node IDs identify reviews, but are not sequence numbers.
+    ids = subprocess.check_output(
+        ["gh", "api", "--paginate", f"repos/{repository}/pulls/{number}/reviews?per_page=100",
+         "--jq", ".[] | .node_id"], text=True).splitlines()
+    tied = pass_ids | {block_id}
+    ordered = [node_id for node_id in ids if node_id in tied]
+    if set(ordered) != tied or len(ordered) != len(tied):
+        raise RuntimeError("Could not establish review order for same-second verdicts.")
+    return ordered[-1] != block_id
 
 
 def snapshot(repository, target, run):
@@ -126,10 +143,17 @@ def snapshot(repository, target, run):
         return None
     # A later exact-head PASS from this same account and named reviewer
     # supersedes the signal. Another reviewer's opinion is independent.
+    tied_passes = set()
     for row in rows:
-        if (row["id"] != review_id and datetime.fromisoformat(row["submittedAt"]) >= submitted
-                and review_lane(row, head, actor) == (decision[0], "PASS")):
+        if review_lane(row, head, actor) != (decision[0], "PASS"):
+            continue
+        passed = datetime.fromisoformat(row["submittedAt"])
+        if passed > submitted:
             return None
+        if passed == submitted:
+            tied_passes.add(row["id"])
+    if tied_passes and later_tied_pass(repository, number, review_id, tied_passes):
+        return None
     return pr["id"], entry["id"], entry["enqueuedAt"], decision[0]
 
 

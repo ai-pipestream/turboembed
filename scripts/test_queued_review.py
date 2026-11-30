@@ -26,7 +26,7 @@ EVENT = {
 BLOCK = {
     "id": REVIEW, "state": "COMMENTED", "author": {"login": "reviewer", "databaseId": ACTOR},
     "body": f"ROLE: REVIEWER (Codex)\nCOMMIT: {HEAD}\n\nVERDICT: BLOCK\n\nEvidence.",
-    "commit": {"oid": HEAD}, "editor": None, "authorCanPushToRepository": True,
+    "commit": {"oid": HEAD}, "editor": None, "lastEditedAt": None, "authorCanPushToRepository": True,
     "isMinimized": False, "submittedAt": "2026-01-01T12:00:00Z",
 }
 QUEUE = {"id": "entry", "enqueuedAt": "2026-01-01T11:00:00Z"}
@@ -133,6 +133,66 @@ class GuardTest(unittest.TestCase):
     def test_short_verdict_format(self):
         self.assertEqual(guard.verdict(f"ROLE: REVIEWER (kimi), independent.\n\nBLOCK {HEAD}", HEAD),
                          ("kimi", "BLOCK"))
+
+    def test_leading_verdict_formats(self):
+        for label in ("VERDICT", "DECISION"):
+            for value in ("BLOCK", "PASS"):
+                for line in (f"COMMIT: {HEAD}\n{label}: {value}", f"{label}: {value} {HEAD}",
+                             f"{label}: {value} at `{HEAD}`"):
+                    with self.subTest(line=line):
+                        body = f"ROLE: REVIEWER (Codex)\n{line}"
+                        self.assertEqual(guard.verdict(body, HEAD), ("codex", value))
+                        self.run_guard(reviews(dict(BLOCK, body=body)))
+                        self.assertEqual(self.writes, [{"id": "pr"}] if value == "BLOCK" else [])
+
+    def test_decision_requires_trusted_unedited_exact_head_header(self):
+        body = f"ROLE: REVIEWER (Codex)\nDECISION: BLOCK {HEAD}"
+        for fields in (
+            {"body": body.replace(HEAD, OTHER)}, {"body": body.replace(HEAD, HEAD[:8])},
+            {"body": "Evidence:\n" + body}, {"body": "> " + body.replace("\n", "\n> ")},
+            {"body": f"```\n{body}\n```"}, {"body": body.replace("BLOCK", "probably BLOCK")},
+            {"body": body.replace(HEAD, "`" + HEAD)}, {"commit": {"oid": OTHER}},
+            {"authorCanPushToRepository": False}, {"author": {"databaseId": 456}},
+            {"editor": {"login": "reviewer"}}, {"lastEditedAt": BLOCK["submittedAt"]},
+        ):
+            with self.subTest(fields=fields):
+                changed = reviews(BLOCK | {"body": body} | fields)
+                self.run_guard(PR, changed)
+                self.assertFalse(self.writes)
+
+    def test_edited_pass_cannot_withdraw_block(self):
+        passed = dict(BLOCK, id="later", body=f"ROLE: REVIEWER (Codex)\nDECISION: PASS {HEAD}",
+                      submittedAt="2026-01-01T12:05:00Z")
+        self.run_guard(reviews(BLOCK, passed))
+        self.assertFalse(self.writes)
+        self.run_guard(reviews(BLOCK, dict(passed, lastEditedAt="2026-01-01T12:06:00Z")))
+        self.assertEqual(self.writes, [{"id": "pr"}])
+
+    def test_tied_pass_uses_published_review_order(self):
+        passed = dict(BLOCK, id="pass", body=f"ROLE: REVIEWER (Codex)\nPASS {HEAD}")
+        # The GraphQL snapshot fetches newest pages first; its traversal
+        # order must not decide which equal-second review superseded which.
+        newer_page = reviews(passed)
+        newer_page["reviews"]["pageInfo"] = {"hasPreviousPage": True, "startCursor": "older"}
+        for ids, expected in ((["pass", REVIEW], [{"id": "pr"}]), ([REVIEW, "pass"], [])):
+            with self.subTest(ids=ids), patch("subprocess.check_output", return_value="\n".join(ids)) as ordered:
+                self.run_guard(newer_page, PR, newer_page, PR)
+                self.assertEqual(self.writes, expected)
+                self.assertTrue(ordered.called)
+                self.assertEqual(ordered.call_args.args[0],
+                                 ["gh", "api", "--paginate", "repos/example/project/pulls/5/reviews?per_page=100",
+                                  "--jq", ".[] | .node_id"])
+        with patch("subprocess.check_output", return_value=REVIEW):
+            with self.assertRaisesRegex(RuntimeError, "review order"):
+                self.run_guard(newer_page, PR)
+            self.assertFalse(self.writes)
+
+    def test_partial_graphql_response_fails_loudly(self):
+        reply = {"data": {"repository": {"pullRequest": None}}, "errors": [{"message": "partial data"}]}
+        with patch("subprocess.check_output", return_value=json.dumps(reply)) as api:
+            with self.assertRaisesRegex(RuntimeError, "GraphQL"):
+                guard.handle(EVENT, REPO)
+            self.assertEqual(api.call_count, 1)
 
     def test_workflow_command_with_stubbed_gh(self):
         # Run the actual privileged step, including event-file parsing, gh
