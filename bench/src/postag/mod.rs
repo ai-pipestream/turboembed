@@ -141,8 +141,8 @@ pub fn lengths_name(min: u32, max: Option<u32>) -> String {
 pub fn file_name(r: &PosRecord) -> String {
     format!(
         "{}.{}.postag.bilstm-crf.{}.{}.json",
-        crate::throughput::slug(&r.machine.arch),
-        crate::throughput::slug(&r.device.backend),
+        record::slug(&r.machine.arch),
+        record::slug(&r.device.backend),
         r.model.file_sha256.get(..8).unwrap_or(""),
         r.library.commit.get(..12).unwrap_or("")
     )

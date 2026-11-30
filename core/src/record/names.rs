@@ -1,18 +1,4 @@
 use super::*;
-/// Lower-case ASCII letters and digits, anything else one `-`, none at
-/// either end.
-pub(super) fn slug(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.trim_end_matches('-').to_owned()
-}
-
 /// A record's file name, from its contents alone:
 ///
 /// `<machine>.<backend>[.<graph format>].<task>.<precision>[-dense].<model>-<manifest>.<commit>.json`

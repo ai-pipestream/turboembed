@@ -24,7 +24,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use turbo::bundle::Bundle;
-use turbo::record::{self, BundleId, Device, Library, Machine};
+use turbo::record::{self, BundleId, Device, Library, Machine, slug};
 use turbo::turbo_token_range;
 
 use crate::Result;
@@ -350,17 +350,6 @@ pub fn measure(plan: &RangePlan, p: &Provenance, recorded_at: String) -> Result<
 
 /// The record's file name: machine, backend, precision, model and commit.
 pub fn file_name(r: &RangeRecord) -> String {
-    let slug = |s: &str| {
-        let mut out = String::new();
-        for c in s.chars() {
-            if c.is_ascii_alphanumeric() {
-                out.push(c.to_ascii_lowercase());
-            } else if !out.is_empty() && !out.ends_with('-') {
-                out.push('-');
-            }
-        }
-        out.trim_end_matches('-').to_owned()
-    };
     let mut model = slug(r.bundle.model_id.rsplit('/').next().unwrap_or(""));
     model.truncate(32);
     format!(
