@@ -131,16 +131,15 @@ impl SearchRegistry {
         if name_or_alias.is_empty() {
             return Err(bad_arg("index_name must not be empty"));
         }
-        let target = {
-            let aliases = self.aliases.read().unwrap_or_else(|e| e.into_inner());
-            aliases.get(name_or_alias).cloned().unwrap_or_else(|| name_or_alias.to_owned())
-        };
+        // Read the binding and its target together, in the same lock order as deletion.
         let indexes = self.indexes.read().unwrap_or_else(|e| e.into_inner());
+        let aliases = self.aliases.read().unwrap_or_else(|e| e.into_inner());
+        let target = aliases.get(name_or_alias).map_or(name_or_alias, String::as_str);
         let ix = indexes
-            .get(&target)
+            .get(target)
             .cloned()
             .ok_or_else(|| not_found(format!("no search index or alias `{name_or_alias}` exists")))?;
-        Ok((target, ix))
+        Ok((target.to_owned(), ix))
     }
 
     pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
