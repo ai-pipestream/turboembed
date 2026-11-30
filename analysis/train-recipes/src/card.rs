@@ -117,10 +117,9 @@ pub struct NamesCard {
     pub crossing_sentences: u64,
 }
 
-/// The chunks of one side of the split that are in no sentence the
-/// chunker's reader reads, by why (`chunk::chunk_counts`), and
-/// the chunks of that side's chunk files. A sentence the reader skips
-/// loses the chunks it holds too; those are not counted here.
+/// Chunk totals and counts of unplaced chunks for one side of a corpus
+/// split, retained for existing training records. These counts do not
+/// include chunks lost when the reader skips an entire sentence.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChunksCard {

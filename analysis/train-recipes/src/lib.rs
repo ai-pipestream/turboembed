@@ -115,13 +115,9 @@ pub struct Trained {
     pub bytes: Vec<u8>,
     /// The samples read from the training documents.
     pub samples: usize,
-    /// Sentences left out of training: by the token stream for having no
-    /// sample or tokens out of text order, by the tagger's for a token
-    /// without a tag or for having no token (always 0 for the sentence
-    /// detector), by the chunker's for those and for chunks that chunk
-    /// tags cannot express, by the name finder's for having no token. At
-    /// most [`MAX_SKIPPED_SENTENCES`] of those read, or
-    /// `chunk::MAX_SKIPPED_SENTENCES` for the chunker.
+    /// Number of sentences the training reader skipped, such as sentences
+    /// without usable tokens or tags. Supported recipes that skip sentences
+    /// check the count against [`MAX_SKIPPED_SENTENCES`].
     pub skipped_sentences: usize,
     pub events: usize,
     /// `Training-Eventhash`.
@@ -129,8 +125,7 @@ pub struct Trained {
     /// For a name finder, what its reader counted of the named entities;
     /// `None` for the other components.
     pub names: Option<NamesCard>,
-    /// For the chunker, the training documents' chunks in no sentence its
-    /// reader reads (`chunk::chunk_counts`); `None` for the others.
+    /// Optional [`ChunksCard`] counts retained for existing training records.
     pub chunks: Option<ChunksCard>,
 }
 

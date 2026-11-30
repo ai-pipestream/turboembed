@@ -35,6 +35,8 @@ const PREREQ_PAGES: &[&str] = &[
     "turbo_formats/masc/document/struct.MascDocument.html",
 ];
 
+const PRIVATE_PHRASE_SLOP_PAGE: &str = "turbo_chunker/terms/posting/ext/constant.MAX_PHRASE_SLOP.html";
+
 const UNEXPORTED_IN_PUBLIC_DOCS: &[&str] = &[
     "turbo_tokenize/constant.WHITESPACE_DEFINITION.html",
     "turbo_tokenize/complex/zerotrie/index.html",
@@ -42,7 +44,7 @@ const UNEXPORTED_IN_PUBLIC_DOCS: &[&str] = &[
     "turbo_grammar/lang/es/split/index.html",
     "turbo_grammar/lang/nl/split/index.html",
     "turbo_chunker/drift/index.html",
-    "turbo_chunker/terms/posting/constant.MAX_PHRASE_SLOP.html",
+    PRIVATE_PHRASE_SLOP_PAGE,
     "turbo_chunker/terms/posting/ext/index.html",
 ];
 
@@ -110,7 +112,7 @@ const PUBLIC_TOP_DOC_CHECKS: &[(&str, &[&str])] = &[
             r#"what <a href="../fn.drift.html" title="fn turbo_chunker::drift"><code>crate::drift</code></a> returns"#,
         ],
     ),
-    ("turbo_train_recipes/card/struct.ChunksCard.html", &["by why (<code>chunk::chunk_counts</code>), and"]),
+    ("turbo_train_recipes/card/struct.ChunksCard.html", &["Chunk totals and counts of unplaced chunks"]),
     (
         "turbo_train_recipes/depparse/index.html",
         &[
@@ -142,11 +144,11 @@ const PUBLIC_ITEM_DOC_CHECKS: &[(&str, &[&str])] = &[
     (
         "turbo_train_recipes/struct.Trained.html",
         &[
-            "<code>chunk::MAX_SKIPPED_SENTENCES</code> for the chunker.",
-            "reader reads (<code>chunk::chunk_counts</code>); <code>None</code>",
+            "Number of sentences the training reader skipped",
+            r#"href="card/struct.ChunksCard.html" title="struct turbo_train_recipes::card::ChunksCard"><code>ChunksCard</code></a> counts retained"#,
         ],
     ),
-    ("turbo_train_recipes/error/enum.Error.html", &["(<code>chunk::RECORDED_SKIPPED_SENTENCES</code>)."]),
+    ("turbo_train_recipes/error/enum.Error.html", &["expected <code>recorded</code> count."]),
 ];
 
 const PRIVATE_TOP_DOC_CHECKS: &[(&str, &[&str])] = &[(
@@ -267,6 +269,7 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
     assert_doc_checks(&doc_root, PUBLIC_TOP_DOC_CHECKS, true, "lib-private");
     assert_doc_checks(&doc_root, PUBLIC_ITEM_DOC_CHECKS, false, "lib-private");
     assert_doc_checks(&doc_root, PRIVATE_TOP_DOC_CHECKS, true, "lib-private");
+    assert!(doc_root.join(PRIVATE_PHRASE_SLOP_PAGE).is_file(), "missing private doc page {PRIVATE_PHRASE_SLOP_PAGE}");
 
     fs::remove_dir_all(doc_root.join("turbo_train_recipes")).expect("clear lib docs before binary doc pass");
     let bins_out = run_cargo_doc(
