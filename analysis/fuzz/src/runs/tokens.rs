@@ -203,7 +203,7 @@ impl Run for Plain {
         }
         let outcome = match &golden.header.error {
             Some(e) if is_recorded_simple_throw(text, &e.class, &e.message) => Outcome::Documented(format!(
-                "SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break (analysis/tokenize/tests/golden.rs, simple_newlines_unicode)",
+                "SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break",
                 e.class, e.message
             )),
             Some(e) => Outcome::Divergence(format!(
