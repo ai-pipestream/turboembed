@@ -734,6 +734,13 @@ In what a release holds:
   whatever ended it. Only a deadline counted: a client's cancel, input
   that failed and a client that went away dropped their queued
   documents uncounted (#2722).
+- `AnalyzeDocumentProgressive`: a `model` named for a profile or step
+  list that reads none is refused as what it is. A name that is not
+  served is `TURBO_E_BUNDLE_NOT_FOUND`, "no model X is served here",
+  where it was `TURBO_E_INVALID_ARGUMENT`. A served model with no
+  vocabulary to bind stays `TURBO_E_INVALID_ARGUMENT`, now naming field
+  7 (`model`) and the profile; it was called an unknown model bundle
+  (#2906).
 - KServe `ModelReady` reports a loaded GLiNER or GLiNER2 package ready,
   checking a requested version against the package's revision; it
   answered false (#2650).

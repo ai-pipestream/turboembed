@@ -15,8 +15,11 @@ use turbo_sat::SatAnnotator;
 use super::super::cache::{CallScope, ScopedAnnotator};
 use super::super::normalize::NormalizedSubwordsStep;
 use super::heads::{self, HeadGroup, HeadStep};
-use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND};
+use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::state::{Loaded, Served, State};
+
+/// `AnalyzePipelineRequest.model`, the field a refusal of the model names.
+const MODEL_FIELD: u32 = 7;
 
 /// The encoder options a progressive call over `loaded` opens its
 /// encoders with: the loaded session's device, precision and shape.
@@ -161,22 +164,30 @@ pub(super) fn resolve_embed_context(
             .filter(|name| !other_model || *name != "turbo:subwords")
             .any(super::step_needs_embed);
 
+    let (who, kind) = match profile_name {
+        "" => ("pipeline".to_string(), "pipeline"),
+        name => (format!("profile '{name}'"), "profile"),
+    };
     if !needs_embed {
         let trimmed = model_name.trim();
         if !trimmed.is_empty() && !other_model {
-            let has_vocab =
-                state.and_then(|st| st.ready_served(trimmed).ok()).is_some_and(|s| !s.vocabulary.is_empty());
-            if !has_vocab {
-                return Err(super::bad(format!(
-                    "unknown model bundle {:?} for built-in progressive pipeline; leave model empty",
-                    model_name
-                )));
+            // No step reads a model, so a named one serves only through the
+            // vocabulary bound to it. A name that is not served is not
+            // found, as everywhere else; a served model with none is a
+            // request for a model the steps do not use.
+            let served = match state {
+                Some(st) => st.ready_served(trimmed)?,
+                None => return Err(crate::state::not_found(trimmed)),
+            };
+            if served.vocabulary.is_empty() {
+                let why = format!("model {trimmed:?} is served but has no vocabulary for this {kind}");
+                let message = format!("{who} uses no model; leave model empty ({why})");
+                return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, MODEL_FIELD, message));
             }
         }
         return Ok(None);
     }
 
-    let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
     let needed_heads = heads::needed(step_names, required_bundles);
     let any_head = required_bundles.contains(&heads::ANY_HEAD);
     let Some(st) = state else {
