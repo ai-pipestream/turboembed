@@ -1445,7 +1445,12 @@ values or flag domain-specific terms without writing a custom byte scanner:
 - **Allow list (`AllowList`)**: applied after detection and nesting
   resolution. A mention whose covered text (`&text[start..end]`) or
   normalized form (`mention.normalized`) matches an active allow rule is
-  dropped.
+  dropped. A `first-name` or `last-name` candidate strictly inside a span
+  an allow rule dropped is part of that allowed name (`Paulo` in an
+  allowed `São Paulo`), so it is dropped too and records the same scope
+  and rule; a candidate of any other kind inside it, or a name crossing
+  its edge, is decided on its own. When nested mentions are kept, so is
+  the name.
   - Scope is either global (`PiiDetector::with_allow_list`,
     `allow_term`, `allow_terms`, `allow_file`, `allow_pattern`,
     `allow_shape`, `allow_glob`) or scoped to a single `PiiKind`

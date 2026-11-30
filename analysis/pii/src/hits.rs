@@ -3,15 +3,18 @@
 //! once, the first kept. By default, a candidate strictly nested inside a
 //! longer candidate is dropped; OpenNLP parity mode keeps it. Every
 //! candidate ends up in the `turbo:pii-candidates` layer with the decision
-//! taken on it; the kept ones also become `turbo:pii` mentions.
+//! taken on it; the kept ones also become `turbo:pii` mentions. A person's
+//! name strictly inside a span an allow rule suppressed is part of that
+//! allowed name (`Paulo` in an allowed `São Paulo`), so the same rule
+//! suppresses it; other kinds nested there stay.
 
 use std::fmt;
 use std::ops::Range;
 
 use turbo_analysis::{Ix, Span};
 use turbo_analysis_layers::{
-    AllowRule, AllowScope, KindError, Pii, PiiCandidate, PiiCandidates, PiiDetectorRef, PiiDetectors, PiiDisposition,
-    PiiEvidence, PiiKind, PiiMention, PiiScore, RejectReason, mention_order,
+    AllowRule, AllowScope, CustomKinds, KindError, Pii, PiiCandidate, PiiCandidates, PiiDetectorRef, PiiDetectors,
+    PiiDisposition, PiiEvidence, PiiKind, PiiMention, PiiScore, RejectReason, mention_order,
 };
 
 use crate::window::{LabelPolicy, WindowConfig};
@@ -104,6 +107,19 @@ impl Default for Hits {
 
 /// What an allow rule decided for a resolved mention, or nothing.
 pub(crate) type AllowDecision = Option<(AllowScope, AllowRule)>;
+
+/// The kinds of a person's name, as the PII head labels them.
+pub(crate) const PERSON_KINDS: [&str; 2] = ["first-name", "last-name"];
+
+/// Whether `kind` is one of [`PERSON_KINDS`] in `kinds`.
+fn is_person(kinds: &CustomKinds, kind: PiiKind) -> bool {
+    matches!(kind, PiiKind::Custom(_)) && kinds.name(kind).is_some_and(|name| PERSON_KINDS.contains(&name))
+}
+
+/// Whether `inner` lies strictly inside `outer`.
+const fn strictly_inside(outer: (u32, u32), inner: (u32, u32)) -> bool {
+    outer.0 <= inner.0 && inner.1 <= outer.1 && (outer.0 < inner.0 || inner.1 < outer.1)
+}
 
 impl Hits {
     /// Names the detector every candidate added from now on belongs to.
@@ -254,9 +270,10 @@ impl Hits {
     /// candidate with its decision to `candidates`. Equal mentions share a
     /// span, so they sit in one run of that span. When `keep_nested` is
     /// `false`, any candidate whose span lies strictly inside an earlier,
-    /// longer mention's span is dropped. `allow(kind, start, end,
-    /// normalized)` names the allow rule that suppresses a mention. Both
-    /// layers take this run's tables.
+    /// longer mention's span is dropped, and a person's name strictly inside
+    /// an earlier span an allow rule suppressed is suppressed by the same
+    /// rule. `allow(kind, start, end, normalized)` names the allow rule that
+    /// suppresses a mention. Both layers take this run's tables.
     pub(crate) fn resolve(
         mut self,
         keep_nested: bool,
@@ -269,6 +286,8 @@ impl Hits {
         candidates.detectors = self.detectors.clone();
         let mut run_start = 0;
         let mut outer: Option<(u32, u32, Ix<Pii>)> = None;
+        // The allowed span reaching furthest so far, with its rule.
+        let mut allowed: Option<(u32, u32, AllowScope, AllowRule)> = None;
         let mut facts = Vec::new();
         // The mention each admitted hit became, by hit index, for repeats.
         let mut became: Vec<Option<Ix<Pii>>> = vec![None; self.hits.len()];
@@ -280,10 +299,14 @@ impl Hits {
             self.evidence(h, &mut facts);
             let disposition = if let Some(reason) = h.rejected {
                 PiiDisposition::RejectedByRule { reason }
-            } else if let Some(mention) = outer
-                .filter(|&(os, oe, _)| !keep_nested && os <= h.start && h.end <= oe && (os < h.start || h.end < oe))
+            } else if let Some(mention) =
+                outer.filter(|&(os, oe, _)| !keep_nested && strictly_inside((os, oe), (h.start, h.end)))
             {
                 PiiDisposition::NestedIn { mention: mention.2 }
+            } else if let Some((_, _, scope, rule)) = allowed.filter(|&(os, oe, _, _)| {
+                !keep_nested && strictly_inside((os, oe), (h.start, h.end)) && is_person(&out.custom_kinds, h.kind)
+            }) {
+                PiiDisposition::AllowedByRule { scope, rule }
             } else {
                 let value = self.normalized(h);
                 // The admitted twin, if any: a rejected or suppressed hit
@@ -295,6 +318,9 @@ impl Hits {
                 if let Some(mention) = repeat {
                     PiiDisposition::Repeats { mention }
                 } else if let Some((scope, rule)) = allow(h.kind, h.start, h.end, value) {
+                    if allowed.is_none_or(|(_, oe, _, _)| h.end > oe) {
+                        allowed = Some((h.start, h.end, scope, rule));
+                    }
                     PiiDisposition::AllowedByRule { scope, rule }
                 } else {
                     let mention = out.push(PiiMention {

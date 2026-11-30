@@ -13,12 +13,9 @@ use turbo_analysis::Span;
 use turbo_analysis_layers::{CustomKinds, PiiDetectorRef, PiiKind};
 
 use super::ModelCandidate;
-use crate::hits::Hits;
+use crate::hits::{Hits, PERSON_KINDS};
 use crate::scan::city::anchored_at;
 use crate::scan::city_bare::person_context;
-
-/// The head's kinds for a person's name, as `Nemotron-PII` labels them.
-const PERSON_KINDS: [&str; 2] = ["first-name", "last-name"];
 
 /// The spans of the bare city candidates of the `city` detector that lie
 /// inside a person span the head admits (its probability at or above
