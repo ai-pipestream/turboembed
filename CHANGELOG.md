@@ -479,6 +479,11 @@ stubs must be regenerated.
 
 ### Fixed
 
+- `AnalyzeStream`: a stream that ends with documents no session was
+  given counts once in `turbo_kserve_cancelled_before_exec_total`,
+  whatever ended it. Only a deadline counted: a client's cancel, input
+  that failed and a client that went away dropped their queued
+  documents uncounted (#2722).
 - `AnalyzeStream`: a client's cancel drops the documents queued for
   the stream. The server took the cancel for the end of the input, so
   it could dispatch what was queued past the linger and, now and then,
