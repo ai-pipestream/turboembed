@@ -338,7 +338,7 @@ impl AbbreviationInventory {
     /// `word_key`, is never an abbreviation.
     fn is_word(&self, word: &str, word_key: usize) -> bool {
         let Some(bundle) = self.bundle.filter(|_| !self.classes.is_empty()) else { return false };
-        if word.len() > 8 || word.contains('.') || !self.index().may_be_word(word_key) {
+        if word.len() > 8 || !self.index().may_be_word(word_key) || word.contains('.') {
             return false;
         }
         let mut buf = [0; 8];
