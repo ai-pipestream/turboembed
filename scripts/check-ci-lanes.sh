@@ -30,7 +30,10 @@ fi
 jq -er '
   to_entries[] | "\(.key) \(.value.result)"
 ' <<< "$results"
-jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$results" >/dev/null
+if ! jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$results" >/dev/null; then
+  jq -er 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "CI lane did not pass: \(.key) \(.value.result)"' <<< "$results" >&2
+  exit 1
+fi
 for job in "${required[@]}"; do
   if ! jq -e --arg job "$job" '.[$job].result == "success"' <<< "$results" >/dev/null; then
     echo "Required CI lane did not succeed: $job" >&2

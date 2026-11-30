@@ -521,11 +521,13 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml; then
+          if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: the lane decision gives the right answer on known changes
         run: scripts/backend-lanes-test.sh
+      - name: the required-lane check gives the right answer on known results
+        run: scripts/check-ci-lanes-test.sh
       - name: which backend lanes the change needs
         id: lanes
         env:
