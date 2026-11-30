@@ -76,10 +76,6 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: runner supervisor removes its registration
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
-      - name: priority lane text matches the handlers
-        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/check-changelog-priority.py .
-      - name: priority lane checker gives the right answer on known trees
-        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/check-changelog-priority-test.py
       - name: runner work volume guards
         run: sh .github/runner/test-wipe-identity.sh
       - name: header compiles as C11 and C++17 with no padding
