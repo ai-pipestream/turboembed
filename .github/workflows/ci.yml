@@ -545,10 +545,12 @@ jobs:
         env:
           TURBO_CUDA_ROOT: /usr/local/cuda-${{ env.CUDA_VERSION }}
         run: cargo clippy --locked -p turbo --features cuda --all-targets -- -D warnings
-      - name: clippy (levelzero)
+      - name: clippy and host unit tests (levelzero)
         env:
           TURBO_CLANG: clang-20
-        run: cargo clippy --locked -p turbo --features levelzero --all-targets -- -D warnings
+        run: |
+          cargo clippy --locked -p turbo --features levelzero --all-targets -- -D warnings
+          cargo test --locked -p turbo --features levelzero --lib levelzero::
 
   backends-macos:
     needs: changes
