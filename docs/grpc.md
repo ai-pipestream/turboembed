@@ -390,10 +390,21 @@ Per-call `x-turbo-priority` metadata (`interactive` or `bulk`) routes
 `ModelInfer`, `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
 `AnalyzeDocumentProgressive`, `Search`, `IndexDocuments`, and `Reindex`
 through a bounded two-lane session queue
-(`MAX_QUEUE_DEPTH`) in front of each model's session pool. `interactive`
+(`MAX_QUEUE_DEPTH`) in front of each model's session pool, whenever the
+call needs a model session (`ProjectChunks` without a query, for example,
+takes none). `interactive`
 preempts queued `bulk` work while yielding one slot every
 `MAX_INTERACTIVE_BURST` grants so bulk ingest never starves; excess queued
 callers are refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`).
+
+When the header is absent, `AnalyzeQuery`, `RerankAndHighlight`,
+`ProjectChunks`, `AnalyzeDocumentProgressive`, and `Search` queue as
+`interactive`, and `IndexDocuments` and `Reindex` queue as `bulk`.
+`ModelInfer` without the header does not queue: it takes an idle session
+at once, and is refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`)
+when every session is held or when calls that sent the header are queued.
+`AnalyzeStream` ignores the header: its model-backed batches take an idle
+session as `bulk` work, and its document-graph batches take none.
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
 `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `Reindex`)
