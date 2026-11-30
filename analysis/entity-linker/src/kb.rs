@@ -337,7 +337,7 @@ impl KnowledgeBase {
 
     /// Deterministic fuzzy-index work for `query_folded` at `threshold`.
     ///
-    /// Runs the same candidate walk as [`Self::fuzzy_match_entities`] without
+    /// Runs the same candidate walk as `Self::fuzzy_match_entities` without
     /// scoring aliases, so scaling tests can assert on work units instead of
     /// wall-clock time.
     pub fn fuzzy_lookup_work(&self, query_folded: &str, threshold: f64) -> crate::fuzzy_index::FuzzyLookupWork {

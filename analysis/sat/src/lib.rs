@@ -10,6 +10,14 @@
 //! docs/neural-annotators.md describes the design and what is not built
 //! yet; analysis/sat/README.md the reference fixtures.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod annotator;
 pub mod cuts;
 pub mod fallback;
