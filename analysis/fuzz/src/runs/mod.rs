@@ -22,6 +22,7 @@ mod subwords;
 mod tagging;
 mod temporal;
 mod tokens;
+mod tokens_lines;
 
 use std::fmt;
 
