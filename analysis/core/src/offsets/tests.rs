@@ -128,7 +128,6 @@ fn typed_unit_spans_round_trip_and_check_bounds() {
     );
 }
 
-
 #[test]
 fn checkpoint_stride_stops_at_the_input_end() {
     assert_eq!(super::next_stride_end(0, 12), 12);
