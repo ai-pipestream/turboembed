@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(code, ExitCode::from(7));
 
         // The mock shells must close their children's output pipes on shutdown.
-        let script = r#"trap 'kill "$!" 2>/dev/null; wait; exit 0' TERM; sh -c 'trap "kill \$! 2>/dev/null; wait; sleep 0.5; exit 0" TERM; sleep 30 & printf "\n"; wait' & wait"#;
+        let script = r#"trap 'kill "$!" 2>/dev/null; wait; exit 0' TERM; sh -c 'trap "kill -KILL \$! 2>/dev/null; wait; sleep 0.5; exit 0" TERM; sleep 30 & printf "\n"; wait' & wait"#;
         let (mut sleeper_a, mut stdout_a, mut stderr_a) = shell_with_pipes(script);
         let (mut sleeper_b, mut stdout_b, mut stderr_b) = shell_with_pipes(script);
         let stop = async {
