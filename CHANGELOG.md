@@ -561,6 +561,9 @@ In the gRPC services:
 - `LoadBundleRequest.device_name` (14, `DeviceName`, `DeviceBackend`): a
   named device such as `cuda:0` loads there or is refused, and a device
   index whose device has moved is refused (#2532).
+- KServe `ModelInfer` answers to `TASK_EMBED` text requests carry
+  `empty_rows`: how many rows kept no token, which a static model
+  answers with the zero vector (#2951).
 
 In the server's flags and variables (docs/grpc.md, Flags):
 
