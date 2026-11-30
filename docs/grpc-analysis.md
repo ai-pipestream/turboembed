@@ -1477,7 +1477,11 @@ message that does not decode is reported as such, and only the client's
 own cancel answers CANCELLED (issue #2517).
 Either way the documents still queued for the stream are dropped, not
 run: a cancel is never taken for the half-close, which would dispatch
-them (issue #2711).
+them (issue #2711). A stream that ends with documents no session was
+given counts once in `turbo_kserve_cancelled_before_exec_total`,
+whatever ended it: its deadline, the client's cancel, input that fails,
+the client gone, or the server's own failure, a batch task that failed
+or a reader that was lost (issue #2722).
 
 Documents waiting on the same load with the same output kind, offset
 mode, and options gather into one batch up to the bundle's `batch_limit`,

@@ -103,12 +103,18 @@ with `FAILED_PRECONDITION` (`TURBO_E_INVALID_STATE`).
 ### Persisting and reloading snapshots
 
 `PersistIndex` (admin-only) resolves `index_name` (concrete index or
-alias) and writes an atomic binary snapshot (`TSRCHIX\x01` header,
-encoded `IndexSpec`, seal state, retained documents, chunks, BM25
+alias) and writes an atomic binary snapshot (`TSRCHIX\x02` header,
+encoded `IndexSpec`, seal state, retained documents (with the
+`chunks`, `attributes` and `layout_boxes` each was sent with), chunks, BM25
 postings, compiled dense or quantized index, and token index) into the
 server's snapshot directory (`Server::set_search_snapshot_dir`,
 defaulting to a process-scoped temporary directory). The file is written
 to `<path>.tmp_snapshot` and renamed into place.
+
+The snapshot version is the last header byte. Version 2 added each
+retained document's `layout_boxes`; a server reads only its own version
+and refuses any other with `DATA_LOSS`, naming the version it found and
+the one it reads.
 
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
@@ -135,8 +141,32 @@ every retained document into the destination index:
 - If `target_spec.chunk_budget_tokens` differs from the source index's
   budget and a document was originally ingested without explicit
   `chunks`, the document is re-segmented under the new budget.
+- Each document keeps the `chunks` and `layout_boxes` it was sent with,
+  so page citations are derived again for re-segmented chunks, and the
+  target answers a retry of the original `IndexDocuments` call as the
+  source would.
 - When `swap_alias` is non-empty, `swap_alias` is atomically bound to
   `target_spec.index_name` after the destination index commits.
+- If `target_spec.index_name` already names an index that a `Reindex`
+  with the same `source_index` (as written in the request, so an alias
+  the first call moved onto the target still matches), an identical
+  `target_spec` and the same `swap_alias` built, and nothing changed
+  since (`source_index` still resolves to the index that call read,
+  unless it is the `swap_alias` that call moved onto the target; that
+  index is still registered and took no write; the target took no
+  write and is not sealed; and `swap_alias`, when set, still names the
+  target), the call is a retry: it answers that index's current
+  `IndexSummary` and builds nothing; past its deadline it fails
+  `DEADLINE_EXCEEDED`. A published target and its `swap_alias` become
+  visible together. A source deleted and
+  created again under the same name is another source. Any other
+  existing index of that name is refused with
+  `ALREADY_EXISTS`. An index loaded from a snapshot does not record the
+  `Reindex` that built it.
+- A source written before `doc_id` was unique within an index can hold a
+  `doc_id` twice: identical copies are carried into the target once, and
+  copies with different content refuse the call with
+  `FAILED_PRECONDITION`, naming the source.
 
 ## Document ingestion
 
@@ -148,7 +178,14 @@ any change is committed to the target index:
 
 1. `doc_id` must be non-empty, and either `text` or `graph` (serialized
    `DocumentGraph` bytes, at most `max_graph_bytes` = 64 MiB) must be
-   non-empty.
+   non-empty. A `doc_id` is unique within an index: a document whose
+   `doc_id` the index (or an earlier message of the same stream) already
+   holds with the same `text`, `graph`, `chunks`, `attributes` and
+   `layout_boxes` is
+   skipped and not counted, so a retried call writes nothing twice. The
+   same `doc_id` with different content refuses the whole stream, with
+   `ALREADY_EXISTS` against the index and `INVALID_ARGUMENT` within one
+   stream.
 2. When `chunks` is empty, chunks are extracted from `graph` (preferring
    `Levels`, then `Chunks` with `Vectors<Chunks>`,
    `SparseTerms<Chunks>`, and `ChunkCitations`, then `Sentences`, and
@@ -175,7 +212,9 @@ any change is committed to the target index:
    when non-empty, or the resolved `index_name` otherwise.
    `IndexDocumentsResponse` returns the
    resolved `index_name`, `indexed_documents`, `indexed_chunks`, and the
-   batch's `VocabularyDriftReport`.
+   batch's `VocabularyDriftReport`. A stream whose documents were all
+   skipped writes nothing, leaves the collection statistics unchanged,
+   and returns no `VocabularyDriftReport`.
 
 ## Hybrid search
 
@@ -306,12 +345,13 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `CreateIndex` | Filesystem I/O failure reading snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `DeleteIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `DeleteIndex` | No concrete index named `index_name` exists | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `IndexDocuments` | Empty stream, more than 4,096 documents, stream frames with differing `index_name`, empty `index_name` or `doc_id`, neither `text` nor `graph` set, invalid `DocumentGraph`, out-of-bounds or mid-codepoint spans, invalid `layout_boxes` or `page_boxes`/`page_span`, vector dimension mismatch, or non-finite vector values | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
+| `IndexDocuments` | Empty stream, more than 4,096 documents, stream frames with differing `index_name`, empty `index_name` or `doc_id`, a `doc_id` sent twice in the stream with different content, neither `text` nor `graph` set, invalid `DocumentGraph`, out-of-bounds or mid-codepoint spans, invalid `layout_boxes` or `page_boxes`/`page_span`, vector dimension mismatch, or non-finite vector values | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `IndexDocuments` | Target index/alias does not exist, or the index's `embed_bundle` is not loaded | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `IndexDocuments` | Target index is sealed (`SealIndex`) | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
+| `IndexDocuments` | A `doc_id` the index already holds with different content | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`) |
 | `IndexDocuments` | `graph` exceeds `max_graph_bytes` (64 MiB), or a chunk exceeds the `embed_bundle` session's `max_seq` | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
 | `IndexDocuments` | Session priority queue of `embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
-| `IndexDocuments` | The deadline expired. If the server detects it before commit starts (for example, while waiting for the index), no documents are written. A transport timeout after commit starts can leave the outcome unknown | `DEADLINE_EXCEEDED` | (none) |
+| `IndexDocuments` | The deadline expired. If the server detects it before commit starts (for example, while waiting for the index), no documents are written. A transport timeout after commit starts can leave the outcome unknown; sending the same documents again is safe, since documents already written are skipped | `DEADLINE_EXCEEDED` | (none) |
 | `IndexDocuments` | Frame or stream exceeds `--max-message-bytes` or `--max-stream-bytes` | `RESOURCE_EXHAUSTED` | (none) |
 | `Search` | Empty `index_name`, `top_k > 10_000`, `PhraseClause` over 64 terms, missing `QueryNode.clause`, unknown enum value, negative/non-finite `boost`, missing `BoostClause.child`, `query_vector` without `query_space` or with mismatched `SpaceSpec`/dimension/non-finite values, invalid `SemanticClause` or `LateInteractionClause`, or `rerank_bundle` without query text or naming a non-`TASK_RERANK` bundle | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Search` | Target index/alias, `embed_bundle`, or `rerank_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
@@ -325,9 +365,10 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, or `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle` | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Reindex` | `source_index` or `target_spec.embed_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `Reindex` | `target_spec.index_name` already exists | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
+| `Reindex` | `target_spec.index_name` already exists and the call is not a retry of the `Reindex` that built it (see Reindexing) | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
+| `Reindex` | The source holds one `doc_id` twice with different content | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
 | `Reindex` | Session priority queue of `target_spec.embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
-| `Reindex` | The deadline expired. If the server detects it before publication starts, no target index is created and no alias is changed. A transport timeout after publication starts can leave the outcome unknown | `DEADLINE_EXCEEDED` | (none) |
+| `Reindex` | The deadline expired. If the server detects it before publication starts, no target index is created and no alias is changed. A transport timeout after publication starts can leave the outcome unknown; repeating the same call is safe, since it answers the target it already built | `DEADLINE_EXCEEDED` | (none) |
 | `SetAlias` | `alias` or `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SetAlias` | Concrete target `index_name` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `DeleteAlias` | `alias` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |

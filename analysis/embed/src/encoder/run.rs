@@ -36,7 +36,7 @@ impl Encoder {
         let mut desc = self.desc;
         desc.max_ranges = needed;
         let mut replacement = ptr::null_mut();
-        let mut err = new_error();
+        let mut err = turbo_error::empty();
         check(unsafe { turbo_session_create(self.model, &desc, &mut replacement, &mut err) }, &err)?;
         unsafe { turbo_session_release(self.session) };
         self.session = replacement;
@@ -70,7 +70,7 @@ impl Encoder {
         let total = n.saturating_mul(self.layers.max(1));
         self.with_session(total, |this, session| {
             let o = turbo_embed_options { layers: this.layers, ..options(TURBO_POOLING_MEAN, TURBO_NORMALIZE_NONE) };
-            let mut err = new_error();
+            let mut err = turbo_error::empty();
             let rc = unsafe { turbo_embed_write_ranges(session, &rows.batch(), ranges.as_ptr(), n, &o, &mut err) };
             check(rc, &err).map_err(|x| needs_range_write(x, &this.info.execution.backend))?;
             forwarded(rows);
@@ -99,7 +99,7 @@ impl Encoder {
         let total = n.saturating_mul(layers);
         self.with_session(total, |this, session| {
             let o = options(TURBO_POOLING_MEAN, TURBO_NORMALIZE_NONE);
-            let mut err = new_error();
+            let mut err = turbo_error::empty();
             let rc = unsafe {
                 turbo_embed_write_layer_ranges(session, &rows.batch(), ranges.as_ptr(), n, layers, &o, &mut err)
             };
@@ -134,7 +134,7 @@ impl Encoder {
             let mut fallback = false;
             self.with_session(n, |this, session| {
                 let o = turbo_embed_options { layer_alone: 1, ..options(TURBO_POOLING_MEAN, TURBO_NORMALIZE_NONE) };
-                let mut err = new_error();
+                let mut err = turbo_error::empty();
                 let rc = unsafe {
                     turbo_embed_write_layer_ranges(session, &rows.batch(), ranges.as_ptr(), n, layers, &o, &mut err)
                 };
@@ -173,7 +173,7 @@ impl Encoder {
         self.with_session(0, |this, session| {
             let normalize = if l2 { TURBO_NORMALIZE_L2 } else { TURBO_NORMALIZE_NONE };
             let o = options(pooling, normalize);
-            let mut err = new_error();
+            let mut err = turbo_error::empty();
             check(unsafe { turbo_embed_write_tokens(session, &rows.batch(), &o, &mut err) }, &err)?;
             forwarded(rows);
             this.run_on(session, rows.len(), out)
@@ -197,7 +197,7 @@ impl Encoder {
                 unsafe { turbo_result_release(self.0) };
             }
         }
-        let mut err = new_error();
+        let mut err = turbo_error::empty();
         let mut r = Owned(ptr::null_mut());
         check(unsafe { turbo_session_run(session, &mut r.0, &mut err) }, &err)?;
         let mut info: turbo_result_info = unsafe { std::mem::zeroed() };

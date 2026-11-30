@@ -40,7 +40,7 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
     turbo_bench::check_not_testdata(&plan.bundle, &[workspace.join("testdata"), repo.join("testdata")])?;
     let before = git::provenance(&repo)?;
     turbo_bench::check_build(&before.commit, turbo_bench::BUILD_COMMIT, turbo_bench::BUILD_CHANGES)?;
-    let r = turbo_bench::qa::measure(&plan, &before, turbo_bench::utc(SystemTime::now()))?;
+    let r = turbo_bench::qa::measure(&plan, &before, turbo::record::utc(SystemTime::now()))?;
     let after = git::provenance(&repo)?;
     if after != before {
         return Err(format!("the working tree moved from {} to {} during the run", before.commit, after.commit));

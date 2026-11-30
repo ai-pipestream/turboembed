@@ -83,7 +83,7 @@ pub struct Pass<'a> {
 
 impl<'a> Pass<'a> {
     /// A pass from its parts, for a runner other than [`run`]. Nothing is
-    /// checked here: [`crate::decode`] checks a pass against its schema
+    /// checked here: [`fn@crate::decode`] checks a pass against its schema
     /// before it reads one score.
     pub fn new(prompt: Prompt<'a>, width: usize, scores: Vec<Scores>) -> Pass<'a> {
         Pass { prompt, width, scores }

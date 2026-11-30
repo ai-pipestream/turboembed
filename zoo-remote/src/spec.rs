@@ -17,11 +17,13 @@ pub const ENV_SOURCE: &str = "TURBO_ZOO_SOURCE";
 ///   absolute paths on Windows (drive-qualified or UNC);
 /// - `grpc://host:port`, `grpcs://host:port`: a zoo server, read as `user`;
 /// - `s3://bucket/prefix`: an S3 bucket in the same layout, configured
-///   from the `AWS_*` environment ([`crate::S3Bucket::new`]); a build
+#[cfg_attr(feature = "s3", doc = "   from the `AWS_*` environment ([`crate::S3Bucket::new`]); a build")]
+#[cfg_attr(not(feature = "s3"), doc = "   from the `AWS_*` environment (`S3Bucket::new`); a build")]
 ///   without the `s3` feature refuses it;
 /// - `gdrive://<folder-id>[/name/...]`: a Google Drive folder in the
 ///   same layout, signed in from `GOOGLE_OAUTH_ACCESS_TOKEN` or
-///   `GOOGLE_API_KEY` ([`crate::GoogleDrive::new`]); a build without the
+#[cfg_attr(feature = "gdrive", doc = "   `GOOGLE_API_KEY` ([`crate::GoogleDrive::new`]); a build without the")]
+#[cfg_attr(not(feature = "gdrive"), doc = "   `GOOGLE_API_KEY` (`GoogleDrive::new`); a build without the")]
 ///   `gdrive` feature refuses it;
 /// - `origin`: the index's own addresses, through `origin`, the transport
 ///   the caller fetches them with (HTTPS, for one). Without it in the list

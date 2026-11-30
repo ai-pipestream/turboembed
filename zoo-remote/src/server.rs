@@ -65,7 +65,7 @@ impl ZooServer {
     }
 
     /// Gives up on a read once the server sends nothing for `stall`, in
-    /// place of [`STALL`]; a large file still loads while it keeps coming.
+    /// place of `STALL`; a large file still loads while it keeps coming.
     pub fn stall_after(mut self, stall: Duration) -> ZooServer {
         self.stall = stall;
         self

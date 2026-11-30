@@ -91,23 +91,7 @@ pub fn artifact_sha256(m: &Manifest, a: &Artifact) -> String {
 /// lowercase hex digits; anything else is all zero, which no backend
 /// takes as a digest.
 fn digest(hex: &str) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    let b = hex.as_bytes();
-    if b.len() != 64 {
-        return out;
-    }
-    let nibble = |c: u8| match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        _ => None,
-    };
-    for (i, o) in out.iter_mut().enumerate() {
-        match (nibble(b[2 * i]), nibble(b[2 * i + 1])) {
-            (Some(h), Some(l)) => *o = h << 4 | l,
-            _ => return [0; 32],
-        }
-    }
-    out
+    turbo_sha256::parse_hex(hex).unwrap_or([0; 32])
 }
 
 /// A static model's tensors, in TURBO_STATIC_* order: its table, its

@@ -3,7 +3,6 @@
 //! token ids in, and a mean-pooled vector per range of their tokens out
 //! (`turbo_embed_write_ranges`).
 
-use std::ffi::c_char;
 use std::path::Path;
 use std::ptr;
 
@@ -158,15 +157,8 @@ impl Drop for Encoder {
     }
 }
 
-fn new_error() -> turbo_error {
-    turbo_error { struct_size: size_of::<turbo_error>() as u32, code: 0, field: 0, message: [0; 496] }
-}
-
 /// A fixed-size C string field as a String.
-pub(crate) fn field(b: &[c_char]) -> String {
-    let bytes: Vec<u8> = b.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect();
-    String::from_utf8_lossy(&bytes).into_owned()
-}
+pub(crate) use turbo::backend::cstr as field;
 
 /// A status from the C interface as the core's error, with its message.
 fn check(rc: i32, err: &turbo_error) -> Result<(), Error> {
@@ -281,7 +273,7 @@ impl Encoder {
     pub fn open(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
         let path =
             dir.to_str().ok_or_else(|| Error::new(INVALID_ARGUMENT, format!("{}: not a UTF-8 path", dir.display())))?;
-        let mut err = new_error();
+        let mut err = turbo_error::empty();
         let mut e = Self::blank(o.layers, None);
         check(unsafe { turbo_runtime_create(ptr::null(), &mut e.rt, &mut err) }, &err)?;
         let index = e.device_index(&o.device)?;
@@ -336,6 +328,19 @@ impl Encoder {
         }
     }
 
+    /// Where [`turbo::device::mlm::MlmHead`] runs beside this session: on
+    /// CUDA (with F16 weights at FASTEST, F32 otherwise), or on the CPU for
+    /// backends that have no device MLM kernel.
+    pub(crate) fn device_mlm_target(&self) -> (turbo::device::Device, turbo::device::Precision) {
+        match (self.info.execution.backend.as_str(), self.desc.precision) {
+            ("cuda", TURBO_PRECISION_FASTEST) => {
+                (turbo::device::Device::Cuda(self.device.ordinal), turbo::device::Precision::Fastest)
+            }
+            ("cuda", _) => (turbo::device::Device::Cuda(self.device.ordinal), turbo::device::Precision::Model),
+            _ => (turbo::device::Device::Cpu, turbo::device::Precision::Model),
+        }
+    }
+
     /// The loaded model as `turbo_model_get_info` reports it: its id,
     /// revision and hashes among the rest.
     pub fn model_info(&self) -> &turbo_model_info {
@@ -358,7 +363,7 @@ impl Encoder {
     }
 
     fn device_count(&self) -> Result<u32, Error> {
-        let (mut n, mut err) = (0, new_error());
+        let (mut n, mut err) = (0, turbo_error::empty());
         check(unsafe { turbo_runtime_device_count(self.rt, &mut n, &mut err) }, &err)?;
         Ok(n)
     }
@@ -366,7 +371,7 @@ impl Encoder {
     fn device_info_at(&self, index: u32) -> Result<turbo_device_info, Error> {
         let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
         info.struct_size = size_of::<turbo_device_info>() as u32;
-        let mut err = new_error();
+        let mut err = turbo_error::empty();
         check(unsafe { turbo_runtime_device_info(self.rt, index, &mut info, &mut err) }, &err)?;
         Ok(info)
     }
@@ -388,7 +393,7 @@ impl Encoder {
             Device::Index(i) if *i < n => Ok(*i),
             Device::Index(i) => Err(Error::new(DEVICE_NOT_FOUND, format!("device {i}: the runtime lists {n}"))),
             Device::Select => {
-                let (mut out, mut err) = (0, new_error());
+                let (mut out, mut err) = (0, turbo_error::empty());
                 let rc =
                     unsafe { turbo_runtime_select(self.rt, TURBO_TASK_EMBED, &mut out, ptr::null_mut(), 0, &mut err) };
                 check(rc, &err)?;

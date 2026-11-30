@@ -26,6 +26,8 @@ use crate::proto::*;
 use crate::state::{Held, Loaded, Served, State};
 use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 
+mod row_tokens;
+
 /// The vectors of one result, owned until the response that carries them is
 /// encoded; dropping them releases the buffer, then the result, then the
 /// session.
@@ -245,7 +247,8 @@ fn infer_embed(
     // Token requests are the caller's own rows.
     let truncated_rows = match &plan.rows {
         Rows::Texts(texts, _) => {
-            Some(slot.session.row_tokens(texts.len())?.iter().filter(|t| t.truncated != 0).count())
+            let rows = slot.session.row_tokens(texts.len())?;
+            Some(row_tokens::truncated_rows(&rows, texts.len())?)
         }
         _ => None,
     };
@@ -318,21 +321,23 @@ impl GrpcInferenceService for Inference {
 
     async fn model_ready(&self, req: Request<ModelReadyRequest>) -> Reply<ModelReadyResponse> {
         let req = req.into_inner();
-        let (_, loaded) = self.state.peek(&req.name).map_err(plain)?;
-        let ready = match loaded {
-            None => false,
-            Some(l) => {
-                if !req.version.is_empty() && req.version != l.revision {
-                    return Err(plain(Failure::new(
-                        TURBO_E_BUNDLE_NOT_FOUND,
-                        0,
-                        format!("model {} has version {}, not {}", req.name, l.revision, req.version),
-                    )));
-                }
-                !self.state.is_draining()
-            }
+        let (served, loaded) = self.state.peek(&req.name).map_err(plain)?;
+        let revision = loaded
+            .as_ref()
+            .map(|l| l.revision.as_str())
+            .or_else(|| served.gliner.get().map(|g| g.identity().revision.as_str()))
+            .or_else(|| served.relations.get().map(|r| r.model().revision.as_str()));
+        let Some(revision) = revision else {
+            return Ok(Response::new(ModelReadyResponse { ready: false }));
         };
-        Ok(Response::new(ModelReadyResponse { ready }))
+        if !req.version.is_empty() && req.version != revision {
+            return Err(plain(Failure::new(
+                TURBO_E_BUNDLE_NOT_FOUND,
+                0,
+                format!("model {} has version {revision}, not {}", req.name, req.version),
+            )));
+        }
+        Ok(Response::new(ModelReadyResponse { ready: !self.state.is_draining() }))
     }
 
     async fn server_metadata(&self, _: Request<ServerMetadataRequest>) -> Reply<ServerMetadataResponse> {

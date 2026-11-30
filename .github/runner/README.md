@@ -47,13 +47,31 @@ A lost SSH connection (exit 255) leaves the remote outcome unknown.
 Before deleting the registration, the supervisor waits until Docker can
 list containers and the exact container name is absent. A running job
 can finish. If a stopped container remains, inspect it and remove it
-once it is safe. Startup only removes stopped containers. When using a
-custom `DOCKER` command, the operator handles explicit container shutdown.
-The pending registration ID lives in the supervisor process. After a stop
-or crash, outstanding registrations require reconciliation.
+once it is safe. Startup only removes stopped containers.
 
-`scripts/runner-supervise-test.sh` checks the command sequence with stubbed
-GitHub, Docker and SSH commands.
+When stopped during attachment, the supervisor terminates the local
+client and leaves the pending registration for restart. The container can
+finish on its daemon. At other shutdown points the supervisor checks the
+original daemon and makes one cleanup attempt if it confirms absence.
+The unit sends TERM to the service control group and gives it 15 seconds
+to stop. Each Docker or GitHub call during shutdown has a two-second
+timeout and one additional second for forced termination of that client.
+
+The Linux supervisor uses `flock` for exclusive access and `timeout` to
+bound shutdown calls. It keeps a private pending file per runner name in its systemd
+state directory. A direct invocation uses `$XDG_STATE_HOME/turbo-ci`
+(default `~/.local/state/turbo-ci`). The file holds the repository, Docker
+daemon ID, registration name and acknowledged runner ID. On restart the
+supervisor locks that runner's state and reconciles it before requesting a
+new registration. Keep the same state directory and Docker target when
+restarting an instance. If a stop interrupts registration before GitHub
+returns its ID, the file holds the registration name. Check that name on
+GitHub and resolve it before removing the pending file and restarting.
+Different daemons, unreachable services and unconfirmed cleanup leave the
+record in place.
+
+`scripts/runner-supervise-test.sh` exercises the command sequence, process
+signals and restart recovery with stubbed GitHub and Docker commands.
 
 ## Starting runners
 
@@ -67,7 +85,7 @@ to an account with docker access and a gh login that may create
 runners, then give each runner a settings file and start it:
 
     # /etc/turbo-ci/1.env
-    NAME=x86-64-1
+    NAME=runner-a
     LABELS=turbo-ci,x86-64
     DOCKER_OPTS=--cpus 8 --memory 16g --memory-swap 16g -e CARGO_BUILD_JOBS=8
 
@@ -88,12 +106,12 @@ fills, every running job fails at once (#2552).
 work-volumes.sh, run as root, makes a preallocated ext4 image per runner
 under BASE, adds a loop mount for it to /etc/fstab and mounts it:
 
-    sudo sh .github/runner/work-volumes.sh /work/turbo-ci 150G x86-64-1 x86-64-2
+    sudo sh .github/runner/work-volumes.sh /work/turbo-ci 150G runner-a runner-b
 
 Then name the mount in each runner's settings file:
 
-    WORK_DIR=/work/turbo-ci/x86-64-1
-    WORK_IMAGE=/work/turbo-ci/x86-64-1.img
+    WORK_DIR=/work/turbo-ci/runner-a
+    WORK_IMAGE=/work/turbo-ci/runner-a.img
 
 Set WORK_IMAGE to the canonical path of the provisioned image on the
 Docker host, from the administrator's per-runner settings. Its filename
@@ -126,14 +144,15 @@ checks mount identity with synthetic metadata and a cleanup spy.
 The images are preallocated, so each one's size is reserved on BASE's
 filesystem whether or not a job is running.
 
-Name runners by architecture, not by host name: runner names show in the
+Choose runner names that do not identify a host: runner names show in the
 public job logs.
 
 Runners can be added without root, as transient user units of the same
 account (with `loginctl enable-linger` so they outlive the login):
 
     systemd-run --user --unit=turbo-ci-runner-extra-1 --property=Restart=always \
-      /opt/turbo-ci/supervise.sh x86-64-extra-1 turbo-ci,x86-64 \
+      --property=StateDirectory=turbo-ci --property=TimeoutStopSec=15s \
+      /opt/turbo-ci/supervise.sh runner-extra-a turbo-ci,x86-64 \
       --cpus 8 --memory 16g --memory-swap 16g -e CARGO_BUILD_JOBS=8
 
 A transient unit is gone after a reboot. To keep one, make it a system

@@ -89,7 +89,9 @@ lies between them, so no n-gram crosses punctuation. The header sets:
 | `min_pmi` | An n-gram's PMI must reach this many bits: `log2(P(w1 .. wn) / (P(w1) * .. * P(wn)))`, with `P(g)` the n-gram's count over the n-gram positions of its size and `P(w)` a word's count over all words. |
 | `dictionary_artifact_id` | A stored dictionary whose headwords are kept whatever their counts, and marked as seeds. |
 
-At most `max_learn_bytes` (1 GiB) of document text is read. The
+At most `max_learn_bytes` (1 GiB) of document text is read. A word is
+counted without white space at its ends, and a token that is only
+white space, or holds a tab or line break, is not counted. The
 vocabulary is tab separated UTF-8 text:
 
 ```
@@ -106,6 +108,16 @@ new york	ngram	3	2	0.470004	3.245112	0
 n-grams, each most frequent first with ties in byte order. The artifact
 id is derived from the bytes, so the same documents in the same order
 with the same header are one artifact.
+
+`SpellcheckQuery` reads a vocabulary in exactly this shape: the format
+line first, `#` lines only before the column line (after it, a term
+may start with `#`), LF or CRLF line ends with no other carriage
+return, and seven fields per row: a `term` must hold something other
+than white space (a word keeps any white space the tokenizer left in
+it, such as U+202F in `10 000`), an `ngram` must also hold a space
+between its words, and `tf` is a whole number. A vocabulary that breaks the shape is
+refused with `INVALID_ARGUMENT` naming the first line that breaks it,
+rather than loaded without the rows it cannot read.
 
 ## Binding into an analysis pipeline (issue #2013)
 

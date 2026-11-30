@@ -49,24 +49,36 @@ fn framed(id: &str, output: AnalyzeOutput) -> Bytes {
     frame.into()
 }
 
-/// The input of a stream of two documents whose body then ends in
-/// `end`, and the body's mark. Document `a` needs no model and is
-/// queued; document `b` names no model where one is needed and is
-/// refused.
-fn two_documents(end: Option<Status>) -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
+/// A document that needs no model and is queued.
+pub(crate) const QUEUED: (&str, AnalyzeOutput) = ("a", AnalyzeOutput::DocumentGraph);
+
+/// A document that names no model where one is needed and is refused.
+pub(crate) const REFUSED: (&str, AnalyzeOutput) = ("b", AnalyzeOutput::Vectors);
+
+/// The input of a stream of `documents` whose body then ends in `end`,
+/// and the body's mark.
+fn input(documents: &[(&str, AnalyzeOutput)], end: Option<Status>) -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
     type Wire = tonic_prost::ProstCodec<AnalyzeStreamRequest, AnalyzeStreamRequest>;
-    let frames = [framed("a", AnalyzeOutput::DocumentGraph), framed("b", AnalyzeOutput::Vectors)].into_iter().collect();
+    let frames = documents.iter().map(|(id, output)| framed(id, *output)).collect();
     let request = http::Request::builder().uri(METHOD_PATH).body(Body::new(Frames(frames, end))).unwrap();
     let request = input::mark(request);
     let mark = InputFailed::of(request.extensions());
     (Streaming::new_request(Wire::default().decoder(), request.into_body(), None, None), mark)
 }
 
-/// The reader run to its end over [`two_documents`]: the counts of a
-/// server of its own, and the queue as the reader left it for the
-/// engine.
+/// [`read_of`] the two documents, [`QUEUED`] and then [`REFUSED`].
 pub(crate) async fn read(end: Option<Status>) -> (Arc<Shared>, mpsc::Receiver<Envelope>) {
-    let (inbound, mark) = two_documents(end);
+    read_of(&[QUEUED, REFUSED], end).await
+}
+
+/// The reader run to its end over a stream of `documents` whose body
+/// ends in `end`: the counts of a server of its own, and the queue as
+/// the reader left it for the engine.
+pub(crate) async fn read_of(
+    documents: &[(&str, AnalyzeOutput)],
+    end: Option<Status>,
+) -> (Arc<Shared>, mpsc::Receiver<Envelope>) {
+    let (inbound, mark) = input(documents, end);
     let state = Arc::new(State::new(Vec::new(), Vec::new()));
     let shared = state.stream.clone();
     let (work, queued) = mpsc::channel(8);

@@ -143,6 +143,18 @@ impl Learner {
         self.spans.clear();
         self.types.clear();
         word_tokens(text, MAX_WORD, &mut self.spans, &mut self.types);
+        // A token can start with white space the tokenizer joined to a mark
+        // after it (a tab or space before U+FF9E), and a cut at MAX_WORD can
+        // leave a piece of white space alone. A word is written without
+        // that white space, and a piece with nothing else, or with a tab or
+        // line break inside (a field or row separator), is not a word.
+        self.spans.retain_mut(|s| {
+            let w = &text[s.start as usize..s.end as usize];
+            let lead = w.len() - w.trim_start_matches(char::is_whitespace).len();
+            let kept = w.trim_matches(char::is_whitespace);
+            *s = Span::new(s.start + lead as u32, s.start + (lead + kept.len()) as u32);
+            !kept.is_empty() && !kept.contains(['\t', '\n', '\r'])
+        });
         let words: Vec<String> = self
             .spans
             .iter()

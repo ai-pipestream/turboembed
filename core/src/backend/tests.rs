@@ -243,3 +243,17 @@ fn rerank_runs_on_the_cpu_cuda_levelzero_and_metal_and_on_no_backend_without_a_r
         assert_eq!(t.runs_rerank(), runs, "{name:?}");
     }
 }
+
+/// A fixed buffer reads up to its first NUL, or to its end when it
+/// holds none; a byte above 0x7f is that byte whatever the sign of
+/// `c_char`, and bytes that are not UTF-8 read as U+FFFD.
+#[test]
+fn a_fixed_buffer_reads_to_its_nul_or_its_end() {
+    let buffer = |bytes: &[u8]| bytes.iter().map(|&b| c_char::from_ne_bytes([b])).collect::<Vec<c_char>>();
+    assert_eq!(cstr(&buffer(b"cpu\0left over\0")), "cpu");
+    assert_eq!(cstr(&buffer(b"\0cpu")), "");
+    assert_eq!(cstr(&buffer(b"no end")), "no end");
+    assert_eq!(cstr(&[]), "");
+    assert_eq!(cstr(&buffer("Zo\u{eb} \u{6771}\u{4eac}\0".as_bytes())), "Zo\u{eb} \u{6771}\u{4eac}");
+    assert_eq!(cstr(&buffer(b"a\xffb\0")), "a\u{fffd}b");
+}

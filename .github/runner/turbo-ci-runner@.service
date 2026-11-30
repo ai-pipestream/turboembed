@@ -1,11 +1,11 @@
 # One ephemeral runner per instance, kept going by supervise.sh. The
 # instance's settings are in /etc/turbo-ci/<instance>.env:
-#   NAME=x86-64-1
+#   NAME=runner-a
 #   LABELS=turbo-ci,x86-64
 #   DOCKER_OPTS=--cpus 8 --memory 16g --memory-swap 16g -e CARGO_BUILD_JOBS=8
 #   DOCKER=docker
-#   WORK_DIR=/work/turbo-ci/x86-64-1   (see work-volumes.sh)
-#   WORK_IMAGE=/work/turbo-ci/x86-64-1.img
+#   WORK_DIR=/work/turbo-ci/runner-a   (see work-volumes.sh)
+#   WORK_IMAGE=/work/turbo-ci/runner-a.img
 # User= is an account with docker access and a gh login allowed to
 # create runners for the repository.
 [Unit]
@@ -17,6 +17,8 @@ Wants=network-online.target
 User=runner-admin
 EnvironmentFile=/etc/turbo-ci/%i.env
 ExecStart=/opt/turbo-ci/supervise.sh ${NAME} ${LABELS} $DOCKER_OPTS
+StateDirectory=turbo-ci
+TimeoutStopSec=15s
 Restart=always
 RestartSec=10
 

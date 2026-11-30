@@ -13,7 +13,7 @@
 //! sif / (sif + p_r). That is Model2Vec's distillation (its `distill` with
 //! mean pooling and no vocabulary of its own), written here so the library
 //! that serves the base model is the one that distils it. As Model2Vec
-//! does, the special tokens a text never gives ([CLS], [SEP], [MASK]: every
+//! does, the special tokens a text never gives (`[CLS]`, `[SEP]`, `[MASK]`: every
 //! special token but the padding and the unknown one) are left out too.
 //! An entry left out keeps a row of zeros, so the table has a row per id
 //! of the base tokenizer, and the file holds the table alone: no weights.

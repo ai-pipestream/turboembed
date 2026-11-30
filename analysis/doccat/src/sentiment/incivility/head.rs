@@ -16,6 +16,7 @@
 
 use std::fmt;
 
+use turbo::head::sigmoid_f64 as sigmoid;
 use turbo_analysis::ModelRef;
 use turbo_analysis_layers::{IncivilityLabel, IncivilityScores};
 
@@ -234,15 +235,6 @@ impl IncivilityVectorHead {
 
 fn dot(a: &[f32], b: &[f32]) -> f64 {
     a.iter().zip(b).map(|(&x, &y)| f64::from(x) * f64::from(y)).sum()
-}
-
-fn sigmoid(x: f64) -> f64 {
-    if x >= 0.0 {
-        1.0 / (1.0 + (-x).exp())
-    } else {
-        let e = x.exp();
-        e / (1.0 + e)
-    }
 }
 
 impl IncivilityVectorScorer for IncivilityVectorHead {

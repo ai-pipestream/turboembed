@@ -10,14 +10,19 @@ cd "$repo"
 git init -q -b main .
 git config user.name test
 git config user.email test@example.invalid
-mkdir -p core/metal analysis/unicode/src server/src docs .github/actions/apt-install
+mkdir -p core/metal analysis/unicode/src docs .github/actions/apt-install
+mkdir -p server
+cat > server/Cargo.toml <<'EOF'
+[package]
+name = "turbo-kserve"
+version = "0.1.0"
+
+[dependencies]
+turbo = { path = "../core" }
+EOF
 echo kernel > core/metal/backend.mm
 echo text > docs/page.md
-echo manifest > analysis/unicode/Cargo.toml
 echo parser > analysis/unicode/src/lib.rs
-echo manifest > server/Cargo.toml
-echo script > server/build.rs
-echo server > server/src/main.rs
 echo action > .github/actions/apt-install/action.yml
 git add -A
 git commit -q -m base
@@ -63,10 +68,10 @@ expect "a lock file change needs every lane" pull_request true true true
 mkdir -p analysis/unicode; echo lock > analysis/unicode/Cargo.lock; change
 expect "a file named as the lock file under analysis needs two" merge_group true true false
 
-echo more >> analysis/unicode/Cargo.toml; change
+echo manifest > analysis/unicode/Cargo.toml; change
 expect "a crate manifest under analysis needs every lane" pull_request true true true
 
-echo more >> analysis/unicode/Cargo.toml; change
+echo manifest > analysis/unicode/Cargo.toml; change
 expect "a crate manifest under analysis in a merge group needs every lane" merge_group true true true
 
 mkdir -p analysis/unicode/gen; echo manifest > analysis/unicode/gen/Cargo.toml; change
@@ -81,35 +86,37 @@ expect "a source file named as a build script needs two" merge_group true true f
 echo other > analysis/unicode/Cargo.toml.orig; echo other > analysis/unicode/xbuild.rs; change
 expect "files named nearly as a manifest or a build script need two" pull_request true true false
 
-echo more >> server/src/main.rs; change
-expect "a source change in a crate outside core and analysis needs no lane" pull_request false false false
+for event in pull_request merge_group; do
+  printf '\n[features]\ndefault = ["turbo/cuda-cublas"]\n' >> server/Cargo.toml
+  change
+  expect "server dependency features need Windows CUDA on $event" "$event" false false true
+done
 
-echo more >> server/Cargo.toml; change
-expect "a crate manifest outside core and analysis needs the Windows lane" pull_request false false true
+for crate in bundle trainer; do
+  mkdir -p "$crate"
+  echo '[dependencies]' > "$crate/Cargo.toml"; change
+  expect "the $crate manifest needs Windows CUDA" merge_group false false true
+done
 
-echo more >> server/Cargo.toml; change
-expect "a crate manifest outside core and analysis in a merge group needs the Windows lane" merge_group false false true
+for crate in server trainer; do
+  mkdir -p "$crate"
+  echo 'fn main() {}' > "$crate/build.rs"; change
+  expect "the $crate build script needs Windows CUDA" pull_request false false true
+done
 
-mkdir -p trainer/recipes; echo manifest > trainer/recipes/Cargo.toml; change
-expect "a new crate's manifest deeper outside analysis needs the Windows lane" merge_group false false true
+mkdir -p server/src bench/src/throughput
+touch server/src/build.rs bench/src/throughput/build.rs; change
+expect "source modules named build.rs need no lane" merge_group false false false
 
-echo more >> server/build.rs; change
-expect "a build script outside core and analysis needs the Windows lane" pull_request false false true
+mkdir -p bench clients/rust
+touch bench/Cargo.toml clients/rust/build.rs; change
+expect "a manifest and build script outside the backend graph need no lane" pull_request false false false
 
-git rm -q server/build.rs; change
-expect "a build script deleted beside its manifest needs the Windows lane" merge_group false false true
+echo more >> analysis/unicode/src/lib.rs; echo '# feature wiring' >> server/Cargo.toml; change
+expect "analysis source and a server manifest need all three lanes" pull_request true true true
 
-git rm -q -r server; change
-expect "a crate deleted outside core and analysis needs the Windows lane" pull_request false false true
-
-echo source > server/src/build.rs; change
-expect "a source file named as a build script outside analysis needs no lane" merge_group false false false
-
-echo more >> server/Cargo.toml; echo more >> analysis/unicode/src/lib.rs; change
-expect "a manifest outside analysis and an analysis source need every lane" merge_group true true true
-
-echo more >> server/Cargo.toml; echo more >> .github/actions/apt-install/action.yml; change
-expect "a manifest outside analysis and an apt-install change need Linux and Windows" pull_request true false true
+echo more >> .github/actions/apt-install/action.yml; echo '# feature wiring' >> server/Cargo.toml; change
+expect "an apt change and a server manifest need Linux and Windows" merge_group true false true
 
 echo more >> .github/actions/apt-install/action.yml; change
 expect "an apt-install change needs the Linux lane" pull_request true false false
@@ -127,7 +134,7 @@ git rm -q core/metal/backend.mm; change
 expect "a file deleted from core needs every lane" merge_group true true true
 
 echo more >> docs/page.md; change
-expect "the daily run needs every lane" schedule true true true
+expect "the scheduled run needs every lane" schedule true true true
 
 got="$("$lanes" merge_group no-such-commit HEAD 2>/dev/null | tr '\n' ' ')"
 if [ "$got" != "linux=true macos=true windows=true " ]; then

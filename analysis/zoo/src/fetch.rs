@@ -14,6 +14,7 @@ use crate::error::{Check, ZooError};
 use crate::index::{Artifact, File, Index, MANIFEST, ModelType, check_manifest};
 use crate::licence::Policy;
 
+mod bucket;
 #[cfg(feature = "http")]
 mod drive;
 mod kept;
@@ -29,6 +30,7 @@ mod sources;
 mod status;
 mod transport;
 
+pub use bucket::valid_bucket;
 #[cfg(feature = "http")]
 pub use drive::{DRIVE_ENDPOINT, DriveAuth, GoogleDrive};
 pub(crate) use kept::Kept;

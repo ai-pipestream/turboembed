@@ -1,3 +1,5 @@
+use std::time::{Duration, UNIX_EPOCH};
+
 use super::*;
 
 #[test]
@@ -387,5 +389,50 @@ fn rerank_evidence_is_for_the_measured_bundle_and_numerics() {
         Cell { cpu: true, ..cell },
     ] {
         assert!(matches!(decide_embedded_for(&mismatch, model), Verdict::Not(_)), "{mismatch:?}");
+    }
+}
+
+#[test]
+fn utc_gives_the_civil_time_of_known_epochs() {
+    for (secs, want) in [
+        (0, "1970-01-01T00:00:00Z"),
+        (951_782_399, "2000-02-28T23:59:59Z"),
+        (951_782_400, "2000-02-29T00:00:00Z"),
+        (1_790_294_400, "2026-09-25T00:00:00Z"),
+        (1_790_294_723, "2026-09-25T00:05:23Z"),
+        (4_107_542_400, "2100-03-01T00:00:00Z"),
+    ] {
+        assert_eq!(utc(UNIX_EPOCH + Duration::from_secs(secs)), want, "{secs}");
+    }
+}
+
+#[test]
+fn utc_by_hand() {
+    assert_eq!(utc(UNIX_EPOCH), "1970-01-01T00:00:00Z");
+    // 2000-03-01 is day 11017; plus 1h 2m 3s.
+    assert_eq!(utc(UNIX_EPOCH + Duration::from_secs(11017 * 86400 + 3723)), "2000-03-01T01:02:03Z");
+}
+
+/// Every device kind has a name `Record::check` takes for
+/// `device.kind`, and a number that is no kind has one it refuses.
+#[test]
+fn a_device_kind_has_the_name_a_record_may_hold() {
+    use crate::{TURBO_DEVICE_CPU, TURBO_DEVICE_GPU, TURBO_DEVICE_IGPU, TURBO_DEVICE_NPU};
+    let names = [TURBO_DEVICE_CPU, TURBO_DEVICE_GPU, TURBO_DEVICE_IGPU, TURBO_DEVICE_NPU].map(kind_name);
+    assert_eq!(names, ["DEVICE_CPU", "DEVICE_GPU", "DEVICE_IGPU", "DEVICE_NPU"]);
+    let committed = embedded().iter().find_map(|(_, r)| r.as_ref().ok()).expect("a committed record");
+    let with_kind = |name: &str| {
+        let mut r = committed.clone();
+        r.device.kind = name.into();
+        r.check()
+    };
+    for name in names {
+        if let Err(e) = with_kind(name) {
+            assert!(!e.contains("device.kind"), "{name}: {e}");
+        }
+    }
+    for kind in [0, 5, u32::MAX] {
+        assert_eq!(kind_name(kind), "");
+        assert!(with_kind(kind_name(kind)).unwrap_err().contains("device.kind"), "{kind}");
     }
 }

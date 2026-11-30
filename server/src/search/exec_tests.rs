@@ -280,7 +280,7 @@ fn cpu() -> u32 {
 }
 
 /// The tiny embed bundle on the CPU with one session.
-fn tiny_embed() -> ModelConfig {
+pub(super) fn tiny_embed() -> ModelConfig {
     let tiny = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-bert-bundle");
     ModelConfig {
         bundle: tiny.to_str().unwrap().into(),

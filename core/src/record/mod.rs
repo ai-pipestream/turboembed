@@ -384,6 +384,7 @@ pub fn library_version() -> &'static str {
 }
 
 mod decisions;
+mod fields;
 mod names;
 mod tasks;
 #[cfg(test)]
@@ -391,9 +392,8 @@ mod tests;
 mod timing;
 mod validate;
 pub use decisions::{Cell, Verdict, decide, decide_embedded, decide_embedded_for, embedded, pinned};
+pub use fields::{kind_name, slug, utc};
 pub use names::file_name;
-#[cfg(test)]
-use names::slug;
 use names::{is_hex, setting};
 pub use timing::{fastest, speed};
 use timing::{pass_rows, positive};

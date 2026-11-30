@@ -6,12 +6,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use turbo::record::utc;
+
 use crate::Result;
 use crate::gate::{GateReport, gate};
 use crate::pipeline::{Pipeline, Source};
 use crate::record::EvalRecord;
 use crate::set::LoadedSet;
-use crate::source::utc;
 
 /// Reads the set of this name from under the cache root; the binary's
 /// loader is `sets::find(name)?.load(cache)`.

@@ -11,11 +11,11 @@
 # backend and its link under MSVC. A change to the Rust sources under
 # analysis/ alone does not need it. That Rust is compiled for Windows by
 # windows-lint in every run, and with the cuda feature by the Linux lane.
-# A crate's manifest or build script does need it, wherever the crate
-# sits (server/, bundle/ and trainer/ are in the build the lane makes as
-# much as analysis/ is): a manifest can turn on a feature of the core or
-# add a native dependency, which changes what the native side compiles
-# and links, with no change to the lock file.
+# A crate's manifest or build script under analysis/ does need it: a
+# manifest can turn on a feature of the core, which changes what the
+# native side compiles and links, with no change to the lock file.
+# Windows also builds turbo-kserve. Its workspace dependencies outside
+# core/ and analysis/ are turbo-bundle and turbo-trainer.
 #
 #   scripts/backend-lanes.sh <event> [<base> <head>]
 #
@@ -25,27 +25,13 @@ set -uo pipefail
 
 event="${1:?event name}"
 every='^(core/|include/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$|scripts/backend-lanes\.sh$)'
-# A manifest at any depth. A file named build.rs is a crate's build
-# script only when a manifest sits beside it at <head>; a source file of
-# that name deeper in a crate is not one (crate_build says which).
-manifest='(^|/)Cargo\.toml$'
-build_script='(^|/)build\.rs$'
+# A manifest at any depth, and the build script beside a crate's manifest
+# (every crate is analysis/<name>/). A source file named build.rs deeper
+# in a crate is not one.
+analysis_build='^analysis/((.*/)?Cargo\.toml|[^/]+/build\.rs)$'
 linux_and_macos='^analysis/'
 linux_only='^\.github/actions/apt-install/'
-
-# crate_build <head> <paths>: whether a path is a build script beside a
-# crate's manifest at <head>. A build script deleted with its crate has
-# its manifest deleted too, which the manifest pattern already finds.
-crate_build() {
-  local at="$1" path dir
-  while IFS= read -r path; do
-    dir="${path%build.rs}"
-    if git cat-file -e "$at:${dir}Cargo.toml" 2>/dev/null; then
-      return 0
-    fi
-  done < <(grep -E "$build_script" <<<"$2")
-  return 1
-}
+windows_build='^(server|bundle|trainer)/(Cargo\.toml|build\.rs)$'
 
 linux=true
 macos=true
@@ -60,20 +46,18 @@ case "$event" in
       linux=false
       macos=false
       windows=false
-      if grep -qE "$every" <<<"$paths"; then
+      if grep -qE "$every" <<<"$paths" || grep -qE "$analysis_build" <<<"$paths"; then
         linux=true
         macos=true
         windows=true
-      else
-        if grep -qE "$manifest" <<<"$paths" || crate_build "$head" "$paths"; then
-          windows=true
-        fi
-        if grep -qE "$linux_and_macos" <<<"$paths"; then
-          linux=true
-          macos=true
-        elif grep -qE "$linux_only" <<<"$paths"; then
-          linux=true
-        fi
+      elif grep -qE "$linux_and_macos" <<<"$paths"; then
+        linux=true
+        macos=true
+      elif grep -qE "$linux_only" <<<"$paths"; then
+        linux=true
+      fi
+      if grep -qE "$windows_build" <<<"$paths"; then
+        windows=true
       fi
     else
       echo "cannot read the changed paths between $base and $head: every lane runs" >&2

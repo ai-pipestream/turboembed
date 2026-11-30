@@ -76,7 +76,7 @@ fn run() -> Result<()> {
     if git::provenance(&repo)? != before {
         return Err("repository changed during measurement".into());
     }
-    let date = turbo_bench::utc(SystemTime::now());
+    let date = turbo::record::utc(SystemTime::now());
     let result = json!({
         "capability_record": false,
         "i8_min_cosine_floor": 0.93,
