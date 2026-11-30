@@ -1,4 +1,4 @@
-//! Fuzzy match policy integration for [`GeoEntityLinker`]: broadened
+//! Fuzzy match policy integration for [`GeoEntityLinker`](super::GeoEntityLinker): broadened
 //! candidate retrieval and policy scoring over entry names.
 //!
 //! The policy is a black box: its `score` decides admission and confidence,

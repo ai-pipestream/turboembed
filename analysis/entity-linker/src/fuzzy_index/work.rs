@@ -1,6 +1,6 @@
 //! Deterministic work counters for one fuzzy alias lookup.
 
-/// Deterministic work counters for one [`super::FuzzyAliasIndex::for_each_candidate`] call.
+/// Deterministic work counters for one `FuzzyAliasIndex::for_each_candidate` call.
 ///
 /// Wall-clock time is not part of these counters: CI runners share hosts, so
 /// scaling assertions use inverted-index probe work instead of elapsed time.

@@ -48,7 +48,7 @@ impl CountryNameScratch {
 
 /// The country an English country name names (`Kuwait`, `KUWAIT`,
 /// `Côte d'Ivoire`), read as the region vote reads a country mention
-/// ([`country_code_for_name`]): the PII city scanner uses it to leave
+/// (`country_code_for_name`): the PII city scanner uses it to leave
 /// country names that a city shares (`Luxembourg`, `Djibouti`) out of
 /// its bare reading.
 pub fn english_country(name: &str) -> Option<RegionCode> {

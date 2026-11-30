@@ -6,6 +6,14 @@
 //! the Rust annotators with what it wrote. The binary `turbo-goldens` is
 //! its command line.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod command;
 pub mod compare;
 pub mod docker;

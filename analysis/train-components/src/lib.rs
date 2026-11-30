@@ -127,6 +127,14 @@
 //!   its manifest, only `TrainerType=Event` and the event hash
 //!   ([`langdetect::default_training_parameters`]).
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod chunk;
 pub mod depparse;
 pub mod dictionary;
