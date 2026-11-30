@@ -64,6 +64,16 @@ class GuardTest(unittest.TestCase):
         self.run_guard(dict(PR, mergeQueueEntry=None))
         self.assertFalse(self.writes)
 
+    def test_review_must_postdate_current_queue_entry(self):
+        for submitted, writes in (
+            ("2026-01-01T10:59:59Z", []),
+            (QUEUE["enqueuedAt"], []),
+            ("2026-01-01T11:00:01Z", [{"id": "pr"}]),
+        ):
+            with self.subTest(submitted=submitted):
+                self.run_guard(reviews(dict(BLOCK, submittedAt=submitted)))
+                self.assertEqual(self.writes, writes)
+
     def test_other_reviewer_pass_and_historical_pass_do_not_clear_block(self):
         later = dict(BLOCK, id="another", submittedAt="2026-01-01T12:05:00Z")
         different_lane = dict(later, body=f"ROLE: REVIEWER (Other)\nPASS {HEAD}")

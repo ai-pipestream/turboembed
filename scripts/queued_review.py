@@ -139,7 +139,8 @@ def snapshot(repository, target, run):
     if not decision or decision[1] != "BLOCK":
         return None
     submitted = datetime.fromisoformat(review["submittedAt"])
-    if submitted < datetime.fromisoformat(entry["enqueuedAt"]):
+    # A tie cannot establish that the review followed this enqueue.
+    if submitted <= datetime.fromisoformat(entry["enqueuedAt"]):
         return None
     # A later exact-head PASS from this same account and named reviewer
     # supersedes the signal. Another reviewer's opinion is independent.
