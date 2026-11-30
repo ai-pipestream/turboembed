@@ -192,12 +192,19 @@ fn valid_conversion_through_the_default_method() {
 // Edge cases of the port.
 
 #[test]
-fn rates_written_in_other_digits_and_signs() {
-    let r = load("Date,USD,JPY\n2026-07-14,\u{0661}.\u{0662}\u{0665},+150\n");
+fn a_rate_is_ascii_digits_with_an_optional_sign() {
+    let r = load("Date,USD,JPY\n2026-07-14,1.25,+150\n");
     assert_rate("1.25", rate(&r, "EUR", "USD", DATE));
     assert_rate("150", rate(&r, "EUR", "JPY", DATE));
-    // A digit outside the Basic Multilingual Plane is two Java chars.
-    assert!(EcbRates::parse("Date,USD\n2026-07-14,\u{1D7D9}\n").is_err());
+    // A rate in the digits of another script is refused, with its
+    // currency and its row: Arabic-Indic, fullwidth, mixed with ASCII
+    // digits, in the exponent, and outside the Basic Multilingual Plane.
+    for value in ["\u{0661}.\u{0662}\u{0665}", "\u{FF11}", "1.2\u{0665}", "1e\u{0662}", "\u{1D7D9}"] {
+        let row = format!("2026-07-14,{value}");
+        let e = EcbRates::parse(&format!("Date,USD\n{row}\n")).unwrap_err();
+        assert!(matches!(e, EcbError::InvalidRate { .. }), "{value:?}: {e}");
+        assert!(e.to_string().contains("USD") && e.to_string().contains(&row), "{value:?}: {e}");
+    }
 }
 
 #[test]
