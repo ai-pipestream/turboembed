@@ -7,7 +7,7 @@
 //! target, and `RUSTDOCFLAGS` overrides stripped.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -22,7 +22,6 @@ const STRIPPED_ENV: &[&str] = &[
     "CARGO_BUILD_TARGET",
     "CARGO_BUILD_TARGET_DIR",
     "RUSTDOCFLAGS",
-    "CARGO_ENCODED_RUSTDOCFLAGS",
     "CARGO_BUILD_RUSTDOCFLAGS",
 ];
 
@@ -179,12 +178,57 @@ fn run_cargo_doc(workspace_root: &Path, target_dir: &Path, args: &[&str]) -> Out
     cmd.current_dir(workspace_root)
         .env("CARGO_TARGET_DIR", target_dir)
         .env("CARGO_TERM_COLOR", "never")
-        .args(["doc", "--color", "never", "--locked", "--offline", "--no-deps"])
+        // Cargo merges flag lists from config files; an explicit encoded list takes precedence.
+        .env("CARGO_ENCODED_RUSTDOCFLAGS", "")
+        .args([
+            "doc",
+            "--color",
+            "never",
+            "--config",
+            "term.quiet=false",
+            "--locked",
+            "--offline",
+            "--no-deps",
+            "--target-dir",
+        ])
+        .arg(target_dir)
         .args(args);
     for var in STRIPPED_ENV {
         cmd.env_remove(var);
     }
     cmd.output().expect("cargo doc executes")
+}
+
+/// Locates the active `doc` output directory in `target_dir`, matching `<target_dir>/doc`
+/// when no Cargo target triple is configured and `<target_dir>/<triple>/doc` when
+/// `[build] target` is set in Cargo configuration.
+fn resolve_doc_root(target_dir: &Path, marker_crate: &str) -> PathBuf {
+    let marker = Path::new(marker_crate).join("index.html");
+    let mut roots = Vec::new();
+    let host_doc = target_dir.join("doc");
+    if host_doc.join(&marker).is_file() {
+        roots.push(host_doc);
+    }
+    let mut entries: Vec<PathBuf> = fs::read_dir(target_dir)
+        .unwrap_or_else(|e| panic!("read scratch target_dir {}: {e}", target_dir.display()))
+        .map(|entry| entry.expect("scratch target_dir entry").path())
+        .collect();
+    entries.sort();
+    for entry in entries {
+        if entry.file_name().is_some_and(|name| name != "doc") && entry.is_dir() {
+            let target_doc = entry.join("doc");
+            if target_doc.join(&marker).is_file() {
+                roots.push(target_doc);
+            }
+        }
+    }
+    assert_eq!(
+        roots.len(),
+        1,
+        "expected one generated doc root for {marker_crate} under {}, found {roots:?}",
+        target_dir.display()
+    );
+    roots.pop().unwrap()
 }
 
 fn package_lib_args(extra: &[&'static str]) -> Vec<&'static str> {
@@ -236,7 +280,6 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
     let target_dir = Scratch::at(
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("analysis-rustdoc-{}-{run_id}", std::process::id())),
     );
-    let doc_root = target_dir.join("doc");
 
     let prereq_out =
         run_cargo_doc(&workspace_root, target_dir.path(), &["-p", "turbo-depparse", "-p", "turbo-formats"]);
@@ -245,6 +288,7 @@ fn rustdoc_builds_cleanly_for_public_private_and_binary_targets() {
         "cargo doc (cross-crate prerequisites) failed:\n{}",
         String::from_utf8_lossy(&prereq_out.stderr)
     );
+    let doc_root = resolve_doc_root(target_dir.path(), "turbo_depparse");
     for page in PREREQ_PAGES {
         assert!(doc_root.join(page).is_file(), "missing prerequisite doc page {page}");
     }
