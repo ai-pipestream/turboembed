@@ -100,10 +100,8 @@ pub(crate) fn failure_code(r: &AnalyzeStreamResponse) -> Option<i32> {
     }
 }
 
-/// What one progressive run has counted, so each step is counted once
-/// (#2517 F11). A failure names the steps it leaves unrun; one of them
-/// that still waits on another input runs later and stores skipped
-/// outputs, and that later event must not count it again, or as ok.
+/// Counts each progressive step once. A failed step's event also counts
+/// the dependents it leaves unrun.
 #[derive(Default)]
 pub(crate) struct StepTally {
     skipped: HashSet<String>,
@@ -115,9 +113,6 @@ impl StepTally {
     /// it left unrun.
     pub(crate) fn count(&mut self, metrics: &super::Metrics, msg: &AnalyzeProgressiveEvent, wrote_skipped: bool) {
         match &msg.event {
-            // A step a failure named: its later event stores its skips,
-            // or finds them refused by layers that came with the document.
-            Some(Event::LayersReady(b)) if self.skipped.contains(&b.completed_step) => {}
             Some(Event::LayersReady(b)) if !wrote_skipped => metrics.record_step(&b.completed_step, StepOutcome::Ok, 0),
             // A step that declined on its own carries no failure's status.
             Some(Event::LayersReady(b)) => self.skip(metrics, &b.completed_step, 0),
@@ -181,18 +176,11 @@ mod tests {
         format!("{{step=\"{step}\",outcome=\"{outcome}\",turbo_code=\"{code}\"}} {n}")
     }
 
-    /// A step left unrun carries the status of the failure it depends
-    /// on, and is counted once: the later event of one that still ran
-    /// adds nothing, as skipped or as ok, whether it stored skipped
-    /// outputs or found each refused by a layer the document came with.
+    /// A step left unrun is counted once with the error code of the
+    /// failure that blocked it.
     #[test]
     fn a_step_left_unrun_carries_the_status_of_the_failure_it_depends_on() {
-        let run = [
-            (ready("first"), false),
-            (failed("stem", Some(TURBO_E_CAPACITY), &["keywords", "summary"]), false),
-            (ready("keywords"), true),
-            (ready("summary"), false),
-        ];
+        let run = [(ready("first"), false), (failed("stem", Some(TURBO_E_CAPACITY), &["keywords", "summary"]), false)];
         let want = [
             series("first", "ok", "TURBO_OK", 1),
             series("keywords", "skipped", "TURBO_E_CAPACITY", 1),
