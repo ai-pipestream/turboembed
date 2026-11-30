@@ -13,18 +13,20 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use turbo::bundle::Bundle;
+use turbo::device::mlm::MlmHead as DeviceMlmHead;
 use turbo::head::ProjectionHead;
 use turbo::manifest::{PromptRole, Truncation};
 use turbo::mlm::MlmHead;
 use turbo::sparse::{MaxLogPool, SparseOptions as Cut};
 use turbo::tokenizer::{Encode, Tokenizer};
 use turbo::{
-    TURBO_NORMALIZE_L2, TURBO_NORMALIZE_NONE, TURBO_POOLING_MEAN, TURBO_PROMPT_DOCUMENT, TURBO_PROMPT_QUERY,
-    TURBO_TRUNCATE_NONE, turbo_embed_options, turbo_model_info, turbo_token_range,
+    TURBO_NORMALIZE_L2, TURBO_NORMALIZE_NONE, TURBO_POOLING_MEAN, TURBO_PRECISION_FASTEST, TURBO_PROMPT_DOCUMENT,
+    TURBO_PROMPT_QUERY, TURBO_TRUNCATE_NONE, turbo_device_info, turbo_embed_options, turbo_model_info,
+    turbo_token_range,
 };
 use turbo_analysis::{Ix, Layer, ModelRef, Span, Spans, View, ViewId};
+use turbo_analysis_embed::ContextualTokens;
 use turbo_analysis_embed::window::{Placed, Plan, Target, Which};
-use turbo_analysis_embed::{ContextualTokens, Rows};
 use turbo_analysis_layers::{SparseTerms, Subwords, TokenVectorWindows, Vectors};
 
 use crate::api::{
@@ -40,14 +42,14 @@ use crate::results::{MAX_SPARSE_ENTRIES, MAX_SPARSE_OCCURRENCES, MAX_TOKEN_VECTO
 use crate::state::Slot;
 use crate::stream::Shared;
 
-use exec::{TokenRunBufs, check_alive, fill_sparse_terms, flush_sparse};
+use exec::{SparseRunBufs, TokenRunBufs, check_alive, fill_sparse_terms};
 
 /// Companion state for a `TASK_EMBED` bundle enabling learned sparse-term
 /// (`SPLADE`) and per-token contextual vector (`ColBERT` / late-interaction)
 /// extraction on pooled sessions.
 pub struct EmbedModel {
     pub tokenizer: Tokenizer,
-    pub mlm: Option<MlmHead>,
+    pub mlm: Option<DeviceMlmHead>,
     pub projection: Option<ProjectionHead>,
     pub model: ModelRef,
     pub vocab: usize,
@@ -59,8 +61,14 @@ pub struct EmbedModel {
 
 impl EmbedModel {
     /// Loads the tokenizer and optional MLM / linear projection heads for a
-    /// `TASK_EMBED` bundle.
-    pub fn load(bundle_path: &str, info: &turbo_model_info) -> Result<Self> {
+    /// `TASK_EMBED` bundle, placing the MLM head on CUDA when `device_info`
+    /// names the `"cuda"` backend.
+    pub fn load(
+        bundle_path: &str,
+        info: &turbo_model_info,
+        device_info: &turbo_device_info,
+        session_precision: u32,
+    ) -> Result<Self> {
         let map_err = |e: turbo::status::Error| Failure::new(e.code, e.field, e.message);
         let bundle = Bundle::open(Path::new(bundle_path)).map_err(map_err)?;
         let expected_sha = field(&info.manifest_sha256);
@@ -93,7 +101,14 @@ impl EmbedModel {
                 let msg = format!("the MLM head decodes {} terms, the model's vocabulary has {vocab}", head.vocab);
                 return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, msg));
             }
-            Some(head)
+            let (mlm_dev, mlm_prec) = match (field(&device_info.backend).as_str(), session_precision) {
+                ("cuda", TURBO_PRECISION_FASTEST) => {
+                    (turbo::device::Device::Cuda(device_info.ordinal), turbo::device::Precision::Fastest)
+                }
+                ("cuda", _) => (turbo::device::Device::Cuda(device_info.ordinal), turbo::device::Precision::Model),
+                _ => (turbo::device::Device::Cpu, turbo::device::Precision::Model),
+            };
+            Some(DeviceMlmHead::new_at(mlm_dev, mlm_prec, head).map_err(map_err)?)
         } else {
             None
         };
@@ -272,8 +287,7 @@ impl EmbedModel {
         }
 
         let (max_batch, max_ranges) = (slot.info.max_batch, slot.max_ranges() as usize);
-        let mut rows = Rows::new(slot.info.max_seq, self.tokenizer.fill_id());
-        let (mut ranges, mut owners, mut states) = (Vec::new(), Vec::new(), Vec::new());
+        let mut bufs = SparseRunBufs::new(slot.info.max_seq, self.tokenizer.fill_id());
         let mut pools: Vec<Option<MaxLogPool>> = vec![None; texts.len()];
 
         for (d, sub) in subwords.iter().enumerate() {
@@ -281,25 +295,15 @@ impl EmbedModel {
                 let (lo, hi) = (w * width as usize, ((w + 1) * width as usize).min(sub.ids.len()));
                 let mut piece = lo;
                 while piece < hi {
-                    if rows.len() == max_batch || ranges.len() == max_ranges {
-                        flush_sparse(
-                            shared,
-                            dead,
-                            slot,
-                            mlm,
-                            &mut rows,
-                            &mut ranges,
-                            &mut owners,
-                            &mut states,
-                            &mut pools,
-                        )?;
+                    if bufs.rows.len() == max_batch || bufs.ranges.len() == max_ranges {
+                        bufs.flush(shared, dead, slot, mlm, &mut pools)?;
                     }
-                    let take = (hi - piece).min(max_ranges - ranges.len());
-                    let row = rows.push(&[&head, &sub.ids[lo..hi], &tail]);
+                    let take = (hi - piece).min(max_ranges - bufs.ranges.len());
+                    let row = bufs.rows.push(&[&head, &sub.ids[lo..hi], &tail]);
                     for p in piece..piece + take {
                         let at = head.len() as u32 + (p - lo) as u32;
-                        ranges.push(turbo_token_range { row, start: at, end: at + 1 });
-                        owners.push((d as u32, p as u32));
+                        bufs.ranges.push(turbo_token_range { row, start: at, end: at + 1 });
+                        bufs.owners.push((d as u32, p as u32));
                     }
                     if pools[d].is_none() {
                         pools[d] = Some(MaxLogPool::new(self.vocab));
@@ -308,7 +312,7 @@ impl EmbedModel {
                 }
             }
         }
-        flush_sparse(shared, dead, slot, mlm, &mut rows, &mut ranges, &mut owners, &mut states, &mut pools)?;
+        bufs.flush(shared, dead, slot, mlm, &mut pools)?;
 
         let mut outcomes = Vec::with_capacity(texts.len());
         for ((&text, sub), pool) in texts.iter().zip(&subwords).zip(pools) {

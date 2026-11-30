@@ -336,6 +336,19 @@ impl Encoder {
         }
     }
 
+    /// Where [`turbo::device::mlm::MlmHead`] runs beside this session: on
+    /// CUDA (with F16 weights at FASTEST, F32 otherwise), or on the CPU for
+    /// backends that have no device MLM kernel.
+    pub(crate) fn device_mlm_target(&self) -> (turbo::device::Device, turbo::device::Precision) {
+        match (self.info.execution.backend.as_str(), self.desc.precision) {
+            ("cuda", TURBO_PRECISION_FASTEST) => {
+                (turbo::device::Device::Cuda(self.device.ordinal), turbo::device::Precision::Fastest)
+            }
+            ("cuda", _) => (turbo::device::Device::Cuda(self.device.ordinal), turbo::device::Precision::Model),
+            _ => (turbo::device::Device::Cpu, turbo::device::Precision::Model),
+        }
+    }
+
     /// The loaded model as `turbo_model_get_info` reports it: its id,
     /// revision and hashes among the rest.
     pub fn model_info(&self) -> &turbo_model_info {
