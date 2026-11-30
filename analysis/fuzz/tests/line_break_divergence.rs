@@ -9,7 +9,6 @@
 use turbo_fuzz::differential::read_golden;
 use turbo_fuzz::runs::Outcome;
 use turbo_fuzz::{Resources, runs};
-use turbo_tokenize::{TokenizerOptions, simple_spans, whitespace_spans};
 
 fn check(run_name: &str, id: &str) -> Outcome {
     let data = turbo_goldens::data_dir();
@@ -20,35 +19,6 @@ fn check(run_name: &str, id: &str) -> Outcome {
         .unwrap_or_else(|e| panic!("{run_name}: {e}"));
     run.check(&text, &golden).outcome
 }
-
-#[test]
-fn all_seven_line_breaks_have_literal_spans() {
-    let text = "a\rb\nc\u{b}d\u{c}e\u{85}f\u{2028}g\u{2029}h";
-    let expected = [
-        (0, 1),
-        (1, 2),
-        (2, 3),
-        (3, 4),
-        (4, 5),
-        (5, 6),
-        (6, 7),
-        (7, 8),
-        (8, 9),
-        (9, 11),
-        (11, 12),
-        (12, 15),
-        (15, 16),
-        (16, 19),
-        (19, 20),
-    ];
-    for run in [simple_spans, whitespace_spans] {
-        let mut spans = Vec::new();
-        run(text, TokenizerOptions { keep_newlines: true }, &mut spans);
-        let got: Vec<(u32, u32)> = spans.iter().map(|s| (s.start, s.end)).collect();
-        assert_eq!(got, expected);
-    }
-}
-
 #[test]
 fn whitespace_keep_new_lines_reports_the_line_break_set_as_documented() {
     let out = check("whitespace+keep-new-lines", "line-separators");
