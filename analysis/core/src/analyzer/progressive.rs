@@ -72,13 +72,16 @@ impl Analyzer {
     ///    its own. Its outputs are marked `Status::Skipped` once the steps
     ///    that make its other inputs have settled: before this event, or
     ///    before the event that settles the last of them, so graph snapshots
-    ///    never name a producer's still-absent outputs.
+    ///    never name a producer's still-absent outputs. An output that came
+    ///    with the document keeps the status it came with.
     /// 3. `on_step` is invoked with the [`StepEvent`].
     /// 4. If `cancel` is not set, any downstream steps whose `reads()` are now
     ///    satisfied are spawned immediately.
     ///
     /// Setting `cancel` to `true` stops any unstarted steps from being spawned,
-    /// and the outputs of a step reported as skipped from being stored.
+    /// and the outputs of a step reported as skipped from being stored: the
+    /// flag is read before each such step, so one set while the first of two
+    /// is stored leaves the second unstored.
     /// When all steps complete without cancellation, each document's layer
     /// entries are placed in canonical stage order so the final [`Document`]s
     /// match [`Analyzer::run`] identically.
@@ -270,11 +273,11 @@ impl Analyzer {
                 // lacks one of its inputs for good, so it runs on none and
                 // has no event of its own; what its store gives, a skip
                 // refused by a layer that came with the document, is the
-                // documents' alone. A cancelled run stores no more of them.
-                let settling = !cancel.load(Ordering::Relaxed);
+                // documents' alone. A cancelled run stores no more of them:
+                // each reads the flag, which the store before it may set.
                 for &dep_ix in &topo_steps {
-                    let marked = settling && step_state[dep_ix] == 0 && deferred_skips[dep_ix];
-                    if marked && deps_ready(dep_ix, &step_state) {
+                    let marked = step_state[dep_ix] == 0 && deferred_skips[dep_ix];
+                    if marked && !cancel.load(Ordering::Relaxed) && deps_ready(dep_ix, &step_state) {
                         step_state[dep_ix] = 2;
                         let dep_out = self.steps[dep_ix].compute(docs);
                         self.steps[dep_ix].store(dep_out, docs, &mut status);

@@ -417,3 +417,73 @@ fn a_cancelled_run_stores_no_skip_for_a_step_skipped_for_a_failure() {
     assert_eq!(events, [("test:sentences", false, vec![]), ("test:sentence-embed", false, vec![]), by_tokens]);
     assert_eq!(docs[0].status(stems), None);
 }
+
+/// Skips its language under a name, and cancels the run from its store.
+/// It is a step written out by hand, so that its store can set the flag.
+struct CancelsFromItsStore {
+    id: &'static str,
+    name: &'static str,
+    cancel: Arc<AtomicBool>,
+}
+impl Step for CancelsFromItsStore {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+
+    fn reads(&self) -> Vec<KeyId> {
+        vec![Key::<Tokens>::DEFAULT.id()]
+    }
+
+    fn required(&self) -> Vec<bool> {
+        vec![true]
+    }
+
+    fn writes(&self) -> Vec<KeyId> {
+        vec![Key::<Language>::named(self.name).id()]
+    }
+
+    fn anchors(&self) -> Vec<AnchorUse> {
+        vec![AnchorUse::None]
+    }
+
+    fn compute(&self, _: &[Document]) -> Box<dyn Any + Send> {
+        Box::new(())
+    }
+
+    fn store(&self, _: Box<dyn Any + Send>, docs: &mut [Document], status: &mut [Result<(), Error>]) {
+        self.cancel.store(true, Ordering::SeqCst);
+        for (doc, status) in docs.iter_mut().zip(status) {
+            let stored = doc.skip(self.writes()[0], "no tokens".into(), self.expected_provenance(doc));
+            if status.is_ok() {
+                *status = stored;
+            }
+        }
+    }
+}
+
+/// A run cancelled between two steps skipped for one failure stores the
+/// skip of the first alone. The tokenizer fails and names the two steps
+/// that read its tokens. The store of the one settled first cancels the
+/// run, and the other leaves nothing on the document.
+#[test]
+fn a_run_cancelled_between_two_skipped_steps_stores_the_first_alone() {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let step = |id, name| CancelsFromItsStore { id, name, cancel: cancel.clone() };
+    let analyzer = Analyzer::builder()
+        .add(Sentencer)
+        .add(Tokenizer { fail_on_marker: true })
+        .step(step("test:first", "first"))
+        .step(step("test:second", "second"))
+        .build()
+        .unwrap();
+    let mut docs = vec![Document::new("FAIL_TOKENS now")];
+    let mut failed = Vec::new();
+    analyzer.run_progressive(&mut docs, &cancel, |ev| {
+        if ev.failure.is_some() {
+            failed.push((ev.timing.step_id, ev.skipped_dependents));
+        }
+    });
+    assert_eq!(failed, [("test:tokens", vec!["test:first", "test:second"])]);
+    let stored = ["first", "second"].map(|name| docs[0].status(Key::<Language>::named(name).id()).is_some());
+    assert_eq!(stored.iter().filter(|&&stored| stored).count(), 1, "{stored:?}");
+}
