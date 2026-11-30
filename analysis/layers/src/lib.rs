@@ -8,7 +8,13 @@
 //! thing. Phrase chunks (noun and verb groups) are
 //! "turbo:phrase-chunks"; retrieval chunks are `Chunks`, "turbo:chunks".
 
-#![deny(rustdoc::broken_intra_doc_links, rustdoc::private_intra_doc_links)]
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
 
 use turbo_analysis::Ix;
 pub use turbo_analysis::{
