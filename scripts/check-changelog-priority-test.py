@@ -126,6 +126,7 @@ def main():
          {"grpc": GRPC[:GRPC.index("`AnalyzeStream` ignores the header.")] + STREAM_DOC_B53F
           + GRPC[GRPC.index("backlog.", GRPC.index("`AnalyzeStream` ignores the header.")) + len("backlog."):]}, 1),
         ("server/src with a two-statement handler", {"repo": "SNEAKY"}, 2, "sneaky_call"),
+        ("two-statement handler in a file whose name contains 'test'", {"repo": "LATEST"}, 2, "sneaky_call"),
         ("docs/grpc.md without the missing-header sentence",
          {"grpc": replaced(GRPC, "When the header is absent,", "Without the header,")}, 1),
         ("docs/grpc.md with Reindex in both lanes",
@@ -141,8 +142,10 @@ def main():
         (tmp / "NOHANDLERS/server/src/lib.rs").write_text("pub fn nothing() {}\n")
         shutil.copytree(ROOT / "server/src", tmp / "SNEAKY/server/src")
         (tmp / "SNEAKY/server/src/sneaky.rs").write_text(TWO_STATEMENT_HANDLER)
+        shutil.copytree(ROOT / "server/src", tmp / "LATEST/server/src")
+        (tmp / "LATEST/server/src/latest_handler.rs").write_text(TWO_STATEMENT_HANDLER)
         for name, kw, want, *expect in cases:
-            if kw.get("repo") in ("EMPTY", "NOHANDLERS", "SNEAKY"):
+            if kw.get("repo") in ("EMPTY", "NOHANDLERS", "SNEAKY", "LATEST"):
                 kw = dict(kw, repo=tmp / kw["repo"])
             rc, out = run(tmp, **kw)
             ok = rc == want and all(e in out for e in expect)

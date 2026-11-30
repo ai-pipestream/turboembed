@@ -49,6 +49,16 @@ KNOWN_NO_DEFAULT = {"model_infer": "ModelInfer"}
 KNOWN_HELPERS = {"check_rpc_headers"}
 
 
+def is_test_file(path, src_root):
+    """True only for the tree's test modules: tests.rs, testing.rs, *_tests.rs,
+    *_test.rs, or anything under a tests/ directory. A name that merely
+    contains "test" (latest.rs, attest.rs) is scanned like any other file."""
+    stem = path.stem
+    if stem in ("tests", "testing") or stem.endswith(("_tests", "_test")):
+        return True
+    return "tests" in path.relative_to(src_root).parts[:-1]
+
+
 def enclosing_fn(text, pos):
     fns = re.findall(r"\bfn (\w+)", text[:pos])
     return fns[-1] if fns else None
@@ -64,7 +74,7 @@ def discover(src_root):
     """
     found, opt_in, unclassified = {}, set(), []
     for path in sorted(src_root.rglob("*.rs")):
-        if "test" in path.name or path.name == "priority.rs":
+        if is_test_file(path, src_root) or path.name == "priority.rs":
             continue
         text = path.read_text()
         matched = []
