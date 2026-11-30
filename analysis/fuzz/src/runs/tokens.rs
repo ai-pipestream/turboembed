@@ -204,7 +204,7 @@ impl Run for Plain {
         let has_break = text.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32));
         let outcome = match &golden.header.error {
             Some(e) if e.class.ends_with("IllegalArgumentException") && has_break => Outcome::Documented(format!(
-                "SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break (analysis/tokenize/tests/golden.rs, simple_newlines_unicode)",
+                "SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break",
                 e.class, e.message
             )),
             Some(e) => Outcome::Divergence(format!(

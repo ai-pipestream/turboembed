@@ -1,8 +1,7 @@
-//! Both ways between UTF-8 byte offsets and UTF-16 unit indices of one
-//! text, on the shared checkpoint table ([`OffsetTable`]): no table at all
-//! for ASCII text, one checkpoint per 256 bytes otherwise, so converting
-//! every span of a golden is linear in the text and a few spans of a large
-//! text cost next to nothing.
+//! Converts between UTF-8 byte offsets and UTF-16 unit indices.
+//! Build one [`OffsetTable`] per input and reuse it for all conversions.
+//! ASCII offsets map directly without checkpoints. For non-ASCII text, each
+//! conversion looks up a checkpoint and scans the bounded interval after it.
 
 use turbo_analysis::{OffsetTable, Utf16Offset};
 
