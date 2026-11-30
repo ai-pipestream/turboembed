@@ -448,6 +448,14 @@ impl Budget {
     }
 }
 
+/// The server's count of calls cancelled before execution, as its
+/// metrics page gives it.
+pub fn cancelled_before_exec(s: &Server) -> u64 {
+    let page = s.metrics();
+    let line = page.lines().find_map(|l| l.strip_prefix("turbo_kserve_cancelled_before_exec_total "));
+    line.expect("the page has the count").parse().expect("the count is a number")
+}
+
 /// Waits until `done` holds, yielding between looks and never sleeping:
 /// the test task stays ready, so under a paused clock time never
 /// auto-advances while it waits, and no server timer fires behind it.
