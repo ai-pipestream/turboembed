@@ -219,6 +219,52 @@ fn the_grpc_analyze_stream_sentence_as_b53f5ad7_had_it_is_refused() {
     says(&problems(&t, &t.changelog, &grpc), r#"no longer says "MAX_INTERACTIVE_BURST""#);
 }
 
+/// The sources with kserve.rs's ModelInfer header read replaced by `read`.
+fn with_model_infer_read(read: &str) -> Result<Vec<String>, String> {
+    let t = tree();
+    let mut files = t.files.clone();
+    let kserve = files.iter_mut().find(|(p, _)| p == "server/src/kserve.rs").unwrap();
+    kserve.1 = replaced(&kserve.1, "let priority = Priority::from_metadata(req.metadata())?;", read);
+    check(&files, &t.changelog, Some(&t.grpc))
+}
+
+#[test]
+fn a_model_infer_read_given_a_default_in_the_same_statement_is_an_error() {
+    let read = "let priority = Priority::from_metadata(req.metadata())?.or(Some(Priority::Bulk));";
+    let err = with_model_infer_read(read).expect_err("a defaulted ModelInfer read passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_read_defaulted_in_a_second_statement_is_an_error() {
+    let read = "let priority = Priority::from_metadata(req.metadata())?;\n        let priority = priority.or(Some(Priority::Bulk));";
+    let err = with_model_infer_read(read).expect_err("a rebound ModelInfer read passed as opt-in");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_read_with_a_lane_default_is_refused() {
+    let read = "let priority = Some(Priority::from_metadata(req.metadata())?.unwrap_or(Priority::Bulk));";
+    let found = with_model_infer_read(read).expect("a lane default is a handler, not an error");
+    says(&found, "ModelInfer is in []");
+}
+
+#[test]
+fn an_rpc_attributed_to_bulk_later_in_the_grpc_sentence_is_refused() {
+    refused_grpc(
+        r#"Search is in ["interactive", "bulk"]"#,
+        "`Reindex` queue as `bulk`.",
+        "`Reindex` queue as `bulk`, and so does `Search`.",
+    );
+}
+
+#[test]
+fn an_rpc_named_in_the_sentence_after_the_grpc_lanes_is_not_read_as_a_lane() {
+    let t = tree();
+    let grpc = replaced(&t.grpc, "`Reindex` queue as `bulk`.", "`Reindex` queue as `bulk`. `Search` returns quickly.");
+    assert_eq!(problems(&t, &t.changelog, &grpc), Vec::<String>::new());
+}
+
 #[test]
 fn a_two_statement_handler_is_an_error() {
     let err = with_extra_file("sneaky.rs").expect_err("an unclassified header read passed");

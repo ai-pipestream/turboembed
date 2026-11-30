@@ -107,6 +107,36 @@ fn default_lane(text: &str, pos: usize, helper_call: bool) -> Option<&'static st
     }
 }
 
+fn is_ident(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+/// The one shape a no-default read may take: `let v = Priority::from_metadata(req.metadata())?;`,
+/// with `v` then handed unchanged to `take_or_acquire_async(v, ..)`. Anything
+/// that could give it a default on the way (`.or(..)`, a rebinding, an
+/// assignment, a method call on `v`) is not this shape.
+fn plain_opt_in_read(text: &str, pos: usize) -> bool {
+    let start = text[..pos].rfind([';', '{', '}']).map_or(0, |i| i + 1);
+    let Some(end) = text[pos..].find(';').map(|e| pos + e) else { return false };
+    let compact: String = text[start..end].chars().filter(|c| !c.is_whitespace()).collect();
+    let Some(rest) = compact.strip_prefix("let") else { return false };
+    let var = ident_start(rest);
+    let read = rest[var.len()..].strip_prefix('=').unwrap_or("");
+    let read = read.strip_prefix("crate::priority::").unwrap_or(read);
+    if var.is_empty() || read != "Priority::from_metadata(req.metadata())?" {
+        return false;
+    }
+    let body = &text[end + 1..];
+    let body = &body[..body.find("fn ").unwrap_or(body.len())];
+    let Some(call) = body.find(&format!("take_or_acquire_async({var},")) else { return false };
+    // `v` appears nowhere before that call, other than inside a longer name
+    let head = &body[..call];
+    head.match_indices(var).all(|(i, _)| {
+        head[..i].bytes().next_back().is_some_and(is_ident)
+            || head[i + var.len()..].bytes().next().is_some_and(is_ident)
+    })
+}
+
 /// Reads the handlers out of `files` (path, text). An error for no source,
 /// no defaulting handler, or a header read of unknown shape.
 pub fn discover(files: &[(String, String)]) -> Result<Handlers, String> {
@@ -137,7 +167,7 @@ pub fn discover(files: &[(String, String)]) -> Result<Handlers, String> {
                 }
                 (None, name) if !helper_call && HELPERS.contains(&name) => {}
                 (None, name) => match NO_DEFAULT.iter().find(|(f, _)| *f == name) {
-                    Some((_, rpc)) if !helper_call => {
+                    Some((_, rpc)) if !helper_call && plain_opt_in_read(text, pos) => {
                         found.opt_in.insert((*rpc).to_owned());
                     }
                     _ => unknown.push(format!("{path}:{line} in fn {name}")),
@@ -165,6 +195,7 @@ fn names(fragment: &str) -> BTreeSet<String> {
         .skip(1)
         .step_by(2)
         .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|s| *s != "interactive" && *s != "bulk")
         .map(str::to_owned)
         .collect()
 }
@@ -260,9 +291,11 @@ pub fn check(files: &[(String, String)], changelog: &str, grpc: Option<&str>) ->
     require("docs/grpc.md", &absent, &GRPC_PHRASES, &mut problems);
     match (
         between(&absent, "When the header is absent, ", " queue as `interactive`"),
-        between(&absent, "queue as `interactive`, and ", " queue as `bulk`"),
+        absent
+            .find("queue as `interactive`, and ")
+            .map(|i| sentence(&absent[i + "queue as `interactive`, and ".len()..])),
     ) {
-        (Some(i), Some(b)) => {
+        (Some(i), Some(b)) if b.contains("queue as `bulk`") => {
             check_lanes("docs/grpc.md", [("interactive", names(i)), ("bulk", names(b))], &h, &mut problems)
         }
         _ => problems.push("docs/grpc.md: no \"When the header is absent\" sentence".into()),
