@@ -39,9 +39,11 @@ fn simple_keep_new_lines_reports_the_line_break_set_as_documented() {
 }
 
 #[test]
-fn whitespace_keep_new_lines_still_matches_on_cr_and_lf_only() {
+fn keep_new_lines_still_matches_on_cr_and_lf_only() {
     assert_eq!(check("whitespace+keep-new-lines", "crlf"), Outcome::Match);
     assert_eq!(check("whitespace+keep-new-lines", "lone-cr"), Outcome::Match);
+    assert_eq!(check("simple+keep-new-lines", "crlf"), Outcome::Match);
+    assert_eq!(check("simple+keep-new-lines", "lone-cr"), Outcome::Match);
 }
 
 #[test]
@@ -62,4 +64,274 @@ fn no_checked_in_keep_new_lines_golden_is_a_divergence() {
             assert!(!matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
         }
     }
+}
+
+/// The run and the golden of `id`, for tampering.
+fn open(run_name: &str, id: &str) -> (Box<dyn runs::Run>, turbo_goldens::Golden, String) {
+    let data = turbo_goldens::data_dir();
+    let golden = read_golden(&data.join("tokenize").join(run_name).join("edge").join(format!("{id}.golden"))).unwrap();
+    let text = golden.input_text(&data).unwrap();
+    let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
+    (run, golden, text)
+}
+
+#[test]
+fn a_golden_of_another_text_is_not_documented_as_the_line_break_set() {
+    for id in ["line-separators", "lone-cr"] {
+        let (run, mut golden, text) = open("whitespace+keep-new-lines", id);
+        golden.header.input.sha256[0] ^= 1;
+        let out = run.check(&text, &golden).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{id}: {out}");
+    }
+}
+
+#[test]
+fn a_golden_without_tokens_stays_a_divergence() {
+    let (run, mut golden, text) = open("whitespace+keep-new-lines", "line-separators");
+    golden.layers.retain(|l| l.id != "turbo:tokens");
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(out, Outcome::Divergence(_)), "{out}");
+}
+
+#[test]
+fn the_simple_note_on_cr_and_lf_only_does_not_name_the_break_set() {
+    let data = turbo_goldens::data_dir();
+    let dir = data.join("tokenize").join("simple+keep-new-lines").join("edge");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|x| x != "golden") {
+            continue;
+        }
+        let id = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let (run, golden, text) = open("simple+keep-new-lines", &id);
+        if text.chars().any(|c| matches!(c, '\u{B}' | '\u{C}' | '\u{85}' | '\u{2028}' | '\u{2029}')) {
+            continue;
+        }
+        if let Outcome::Documented(what) = run.check(&text, &golden).outcome {
+            assert!(!what.contains("only CR and LF"), "{id}: {what}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 0, "no CR/LF-only simple+keep-new-lines golden is documented");
+}
+
+#[test]
+fn the_simple_run_refuses_a_golden_of_another_text_or_without_tokens() {
+    for id in ["line-separators", "crlf", "leading-trailing", "whitespace-only"] {
+        let (run, mut golden, text) = open("simple+keep-new-lines", id);
+        golden.header.input.sha256[0] ^= 1;
+        let out = run.check(&text, &golden).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{id}: {out}");
+    }
+    let (run, mut golden, text) = open("simple+keep-new-lines", "line-separators");
+    golden.layers.retain(|l| l.id != "turbo:tokens");
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(out, Outcome::Divergence(_)), "{out}");
+}
+
+/// `golden` with a `turbo:utf16<turbo:tokens>` layer that holds its UTF-16
+/// spans as they are.
+fn add_sidecar(golden: &mut turbo_goldens::Golden, text: &str) {
+    use turbo_goldens::format::{Column, ColumnData, GoldenAnchor, GoldenLayer};
+    let spans = turbo_goldens::expect::jvm_token_spans(golden, text).unwrap();
+    let col = |name: &str, v: Vec<u32>| Column { name: name.into(), data: ColumnData::U32(v) };
+    golden.layers.push(GoldenLayer {
+        id: "turbo:utf16<turbo:tokens>".into(),
+        anchor: GoldenAnchor::Aligned("turbo:tokens".into()),
+        columns: vec![
+            col("start16", spans.iter().map(|s| s.utf16.0).collect()),
+            col("end16", spans.iter().map(|s| s.utf16.1).collect()),
+            col("cut", spans.iter().map(|s| u32::from(s.cut)).collect()),
+        ],
+    });
+}
+
+/// The u32 column `column` of layer `layer`, to tamper.
+fn column<'g>(golden: &'g mut turbo_goldens::Golden, layer: &str, column: &str) -> &'g mut Vec<u32> {
+    let l = golden.layers.iter_mut().find(|l| l.id == layer).unwrap();
+    let c = l.columns.iter_mut().find(|c| c.name == column).unwrap();
+    let turbo_goldens::format::ColumnData::U32(v) = &mut c.data else { panic!("{column} is not u32") };
+    v
+}
+
+/// `golden` with a sidecar that keeps its UTF-16 spans, then its first
+/// UTF-8 token end moved back one byte: the two units of that token disagree.
+fn with_disagreeing_units(golden: &mut turbo_goldens::Golden, text: &str) {
+    add_sidecar(golden, text);
+    column(golden, "turbo:tokens", "end")[0] -= 1;
+}
+
+/// The outcome of `run_name` on golden `id` after `tamper`, the golden
+/// written out and read back as a file would be.
+fn tampered(run_name: &str, id: &str, tamper: impl FnOnce(&mut turbo_goldens::Golden, &str)) -> Outcome {
+    let (run, mut golden, text) = open(run_name, id);
+    tamper(&mut golden, &text);
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let file = std::env::temp_dir().join(format!("turbo-fuzz-{}-{n}-{run_name}-{id}.golden", std::process::id()));
+    std::fs::write(&file, golden.to_text().unwrap()).unwrap();
+    let golden =
+        read_golden(&file).unwrap_or_else(|e| panic!("{run_name}/{id}: the tampered golden does not read: {e}"));
+    std::fs::remove_file(&file).unwrap();
+    run.check(&text, &golden).outcome
+}
+
+#[test]
+fn a_golden_whose_utf8_and_utf16_spans_disagree_is_not_documented() {
+    for run_name in ["whitespace+keep-new-lines", "simple+keep-new-lines"] {
+        let (run, golden, text) = open(run_name, "line-separators");
+        assert!(matches!(run.check(&text, &golden).outcome, Outcome::Documented(_)), "{run_name}");
+        let mut tampered = golden.clone();
+        with_disagreeing_units(&mut tampered, &text);
+        let out = run.check(&text, &tampered).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}: {out}");
+    }
+}
+
+#[test]
+fn a_tokens_layer_of_another_shape_is_not_documented() {
+    use turbo_goldens::format::GoldenAnchor;
+    for (run_name, id) in [
+        ("whitespace+keep-new-lines", "line-separators"),
+        ("simple+keep-new-lines", "line-separators"),
+        ("simple+keep-new-lines", "crlf"),
+    ] {
+        let (run, mut golden, text) = open(run_name, id);
+        golden.layers.iter_mut().find(|l| l.id == "turbo:tokens").unwrap().anchor = GoldenAnchor::Document;
+        let out = run.check(&text, &golden).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}
+
+#[test]
+fn every_token_moved_to_the_first_character_is_not_documented() {
+    // carbon's probe: UTF-8 spans all (0, 1), UTF-16 spans kept as a sidecar.
+    for (run_name, id) in [("whitespace+keep-new-lines", "line-separators"), ("simple+keep-new-lines", "crlf")] {
+        let (run, mut golden, text) = open(run_name, id);
+        with_disagreeing_units(&mut golden, &text);
+        let tokens = golden.layers.iter_mut().find(|l| l.id == "turbo:tokens").unwrap();
+        for c in tokens.columns.iter_mut() {
+            if let turbo_goldens::format::ColumnData::U32(v) = &mut c.data {
+                let x = if c.name == "start" { 0 } else { 1 };
+                v.iter_mut().for_each(|e| *e = x);
+            }
+        }
+        let out = run.check(&text, &golden).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}
+
+const BOTH: [(&str, &str); 4] = [
+    ("whitespace+keep-new-lines", "line-separators"),
+    ("whitespace+keep-new-lines", "crlf"),
+    ("simple+keep-new-lines", "line-separators"),
+    ("simple+keep-new-lines", "crlf"),
+];
+
+#[test]
+fn a_sidecar_as_the_golden_holds_it_keeps_the_outcome() {
+    for (run_name, id) in BOTH {
+        let (run, golden, text) = open(run_name, id);
+        let before = run.check(&text, &golden).outcome;
+        let after = tampered(run_name, id, add_sidecar);
+        assert_eq!(
+            std::mem::discriminant(&after),
+            std::mem::discriminant(&before),
+            "{run_name}/{id}: {before} then {after}"
+        );
+    }
+}
+
+#[test]
+fn a_cut_flag_that_is_not_0_or_1_is_a_divergence() {
+    for (run_name, id) in BOTH {
+        let out = tampered(run_name, id, |g, t| {
+            add_sidecar(g, t);
+            column(g, "turbo:utf16<turbo:tokens>", "cut")[0] = 2;
+        });
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}
+
+#[test]
+fn a_sidecar_of_another_shape_is_a_divergence() {
+    use turbo_goldens::format::{Column, ColumnData, GoldenAnchor};
+    for (run_name, id) in BOTH {
+        // The reader refuses these from a file; an in-memory golden must
+        // not get past the run either.
+        let (run, mut g, t) = open(run_name, id);
+        add_sidecar(&mut g, &t);
+        g.layers.last_mut().unwrap().anchor = GoldenAnchor::Document;
+        let out = run.check(&t, &g).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id} anchor: {out}");
+        let (run, mut g, t) = open(run_name, id);
+        add_sidecar(&mut g, &t);
+        let n = g.layers.last().unwrap().len();
+        let extra = Column { name: "extra".into(), data: ColumnData::U32(vec![0; n]) };
+        g.layers.last_mut().unwrap().columns.push(extra);
+        let out = run.check(&t, &g).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id} extra column: {out}");
+    }
+}
+
+#[test]
+fn a_sidecar_span_off_its_utf8_span_is_a_divergence_even_where_the_rest_matches() {
+    for (run_name, id) in BOTH {
+        let out = tampered(run_name, id, |g, t| {
+            add_sidecar(g, t);
+            column(g, "turbo:utf16<turbo:tokens>", "end16")[0] -= 1;
+        });
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}
+
+#[test]
+fn a_cut_flag_on_a_span_widened_across_a_whole_character_is_a_divergence() {
+    // carbon's probe: "First" widened to "First\r" in UTF-8, flagged as cut.
+    for (run_name, id) in BOTH {
+        let out = tampered(run_name, id, |g, t| {
+            add_sidecar(g, t);
+            column(g, "turbo:utf16<turbo:tokens>", "cut")[0] = 1;
+            column(g, "turbo:tokens", "end")[0] += 1;
+        });
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}
+
+#[test]
+fn a_word_moved_in_both_units_is_a_divergence() {
+    // No sidecar: the UTF-16 spans follow the UTF-8 ones, and the moved word
+    // is off the CR/LF-only model.
+    for (run_name, id) in BOTH {
+        let out = tampered(run_name, id, |g, _| column(g, "turbo:tokens", "end")[0] -= 1);
+        assert!(matches!(out, Outcome::Divergence(_)), "{run_name}/{id}: {out}");
+    }
+}
+
+#[test]
+fn a_half_of_a_character_without_its_other_half_is_a_divergence() {
+    // The simple run's emoji-single writes U+1F600 as two cut rows: drop the
+    // second, so the first is a half row that is consistent on its own but
+    // pairs with nothing.
+    let out = tampered("simple+keep-new-lines", "emoji-single", |g, _| {
+        for (layer, cols) in
+            [("turbo:tokens", ["start", "end"].as_slice()), ("turbo:utf16<turbo:tokens>", &["start16", "end16", "cut"])]
+        {
+            for c in cols {
+                column(g, layer, c).remove(2);
+            }
+        }
+    });
+    assert!(matches!(out, Outcome::Divergence(_)), "simple: {out}");
+    // The whitespace run's token 1 is U+1F600 whole: make it its first half
+    // alone, which would otherwise read as a skip.
+    let (run, golden, text) = open("whitespace+keep-new-lines", "emoji-single");
+    assert_eq!(run.check(&text, &golden).outcome, Outcome::Match);
+    let out = tampered("whitespace+keep-new-lines", "emoji-single", |g, t| {
+        add_sidecar(g, t);
+        column(g, "turbo:utf16<turbo:tokens>", "end16")[1] -= 1;
+        column(g, "turbo:utf16<turbo:tokens>", "cut")[1] = 1;
+    });
+    assert!(matches!(out, Outcome::Divergence(_)), "whitespace: {out}");
 }
