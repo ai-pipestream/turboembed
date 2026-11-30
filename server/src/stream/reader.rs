@@ -57,13 +57,10 @@ fn check(state: &State, d: AnalyzeDocument, mut room: Room) -> Result<Doc, Box<R
         } else if d.output == AnalyzeOutput::DocumentGraph as i32 {
             let served = state.ready_served(&d.model)?;
             let loaded = served.loaded.get().cloned();
-            if let Some(l) = &loaded {
-                room.bind_device(l.device);
-            }
             Some((served, loaded))
         } else {
             let (served, loaded) = state.ready(&d.model, "")?;
-            room.bind_device(loaded.device);
+            room.bind_device(loaded.device_label);
             if loaded.task != turbo::TURBO_TASK_EMBED {
                 return Err(Failure::new(crate::api::TURBO_E_UNSUPPORTED_TASK, 0, "the model's task is not embed"));
             }

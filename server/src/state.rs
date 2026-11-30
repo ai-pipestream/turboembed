@@ -4,6 +4,7 @@
 
 mod error;
 pub(crate) mod gliner;
+mod lifecycle;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -62,6 +63,7 @@ pub(crate) struct Loaded {
     pub(crate) model: Model,
     pub(crate) task: u32,
     pub(crate) device: u32,
+    pub(crate) device_label: crate::metrics::DeviceLabel,
     pub(crate) device_info: turbo::turbo_device_info,
     pub(crate) revision: String,
     /// The head steps the bundle provides (`progressive::heads::available`).
@@ -81,6 +83,7 @@ pub(crate) struct Served {
     pub(crate) loaded: OnceLock<Arc<Loaded>>,
     pub(crate) gliner: OnceLock<Arc<turbo_gliner::Model>>,
     pub(crate) relations: OnceLock<Arc<turbo_relation::Gliner2Relations>>,
+    pub(crate) placement: OnceLock<crate::capabilities::Placement>,
     pub(crate) progressive: crate::progressive::cache::ProgressiveCache,
 }
 
@@ -128,6 +131,7 @@ impl Served {
             loaded: OnceLock::new(),
             gliner: OnceLock::new(),
             relations: OnceLock::new(),
+            placement: OnceLock::new(),
             progressive: Default::default(),
         })
     }
@@ -177,48 +181,6 @@ impl State {
         self.pii_policies = policies;
         self.pii_resolver = resolver;
         self
-    }
-
-    fn notify_health(&self) {
-        self.health_tx.send_modify(|v| *v = v.wrapping_add(1));
-    }
-
-    /// True when the server is not draining and every configured model is loaded.
-    pub(crate) fn is_ready(&self) -> bool {
-        if self.draining.load(Ordering::Acquire) {
-            return false;
-        }
-        self.models.read().unwrap_or_else(|e| e.into_inner()).iter().all(|m| gliner::is_loaded(m))
-    }
-
-    /// True when the server is draining.
-    pub(crate) fn is_draining(&self) -> bool {
-        self.draining.load(Ordering::Acquire)
-    }
-
-    /// True when `Server::stop` has been called.
-    pub(crate) fn is_stopping(&self) -> bool {
-        self.stopping.load(Ordering::Acquire)
-    }
-
-    /// Marks the server as draining and notifies health watchers.
-    pub(crate) fn drain(&self) {
-        if !self.draining.swap(true, Ordering::AcqRel) {
-            self.notify_health();
-        }
-    }
-
-    /// Marks the server as draining and stopping so active health watch
-    /// streams emit their final `NOT_SERVING` frame and close cleanly.
-    pub(crate) fn shutdown(&self) {
-        self.draining.store(true, Ordering::Release);
-        self.stopping.store(true, Ordering::Release);
-        self.notify_health();
-    }
-
-    /// Subscribes to health state transitions.
-    pub(crate) fn subscribe_health(&self) -> watch::Receiver<u64> {
-        self.health_tx.subscribe()
     }
 
     /// The served model and, when it is loaded, its load. The answer is
@@ -344,6 +306,9 @@ impl State {
     fn load_model(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
         let res = self.load_model_inner(m);
         self.metrics.record_bundle_load(res.is_ok());
+        if let (Ok(()), Some(p)) = (&res, m.placement.get()) {
+            p.log_stderr(&m.name);
+        }
         res
     }
 
@@ -434,6 +399,14 @@ impl State {
         let head_steps = crate::progressive::heads::available(&c.bundle).map_err(fail("turbo_model_load", &[]))?;
         let rerank_calibration =
             crate::results::rerank_highlight::BundleCalibration::load_for_task(info.task, &c.bundle, &info);
+        let placement = crate::capabilities::Placement::from_runtime(
+            device,
+            &device_info,
+            slots[0].info.precision,
+            slots[0].info.compute_dtype,
+        )
+        .map_err(fail("turbo_session_get_info", &[]))?;
+        let device_label = placement.label;
         let pool = SessionPool::new(slots.len());
         let loaded = Loaded {
             slots,
@@ -445,6 +418,7 @@ impl State {
             model,
             task: info.task,
             device,
+            device_label,
             device_info,
             revision: api::field(&info.revision),
             head_steps,
@@ -454,6 +428,7 @@ impl State {
         };
         // The caller holds the loading mutex: no other load can have set
         // this entry's load.
+        let _ = m.placement.set(placement);
         let _ = m.loaded.set(Arc::new(loaded));
         self.notify_health();
         Ok(())
