@@ -139,10 +139,17 @@ for docker in "$t/docker" "$t/ssh -T fixture $t/docker"; do
   refuses 'comma in work directory'
   work_dir='volumes/lane'
   refuses 'relative work directory'
+  work_dir='/volumes/la;ne'
+  refuses 'semicolon in work directory'
   work_dir=/volumes/lane
-  work_image='/images/la ne.img'
+  work_image='/images/la ne/lane.img'
+  backing=$work_image
   refuses 'space in configured image'
+  work_image='/images/la;ne/lane.img'
+  backing=$work_image
+  refuses 'semicolon in configured image'
   work_image=/images/other.img
+  backing=$work_image
   refuses 'image assigned to another runner'
   [ ! -s "$t/binds" ]
   work_image=
@@ -151,6 +158,7 @@ for docker in "$t/docker" "$t/ssh -T fixture $t/docker"; do
   [ ! -s "$t/binds" ] && [ ! -s "$t/operations" ]
   work_dir=/volumes/lane
   work_image=/images/lane.img
+  backing=$work_image
 
   wipe
   [ "$(wc -l < "$t/binds")" -eq 1 ]
