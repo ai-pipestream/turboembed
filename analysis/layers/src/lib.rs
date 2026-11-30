@@ -8,6 +8,8 @@
 //! thing. Phrase chunks (noun and verb groups) are
 //! "turbo:phrase-chunks"; retrieval chunks are `Chunks`, "turbo:chunks".
 
+#![deny(rustdoc::broken_intra_doc_links, rustdoc::private_intra_doc_links)]
+
 use turbo_analysis::Ix;
 pub use turbo_analysis::{
     Alternative, Alternatives, ConditionalAnnotator, ConditionalStep, Edge, Edges, FilterAnnotator, FilterRule,

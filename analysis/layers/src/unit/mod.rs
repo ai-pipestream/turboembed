@@ -6,7 +6,7 @@
 //! which the conformance tests compare. [`Unit::write_symbol`] writes the
 //! short form a layer stores (`km/h`, `m²`, `°C`, `years old`).
 //!
-//! [`convert`] holds the shared unit symbol table ([`DEFAULT_UNITS`]),
+//! The `convert` module holds the shared unit symbol table ([`DEFAULT_UNITS`]),
 //! symbol lookup ([`Unit::from_symbol`]), base unit mapping
 //! ([`Unit::base_unit`]), exact conversion factors ([`Unit::conversion_factor`]),
 //! and quantity normalization ([`Unit::normalize`], including affine
