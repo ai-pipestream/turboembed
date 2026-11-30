@@ -134,7 +134,7 @@ git rm -q core/metal/backend.mm; change
 expect "a file deleted from core needs every lane" merge_group true true true
 
 echo more >> docs/page.md; change
-expect "the daily run needs every lane" schedule true true true
+expect "the scheduled run needs every lane" schedule true true true
 
 got="$("$lanes" merge_group no-such-commit HEAD 2>/dev/null | tr '\n' ' ')"
 if [ "$got" != "linux=true macos=true windows=true " ]; then

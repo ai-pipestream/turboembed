@@ -717,6 +717,11 @@ In what a release holds:
 
 ### Fixed
 
+- `AnalyzeStream`: a stream that ends with documents no session was
+  given counts once in `turbo_kserve_cancelled_before_exec_total`,
+  whatever ended it. Only a deadline counted: a client's cancel, input
+  that failed and a client that went away dropped their queued
+  documents uncounted (#2722).
 - KServe `ModelReady` reports a loaded GLiNER or GLiNER2 package ready,
   checking a requested version against the package's revision; it
   answered false (#2650).

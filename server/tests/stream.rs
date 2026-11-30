@@ -222,6 +222,7 @@ async fn cancel_with_work_queued(jump: Option<Duration>) {
     std::thread::sleep(CANCEL_STALL);
     let queued = s.stream_stats();
     assert_eq!((queued.dispatched, queued.cancelled), (1, 0), "{queued:?}");
+    assert_eq!(cancelled_before_exec(&s), 0);
     // Cancel: both halves go. Dropping the response half alone is no
     // cancellation on the wire: the call stays open, and the server runs
     // and answers every queued document. The response half goes first so
@@ -232,6 +233,8 @@ async fn cancel_with_work_queued(jump: Option<Duration>) {
     wait_for("the cancel counted", Duration::from_secs(5), || s.stream_stats().cancelled == 1).await;
     // The server drops the stream's work: every room it held is released.
     wait_for("the stream's queue dropped", Duration::from_secs(5), || s.stream_stats().queued_items == 0).await;
+    // The seven no session was given count the stream once (#2722).
+    wait_for("the dropped queue counted", Duration::from_secs(5), || cancelled_before_exec(&s) == 1).await;
     if let Some(d) = jump {
         tokio::time::advance(d).await;
         tokio::task::yield_now().await;
@@ -240,6 +243,7 @@ async fn cancel_with_work_queued(jump: Option<Duration>) {
     assert_eq!(stats.dispatched, queued.dispatched, "queued work was dispatched after the cancellation");
     assert_eq!(stats.runs, before + 1, "queued work ran after the cancellation");
     assert_eq!((stats.queued_items, stats.queued_bytes), (0, 0), "{stats:?}");
+    assert_eq!(cancelled_before_exec(&s), 1);
 }
 
 #[tokio::test]
