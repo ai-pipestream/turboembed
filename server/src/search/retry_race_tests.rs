@@ -12,7 +12,9 @@ use crate::priority::Priority;
 use crate::proto::search::*;
 use crate::search::exec::run_reindex;
 use crate::search::registry::{HybridIndex, SearchRegistry};
-use crate::search::retry::{ReindexCall, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free};
+use crate::search::retry::{
+    ReindexCall, poll_until, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free,
+};
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
 fn req(alias: &str) -> ReindexRequest {
@@ -309,4 +311,19 @@ fn a_lock_freed_after_the_call_ended_is_never_taken() {
         let err = out.expect_err(&format!("{what} took a lock freed after its call ended"));
         assert!(err.contains("deadline"), "{what}: {err}");
     }
+}
+
+#[test]
+fn a_call_cancelled_while_it_takes_a_lock_gets_no_guard() {
+    let reg = SearchRegistry::new();
+    let deadline = Deadline::none();
+    // The client goes away at the moment the lock is taken.
+    let out = poll_until(&deadline, || {
+        let guard = reg.indexes.try_read().expect("the lock is free");
+        deadline.trip();
+        Some(guard)
+    });
+    let err = out.err().expect("a guard taken as the call ended is dropped");
+    assert!(err.message.contains("deadline"), "{}", err.message);
+    assert!(reg.indexes.try_write().is_ok(), "the dropped guard released the index map");
 }
