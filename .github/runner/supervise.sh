@@ -59,6 +59,25 @@ registration_gone() {
   printf '%s\n' "$ids" | omits_line "$id"
 }
 
+# Resolve a successful reply whose ID was unusable. One exact numeric ID
+# is required; zero, several, or an inconclusive listing cannot be cleaned safely.
+registration_id() {
+  ids=$(gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id') || return 1
+  set -f
+  set -- $ids
+  set +f
+  [ "$#" -eq 1 ] || return 1
+  case $1 in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s\n' "$1"
+}
+
+finish_registration() {
+  until gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 || registration_gone; do
+    echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2
+    sleep 60
+  done
+}
+
 # Run in the wipe helper, after Docker has bound the source. The device
 # number and backing file come from the Docker host's kernel. A private
 # bind pins the checked filesystem until the cleanup script finishes.
@@ -130,11 +149,22 @@ while :; do
           -f name="$registration" -F runner_group_id=1 $label_args \
           --jq '"\(.runner.id) \(.encoded_jit_config)"') || { sleep 30; continue; }
   id=${reply%% *} jit=${reply#* }
-  # An unusable reply (no numeric ID, no configuration) registers
-  # nothing we can launch or clean up: refuse it like a failed POST.
-  case $reply in *' '*) ;; *) echo "turbo-ci: $name: unusable registration reply; retrying in 30 seconds" >&2; sleep 30; continue ;; esac
-  case $id in ''|*[!0-9]*) echo "turbo-ci: $name: unusable registration reply; retrying in 30 seconds" >&2; sleep 30; continue ;; esac
-  case $jit in ''|null) echo "turbo-ci: $name: unusable registration reply; retrying in 30 seconds" >&2; sleep 30; continue ;; esac
+  # A successful POST may already hold a registration. Never replace it
+  # without reconciling its numeric ID, recovered by name when necessary.
+  unusable=
+  case $reply in *' '*) ;; *) unusable=yes ;; esac
+  case $id in ''|*[!0-9]*)
+    unusable=yes
+    id=$(registration_id) || { echo "turbo-ci: $name: cannot identify registration $registration for cleanup" >&2; exit 1; }
+    ;;
+  esac
+  case $jit in null) unusable=yes ;; *[![:space:]]*) ;; *) unusable=yes ;; esac
+  if [ -n "$unusable" ]; then
+    echo "turbo-ci: $name: unusable registration reply; reconciling runner $id" >&2
+    finish_registration
+    sleep 30
+    continue
+  fi
   if [ "$docker" = docker ]; then
     trap 'docker rm -f "$name" >/dev/null 2>&1; exit 0' TERM INT
   fi
@@ -154,12 +184,7 @@ while :; do
   wipe
 
   # After a normal job GitHub usually removed the registration already.
-  # A failed DELETE alone cannot tell us that. Keep this ID until removal
-  # succeeds or the repository's named-runner listing confirms its absence.
-  until gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 || registration_gone; do
-    echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2
-    sleep 60
-  done
+  finish_registration
   case $status in
     125|126|127|255)
       echo "turbo-ci: $name: docker command exited $status; runner $id cleanup complete" >&2

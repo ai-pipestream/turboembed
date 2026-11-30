@@ -17,16 +17,16 @@ endpoint="repos/$RUNNER_REPO/actions/runners"
 case "$1 $2 $3 $4" in
   "api -X POST $endpoint/generate-jitconfig")
     echo post >> "$log"
-    case "$scenario" in
-      bad-reply) echo 'null null'; exit 0 ;;
-      bad-reply-space) echo '4242'; exit 0 ;;
-      bad-reply-id) echo ' ZW5jb2RlZA=='; exit 0 ;;
-      bad-reply-jit) echo '4242 null'; exit 0 ;;
-    esac
     if [[ -f "$state/name" ]]; then exit 1; fi
     for arg in "$@"; do
       if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
     done
+    case "$scenario" in
+      bad-reply|bad-reply-unknown) echo 'null null'; exit 0 ;;
+      bad-reply-space) echo '4242'; exit 0 ;;
+      bad-reply-id) echo ' ZW5jb2RlZA=='; exit 0 ;;
+      bad-reply-jit) echo '4242 null'; exit 0 ;;
+    esac
     echo '4242 ZW5jb2RlZA=='
     ;;
   "api -X DELETE $endpoint/4242")
@@ -39,7 +39,7 @@ case "$1 $2 $3 $4" in
     echo lookup >> "$log"
     if [[ $scenario == absent ]]; then exit 0; fi
     if [[ $scenario == absent-other-id ]]; then echo 14242; exit 0; fi
-    if [[ $scenario == persistent ]]; then exit 1; fi
+    if [[ $scenario == persistent || $scenario == bad-reply-unknown ]]; then exit 1; fi
     case "$(grep -cx lookup "$log")" in
       1) echo 4242 ;;          # DELETE failed and the runner still exists.
       2) echo 14242; exit 1 ;;  # Failed lookup cannot confirm absence.
@@ -170,11 +170,13 @@ run_trace_case() {
 
 run_trace_case disconnect-during-run 255 'ssh -T example.invalid docker' 'post|run 255'
 
-# An unusable registration reply launches and deletes nothing.
-run_trace_case bad-reply 0 docker 'post|sleep 30'
-run_trace_case bad-reply-space 0 docker 'post|sleep 30'
-run_trace_case bad-reply-id 0 docker 'post|sleep 30'
-run_trace_case bad-reply-jit 0 docker 'post|sleep 30'
+# An unusable successful reply launches nothing. Reconcile the registration
+# before retrying; an inconclusive unknown-ID lookup stops another POST.
+run_trace_case bad-reply 0 docker 'post|lookup|delete 4242|sleep 30'
+run_trace_case bad-reply-space 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-id 0 docker 'post|lookup|delete 4242|sleep 30'
+run_trace_case bad-reply-jit 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-unknown 0 docker 'post|lookup'
 
 # A live container's volume is never wiped, whether startup finds it or
 # the new run collides with its name. A disconnect wipes only after absence.
