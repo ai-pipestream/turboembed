@@ -479,7 +479,10 @@ jobs:
   # Hailo is left out: HailoRT's headers are not published as a package
   # this runner can install. Each lane runs only when the commits under
   # test change the core, analysis/, the headers, the root Cargo.toml,
-  # the lock file or this file, and in the daily run. `changes` decides
+  # the lock file or this file, and in the daily run; the Windows CUDA
+  # lane, the slowest job of a run, runs for a manifest or a build script
+  # under analysis/ and not for the sources there
+  # (scripts/backend-lanes.sh says why). `changes` decides
   # that on a Linux runner first, so that a lane with nothing to do asks
   # for no runner: a macOS runner that is never assigned fails the run.
   changes:
@@ -488,6 +491,7 @@ jobs:
     outputs:
       linux: ${{ steps.lanes.outputs.linux }}
       macos: ${{ steps.lanes.outputs.macos }}
+      windows: ${{ steps.lanes.outputs.windows }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -844,18 +848,26 @@ jobs:
         run: cargo test -p turbo --features npu
 
   # The CUDA backend built with MSVC (#2453), when the change touches what
-  # the backend lanes cover. The hosted runner has no GPU, so this checks
+  # the Windows lane covers. The hosted runner has no GPU, so this checks
   # the compile, the link (no CUDA DLL, as on Linux) and that the library
   # loads and names cuda; the GPU tests run on a Windows machine with an
   # NVIDIA card (docs/cuda.md, "Windows"; #2454).
   windows-cuda:
     needs: changes
-    if: needs.changes.outputs.linux == 'true'
+    if: needs.changes.outputs.windows == 'true'
     # windows-2022: its Visual Studio 2022 is an MSVC that CUDA 12.8
     # supports; windows-latest carries Visual Studio 2026.
     runs-on: windows-2022
     env:
       CUDA_VERSION: "12.8"
+      # Nothing here measures or runs the Rust this builds beyond one
+      # call, so the release profile keeps its settings (the C runtime of
+      # the link, no debug assertions) with the optimizer off: optimizing
+      # the server's crates was most of this lane's time. The kernels and
+      # the C++ host side are compiled by core/build.rs with flags of its
+      # own, whatever the profile.
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "256"
     steps:
       - name: keep line endings as committed
         run: git config --global core.autocrlf false
