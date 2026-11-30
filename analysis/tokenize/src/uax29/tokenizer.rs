@@ -38,12 +38,12 @@ pub(crate) fn untyped(tokenize: impl FnOnce(&mut Vec<WordType>) -> Result<Tokens
 /// and the type of each to `types`. `max_token_length` is in UTF-16 code
 /// units.
 pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
-    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, types));
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
 
 /// Appends the segment `text[start..end]` to `spans` and its type to
-/// `types` when it is a word, cut into pieces of at most `max` UTF-16
-/// code units.
+/// `types` when requested. Word segments are cut into pieces at UTF-16
+/// code unit limits without splitting a Unicode scalar.
 #[inline]
 pub(crate) fn push_word(
     text: &str,
@@ -51,7 +51,7 @@ pub(crate) fn push_word(
     end: u32,
     max: NonZeroU32,
     spans: &mut Vec<Span>,
-    types: &mut Vec<WordType>,
+    types: Option<&mut Vec<WordType>>,
 ) {
     let max = max.get();
     let segment = &text[start as usize..end as usize];
@@ -60,7 +60,9 @@ pub(crate) fn push_word(
     // no longer than the maximum in bytes needs no cut.
     if end - start <= max {
         spans.push(Span { start, end });
-        types.push(ty);
+        if let Some(types) = types {
+            types.push(ty);
+        }
     } else {
         cut(segment, start, max, ty, spans, types);
     }
@@ -69,7 +71,7 @@ pub(crate) fn push_word(
 /// Emits `segment`, which starts at byte `base`, as pieces of at most
 /// `max` UTF-16 code units, never cutting a character.
 #[cold]
-fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
+fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, mut types: Option<&mut Vec<WordType>>) {
     let bytes = segment.as_bytes();
     let mut from = 0;
     while from < bytes.len() {
@@ -88,7 +90,9 @@ fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, 
             at += decode(bytes, from).1;
         }
         spans.push(Span { start: base + from as u32, end: base + at as u32 });
-        types.push(ty);
+        if let Some(types) = &mut types {
+            types.push(ty);
+        }
         from = at;
     }
 }
