@@ -161,9 +161,9 @@ pub(crate) fn headwords(
             let m = MappedGlossaryMatcher::from_bytes(image.bytes()).map_err(|e| e.to_string())?;
             (0..m.entries()).filter_map(|i| m.term(turbo_glossary::EntryIx(i as u32)).map(str::to_owned)).collect()
         }
-        "plain-word-list" => lines(utf8(bytes)?).map(|(_, l)| l.trim().to_owned()).collect(),
+        "plain-word-list" => lines(utf8(bytes)?).map(|(_, l)| l.to_owned()).collect(),
         "headword-definition-tsv" | "lemmatizer-dictionary" => {
-            lines(utf8(bytes)?).filter_map(|(_, l)| l.split('\t').next()).map(|h| h.trim().to_owned()).collect()
+            lines(utf8(bytes)?).filter_map(|(_, l)| l.split('\t').next()).map(str::to_owned).collect()
         }
         "opennlp-dictionary-xml" => {
             let d = turbo_maxent::Dictionary::read(bytes).map_err(|e| e.to_string())?;
@@ -173,7 +173,7 @@ pub(crate) fn headwords(
             let d = turbo_sequence::postag::TagDictionary::read(bytes).map_err(|e| e.to_string())?;
             d.iter().map(|(w, _)| w.to_owned()).collect()
         }
-        "wordnet-lmf-xml" => wordnet(bytes)?.sense_order().keys().map(|k| k.lemma().replace('_', " ")).collect(),
+        "wordnet-lmf-xml" => wordnet(bytes)?.sense_order().keys().map(|k| k.lemma().to_owned()).collect(),
         id => return Err(format!("{id} has no headwords to seed with")),
     };
     for h in &mut out {
@@ -182,3 +182,7 @@ pub(crate) fn headwords(
     out.retain(|h| !h.is_empty());
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "formats_tests.rs"]
+mod tests;
