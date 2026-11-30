@@ -104,6 +104,11 @@ impl Transform {
 pub fn logit(p: f64) -> f64 {
     p.clamp(1e-15, 1.0 - 1e-15).ln() - (-p.clamp(1e-15, 1.0 - 1e-15)).ln_1p()
 }
+/// The logistic function, stable for either sign. The core has the same
+/// function as `turbo::head::sigmoid_f64`; this crate does not depend on
+/// the core, so it keeps its own, and a test of turbo-doccat
+/// (`the_sigmoid_of_a_head_is_the_calibration_crate_s_to_the_bit`) holds
+/// the two to the same bits.
 pub fn sigmoid(x: f64) -> f64 {
     if x >= 0.0 {
         1.0 / (1.0 + (-x).exp())

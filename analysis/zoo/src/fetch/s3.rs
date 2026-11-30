@@ -5,6 +5,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use super::bucket::valid_bucket;
 use super::sigv4::{Credentials, EMPTY_SHA256, amz_date, sign};
 use super::sources::Keep;
 use super::transport::Transport;
@@ -183,16 +184,6 @@ impl Transport for S3Bucket {
             .read_to_vec()
             .map_err(|e| format!("{url}: {e}"))
     }
-}
-
-/// S3's bucket naming rules, less the ones a name breaks only on AWS.
-fn valid_bucket(name: &str) -> bool {
-    let b = name.as_bytes();
-    (3..=63).contains(&b.len())
-        && b.iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'-')
-        && b[0].is_ascii_alphanumeric()
-        && b[b.len() - 1].is_ascii_alphanumeric()
-        && !name.contains("..")
 }
 
 /// Names that need no URI encoding, so the signed path is the sent path.

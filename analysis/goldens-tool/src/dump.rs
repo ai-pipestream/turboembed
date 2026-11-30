@@ -247,7 +247,9 @@ fn parse_u32(s: &str) -> Option<u32> {
     s.parse().ok()
 }
 
-/// Exactly `2 * N` lowercase hex digits.
+/// Exactly `2 * N` lowercase hex digits. Kept apart from its twin,
+/// `turbo_sha256::parse_hex`: without its `fuzz` feature this tool uses
+/// the standard library alone.
 fn parse_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
     let digits = s.as_bytes();
     if digits.len() != 2 * N {
