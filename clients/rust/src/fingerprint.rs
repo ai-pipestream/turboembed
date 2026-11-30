@@ -169,9 +169,10 @@ pub struct FieldAnalysisConfig {
     /// Lexical source used for index/query terms.
     pub term_source: TermSourceKind,
     /// Sentence break language as a BCP 47 tag (`"en"` by default). The
-    /// abbreviations that end no sentence are chosen by its primary subtag,
-    /// so a tag without them, an ISO 639-3 code such as `"eng"` among
-    /// them, ends a sentence after every abbreviation.
+    /// bundled abbreviation inventory is chosen by its primary subtag. A
+    /// tag that selects none, an ISO 639-3 code such as `"eng"` among
+    /// them, leaves the general sentence-break rules alone to apply, and
+    /// they end a sentence after a title such as `Dr.`.
     pub sentence_language: String,
     /// Whether to emit dehyphenation and inline-hyphen lattice arcs (`#2340`).
     pub emit_lattice: bool,

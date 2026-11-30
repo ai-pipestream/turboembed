@@ -191,7 +191,8 @@ impl OnePassNlpBuilder {
 
     /// Sets the sentence segmentation language, a BCP 47 tag such as
     /// `"en"` or `"de-AT"`. An ISO 639-3 code such as `"eng"` selects no
-    /// abbreviations, and a sentence then ends after every one.
+    /// bundled abbreviation inventory: the general sentence-break rules
+    /// alone apply, and they end a sentence after a title such as `Dr.`.
     pub fn with_language(mut self, lang: impl Into<String>) -> Self {
         self.language = lang.into();
         self
