@@ -144,7 +144,7 @@ checks mount identity with synthetic metadata and a cleanup spy.
 The images are preallocated, so each one's size is reserved on BASE's
 filesystem whether or not a job is running.
 
-Name runners by architecture, not by host name: runner names show in the
+Choose runner names that do not identify a host: runner names show in the
 public job logs.
 
 Runners can be added without root, as transient user units of the same
@@ -152,7 +152,7 @@ account (with `loginctl enable-linger` so they outlive the login):
 
     systemd-run --user --unit=turbo-ci-runner-extra-1 --property=Restart=always \
       --property=StateDirectory=turbo-ci --property=TimeoutStopSec=15s \
-      /opt/turbo-ci/supervise.sh x86-64-extra-1 turbo-ci,x86-64 \
+      /opt/turbo-ci/supervise.sh runner-extra-a turbo-ci,x86-64 \
       --cpus 8 --memory 16g --memory-swap 16g -e CARGO_BUILD_JOBS=8
 
 A transient unit is gone after a reboot. To keep one, make it a system
