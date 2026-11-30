@@ -48,3 +48,31 @@ async fn any_other_failed_input_aborts_with_its_own_status_and_is_no_cancel() {
     assert!(matches!(&last, Envelope::Abort(status) if status.code() == Code::Unavailable));
     assert_eq!(cancelled, 0);
 }
+
+/// The client keeps its request open and sends nothing. The reader is
+/// waiting for the next message when the stream dies: it ends then, and
+/// hands the engine nothing more.
+#[tokio::test(start_paused = true)]
+async fn a_reader_waiting_on_an_open_request_ends_when_the_stream_dies() {
+    let read = crate::stream::testing::read_open(|dead| async move {
+        tokio::task::yield_now().await;
+        dead.set();
+    });
+    let mut queued = tokio::time::timeout(std::time::Duration::from_secs(60), read).await.expect("the reader ends");
+    assert!(queued.recv().await.is_none());
+}
+
+/// The client's cancel and the stream's death come together while the
+/// reader waits. The cancel is there to be read, so it is read: it
+/// counts, and the engine is handed it. Each round is a new stream, so
+/// a cancel lost on one order of the two shows within the rounds.
+#[tokio::test]
+async fn a_cancel_that_comes_with_the_streams_death_is_still_read() {
+    for round in 0..100 {
+        let (shared, mut queued) = crate::stream::testing::read_dying(Status::cancelled("reset")).await;
+        let last = queued.recv().await;
+        assert!(matches!(&last, Some(Envelope::Abort(status)) if status.code() == Code::Cancelled), "round {round}");
+        assert_eq!(shared.stats().cancelled, 1, "round {round}");
+        assert!(queued.recv().await.is_none(), "round {round}");
+    }
+}

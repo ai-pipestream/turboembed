@@ -29,7 +29,7 @@ env:
 # queue gate.
 #
 # merge_group is the fast hosted gate: fmt, clippy, headers, proto, the
-# throughput build tests, line-limit plus workspace lib tests, windows-lint,
+# throughput build tests, repository tree and workspace lib tests, windows-lint,
 # and path-selected Linux and macOS backend checks. PRs run lint and tree
 # checks plus tests selected by scripts/pr-tests.py. The hourly run on
 # main covers every CI lane, including the four Windows test shards.
@@ -631,6 +631,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - name: read the Maven version for the JNI cache
+        id: maven-version
+        shell: bash
+        run: |
+          version=$(mvn -B --version | awk '$1 == "Apache" && $2 == "Maven" {print $3}')
+          [[ "$version" =~ ^[0-9][0-9A-Za-z.+_-]*$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -641,7 +648,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository
-          key: maven-java-clients-${{ runner.os }}-${{ hashFiles('clients/pom.xml', 'clients/java-*/pom.xml', 'scripts/maven-ci.sh') }}
+          key: maven-java-clients-${{ runner.os }}-${{ steps.maven-version.outputs.version }}-${{ hashFiles('clients/pom.xml', 'clients/java-*/pom.xml', 'scripts/maven-ci.sh') }}
           restore-keys: maven-java-clients-${{ runner.os }}-
       - uses: actions/setup-java@v4
         with:
@@ -743,9 +750,8 @@ jobs:
           TURBO_PARITY_GOLDEN: ${{ github.workspace }}/.potion/golden/out
         run: cargo test --release -p turbo --test static_parity -- --nocapture
 
-  # Fast tests for the merge queue: the 500-line tree check, and the
-  # workspace library tests. Integration tests, fuzz, and the feature
-  # lanes run on affected pull requests and on the hourly run.
+  # Run both repository tree suites on the combined queue commit. Other
+  # integration tests, fuzz, and feature lanes stay on PRs and the hourly run.
   gate-tests:
     needs: changes
     # Workflow PRs exercise the queue test job before merge.
@@ -758,10 +764,19 @@ jobs:
         with:
           key: gate-tests
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: line limit
-        run: cargo test --locked -p turbo-bench --test tree -- line_limit --nocapture
+      - name: prepare test scratch directory
+        run: echo "TEST_SCRATCH=$(mktemp -d /tmp/turbo-gate-scratch.XXXXXX)" >> "$GITHUB_ENV"
+      - name: repository tree tests
+        run: scripts/test-in-scratch.sh cargo test --locked -p turbo-bench -p turbo-pins --test tree --no-fail-fast
       - name: workspace library tests
-        run: cargo test --locked --workspace --lib --exclude turbo-fuzz --no-fail-fast
+        run: scripts/test-in-scratch.sh cargo test --locked --workspace --lib --exclude turbo --exclude turbo-fuzz --no-fail-fast
+      # The core's own tests enable internals and need a separate libturbo.rlib (#358).
+      - name: core library tests
+        env:
+          CARGO_TARGET_DIR: target/core
+        run: scripts/test-in-scratch.sh cargo test --locked -p turbo --lib --no-fail-fast
+      - name: verify the tests left their scratch directory empty
+        run: rmdir "$TEST_SCRATCH"
 
   check:
     if: always()

@@ -7,6 +7,7 @@ use tonic::Code;
 use turbo_analysis::{Document, Key, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::Tokens;
 
+use crate::api::TURBO_E_BUNDLE_INTEGRITY;
 use crate::config::DEFAULT_MAX_MESSAGE_BYTES as MAX;
 use crate::deadline::Deadline;
 use crate::priority::Priority;
@@ -14,7 +15,7 @@ use crate::proto::search::turbo_search_service_client::TurboSearchServiceClient;
 use crate::proto::search::*;
 use crate::search::exec::run_reindex;
 use crate::search::exec_tests::tiny_embed;
-use crate::search::registry::RetainedDocument;
+use crate::search::registry::{HybridIndex, RetainedDocument};
 use crate::search::snapshot::{decode_snapshot, encode_snapshot};
 use crate::{Serve, Server};
 
@@ -294,6 +295,29 @@ async fn other_chunks_or_another_graph_under_a_written_doc_id_are_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replay_with_sparse_weights_is_skipped_and_a_non_finite_weight_is_never_written() {
+    let (srv, mut client) = server_with_index("sparse").await;
+    let with_weight = |id: &str, weight: f32| {
+        let term = SparseEntryProto { term_text: "alpha".into(), weight, ..Default::default() };
+        let chunk = ChunkInput { span_end: 5, sparse_terms: vec![term], ..Default::default() };
+        IndexDocumentRequest { chunks: vec![chunk], ..doc("sparse", id, TEXT) }
+    };
+    let finite = [("w1", 0.5), ("w2", -0.0), ("w3", f32::MIN), ("w4", f32::MAX)];
+    for (id, w) in finite {
+        assert_eq!(send(&mut client, vec![with_weight(id, w)]).await.unwrap().indexed_documents, 1, "{w}");
+        assert_eq!(send(&mut client, vec![with_weight(id, w)]).await.unwrap().indexed_documents, 0, "replay {w}");
+    }
+    for w in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for _ in 0..2 {
+            let err = send(&mut client, vec![with_weight("bad", w)]).await.unwrap_err();
+            assert_eq!(err.code(), Code::InvalidArgument, "weight {w}, first call and replay: {err:?}");
+        }
+    }
+    assert_eq!(counts(&srv, "sparse").0, ["w1", "w2", "w3", "w4"]);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reindex_source_holding_a_doc_id_twice_carries_it_once_or_names_the_source() {
     let (srv, mut client) = server_with_index("old").await;
     send(&mut client, vec![doc("old", "d1", TEXT)]).await.unwrap();
@@ -422,5 +446,39 @@ async fn a_snapshot_keeps_the_layout_boxes_and_names_a_version_it_does_not_read(
     let err = decode_snapshot(&old).err().expect("a version 1 snapshot is refused");
     assert!(err.message.contains("version 1 is not supported"), "{}", err.message);
     assert!(err.message.contains("version 2"), "{}", err.message);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_snapshot_holding_a_non_finite_sparse_weight_is_refused() {
+    let (srv, mut client) = server_with_index("sparse").await;
+    let term = SparseEntryProto { term_text: "alpha".into(), weight: 0.5, ..Default::default() };
+    let chunk = ChunkInput { span_end: 5, sparse_terms: vec![term], ..Default::default() };
+    send(&mut client, vec![IndexDocumentRequest { chunks: vec![chunk], ..doc("sparse", "w1", TEXT) }]).await.unwrap();
+    let (_, ix) = srv.search_registry.resolve_index("sparse").unwrap();
+    decode_snapshot(&encode_snapshot(&ix.read().unwrap())).expect("finite weights load");
+    // An index written before weights had to be finite can hold one in the
+    // chunk it stored, the chunk it was sent, or the document's own chunks.
+    fn weight(ix: &mut HybridIndex, place: usize) -> &mut f32 {
+        match place {
+            0 => &mut ix.chunks[0].sparse_terms[0].weight,
+            1 => &mut ix.docs[0].raw_chunks[0].sparse_terms[0].weight,
+            _ => &mut ix.docs[0].chunks[0].sparse_terms[0].weight,
+        }
+    }
+    for place in 0..3 {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let bytes = {
+                let mut ix = ix.write().unwrap();
+                let kept = std::mem::replace(weight(&mut ix, place), bad);
+                let bytes = encode_snapshot(&ix);
+                *weight(&mut ix, place) = kept;
+                bytes
+            };
+            let err = decode_snapshot(&bytes).err().unwrap_or_else(|| panic!("{bad} in place {place} is refused"));
+            assert_eq!(err.code, TURBO_E_BUNDLE_INTEGRITY, "DATA_LOSS for {bad} in place {place}");
+            assert!(err.message.contains("non-finite weight"), "{}", err.message);
+        }
+    }
     srv.stop().await;
 }

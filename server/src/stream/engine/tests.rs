@@ -1,6 +1,9 @@
 //! What the engine does with the queue a reader left it, at each end
 //! of the input and with the client gone.
 
+use std::future::{Future, poll_fn};
+use std::task::Poll;
+
 use tonic::{Code, Status};
 
 use super::*;
@@ -87,6 +90,34 @@ async fn nothing_is_dispatched_once_the_answers_are_closed() {
     }
 }
 
+/// A deadline that runs out while the reader waits for the client. The
+/// reader ends with the stream and closes the queue, so the deadline
+/// and the queue's end are ready together and the engine may take
+/// either first. Whichever it takes, the stream ends by its deadline
+/// and never with a clean end. Each round is a new stream, so an end
+/// that one branch order alone gives shows within the rounds.
+#[tokio::test(start_paused = true)]
+async fn a_deadline_that_closes_the_queue_ends_the_stream_by_its_deadline() {
+    for round in 0..300 {
+        let (open, work) = mpsc::channel::<Envelope>(8);
+        let (answers, mut answered) = mpsc::channel(8);
+        let dead = Dead::new();
+        let deadline = Deadline::with_timeout(Duration::from_secs(1));
+        let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+        let mut engine = std::pin::pin!(Engine::new(shared, config(deadline)).run(work, answers, dead.clone()));
+        // The engine waits on an empty queue. It is not polled again
+        // until the deadline has marked the stream dead and the reader,
+        // ending with the stream, has let go of the queue.
+        assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await, "round {round}");
+        dead.wait().await;
+        drop(open);
+        engine.await;
+        let end = answered.recv().await.unwrap_or_else(|| panic!("round {round}: a clean end"));
+        assert_eq!(end.unwrap_err().code(), Code::DeadlineExceeded, "round {round}");
+        assert!(answered.recv().await.is_none(), "round {round}");
+    }
+}
+
 /// A stream that ends with a document no session was given counts once
 /// as cancelled before execution, whatever ended it: the client's
 /// cancel, any other failed input, or the client gone, where the
@@ -153,4 +184,37 @@ async fn a_deadline_that_runs_out_on_a_queued_document_counts_the_stream_once() 
     assert_eq!(shared.metrics.cancelled_before_exec(), 1);
     assert_eq!(shared.stats().dispatched, 0);
     drop(open);
+}
+
+/// A document the reader is handing over as the stream ends still
+/// counts. The reader takes its place in the queue before it puts the
+/// document there, and a queue closed between the two looks empty, so
+/// the engine reads the closed queue until every place taken before
+/// the close is used. Here the client is gone and two places are held
+/// through the engine's end: a refusal goes into the first and the
+/// stream's only queued document into the second, so the document is
+/// counted only by an engine that reads past the refusal to the end.
+#[tokio::test]
+async fn a_document_handed_over_as_the_stream_ends_counts_the_stream_once() {
+    let (shared, mut left) = read_of(&[REFUSED, QUEUED], None).await;
+    let refused = left.recv().await.expect("the refusal");
+    let document = left.recv().await.expect("the queued document");
+    assert!(matches!((&refused, &document), (Envelope::Failed { .. }, Envelope::Doc(_))));
+    let (reader, work) = mpsc::channel(8);
+    let first = reader.clone().reserve_owned().await.expect("a place in the queue");
+    let second = reader.reserve_owned().await.expect("a second place");
+    let (answers, answered) = mpsc::channel(8);
+    drop(answered);
+    let dead = Dead::new();
+    let hand_over = async {
+        while !dead.is_set() {
+            tokio::task::yield_now().await;
+        }
+        drop(first.send(refused));
+        drop(second.send(document));
+    };
+    tokio::join!(Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, dead.clone()), hand_over);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 1);
+    let stats = shared.stats();
+    assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
 }
