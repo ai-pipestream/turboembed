@@ -10,8 +10,11 @@
 mod engine;
 pub(crate) mod guard;
 pub(crate) mod handler;
+pub(crate) mod input;
 mod reader;
 pub(crate) mod run;
+#[cfg(test)]
+mod testing;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -90,6 +93,10 @@ pub(crate) enum Envelope {
     End,
 }
 
+/// The path of the stream call, the one call whose request carries the
+/// mark of a body that ended in an error ([`input::mark`]).
+pub(crate) const METHOD_PATH: &str = "/turbo.result.v1.AnalysisService/AnalyzeStream";
+
 /// Documents one stream may have queued, not yet executing; the
 /// capability listing shows it. A send past it waits for the queue to
 /// drain, never a mid-stream error.
@@ -156,9 +163,10 @@ pub(crate) struct Shared {
     /// cancellation and batching proofs read.
     pub(crate) runs: AtomicU64,
 
-    /// Batches handed to a session since the server started. A batch
-    /// counts here before it counts in `runs`, and counts even when its
-    /// stream dies before the session runs it.
+    /// Batches handed to a session since the server started, each
+    /// counted as it is handed over. `runs` counts the model executions
+    /// alone, so this is the count that shows a batch whose session
+    /// never ran it.
     pub(crate) dispatched: AtomicU64,
 
     /// Streams whose input the client cancelled, since the server
@@ -200,9 +208,11 @@ pub struct Stats {
     /// Model executions since the server started.
     pub runs: u64,
 
-    /// Batches handed to a session since the server started: every one
-    /// `runs` counts, and those whose stream died before the session
-    /// ran them.
+    /// Batches handed to a session since the server started, each
+    /// counted as it is handed over, whether or not the session then
+    /// runs it. Beside every batch `runs` counts, that is a batch whose
+    /// stream died first, a batch that failed before its execution,
+    /// and each retry of one document of a batch that failed whole.
     pub dispatched: u64,
 
     /// Streams whose input the client cancelled, since the server

@@ -121,6 +121,9 @@ impl Engine {
             sleeper.as_mut().reset(deadline.unwrap_or_else(far));
             let stalled_deadline = self.stalled_at.map(|at| at + SESSION_RETRY);
             stalled_retry.as_mut().reset(stalled_deadline.unwrap_or_else(far));
+            // What a branch asks to start is started after the select,
+            // behind the check that the answers have somewhere to go.
+            let (mut linger_out, mut retry, mut finished) = (false, false, None);
             tokio::select! {
                 _ = rpc_deadline.as_mut(), if rpc_stop_at.is_some() => {
                     self.abort_deadline(&answers, &dead).await;
@@ -151,31 +154,45 @@ impl Engine {
                     }
                 },
                 outcome = self.inflight.join_next(), if !self.inflight.is_empty() => match outcome {
-                    Some(Ok(outcome)) => {
-                        if self.config.deadline.is_expired() {
-                            drop(outcome);
-                            self.abort_deadline(&answers, &dead).await;
-                            break;
-                        }
-                        if self.deliver(outcome, &answers, &dead).await.is_err() {
-                            break;
-                        }
-                    }
+                    Some(Ok(outcome)) => finished = Some(outcome),
                     Some(Err(e)) => {
                         let _ = answers.send(Err(guard::batch_failed(&e))).await;
                         break;
                     }
                     None => {}
                 },
-                _ = sleeper.as_mut(), if deadline.is_some() => self.dispatch(true, &dead).await,
+                _ = sleeper.as_mut(), if deadline.is_some() => linger_out = true,
                 // A batch whose sessions are all held waits here and
                 // retries without ever blocking this loop.
                 _ = stalled_retry.as_mut(), if stalled_deadline.is_some() => {
                     self.stalled_at = None;
-                    self.retry_stalled(&dead).await;
+                    retry = true;
                 },
                 // The client went away: drop the queue and the batches.
                 _ = answers.closed() => break,
+            }
+            // The select takes any ready branch, so the client may be
+            // gone while it took another: the end of the input, a
+            // linger, a retry, a batch to answer. Nothing is started
+            // for answers that have nowhere to go (#2711).
+            if answers.is_closed() {
+                break;
+            }
+            if let Some(outcome) = finished {
+                if self.config.deadline.is_expired() {
+                    drop(outcome);
+                    self.abort_deadline(&answers, &dead).await;
+                    break;
+                }
+                if self.deliver(outcome, &answers, &dead).await.is_err() {
+                    break;
+                }
+            }
+            if retry {
+                self.retry_stalled(&dead).await;
+            }
+            if linger_out {
+                self.dispatch(true, &dead).await;
             }
             self.dispatch(input_ended, &dead).await;
             // Let the runtime breathe: with an instantly ready branch
@@ -385,22 +402,7 @@ impl Engine {
                     return Err(());
                 }
                 for (doc, permit) in docs.into_iter().zip(permits) {
-                    if doc.output == crate::proto::result::AnalyzeOutput::DocumentGraph {
-                        let shared = self.shared.clone();
-                        let dead = dead.clone();
-                        self.start(move || run::run_document_graph(&shared, dead.flag(), vec![doc], vec![permit]));
-                        continue;
-                    }
-                    let Some(loaded) = doc.loaded.clone() else { continue };
-                    match loaded.try_take_bulk() {
-                        Ok(held) => {
-                            let opts = doc.opts;
-                            let shared = self.shared.clone();
-                            let dead = dead.clone();
-                            self.start(move || run::run(&shared, dead.flag(), held, vec![doc], &opts, vec![permit]));
-                        }
-                        Err(_) => self.stash(vec![doc], vec![permit]),
-                    }
+                    self.respawn(vec![doc], vec![permit], dead).await;
                 }
                 Ok(())
             }
@@ -474,3 +476,6 @@ pub(crate) fn start(
     let worker = tokio::spawn(Engine::new(shared, config).run(work, answers.clone(), dead.clone()));
     guard::watch(worker, "the stream's scheduler", answers, dead);
 }
+
+#[cfg(test)]
+mod tests;

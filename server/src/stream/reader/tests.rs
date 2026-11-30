@@ -1,0 +1,50 @@
+//! What the reader hands the engine at each end of the input.
+
+use tonic::Code;
+
+use super::*;
+use crate::stream::METHOD_PATH;
+use crate::stream::testing::read;
+
+/// What the reader left for the engine, and the count of cancelled
+/// streams, for a stream of two documents whose body ends in `end`.
+/// The two documents come first, however the input ends.
+async fn handed_over(end: Option<Status>) -> (Envelope, u64) {
+    let (shared, mut queued) = read(end).await;
+    let mut envelopes = Vec::new();
+    while let Some(envelope) = queued.recv().await {
+        envelopes.push(envelope);
+    }
+    assert_eq!(envelopes.len(), 3);
+    let last = envelopes.pop().unwrap();
+    assert!(matches!(&envelopes[0], Envelope::Doc(d) if d.id == "a"));
+    assert!(matches!(&envelopes[1], Envelope::Failed { id, room: Some(_), .. } if id == "b"));
+    (last, shared.stats().cancelled)
+}
+
+#[test]
+fn the_marked_path_is_a_method_of_the_analysis_service() {
+    let service = crate::proto::result::analysis_service_server::SERVICE_NAME;
+    assert_eq!(METHOD_PATH, format!("/{service}/AnalyzeStream"));
+}
+
+#[tokio::test]
+async fn a_cancel_aborts_the_stream_with_what_is_queued() {
+    let (last, cancelled) = handed_over(Some(Status::cancelled("reset"))).await;
+    assert!(matches!(&last, Envelope::Abort(status) if status.code() == Code::Cancelled));
+    assert_eq!(cancelled, 1);
+}
+
+#[tokio::test]
+async fn a_half_close_ends_the_input_and_what_is_queued_still_answers() {
+    let (last, cancelled) = handed_over(None).await;
+    assert!(matches!(&last, Envelope::End));
+    assert_eq!(cancelled, 0);
+}
+
+#[tokio::test]
+async fn any_other_failed_input_aborts_with_its_own_status_and_is_no_cancel() {
+    let (last, cancelled) = handed_over(Some(Status::unavailable("gone"))).await;
+    assert!(matches!(&last, Envelope::Abort(status) if status.code() == Code::Unavailable));
+    assert_eq!(cancelled, 0);
+}

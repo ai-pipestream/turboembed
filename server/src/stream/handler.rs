@@ -15,7 +15,6 @@ use tokio_stream::{Stream, StreamExt};
 use tonic::{Response, Status, Streaming};
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM, TURBO_E_UNSUPPORTED_OPTION, names};
-use crate::ceiling::InputFailed;
 use crate::deadline::{Deadline, deadline_status};
 use crate::kserve::Reply;
 use crate::metrics::TrackedStream;
@@ -27,7 +26,8 @@ use crate::sink::SinkForwarder;
 use crate::state::State;
 use crate::status::to_status;
 use crate::stream::engine::{self, Config};
-use crate::stream::reader;
+use crate::stream::input::InputFailed;
+use crate::stream::reader::Reader;
 use crate::stream::{
     DEFAULT_BATCH_LINGER, Dead, MAX_BATCH_LINGER, MAX_INFLIGHT_ITEMS_PER_STREAM, MAX_QUEUED_BYTES_PER_STREAM,
     MAX_QUEUED_ITEMS_PER_STREAM, Shared,
@@ -196,16 +196,15 @@ pub(crate) async fn start(
     let (work_tx, work_rx) = mpsc::channel(MAX_QUEUED_ITEMS_PER_STREAM);
     let (answers_tx, answers_rx) = mpsc::channel(window);
     let dead = Dead::new();
-    tokio::spawn(reader::run(
-        state.clone(),
-        shared.clone(),
+    let reader = Reader {
+        state: state.clone(),
+        shared: shared.clone(),
         stream_items,
         stream_bytes,
-        inbound,
-        input,
-        work_tx,
-        dead.clone(),
-    ));
+        work: work_tx,
+        dead: dead.clone(),
+    };
+    tokio::spawn(reader.run(inbound, input));
     engine::start(shared, config, work_rx, answers_tx, dead);
     let answers = ReceiverStream::new(answers_rx);
     match sink {
