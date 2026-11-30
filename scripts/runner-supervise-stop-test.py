@@ -88,8 +88,8 @@ case "${0##*/}:${1-}" in
     case " $* " in *' -f '*) echo force >> "$trace";; esac ;;
   docker:stop|docker:kill) echo force >> "$trace" ;;
   sleep:*)
-    case "$mode" in *-jit) echo "sleep $1" >> "$trace" ;; esac
-    kill -TERM "$owner" ;;
+    case "$mode" in *-jit|unusable) echo "sleep $1" >> "$trace" ;; esac
+    if [ "$mode" = unusable ]; then kill -TERM -"$owner"; else kill -TERM "$owner"; fi ;;
   cat:*|date:*|mv:*|rm:*|grep:*|timeout:*)
     utility=$(PATH=/usr/bin:/bin command -v "${0##*/}")
     exec "$utility" "$@" ;;
@@ -273,10 +273,11 @@ def volume(directory):
     assert run(directory, "volume") == ["wipe", "post", "run"]
 
 
-def unusable(directory):
-    # An unusable reply whose runner cannot be found by name parks; a stop
-    # there keeps the name-only record. No helper sees the lock.
-    assert run(directory, "unusable", api="down") == ["post", "lookup"]
+def unusable(directory, api):
+    # A stop during either retry keeps the name-only record. No helper sees
+    # the lock, including the process-group stop during the empty-listing lag.
+    events = run(directory, "unusable", api=api)
+    assert events == ["post", "lookup", "sleep 60"], (api, events)
     marker = (directory / "journal/test-runner.pending").read_text().split()
     assert len(marker) == 3 and marker[2].startswith("test-runner-"), marker
 
@@ -319,7 +320,8 @@ if __name__ == "__main__":
                    "test/project\n"):
         check(lambda d: bad_pending(d, record))
     check(volume)
-    check(unusable)
+    for api in ("down", "absent"):
+        check(lambda d: unusable(d, api))
     for mode in ("info-crash", "info-stop", "volume-stop"):
         check(lambda d: surviving_helper(d, mode))
     for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
