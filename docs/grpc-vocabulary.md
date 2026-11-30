@@ -109,8 +109,10 @@ with the same header are one artifact.
 
 `SpellcheckQuery` reads a vocabulary in exactly this shape: the format
 line first, `#` lines only before the column line (after it, a term
-may start with `#`), and seven fields per row with `kind` `term` or
-`ngram` and a whole-number `tf`. A vocabulary that breaks the shape is
+may start with `#`), LF or CRLF line ends with no other carriage
+return, and seven fields per row: a `term` row holds one word, an
+`ngram` row two or more words joined by single spaces, and `tf` is a
+whole number. A vocabulary that breaks the shape is
 refused with `INVALID_ARGUMENT` naming the first line that breaks it,
 rather than loaded without the rows it cannot read.
 

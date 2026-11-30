@@ -66,7 +66,7 @@ fn a_row_needs_every_field() {
     assert_eq!(read("office\tterm\t5\n").unwrap_err(), "line 4: 3 fields, expected 7");
     assert_eq!(read("office\tterm\t5\t3\t0.1\t\t0\t\n").unwrap_err(), "line 4: 8 fields, expected 7");
     assert_eq!(read("office\tterm\t5\t3\t0.1\t\t0\n# note\n").unwrap_err(), "line 5: 1 fields, expected 7");
-    assert_eq!(read("\tterm\t5\t3\t0.1\t\t0\n").unwrap_err(), "line 4: an empty term");
+    assert_eq!(read("\tterm\t5\t3\t0.1\t\t0\n").unwrap_err(), "line 4: \"\" term is not one word");
 }
 
 #[test]
@@ -90,4 +90,31 @@ fn tf_is_a_whole_number() {
 fn the_first_bad_row_is_named() {
     let e = read("office\tterm\t5\t3\t0.1\t\t0\nhome\tterm\tx\t3\t0.1\t\t0\nwork\tword\t5\t3\t0.1\t\t0\n").unwrap_err();
     assert!(e.starts_with("line 5: tf"), "{e}");
+}
+
+#[test]
+fn a_term_is_one_word_and_an_ngram_two_or_more() {
+    let e = read("   \tngram\t40\t40\t0.9\t6.5\t0\n").unwrap_err();
+    assert_eq!(e, "line 4: \"   \" ngram is not two or more words joined by single spaces");
+    assert!(read("supreme\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
+    assert!(read("supreme  court\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
+    assert!(read(" supreme court\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
+    assert!(read("supreme\u{a0}court\tngram\t40\t40\t0.9\t6.5\t0\n").is_err());
+    let e = read("supreme court\tterm\t40\t40\t0.9\t\t0\n").unwrap_err();
+    assert_eq!(e, "line 4: \"supreme court\" term is not one word");
+    assert!(read("   \tterm\t40\t40\t0.9\t\t0\n").is_err());
+    assert!(read("\tterm\t5\t3\t0.1\t\t0\n").is_err());
+    let got = read("united states supreme\tngram\t3\t2\t0.4\t2.0\t0\n").unwrap();
+    assert_eq!(got, [row("united states supreme", Kind::Ngram, 3)]);
+}
+
+#[test]
+fn a_carriage_return_only_ends_a_line_before_its_line_feed() {
+    let bare = |text: &str| rows(text).unwrap_err();
+    let doubled = HEAD.replacen('\n', "\r\r\n", 1);
+    assert_eq!(bare(&doubled), "line 1: a carriage return that does not end the line");
+    let e = read("sup\rreme\tterm\t40\t40\t0.9\t\t0\n").unwrap_err();
+    assert_eq!(e, "line 4: a carriage return that does not end the line");
+    assert!(read("office\tterm\t5\t3\t0.1\t\t0\r\r\n").is_err());
+    assert!(read("office\tterm\t5\t3\t0.1\t\t0\r").is_err());
 }

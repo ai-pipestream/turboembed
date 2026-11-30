@@ -18,7 +18,7 @@ const FIELDS: usize = 7;
 pub(crate) enum Kind {
     /// One word.
     Term,
-    /// Words joined by single spaces.
+    /// Two or more words joined by single spaces.
     Ngram,
 }
 
@@ -33,7 +33,11 @@ pub(crate) struct Row<'a> {
 
 /// Every row of `text`, in file order.
 pub(crate) fn rows(text: &str) -> Result<Vec<Row<'_>>, String> {
-    let mut lines = text.lines().map(|l| l.strip_suffix('\r').unwrap_or(l)).enumerate().map(|(i, l)| (i + 1, l));
+    // `lines` takes LF and CRLF ends; a CR anywhere else is refused.
+    let mut lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
+    if let Some((n, _)) = text.lines().enumerate().find(|(_, l)| l.contains('\r')) {
+        return Err(format!("line {}: a carriage return that does not end the line", n + 1));
+    }
     match lines.next() {
         Some((_, FORMAT_LINE)) => {}
         _ => return Err(format!("line 1: expected {FORMAT_LINE:?}")),
@@ -63,20 +67,31 @@ fn row(line: &str) -> Result<Row<'_>, String> {
         return Err(format!("{} fields, expected {FIELDS}", fields.len()));
     }
     let term = fields[0];
-    if term.is_empty() {
-        return Err("an empty term".into());
-    }
     let kind = match fields[1] {
         "term" => Kind::Term,
         "ngram" => Kind::Ngram,
         other => return Err(format!("kind {other:?}, expected \"term\" or \"ngram\"")),
     };
+    let words = term.split(' ');
+    let shaped = match kind {
+        Kind::Term => is_word(term),
+        Kind::Ngram => words.clone().count() >= 2 && words.into_iter().all(is_word),
+    };
+    if !shaped {
+        let want = if kind == Kind::Term { "one word" } else { "two or more words joined by single spaces" };
+        return Err(format!("{:?} {} is not {want}", term, fields[1]));
+    }
     let tf = fields[2]
         .parse::<u64>()
         .ok()
         .filter(|_| fields[2].bytes().all(|b| b.is_ascii_digit()))
         .ok_or_else(|| format!("tf {:?} is not a whole number", fields[2]))?;
     Ok(Row { term, kind, tf })
+}
+
+/// A non-empty word with no white space in it.
+fn is_word(w: &str) -> bool {
+    !w.is_empty() && !w.chars().any(char::is_whitespace)
 }
 
 #[cfg(test)]

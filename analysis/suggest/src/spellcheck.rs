@@ -149,14 +149,13 @@ impl QuerySpellchecker {
                     let _ = lm.model_mut().set_count(&single, clamped);
                 }
                 Kind::Ngram => {
-                    let parts: Vec<&str> = term.split(' ').filter(|s| !s.is_empty()).collect();
-                    if parts.len() == 2 {
-                        sym.add_bigram(parts[0], parts[1], tf);
+                    // Two or more words: the reader refuses any other shape.
+                    let parts: Vec<&str> = term.split(' ').collect();
+                    if let [a, b] = parts[..] {
+                        sym.add_bigram(a, b, tf);
                     }
-                    if !parts.is_empty() {
-                        let _ = lm.model_mut().add(&parts);
-                        let _ = lm.model_mut().set_count(&parts, clamped);
-                    }
+                    let _ = lm.model_mut().add(&parts);
+                    let _ = lm.model_mut().set_count(&parts, clamped);
                 }
             }
         }
