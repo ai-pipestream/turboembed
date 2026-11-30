@@ -792,6 +792,7 @@ jobs:
       contents: read
       issues: write
       actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v7
       - name: file or comment on a tracked issue

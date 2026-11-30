@@ -24,9 +24,9 @@ timeout_names="$(
   printf '%s\n' "$cancelled" | while IFS=' ' read -r job_id job_name; do
     [ -n "$job_id" ] || continue
     messages="$(gh api --paginate "repos/${repo}/check-runs/${job_id}/annotations?per_page=100" --jq '.[] | .message')" || exit 1
-    if printf '%s\n' "$messages" | grep -q "maximum execution time"; then
-      printf '%s\n' "$job_name"
-    fi
+    case "$messages" in
+      *"maximum execution time"*) printf '%s\n' "$job_name" ;;
+    esac
   done
 )"
 

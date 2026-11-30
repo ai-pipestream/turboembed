@@ -25,11 +25,12 @@ gh() {
 ]}
 JSON
           ;;
-        cancelled-timeout)
+        cancelled-timeout | large-annotations)
           jq -r "$4" <<'JSON'
 {"jobs":[
   {"id":1101,"name":"lint","conclusion":"cancelled"},
-  {"id":1108,"name":"check","conclusion":"failure"}
+  {"id":1108,"name":"check","conclusion":"cancelled"},
+  {"id":1109,"name":"report-main-hourly","conclusion":"cancelled"}
 ]}
 JSON
           ;;
@@ -70,6 +71,17 @@ JSON
       if [ "${FIXTURE:-}" = annotations-fail ]; then
         echo "gh: HTTP 500" >&2
         return 1
+      fi
+      if [ "${FIXTURE:-}" = large-annotations ]; then
+        case "$3" in
+          *'/check-runs/1101/annotations'*)
+            printf '%s\n' 'The job has exceeded the maximum execution time of 6h0m0s'
+            head -c 1000000 /dev/zero | tr '\0' x
+            printf '\n'
+            return 0
+            ;;
+          *) return 1 ;;
+        esac
       fi
       case "$3" in
         *'/check-runs/1101/annotations'* | *'/check-runs/1104/annotations'*)
@@ -127,12 +139,21 @@ expect_fail() {
 # and duplicate lane names, with the aggregators excluded.
 expect_lanes mixed '- Failed lanes: build, fuzz, lint'
 # A lone job-level timeout reported as cancelled still names the lane.
+# Cancelled aggregators stay excluded, and an early match in a payload
+# larger than the pipe buffer cannot hide the lane through SIGPIPE.
 expect_lanes cancelled-timeout '- Failed lanes: lint'
+expect_lanes large-annotations '- Failed lanes: lint'
 # No nameable lane: only the aggregators failed, or nothing ran at all.
 expect_lanes fallback '- Failed lanes: (see the run; the check aggregator failed)'
 expect_lanes empty '- Failed lanes: (see the run; the check aggregator failed)'
 # A gh failure must abort the report, never fall back to a masked message.
 expect_fail api-fail 'the jobs API fails'
 expect_fail annotations-fail 'the annotations API fails'
+
+# The GITHUB_TOKEN needs this scope to read check-run annotations.
+awk '$0 == "  report-main-hourly:" { job = 1 }
+     job && $0 == "      checks: read" { found = 1 }
+     job && $0 == "    steps:" { exit }
+     END { exit !found }' "$here/../.github/workflows/ci.yml"
 
 echo "report-main-hourly-test: all fixtures passed"
