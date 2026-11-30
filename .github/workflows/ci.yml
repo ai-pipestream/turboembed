@@ -51,8 +51,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: fmt
         run: cargo fmt --all --check
+      # Both tree suites run on every event: two pull requests that pass
+      # alone can break the tree checks once combined, and the hourly run
+      # covers main.
       - name: repository tree checks
-        if: github.event_name == 'pull_request'
         run: cargo test --locked -p turbo-bench -p turbo-pins --test tree
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh

@@ -9,27 +9,69 @@ import unittest
 
 SELECTOR = Path(__file__).with_name("pr-tests.py").resolve()
 
+# The fixture workspace. turbo -> mid -> deep is a multi-hop normal
+# dependency chain, deep dev-depends on suffix, and shared dev-depends on
+# leaf and is turbo's own dev-dependency, so reverse dependency propagation
+# has a multi-hop path, a dev hop, and an unrelated crate to exercise every
+# selector branch. The CROSS_CRATE_INPUTS consumers are stubs with no
+# dependency edges of their own.
+CRATES = {
+    "core": "turbo",
+    "analysis/shared": "shared",
+    "analysis/leaf": "leaf",
+    "analysis/mid": "mid",
+    "analysis/deep": "deep",
+    "analysis/suffix": "suffix",
+    "analysis/fuzz": "turbo-fuzz",
+    "analysis/structure": "turbo-structure",
+    "analysis/pii": "turbo-pii",
+    "analysis/normalize": "turbo-normalize",
+    "analysis/eval": "turbo-eval",
+    "analysis/matcher": "turbo-matcher",
+    "analysis/tokenize": "turbo-tokenize",
+    "analysis/pins": "turbo-pins",
+    "analysis/goldens-tool": "turbo-goldens-tool",
+    "trainer": "turbo-trainer",
+    "trainer/recipes": "recipes",
+    "server": "turbo-kserve",
+    "clients/rust": "turbo-client",
+    "zoo-remote": "turbo-zoo-remote",
+    "demo": "turbo-kserve-demo",
+    "bundle": "turbo-bundle",
+}
+ALL = sorted(CRATES.values())
+
 
 class PullRequestTests(unittest.TestCase):
     def setUp(self):
+        self.make_repo()
+
+    def make_repo(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.repo = Path(temp.name)
         self.git("init", "-q")
         self.git("config", "user.name", "test")
         self.git("config", "user.email", "test@example.invalid")
-        crates = {"core": "turbo", "analysis/shared": "shared", "analysis/leaf": "leaf",
-                  "analysis/fuzz": "turbo-fuzz", "trainer": "turbo-trainer", "trainer/recipes": "recipes"}
-        self.write("Cargo.toml", '[workspace]\nresolver = "2"\nmembers = ' + json.dumps(list(crates)))
-        for directory, name in crates.items():
+        self.write("Cargo.toml", '[workspace]\nresolver = "2"\nmembers = '
+                   + json.dumps(list(CRATES)))
+        for directory, name in CRATES.items():
             manifest = f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n'
             if name == "turbo":
-                manifest += '[dev-dependencies]\nshared = { path = "../analysis/shared" }\n'
+                manifest += ('[dependencies]\nmid = { path = "../analysis/mid" }\n'
+                             '[dev-dependencies]\nshared = { path = "../analysis/shared" }\n')
+            if name == "mid":
+                manifest += '[dependencies]\ndeep = { path = "../deep" }\n'
+            if name == "deep":
+                manifest += '[dev-dependencies]\nsuffix = { path = "../suffix" }\n'
             if name == "shared":
                 manifest += '[dev-dependencies]\nleaf = { path = "../leaf" }\n'
             self.write(directory + "/Cargo.toml", manifest)
             self.write(directory + "/src/lib.rs", "")
-        self.write("analysis/leaf/src/moving.rs", "")
+        self.write("trainer/inner/Cargo.toml",
+                   '[package]\nname = "inner"\nversion = "0.1.0"\nedition = "2021"\n')
+        self.write("trainer/inner/src/lib.rs")
+        self.write("analysis/leaf/src/moving.rs")
         self.write("docs/guide.md", "Guide\n")
         self.git("add", ".")
         self.git("commit", "-qm", "base")
@@ -55,17 +97,41 @@ class PullRequestTests(unittest.TestCase):
 
     def test_nearest_crate_and_rename_select_both_owners(self):
         self.git("mv", "analysis/leaf/src/moving.rs", "trainer/recipes/src/moved file\nwith newline.rs")
-        self.assertEqual(self.plan()["packages"], ["leaf", "recipes"])
+        # leaf's dev-dependent shared is one reverse hop; the hop is not
+        # transitive, so turbo stays out.
+        self.assertEqual(self.plan()["packages"], ["leaf", "recipes", "shared"])
 
     def test_dev_dependency_triggers_backend_checks(self):
         self.write("analysis/shared/src/lib.rs")
         plan = self.plan()
-        self.assertEqual(plan["packages"], ["shared"])
+        self.assertEqual(plan["packages"], ["shared", "turbo"])
+        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
+
+    def test_reverse_dependencies_propagate_transitively(self):
+        self.write("analysis/deep/src/lib.rs")
+        plan = self.plan()
+        self.assertEqual(plan["packages"], ["deep", "mid", "turbo"])
+        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
+        self.assertTrue(plan["features"])
+
+    def test_reverse_dev_dependency_reaches_core_inputs(self):
+        self.write("analysis/suffix/src/lib.rs")
+        plan = self.plan()
+        self.assertEqual(plan["packages"], ["deep", "suffix"])
         self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos"])
 
-    def test_unrelated_leaf_uses_one_shard(self):
-        self.write("analysis/leaf/src/lib.rs")
+    def test_deleted_manifest_falls_back_to_everything(self):
+        # A manifest deleted from a directory another crate now owns selects
+        # the whole workspace: the files left behind changed crates.
+        self.git("rm", "-r", "--quiet", "trainer/inner")
         plan = self.plan()
+        self.assertEqual(plan["packages"], ALL)
+        self.assertEqual(plan["shards"], [1, 2, 3, 4])
+
+    def test_unrelated_crate_uses_one_shard(self):
+        self.write("analysis/structure/src/lib.rs")
+        plan = self.plan()
+        self.assertEqual(plan["packages"], ["turbo-structure"])
         self.assertEqual(plan["shards"], [1])
         self.assertEqual(plan["lanes"], [])
         self.assertTrue(plan["ordinary"])
@@ -74,7 +140,8 @@ class PullRequestTests(unittest.TestCase):
     def test_shared_input_selects_all_packages(self):
         self.write("testdata/shared.bin")
         plan = self.plan()
-        self.assertEqual(plan["packages"], ["leaf", "recipes", "shared", "turbo", "turbo-fuzz", "turbo-trainer"])
+        self.assertEqual(plan["packages"], ALL)
+        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "proto", "static"])
         self.assertEqual(plan["shards"], [1, 2, 3, 4])
 
     def test_java_and_python_share_proto_tests(self):
@@ -91,6 +158,57 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(plan["packages"], ["turbo", "turbo-fuzz"])
         self.assertTrue(plan["features"])
         self.assertFalse(plan["ordinary"])
+
+    def test_core_change_runs_java_and_static_lanes(self):
+        self.write("core/src/lib.rs")
+        plan = self.plan()
+        self.assertEqual(plan["packages"], ["turbo"])
+        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
+
+    def test_bundle_change_runs_the_static_lane(self):
+        self.write("bundle/src/lib.rs")
+        plan = self.plan()
+        self.assertEqual(plan["packages"], ["turbo-bundle"])
+        self.assertEqual(plan["lanes"], ["static"])
+
+    def test_apt_install_action_selects_backend_linux(self):
+        self.write(".github/actions/apt-install/action.yml")
+        plan = self.plan()
+        self.assertEqual(plan["packages"], [])
+        self.assertEqual(plan["lanes"], ["backend-linux"])
+
+    CROSS = [
+        # (path, packages, lanes): cross-crate non-Rust inputs, each read by
+        # crates that have no Cargo.toml edge to the file's owner.
+        ("server/proto/turbo_analysis.proto",
+         ["turbo-client", "turbo-kserve", "turbo-kserve-demo", "turbo-zoo-remote"], ["proto"]),
+        ("docs/analysis.md", ["turbo-structure"], []),
+        ("docs/pii.md", ["turbo-pii"], []),
+        ("docs/licences.md", ["turbo-normalize"], []),
+        ("docs/splate.md", ["turbo-eval"], []),
+        ("NOTICE", ["turbo-matcher"], []),
+        ("clients/java/src/test/resources/mapping-cases.txt", ["turbo-kserve"], ["java", "proto"]),
+        ("include/turbo/turbo.h", ["turbo"], ["backend-linux", "backend-macos", "java", "static"]),
+        ("bundle/recipes/bge-m3.json", ["turbo", "turbo-bundle", "turbo-eval"],
+         ["backend-linux", "backend-macos", "java", "static"]),
+        ("analysis/zoo/index/zoo.json", ["turbo-pins"], []),
+        ("analysis/train-recipes/masc-references.txt", ["turbo-pins"], []),
+        ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt",
+         ["turbo-normalize", "turbo-tokenize"], []),
+        ("analysis/hunspell/tests/snapshot-pairs.txt", ["turbo-goldens-tool"], []),
+    ]
+
+    def test_cross_crate_non_rust_inputs_map_to_consumers(self):
+        for path, packages, lanes in self.CROSS:
+            with self.subTest(path=path):
+                # A fresh repository per case: the plan's diff is everything
+                # between the base and the head, so cases must not stack.
+                self.make_repo()
+                self.write(path)
+                plan = self.plan()
+                self.assertEqual(plan["packages"], packages)
+                self.assertEqual(plan["lanes"], lanes)
+                self.assertEqual(plan["shards"], [1])
 
     def test_unreadable_diff_fails_the_selection_job(self):
         result = subprocess.run([sys.executable, SELECTOR, "missing-ref", "HEAD"], cwd=self.repo, capture_output=True)
