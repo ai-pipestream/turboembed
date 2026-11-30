@@ -426,12 +426,7 @@ mod tests {
 
     #[test]
     fn non_integer_region_anchors_are_refused_at_the_region() {
-        for (anchors, expected) in [
-            ("word 4", "a region anchor is not an int"),
-            ("", "a region's anchors are not two numbers"),
-            ("\u{0662}\u{0664} 4", "a region anchor is not an int"),
-        ] {
-            let xml = format!("<graph><region xml:id=\"logical-r0\" anchors=\"{anchors}\"/></graph>");
+        let refuse = |xml: String, expected| {
             let err = parse_logical(xml.as_bytes()).unwrap_err();
             assert!(
                 matches!(
@@ -441,8 +436,35 @@ mod tests {
                         cause: crate::xml::Error::Xml { offset: 7, message: actual },
                     } if actual == expected
                 ),
-                "{anchors:?}: {err}"
+                "{xml}: {err}"
             );
+        };
+        for (anchors, expected) in [
+            ("word 4", "a region anchor is not an int"),
+            ("0 word", "a region anchor is not an int"),
+            ("", "a region's anchors are not two numbers"),
+            ("0", "a region's anchors are not two numbers"),
+            ("0 1 2", "a region's anchors are not two numbers"),
+            ("\u{0662}\u{0664} 4", "a region anchor is not an int"),
+            ("0 \u{0664}", "a region anchor is not an int"),
+            ("2147483648 1", "a region anchor is not an int"),
+            ("0 2147483648", "a region anchor is not an int"),
+            ("-2147483649 1", "a region anchor is not an int"),
+            ("0 -2147483649", "a region anchor is not an int"),
+            ("+ 1", "a region anchor is not an int"),
+            ("0 -", "a region anchor is not an int"),
+            ("0x10 1", "a region anchor is not an int"),
+            ("0 1_000", "a region anchor is not an int"),
+            ("-1 1", "a region's anchors are not a span"),
+            ("0 -1", "a region's anchors are not a span"),
+            ("4 2", "a region's anchors are not a span"),
+        ] {
+            refuse(format!("<graph><region xml:id=\"logical-r0\" anchors=\"{anchors}\"/></graph>"), expected);
+        }
+        for (attributes, expected) in
+            [("xml:id=\"logical-r0\"", "a region has no anchors"), ("anchors=\"0 1\"", "a region has no id")]
+        {
+            refuse(format!("<graph><region {attributes}/></graph>"), expected);
         }
     }
 
