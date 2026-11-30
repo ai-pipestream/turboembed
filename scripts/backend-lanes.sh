@@ -58,7 +58,7 @@ case "$event" in
       echo "an end of the change starts with '-' ($base, $head): every lane runs" >&2
     elif ! listed="$(mktemp)"; then
       echo "cannot make a file for the changed paths: every lane runs" >&2
-    elif ! git diff --name-only -z --no-renames "$base...$head" >"$listed"; then
+    elif ! git -c diff.relative=false diff --name-only -z --no-renames "$base...$head" >"$listed"; then
       echo "cannot read the changed paths between $base and $head: every lane runs" >&2
     else
       linux=false

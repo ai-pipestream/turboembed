@@ -174,6 +174,9 @@ quoted_cases() {
   echo kernel > 'core/metal/a"b.mm'; change
   expect "a core file named with a double quote needs every lane" pull_request true true true
 
+  staged 'core/a\b.c'
+  expect "a core file named with a backslash needs every lane" pull_request true true true
+
   # A byte that is no UTF-8 character (0xe9 alone) in a crate's directory.
   staged "analysis/caf$(printf '\351')/build.rs"
   expect "a build script under a non-UTF-8 analysis directory needs every lane" merge_group true true true
