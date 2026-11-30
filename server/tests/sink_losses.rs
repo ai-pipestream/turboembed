@@ -230,8 +230,8 @@ async fn held_sink() -> (Server, mpsc::Sender<()>) {
 
 /// A sink that takes items and never answers: the call is still open
 /// when the stop's wait runs out, so nothing acknowledged what it sent.
-/// The stop settles that call too (review of 6cc9ed0a). The sink is held
-/// until the counts are read, however long the stop takes to come.
+/// The test keeps the sink blocked until shutdown counts the forwarded
+/// items as unconfirmed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_against_a_sink_that_never_answers_counts_its_items_unconfirmed() {
     let (sink, release) = held_sink().await;
