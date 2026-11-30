@@ -344,8 +344,9 @@ commit before them must be regenerated where a line says
   `BundleCapabilities.head_steps` lists each loaded bundle's head steps (docs/grpc-analysis.md). (#1775, #1832, #2176)
 - The C interface's reranking (#759) and extractive QA (#767) tasks,
   served over KServe and the analysis service (#995); a rerank session
-  runs on cuda as well as the cpu (#1211), and the QA span head runs on
-  the cuda (#1087) and metal (#2057) devices.
+  runs on cuda (#1211), levelzero (#1350) and metal (#1441) as well as
+  the cpu, and the QA span head runs on the cuda (#1087), levelzero
+  (#2059) and metal (#2057) devices.
 - In `turbo-kserve`: the analysis service (docs/grpc-analysis.md):
   `Capabilities`, `LoadBundle`, `UnloadBundle` and the round-trip calls
   (#785), offset modes and the document graph round trip (#788),
@@ -461,7 +462,8 @@ In the C interface (`include/turbo/`):
   `turbo_backend_session_desc` (#263). `turbo_embed_write_layer_ranges`
   writes each range from every layer (#1633), and
   `turbo_embed_options.layers` (field 9) pools a range write from the
-  last K layers (#1763), on cuda (#2084) and metal (#2058) as on the cpu.
+  last K layers (#1763), on cuda (#2084), levelzero (#2061) and metal
+  (#2058) as on the cpu.
 - Vector codes: `turbo_embed_options.quantization` (field 7,
   `TURBO_QUANTIZE_MODEL`, `NONE`, `INT8` or `UBINARY`) and `int8_ranges`
   (field 8), with `TURBO_DTYPE_U8` for packed sign bits (#1483), computed
@@ -511,7 +513,9 @@ In the gRPC services:
   `ReadModelFile` (#1615); `RevokeLicenceAcceptance` and
   `ListLicenceAcceptances` (#1679); model sources and Google Drive
   sign-in, `ListModelSources`, `RegisterModelSource`,
-  `RemoveModelSource`, `StartDriveSignIn` and `FinishDriveSignIn`
+  `RemoveModelSource`, `StartDriveSignIn` and `FinishDriveSignIn`, with
+  the server variables `TURBO_KSERVE_DRIVE_CLIENT_ID`,
+  `TURBO_KSERVE_DRIVE_CLIENT_SECRET` and `TURBO_KSERVE_DRIVE_REDIRECT`
   (#1795); `CatalogFile.also` (field 9), a file's further locations
   (#2358).
 - `InputBinding` on `AnalyzeDocument` and `AnalyzeStreamResponse`
@@ -550,7 +554,10 @@ In the gRPC services:
   `DocumentGraphResponse.typed` (6) (#2528).
 - `InputTokens` (field 6) on `AnalyzeVectors` and `VectorCodesResult`:
   the tokens kept and seen and whether the text was cut (#2525);
-  `RerankScoresResult.query` (6), the query's (#2620).
+  `RerankScoresResult.query` (6), the query's (#2620). KServe
+  `ModelInfer` answers carry the same counts as response parameters:
+  `truncated_rows` for embedding (#2525), and `query_tokens`,
+  `query_tokens_seen` and `truncated_query` for reranking (#2620).
 - `LoadBundleRequest.device_name` (14, `DeviceName`, `DeviceBackend`): a
   named device such as `cuda:0` loads there or is refused, and a device
   index whose device has moved is refused (#2532).
@@ -573,6 +580,15 @@ In the server's flags and variables (docs/grpc.md, Flags):
   `--sink-queue-items` and `--sink-queue-bytes` (#1269), and
   `--sink-search-projection` (#2370), each with its `TURBO_KSERVE_*`
   variable.
+- `turbo-kserve health`, the probe the images' health check runs:
+  `--addr`, `--service` and `--timeout-ms` (#1327), and a TLS or mTLS
+  client with `--tls-ca`, `--tls-cert`, `--tls-key` and `--tls-name`
+  (`TURBO_KSERVE_HEALTH_TLS_CA`, `_CERT`, `_KEY`, `_NAME`) (#1692).
+- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): calls
+  wait in a bounded two-lane queue in front of each model's session
+  pool, within their `grpc-timeout`, before an excess caller is refused
+  with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370, #2614). In v0.1.0 a
+  `ModelInfer` with every session held was refused at once.
 - The catalog and the zoo: `--catalog-dir` and `--catalog-index`
   (#1254), `--catalog-store` (#1676), `--zoo` (#1680),
   `--catalog-prefetch` (#1691) and `--catalog-data` (#2217), each with
@@ -581,10 +597,16 @@ In the server's flags and variables (docs/grpc.md, Flags):
 In the bundle format, all optional fields under `bundle_version` 1
 (docs/bundle.md):
 
+- `task` values `TASK_RERANK` with its `rerank` block (#759) and
+  `TASK_EXTRACTIVE_QA` with its `qa` block (#767).
 - `classifier`, a token or sequence classification head with its labels
   (#464).
-- Tokenizers: GPT-2's and RoBERTa's BPE files with their special tokens
-  (#522), `tokenizer.bpe.pattern` and `nfc` for Llama-3's and Qwen2's
+- Tokenizers: `tokenizer.added_tokens[]`, and the `normalized`,
+  `single_word` and `rstrip` matching flags of `special_tokens[]`
+  (#1488); GPT-2's and RoBERTa's BPE files with their special tokens
+  (#522); Model2Vec's `tokenizer.unigram` normalization switches
+  (`space_punctuation`, `collapse_whitespace`, `strip`, `whole_text`)
+  (#139); `tokenizer.bpe.pattern` and `nfc` for Llama-3's and Qwen2's
   split (#1129), `tokenizer.unigram.whitespace_split` for XLM-RoBERTa's
   own file (#1210), and `sentencepiece` (#350).
 - `embed.sparse`, SPLADE-style weighted vocabulary terms (#765), and
@@ -626,6 +648,18 @@ In what a release holds:
   as a bare city, and an unscored bare rule city yielding to a model
   person span), so a client no longer reads every such
   row as a scored model candidate; comment-only, no wire change (#2627).
+- Metal at FASTEST runs F16 linear layers and attention, with a tile
+  choice and its tuner; in v0.1.0 it computed in F32. A model with a
+  weight past F16's range is refused at FASTEST (#811).
+- `turbo_runtime_capability` rates `TURBO_TASK_RERANK` and
+  `TURBO_TASK_EXTRACTIVE_QA` from their own task benchmark records
+  instead of the embedding records (#2617).
+- An embed run whose F32 vectors hold a NaN or an infinity is
+  `TURBO_E_INTERNAL` naming the first such row, from
+  `turbo_session_run` for vectors in host memory or quantized on the
+  host and from `turbo_result_read` for vectors copied from the device,
+  and so from KServe `ModelInfer` and `AnalyzeStream` too: such a vector
+  is a broken run, never an answer (#2525).
 - Metal at FASTEST: past 1024 packed tokens `linear=auto` runs the 64 x 32
   F16 tile without range checks, in MLX's loop form; on the M2 a run of
   all-minilm-l6-v2 at 16 x 128 to 32 x 256 takes 0.85 to 0.88 of the time,
@@ -790,11 +824,25 @@ In what a release holds:
 
 ### Breaking
 
-Apart from the first, none of these touch a surface v0.1.0 shipped:
-its C ABI had no analyzer or PII calls, and its gRPC was the Open
-Inference Protocol alone, unchanged since. Each says whether a gRPC
-client generated from main before it must be regenerated
+Apart from the first two, none of these touch a surface v0.1.0
+shipped: its C ABI had no analyzer or PII calls, and its gRPC was the
+Open Inference Protocol alone, unchanged since. Each says whether a
+gRPC client generated from main before it must be regenerated
 (**Regenerate**).
+
+- A numeric device index in `--model ...,device=N` (and
+  `TURBO_KSERVE_MODELS`, `LoadBundleRequest.device`, and `--bundle-dir`
+  without `--bundle-device`) is refused with `TURBO_E_DEVICE_NOT_FOUND`
+  when a backend linked ahead of that device lists none, instead of
+  loading on whatever device moved into its place (#2532). With the
+  linux-x86_64 archive now linking cuda and npu ahead of cpu, and the
+  windows-x86_64 archive npu ahead of cpu (#2571), v0.1.0's `device=0`
+  on a host with no GPU, or `device=1` for the CPU behind one GPU with no
+  Intel NPU, no longer starts. Name the device instead: `device=cpu` or
+  `device=cuda:0`, and `TURBO_KSERVE_BUNDLE_DEVICE=cpu` for the cuda
+  image on a host without a GPU. **Regenerate: no**; **yes** for a
+  client generated from main that moves from `LoadBundleRequest.device`
+  to `device_name`.
 
 - Backend interface (`turbo_backend.h`): v0.1.0's
   `turbo_backend_embed_rows.reserved` is now `head`, at the same offset
@@ -805,12 +853,16 @@ client generated from main before it must be regenerated
 
 - Wire changes on main before this release, for a client generated
   from main before them: the `turbo.*` packages became
-  `turbo.<name>.v1` (#1342); `ModelRef`, `OffsetMode` and
-  `LayerWireStatus` moved from `turbo_analysis.proto` to
-  `turbo_typed_annotations.proto` (#1253); and `SchemaLimits` fields 2
-  to 4 (`max_label_sets`, `max_fields`, `max_depth`) are reserved, with
-  new limits in fields 5 to 11 (#1162). **Regenerate:
-  yes.**
+  `turbo.<name>.v1` (#1342); `ModelRef`, `OffsetMode`,
+  `LayerWireStatus` and `ViewInfo` moved from `turbo_analysis.proto` to
+  `turbo_typed_annotations.proto` (#1253); `SchemaLimits` fields 2 to 4
+  (`max_label_sets`, `max_fields`, `max_depth`) are reserved, with new
+  limits in fields 5 to 11 (#1162); and `SearchMoneyValue.amount_f64`
+  (4), `SearchQuantityValue.value_f64` (4) and
+  `SearchTemporalRange.start_epoch_seconds` and `end_epoch_seconds` (6,
+  7) became `optional`, the same on the wire but with presence in the
+  generated code (a `FIELD_SAME_CARDINALITY` exemption in
+  `server/proto/buf.yaml`, #2524). **Regenerate: yes.**
 - C ABI `TURBO_PII_CONFIDENCE_LABELLED` moved from `3` to `4` and code `3`
   is now `TURBO_PII_CONFIDENCE_LABELLED_CHECKSUM`, and Java
   `TurboPiiConfidence` has `LABELLED_CHECKSUM(3)` and `LABELLED(4)` (#1899).
