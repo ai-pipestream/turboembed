@@ -160,6 +160,8 @@ enum Last {
     /// The half-close, the one clean end of the input.
     End,
     Abort(Status),
+    /// The stream died first: nothing is left to tell the engine.
+    Dead,
 }
 
 /// One stream's reader: what it validates and admits against, and where
@@ -176,7 +178,7 @@ pub(crate) struct Reader {
 
 impl Reader {
     /// Reads and admits until the input closes, the client cancels, or
-    /// the engine dies. `input` is the mark of `inbound`'s body. The
+    /// the stream dies. `input` is the mark of `inbound`'s body. The
     /// envelope that ends the reading waits for room like any other:
     /// dropped, the engine would see a reader that ended without a
     /// word, and takes the closed channel for a reader that died.
@@ -189,6 +191,7 @@ impl Reader {
                 },
                 Err(Last::End) => Envelope::End,
                 Err(Last::Abort(status)) => Envelope::Abort(status),
+                Err(Last::Dead) => return,
             };
             let _ = self.work.send(last).await;
             return;
@@ -196,13 +199,21 @@ impl Reader {
     }
 
     /// The input's next document, or how the reading ends: with the
-    /// half-close, or with what aborts the stream.
+    /// half-close, with what aborts the stream, or with the stream's
+    /// own death. A client that keeps its request open after the stream
+    /// has ended is not waited for: the reader returns, the request is
+    /// dropped, and the connection tells the client to stop sending
+    /// (#2830).
     async fn next(
         &self,
         inbound: &mut Streaming<AnalyzeStreamRequest>,
         input: &InputFailed,
     ) -> Result<AnalyzeDocument, Last> {
-        match inbound.message().await {
+        let message = tokio::select! {
+            message = inbound.message() => message,
+            () = self.dead.wait() => return Err(Last::Dead),
+        };
+        match message {
             Ok(Some(r)) => match r.kind {
                 Some(Kind::Document(d)) => Ok(d),
                 Some(Kind::Header(_)) => {

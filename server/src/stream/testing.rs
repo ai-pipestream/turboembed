@@ -38,6 +38,18 @@ impl HttpBody for Frames {
     }
 }
 
+/// A request body the client keeps open and sends nothing on.
+struct Open;
+
+impl HttpBody for Open {
+    type Data = Bytes;
+    type Error = Status;
+
+    fn poll_frame(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Status>>> {
+        Poll::Pending
+    }
+}
+
 /// One document as gRPC frames it: a zero flag, the length, the message.
 fn framed(id: &str, output: AnalyzeOutput) -> Bytes {
     let document =
@@ -58,9 +70,14 @@ pub(crate) const REFUSED: (&str, AnalyzeOutput) = ("b", AnalyzeOutput::Vectors);
 /// The input of a stream of `documents` whose body then ends in `end`,
 /// and the body's mark.
 fn input(documents: &[(&str, AnalyzeOutput)], end: Option<Status>) -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
-    type Wire = tonic_prost::ProstCodec<AnalyzeStreamRequest, AnalyzeStreamRequest>;
     let frames = documents.iter().map(|(id, output)| framed(id, *output)).collect();
-    let request = http::Request::builder().uri(METHOD_PATH).body(Body::new(Frames(frames, end))).unwrap();
+    input_of(Body::new(Frames(frames, end)))
+}
+
+/// The input of a stream whose request has `body`, and the body's mark.
+fn input_of(body: Body) -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
+    type Wire = tonic_prost::ProstCodec<AnalyzeStreamRequest, AnalyzeStreamRequest>;
+    let request = http::Request::builder().uri(METHOD_PATH).body(body).unwrap();
     let request = input::mark(request);
     let mark = InputFailed::of(request.extensions());
     (Streaming::new_request(Wire::default().decoder(), request.into_body(), None, None), mark)
@@ -79,12 +96,28 @@ pub(crate) async fn read_of(
     end: Option<Status>,
 ) -> (Arc<Shared>, mpsc::Receiver<Envelope>) {
     let (inbound, mark) = input(documents, end);
+    let (reader, queued) = reader();
+    let shared = reader.shared.clone();
+    reader.run(inbound, mark).await;
+    (shared, queued)
+}
+
+/// A reader of a server of its own, and the queue it hands over to.
+fn reader() -> (Reader, mpsc::Receiver<Envelope>) {
     let state = Arc::new(State::new(Vec::new(), Vec::new()));
     let shared = state.stream.clone();
     let (work, queued) = mpsc::channel(8);
     let room = || Arc::new(Semaphore::new(MAX_QUEUED_BYTES_PER_STREAM));
-    let reader =
-        Reader { state, shared: shared.clone(), stream_items: room(), stream_bytes: room(), work, dead: Dead::new() };
-    reader.run(inbound, mark).await;
-    (shared, queued)
+    (Reader { state, shared, stream_items: room(), stream_bytes: room(), work, dead: Dead::new() }, queued)
+}
+
+/// The reader run over a request the client keeps open and sends
+/// nothing on, while `stream` runs beside it with the stream's mark of
+/// death: the queue as the reader left it.
+pub(crate) async fn read_open<F: Future<Output = ()>>(stream: impl FnOnce(Arc<Dead>) -> F) -> mpsc::Receiver<Envelope> {
+    let (inbound, mark) = input_of(Body::new(Open));
+    let (reader, queued) = reader();
+    let stream = stream(reader.dead.clone());
+    tokio::join!(reader.run(inbound, mark), stream);
+    queued
 }
