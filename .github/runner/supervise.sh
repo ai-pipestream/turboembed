@@ -143,12 +143,10 @@ fi
 while :; do
   # A non-force remove refuses a live container. Retry it alongside the
   # exact-name absence check before wiping or registering another job.
-  if ! $docker rm "$name" >/dev/null 2>&1; then
-    until $docker rm "$name" >/dev/null 2>&1 || container_gone; do
-      echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
-      sleep 60
-    done
-  fi
+  until $docker rm "$name" >/dev/null 2>&1 || container_gone; do
+    echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
+    sleep 60
+  done
   wipe || { echo "turbo-ci: $name: work volume $work_dir unavailable, not taking jobs" >&2; sleep 60; continue; }
   # A runner killed mid-job stays registered until GitHub drops it, so
   # each configuration gets a name of its own.
