@@ -35,7 +35,7 @@ fn simple_keep_new_lines_reports_the_line_break_set_as_documented() {
     let Outcome::Documented(what) = &out else {
         panic!("simple+keep-new-lines on line-separators: {out}");
     };
-    assert!(what.contains("only CR and LF"), "{what}");
+    assert!(what.contains("has no token for the line breaks at"), "{what}");
 }
 
 #[test]
@@ -220,7 +220,7 @@ fn a_tokens_layer_of_another_shape_is_not_documented() {
 
 #[test]
 fn every_token_moved_to_the_first_character_is_not_documented() {
-    // carbon's probe: UTF-8 spans all (0, 1), UTF-16 spans kept as a sidecar.
+    // UTF-8 spans all moved to (0, 1), with the UTF-16 spans kept as a sidecar.
     for (run_name, id) in [("whitespace+keep-new-lines", "line-separators"), ("simple+keep-new-lines", "crlf")] {
         let (run, mut golden, text) = open(run_name, id);
         with_disagreeing_units(&mut golden, &text);
@@ -302,7 +302,7 @@ fn a_sidecar_span_off_its_utf8_span_is_a_divergence_even_where_the_rest_matches(
 
 #[test]
 fn a_cut_flag_on_a_span_widened_across_a_whole_character_is_a_divergence() {
-    // carbon's probe: "First" widened to "First\r" in UTF-8, flagged as cut.
+    // "First" widened to "First\r" in UTF-8 and flagged as cut.
     for (run_name, id) in BOTH {
         let out = tampered(run_name, id, |g, t| {
             add_sidecar(g, t);
@@ -355,23 +355,29 @@ fn a_half_of_a_character_without_its_other_half_is_a_divergence() {
 }
 
 #[test]
-fn a_separator_alone_is_documented_as_a_missing_break_not_a_stale_span() {
-    // Codex on #2709: no CR or LF, so nothing is stale; the only difference
-    // is that the JVM gives U+2028 no token.
+fn a_separator_alone_is_documented_as_a_missing_break() {
+    // No CR or LF: the only observed difference is that the fixture has
+    // no token for U+2028, reported in UTF-16 units.
     let run_name = "simple+keep-new-lines";
     let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
     let text = "a\u{2028}b";
     let out = run.check(text, &hand_golden(run_name, text, &[(0, 1), (4, 5)])).outcome;
     let Outcome::Documented(what) = &out else { panic!("{out}") };
-    assert!(what.contains("only CR and LF") && what.contains("[(1, 2)] get no token"), "{what}");
-    assert!(!what.contains("ended") && !what.contains("simple_newlines_unicode"), "{what}");
-    // carbon on #2844: a separator then a line feed. The line feed's stale
-    // span lands on the separator's unit; both defects are still named.
+    assert!(what.contains("has no token for the line breaks at [(1, 2)], in UTF-16 units"), "{what}");
+    assert!(!what.contains("one-unit") && !what.contains("simple_newlines_unicode"), "{what}");
+    // A separator then a line feed, where the fixture's one-unit span
+    // (1, 2) coincides with the port's span for the separator. Span sets
+    // cannot tell which line break that span stands for, so two distinct
+    // differences can look like one; the note names only what the spans
+    // show, the missing span at (2, 3), and nothing it cannot see.
     let text = "a\u{2028}\nb";
     let out = run.check(text, &hand_golden(run_name, text, &[(0, 1), (1, 4), (5, 6)])).outcome;
     let Outcome::Documented(what) = &out else { panic!("{out}") };
-    assert!(what.contains("[(1, 2)] get no token") && what.contains("(1, 2) for the line break at (2, 3)"), "{what}");
-    assert!(!what.contains("does not give"), "{what}");
+    assert!(what.contains("has no token for the line breaks at [(2, 3)], in UTF-16 units"), "{what}");
+    assert!(!what.contains("does not have") && !what.contains("one-unit"), "{what}");
+    // A word the fixture drops is not waived, a line break nearby or not.
+    let out = run.check(text, &hand_golden(run_name, text, &[(0, 1), (1, 4)])).outcome;
+    assert!(matches!(out, Outcome::Divergence(_)), "{out}");
 }
 
 /// A golden of `text` whose tokens are the hand-written `spans`, on the
@@ -417,6 +423,23 @@ fn a_whitespace_golden_that_records_a_jvm_throw_stays_a_divergence() {
     golden.layers.clear();
     let out = run.check(&text, &golden).outcome;
     assert!(matches!(&out, Outcome::Divergence(w) if w.contains("threw")), "no layers: {out}");
+}
+
+#[test]
+fn a_simple_golden_that_records_a_throw_is_documented_only_for_a_line_break() {
+    let thrown = |class: &str| turbo_goldens::format::JvmError { class: class.into(), message: "boom".into() };
+    let run_name = "simple+keep-new-lines";
+    let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
+    for (text, class, documented) in [
+        ("\nab", "java.lang.IllegalArgumentException", true),
+        ("ab cd", "java.lang.IllegalArgumentException", false),
+        ("\nab", "java.lang.NullPointerException", false),
+    ] {
+        let mut golden = hand_golden(run_name, text, &[]);
+        golden.header.error = Some(thrown(class));
+        let out = run.check(text, &golden).outcome;
+        assert_eq!(matches!(out, Outcome::Documented(_)), documented, "{text:?} {class}: {out}");
+    }
 }
 
 #[test]

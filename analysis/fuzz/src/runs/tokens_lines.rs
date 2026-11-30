@@ -1,12 +1,17 @@
 //! The keep-new-lines rules of the whitespace and simple tokenizer runs.
 //! The port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as its
-//! own token; the checked in JVM goldens keep only CR and LF. A difference
-//! is documented only when the text holds one of the other breaks, the
-//! golden was made from this text, and the JVM's spans are exactly the
-//! port's without the spans of those breaks. Anything else stays a
+//! own token; the checked in JVM goldens keep only CR and LF. The port is
+//! held to its native contract, the plain spans plus a span per line
+//! break. A fixture that differs from it is described as observed, never
+//! modelled: the whitespace run documents a fixture that is exactly the
+//! port's spans without the breaks beyond CR and LF, the simple run one
+//! whose plain tokens all agree with the port's. Anything else stays a
 //! divergence.
 
-use turbo_goldens::expect::{JvmSpan, SimpleBreak, Utf16Offsets};
+use std::collections::HashSet;
+
+use turbo_goldens::expect::{JvmSpan, Utf16Offsets, whole_character_spans};
+use turbo_unicode::whitespace::is_line_break;
 
 use super::Outcome;
 
@@ -43,61 +48,62 @@ pub(crate) fn port_divergence(got: &[(u32, u32)], corrected: &[(u32, u32)]) -> O
     })
 }
 
-/// What the simple tokenizer's modelled spans `model` (UTF-16 units) do
-/// differently from the port's `corrected` spans (UTF-8 bytes) on `text`,
-/// for its documented note, given the line breaks of the same walk of the
-/// model. Each defect is read from the text and those breaks, not from the
-/// span sets, so the two cannot hide each
-/// other: every line break beyond CR and LF gets no token on the JVM, and a
-/// CR or LF gets the one unit span where the last token or line break
-/// ended, stale wherever that is not the line break. Any other span only
-/// one side gives is listed too.
-pub(crate) fn simple_difference(
-    text: &str,
-    model: &[(u32, u32)],
-    breaks_of_model: &[SimpleBreak],
-    corrected: &[(u32, u32)],
-) -> String {
-    use std::collections::HashSet;
-    let Some(port) = utf16_spans(text, corrected) else {
-        return format!("gives {model:?} where the port gives {corrected:?} in UTF-8 bytes");
+/// The simple tokenizer's keep-new-lines outcome for a fixture whose spans
+/// `fixture` are sound, given the port's native `corrected` spans (UTF-8
+/// bytes) and what the exact comparison gave. The halves of a character
+/// the fixture cut are joined first, as on the plain run. The difference
+/// is documented only when the text holds a line break, every span only
+/// the port gives is a line break, and every span only the fixture gives
+/// is one UTF-16 unit long, so the plain tokens of both agree. The note
+/// names what was observed, in UTF-16 units.
+pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32, u32)], compared: Outcome) -> Outcome {
+    let Outcome::Divergence(what) = compared else {
+        return compared;
     };
-    let mut breaks = Vec::new();
+    let joined = match whole_character_spans(text, fixture) {
+        Ok(j) => j,
+        Err(e) => return Outcome::Divergence(format!("the fixture's cut spans do not pair up: {e} ({what})")),
+    };
+    let Some(port) = utf16_spans(text, corrected) else {
+        return Outcome::Divergence(what);
+    };
+    let fixture: Vec<(u32, u32)> = joined.iter().map(|s| s.utf16).collect();
+    let mut breaks = HashSet::new();
     let mut unit = 0u32;
     for c in text.chars() {
-        if is_extra_line_break(c) {
-            breaks.push((unit, unit + c.len_utf16() as u32));
+        if is_line_break(c as u32) {
+            breaks.insert((unit, unit + c.len_utf16() as u32));
         }
         unit += c.len_utf16() as u32;
     }
-    let stale: Vec<_> =
-        breaks_of_model.iter().filter(|&&((a, _), at)| a != at).map(|&(jvm, at)| (jvm, (at, at + 1))).collect();
-    let explained_port: HashSet<(u32, u32)> = breaks.iter().copied().chain(stale.iter().map(|s| s.1)).collect();
-    let explained_jvm: HashSet<(u32, u32)> = stale.iter().map(|s| s.0).collect();
-    let (in_model, in_port): (HashSet<_>, HashSet<_>) = (model.iter().collect(), port.iter().collect());
-    let jvm_other: Vec<_> = model.iter().filter(|s| !in_port.contains(s) && !explained_jvm.contains(s)).collect();
-    let port_other: Vec<_> = port.iter().filter(|s| !in_model.contains(s) && !explained_port.contains(s)).collect();
+    let (in_fixture, in_port): (HashSet<_>, HashSet<_>) = (fixture.iter().collect(), port.iter().collect());
+    let (missing, port_other): (Vec<&(u32, u32)>, Vec<_>) =
+        port.iter().filter(|s| !in_fixture.contains(s)).partition(|s| breaks.contains(*s));
+    let (one_unit, fixture_other): (Vec<&(u32, u32)>, Vec<_>) =
+        fixture.iter().filter(|s| !in_port.contains(s)).partition(|&&(a, b)| b == a + 1);
     let mut parts = Vec::new();
-    if !breaks.is_empty() {
-        parts.push(format!("keeps only CR and LF as line breaks, so the line breaks at {breaks:?} get no token"));
+    if !missing.is_empty() {
+        parts.push(format!("has no token for the line breaks at {missing:?}"));
     }
-    if !stale.is_empty() {
-        let stale: Vec<_> = stale.iter().map(|(jvm, at)| format!("{jvm:?} for the line break at {at:?}")).collect();
-        parts.push(format!(
-            "gives a line break the stale span starting where the last token or line break ended: {}",
-            stale.join(", ")
-        ));
+    if !one_unit.is_empty() {
+        parts.push(format!("has the one-unit spans {one_unit:?}, which the port does not give"));
     }
-    if !jvm_other.is_empty() {
-        parts.push(format!("gives {jvm_other:?}, which the port does not"));
+    if !fixture_other.is_empty() {
+        parts.push(format!("has {fixture_other:?}, which the port does not give"));
     }
     if !port_other.is_empty() {
-        parts.push(format!("does not give the port's {port_other:?}"));
+        parts.push(format!("does not have the port's {port_other:?}"));
     }
-    if parts.is_empty() {
-        return "gives the same spans as the port".into();
+    let parts = parts.join("; ");
+    let distinct = in_fixture.len() == fixture.len();
+    if breaks.is_empty() || !fixture_other.is_empty() || !port_other.is_empty() || !distinct {
+        return Outcome::Divergence(format!(
+            "the fixture's spans with keepNewLines differ from the port's beyond line breaks: it {parts}, in UTF-16 units ({what})"
+        ));
     }
-    parts.join("; ")
+    Outcome::Documented(format!(
+        "SimpleTokenizer with keepNewLines, as the fixture records it, {parts}, in UTF-16 units; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as a token of its own, in source order among the plain tokens ({what})"
+    ))
 }
 
 /// `spans` in UTF-8 bytes of `text` as UTF-16 units, the unit of the JVM's spans.
@@ -246,54 +252,104 @@ mod tests {
         assert!(matches!(port_divergence(&wrong, &spans), Some(Outcome::Divergence(_))));
     }
 
-    /// The note for `text`, with the line breaks of the model's own walk.
-    fn note(text: &str, model: &[(u32, u32)], corrected: &[(u32, u32)]) -> String {
-        let breaks = turbo_goldens::expect::jvm_simple_newline_walk(text).map(|w| w.1).unwrap_or_default();
-        simple_difference(text, model, &breaks, corrected)
+    /// The simple outcome for hand-written fixture spans `utf16` of `text`
+    /// against the port's native `corrected` spans, after a differing
+    /// exact comparison.
+    fn simple(text: &str, utf16: &[(u32, u32)], corrected: &[(u32, u32)]) -> Outcome {
+        simple_outcome(text, &jvm(text, utf16), corrected, Outcome::Divergence("compared".into()))
+    }
+
+    fn documented(out: Outcome) -> String {
+        match out {
+            Outcome::Documented(what) => what,
+            other => panic!("{other}"),
+        }
     }
 
     #[test]
-    fn the_simple_note_says_what_differs() {
-        // A separator alone: only the missing break, nothing stale (Codex on #2709).
-        let what = note("a\u{2028}b", &[(0, 1), (2, 3)], &[(0, 1), (1, 4), (4, 5)]);
-        assert_eq!(what, "keeps only CR and LF as line breaks, so the line breaks at [(1, 2)] get no token");
-        for brk in ['\u{B}', '\u{C}', '\u{85}', '\u{2029}'] {
-            let text = format!("a{brk}b");
-            let n = brk.len_utf8() as u32;
-            let what = note(&text, &[(0, 1), (2, 3)], &[(0, 1), (1, 1 + n), (1 + n, 2 + n)]);
-            assert_eq!(what, "keeps only CR and LF as line breaks, so the line breaks at [(1, 2)] get no token");
+    fn the_simple_note_names_each_line_break_the_fixture_has_no_token_for() {
+        for brk in ['\u{B}', '\u{C}', '\u{85}', '\u{2028}', '\u{2029}'] {
+            let (text, spans) = corrected(brk);
+            let what = documented(simple(&text, &[(0, 1), (2, 3)], &spans));
+            assert!(what.contains("has no token for the line breaks at [(1, 2)], in UTF-16 units;"), "{what}");
+            assert!(!what.contains("one-unit"), "{what}");
         }
-        // A line feed after whitespace: only the stale span, no break set.
-        let what = note("a \nb", &[(0, 1), (1, 2), (3, 4)], &[(0, 1), (2, 3), (3, 4)]);
-        let stale = "gives a line break the stale span starting where the last token or line break ended";
-        assert_eq!(what, format!("{stale}: (1, 2) for the line break at (2, 3)"));
-        // The stale span starts at the first of several spaces.
-        let what = note("a  \nb", &[(0, 1), (1, 2), (4, 5)], &[(0, 1), (3, 4), (4, 5)]);
-        assert_eq!(what, format!("{stale}: (1, 2) for the line break at (3, 4)"));
-        // A second line feed right after a stale one is stale too: the JVM
-        // moves on by one unit from the stale span, not from the line break.
-        let what = note("a \n\nb", &[(0, 1), (1, 2), (2, 3), (4, 5)], &[(0, 1), (2, 3), (3, 4), (4, 5)]);
-        assert_eq!(what, format!("{stale}: (1, 2) for the line break at (2, 3), (2, 3) for the line break at (3, 4)"));
-        // A word between the space and the line feed: nothing is stale.
-        let same = [(0, 1), (2, 3), (3, 4), (4, 5)];
-        assert_eq!(note("a b\nc", &same, &same), "gives the same spans as the port");
-        // After a token or a line break nothing is stale.
-        let same = [(0, 1), (1, 2), (2, 3), (3, 4)];
-        assert_eq!(note("a\r\nb", &same, &same), "gives the same spans as the port");
-        // carbon on #2844: a separator then a line feed, where the stale span
-        // of the line feed lands on the separator's units. Both defects are
-        // named, and nothing is left over.
-        let what = note("a\u{2028}\nb", &[(0, 1), (1, 2), (3, 4)], &[(0, 1), (1, 4), (4, 5), (5, 6)]);
-        assert_eq!(
-            what,
-            format!(
-                "keeps only CR and LF as line breaks, so the line breaks at [(1, 2)] get no token; {stale}: (1, 2) for the line break at (2, 3)"
-            )
-        );
-        // A character outside the BMP is two tokens on the JVM.
-        let what = note("\u{1F600}", &[(0, 1), (1, 2)], &[(0, 4)]);
-        assert_eq!(what, "gives [(0, 1), (1, 2)], which the port does not; does not give the port's [(0, 2)]");
-        // A port span off its characters is reported as it is.
-        assert!(note("\u{e9}", &[(0, 1)], &[(0, 1)]).ends_with("in UTF-8 bytes"));
+    }
+
+    #[test]
+    fn the_simple_note_names_one_unit_spans_the_port_does_not_give() {
+        // "a", a space, LF, "b": the fixture gives the LF no span of its own
+        // but a one-unit span on the space.
+        let what = documented(simple("a \nb", &[(0, 1), (1, 2), (3, 4)], &[(0, 1), (2, 3), (3, 4)]));
+        assert!(what.contains("has no token for the line breaks at [(2, 3)]"), "{what}");
+        assert!(what.contains("has the one-unit spans [(1, 2)], which the port does not give"), "{what}");
+        // Two line feeds after a space: two one-unit spans, two breaks.
+        let what = documented(simple("a \n\nb", &[(0, 1), (1, 2), (2, 3), (4, 5)], &[(0, 1), (2, 3), (3, 4), (4, 5)]));
+        assert!(what.contains("[(3, 4)]") && what.contains("[(1, 2)]"), "{what}");
+    }
+
+    #[test]
+    fn overlapping_spans_leave_one_observed_difference() {
+        // "a" LS LF "b". The fixture's one-unit span (1, 2) is the port's
+        // span for LS, so comparing span sets sees it as shared: what the
+        // fixture lacks is a span at (2, 3), not one at (1, 2). Whatever
+        // the cause, only that one observed difference is named, so the
+        // note cannot claim more than the spans show.
+        let what = documented(simple("a\u{2028}\nb", &[(0, 1), (1, 2), (3, 4)], &[(0, 1), (1, 4), (4, 5), (5, 6)]));
+        assert!(what.contains("has no token for the line breaks at [(2, 3)], in UTF-16 units;"), "{what}");
+        assert!(!what.contains("one-unit") && !what.contains("does not have"), "{what}");
+    }
+
+    #[test]
+    fn the_simple_note_puts_line_breaks_in_source_order() {
+        let what = documented(simple("a\u{2028}b", &[(0, 1), (2, 3)], &[(0, 1), (1, 4), (4, 5)]));
+        assert!(what.contains("in source order among the plain tokens"), "{what}");
+        assert!(!what.contains("after the plain spans"), "{what}");
+    }
+
+    #[test]
+    fn a_fixture_whose_plain_tokens_differ_is_a_divergence() {
+        // Only the separator dropped is documented; a word dropped, a word
+        // cut short or widened, or a two-unit span on whitespace is not.
+        let text = "a\u{2028}bc d";
+        let spans = [(0, 1), (1, 4), (4, 6), (7, 8)];
+        assert!(documented_or(simple(text, &[(0, 1), (2, 4), (5, 6)], &spans)).is_ok());
+        assert!(matches!(simple(text, &[(0, 1), (5, 6)], &spans), Outcome::Divergence(_)));
+        let out = simple(text, &[(0, 1), (2, 3), (5, 6)], &spans);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("does not have the port's [(2, 4)]")), "{out}");
+        assert!(matches!(simple(text, &[(0, 1), (2, 5), (5, 6)], &spans), Outcome::Divergence(_)));
+        assert!(matches!(
+            simple("a  \nb", &[(0, 1), (1, 3), (4, 5)], &[(0, 1), (3, 4), (4, 5)]),
+            Outcome::Divergence(_)
+        ));
+    }
+
+    fn documented_or(out: Outcome) -> Result<String, Outcome> {
+        match out {
+            Outcome::Documented(what) => Ok(what),
+            other => Err(other),
+        }
+    }
+
+    #[test]
+    fn a_text_without_a_line_break_or_a_repeated_span_is_a_divergence() {
+        // No line break: an extra one-unit span on a space is not waived.
+        let out = simple("a b", &[(0, 1), (1, 2), (2, 3)], &[(0, 1), (2, 3)]);
+        assert!(matches!(out, Outcome::Divergence(_)), "{out}");
+        // A one-unit span given twice is not waived as one.
+        let out = simple("a \nb", &[(0, 1), (1, 2), (1, 2), (3, 4)], &[(0, 1), (2, 3), (3, 4)]);
+        assert!(matches!(out, Outcome::Divergence(_)), "{out}");
+    }
+
+    #[test]
+    fn a_character_the_fixture_cut_is_joined_before_the_comparison() {
+        // U+1F600 then LF: the fixture cuts the character in two units and
+        // gives the LF its own span.
+        let what = documented_or(simple("\u{1F600} \u{2028}", &[(0, 1), (1, 2)], &[(0, 4), (5, 8)]));
+        assert!(what.as_ref().is_ok_and(|w| w.contains("[(3, 4)]")), "{what:?}");
+        // A match stays a match.
+        assert_eq!(simple_outcome("ab", &jvm("ab", &[(0, 2)]), &[(0, 2)], Outcome::Match), Outcome::Match);
+        // A port span off its characters is no documented note.
+        assert!(matches!(simple("\u{e9}\n", &[(0, 1), (1, 2)], &[(0, 1), (2, 3)]), Outcome::Divergence(_)));
     }
 }
