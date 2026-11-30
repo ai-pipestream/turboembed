@@ -313,8 +313,16 @@ fn a_residence_clause_is_read_case_blind_across_blank_space() {
         ("Boston\twhere\the\tlived", "Boston"),
     ] {
         assert!(rules_admit(&rules, text, name), "{text:?}: the rules admit the city");
-        let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+        let (mentions, rows) = resolve(&rules, text, name, "first-name", 0.9);
         assert_eq!(mentions, owned(&[(name, "city")]), "{text:?}");
+        assert!(
+            rows.contains(&(
+                name.to_owned(),
+                "first-name".to_owned(),
+                PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }
+            )),
+            "{text:?}: {rows:?}"
+        );
     }
 }
 
@@ -351,6 +359,14 @@ fn a_caller_allowlist_of_the_surface_spelling_lifts_the_residence_exception() {
     // The allowlist covers the person's span too, so nothing is reported,
     // and the person is allowed rather than losing to the city.
     assert_eq!(mentions, owned(&[]));
+    // As on any exact person span over a bare city (#2312), the person
+    // wins and the allowlist then acts on the winner.
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.contains(&(
+        name.to_owned(),
+        "city".to_owned(),
+        PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }
+    )));
     assert!(
         rows.iter().any(|(covered, kind, d)| covered == name
             && kind == "first-name"
