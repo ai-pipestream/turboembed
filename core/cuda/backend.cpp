@@ -856,13 +856,18 @@ int32_t buffer_quantize(void *buf, uint32_t quantization, const float *int8_rang
                                                    static_cast<uint8_t *>(codes), c->bad);
             if (e != cudaSuccess) rc = cuda_failed(err, e, "quantize_ubinary");
         }
-        if (rc == TURBO_OK) {
-            cudaError_t e = cudaMemcpyAsync(b->ptr, codes, code_bytes, cudaMemcpyDeviceToDevice, s);
-            const cudaError_t done = cudaStreamSynchronize(s);
-            if (e != cudaSuccess) rc = cuda_failed(err, e, "copying codes into the output buffer");
-            else if (done != cudaSuccess) rc = cuda_failed(err, done, "copying codes into the output buffer");
-        } else {
-            (void)cudaStreamSynchronize(s);
+        {
+            std::lock_guard<std::mutex> cg(turbo_cuda::capture_lock());
+            if (rc == TURBO_OK) {
+                cudaError_t e = cudaMemcpyAsync(b->ptr, codes, code_bytes, cudaMemcpyDeviceToDevice, s);
+                const cudaError_t done = cudaStreamSynchronize(s);
+                if (e != cudaSuccess) rc = cuda_failed(err, e, "copying codes into the output buffer");
+                else if (done != cudaSuccess) rc = cuda_failed(err, done, "copying codes into the output buffer");
+            } else {
+                (void)cudaStreamSynchronize(s);
+            }
+            if (ranges_dev) cudaFree(ranges_dev);
+            cudaFree(codes);
         }
         const int32_t at = *word;
         *word = INT32_MAX;
@@ -870,8 +875,6 @@ int32_t buffer_quantize(void *buf, uint32_t quantization, const float *int8_rang
             rc = refuse(err, TURBO_E_INTERNAL,
                         "the model's output for row %u is not finite at dimension %u: the run is broken",
                         (uint32_t)at / dim, (uint32_t)at % dim);
-        if (ranges_dev) cudaFree(ranges_dev);
-        cudaFree(codes);
         return rc;
     });
     if (run) {
@@ -1204,7 +1207,10 @@ int32_t f32_weights(Model *m, turbo_error *err) {
         return TURBO_OK;
     }();
     if (rc != TURBO_OK) {
-        cudaFree(wide);
+        {
+            std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+            cudaFree(wide);
+        }
         return rc;
     }
     m->widened = wide;
@@ -1254,12 +1260,18 @@ int32_t f16_weights(Model *m, turbo_error *err) {
         return TURBO_OK;
     }();
     if (rc != TURBO_OK) {
-        cudaFree(narrow);
+        {
+            std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+            cudaFree(narrow);
+        }
         return rc;
     }
     m->narrow_tried = true;
     if (overflow) {
-        cudaFree(narrow);
+        {
+            std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+            cudaFree(narrow);
+        }
         c->say(LOG_WARNING,
                "cuda device %d: a GEMM weight of this %s model is past F16's range; FASTEST computes it in F32",
                c->ordinal, dtype_name(m->desc.dtype));
@@ -1306,7 +1318,10 @@ int32_t relative_rows(Model *m, turbo_error *err) {
         return TURBO_OK;
     }();
     if (rc != TURBO_OK) {
-        cudaFree(rel);
+        {
+            std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+            cudaFree(rel);
+        }
         return rc;
     }
     m->relative = rel;
@@ -3906,6 +3921,7 @@ int32_t turbo_cuda_quantize(uint32_t ordinal, uint32_t quantization, const float
             (void)cudaGetLastError();
             return TURBO_E_RUNTIME;
         }
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
         const size_t floats = (size_t)rows * (size_t)dim;
         const size_t code_bytes =
             quantization == TURBO_QUANTIZE_INT8 ? floats : (size_t)rows * (((size_t)dim + 7) / 8);

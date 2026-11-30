@@ -110,6 +110,29 @@ fn assert_waits_out_capture(ordinal: u32, label: &str, op: impl FnOnce() + Send)
     });
 }
 
+/// Checks every repeated operation, so work before the final repetition
+/// cannot escape the capture-window assertion.
+fn assert_repeatedly_waits_out_capture(ordinal: u32, label: &str, mut op: impl FnMut() + Send) {
+    let capturing = AtomicBool::new(false);
+    let ready = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            ready.wait();
+            for _ in 0..128 {
+                op();
+                assert!(!capturing.load(Ordering::Acquire), "{label} finished while a graph capture held capture_lock");
+            }
+        });
+        during_capture(ordinal, || {
+            capturing.store(true, Ordering::Release);
+            ready.wait();
+            std::thread::sleep(Duration::from_millis(25));
+            capturing.store(false, Ordering::Release);
+        });
+        worker.join().unwrap();
+    });
+}
+
 fn make_lstm(ordinal: u32) -> (Lstm, Table) {
     let (input, hidden) = (32usize, 32usize);
     let g = 4 * hidden;
@@ -341,6 +364,24 @@ fn model_release_waits_out_capture() {
         turbo_context_release(ctx);
         turbo_runtime_release(rt);
     }
+}
+
+/// The exported quantize check synchronizes and frees its temporaries under
+/// the same lock, never inside another thread's capture.
+#[test]
+fn quantize_waits_out_capture() {
+    let _t = turn();
+    let test = "quantize_waits_out_capture";
+    let Some(_) = cuda_device(test) else { return };
+    let l = on_cuda(&tiny_bundle());
+    let ordinal = rt_ordinal(&l) as u32;
+    let x = vec![0.5f32; 32];
+    let ranges: Vec<f32> = (0..32).map(|_| -1.0).chain((0..32).map(|_| 1.0)).collect();
+    let mut out = vec![0u8; 32];
+    turbo::cuda::quantize(ordinal, TURBO_QUANTIZE_INT8, &x, &ranges, 1, 32, &mut out).unwrap();
+    assert_repeatedly_waits_out_capture(ordinal, "device quantization", move || {
+        turbo::cuda::quantize(ordinal, TURBO_QUANTIZE_INT8, &x, &ranges, 1, 32, &mut out).unwrap();
+    });
 }
 
 /// Rounds of `round` until `done`, counted. The first round's end is
