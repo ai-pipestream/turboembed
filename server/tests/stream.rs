@@ -292,6 +292,35 @@ async fn a_failed_document_returns_its_error_with_its_id_and_the_stream_continue
     }
 }
 
+/// A batch that fails whole is retried one document at a time, and
+/// every hand-over to a session is counted as dispatched: the batch,
+/// and each of the two retries. The model ran once, for the sound
+/// document's retry.
+#[tokio::test]
+async fn each_retry_of_a_batch_that_failed_whole_is_counted_as_dispatched() {
+    let (s, mut c) = serve().await;
+    let mut k = kserve(&s).await;
+    let good = "a perfectly ordinary document";
+    let want_good = unary(&mut k, good).await;
+    let before = s.stream_stats();
+
+    // The linger is long, so the half-close gathers the two documents
+    // of one options into one batch.
+    let mut stream = open_stream(&mut c, 0, 0, 1000).await;
+    let options = Some(AnalyzeOptions { truncate: 1, ..Default::default() });
+    stream.send("sound", NAME, good, options.clone()).await;
+    stream.send("over-limit", NAME, &"x ".repeat(200), options).await;
+    let got = by_id(stream.half_close()).await;
+    match got.get("sound").unwrap() {
+        Outcome::Vectors(v) => assert_eq!(v.data, want_good),
+        o => panic!("sound: {o:?}"),
+    }
+    assert!(matches!(got.get("over-limit").unwrap(), Outcome::Failure(_)));
+    let after = s.stream_stats();
+    assert_eq!(after.dispatched - before.dispatched, 3, "one batch and its two retries");
+    assert_eq!(after.runs - before.runs, 1, "the model ran for the sound document alone");
+}
+
 /// The single-document call's refusal for the over-limit document, the
 /// parity the stream's failure mirrors.
 async fn unary_over(k: &mut Kserve) -> i32 {
