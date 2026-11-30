@@ -37,11 +37,13 @@ only changes you would run on these hosts yourself.
 Each runner also takes one job: supervise.sh asks GitHub for a
 just-in-time configuration, runs the job in a new container and removes
 it, so a job cannot leave anything for the next one. After each container,
-the supervisor deletes its registration by ID. If deletion fails, it lists
-runners with that registration name and checks every page for the ID.
-It retries the same ID every minute until deletion succeeds or a successful
-listing confirms its absence. Normal completion has a two-second restart
-delay. Docker exits 125, 126, 127 and 255 have a one-minute delay.
+the supervisor deletes its registration by ID. If deletion fails, it waits
+one minute before checking runners with that registration name, so a stale
+listing from the failed delete cycle cannot confirm absence. The delayed
+listing checks every page for the ID. Cleanup repeats until deletion succeeds
+or a delayed successful listing confirms absence. Normal completion has a
+two-second restart delay. Docker exits 125, 126, 127 and 255 have a one-minute
+delay.
 
 A lost SSH connection (exit 255) leaves the remote outcome unknown.
 Before deleting the registration, the supervisor waits until Docker can
