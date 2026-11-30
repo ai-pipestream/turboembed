@@ -72,9 +72,8 @@ mod tests {
 
     #[test]
     fn a_large_text_keeps_no_dense_table() {
-        // Codex on #2709: a dense entry per byte made one span of an 8 MiB
-        // source cost 144 MiB. ASCII keeps no checkpoint; other text one per
-        // 256 bytes.
+        // ASCII offsets map directly. Non-ASCII text keeps one checkpoint
+        // per 256 bytes to bound the scan from the preceding checkpoint.
         let ascii = "a".repeat(8 << 20);
         let o = Utf16Offsets::new(&ascii);
         assert_eq!((o.checkpoints(), o.unit(1), o.byte(1)), (0, Some(1), Some(1)));

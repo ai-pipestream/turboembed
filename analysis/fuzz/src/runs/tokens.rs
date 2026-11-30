@@ -239,7 +239,7 @@ impl Run for Plain {
                         Outcome::Divergence(what) => {
                             let differs = simple_difference(text, &model, &breaks, &corrected);
                             Outcome::Documented(format!(
-                                "SimpleTokenizer with keepNewLines, as modelled, {differs}; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as a token of its own after the plain spans ({what})"
+                                "SimpleTokenizer with keepNewLines, as modelled (offsets in UTF-16 units), {differs}. The port emits LF, VT, FF, CR, NEL, LS, and PS as individual tokens interleaved with plain tokens in source order ({what})"
                             ))
                         }
                         other => other,

@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn the_simple_note_says_what_differs() {
-        // A separator alone: only the missing break, nothing stale (Codex on #2709).
+        // A separator alone: only the missing break, nothing stale.
         let what = note("a\u{2028}b", &[(0, 1), (2, 3)], &[(0, 1), (1, 4), (4, 5)]);
         assert_eq!(what, "keeps only CR and LF as line breaks, so the line breaks at [(1, 2)] get no token");
         for brk in ['\u{B}', '\u{C}', '\u{85}', '\u{2029}'] {
@@ -280,7 +280,7 @@ mod tests {
         // After a token or a line break nothing is stale.
         let same = [(0, 1), (1, 2), (2, 3), (3, 4)];
         assert_eq!(note("a\r\nb", &same, &same), "gives the same spans as the port");
-        // carbon on #2844: a separator then a line feed, where the stale span
+        // A separator followed by a line feed: the stale span
         // of the line feed lands on the separator's units. Both defects are
         // named, and nothing is left over.
         let what = note("a\u{2028}\nb", &[(0, 1), (1, 2), (3, 4)], &[(0, 1), (1, 4), (4, 5), (5, 6)]);

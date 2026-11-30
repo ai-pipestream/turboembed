@@ -356,7 +356,7 @@ fn a_half_of_a_character_without_its_other_half_is_a_divergence() {
 
 #[test]
 fn a_separator_alone_is_documented_as_a_missing_break_not_a_stale_span() {
-    // Codex on #2709: no CR or LF, so nothing is stale; the only difference
+    // With no CR or LF, the only difference
     // is that the JVM gives U+2028 no token.
     let run_name = "simple+keep-new-lines";
     let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
@@ -365,7 +365,7 @@ fn a_separator_alone_is_documented_as_a_missing_break_not_a_stale_span() {
     let Outcome::Documented(what) = &out else { panic!("{out}") };
     assert!(what.contains("only CR and LF") && what.contains("[(1, 2)] get no token"), "{what}");
     assert!(!what.contains("ended") && !what.contains("simple_newlines_unicode"), "{what}");
-    // carbon on #2844: a separator then a line feed. The line feed's stale
+    // A separator followed by a line feed. The line feed's stale
     // span lands on the separator's unit; both defects are still named.
     let text = "a\u{2028}\nb";
     let out = run.check(text, &hand_golden(run_name, text, &[(0, 1), (1, 4), (5, 6)])).outcome;
