@@ -10,6 +10,8 @@ use turbo_analysis_layers::{Language, Lemmas, PosTags, Sentences, Stems, Strs, T
 
 #[path = "progressive/batch.rs"]
 mod batch;
+#[path = "progressive/cause.rs"]
+mod cause;
 #[path = "progressive/put_off.rs"]
 mod put_off;
 
