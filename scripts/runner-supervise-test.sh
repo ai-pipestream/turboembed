@@ -96,6 +96,10 @@ case "$1" in
       echo remove >> "$log"
       exit 1
     fi
+    if [[ $scenario == stopped-retry ]]; then
+      echo remove >> "$log"
+      if [[ $(grep -cx remove "$log") -eq 1 ]]; then exit 1; fi
+    fi
     if [[ " $* " == *' -f '* ]]; then echo forced-removal >> "$log"; fi
     ;;
   *) exit 9 ;;
@@ -199,7 +203,10 @@ run_trace_case wipe-fails 0 docker 'sleep 60' /volumes/runner-1 /images/other.im
 
 # A live container's volume is never wiped, whether startup finds it or
 # the new run collides with its name. A disconnect wipes only after absence.
-run_trace_case live-volume 0 'ssh -T example.invalid docker' 'remove|inspect|sleep 60' \
+run_trace_case live-volume 0 'ssh -T example.invalid docker' 'remove|remove|inspect|sleep 60' \
+  /volumes/runner-1 /images/runner-1.img
+run_trace_case stopped-retry 0 docker \
+  'remove|remove|wipe|post|run 0|wipe|delete 4242|sleep 2|remove|wipe|post|sleep 30' \
   /volumes/runner-1 /images/runner-1.img
 run_trace_case conflict-running 125 'ssh -T example.invalid docker' 'wipe|post|run 125|inspect|sleep 60' \
   /volumes/runner-1 /images/runner-1.img

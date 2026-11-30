@@ -141,10 +141,10 @@ if [ -n "$work_dir" ]; then
 fi
 
 while :; do
-  # A non-force remove refuses a live container. After any failure,
-  # confirm absence before wiping its volume or registering another job.
+  # A non-force remove refuses a live container. Retry it alongside the
+  # exact-name absence check before wiping or registering another job.
   if ! $docker rm "$name" >/dev/null 2>&1; then
-    until container_gone; do
+    until $docker rm "$name" >/dev/null 2>&1 || container_gone; do
       echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
       sleep 60
     done
