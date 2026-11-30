@@ -215,7 +215,7 @@ fn read_word_breaks(lines: &[Vec<&str>]) -> Result<Vec<WordBreak>, LoadError> {
     entries.iter().map(|e| WordBreak::parse(e.fields[1], e.line)).collect()
 }
 
-/// `Integer.parseInt` of a directive's second field.
+/// The integer of a directive's second field.
 fn parse_value(fields: &[&str], line: usize) -> Result<i32, LoadError> {
     let Some(&value) = fields.get(1) else {
         return Err(LoadError::ValueMissing { directive: fields[0].into(), line });

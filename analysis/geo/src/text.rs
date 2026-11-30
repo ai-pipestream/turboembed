@@ -1,8 +1,8 @@
 //! The Java string handling the table loaders depend on: line splitting as
 //! `BufferedReader.readLine` does it, Unicode `White_Space` trimming and
 //! blank tests (`StringUtil.trimUnicodeWhitespace`, `isUnicodeBlank`),
-//! `String.split` with a single separator that keeps empty fields,
-//! `Long.parseLong`, and the decimal numbers of the coordinate and metric
+//! `String.split` with a single separator that keeps empty fields, and the
+//! integers and decimal numbers of the population, coordinate and metric
 //! columns.
 
 /// The byte order mark, which OpenNLP removes from the start of a table.
@@ -33,18 +33,15 @@ impl<'a> Iterator for Lines<'a> {
 
 pub(crate) use turbo_unicode::whitespace::{is_blank, trim};
 
-/// The text [`parse_long`] refused, where Java throws a
-/// `NumberFormatException`.
+/// The text [`parse_long`] refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NotALong;
 
-/// `Long.parseLong(s)`: an optional `+` or `-` and one or more decimal
-/// digits in the range of an `i64`. Like Java it takes the decimal digits
-/// of every script (`Character.digit`), but only those in the Basic
-/// Multilingual Plane, since Java reads the text one UTF-16 unit at a time
-/// and the half of a surrogate pair is no digit. Nothing is trimmed.
+/// An optional `+` or `-` and one or more ASCII digits in the range of an
+/// `i64`. Nothing is trimmed, and the digits of other scripts are not
+/// digits here.
 pub(crate) fn parse_long(s: &str) -> Result<i64, NotALong> {
-    turbo_unicode::java::parse_long(s).ok_or(NotALong)
+    turbo_unicode::integer::parse_i64_ascii(s.as_bytes()).ok_or(NotALong)
 }
 
 /// A decimal number as the tables write one: an optional `+` or `-`, ASCII
@@ -118,20 +115,23 @@ mod tests {
     }
 
     #[test]
-    fn longs_parse_as_java_parses_them() {
+    fn longs_are_a_sign_and_ascii_digits() {
         assert_eq!(parse_long("42"), Ok(42));
         assert_eq!(parse_long("+42"), Ok(42));
         assert_eq!(parse_long("-0"), Ok(0));
         assert_eq!(parse_long("9223372036854775807"), Ok(i64::MAX));
         assert_eq!(parse_long("-9223372036854775808"), Ok(i64::MIN));
         assert_eq!(parse_long("9223372036854775808"), Err(NotALong));
-        assert_eq!(parse_long("\u{0661}\u{0662}"), Ok(12));
+        assert_eq!(parse_long("-9223372036854775809"), Err(NotALong));
         assert_eq!(parse_long(" 1"), Err(NotALong));
         assert_eq!(parse_long("1.0"), Err(NotALong));
         assert_eq!(parse_long("-"), Err(NotALong));
         assert_eq!(parse_long(""), Err(NotALong));
-        // MATHEMATICAL BOLD DIGIT ONE is outside the BMP.
-        assert_eq!(parse_long("\u{1D7CF}"), Err(NotALong));
+        // Arabic-Indic, fullwidth and mathematical digits are not digits
+        // to this reader, alone or after an ASCII digit.
+        for text in ["\u{0661}\u{0662}", "1\u{0662}", "\u{FF11}", "\u{1D7CF}"] {
+            assert_eq!(parse_long(text), Err(NotALong), "{text:?}");
+        }
     }
 
     #[test]

@@ -10,11 +10,10 @@
 //!   and an empty line is skipped.
 //! - The word ends at the first Unicode `White_Space` character of the
 //!   line; a line without one has no count and is refused.
-//! - The count is the run of non-whitespace after it, read as
-//!   `Long.parseLong` reads it: an optional `+` or `-`, then decimal
-//!   digits of any script in the Basic Multilingual Plane
-//!   (`Character.digit`), within the range of a Java `long`. A count that
-//!   is not positive is refused.
+//! - The count is the run of non-whitespace after it: an optional `+` or
+//!   `-`, then ASCII digits, within the range of an `i64`. The digits of
+//!   other scripts are not digits here. A count that is not positive is
+//!   refused.
 //! - A word listed twice gets the sum of its counts. The total of all
 //!   counts must fit in a `long`, and the number of distinct words may not
 //!   pass the limit (OpenNLP's `ResourceLimits.MAX_ENTRIES`, ten million
@@ -33,7 +32,7 @@ use std::hash::BuildHasherDefault;
 use std::path::Path;
 
 use turbo_maxent::{Digest, sha256};
-use turbo_unicode::java;
+use turbo_unicode::integer::parse_i64_ascii;
 use turbo_unicode::whitespace::is_whitespace;
 
 use super::trie::{TrieBuilder, WordTrie};
@@ -136,8 +135,8 @@ impl UnigramLexicon {
             let word = &line[..word_end];
             let rest = line[word_end..].trim_start_matches(|c: char| is_whitespace(c as u32));
             let count_end = rest.find(|c: char| is_whitespace(c as u32)).unwrap_or(rest.len());
-            let count =
-                java::parse_long(&rest[..count_end]).ok_or(LexiconError::MalformedCount { line: line_number })?;
+            let count = parse_i64_ascii(&rest.as_bytes()[..count_end])
+                .ok_or(LexiconError::MalformedCount { line: line_number })?;
             if count <= 0 {
                 return Err(LexiconError::CountNotPositive { line: line_number });
             }
@@ -217,28 +216,20 @@ mod tests {
     }
 
     #[test]
-    fn java_long_parsing() {
-        assert_eq!(java::parse_long("42"), Some(42));
-        assert_eq!(java::parse_long("+42"), Some(42));
-        assert_eq!(java::parse_long("-42"), Some(-42));
-        assert_eq!(java::parse_long("0007"), Some(7));
-        assert_eq!(java::parse_long("9223372036854775807"), Some(i64::MAX));
-        assert_eq!(java::parse_long("-9223372036854775808"), Some(i64::MIN));
-        assert_eq!(java::parse_long("9223372036854775808"), None);
-        assert_eq!(java::parse_long("+"), None);
-        assert_eq!(java::parse_long("-"), None);
-        assert_eq!(java::parse_long(""), None);
-        assert_eq!(java::parse_long("1a"), None);
-        assert_eq!(java::parse_long("1.0"), None);
-        assert_eq!(java::parse_long("++1"), None);
-        // Fullwidth, Arabic-Indic and Devanagari digits are digits to Java.
-        assert_eq!(java::parse_long("\u{ff11}\u{ff12}"), Some(12));
-        assert_eq!(java::parse_long("\u{663}\u{660}"), Some(30));
-        assert_eq!(java::parse_long("\u{967}"), Some(1));
-        // A mathematical digit is outside the BMP: two code units, no digit.
-        assert_eq!(java::parse_long("\u{1d7cf}"), None);
-        // Chinese numerals are letters (Lo), not digits.
-        assert_eq!(java::parse_long("\u{4e00}"), None);
+    fn a_count_is_a_sign_and_ascii_digits() {
+        assert_eq!(parse("a 42\n").unwrap().total(), 42);
+        assert_eq!(parse("a +42\n").unwrap().total(), 42);
+        assert_eq!(parse("a 0007\n").unwrap().total(), 7);
+        assert_eq!(parse("a 9223372036854775807\n").unwrap().total(), i64::MAX);
+        assert_eq!(message("a -42\n"), "count must be positive at lexicon line 1");
+        for count in ["9223372036854775808", "+", "-", "1a", "1.0", "++1"] {
+            assert_eq!(message(&format!("a {count}\n")), "malformed count at lexicon line 1", "{count:?}");
+        }
+        // Fullwidth, Arabic-Indic, Devanagari and mathematical digits, and
+        // a Chinese numeral, are not digits to this reader.
+        for count in ["\u{ff11}\u{ff12}", "\u{663}\u{660}", "\u{967}", "\u{1d7cf}", "\u{4e00}", "1\u{ff12}"] {
+            assert_eq!(message(&format!("a {count}\n")), "malformed count at lexicon line 1", "{count:?}");
+        }
     }
 
     #[test]
@@ -329,9 +320,8 @@ mod tests {
         assert_eq!(message("a -0\n"), "count must be positive at lexicon line 1");
         assert_eq!(message("a 0007x\n"), "malformed count at lexicon line 1");
         assert_eq!(parse("a +0007\n").unwrap().total(), 7);
-        // A count in fullwidth digits, and a sign and digits of two
-        // scripts mixed, are one long to Java.
-        assert_eq!(parse("a +\u{ff11}2\u{663}\n").unwrap().total(), 123);
+        // A sign and the digits of three scripts mixed are no count.
+        assert_eq!(message("a +\u{ff11}2\u{663}\n"), "malformed count at lexicon line 1");
     }
 
     #[test]

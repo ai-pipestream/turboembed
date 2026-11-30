@@ -51,8 +51,11 @@ pub(crate) fn split_lines(content: &str) -> Vec<&str> {
     lines
 }
 
-/// `Integer.parseInt`.
-pub(crate) use turbo_unicode::java::parse_int;
+/// An optional `+` or `-` and one or more ASCII digits in the range of an
+/// `i32`. Nothing is trimmed.
+pub(crate) fn parse_int(s: &str) -> Option<i32> {
+    turbo_unicode::integer::parse_i32_ascii(s.as_bytes())
+}
 
 /// A non-empty run of ASCII digits: the reader's `isCount`.
 pub(crate) fn is_count(s: &str) -> bool {
@@ -145,14 +148,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn integers_parse_as_java_parses_them() {
+    fn integers_are_a_sign_and_ascii_digits() {
         assert_eq!(parse_int("12"), Some(12));
         assert_eq!(parse_int("+7"), Some(7));
         assert_eq!(parse_int("-0"), Some(0));
         assert_eq!(parse_int("2147483647"), Some(i32::MAX));
         assert_eq!(parse_int("-2147483648"), Some(i32::MIN));
         assert_eq!(parse_int("2147483648"), None);
-        assert_eq!(parse_int("\u{663}"), Some(3));
+        assert_eq!(parse_int("\u{663}"), None);
+        assert_eq!(parse_int("1\u{663}"), None);
         assert_eq!(parse_int(""), None);
         assert_eq!(parse_int("-"), None);
         assert_eq!(parse_int("1a"), None);

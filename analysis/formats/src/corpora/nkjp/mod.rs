@@ -71,8 +71,8 @@ impl NkjpSegmentation {
     /// segment has no `xml:id` or `corresp`, or a `corresp` is not a
     /// `document#function(id,offset,length)` or
     /// `document#function(id,offset,offset,length)` pointer.
-    /// [`CorpusError::NotANumber`] for a number `Integer.parseInt`
-    /// refuses, which OpenNLP does not catch.
+    /// [`CorpusError::NotANumber`] for a number that is no `i32` in ASCII
+    /// digits, which OpenNLP does not catch.
     pub fn parse(text: &str) -> Result<NkjpSegmentation, FormatError> {
         let (root, _) = parse_xml(text)?;
         let mut sentences: Vec<NkjpSentence> = Vec::new();
