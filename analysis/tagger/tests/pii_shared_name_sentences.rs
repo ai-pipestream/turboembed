@@ -1,7 +1,7 @@
 //! #2398 and #2410 with the trained head: single sentences on names a
 //! person and a city share, the name once a person and once a city.
 //! Gate the catalog head and the unreleased refit at their measured quality,
-//! then compare the eight city subjects from #2410 and both person memos.
+//! then compare the eight city subjects from #2410 and all three person memos.
 //! Set TURBO_NEMOTRON_PII_BUNDLE (catalog) and TURBO_NEMOTRON_PII_REFIT_BUNDLE
 //! (refit). Both must name the exact bundles measured in the training record.
 //! Run each at its own recorded calibration, not one shared temperature.
@@ -273,6 +273,22 @@ fn memo_gate_fails_a_catalog_that_loses_a_reading() {
 fn memo_gate_fails_a_catalog_that_misses_cities() {
     let (mut catalog, refit) = recorded();
     catalog[0].missed = 2;
+    memo_gate(&catalog, &refit);
+}
+
+#[test]
+#[should_panic(expected = "catalog memo 1 exceeded its measured errors")]
+fn memo_gate_fails_a_catalog_above_its_first_false_city_cap() {
+    let (mut catalog, refit) = recorded();
+    catalog[0].false_cities = 5;
+    memo_gate(&catalog, &refit);
+}
+
+#[test]
+#[should_panic(expected = "catalog memo 2 exceeded its measured errors")]
+fn memo_gate_fails_a_catalog_above_its_second_false_city_cap() {
+    let (mut catalog, refit) = recorded();
+    catalog[1].false_cities = 6;
     memo_gate(&catalog, &refit);
 }
 
