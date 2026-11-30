@@ -54,15 +54,11 @@ impl Drop for ExtractiveQa {
         unsafe { crate::ffi::release_session_chain(self.session, self.model, self.context, self.runtime) };
     }
 }
-fn error() -> turbo_error {
-    turbo_error { struct_size: size_of::<turbo_error>() as u32, code: 0, field: 0, message: [0; 496] }
-}
 fn check(code: i32, e: &turbo_error) -> Result<()> {
     if code == 0 {
         return Ok(());
     }
-    let bytes: Vec<_> = e.message.iter().take_while(|&&v| v != 0).map(|&v| v.to_ne_bytes()[0]).collect();
-    Err(Error::field(code, e.field, String::from_utf8_lossy(&bytes)))
+    Err(Error::field(code, e.field, cstr(&e.message)))
 }
 impl ExtractiveQa {
     /// The CPU, one window per run, at exact precision: the path the
@@ -97,7 +93,7 @@ impl ExtractiveQa {
         };
         let path = path.to_str().ok_or_else(|| Error::new(INVALID_ARGUMENT, "QA bundle path is not UTF-8"))?;
         let rt_desc = s.warnings.runtime_desc();
-        let mut e = error();
+        let mut e = new_error();
         unsafe {
             check(turbo_runtime_create(&rt_desc, &mut s.runtime, &mut e), &e)?;
             let device = match &o.backend {
@@ -140,7 +136,7 @@ impl ExtractiveQa {
     pub fn device_info(&self) -> Result<turbo_device_info> {
         let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
         info.struct_size = size_of::<turbo_device_info>() as u32;
-        let mut e = error();
+        let mut e = new_error();
         check(unsafe { turbo_runtime_device_info(self.runtime, self.device, &mut info, &mut e) }, &e)?;
         Ok(info)
     }
@@ -234,7 +230,7 @@ pub unsafe fn run_window_batch(
         layers: 0,
         layer_alone: 0,
     };
-    let mut e = error();
+    let mut e = new_error();
     let mut result = Owned(ptr::null_mut());
     unsafe {
         check(turbo_embed_write_ranges(session, &batch, ranges.as_ptr(), n, &opts, &mut e), &e)?;
@@ -294,7 +290,7 @@ pub unsafe fn run_window_batch(
 
 /// The index of the first device whose backend is `name`.
 unsafe fn device_of(rt: *mut turbo_runtime, name: &str) -> Result<u32> {
-    let mut e = error();
+    let mut e = new_error();
     let mut n = 0;
     check(unsafe { turbo_runtime_device_count(rt, &mut n, &mut e) }, &e)?;
     for i in 0..n {

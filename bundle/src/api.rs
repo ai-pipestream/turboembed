@@ -10,27 +10,15 @@ use turbo::*;
 
 use crate::Result;
 
-fn new_error() -> turbo_error {
-    turbo_error {
-        struct_size: size_of::<turbo_error>() as u32,
-        code: 0,
-        field: 0,
-        message: [0; TURBO_ERROR_MESSAGE_LEN],
-    }
-}
-
 /// A fixed C string buffer as text, up to its NUL.
-fn field(b: &[c_char]) -> String {
-    let bytes: Vec<u8> = b.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect();
-    String::from_utf8_lossy(&bytes).into_owned()
-}
+use turbo::backend::cstr as field;
 
 fn text(s: &str) -> turbo_text {
     turbo_text { ptr: s.as_ptr() as *const c_char, len: s.len() as u64 }
 }
 
 fn check(what: &str, f: impl FnOnce(*mut turbo_error) -> i32) -> Result<()> {
-    let mut err = new_error();
+    let mut err = turbo_error::empty();
     let rc = f(&mut err);
     if rc != 0 {
         let name = unsafe { CStr::from_ptr(turbo_status_name(rc)) }.to_string_lossy().into_owned();
