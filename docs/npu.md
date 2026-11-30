@@ -18,9 +18,10 @@ needs access to `/dev/accel/accel0` (usually the `render` group);
 [setup/intel-npu.md](setup/intel-npu.md) has both. Without the loader
 the archive still runs on cpu.
 
-On Linux the backend treats an Intel NPU as visible only when sysfs
-identifies a character device under `/dev/accel` as bound to
-`intel_vpu`. Without such a node (a different driver, missing or
+On Linux, when the Level Zero loader cannot open or the initial
+`zeInitDrivers` call returns `ZE_RESULT_ERROR_UNINITIALIZED`, the backend
+uses sysfs to check whether a character device under `/dev/accel` is bound
+to `intel_vpu`. Without such a node (a different driver, missing or
 unreadable sysfs metadata, or no visible node at all) a machine is read
 as one with no NPU: the backend lists no device and logs no warning,
 whether the Level Zero loader itself cannot open or `zeInitDrivers`
