@@ -22,7 +22,7 @@ case "$1 $2 $3 $4" in
       if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
     done
     case "$scenario" in
-      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial|bad-reply-lagging-empty)
+      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial|bad-reply-lagging-empty|bad-reply-ambiguous-empty)
         echo 'null null'; exit 0
         ;;
       bad-reply-space) echo '4242'; exit 0 ;;
@@ -76,6 +76,12 @@ case "$1 $2 $3 $4" in
     if [[ $scenario == absent || $scenario == absent-reasonless || $scenario == bad-reply-no-runner ]]; then exit 0; fi
     if [[ $scenario == bad-reply-lagging-empty ]]; then
       if [[ $(grep -cx lookup "$log") -gt 1 ]]; then echo 4242; fi
+      exit 0
+    fi
+    if [[ $scenario == bad-reply-ambiguous-empty ]]; then
+      case "$(grep -cx lookup "$log")" in
+        2) echo 4242; echo 4243 ;;
+      esac
       exit 0
     fi
     if [[ $scenario == absent-other-id ]]; then echo 14242; exit 0; fi
@@ -263,6 +269,7 @@ run_trace_case bad-reply-whitespace 0 docker 'post|delete 4242|sleep 30'
 run_trace_case bad-reply-loop 0 docker 'post|lookup|delete 4242|sleep 30|post|sleep 30'
 run_trace_case bad-reply-no-runner 0 docker 'post|lookup|sleep 60|lookup|sleep 30'
 run_trace_case bad-reply-lagging-empty 0 docker 'post|lookup|sleep 60|lookup|delete 4242|sleep 30'
+run_trace_case bad-reply-ambiguous-empty 0 docker 'post|lookup|sleep 60|lookup|sleep 60|lookup|sleep 60|lookup|sleep 30'
 run_trace_case bad-reply-unknown 0 docker 'post|lookup|sleep 60'
 run_trace_case bad-reply-multiple 0 docker 'post|lookup|sleep 60'
 run_trace_case bad-reply-nonnumeric 0 docker 'post|lookup|sleep 60'
