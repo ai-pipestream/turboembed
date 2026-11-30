@@ -2,6 +2,7 @@
 //! while serving: the analysis service's LoadBundle and UnloadBundle add
 //! and remove entries, and every listing reads the current list.
 
+mod error;
 pub(crate) mod gliner;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -19,13 +20,15 @@ use crate::metrics::Metrics;
 pub use crate::priority::Held;
 use crate::priority::SessionPool;
 use crate::results::over;
-use crate::status::{SESSION_DESC, describe};
+use crate::status::SESSION_DESC;
 use crate::stream;
+pub(crate) use error::LoadError;
 
 /// One session of a model, with its three pinned I32 buffers for raw token
 /// rows, each [max_batch, max_seq]. Fields are dropped in order, children
-/// first: the buffers, then the session.
+/// first: the MLM workspace and buffers, then the session.
 pub(crate) struct Slot {
+    pub(crate) mlm_work: Mutex<turbo::device::mlm::Work>,
     /// ids, mask and types, and their host pointers.
     pub(crate) _buffers: [Buffer; 3],
     pub(crate) ptrs: [*mut u8; 3],
@@ -419,6 +422,7 @@ impl State {
             };
             let ((a, ids), (b, mask), (t, types)) = (alloc()?, alloc()?, alloc()?);
             slots.push(Slot {
+                mlm_work: Mutex::new(turbo::device::mlm::Work::default()),
                 _buffers: [ids, mask, types],
                 ptrs: [a, b, t],
                 info: si,
@@ -453,31 +457,6 @@ impl State {
         let _ = m.loaded.set(Arc::new(loaded));
         self.notify_health();
         Ok(())
-    }
-}
-
-/// A structured failure from loading a model or creating its sessions,
-/// preserving the turbo status code, field index, and field name table.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LoadError {
-    pub model: String,
-    pub call: &'static str,
-    pub failure: Failure,
-    pub fields: &'static [&'static str],
-}
-
-impl std::fmt::Display for LoadError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "model {}: {}: {}", self.model, self.call, describe(&self.failure, self.fields))
-    }
-}
-
-impl LoadError {
-    /// Converts the load failure to its mapped gRPC Status with `turbo-code`
-    /// and `turbo-field` trailing metadata.
-    pub fn to_status(&self) -> tonic::Status {
-        let msg = format!("model {}: {}: {}", self.model, self.call, self.failure.message);
-        crate::status::to_status(&Failure::new(self.failure.code, self.failure.field, msg), self.fields)
     }
 }
 
