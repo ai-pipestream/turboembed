@@ -17,11 +17,12 @@ SELECTOR = Path(__file__).with_name("pr-tests.py").resolve()
 # dependency edges of their own.
 CRATES = {
     "core": "turbo",
-    "stubs/analysis": "turbo-analysis",
     "analysis/bpe-trainer": "turbo-bpe-trainer",
     "analysis/shared": "shared",
     "analysis/leaf": "leaf",
     "analysis/mid": "mid",
+    "analysis/builder": "builder",
+    "analysis/vector-index": "turbo-vector-index",
     "analysis/deep": "deep",
     "analysis/suffix": "suffix",
     "analysis/fuzz": "turbo-fuzz",
@@ -65,7 +66,8 @@ class PullRequestTests(unittest.TestCase):
                 manifest += ('[dependencies]\nmid = { path = "../analysis/mid" }\n'
                              '[dev-dependencies]\nshared = { path = "../analysis/shared" }\n')
             if name == "mid":
-                manifest += '[dependencies]\ndeep = { path = "../deep" }\n'
+                manifest += ('[dependencies]\ndeep = { path = "../deep" }\n'
+                             '[build-dependencies]\nbuilder = { path = "../builder" }\n')
             if name == "deep":
                 manifest += '[dev-dependencies]\nsuffix = { path = "../suffix" }\n'
             if name == "shared":
@@ -89,10 +91,10 @@ class PullRequestTests(unittest.TestCase):
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(content)
 
-    def plan(self):
+    def plan(self, base=None):
         self.git("add", "-A")
         self.git("commit", "-qm", "change")
-        result = subprocess.check_output([sys.executable, SELECTOR, self.base, "HEAD"], cwd=self.repo, text=True)
+        result = subprocess.check_output([sys.executable, SELECTOR, base or self.base, "HEAD"], cwd=self.repo, text=True)
         return {k: json.loads(v) for k, v in (line.split("=", 1) for line in result.splitlines())}
 
     def test_docs_use_common_checks(self):
@@ -117,6 +119,36 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(plan["packages"], ["deep", "mid", "turbo"])
         self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
         self.assertTrue(plan["features"])
+
+    def test_build_dependency_reaches_transitive_consumers(self):
+        self.write("analysis/builder/src/lib.rs")
+        self.assertEqual(self.plan()["packages"], ["builder", "mid", "turbo"])
+
+    def test_feature_jobs_for_individual_crates(self):
+        for directory in ("analysis/pii", "analysis/vector-index", "analysis/goldens-tool", "trainer", "core", "server"):
+            with self.subTest(directory=directory):
+                self.write(directory + "/src/lib.rs")
+                plan = self.plan("HEAD^")
+                self.assertEqual(plan["packages"], [CRATES[directory]])
+                self.assertTrue(plan["features"])
+
+    def test_common_and_client_paths_in_isolation(self):
+        cases = [
+            (("README.md", "AGENTS.md", "CHANGELOG.md", "LICENSE", "rustfmt.toml", "docs/usage.md",
+              ".github/runner/supervise.sh", "scripts/runner-supervise-test.sh"), [], []),
+            (("clients/java-jni/pom.xml", "clients/pom.xml", "scripts/maven-ci.sh"), [], ["java", "proto"]),
+            (("clients/python/example.py", ".github/actions/setup-buf/action.yml", "scripts/package-proto-stubs.sh",
+              "scripts/build-web.sh", "scripts/e2e-web.sh", "scripts/generate-web-stubs.sh"), [], ["proto"]),
+            (("demo/src/lib.rs",), ["turbo-kserve-demo"], ["proto"]),
+        ]
+        for paths, packages, lanes in cases:
+            for path in paths:
+                with self.subTest(path=path):
+                    self.write(path)
+                    plan = self.plan("HEAD^")
+                    self.assertEqual(plan["packages"], packages)
+                    self.assertEqual(plan["lanes"], lanes)
+                    self.assertEqual(plan["shards"], [1])
 
     def test_reverse_dev_dependency_reaches_core_inputs(self):
         self.write("analysis/suffix/src/lib.rs")
@@ -186,7 +218,7 @@ class PullRequestTests(unittest.TestCase):
         # crates that have no Cargo.toml edge to the file's owner.
         ("server/proto/turbo_analysis.proto",
          ["turbo-client", "turbo-kserve", "turbo-kserve-demo", "turbo-zoo-remote"], ["proto"]),
-        ("server/src/lib.rs", ["turbo-analysis", "turbo-kserve"], ["proto"]),
+        ("server/src/lib.rs", ["turbo-kserve"], ["proto"]),
         ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
         ("docs/grpc.md", ["turbo-kserve"], []),

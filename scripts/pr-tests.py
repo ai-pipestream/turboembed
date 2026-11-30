@@ -31,7 +31,6 @@ import sys
 #                           read by the goldens-tool recipe tests
 CROSS_CRATE_INPUTS = (
     ("server/proto/", ("turbo-client", "turbo-zoo-remote", "turbo-kserve-demo")),
-    ("server/src/", ("turbo-analysis",)),
     ("docs/analysis.md", ("turbo-structure", "turbo-bpe-trainer")),
     ("docs/normalizers.md", ("turbo-normalize",)),
     ("docs/grpc.md", ("turbo-kserve",)),
