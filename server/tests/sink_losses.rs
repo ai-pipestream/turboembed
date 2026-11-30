@@ -7,7 +7,7 @@
 mod common;
 
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use common::{open_stream, tiny};
@@ -212,20 +212,56 @@ async fn a_server_without_a_sink_reports_none() {
     assert_eq!(s.stop_reporting(turbo_kserve::STOP_GRACE).await.sink, None);
 }
 
+/// A sink that holds every item it is handed until `release` is dropped,
+/// and so answers no call before then. The wait gives its worker thread
+/// back to the runtime, so nothing else in the test waits behind it.
+async fn held_sink() -> (Server, mpsc::Sender<()>) {
+    let (release, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let hold = move |_| {
+        // The channel never carries a message: `recv` returns when the
+        // test drops its end.
+        tokio::task::block_in_place(|| drop(gate.lock().unwrap().recv()));
+    };
+    let serve = Serve { sink_receiver: Some(SinkReceiver::new(hold)), ..Serve::default() };
+    let sink = Server::start("127.0.0.1:0".parse().unwrap(), vec![model()], MAX, serve).await.unwrap();
+    (sink, release)
+}
+
 /// A sink that takes items and never answers: the call is still open
 /// when the stop's wait runs out, so nothing acknowledged what it sent.
-/// The stop settles that call too (review of 6cc9ed0a).
+/// The stop settles that call too (review of 6cc9ed0a). The sink is held
+/// until the counts are read, however long the stop takes to come.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_against_a_sink_that_never_answers_counts_its_items_unconfirmed() {
-    let receiver = SinkReceiver::new(|_| std::thread::sleep(Duration::from_secs(4)));
-    let serve = Serve { sink_receiver: Some(receiver), ..Serve::default() };
-    let sink = Server::start("127.0.0.1:0".parse().unwrap(), vec![model()], MAX, serve).await.unwrap();
+    let (sink, release) = held_sink().await;
     let s = teeing(format!("http://{}", sink.local_addr()), 16).await;
     analyze(&s, "hung", 3).await;
-    until(&s, |st| st.forwarded == 3).await;
+    let stats = until(&s, |st| st.forwarded == 3).await;
+    assert_eq!(stats.forwarded, 3, "{stats:?}");
     let stats = s.close_sink(Duration::from_millis(500)).await.unwrap();
     assert_eq!((stats.forwarded, stats.unconfirmed, stats.abandoned), (0, 3, 0), "{stats:?}");
+    assert_eq!((stats.accepted, stats.last_summary.as_ref()), (0, None), "{stats:?}");
     assert_eq!(stats.undelivered(), 3, "{stats:?}");
+    drop(release);
+    s.stop().await;
+    sink.stop().await;
+}
+
+/// The same sink let go before the stop: it answers, and the stop counts
+/// what it acknowledged. With the test above, what the stop reports turns
+/// on whether the sink has answered and on nothing else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_against_a_held_sink_that_is_let_go_counts_what_it_acknowledged() {
+    let (sink, release) = held_sink().await;
+    let s = teeing(format!("http://{}", sink.local_addr()), 16).await;
+    analyze(&s, "held", 3).await;
+    let stats = until(&s, |st| st.forwarded == 3).await;
+    assert_eq!((stats.forwarded, stats.accepted), (3, 0), "{stats:?}");
+    drop(release);
+    let stats = s.close_sink(turbo_kserve::STOP_GRACE).await.unwrap();
+    assert_eq!((stats.forwarded, stats.unconfirmed, stats.accepted), (3, 0, 3), "{stats:?}");
+    assert_eq!(stats.undelivered(), 0, "{stats:?}");
     s.stop().await;
     sink.stop().await;
 }
