@@ -25,6 +25,8 @@ class PullRequestTests(unittest.TestCase):
             manifest = f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n'
             if name == "turbo":
                 manifest += '[dev-dependencies]\nshared = { path = "../analysis/shared" }\n'
+            if name == "shared":
+                manifest += '[dev-dependencies]\nleaf = { path = "../leaf" }\n'
             self.write(directory + "/Cargo.toml", manifest)
             self.write(directory + "/src/lib.rs", "")
         self.write("analysis/leaf/src/moving.rs", "")

@@ -16,9 +16,11 @@ def covered_by_lint(path):
 
 def select(paths, packages, root):
     owners = {Path(p["manifest_path"]).parent: p["name"] for p in packages}
+    # Cargo builds dev-dependencies of the package under test only.
     dependencies = {
         p["name"]: {owners[Path(dep["path"])] for dep in p["dependencies"]
-                    if dep.get("path") and Path(dep["path"]) in owners}
+                    if dep.get("path") and Path(dep["path"]) in owners
+                    and (p["name"] == "turbo" or dep["kind"] != "dev")}
         for p in packages
     }
     selected = set()
