@@ -115,12 +115,15 @@ impl StepTally {
     /// it left unrun.
     pub(crate) fn count(&mut self, metrics: &super::Metrics, msg: &AnalyzeProgressiveEvent, wrote_skipped: bool) {
         match &msg.event {
+            Some(Event::LayersReady(b)) if self.skipped.contains(&b.completed_step) => {}
             Some(Event::LayersReady(b)) if !wrote_skipped => metrics.record_step(&b.completed_step, StepOutcome::Ok, 0),
             // A step that declined on its own carries no failure's status.
             Some(Event::LayersReady(b)) => self.skip(metrics, &b.completed_step, 0),
             Some(Event::StepFailed(f)) => {
                 let code = f.failure.as_ref().map_or(crate::api::TURBO_E_INTERNAL, |x| x.turbo_code);
-                metrics.record_step(&f.step_id, StepOutcome::Failed, code);
+                if !self.skipped.contains(&f.step_id) {
+                    metrics.record_step(&f.step_id, StepOutcome::Failed, code);
+                }
                 for s in &f.skipped_dependents {
                     self.skip(metrics, s, code);
                 }
