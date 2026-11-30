@@ -22,6 +22,10 @@
 # <base> and <head> are the two ends of the change: the files that differ
 # between their merge base and <head> are the ones looked at.
 set -uo pipefail
+# A path is bytes, not always UTF-8: in the C locale `.` and `[^/]` in the
+# patterns below match any byte, where a UTF-8 locale leaves a byte that is
+# no character unmatched (or fails the whole match, on macOS).
+export LC_ALL=C
 
 event="${1:?event name}"
 every='^(core/|include/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$|scripts/backend-lanes\.sh$)'

@@ -49,6 +49,17 @@ change() {
   git add -A
   git commit -q -m change
 }
+# staged <path>...: commits a file at each path from the index alone, so a
+# name the working tree's file system might refuse or rewrite is kept as
+# the bytes given.
+staged() {
+  local blob p
+  blob="$(echo staged | git hash-object -w --stdin)"
+  for p in "$@"; do
+    git update-index --add --cacheinfo 100644 "$blob" "$p"
+  done
+  git commit -q -m staged
+}
 
 echo more >> docs/page.md; change
 expect "a docs change needs no lane" merge_group false false false
@@ -140,6 +151,24 @@ expect "a server manifest beside a non-ASCII docs change needs the Windows lane"
 
 echo kernel > 'core/metal/a"b.mm'; change
 expect "a core file named with a double quote needs every lane" pull_request true true true
+
+# A byte that is no UTF-8 character (0xe9 alone) in a crate's directory.
+staged "analysis/caf$(printf '\351')/build.rs"
+expect "a build script under a non-UTF-8 analysis directory needs every lane" merge_group true true true
+
+staged "analysis/caf$(printf '\351')/Cargo.toml"
+expect "a manifest under a non-UTF-8 analysis directory needs every lane" pull_request true true true
+
+staged "core/caf$(printf '\351').c"
+expect "a core file with a non-UTF-8 name needs every lane" merge_group true true true
+
+# A path is read whole: a backslash at its end escapes nothing, and spaces
+# at either end stay part of it.
+staged 'docs/readme\' server/Cargo.toml
+expect "a path ending in a backslash leaves the next path whole" pull_request false false true
+
+staged ' core/k.c' 'server/Cargo.toml '
+expect "spaces around a path are part of its name" merge_group false false false
 
 mkdir -p docs/archive; git mv core/metal/backend.mm docs/archive/backend.mm; change
 expect "a file moved out of core needs every lane" merge_group true true true
