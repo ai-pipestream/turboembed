@@ -202,13 +202,16 @@ impl Analyzer {
                 }
 
                 // The step's failure is the first error its store gave. A
-                // deferred step is a decline only when every output is
-                // skipped; an existing complete or failed output does not
-                // suppress its own store error.
-                let declined = deferred_skips[step_ix]
-                    && docs.iter().all(|d| written.iter().all(|&w| matches!(d.status(w), Some(Status::Skipped(_)))));
+                // store that is refused gives one too, though it leaves the
+                // layer as it was and no failed status to read. A step put
+                // off below was named as skipped by the failure that took
+                // its inputs, and is not reported again as failed. It runs
+                // on no document, since each is missing an input for good,
+                // so all its store can give is the refusal of a skip, and
+                // that is the documents' alone, as it is for a step skipped
+                // on the spot.
                 let failure: Option<Error> =
-                    if declined { None } else { stored.iter().find_map(|s| s.as_ref().err().cloned()) };
+                    if deferred_skips[step_ix] { None } else { stored.iter().find_map(|s| s.as_ref().err().cloned()) };
                 for (first, this) in status.iter_mut().zip(stored.drain(..)) {
                     if first.is_ok() {
                         *first = this;
@@ -226,13 +229,6 @@ impl Analyzer {
                         if step_state[dep_ix] != 0 {
                             continue;
                         }
-                        if self.steps[dep_ix]
-                            .writes()
-                            .iter()
-                            .all(|&w| docs.iter().all(|d| matches!(d.status(w), Some(Status::Complete))))
-                        {
-                            continue;
-                        }
                         let req_reads: Vec<KeyId> = self.steps[dep_ix]
                             .reads()
                             .into_iter()
@@ -240,14 +236,17 @@ impl Analyzer {
                             .filter(|&(_, req)| req)
                             .map(|(k, _)| k)
                             .collect();
+                        // A layer the document has stays as it is. One it
+                        // has not is missing once its step is put off: that
+                        // step will store it skipped.
                         let missing = |d: &Document, rk: KeyId| match d.status(rk) {
                             Some(Status::Failed(_) | Status::Skipped(_)) => true,
                             Some(Status::Complete) => false,
                             None => producer_of.get(&rk).is_some_and(|&p| deferred_skips[p]),
                         };
                         let all_docs_blocked = docs.iter().all(|d| req_reads.iter().any(|&rk| missing(d, rk)));
-                        let by_this_step =
-                            docs.iter().any(|d| req_reads.iter().any(|&rk| lost.contains(&rk) && missing(d, rk)));
+                        let by_this_step = deferred_skips[dep_ix]
+                            || docs.iter().any(|d| req_reads.iter().any(|&rk| lost.contains(&rk) && missing(d, rk)));
                         if all_docs_blocked && by_this_step {
                             lost.extend(self.steps[dep_ix].writes());
                             if !deferred_skips[dep_ix] {

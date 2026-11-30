@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use tokio_stream::StreamExt;
 use turbo_analysis::export::{DocumentGraph, export, import};
-use turbo_analysis::{Analyzer, Bound, Document, Key, Provenance, Status};
+use turbo_analysis::{Analyzer, Bound, Document, Error, Key, Provenance, Status, ViewId};
 use turbo_analysis_layers::{LayoutBoxes, Sentences, Terms};
 use turbo_keywords::Keywords;
 use turbo_kserve::api::TURBO_E_INTERNAL;
@@ -200,71 +200,56 @@ async fn skipped_source_layout_counts_the_projector_as_skipped_without_a_failure
     assert_eq!(step_series(&metrics), want);
 }
 
-/// A deferred keywords step is reported once, whether its existing output
-/// is skipped, failed, or complete. Only the skipped case is a decline.
+/// The keywords arrive with the document, and their step is put off
+/// when the stemmer fails before the sentences are made. Its own skip,
+/// stored later, is refused. The step is still reported once, as the
+/// stemmer's skipped dependent: never as a second failed step, and never
+/// counted again, whatever state the layer that refused the skip came in.
 #[tokio::test]
 async fn a_dependent_put_off_and_then_refused_is_reported_once() {
-    for arrived in [
-        Status::Skipped("upstream declined".into()),
-        Status::Failed(turbo_analysis::Error::Duplicate(Key::<Keywords>::DEFAULT.id())),
-        Status::Complete,
-    ] {
-        let mut initial = seed();
-        match &arrived {
-            Status::Skipped(why) => {
-                initial.skip(Key::<Keywords>::DEFAULT.id(), why.clone(), Provenance::by("test:keywords")).unwrap()
-            }
-            Status::Failed(error) => {
-                initial.fail(Key::<Keywords>::DEFAULT.id(), error.clone(), Provenance::by("test:keywords")).unwrap()
-            }
-            Status::Complete => initial
-                .add(
-                    &Key::<Keywords>::DEFAULT,
-                    Keywords::new(turbo_analysis::ViewId::SOURCE),
-                    Provenance::by("test:keywords"),
-                )
-                .unwrap(),
+    let (keywords, by) = (Key::<Keywords>::DEFAULT, || Provenance::by("test:keywords"));
+    let mut skipped = seed();
+    skipped.skip(keywords.id(), "upstream declined".into(), by()).unwrap();
+    put_off_and_refused(skipped).await;
+    let mut failed = seed();
+    let error = Error::Annotator { annotator: "test:keywords", detail: "upstream failed".into() };
+    failed.fail(keywords.id(), error, by()).unwrap();
+    put_off_and_refused(failed).await;
+    let mut complete = seed();
+    complete.add(&keywords, Keywords::new(ViewId::SOURCE), by()).unwrap();
+    put_off_and_refused(complete).await;
+}
+
+/// Runs the steps over `initial`, which has its keywords already.
+async fn put_off_and_refused(initial: Document) {
+    let came = initial.status(Key::<Keywords>::DEFAULT.id()).cloned();
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![],
+        8 * 1024 * 1024,
+        Serve { admin: true, ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    let request = AnalyzePipelineRequest {
+        initial_graph: graph(&initial),
+        steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
+        ..Default::default()
+    };
+    let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
+    let mut failed = Vec::new();
+    while let Some(event) = stream.next().await {
+        if let Some(Event::StepFailed(f)) = event.unwrap().event {
+            failed.push((f.step_id, f.skipped_dependents));
         }
-        let server = Server::start(
-            "127.0.0.1:0".parse().unwrap(),
-            vec![],
-            8 * 1024 * 1024,
-            Serve { admin: true, ..Default::default() },
-        )
-        .await
-        .unwrap();
-        let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
-        let request = AnalyzePipelineRequest {
-            initial_graph: graph(&initial),
-            steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
-            ..Default::default()
-        };
-        let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
-        let mut failed = Vec::new();
-        while let Some(event) = stream.next().await {
-            if let Some(Event::StepFailed(f)) = event.unwrap().event {
-                failed.push((f.step_id, f.skipped_dependents));
-            }
-        }
-        let metrics = server.metrics();
-        server.stop().await;
-        let (dependents, own_failure, outcome) = match &arrived {
-            Status::Complete => (vec![], true, "failed"),
-            Status::Skipped(_) => (vec!["turbo-keywords:yake".to_owned()], false, "skipped"),
-            Status::Failed(_) => (vec!["turbo-keywords:yake".to_owned()], true, "skipped"),
-        };
-        let mut expected = vec![("turbo-stem:terms".to_owned(), dependents)];
-        if own_failure {
-            expected.push(("turbo-keywords:yake".to_owned(), vec![]));
-        }
-        assert_eq!(failed, expected, "{arrived:?}");
-        let counted: Vec<&str> = metrics
-            .lines()
-            .filter(|l| l.starts_with("turbo_kserve_steps_total") && l.contains("turbo-keywords:yake"))
-            .collect();
-        assert!(
-            matches!(counted[..], [once] if once.contains(&format!("outcome=\"{outcome}\""))),
-            "{arrived:?}: {counted:?}"
-        );
     }
+    let metrics = server.metrics();
+    server.stop().await;
+    assert_eq!(failed, [("turbo-stem:terms".to_owned(), vec!["turbo-keywords:yake".to_owned()])], "{came:?}");
+    let counted: Vec<&str> = metrics
+        .lines()
+        .filter(|l| l.starts_with("turbo_kserve_steps_total") && l.contains("turbo-keywords:yake"))
+        .collect();
+    assert!(matches!(counted[..], [once] if once.contains("outcome=\"skipped\"")), "{came:?}: {counted:?}");
 }

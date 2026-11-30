@@ -115,15 +115,15 @@ impl StepTally {
     /// it left unrun.
     pub(crate) fn count(&mut self, metrics: &super::Metrics, msg: &AnalyzeProgressiveEvent, wrote_skipped: bool) {
         match &msg.event {
+            // A step a failure named: its later event stores its skips,
+            // or finds them refused by layers that came with the document.
             Some(Event::LayersReady(b)) if self.skipped.contains(&b.completed_step) => {}
             Some(Event::LayersReady(b)) if !wrote_skipped => metrics.record_step(&b.completed_step, StepOutcome::Ok, 0),
             // A step that declined on its own carries no failure's status.
             Some(Event::LayersReady(b)) => self.skip(metrics, &b.completed_step, 0),
             Some(Event::StepFailed(f)) => {
                 let code = f.failure.as_ref().map_or(crate::api::TURBO_E_INTERNAL, |x| x.turbo_code);
-                if !self.skipped.contains(&f.step_id) {
-                    metrics.record_step(&f.step_id, StepOutcome::Failed, code);
-                }
+                metrics.record_step(&f.step_id, StepOutcome::Failed, code);
                 for s in &f.skipped_dependents {
                     self.skip(metrics, s, code);
                 }
@@ -183,13 +183,15 @@ mod tests {
 
     /// A step left unrun carries the status of the failure it depends
     /// on, and is counted once: the later event of one that still ran
-    /// and stored skipped outputs adds nothing, as skipped or as ok.
+    /// adds nothing, as skipped or as ok, whether it stored skipped
+    /// outputs or found each refused by a layer the document came with.
     #[test]
     fn a_step_left_unrun_carries_the_status_of_the_failure_it_depends_on() {
         let run = [
             (ready("first"), false),
             (failed("stem", Some(TURBO_E_CAPACITY), &["keywords", "summary"]), false),
             (ready("keywords"), true),
+            (ready("summary"), false),
         ];
         let want = [
             series("first", "ok", "TURBO_OK", 1),
