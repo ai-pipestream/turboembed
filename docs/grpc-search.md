@@ -162,9 +162,10 @@ every retained document into the destination index:
   write and is not sealed; and `swap_alias`, when set, still names the
   target), the call is a retry: it answers that index's current
   `IndexSummary` and builds nothing; past its deadline it fails
-  `DEADLINE_EXCEEDED`. A retry that finds the source or the target being
-  written waits for that write and checks again, up to its deadline. A published target and its `swap_alias` become
-  visible together. A source deleted and
+  `DEADLINE_EXCEEDED`. Until it starts building, a `Reindex` that finds
+  the registry, the source or the target being written waits for that
+  write and checks again, until its deadline or the client cancels. A
+  published target and its `swap_alias` become visible together. A source deleted and
   created again under the same name is another source. Any other
   existing index of that name is refused with
   `ALREADY_EXISTS`. An index loaded from a snapshot does not record the

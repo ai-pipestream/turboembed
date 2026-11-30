@@ -141,40 +141,106 @@ async fn a_retry_check_waits_out_a_write_that_changes_nothing_without_holding_th
     srv.stop().await;
 }
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_retry_behind_a_busy_index_leaves_the_rpc_worker_free_and_ends_at_its_deadline() {
-    let (srv, mut client) = server_with_index("src").await;
-    reindexed(&mut client).await;
-    let (_, src) = srv.search_registry.resolve_index("src").unwrap();
-    // Another thread holds the source for 2 s, as a commit into it would.
-    let (held, release) = (mpsc::channel(), mpsc::channel::<()>());
-    let holder = std::thread::spawn(move || {
-        let _write = src.write().unwrap();
-        held.0.send(()).unwrap();
-        let _ = release.1.recv_timeout(Duration::from_secs(2));
-    });
-    held.1.recv().unwrap();
-    let beats = Arc::new(AtomicUsize::new(0));
-    let heart = {
-        let beats = Arc::clone(&beats);
-        tokio::spawn(async move {
-            loop {
-                beats.fetch_add(1, Ordering::Relaxed);
-                tokio::time::sleep(Duration::from_millis(10)).await;
+/// A lock a write holds while a `Reindex` waits: the source, as a commit
+/// into it would, or one of the registry's maps, as a publish would.
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    Source,
+    Indexes,
+    Aliases,
+}
+
+/// Runs a `Reindex` while another thread holds `held` for 2 s. It must end
+/// within 1.5 s of the start, at a 300 ms deadline or, when `cancel`, at a
+/// client cancellation 300 ms in, with other tasks on the RPC worker still
+/// running meanwhile.
+async fn reindex_behind(srv: &crate::Server, held: Held, cancel: bool) {
+    let reg = Arc::clone(&srv.search_registry);
+    let (_, src) = reg.resolve_index("src").unwrap();
+    let (taken, release) = (mpsc::channel(), mpsc::channel::<()>());
+    let holder = {
+        let reg = Arc::clone(&reg);
+        std::thread::spawn(move || {
+            let hold = || {
+                taken.0.send(()).unwrap();
+                let _ = release.1.recv_timeout(Duration::from_secs(2));
+            };
+            match held {
+                Held::Source => drop((src.write().unwrap(), hold())),
+                Held::Indexes => drop((reg.indexes.write().unwrap(), hold())),
+                Held::Aliases => drop((reg.aliases.write().unwrap(), hold())),
             }
         })
     };
-    let (reg, state) = (Arc::clone(&srv.search_registry), Arc::clone(&srv.state));
+    taken.1.recv().unwrap();
+    let beats = Arc::new(AtomicUsize::new(0));
+    let beat = Arc::clone(&beats);
+    let heart = tokio::spawn(async move {
+        loop {
+            beat.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    let deadline = if cancel { Deadline::none() } else { Deadline::with_timeout(Duration::from_millis(300)) };
+    let client_drop = deadline.clone();
+    let canceller = cancel.then(|| {
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            client_drop.trip();
+        })
+    });
     let started = Instant::now();
-    let deadline = Deadline::with_timeout(Duration::from_millis(300));
-    let out = run_reindex(reg, state, req("live"), Priority::Bulk, deadline).await;
+    let out = run_reindex(reg, Arc::clone(&srv.state), req("live"), Priority::Bulk, deadline).await;
     let waited = started.elapsed();
     let _ = release.0.send(());
     holder.join().unwrap();
     heart.abort();
-    let err = out.expect_err("the source stayed busy past the deadline");
-    assert!(err.message.contains("deadline"), "{}", err.message);
-    assert!(waited < Duration::from_millis(1500), "the retry waited {waited:?}, past its 300 ms deadline");
-    assert!(beats.load(Ordering::Relaxed) >= 10, "other tasks on the RPC worker stopped while the retry waited");
+    if let Some(c) = canceller {
+        c.abort();
+    }
+    let err = out.expect_err(&format!("{held:?} stayed held past the end of the call"));
+    assert!(err.message.contains("deadline"), "{held:?}: {}", err.message);
+    assert!(waited < Duration::from_millis(1500), "{held:?}, cancel {cancel}: waited {waited:?}");
+    assert!(beats.load(Ordering::Relaxed) >= 10, "{held:?}: the RPC worker stopped while the call waited");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_reindex_behind_a_held_lock_leaves_the_rpc_worker_free_and_ends_at_its_deadline_or_cancel() {
+    let (srv, mut client) = server_with_index("src").await;
+    // Before the first build, the source is resolved and read.
+    for held in [Held::Indexes, Held::Aliases, Held::Source] {
+        reindex_behind(&srv, held, false).await;
+        reindex_behind(&srv, held, true).await;
+    }
+    // A retry also checks the target it built.
+    reindexed(&mut client).await;
+    for held in [Held::Indexes, Held::Aliases, Held::Source] {
+        reindex_behind(&srv, held, false).await;
+        reindex_behind(&srv, held, true).await;
+    }
     srv.stop().await;
+}
+
+#[test]
+fn the_retry_checks_never_wait_on_a_held_registry_past_the_deadline() {
+    let reg = Arc::new(SearchRegistry::new());
+    for (what, map) in [("rebuilt_target", "indexes"), ("rebuilt_target", "aliases"), ("target_free", "indexes")] {
+        let _indexes = (map == "indexes").then(|| reg.indexes.write().unwrap());
+        let _aliases = (map == "aliases").then(|| reg.aliases.write().unwrap());
+        let (tx, rx) = mpsc::channel();
+        let reg = Arc::clone(&reg);
+        let check = std::thread::spawn(move || {
+            let spec = spec("dst", 32);
+            let deadline = Deadline::with_timeout(Duration::from_millis(200));
+            let call = call(&spec, "", &deadline);
+            let out = if what == "target_free" { target_free(&reg, call) } else { rebuilt_target(&reg, call) };
+            let _ = tx.send(out.map(|_| ()));
+        });
+        let out = rx.recv_timeout(Duration::from_millis(1500));
+        let err = out.unwrap_or_else(|_| panic!("{what} waited on the held {map} map past its deadline"));
+        let err = err.expect_err(what);
+        assert!(err.message.contains("deadline"), "{what} behind {map}: {}", err.message);
+        drop((_indexes, _aliases));
+        check.join().unwrap();
+    }
 }
