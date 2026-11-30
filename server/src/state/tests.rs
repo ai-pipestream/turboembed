@@ -76,3 +76,9 @@ fn load_error_preserves_status() {
     assert_eq!(status.metadata().get("turbo-field").unwrap(), "2");
     assert!(status.message().contains("field 2 (max_seq)"), "{}", status.message());
 }
+
+#[test]
+fn hailo_token_inputs_use_host_memory() {
+    assert_eq!(token_input_placement("hailo"), TURBO_PLACE_HOST);
+    assert_eq!(token_input_placement("cpu"), TURBO_PLACE_PINNED);
+}
