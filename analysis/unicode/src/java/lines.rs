@@ -7,7 +7,7 @@
 /// very end of the text starts no empty line. U+000B, U+000C, U+0085,
 /// U+2028 and U+2029 end no line.
 ///
-/// `tests/lines.rs` holds this to what a JDK reads.
+/// `tests/lines.rs` checks this contract exhaustively over short inputs.
 #[derive(Clone, Debug)]
 pub struct Lines<'a> {
     text: &'a str,
