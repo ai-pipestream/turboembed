@@ -765,20 +765,11 @@ jobs:
     # wait behind the queue of test jobs.
     runs-on: ubuntu-24.04
     steps:
-      - name: every lane passed
+      - uses: actions/checkout@v7
+      - name: every required lane passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          REQUIRE_GATE: ${{ github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true' }}
-          GATE_RESULT: ${{ needs.gate-tests.result }}
-        run: |
-          echo "$RESULTS"
-          if [ "$REQUIRE_GATE" = true ] && [ "$GATE_RESULT" != success ]; then
-            echo "gate-tests was required and returned $GATE_RESULT" >&2
-            exit 1
-          fi
-          # The Windows test lanes are skipped on pull requests and in the merge
-          # queue. The heavy Linux lanes are skipped in the merge queue.
-          for r in $RESULTS; do [ "$r" = success ] || [ "$r" = skipped ] || exit 1; done
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/check-ci-lanes.sh "$RESULTS" "$GITHUB_EVENT_NAME"
 
   # On a failed hourly run on main, open or comment on a tracked issue.
   # Failures are treated as real breaks, never as flakes.
