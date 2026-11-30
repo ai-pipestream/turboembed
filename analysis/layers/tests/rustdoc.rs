@@ -30,9 +30,16 @@ fn public_rustdoc_builds_cleanly_and_resolves_intra_doc_links() {
     let output = Command::new(env!("CARGO"))
         .current_dir(&workspace_root)
         .env("CARGO_TARGET_DIR", &target_dir)
+        .env("CARGO_TERM_COLOR", "never")
+        .env_remove("CARGO_TERM_QUIET")
+        .env_remove("CLICOLOR_FORCE")
+        .env_remove("FORCE_COLOR")
+        .env_remove("CARGO_BUILD_TARGET")
+        .env_remove("CARGO_BUILD_TARGET_DIR")
         .env_remove("RUSTDOCFLAGS")
         .env_remove("CARGO_ENCODED_RUSTDOCFLAGS")
-        .args(["doc", "--locked", "--offline", "--no-deps", "-p", "turbo-analysis-layers"])
+        .env_remove("CARGO_BUILD_RUSTDOCFLAGS")
+        .args(["doc", "--color", "never", "--locked", "--offline", "--no-deps", "-p", "turbo-analysis-layers"])
         .output()
         .expect("cargo doc executes");
 
