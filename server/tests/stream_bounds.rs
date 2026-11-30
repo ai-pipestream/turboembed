@@ -149,7 +149,7 @@ async fn cancelling_while_the_session_pool_is_held_drops_the_stream() {
     .unwrap();
     s.load().await.unwrap();
     let _held = s.hold(NAME).expect("the only session");
-    let before = s.stream_stats();
+    let (before, cancelled) = (s.stream_stats(), cancelled_before_exec(&s));
     let mut c = turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient::connect(format!(
         "http://{}",
         s.local_addr()
@@ -174,6 +174,8 @@ async fn cancelling_while_the_session_pool_is_held_drops_the_stream() {
     assert!(start.elapsed() < Duration::from_secs(2), "cancellation waited on the session pool");
     assert_eq!(s.stream_stats().queued_items, 0);
     assert_eq!(s.stream_stats().runs, before.runs);
+    // The batch that waited for a session counts the stream once (#2722).
+    wait_for("the dropped batch counted", Duration::from_secs(5), || cancelled_before_exec(&s) == cancelled + 1).await;
 }
 
 #[tokio::test]

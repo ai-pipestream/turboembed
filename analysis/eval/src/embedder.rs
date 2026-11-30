@@ -11,12 +11,9 @@ use std::path::Path;
 use turbo::backend::cstr as field;
 use turbo::bundle::Bundle;
 use turbo::manifest::{PromptRole, Truncation};
-use turbo::record::{BundleId, Device, Machine};
+use turbo::record::{BundleId, Device, Machine, kind_name};
 use turbo::tokenizer::{Encode, Tokenizer};
-use turbo::{
-    TURBO_DEVICE_CPU, TURBO_DEVICE_GPU, TURBO_DEVICE_IGPU, TURBO_DEVICE_NPU, TURBO_POOLING_CLS, TURBO_POOLING_MEAN,
-    TURBO_POOLING_MODEL,
-};
+use turbo::{TURBO_POOLING_CLS, TURBO_POOLING_MEAN, TURBO_POOLING_MODEL};
 use turbo_analysis::{ModelRef, Span, Spans, ViewId};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Precision, Rows};
 use turbo_analysis_layers::Subwords;
@@ -146,16 +143,6 @@ pub struct TurboEmbedder {
     /// One row's ids per text, kept between calls.
     ids: Vec<Vec<i32>>,
     vectors: Vec<f32>,
-}
-
-fn kind_name(kind: u32) -> &'static str {
-    match kind {
-        TURBO_DEVICE_CPU => "DEVICE_CPU",
-        TURBO_DEVICE_GPU => "DEVICE_GPU",
-        TURBO_DEVICE_IGPU => "DEVICE_IGPU",
-        TURBO_DEVICE_NPU => "DEVICE_NPU",
-        _ => "",
-    }
 }
 
 impl TurboEmbedder {

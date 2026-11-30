@@ -295,7 +295,7 @@ fn record_cmd(args: &[String]) -> Result<()> {
     if after != before {
         return Err(format!("the working tree moved from {} to {} during the run", before.commit, after.commit));
     }
-    let r = turbo_bench::record(&m, &after, references, turbo_bench::utc(SystemTime::now()))?;
+    let r = turbo_bench::record(&m, &after, references, turbo::record::utc(SystemTime::now()))?;
     let dir = out.map_or_else(|| Path::new(&after.top).join(git::RECORDS_DIR), PathBuf::from);
     let path = turbo_bench::write(&r, &dir)?;
     eprint!("{}", turbo_bench::report(&r));
@@ -334,7 +334,7 @@ fn ranges_cmd(args: &[String]) -> Result<()> {
     // Refused before anything is measured, and checked again after.
     let before = git::provenance(&repo)?;
     turbo_bench::check_build(&before.commit, turbo_bench::BUILD_COMMIT, turbo_bench::BUILD_CHANGES)?;
-    let r = turbo_bench::ranges::measure(&plan, &before, turbo_bench::utc(SystemTime::now()))?;
+    let r = turbo_bench::ranges::measure(&plan, &before, turbo::record::utc(SystemTime::now()))?;
     let after = git::provenance(&repo)?;
     if after != before {
         return Err(format!("the working tree moved from {} to {} during the run", before.commit, after.commit));

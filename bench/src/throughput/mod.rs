@@ -24,7 +24,7 @@ mod measure;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use turbo::record::{self, Device, Library, Machine};
+use turbo::record::{self, Device, Library, Machine, slug};
 
 use crate::Result;
 
@@ -115,18 +115,6 @@ pub fn file_name(r: &ThroughputRecord) -> String {
         slug(&r.subject.name),
         r.library.commit.get(..12).unwrap_or("")
     )
-}
-
-pub(crate) fn slug(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.trim_end_matches('-').to_owned()
 }
 
 /// What a committed throughput record must be: made from a

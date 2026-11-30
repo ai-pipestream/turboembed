@@ -16,11 +16,10 @@ mod run;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use turbo::record::{self, Device, Library, Machine};
+use turbo::record::{self, Device, Library, Machine, slug};
 
 use crate::Result;
 use crate::postag::Treebank;
-use crate::throughput::slug;
 
 /// The version of `TagRecord`.
 pub const TAG_RECORD_VERSION: u32 = 1;

@@ -182,12 +182,8 @@ pub(crate) fn run(
         return fail(f, docs, permits);
     }
     // What each text came to against the limit, told beside its row.
-    let tokens = match slot.session.row_tokens(docs.len()) {
-        Ok(t) if t.len() == docs.len() => t,
-        Ok(t) => {
-            let f = Failure::new(TURBO_E_INTERNAL, 0, format!("{} row token counts for {} texts", t.len(), docs.len()));
-            return fail(f, docs, permits);
-        }
+    let tokens = match slot.session.row_tokens(docs.len()).and_then(|t| batch_input_tokens(&t, docs.len())) {
+        Ok(t) => t,
         Err(f) => return fail(f, docs, permits),
     };
     if dead.load(Ordering::Acquire) {
@@ -218,7 +214,7 @@ pub(crate) fn run(
     let rows: Vec<Row> = slices
         .into_iter()
         .zip(docs)
-        .zip(tokens.iter().map(input_tokens))
+        .zip(tokens)
         .map(|((c, d), tokens)| Row {
             seq: d.seq,
             id: d.id,
@@ -235,9 +231,25 @@ pub(crate) fn run(
     Outcome { model, version, dim, quantization, rows: Ok(rows) }
 }
 
-/// One row's token counts, as the wire carries them.
-pub(crate) fn input_tokens(t: &turbo::turbo_row_tokens) -> InputTokens {
-    InputTokens { kept: t.kept, seen: (t.seen_known != 0).then_some(t.seen), truncated: t.truncated != 0 }
+/// Validates one `turbo_row_tokens` entry against the `turbo.h` contract and
+/// converts it to wire `InputTokens`.
+pub(crate) fn input_tokens(t: &turbo::turbo_row_tokens) -> Result<InputTokens> {
+    let (seen, truncated) = match (t.seen_known, t.truncated) {
+        (0, 1) if t.seen == 0 => (None, true),
+        (1, 0) if t.kept == t.seen => (Some(t.seen), false),
+        (1, 1) if t.kept < t.seen => (Some(t.seen), true),
+        _ => return Err(Failure::new(TURBO_E_INTERNAL, 0, "row token counts disagree")),
+    };
+    Ok(InputTokens { kept: t.kept, seen, truncated })
+}
+
+/// Validates that `rows` carries one canonical `turbo_row_tokens` entry per
+/// text and converts each to wire `InputTokens`.
+fn batch_input_tokens(rows: &[turbo::turbo_row_tokens], want: usize) -> Result<Vec<InputTokens>> {
+    if rows.len() != want {
+        return Err(Failure::new(TURBO_E_INTERNAL, 0, format!("{} row token counts for {want} texts", rows.len())));
+    }
+    rows.iter().map(input_tokens).collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -453,5 +465,27 @@ mod tests {
         }
         assert!(rows(TURBO_DTYPE_F32, 1, 7).is_err());
         assert!(rows(9, 1, 8).is_err());
+    }
+
+    #[test]
+    fn row_token_counts_require_canonical_fields_and_matching_batch_len() {
+        let row = |kept, seen, seen_known, truncated| turbo::turbo_row_tokens { kept, seen, seen_known, truncated };
+        assert_eq!(input_tokens(&row(0, 0, 1, 0)).unwrap(), InputTokens { kept: 0, seen: Some(0), truncated: false });
+        assert_eq!(input_tokens(&row(4, 4, 1, 0)).unwrap(), InputTokens { kept: 4, seen: Some(4), truncated: false });
+        assert_eq!(input_tokens(&row(4, 20, 1, 1)).unwrap(), InputTokens { kept: 4, seen: Some(20), truncated: true });
+        assert_eq!(input_tokens(&row(4, 0, 0, 1)).unwrap(), InputTokens { kept: 4, seen: None, truncated: true });
+        let bad = [(4, 4, 2, 0), (4, 0, 0, 2), (4, 8, 1, 2), (4, 8, 0, 1), (4, 0, 0, 0)];
+        let mismatch = [(4, 3, 1, 0), (5, 4, 1, 1), (4, 4, 1, 1), (4, 20, 1, 0)];
+        for (k, s, sk, tr) in bad.into_iter().chain(mismatch) {
+            let r = row(k, s, sk, tr);
+            assert_eq!(input_tokens(&r).unwrap_err().code, TURBO_E_INTERNAL, "{r:?}");
+            assert!(batch_input_tokens(&[row(4, 4, 1, 0), r], 2).is_err(), "{r:?}");
+        }
+        assert_eq!(batch_input_tokens(&[row(4, 4, 1, 0), row(4, 0, 0, 1)], 2).unwrap().len(), 2);
+        for wrong in [0, 1, 3] {
+            let e = batch_input_tokens(&vec![row(4, 4, 1, 0); wrong], 2).unwrap_err();
+            assert_eq!(e.code, TURBO_E_INTERNAL);
+            assert!(e.message.contains(&format!("{wrong} row token counts for 2 texts")), "{}", e.message);
+        }
     }
 }

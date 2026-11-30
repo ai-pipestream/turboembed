@@ -1,10 +1,9 @@
 //! Where a record's pipeline came from: the commit it names and the
 //! refusals that keep that name true, as turbo-bench refuses
-//! (docs/benchmarks.md, "Provenance"), and the time it was recorded.
+//! (docs/benchmarks.md, "Provenance").
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Result;
 use crate::pipeline::Source;
@@ -97,23 +96,6 @@ pub fn check_unchanged(dir: &Path, started: &Source) -> Result<()> {
     same_commit(started, &Source { commit, pushed_to: Vec::new() })
 }
 
-/// A time as `YYYY-MM-DDTHH:MM:SSZ`, UTC (turbo-bench's `utc`).
-pub fn utc(t: SystemTime) -> String {
-    let secs = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let (days, rem) = ((secs / 86400) as i64, secs % 86400);
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,7 +107,6 @@ mod tests {
     use crate::run::{record_path, run_sets};
     use crate::set::LoadedSet;
     use std::fs;
-    use std::time::Duration;
 
     fn scratch(name: &str) -> turbo_scratch::Scratch {
         let dir = turbo_scratch::Scratch::at(
@@ -164,13 +145,6 @@ mod tests {
         git_ok(&work, &["push", "--quiet", "-u", "origin", "main"]);
         git_ok(&work, &["push", "--quiet", "origin", "HEAD:refs/heads/mq-temp"]);
         work
-    }
-
-    #[test]
-    fn utc_by_hand() {
-        assert_eq!(utc(UNIX_EPOCH), "1970-01-01T00:00:00Z");
-        // 2000-03-01 is day 11017; plus 1h 2m 3s.
-        assert_eq!(utc(UNIX_EPOCH + Duration::from_secs(11017 * 86400 + 3723)), "2000-03-01T01:02:03Z");
     }
 
     #[test]
