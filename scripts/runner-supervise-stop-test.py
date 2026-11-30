@@ -20,8 +20,12 @@ case "${0##*/}:${1-}" in
   gh:api)
     if [ "$2 $3 $4" = "-i -X DELETE" ]; then
       echo "delete ${5##*/}" >> "$trace"
-      if [ "$api" = ok ]; then exit 0; fi
-      printf 'HTTP/2.0 404 Not Found\r\n\r\n'
+      case "$api" in
+        ok) exit 0 ;;
+        hung) exec /bin/sleep 90 ;;
+        bad-gateway) printf 'HTTP/2.0 502 Bad Gateway (upstream 404 not found)\r\n\r\n' ;;
+        *) printf 'HTTP/2.0 404 Not Found\r\n\r\n' ;;
+      esac
       exit 1
     fi
     case "$3" in
@@ -41,9 +45,6 @@ case "${0##*/}:${1-}" in
           *) echo '4242 ZW5jb2RlZA==' ;;
         esac
         ;;
-      DELETE)
-        echo "delete ${4##*/}" >> "$trace"
-        [ "$api" = ok ] ;;
       GET)
         echo lookup >> "$trace"
         if [ "$api" = absent ]; then exit 0; fi
@@ -288,6 +289,14 @@ def unusable(directory, api):
     assert len(marker) == 3 and marker[2].startswith("test-runner-"), marker
 
 
+def delete_failures(directory, api):
+    # A failed DELETE never consults the listing or drops the pending ID.
+    events = run(directory, "at-post", remote="absent", api=api)
+    assert events == ["post", "inspect", "delete 4242"], (api, events)
+    marker = (directory / "journal/test-runner.pending").read_text().split()
+    assert marker[-1] == "4242", (api, marker)
+
+
 def pending(directory, mode, remote, api):
     first = run(directory, mode, remote, api)
     if mode == "at-post":
@@ -328,6 +337,8 @@ if __name__ == "__main__":
     check(volume)
     for api in ("down", "absent"):
         check(lambda d: unusable(d, api))
+    for api in ("bad-gateway", "hung"):
+        check(lambda d: delete_failures(d, api))
     for mode in ("info-crash", "info-stop", "volume-stop"):
         check(lambda d: surviving_helper(d, mode))
     for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
