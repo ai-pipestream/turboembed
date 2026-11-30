@@ -33,7 +33,9 @@ pub struct StepEvent<'a> {
     /// cascaded `Status::Skipped` dependent outputs whose producers have
     /// settled, so their provenance references are present).
     pub docs: &'a [Document],
-    /// First error recorded by this step across the batch, if the step failed.
+    /// First error this step's store gave across the batch, if the step
+    /// failed: a failed annotation's, or the refusal of a store that left
+    /// the layer as it was.
     pub failure: Option<Error>,
     /// Downstream step IDs whose required inputs were failed or skipped on all
     /// documents as a result of this step's failure. A reported step can still
@@ -187,19 +189,23 @@ impl Analyzer {
                 step_state[step_ix] = 2;
 
                 let written = self.steps[step_ix].writes();
-                self.steps[step_ix].store(out, docs, &mut status);
+                let mut stored: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
+                self.steps[step_ix].store(out, docs, &mut stored);
                 for doc in docs.iter_mut() {
                     for &w in &written {
                         doc.mark_pipeline_stored(w);
                     }
                 }
 
-                let failure: Option<Error> = written.iter().find_map(|&k| {
-                    docs.iter().find_map(|d| match d.status(k) {
-                        Some(Status::Failed(err)) => Some(err.clone()),
-                        _ => None,
-                    })
-                });
+                // The step's failure is the first error its store gave. A
+                // store that is refused gives one too, though it leaves the
+                // layer as it was and no failed status to read.
+                let failure: Option<Error> = stored.iter().find_map(|s| s.as_ref().err().cloned());
+                for (first, this) in status.iter_mut().zip(stored) {
+                    if first.is_ok() {
+                        *first = this;
+                    }
+                }
 
                 let mut skipped_dependents = Vec::new();
                 if failure.is_some() && !docs.is_empty() {
