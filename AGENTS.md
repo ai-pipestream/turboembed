@@ -44,7 +44,10 @@ and rereads the verdict, PR head and queue entry before requesting removal.
 It uses the default-branch workflow and the job's pull-request write token.
 Only a submitted review can signal. Issue comments and edited reviews
 are ignored, and a PR that changes the signal workflow can suppress its
-own signal. GitHub can finish a merge before delivery, and its
+own signal. Automatic removal requires the review timestamp to be strictly
+later than the enqueue timestamp. If the timestamps are equal, the guard
+leaves the PR queued. Inspect the queue manually in that case. GitHub can
+finish a merge before delivery, and its
 dequeue mutation takes only a PR ID. If the workflow is delayed, denied or
 reports a different entry, inspect the PR and queue manually. A BLOCK
 already present before enqueue still needs the normal pre-enqueue review.
