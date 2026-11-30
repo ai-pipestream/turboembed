@@ -290,7 +290,7 @@ def unusable(directory, api):
 
 
 def delete_failures(directory, api):
-    # A failed DELETE never consults the listing or drops the pending ID.
+    # Non-404 DELETE failures skip the listing and retain the pending ID.
     events = run(directory, "at-post", remote="absent", api=api)
     assert events == ["post", "inspect", "delete 4242"], (api, events)
     marker = (directory / "journal/test-runner.pending").read_text().split()

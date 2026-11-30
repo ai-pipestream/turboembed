@@ -37,12 +37,12 @@ only changes you would run on these hosts yourself.
 Each runner also takes one job: supervise.sh asks GitHub for a
 just-in-time configuration, runs the job in a new container and removes
 it, so a job cannot leave anything for the next one. After each container,
-the supervisor deletes its registration by ID. A failed deletion is retried
-after one minute. An HTTP 404 response also requires a successful listing of
-runners with that registration name that omits the ID, so a stale listing or
-failed lookup cannot confirm absence. The listing checks every page. Normal
-completion has a two-second restart delay. Docker exits 125, 126, 127 and 255
-have a one-minute delay.
+the supervisor deletes its registration by ID. If DELETE returns HTTP 404,
+the supervisor checks every page of the listing for that registration name.
+Cleanup completes only if the listing succeeds and omits the exact ID.
+If cleanup is unconfirmed, the supervisor keeps the pending record and
+retries DELETE after one minute. Normal completion has a two-second restart
+delay. Docker exits 125, 126, 127 and 255 have a one-minute delay.
 
 A lost SSH connection (exit 255) leaves the remote outcome unknown.
 Before deleting the registration, the supervisor waits until Docker can
