@@ -17,6 +17,7 @@ endpoint="repos/$RUNNER_REPO/actions/runners"
 case "$1 $2 $3 $4" in
   "api -X POST $endpoint/generate-jitconfig")
     echo post >> "$log"
+    if [[ $scenario == bad-reply ]]; then echo 'null null'; exit 0; fi
     if [[ -f "$state/name" ]]; then exit 1; fi
     for arg in "$@"; do
       if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
@@ -52,6 +53,7 @@ case "$1" in
   run)
     [[ "$(cat)" == RUNNER_JITCONFIG=ZW5jb2RlZA== ]]
     echo "run $status" >> "$log"
+    if [[ $scenario == *during-run ]]; then kill -TERM "$PPID"; fi
     exit "$status"
     ;;
   ps)
@@ -65,7 +67,7 @@ case "$1" in
     esac
     ;;
   rm)
-    if [[ $scenario == disconnect* && " $* " == *' -f '* ]]; then
+    if [[ ($scenario == disconnect* || $scenario == *during-run) && " $* " == *' -f '* ]]; then
       echo forced-removal >> "$log"
     fi
     ;;
@@ -120,6 +122,29 @@ run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|s
 
 run_case persistent 125 'delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60' ''
 run_case disconnect-stop 255 'inspect|sleep 60' ''
+
+# A stop during the attached run itself: the local trap force-removes
+# the container, the ssh path must not (it may still be working).
+run_case stop-during-run 0 'forced-removal' ''
+
+run_trace_case() {
+  local scenario=$1 status=$2 docker=$3 want=$4
+  local state="$work/$scenario" log="$work/$scenario/trace"
+  mkdir "$state"
+  export scenario status state log
+  DOCKER="$docker" "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr" || true
+  local trace
+  trace=$(paste -sd '|' "$log")
+  if [[ "$trace" != "$want" ]]; then
+    echo "FAIL $scenario: $trace" >&2
+    failures=$((failures + 1))
+  fi
+}
+
+run_trace_case disconnect-during-run 255 'ssh -T example.invalid docker' 'post|run 255'
+
+# An unusable registration reply launches and deletes nothing.
+run_trace_case bad-reply 0 docker 'post|sleep 30'
 
 if (( failures )); then exit 1; fi
 echo 'runner supervise: all cases pass'

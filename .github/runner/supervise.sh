@@ -123,6 +123,11 @@ while :; do
           -f name="$registration" -F runner_group_id=1 $label_args \
           --jq '"\(.runner.id) \(.encoded_jit_config)"') || { sleep 30; continue; }
   id=${reply%% *} jit=${reply#* }
+  # An unusable reply (no numeric ID, no configuration) registers
+  # nothing we can launch or clean up: refuse it like a failed POST.
+  case $reply in *' '*) ;; *) echo "turbo-ci: $name: unusable registration reply; retrying in 30 seconds" >&2; sleep 30; continue ;; esac
+  case $id in ''|*[!0-9]*) echo "turbo-ci: $name: unusable registration reply; retrying in 30 seconds" >&2; sleep 30; continue ;; esac
+  case $jit in ''|null) echo "turbo-ci: $name: unusable registration reply; retrying in 30 seconds" >&2; sleep 30; continue ;; esac
   if [ "$docker" = docker ]; then
     trap 'docker rm -f "$name" >/dev/null 2>&1; exit 0' TERM INT
   fi
