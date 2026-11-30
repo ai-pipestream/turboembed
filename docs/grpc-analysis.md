@@ -42,9 +42,15 @@ request fields, limits and output semantics.
 ## Progressive document analysis and named profiles (issues #1218, #1302, #1325)
 
 `AnalyzeDocumentProgressive` executes a document analysis pipeline stage by
-stage and streams `ProgressiveAnalysisEvent` messages (`step_started`,
-`step_finished`, `step_skipped`, `step_failed`, and final `completed` carrying
-both `DocumentGraphResponse` and `ProgressiveSummary` timings).
+stage and streams `AnalyzeProgressiveEvent` messages. Each holds one of:
+
+| Event | Message | When |
+|---|---|---|
+| `AnalyzeProgressiveEvent.started` | `AnalysisStarted` | First, once the pipeline is built: its `step_ids` and the document's views. |
+| `AnalyzeProgressiveEvent.layers_ready` | `AnalysisLayerBatch` | A step stored its layers: `completed_step`, its `stage` and its `duration_us`. |
+| `AnalyzeProgressiveEvent.step_failed` | `AnalysisStepFailure` | A step failed: its `failure`, and in `skipped_dependents` the steps skipped because of it. |
+| `AnalyzeProgressiveEvent.complete` | `DocumentGraphResponse` | The run is through: the final graph. |
+| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | The last event of every stream the server ends: after `complete`, or when a deadline cancels the run. |
 
 The final `DocumentGraphResponse.graph` is DocumentGraph bytes, which
 only a DocumentGraph reader or a second `InspectDocumentGraph` call can
@@ -59,11 +65,11 @@ its layers, provenance and receipt come in the graph's order, not the
 order the steps wrote them. A `view` past `u16::MAX` is
 `TURBO_E_INVALID_ARGUMENT` naming field 18 before anything runs, and a
 view the graph does not hold fails the stream `TURBO_E_INVALID_ARGUMENT`
-when the projection is made, after every step ran, with no Complete
+when the projection is made, after every step ran, with no `complete`
 event. Unset, `typed` is absent.
 
 A request may specify either an explicit `steps` list or a named, versioned
-`profile` (`AnalyzeDocumentProgressiveRequest.profile`). `Capabilities` lists
+`profile` (`AnalyzePipelineRequest.profile`). `Capabilities` lists
 every served profile under `CapabilitiesResponse.profiles` (`ProfileCapabilities`:
 `name`, `version`, `steps`, `layers`, and `required_bundles`):
 

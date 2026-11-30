@@ -264,7 +264,7 @@ an encoder bundle entry (`TYPE_ENCODER_BUNDLE`, docs/zoo.md, Model
 types), once every file is verified the bundle's `manifest.json` must
 describe the entry; one that names another model or other files ends
 the stream with the same `DATA_LOSS` (`TURBO_E_BUNDLE_INTEGRITY`), and
-no `Installed` answer is sent. A
+no `InstallModelUpdate.installed` answer is sent. A
 transport or disk failure ends it with `INTERNAL` (`TURBO_E_RUNTIME`).
 An install the client abandons carries on to its end, so the files it
 fetched are cached for the next one.
