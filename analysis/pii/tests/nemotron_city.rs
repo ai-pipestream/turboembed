@@ -301,11 +301,13 @@ fn rules_admit(rules: &PiiDetector, text: &str, name: &str) -> bool {
 
 #[test]
 fn a_residence_clause_is_read_case_blind_across_blank_space() {
-    // Carbon on #2638: an upper-case WHERE, I or UP, leading blank lines
+    // Carbon and muse on #2638: an upper-case WHERE, I or UP, leading blank lines
     // and tab separators all still make the opening residence clause.
     let rules = PiiDetector::pack(Pack::Places);
     for (text, name) in [
         ("Paris is WHERE I grew UP", "Paris"),
+        ("Paris is WHERE she lived", "Paris"),
+        ("Paris is where she Grew Up", "Paris"),
         ("Boston where I lived", "Boston"),
         (" \t\r\nBoston where he lived", "Boston"),
         ("Boston\twhere\the\tlived", "Boston"),
