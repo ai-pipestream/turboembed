@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, RwLock, RwLockReadGuard, TryLockError, Weak};
+use std::time::Duration;
 
 use crate::api::Result;
 use crate::deadline::Deadline;
@@ -122,15 +123,22 @@ pub(crate) struct ReindexCall<'a> {
 /// the target is not sealed, and `swap_alias`, when set, still names the
 /// target. `source_index` still resolves to the index that call read,
 /// unless it is the alias that call moved onto this target.
-pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<IndexSummary> {
+pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
+    let mut pause = Duration::from_millis(1);
     loop {
         match check_once(registry, call) {
-            Check::Retry(summary) => return Some(summary),
-            Check::Other => return None,
+            Check::Retry(summary) => return Ok(Some(summary)),
+            Check::Other => return Ok(None),
             // A write holds the index or waits for it. Wait for it with no
             // registry guard held, then check again from the start: a write
-            // that changed nothing (an identical replay) leaves a retry.
-            Check::Busy(index) => drop(index.read().unwrap_or_else(|e| e.into_inner())),
+            // that changed nothing (an identical replay) leaves a retry. The
+            // wait polls, so it ends at the call's deadline or cancellation.
+            Check::Busy => {
+                // A cancelled call trips its deadline too.
+                call.deadline.check_alive()?;
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(20));
+            }
         }
     }
 }
@@ -138,7 +146,7 @@ pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -
 enum Check {
     Retry(IndexSummary),
     Other,
-    Busy(Arc<RwLock<HybridIndex>>),
+    Busy,
 }
 
 /// One pass of [`rebuilt_target`]. Every check reads one view: the index
@@ -151,7 +159,7 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
     let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
     let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
     let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Check::Other };
-    let Some(ix) = read_now(&target) else { return Check::Busy(Arc::clone(&target)) };
+    let Some(ix) = read_now(&target) else { return Check::Busy };
     let Some(origin) = ix.origin.as_ref() else { return Check::Other };
     let same_request =
         origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
@@ -172,7 +180,7 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
         return Check::Other;
     }
     // The source is never the target: a Reindex builds a new index.
-    let Some(src) = read_now(&source) else { return Check::Busy(source) };
+    let Some(src) = read_now(&source) else { return Check::Busy };
     if src.generation != origin.source_generation {
         return Check::Other;
     }
@@ -195,7 +203,7 @@ fn read_now<T>(lock: &RwLock<T>) -> Option<RwLockReadGuard<'_, T>> {
 /// [`rebuilt_target`], failed once the deadline passed: a retry writes
 /// nothing, so it cannot answer after its deadline.
 pub(crate) fn retry_answer(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
-    let Some(summary) = rebuilt_target(registry, call) else { return Ok(None) };
+    let Some(summary) = rebuilt_target(registry, call)? else { return Ok(None) };
     call.deadline.check_alive()?;
     Ok(Some(summary))
 }

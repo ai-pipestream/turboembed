@@ -114,9 +114,11 @@ to `<path>.tmp_snapshot` and renamed into place.
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
 and refuses any other with `DATA_LOSS`, naming the version it found and
-the one it reads. A snapshot whose dense vectors or sparse term weights
-hold a non-finite value is refused with `DATA_LOSS`, since no index
-accepts one.
+the one it reads. A snapshot is refused with `DATA_LOSS` when a
+value no index accepts appears in it: a non-finite dense vector value or
+sparse term weight in a stored chunk, or a non-finite sparse term weight
+in the chunks a retained document was sent with or the chunks prepared
+from them.
 
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
@@ -159,7 +161,8 @@ every retained document into the destination index:
   write and is not sealed; and `swap_alias`, when set, still names the
   target), the call is a retry: it answers that index's current
   `IndexSummary` and builds nothing; past its deadline it fails
-  `DEADLINE_EXCEEDED`. A published target and its `swap_alias` become
+  `DEADLINE_EXCEEDED`. A retry that finds the source or the target being
+  written waits for that write and checks again, up to its deadline. A published target and its `swap_alias` become
   visible together. A source deleted and
   created again under the same name is another source. Any other
   existing index of that name is refused with

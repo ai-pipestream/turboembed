@@ -1,13 +1,16 @@
 //! The `Reindex` retry checks taken before staging and at publish, where
 //! another identical call may have published first (#2634).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tonic::Code;
 
 use crate::deadline::Deadline;
+use crate::priority::Priority;
 use crate::proto::search::*;
+use crate::search::exec::run_reindex;
 use crate::search::registry::{HybridIndex, SearchRegistry};
 use crate::search::retry::{ReindexCall, publish_or_retry, rebuilt_target, target_free};
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
@@ -108,7 +111,7 @@ fn check_on_a_thread(reg: &Arc<SearchRegistry>) -> mpsc::Receiver<Option<IndexSu
     let checker = Arc::clone(reg);
     std::thread::spawn(move || {
         let (dst, none) = (spec("dst", 32), Deadline::none());
-        let _ = tx.send(rebuilt_target(&checker, call(&dst, "live", &none)));
+        let _ = tx.send(rebuilt_target(&checker, call(&dst, "live", &none)).unwrap());
     });
     rx
 }
@@ -135,5 +138,43 @@ async fn a_retry_check_waits_out_a_write_that_changes_nothing_without_holding_th
         let answer = answer.recv_timeout(Duration::from_secs(5)).expect("the check answers once the write ends");
         assert_eq!(answer, Some(first.clone()), "the write changed nothing, so the retry answers");
     }
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_retry_behind_a_busy_index_leaves_the_rpc_worker_free_and_ends_at_its_deadline() {
+    let (srv, mut client) = server_with_index("src").await;
+    reindexed(&mut client).await;
+    let (_, src) = srv.search_registry.resolve_index("src").unwrap();
+    // Another thread holds the source for 2 s, as a commit into it would.
+    let (held, release) = (mpsc::channel(), mpsc::channel::<()>());
+    let holder = std::thread::spawn(move || {
+        let _write = src.write().unwrap();
+        held.0.send(()).unwrap();
+        let _ = release.1.recv_timeout(Duration::from_secs(2));
+    });
+    held.1.recv().unwrap();
+    let beats = Arc::new(AtomicUsize::new(0));
+    let heart = {
+        let beats = Arc::clone(&beats);
+        tokio::spawn(async move {
+            loop {
+                beats.fetch_add(1, Ordering::Relaxed);
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+    };
+    let (reg, state) = (Arc::clone(&srv.search_registry), Arc::clone(&srv.state));
+    let started = Instant::now();
+    let deadline = Deadline::with_timeout(Duration::from_millis(300));
+    let out = run_reindex(reg, state, req("live"), Priority::Bulk, deadline).await;
+    let waited = started.elapsed();
+    let _ = release.0.send(());
+    holder.join().unwrap();
+    heart.abort();
+    let err = out.expect_err("the source stayed busy past the deadline");
+    assert!(err.message.contains("deadline"), "{}", err.message);
+    assert!(waited < Duration::from_millis(1500), "the retry waited {waited:?}, past its 300 ms deadline");
+    assert!(beats.load(Ordering::Relaxed) >= 10, "other tasks on the RPC worker stopped while the retry waited");
     srv.stop().await;
 }

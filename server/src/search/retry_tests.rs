@@ -457,8 +457,10 @@ async fn a_snapshot_holding_a_non_finite_sparse_weight_is_refused() {
     send(&mut client, vec![IndexDocumentRequest { chunks: vec![chunk], ..doc("sparse", "w1", TEXT) }]).await.unwrap();
     let (_, ix) = srv.search_registry.resolve_index("sparse").unwrap();
     decode_snapshot(&encode_snapshot(&ix.read().unwrap())).expect("finite weights load");
-    // An index written before weights had to be finite can hold one in the
-    // chunk it stored, the chunk it was sent, or the document's own chunks.
+    // An index written before weights had to be finite can hold one in any
+    // of the three chunk lists a snapshot encodes: the stored chunks, the
+    // chunks a document was sent with, and the chunks prepared from them.
+    // Each list is corrupted on its own, so each check must refuse it.
     fn weight(ix: &mut HybridIndex, place: usize) -> &mut f32 {
         match place {
             0 => &mut ix.chunks[0].sparse_terms[0].weight,

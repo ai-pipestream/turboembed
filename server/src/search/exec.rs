@@ -11,8 +11,8 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::deadline::Deadline;
 use crate::priority::Priority;
 use crate::proto::search::{
-    ChunkInput, IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
-    SearchRequest, SearchResponse, SpanProto,
+    ChunkInput, IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, IndexSummary, MatchedSpan, ReindexRequest,
+    ReindexResponse, SearchRequest, SearchResponse, SpanProto,
 };
 use crate::search::ingest::{
     StagedDocument, commit_staged_documents, embed_prepared_documents, finalize_prepared_document, prepare_document,
@@ -179,6 +179,19 @@ fn reindex_requests(
     (reqs, sent)
 }
 
+/// [`target_free`] on a blocking thread: the check can wait for a busy
+/// index, and the RPC worker must stay free to answer the deadline.
+async fn target_free_off_worker(registry: &Arc<SearchRegistry>, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
+    let (registry, deadline) = (Arc::clone(registry), call.deadline.clone());
+    let (source_index, spec, alias) = (call.source_index.to_owned(), call.spec.clone(), call.swap_alias.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let call = ReindexCall { source_index: &source_index, spec: &spec, swap_alias: &alias, deadline: &deadline };
+        target_free(&registry, call)
+    })
+    .await
+    .map_err(|e| task_failed("reindex retry check", e))?
+}
+
 pub(crate) async fn run_reindex(
     registry: Arc<SearchRegistry>,
     state: Arc<State>,
@@ -200,7 +213,7 @@ pub(crate) async fn run_reindex(
         swap_alias: &swap_alias,
         deadline: &deadline,
     };
-    if let Some(summary) = target_free(&registry, call)? {
+    if let Some(summary) = target_free_off_worker(&registry, call).await? {
         return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
     }
     let (src_space, src_budget, src_had_vectors, retained_docs, src_generation) = {
