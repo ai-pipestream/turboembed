@@ -125,6 +125,19 @@ recover_registration() {
   done
 }
 
+remove_registration() {
+  response=$(exec 9>&-; call gh api -i -X DELETE "repos/$repo/actions/runners/$id" 2>/dev/null) && return 0
+  nl='
+'
+  cr=$(printf '\r')
+  delete_status=${response%%"$nl"*}
+  delete_status=${delete_status%"$cr"}
+  case $delete_status in
+    HTTP/*\ 404 | HTTP/*\ 404\ *) registration_gone ;;
+    *) return 1 ;;
+  esac
+}
+
 # Keep the checkpoint until removal succeeds or the repository's
 # named-runner listing confirms that this exact ID is absent.
 finish_registration() {
