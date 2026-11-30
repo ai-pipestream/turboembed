@@ -6,8 +6,7 @@
 //! port's without the spans of those breaks. Anything else stays a
 //! divergence.
 
-use turbo_goldens::expect::JvmSpan;
-use turbo_unicode::utf16::byte_to_utf16;
+use turbo_goldens::expect::{JvmSpan, Utf16Offsets};
 
 use super::Outcome;
 
@@ -52,10 +51,8 @@ pub(crate) fn simple_break_set(text: &str) -> &'static str {
 
 /// `spans` in UTF-8 bytes of `text` as UTF-16 units, the unit of the JVM's spans.
 fn utf16_spans(text: &str, spans: &[(u32, u32)]) -> Option<Vec<(u32, u32)>> {
-    spans
-        .iter()
-        .map(|&(a, b)| Some((byte_to_utf16(text, a as usize)? as u32, byte_to_utf16(text, b as usize)? as u32)))
-        .collect()
+    let offsets = Utf16Offsets::new(text);
+    spans.iter().map(|&(a, b)| Some((offsets.unit(a)?, offsets.unit(b)?))).collect()
 }
 
 /// Whether the JVM's spans `jvm`, already [`sound_tokens`], are the port's
@@ -97,7 +94,7 @@ mod tests {
         utf16
             .iter()
             .map(|&u| {
-                let (utf8, cut) = utf8_of(text, u).unwrap();
+                let (utf8, cut) = utf8_of(&Utf16Offsets::new(text), u).unwrap();
                 JvmSpan { utf8, utf16: u, cut, prob: None, kind: None }
             })
             .collect()

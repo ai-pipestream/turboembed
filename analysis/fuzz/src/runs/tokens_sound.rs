@@ -7,9 +7,27 @@
 //! a match or a skip.
 
 use turbo_analysis_layers::{Tokens, Utf16Spans};
-use turbo_goldens::expect::{JvmSpan, jvm_token_spans, whole_character_spans};
+use turbo_goldens::expect::{JvmSpan, Utf16Offsets, jvm_token_spans, whole_character_spans};
 use turbo_goldens::{Golden, check_input, check_shape, shape_of};
-use turbo_unicode::utf16::{utf16_len, utf16_to_byte};
+use turbo_unicode::utf16::utf16_len;
+
+/// Why `golden` was not made from `text`: its input's UTF-8 length,
+/// SHA-256 or UTF-16 length is not the text's. `check_input` checks the
+/// first two; the differential reads the source itself, so the third is
+/// checked here.
+pub(crate) fn input_matches(golden: &Golden, text: &str) -> Result<(), String> {
+    let not = || "the golden was not made from this text".to_string();
+    check_input(golden, text).map_err(|_| not())?;
+    if golden.header.input.utf16_len as usize != utf16_len(text) {
+        return Err(format!(
+            "{}: its UTF-16 length is {}, the text's {}",
+            not(),
+            golden.header.input.utf16_len,
+            utf16_len(text)
+        ));
+    }
+    Ok(())
+}
 
 /// Why `golden` has no `turbo:tokens` layer of the `Tokens` shape, or a
 /// `turbo:utf16<turbo:tokens>` sidecar not of its shape or cut domain (the
@@ -31,11 +49,11 @@ pub(crate) fn tokens_shape(golden: &Golden) -> Result<(), String> {
 /// The UTF-8 span and cut flag that the exact UTF-16 span `(a16, b16)`
 /// stands for: an end between the two halves of a pair widens to the whole
 /// character and sets the flag. `None` for a span out of order or past the end.
-pub(crate) fn utf8_of(text: &str, (a16, b16): (u32, u32)) -> Option<((u32, u32), bool)> {
-    if a16 > b16 || b16 as usize > utf16_len(text) {
+pub(crate) fn utf8_of(offsets: &Utf16Offsets, (a16, b16): (u32, u32)) -> Option<((u32, u32), bool)> {
+    if a16 > b16 || b16 > offsets.utf16_len() {
         return None;
     }
-    let at = |u: u32| utf16_to_byte(text, u as usize).map(|b| b as u32);
+    let at = |u: u32| offsets.byte(u);
     let (a, cut_a) = match at(a16) {
         Some(a) => (a, false),
         None => (at(a16 - 1)?, true),
@@ -48,16 +66,17 @@ pub(crate) fn utf8_of(text: &str, (a16, b16): (u32, u32)) -> Option<((u32, u32),
 }
 
 /// The first span whose UTF-8 span and cut flag are not what its UTF-16
-/// span stands for ([`utf8_of`]).
+/// span stands for ([`utf8_of`]), in one pass over the text and the spans.
 pub(crate) fn inconsistent_span(text: &str, jvm: &[JvmSpan]) -> Option<usize> {
-    jvm.iter().position(|s| utf8_of(text, s.utf16) != Some((s.utf8, s.cut)))
+    let offsets = Utf16Offsets::new(text);
+    jvm.iter().position(|s| utf8_of(&offsets, s.utf16) != Some((s.utf8, s.cut)))
 }
 
 /// The JVM's token spans of `golden`, once the golden was made from `text`,
 /// its token layers have their shape, every span says the same in both
 /// units and the cut rows pair up into whole characters; or why not.
 pub(crate) fn sound_tokens(golden: &Golden, text: &str) -> Result<Vec<JvmSpan>, String> {
-    check_input(golden, text).map_err(|_| "the golden was not made from this text".to_string())?;
+    input_matches(golden, text)?;
     tokens_shape(golden)?;
     let jvm = jvm_token_spans(golden, text).map_err(|e| format!("the golden's tokens do not read: {e}"))?;
     if let Some(i) = inconsistent_span(text, &jvm) {
@@ -84,14 +103,15 @@ mod tests {
 
     #[test]
     fn a_span_stands_for_its_bytes_and_widens_only_inside_a_pair() {
-        assert_eq!(utf8_of(TEXT, (0, 1)), Some(((0, 1), false)));
-        assert_eq!(utf8_of(TEXT, (1, 3)), Some(((1, 5), false)));
-        assert_eq!(utf8_of(TEXT, (1, 2)), Some(((1, 5), true)));
-        assert_eq!(utf8_of(TEXT, (2, 4)), Some(((1, 6), true)));
-        assert_eq!(utf8_of(TEXT, (1, 1)), Some(((1, 1), false)), "empty");
-        assert_eq!(utf8_of(TEXT, (3, 2)), None, "out of order");
-        assert_eq!(utf8_of(TEXT, (0, 5)), None, "past the end");
-        assert_eq!(utf8_of(TEXT, (0, u32::MAX)), None, "far past the end, where one more unit overflows");
+        let o = Utf16Offsets::new(TEXT);
+        assert_eq!(utf8_of(&o, (0, 1)), Some(((0, 1), false)));
+        assert_eq!(utf8_of(&o, (1, 3)), Some(((1, 5), false)));
+        assert_eq!(utf8_of(&o, (1, 2)), Some(((1, 5), true)));
+        assert_eq!(utf8_of(&o, (2, 4)), Some(((1, 6), true)));
+        assert_eq!(utf8_of(&o, (1, 1)), Some(((1, 1), false)), "empty");
+        assert_eq!(utf8_of(&o, (3, 2)), None, "out of order");
+        assert_eq!(utf8_of(&o, (0, 5)), None, "past the end");
+        assert_eq!(utf8_of(&o, (0, u32::MAX)), None, "far past the end, where one more unit overflows");
     }
 
     #[test]
