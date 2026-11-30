@@ -60,8 +60,9 @@ jobs:
         run: cargo fmt --all --check
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
+      - uses: astral-sh/setup-uv@v7
       - name: runner supervisor removes its registration
-        run: scripts/runner-supervise-test.sh
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
         run: sh .github/runner/test-wipe-identity.sh
       - name: header compiles as C11 and C++17 with no padding
@@ -481,7 +482,8 @@ jobs:
   # test change the core, analysis/, the headers, the root Cargo.toml,
   # the lock file or this file, and in the daily run; the Windows CUDA
   # lane, the slowest job of a run, runs for a manifest or a build script
-  # under analysis/ and not for the sources there
+  # under analysis/ and not for the sources there. Its server build also
+  # watches the crate manifests and build scripts in server/, bundle/ and trainer/
   # (scripts/backend-lanes.sh says why). `changes` decides
   # that on a Linux runner first, so that a lane with nothing to do asks
   # for no runner: a macOS runner that is never assigned fails the run.
@@ -545,10 +547,12 @@ jobs:
         env:
           TURBO_CUDA_ROOT: /usr/local/cuda-${{ env.CUDA_VERSION }}
         run: cargo clippy --locked -p turbo --features cuda --all-targets -- -D warnings
-      - name: clippy (levelzero)
+      - name: clippy and host unit tests (levelzero)
         env:
           TURBO_CLANG: clang-20
-        run: cargo clippy --locked -p turbo --features levelzero --all-targets -- -D warnings
+        run: |
+          cargo clippy --locked -p turbo --features levelzero --all-targets -- -D warnings
+          cargo test --locked -p turbo --features levelzero --lib levelzero::
 
   backends-macos:
     needs: changes

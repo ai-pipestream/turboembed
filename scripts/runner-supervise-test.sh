@@ -28,6 +28,7 @@ case "$1 $2 $3 $4" in
       bad-reply-space) echo '4242'; exit 0 ;;
       bad-reply-id) echo ' ZW5jb2RlZA=='; exit 0 ;;
       bad-reply-jit) echo '4242 null'; exit 0 ;;
+      bad-reply-jit-stop) kill -TERM "$PPID"; echo '4242 null'; exit 0 ;;
       bad-reply-empty-jit) echo '4242 '; exit 0 ;;
       bad-reply-whitespace) echo '4242   '; exit 0 ;;
     esac
@@ -62,6 +63,7 @@ cat > "$work/bin/docker" <<'FAKE'
 #!/usr/bin/env bash
 set -eu
 case "$1" in
+  info) echo engine-one ;;
   run)
     if [[ " $* " == *" -i "* ]]; then
       cat >/dev/null
@@ -131,6 +133,9 @@ FAKE
 
 cat > "$work/bin/sleep" <<'FAKE'
 #!/usr/bin/env bash
+for fd in /proc/$$/fd/*; do
+  if [[ $fd -ef "$state/journal/runner-1.lock" ]]; then echo lock-inherited >> "$log"; fi
+done
 echo "sleep $1" >> "$log"
 # Failed second POST ends each case. Bound retries so a broken supervisor
 # reports its trace instead of hanging the test job.
@@ -154,7 +159,7 @@ run_case() {
   mkdir "$state"
   if [[ $scenario == disconnect* ]]; then docker='ssh -T example.invalid docker'; fi
   export scenario status state log
-  DOCKER="$docker" "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
+  STATE_DIRECTORY="$state/journal" DOCKER="$docker" "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
   local trace
   trace=$(paste -sd '|' "$log")
   if [[ "$trace" != "post|run $status|$expected$ending" ]]; then
@@ -176,19 +181,16 @@ run_case absent-other-id 0 'delete 4242|lookup|sleep 2'
 run_case retry 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|sleep 60'
 run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|sleep 60'
 
-run_case persistent 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60' ''
-run_case disconnect-stop 255 'inspect|sleep 60' ''
+run_case persistent 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|inspect|delete 4242|lookup' ''
+run_case disconnect-stop 255 'inspect|sleep 60|inspect' ''
 
-# A stop during the attached run itself: the local trap force-removes
-# the container, the ssh path must not (it may still be working).
-run_case stop-during-run 0 'forced-removal' ''
 
 run_trace_case() {
   local scenario=$1 status=$2 docker=$3 want=$4 work_dir=${5-} work_image=${6-}
   local state="$work/$scenario" log="$work/$scenario/trace"
   mkdir "$state"
   export scenario status state log
-  WORK_DIR="$work_dir" WORK_IMAGE="$work_image" DOCKER="$docker" \
+  STATE_DIRECTORY="$state/journal" WORK_DIR="$work_dir" WORK_IMAGE="$work_image" DOCKER="$docker" \
     "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
   local trace
   trace=$(paste -sd '|' "$log")
@@ -198,7 +200,18 @@ run_trace_case() {
   fi
 }
 
+# A stop during the attached run ends the client only. The container is
+# never force-removed, locally or over ssh: the pending record keeps the
+# runner ID for the next start to reconcile.
+run_trace_case stop-during-run 0 docker 'post|run 0'
 run_trace_case disconnect-during-run 255 'ssh -T example.invalid docker' 'post|run 255'
+for scenario in stop-during-run disconnect-during-run; do
+  read -r -a record < "$work/$scenario/journal/runner-1.pending" || record=()
+  if [[ ${record[3]-} != 4242 ]]; then
+    echo "FAIL $scenario: runner ID not kept: ${record[*]-}" >&2
+    failures=$((failures + 1))
+  fi
+done
 
 # An unusable successful reply launches nothing. Reconcile the registration
 # before retrying; an inconclusive unknown-ID lookup parks without another POST.
@@ -214,6 +227,20 @@ run_trace_case bad-reply-unknown 0 docker 'post|lookup|sleep 60'
 run_trace_case bad-reply-multiple 0 docker 'post|lookup|sleep 60'
 run_trace_case bad-reply-nonnumeric 0 docker 'post|lookup|sleep 60'
 run_trace_case bad-reply-partial 0 docker 'post|lookup|sleep 60'
+
+# A stop deferred across the POST still reconciles an unusable reply with
+# a numeric ID and drops the record. A stop while an unknown ID is being
+# looked up keeps the name-only record so the next start refuses it.
+run_trace_case bad-reply-jit-stop 0 docker 'post|inspect|delete 4242'
+if [[ -e "$work/bad-reply-jit-stop/journal/runner-1.pending" ]]; then
+  echo "FAIL bad-reply-jit-stop: pending record kept after removal" >&2
+  failures=$((failures + 1))
+fi
+read -r -a record < "$work/bad-reply-unknown/journal/runner-1.pending" || record=()
+if [[ ${#record[@]} -ne 3 || ${record[2]} != runner-1-* ]]; then
+  echo "FAIL bad-reply-unknown: name-only record not kept: ${record[*]-}" >&2
+  failures=$((failures + 1))
+fi
 run_trace_case wipe-fails 0 docker 'sleep 60' /volumes/runner-1 /images/other.img
 
 # A live container's volume is never wiped, whether startup finds it or
@@ -230,7 +257,7 @@ for scenario in live-volume stopped-retry; do
     failures=$((failures + 1))
   fi
 done
-run_trace_case conflict-running 125 'ssh -T example.invalid docker' 'wipe|post|run 125|inspect|sleep 60' \
+run_trace_case conflict-running 125 'ssh -T example.invalid docker' 'wipe|post|run 125|inspect|sleep 60|inspect' \
   /volumes/runner-1 /images/runner-1.img
 run_trace_case disconnect-volume 255 'ssh -T example.invalid docker' \
   'wipe|post|run 255|inspect|sleep 60|inspect|sleep 60|inspect|wipe|delete 4242|sleep 60|wipe|post|sleep 30' \
@@ -238,3 +265,5 @@ run_trace_case disconnect-volume 255 'ssh -T example.invalid docker' \
 
 if (( failures )); then exit 1; fi
 echo 'runner supervise: all cases pass'
+
+python3 "$(dirname "$0")/runner-supervise-stop-test.py"

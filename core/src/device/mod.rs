@@ -1,21 +1,25 @@
 //! Ops the analysis crates run on a device from Rust, outside the C
-//! backend table: the taggers are Rust and never load a model through
-//! `turbo_model_load`, so their recurrences reach a GPU here instead of
-//! through a new model family (#860).
+//! backend table: the taggers' recurrences (#860) and SPLADE's masked
+//! language model head (#2612) reach a GPU here instead of through a new
+//! model family.
 //!
-//! Each op has the shape of its CPU form in [`crate::cpu`] and the same
-//! refusals; a device the library was built without, or one that is not
-//! there, is refused when the op is made, never answered on the CPU.
-//! CUDA's LSTM is core/cuda/lstm.cu; Level Zero's is in
-//! core/src/levelzero/lstm.rs, on kernels in core/levelzero/encoder.cl;
-//! Metal's is in core/metal/backend.mm, on kernels in kernels.metal.
+//! Each op has the shape of its CPU form and the same refusals; a device
+//! the library was built without, or one that is not there, is refused when
+//! the op is made, never answered on the CPU. CUDA's LSTM is
+//! core/cuda/lstm.cu and its MLM head is core/cuda/mlm.cu; Level Zero's
+//! LSTM is in core/src/levelzero/lstm.rs, on kernels in
+//! core/levelzero/encoder.cl; Metal's LSTM is in core/metal/backend.mm, on
+//! kernels in kernels.metal.
 
 #[cfg(feature = "cuda")]
 mod cuda_lstm;
+#[cfg(feature = "cuda")]
+mod cuda_mlm;
 mod gpu;
 pub mod lstm;
 #[cfg(feature = "metal")]
 mod metal_lstm;
+pub mod mlm;
 
 use crate::status::{Error, INVALID_ARGUMENT, Result};
 

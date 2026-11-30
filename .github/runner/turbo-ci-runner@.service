@@ -17,6 +17,8 @@ Wants=network-online.target
 User=runner-admin
 EnvironmentFile=/etc/turbo-ci/%i.env
 ExecStart=/opt/turbo-ci/supervise.sh ${NAME} ${LABELS} $DOCKER_OPTS
+StateDirectory=turbo-ci
+TimeoutStopSec=15s
 Restart=always
 RestartSec=10
 

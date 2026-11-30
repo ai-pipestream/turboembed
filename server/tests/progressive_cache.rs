@@ -370,3 +370,51 @@ async fn cuda_warm_progressive_reuses_gpu_session_after_weights_deleted() {
     drop(server.hold("prog-gpu").expect("GPU session returned to idle pool"));
     server.stop().await;
 }
+
+/// Pause the first bundle read after registration. The pipe writer can only
+/// open once the cold planner is reading, and only releases the bytes after
+/// a separate RPC has answered on the same single-threaded Tokio runtime.
+#[cfg(unix)]
+#[tokio::test(flavor = "current_thread")]
+async fn cold_bundle_read_allows_an_unrelated_readiness_rpc() {
+    use std::ffi::CString;
+    use std::io::Write;
+    use std::os::unix::ffi::OsStrExt;
+    use std::time::Duration;
+
+    let dir = head_bundle::bundle("cold-planning", |_| {});
+    let (server, mut client) = common::serve().await;
+    client.load_bundle(common::load_req("cold", dir.to_str().unwrap(), 1, 0)).await.unwrap();
+    let mut kserve = common::kserve(&server).await;
+    let manifest = dir.join("manifest.json");
+    let saved = dir.join("saved-manifest");
+    fs::rename(&manifest, &saved).unwrap();
+    let path = CString::new(manifest.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+
+    let (opened, reading) = tokio::sync::oneshot::channel();
+    let (release, hold) = std::sync::mpsc::channel();
+    let limit = Duration::from_secs(10);
+    let writer = std::thread::spawn(move || {
+        let mut pipe = fs::OpenOptions::new().write(true).open(&manifest).unwrap();
+        let bytes = fs::read(&saved).unwrap();
+        fs::rename(saved, manifest).unwrap();
+        opened.send(()).unwrap();
+        let answered = hold.recv_timeout(limit);
+        pipe.write_all(&bytes).unwrap();
+        answered
+    });
+
+    let cold =
+        tokio::spawn(async move { collect_progressive(&mut client, req_for("cold", DOC, &["turbo:subwords"])).await });
+    tokio::time::timeout(limit, reading).await.expect("cold planner never opened the manifest").unwrap();
+    let ready = kserve
+        .model_ready(turbo_kserve::proto::ModelReadyRequest { name: common::NAME.into(), ..Default::default() })
+        .await
+        .unwrap();
+    assert!(ready.into_inner().ready);
+    let _ = release.send(());
+    cold.await.unwrap();
+    writer.join().unwrap().expect("readiness RPC stalled behind cold bundle construction");
+    server.stop().await;
+}

@@ -8,8 +8,15 @@ use std::process::Command;
 
 use super::{fail, object, run};
 
-const SOURCES: [&str; 6] =
-    ["cuda/kernels.cu", "cuda/deberta.cu", "cuda/backend.cpp", "cuda/autotune.cpp", "cuda/lstm.cu", "cuda/rotary.cpp"];
+const SOURCES: [&str; 7] = [
+    "cuda/kernels.cu",
+    "cuda/deberta.cu",
+    "cuda/backend.cpp",
+    "cuda/autotune.cpp",
+    "cuda/lstm.cu",
+    "cuda/mlm.cu",
+    "cuda/rotary.cpp",
+];
 const DEPENDS: [&str; 6] =
     ["cuda/kernels.h", "cuda/deberta.h", "cuda/autotune.h", "cuda/rotary.h", "cuda/rotary.cuh", "cuda/portable.h"];
 const API: [&str; 2] = ["../include/turbo/turbo.h", "../include/turbo/turbo_backend.h"];

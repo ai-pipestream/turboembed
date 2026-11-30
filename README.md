@@ -425,7 +425,9 @@ Zero clippy lane and the Metal clippy lane run for a pull request or
 the merge queue only when the change touches a path they build from
 (`scripts/backend-lanes.sh`), and in the daily run; the Windows CUDA
 build lane likewise, but under `analysis/` only for a crate's manifest
-or build script, not for its sources. The Windows lint, test, fuzz and
+or build script, not for its sources. It also runs for changes to the
+crate manifests and build scripts in `server/`, `bundle/` and `trainer/`
+because it links the server. The Windows lint, test, fuzz and
 core lanes run on pushes to main.
 
 ## Documentation
