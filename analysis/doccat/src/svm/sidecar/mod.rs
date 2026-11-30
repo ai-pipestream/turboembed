@@ -27,7 +27,8 @@
 //! - `scaling`: `none`, or the lower and upper end of the range.
 //! - `generator` (one or more, in the order the categorizer runs them):
 //!   `bag-of-words` (`BagOfWordsFeatureGenerator()`) or `ngram` with its
-//!   minimum and maximum (`NGramFeatureGenerator`).
+//!   minimum and maximum (`NGramFeatureGenerator`), each from 1 to
+//!   4294967295, the minimum not above the maximum.
 //! - `category`: the category index, from 0 in order, and its name.
 //! - `feature`: the feature index, from 1 in order, its inverse document
 //!   frequency, its minimum and maximum weighted value in training, and
@@ -158,6 +159,15 @@ fn int(field: &'static str, text: &str) -> Result<i32, LineError> {
     parse_int(text).map_err(|_| LineError::BadValue { field, text: text.into() })
 }
 
+/// One bound of an `ngram` generator: an optional sign and ASCII digits,
+/// read wider than [`int`] reads. A bound is held as a `u32` and written
+/// as one, and half of that range is past what `int` takes, so through
+/// `int` a sidecar `write` wrote could be one `read` refused (#2686).
+/// `FeatureGenerator::ngram` then holds the pair to its range.
+fn bound(text: &str) -> Result<i64, LineError> {
+    text.parse().map_err(|_| LineError::BadValue { field: "generator", text: text.into() })
+}
+
 fn name(field: &'static str, text: &str) -> Result<String, LineError> {
     unescape(text).ok_or_else(|| LineError::BadValue { field, text: text.into() })
 }
@@ -213,8 +223,8 @@ impl Records {
                     Some("bag-of-words") if f.len() == 2 => FeatureGenerator::BagOfWords,
                     Some("ngram") => {
                         count("generator", f, 4)?;
-                        let (min, max) = (int("generator", f[2])?, int("generator", f[3])?);
-                        FeatureGenerator::ngram(i64::from(min), i64::from(max))
+                        let (min, max) = (bound(f[2])?, bound(f[3])?);
+                        FeatureGenerator::ngram(min, max)
                             .map_err(|_| LineError::BadValue { field: "generator", text: f[2..].join("\t") })?
                     }
                     _ => return Err(LineError::BadValue { field: "generator", text: f[1..].join("\t") }),
