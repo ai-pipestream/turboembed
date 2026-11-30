@@ -8,7 +8,7 @@
 //! request.
 //!
 //! Only a request of the stream call is wrapped. The wrap sits around
-//! the one service that has the call ([`mark`]), so a call of another
+//! the one service that has the call ([`marked`]), so a call of another
 //! service does not pass through it, and another call of the same
 //! service pays the comparison of its path and nothing else.
 
@@ -21,6 +21,10 @@ use http_body::{Body as HttpBody, Frame, SizeHint};
 use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::{Bytes, http};
+use tonic::service::{LayerExt, Layered};
+use tower::util::{MapRequest, MapRequestLayer};
+
+use crate::stream::METHOD_PATH;
 
 /// Whether a call's request body ended in an error.
 #[derive(Clone, Default)]
@@ -57,6 +61,14 @@ pub(crate) fn mark(path: &'static str) -> impl Fn(http::Request<Body>) -> http::
         r.extensions_mut().insert(failed.clone());
         r.map(|inner| Body::new(Marked { inner, failed }))
     }
+}
+
+/// `service`, the one that has the stream call, with that call's
+/// requests marked. It keeps the name it is routed by.
+pub(crate) fn marked<S>(
+    service: S,
+) -> Layered<MapRequest<S, impl Fn(http::Request<Body>) -> http::Request<Body> + Clone>, S> {
+    MapRequestLayer::new(mark(METHOD_PATH)).named_layer(service)
 }
 
 impl HttpBody for Marked {

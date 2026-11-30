@@ -53,7 +53,6 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tonic::Code;
 use tonic::codegen::http;
-use tonic::service::LayerExt;
 use tonic::transport::server::TcpIncoming;
 
 use crate::config::ModelConfig;
@@ -309,9 +308,7 @@ impl Server {
                 .layer(auth::AuthLayer::new(serve.auth))
                 .layer(tower::util::MapRequestLayer::new(ceiling::cap(ceiling)))
                 .add_service(kserve)
-                .add_service(
-                    tower::util::MapRequestLayer::new(stream::input::mark(stream::METHOD_PATH)).named_layer(analysis),
-                )
+                .add_service(stream::input::marked(analysis))
                 .add_service(search)
                 .add_service(health)
                 .add_service(vocabulary)
