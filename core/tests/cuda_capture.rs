@@ -1,6 +1,7 @@
-//! CUDA graph capture beside concurrent buffer work: sessions capturing
-//! their graphs while another thread's LSTM runs grow and drop buffers,
-//! or while another thread releases sessions and contexts.
+//! CUDA graph capture beside concurrent buffer and model work: sessions
+//! capturing their graphs while other threads grow and drop LSTM buffers,
+//! release sessions, contexts, buffers, or models, evict cut graphs, or
+//! tear down quantize and GEMM-check scratch.
 //!
 //! Built with the `cuda` feature only. A test that needs a device fails
 //! when the backend lists none; nothing is run on anything else in its
@@ -14,101 +15,15 @@ mod common;
 #[path = "cuda_support/mod.rs"]
 mod cuda_support;
 
-use std::ffi::{c_char, c_int, c_void};
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use common::*;
 use cuda_support::*;
+use serde_json::json;
 use turbo::device::Device;
 use turbo::device::lstm::{Lstm, Table, Weights, Work};
 use turbo::*;
-
-unsafe extern "C" {
-    fn turbo_cuda_during_capture(
-        ordinal: c_int,
-        during: extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-        msg: *mut c_char,
-        len: usize,
-    ) -> c_int;
-}
-
-/// Pins sessions made during its lifetime to CUDA graph mode (`cublas = 0`),
-/// restoring the ambient `TURBO_CUDA_CUBLAS` behavior on drop.
-struct GraphCaptureMode;
-
-impl GraphCaptureMode {
-    fn pin() -> Self {
-        turbo::cuda::use_cublas(Some(0));
-        Self
-    }
-}
-
-impl Drop for GraphCaptureMode {
-    fn drop(&mut self) {
-        turbo::cuda::use_cublas(None);
-    }
-}
-
-/// Runs `f` on the current thread while `turbo_cuda::capture_lock()` is held
-/// across a live thread-local stream capture on `ordinal`.
-fn during_capture<F: FnOnce()>(ordinal: u32, f: F) {
-    struct Call<F> {
-        f: Option<F>,
-        panic: Option<Box<dyn std::any::Any + Send + 'static>>,
-    }
-    extern "C" fn trampoline<F: FnOnce()>(raw: *mut c_void) {
-        let call = unsafe { &mut *(raw as *mut Call<F>) };
-        if let Some(f) = call.f.take() {
-            call.panic = catch_unwind(AssertUnwindSafe(f)).err();
-        }
-    }
-    let mut call = Call { f: Some(f), panic: None };
-    let mut msg = [0 as c_char; 256];
-    let rc = unsafe {
-        turbo_cuda_during_capture(
-            ordinal as c_int,
-            trampoline::<F>,
-            (&mut call as *mut Call<F>).cast::<c_void>(),
-            msg.as_mut_ptr(),
-            msg.len(),
-        )
-    };
-    if let Some(p) = call.panic {
-        resume_unwind(p);
-    }
-    if rc != 0 {
-        let err = unsafe { std::ffi::CStr::from_ptr(msg.as_ptr()) }.to_string_lossy();
-        panic!("turbo_cuda_during_capture on cuda:{ordinal} failed ({rc}): {err}");
-    }
-}
-
-/// Proves that `op` cannot complete while `capture_lock` is held across an
-/// active stream capture: `capturing` is cleared before `during_capture`
-/// releases the lock, so a guarded `op` never observes `capturing == true`
-/// regardless of scheduler jitter, while an unguarded `op` finishes inside
-/// the hold window and fails.
-fn assert_waits_out_capture(ordinal: u32, label: &str, op: impl FnOnce() + Send) {
-    let capturing = AtomicBool::new(false);
-    let ready = Barrier::new(2);
-    std::thread::scope(|scope| {
-        let worker = scope.spawn(|| {
-            ready.wait();
-            op();
-            assert!(!capturing.load(Ordering::Acquire), "{label} finished while a graph capture held capture_lock");
-        });
-        during_capture(ordinal, || {
-            capturing.store(true, Ordering::Release);
-            ready.wait();
-            std::thread::sleep(Duration::from_millis(25));
-            capturing.store(false, Ordering::Release);
-        });
-        worker.join().unwrap();
-    });
-}
 
 fn make_lstm(ordinal: u32) -> (Lstm, Table) {
     let (input, hidden) = (32usize, 32usize);
@@ -122,6 +37,14 @@ fn make_lstm(ordinal: u32) -> (Lstm, Table) {
     let table_vals = vec![0.02f32; 4 * lstm.projected_width()];
     let table = lstm.table(&table_vals).unwrap_or_else(|e| panic!("LSTM table on cuda:{ordinal}: {e:?}"));
     (lstm, table)
+}
+
+fn three_layer_fixture() -> Fixture {
+    let mut m = model_manifest();
+    m["architecture"]["layers"] = json!(3);
+    let mut f = Fixture::new("cuda-capture-cuts", m);
+    f.weights("weights/model.safetensors", &common::bert_weights(3, 8, 16, 0, 1.0));
+    f
 }
 
 /// Warm LSTM runs (dense and gathered) allocate nothing and complete while
@@ -307,28 +230,6 @@ fn session_and_context_releases_wait_out_capture() {
     });
 }
 
-/// Rounds of `round` until `done`, counted. The first round's end is
-/// reported at `started` whether it failed or not, so the thread waiting
-/// there never waits on a round that will not come.
-fn rounds_until(
-    started: &Barrier,
-    done: &AtomicBool,
-    mut round: impl FnMut() -> Result<(), String>,
-) -> Result<usize, String> {
-    let mut rounds = 0usize;
-    loop {
-        let r = round();
-        rounds += 1;
-        if rounds == 1 {
-            started.wait();
-        }
-        r?;
-        if done.load(Ordering::Relaxed) {
-            return Ok(rounds);
-        }
-    }
-}
-
 /// Sessions opened in pinned graph-capture mode while two threads open,
 /// run and release sessions of their own and a third makes and releases
 /// contexts: a release under `capture_lock` neither fails a capture nor
@@ -389,5 +290,183 @@ fn sessions_open_while_sessions_and_contexts_are_released() {
         "{test}: {} session and {} context releases beside 300 graph-captured sessions",
         rounds[0] + rounds[1],
         rounds[2]
+    );
+}
+
+/// Owned device, pinned, and shared buffer releases, model release,
+/// quantized-run scratch teardown, and the quantize and GEMM-check test
+/// helpers wait out an active capture under `capture_lock`, while host
+/// and imported buffer releases and warm unquantized runs do not block.
+#[test]
+fn sibling_teardowns_wait_out_capture_while_host_and_warm_paths_do_not() {
+    let _t = turn();
+    let test = "sibling_teardowns_wait_out_capture_while_host_and_warm_paths_do_not";
+    let Some(device) = cuda_device(test) else { return };
+    let _graphs = GraphCaptureMode::pin();
+    let l = on_cuda(&tiny_bundle());
+    let ordinal = rt_ordinal(&l) as u32;
+    let dim = l.info().dim as usize;
+    let warm = Session::create(l.m, None).unwrap();
+    warm.embed(&TEXTS[..1], None).unwrap();
+    let warm_raw = warm.0 as usize;
+
+    let rt = Rt::new();
+    let ctx = context(&rt, device);
+    let backing = ctx.alloc(TURBO_PLACE_DEVICE, 64).unwrap();
+    let imported = ctx.import(TURBO_PLACE_DEVICE, 64, backing.export(TURBO_HANDLE_CUDA_PTR).unwrap()).unwrap();
+    let host_buf = ctx.alloc(TURBO_PLACE_HOST, 64).unwrap();
+    let (imp_raw, host_raw) =
+        (std::mem::ManuallyDrop::new(imported).0 as usize, std::mem::ManuallyDrop::new(host_buf).0 as usize);
+
+    // Joined inside during_capture: taking capture_lock on host-only or
+    // unowned buffer release, or on a warm unquantized run, would deadlock.
+    during_capture(ordinal, || {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(move || unsafe {
+                    turbo_buffer_release(imp_raw as *mut turbo_buffer);
+                    turbo_buffer_release(host_raw as *mut turbo_buffer);
+                    let warm_ref = std::mem::ManuallyDrop::new(Session(warm_raw as *mut turbo_session));
+                    warm_ref.embed(&TEXTS[..1], None).unwrap();
+                })
+                .join()
+                .unwrap();
+        });
+    });
+
+    for (place, label) in [
+        (TURBO_PLACE_DEVICE, "a device buffer's release"),
+        (TURBO_PLACE_PINNED, "a pinned buffer's release"),
+        (TURBO_PLACE_SHARED, "a shared buffer's release"),
+    ] {
+        let raw = std::mem::ManuallyDrop::new(ctx.alloc(place, 64).unwrap()).0 as usize;
+        assert_waits_out_capture(ordinal, label, move || unsafe { turbo_buffer_release(raw as *mut turbo_buffer) });
+    }
+
+    // A model with stored and narrowed F16 weights on the device, its
+    // context kept alive past release so only release_model runs inside.
+    let m_loaded = on_cuda(&tiny_bundle());
+    drop(Session::create(m_loaded.m, Some(&session_desc(0, 0, TURBO_PRECISION_FASTEST))).unwrap());
+    let (m_rt, m_ctx, m_raw) = m_loaded.into_raw();
+    let m_addr = m_raw as usize;
+    assert_waits_out_capture(ordinal, "a model's release", move || unsafe {
+        turbo_model_release(m_addr as *mut turbo_model)
+    });
+    unsafe {
+        turbo_context_release(m_ctx);
+        turbo_runtime_release(m_rt);
+    }
+
+    let ranges = vec![-1.0f32; dim].into_iter().chain(vec![1.0f32; dim]).collect::<Vec<_>>();
+    assert_waits_out_capture(ordinal, "a quantized run's buffer teardown", move || {
+        let warm_ref = std::mem::ManuallyDrop::new(Session(warm_raw as *mut turbo_session));
+        let o = opts(|o| {
+            o.quantization = TURBO_QUANTIZE_INT8;
+            o.int8_ranges = ranges.as_ptr();
+        });
+        warm_ref.write_text(&TEXTS[..1], Some(&o)).unwrap();
+        drop(warm_ref.run().unwrap());
+    });
+
+    let q_ranges = vec![-1.0f32; dim].into_iter().chain(vec![1.0f32; dim]).collect::<Vec<_>>();
+    assert_waits_out_capture(ordinal, "the quantize helper's teardown", move || {
+        let x = vec![0.25f32; dim];
+        let mut codes = vec![0u8; dim];
+        turbo::cuda::quantize(ordinal, TURBO_QUANTIZE_INT8, &x, &q_ranges, 1, dim as i32, &mut codes).unwrap();
+    });
+
+    if turbo::cuda::has_cublas() {
+        assert_waits_out_capture(ordinal, "the GEMM check's teardown", || {
+            use turbo::cuda::{Epilogue, Tile};
+            turbo::cuda::gemm_check(ordinal, 16, 64, 64, Epilogue::Plain, false, false, Tile::T64x64, 1, 1).unwrap();
+        });
+    }
+}
+
+/// Sessions opened in pinned graph-capture mode while sibling threads
+/// allocate and release device and pinned buffers, load and release models,
+/// and alternate single-layer cut depths (`capture_cut`'s `drop_graphs`
+/// under `Context::lock -> capture_lock()`).
+#[test]
+fn sessions_open_while_sibling_teardowns_and_cut_graphs_run() {
+    let _t = turn();
+    let test = "sessions_open_while_sibling_teardowns_and_cut_graphs_run";
+    let Some(device) = cuda_device(test) else { return };
+    let _graphs = GraphCaptureMode::pin();
+    let dir = tiny_bundle();
+    let l = on_cuda(&dir);
+    let m = l.m as usize;
+    let rt = Rt::new();
+    let ctx = context(&rt, device);
+    let ctx_raw = ctx.0 as usize;
+
+    let cuts = three_layer_fixture();
+    let cut_loaded = cuts.load_on(cuda).unwrap();
+    let mut cut_desc = session_desc(0, 0, TURBO_PRECISION_EXACT);
+    cut_desc.max_ranges = 8;
+    let cut_sess = Session::create(cut_loaded.m, Some(&cut_desc)).unwrap();
+    let cut_raw = cut_sess.0 as usize;
+    let cut_rows = awkward_rows(&cuts.dir);
+    let cut_span = [range(0, 0, 2)];
+
+    let started = Barrier::new(4);
+    let done = AtomicBool::new(false);
+    let buffer_round = || {
+        let work_ctx = Ctx(ctx_raw as *mut turbo_context, false);
+        let _dev = work_ctx.alloc(TURBO_PLACE_DEVICE, 256).map_err(|e| format!("device alloc: {e:?}"))?;
+        let _pin = work_ctx.alloc(TURBO_PLACE_PINNED, 256).map_err(|e| format!("pinned alloc: {e:?}"))?;
+        Ok(())
+    };
+    let model_round = || {
+        let mut mdl = std::ptr::null_mut();
+        let mut err = new_error();
+        let rc =
+            unsafe { turbo_model_load(ctx_raw as *mut turbo_context, text(dir.to_str().unwrap()), &mut mdl, &mut err) };
+        if rc != 0 {
+            return Err(format!("model load: {:?}", failure(rc, &err)));
+        }
+        unsafe { turbo_model_release(mdl) };
+        Ok(())
+    };
+    let mut toggle = false;
+    let cut_round = || {
+        let cut_ref = std::mem::ManuallyDrop::new(Session(cut_raw as *mut turbo_session));
+        toggle = !toggle;
+        let taps = if toggle { 2 } else { 3 };
+        let o = opts(|o| {
+            o.layers = taps;
+            o.layer_alone = 1;
+        });
+        cut_ref.write_ranges(&cut_rows.batch(), &cut_span, Some(&o)).map_err(|e| format!("cut write: {e:?}"))?;
+        cut_ref.run().map_err(|e| format!("cut run: {e:?}"))?;
+        Ok(())
+    };
+    let (opened, counts) = std::thread::scope(|scope| {
+        let workers = [
+            scope.spawn(|| rounds_until(&started, &done, buffer_round)),
+            scope.spawn(|| rounds_until(&started, &done, model_round)),
+            scope.spawn(|| rounds_until(&started, &done, cut_round)),
+        ];
+        started.wait();
+        let mut opened = Ok(());
+        for i in 0..300 {
+            if let Err(e) = Session::create(m as *mut turbo_model, None) {
+                opened = Err(format!("session {i}: {e:?}"));
+                break;
+            }
+        }
+        done.store(true, Ordering::Relaxed);
+        let counts = workers
+            .into_iter()
+            .map(|w| w.join().unwrap_or_else(|_| Err("a worker thread panicked".to_string())))
+            .collect::<Result<Vec<_>, _>>();
+        (opened, counts)
+    });
+    assert!(opened.is_ok(), "{}", opened.err().unwrap());
+    let rounds = counts.unwrap_or_else(|e| panic!("{e}"));
+    assert!(rounds.iter().all(|&r| r >= 1), "every sibling worker ran a round: {rounds:?}");
+    println!(
+        "{test}: {} buffer, {} model, and {} cut-graph rounds beside 300 graph-captured sessions",
+        rounds[0], rounds[1], rounds[2]
     );
 }
