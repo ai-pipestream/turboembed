@@ -18,6 +18,8 @@ use turbo_tokenize::{
 use turbo_unicode::utf16::byte_to_utf16;
 
 use super::sentences::no_options;
+use super::tokens_lines::{port_divergence, simple_break_set, whitespace_outcome};
+use super::tokens_sound::{input_matches, sound_tokens};
 use super::{Checked, Outcome, Run, RustError, analyze, has_cut, jvm_threw, outcome, token_spans};
 use crate::resources::{Resources, Unavailable};
 
@@ -169,36 +171,43 @@ impl Run for Plain {
         compare_whole_characters(doc, golden)
     }
 
-    /// `SimpleTokenizer` with `keepNewLines` has two defects the port
-    /// fixes (it throws when a line break comes before the first token,
-    /// and gives a line break after whitespace a stale span), so the
-    /// port's spans are checked against the plain spans plus a span per
-    /// line break, as the golden test does, and the JVM's against the
-    /// model of its loop, `jvm_simple_newline_spans`, exactly: a JVM result
-    /// the model gives is a documented difference where it is not the
-    /// port's, and anything else is a divergence.
+    /// With `keepNewLines` the JVM keeps only CR and LF; the port keeps every line
+    /// break. `SimpleTokenizer` also throws before the first token and gives stale
+    /// spans. Port spans must equal plain spans plus a span per break; JVM spans
+    /// must equal the CR/LF-only model (`jvm_simple_newline_spans`, or plain plus
+    /// CR/LF spans) to count as documented, else they are a divergence.
     fn check(&self, text: &str, golden: &Golden) -> Checked {
         let doc = match self.annotate(text, Some(golden)) {
             Ok(doc) => doc,
             Err(e) => return Checked { doc: None, outcome: Outcome::Divergence(format!("the port failed: {e}")) },
         };
-        if !(self.simple && self.options.keep_newlines) {
+        if !self.options.keep_newlines {
             let outcome = jvm_threw(golden).unwrap_or_else(|| self.compare(&doc, golden));
             return Checked { doc: Some(doc), outcome };
         }
         let corrected = simple_newline_spans(text, &self.plain_spans(text));
         let got = token_spans(&doc);
-        if got != corrected {
-            let what = format!(
-                "the port's spans with keepNewLines {got:?} are not its plain spans plus the line breaks {corrected:?}"
-            );
+        if let Some(outcome) = port_divergence(&got, &corrected) {
+            return Checked { doc: Some(doc), outcome };
+        }
+        if !self.simple {
+            let outcome = match jvm_threw(golden) {
+                Some(what) => what,
+                None => match sound_tokens(golden, text) {
+                    Ok(jvm) => whitespace_outcome(text, &jvm, &corrected, self.compare(&doc, golden)),
+                    Err(what) => Outcome::Divergence(what),
+                },
+            };
+            return Checked { doc: Some(doc), outcome };
+        }
+        if let Err(what) = input_matches(golden, text) {
             return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
         }
         let model = jvm_simple_newline_spans(text);
         let outcome = match (&golden.header.error, model) {
             (Some(e), Err(class)) if e.class.ends_with("IllegalArgumentException") && class == e.class => {
                 Outcome::Documented(format!(
-                    "SimpleTokenizer with keepNewLines threw {}: {}, as modelled (a line break before the first token asks for a span from -1); the port gives the plain spans plus the line breaks (analysis/tokenize/tests/golden.rs, simple_newlines)",
+                    "SimpleTokenizer with keepNewLines threw {}: {}, as modelled (a line break before the first token asks for a span from -1); the port gives the plain spans plus the line breaks (analysis/tokenize/tests/golden.rs, simple_newlines_unicode)",
                     e.class, e.message
                 ))
             }
@@ -210,9 +219,9 @@ impl Run for Plain {
                 "the model of SimpleTokenizer with keepNewLines throws {class} where the JVM gave spans"
             )),
             (None, Ok(model)) => {
-                let jvm = match jvm_spans(golden, text) {
+                let jvm = match sound_tokens(golden, text) {
                     Ok(j) => j,
-                    Err(o) => return Checked { doc: Some(doc), outcome: o },
+                    Err(what) => return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) },
                 };
                 let jvm16: Vec<(u32, u32)> = jvm.iter().map(|s| s.utf16).collect();
                 if jvm16 != model {
@@ -227,9 +236,12 @@ impl Run for Plain {
                 } else {
                     match self.compare(&doc, golden) {
                         Outcome::Match => Outcome::Match,
-                        Outcome::Divergence(what) => Outcome::Documented(format!(
-                            "SimpleTokenizer with keepNewLines gives a line break after whitespace the span starting where the last token or line break ended, as modelled; the port gives the plain spans plus the line breaks (analysis/tokenize/tests/golden.rs, simple_newlines; {what})"
-                        )),
+                        Outcome::Divergence(what) => {
+                            let set = simple_break_set(text);
+                            Outcome::Documented(format!(
+                                "SimpleTokenizer with keepNewLines {set}gives a line break after whitespace the span starting where the last token or line break ended, as modelled; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, simple_newlines_unicode; {what})"
+                            ))
+                        }
                         other => other,
                     }
                 }
