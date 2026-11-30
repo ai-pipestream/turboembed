@@ -254,7 +254,7 @@ pub(crate) async fn run_search(
         let dim = space.dim;
         embedded_queries = tokio::task::spawn_blocking(move || {
             let opts = prompt_embed_options(TURBO_PROMPT_QUERY, unit, loaded.model_info.dim, dim);
-            let _docs = loaded.metrics.track_docs(unique_texts.len(), Some(loaded.device));
+            let _docs = loaded.metrics.track_docs(unique_texts.len(), Some(loaded.device_label));
             let vecs = embed_f32_batches(&state_q, &loaded, held.slot(), &unique_texts, &opts, &deadline_q)?;
             drop(held);
             Ok::<_, Failure>(unique_texts.into_iter().zip(vecs).collect())
@@ -297,7 +297,7 @@ pub(crate) async fn run_search(
             max_tokens: 0,
             stride: 0,
         };
-        let _docs = rerank_loaded.metrics.track_docs(passages.len(), Some(rerank_loaded.device));
+        let _docs = rerank_loaded.metrics.track_docs(passages.len(), Some(rerank_loaded.device_label));
         let logits =
             score_rerank_batches(&state, &rerank_loaded, held.slot(), &query_text, &passages, &opts, &deadline)?;
         drop(held);

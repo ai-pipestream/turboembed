@@ -64,6 +64,14 @@ impl BatchHist {
     }
 }
 
+/// Identifies one runtime device in Prometheus series (`#2515`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DeviceLabel {
+    pub device: u32,
+    pub backend: &'static str,
+    pub kind: &'static str,
+}
+
 /// Server-wide Prometheus metrics registry.
 #[derive(Default)]
 pub struct Metrics {
@@ -72,7 +80,7 @@ pub struct Metrics {
     inflight_streams: AtomicUsize,
     inflight_documents: AtomicUsize,
     batch_sizes: Mutex<BatchHist>,
-    device_queued: Mutex<BTreeMap<u32, usize>>,
+    device_queued: Mutex<BTreeMap<DeviceLabel, usize>>,
     bundle_loads_ok: AtomicU64,
     bundle_loads_err: AtomicU64,
     bundle_unloads: AtomicU64,
@@ -159,7 +167,7 @@ impl Metrics {
 
     /// Increments the in-flight document gauge (and optional device queue depth)
     /// until the returned guard is dropped.
-    pub fn track_docs(self: &Arc<Self>, count: usize, device: Option<u32>) -> DocGuard {
+    pub fn track_docs(self: &Arc<Self>, count: usize, device: Option<DeviceLabel>) -> DocGuard {
         self.inflight_documents.fetch_add(count, Ordering::Relaxed);
         if let Some(d) = device {
             self.add_device_queue(d, count);
@@ -167,12 +175,12 @@ impl Metrics {
         DocGuard { metrics: Arc::clone(self), count, device }
     }
 
-    pub(crate) fn add_device_queue(&self, device: u32, count: usize) {
+    pub(crate) fn add_device_queue(&self, device: DeviceLabel, count: usize) {
         let mut map = self.device_queued.lock().unwrap_or_else(|e| e.into_inner());
         *map.entry(device).or_insert(0) += count;
     }
 
-    pub(crate) fn sub_device_queue(&self, device: u32, count: usize) {
+    pub(crate) fn sub_device_queue(&self, device: DeviceLabel, count: usize) {
         let mut map = self.device_queued.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = map.get_mut(&device) {
             *v = v.saturating_sub(count);
@@ -267,7 +275,7 @@ impl Metrics {
             let _ = writeln!(out, "turbo_kserve_batch_size_count {}", b.count);
         }
 
-        let mut device_stats: BTreeMap<u32, (usize, usize, usize)> = BTreeMap::new();
+        let mut device_stats: BTreeMap<DeviceLabel, (usize, usize, usize)> = BTreeMap::new();
         {
             let q = self.device_queued.lock().unwrap_or_else(|e| e.into_inner());
             for (&dev, &depth) in q.iter() {
@@ -281,13 +289,10 @@ impl Metrics {
                 let total = loaded.slots.len();
                 let idle = loaded.idle_len();
                 let active = total.saturating_sub(idle);
-                let entry = device_stats.entry(loaded.device).or_insert((0, 0, 0));
+                let entry = device_stats.entry(loaded.device_label).or_insert((0, 0, 0));
                 entry.1 += active;
                 entry.2 += idle;
             }
-        }
-        if device_stats.is_empty() {
-            device_stats.insert(0, (0, 0, 0));
         }
 
         let _ = writeln!(
@@ -295,8 +300,10 @@ impl Metrics {
             "# HELP turbo_kserve_device_queue_depth Number of documents queued or executing per runtime device."
         );
         let _ = writeln!(out, "# TYPE turbo_kserve_device_queue_depth gauge");
-        for (&dev, &(depth, _, _)) in &device_stats {
-            let _ = writeln!(out, "turbo_kserve_device_queue_depth{{device=\"{dev}\"}} {depth}");
+        for (dev, &(depth, _, _)) in &device_stats {
+            let (d, b, k) = (dev.device, dev.backend, dev.kind);
+            let _ =
+                writeln!(out, "turbo_kserve_device_queue_depth{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {depth}");
         }
 
         let _ = writeln!(
@@ -304,8 +311,12 @@ impl Metrics {
             "# HELP turbo_kserve_device_active_sessions Number of held sessions currently executing per runtime device."
         );
         let _ = writeln!(out, "# TYPE turbo_kserve_device_active_sessions gauge");
-        for (&dev, &(_, active, _)) in &device_stats {
-            let _ = writeln!(out, "turbo_kserve_device_active_sessions{{device=\"{dev}\"}} {active}");
+        for (dev, &(_, active, _)) in &device_stats {
+            let (d, b, k) = (dev.device, dev.backend, dev.kind);
+            let _ = writeln!(
+                out,
+                "turbo_kserve_device_active_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {active}"
+            );
         }
 
         let _ = writeln!(
@@ -313,8 +324,12 @@ impl Metrics {
             "# HELP turbo_kserve_device_idle_sessions Number of idle sessions available per runtime device."
         );
         let _ = writeln!(out, "# TYPE turbo_kserve_device_idle_sessions gauge");
-        for (&dev, &(_, _, idle)) in &device_stats {
-            let _ = writeln!(out, "turbo_kserve_device_idle_sessions{{device=\"{dev}\"}} {idle}");
+        for (dev, &(_, _, idle)) in &device_stats {
+            let (d, b, k) = (dev.device, dev.backend, dev.kind);
+            let _ = writeln!(
+                out,
+                "turbo_kserve_device_idle_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {idle}"
+            );
         }
 
         let loads_ok = self.bundle_loads_ok.load(Ordering::Relaxed);
@@ -385,12 +400,12 @@ impl<S: Stream> Stream for TrackedStream<S> {
 pub struct DocGuard {
     metrics: Arc<Metrics>,
     count: usize,
-    device: Option<u32>,
+    device: Option<DeviceLabel>,
 }
 
 impl DocGuard {
     /// Binds this document guard to `device` once the target model is resolved.
-    pub fn bind_device(&mut self, device: u32) {
+    pub fn bind_device(&mut self, device: DeviceLabel) {
         if self.device.is_none() {
             self.metrics.add_device_queue(device, self.count);
             self.device = Some(device);

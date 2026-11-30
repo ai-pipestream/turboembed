@@ -207,7 +207,7 @@ fn infer_embed(
         Rows::Texts(texts, _) => texts.len(),
         Rows::Typed { batch, .. } | Rows::Raw { batch, .. } => *batch as usize,
     };
-    let _docs = loaded.metrics.track_docs(batch_len.max(1), Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(batch_len.max(1), Some(loaded.device_label));
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
     let mut opts: turbo_embed_options = plan.opts;

@@ -24,7 +24,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tonic::Status;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
-use crate::metrics::{DocGuard, Metrics};
+use crate::metrics::{DeviceLabel, DocGuard, Metrics};
 use crate::proto::result::{InputBinding, StreamLimits};
 use crate::status::to_status;
 use crate::stream::run::Doc;
@@ -254,7 +254,7 @@ pub(crate) struct Room {
 }
 
 impl Room {
-    pub(crate) fn bind_device(&mut self, device: u32) {
+    pub(crate) fn bind_device(&mut self, device: DeviceLabel) {
         self.doc_guard.bind_device(device);
     }
 }

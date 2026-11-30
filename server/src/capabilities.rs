@@ -3,9 +3,15 @@
 //! (docs/grpc-analysis.md), and the LoadBundle request as a
 //! configuration.
 
+mod execution;
+
+pub(crate) use execution::Placement;
+
 use crate::api::{self, Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM};
 use crate::config::{Device, ModelConfig};
-use crate::proto::result::{BundleCapabilities, LoadBundleRequest, ModelRef, ResultLimits, SchemaLimits, ServerLimits};
+use crate::proto::result::{
+    BundleCapabilities, BundleExecution, LoadBundleRequest, ModelRef, ResultLimits, SchemaLimits, ServerLimits,
+};
 use crate::results::{
     MAX_ANSWER_FRAGMENTS, MAX_ANSWERS, MAX_CHUNKS, MAX_FRAGMENTS, MAX_GRAPH_BYTES, MAX_LEVELS, MAX_MAPPING_EDITS,
     MAX_RECORD_VALUES, MAX_RERANK_ITEMS, MAX_SPARSE_ENTRIES, MAX_SPARSE_OCCURRENCES, MAX_TOKEN_VECTOR_BYTES,
@@ -66,6 +72,7 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
     }
     let mut widths = if mi.task == turbo::TURBO_TASK_EMBED { vec![mi.dim] } else { Vec::new() };
     widths.extend(mi.output_dims.iter().take((mi.output_dims_count as usize).min(mi.output_dims.len())));
+    let placement = Placement::from_runtime(loaded.device, &loaded.device_info, si.precision, si.compute_dtype)?;
     Ok(BundleCapabilities {
         name: name.to_string(),
         model: Some(ModelRef {
@@ -81,6 +88,7 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
         schema: None,
         head_steps: loaded.head_steps.clone(),
         vocabulary: loaded.vocabulary.to_proto(),
+        execution: Some(placement.execution),
     })
 }
 
@@ -88,6 +96,7 @@ pub(crate) fn gliner_capabilities(
     name: &str,
     model: &turbo_gliner::Model,
     vocabulary: &crate::vocabulary::ResolvedVocabulary,
+    execution: Option<BundleExecution>,
 ) -> BundleCapabilities {
     let identity = model.identity();
     BundleCapabilities {
@@ -114,6 +123,7 @@ pub(crate) fn gliner_capabilities(
         }),
         head_steps: vec!["turbo:gliner".into()],
         vocabulary: vocabulary.to_proto(),
+        execution,
     }
 }
 
@@ -121,6 +131,7 @@ pub(crate) fn relation_capabilities(
     name: &str,
     model: &turbo_relation::Gliner2Relations,
     vocabulary: &crate::vocabulary::ResolvedVocabulary,
+    execution: Option<BundleExecution>,
 ) -> BundleCapabilities {
     let identity = model.model();
     BundleCapabilities {
@@ -147,6 +158,7 @@ pub(crate) fn relation_capabilities(
         }),
         head_steps: vec!["turbo:zero-shot-relations".into()],
         vocabulary: vocabulary.to_proto(),
+        execution,
     }
 }
 
