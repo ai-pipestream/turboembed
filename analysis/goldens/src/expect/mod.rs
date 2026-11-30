@@ -228,6 +228,25 @@ pub fn simple_newline_spans(text: &str, plain: &[(u32, u32)]) -> Vec<(u32, u32)>
 /// `Err("java.lang.IllegalArgumentException")`. Whitespace is Unicode
 /// `White_Space`.
 pub fn jvm_simple_newline_spans(text: &str) -> Result<Vec<(u32, u32)>, String> {
+    simple_newline_walk(text).map(|(tokens, _)| tokens)
+}
+
+/// For each line feed and carriage return of `text`, in order, the span
+/// [`jvm_simple_newline_spans`] gives it and the UTF-16 index of the line
+/// break itself: they differ where the span is stale.
+pub fn jvm_simple_newline_breaks(text: &str) -> Result<Vec<SimpleBreak>, String> {
+    simple_newline_walk(text).map(|(_, breaks)| breaks)
+}
+
+/// The span `SimpleTokenizer` gives a CR or LF, and the line break's own
+/// UTF-16 index.
+pub type SimpleBreak = ((u32, u32), u32);
+
+/// The tokens of [`jvm_simple_newline_spans`] and the line breaks of
+/// [`jvm_simple_newline_breaks`].
+type SimpleWalk = (Vec<(u32, u32)>, Vec<SimpleBreak>);
+
+fn simple_newline_walk(text: &str) -> Result<SimpleWalk, String> {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Class {
         Whitespace,
@@ -235,7 +254,7 @@ pub fn jvm_simple_newline_spans(text: &str) -> Result<Vec<(u32, u32)>, String> {
         Numeric,
         Other,
     }
-    let mut tokens = Vec::new();
+    let (mut tokens, mut breaks) = (Vec::new(), Vec::new());
     let mut class = Class::Whitespace;
     let mut state = class;
     let mut start: i64 = -1;
@@ -266,6 +285,7 @@ pub fn jvm_simple_newline_spans(text: &str) -> Result<Vec<(u32, u32)>, String> {
                 return Err("java.lang.IllegalArgumentException".into());
             }
             tokens.push((start as u32, start as u32 + 1));
+            breaks.push(((start as u32, start as u32 + 1), ci));
             start += 1;
         }
         state = class;
@@ -274,7 +294,7 @@ pub fn jvm_simple_newline_spans(text: &str) -> Result<Vec<(u32, u32)>, String> {
     if class != Class::Whitespace {
         tokens.push((start as u32, length));
     }
-    Ok(tokens)
+    Ok((tokens, breaks))
 }
 
 /// `span` with the nonspacing marks at its end left out, and with them

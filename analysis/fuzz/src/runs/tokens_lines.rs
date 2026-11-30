@@ -6,7 +6,7 @@
 //! port's without the spans of those breaks. Anything else stays a
 //! divergence.
 
-use turbo_goldens::expect::{JvmSpan, Utf16Offsets};
+use turbo_goldens::expect::{JvmSpan, Utf16Offsets, jvm_simple_newline_breaks};
 
 use super::Outcome;
 
@@ -45,36 +45,45 @@ pub(crate) fn port_divergence(got: &[(u32, u32)], corrected: &[(u32, u32)]) -> O
 
 /// What the simple tokenizer's modelled spans `model` (UTF-16 units) do
 /// differently from the port's `corrected` spans (UTF-8 bytes) on `text`,
-/// for its documented note: the line breaks beyond CR and LF that get no
-/// token, the stale spans a line break after whitespace gets, and any
-/// other span only one side gives.
+/// for its documented note. Each defect is read from the text and the
+/// model's own walk, not from the span sets, so the two cannot hide each
+/// other: every line break beyond CR and LF gets no token on the JVM, and a
+/// CR or LF gets the one unit span where the last token or line break
+/// ended, stale wherever that is not the line break. Any other span only
+/// one side gives is listed too.
 pub(crate) fn simple_difference(text: &str, model: &[(u32, u32)], corrected: &[(u32, u32)]) -> String {
+    use std::collections::HashSet;
     let Some(port) = utf16_spans(text, corrected) else {
         return format!("gives {model:?} where the port gives {corrected:?} in UTF-8 bytes");
     };
-    let kept = utf16_spans(text, &without_extra_line_breaks(text, corrected)).unwrap_or_default();
-    let in_kept: std::collections::HashSet<&(u32, u32)> = kept.iter().collect();
-    let in_model: std::collections::HashSet<&(u32, u32)> = model.iter().collect();
-    let in_port: std::collections::HashSet<&(u32, u32)> = port.iter().collect();
-    let breaks: Vec<_> = port.iter().filter(|s| !in_kept.contains(s) && !in_model.contains(s)).collect();
-    let in_breaks: std::collections::HashSet<&&(u32, u32)> = breaks.iter().collect();
-    let offsets = Utf16Offsets::new(text);
-    // The stale span of a line break after whitespace is one unit over the
-    // whitespace before it, where the last token or line break ended.
-    let stale_shaped = |&&(a, b): &&(u32, u32)| {
-        let at = offsets.byte(a).and_then(|i| text[i as usize..].chars().next());
-        b == a + 1 && at.is_some_and(|c| c.is_whitespace() && !matches!(c, '\r' | '\n'))
-    };
-    let jvm_only: Vec<_> = model.iter().filter(|s| !in_port.contains(s)).collect();
-    let (stale, jvm_other): (Vec<&(u32, u32)>, Vec<_>) = jvm_only.into_iter().partition(stale_shaped);
-    let port_other: Vec<_> = port.iter().filter(|s| !in_model.contains(s) && !in_breaks.contains(s)).collect();
+    let mut breaks = Vec::new();
+    let mut unit = 0u32;
+    for c in text.chars() {
+        if is_extra_line_break(c) {
+            breaks.push((unit, unit + c.len_utf16() as u32));
+        }
+        unit += c.len_utf16() as u32;
+    }
+    let stale: Vec<_> = jvm_simple_newline_breaks(text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&((a, _), at)| a != at)
+        .map(|(jvm, at)| (jvm, (at, at + 1)))
+        .collect();
+    let explained_port: HashSet<(u32, u32)> = breaks.iter().copied().chain(stale.iter().map(|s| s.1)).collect();
+    let explained_jvm: HashSet<(u32, u32)> = stale.iter().map(|s| s.0).collect();
+    let (in_model, in_port): (HashSet<_>, HashSet<_>) = (model.iter().collect(), port.iter().collect());
+    let jvm_other: Vec<_> = model.iter().filter(|s| !in_port.contains(s) && !explained_jvm.contains(s)).collect();
+    let port_other: Vec<_> = port.iter().filter(|s| !in_model.contains(s) && !explained_port.contains(s)).collect();
     let mut parts = Vec::new();
     if !breaks.is_empty() {
         parts.push(format!("keeps only CR and LF as line breaks, so the line breaks at {breaks:?} get no token"));
     }
     if !stale.is_empty() {
+        let stale: Vec<_> = stale.iter().map(|(jvm, at)| format!("{jvm:?} for the line break at {at:?}")).collect();
         parts.push(format!(
-            "gives a line break after whitespace the span starting where the last token or line break ended: {stale:?}"
+            "gives a line break the stale span starting where the last token or line break ended: {}",
+            stale.join(", ")
         ));
     }
     if !jvm_other.is_empty() {
@@ -244,17 +253,39 @@ mod tests {
             let text = format!("a{brk}b");
             let n = brk.len_utf8() as u32;
             let what = simple_difference(&text, &[(0, 1), (2, 3)], &[(0, 1), (1, 1 + n), (1 + n, 2 + n)]);
-            assert!(what.contains("only CR and LF") && !what.contains("stale") && !what.contains("ended"), "{what}");
+            assert_eq!(what, "keeps only CR and LF as line breaks, so the line breaks at [(1, 2)] get no token");
         }
         // A line feed after whitespace: only the stale span, no break set.
         let what = simple_difference("a \nb", &[(0, 1), (1, 2), (3, 4)], &[(0, 1), (2, 3), (3, 4)]);
+        let stale = "gives a line break the stale span starting where the last token or line break ended";
+        assert_eq!(what, format!("{stale}: (1, 2) for the line break at (2, 3)"));
+        // The stale span starts at the first of several spaces.
+        let what = simple_difference("a  \nb", &[(0, 1), (1, 2), (4, 5)], &[(0, 1), (3, 4), (4, 5)]);
+        assert_eq!(what, format!("{stale}: (1, 2) for the line break at (3, 4)"));
+        // A second line feed right after a stale one is stale too: the JVM
+        // moves on by one unit from the stale span, not from the line break.
+        let what = simple_difference("a \n\nb", &[(0, 1), (1, 2), (2, 3), (4, 5)], &[(0, 1), (2, 3), (3, 4), (4, 5)]);
+        assert_eq!(what, format!("{stale}: (1, 2) for the line break at (2, 3), (2, 3) for the line break at (3, 4)"));
+        // A word between the space and the line feed: nothing is stale.
+        let same = [(0, 1), (2, 3), (3, 4), (4, 5)];
+        assert_eq!(simple_difference("a b\nc", &same, &same), "gives the same spans as the port");
+        // After a token or a line break nothing is stale.
+        let same = [(0, 1), (1, 2), (2, 3), (3, 4)];
+        assert_eq!(simple_difference("a\r\nb", &same, &same), "gives the same spans as the port");
+        // carbon on #2844: a separator then a line feed, where the stale span
+        // of the line feed lands on the separator's units. Both defects are
+        // named, and nothing is left over.
+        let what = simple_difference("a\u{2028}\nb", &[(0, 1), (1, 2), (3, 4)], &[(0, 1), (1, 4), (4, 5), (5, 6)]);
         assert_eq!(
             what,
-            "gives a line break after whitespace the span starting where the last token or line break ended: [(1, 2)]; does not give the port's [(2, 3)]"
+            format!(
+                "keeps only CR and LF as line breaks, so the line breaks at [(1, 2)] get no token; {stale}: (1, 2) for the line break at (2, 3)"
+            )
         );
-        assert_eq!(
-            simple_difference("a\r\nb", &[(0, 1), (1, 2), (2, 3), (3, 4)], &[(0, 1), (1, 2), (2, 3), (3, 4)]),
-            "gives the same spans as the port"
-        );
+        // A character outside the BMP is two tokens on the JVM.
+        let what = simple_difference("\u{1F600}", &[(0, 1), (1, 2)], &[(0, 4)]);
+        assert_eq!(what, "gives [(0, 1), (1, 2)], which the port does not; does not give the port's [(0, 2)]");
+        // A port span off its characters is reported as it is.
+        assert!(simple_difference("\u{e9}", &[(0, 1)], &[(0, 1)]).ends_with("in UTF-8 bytes"));
     }
 }

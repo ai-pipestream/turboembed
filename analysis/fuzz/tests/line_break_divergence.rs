@@ -365,6 +365,13 @@ fn a_separator_alone_is_documented_as_a_missing_break_not_a_stale_span() {
     let Outcome::Documented(what) = &out else { panic!("{out}") };
     assert!(what.contains("only CR and LF") && what.contains("[(1, 2)] get no token"), "{what}");
     assert!(!what.contains("ended") && !what.contains("simple_newlines_unicode"), "{what}");
+    // carbon on #2844: a separator then a line feed. The line feed's stale
+    // span lands on the separator's unit; both defects are still named.
+    let text = "a\u{2028}\nb";
+    let out = run.check(text, &hand_golden(run_name, text, &[(0, 1), (1, 4), (5, 6)])).outcome;
+    let Outcome::Documented(what) = &out else { panic!("{out}") };
+    assert!(what.contains("[(1, 2)] get no token") && what.contains("(1, 2) for the line break at (2, 3)"), "{what}");
+    assert!(!what.contains("does not give"), "{what}");
 }
 
 /// A golden of `text` whose tokens are the hand-written `spans`, on the

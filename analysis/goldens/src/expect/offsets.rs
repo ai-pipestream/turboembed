@@ -80,7 +80,8 @@ mod tests {
         assert_eq!((o.checkpoints(), o.unit(1), o.byte(1)), (0, Some(1), Some(1)));
         let wide = "\u{e9}".repeat(1 << 20);
         let o = Utf16Offsets::new(&wide);
-        assert!(o.checkpoints() <= wide.len() / 256 + 1, "{} checkpoints", o.checkpoints());
+        let n = o.checkpoints();
+        assert!((wide.len() / 256..=wide.len() / 256 + 1).contains(&n), "{n} checkpoints");
         assert_eq!((o.unit(2), o.byte(1), o.unit(1)), (Some(1), Some(2), None));
     }
 }
