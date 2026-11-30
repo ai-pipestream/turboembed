@@ -442,3 +442,35 @@ async fn a_snapshot_keeps_the_layout_boxes_and_names_a_version_it_does_not_read(
     assert!(err.message.contains("version 2"), "{}", err.message);
     srv.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_snapshot_holding_a_non_finite_sparse_weight_is_refused() {
+    let (srv, mut client) = server_with_index("sparse").await;
+    let term = SparseEntryProto { term_text: "alpha".into(), weight: 0.5, ..Default::default() };
+    let chunk = ChunkInput { span_end: 5, sparse_terms: vec![term], ..Default::default() };
+    send(&mut client, vec![IndexDocumentRequest { chunks: vec![chunk], ..doc("sparse", "w1", TEXT) }]).await.unwrap();
+    let (_, ix) = srv.search_registry.resolve_index("sparse").unwrap();
+    decode_snapshot(&encode_snapshot(&ix.read().unwrap())).expect("finite weights load");
+    // An index written before weights had to be finite can hold a NaN, in
+    // the chunk it stored or in the chunk it was sent.
+    for raw in [false, true] {
+        let bytes = {
+            let mut bad = ix.write().unwrap();
+            let weight = match raw {
+                false => &mut bad.chunks[0].sparse_terms[0].weight,
+                true => &mut bad.docs[0].raw_chunks[0].sparse_terms[0].weight,
+            };
+            *weight = f32::NAN;
+            let bytes = encode_snapshot(&bad);
+            let weight = match raw {
+                false => &mut bad.chunks[0].sparse_terms[0].weight,
+                true => &mut bad.docs[0].raw_chunks[0].sparse_terms[0].weight,
+            };
+            *weight = 0.5;
+            bytes
+        };
+        let err = decode_snapshot(&bytes).err().expect("a NaN weight is refused");
+        assert!(err.message.contains("non-finite weight"), "{}", err.message);
+    }
+    srv.stop().await;
+}

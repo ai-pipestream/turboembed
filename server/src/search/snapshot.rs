@@ -222,6 +222,9 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let text = r.str()?;
         let graph = r.bytes()?.to_vec();
         let raw_chunks = r.messages::<ChunkInput>("raw_chunks")?;
+        if raw_chunks.iter().flat_map(|c| &c.sparse_terms).any(|t| !t.weight.is_finite()) {
+            return Err(corrupt_snapshot("non-finite weight in snapshot raw_chunks sparse term"));
+        }
         let chunks = r.messages::<ChunkInput>("doc chunks")?;
         let attributes = r.map()?;
         let layout_boxes = r.messages::<LayoutBoxInput>("layout_boxes")?;
@@ -307,8 +310,12 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let mut sparse_terms = Vec::with_capacity(n_sparse);
         for _ in 0..n_sparse {
             let sb = r.bytes()?;
-            sparse_terms
-                .push(SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?);
+            let term =
+                SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?;
+            if !term.weight.is_finite() {
+                return Err(corrupt_snapshot("non-finite weight in snapshot sparse term"));
+            }
+            sparse_terms.push(term);
         }
         let n_tv = r.u32()? as usize;
         if n_tv > r.0.len() / 4 {

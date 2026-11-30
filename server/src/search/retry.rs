@@ -131,7 +131,8 @@ pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -
     // write holds is not as the first call left it, so it is not a retry.
     let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
     let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
-    let ix = read_now(indexes.get(&spec.index_name)?)?;
+    let target = Arc::clone(indexes.get(&spec.index_name)?);
+    let ix = read_now(&target)?;
     let origin = ix.origin.as_ref()?;
     let same_request =
         origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
@@ -150,7 +151,13 @@ pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -
     };
     // The source is never the target: a Reindex builds a new index.
     let source_unchanged = || read_now(&source).is_some_and(|src| src.generation == origin.source_generation);
-    (reads_the_same_source && source_unchanged()).then(|| ix.summary())
+    if !(reads_the_same_source && source_unchanged()) {
+        return None;
+    }
+    // The registry's guards cover the checks only; the summary scans the
+    // target's chunks under its own read lock.
+    drop((aliases, indexes));
+    Some(ix.summary())
 }
 
 /// The lock's read guard when no write holds it or waits for it, without
