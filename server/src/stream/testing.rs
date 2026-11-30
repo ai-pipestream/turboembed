@@ -74,15 +74,18 @@ pub(crate) const REFUSED: (&str, AnalyzeOutput) = ("b", AnalyzeOutput::Vectors);
 
 /// The input of a stream of `documents` whose body then ends in `end`,
 /// and the body's mark.
-/// The input of a stream of `documents` whose body then ends in `end`,
-/// and the body's mark.
-pub(crate) fn input(documents: &[(&str, AnalyzeOutput)], end: Option<Status>) -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
+pub(crate) fn input(
+    documents: &[(&str, AnalyzeOutput)],
+    end: Option<Status>,
+) -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
     let frames = documents.iter().map(|(id, output)| framed(id, *output)).collect();
     input_of(Body::new(Frames(frames, end)))
 }
 
-    let frames = documents.iter().map(|(id, output)| framed(id, *output)).collect();
-    input_of(Body::new(Frames(frames, end)))
+/// The input of a stream whose request the client keeps open and sends
+/// nothing on, and the body's mark.
+pub(crate) fn open_input() -> (Streaming<AnalyzeStreamRequest>, InputFailed) {
+    input_of(Body::new(Open(None, false)))
 }
 
 /// The input of a stream whose request has `body`, and the body's mark.

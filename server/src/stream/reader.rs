@@ -179,13 +179,8 @@ impl Reader {
     /// dropped, the engine would see a reader that ended without a
     /// word, and takes the closed channel for a reader that died.
     pub(crate) async fn run(self, mut inbound: Streaming<AnalyzeStreamRequest>, input: InputFailed) {
-        loop {
-            let next = tokio::select! {
-                biased;
-                _ = self.dead.wait() => return,
-                next = self.next(&mut inbound, &input) => next,
-            };
-            let last = match next {
+        while !self.dead.is_set() {
+            let last = match self.next(&mut inbound, &input).await {
                 Ok(document) => match self.admit(document).await {
                     Some(()) => continue,
                     None => return,
