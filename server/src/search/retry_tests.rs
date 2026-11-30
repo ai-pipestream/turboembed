@@ -143,3 +143,43 @@ async fn a_retried_reindex_answers_the_target_it_built() {
     assert_eq!(err.code(), Code::AlreadyExists, "an index Reindex did not build stays taken");
     srv.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retried_reindex_from_an_alias_it_moved_onto_its_target_answers_again() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    let req = || ReindexRequest {
+        source_index: "live".into(),
+        target_spec: Some(spec("next", 32)),
+        swap_alias: "live".into(),
+    };
+    let first = client.reindex(req()).await.unwrap().into_inner();
+    assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "next");
+
+    // `live` now names the target; the retry is still the same request.
+    let again = client.reindex(req()).await.unwrap().into_inner();
+    assert_eq!(again.summary, first.summary);
+    assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "next");
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_from_a_source_created_again_under_its_name_is_not_a_retry() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    let req =
+        || ReindexRequest { source_index: "src".into(), target_spec: Some(spec("dst", 32)), swap_alias: String::new() };
+    client.reindex(req()).await.unwrap();
+
+    client.delete_index(DeleteIndexRequest { index_name: "src".into() }).await.unwrap();
+    client
+        .create_index(CreateIndexRequest { spec: Some(spec("src", 64)), load_from_path: String::new() })
+        .await
+        .unwrap();
+    send(&mut client, vec![doc("src", "d9", "Other content entirely.")]).await.unwrap();
+    let err = client.reindex(req()).await.unwrap_err();
+    assert_eq!(err.code(), Code::AlreadyExists, "the target was built from another index of that name");
+    assert_eq!(counts(&srv, "dst").0, ["d1"], "the target keeps what it was built from");
+    srv.stop().await;
+}

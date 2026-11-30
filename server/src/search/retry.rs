@@ -7,19 +7,28 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock, Weak};
 
 use crate::api::Result;
 use crate::proto::search::{IndexSpec, IndexSummary};
 use crate::search::ingest::StagedDocument;
-use crate::search::registry::{RetainedDocument, SearchRegistry, already_exists, bad_arg};
+use crate::search::registry::{HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg};
 
-/// The resolved source index and the target spec of the `Reindex` that
-/// built an index.
-#[derive(Clone, Debug, PartialEq)]
+/// The `Reindex` request that built an index: the source as the caller
+/// named it, the source index it resolved to then, and the target spec.
+/// The source is held weakly and compared by identity, so a source that was
+/// deleted and created again under the same name is another source.
+#[derive(Clone, Debug)]
 pub struct ReindexOrigin {
-    pub source: String,
-    pub spec: IndexSpec,
+    requested_source: String,
+    source: Weak<RwLock<HybridIndex>>,
+    spec: IndexSpec,
+}
+
+impl ReindexOrigin {
+    pub(crate) fn new(requested_source: String, source: &Arc<RwLock<HybridIndex>>, spec: IndexSpec) -> Self {
+        Self { requested_source, source: Arc::downgrade(source), spec }
+    }
 }
 
 /// Whether two documents were sent with the same content. The chunks
@@ -72,13 +81,23 @@ pub(crate) fn drop_already_indexed(
     Ok(staged.into_iter().zip(keep).filter_map(|(sd, k)| k.then_some(sd)).collect())
 }
 
-/// The summary of the index named by `origin.spec`, when a `Reindex` from
-/// the same source with the same spec built it.
-pub(crate) fn rebuilt_target(registry: &SearchRegistry, origin: &ReindexOrigin) -> Option<IndexSummary> {
+/// The summary of the index `spec` names, when a `Reindex` with the same
+/// `source_index` and `spec` built it and the index it read is still
+/// registered. The name is not resolved again: the first call may have
+/// moved an alias named as its source onto this target.
+pub(crate) fn rebuilt_target(registry: &SearchRegistry, source_index: &str, spec: &IndexSpec) -> Option<IndexSummary> {
     let target = {
         let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
-        Arc::clone(indexes.get(&origin.spec.index_name)?)
+        Arc::clone(indexes.get(&spec.index_name)?)
     };
-    let ix = target.read().unwrap_or_else(|e| e.into_inner());
-    (ix.origin.as_ref() == Some(origin)).then(|| ix.summary())
+    let (source, summary) = {
+        let ix = target.read().unwrap_or_else(|e| e.into_inner());
+        let origin = ix.origin.as_ref()?;
+        if origin.requested_source != source_index || origin.spec != *spec {
+            return None;
+        }
+        (origin.source.upgrade()?, ix.summary())
+    };
+    let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
+    indexes.values().any(|ix| Arc::ptr_eq(ix, &source)).then_some(summary)
 }

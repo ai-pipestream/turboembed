@@ -138,10 +138,13 @@ every retained document into the destination index:
 - When `swap_alias` is non-empty, `swap_alias` is atomically bound to
   `target_spec.index_name` after the destination index commits.
 - If `target_spec.index_name` already names an index that a `Reindex`
-  from the same resolved source index with an identical `target_spec`
-  built, the call is a retry: it answers that index's current
-  `IndexSummary`, binds `swap_alias` again when it is non-empty, and
-  builds nothing. Any other existing index of that name is refused with
+  with the same `source_index` (as written in the request, so an alias
+  the first call moved onto the target still matches) and an identical
+  `target_spec` built, and the index that call read is still registered,
+  the call is a retry: it answers that index's current `IndexSummary`,
+  binds `swap_alias` again when it is non-empty, and builds nothing. A
+  source deleted and created again under the same name is another
+  source. Any other existing index of that name is refused with
   `ALREADY_EXISTS`. An index loaded from a snapshot does not record the
   `Reindex` that built it.
 

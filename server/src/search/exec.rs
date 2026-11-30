@@ -164,7 +164,13 @@ pub(crate) async fn run_reindex(
     let target_spec = req.target_spec.ok_or_else(|| bad_arg("ReindexRequest.target_spec is required"))?;
     let target_space = parse_space(target_spec.space.as_ref())?;
     let target_name = target_spec.index_name.clone();
-    let (src_name, src_lock) = registry.resolve_index(&req.source_index)?;
+    let swap_alias = req.swap_alias;
+    // Before the source is resolved: the first call may have moved an
+    // alias named as the source onto this target.
+    if let Some(summary) = rebuilt_target(&registry, &req.source_index, &target_spec) {
+        return Ok(answer_reindex(&registry, summary, swap_alias, target_name));
+    }
+    let (_, src_lock) = registry.resolve_index(&req.source_index)?;
     let (src_space, src_budget, src_had_vectors, retained_docs) = {
         let src = src_lock.read().unwrap_or_else(|e| e.into_inner());
         let had_vecs = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
@@ -178,11 +184,8 @@ pub(crate) async fn run_reindex(
         ));
     }
 
-    let origin = ReindexOrigin { source: src_name, spec: target_spec.clone() };
-    let swap_alias = req.swap_alias;
-    if let Some(summary) = rebuilt_target(&registry, &origin) {
-        return Ok(answer_reindex(&registry, summary, swap_alias, target_name));
-    }
+    let (source_arg, spec_arg) = (req.source_index.clone(), target_spec.clone());
+    let origin = ReindexOrigin::new(req.source_index, &src_lock, target_spec.clone());
     if registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&target_name) {
         return Err(already_exists(format!("search index `{target_name}` already exists")));
     }
@@ -192,7 +195,7 @@ pub(crate) async fn run_reindex(
     let mut dst = tokio::task::spawn_blocking(move || HybridIndex::empty(&state_empty, spec_empty))
         .await
         .map_err(|e| task_failed("reindex init", e))??;
-    dst.origin = Some(origin.clone());
+    dst.origin = Some(origin);
 
     let doc_reqs: Vec<IndexDocumentRequest> = retained_docs
         .into_iter()
@@ -234,7 +237,7 @@ pub(crate) async fn run_reindex(
         // answered DEADLINE_EXCEEDED publishes nothing and swaps no alias.
         // An identical Reindex that published first answers this one too.
         let summary = match registry.publish_if(dst, || deadline.check_alive()) {
-            Err(f) if f.field == ALREADY_EXISTS_FIELD => rebuilt_target(&registry, &origin).ok_or(f)?,
+            Err(f) if f.field == ALREADY_EXISTS_FIELD => rebuilt_target(&registry, &source_arg, &spec_arg).ok_or(f)?,
             other => other?,
         };
         Ok(answer_reindex(&registry, summary, swap_alias, target_name))
