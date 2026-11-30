@@ -199,3 +199,42 @@ async fn skipped_source_layout_counts_the_projector_as_skipped_without_a_failure
     let want = [series(STEPS[1], "skipped", "TURBO_OK"), series(STEPS[0], "ok", "TURBO_OK")];
     assert_eq!(step_series(&metrics), want);
 }
+
+/// The keywords arrive skipped, and their step is put off when the
+/// stemmer fails before the sentences are made. Its own skip, stored
+/// later, is refused. The step is still reported once: as the
+/// stemmer's skipped dependent, never as a second failed step.
+#[tokio::test]
+async fn a_dependent_put_off_and_then_refused_is_reported_once() {
+    let mut initial = seed();
+    initial.skip(Key::<Keywords>::DEFAULT.id(), "upstream declined".into(), Provenance::by("test:keywords")).unwrap();
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![],
+        8 * 1024 * 1024,
+        Serve { admin: true, ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    let request = AnalyzePipelineRequest {
+        initial_graph: graph(&initial),
+        steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
+        ..Default::default()
+    };
+    let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
+    let mut failed = Vec::new();
+    while let Some(event) = stream.next().await {
+        if let Some(Event::StepFailed(f)) = event.unwrap().event {
+            failed.push((f.step_id, f.skipped_dependents));
+        }
+    }
+    let metrics = server.metrics();
+    server.stop().await;
+    assert_eq!(failed, [("turbo-stem:terms".to_owned(), vec!["turbo-keywords:yake".to_owned()])]);
+    let counted: Vec<&str> = metrics
+        .lines()
+        .filter(|l| l.starts_with("turbo_kserve_steps_total") && l.contains("turbo-keywords:yake"))
+        .collect();
+    assert!(matches!(counted[..], [once] if once.contains("outcome=\"skipped\"")), "{counted:?}");
+}
