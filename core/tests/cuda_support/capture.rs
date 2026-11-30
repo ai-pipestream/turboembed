@@ -60,6 +60,9 @@ pub fn during_capture<F: FnOnce()>(ordinal: u32, f: F) {
             msg.len(),
         )
     };
+    if rc != 0 && call.f.is_some() {
+        trampoline::<F>((&mut call as *mut Call<F>).cast::<c_void>());
+    }
     if let Some(p) = call.panic {
         resume_unwind(p);
     }
