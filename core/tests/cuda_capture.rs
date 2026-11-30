@@ -77,6 +77,9 @@ fn during_capture<F: FnOnce()>(ordinal: u32, f: F) {
             msg.len(),
         )
     };
+    if rc != 0 && call.f.is_some() {
+        trampoline::<F>((&mut call as *mut Call<F>).cast::<c_void>());
+    }
     if let Some(p) = call.panic {
         resume_unwind(p);
     }
@@ -228,8 +231,7 @@ fn sessions_open_while_an_lstm_grows_its_buffers() {
                     let big_rows: usize = big_lengths.iter().sum();
                     let big = vec![0.5f32; big_rows * input];
                     let big_index = vec![0usize; big_rows];
-                    let mut runs = 0usize;
-                    loop {
+                    rounds_until(&started, &done, || {
                         let mut work = Work::default();
                         let mut out = vec![0.0f32; width];
                         lstm.run(&small, &[1], &mut out, &mut work)
@@ -240,15 +242,8 @@ fn sessions_open_while_an_lstm_grows_its_buffers() {
                         lstm.run_gathered(&table, &big_index, &big_lengths, &mut out, &mut work)
                             .map_err(|e| format!("growing gathered LSTM run: {}", e.message))?;
                         drop(work);
-                        runs += 1;
-                        if runs == 1 {
-                            started.wait();
-                        }
-                        if done.load(Ordering::Relaxed) {
-                            break;
-                        }
-                    }
-                    Ok::<usize, String>(runs)
+                        Ok(())
+                    })
                 })
             })
             .collect();
