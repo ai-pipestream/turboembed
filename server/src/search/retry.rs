@@ -124,14 +124,18 @@ pub(crate) struct ReindexCall<'a> {
 /// target. `source_index` still resolves to the index that call read,
 /// unless it is the alias that call moved onto this target.
 pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
-    // A busy pass held no lock it could not take at once. Wait with no
-    // guard held, then check again from the start: a write that changed
-    // nothing (an identical replay) leaves a retry.
-    poll_until(call.deadline, || match check_once(registry, call) {
-        Check::Retry(summary) => Some(Some(summary)),
-        Check::Other => Some(None),
-        Check::Busy => None,
-    })
+    match settled(registry, call)? {
+        Check::Retry(summary) => Ok(Some(summary)),
+        _ => Ok(None),
+    }
+}
+
+/// The first pass of [`check_once`] that answers. A pass that found a lock
+/// held answers nothing and keeps no guard: wait, then check again from the
+/// start, so a write that changed nothing (an identical replay) leaves a
+/// retry.
+fn settled(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Check> {
+    poll_until(call.deadline, || check_once(registry, call))
 }
 
 /// Calls `ready` until it yields, sleeping a short, growing pause between
@@ -172,32 +176,34 @@ pub(crate) fn resolve_until(
 
 enum Check {
     Retry(IndexSummary),
+    /// No index has the target's name.
+    Absent,
+    /// An index has the target's name and this call is not its retry.
     Other,
-    Busy,
 }
 
-/// One pass of [`rebuilt_target`]. Every check reads one view: the index
+/// One pass of [`settled`]. Every check reads one view: the index
 /// map, then the alias map, then the indexes' own locks, the order every
 /// other path takes them in, so no alias move or registration lands between
 /// two of the checks. An index lock is never waited for under the
 /// registry's guards, and neither are the guards themselves: a lock a
-/// write holds or waits for ends the pass as `Busy`.
-fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
+/// write holds or waits for ends the pass with `None`.
+fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check> {
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
-    let Some(indexes) = read_now(&registry.indexes) else { return Check::Busy };
-    let Some(aliases) = read_now(&registry.aliases) else { return Check::Busy };
-    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Check::Other };
-    let Some(ix) = read_now(&target) else { return Check::Busy };
-    let Some(origin) = ix.origin.as_ref() else { return Check::Other };
+    let indexes = read_now(&registry.indexes)?;
+    let aliases = read_now(&registry.aliases)?;
+    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Some(Check::Absent) };
+    let ix = read_now(&target)?;
+    let Some(origin) = ix.origin.as_ref() else { return Some(Check::Other) };
     let same_request =
         origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
     if !same_request || ix.sealed || ix.generation != origin.target_generation {
-        return Check::Other;
+        return Some(Check::Other);
     }
     if !swap_alias.is_empty() && aliases.get(swap_alias) != Some(&spec.index_name) {
-        return Check::Other;
+        return Some(Check::Other);
     }
-    let Some(source) = origin.source.upgrade() else { return Check::Other };
+    let Some(source) = origin.source.upgrade() else { return Some(Check::Other) };
     let reads_the_same_source = if !swap_alias.is_empty() && source_index == swap_alias {
         indexes.values().any(|ix| Arc::ptr_eq(ix, &source))
     } else {
@@ -205,17 +211,17 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
         indexes.get(name).is_some_and(|ix| Arc::ptr_eq(ix, &source))
     };
     if !reads_the_same_source {
-        return Check::Other;
+        return Some(Check::Other);
     }
     // The source is never the target: a Reindex builds a new index.
-    let Some(src) = read_now(&source) else { return Check::Busy };
+    let src = read_now(&source)?;
     if src.generation != origin.source_generation {
-        return Check::Other;
+        return Some(Check::Other);
     }
     // The registry's guards cover the checks only; the summary scans the
     // target's chunks under its own read lock.
     drop((src, aliases, indexes));
-    Check::Retry(ix.summary())
+    Some(Check::Retry(ix.summary()))
 }
 
 /// The lock's read guard when no write holds it or waits for it, without
@@ -238,16 +244,17 @@ pub(crate) fn retry_answer(registry: &SearchRegistry, call: ReindexCall<'_>) -> 
 
 /// Before a `Reindex` stages its target: `None` when no index has the
 /// target's name, the retry's answer when an identical `Reindex` built it,
-/// and `ALREADY_EXISTS` otherwise. The name is looked up first, so a target
-/// published by an identical call between the two checks still answers.
+/// and `ALREADY_EXISTS` otherwise. All three are told apart in one view of
+/// the registry, so a target deleted or published while the check waits is
+/// seen as it is when the check answers.
 pub(crate) fn target_free(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
-    let name = &call.spec.index_name;
-    if !read_until(&registry.indexes, call.deadline)?.contains_key(name) {
-        return Ok(None);
-    }
-    match retry_answer(registry, call)? {
-        Some(summary) => Ok(Some(summary)),
-        None => Err(already_exists(format!("search index `{name}` already exists"))),
+    match settled(registry, call)? {
+        Check::Absent => Ok(None),
+        Check::Retry(summary) => {
+            call.deadline.check_alive()?;
+            Ok(Some(summary))
+        }
+        Check::Other => Err(already_exists(format!("search index `{}` already exists", call.spec.index_name))),
     }
 }
 

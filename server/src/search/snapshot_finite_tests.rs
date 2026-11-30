@@ -8,12 +8,15 @@ use crate::search::snapshot::{decode_snapshot, encode_snapshot};
 
 /// Puts `bad` into one float of `ix`, chosen by `place`. With `second`,
 /// the value sits behind a finite one in every list it travels through:
-/// the second chunk, the second element, term, vector, or box.
-fn poison(ix: &mut HybridIndex, place: usize, bad: f32, second: bool) {
+/// the second chunk, the second element, term, vector, or box. In a box,
+/// `coord` picks the coordinate (x0, y0, x1 or y1) that is bad.
+fn poison(ix: &mut HybridIndex, place: usize, bad: f32, second: bool, coord: usize) {
     let at = usize::from(second);
     let tokens = TokenVectorInput { values: vec![0.5, bad], ..Default::default() };
     let finite_tokens = TokenVectorInput { values: vec![0.5], ..Default::default() };
-    let page_box = PageBoundingBoxProto { page: 1, x0: 0.0, y0: 0.0, x1: bad, y1: 1.0 };
+    let mut c = [0.0, 0.0, 1.0, 1.0];
+    c[coord] = bad;
+    let page_box = PageBoundingBoxProto { page: 1, x0: c[0], y0: c[1], x1: c[2], y1: c[3] };
     let finite_box = PageBoundingBoxProto { page: 1, x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 };
     let dense = |second: bool| {
         if second {
@@ -65,7 +68,8 @@ fn poison(ix: &mut HybridIndex, place: usize, bad: f32, second: bool) {
             if second {
                 doc.layout_boxes.push(LayoutBoxInput { page: 1, ..Default::default() });
             }
-            doc.layout_boxes.push(LayoutBoxInput { page: 1, x0: bad, ..Default::default() });
+            let [x0, y0, x1, y1] = c;
+            doc.layout_boxes.push(LayoutBoxInput { page: 1, x0, y0, x1, y1, ..Default::default() });
         }
     }
 }
@@ -87,17 +91,18 @@ async fn a_snapshot_holding_a_non_finite_value_is_refused() {
     // in the document's layout boxes. Each place is corrupted on its own, so
     // each check must refuse it, in the first position of a list and behind
     // a finite neighbour, so a scan may not stop at the first float it sees.
-    for place in 0..12 {
-        for second in [false, true] {
-            for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-                let mut ix = decode_snapshot(&base).expect("a finite snapshot loads");
-                poison(&mut ix, place, bad, second);
-                let err = decode_snapshot(&encode_snapshot(&ix))
-                    .err()
-                    .unwrap_or_else(|| panic!("{bad} in {place} (second={second}) is refused"));
-                assert_eq!(err.code, TURBO_E_BUNDLE_INTEGRITY, "DATA_LOSS for {bad} in {place} (second={second})");
-                assert!(err.message.contains("non-finite"), "{}", err.message);
-            }
+    // A box is corrupted in each of its four coordinates in turn.
+    for (place, second, coord) in (0..12).flat_map(|p| [false, true].map(|s| (p, s))).flat_map(|(p, s)| {
+        let coords = if matches!(p, 6 | 10 | 11) { 0..4 } else { 0..1 };
+        coords.map(move |c| (p, s, c))
+    }) {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut ix = decode_snapshot(&base).expect("a finite snapshot loads");
+            poison(&mut ix, place, bad, second, coord);
+            let what = format!("{bad} in {place} (second={second}, coord={coord})");
+            let err = decode_snapshot(&encode_snapshot(&ix)).err().unwrap_or_else(|| panic!("{what} is refused"));
+            assert_eq!(err.code, TURBO_E_BUNDLE_INTEGRITY, "DATA_LOSS for {what}");
+            assert!(err.message.contains("non-finite"), "{what}: {}", err.message);
         }
     }
 }

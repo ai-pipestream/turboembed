@@ -244,3 +244,38 @@ fn the_retry_checks_never_wait_on_a_held_registry_past_the_deadline() {
         check.join().unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_target_deleted_while_the_check_waits_is_free() {
+    let (srv, mut client) = server_with_index("src").await;
+    reindexed(&mut client).await;
+    let reg = Arc::clone(&srv.search_registry);
+    // The check finds `dst`, then waits on the held alias map.
+    let held = reg.aliases.write().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let check = {
+        let reg = Arc::clone(&reg);
+        std::thread::spawn(move || {
+            let spec = spec("dst", 32);
+            let deadline = Deadline::with_timeout(Duration::from_secs(5));
+            let _ = tx.send(target_free(&reg, call(&spec, "live", &deadline)).map_err(|e| e.message));
+        })
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    // `dst` is deleted before the check can look again.
+    reg.indexes.write().unwrap().remove("dst");
+    drop(held);
+    let out = rx.recv_timeout(Duration::from_secs(5)).expect("the check answers once the alias map is free");
+    check.join().unwrap();
+    assert_eq!(out, Ok(None), "a deleted target is free, not ALREADY_EXISTS");
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_from_an_empty_source_name_is_an_invalid_argument() {
+    let (srv, mut client) = server_with_index("src").await;
+    let req = ReindexRequest { source_index: String::new(), target_spec: Some(spec("dst", 32)), ..Default::default() };
+    let err = client.reindex(req).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
+    srv.stop().await;
+}
