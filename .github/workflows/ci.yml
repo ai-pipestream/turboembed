@@ -297,13 +297,14 @@ jobs:
         with:
           key: shard-${{ matrix.shard }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: astral-sh/setup-uv@v7
       - name: the shard's crates
         env:
           SELECTED: ${{ needs.changes.outputs.packages || '[]' }}
           COUNT: ${{ strategy.job-total }}
           SHARD: ${{ matrix.shard }}
           EVENT: ${{ github.event_name }}
-        run: python3 scripts/ci-test-shard.py | tee -a "$GITHUB_ENV"
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/ci-test-shard.py | tee -a "$GITHUB_ENV"
         shell: bash
       - uses: taiki-e/install-action@v2
         with:

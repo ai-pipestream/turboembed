@@ -265,6 +265,13 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(plan["packages"], ["server-input", "turbo-kserve"])
         self.assertEqual(plan["lanes"], ["proto"])
 
+    def test_shard_uses_managed_python(self):
+        workflow = (SELECTOR.parent.parent / ".github/workflows/ci.yml").read_text()
+        shard = workflow.split("\n  test:\n", 1)[1].split("\n  # turbo-fuzz", 1)[0]
+        self.assertIn("- uses: astral-sh/setup-uv@v7", shard)
+        self.assertIn("uv run --no-project --isolated --managed-python --python 3.13 scripts/ci-test-shard.py", shard)
+        self.assertNotIn("run: python3 scripts/ci-test-shard.py", shard)
+
     def test_shard_only_requests_doctests_for_eligible_targets(self):
         # Cargo exits 101 if a bin-only selection is passed to cargo test --doc.
         (self.repo / "analysis/leaf/src/lib.rs").unlink()
