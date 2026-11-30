@@ -141,9 +141,9 @@ fn settled(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Check> {
 /// Calls `ready` until it yields, sleeping a short, growing pause between
 /// calls. The wait ends at `deadline`, which a cancelled call trips too,
 /// so no lock a write holds keeps a call past its deadline. The deadline is
-/// checked before every call and again after one yields, so a call that
-/// ended before or while it took a lock gets an error and drops the guard,
-/// and no work done under that guard starts.
+/// checked before each attempt and again once `ready` yields a value.
+/// If the call has ended, the value is discarded and any guard it holds
+/// is dropped. The callback itself can do guarded work before yielding.
 pub(crate) fn poll_until<T>(deadline: &Deadline, mut ready: impl FnMut() -> Option<T>) -> Result<T> {
     let mut pause = Duration::from_millis(1);
     loop {
