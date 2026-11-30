@@ -16,7 +16,6 @@ use crate::api::{
     Failure, Result, TURBO_E_BUNDLE_INTEGRITY, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT,
     TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED, field,
 };
-use crate::deadline::Deadline;
 use crate::proto::search::{
     ChunkInput, CollectionEvent, DistanceMetric, IndexSpec, IndexSummary, LayoutBoxInput, ModelIdentity,
     NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput,
@@ -90,8 +89,10 @@ pub struct HybridIndex {
     pub generation: u64,
 }
 
+type IndexMap = BTreeMap<String, Arc<RwLock<HybridIndex>>>;
+
 pub struct SearchRegistry {
-    pub indexes: RwLock<BTreeMap<String, Arc<RwLock<HybridIndex>>>>,
+    pub indexes: RwLock<IndexMap>,
     pub aliases: RwLock<BTreeMap<String, String>>,
     pub collections: RwLock<BTreeMap<String, CollectionState>>,
     pub events: broadcast::Sender<CollectionEvent>,
@@ -145,7 +146,12 @@ impl SearchRegistry {
     }
 
     pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
-        self.publish_if(HybridIndex::empty(state, spec)?, "", None)
+        let index = HybridIndex::empty(state, spec)?;
+        let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
+        if indexes.contains_key(&index.spec.index_name) {
+            return Err(already_exists(format!("search index `{}` already exists", index.spec.index_name)));
+        }
+        Ok(index.register(&mut indexes))
     }
 
     /// Registers an index under a name that no index and no alias has,
@@ -167,36 +173,7 @@ impl SearchRegistry {
             return Err(already_exists(format!("`{name}` is an alias of search index `{target}`")));
         }
         commit()?;
-        let summary = index.summary();
-        indexes.insert(name, Arc::new(RwLock::new(index)));
-        Ok(summary)
-    }
-
-    /// Registers the index and its optional alias under one index writer.
-    /// A Reindex deadline bounds the wait and is checked again before commit.
-    pub(crate) fn publish_if(
-        &self,
-        index: HybridIndex,
-        alias: &str,
-        deadline: Option<&Deadline>,
-    ) -> Result<IndexSummary> {
-        let name = index.spec.index_name.clone();
-        let mut indexes = match deadline {
-            Some(d) => super::retry::write_until(&self.indexes, d)?,
-            None => self.indexes.write().unwrap_or_else(|e| e.into_inner()),
-        };
-        if indexes.contains_key(&name) {
-            return Err(already_exists(format!("search index `{name}` already exists")));
-        }
-        if let Some(d) = deadline {
-            d.check_alive()?;
-        }
-        let summary = index.summary();
-        indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
-        if !alias.is_empty() {
-            self.aliases.write().unwrap_or_else(|e| e.into_inner()).insert(alias.to_owned(), name);
-        }
-        Ok(summary)
+        Ok(index.register(&mut indexes))
     }
 
     pub fn record_collection_update(
@@ -282,6 +259,13 @@ pub(crate) fn parse_storage(spec: &IndexSpec, dim: u32) -> Result<(VectorStorage
 }
 
 impl HybridIndex {
+    /// Installs an index whose name the caller has checked under the writer.
+    pub(super) fn register(self, indexes: &mut IndexMap) -> IndexSummary {
+        let summary = self.summary();
+        indexes.insert(self.spec.index_name.clone(), Arc::new(RwLock::new(self)));
+        summary
+    }
+
     /// The index a spec describes, with nothing in it and in no registry.
     pub(crate) fn empty(state: &State, spec: IndexSpec) -> Result<HybridIndex> {
         if spec.index_name.is_empty() {

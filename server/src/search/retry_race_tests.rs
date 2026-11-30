@@ -245,17 +245,53 @@ fn the_retry_checks_never_wait_on_a_held_registry_past_the_deadline() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_target_deleted_while_the_check_waits_is_free() {
+    let (srv, mut client) = server_with_index("src").await;
+    reindexed(&mut client).await;
+    let reg = Arc::clone(&srv.search_registry);
+    // The check finds `dst`, then waits on the held alias map.
+    let held = reg.aliases.write().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let check = {
+        let reg = Arc::clone(&reg);
+        std::thread::spawn(move || {
+            let spec = spec("dst", 32);
+            let deadline = Deadline::with_timeout(Duration::from_secs(5));
+            let _ = tx.send(target_free(&reg, call(&spec, "live", &deadline)).map_err(|e| e.message));
+        })
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    // `dst` is deleted before the check can look again.
+    reg.indexes.write().unwrap().remove("dst");
+    drop(held);
+    let out = rx.recv_timeout(Duration::from_secs(5)).expect("the check answers once the alias map is free");
+    check.join().unwrap();
+    assert_eq!(out, Ok(None), "a deleted target is free, not ALREADY_EXISTS");
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_from_an_empty_source_name_is_an_invalid_argument() {
+    let (srv, mut client) = server_with_index("src").await;
+    let req = ReindexRequest { source_index: String::new(), target_spec: Some(spec("dst", 32)), ..Default::default() };
+    let err = client.reindex(req).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
+    srv.stop().await;
+}
+
 #[tokio::test]
-async fn a_fresh_publish_stops_waiting_for_the_registry_writer() {
+async fn a_fresh_publish_stops_waiting_for_either_publication_writer() {
     let (srv, mut client) = server_with_index("src").await;
     client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
-    for cancel in [false, true] {
+    for (hold_alias, cancel) in [(true, false), (true, true), (false, false), (false, true)] {
         let reg = Arc::clone(&srv.search_registry);
         let dst = spec("dst", 32);
         let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
         let deadline = if cancel { Deadline::none() } else { Deadline::with_timeout(Duration::from_millis(150)) };
         let cancel_token = deadline.clone();
-        let writer = reg.indexes.write().unwrap();
+        let indexes = (!hold_alias).then(|| reg.indexes.write().unwrap());
+        let aliases = hold_alias.then(|| reg.aliases.write().unwrap());
         let worker_reg = Arc::clone(&reg);
         let (started, entered) = mpsc::channel();
         let (send, done) = mpsc::channel();
@@ -270,7 +306,7 @@ async fn a_fresh_publish_stops_waiting_for_the_registry_writer() {
             cancel_token.trip();
         }
         let outcome = done.recv_timeout(Duration::from_secs(2));
-        drop(writer);
+        drop((aliases, indexes));
         worker.join().unwrap();
         let error = outcome.expect("publication worker must exit while the writer is held").unwrap_err();
         assert!(error.message.contains("deadline"), "{error:?}");
@@ -280,5 +316,21 @@ async fn a_fresh_publish_stops_waiting_for_the_registry_writer() {
     let first = reindexed(&mut client).await;
     assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "dst");
     assert_eq!(client.reindex(req("live")).await.unwrap().into_inner().summary.unwrap(), first);
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn an_already_expired_fresh_publish_with_free_writers_changes_nothing() {
+    let (srv, mut client) = server_with_index("src").await;
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    let dst = spec("dst", 32);
+    let deadline = expired().await;
+    for alias in ["live", ""] {
+        let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+        let error = publish_or_retry(&srv.search_registry, built, call(&dst, alias, &deadline)).unwrap_err();
+        assert!(error.message.contains("deadline"), "{error:?}");
+        assert!(srv.search_registry.resolve_index("dst").is_err());
+        assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "src");
+    }
     srv.stop().await;
 }

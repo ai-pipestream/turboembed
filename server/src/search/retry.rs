@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError, TryLockResult, Weak};
+use std::sync::{Arc, RwLock, RwLockReadGuard, TryLockError, TryLockResult, Weak};
 use std::time::Duration;
 
 use crate::api::Result;
@@ -15,7 +15,7 @@ use crate::deadline::Deadline;
 use crate::proto::search::{IndexSpec, IndexSummary};
 use crate::search::ingest::StagedDocument;
 use crate::search::registry::{
-    ALREADY_EXISTS_FIELD, HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state, not_found,
+    HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state, not_found,
 };
 
 /// The `Reindex` request that built an index and the state it left: the
@@ -124,14 +124,18 @@ pub(crate) struct ReindexCall<'a> {
 /// target. `source_index` still resolves to the index that call read,
 /// unless it is the alias that call moved onto this target.
 pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
-    // A busy pass held no lock it could not take at once. Wait with no
-    // guard held, then check again from the start: a write that changed
-    // nothing (an identical replay) leaves a retry.
-    poll_until(call.deadline, || match check_once(registry, call) {
-        Check::Retry(summary) => Some(Some(summary)),
-        Check::Other => Some(None),
-        Check::Busy => None,
-    })
+    match settled(registry, call)? {
+        Check::Retry(summary) => Ok(Some(summary)),
+        _ => Ok(None),
+    }
+}
+
+/// The first pass of [`check_once`] that answers. A pass that found a lock
+/// held answers nothing and keeps no guard: wait, then check again from the
+/// start, so a write that changed nothing (an identical replay) leaves a
+/// retry.
+fn settled(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Check> {
+    poll_until(call.deadline, || check_once(registry, call))
 }
 
 /// Calls `ready` until it yields, sleeping a short, growing pause between
@@ -154,11 +158,6 @@ pub(crate) fn read_until<'a, T>(lock: &'a RwLock<T>, deadline: &Deadline) -> Res
     poll_until(deadline, || available(lock.try_read()))
 }
 
-/// The publication writer, waited for with the same cancellable backoff as reads.
-pub(super) fn write_until<'a, T>(lock: &'a RwLock<T>, deadline: &Deadline) -> Result<RwLockWriteGuard<'a, T>> {
-    poll_until(deadline, || available(lock.try_write()))
-}
-
 /// [`SearchRegistry::resolve_index`], with each registry read waited for
 /// by polling until `deadline`.
 pub(crate) fn resolve_until(
@@ -177,32 +176,34 @@ pub(crate) fn resolve_until(
 
 enum Check {
     Retry(IndexSummary),
+    /// No index has the target's name.
+    Absent,
+    /// An index has the target's name and this call is not its retry.
     Other,
-    Busy,
 }
 
-/// One pass of [`rebuilt_target`]. Every check reads one view: the index
+/// One pass of [`settled`]. Every check reads one view: the index
 /// map, then the alias map, then the indexes' own locks, the order every
 /// other path takes them in, so no alias move or registration lands between
 /// two of the checks. An index lock is never waited for under the
 /// registry's guards, and neither are the guards themselves: a lock a
-/// write holds or waits for ends the pass as `Busy`.
-fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
+/// write holds or waits for ends the pass with `None`.
+fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check> {
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
-    let Some(indexes) = available(registry.indexes.try_read()) else { return Check::Busy };
-    let Some(aliases) = available(registry.aliases.try_read()) else { return Check::Busy };
-    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Check::Other };
-    let Some(ix) = available(target.try_read()) else { return Check::Busy };
-    let Some(origin) = ix.origin.as_ref() else { return Check::Other };
+    let indexes = available(registry.indexes.try_read())?;
+    let aliases = available(registry.aliases.try_read())?;
+    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Some(Check::Absent) };
+    let ix = available(target.try_read())?;
+    let Some(origin) = ix.origin.as_ref() else { return Some(Check::Other) };
     let same_request =
         origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
     if !same_request || ix.sealed || ix.generation != origin.target_generation {
-        return Check::Other;
+        return Some(Check::Other);
     }
     if !swap_alias.is_empty() && aliases.get(swap_alias) != Some(&spec.index_name) {
-        return Check::Other;
+        return Some(Check::Other);
     }
-    let Some(source) = origin.source.upgrade() else { return Check::Other };
+    let Some(source) = origin.source.upgrade() else { return Some(Check::Other) };
     let reads_the_same_source = if !swap_alias.is_empty() && source_index == swap_alias {
         indexes.values().any(|ix| Arc::ptr_eq(ix, &source))
     } else {
@@ -210,17 +211,17 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
         indexes.get(name).is_some_and(|ix| Arc::ptr_eq(ix, &source))
     };
     if !reads_the_same_source {
-        return Check::Other;
+        return Some(Check::Other);
     }
     // The source is never the target: a Reindex builds a new index.
-    let Some(src) = available(source.try_read()) else { return Check::Busy };
+    let src = available(source.try_read())?;
     if src.generation != origin.source_generation {
-        return Check::Other;
+        return Some(Check::Other);
     }
     // The registry's guards cover the checks only; the summary scans the
     // target's chunks under its own read lock.
     drop((src, aliases, indexes));
-    Check::Retry(ix.summary())
+    Some(Check::Retry(ix.summary()))
 }
 
 /// Recover poisoned guards as on the blocking path. Only contention needs a retry.
@@ -242,16 +243,17 @@ pub(crate) fn retry_answer(registry: &SearchRegistry, call: ReindexCall<'_>) -> 
 
 /// Before a `Reindex` stages its target: `None` when no index has the
 /// target's name, the retry's answer when an identical `Reindex` built it,
-/// and `ALREADY_EXISTS` otherwise. The name is looked up first, so a target
-/// published by an identical call between the two checks still answers.
+/// and `ALREADY_EXISTS` otherwise. All three are told apart in one view of
+/// the registry, so a target deleted or published while the check waits is
+/// seen as it is when the check answers.
 pub(crate) fn target_free(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
-    let name = &call.spec.index_name;
-    if !read_until(&registry.indexes, call.deadline)?.contains_key(name) {
-        return Ok(None);
-    }
-    match retry_answer(registry, call)? {
-        Some(summary) => Ok(Some(summary)),
-        None => Err(already_exists(format!("search index `{name}` already exists"))),
+    match settled(registry, call)? {
+        Check::Absent => Ok(None),
+        Check::Retry(summary) => {
+            call.deadline.check_alive()?;
+            Ok(Some(summary))
+        }
+        Check::Other => Err(already_exists(format!("search index `{}` already exists", call.spec.index_name))),
     }
 }
 
@@ -264,10 +266,27 @@ pub(crate) fn publish_or_retry(
     dst: HybridIndex,
     call: ReindexCall<'_>,
 ) -> Result<IndexSummary> {
-    match registry.publish_if(dst, call.swap_alias, Some(call.deadline)) {
-        Err(f) if f.field == ALREADY_EXISTS_FIELD => retry_answer(registry, call)?.ok_or(f),
-        other => other,
+    let name = dst.spec.index_name.clone();
+    let writers = poll_until(call.deadline, || {
+        let indexes = available(registry.indexes.try_write())?;
+        if indexes.contains_key(&name) {
+            return Some(None);
+        }
+        // Never wait for the alias writer while holding the index writer.
+        // Retry both locks and recheck the target name on the next pass.
+        let aliases = if call.swap_alias.is_empty() { None } else { Some(available(registry.aliases.try_write())?) };
+        Some(Some((indexes, aliases)))
+    })?;
+    let Some((mut indexes, aliases)) = writers else {
+        return retry_answer(registry, call)?
+            .ok_or_else(|| already_exists(format!("search index `{name}` already exists")));
+    };
+    call.deadline.check_alive()?;
+    let summary = dst.register(&mut indexes);
+    if let Some(mut aliases) = aliases {
+        aliases.insert(call.swap_alias.to_owned(), name);
     }
+    Ok(summary)
 }
 
 /// The retained documents of a `Reindex` source, each `doc_id` once. An
