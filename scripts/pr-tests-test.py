@@ -1,6 +1,7 @@
 """Exercise the PR selector against Cargo metadata and actual Git comparisons."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -39,9 +40,11 @@ CRATES = {
     "trainer": "turbo-trainer",
     "trainer/recipes": "recipes",
     "server": "turbo-kserve",
+    "analysis/server-input": "server-input",
     "clients/rust": "turbo-client",
     "zoo-remote": "turbo-zoo-remote",
     "demo": "turbo-kserve-demo",
+    "examples/docling": "turbo-example-docling",
     "bundle": "turbo-bundle",
 }
 ALL = sorted(CRATES.values())
@@ -65,6 +68,8 @@ class PullRequestTests(unittest.TestCase):
             if name == "turbo":
                 manifest += ('[dependencies]\nmid = { path = "../analysis/mid" }\n'
                              '[dev-dependencies]\nshared = { path = "../analysis/shared" }\n')
+            if name == "turbo-kserve":
+                manifest += '[dependencies]\nserver-input = { path = "../analysis/server-input" }\n'
             if name == "mid":
                 manifest += ('[dependencies]\ndeep = { path = "../deep" }\n'
                              '[build-dependencies]\nbuilder = { path = "../builder" }\n')
@@ -134,11 +139,13 @@ class PullRequestTests(unittest.TestCase):
 
     def test_common_and_client_paths_in_isolation(self):
         cases = [
-            (("README.md", "AGENTS.md", "CHANGELOG.md", "LICENSE", "rustfmt.toml", "docs/usage.md",
+            (("README.md", "AGENTS.md", "CHANGELOG.md", "rustfmt.toml", "docs/usage.md",
               ".github/runner/supervise.sh", "scripts/runner-supervise-test.sh"), [], []),
             (("clients/java-jni/pom.xml", "clients/pom.xml", "scripts/maven-ci.sh"), [], ["java", "proto"]),
-            (("clients/python/example.py", ".github/actions/setup-buf/action.yml", "scripts/package-proto-stubs.sh",
+            (("LICENSE", "clients/python/example.py", ".github/actions/setup-buf/action.yml", "scripts/package-proto-stubs.sh",
               "scripts/build-web.sh", "scripts/e2e-web.sh", "scripts/generate-web-stubs.sh"), [], ["proto"]),
+            (("examples/docling/clients/java/DoclingClient.java", "examples/docling/clients/python/docling_client.py",
+              "examples/docling/data/report.docling.json"), ["turbo-example-docling"], ["proto"]),
             (("demo/src/lib.rs",), ["turbo-kserve-demo"], ["proto"]),
         ]
         for paths, packages, lanes in cases:
@@ -221,11 +228,11 @@ class PullRequestTests(unittest.TestCase):
         ("server/src/lib.rs", ["turbo-kserve"], ["proto"]),
         ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
-        ("docs/grpc.md", ["turbo-kserve"], []),
+        ("docs/grpc.md", ["turbo-kserve"], ["proto"]),
         ("docs/pii.md", ["turbo-pii"], []),
         ("docs/licences.md", ["turbo-normalize"], []),
         ("docs/splate.md", ["turbo-eval"], []),
-        ("NOTICE", ["turbo-matcher"], []),
+        ("NOTICE", ["turbo-matcher"], ["proto"]),
         ("clients/java/src/test/resources/mapping-cases.txt", ["turbo-kserve"], ["java", "proto"]),
         ("clients/java-api/src/main/java/TurboPiiKind.java", ["turbo-kserve"], ["java", "proto"]),
         ("include/turbo/turbo.h", ["turbo"], ["backend-linux", "backend-macos", "java", "static"]),
@@ -251,6 +258,25 @@ class PullRequestTests(unittest.TestCase):
                 self.assertEqual(plan["packages"], packages)
                 self.assertEqual(plan["lanes"], lanes)
                 self.assertEqual(plan["shards"], [1])
+
+    def test_server_dependency_runs_client_smoke_tests(self):
+        self.write("analysis/server-input/src/lib.rs")
+        plan = self.plan()
+        self.assertEqual(plan["packages"], ["server-input", "turbo-kserve"])
+        self.assertEqual(plan["lanes"], ["proto"])
+
+    def test_shard_only_requests_doctests_for_eligible_targets(self):
+        # Cargo exits 101 if a bin-only selection is passed to cargo test --doc.
+        (self.repo / "analysis/leaf/src/lib.rs").unlink()
+        self.write("analysis/leaf/src/main.rs", "fn main() {}")
+        for selected, docs in ((["leaf"], ""), (["leaf", "mid"], "-p mid"), (["mid"], "-p mid")):
+            with self.subTest(selected=selected):
+                result = subprocess.check_output(
+                    [sys.executable, SELECTOR.with_name("ci-test-shard.py")], cwd=self.repo, text=True,
+                    env=dict(os.environ, EVENT="pull_request", SELECTED=json.dumps(selected), SHARD="1", COUNT="1"),
+                )
+                args = " ".join("-p " + name for name in selected)
+                self.assertEqual(result.splitlines(), ["PACKAGES=" + args, "DOC_PACKAGES=" + docs])
 
     def test_unreadable_diff_fails_the_selection_job(self):
         result = subprocess.run([sys.executable, SELECTOR, "missing-ref", "HEAD"], cwd=self.repo, capture_output=True)

@@ -53,7 +53,7 @@ CROSS_CRATE_INPUTS = (
 
 def covered_by_lint(path):
     return (path.startswith((".github/runner/", "scripts/runner-supervise"))
-            or path in {"README.md", "CHANGELOG.md", "AGENTS.md", "LICENSE", "NOTICE", "rustfmt.toml"}
+            or path in {"README.md", "CHANGELOG.md", "AGENTS.md", "rustfmt.toml"}
             or (path.startswith("docs/") and path.endswith(".md")))
 
 
@@ -91,9 +91,10 @@ def select(paths, packages, root):
         extra = {pkg for prefix, pkgs in CROSS_CRATE_INPUTS
                  if path.startswith(prefix) for pkg in pkgs}
         selected.update(extra)
-        if path.startswith(("server/", "demo/", "clients/python/", ".github/actions/setup-buf/",
-                            "scripts/package-proto-stubs.", "scripts/build-web.",
-                            "scripts/e2e-web.", "scripts/generate-web-stubs.")):
+        if path in {"LICENSE", "NOTICE"} or path.startswith((
+                "examples/docling/clients/", "examples/docling/data/",
+                "server/", "demo/", "clients/python/", ".github/actions/setup-buf/",
+                "scripts/package-proto-stubs.", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
             lanes.add("proto")
         elif path.startswith(("clients/java", "clients/pom.xml", "scripts/maven-ci")):
             lanes.update(("java", "proto"))
@@ -128,6 +129,8 @@ def select(paths, packages, root):
         pending.extend(extra)
     if selected & core_inputs:
         lanes.update(("backend-linux", "backend-macos"))
+    if "turbo-kserve" in selected:
+        lanes.add("proto")  # Client smoke tests exercise the running server.
     if "turbo" in selected:
         lanes.add("java")
     if selected & {"turbo", "turbo-bundle"}:

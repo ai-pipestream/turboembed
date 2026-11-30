@@ -415,9 +415,9 @@ them: no regex crate (pattern work goes through `turbo-matcher`), no
 external NLP dependencies, every Rust file under 500 lines, model
 settings in the bundle rather than in code, and no result called working
 until it has run on the real device. Pull requests run formatting, Clippy, tree
-checks and Windows lint. CI selects crate tests (including doctests) by
-the nearest workspace manifest and adds the relevant feature, client and
-backend tests. Shared fixtures, workspace configuration and unclassified
+checks and Windows lint. CI tests the crates that own the changed files
+and their affected consumers, including eligible doctests. It also runs
+the relevant feature, client and backend tests. Shared fixtures, workspace configuration and unclassified
 paths select the full set of Rust packages. The merge queue runs the
 hosted checks on the combined commit. At minute 17 of each hour, CI
 requests the full suite on main, including the Linux and Windows test

@@ -303,17 +303,8 @@ jobs:
           COUNT: ${{ strategy.job-total }}
           SHARD: ${{ matrix.shard }}
           EVENT: ${{ github.event_name }}
-        run: |
-          set -euo pipefail
-          cargo metadata --locked --no-deps --format-version 1 \
-            | jq -r --argjson selected "$SELECTED" --arg event "$EVENT" '
-                .packages[].name | select(. != "turbo" and . != "turbo-fuzz")
-                | select($event == "schedule" or IN($selected[]))' \
-            | sort \
-            | awk -v n="$SHARD" -v k="$COUNT" '(NR - 1) % k == n - 1 { printf "-p %s ", $0 }' > "$RUNNER_TEMP/packages"
-          test -s "$RUNNER_TEMP/packages"
-          echo "PACKAGES=$(cat "$RUNNER_TEMP/packages")" >> "$GITHUB_ENV"
-          cat "$RUNNER_TEMP/packages"
+        run: python3 scripts/ci-test-shard.py | tee -a "$GITHUB_ENV"
+        shell: bash
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -332,7 +323,9 @@ jobs:
           scratch=$(mktemp -d /tmp/turbo-test-scratch.XXXXXX)
           echo "TEST_SCRATCH=$scratch" >> "$GITHUB_ENV"
           TMPDIR="$scratch" cargo nextest run --no-tests=warn $PACKAGES
-          cargo test --doc $PACKAGES
+      - name: doctests
+        if: env.DOC_PACKAGES != ''
+        run: cargo test --locked --doc $DOC_PACKAGES
       - name: no test leaves files in the temp directory
         run: |
           left=$(ls -A "$TEST_SCRATCH")
