@@ -10,10 +10,12 @@
 //! instructions where it has them (see `compress`).
 
 mod compress;
+mod hex;
 mod hmac;
 mod sha1;
 mod sha512;
 
+pub use hex::{hex_digit, parse_hex};
 pub use hmac::hmac_sha256;
 pub use sha1::{git_blob_id, sha1};
 pub use sha512::{Sha512, sha512};

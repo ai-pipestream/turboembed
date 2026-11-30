@@ -115,13 +115,22 @@ pub(super) fn version() -> std::ffi::CString {
     std::ffi::CString::new(v).expect("backend names hold no NUL")
 }
 
-pub(crate) fn new_error() -> turbo_error {
-    turbo_error {
-        struct_size: size_of::<turbo_error>() as u32,
-        code: 0,
-        field: 0,
-        message: [0; TURBO_ERROR_MESSAGE_LEN],
+impl turbo_error {
+    /// An empty error for one call of the C interface: its size set, and
+    /// no status, field or message. A call writes its outcome there, so
+    /// a caller makes a new one where it wants one call's outcome alone.
+    pub fn empty() -> turbo_error {
+        turbo_error {
+            struct_size: size_of::<turbo_error>() as u32,
+            code: 0,
+            field: 0,
+            message: [0; TURBO_ERROR_MESSAGE_LEN],
+        }
     }
+}
+
+pub(crate) fn new_error() -> turbo_error {
+    turbo_error::empty()
 }
 
 /// A backend's `device_count`: the number of devices its driver lists
@@ -205,6 +214,36 @@ mod tests {
         assert!(array_len::<[u32; 2]>(isize::MAX as u64 / 8 + 1, "spans").is_err());
         assert!(array_len::<i32>(u32::MAX as u64 * u32::MAX as u64, "rows").is_err());
         assert_eq!(array_len::<i32>(0, "empty").unwrap(), 0);
+    }
+
+    /// An empty error is the one the calling convention takes: of this
+    /// library's size, with no status, field or message. A call through
+    /// it passes the size check and leaves its outcome there; one of
+    /// another size is refused before the call runs.
+    #[test]
+    fn an_empty_error_is_one_a_call_takes_and_writes_its_outcome_to() {
+        let mut e = turbo_error::empty();
+        assert_eq!(e.struct_size as usize, size_of::<turbo_error>());
+        assert_eq!((e.code, e.field), (0, 0));
+        assert!(e.message.iter().all(|&c| c == 0));
+        assert_eq!(new_error().struct_size, e.struct_size);
+
+        let refused = || Err(Error::field(INVALID_ARGUMENT, 7, "no such thing"));
+        assert_eq!(unsafe { call(&mut e, refused) }, INVALID_ARGUMENT);
+        assert_eq!((e.code, e.field), (INVALID_ARGUMENT, 7));
+        assert_eq!(crate::backend::cstr(&e.message), "no such thing");
+        assert_eq!(unsafe { call(&mut e, || Ok(())) }, 0);
+        assert_eq!((e.code, e.field), (0, 0));
+        assert_eq!(crate::backend::cstr(&e.message), "");
+
+        let mut ran = false;
+        e.struct_size -= 1;
+        let run = || {
+            ran = true;
+            Ok(())
+        };
+        assert_eq!(unsafe { call(&mut e, run) }, INVALID_STRUCT_SIZE);
+        assert!(!ran);
     }
 
     #[test]

@@ -8,14 +8,7 @@ use super::bytes::MAX_UTF_BYTES;
 use super::error::MultiLabelError;
 
 /// The logistic sigmoid, into `0.0..=1.0`, stable for either sign.
-pub(crate) fn sigmoid(z: f64) -> f64 {
-    if z >= 0.0 {
-        1.0 / (1.0 + (-z).exp())
-    } else {
-        let e = z.exp();
-        e / (1.0 + e)
-    }
-}
+pub(crate) use turbo::head::sigmoid_f64 as sigmoid;
 
 /// One label's One-vs-Rest head: a linear scorer (`bias` plus a weight
 /// per document feature present) that the sigmoid turns into a score in
@@ -93,5 +86,30 @@ impl LinearHead {
     /// The sigmoid score in `0.0..=1.0`.
     pub fn probability(&self, features: &BTreeMap<&str, f64>) -> f64 {
         sigmoid(self.score(features))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The calibration crate has the logistic function for itself, since
+    /// it does not depend on the core. The two are one function: the same
+    /// bits for every input, the tails and the not-a-numbers among them.
+    #[test]
+    fn the_sigmoid_of_a_head_is_the_calibration_crate_s_to_the_bit() {
+        let mut inputs = vec![0.0, -0.0, f64::MIN_POSITIVE, -f64::MIN_POSITIVE, f64::EPSILON, -f64::EPSILON];
+        inputs.extend(
+            [36.0, 37.0, 709.0, 710.0, 745.0, 746.0, 1e300, f64::MAX, f64::INFINITY].iter().flat_map(|&x| [x, -x]),
+        );
+        inputs.extend((-4000..=4000).map(|i| f64::from(i) / 100.0));
+        for x in inputs {
+            let (here, there) = (super::sigmoid(x), turbo_calibration::sigmoid(x));
+            assert_eq!(here.to_bits(), there.to_bits(), "sigmoid({x}): {here} and {there}");
+            assert!((0.0..=1.0).contains(&here), "sigmoid({x}) = {here}");
+        }
+        assert_eq!(
+            (super::sigmoid(0.0), super::sigmoid(f64::NEG_INFINITY), super::sigmoid(f64::INFINITY)),
+            (0.5, 0.0, 1.0)
+        );
+        assert!(super::sigmoid(f64::NAN).is_nan() && turbo_calibration::sigmoid(f64::NAN).is_nan());
     }
 }

@@ -12,12 +12,6 @@ use crate::{
 
 use super::BACKEND;
 
-fn error() -> turbo_error {
-    let mut e: turbo_error = unsafe { std::mem::zeroed() };
-    e.struct_size = size_of::<turbo_error>() as u32;
-    e
-}
-
 fn message(e: &turbo_error) -> String {
     crate::backend::cstr(&e.message)
 }
@@ -91,7 +85,7 @@ fn session(table: &[f32], precision: u32) -> Result<Vec<f32>, (i32, u32, String)
         attention_window: 0,
         global_every: 0,
     };
-    let mut err = error();
+    let mut err = crate::ffi::new_error();
     let mut model = std::ptr::null_mut();
     assert_eq!(unsafe { (BACKEND.model_load.unwrap())(std::ptr::null_mut(), &desc, &mut model, &mut err) }, 0);
     let sd = turbo_backend_session_desc {
@@ -176,7 +170,7 @@ fn a_buffer_of_no_bytes_is_rejected() {
     let mut desc: turbo_buffer_desc = unsafe { std::mem::zeroed() };
     desc.placement = TURBO_PLACE_HOST;
     desc.bytes = 0;
-    let mut err = error();
+    let mut err = crate::ffi::new_error();
     let (mut out, mut host) = (std::ptr::null_mut(), std::ptr::null_mut());
     let rc = unsafe { (BACKEND.buffer_alloc.unwrap())(std::ptr::null_mut(), &desc, &mut out, &mut host, &mut err) };
     assert_eq!(rc, INVALID_ARGUMENT, "{}", message(&err));
