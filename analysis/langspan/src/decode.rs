@@ -34,7 +34,7 @@ impl SwitchCost {
     }
 }
 
-/// Buffers for [`decode`], kept between calls.
+/// Buffers for [`Decoder::decode`], kept between calls.
 #[derive(Debug, Default)]
 pub struct Decoder {
     score: Vec<f64>,

@@ -10,6 +10,14 @@
 //!   exact UTF-8 source byte [`turbo_analysis::Span`] and [`FilterEvidence`]
 //!   recording the layer and annotator provenance.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod annotators;
 mod extract;
 mod lang_model;

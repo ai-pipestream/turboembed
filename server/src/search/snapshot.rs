@@ -10,13 +10,17 @@ use turbo_chunker::terms::Bm25PostingIndex;
 use turbo_vector_index::{QuantizedIndex, TokenIndex, TurboQuant, VectorIndex};
 
 use crate::api::Result;
-use crate::proto::search::{ChunkInput, IndexSpec, SparseEntryProto, TokenVectorInput, VectorStorageKind};
+use crate::proto::search::{
+    ChunkInput, IndexSpec, LayoutBoxInput, SparseEntryProto, TokenVectorInput, VectorStorageKind,
+};
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, corrupt_snapshot, io_err, not_found,
     parse_metric, parse_quant_bits, parse_space,
 };
 
-const SNAPSHOT_MAGIC: &[u8; 8] = b"TSRCHIX\x01";
+use crate::search::snapshot_io::{SnapReader, write_bytes, write_map, write_messages, write_str};
+
+const SNAPSHOT_MAGIC: &[u8; 8] = b"TSRCHIX\x02";
 const MAX_SNAPSHOT_BYTES: u64 = 128 << 20;
 
 /// Validates that `file_name` is a single relative file name with no path
@@ -86,15 +90,10 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
         write_str(&d.doc_id, &mut out);
         write_str(&d.text, &mut out);
         write_bytes(&d.graph, &mut out);
-        out.extend_from_slice(&(d.raw_chunks.len() as u32).to_le_bytes());
-        for c in &d.raw_chunks {
-            write_bytes(&c.encode_to_vec(), &mut out);
-        }
-        out.extend_from_slice(&(d.chunks.len() as u32).to_le_bytes());
-        for c in &d.chunks {
-            write_bytes(&c.encode_to_vec(), &mut out);
-        }
+        write_messages(&d.raw_chunks, &mut out);
+        write_messages(&d.chunks, &mut out);
         write_map(&d.attributes, &mut out);
+        write_messages(&d.layout_boxes, &mut out);
     }
 
     out.extend_from_slice(&(ix.chunks.len() as u32).to_le_bytes());
@@ -178,11 +177,34 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
     out
 }
 
+/// `chunks`, refused when a sparse term holds a weight no index accepts.
+fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
+    if chunks.iter().flat_map(|c| &c.sparse_terms).any(|t| !t.weight.is_finite()) {
+        return Err(corrupt_snapshot(format!("non-finite weight in snapshot {what} sparse term")));
+    }
+    Ok(chunks)
+}
+
+/// Refuses a header that is not a snapshot, or names a version this server
+/// does not read.
+fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
+    if magic == SNAPSHOT_MAGIC {
+        return Ok(());
+    }
+    let (name, version) = magic.split_at(SNAPSHOT_MAGIC.len() - 1);
+    if name == &SNAPSHOT_MAGIC[..SNAPSHOT_MAGIC.len() - 1] {
+        return Err(corrupt_snapshot(format!(
+            "search index snapshot version {} is not supported: this server reads version {} only",
+            version[0],
+            SNAPSHOT_MAGIC[SNAPSHOT_MAGIC.len() - 1]
+        )));
+    }
+    Err(corrupt_snapshot("not a valid TurboSearchService snapshot"))
+}
+
 pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
     let mut r = SnapReader(bytes);
-    if r.take(SNAPSHOT_MAGIC.len())? != SNAPSHOT_MAGIC {
-        return Err(corrupt_snapshot("not a valid TurboSearchService snapshot"));
-    }
+    check_snapshot_magic(r.take(SNAPSHOT_MAGIC.len())?)?;
     let spec_bytes = r.bytes()?;
     let spec = IndexSpec::decode(spec_bytes).map_err(|e| corrupt_snapshot(format!("decode IndexSpec: {e}")))?;
     let space = parse_space(spec.space.as_ref()).map_err(|f| corrupt_snapshot(f.message))?;
@@ -207,26 +229,11 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let doc_id = r.str()?;
         let text = r.str()?;
         let graph = r.bytes()?.to_vec();
-        let n_raw = r.u32()? as usize;
-        if n_raw > r.0.len() / 4 {
-            return Err(corrupt_snapshot("snapshot raw_chunks count exceeds remaining bytes"));
-        }
-        let mut raw_chunks = Vec::with_capacity(n_raw);
-        for _ in 0..n_raw {
-            let cb = r.bytes()?;
-            raw_chunks.push(ChunkInput::decode(cb).map_err(|e| corrupt_snapshot(format!("decode ChunkInput: {e}")))?);
-        }
-        let n_ch = r.u32()? as usize;
-        if n_ch > r.0.len() / 4 {
-            return Err(corrupt_snapshot("snapshot doc chunks count exceeds remaining bytes"));
-        }
-        let mut chunks = Vec::with_capacity(n_ch);
-        for _ in 0..n_ch {
-            let cb = r.bytes()?;
-            chunks.push(ChunkInput::decode(cb).map_err(|e| corrupt_snapshot(format!("decode ChunkInput: {e}")))?);
-        }
+        let raw_chunks = finite_weights(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
+        let chunks = finite_weights(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
         let attributes = r.map()?;
-        docs.push(RetainedDocument { doc_id, text, graph, raw_chunks, chunks, attributes });
+        let layout_boxes = r.messages::<LayoutBoxInput>("layout_boxes")?;
+        docs.push(RetainedDocument { doc_id, text, graph, raw_chunks, chunks, attributes, layout_boxes });
     }
 
     let n_chunks = r.u32()? as usize;
@@ -308,8 +315,12 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let mut sparse_terms = Vec::with_capacity(n_sparse);
         for _ in 0..n_sparse {
             let sb = r.bytes()?;
-            sparse_terms
-                .push(SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?);
+            let term =
+                SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?;
+            if !term.weight.is_finite() {
+                return Err(corrupt_snapshot("non-finite weight in snapshot sparse term"));
+            }
+            sparse_terms.push(term);
         }
         let n_tv = r.u32()? as usize;
         if n_tv > r.0.len() / 4 {
@@ -416,73 +427,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         token_candidates,
         seen_terms,
         term_df,
+        origin: None,
+        generation: 0,
     })
-}
-
-fn write_bytes(b: &[u8], out: &mut Vec<u8>) {
-    out.extend_from_slice(&(b.len() as u32).to_le_bytes());
-    out.extend_from_slice(b);
-}
-
-fn write_str(s: &str, out: &mut Vec<u8>) {
-    write_bytes(s.as_bytes(), out);
-}
-
-fn write_map(m: &BTreeMap<String, String>, out: &mut Vec<u8>) {
-    out.extend_from_slice(&(m.len() as u32).to_le_bytes());
-    for (k, v) in m {
-        write_str(k, out);
-        write_str(v, out);
-    }
-}
-
-struct SnapReader<'a>(&'a [u8]);
-
-impl<'a> SnapReader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        if self.0.len() < n {
-            return Err(corrupt_snapshot("truncated search index snapshot"));
-        }
-        let (h, t) = self.0.split_at(n);
-        self.0 = t;
-        Ok(h)
-    }
-
-    fn u8(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    fn f64(&mut self) -> Result<f64> {
-        Ok(f64::from_le_bytes(self.take(8)?.try_into().unwrap()))
-    }
-
-    fn bytes(&mut self) -> Result<&'a [u8]> {
-        let len = self.u32()? as usize;
-        self.take(len)
-    }
-
-    fn str(&mut self) -> Result<String> {
-        let b = self.bytes()?;
-        std::str::from_utf8(b).map(str::to_owned).map_err(|_| corrupt_snapshot("invalid UTF-8 in snapshot"))
-    }
-
-    fn map(&mut self) -> Result<BTreeMap<String, String>> {
-        let n = self.u32()? as usize;
-        if n > self.0.len() / 8 {
-            return Err(corrupt_snapshot("snapshot map entry count exceeds remaining bytes"));
-        }
-        let mut out = BTreeMap::new();
-        for _ in 0..n {
-            out.insert(self.str()?, self.str()?);
-        }
-        Ok(out)
-    }
 }

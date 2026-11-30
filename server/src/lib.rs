@@ -308,7 +308,7 @@ impl Server {
                 .layer(auth::AuthLayer::new(serve.auth))
                 .layer(tower::util::MapRequestLayer::new(ceiling::cap(ceiling)))
                 .add_service(kserve)
-                .add_service(analysis)
+                .add_service(stream::input::marked(analysis))
                 .add_service(search)
                 .add_service(health)
                 .add_service(vocabulary)
@@ -366,6 +366,23 @@ impl Server {
     pub fn hold(&self, model: &str) -> api::Result<Held> {
         let (_, loaded) = self.state.ready(model, "")?;
         loaded.take()
+    }
+
+    /// Where each of `steps`' word-BiLSTM adapters runs in the head group
+    /// a progressive call over `model` decodes with (#2610): the group the
+    /// model's progressive cache holds, opened through the cache as the
+    /// served head steps open it.
+    pub fn progressive_lstm_devices(
+        &self,
+        model: &str,
+        steps: &[progressive::heads::HeadStep],
+    ) -> api::Result<Vec<(progressive::heads::HeadStep, Option<turbo::device::Device>)>> {
+        let (served, loaded) = self.state.ready(model, "")?;
+        let eo = progressive::served_encoder_options(&loaded);
+        let steps: Vec<_> = steps.iter().map(|&s| (s, None)).collect();
+        let group =
+            served.progressive.head_group(&loaded, &eo, &steps, "progressive_lstm_devices", Default::default())?;
+        Ok(group.lstm_devices())
     }
 
     /// Current `(interactive_queued, bulk_queued)` waiter counts for `model`.

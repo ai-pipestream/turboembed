@@ -48,6 +48,7 @@ pub mod chars;
 pub mod confusables;
 pub mod emoji;
 pub mod grapheme;
+pub mod integer;
 pub mod java;
 pub mod modified_utf8;
 pub mod normalize;

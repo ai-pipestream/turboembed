@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use turbo::device::mlm::MlmHead as DeviceMlmHead;
 use turbo::head::ProjectionHead;
-use turbo::mlm::MlmHead;
 use turbo::sparse::{MaxLogPool, SparseTerm};
 use turbo::{
     TURBO_DTYPE_F32, TURBO_NORMALIZE_L2, TURBO_NORMALIZE_NONE, TURBO_POOLING_MEAN, TURBO_TASK_EMBED,
@@ -35,8 +35,9 @@ impl Loaded {
         if self.task != TURBO_TASK_EMBED {
             return Err(Failure::new(TURBO_E_UNSUPPORTED_OPTION, 0, "the model has no embed companion"));
         }
+        let prec = self.slots.first().map_or(0, |s| s.desc.precision);
         self.embed
-            .get_or_init(|| super::EmbedModel::load(&self.bundle, &self.model_info))
+            .get_or_init(|| super::EmbedModel::load(&self.bundle, &self.model_info, &self.device_info, prec))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -49,7 +50,23 @@ impl Held {
     /// `Encoder::reserve_token_ranges` does.
     pub(crate) fn reserve_token_ranges(&self) -> Result<()> {
         let slot = self.slot();
-        let needed = slot.info.max_batch.saturating_mul(slot.info.max_seq);
+        self.reserve_ranges_inner(slot.info.max_batch.saturating_mul(slot.info.max_seq), true)
+    }
+
+    /// Ensures this slot's session can accept `min_ranges` range vectors,
+    /// upgrading once to `max_batch * max_seq` when larger than the current
+    /// capacity.
+    pub(crate) fn reserve_ranges(&self, min_ranges: u32) -> Result<()> {
+        let slot = self.slot();
+        if min_ranges <= slot.max_ranges() {
+            return Ok(());
+        }
+        let target = slot.info.max_batch.saturating_mul(slot.info.max_seq).max(min_ranges);
+        self.reserve_ranges_inner(target, false)
+    }
+
+    fn reserve_ranges_inner(&self, needed: u32, ignore_no_ranges: bool) -> Result<()> {
+        let slot = self.slot();
         if slot.max_ranges() >= needed {
             return Ok(());
         }
@@ -61,7 +78,7 @@ impl Held {
                 slot.max_ranges.store(needed, Ordering::Release);
                 Ok(())
             }
-            Err(f) if f.code == TURBO_E_UNSUPPORTED_OPTION && f.field == 7 => Ok(()),
+            Err(f) if ignore_no_ranges && f.code == TURBO_E_UNSUPPORTED_OPTION && f.field == 7 => Ok(()),
             Err(f) => Err(f),
         }
     }
@@ -102,35 +119,67 @@ pub(super) fn fill_sparse_terms(out: &mut SparseTerms<View>, sub: &Subwords, sel
     out.unit();
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn flush_sparse(
-    shared: &Shared,
-    dead: &AtomicBool,
-    slot: &Slot,
-    mlm: &MlmHead,
-    rows: &mut Rows,
-    ranges: &mut Vec<turbo_token_range>,
-    owners: &mut Vec<(u32, u32)>,
-    states: &mut Vec<f32>,
-    pools: &mut [Option<MaxLogPool>],
-) -> Result<()> {
-    if rows.is_empty() {
-        return Ok(());
+pub(super) struct SparseRunBufs {
+    pub(super) rows: Rows,
+    pub(super) ranges: Vec<turbo_token_range>,
+    pub(super) owners: Vec<(u32, u32)>,
+    spans: Vec<(usize, usize)>,
+    docs: Vec<usize>,
+    states: Vec<f32>,
+}
+
+impl SparseRunBufs {
+    pub(super) fn new(max_seq: u32, fill: i32) -> Self {
+        Self {
+            rows: Rows::new(max_seq, fill),
+            ranges: Vec::new(),
+            owners: Vec::new(),
+            spans: Vec::new(),
+            docs: Vec::new(),
+            states: Vec::new(),
+        }
     }
-    run_ranges_on_slot(shared, dead, slot, rows, ranges, mlm.hidden as u32, states)?;
-    let mut at = 0usize;
-    while at < owners.len() {
-        let d = owners[at].0;
-        let end = owners[at..].iter().position(|&(x, _)| x != d).map_or(owners.len(), |k| at + k);
-        let pool = pools[d as usize].as_mut().expect("a document with rows has a pool");
-        mlm.relu_peak_into(&states[at * mlm.hidden..end * mlm.hidden], pool)
+
+    pub(super) fn flush(
+        &mut self,
+        shared: &Shared,
+        dead: &AtomicBool,
+        slot: &Slot,
+        mlm: &DeviceMlmHead,
+        pools: &mut [Option<MaxLogPool>],
+    ) -> Result<()> {
+        if self.rows.is_empty() {
+            return Ok(());
+        }
+        run_ranges_on_slot(shared, dead, slot, &self.rows, &self.ranges, mlm.hidden() as u32, &mut self.states)?;
+        self.spans.clear();
+        self.docs.clear();
+        let mut at = 0usize;
+        while at < self.owners.len() {
+            let d = self.owners[at].0;
+            let end = self.owners[at..].iter().position(|&(x, _)| x != d).map_or(self.owners.len(), |k| at + k);
+            self.spans.push((at, end));
+            self.docs.push(d as usize);
+            at = end;
+        }
+        let mut refs: Vec<&mut MaxLogPool> = Vec::with_capacity(self.docs.len());
+        let mut k = 0usize;
+        for (d, entry) in pools.iter_mut().enumerate() {
+            if k < self.docs.len() && self.docs[k] == d {
+                refs.push(entry.as_mut().expect("a document with rows has a pool"));
+                k += 1;
+            }
+        }
+        debug_assert_eq!(k, self.docs.len());
+        let mut work = slot.mlm_work.lock().unwrap_or_else(|e| e.into_inner());
+        mlm.relu_peaks_into(&self.states, &self.spans, &mut refs, &mut work)
             .map_err(|e| Failure::new(e.code, e.field, e.message))?;
-        at = end;
+        drop(work);
+        self.rows.clear();
+        self.ranges.clear();
+        self.owners.clear();
+        Ok(())
     }
-    rows.clear();
-    ranges.clear();
-    owners.clear();
-    Ok(())
 }
 
 pub(super) struct TokenRunBufs {

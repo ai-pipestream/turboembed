@@ -119,7 +119,9 @@ state it needs. Before load the revision is unknown, so `ModelReady`
 with any version is false. A client polls `ModelReady` until it is true rather
 than retrying `ModelInfer` on that status. Once ready, a model stays
 ready until it is unloaded (`UnloadBundle`, admin-gated), the server
-starts draining, or the server stops.
+starts draining, or the server stops. A GLiNER or GLiNER2 package has
+no sessions to make: it is ready once the package has loaded, and its
+version is the encoder bundle's `source_revision`.
 
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 mapping `SERVING` to the same state as `ServerReady` (or `ModelReady`

@@ -76,7 +76,7 @@ pub(crate) fn infer_qa(
     let qa = loaded.qa.as_ref().expect("TASK_EXTRACTIVE_QA loaded state has QaModel");
     let map_err = |e: turbo::status::Error| Failure::new(e.code, e.field, e.message);
 
-    let _docs = loaded.metrics.track_docs(1, Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(1, Some(loaded.device_label));
     crate::priority::check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
     let mut cfg = qa.config.clone();

@@ -165,16 +165,16 @@ impl Header {
 pub fn read(text: &str) -> Result<LibsvmModel, ModelError> {
     let mut lines = lines(text);
     let mut header = Header::default();
-    let sv_end = loop {
+    loop {
         let Some((n, line)) = lines.next() else {
             return Err(ModelError::Missing { file: File::Libsvm, field: "SV" });
         };
         if line == "SV" {
-            break (line.as_ptr() as usize - text.as_ptr() as usize) + line.len();
+            break;
         }
         let (keyword, args) = line.split_once(' ').unwrap_or((line, ""));
         header.record(keyword, args).map_err(|e| line_error(n, e))?;
-    };
+    }
     let missing = |field| ModelError::Missing { file: File::Libsvm, field };
     let svm_type = header.svm_type.ok_or(missing("svm_type"))?;
     let kernel = header.kernel()?;
@@ -208,13 +208,8 @@ pub fn read(text: &str) -> Result<LibsvmModel, ModelError> {
     let density_marks = header.density_marks.take().filter(|_| svm_type == SvmType::OneClass);
 
     let columns = nr_class - 1;
-    let total_coefs = columns
-        .checked_mul(l)
-        .ok_or_else(|| invalid(format!("nr_class {nr_class} and total_sv {l} overflow sv_coef")))?;
-    let remaining_bytes = text.strip_suffix('\n').unwrap_or(text).len().saturating_sub(sv_end);
-    let initial_coefs =
-        if total_coefs.checked_mul(2).is_some_and(|min_bytes| remaining_bytes >= min_bytes) { total_coefs } else { 0 };
-    let mut row_coef = Vec::with_capacity(initial_coefs);
+    columns.checked_mul(l).ok_or_else(|| invalid(format!("nr_class {nr_class} and total_sv {l} overflow sv_coef")))?;
+    let mut row_coef = Vec::new();
     let mut sv = SparseRows::new();
     for i in 0..l {
         let (n, line) = lines.next().ok_or_else(|| invalid(format!("{l} support vectors expected, {i} found")))?;

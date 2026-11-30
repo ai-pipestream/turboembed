@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use turbo::bundle::Bundle;
 use turbo::manifest::{PromptRole, Truncation};
-use turbo::record::{self, Device, Library, Machine};
+use turbo::record::{self, Device, Library, Machine, slug};
 use turbo::rerank::{RerankOptions, RerankSessionOptions, Reranker};
 use turbo::tokenizer::{Encode, Tokenizer};
 
@@ -349,17 +349,6 @@ pub fn scores(body: &str, n: usize) -> Result<Vec<f32>> {
 
 /// The record's file name: machine, backend, precision, model and commit.
 pub fn file_name(r: &RerankRecord) -> String {
-    let slug = |s: &str| {
-        let mut out = String::new();
-        for c in s.chars() {
-            if c.is_ascii_alphanumeric() {
-                out.push(c.to_ascii_lowercase());
-            } else if !out.is_empty() && !out.ends_with('-') {
-                out.push('-');
-            }
-        }
-        out.trim_end_matches('-').to_owned()
-    };
     let mut model = slug(r.model_id.rsplit('/').next().unwrap_or(""));
     model.truncate(32);
     format!(

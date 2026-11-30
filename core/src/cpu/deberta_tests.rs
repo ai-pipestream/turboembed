@@ -11,7 +11,7 @@ use crate::safetensors::File;
 use crate::session::turbo_token_range;
 use crate::{
     TURBO_DTYPE_F32, TURBO_NORMALIZE_L2, TURBO_NORMALIZE_NONE, TURBO_POOLING_CLS, TURBO_POOLING_MEAN,
-    TURBO_PRECISION_EXACT, TURBO_TASK_EMBED, turbo_error,
+    TURBO_PRECISION_EXACT, TURBO_TASK_EMBED,
 };
 
 use super::BACKEND;
@@ -57,12 +57,6 @@ fn table() -> Vec<Vec<f32>> {
     names.iter().map(|n| file.tensor(n).unwrap_or_else(|| panic!("{n}")).f32s()).collect()
 }
 
-fn error() -> turbo_error {
-    let mut e: turbo_error = unsafe { std::mem::zeroed() };
-    e.struct_size = size_of::<turbo_error>() as u32;
-    e
-}
-
 /// Run `rows` (each padded to the longest) through a model loaded from
 /// the fixture: one vector per row, or per range when `ranges` has any.
 fn run(cases: &[Case], pooling: u32, normalize: u32, ranges: &[turbo_token_range]) -> Vec<f32> {
@@ -100,7 +94,7 @@ fn run_taps(cases: &[Case], pooling: u32, normalize: u32, ranges: &[turbo_token_
     desc.graph_output = TURBO_OUTPUT_HIDDEN_STATES;
     desc.position_buckets = 8;
     desc.max_relative_positions = 32;
-    let mut err = error();
+    let mut err = crate::ffi::new_error();
     let mut model = std::ptr::null_mut();
     let rc = unsafe { (BACKEND.model_load.unwrap())(std::ptr::null_mut(), &desc, &mut model, &mut err) };
     assert_eq!(rc, 0, "{}", crate::backend::cstr(&err.message));

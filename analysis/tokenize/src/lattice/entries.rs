@@ -6,11 +6,10 @@
 //! commas, and `""` inside it is one quote. The fields are the surface,
 //! the left and right context ids, the cost, and any number of features.
 //! Lines are not trimmed; an empty line is skipped; the numbers are
-//! trimmed of Unicode `White_Space` and read as `Integer.parseInt` reads
-//! them.
+//! trimmed of Unicode `White_Space` and are a sign and ASCII digits.
 
 use super::error::{DictionaryError, DictionaryFile, EntryProblem};
-use super::number::parse_java_int;
+use super::number::parse_int;
 use super::prebuilt::{Table, Text};
 use crate::lines::{Lines, trim_unicode_whitespace};
 
@@ -195,7 +194,7 @@ pub(crate) fn read_entries(
         }
         let entry_error = |problem| DictionaryError::Entry { file: file.clone(), line: line_number, problem };
         let number = |(a, b): (usize, usize), buf: &str| {
-            parse_java_int(trim_unicode_whitespace(&buf[a..b]), 10)
+            parse_int(trim_unicode_whitespace(&buf[a..b]), 10)
                 .ok_or_else(|| DictionaryError::Number { file: file.clone(), line: line_number })
         };
         split_csv(line, &mut buf, &mut fields);
@@ -281,7 +280,7 @@ mod tests {
 
     #[test]
     fn entries_with_features() {
-        let got = read("a,1,2,-5,noun,\"x,y\"\n\nb, +0 ,\u{ff10},32767\r\nc,0,0,-32768,").unwrap();
+        let got = read("a,1,2,-5,noun,\"x,y\"\n\nb, +0 ,00,32767\r\nc,0,0,-32768,").unwrap();
         assert_eq!(got.len(), 3);
         assert_eq!(got[0].0, "a");
         assert_eq!((got[0].1.left, got[0].1.right, got[0].1.cost), (1, 2, -5));
@@ -319,6 +318,9 @@ mod tests {
         assert_eq!(message("\"\",0,0,0\n"), "malformed entry at x.csv line 1: surface must not be empty");
         assert_eq!(message("a,x,0,0\n"), "malformed number in x.csv line 1");
         assert_eq!(message("a,0,0,abc\n"), "malformed number in x.csv line 1");
+        // Fullwidth digits are not digits.
+        assert_eq!(message("a,0,\u{ff10},0\n"), "malformed number in x.csv line 1");
+        assert_eq!(message("a,0,0,1\u{ff12}\n"), "malformed number in x.csv line 1");
         assert_eq!(
             message("a,2,0,0\n"),
             "malformed entry at x.csv line 1: left context id 2 is outside the matrix.def dimensions"

@@ -14,7 +14,7 @@
 //! the two are the same numbers.
 //!
 //! Lucene's `HTMLStripCharFilter` keeps the same information as a list of
-//! offset corrections (`correctOffset`); here it is an [`Alignment`], so it
+//! offset corrections (`correctOffset`); here it is an [`Alignment`](crate::Alignment), so it
 //! maps both ways and composes with every other view.
 
 use std::fmt;

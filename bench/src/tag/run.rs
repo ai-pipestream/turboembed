@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use turbo::bundle::sha256_hex;
-use turbo::record::{Device, Library, Machine};
+use turbo::record::{Device, Library, Machine, utc};
 use turbo_analysis::Annotator;
 use turbo_postag::neural::{BilstmPosModel, BilstmPosTagger, Numerics};
 
@@ -16,7 +16,7 @@ use crate::cpus::{Cpus, SYSFS_CPUS, pin};
 use crate::measure::percentile;
 use crate::postag::Treebank;
 use crate::postag::measure::{Sentence, conllu, pass};
-use crate::{BUILD_CHANGES, BUILD_COMMIT, Result, check_build, git, utc};
+use crate::{BUILD_CHANGES, BUILD_COMMIT, Result, check_build, git};
 
 const USAGE: &str = "turbo-bench tag --model <native-bundle-dir> --corpus <file.conllu> [--device cpu] \
                      [--precision exact|model|fastest] [--sentences-per-call <n>] [--rounds <n>] [--cpus <list>] \

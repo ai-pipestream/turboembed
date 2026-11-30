@@ -159,6 +159,10 @@ fn dot_hunits(a: &[f32; HUNITS], b: &[f32; HUNITS]) -> f32 {
     sum + p0 + p1 + p2 + p3
 }
 
+/// The logistic function with the standard library's exponential. Kept
+/// apart from the core's `turbo::head::sigmoid`, which has the same
+/// shape: this crate does not depend on the core, and the core's runs
+/// on an exponential of its own, whose bits are not this one's.
 #[inline]
 fn sigmoid(x: f32) -> f32 {
     if x >= 0.0 {

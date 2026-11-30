@@ -96,11 +96,12 @@
 //! - Element names are matched as written (SAX's `qName`), the
 //!   segmentation and sentence `region` and the header's elements with
 //!   `equalsIgnoreCase` (which takes `regıon` with a dotless i), the Penn
-//!   and named entity elements exactly. Anchors are read with
-//!   `Integer.parseInt`, which takes a sign and digits of any script.
+//!   and named entity elements exactly.
 //!
 //! Where this port differs, deliberately:
 //!
+//! - An anchor is an optional sign and ASCII digits. OpenNLP also reads
+//!   the decimal digits of other scripts, which no corpus writes.
 //! - The documents of a directory are read in the order of their names,
 //!   not the file system's.
 //! - The removal of overlapping names never compares a name with itself,

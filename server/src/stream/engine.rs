@@ -11,12 +11,12 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use tonic::Status;
 
 use crate::api::Failure;
 use crate::deadline::{Deadline, deadline_status};
@@ -51,6 +51,9 @@ struct Pending {
 /// A batch that has its window permits but no session yet.
 type Stalled = (Vec<Doc>, Vec<OwnedSemaphorePermit>);
 
+/// Where a stream's answers go, and the status it ends with.
+type Answers = guard::Reply<AnalyzeStreamResponse>;
+
 pub(crate) struct Engine {
     shared: Arc<Shared>,
     config: Config,
@@ -71,6 +74,8 @@ pub(crate) struct Engine {
     /// stays put across loop iterations, or a ready branch that never
     /// yields would starve its timer.
     stalled_at: Option<Instant>,
+    /// Whether the stream dropped a document no session was given.
+    dropped: bool,
 }
 
 impl Engine {
@@ -87,6 +92,7 @@ impl Engine {
             buffer: BTreeMap::new(),
             stalled: VecDeque::new(),
             stalled_at: None,
+            dropped: false,
         }
     }
 
@@ -95,12 +101,7 @@ impl Engine {
     /// reader to stop admitting, and dropping the queue, the buffer,
     /// the stalled batches and the JoinSet frees every room and window
     /// permit with them.
-    pub(crate) async fn run(
-        mut self,
-        mut work: mpsc::Receiver<Envelope>,
-        answers: mpsc::Sender<std::result::Result<AnalyzeStreamResponse, Status>>,
-        dead: Arc<Dead>,
-    ) {
+    pub(crate) async fn run(mut self, mut work: mpsc::Receiver<Envelope>, answers: Answers, dead: Arc<Dead>) {
         self.config.deadline.bind_stream_dead(dead.clone());
         let mut input_ended = false;
         // The two timers live across the loop and are reset each turn;
@@ -120,6 +121,9 @@ impl Engine {
             sleeper.as_mut().reset(deadline.unwrap_or_else(far));
             let stalled_deadline = self.stalled_at.map(|at| at + SESSION_RETRY);
             stalled_retry.as_mut().reset(stalled_deadline.unwrap_or_else(far));
+            // What a branch asks to start is started after the select,
+            // behind the check that the answers have somewhere to go.
+            let (mut linger_out, mut retry, mut finished) = (false, false, None);
             tokio::select! {
                 _ = rpc_deadline.as_mut(), if rpc_stop_at.is_some() => {
                     self.abort_deadline(&answers, &dead).await;
@@ -145,36 +149,58 @@ impl Engine {
                     }
                     Some(Envelope::End) => input_ended = true,
                     None => {
-                        guard::reader_lost(&answers, &dead).await;
+                        // The reader ends with the stream, so a deadline
+                        // that has run out can close the queue before
+                        // its own branch above is taken: the stream
+                        // ends by its deadline all the same.
+                        if self.config.deadline.is_expired() {
+                            self.abort_deadline(&answers, &dead).await;
+                        } else {
+                            guard::reader_lost(&answers, &dead).await;
+                        }
                         break;
                     }
                 },
                 outcome = self.inflight.join_next(), if !self.inflight.is_empty() => match outcome {
-                    Some(Ok(outcome)) => {
-                        if self.config.deadline.is_expired() {
-                            drop(outcome);
-                            self.abort_deadline(&answers, &dead).await;
-                            break;
-                        }
-                        if self.deliver(outcome, &answers, &dead).await.is_err() {
-                            break;
-                        }
-                    }
+                    Some(Ok(outcome)) => finished = Some(outcome),
                     Some(Err(e)) => {
                         let _ = answers.send(Err(guard::batch_failed(&e))).await;
                         break;
                     }
                     None => {}
                 },
-                _ = sleeper.as_mut(), if deadline.is_some() => self.dispatch(true, &dead).await,
+                _ = sleeper.as_mut(), if deadline.is_some() => linger_out = true,
                 // A batch whose sessions are all held waits here and
                 // retries without ever blocking this loop.
                 _ = stalled_retry.as_mut(), if stalled_deadline.is_some() => {
                     self.stalled_at = None;
-                    self.retry_stalled(&dead).await;
+                    retry = true;
                 },
                 // The client went away: drop the queue and the batches.
                 _ = answers.closed() => break,
+            }
+            // The select takes any ready branch, so the client may be
+            // gone while it took another: the end of the input, a
+            // linger, a retry, a batch to answer. Nothing is started
+            // for answers that have nowhere to go (#2711).
+            if answers.is_closed() {
+                break;
+            }
+            if let Some(outcome) = finished {
+                if self.config.deadline.is_expired() {
+                    drop(outcome);
+                    self.abort_deadline(&answers, &dead).await;
+                    break;
+                }
+                if self.deliver(outcome, &answers, &dead).await.is_err() {
+                    break;
+                }
+            }
+            if retry {
+                self.retry_stalled(&dead).await;
+            }
+            if linger_out {
+                self.dispatch(true, &dead).await;
             }
             self.dispatch(input_ended, &dead).await;
             // Let the runtime breathe: with an instantly ready branch
@@ -191,21 +217,38 @@ impl Engine {
             }
         }
         dead.set();
-    }
-
-    async fn abort_deadline(
-        &mut self,
-        answers: &mpsc::Sender<std::result::Result<AnalyzeStreamResponse, Status>>,
-        dead: &Arc<Dead>,
-    ) {
-        self.config.deadline.trip();
-        dead.set();
-        if !self.pending.is_empty() || !self.stalled.is_empty() {
+        // What the reader handed over and the loop never took is
+        // dropped with the queue, and counts with it. The reader takes
+        // its place in the queue before it puts a document there, and
+        // a closed queue ends only when every place taken is used or
+        // given up: reading to that end misses no document on its way.
+        work.close();
+        while let Some(envelope) = work.recv().await {
+            self.dropped |= matches!(envelope, Envelope::Doc(_));
+        }
+        self.drop_queued();
+        if self.dropped {
             self.shared.metrics.record_cancelled_before_exec();
         }
+    }
+
+    /// Drops the documents no session was given and notes that there
+    /// were any. A stream that ends having dropped one counts once as
+    /// cancelled before execution, whatever ended it: its deadline, the
+    /// client's cancel, a failed input, the client gone, or the server's
+    /// own failure, a batch task that failed or a reader that was lost
+    /// (#2722).
+    fn drop_queued(&mut self) {
+        self.dropped |= !self.pending.is_empty() || !self.stalled.is_empty();
         self.pending.clear();
-        self.buffer.clear();
         self.stalled.clear();
+    }
+
+    async fn abort_deadline(&mut self, answers: &Answers, dead: &Arc<Dead>) {
+        self.config.deadline.trip();
+        dead.set();
+        self.drop_queued();
+        self.buffer.clear();
         while self.inflight.join_next().await.is_some() {}
         let _ = answers.send(Err(deadline_status())).await;
     }
@@ -318,7 +361,7 @@ impl Engine {
         if docs.first().is_some_and(|d| d.output == crate::proto::result::AnalyzeOutput::DocumentGraph) {
             let shared = self.shared.clone();
             let dead = dead.clone();
-            self.inflight.spawn_blocking(move || run::run_document_graph(&shared, dead.flag(), docs, permits));
+            self.start(move || run::run_document_graph(&shared, dead.flag(), docs, permits));
             return;
         }
         let Some(loaded) = docs.first().and_then(|d| d.loaded.clone()) else { return };
@@ -327,10 +370,17 @@ impl Engine {
                 let opts = docs[0].opts;
                 let shared = self.shared.clone();
                 let dead = dead.clone();
-                self.inflight.spawn_blocking(move || run::run(&shared, dead.flag(), held, docs, &opts, permits));
+                self.start(move || run::run(&shared, dead.flag(), held, docs, &opts, permits));
             }
             Err(_) => self.stash(docs, permits),
         }
+    }
+
+    /// Hands one batch to its session on a blocking thread, counted as
+    /// dispatched from here, whether or not the session then runs it.
+    fn start(&mut self, batch: impl FnOnce() -> Outcome + Send + 'static) {
+        self.shared.dispatched.fetch_add(1, Ordering::Relaxed);
+        self.inflight.spawn_blocking(batch);
     }
 
     /// A batch waits for a session, retried from the timer.
@@ -344,12 +394,7 @@ impl Engine {
     /// Answers one batch. A batch that failed whole is retried one
     /// document at a time, so a failing document answers with its own
     /// error and the others keep their own results.
-    async fn deliver(
-        &mut self,
-        outcome: Outcome,
-        answers: &mpsc::Sender<std::result::Result<AnalyzeStreamResponse, Status>>,
-        dead: &Arc<Dead>,
-    ) -> std::result::Result<(), ()> {
+    async fn deliver(&mut self, outcome: Outcome, answers: &Answers, dead: &Arc<Dead>) -> std::result::Result<(), ()> {
         let Outcome { model, version, dim, quantization, rows } = outcome;
         match rows {
             Ok(rows) => {
@@ -377,26 +422,7 @@ impl Engine {
                     return Err(());
                 }
                 for (doc, permit) in docs.into_iter().zip(permits) {
-                    if doc.output == crate::proto::result::AnalyzeOutput::DocumentGraph {
-                        let shared = self.shared.clone();
-                        let dead = dead.clone();
-                        self.inflight.spawn_blocking(move || {
-                            run::run_document_graph(&shared, dead.flag(), vec![doc], vec![permit])
-                        });
-                        continue;
-                    }
-                    let Some(loaded) = doc.loaded.clone() else { continue };
-                    match loaded.try_take_bulk() {
-                        Ok(held) => {
-                            let opts = doc.opts;
-                            let shared = self.shared.clone();
-                            let dead = dead.clone();
-                            self.inflight.spawn_blocking(move || {
-                                run::run(&shared, dead.flag(), held, vec![doc], &opts, vec![permit])
-                            });
-                        }
-                        Err(_) => self.stash(vec![doc], vec![permit]),
-                    }
+                    self.respawn(vec![doc], vec![permit], dead).await;
                 }
                 Ok(())
             }
@@ -407,12 +433,7 @@ impl Engine {
     /// window permit attached, until the documents before it are
     /// answered; completion order answers at once. Either way the
     /// response's permits free only once it is sent.
-    async fn enqueue(
-        &mut self,
-        seq: u64,
-        pending: Pending,
-        answers: &mpsc::Sender<std::result::Result<AnalyzeStreamResponse, Status>>,
-    ) -> std::result::Result<(), ()> {
+    async fn enqueue(&mut self, seq: u64, pending: Pending, answers: &Answers) -> std::result::Result<(), ()> {
         match self.config.order {
             AnalyzeOrder::Completion => self.send(pending, answers).await,
             _ => {
@@ -427,11 +448,7 @@ impl Engine {
     }
 
     /// Sends one answer; its room and window permit free with the send.
-    async fn send(
-        &self,
-        pending: Pending,
-        answers: &mpsc::Sender<std::result::Result<AnalyzeStreamResponse, Status>>,
-    ) -> std::result::Result<(), ()> {
+    async fn send(&self, pending: Pending, answers: &Answers) -> std::result::Result<(), ()> {
         let failed = crate::metrics::failure_code(&pending.response);
         answers.send(Ok(pending.response)).await.map_err(|_| ())?;
         self.shared.metrics.record_document("AnalyzeStream", failed);
@@ -464,9 +481,12 @@ pub(crate) fn start(
     shared: Arc<Shared>,
     config: Config,
     work: mpsc::Receiver<Envelope>,
-    answers: mpsc::Sender<std::result::Result<AnalyzeStreamResponse, Status>>,
+    answers: Answers,
     dead: Arc<Dead>,
 ) {
     let worker = tokio::spawn(Engine::new(shared, config).run(work, answers.clone(), dead.clone()));
     guard::watch(worker, "the stream's scheduler", answers, dead);
 }
+
+#[cfg(test)]
+mod tests;

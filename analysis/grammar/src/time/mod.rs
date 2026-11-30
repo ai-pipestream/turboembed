@@ -1,6 +1,6 @@
 //! Time expressions: what a text states ([`spec`]), durations
 //! ([`duration`]), calendar arithmetic ([`calendar`]), resolution against
-//! a reference date-time ([`resolve`]) and TIMEX3 values ([`timex`]).
+//! a reference date-time ([`mod@resolve`]) and TIMEX3 values ([`timex`]).
 
 pub mod calendar;
 pub mod clock;

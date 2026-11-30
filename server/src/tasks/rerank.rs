@@ -17,11 +17,12 @@ use crate::kserve::{Data, Vectors, datatype, result_parameters};
 use crate::priority::{Held, check_before_exec};
 use crate::proto::infer_parameter::ParameterChoice;
 use crate::proto::model_infer_response::InferOutputTensor;
+use crate::proto::result::InputTokens;
 use crate::proto::{InferParameter, ModelInferRequest, ModelInferResponse};
 use crate::results::{MAX_RERANK_ITEMS, f32s};
 use crate::state::{Loaded, Served, Slot, State};
 use crate::status::RERANK_OPTIONS;
-use crate::stream::run::read_output;
+use crate::stream::run::{input_tokens, read_output};
 
 /// Executes a `TASK_RERANK` `ModelInfer` call.
 pub(crate) fn infer_rerank(
@@ -54,14 +55,11 @@ pub(crate) fn infer_rerank(
         ));
     }
 
-    let _docs = loaded.metrics.track_docs(pairs.len().max(1), Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(pairs.len().max(1), Some(loaded.device_label));
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
     slot.session.write_pairs(&pairs, &opts)?;
-    let query = slot.session.row_tokens(pairs.len())?;
-    if query.is_empty() {
-        return Err(Failure::new(TURBO_E_INTERNAL, 0, "rerank write returned no query token counts".to_string()));
-    }
+    let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
     check_before_exec(deadline, &loaded.metrics)?;
     loaded.metrics.record_batch_size(pairs.len());
     let result = slot.session.run()?;
@@ -99,20 +97,35 @@ pub(crate) fn infer_rerank(
     })
 }
 
+/// Validates that `turbo_session_row_tokens` returned one canonical query-count
+/// row per scored pair.
+fn check_query_tokens(rows: &[turbo::turbo_row_tokens], pairs_len: usize) -> Result<Vec<InputTokens>> {
+    if rows.len() != pairs_len {
+        return Err(Failure::new(
+            TURBO_E_INTERNAL,
+            0,
+            format!("rerank write returned {} query token counts for {pairs_len} pairs", rows.len()),
+        ));
+    }
+    if rows.is_empty() {
+        return Err(Failure::new(TURBO_E_INTERNAL, 0, "rerank write returned no query token counts".to_string()));
+    }
+    rows.iter().map(input_tokens).collect()
+}
+
 /// Request-level query counts. Pairs may carry different queries, so
 /// `query_tokens` and `query_tokens_seen` are sent only when every pair's
 /// query came to the same counts; `truncated_query` is true when any
 /// pair's query was cut.
-fn query_parameters(rows: &[turbo::turbo_row_tokens], parameters: &mut HashMap<String, InferParameter>) {
-    let counts = |t: &turbo::turbo_row_tokens| (t.kept, t.seen_known, if t.seen_known != 0 { t.seen } else { 0 });
-    let first = counts(&rows[0]);
-    if rows.iter().all(|t| counts(t) == first) {
+fn query_parameters(tokens: &[InputTokens], parameters: &mut HashMap<String, InferParameter>) {
+    let first = (tokens[0].kept, tokens[0].seen);
+    if tokens.iter().all(|t| (t.kept, t.seen) == first) {
         parameters.insert("query_tokens".into(), crate::kserve::int(first.0 as u64));
-        if first.1 != 0 {
-            parameters.insert("query_tokens_seen".into(), crate::kserve::int(first.2 as u64));
+        if let Some(seen) = first.1 {
+            parameters.insert("query_tokens_seen".into(), crate::kserve::int(seen as u64));
         }
     }
-    let truncated = rows.iter().any(|t| t.truncated != 0);
+    let truncated = tokens.iter().any(|t| t.truncated);
     parameters.insert(
         "truncated_query".into(),
         InferParameter { parameter_choice: Some(ParameterChoice::BoolParam(truncated)) },
@@ -321,4 +334,82 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
         }
     }
     Ok(logits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(kept: u32, seen: u32, seen_known: u32, truncated: u32) -> turbo::turbo_row_tokens {
+        turbo::turbo_row_tokens { kept, seen, seen_known, truncated }
+    }
+
+    #[test]
+    fn check_query_tokens_enforces_pair_count_and_canonical_rows() {
+        let e = check_query_tokens(&[], 0).unwrap_err();
+        assert_eq!(e.code, TURBO_E_INTERNAL);
+        assert!(e.message.contains("no query token counts"), "{}", e.message);
+
+        for got in [0, 1, 3] {
+            let e = check_query_tokens(&vec![row(4, 4, 1, 0); got], 2).unwrap_err();
+            assert_eq!(e.code, TURBO_E_INTERNAL);
+            assert!(e.message.contains(&format!("{got} query token counts for 2 pairs")), "{}", e.message);
+        }
+
+        for bad in [
+            row(4, 4, 2, 0),
+            row(4, 0, 0, 2),
+            row(4, 8, 0, 1),
+            row(4, 0, 0, 0),
+            row(4, 3, 1, 0),
+            row(4, 4, 1, 1),
+            row(4, 20, 1, 0),
+        ] {
+            let e = check_query_tokens(&[row(4, 4, 1, 0), bad], 2).unwrap_err();
+            assert_eq!(e.code, TURBO_E_INTERNAL, "{bad:?}");
+        }
+
+        let ok = check_query_tokens(&[row(4, 4, 1, 0), row(4, 20, 1, 1)], 2).unwrap();
+        assert_eq!(
+            ok,
+            [
+                InputTokens { kept: 4, seen: Some(4), truncated: false },
+                InputTokens { kept: 4, seen: Some(20), truncated: true },
+            ]
+        );
+    }
+
+    #[test]
+    fn query_parameters_emit_totals_only_when_every_pair_agrees() {
+        let run = |rows: &[turbo::turbo_row_tokens]| {
+            let tokens = check_query_tokens(rows, rows.len()).unwrap();
+            let mut params = HashMap::new();
+            query_parameters(&tokens, &mut params);
+            params
+        };
+        let int = |n| InferParameter { parameter_choice: Some(ParameterChoice::Int64Param(n)) };
+        let flag = |b| InferParameter { parameter_choice: Some(ParameterChoice::BoolParam(b)) };
+
+        let known = run(&[row(4, 4, 1, 0), row(4, 4, 1, 0)]);
+        assert_eq!(known.get("query_tokens"), Some(&int(4)));
+        assert_eq!(known.get("query_tokens_seen"), Some(&int(4)));
+        assert_eq!(known.get("truncated_query"), Some(&flag(false)));
+
+        let unknown_seen = run(&[row(4, 0, 0, 1), row(4, 0, 0, 1)]);
+        assert_eq!(unknown_seen.get("query_tokens"), Some(&int(4)));
+        assert!(!unknown_seen.contains_key("query_tokens_seen"));
+        assert_eq!(unknown_seen.get("truncated_query"), Some(&flag(true)));
+
+        let diff_kept = run(&[row(3, 3, 1, 0), row(4, 4, 1, 0)]);
+        assert!(!diff_kept.contains_key("query_tokens"));
+        assert!(!diff_kept.contains_key("query_tokens_seen"));
+        assert_eq!(diff_kept.get("truncated_query"), Some(&flag(false)));
+
+        for mixed_seen in [[row(4, 4, 1, 0), row(4, 10, 1, 1)], [row(4, 0, 0, 1), row(4, 10, 1, 1)]] {
+            let got = run(&mixed_seen);
+            assert!(!got.contains_key("query_tokens"), "{mixed_seen:?}");
+            assert!(!got.contains_key("query_tokens_seen"), "{mixed_seen:?}");
+            assert_eq!(got.get("truncated_query"), Some(&flag(true)), "{mixed_seen:?}");
+        }
+    }
 }

@@ -116,7 +116,7 @@ pub const FIXTURES: [Fixture; 104] = [
     },
     Fixture {
         file: "zh-unigram-fixture.txt",
-        sha512: "75fe2ae460f0a048e0978dfcf54474752aad6ecde6b64ad86bd59729f3dbce829043469e17ad929fed559bccdc1db72a358e706527316e8faf733c63ff144011",
+        sha512: "38b04c70cee91eb9f1c08ee9c217a7cb5889952ea035bb7559017bdc6dfd9d86d725209da6a1c6735c0644e02816db8f6bf51da05b11259413c0bf8959f3935a",
     },
     Fixture {
         file: "jieba-dict-subset.txt",

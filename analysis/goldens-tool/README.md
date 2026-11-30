@@ -453,6 +453,12 @@ no model, so there are no dumps; its goldens are under their own
 annotator directory so that the rule that every `tokenize` golden naming
 a model has a dump still holds.
 
+The `model` line of the 63 `zh-unigram-fixture` goldens is edited by
+hand. The fixture wrote the count of `东西` in fullwidth digits, which
+OpenNLP reads and the Rust reader refuses; it now writes the same count
+in ASCII digits, and the line gives the SHA-512 of the fixture as it is
+now. Every row is the JVM's, unchanged: the counts are the same.
+
 ## Lattice goldens
 
 `lattice/<dictionary>/<set>/<id>.golden` is what OpenNLP's
@@ -619,6 +625,12 @@ corrected layers keep the names the JVM dropped (`today`, `Charles`,
 `Analytical` with the longer `org` name over it; every other layer and
 row is the JVM's. A regeneration writes the JVM's names back, so these
 layers have to be corrected again after one.
+
+The `input` line of the five `masc-xml` goldens is edited by hand too.
+The bundle wrote two anchors in Arabic-Indic digits, which OpenNLP reads
+and the Rust readers refuse; it now writes them in ASCII digits, and the
+line gives the length and SHA-256 of the bundle as it is now. The rows
+are the JVM's, unchanged: the anchors are the same numbers.
 
 ## NER goldens
 

@@ -358,6 +358,13 @@ mod tests {
         assert!(inserted);
     }
 
+    /// A `# turbo-vocabulary 1` artifact holding one term row, laid out as
+    /// `LearnVocabulary` writes it.
+    fn one_term(term: &str, tf: u64, df: u64) -> Vec<u8> {
+        format!("# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n{term}\tterm\t{tf}\t{df}\t0.5\t\t0\n")
+            .into_bytes()
+    }
+
     #[test]
     fn spellchecker_warm_cache_skips_tsv_read_and_reloads_on_replacement() {
         let dir =
@@ -366,7 +373,7 @@ mod tests {
         let store = super::super::Store::open(&dir).unwrap();
         let cache = SuggestCache::default();
 
-        put_vocab(&store, "v1", b"apple\tterm\t100\t10\n");
+        put_vocab(&store, "v1", &one_term("apple", 100, 10));
         let first = cache.spellchecker(&store, "v1", 2).unwrap();
 
         // Delete the underlying TSV file on disk while keeping the store index
@@ -378,7 +385,7 @@ mod tests {
 
         // Store-managed replacement updates the descriptor digest and reloads.
         assert!(store.delete("v1").unwrap());
-        put_vocab(&store, "v1", b"banana\tterm\t200\t20\n");
+        put_vocab(&store, "v1", &one_term("banana", 200, 20));
         let reloaded = cache.spellchecker(&store, "v1", 2).unwrap();
         assert!(!Arc::ptr_eq(&first, &reloaded));
         let res = reloaded.check_query("banan", &[]);

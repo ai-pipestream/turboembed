@@ -494,23 +494,26 @@ constexpr uint32_t LOG_WARNING = 1;
 constexpr uint32_t LOG_INFO = 2;
 constexpr uint32_t LOG_DEBUG = 3;
 
-/* Held across each graph capture and each release of a cuBLAS handle.
- * cublasDestroy synchronizes the device, and a synchronization that
+/* Held across each graph capture and across every device teardown path
+ * (turbo_cuda::capture_lock(), kernels.h). cublasDestroy synchronizes
+ * the device, and destroying a stream, event, or graph, or freeing
+ * device or page-locked memory can as well; a synchronization that
  * lands inside another thread's capture invalidates that capture, even
- * one on another context's stream in thread-local mode. */
-std::mutex capture_lock;
+ * on another context's stream in thread-local mode. Every caller obeys
+ * Model::*_lock -> Context::lock -> capture_lock(), and nothing inside
+ * capture_lock() acquires another mutex or invokes log callbacks. */
 
 void release_context(Context *c) {
     DeviceScope scope(c->ordinal);
+    {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
 #ifdef TURBO_CUDA_CUBLAS
-    if (c->blas) {
-        std::lock_guard<std::mutex> g(capture_lock);
-        cublasDestroy(c->blas);
-    }
+        if (c->blas) cublasDestroy(c->blas);
 #endif
-    if (c->stream) cudaStreamDestroy(c->stream);
-    if (c->workspace) cudaFree(c->workspace);
-    if (c->bad_host) cudaFreeHost(c->bad_host);
+        if (c->stream) cudaStreamDestroy(c->stream);
+        if (c->workspace) cudaFree(c->workspace);
+        if (c->bad_host) cudaFreeHost(c->bad_host);
+    }
     delete c;
 }
 
@@ -722,18 +725,20 @@ void buffer_release(void *buf) {
     try {
         Buffer *b = static_cast<Buffer *>(buf);
         if (b->owned) {
-            DeviceScope scope(b->ctx->ordinal);
-            cudaError_t e = cudaSuccess;
-            switch (b->placement) {
-            case TURBO_PLACE_HOST: turbo_aligned_free(b->ptr); break;
-            case TURBO_PLACE_PINNED: e = cudaFreeHost(b->ptr); break;
-            default: e = cudaFree(b->ptr);
-            }
-            if (e != cudaSuccess) {
-                (void)cudaGetLastError();
-                b->ctx->say(LOG_WARNING, "cuda backend: freeing a %s buffer of %llu bytes: %s: %s",
-                            placement_name(b->placement), (unsigned long long)b->bytes, cudaGetErrorName(e),
-                            cudaGetErrorString(e));
+            if (b->placement == TURBO_PLACE_HOST) {
+                turbo_aligned_free(b->ptr);
+            } else {
+                DeviceScope scope(b->ctx->ordinal);
+                cudaError_t e = cudaSuccess;
+                {
+                    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+                    e = b->placement == TURBO_PLACE_PINNED ? cudaFreeHost(b->ptr) : cudaFree(b->ptr);
+                    if (e != cudaSuccess) (void)cudaGetLastError();
+                }
+                if (e != cudaSuccess)
+                    b->ctx->say(LOG_WARNING, "cuda backend: freeing a %s buffer of %llu bytes: %s: %s",
+                                placement_name(b->placement), (unsigned long long)b->bytes, cudaGetErrorName(e),
+                                cudaGetErrorString(e));
             }
         }
         delete b;
@@ -864,8 +869,11 @@ int32_t buffer_quantize(void *buf, uint32_t quantization, const float *int8_rang
             rc = refuse(err, TURBO_E_INTERNAL,
                         "the model's output for row %u is not finite at dimension %u: the run is broken",
                         (uint32_t)at / dim, (uint32_t)at % dim);
-        if (ranges_dev) cudaFree(ranges_dev);
-        cudaFree(codes);
+        {
+            std::lock_guard<std::mutex> cg(turbo_cuda::capture_lock());
+            if (ranges_dev) cudaFree(ranges_dev);
+            cudaFree(codes);
+        }
         return rc;
     });
     if (run) {
@@ -948,12 +956,15 @@ size_t layer_base(const turbo_backend_model &d) {
 
 void release_model(Model *m) {
     DeviceScope scope(m->ctx->ordinal);
-    if (m->stored) cudaFree(m->stored);
-    if (m->widened) cudaFree(m->widened);
-    if (m->narrowed) cudaFree(m->narrowed);
-    if (m->head) cudaFree(m->head);
-    if (m->relative) cudaFree(m->relative);
-    if (m->rope) cudaFree(m->rope);
+    {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+        if (m->stored) cudaFree(m->stored);
+        if (m->widened) cudaFree(m->widened);
+        if (m->narrowed) cudaFree(m->narrowed);
+        if (m->head) cudaFree(m->head);
+        if (m->relative) cudaFree(m->relative);
+        if (m->rope) cudaFree(m->rope);
+    }
     delete m;
 }
 
@@ -1195,6 +1206,7 @@ int32_t f32_weights(Model *m, turbo_error *err) {
         return TURBO_OK;
     }();
     if (rc != TURBO_OK) {
+        std::lock_guard<std::mutex> cg(turbo_cuda::capture_lock());
         cudaFree(wide);
         return rc;
     }
@@ -1245,12 +1257,16 @@ int32_t f16_weights(Model *m, turbo_error *err) {
         return TURBO_OK;
     }();
     if (rc != TURBO_OK) {
+        std::lock_guard<std::mutex> cg(turbo_cuda::capture_lock());
         cudaFree(narrow);
         return rc;
     }
     m->narrow_tried = true;
     if (overflow) {
-        cudaFree(narrow);
+        {
+            std::lock_guard<std::mutex> cg(turbo_cuda::capture_lock());
+            cudaFree(narrow);
+        }
         c->say(LOG_WARNING,
                "cuda device %d: a GEMM weight of this %s model is past F16's range; FASTEST computes it in F32",
                c->ordinal, dtype_name(m->desc.dtype));
@@ -1297,6 +1313,7 @@ int32_t relative_rows(Model *m, turbo_error *err) {
         return TURBO_OK;
     }();
     if (rc != TURBO_OK) {
+        std::lock_guard<std::mutex> cg(turbo_cuda::capture_lock());
         cudaFree(rel);
         return rc;
     }
@@ -2006,7 +2023,8 @@ struct Session {
     float *xn = nullptr;
 };
 
-/* A session's graphs destroyed, and their places as before any. */
+/* A session's graphs destroyed, and their places as before any.
+ * Caller holds turbo_cuda::capture_lock(). */
 void drop_graphs(Graph (&graphs)[BIN_COUNT]) {
     for (Graph &g : graphs) {
         if (g.exec) cudaGraphExecDestroy(g.exec);
@@ -2015,17 +2033,37 @@ void drop_graphs(Graph (&graphs)[BIN_COUNT]) {
     }
 }
 
+/* Destroys any populated graphs under capture_lock() when the caller
+ * holds only s.ctx->lock (Context::lock -> capture_lock()). */
+void drop_graphs_locked(Graph (&graphs)[BIN_COUNT]) {
+    for (const Graph &g : graphs) {
+        if (g.exec || g.graph) {
+            std::lock_guard<std::mutex> cg(turbo_cuda::capture_lock());
+            drop_graphs(graphs);
+            return;
+        }
+    }
+}
+
+/* A session's event, graphs and memory given back under capture_lock
+ * (release_context's note): the wait on the last write, the graphs'
+ * destruction and the frees are not to land inside another thread's
+ * capture. No caller holds the lock: a failed open_session releases
+ * after its capture has returned. */
 void release_session(Session *s) {
     DeviceScope scope(s->ctx->ordinal);
-    if (s->sent) {
-        cudaEventSynchronize(s->sent);
-        cudaEventDestroy(s->sent);
+    {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+        if (s->sent) {
+            cudaEventSynchronize(s->sent);
+            cudaEventDestroy(s->sent);
+        }
+        drop_graphs(s->graphs);
+        drop_graphs(s->tap_graphs);
+        drop_graphs(s->cut_graphs);
+        if (s->scratch) cudaFree(s->scratch);
+        if (s->staging) cudaFreeHost(s->staging);
     }
-    drop_graphs(s->graphs);
-    drop_graphs(s->tap_graphs);
-    drop_graphs(s->cut_graphs);
-    if (s->scratch) cudaFree(s->scratch);
-    if (s->staging) cudaFreeHost(s->staging);
     delete s;
 }
 
@@ -2407,7 +2445,7 @@ int32_t capture(Session &s, int bin, bool taps, Graph *out, turbo_error *err) {
     out->bin = bin;
     // No cuBLAS handle is released on another thread while the capture
     // runs (capture_lock).
-    std::lock_guard<std::mutex> g(capture_lock);
+    std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
     TRY_CUDA(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "capturing the run");
     const int32_t rc = encode(s, bin, taps, err);
     cudaGraph_t graph = nullptr;
@@ -2794,6 +2832,7 @@ int32_t tune(Session &s, const Tuning &t, uint32_t budget_ms, Tuned *out, turbo_
     struct Events {
         cudaEvent_t *ev;
         ~Events() {
+            std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
             for (int i = 0; i < 2 * TIMED_FIRST; i++)
                 if (ev[i]) cudaEventDestroy(ev[i]);
         }
@@ -3519,7 +3558,7 @@ int32_t capture_taps(Session &s, turbo_error *err) {
     ON_DEVICE(s.ctx->ordinal);
     const int32_t rc = capture_bins(s, s.tap_graphs, true, err);
     if (rc != TURBO_OK) {
-        drop_graphs(s.tap_graphs);
+        drop_graphs_locked(s.tap_graphs);
         (void)cudaStreamSynchronize(s.ctx->stream);
         return rc;
     }
@@ -3534,13 +3573,13 @@ int32_t capture_cut(Session &s, uint32_t depth, turbo_error *err) {
     if (s.cut_captured == depth || s.cublas) return TURBO_OK;
     std::lock_guard<std::mutex> g(s.ctx->lock);
     ON_DEVICE(s.ctx->ordinal);
-    drop_graphs(s.cut_graphs);
+    drop_graphs_locked(s.cut_graphs);
     s.cut_captured = 0;
     s.depth = depth;
     const int32_t rc = capture_bins(s, s.cut_graphs, false, err);
     s.depth = s.model->desc.layers;
     if (rc != TURBO_OK) {
-        drop_graphs(s.cut_graphs);
+        drop_graphs_locked(s.cut_graphs);
         (void)cudaStreamSynchronize(s.ctx->stream);
         return rc;
     }
@@ -3805,15 +3844,27 @@ int32_t gemm_check(uint32_t ordinal, int32_t m, int32_t n, int32_t k, int32_t ep
         *max_ref = largest;
         return TURBO_OK;
     }();
+    {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
 #ifdef TURBO_CUDA_CUBLAS
-    if (blas) cublasDestroy(blas);
+        if (blas) cublasDestroy(blas);
 #endif
-    if (st) cudaStreamDestroy(st);
-    cudaFree(dev);
+        if (st) cudaStreamDestroy(st);
+        cudaFree(dev);
+    }
     return rc;
 }
 
 } // namespace
+
+namespace turbo_cuda {
+
+std::mutex &capture_lock() {
+    static std::mutex lock;
+    return lock;
+}
+
+} // namespace turbo_cuda
 
 extern "C" {
 
@@ -3871,21 +3922,26 @@ int32_t turbo_cuda_quantize(uint32_t ordinal, uint32_t quantization, const float
         const size_t floats = (size_t)rows * (size_t)dim;
         const size_t code_bytes =
             quantization == TURBO_QUANTIZE_INT8 ? floats : (size_t)rows * (((size_t)dim + 7) / 8);
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
         float *dx = nullptr;
         float *dr = nullptr;
         void *dc = nullptr;
+        auto free_dev = [&]() {
+            if (dr) cudaFree(dr);
+            if (dc) cudaFree(dc);
+            if (dx) cudaFree(dx);
+        };
         cudaError_t e = device_malloc(reinterpret_cast<void **>(&dx), floats * 4);
         if (e != cudaSuccess) return TURBO_E_OUT_OF_MEMORY;
         e = device_malloc(&dc, code_bytes);
         if (e != cudaSuccess) {
-            cudaFree(dx);
+            free_dev();
             return TURBO_E_OUT_OF_MEMORY;
         }
         if (quantization == TURBO_QUANTIZE_INT8) {
             e = device_malloc(reinterpret_cast<void **>(&dr), (size_t)dim * 2 * 4);
             if (e != cudaSuccess) {
-                cudaFree(dx);
-                cudaFree(dc);
+                free_dev();
                 return TURBO_E_OUT_OF_MEMORY;
             }
         }
@@ -3900,9 +3956,7 @@ int32_t turbo_cuda_quantize(uint32_t ordinal, uint32_t quantization, const float
         }
         if (e == cudaSuccess) e = cudaDeviceSynchronize();
         if (e == cudaSuccess) e = cudaMemcpy(out, dc, code_bytes, cudaMemcpyDeviceToHost);
-        if (dr) cudaFree(dr);
-        cudaFree(dc);
-        cudaFree(dx);
+        free_dev();
         return e == cudaSuccess ? TURBO_OK : TURBO_E_RUNTIME;
     } catch (...) {
         return TURBO_E_INTERNAL;

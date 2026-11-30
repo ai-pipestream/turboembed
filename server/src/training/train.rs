@@ -171,11 +171,13 @@ fn step(p: Progress) -> TrainStaticModelProgress {
 }
 
 /// The single terms of a learned vocabulary (vocabulary/learn.rs), in its
-/// order: the rows whose kind is `term`, after the `#` lines and the
-/// column header.
+/// order: the rows whose kind is `term`, after the `#` lines that open
+/// the file and the column header. A `#` begins a line of the file's own
+/// only before that header: after it a row is a term's, and a term may
+/// start with `#`.
 fn vocabulary_terms(tsv: &[u8]) -> Result<Vec<String>, String> {
     let text = std::str::from_utf8(tsv).map_err(|e| format!("the vocabulary is not UTF-8: {e}"))?;
-    let mut rows = text.lines().filter(|l| !l.starts_with('#'));
+    let mut rows = text.lines().skip_while(|l| l.starts_with('#'));
     if !rows.next().is_some_and(|h| h.starts_with("term\tkind\t")) {
         return Err("the vocabulary has no term\\tkind column header".into());
     }
@@ -414,30 +416,5 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{TeacherRun, teacher_run};
-    use turbo::backend::{TURBO_CAP_EXPERIMENTAL, TURBO_CAP_SUPPORTED, TURBO_CAP_UNSUPPORTED};
-    use turbo::{TURBO_DEVICE_CPU, TURBO_DEVICE_GPU, TURBO_DEVICE_NPU};
-
-    #[test]
-    fn a_teacher_on_a_device_without_exact_distils_on_the_cpu() {
-        // The NPU backend reports EXACT unsupported; reusing its loaded
-        // model would refuse every F32 session and fail the training.
-        assert_eq!(teacher_run(3, TURBO_DEVICE_NPU, TURBO_CAP_UNSUPPORTED), TeacherRun::Cpu);
-    }
-
-    #[test]
-    fn an_exact_capable_accelerator_teacher_is_reused_and_guarded() {
-        for cap in [TURBO_CAP_EXPERIMENTAL, TURBO_CAP_SUPPORTED] {
-            assert_eq!(teacher_run(1, TURBO_DEVICE_GPU, cap), TeacherRun::Loaded { require_accelerator: Some(1) });
-        }
-    }
-
-    #[test]
-    fn a_cpu_teacher_is_reused_without_a_device_guard() {
-        assert_eq!(
-            teacher_run(0, TURBO_DEVICE_CPU, TURBO_CAP_SUPPORTED),
-            TeacherRun::Loaded { require_accelerator: None }
-        );
-    }
-}
+#[path = "train_tests.rs"]
+mod tests;

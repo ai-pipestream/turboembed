@@ -3,7 +3,6 @@
 //! token ids in, and a mean-pooled vector per range of their tokens out
 //! (`turbo_embed_write_ranges`).
 
-use std::ffi::c_char;
 use std::path::Path;
 use std::ptr;
 
@@ -108,13 +107,27 @@ pub struct EncoderInfo {
     pub execution: Execution,
 }
 
-/// A loaded model and one session on it. A session has one owner at a
-/// time, as the C interface says; `&mut self` holds it to that.
+/// A borrowed `turbo_session` handle returned to its pool when dropped.
+pub trait PooledSession {
+    /// Raw session handle valid for the lifetime of this guard.
+    fn as_ptr(&self) -> *mut turbo_session;
+}
+
+/// Source of pooled `turbo_session` handles on an already-loaded `turbo_model`.
+pub trait SessionSource: Send + Sync {
+    /// Acquires one session prepared to accept up to `min_ranges` ranges.
+    fn acquire(&self, min_ranges: u32) -> Result<Box<dyn PooledSession + '_>, Error>;
+}
+
+/// A loaded model and one session on it, or a pooled session source over a
+/// pre-loaded model. A session has one owner at a time, as the C interface
+/// says; `&mut self` or the leased [`PooledSession`] holds it to that.
 pub struct Encoder {
     rt: *mut turbo_runtime,
     ctx: *mut turbo_context,
     model: *mut turbo_model,
     session: *mut turbo_session,
+    pool: Option<std::sync::Arc<dyn SessionSource>>,
     info: EncoderInfo,
     device: turbo_device_info,
     model_info: turbo_model_info,
@@ -144,15 +157,8 @@ impl Drop for Encoder {
     }
 }
 
-fn new_error() -> turbo_error {
-    turbo_error { struct_size: size_of::<turbo_error>() as u32, code: 0, field: 0, message: [0; 496] }
-}
-
 /// A fixed-size C string field as a String.
-pub(crate) fn field(b: &[c_char]) -> String {
-    let bytes: Vec<u8> = b.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect();
-    String::from_utf8_lossy(&bytes).into_owned()
-}
+pub(crate) use turbo::backend::cstr as field;
 
 /// A status from the C interface as the core's error, with its message.
 fn check(rc: i32, err: &turbo_error) -> Result<(), Error> {
@@ -170,17 +176,60 @@ fn dtype_name(dtype: u32) -> String {
     }
 }
 
+fn session_desc_for(m: &turbo_model_info, o: &EncoderOptions) -> Result<(u32, turbo_session_desc), Error> {
+    if m.task != TURBO_TASK_EMBED {
+        return Err(Error::new(turbo::status::UNSUPPORTED_TASK, "embedding Encoder requires TASK_EMBED"));
+    }
+    let max_batch = if o.max_batch == 0 { m.max_batch } else { o.max_batch };
+    let max_seq = if o.max_seq == 0 { m.max_seq } else { o.max_seq };
+    let max_ranges = match o.max_ranges {
+        0 => default_ranges(max_batch, max_seq).saturating_mul(o.layers.max(1)).min(max_batch.saturating_mul(max_seq)),
+        n => n,
+    };
+    let desc = turbo_session_desc {
+        struct_size: size_of::<turbo_session_desc>() as u32,
+        max_batch,
+        max_seq,
+        precision: o.precision.code(),
+        tuning: TURBO_AUTOTUNE_RUNTIME,
+        tuning_budget_ms: 0,
+        cpu_threads: o.cpu_threads,
+        max_ranges,
+    };
+    Ok((max_ranges, desc))
+}
+
+fn build_encoder_info(
+    m: &turbo_model_info,
+    s: &turbo_session_info,
+    device: &turbo_device_info,
+    max_ranges: u32,
+    precision: Precision,
+) -> EncoderInfo {
+    EncoderInfo {
+        dim: m.dim,
+        max_batch: s.max_batch,
+        max_seq: s.max_seq,
+        max_ranges,
+        pooling: m.pooling,
+        l2: m.normalize == TURBO_NORMALIZE_L2,
+        compute_dtype: s.compute_dtype,
+        execution: Execution {
+            backend: field(&device.backend),
+            device: field(&device.name),
+            precision: format!("{} ({})", dtype_name(s.compute_dtype), precision.name()),
+        },
+    }
+}
+
 impl Encoder {
-    /// The bundle at `dir` on the device `o` names, and a session on it.
-    pub fn open(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
-        let path =
-            dir.to_str().ok_or_else(|| Error::new(INVALID_ARGUMENT, format!("{}: not a UTF-8 path", dir.display())))?;
-        let mut err = new_error();
-        let mut e = Encoder {
+    fn blank(layers: u32, pool: Option<std::sync::Arc<dyn SessionSource>>) -> Encoder {
+        Encoder {
             rt: ptr::null_mut(),
             ctx: ptr::null_mut(),
             model: ptr::null_mut(),
             session: ptr::null_mut(),
+            pool,
             info: EncoderInfo {
                 dim: 0,
                 max_batch: 0,
@@ -191,15 +240,41 @@ impl Encoder {
                 compute_dtype: 0,
                 execution: Execution { backend: String::new(), device: String::new(), precision: String::new() },
             },
-            // SAFETY: both are plain C data, for which all zeros is a value.
+            // SAFETY: plain C data structs, for which all zeros is a valid value.
             device: unsafe { std::mem::zeroed() },
             model_info: unsafe { std::mem::zeroed() },
             desc: unsafe { std::mem::zeroed() },
-            layers: o.layers,
+            layers,
             every_layer: false,
             #[cfg(test)]
             runs: (0, 0),
-        };
+        }
+    }
+
+    /// Builds an [`Encoder`] driving sessions leased from `pool` on an
+    /// already-loaded `TASK_EMBED` model without reloading weights from disk.
+    pub fn from_pool(
+        pool: std::sync::Arc<dyn SessionSource>,
+        model_info: turbo_model_info,
+        session_info: turbo_session_info,
+        device: turbo_device_info,
+        o: &EncoderOptions,
+    ) -> Result<Encoder, Error> {
+        let (max_ranges, desc) = session_desc_for(&model_info, o)?;
+        let mut e = Self::blank(o.layers, Some(pool));
+        e.info = build_encoder_info(&model_info, &session_info, &device, max_ranges, o.precision);
+        e.device = device;
+        e.model_info = model_info;
+        e.desc = desc;
+        Ok(e)
+    }
+
+    /// The bundle at `dir` on the device `o` names, and a session on it.
+    pub fn open(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
+        let path =
+            dir.to_str().ok_or_else(|| Error::new(INVALID_ARGUMENT, format!("{}: not a UTF-8 path", dir.display())))?;
+        let mut err = turbo_error::empty();
+        let mut e = Self::blank(o.layers, None);
         check(unsafe { turbo_runtime_create(ptr::null(), &mut e.rt, &mut err) }, &err)?;
         let index = e.device_index(&o.device)?;
         let device = e.device_info_at(index)?;
@@ -210,28 +285,7 @@ impl Encoder {
         let mut m: turbo_model_info = unsafe { std::mem::zeroed() };
         m.struct_size = size_of::<turbo_model_info>() as u32;
         check(unsafe { turbo_model_get_info(e.model, &mut m, &mut err) }, &err)?;
-        if m.task != TURBO_TASK_EMBED {
-            return Err(Error::new(turbo::status::UNSUPPORTED_TASK, "embedding Encoder requires TASK_EMBED"));
-        }
-
-        let max_batch = if o.max_batch == 0 { m.max_batch } else { o.max_batch };
-        let max_seq = if o.max_seq == 0 { m.max_seq } else { o.max_seq };
-        let max_ranges = match o.max_ranges {
-            0 => default_ranges(max_batch, max_seq)
-                .saturating_mul(o.layers.max(1))
-                .min(max_batch.saturating_mul(max_seq)),
-            n => n,
-        };
-        let desc = turbo_session_desc {
-            struct_size: size_of::<turbo_session_desc>() as u32,
-            max_batch,
-            max_seq,
-            precision: o.precision.code(),
-            tuning: TURBO_AUTOTUNE_RUNTIME,
-            tuning_budget_ms: 0,
-            cpu_threads: o.cpu_threads,
-            max_ranges,
-        };
+        let (max_ranges, desc) = session_desc_for(&m, o)?;
         e.desc = desc;
         let backend = field(&device.backend);
         check(unsafe { turbo_session_create(e.model, &desc, &mut e.session, &mut err) }, &err)
@@ -240,20 +294,7 @@ impl Encoder {
         s.struct_size = size_of::<turbo_session_info>() as u32;
         check(unsafe { turbo_session_get_info(e.session, &mut s, &mut err) }, &err)?;
 
-        e.info = EncoderInfo {
-            dim: m.dim,
-            max_batch: s.max_batch,
-            max_seq: s.max_seq,
-            max_ranges,
-            pooling: m.pooling,
-            l2: m.normalize == TURBO_NORMALIZE_L2,
-            compute_dtype: s.compute_dtype,
-            execution: Execution {
-                backend,
-                device: field(&device.name),
-                precision: format!("{} ({})", dtype_name(s.compute_dtype), o.precision.name()),
-            },
-        };
+        e.info = build_encoder_info(&m, &s, &device, max_ranges, o.precision);
         e.device = device;
         e.model_info = m;
         Ok(e)
@@ -287,6 +328,19 @@ impl Encoder {
         }
     }
 
+    /// Where [`turbo::device::mlm::MlmHead`] runs beside this session: on
+    /// CUDA (with F16 weights at FASTEST, F32 otherwise), or on the CPU for
+    /// backends that have no device MLM kernel.
+    pub(crate) fn device_mlm_target(&self) -> (turbo::device::Device, turbo::device::Precision) {
+        match (self.info.execution.backend.as_str(), self.desc.precision) {
+            ("cuda", TURBO_PRECISION_FASTEST) => {
+                (turbo::device::Device::Cuda(self.device.ordinal), turbo::device::Precision::Fastest)
+            }
+            ("cuda", _) => (turbo::device::Device::Cuda(self.device.ordinal), turbo::device::Precision::Model),
+            _ => (turbo::device::Device::Cpu, turbo::device::Precision::Model),
+        }
+    }
+
     /// The loaded model as `turbo_model_get_info` reports it: its id,
     /// revision and hashes among the rest.
     pub fn model_info(&self) -> &turbo_model_info {
@@ -296,6 +350,9 @@ impl Encoder {
     /// The first CPU device the runtime lists, which names the host
     /// processor; None when this build lists none.
     pub fn host_cpu(&self) -> Result<Option<turbo_device_info>, Error> {
+        if self.rt.is_null() {
+            return Ok((self.device.kind == TURBO_DEVICE_CPU).then_some(self.device.clone()));
+        }
         for i in 0..self.device_count()? {
             let d = self.device_info_at(i)?;
             if d.kind == TURBO_DEVICE_CPU {
@@ -306,7 +363,7 @@ impl Encoder {
     }
 
     fn device_count(&self) -> Result<u32, Error> {
-        let (mut n, mut err) = (0, new_error());
+        let (mut n, mut err) = (0, turbo_error::empty());
         check(unsafe { turbo_runtime_device_count(self.rt, &mut n, &mut err) }, &err)?;
         Ok(n)
     }
@@ -314,7 +371,7 @@ impl Encoder {
     fn device_info_at(&self, index: u32) -> Result<turbo_device_info, Error> {
         let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
         info.struct_size = size_of::<turbo_device_info>() as u32;
-        let mut err = new_error();
+        let mut err = turbo_error::empty();
         check(unsafe { turbo_runtime_device_info(self.rt, index, &mut info, &mut err) }, &err)?;
         Ok(info)
     }
@@ -336,7 +393,7 @@ impl Encoder {
             Device::Index(i) if *i < n => Ok(*i),
             Device::Index(i) => Err(Error::new(DEVICE_NOT_FOUND, format!("device {i}: the runtime lists {n}"))),
             Device::Select => {
-                let (mut out, mut err) = (0, new_error());
+                let (mut out, mut err) = (0, turbo_error::empty());
                 let rc =
                     unsafe { turbo_runtime_select(self.rt, TURBO_TASK_EMBED, &mut out, ptr::null_mut(), 0, &mut err) };
                 check(rc, &err)?;
