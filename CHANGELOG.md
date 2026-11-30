@@ -15,27 +15,36 @@ for the release after it goes above it.
 
 ### Breaking: PII and the result envelope (#1879)
 
-These change `turbo.result.v1` in place; a client built against v0.1.0
-stubs must be regenerated.
+v0.1.0 shipped no `turbo.*` protos (its only service was the Open
+Inference Protocol), so these break no v0.1.0 client. They change
+`turbo.result.v1` in place on main: a client generated from a main
+commit before them must be regenerated where a line says
+**Regenerate: yes**.
 
 - `PiiMention` carries its kind as `kind_ref` (`PiiKindRef`: a stable
   `PiiKindId` or a custom kind index) and its tier as the
   `PiiConfidenceTier` enum `confidence`, and its value as `PiiValue`;
   the string `kind`, `confidence_tier` and clear `normalized` fields
   (1, 2, 3) are deprecated and a mention that sets any of them is
-  refused (#1914, #1918).
+  refused (#1914, #1918). **Regenerate: yes.**
 - `LayerWireStatus` is renumbered with `LAYER_WIRE_STATUS_UNSPECIFIED = 0`,
-  and a layer that sends `UNSPECIFIED` is refused (#1912).
-- `TypedLayer.status_detail` is replaced by the typed `LayerError`
-  (`error`, field 11, with `LayerErrorKind`); the old field is reserved
-  (#1912).
+  and a layer that sends `UNSPECIFIED` is refused (#1913). **Regenerate:
+  yes**: stubs from before it read every status under the wrong name.
+- The string `status_detail` is replaced by the typed `LayerError`
+  (with `LayerErrorKind`) in three messages, each old field reserved:
+  `TypedLayer.status_detail` (4) by `error` (11), `ViewInfo.status_detail`
+  (3) by `error` (6), and `LayerInfo.status_detail` (4) by `error` (10)
+  (#1913). **Regenerate: yes**: a reader generated before it finds no
+  failure reason, and must move from the `status_detail` accessors to
+  `error`.
 - Results are findings only by default: PII values, the source text
   and rewritten text leave the server only when the request's
   `PiiOutputOptions` asks and the server's `--pii-output-allow` allows
-  it (#1918).
+  it (#1918). **Regenerate: yes**, to send `PiiOutputOptions`; a
+  client that sends none gets findings only.
 - `InspectDocumentGraph` refuses a graph whose layers name a view the
   graph does not hold, and validates PII layers and view chains before
-  projecting (#1911).
+  projecting (#1911). **Regenerate: no.**
 - A `TypedDocumentResult` that withholds the source of a document
   holding PII (no `pii_output.full_text`) carries no unkeyed digest of
   it: `input.raw_bytes_digest`, `input.source_text_digest`,
@@ -46,6 +55,7 @@ stubs must be regenerated.
   terminal receipt follows the same rule. `RoundTripTypedDocument`
   refuses a result that withholds its text and carries those digests. A
   short value could be recovered from them by hashing guesses (#2403).
+  **Regenerate: no**: the fields are still there, left empty.
 - `DocumentGraph` binary export (`TGRF`) bumps `FORMAT_VERSION` from 2
   to 3 for the typed `ErrorRecord::OverLimit` wire tag (error tag 12),
   and `TypedDocumentResult.result_identity.graph_format_version` reports
@@ -54,6 +64,7 @@ stubs must be regenerated.
   (`AnalyzePipelineRequest.initial_graph`, `RoundTripDocumentGraph`,
   `InspectDocumentGraph`), the C ABI TGRF entry points and the Rust
   readers; stored v2 graphs must be regenerated (#2134, #2140, #2155).
+  **Regenerate: no**: the stored graphs are made again, not the stubs.
 
 ### Added: PII and the result envelope (#1879)
 
@@ -77,8 +88,8 @@ stubs must be regenerated.
   `PiiValueCiphertext` (scheme `turbo-pii-aes-256-gcm-v1`), AES-256-GCM
   under the active encryption key (`--pii-encryption-key-active`,
   `TURBO_KSERVE_PII_ENCRYPTION_KEY_ACTIVE`, among several), bound to the
-  kind. `--pii-output-allow` accepts `ciphertext`. Needs the
-  `pii-reversible` feature (#1885).
+  kind's exact code, its case kept (#2148). `--pii-output-allow` accepts
+  `ciphertext`. Needs the `pii-reversible` feature (#1885).
 - The result envelope: `InputIdentity`, `ResultIdentity`,
   `LayerProvenance`, `ViewChain`, `EditRun` and `MappingPayload` on
   `TypedDocumentResult`, so a result names what it was computed from
@@ -195,7 +206,8 @@ stubs must be regenerated.
   pack, which `AllStructured` does not include: a US state, District or
   territory by name, or by its USPS code after a state label or before a
   ZIP code, and a county or county equivalent of the Census Bureau's 2020
-  county list (#1886). No letter, digit, combining mark or `_` may touch
+  county list (#1886); a USPS code before a ZIP code is a state by what
+  comes before it (#2122). No letter, digit, combining mark or `_` may touch
   either end of a place name, so `x_Illinois` and `Cook County_x` hold
   none (#2089). A county name is compared in NFC, so a decomposed
   spelling finds its county (#2081).
@@ -210,7 +222,7 @@ stubs must be regenerated.
   refusing 395,983 of 396,760 canonical `(name, state)` pairs (99.80%,
   such as `City: Mobile, IL`) at the cost of smaller US homonyms absent
   from the 1:10m table under that state (`City: Dublin, OH`). A bare
-  city name is no mention (#1886, #2107).
+  city name is no mention (#1886, #2107, #2122).
 - HIPAA Safe Harbor ZIP generalization: the `PiiZipSafeHarborStrategy`
   arm of `PiiRewriteStrategy` (`zip_safe_harbor`, field 11) and
   `PII_STRATEGY_ZIP_SAFE_HARBOR` (12) keep a ZIP code's first three
@@ -330,10 +342,21 @@ stubs must be regenerated.
   `annotate-v1` profile runs every head the bundle carries, so a bundle
   with some of the heads runs what it has, and
   `BundleCapabilities.head_steps` lists each loaded bundle's head steps (docs/grpc-analysis.md). (#1775, #1832, #2176)
-- The C interface's reranking (#759) and extractive QA (#767) tasks.
-- In `turbo-kserve`: the analysis service (docs/grpc-analysis.md), the
-  search, vocabulary, catalog and sink services, and `grpc.health.v1`;
-  per-stream bounds.
+- The C interface's reranking (#759) and extractive QA (#767) tasks,
+  served over KServe and the analysis service (#995); a rerank session
+  runs on cuda (#1211), levelzero (#1350) and metal (#1441) as well as
+  the cpu, and the QA span head runs on the cuda (#1087), levelzero
+  (#2059) and metal (#2057) devices.
+- In `turbo-kserve`: the analysis service (docs/grpc-analysis.md):
+  `Capabilities`, `LoadBundle`, `UnloadBundle` and the round-trip calls
+  (#785), offset modes and the document graph round trip (#788),
+  `AnalyzeStream` (#792), `AnalyzeDocumentProgressive` (#1249),
+  `InspectDocumentWindow`, `ProjectChunks`, `ListOutputFormats` and
+  `FormatDocument` (#1264), `RoundTripRecords` (#1162), and
+  `InspectDocumentGraph` and `RoundTripTypedDocument` over
+  `turbo_typed_annotations.proto` (#1253); the search (#1258),
+  vocabulary (#1246), catalog (#1254), training (#1336) and sink (#1269)
+  services, and `grpc.health.v1` (#1293); per-stream bounds (#792).
 - The analysis layers behind the analysis service: normalisation with
   offsets kept across every view, tokenisation, segmentation, chunking,
   and the OpenNLP components ported so far (docs/analysis.md).
@@ -346,7 +369,8 @@ stubs must be regenerated.
 - Container images of `turbo-kserve`, CPU and CUDA, pushed to GHCR for
   each tag (docs/release.md) (#1327).
 - TLS and mTLS, Prometheus metrics, and gRPC deadlines on the server
-  (docs/grpc.md) (#1343).
+  (docs/grpc.md): `--tls-cert`, `--tls-key`, `--tls-client-ca` and
+  `--metrics-listen`, with their `TURBO_KSERVE_*` variables (#1343).
 - The integration guide (docs/integration.md) and server examples with
   Java and Python clients (#1331, #1422).
 - Named analysis profiles on `AnalyzeDocumentProgressive`: `default-v1`,
@@ -362,7 +386,9 @@ stubs must be regenerated.
 - The Level Zero encoder for ModernBERT and nomic-bert, in F32 at MODEL
   and EXACT and with F16 linear layers on the matrix engines at FASTEST:
   RoPE from the core's table, windowed attention, GeGLU and SwiGLU, held
-  to the CPU and to upstream's reference vectors (#1461).
+  to the CPU and to upstream's reference vectors (#1461, #1561, #1739).
+- The Metal encoder for ModernBERT and nomic-bert at MODEL and EXACT
+  (#1560) and at FASTEST, with F16 linear layers and attention (#1577).
 - The CUDA encoder for ModernBERT and nomic-bert at MODEL (F32) and
   FASTEST (F16 on the tensor cores): RoPE and the gated MLP in the GEMMs'
   epilogues over pair-adjacent weights, sliding-window attention that
@@ -419,6 +445,212 @@ stubs must be regenerated.
   `turbo_typed_annotations.proto` and `RULE_PRECEDENCE` in the Java
   `TurboPiiDisposition.RejectReason` (#2198).
 
+In the C interface (`include/turbo/`):
+
+- `turbo_tokenizer_encode_spans` and `turbo_tokenizer_decode`, and
+  byte-level BPE tokenizers (#140).
+- Static embedding models, one vector per vocabulary entry and no
+  encoder (docs/static.md): `TURBO_FAMILY_STATIC` and the
+  `TURBO_STATIC_*` tensor roles in `turbo_backend.h`, `TURBO_DTYPE_I64`
+  and `TURBO_DTYPE_F64` for a static model's stored mapping and table,
+  and the manifest's `static_embedding` block (#139).
+- A tokenizer `kind` of `sentencepiece` in `turbo_model_info`:
+  SentencePiece unigram and BPE models as a subwords source (#350).
+- Pooling over token ranges: `turbo_embed_write_ranges` with
+  `turbo_token_range`, and `turbo_session_desc.cpu_threads` (field 6)
+  and `max_ranges` (field 7); the backend interface gains
+  `turbo_backend_session_desc` (#263). `turbo_embed_write_layer_ranges`
+  writes each range from every layer (#1633), and
+  `turbo_embed_options.layers` (field 9) pools a range write from the
+  last K layers (#1763), on cuda (#2084), levelzero (#2061) and metal
+  (#2058) as on the cpu.
+- Vector codes: `turbo_embed_options.quantization` (field 7,
+  `TURBO_QUANTIZE_MODEL`, `NONE`, `INT8` or `UBINARY`) and `int8_ranges`
+  (field 8), with `TURBO_DTYPE_U8` for packed sign bits (#1483), computed
+  on the cuda, levelzero and metal devices (#1668).
+- `turbo_session_row_tokens` and `turbo_row_tokens`: the tokens each
+  embedding row kept, the tokens the text gave, and whether the text was
+  cut (#2525).
+- The in-process analyzer, `turbo_analyzer` and `turbo_analysis_result`,
+  with `TURBO_ANALYSIS_LAYER_*` rows and `turbo_last_error_message`, and
+  the Java Panama binding over it (`clients/java-panama`) (#1478).
+- Limited-lookahead attention, as SaT was trained:
+  `turbo_backend_model.lookahead` in the struct's old `reserved` word and
+  the manifest's `architecture.lookahead`, on the cpu (#1171), cuda
+  (#2165), levelzero (#2063) and metal (#2129).
+- DeBERTa-v2 and v3: `TURBO_FAMILY_DEBERTA_V2`, the `TURBO_DEBERTA_*`
+  tensor roles and `turbo_backend_model.position_buckets` and
+  `.max_relative_positions`, with the manifest's `FAMILY_DEBERTA_V2` and
+  `architecture.relative` (#1359); the encoder runs on cuda and levelzero
+  (#1384) and metal (#1432).
+- `turbo_backend_model.artifact_sha256` and `artifact2_sha256`: the npu
+  backend loads an artifact's compiled blob whenever the extension
+  exports it (#1444).
+
+In the gRPC services:
+
+- `LoadBundleRequest.select_device` (field 11) loads a bundle on the
+  device the runtime picks, and `LoadBundle` keeps a failure's code
+  (#1109).
+- `AnalyzeStream` outputs beyond vectors, chosen by `AnalyzeOutput`:
+  sparse terms and token vectors (#1186), vector codes
+  (`VectorCodesResult`, #1609), the document graph (#2036) and
+  multi-resolution vectors (#2370). `AnalyzeOptions.quantization` and
+  `int8_ranges` ask for int8 or ubinary vectors there and on KServe
+  `ModelInfer` (#1489).
+- `text` and `offsets` on `SparseTermsResult`, `TokenVectorsResult` and
+  `ExtractionResult` (#1105); `byte_start` and `byte_end` on
+  `HeatmapBucketProto` (#1307).
+- Pages and bounding boxes: `ChunkLevelsResult` fields 26 to 34, the
+  page fields of `ChunkAnnotation`, `LayoutBoxAnnotation` and
+  `ChunkCitationAnnotation` (typed annotations 95 and 96), and the search
+  service's `LayoutBoxInput`, `ChunkInput` and `SearchHit` page fields
+  (#1702).
+- `GrammarDiagnosticAnnotation` in the typed annotations (#1477).
+- `LoadBundleRequest.user` (field 12): a bundle under licence terms loads
+  for a user who accepted them in the zoo's acceptance file (#1687).
+- On the catalog service: `DescribeModel`, `ResolveModel` and
+  `ReadModelFile` (#1615); `RevokeLicenceAcceptance` and
+  `ListLicenceAcceptances` (#1679); model sources and Google Drive
+  sign-in, `ListModelSources`, `RegisterModelSource`,
+  `RemoveModelSource`, `StartDriveSignIn` and `FinishDriveSignIn`, with
+  the server variables `TURBO_KSERVE_DRIVE_CLIENT_ID`,
+  `TURBO_KSERVE_DRIVE_CLIENT_SECRET` and `TURBO_KSERVE_DRIVE_REDIRECT`
+  (#1795); `CatalogFile.also` (field 9), a file's further locations
+  (#2358).
+- `InputBinding` on `AnalyzeDocument` and `AnalyzeStreamResponse`
+  (field 7), `AnalyzePipelineRequest` (13) and `DocumentSinkItem` (10),
+  carrying the caller's binding of its input through (#1953).
+- `VocabularyBinding`: stored stopword and glossary artifacts bound to a
+  bundle (`LoadBundleRequest.vocabulary` 13, reported as
+  `BundleCapabilities.vocabulary` 10), a document
+  (`AnalyzeDocument.vocabulary` 8) or a pipeline request (17) (#2036).
+- Open-label spans and relations in document graphs:
+  `AnalyzePipelineRequest.open_span` (14), `relations` (15) and
+  `relation_model` (16), with `OpenSpanSchema`, `OpenRelationSchema` and
+  `OpenRelationLabel` (#1976), and `OpenSpanSchema.prompts` (4) (#2065).
+- `DocumentWindowRequest.filter_layer_instances` (10,
+  `LayerInstanceFilter`) picks single instances of a layer (#2259).
+- `ProjectChunksRequest.pairwise` (9) and `query` (10): the pairwise
+  cosines of one level, and a query placed in the projection (#2368).
+- SPLADE impacts on `SparseTermsResult`: u8 or u16 `impact` codes with
+  their scale and error bounds, and `term_key` (fields 13 to 19)
+  (#2360).
+- Search projection, query analysis and reranking (#2370):
+  `ProjectSearchDocument`, `AnalyzeQuery`, `RerankAndHighlight`,
+  `RoundTripMultiResVectors` and their round-trip calls on the analysis
+  service (`turbo_search_projection.proto`, `turbo_analyze_query.proto`,
+  `turbo_rerank_highlight.proto`), `AnalyzeOptions` fields 15 to 19 for
+  multi-resolution vectors, `TokenArcAnnotation` (typed annotation 101),
+  `DocumentSinkItem.search_projection` (11), and on the vocabulary
+  service suggest lexicons, prefix suggestions, stem surfaces, query
+  spellcheck, corpus statistics and Voronoi centroids. A projection's
+  amounts and dates are optional fields, absent rather than zero
+  (#2524).
+- `CapabilitiesResponse.runtime_warnings` (5, `RuntimeLogEntry`) and
+  `runtime_warnings_dropped` (6): what the runtime warned about (#2521).
+- `AnalyzePipelineRequest.typed_result` (18, `TypedResultOptions`): the
+  progressive stream's complete event carries the typed projection,
+  `DocumentGraphResponse.typed` (6) (#2528).
+- `InputTokens` (field 6) on `AnalyzeVectors` and `VectorCodesResult`:
+  the tokens kept and seen and whether the text was cut (#2525);
+  `RerankScoresResult.query` (6), the query's (#2620). KServe
+  `ModelInfer` answers carry the same counts as response parameters:
+  `truncated_rows` for embedding (#2525), and `query_tokens`,
+  `query_tokens_seen` and `truncated_query` for reranking (#2620).
+- `LoadBundleRequest.device_name` (14, `DeviceName`, `DeviceBackend`): a
+  named device such as `cuda:0` loads there or is refused, and a device
+  index whose device has moved is refused (#2532).
+
+In the server's flags and variables (docs/grpc.md, Flags):
+
+- `--admin` (`TURBO_KSERVE_ADMIN`) serves `LoadBundle`, `UnloadBundle`
+  and the other admin calls (#785). `--bundle-dir`
+  (`TURBO_KSERVE_BUNDLE_DIR`) serves every bundle directory under it, and
+  with `--admin` or `--bundle-dir` the server starts with no `--model`
+  (#1109). `--bundle-device` (`TURBO_KSERVE_BUNDLE_DEVICE`) names the
+  device `--bundle-dir` serves on, and `--model`'s `device` takes a name
+  such as `cpu` or `cuda:0` (#2532).
+- `--max-stream-bytes` (`TURBO_KSERVE_MAX_STREAM_BYTES`), the ceiling of
+  one streamed request, 2 GiB by default (#1414).
+- `--bearer-token`, `--bearer-token-file`, `--admin-bearer-token` and
+  `--admin-bearer-token-file` (`TURBO_KSERVE_BEARER_TOKENS`,
+  `TURBO_KSERVE_ADMIN_BEARER_TOKENS`) (#2370).
+- `--vocabulary-dir` (#1246), `--training-dir` (#1336), `--sink-endpoint`,
+  `--sink-queue-items` and `--sink-queue-bytes` (#1269), and
+  `--sink-search-projection` (#2370), each with its `TURBO_KSERVE_*`
+  variable.
+- `turbo-kserve health`, the probe the images' health check runs:
+  `--addr`, `--service` and `--timeout-ms` (#1327), and a TLS or mTLS
+  client with `--tls-ca`, `--tls-cert`, `--tls-key` and `--tls-name`
+  (`TURBO_KSERVE_HEALTH_TLS_CA`, `_CERT`, `_KEY`, `_NAME`) (#1692).
+- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): a call
+  that sends it waits in a bounded two-lane queue in front of the
+  model's session pool, within its `grpc-timeout`, before an excess
+  caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
+  `ModelInfer` the queue is opt-in: without the header a call with every
+  session held is still refused at once with `UNAVAILABLE`, as in
+  v0.1.0. `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
+  `AnalyzeDocumentProgressive`, `Search`, `IndexDocuments` and
+  `Reindex` use the queue whenever they need a model session (a
+  `ProjectChunks` call without a query, for example, takes none), with
+  a default lane when the header is absent: `interactive` for
+  `AnalyzeQuery` and `RerankAndHighlight` (#2370), `Search` and
+  `ProjectChunks` (#2614) and `AnalyzeDocumentProgressive` (#2615),
+  `bulk` for `IndexDocuments` and `Reindex` (#2614). `AnalyzeStream`
+  ignores the header: its batches take a free session as `bulk` work,
+  yield to queued `interactive` calls, and otherwise wait in the
+  stream's own backlog (#2370).
+- The catalog and the zoo: `--catalog-dir` and `--catalog-index`
+  (#1254), `--catalog-store` (#1676), `--zoo` (#1680),
+  `--catalog-prefetch` (#1691) and `--catalog-data` (#2217), each with
+  its `TURBO_KSERVE_*` variable (docs/grpc-catalog.md).
+
+In the bundle format, all optional fields under `bundle_version` 1
+(docs/bundle.md):
+
+- `task` values `TASK_RERANK` with its `rerank` block (#759) and
+  `TASK_EXTRACTIVE_QA` with its `qa` block (#767).
+- `classifier`, a token or sequence classification head with its labels
+  (#464).
+- Tokenizers: `tokenizer.added_tokens[]`, and the `normalized`,
+  `single_word` and `rstrip` matching flags of `special_tokens[]`
+  (#1488); GPT-2's and RoBERTa's BPE files with their special tokens
+  (#522); Model2Vec's `tokenizer.unigram` normalization switches
+  (`space_punctuation`, `collapse_whitespace`, `strip`, `whole_text`)
+  (#139); `tokenizer.bpe.pattern` and `nfc` for Llama-3's and Qwen2's
+  split (#1129), `tokenizer.unigram.whitespace_split` for XLM-RoBERTa's
+  own file (#1210), and `sentencepiece` (#350).
+- `embed.sparse`, SPLADE-style weighted vocabulary terms (#765), and
+  `projection`, per-token vectors through a projection head (#741).
+- `model.license_class`, the zoo's class of the model's licence (#1119).
+- `heads[]`, task heads on the shared encoder: `HEAD_TOKEN_TAGGER`
+  (#1549), `HEAD_BIAFFINE_PARSER` (#1583), `HEAD_EDIT_TREE_LEMMATIZER`
+  with `pos_input` (#1591), `HEAD_SENTENCE_BOUNDARY`, `HEAD_TOKEN_SPLIT`
+  and `HEAD_SPAN_CLASSIFIER` (#1637), `HEAD_RELATION_CLASSIFIER` (#1745)
+  with the single-label `DECODE_RELATION` (#1856), `HEAD_OPEN_SPAN`
+  (#1750) and `HEAD_COREF_RANKER` (#1761); `hash_embed` (#1593), a
+  head's `license_class` (#1620), `layer_mix` (#1763) or one `layer`
+  (#1844), taken by a coreference ranker and refused by an open-span
+  head (#1996), a token split's `seen` lookup (#1843), a lemmatizer's
+  `seen_lookup` (#1846), and `language` on taggers (#1862), parsers
+  (#1863), lemmatizers (#1864) and token splits (#1865). Edit-tree
+  labels gain the lowercasing node `(l T)` (#1701) and the cut nodes
+  `(h N T)` and `(t N T)` (#1799), and a head may read an encoder cut
+  at `architecture.layers` (#1607).
+- `head_provenance[]`: the commit, corpus and licence each head was
+  trained from (#1748).
+
+In what a release holds:
+
+- The release workflow attaches `turboembed-proto-v<version>.tar.gz`,
+  the Java Maven stub artifact and the Python wheel, generated with
+  pinned `protoc`, gRPC and protobuf versions (docs/release.md); this is
+  the first tag to carry them (#1345, #1366).
+- The model zoo image, `server/Dockerfile.zoo`, with its docker compose
+  file and RustFS, built from the tree; the release does not publish it
+  (docs/zoo-container.md) (#1685, #1692).
+
 ### Changed
 
 - The wire docs for `PII_REJECT_REASON_RULE_PRECEDENCE` (3) and the Java
@@ -428,6 +660,18 @@ stubs must be regenerated.
   as a bare city, and an unscored bare rule city yielding to a model
   person span), so a client no longer reads every such
   row as a scored model candidate; comment-only, no wire change (#2627).
+- Metal at FASTEST runs F16 linear layers and attention, with a tile
+  choice and its tuner; in v0.1.0 it computed in F32. A model with a
+  weight past F16's range is refused at FASTEST (#811).
+- `turbo_runtime_capability` rates `TURBO_TASK_RERANK` and
+  `TURBO_TASK_EXTRACTIVE_QA` from their own task benchmark records
+  instead of the embedding records (#2617).
+- An embed run whose F32 vectors hold a NaN or an infinity is
+  `TURBO_E_INTERNAL` naming the first such row, from
+  `turbo_session_run` for vectors in host memory or quantized on the
+  host and from `turbo_result_read` for vectors copied from the device,
+  and so from KServe `ModelInfer` and `AnalyzeStream` too: such a vector
+  is a broken run, never an answer (#2525).
 - Metal at FASTEST: past 1024 packed tokens `linear=auto` runs the 64 x 32
   F16 tile without range checks, in MLX's loop form; on the M2 a run of
   all-minilm-l6-v2 at 16 x 128 to 32 x 256 takes 0.85 to 0.88 of the time,
@@ -476,6 +720,12 @@ stubs must be regenerated.
   and Memory API. The heads' sigmoid and tanh (LSTM adapters, poolers)
   use the cpu backend's own exponential in place of the C library's, so
   a head gives the same bits on every machine (#1779).
+- `turbo_runtime_select` never picks a CPU for rerank or extractive QA
+  either, as it never did for embedding: on a runtime with no other
+  device the choice is `TURBO_E_DEVICE_NOT_FOUND`, and an explicit CPU
+  device index still opens one (#2600).
+- `turbo-kserve` on stop waits at most 5 seconds for open calls, then
+  cuts them, so a stream nobody closes no longer holds the stop (#2352).
 
 ### Fixed
 
@@ -484,6 +734,14 @@ stubs must be regenerated.
   whatever ended it. Only a deadline counted: a client's cancel, input
   that failed and a client that went away dropped their queued
   documents uncounted (#2722).
+- KServe `ModelReady` reports a loaded GLiNER or GLiNER2 package ready,
+  checking a requested version against the package's revision; it
+  answered false (#2650).
+- A `--model` with `sessions=0` is refused, and an empty `TURBO_KSERVE_*`
+  variable counts as unset (#611).
+- `manifest.json` must end after its value, with only whitespace after
+  it; a manifest string copied into a C header buffer may not hold a
+  NUL; and a malformed unigram tokenizer file is refused (#657).
 - `AnalyzeStream`: a client's cancel drops the documents queued for
   the stream. The server took the cancel for the end of the input, so
   it could dispatch what was queued past the linger and, now and then,
@@ -535,7 +793,9 @@ stubs must be regenerated.
   A misspelled `--flag=value` reads `unknown argument --flag=...`, and a
   stray non-flag word, or `--` followed by text no flag could be, is
   described by its length, so key text pasted there does not reach stderr
-  (#2102).
+  (#2102). Even after `--`, a name is repeated only when it is within two
+  edits of a known flag, since a lowercase hex key looks like a flag name
+  (#2137).
 - `TurboTrainingService.TrainComponent`: a `MAXENT_QN` training whose
   client goes away stops at its next iteration and frees the training
   slot, as GIS and the perceptron do (#2067).
@@ -581,13 +841,54 @@ stubs must be regenerated.
 
 ### Breaking
 
+Apart from the first two, none of these touch a surface v0.1.0
+shipped: its C ABI had no analyzer or PII calls, and its gRPC was the
+Open Inference Protocol alone, unchanged since. Each says whether a
+gRPC client generated from main before it must be regenerated
+(**Regenerate**).
+
+- A numeric device index in `--model ...,device=N` (and
+  `TURBO_KSERVE_MODELS`, `LoadBundleRequest.device`, and `--bundle-dir`
+  without `--bundle-device`) is refused with `TURBO_E_DEVICE_NOT_FOUND`
+  when a backend linked ahead of that device lists none, instead of
+  loading on whatever device moved into its place (#2532). With the
+  linux-x86_64 archive now linking cuda and npu ahead of cpu, and the
+  windows-x86_64 archive npu ahead of cpu (#2571), v0.1.0's `device=0`
+  on a host with no GPU, or `device=1` for the CPU behind one GPU with no
+  Intel NPU, no longer starts. Name the device instead: `device=cpu` or
+  `device=cuda:0`, and `TURBO_KSERVE_BUNDLE_DEVICE=cpu` for the cuda
+  image on a host without a GPU. **Regenerate: no**; **yes** for a
+  client generated from main that moves from `LoadBundleRequest.device`
+  to `device_name`.
+
+- Backend interface (`turbo_backend.h`): v0.1.0's
+  `turbo_backend_embed_rows.reserved` is now `head`, at the same offset
+  (52) with the same type, so a backend built against v0.1.0 runs
+  unchanged, but source that names `.reserved` no longer compiles (#1087).
+  A backend author removes uses of the old field and zero-initializes
+  the struct. **Regenerate: no.**
+
+- Wire changes on main before this release, for a client generated
+  from main before them: the `turbo.*` packages became
+  `turbo.<name>.v1` (#1342); `ModelRef`, `OffsetMode`,
+  `LayerWireStatus` and `ViewInfo` moved from `turbo_analysis.proto` to
+  `turbo_typed_annotations.proto` (#1253); `SchemaLimits` fields 2 to 4
+  (`max_label_sets`, `max_fields`, `max_depth`) are reserved, with new
+  limits in fields 5 to 11 (#1162); and `SearchMoneyValue.amount_f64`
+  (4), `SearchQuantityValue.value_f64` (4) and
+  `SearchTemporalRange.start_epoch_seconds` and `end_epoch_seconds` (6,
+  7) became `optional`, the same on the wire but with presence in the
+  generated code (a `FIELD_SAME_CARDINALITY` exemption in
+  `server/proto/buf.yaml`, #2524). **Regenerate: yes.**
 - C ABI `TURBO_PII_CONFIDENCE_LABELLED` moved from `3` to `4` and code `3`
   is now `TURBO_PII_CONFIDENCE_LABELLED_CHECKSUM`, and Java
   `TurboPiiConfidence` has `LABELLED_CHECKSUM(3)` and `LABELLED(4)` (#1899).
+  **Regenerate: no**; a C program rebuilds against the new `turbo.h`.
 - `KindReport.suppressed` and `PiiAuditReport.total_suppressed` were added as
   public fields on `turbo_pii::rewrite::KindReport` and `PiiAuditReport`
   (breaking struct-literal construction outside the crate; `of()` and
-  `with_suppressed()` are unaffected; #1898).
+  `with_suppressed()` are unaffected; #1898). **Regenerate: no**; the
+  Rust crates' APIs are not a promised surface (docs/release.md).
 - The in-process analyzer withholds PII values by default: a PII row from
   `turbo_analyzer_detect_pii`, `turbo_analyzer_analyze_graph` or
   `turbo_analyzer_inspect_graph` has its kind, tier and ranges, with
@@ -598,8 +899,8 @@ stubs must be regenerated.
   document holding PII with `TURBO_E_INVALID_STATE` unless
   `pii_output` discloses the text of every view the answer shows
   (`DocumentWindowRequest.pii_output` 9, `ProjectChunksRequest.pii_output`
-  8; #1929).
-
+  8; #1929). **Regenerate: yes**, for a gRPC client that sends
+  `pii_output`; a C or Java caller sets the flag.
 - Java callers now import shared values, exceptions and interfaces from
   `ai.pipestream.turboembed`, and adapters from its `opennlp` package.
   Add `turboembed-api` alongside either matching-version bridge jar.
@@ -608,9 +909,8 @@ stubs must be regenerated.
   for existing native libraries; catch the shared exception in new code.
   Bridge-local analyzer, result, session and span-view classes implement
   the common contracts; Panama's buffer callbacks remain concrete-only.
-  Native entry points and layouts are unchanged (#1814).
-
-
+  Native entry points and layouts are unchanged (#1814). **Regenerate:
+  no**; a Java caller recompiles against `turboembed-api`.
 - The model ids layers record (`ModelRef.id`, in `TypedLayer`
   provenance, DocumentGraph bytes and evidence records) moved from the
   `opennlp:` namespace to `turbo:`: `turbo:SentenceDetectorME:<lang>`,
@@ -624,7 +924,8 @@ stubs must be regenerated.
   `turbo:BilstmPOSModel`. A DocumentGraph or an evidence record written
   with an old id reads as the new id. The JSON-LD export's sentence,
   token and entity objects are typed `turbo:Sentence`, `turbo:Token` and
-  `turbo:Entity`, like `turbo:Category` (#1797).
+  `turbo:Entity`, like `turbo:Category` (#1797). **Regenerate: no**:
+  the ids are values, and old ones still read.
 - The shared analysis layers' ids moved from the `opennlp:` namespace
   to `turbo:`: `turbo:sentences`, `turbo:tokens`, `turbo:subwords`,
   `turbo:entities`, `turbo:pos`, `turbo:lemmas`, `turbo:language`,
@@ -638,11 +939,14 @@ stubs must be regenerated.
   document categorizer and dependency parser steps are
   `turbo-doccat:maxent`, `turbo-doccat:maxent-spans`, `turbo-doccat:dl`,
   `turbo-doccat:dl-spans` and `turbo-depparse:parser` (#1780).
+  **Regenerate: no**: the ids are values, and old ones still read.
 
 ### Not in this release yet
 
-Published client stubs (#1297) are still open in the Integration v0
-milestone.
+Publishing the Java client stubs to Maven Central (#2440, #2451) is
+still open, in the Integration v0 milestone with #1297. The release
+workflow already attaches the proto archive and the Java and Python
+stub artifacts to the GitHub release (#1345).
 
 ## v0.1.0 (2026-10-09)
 

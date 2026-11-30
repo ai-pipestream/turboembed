@@ -181,6 +181,9 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
                 return Err(bad_arg(format!("chunk {ci} token_vector {ti} contains non-finite value")));
             }
         }
+        if let Some(si) = c.sparse_terms.iter().position(|t| !t.weight.is_finite()) {
+            return Err(bad_arg(format!("chunk {ci} sparse_term {si} has a non-finite weight")));
+        }
 
         let terms = analyze_chunk_terms(chunk_slice, c.span_start);
         chunk_terms.push(terms.iter().map(|(t, _)| t.clone()).collect());

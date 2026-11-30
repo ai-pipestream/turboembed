@@ -362,7 +362,7 @@ pub fn check(bundle: &Path) -> Result<()> {
     Ok(())
 }
 
-/// `ids` [n, width] padded with `pad`, `lengths` [n], `embeddings` [n, dim]
+/// `ids` `[n, width]` padded with `pad`, `lengths` `[n]`, `embeddings` `[n, dim]`
 /// as one safetensors file.
 fn safetensors_file(rows: &Rows, pad: i32, dim: usize) -> Vec<u8> {
     let n = rows.ids.len();

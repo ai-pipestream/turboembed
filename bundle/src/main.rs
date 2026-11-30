@@ -1,5 +1,13 @@
 //! turbo-bundle: make and check model bundles.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 use std::path::Path;
 use std::process::ExitCode;
 

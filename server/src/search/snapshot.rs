@@ -177,6 +177,14 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
     out
 }
 
+/// `chunks`, refused when a sparse term holds a weight no index accepts.
+fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
+    if chunks.iter().flat_map(|c| &c.sparse_terms).any(|t| !t.weight.is_finite()) {
+        return Err(corrupt_snapshot(format!("non-finite weight in snapshot {what} sparse term")));
+    }
+    Ok(chunks)
+}
+
 /// Refuses a header that is not a snapshot, or names a version this server
 /// does not read.
 fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
@@ -221,8 +229,8 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let doc_id = r.str()?;
         let text = r.str()?;
         let graph = r.bytes()?.to_vec();
-        let raw_chunks = r.messages::<ChunkInput>("raw_chunks")?;
-        let chunks = r.messages::<ChunkInput>("doc chunks")?;
+        let raw_chunks = finite_weights(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
+        let chunks = finite_weights(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
         let attributes = r.map()?;
         let layout_boxes = r.messages::<LayoutBoxInput>("layout_boxes")?;
         docs.push(RetainedDocument { doc_id, text, graph, raw_chunks, chunks, attributes, layout_boxes });
@@ -307,8 +315,12 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let mut sparse_terms = Vec::with_capacity(n_sparse);
         for _ in 0..n_sparse {
             let sb = r.bytes()?;
-            sparse_terms
-                .push(SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?);
+            let term =
+                SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?;
+            if !term.weight.is_finite() {
+                return Err(corrupt_snapshot("non-finite weight in snapshot sparse term"));
+            }
+            sparse_terms.push(term);
         }
         let n_tv = r.u32()? as usize;
         if n_tv > r.0.len() / 4 {
