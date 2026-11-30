@@ -292,3 +292,67 @@ fn a_detector_allowlist_lifts_the_residence_exception() {
         assert_eq!(mentions, owned(&[(name, "first-name")]));
     }
 }
+
+/// Whether the rules alone admit a city over `name` in `text`, so that a
+/// test of the residence exception is not passed by a missing rule hit.
+fn rules_admit(rules: &PiiDetector, text: &str, name: &str) -> bool {
+    rules.layer(text, ViewId::SOURCE).mentions().any(|m| m.kind == PiiKind::City && m.span == span_of(text, name))
+}
+
+#[test]
+fn a_residence_clause_is_read_case_blind_across_blank_space() {
+    // Carbon on #2638: an upper-case WHERE, I or UP, leading blank lines
+    // and tab separators all still make the opening residence clause.
+    let rules = PiiDetector::pack(Pack::Places);
+    for (text, name) in [
+        ("Paris is WHERE I grew UP", "Paris"),
+        ("Boston where I lived", "Boston"),
+        (" \t\r\nBoston where he lived", "Boston"),
+        ("Boston\twhere\the\tlived", "Boston"),
+    ] {
+        assert!(rules_admit(&rules, text, name), "{text:?}: the rules admit the city");
+        let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+        assert_eq!(mentions, owned(&[(name, "city")]), "{text:?}");
+    }
+}
+
+#[test]
+fn only_where_a_personal_pronoun_and_a_whole_verb_make_a_residence_clause() {
+    // Carbon on #2638: another subordinator, a subject that is not a
+    // personal pronoun, or a verb running on past an apostrophe is not
+    // the clause, so the exact-span person wins over the city.
+    let rules = PiiDetector::pack(Pack::Places);
+    for text in [
+        "Paris when she lived there",
+        "Paris is why she grew up fast",
+        "Paris where it lived",
+        "Paris where nobody lived",
+        "Paris where she lived's",
+        "Paris where she lived\u{2019}s",
+    ] {
+        assert!(rules_admit(&rules, text, "Paris"), "{text:?}: the rules admit the city");
+        let (mentions, _) = resolve(&rules, text, "Paris", "first-name", 0.9);
+        assert_eq!(mentions, owned(&[("Paris", "first-name")]), "{text:?}");
+    }
+}
+
+#[test]
+fn a_caller_allowlist_of_the_surface_spelling_lifts_the_residence_exception() {
+    // Carbon on #2638: the allowlist is asked about the text as written
+    // as well as the rule's canonical spelling.
+    let rules = PiiDetector::pack(Pack::Places);
+    let text = "São Paulo is where she grew up";
+    let name = "São Paulo";
+    let allow = AllowList::from_terms(["São Paulo"]).unwrap();
+    assert!(!allow.matches("Sao Paulo", "Sao Paulo"), "only the surface spelling is allowed");
+    let (mentions, rows) = resolve_with_allow(&rules, text, name, "first-name", 0.9, Some(&allow));
+    // The allowlist covers the person's span too, so nothing is reported,
+    // and the person is allowed rather than losing to the city.
+    assert_eq!(mentions, owned(&[]));
+    assert!(
+        rows.iter().any(|(covered, kind, d)| covered == name
+            && kind == "first-name"
+            && matches!(d, PiiDisposition::AllowedByRule { .. })),
+        "{rows:?}"
+    );
+}
