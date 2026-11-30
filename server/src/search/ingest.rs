@@ -17,6 +17,7 @@ use crate::results::{MAX_GRAPH_BYTES, over};
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, bad_state, verify_embed_bundle_matches_space,
 };
+use crate::search::retry::drop_already_indexed;
 use crate::search::segment::{apply_layout_boxes_to_chunks, extract_chunks_from_doc, segment_raw_text};
 use crate::state::{Loaded, Slot, State};
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
@@ -235,6 +236,11 @@ pub(crate) fn commit_staged_documents(
     staged: Vec<StagedDocument>,
     batch_chunk_terms: &mut Vec<Vec<String>>,
 ) -> Result<(u32, u32)> {
+    // A retry of a commit that outlived its deadline writes nothing twice.
+    let staged = drop_already_indexed(&ix.spec.index_name, &ix.docs, staged)?;
+    if staged.is_empty() {
+        return Ok((0, 0));
+    }
     // Keep the live index untouched until every builder accepts the batch.
     // Existing chunks keep their ordinals without copying them.
     let chunks = ix.chunks.iter().chain(staged.iter().flat_map(|sd| sd.chunks.iter()));

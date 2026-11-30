@@ -17,11 +17,14 @@ use crate::api::{
     TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED, field,
 };
 use crate::proto::search::{
-    ChunkInput, CollectionEvent, CollectionInfo, DistanceMetric, IndexSpec, IndexSummary, ModelIdentity,
-    NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TermFrequencyEntry,
-    TokenVectorInput, VectorStorageKind, VocabularyDriftReport,
+    ChunkInput, CollectionEvent, DistanceMetric, IndexSpec, IndexSummary, ModelIdentity, NormalizationMode,
+    PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput, VectorStorageKind,
+    VocabularyDriftReport,
 };
 use crate::state::{Loaded, State};
+
+pub use crate::search::collection::{CollectionState, top_df_entries};
+pub use crate::search::retry::ReindexOrigin;
 
 pub const ALREADY_EXISTS_FIELD: u32 = u32::MAX;
 
@@ -79,37 +82,8 @@ pub struct HybridIndex {
     pub token_candidates: Vec<u32>,
     pub seen_terms: BTreeSet<String>,
     pub term_df: BTreeMap<String, u64>,
-}
-
-#[derive(Clone)]
-pub struct CollectionState {
-    pub name: String,
-    pub baseline_terms: BTreeSet<String>,
-    pub known_terms: BTreeSet<String>,
-    pub term_df: BTreeMap<String, u64>,
-    pub total_units: u64,
-    pub total_length: u64,
-    pub oov_alert_threshold: f64,
-}
-
-impl CollectionState {
-    pub fn to_info(&self) -> CollectionInfo {
-        let mean_length = if self.total_units == 0 { 0.0 } else { self.total_length as f64 / self.total_units as f64 };
-        CollectionInfo {
-            collection_name: self.name.clone(),
-            total_units: self.total_units,
-            mean_length,
-            vocabulary_size: self.known_terms.len() as u64,
-            oov_alert_threshold: self.oov_alert_threshold,
-            top_terms: top_df_entries(&self.term_df, 16),
-        }
-    }
-}
-
-pub fn top_df_entries(df: &BTreeMap<String, u64>, limit: usize) -> Vec<TermFrequencyEntry> {
-    let mut items: Vec<(&String, &u64)> = df.iter().collect();
-    items.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-    items.into_iter().take(limit).map(|(t, &c)| TermFrequencyEntry { term: t.clone(), document_frequency: c }).collect()
+    /// The `Reindex` that built this index, if one did (`#2634`).
+    pub origin: Option<ReindexOrigin>,
 }
 
 pub struct SearchRegistry {
@@ -316,6 +290,7 @@ impl HybridIndex {
             token_candidates: Vec::new(),
             seen_terms: BTreeSet::new(),
             term_df: BTreeMap::new(),
+            origin: None,
         })
     }
 

@@ -416,6 +416,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         token_candidates,
         seen_terms,
         term_df,
+        origin: None,
     })
 }
 

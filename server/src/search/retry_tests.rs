@@ -1,0 +1,145 @@
+//! A retried `IndexDocuments` or `Reindex` whose first call already
+//! committed writes nothing twice (#2634).
+
+use tonic::Code;
+
+use crate::config::DEFAULT_MAX_MESSAGE_BYTES as MAX;
+use crate::proto::search::turbo_search_service_client::TurboSearchServiceClient;
+use crate::proto::search::*;
+use crate::search::exec_tests::tiny_embed;
+use crate::{Serve, Server};
+
+type Client = TurboSearchServiceClient<tonic::transport::Channel>;
+
+fn spec(name: &str, budget: u32) -> IndexSpec {
+    IndexSpec {
+        index_name: name.into(),
+        space: Some(SpaceSpec {
+            model: Some(ModelIdentity {
+                id: "turbo/test-retry-space".into(),
+                revision: "v1".into(),
+                sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+            }),
+            dim: 8,
+            normalization: NormalizationMode::Unit as i32,
+        }),
+        metric: DistanceMetric::Cosine as i32,
+        storage: VectorStorageKind::FlatF32 as i32,
+        chunk_budget_tokens: budget,
+        ..Default::default()
+    }
+}
+
+async fn server_with_index(name: &str) -> (Server, Client) {
+    let srv = Server::start("127.0.0.1:0".parse().unwrap(), vec![tiny_embed()], MAX, Serve::default()).await.unwrap();
+    let mut client = TurboSearchServiceClient::connect(format!("http://{}", srv.local_addr())).await.unwrap();
+    client
+        .create_index(CreateIndexRequest { spec: Some(spec(name, 64)), load_from_path: String::new() })
+        .await
+        .unwrap();
+    (srv, client)
+}
+
+fn doc(index: &str, id: &str, text: &str) -> IndexDocumentRequest {
+    IndexDocumentRequest { index_name: index.into(), doc_id: id.into(), text: text.into(), ..Default::default() }
+}
+
+async fn send(client: &mut Client, docs: Vec<IndexDocumentRequest>) -> Result<IndexDocumentsResponse, tonic::Status> {
+    client.index_documents(tokio_stream::iter(docs)).await.map(tonic::Response::into_inner)
+}
+
+/// The documents and chunks `index` holds.
+fn counts(srv: &Server, index: &str) -> (Vec<String>, usize) {
+    let (_, ix) = srv.search_registry.resolve_index(index).unwrap();
+    let ix = ix.read().unwrap();
+    (ix.docs.iter().map(|d| d.doc_id.clone()).collect(), ix.chunks.len())
+}
+
+fn collection_units(srv: &Server, name: &str) -> u64 {
+    srv.search_registry.collections.read().unwrap()[name].total_units
+}
+
+const TEXT: &str = "Alpha beta gamma. Delta epsilon zeta.";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retried_index_documents_call_writes_no_second_copy() {
+    let (srv, mut client) = server_with_index("retry").await;
+    let first = send(&mut client, vec![doc("retry", "d1", TEXT), doc("retry", "d2", "Eta theta.")]).await.unwrap();
+    assert_eq!(first.indexed_documents, 2);
+    let written = counts(&srv, "retry");
+    let units = collection_units(&srv, "retry");
+
+    let again = send(&mut client, vec![doc("retry", "d1", TEXT), doc("retry", "d2", "Eta theta.")]).await.unwrap();
+    assert_eq!((again.indexed_documents, again.indexed_chunks), (0, 0), "the retry finds both documents written");
+    assert!(again.drift.is_none(), "a retry that writes nothing reports no drift");
+    assert_eq!(counts(&srv, "retry"), written, "no document or chunk is written twice");
+    assert_eq!(collection_units(&srv, "retry"), units, "collection statistics count each chunk once");
+
+    // A retry that carries one new document writes only that one.
+    let mixed = send(&mut client, vec![doc("retry", "d1", TEXT), doc("retry", "d3", "Iota kappa.")]).await.unwrap();
+    assert_eq!(mixed.indexed_documents, 1);
+    assert_eq!(counts(&srv, "retry").0, ["d1", "d2", "d3"]);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_doc_id_sent_again_with_other_content_is_refused_and_writes_nothing() {
+    let (srv, mut client) = server_with_index("changed").await;
+    send(&mut client, vec![doc("changed", "d1", TEXT)]).await.unwrap();
+    let written = counts(&srv, "changed");
+
+    let changed = send(&mut client, vec![doc("changed", "d2", "Eta theta."), doc("changed", "d1", "Other text.")]);
+    let err = changed.await.unwrap_err();
+    assert_eq!(err.code(), Code::AlreadyExists, "{err:?}");
+    assert!(err.message().contains("`d1`"), "{}", err.message());
+    assert_eq!(counts(&srv, "changed"), written, "the refused batch writes none of its documents");
+
+    let mut attrs = doc("changed", "d1", TEXT);
+    attrs.attributes.insert("lang".into(), "en".into());
+    assert_eq!(send(&mut client, vec![attrs]).await.unwrap_err().code(), Code::AlreadyExists, "attributes count");
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_doc_id_twice_in_one_stream_is_kept_once_or_refused() {
+    let (srv, mut client) = server_with_index("twice").await;
+    let same = send(&mut client, vec![doc("twice", "d1", TEXT), doc("twice", "d1", TEXT)]).await.unwrap();
+    assert_eq!(same.indexed_documents, 1);
+    assert_eq!(counts(&srv, "twice").0, ["d1"]);
+
+    let err = send(&mut client, vec![doc("twice", "d2", TEXT), doc("twice", "d2", "Other.")]).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
+    assert_eq!(counts(&srv, "twice").0, ["d1"]);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retried_reindex_answers_the_target_it_built() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    let req = |budget: u32, alias: &str| ReindexRequest {
+        source_index: "src".into(),
+        target_spec: Some(spec("dst", budget)),
+        swap_alias: alias.into(),
+    };
+    let first = client.reindex(req(32, "live")).await.unwrap().into_inner();
+
+    // The alias moves away; the retry binds it again.
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    let again = client.reindex(req(32, "live")).await.unwrap().into_inner();
+    assert_eq!(again.summary, first.summary, "the retry answers the target the first call published");
+    assert_eq!(again.swapped_alias, "live");
+    assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "dst");
+    assert_eq!(counts(&srv, "dst").0, ["d1"]);
+
+    let other_spec = client.reindex(req(64, "")).await.unwrap_err();
+    assert_eq!(other_spec.code(), Code::AlreadyExists, "a different spec is another reindex");
+
+    let created = CreateIndexRequest { spec: Some(spec("made", 32)), load_from_path: String::new() };
+    client.create_index(created).await.unwrap();
+    let onto_created =
+        ReindexRequest { source_index: "src".into(), target_spec: Some(spec("made", 32)), ..req(32, "") };
+    let err = client.reindex(onto_created).await.unwrap_err();
+    assert_eq!(err.code(), Code::AlreadyExists, "an index Reindex did not build stays taken");
+    srv.stop().await;
+}

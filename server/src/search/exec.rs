@@ -11,8 +11,8 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::deadline::Deadline;
 use crate::priority::Priority;
 use crate::proto::search::{
-    IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
-    SearchRequest, SearchResponse, SpanProto,
+    IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, IndexSummary, MatchedSpan, ReindexRequest,
+    ReindexResponse, SearchRequest, SearchResponse, SpanProto,
 };
 use crate::search::ingest::{
     StagedDocument, commit_staged_documents, embed_prepared_documents, finalize_prepared_document, prepare_document,
@@ -22,8 +22,10 @@ use crate::search::query::{
     retrieve_candidates, validate_search_header,
 };
 use crate::search::registry::{
-    HybridIndex, SearchRegistry, already_exists, bad_arg, bad_state, parse_space, verify_embed_bundle_matches_space,
+    ALREADY_EXISTS_FIELD, HybridIndex, SearchRegistry, already_exists, bad_arg, bad_state, parse_space,
+    verify_embed_bundle_matches_space,
 };
+use crate::search::retry::{ReindexOrigin, rebuilt_target};
 use crate::state::State;
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
 use crate::tasks::score_rerank_batches;
@@ -125,11 +127,31 @@ pub(crate) async fn run_index_documents(
         let col_name =
             if !ix.spec.collection_name.is_empty() { ix.spec.collection_name.clone() } else { resolved_name.clone() };
         drop(ix);
-        let drift = registry.record_collection_update(&col_name, &resolved_name, &batch_chunk_terms);
+        // A retry that found every document already written changes no
+        // collection statistics and raises no drift event.
+        let drift = if indexed_docs == 0 {
+            None
+        } else {
+            registry.record_collection_update(&col_name, &resolved_name, &batch_chunk_terms)
+        };
         Ok(IndexDocumentsResponse { index_name: resolved_name, indexed_documents: indexed_docs, indexed_chunks, drift })
     })
     .await
     .map_err(|e| task_failed("index_documents commit", e))?
+}
+
+/// Binds `swap_alias`, when set, to the published target.
+fn answer_reindex(
+    registry: &SearchRegistry,
+    summary: IndexSummary,
+    swap_alias: String,
+    target_name: String,
+) -> ReindexResponse {
+    if !swap_alias.is_empty() {
+        let mut aliases = registry.aliases.write().unwrap_or_else(|e| e.into_inner());
+        aliases.insert(swap_alias.clone(), target_name);
+    }
+    ReindexResponse { summary: Some(summary), swapped_alias: swap_alias }
 }
 
 pub(crate) async fn run_reindex(
@@ -142,7 +164,7 @@ pub(crate) async fn run_reindex(
     let target_spec = req.target_spec.ok_or_else(|| bad_arg("ReindexRequest.target_spec is required"))?;
     let target_space = parse_space(target_spec.space.as_ref())?;
     let target_name = target_spec.index_name.clone();
-    let (_, src_lock) = registry.resolve_index(&req.source_index)?;
+    let (src_name, src_lock) = registry.resolve_index(&req.source_index)?;
     let (src_space, src_budget, src_had_vectors, retained_docs) = {
         let src = src_lock.read().unwrap_or_else(|e| e.into_inner());
         let had_vecs = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
@@ -156,15 +178,21 @@ pub(crate) async fn run_reindex(
         ));
     }
 
+    let origin = ReindexOrigin { source: src_name, spec: target_spec.clone() };
+    let swap_alias = req.swap_alias;
+    if let Some(summary) = rebuilt_target(&registry, &origin) {
+        return Ok(answer_reindex(&registry, summary, swap_alias, target_name));
+    }
     if registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&target_name) {
         return Err(already_exists(format!("search index `{target_name}` already exists")));
     }
 
     let state_empty = Arc::clone(&state);
     let spec_empty = target_spec.clone();
-    let dst = tokio::task::spawn_blocking(move || HybridIndex::empty(&state_empty, spec_empty))
+    let mut dst = tokio::task::spawn_blocking(move || HybridIndex::empty(&state_empty, spec_empty))
         .await
         .map_err(|e| task_failed("reindex init", e))??;
+    dst.origin = Some(origin.clone());
 
     let doc_reqs: Vec<IndexDocumentRequest> = retained_docs
         .into_iter()
@@ -197,7 +225,6 @@ pub(crate) async fn run_reindex(
     let dst_space = dst.space.clone();
     let staged = stage_documents_async(&state, dst_spec, dst_space, false, doc_reqs, priority, &deadline).await?;
 
-    let swap_alias = req.swap_alias;
     tokio::task::spawn_blocking(move || {
         let mut dst = dst;
         let mut batch_terms = Vec::new();
@@ -205,12 +232,12 @@ pub(crate) async fn run_reindex(
         // The target is visible from the publish on, so the deadline is
         // checked under the registry's index writer: a call already
         // answered DEADLINE_EXCEEDED publishes nothing and swaps no alias.
-        let summary = registry.publish_if(dst, || deadline.check_alive())?;
-        if !swap_alias.is_empty() {
-            let mut aliases = registry.aliases.write().unwrap_or_else(|e| e.into_inner());
-            aliases.insert(swap_alias.clone(), target_name);
-        }
-        Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias })
+        // An identical Reindex that published first answers this one too.
+        let summary = match registry.publish_if(dst, || deadline.check_alive()) {
+            Err(f) if f.field == ALREADY_EXISTS_FIELD => rebuilt_target(&registry, &origin).ok_or(f)?,
+            other => other?,
+        };
+        Ok(answer_reindex(&registry, summary, swap_alias, target_name))
     })
     .await
     .map_err(|e| task_failed("reindex commit", e))?
