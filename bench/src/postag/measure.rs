@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use turbo::bundle::sha256_hex;
-use turbo::record::{Device, Library, Machine};
+use turbo::record::{Device, Library, Machine, utc};
 use turbo_analysis::Annotator;
 use turbo_postag::neural::{BilstmPosModel, BilstmPosTagger, Numerics};
 
@@ -14,7 +14,7 @@ use super::{Accuracy, Drift, LENGTHS, POSTAG_DIR, PosModel, PosRecord, PosRun, S
 use crate::api::{Runtime, field};
 use crate::cpus::{Cpus, SYSFS_CPUS, pin};
 use crate::measure::percentile;
-use crate::{BUILD_CHANGES, BUILD_COMMIT, Result, check_build, git, utc};
+use crate::{BUILD_CHANGES, BUILD_COMMIT, Result, check_build, git};
 
 const USAGE: &str = "turbo-bench postag --model <ONLP-BLPT file> --treebank <file.conllu> [--cpus <list>] [--rounds <n>] \
                      [--repo <dir>] [--out <dir>]";

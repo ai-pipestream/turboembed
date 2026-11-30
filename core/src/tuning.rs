@@ -7,12 +7,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
 use crate::backend::{TURBO_NUMERIC_F16_CHUNKACC, TURBO_NUMERIC_F16_F32ACC, TURBO_NUMERIC_F32_FMA};
 use crate::bundle::sha256_hex;
+use crate::record::utc;
 use crate::status::{Error, INVALID_ARGUMENT, INVALID_ENUM, Result};
 use crate::{
     TURBO_AUTOTUNE_OFF, TURBO_AUTOTUNE_ON, TURBO_AUTOTUNE_RETUNE, TURBO_AUTOTUNE_RUNTIME, TURBO_PRECISION_EXACT,
@@ -193,23 +194,6 @@ impl TuneEntry {
     }
 }
 
-/// A time as `YYYY-MM-DDTHH:MM:SSZ`, UTC.
-fn utc(t: SystemTime) -> String {
-    let secs = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let (days, rem) = ((secs / 86400) as i64, secs % 86400);
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
-}
-
 /// What the tests set in place of TURBO_AUTOTUNE_CACHE: `Some(None)` for
 /// memory only.
 static CACHE_DIR: Mutex<Option<Option<PathBuf>>> = Mutex::new(None);
@@ -356,7 +340,6 @@ mod tests {
             [max_seq_bin(1), max_seq_bin(64), max_seq_bin(65), max_seq_bin(512), max_seq_bin(u32::MAX)],
             [64, 64, 128, 512, 1 << 31]
         );
-        assert_eq!(utc(UNIX_EPOCH + std::time::Duration::from_secs(1_790_294_400)), "2026-09-25T00:00:00Z");
         let e = TuneEntry::measured(key(), "c", 1, "a=0.5\nb=NaN\nc=inf\nd=-1.0\n");
         assert_eq!(e.timings, [("a".to_owned(), 0.5)]);
     }

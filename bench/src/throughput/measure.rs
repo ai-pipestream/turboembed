@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime};
 
 use turbo::bundle::sha256_hex;
-use turbo::record::{Device, Library, Machine};
+use turbo::record::{Device, Library, Machine, utc};
 
 use super::{PhaseRun, RecordText, Subject, THROUGHPUT_RECORD_VERSION, ThroughputRecord};
+use crate::Result;
 use crate::api::{Runtime, field};
 use crate::git::Provenance;
-use crate::{Result, utc};
 
 /// `--name value` options plus bare `--flag`s, each at most once.
 pub(super) struct Options {
