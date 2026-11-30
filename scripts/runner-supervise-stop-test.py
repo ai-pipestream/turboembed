@@ -62,7 +62,17 @@ case "${0##*/}:$1" in
       hung) exec /bin/sleep 90 ;;
     esac ;;
   docker:run)
-    case " $* " in *' -i '*) cat >/dev/null; echo wipe >> "$trace"; exit 0 ;; esac
+    case " $* " in *' -i '*)
+      cat >/dev/null
+      echo wipe >> "$trace"
+      if [ "$mode" = volume-stop ]; then
+        /bin/sleep 90 </dev/null >/dev/null 2>&1 &
+        echo "$!" >&2
+        kill -TERM "$owner"
+      fi
+      exit 0
+      ;;
+    esac
     case " $* " in *' --sig-proxy=false '*) :;; *) echo signal-proxy >> "$trace";; esac
     cat >/dev/null
     echo run >> "$trace"
@@ -94,7 +104,7 @@ def start(directory, mode, remote="absent", api="ok", engine="engine-one", name=
     env = dict(PATH=f"{directory}/bin:/usr/bin:/bin", HOME=str(directory),
                STATE_DIRECTORY=str(directory / "journal"), RUNNER_REPO="test/project",
                mode=mode, remote=remote, api=api, fixture_engine=engine, trace=str(trace))
-    if mode == "volume":
+    if mode in ("volume", "volume-stop"):
         env.update(WORK_DIR="/volumes/test-runner", WORK_IMAGE="/images/test-runner.img")
     shell = os.environ.get("SUPERVISOR_SHELL", "/bin/sh")
     command = [shell, "-c", 'export owner=$$; exec "$@"', "_", shell, str(SCRIPT), name, "test"]
@@ -218,7 +228,8 @@ def surviving_helper(directory, mode):
             assert process.wait(timeout=5) == 0
         os.kill(helper, 0)  # Still alive while the replacement takes the lock.
         assert run(directory, "restart") == ["post"]
-        assert trace.read_text() == ""
+        expected = ["wipe"] if mode == "volume-stop" else []
+        assert trace.read_text().splitlines() == expected
     finally:
         end_session(process)
 
@@ -303,7 +314,7 @@ if __name__ == "__main__":
         check(lambda d: bad_pending(d, record))
     check(volume)
     check(unusable)
-    for mode in ("info-crash", "info-stop"):
+    for mode in ("info-crash", "info-stop", "volume-stop"):
         check(lambda d: surviving_helper(d, mode))
     for mode, remote, api in (("at-run", "active", "ok"), ("at-post", "hung", "ok"),
                               ("at-post", "absent", "down"), ("crash", "active", "ok"),
