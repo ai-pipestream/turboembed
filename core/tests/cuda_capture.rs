@@ -1,5 +1,6 @@
 //! CUDA graph capture beside concurrent buffer work: sessions capturing
-//! their graphs while another thread's LSTM runs grow and drop buffers.
+//! their graphs while another thread's LSTM runs grow and drop buffers,
+//! or while another thread releases sessions and contexts.
 //!
 //! Built with the `cuda` feature only. A test that needs a device fails
 //! when the backend lists none; nothing is run on anything else in its
@@ -271,4 +272,122 @@ fn sessions_open_while_an_lstm_grows_its_buffers() {
     let runs = grown.unwrap_or_else(|e| panic!("{e}"));
     assert!(runs >= 4, "expected positive grower rounds, got {runs}");
     println!("{test}: {runs} growing LSTM rounds beside 1000 graph-captured sessions");
+}
+
+/// A session's release and a context's release each wait out a capture
+/// another thread holds under `capture_lock`: the event's and stream's
+/// destruction, the graphs' and the device and page-locked frees are in
+/// the lock, where only the cuBLAS handle's release was. A build with
+/// cuBLAS already waited at that handle, so the context half witnesses
+/// the change only in a build without it; the session half does in both.
+#[test]
+fn session_and_context_releases_wait_out_capture() {
+    let _t = turn();
+    let test = "session_and_context_releases_wait_out_capture";
+    let Some(device) = cuda_device(test) else { return };
+    let _graphs = GraphCaptureMode::pin();
+    let l = on_cuda(&tiny_bundle());
+    let ordinal = rt_ordinal(&l) as u32;
+
+    // A session with its graphs captured and a write behind it: its
+    // release has the write's event, the graphs, and device and
+    // page-locked memory to give back.
+    let s = Session::create(l.m, None).unwrap();
+    s.embed(&TEXTS, None).unwrap();
+    let s = std::mem::ManuallyDrop::new(s).0 as usize;
+    assert_waits_out_capture(ordinal, "a session's release", move || unsafe {
+        turbo_session_release(s as *mut turbo_session)
+    });
+
+    // A context nothing else holds, so its release reaches the backend.
+    let rt = Rt::new();
+    let c = std::mem::ManuallyDrop::new(context(&rt, device)).0 as usize;
+    assert_waits_out_capture(ordinal, "a context's release", move || unsafe {
+        turbo_context_release(c as *mut turbo_context)
+    });
+}
+
+/// Rounds of `round` until `done`, counted. The first round's end is
+/// reported at `started` whether it failed or not, so the thread waiting
+/// there never waits on a round that will not come.
+fn rounds_until(
+    started: &Barrier,
+    done: &AtomicBool,
+    mut round: impl FnMut() -> Result<(), String>,
+) -> Result<usize, String> {
+    let mut rounds = 0usize;
+    loop {
+        let r = round();
+        rounds += 1;
+        if rounds == 1 {
+            started.wait();
+        }
+        r?;
+        if done.load(Ordering::Relaxed) {
+            return Ok(rounds);
+        }
+    }
+}
+
+/// Sessions opened in pinned graph-capture mode while two threads open,
+/// run and release sessions of their own and a third makes and releases
+/// contexts: a release under `capture_lock` neither fails a capture nor
+/// deadlocks against the context's lock the captures are taken under.
+#[test]
+fn sessions_open_while_sessions_and_contexts_are_released() {
+    let _t = turn();
+    let test = "sessions_open_while_sessions_and_contexts_are_released";
+    let Some(device) = cuda_device(test) else { return };
+    let _graphs = GraphCaptureMode::pin();
+    let l = on_cuda(&tiny_bundle());
+    let m = l.m as usize;
+    let rt = Rt::new();
+    let rt_raw = rt.0 as usize;
+    let started = Barrier::new(4);
+    let done = AtomicBool::new(false);
+    let session_round = || {
+        let s = Session::create(m as *mut turbo_model, None).map_err(|e| format!("a session to release: {e:?}"))?;
+        s.embed(&TEXTS[..1], None).map_err(|e| format!("a run before the release: {e:?}"))?;
+        Ok(())
+    };
+    let context_round = || {
+        let mut c = std::ptr::null_mut();
+        let mut err = new_error();
+        match unsafe { turbo_context_create(rt_raw as *mut turbo_runtime, device, &mut c, &mut err) } {
+            0 => {
+                unsafe { turbo_context_release(c) };
+                Ok(())
+            }
+            rc => Err(format!("a context to release: {:?}", failure(rc, &err))),
+        }
+    };
+    let (opened, released) = std::thread::scope(|scope| {
+        let releasing = [
+            scope.spawn(|| rounds_until(&started, &done, session_round)),
+            scope.spawn(|| rounds_until(&started, &done, session_round)),
+            scope.spawn(|| rounds_until(&started, &done, context_round)),
+        ];
+        started.wait();
+        let mut opened = Ok(());
+        for i in 0..300 {
+            if let Err(e) = Session::create(m as *mut turbo_model, None) {
+                opened = Err(format!("session {i}: {e:?}"));
+                break;
+            }
+        }
+        done.store(true, Ordering::Relaxed);
+        let released = releasing
+            .into_iter()
+            .map(|r| r.join().unwrap_or_else(|_| Err("a releasing thread panicked".to_string())))
+            .collect::<Result<Vec<_>, _>>();
+        (opened, released)
+    });
+    assert!(opened.is_ok(), "{}", opened.err().unwrap());
+    let rounds = released.unwrap_or_else(|e| panic!("{e}"));
+    assert!(rounds.iter().all(|&r| r >= 1), "every releasing thread ran a round: {rounds:?}");
+    println!(
+        "{test}: {} session and {} context releases beside 300 graph-captured sessions",
+        rounds[0] + rounds[1],
+        rounds[2]
+    );
 }

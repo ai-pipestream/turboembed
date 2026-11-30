@@ -494,23 +494,26 @@ constexpr uint32_t LOG_WARNING = 1;
 constexpr uint32_t LOG_INFO = 2;
 constexpr uint32_t LOG_DEBUG = 3;
 
-/* Held across each graph capture and each release of a cuBLAS handle
- * (turbo_cuda::capture_lock(), below). cublasDestroy synchronizes the
- * device, and a synchronization that lands inside another thread's
- * capture invalidates that capture, even one on another context's
- * stream in thread-local mode. */
+/* Held across each graph capture and across everything a context's or a
+ * session's release does on the device (turbo_cuda::capture_lock(),
+ * below). cublasDestroy synchronizes the device, and destroying a stream
+ * or freeing device or page-locked memory can as well; a synchronization
+ * that lands inside another thread's capture invalidates that capture,
+ * even one on another context's stream in thread-local mode. A release
+ * takes the lock last and takes no other lock while it holds it, as a
+ * capture does, so a release only ever waits for a capture to end. */
 
 void release_context(Context *c) {
     DeviceScope scope(c->ordinal);
-#ifdef TURBO_CUDA_CUBLAS
-    if (c->blas) {
+    {
         std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
-        cublasDestroy(c->blas);
-    }
+#ifdef TURBO_CUDA_CUBLAS
+        if (c->blas) cublasDestroy(c->blas);
 #endif
-    if (c->stream) cudaStreamDestroy(c->stream);
-    if (c->workspace) cudaFree(c->workspace);
-    if (c->bad_host) cudaFreeHost(c->bad_host);
+        if (c->stream) cudaStreamDestroy(c->stream);
+        if (c->workspace) cudaFree(c->workspace);
+        if (c->bad_host) cudaFreeHost(c->bad_host);
+    }
     delete c;
 }
 
@@ -2015,17 +2018,25 @@ void drop_graphs(Graph (&graphs)[BIN_COUNT]) {
     }
 }
 
+/* A session's event, graphs and memory given back under capture_lock
+ * (release_context's note): the wait on the last write, the graphs'
+ * destruction and the frees are not to land inside another thread's
+ * capture. No caller holds the lock: a failed open_session releases
+ * after its capture has returned. */
 void release_session(Session *s) {
     DeviceScope scope(s->ctx->ordinal);
-    if (s->sent) {
-        cudaEventSynchronize(s->sent);
-        cudaEventDestroy(s->sent);
+    {
+        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
+        if (s->sent) {
+            cudaEventSynchronize(s->sent);
+            cudaEventDestroy(s->sent);
+        }
+        drop_graphs(s->graphs);
+        drop_graphs(s->tap_graphs);
+        drop_graphs(s->cut_graphs);
+        if (s->scratch) cudaFree(s->scratch);
+        if (s->staging) cudaFreeHost(s->staging);
     }
-    drop_graphs(s->graphs);
-    drop_graphs(s->tap_graphs);
-    drop_graphs(s->cut_graphs);
-    if (s->scratch) cudaFree(s->scratch);
-    if (s->staging) cudaFreeHost(s->staging);
     delete s;
 }
 
