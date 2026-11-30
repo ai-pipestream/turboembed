@@ -72,14 +72,14 @@ JSON
         return 1
       fi
       case "$3" in
-        *'/jobs/1101/annotations'* | *'/jobs/1104/annotations'*)
+        *'/check-runs/1101/annotations'* | *'/check-runs/1104/annotations'*)
           jq -r "$5" <<'JSON'
 [
   {"job_id":1101,"is_current_attempt":true,"message":"The job has exceeded the maximum execution time of 6h0m0s"}
 ]
 JSON
           ;;
-        *'/jobs/1105/annotations'*)
+        *'/check-runs/1105/annotations'*)
           jq -r "$5" <<'JSON'
 [
   {"job_id":1105,"is_current_attempt":true,"message":"Canceling since a higher priority waiting request for 'ci' exists"}
