@@ -1475,6 +1475,9 @@ that fails ends the stream with the input's own status: a message over
 naming that limit, with no `turbo-code`, as docs/grpc.md says, a
 message that does not decode is reported as such, and only the client's
 own cancel answers CANCELLED (issue #2517).
+Either way the documents still queued for the stream are dropped, not
+run: a cancel is never taken for the half-close, which would dispatch
+them (issue #2711).
 
 Documents waiting on the same load with the same output kind, offset
 mode, and options gather into one batch up to the bundle's `batch_limit`,

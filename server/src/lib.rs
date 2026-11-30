@@ -308,7 +308,7 @@ impl Server {
                 .layer(auth::AuthLayer::new(serve.auth))
                 .layer(tower::util::MapRequestLayer::new(ceiling::cap(ceiling)))
                 .add_service(kserve)
-                .add_service(analysis)
+                .add_service(stream::input::marked(analysis))
                 .add_service(search)
                 .add_service(health)
                 .add_service(vocabulary)

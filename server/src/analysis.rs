@@ -306,7 +306,8 @@ impl AnalysisService for Analysis {
         req: Request<tonic::Streaming<AnalyzeStreamRequest>>,
     ) -> Reply<Self::AnalyzeStreamStream> {
         let deadline = crate::deadline::Deadline::from_request(&req)?;
-        crate::stream::handler::start(self.state.clone(), req.into_inner(), self.sink.clone(), deadline).await
+        let input = crate::stream::input::InputFailed::of(req.extensions());
+        crate::stream::handler::start(self.state.clone(), req.into_inner(), self.sink.clone(), deadline, input).await
     }
 
     async fn analyze_document_progressive(
