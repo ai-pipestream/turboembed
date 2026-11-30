@@ -86,6 +86,14 @@ case "$1" in
       live-volume|conflict-running)
         echo runner-1
         ;;
+      stopped-retry)
+        if [[ ! -f "$state/removed" ]]; then
+          case "$(grep -cx inspect "$log")" in
+            2) echo runner-10; exit 1 ;; # Failed lookup cannot confirm absence.
+            *) echo runner-1 ;;          # Stopped container stays listed until rm succeeds.
+          esac
+        fi
+        ;;
       disconnect*)
         case "$(grep -cx inspect "$log")" in
           1) exit 1 ;;            # Remote unreachable.
@@ -98,11 +106,22 @@ case "$1" in
     esac
     ;;
   rm)
+    if [[ " $* " == *' -f '* ]]; then
+      [[ "$*" == 'rm -f runner-1' ]]
+      echo forced-removal >> "$log"
+      exit 0
+    fi
+    [[ "$*" == 'rm runner-1' ]]
     if [[ $scenario == live-volume ]]; then
       echo remove >> "$log"
       exit 1
     fi
-    if [[ " $* " == *' -f '* ]]; then echo forced-removal >> "$log"; fi
+    if [[ $scenario == stopped-retry ]]; then
+      echo remove >> "$log"
+      if [[ -f "$state/removed" ]]; then exit 1; fi
+      if [[ $(grep -cx remove "$log") -lt 3 ]]; then exit 1; fi
+      touch "$state/removed"
+    fi
     ;;
   *) exit 9 ;;
 esac
@@ -118,6 +137,9 @@ FAKE
 
 cat > "$work/bin/sleep" <<'FAKE'
 #!/usr/bin/env bash
+for fd in /proc/$$/fd/*; do
+  if [[ $fd -ef "$state/journal/runner-1.lock" ]]; then echo lock-inherited >> "$log"; fi
+done
 echo "sleep $1" >> "$log"
 # Failed second POST ends each case. Bound retries so a broken supervisor
 # reports its trace instead of hanging the test job.
@@ -125,7 +147,7 @@ if [[ $scenario == bad-reply-loop && $1 == 30 && $(grep -cx 'sleep 30' "$log") -
 if [[ $1 == 30 || $(wc -l < "$log") -gt 32 ||
       ($scenario == persistent && $(grep -cx 'sleep 60' "$log") == 3) ||
       ($scenario == disconnect-stop && $1 == 60) ||
-      ($scenario == live-volume && $1 == 60) ||
+      ($scenario == live-volume && $(grep -cx 'sleep 60' "$log") == 2) ||
       ($scenario == conflict-running && $1 == 60) ||
       (($scenario == bad-reply-unknown || $scenario == bad-reply-multiple ||
         $scenario == bad-reply-nonnumeric || $scenario == bad-reply-partial ||
@@ -228,8 +250,18 @@ run_trace_case wipe-fails 0 docker 'sleep 60' /volumes/runner-1 /images/other.im
 
 # A live container's volume is never wiped, whether startup finds it or
 # the new run collides with its name. A disconnect wipes only after absence.
-run_trace_case live-volume 0 'ssh -T example.invalid docker' 'remove|inspect|sleep 60' \
+run_trace_case live-volume 0 'ssh -T example.invalid docker' \
+  'remove|inspect|sleep 60|remove|inspect|sleep 60' \
   /volumes/runner-1 /images/runner-1.img
+run_trace_case stopped-retry 0 docker \
+  'remove|inspect|sleep 60|remove|inspect|sleep 60|remove|wipe|post|run 0|wipe|delete 4242|sleep 2|remove|inspect|wipe|post|sleep 30' \
+  /volumes/runner-1 /images/runner-1.img
+for scenario in live-volume stopped-retry; do
+  if [[ $(grep -Fxc 'turbo-ci: runner-1: waiting to confirm the container is gone before startup' "$work/$scenario/stderr" || true) -ne 2 ]]; then
+    echo "FAIL $scenario stderr: $(cat "$work/$scenario/stderr")" >&2
+    failures=$((failures + 1))
+  fi
+done
 run_trace_case conflict-running 125 'ssh -T example.invalid docker' 'wipe|post|run 125|inspect|sleep 60|inspect' \
   /volumes/runner-1 /images/runner-1.img
 run_trace_case disconnect-volume 255 'ssh -T example.invalid docker' \

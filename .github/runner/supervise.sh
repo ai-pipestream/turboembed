@@ -239,14 +239,12 @@ fi
 trap stop TERM INT
 while :; do
   engine=$(exec 9>&-; engine_id) && [ -n "$engine" ] || { sleep 30 9>&-; continue; }
-  # A non-force remove refuses a live container. After any failure,
-  # confirm absence before wiping its volume or registering another job.
-  if ! $docker rm "$name" 9>&- >/dev/null 2>&1; then
-    until container_gone; do
-      echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
-      sleep 60 9>&-
-    done
-  fi
+  # A non-force remove refuses a live container. Retry it alongside the
+  # exact-name absence check before wiping or registering another job.
+  until $docker rm "$name" 9>&- >/dev/null 2>&1 || container_gone; do
+    echo "turbo-ci: $name: waiting to confirm the container is gone before startup" >&2
+    sleep 60 9>&-
+  done
   wipe || { echo "turbo-ci: $name: work volume $work_dir unavailable, not taking jobs" >&2; sleep 60 9>&-; continue; }
   registration="$name-$(exec 9>&-; date +%s)"
   # Leave the name for an operator if the unit dies before GitHub returns
