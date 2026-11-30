@@ -10,6 +10,9 @@ cd "$repo"
 git init -q -b main .
 git config user.name test
 git config user.email test@example.invalid
+# Git's default, set here so a global setting cannot hide the quoting
+# the cases below with non-ASCII names are about.
+git config core.quotePath true
 mkdir -p core/metal analysis/unicode/src docs .github/actions/apt-install
 mkdir -p server
 cat > server/Cargo.toml <<'EOF'
@@ -120,6 +123,23 @@ expect "an apt change and a server manifest need Linux and Windows" merge_group 
 
 echo more >> .github/actions/apt-install/action.yml; change
 expect "an apt-install change needs the Linux lane" pull_request true false false
+
+# Git quotes these paths in a plain list ("core/\303\251/k.c"); the
+# script reads them unquoted.
+mkdir -p core/é; echo kernel > core/é/k.c; change
+expect "a core file under a non-ASCII directory needs every lane" pull_request true true true
+
+mkdir -p analysis/ünicode/src; echo parser > analysis/ünicode/src/lib.rs; change
+expect "an analysis source under a non-ASCII directory needs two" merge_group true true false
+
+mkdir -p analysis/ünicode; echo manifest > analysis/ünicode/Cargo.toml; change
+expect "a manifest under a non-ASCII analysis directory needs every lane" pull_request true true true
+
+echo more >> server/Cargo.toml; echo text > docs/naïve.md; change
+expect "a server manifest beside a non-ASCII docs change needs the Windows lane" merge_group false false true
+
+echo kernel > 'core/metal/a"b.mm'; change
+expect "a core file named with a double quote needs every lane" pull_request true true true
 
 mkdir -p docs/archive; git mv core/metal/backend.mm docs/archive/backend.mm; change
 expect "a file moved out of core needs every lane" merge_group true true true

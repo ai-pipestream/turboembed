@@ -42,23 +42,30 @@ case "$event" in
     # is then listed under its old path too.
     base="${2:?the base of the change}"
     head="${3:?the head of the change}"
-    if paths="$(git diff --name-only --no-renames "$base...$head")"; then
+    # NUL-delimited: Git prints every path as it is, where a plain list
+    # quotes one holding a byte outside printable ASCII ("core/\303\251/k.c")
+    # and no pattern below would match it.
+    listed="$(mktemp)"
+    trap 'rm -f "$listed"' EXIT
+    if git diff --name-only -z --no-renames "$base...$head" >"$listed"; then
       linux=false
       macos=false
       windows=false
-      if grep -qE "$every" <<<"$paths" || grep -qE "$analysis_build" <<<"$paths"; then
-        linux=true
-        macos=true
-        windows=true
-      elif grep -qE "$linux_and_macos" <<<"$paths"; then
-        linux=true
-        macos=true
-      elif grep -qE "$linux_only" <<<"$paths"; then
-        linux=true
-      fi
-      if grep -qE "$windows_build" <<<"$paths"; then
-        windows=true
-      fi
+      while IFS= read -r -d '' path; do
+        if [[ $path =~ $every || $path =~ $analysis_build ]]; then
+          linux=true
+          macos=true
+          windows=true
+        elif [[ $path =~ $linux_and_macos ]]; then
+          linux=true
+          macos=true
+        elif [[ $path =~ $linux_only ]]; then
+          linux=true
+        fi
+        if [[ $path =~ $windows_build ]]; then
+          windows=true
+        fi
+      done <"$listed"
     else
       echo "cannot read the changed paths between $base and $head: every lane runs" >&2
     fi
