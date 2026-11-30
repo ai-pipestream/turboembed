@@ -24,7 +24,7 @@ use crate::search::query::{
 use crate::search::registry::{
     HybridIndex, RetainedDocument, SearchRegistry, bad_arg, bad_state, parse_space, verify_embed_bundle_matches_space,
 };
-use crate::search::retry::{ReindexOrigin, publish_or_retry, retry_answer, target_free, unique_source_documents};
+use crate::search::retry::{ReindexCall, ReindexOrigin, publish_or_retry, target_free, unique_source_documents};
 use crate::state::State;
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
 use crate::tasks::score_rerank_batches;
@@ -190,12 +190,19 @@ pub(crate) async fn run_reindex(
     let target_space = parse_space(target_spec.space.as_ref())?;
     let target_name = target_spec.index_name.clone();
     let swap_alias = req.swap_alias;
-    // Before the source is resolved: the first call may have moved an
-    // alias named as the source onto this target.
-    if let Some(summary) = retry_answer(&registry, &req.source_index, &target_spec, &swap_alias, &deadline)? {
+    // A source named by the alias the first call moved onto this target
+    // resolves to the target, so the retry check runs after resolving and
+    // before the source's documents are read.
+    let (_, src_lock) = registry.resolve_index(&req.source_index)?;
+    let call = ReindexCall {
+        source_index: &req.source_index,
+        spec: &target_spec,
+        swap_alias: &swap_alias,
+        deadline: &deadline,
+    };
+    if let Some(summary) = target_free(&registry, call)? {
         return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
     }
-    let (_, src_lock) = registry.resolve_index(&req.source_index)?;
     let (src_space, src_budget, src_had_vectors, retained_docs, src_generation) = {
         let src = src_lock.read().unwrap_or_else(|e| e.into_inner());
         let had_vecs = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
@@ -212,9 +219,6 @@ pub(crate) async fn run_reindex(
 
     let (source_arg, spec_arg) = (req.source_index.clone(), target_spec.clone());
     let origin = ReindexOrigin::new(req.source_index, &src_lock, src_generation, target_spec.clone(), &swap_alias);
-    if let Some(summary) = target_free(&registry, &source_arg, &spec_arg, &swap_alias, &deadline)? {
-        return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
-    }
 
     let state_empty = Arc::clone(&state);
     let spec_empty = target_spec.clone();
@@ -239,7 +243,9 @@ pub(crate) async fn run_reindex(
         if let Some(origin) = dst.origin.as_mut() {
             origin.target_generation = built;
         }
-        let summary = publish_or_retry(&registry, dst, &source_arg, &spec_arg, &swap_alias, &deadline)?;
+        let call =
+            ReindexCall { source_index: &source_arg, spec: &spec_arg, swap_alias: &swap_alias, deadline: &deadline };
+        let summary = publish_or_retry(&registry, dst, call)?;
         Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias })
     })
     .await

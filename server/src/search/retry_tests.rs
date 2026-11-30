@@ -310,6 +310,9 @@ async fn a_reindex_source_holding_a_doc_id_twice_carries_it_once_or_names_the_so
     let err = client.reindex(req("differ")).await.unwrap_err();
     assert_eq!(err.code(), Code::FailedPrecondition, "{err:?}");
     assert!(err.message().contains("source index `old`"), "{}", err.message());
+    // The target's name is checked before the source's documents are read.
+    client.reindex(req("same")).await.expect("a retry answers without reading the source again");
+    assert_eq!(client.reindex(req("old")).await.unwrap_err().code(), Code::AlreadyExists);
     srv.stop().await;
 }
 

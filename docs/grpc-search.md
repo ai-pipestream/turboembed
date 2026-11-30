@@ -154,8 +154,9 @@ every retained document into the destination index:
   since (`source_index` still resolves to the index that call read,
   unless it is the `swap_alias` that call moved onto the target; that
   index is still registered and took no write; the target took no
-  write; and `swap_alias`, when set, still names the target), the call is a retry: it answers that index's
-  current `IndexSummary` and builds nothing; past its deadline it fails
+  write and is not sealed; and `swap_alias`, when set, still names the
+  target), the call is a retry: it answers that index's current
+  `IndexSummary` and builds nothing; past its deadline it fails
   `DEADLINE_EXCEEDED`. A published target and its `swap_alias` become
   visible together. A source deleted and
   created again under the same name is another source. Any other

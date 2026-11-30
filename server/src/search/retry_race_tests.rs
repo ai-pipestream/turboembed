@@ -8,11 +8,15 @@ use tonic::Code;
 use crate::deadline::Deadline;
 use crate::proto::search::*;
 use crate::search::registry::HybridIndex;
-use crate::search::retry::{publish_or_retry, target_free};
+use crate::search::retry::{ReindexCall, publish_or_retry, target_free};
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
 fn req(alias: &str) -> ReindexRequest {
     ReindexRequest { source_index: "src".into(), target_spec: Some(spec("dst", 32)), swap_alias: alias.into() }
+}
+
+fn call<'a>(spec: &'a IndexSpec, swap_alias: &'a str, deadline: &'a Deadline) -> ReindexCall<'a> {
+    ReindexCall { source_index: "src", spec, swap_alias, deadline }
 }
 
 async fn expired() -> Deadline {
@@ -33,12 +37,17 @@ async fn a_publish_that_loses_to_an_identical_reindex_answers_with_its_target() 
     let reg = &srv.search_registry;
     let built = || HybridIndex::empty(&srv.state, spec("dst", 32)).unwrap();
 
-    let won = publish_or_retry(reg, built(), "src", &spec("dst", 32), "live", &Deadline::none()).unwrap();
+    let (dst, dst64, none, late) = (spec("dst", 32), spec("dst", 64), Deadline::none(), expired().await);
+
+    let won = publish_or_retry(reg, built(), call(&dst, "live", &none)).unwrap();
     assert_eq!(won, first, "the identical call that published first answers this one");
-    let late = publish_or_retry(reg, built(), "src", &spec("dst", 32), "live", &expired().await);
+    let late = publish_or_retry(reg, built(), call(&dst, "live", &late));
     assert!(late.is_err(), "past its deadline the loser cannot answer OK");
-    let other = publish_or_retry(reg, built(), "src", &spec("dst", 32), "", &Deadline::none()).unwrap_err();
+    let other = publish_or_retry(reg, built(), call(&dst, "", &none)).unwrap_err();
     assert_eq!(other.field, crate::search::registry::ALREADY_EXISTS_FIELD, "another request stays refused");
+    let other_spec = publish_or_retry(reg, built(), call(&dst64, "live", &none)).unwrap_err();
+    assert_eq!(other.field, crate::search::registry::ALREADY_EXISTS_FIELD, "another request stays refused");
+    assert_eq!(other_spec.field, crate::search::registry::ALREADY_EXISTS_FIELD, "another spec stays refused");
     srv.stop().await;
 }
 
@@ -48,11 +57,14 @@ async fn the_check_before_staging_answers_a_retry_and_refuses_any_other_index() 
     let first = reindexed(&mut client).await;
     let reg = &srv.search_registry;
 
-    let retry = target_free(reg, "src", &spec("dst", 32), "live", &Deadline::none()).unwrap();
-    assert_eq!(retry, Some(first));
-    assert!(target_free(reg, "src", &spec("dst", 32), "live", &expired().await).is_err());
-    assert!(target_free(reg, "src", &spec("dst", 64), "live", &Deadline::none()).is_err(), "another spec");
-    assert_eq!(target_free(reg, "src", &spec("free", 32), "", &Deadline::none()).unwrap(), None);
+    let (dst, dst64, free, none, late) =
+        (spec("dst", 32), spec("dst", 64), spec("free", 32), Deadline::none(), expired().await);
+
+    assert_eq!(target_free(reg, call(&dst, "live", &none)).unwrap(), Some(first));
+    assert!(target_free(reg, call(&dst, "live", &late)).is_err());
+    let other = target_free(reg, call(&dst64, "live", &none)).unwrap_err();
+    assert_eq!(other.field, crate::search::registry::ALREADY_EXISTS_FIELD, "another spec");
+    assert_eq!(target_free(reg, call(&free, "", &none)).unwrap(), None);
     srv.stop().await;
 }
 

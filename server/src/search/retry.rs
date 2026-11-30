@@ -105,20 +105,25 @@ pub(crate) fn drop_already_indexed(
     Ok(staged.into_iter().zip(keep).filter_map(|(sd, k)| k.then_some(sd)).collect())
 }
 
+/// The fields of a `Reindex` request that decide whether it is a retry, and
+/// its deadline.
+#[derive(Clone, Copy)]
+pub(crate) struct ReindexCall<'a> {
+    pub source_index: &'a str,
+    pub spec: &'a IndexSpec,
+    pub swap_alias: &'a str,
+    pub deadline: &'a Deadline,
+}
+
 /// The summary of the index `spec` names, when this request is a retry of
 /// the `Reindex` that built it: the same `source_index`, `spec` and
 /// `swap_alias`, and nothing changed since. The source index it read is
 /// still registered and no write reached it, no write reached the target,
 /// the target is not sealed, and `swap_alias`, when set, still names the
-/// target. `source_index` still
-/// resolves to the index that call read, unless it is the alias that call
-/// moved onto this target.
-pub(crate) fn rebuilt_target(
-    registry: &SearchRegistry,
-    source_index: &str,
-    spec: &IndexSpec,
-    swap_alias: &str,
-) -> Option<IndexSummary> {
+/// target. `source_index` still resolves to the index that call read,
+/// unless it is the alias that call moved onto this target.
+pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<IndexSummary> {
+    let ReindexCall { source_index, spec, swap_alias, .. } = call;
     let target = {
         let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
         Arc::clone(indexes.get(&spec.index_name)?)
@@ -156,34 +161,25 @@ pub(crate) fn rebuilt_target(
 
 /// [`rebuilt_target`], failed once the deadline passed: a retry writes
 /// nothing, so it cannot answer after its deadline.
-pub(crate) fn retry_answer(
-    registry: &SearchRegistry,
-    source_index: &str,
-    spec: &IndexSpec,
-    swap_alias: &str,
-    deadline: &Deadline,
-) -> Result<Option<IndexSummary>> {
-    let Some(summary) = rebuilt_target(registry, source_index, spec, swap_alias) else { return Ok(None) };
-    deadline.check_alive()?;
+pub(crate) fn retry_answer(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
+    let Some(summary) = rebuilt_target(registry, call) else { return Ok(None) };
+    call.deadline.check_alive()?;
     Ok(Some(summary))
 }
 
-/// Before a `Reindex` stages its target: the retry's answer, `ALREADY_EXISTS`
-/// for any other index of the target's name, or `None` when it is free.
-pub(crate) fn target_free(
-    registry: &SearchRegistry,
-    source_index: &str,
-    spec: &IndexSpec,
-    swap_alias: &str,
-    deadline: &Deadline,
-) -> Result<Option<IndexSummary>> {
-    if let Some(summary) = retry_answer(registry, source_index, spec, swap_alias, deadline)? {
-        return Ok(Some(summary));
+/// Before a `Reindex` stages its target: `None` when no index has the
+/// target's name, the retry's answer when an identical `Reindex` built it,
+/// and `ALREADY_EXISTS` otherwise. The name is looked up first, so a target
+/// published by an identical call between the two checks still answers.
+pub(crate) fn target_free(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
+    let name = &call.spec.index_name;
+    if !registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(name) {
+        return Ok(None);
     }
-    if registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&spec.index_name) {
-        return Err(already_exists(format!("search index `{}` already exists", spec.index_name)));
+    match retry_answer(registry, call)? {
+        Some(summary) => Ok(Some(summary)),
+        None => Err(already_exists(format!("search index `{name}` already exists"))),
     }
-    Ok(None)
 }
 
 /// Publishes a built target and binds `swap_alias` to it. The deadline is
@@ -193,15 +189,10 @@ pub(crate) fn target_free(
 pub(crate) fn publish_or_retry(
     registry: &SearchRegistry,
     dst: HybridIndex,
-    source_index: &str,
-    spec: &IndexSpec,
-    swap_alias: &str,
-    deadline: &Deadline,
+    call: ReindexCall<'_>,
 ) -> Result<IndexSummary> {
-    match registry.publish_if(dst, swap_alias, || deadline.check_alive()) {
-        Err(f) if f.field == ALREADY_EXISTS_FIELD => {
-            retry_answer(registry, source_index, spec, swap_alias, deadline)?.ok_or(f)
-        }
+    match registry.publish_if(dst, call.swap_alias, || call.deadline.check_alive()) {
+        Err(f) if f.field == ALREADY_EXISTS_FIELD => retry_answer(registry, call)?.ok_or(f),
         other => other,
     }
 }
