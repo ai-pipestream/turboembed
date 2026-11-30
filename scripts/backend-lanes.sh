@@ -46,12 +46,21 @@ case "$event" in
     # is then listed under its old path too.
     base="${2:?the base of the change}"
     head="${3:?the head of the change}"
-    # NUL-delimited: Git prints every path as it is, where a plain list
-    # quotes one holding a byte outside printable ASCII ("core/\303\251/k.c")
-    # and no pattern below would match it.
-    listed="$(mktemp)"
-    trap 'rm -f "$listed"' EXIT
-    if git diff --name-only -z --no-renames "$base...$head" >"$listed"; then
+    # NUL-delimited: Git then prints every path as it is. A plain list
+    # quotes a path holding a double quote, a backslash or a control
+    # character on every Git version, and one holding a byte above 0x7f
+    # unless core.quotePath is off ("core/\303\251/k.c"); no pattern below
+    # would match the quoted form.
+    listed=""
+    trap '[ -z "$listed" ] || rm -f "$listed"' EXIT
+    if [[ $base == -* || $head == -* ]]; then
+      # Git would read such an end as an option, such as --output=<file>.
+      echo "an end of the change starts with '-' ($base, $head): every lane runs" >&2
+    elif ! listed="$(mktemp)"; then
+      echo "cannot make a file for the changed paths: every lane runs" >&2
+    elif ! git diff --name-only -z --no-renames "$base...$head" >"$listed"; then
+      echo "cannot read the changed paths between $base and $head: every lane runs" >&2
+    else
       linux=false
       macos=false
       windows=false
@@ -70,8 +79,6 @@ case "$event" in
           windows=true
         fi
       done <"$listed"
-    else
-      echo "cannot read the changed paths between $base and $head: every lane runs" >&2
     fi
     ;;
 esac

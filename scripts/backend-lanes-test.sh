@@ -3,16 +3,22 @@
 # the purpose: each case is one commit on top of the same base.
 set -euo pipefail
 
+# Config given through the environment (`git -c`, GIT_CONFIG_COUNT) outranks
+# a repository's own, and a global or system file could turn quoting off.
+# Git's default quoting, which the cases with quoted names are about, is
+# pinned here for every Git this test and the script run.
+unset GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=true
+
 lanes="$(cd "$(dirname "$0")" && pwd)/backend-lanes.sh"
 repo="$(mktemp -d)"
-trap 'rm -rf "$repo"' EXIT
+spare="$(mktemp -d)"
+trap 'rm -rf "$repo" "$spare"' EXIT
 cd "$repo"
 git init -q -b main .
 git config user.name test
 git config user.email test@example.invalid
-# Git's default, set here so a global setting cannot hide the quoting
-# the cases below with non-ASCII names are about.
-git config core.quotePath true
 mkdir -p core/metal analysis/unicode/src docs .github/actions/apt-install
 mkdir -p server
 cat > server/Cargo.toml <<'EOF'
@@ -32,12 +38,20 @@ git commit -q -m base
 base="$(git rev-parse HEAD)"
 
 failed=0
+# With mutant set, the cases run against a copy of the script that reads a
+# plain list, and each must then get a wrong answer.
+mutant=""
 # expect <name> <event> <linux> <macos> <windows>: compares the script's
 # answer for base...HEAD, then goes back to the base.
 expect() {
   local got want="linux=$3 macos=$4 windows=$5"
-  got="$("$lanes" "$2" "$base" HEAD 2>/dev/null | tr '\n' ' ')"
-  if [ "$got" != "$want " ]; then
+  got="$("${mutant:-$lanes}" "$2" "$base" HEAD 2>/dev/null | tr '\n' ' ')"
+  if [ -n "$mutant" ] && [ "$got" = "$want " ]; then
+    echo "FAIL $1: right without -z too, so it does not test -z" >&2
+    failed=1
+  elif [ -n "$mutant" ]; then
+    echo "ok   $1: wrong without -z"
+  elif [ "$got" != "$want " ]; then
     echo "FAIL $1: got '$got', want '$want'" >&2
     failed=1
   else
@@ -135,32 +149,41 @@ expect "an apt change and a server manifest need Linux and Windows" merge_group 
 echo more >> .github/actions/apt-install/action.yml; change
 expect "an apt-install change needs the Linux lane" pull_request true false false
 
-# Git quotes these paths in a plain list ("core/\303\251/k.c"); the
-# script reads them unquoted.
-mkdir -p core/é; echo kernel > core/é/k.c; change
-expect "a core file under a non-ASCII directory needs every lane" pull_request true true true
+# Git quotes each of these paths in a plain list ("core/\303\251/k.c"),
+# and the script reads them unquoted. They run again below without -z.
+quoted_cases() {
+  mkdir -p core/é; echo kernel > core/é/k.c; change
+  expect "a core file under a non-ASCII directory needs every lane" pull_request true true true
 
-mkdir -p analysis/ünicode/src; echo parser > analysis/ünicode/src/lib.rs; change
-expect "an analysis source under a non-ASCII directory needs two" merge_group true true false
+  mkdir -p analysis/ünicode/src; echo parser > analysis/ünicode/src/lib.rs; change
+  expect "an analysis source under a non-ASCII directory needs two" merge_group true true false
 
-mkdir -p analysis/ünicode; echo manifest > analysis/ünicode/Cargo.toml; change
-expect "a manifest under a non-ASCII analysis directory needs every lane" pull_request true true true
+  mkdir -p analysis/ünicode; echo manifest > analysis/ünicode/Cargo.toml; change
+  expect "a manifest under a non-ASCII analysis directory needs every lane" pull_request true true true
+
+  echo kernel > 'core/metal/a"b.mm'; change
+  expect "a core file named with a double quote needs every lane" pull_request true true true
+
+  # A byte that is no UTF-8 character (0xe9 alone) in a crate's directory.
+  staged "analysis/caf$(printf '\351')/build.rs"
+  expect "a build script under a non-UTF-8 analysis directory needs every lane" merge_group true true true
+
+  staged "analysis/caf$(printf '\351')/Cargo.toml"
+  expect "a manifest under a non-UTF-8 analysis directory needs every lane" pull_request true true true
+
+  staged "core/caf$(printf '\351').c"
+  expect "a core file with a non-UTF-8 name needs every lane" merge_group true true true
+
+  staged "analysis/a$(printf '\nb')/Cargo.toml"
+  expect "a manifest under a directory named with a newline needs every lane" merge_group true true true
+}
+quoted_cases
 
 echo more >> server/Cargo.toml; echo text > docs/naïve.md; change
 expect "a server manifest beside a non-ASCII docs change needs the Windows lane" merge_group false false true
 
-echo kernel > 'core/metal/a"b.mm'; change
-expect "a core file named with a double quote needs every lane" pull_request true true true
-
-# A byte that is no UTF-8 character (0xe9 alone) in a crate's directory.
-staged "analysis/caf$(printf '\351')/build.rs"
-expect "a build script under a non-UTF-8 analysis directory needs every lane" merge_group true true true
-
-staged "analysis/caf$(printf '\351')/Cargo.toml"
-expect "a manifest under a non-UTF-8 analysis directory needs every lane" pull_request true true true
-
-staged "core/caf$(printf '\351').c"
-expect "a core file with a non-UTF-8 name needs every lane" merge_group true true true
+mkdir -p 'core/my dir'; echo kernel > 'core/my dir/a b.c'; change
+expect "a core file with spaces inside its path needs every lane" pull_request true true true
 
 # A path is read whole: a backslash at its end escapes nothing, and spaces
 # at either end stay part of it.
@@ -185,13 +208,44 @@ expect "a file deleted from core needs every lane" merge_group true true true
 echo more >> docs/page.md; change
 expect "the scheduled run needs every lane" schedule true true true
 
-got="$("$lanes" merge_group no-such-commit HEAD 2>/dev/null | tr '\n' ' ')"
-if [ "$got" != "linux=true macos=true windows=true " ]; then
-  echo "FAIL unreadable paths: got '$got'" >&2
+# every_lane <name> <words the error must have> <command...>: the script
+# answers every lane, says why, and leaves no file behind.
+every_lane() {
+  local name="$1" says="$2" got err
+  shift 2
+  got="$("$@" 2>"$spare/err" | tr '\n' ' ')"
+  err="$(cat "$spare/err")"
+  if [ "$got" != "linux=true macos=true windows=true " ] || [[ "$err" != *"$says"* ]] ||
+    [[ "$err" == *": line "* ]] || [ -n "$(git status --porcelain --ignored)" ]; then
+    echo "FAIL $name: got '$got', error '$err'" >&2
+    git status --porcelain --ignored >&2
+    failed=1
+  else
+    echo "ok   $name"
+  fi
+  git clean -q -f -d -x
+}
+every_lane "unreadable paths need every lane" "cannot read the changed paths" \
+  "$lanes" merge_group no-such-commit HEAD
+every_lane "a base that looks like an option needs every lane" "starts with '-'" \
+  "$lanes" merge_group --output=lanes-out HEAD
+every_lane "a head that looks like an option needs every lane" "starts with '-'" \
+  "$lanes" pull_request "$base" --output=lanes-out
+every_lane "no file for the changed paths needs every lane" "cannot make a file" \
+  env TMPDIR="$spare/missing" "$lanes" merge_group "$base" HEAD
+
+# The quoted cases against the script reading a plain list, line by line:
+# each must get a wrong answer there, or it does not test -z on this Git.
+mutant="$spare/backend-lanes-plain.sh"
+sed -e 's/--name-only -z /--name-only /' -e "s/read -r -d '' path/read -r path/" "$lanes" >"$mutant"
+chmod +x "$mutant"
+if [ "$(grep -c -e '--name-only -z ' -e "read -r -d '' path" "$mutant")" != 0 ] || cmp -s "$lanes" "$mutant"; then
+  echo "FAIL the plain-list copy of the script still reads NUL-delimited paths" >&2
   failed=1
 else
-  echo "ok   unreadable paths need every lane"
+  quoted_cases
 fi
+mutant=""
 
 # A pull request or merge group without both ends is a usage error that
 # names the missing end, and it prints no lane lines, so a caller cannot
