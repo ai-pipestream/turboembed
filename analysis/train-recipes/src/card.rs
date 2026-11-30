@@ -118,7 +118,7 @@ pub struct NamesCard {
 }
 
 /// The chunks of one side of the split that are in no sentence the
-/// chunker's reader reads, by why ([`crate::chunk::chunk_counts`]), and
+/// chunker's reader reads, by why (`chunk::chunk_counts`), and
 /// the chunks of that side's chunk files. A sentence the reader skips
 /// loses the chunks it holds too; those are not counted here.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

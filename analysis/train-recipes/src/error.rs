@@ -80,7 +80,7 @@ pub enum Error {
     Web(crate::fineweb::WebError),
     /// A run on the recorded release whose reader skipped `count`
     /// sentences, not the `recorded` count the recipe records for it
-    /// ([`crate::chunk::RECORDED_SKIPPED_SENTENCES`]).
+    /// (`chunk::RECORDED_SKIPPED_SENTENCES`).
     SkippedNotRecorded { what: LeftOut, count: u64, recorded: u64 },
     /// The tagger's reference cannot give the tags of more held-out tokens
     /// than the recipe's limit allows ([`crate::postag::PosRecipe::max_left_out`]:

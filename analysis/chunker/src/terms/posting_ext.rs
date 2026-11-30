@@ -17,7 +17,7 @@ pub const MAX_PHRASE_SLOP: u32 = 64;
 
 impl Bm25PostingIndex {
     /// Evaluates a positional phrase query (`terms` within `slop` token
-    /// movements, capped at [`MAX_PHRASE_SLOP`]) and returns the top `k`
+    /// movements, capped at `MAX_PHRASE_SLOP`) and returns the top `k`
     /// matching `(row, score)` pairs scored by BM25 phrase frequency.
     pub fn phrase(&self, model: Bm25, terms: &[&str], slop: u32, k: usize) -> Vec<(u32, f64)> {
         self.phrase_with(model, &self.statistics, terms, slop, k)

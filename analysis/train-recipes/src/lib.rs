@@ -52,6 +52,14 @@
 //! makes the zoo's entries for a release of the MASC models
 //! ([`release`]).
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod card;
 pub mod depparse;
 pub mod error;
@@ -113,7 +121,7 @@ pub struct Trained {
     /// detector), by the chunker's for those and for chunks that chunk
     /// tags cannot express, by the name finder's for having no token. At
     /// most [`MAX_SKIPPED_SENTENCES`] of those read, or
-    /// [`chunk::MAX_SKIPPED_SENTENCES`] for the chunker.
+    /// `chunk::MAX_SKIPPED_SENTENCES` for the chunker.
     pub skipped_sentences: usize,
     pub events: usize,
     /// `Training-Eventhash`.
@@ -122,7 +130,7 @@ pub struct Trained {
     /// `None` for the other components.
     pub names: Option<NamesCard>,
     /// For the chunker, the training documents' chunks in no sentence its
-    /// reader reads ([`chunk::chunk_counts`]); `None` for the others.
+    /// reader reads (`chunk::chunk_counts`); `None` for the others.
     pub chunks: Option<ChunksCard>,
 }
 
