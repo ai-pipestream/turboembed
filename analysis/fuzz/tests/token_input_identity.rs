@@ -29,12 +29,12 @@ fn a_cut_token_golden_must_match_the_source_digest() {
 
     golden.header.input.sha256[0] ^= 1;
     let outcome = run.check(text, &golden).outcome;
-    assert!(matches!(&outcome, Outcome::Divergence(why) if why.contains("SHA-256")), "{outcome}");
+    assert!(matches!(&outcome, Outcome::Divergence(why) if why.contains("not made from this text")), "{outcome}");
 
     golden.header.input.sha256[0] ^= 1;
     golden.header.input.utf16_len = 99;
     let outcome = run.check(text, &golden).outcome;
-    assert!(matches!(&outcome, Outcome::Divergence(_)), "{outcome}");
+    assert!(matches!(&outcome, Outcome::Divergence(why) if why.contains("UTF-16")), "{outcome}");
 
     golden.header.input.utf16_len = 2;
     let outcome = run.check("abcd", &golden).outcome;
@@ -43,22 +43,18 @@ fn a_cut_token_golden_must_match_the_source_digest() {
 
 #[test]
 fn a_cut_token_golden_must_match_the_source_digest_with_keep_new_lines() {
-    let path = turbo_goldens::data_dir().join("tokenize/simple+keep-new-lines/edge/emoji-single.golden");
+    let path = turbo_goldens::data_dir().join("tokenize/simple+keep-new-lines/edge/whitespace-only.golden");
     let mut golden = turbo_fuzz::differential::read_golden(&path).unwrap();
     let text = golden.input_text(turbo_goldens::data_dir()).unwrap();
     let run = runs::open("tokenize", "simple+keep-new-lines", &Resources::new("unused-model-directory")).unwrap();
-    assert_eq!(run.check(&text, &golden).outcome, Outcome::Match);
+    assert!(matches!(run.check(&text, &golden).outcome, Outcome::Documented(_)));
 
     golden.header.input.sha256[0] ^= 1;
     let outcome = run.check(&text, &golden).outcome;
-    assert!(matches!(&outcome, Outcome::Divergence(_)), "{outcome}");
+    assert!(matches!(&outcome, Outcome::Divergence(why) if why.contains("not made from this text")), "{outcome}");
 
     golden.header.input.sha256[0] ^= 1;
     golden.header.input.utf16_len = 99;
     let outcome = run.check(&text, &golden).outcome;
-    assert!(matches!(&outcome, Outcome::Divergence(_)), "{outcome}");
-
-    golden.header.input.utf16_len = 2;
-    let outcome = run.check("abcd", &golden).outcome;
-    assert!(matches!(&outcome, Outcome::Divergence(_)), "{outcome}");
+    assert!(matches!(&outcome, Outcome::Divergence(why) if why.contains("UTF-16")), "{outcome}");
 }

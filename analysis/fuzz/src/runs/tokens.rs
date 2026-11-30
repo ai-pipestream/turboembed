@@ -267,8 +267,8 @@ fn compare_whole_characters(doc: &Document, golden: &Golden) -> Outcome {
         return outcome(matches_golden::<Tokens>(doc, golden, Tolerance::exact()));
     }
     let text = doc.source();
-    if input_matches(golden, text).is_err() {
-        return Outcome::Divergence("turbo:tokens: the source byte length or SHA-256 differs from the golden".into());
+    if let Err(what) = input_matches(golden, text) {
+        return Outcome::Divergence(format!("turbo:tokens: {what}"));
     }
     let jvm = match jvm_spans(golden, text) {
         Ok(j) => j,
