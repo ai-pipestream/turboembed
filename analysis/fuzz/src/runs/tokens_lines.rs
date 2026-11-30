@@ -53,7 +53,11 @@ pub(crate) fn simple_difference(text: &str, model: &[(u32, u32)], corrected: &[(
         return format!("gives {model:?} where the port gives {corrected:?} in UTF-8 bytes");
     };
     let kept = utf16_spans(text, &without_extra_line_breaks(text, corrected)).unwrap_or_default();
-    let breaks: Vec<_> = port.iter().filter(|s| !kept.contains(s) && !model.contains(s)).collect();
+    let in_kept: std::collections::HashSet<&(u32, u32)> = kept.iter().collect();
+    let in_model: std::collections::HashSet<&(u32, u32)> = model.iter().collect();
+    let in_port: std::collections::HashSet<&(u32, u32)> = port.iter().collect();
+    let breaks: Vec<_> = port.iter().filter(|s| !in_kept.contains(s) && !in_model.contains(s)).collect();
+    let in_breaks: std::collections::HashSet<&&(u32, u32)> = breaks.iter().collect();
     let offsets = Utf16Offsets::new(text);
     // The stale span of a line break after whitespace is one unit over the
     // whitespace before it, where the last token or line break ended.
@@ -61,9 +65,9 @@ pub(crate) fn simple_difference(text: &str, model: &[(u32, u32)], corrected: &[(
         let at = offsets.byte(a).and_then(|i| text[i as usize..].chars().next());
         b == a + 1 && at.is_some_and(|c| c.is_whitespace() && !matches!(c, '\r' | '\n'))
     };
-    let jvm_only: Vec<_> = model.iter().filter(|s| !port.contains(s)).collect();
+    let jvm_only: Vec<_> = model.iter().filter(|s| !in_port.contains(s)).collect();
     let (stale, jvm_other): (Vec<&(u32, u32)>, Vec<_>) = jvm_only.into_iter().partition(stale_shaped);
-    let port_other: Vec<_> = port.iter().filter(|s| !model.contains(s) && !breaks.contains(s)).collect();
+    let port_other: Vec<_> = port.iter().filter(|s| !in_model.contains(s) && !in_breaks.contains(s)).collect();
     let mut parts = Vec::new();
     if !breaks.is_empty() {
         parts.push(format!("keeps only CR and LF as line breaks, so the line breaks at {breaks:?} get no token"));

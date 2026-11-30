@@ -435,6 +435,24 @@ fn a_golden_whose_utf16_length_is_not_the_texts_is_a_divergence() {
 }
 
 #[test]
+fn a_documented_match_on_many_tokens_stays_linear() {
+    // The simple note's span differences must not be quadratic either:
+    // 100,000 words each followed by a line separator the JVM gives no
+    // token, checked against a hand-written golden of the words only.
+    let n = 100_000;
+    let text = "a\u{2028}".repeat(n);
+    let spans: Vec<(u32, u32)> = (0..n as u32).map(|i| (4 * i, 4 * i + 1)).collect();
+    let run_name = "simple+keep-new-lines";
+    let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
+    let golden = hand_golden(run_name, &text, &spans);
+    let start = std::time::Instant::now();
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(out, Outcome::Documented(_)), "{out}");
+    let took = start.elapsed();
+    assert!(took < std::time::Duration::from_secs(30), "{n} tokens took {took:?}");
+}
+
+#[test]
 fn an_exact_match_on_many_tokens_stays_linear() {
     // 100,000 hand-written words: checking every span against both units
     // walked the text once per span before, minutes in a debug build; one
