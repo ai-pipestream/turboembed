@@ -161,3 +161,27 @@ fn a_word_that_starts_with_a_space_and_ends_in_ascii_is_trimmed() {
     let (_, rows) = learn(&h, &["x \u{200d}\u{2139}A y"], &[]);
     assert!(row(&rows, "\u{200d}\u{2139}A").is_some(), "{rows:?}");
 }
+
+#[test]
+fn untidy_seed_headwords_are_written_as_the_spellchecker_reads_them() {
+    // A word list whose lines hold doubled spaces, a tab, an ideographic
+    // space and nothing but white space.
+    let list = "  The  court \nnew\tyork\ndix\u{3000}mille\n\u{3000}\n\n";
+    let format = crate::vocabulary::formats::find("plain-word-list").unwrap();
+    let seeds = crate::vocabulary::formats::headwords(format, list.as_bytes(), "en", false).unwrap();
+    let docs = ["The court ruled. The court sat."];
+    let (learned, rows) = learn(&header(), &docs, &seeds.iter().map(String::as_str).collect::<Vec<_>>());
+    for r in &rows {
+        assert_eq!(r.len(), 7, "{r:?}");
+    }
+    // The seed joins the pair the corpus counted, with no second row.
+    let court: Vec<_> = rows.iter().filter(|r| r[0].starts_with("the") && r[0].ends_with("court")).collect();
+    assert_eq!(court.len(), 1, "{rows:?}");
+    assert_eq!((court[0][0].as_str(), court[0][2].as_str(), court[0][6].as_str()), ("the court", "2", "1"));
+    for seed in ["new york", "dix mille"] {
+        let r = row(&rows, seed).unwrap_or_else(|| panic!("{seed}: {rows:?}"));
+        assert_eq!((r[1].as_str(), r[2].as_str(), r[6].as_str()), ("ngram", "0", "1"));
+    }
+    let cfg = turbo_suggest::SpellcheckConfig::default();
+    turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg).unwrap();
+}
