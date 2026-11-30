@@ -10,7 +10,6 @@ use turbo_analysis_embed::Reranked;
 use super::{MAX_RERANK_ITEMS, Wire, mismatched, model_from_proto, model_to_proto, over};
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::proto::result::{InputTokens, RerankScoresResult};
-use crate::stream::run::input_tokens;
 
 /// The reranked shortlist unbundled from its layer: the source layer's
 /// name and the instance the key names (two instances of one layer
@@ -33,9 +32,11 @@ impl RerankScores {
     /// The layer result the rerank came from.
     pub fn new<L: Layer>(r: &Reranked<L>) -> RerankScores {
         debug_assert!(r.check().is_ok(), "invalid Reranked layer: {:?}", r.check().err());
-        let query = r
-            .query_tokens
-            .map(|t| input_tokens(&t).expect("Reranked::query_tokens must satisfy the turbo_row_tokens contract"));
+        let query = r.query_tokens.map(|t| InputTokens {
+            kept: t.kept,
+            seen: (t.seen_known != 0).then_some(t.seen),
+            truncated: t.truncated != 0,
+        });
         RerankScores {
             model: r.model.clone(),
             source: r.source.id().layer.to_string(),
@@ -200,6 +201,8 @@ mod tests {
                 assert!(RerankScores::new(&layer).check().is_ok(), "{scored}, {counts:?}");
             } else if cfg!(debug_assertions) {
                 assert!(std::panic::catch_unwind(|| RerankScores::new(&layer)).is_err(), "{scored}, {counts:?}");
+            } else {
+                assert_eq!(RerankScores::new(&layer).query, raw_typed.query, "{scored}, {counts:?}");
             }
         }
     }
@@ -215,7 +218,11 @@ mod tests {
         ] {
             layer.query_tokens = Some(counts);
             assert!(layer.check().is_err(), "{counts:?}");
-            assert!(std::panic::catch_unwind(|| RerankScores::new(&layer)).is_err(), "{counts:?}");
+            if cfg!(debug_assertions) {
+                assert!(std::panic::catch_unwind(|| RerankScores::new(&layer)).is_err(), "{counts:?}");
+            } else {
+                let _ = RerankScores::new(&layer);
+            }
         }
     }
 
