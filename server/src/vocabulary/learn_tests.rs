@@ -122,9 +122,16 @@ fn what_the_learner_writes_the_spellchecker_reads() {
         "The  court\tand\u{a0}the court.",
     ];
     let h = LearnVocabularyHeader { max_ngram_size: 3, language: "fr".into(), ..header() };
-    let seeds = ["  cour  supr\u{ea}me ", "dix\u{3000}mille"];
+    let seeds = ["  cour  supr\u{ea}me ", "dix\u{3000}mille", "  New\u{a0}  York  "];
+    let seed_text = seeds.join("\n");
+    let format = crate::vocabulary::formats::find("plain-word-list").unwrap();
+    let seeds = crate::vocabulary::formats::headwords(format, seed_text.as_bytes(), "fr", false).unwrap();
+    let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
     let (learned, rows) = learn(&h, &docs, &seeds);
     assert!(row(&rows, "10\u{202f}000").is_some(), "{rows:?}");
+    for phrase in ["cour supr\u{ea}me", "dix mille", "new york"] {
+        assert_eq!(row(&rows, phrase).unwrap()[6], "1", "{rows:?}");
+    }
     let cfg = turbo_suggest::SpellcheckConfig::default();
     if let Err(e) = turbo_suggest::QuerySpellchecker::from_vocabulary_tsv(&learned.bytes, cfg) {
         panic!("{e}\n{}", String::from_utf8_lossy(&learned.bytes));
