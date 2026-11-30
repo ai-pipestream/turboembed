@@ -301,8 +301,8 @@ fn rules_admit(rules: &PiiDetector, text: &str, name: &str) -> bool {
 
 #[test]
 fn a_residence_clause_is_read_case_blind_across_blank_space() {
-    // Carbon and muse on #2638: an upper-case WHERE, I or UP, leading blank lines
-    // and tab separators all still make the opening residence clause.
+    // The opening clause accepts ASCII case variants, leading blank
+    // lines, and tabs between words.
     let rules = PiiDetector::pack(Pack::Places);
     for (text, name) in [
         ("Paris is WHERE I grew UP", "Paris"),
@@ -328,9 +328,8 @@ fn a_residence_clause_is_read_case_blind_across_blank_space() {
 
 #[test]
 fn only_where_a_personal_pronoun_and_a_whole_verb_make_a_residence_clause() {
-    // Carbon on #2638: another subordinator, a subject that is not a
-    // personal pronoun, or a verb running on past an apostrophe is not
-    // the clause, so the exact-span person wins over the city.
+    // The clause requires `where`, a supported personal pronoun, and a
+    // whole residence verb. An apostrophe continues the word.
     let rules = PiiDetector::pack(Pack::Places);
     for text in [
         "Paris when she lived there",
@@ -348,8 +347,8 @@ fn only_where_a_personal_pronoun_and_a_whole_verb_make_a_residence_clause() {
 
 #[test]
 fn a_caller_allowlist_of_the_surface_spelling_lifts_the_residence_exception() {
-    // Carbon on #2638: the allowlist is asked about the text as written
-    // as well as the rule's canonical spelling.
+    // The caller allowlist matches the surface text as well as the
+    // rule's canonical spelling.
     let rules = PiiDetector::pack(Pack::Places);
     let text = "São Paulo is where she grew up";
     let name = "São Paulo";
