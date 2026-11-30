@@ -176,10 +176,12 @@ for fd in /proc/$$/fd/*; do
   if [[ $fd -ef "$state/journal/runner-1.lock" ]]; then echo lock-inherited >> "$log"; fi
 done
 echo "sleep $1" >> "$log"
-# Failed second POST ends each case. Bound retries so a broken supervisor
-# reports its trace instead of hanging the test job.
-if [[ $scenario == bad-reply-loop && $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then exit 0; fi
-if [[ $scenario == bad-reply-two-cycles && $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then exit 0; fi
+# Let the two loop cases finish their first 30-second retry sleep.
+# Send TERM on their second retry sleep or when the trace exceeds the limit.
+if [[ ($scenario == bad-reply-loop || $scenario == bad-reply-two-cycles) &&
+      $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then
+  exit 0
+fi
 if [[ $1 == 30 || $(wc -l < "$log") -gt 32 ||
       ($scenario == persistent* && $(grep -cx 'sleep 60' "$log") == 3) ||
       ($scenario == disconnect-stop && $1 == 60) ||
