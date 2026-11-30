@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Confidence, Tokens};
 use turbo_goldens::expect::{
     JvmSpan, joined_me_spans, jvm_simple_newline_spans, jvm_token_spans, simple_newline_spans, whole_character_spans,
 };
-use turbo_goldens::{Golden, Tolerance, matches_golden};
+use turbo_goldens::{Golden, Tolerance, check_input, matches_golden};
 use turbo_tokenize::lattice::Scratch as LatticeScratch;
 use turbo_tokenize::me::{TokenizerMe, TokenizerModel};
 use turbo_tokenize::{
@@ -267,6 +267,9 @@ fn compare_whole_characters(doc: &Document, golden: &Golden) -> Outcome {
         return outcome(matches_golden::<Tokens>(doc, golden, Tolerance::exact()));
     }
     let text = doc.source();
+    if check_input(golden, text).is_err() {
+        return Outcome::Divergence("turbo:tokens: the source byte length or SHA-256 differs from the golden".into());
+    }
     let jvm = match jvm_spans(golden, text) {
         Ok(j) => j,
         Err(o) => return o,
