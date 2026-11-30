@@ -177,8 +177,6 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
     out
 }
 
-/// Refuses a header that is not a snapshot, or names a version this server
-/// does not read.
 /// `chunks`, refused when a sparse term holds a weight no index accepts.
 fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
     if chunks.iter().flat_map(|c| &c.sparse_terms).any(|t| !t.weight.is_finite()) {
@@ -187,6 +185,8 @@ fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>
     Ok(chunks)
 }
 
+/// Refuses a header that is not a snapshot, or names a version this server
+/// does not read.
 fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
     if magic == SNAPSHOT_MAGIC {
         return Ok(());
