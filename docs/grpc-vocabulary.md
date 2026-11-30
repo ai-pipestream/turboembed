@@ -91,7 +91,7 @@ lies between them, so no n-gram crosses punctuation. The header sets:
 
 At most `max_learn_bytes` (1 GiB) of document text is read. A word is
 counted without white space at its ends, and a token that is only
-white space, or holds a tab or line break, is not counted. The
+white space is not counted. The
 vocabulary is tab separated UTF-8 text:
 
 ```

@@ -135,6 +135,8 @@ fn what_the_learner_writes_the_spellchecker_reads() {
 fn a_word_is_written_without_the_white_space_around_it() {
     // A run of letters near the tokenizer's 255-unit cut, then U+202F.
     let mut docs: Vec<String> = (250..=258).map(|n| format!("{}\u{202f}more text", "a".repeat(n))).collect();
+    // The cut can leave U+202F alone as a piece, which is no word.
+    docs.push(format!("{}\u{202f}\u{202f} z", "a".repeat(254)));
     docs.extend(["x\t\u{ff9e} y".to_owned(), "x \u{301} y".to_owned(), "Bonjour\u{202f}! 10\u{202f}000".to_owned()]);
     let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
     let (learned, rows) = learn(&header(), &docs, &[]);
