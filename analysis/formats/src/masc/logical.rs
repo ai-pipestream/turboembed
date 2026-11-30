@@ -425,6 +425,28 @@ mod tests {
     }
 
     #[test]
+    fn non_integer_region_anchors_are_refused_at_the_region() {
+        for (anchors, expected) in [
+            ("word 4", "a region anchor is not an int"),
+            ("", "a region's anchors are not two numbers"),
+            ("\u{0662}\u{0664} 4", "a region anchor is not an int"),
+        ] {
+            let xml = format!("<graph><region xml:id=\"logical-r0\" anchors=\"{anchors}\"/></graph>");
+            let err = parse_logical(xml.as_bytes()).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    MascError::Annotation {
+                        file: AnnotationFile::Logical,
+                        cause: crate::xml::Error::Xml { offset: 7, message: actual },
+                    } if actual == expected
+                ),
+                "{anchors:?}: {err}"
+            );
+        }
+    }
+
+    #[test]
     fn adding_the_markup_again_replaces_it() {
         let text = "One block.";
         let xml = markup(&[("p", 0, 10)]);

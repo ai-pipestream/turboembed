@@ -4,6 +4,28 @@ use crate::masc::{AnnotationFile, MascChunkFiles, MascCorpus, MascDocument, Masc
 use crate::xml::Error as XmlError;
 
 #[test]
+fn segment_regions_refuse_non_integer_anchors_at_the_region() {
+    for (anchors, expected) in [
+        ("word 1", "a region anchor is not an int"),
+        ("", "a region's anchors are not two numbers"),
+        ("\u{0662}\u{0664} 1", "a region anchor is not an int"),
+    ] {
+        let xml = format!("<graph><region xml:id=\"seg-r0\" anchors=\"{anchors}\"/></graph>");
+        let err = super::parse_segments(xml.as_bytes()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                MascError::Annotation {
+                    file: AnnotationFile::Segments,
+                    cause: XmlError::Xml { offset: 7, message: actual },
+                } if actual == expected
+            ),
+            "{anchors:?}: {err}"
+        );
+    }
+}
+
+#[test]
 fn malformed_annotation_xml_preserves_byte_offsets_and_refused_encodings() {
     let valid_seg = br#"<graph><region xml:id="seg-r0" anchors="0 1"/></graph>"#;
     let valid_s = br#"<graph><region anchors="0 1"/></graph>"#;
