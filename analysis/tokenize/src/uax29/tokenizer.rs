@@ -187,7 +187,8 @@ impl Annotator for UntypedWordTokenizer {
     type Writes = (Tokens,);
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens,), Error> {
-        untyped(|kind| self.0.tokenize(view, sentences, kind))
+        let max = self.0.max_token_length();
+        Ok((tokenize_units(WordTokenizer::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
     }
 
     fn config_hash(&self) -> u64 {
@@ -269,6 +270,23 @@ mod tests {
                 word_spans(text, max, &mut actual);
                 assert_eq!(actual, expected, "{text:?} at {max}");
             }
+        }
+    }
+
+    #[test]
+    fn untyped_word_tokenizer_propagates_sentence_errors() {
+        use turbo_analysis::{Document, Spans, ViewId};
+
+        let doc = Document::new("aé");
+        let view = doc.get::<View>().unwrap();
+        let typed = WordTokenizer::new();
+        let untyped = UntypedWordTokenizer(typed);
+        let mut invalid_boundary = Spans::new(ViewId::SOURCE);
+        invalid_boundary.push(Span::new(0, 2));
+        for spans in [Spans::new(ViewId(3)), invalid_boundary] {
+            let sentences = Sentences { spans };
+            let expected = typed.annotate((view, Some(&sentences))).err().unwrap();
+            assert_eq!(untyped.annotate((view, Some(&sentences))).err(), Some(expected));
         }
     }
 

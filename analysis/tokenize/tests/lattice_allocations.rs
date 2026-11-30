@@ -1,18 +1,19 @@
 //! The lattice tokenizer allocates nothing once its `Scratch` and output
 //! have grown to what the texts need. After one analysis of the texts
 //! joined, each text and the join again allocate nothing. This binary
-//! counts every heap allocation made on the test's thread; it holds one
-//! test.
+//! counts heap allocations on each test's thread.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+use turbo_analysis::{Annotator, Document, Span, Spans, View, ViewId};
+use turbo_analysis_layers::Sentences;
 use turbo_goldens::data_dir;
 use turbo_tokenize::complex::{
     ComplexScript, Lstm, LstmScratch, bundled, bundled_dictionaries, bundled_lstm, bundled_lstms,
 };
 use turbo_tokenize::lattice::{PrebuiltImage, Scratch};
-use turbo_tokenize::{LatticeTokenizer, MecabDictionary};
+use turbo_tokenize::{LatticeTokenizer, MecabDictionary, UntypedWordTokenizer, WordTokenizer};
 
 struct Counting;
 
@@ -105,4 +106,32 @@ fn complex_segmenters_allocate_nothing_after_warmup() {
     ends.clear();
     thai_lstm.segment_with("กรุงเทพมหานครเป็นเมืองหลวงของประเทศไทย", &mut lstm_scratch, |e| ends.push(e as u32));
     assert_eq!(COUNT.with(Cell::get) - before, 0);
+}
+
+#[test]
+fn untyped_word_tokenizer_omits_type_allocations() {
+    let doc = Document::new("skip ab𐐀cd 日本");
+    let view = doc.get::<View>().unwrap();
+    let mut spans = Spans::new(ViewId::SOURCE);
+    spans.push(Span::new(5, 13));
+    spans.push(Span::new(14, 20));
+    let sentences = Sentences { spans };
+    let typed = WordTokenizer::with_max_token_length(std::num::NonZeroU32::new(3).unwrap());
+    let untyped = UntypedWordTokenizer(typed);
+
+    let before = COUNT.with(Cell::get);
+    let (expected, _) = typed.annotate((view, Some(&sentences))).unwrap();
+    let typed_allocations = COUNT.with(Cell::get) - before;
+    let before = COUNT.with(Cell::get);
+    let (actual,) = untyped.annotate((view, Some(&sentences))).unwrap();
+    let untyped_allocations = COUNT.with(Cell::get) - before;
+
+    assert_eq!(actual.spans.view(), ViewId::SOURCE);
+    assert_eq!(
+        actual.spans.iter().map(|(_, span)| span).collect::<Vec<_>>(),
+        [Span::new(5, 7), Span::new(7, 12), Span::new(12, 13), Span::new(14, 17), Span::new(17, 20)]
+    );
+    assert!(actual.spans.iter().eq(expected.spans.iter()));
+    assert_eq!(actual.sentence, expected.sentence);
+    assert!(untyped_allocations < typed_allocations, "untyped={untyped_allocations}, typed={typed_allocations}");
 }
