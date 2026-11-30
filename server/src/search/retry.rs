@@ -140,14 +140,16 @@ fn settled(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Check> {
 
 /// Calls `ready` until it yields, sleeping a short, growing pause between
 /// calls. The wait ends at `deadline`, which a cancelled call trips too,
-/// so no lock a write holds keeps a call past its deadline.
+/// so no lock a write holds keeps a call past its deadline. The deadline is
+/// checked before every call, so a lock freed after the call ended is never
+/// taken, and work done under it never starts.
 fn poll_until<T>(deadline: &Deadline, mut ready: impl FnMut() -> Option<T>) -> Result<T> {
     let mut pause = Duration::from_millis(1);
     loop {
+        deadline.check_alive()?;
         if let Some(value) = ready() {
             return Ok(value);
         }
-        deadline.check_alive()?;
         std::thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(20));
     }

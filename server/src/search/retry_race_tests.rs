@@ -12,7 +12,7 @@ use crate::priority::Priority;
 use crate::proto::search::*;
 use crate::search::exec::run_reindex;
 use crate::search::registry::{HybridIndex, SearchRegistry};
-use crate::search::retry::{ReindexCall, publish_or_retry, rebuilt_target, target_free};
+use crate::search::retry::{ReindexCall, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free};
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
 fn req(alias: &str) -> ReindexRequest {
@@ -278,4 +278,35 @@ async fn a_reindex_from_an_empty_source_name_is_an_invalid_argument() {
     let err = client.reindex(req).await.unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
     srv.stop().await;
+}
+
+#[test]
+fn a_lock_freed_after_the_call_ended_is_never_taken() {
+    let reg = Arc::new(SearchRegistry::new());
+    let spec = spec("dst", 32);
+    for what in ["read_until", "resolve_until", "target_free"] {
+        let held = reg.indexes.write().unwrap();
+        let deadline = Deadline::none();
+        let (tx, rx) = mpsc::channel();
+        let waiter = {
+            let (reg, deadline, spec) = (Arc::clone(&reg), deadline.clone(), spec.clone());
+            std::thread::spawn(move || {
+                let out = match what {
+                    "read_until" => read_until(&reg.indexes, &deadline).map(|_| ()),
+                    "resolve_until" => resolve_until(&reg, "src", &deadline).map(|_| ()),
+                    _ => target_free(&reg, call(&spec, "", &deadline)).map(|_| ()),
+                };
+                let _ = tx.send(out.map_err(|e| e.message));
+            })
+        };
+        // The waiter is polling the held map. The client goes away, and only
+        // then does the writer let go, both between two of its polls.
+        std::thread::sleep(Duration::from_millis(100));
+        deadline.trip();
+        drop(held);
+        let out = rx.recv_timeout(Duration::from_secs(5)).expect("the waiter ends");
+        waiter.join().unwrap();
+        let err = out.expect_err(&format!("{what} took a lock freed after its call ended"));
+        assert!(err.contains("deadline"), "{what}: {err}");
+    }
 }
