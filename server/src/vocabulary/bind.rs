@@ -80,14 +80,15 @@ fn sorted_stopwords(words: impl IntoIterator<Item = String>) -> Result<Arc<[Box<
     Ok(Arc::from(list))
 }
 
-/// Parses a `# turbo-vocabulary 1` TSV artifact into `(term, kind)` rows.
+/// Parses a `# turbo-vocabulary 1` TSV artifact into `(term, kind)` rows,
+/// skipping `#` metadata lines only before the column header.
 fn parse_learned_vocabulary(bytes: &[u8]) -> Result<Vec<(&str, &str)>, ResolveError> {
     let text = std::str::from_utf8(bytes).map_err(|_| ResolveError::Unreadable)?;
     let mut rows = Vec::new();
     let mut saw_header = false;
     for line in text.lines() {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        if line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || (!saw_header && line.starts_with('#')) {
             continue;
         }
         if !saw_header {
@@ -488,3 +489,7 @@ fn build_glossary(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bind_tests.rs"]
+mod tests;
