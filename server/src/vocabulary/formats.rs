@@ -139,6 +139,10 @@ fn wordnet(bytes: &[u8]) -> Result<turbo_wordnet::InMemoryWordNetLexicon, String
     turbo_wordnet::WnLmfReader::read_named(bytes, "upload.xml").map_err(|e| e.to_string())
 }
 
+fn normalized_headwords<'a>(parts: impl Iterator<Item = &'a str>) -> Vec<String> {
+    parts.map(|s| s.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|h| !h.is_empty()).collect()
+}
+
 /// The headwords of a stored dictionary, in file order where the format
 /// has one and byte order otherwise, for seeding a vocabulary. A phrase
 /// keeps its words separated by single spaces.
@@ -161,9 +165,9 @@ pub(crate) fn headwords(
             let m = MappedGlossaryMatcher::from_bytes(image.bytes()).map_err(|e| e.to_string())?;
             (0..m.entries()).filter_map(|i| m.term(turbo_glossary::EntryIx(i as u32)).map(str::to_owned)).collect()
         }
-        "plain-word-list" => lines(utf8(bytes)?).map(|(_, l)| l.to_owned()).collect(),
+        "plain-word-list" => return Ok(normalized_headwords(lines(utf8(bytes)?).map(|(_, l)| l))),
         "headword-definition-tsv" | "lemmatizer-dictionary" => {
-            lines(utf8(bytes)?).filter_map(|(_, l)| l.split('\t').next()).map(str::to_owned).collect()
+            return Ok(normalized_headwords(lines(utf8(bytes)?).filter_map(|(_, l)| l.split('\t').next())));
         }
         "opennlp-dictionary-xml" => {
             let d = turbo_maxent::Dictionary::read(bytes).map_err(|e| e.to_string())?;
