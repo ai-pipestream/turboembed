@@ -14,16 +14,8 @@ use turbo_scratch::Scratch;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
-const STRIPPED_ENV: &[&str] = &[
-    "CARGO_TERM_QUIET",
-    "CLICOLOR_FORCE",
-    "FORCE_COLOR",
-    "CARGO_BUILD_TARGET",
-    "CARGO_BUILD_TARGET_DIR",
-    "RUSTDOCFLAGS",
-    "CARGO_ENCODED_RUSTDOCFLAGS",
-    "CARGO_BUILD_RUSTDOCFLAGS",
-];
+const STRIPPED_ENV: &[&str] =
+    &["CARGO_TERM_QUIET", "CLICOLOR_FORCE", "FORCE_COLOR", "CARGO_BUILD_TARGET", "CARGO_BUILD_TARGET_DIR"];
 
 const DEFAULT_INDEX_DOCBLOCK_ANCHORS: &[&str] = &[
     r#"<a href="struct.ZooServer.html" title="struct turbo_zoo_remote::ZooServer"><code>ZooServer</code></a>"#,
@@ -48,21 +40,18 @@ impl DocBuild<'_> {
     }
 
     fn run(&self, extra_args: &[&str]) -> Output {
-        let target_rustdocflags = format!("target.{}.rustdocflags=[]", self.host_triple);
         let mut cmd = Command::new(env!("CARGO"));
         cmd.current_dir(self.workspace_root)
             .env("CARGO_TARGET_DIR", self.target_dir)
             .env("CARGO_TERM_COLOR", "never")
+            // Cargo merges flag lists from config files. An explicit encoded list takes precedence.
+            .env("CARGO_ENCODED_RUSTDOCFLAGS", "")
             .args([
                 "doc",
                 "--color",
                 "never",
                 "--config",
                 "term.quiet=false",
-                "--config",
-                "build.rustdocflags=[]",
-                "--config",
-                &target_rustdocflags,
                 "--locked",
                 "--offline",
                 "--no-deps",
