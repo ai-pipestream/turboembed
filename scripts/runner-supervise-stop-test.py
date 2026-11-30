@@ -26,14 +26,21 @@ case "${0##*/}:$1" in
         fi
         if [ "$mode" = lost-reply ]; then kill -TERM "$owner"; exit 1; fi
         if [ "$mode" = at-post ]; then kill -TERM "$owner"; fi
-        if [ "$mode" = unusable ]; then echo 'null null'; exit 0; fi
-        echo '4242 ZW5jb2RlZA=='
+        case "$mode" in
+          null-jit) echo '4242 null' ;;
+          space-jit) printf '4242  \n' ;;
+          empty-jit) printf '4242 %s\\n' '' ;;
+          id-only-jit) echo 4242 ;;
+          unknown-id|unusable) echo 'null null' ;;
+          *) echo '4242 ZW5jb2RlZA==' ;;
+        esac
         ;;
       DELETE)
         echo "delete ${4##*/}" >> "$trace"
         [ "$api" = ok ] ;;
       GET)
         echo lookup >> "$trace"
+        if [ "$api" = absent ]; then exit 0; fi
         [ "$api" = ok ] && echo 4242 ;;
       *) exit 9 ;;
     esac ;;
@@ -70,7 +77,9 @@ case "${0##*/}:$1" in
   docker:rm)
     case " $* " in *' -f '*) echo force >> "$trace";; esac ;;
   docker:stop|docker:kill) echo force >> "$trace" ;;
-  sleep:*) kill -TERM "$owner" ;;
+  sleep:*)
+    case "$mode" in *-jit) echo "sleep $1" >> "$trace" ;; esac
+    kill -TERM "$owner" ;;
   date:*|mv:*|rm:*|grep:*|timeout:*)
     utility=$(PATH=/usr/bin:/bin command -v "${0##*/}")
     exec "$utility" "$@" ;;
@@ -169,6 +178,26 @@ def lost_reply(directory):
     assert len(marker) == 3 and marker[2].startswith("test-runner-"), marker
 
 
+def incomplete_registration(directory):
+    pending = directory / "journal/test-runner.pending"
+    for mode, api, removal in (("null-jit", "ok", ["delete 4242"]),
+                               ("empty-jit", "absent", ["delete 4242", "lookup"]),
+                               ("space-jit", "ok", ["delete 4242"]),
+                               ("id-only-jit", "ok", ["delete 4242"])):
+        assert run(directory, mode, api=api) == ["post", *removal, "sleep 30"]
+        assert not pending.exists()
+
+    # Shutdown interrupts the cleanup backoff; restart still owns the same ID.
+    assert run(directory, "null-jit", api="down") == [
+        "post", "delete 4242", "lookup", "sleep 60", "inspect", "delete 4242", "lookup"]
+    assert pending.read_text().split()[-1] == "4242"
+    assert run(directory, "restart") == ["inspect", "delete 4242", "post"]
+
+    # An unusable ID is recovered by name and removed before any retry.
+    assert run(directory, "unknown-id") == ["post", "lookup", "delete 4242"]
+    assert not pending.exists()
+
+
 def already_owned(directory):
     journal = directory / "journal"
     journal.mkdir()
@@ -263,6 +292,7 @@ if __name__ == "__main__":
     check(stopped)
     check(stopped_at_registration)
     check(lost_reply)
+    check(incomplete_registration)
     check(already_owned)
     for name in ("", "../escape", "a/b", "a b", "a*"):
         check(lambda d: bad_name(d, name))
