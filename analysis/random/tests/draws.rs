@@ -1,7 +1,7 @@
 //! The generator against an independent model of the 48-bit specification.
 //!
-//! Gaussians are held to one unit in the last place: the method takes a
-//! logarithm, whose rounding can differ between math libraries.
+//! The independent Gaussian model is compared bit for bit. Literal Gaussian
+//! anchors allow one unit in the last place for math-library rounding.
 
 use turbo_random::JavaRng;
 
@@ -37,18 +37,16 @@ impl ReferenceRng {
 
     fn next_int_bounded(&mut self, bound: i32) -> i32 {
         assert!(bound > 0);
-        let mut r = self.next(31);
-        let m = bound - 1;
-        if bound & m == 0 {
-            return ((bound as i64 * r as i64) >> 31) as i32;
+        let bound = bound as u32;
+        if bound.is_power_of_two() {
+            return (self.next(31) as u32 >> (31 - bound.trailing_zeros())) as i32;
         }
-        let mut u = r;
+        let limit = (1u64 << 31) - ((1u64 << 31) % bound as u64);
         loop {
-            r = u % bound;
-            if u.wrapping_sub(r).wrapping_add(m) >= 0 {
-                return r;
+            let u = self.next(31) as u64;
+            if u < limit {
+                return (u % bound as u64) as i32;
             }
-            u = self.next(31);
         }
     }
 
@@ -119,25 +117,26 @@ fn every_method_matches_the_independent_model() {
         }
         let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
         for _ in 0..8 {
-            assert_eq!(actual.next_float().to_bits(), reference.next_float().to_bits(), "{seed} next_float");
+            let x = actual.next_float();
+            assert!((0.0..1.0).contains(&x), "{seed} next_float out of range: {x}");
+            assert_eq!(x.to_bits(), reference.next_float().to_bits(), "{seed} next_float");
         }
         let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
         for _ in 0..8 {
-            assert_eq!(actual.next_double().to_bits(), reference.next_double().to_bits(), "{seed} next_double");
+            let x = actual.next_double();
+            assert!((0.0..1.0).contains(&x), "{seed} next_double out of range: {x}");
+            assert_eq!(x.to_bits(), reference.next_double().to_bits(), "{seed} next_double");
         }
         let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
         for _ in 0..8 {
-            let (a, b) = (actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits());
-            assert!(a.abs_diff(b) <= 1, "{seed} next_gaussian: {a:x} against {b:x}");
+            assert_eq!(actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits(), "{seed} next_gaussian");
         }
         let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
-        let first = (actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits());
-        assert!(first.0.abs_diff(first.1) <= 1, "{seed} reseed first");
+        assert_eq!(actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits(), "{seed} reseed first");
         actual.set_seed(seed);
         reference.set_seed(seed);
         for _ in 0..2 {
-            let (a, b) = (actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits());
-            assert!(a.abs_diff(b) <= 1, "{seed} reseed: {a:x} against {b:x}");
+            assert_eq!(actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits(), "{seed} reseed");
         }
         for size in [0, 1, 2, 3, 10, 100] {
             let mut actual_items: Vec<i32> = (0..size).collect();
@@ -146,6 +145,77 @@ fn every_method_matches_the_independent_model() {
             ReferenceRng::new(seed).shuffle(&mut reference_items);
             assert_eq!(actual_items, reference_items, "{seed} shuffle {size}");
         }
+    }
+}
+
+#[test]
+fn seed_42_has_literal_sequence_anchors() {
+    let mut r = JavaRng::new(42);
+    let ints: Vec<i32> = (0..8).map(|_| r.next_int()).collect();
+    assert_eq!(ints, [-1170105035, 234785527, -1360544799, 205897768, 1325939940, -248792245, 1190043011, -1255373459]);
+    let mut r = JavaRng::new(42);
+    let bounded: Vec<i32> = (0..8).map(|_| r.next_int_bounded(10)).collect();
+    assert_eq!(bounded, [0, 3, 8, 4, 0, 5, 5, 8]);
+    let mut r = JavaRng::new(42);
+    let bounded: Vec<i32> = (0..8).map(|_| r.next_int_bounded(16)).collect();
+    assert_eq!(bounded, [11, 0, 10, 0, 4, 15, 4, 11]);
+    let mut r = JavaRng::new(42);
+    let longs: Vec<i64> = (0..3).map(|_| r.next_long()).collect();
+    assert_eq!(longs, [-5025562857975149833, -5843495416241995736, 5694868678511409995]);
+    let mut r = JavaRng::new(42);
+    let booleans: Vec<bool> = (0..8).map(|_| r.next_boolean()).collect();
+    assert_eq!(booleans, [true, false, true, false, false, true, false, true]);
+    let mut r = JavaRng::new(42);
+    let floats: Vec<u32> = (0..8).map(|_| r.next_float().to_bits()).collect();
+    assert_eq!(
+        floats,
+        [0x3f3a419d, 0x3d5fe8a0, 0x3f2ee7bb, 0x3d445c00, 0x3e9e1078, 0x3f712bbb, 0x3e8ddd3a, 0x3f352c85]
+    );
+    let mut r = JavaRng::new(42);
+    let doubles: Vec<u64> = (0..8).map(|_| r.next_double().to_bits()).collect();
+    assert_eq!(
+        doubles,
+        [
+            0x3fe74833a06ff457,
+            0x3fe5dcf778622e01,
+            0x3fd3c20f3f12bbb4,
+            0x3fd1bba76b52c856,
+            0x3fe54c2d50bb0864,
+            0x3fece86cf39c2cbe,
+            0x3fd79a23a61b35c8,
+            0x3fd1a5db3b0bfbe2,
+        ]
+    );
+    let mut r = JavaRng::new(42);
+    let gaussians: Vec<u64> = (0..4).map(|_| r.next_gaussian().to_bits()).collect();
+    for (got, want) in
+        gaussians.iter().zip([0x3ff2453e82115d87, 0x3fed6bca38120848, 0xbfee654eb7a040c2, 0xbff1b63b72513280])
+    {
+        assert!(got.abs_diff(want) <= 1, "Gaussian {got:x} against {want:x}");
+    }
+    let mut r = JavaRng::new(42);
+    r.next_int();
+    r.set_seed(42);
+    assert_eq!(r.next_int(), -1170105035);
+    let mut items: Vec<i32> = (0..10).collect();
+    JavaRng::new(42).shuffle(&mut items);
+    assert_eq!(items, [4, 6, 2, 1, 7, 9, 8, 5, 3, 0]);
+}
+
+#[test]
+fn rejection_boundaries_and_negative_bounds_are_pinned() {
+    assert_eq!(JavaRng::new(64442880806084).next_int_bounded(3), 2);
+    let mut rejected = JavaRng::new(266262712077508);
+    assert_eq!(rejected.next_int_bounded(3), 1);
+    assert_eq!(rejected.next_int_bounded(3), 0);
+    let mut maximum = JavaRng::new(142379987759401);
+    assert_eq!(maximum.next(31), 2147483647);
+    assert_eq!(maximum.next_int_bounded(i32::MAX), 2147291273);
+    assert_eq!(maximum.next_int_bounded(i32::MAX), 579858406);
+    assert_eq!(JavaRng::new(142379987759401).next_float().to_bits(), 0x3f7fffff);
+    for bound in [-1, i32::MIN] {
+        let result = std::panic::catch_unwind(|| JavaRng::new(0).next_int_bounded(bound));
+        assert!(result.is_err(), "bound {bound} was accepted");
     }
 }
 
