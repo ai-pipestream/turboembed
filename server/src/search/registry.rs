@@ -84,6 +84,8 @@ pub struct HybridIndex {
     pub term_df: BTreeMap<String, u64>,
     /// The `Reindex` that built this index, if one did (`#2634`).
     pub origin: Option<ReindexOrigin>,
+    /// Counts the commits that wrote documents into this index.
+    pub generation: u64,
 }
 
 pub struct SearchRegistry {
@@ -291,6 +293,7 @@ impl HybridIndex {
             seen_terms: BTreeSet::new(),
             term_df: BTreeMap::new(),
             origin: None,
+            generation: 0,
         })
     }
 

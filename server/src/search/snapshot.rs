@@ -417,6 +417,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         seen_terms,
         term_df,
         origin: None,
+        generation: 0,
     })
 }
 

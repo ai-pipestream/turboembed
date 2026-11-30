@@ -266,6 +266,7 @@ pub(crate) fn commit_staged_documents(
         ix.docs.push(sd.retained);
     }
     compiled.install(ix);
+    ix.generation += 1;
     Ok((indexed_docs, indexed_chunks))
 }
 

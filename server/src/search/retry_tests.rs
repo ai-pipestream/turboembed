@@ -2,11 +2,14 @@
 //! committed writes nothing twice (#2634).
 
 use tonic::Code;
+use turbo_analysis::{Document, Key, Provenance, Span, Spans, ViewId};
+use turbo_analysis_layers::Tokens;
 
 use crate::config::DEFAULT_MAX_MESSAGE_BYTES as MAX;
 use crate::proto::search::turbo_search_service_client::TurboSearchServiceClient;
 use crate::proto::search::*;
 use crate::search::exec_tests::tiny_embed;
+use crate::search::registry::RetainedDocument;
 use crate::{Serve, Server};
 
 type Client = TurboSearchServiceClient<tonic::transport::Channel>;
@@ -124,13 +127,13 @@ async fn a_retried_reindex_answers_the_target_it_built() {
     };
     let first = client.reindex(req(32, "live")).await.unwrap().into_inner();
 
-    // The alias moves away; the retry binds it again.
-    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
     let again = client.reindex(req(32, "live")).await.unwrap().into_inner();
     assert_eq!(again.summary, first.summary, "the retry answers the target the first call published");
     assert_eq!(again.swapped_alias, "live");
     assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "dst");
     assert_eq!(counts(&srv, "dst").0, ["d1"]);
+    let other_alias = client.reindex(req(32, "other")).await.unwrap_err();
+    assert_eq!(other_alias.code(), Code::AlreadyExists, "a different swap_alias is another reindex");
 
     let other_spec = client.reindex(req(64, "")).await.unwrap_err();
     assert_eq!(other_spec.code(), Code::AlreadyExists, "a different spec is another reindex");
@@ -181,5 +184,95 @@ async fn a_reindex_from_a_source_created_again_under_its_name_is_not_a_retry() {
     let err = client.reindex(req()).await.unwrap_err();
     assert_eq!(err.code(), Code::AlreadyExists, "the target was built from another index of that name");
     assert_eq!(counts(&srv, "dst").0, ["d1"], "the target keeps what it was built from");
+    srv.stop().await;
+}
+
+/// A Reindex that sends `dst` from `src` with `live` swapped, then the
+/// change `between` makes, then the same request again.
+async fn repeat_after(between: impl AsyncFnOnce(&mut Client)) -> (Server, Result<ReindexResponse, tonic::Status>) {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    let req =
+        || ReindexRequest { source_index: "src".into(), target_spec: Some(spec("dst", 32)), swap_alias: "live".into() };
+    client.reindex(req()).await.unwrap();
+    between(&mut client).await;
+    let again = client.reindex(req()).await.map(tonic::Response::into_inner);
+    (srv, again)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_reindex_after_later_changes_is_not_a_retry() {
+    let (srv, again) = repeat_after(async |c: &mut Client| {
+        send(c, vec![doc("src", "d2", "Eta theta.")]).await.unwrap();
+    })
+    .await;
+    assert_eq!(again.unwrap_err().code(), Code::AlreadyExists, "the source took a write since");
+    srv.stop().await;
+
+    let (srv, again) = repeat_after(async |c: &mut Client| {
+        send(c, vec![doc("dst", "own", "Iota kappa.")]).await.unwrap();
+    })
+    .await;
+    assert_eq!(again.unwrap_err().code(), Code::AlreadyExists, "the target took a write since");
+    srv.stop().await;
+
+    let (srv, again) = repeat_after(async |c: &mut Client| {
+        c.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    })
+    .await;
+    assert_eq!(again.unwrap_err().code(), Code::AlreadyExists, "the alias was moved since");
+    assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "src", "and stays where it was moved");
+    srv.stop().await;
+}
+
+/// `TEXT` as a DocumentGraph, with one token span when `token` is set.
+fn graph(token: bool) -> Vec<u8> {
+    let mut d = Document::new(TEXT);
+    if token {
+        let mut spans = Spans::new(ViewId::SOURCE);
+        spans.push(Span::new(0, 5));
+        d.add(&Key::DEFAULT, Tokens { spans, sentence: None }, Provenance::by("test")).unwrap();
+    }
+    turbo_analysis::export::export(&d, crate::results::document::codecs()).unwrap().to_bytes().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn other_chunks_or_another_graph_under_a_written_doc_id_are_refused() {
+    let (srv, mut client) = server_with_index("parts").await;
+    let with_chunk = |end: u32| IndexDocumentRequest {
+        chunks: vec![ChunkInput { span_end: end, ..Default::default() }],
+        ..doc("parts", "c1", TEXT)
+    };
+    send(&mut client, vec![with_chunk(5)]).await.unwrap();
+    assert_eq!(send(&mut client, vec![with_chunk(5)]).await.unwrap().indexed_documents, 0, "same chunks");
+    let err = send(&mut client, vec![with_chunk(10)]).await.unwrap_err();
+    assert_eq!(err.code(), Code::AlreadyExists, "other chunks: {err:?}");
+
+    let with_graph = |token: bool| IndexDocumentRequest { graph: graph(token), ..doc("parts", "g1", TEXT) };
+    send(&mut client, vec![with_graph(false)]).await.unwrap();
+    assert_eq!(send(&mut client, vec![with_graph(false)]).await.unwrap().indexed_documents, 0, "same graph");
+    let err = send(&mut client, vec![with_graph(true)]).await.unwrap_err();
+    assert_eq!(err.code(), Code::AlreadyExists, "another graph: {err:?}");
+    assert_eq!(counts(&srv, "parts").0, ["c1", "g1"]);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_source_holding_a_doc_id_twice_carries_it_once_or_names_the_source() {
+    let (srv, mut client) = server_with_index("old").await;
+    send(&mut client, vec![doc("old", "d1", TEXT)]).await.unwrap();
+    // An index written before doc_id was unique holds the same doc_id twice.
+    let (_, ix) = srv.search_registry.resolve_index("old").unwrap();
+    let copy = ix.read().unwrap().docs[0].clone();
+    ix.write().unwrap().docs.push(copy.clone());
+    let req =
+        |to: &str| ReindexRequest { source_index: "old".into(), target_spec: Some(spec(to, 32)), ..Default::default() };
+    client.reindex(req("same")).await.unwrap();
+    assert_eq!(counts(&srv, "same").0, ["d1"], "identical copies are carried once");
+
+    ix.write().unwrap().docs.push(RetainedDocument { text: "Other text.".into(), ..copy });
+    let err = client.reindex(req("differ")).await.unwrap_err();
+    assert_eq!(err.code(), Code::FailedPrecondition, "{err:?}");
+    assert!(err.message().contains("source index `old`"), "{}", err.message());
     srv.stop().await;
 }

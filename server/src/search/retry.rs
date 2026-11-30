@@ -12,22 +12,39 @@ use std::sync::{Arc, RwLock, Weak};
 use crate::api::Result;
 use crate::proto::search::{IndexSpec, IndexSummary};
 use crate::search::ingest::StagedDocument;
-use crate::search::registry::{HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg};
+use crate::search::registry::{HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state};
 
-/// The `Reindex` request that built an index: the source as the caller
-/// named it, the source index it resolved to then, and the target spec.
-/// The source is held weakly and compared by identity, so a source that was
-/// deleted and created again under the same name is another source.
+/// The `Reindex` request that built an index and the state it left: the
+/// source as the caller named it, the source index it read (held weakly and
+/// compared by identity, so a source deleted and created again under the
+/// same name is another source) and that source's generation then, the
+/// target spec, the alias it moved, and the target's generation once built.
 #[derive(Clone, Debug)]
 pub struct ReindexOrigin {
     requested_source: String,
     source: Weak<RwLock<HybridIndex>>,
+    source_generation: u64,
     spec: IndexSpec,
+    swap_alias: String,
+    pub(crate) target_generation: u64,
 }
 
 impl ReindexOrigin {
-    pub(crate) fn new(requested_source: String, source: &Arc<RwLock<HybridIndex>>, spec: IndexSpec) -> Self {
-        Self { requested_source, source: Arc::downgrade(source), spec }
+    pub(crate) fn new(
+        requested_source: String,
+        source: &Arc<RwLock<HybridIndex>>,
+        source_generation: u64,
+        spec: IndexSpec,
+        swap_alias: &str,
+    ) -> Self {
+        Self {
+            requested_source,
+            source: Arc::downgrade(source),
+            source_generation,
+            spec,
+            swap_alias: swap_alias.to_owned(),
+            target_generation: 0,
+        }
     }
 }
 
@@ -81,23 +98,68 @@ pub(crate) fn drop_already_indexed(
     Ok(staged.into_iter().zip(keep).filter_map(|(sd, k)| k.then_some(sd)).collect())
 }
 
-/// The summary of the index `spec` names, when a `Reindex` with the same
-/// `source_index` and `spec` built it and the index it read is still
-/// registered. The name is not resolved again: the first call may have
-/// moved an alias named as its source onto this target.
-pub(crate) fn rebuilt_target(registry: &SearchRegistry, source_index: &str, spec: &IndexSpec) -> Option<IndexSummary> {
+/// The summary of the index `spec` names, when this request is a retry of
+/// the `Reindex` that built it: the same `source_index`, `spec` and
+/// `swap_alias`, and nothing changed since. The source index it read is
+/// still registered and no write reached it, no write reached the target,
+/// and `swap_alias`, when set, still names the target. The source name is
+/// not resolved again, since the first call may have moved an alias named
+/// as its source onto this target.
+pub(crate) fn rebuilt_target(
+    registry: &SearchRegistry,
+    source_index: &str,
+    spec: &IndexSpec,
+    swap_alias: &str,
+) -> Option<IndexSummary> {
     let target = {
         let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
         Arc::clone(indexes.get(&spec.index_name)?)
     };
-    let (source, summary) = {
+    let (origin, summary) = {
         let ix = target.read().unwrap_or_else(|e| e.into_inner());
         let origin = ix.origin.as_ref()?;
-        if origin.requested_source != source_index || origin.spec != *spec {
+        let same_request =
+            origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
+        if !same_request || ix.generation != origin.target_generation {
             return None;
         }
-        (origin.source.upgrade()?, ix.summary())
+        (origin.clone(), ix.summary())
     };
+    let source = origin.source.upgrade()?;
+    if source.read().unwrap_or_else(|e| e.into_inner()).generation != origin.source_generation {
+        return None;
+    }
+    if !swap_alias.is_empty() {
+        let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
+        if aliases.get(swap_alias) != Some(&spec.index_name) {
+            return None;
+        }
+    }
     let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
     indexes.values().any(|ix| Arc::ptr_eq(ix, &source)).then_some(summary)
+}
+
+/// The retained documents of a `Reindex` source, each `doc_id` once. An
+/// index written before `doc_id` was unique can hold one twice: identical
+/// copies are carried once, and copies with different content refuse the
+/// `Reindex`, naming the source.
+pub(crate) fn unique_source_documents(source: &str, docs: &[RetainedDocument]) -> Result<Vec<RetainedDocument>> {
+    let mut first: HashMap<&str, &RetainedDocument> = HashMap::with_capacity(docs.len());
+    let mut out = Vec::with_capacity(docs.len());
+    for d in docs {
+        match first.entry(d.doc_id.as_str()) {
+            Entry::Vacant(v) => {
+                v.insert(d);
+                out.push(d.clone());
+            }
+            Entry::Occupied(o) if same_content(o.get(), d) => {}
+            Entry::Occupied(_) => {
+                return Err(bad_state(format!(
+                    "source index `{source}` holds doc_id `{}` twice with different content",
+                    d.doc_id
+                )));
+            }
+        }
+    }
+    Ok(out)
 }

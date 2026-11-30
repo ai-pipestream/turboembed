@@ -139,14 +139,20 @@ every retained document into the destination index:
   `target_spec.index_name` after the destination index commits.
 - If `target_spec.index_name` already names an index that a `Reindex`
   with the same `source_index` (as written in the request, so an alias
-  the first call moved onto the target still matches) and an identical
-  `target_spec` built, and the index that call read is still registered,
-  the call is a retry: it answers that index's current `IndexSummary`,
-  binds `swap_alias` again when it is non-empty, and builds nothing. A
-  source deleted and created again under the same name is another
-  source. Any other existing index of that name is refused with
+  the first call moved onto the target still matches), an identical
+  `target_spec` and the same `swap_alias` built, and nothing changed
+  since (the index that call read is still registered and took no
+  write, the target took no write, and `swap_alias`, when set, still
+  names the target), the call is a retry: it answers that index's
+  current `IndexSummary` and builds nothing. A source deleted and
+  created again under the same name is another source. Any other
+  existing index of that name is refused with
   `ALREADY_EXISTS`. An index loaded from a snapshot does not record the
   `Reindex` that built it.
+- A source written before `doc_id` was unique within an index can hold a
+  `doc_id` twice: identical copies are carried into the target once, and
+  copies with different content refuse the call with
+  `FAILED_PRECONDITION`, naming the source.
 
 ## Document ingestion
 
@@ -344,7 +350,8 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, or `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle` | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Reindex` | `source_index` or `target_spec.embed_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `Reindex` | `target_spec.index_name` already exists and was not built by a `Reindex` from the same source with the same `target_spec` | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
+| `Reindex` | `target_spec.index_name` already exists and the call is not a retry of the `Reindex` that built it (see Reindexing) | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
+| `Reindex` | The source holds one `doc_id` twice with different content | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
 | `Reindex` | Session priority queue of `target_spec.embed_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
 | `Reindex` | The deadline expired. If the server detects it before publication starts, no target index is created and no alias is changed. A transport timeout after publication starts can leave the outcome unknown; repeating the same call is safe, since it answers the target it already built | `DEADLINE_EXCEEDED` | (none) |
 | `SetAlias` | `alias` or `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |

@@ -25,7 +25,7 @@ use crate::search::registry::{
     ALREADY_EXISTS_FIELD, HybridIndex, SearchRegistry, already_exists, bad_arg, bad_state, parse_space,
     verify_embed_bundle_matches_space,
 };
-use crate::search::retry::{ReindexOrigin, rebuilt_target};
+use crate::search::retry::{ReindexOrigin, rebuilt_target, unique_source_documents};
 use crate::state::State;
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
 use crate::tasks::score_rerank_batches;
@@ -167,14 +167,15 @@ pub(crate) async fn run_reindex(
     let swap_alias = req.swap_alias;
     // Before the source is resolved: the first call may have moved an
     // alias named as the source onto this target.
-    if let Some(summary) = rebuilt_target(&registry, &req.source_index, &target_spec) {
+    if let Some(summary) = rebuilt_target(&registry, &req.source_index, &target_spec, &swap_alias) {
         return Ok(answer_reindex(&registry, summary, swap_alias, target_name));
     }
     let (_, src_lock) = registry.resolve_index(&req.source_index)?;
-    let (src_space, src_budget, src_had_vectors, retained_docs) = {
+    let (src_space, src_budget, src_had_vectors, retained_docs, src_generation) = {
         let src = src_lock.read().unwrap_or_else(|e| e.into_inner());
         let had_vecs = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
-        (src.space.clone(), src.spec.chunk_budget_tokens, had_vecs, src.docs.clone())
+        let docs = unique_source_documents(&src.spec.index_name, &src.docs)?;
+        (src.space.clone(), src.spec.chunk_budget_tokens, had_vecs, docs, src.generation)
     };
     let space_changed = target_space != src_space;
     let budget_changed = target_spec.chunk_budget_tokens != src_budget;
@@ -185,7 +186,7 @@ pub(crate) async fn run_reindex(
     }
 
     let (source_arg, spec_arg) = (req.source_index.clone(), target_spec.clone());
-    let origin = ReindexOrigin::new(req.source_index, &src_lock, target_spec.clone());
+    let origin = ReindexOrigin::new(req.source_index, &src_lock, src_generation, target_spec.clone(), &swap_alias);
     if registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&target_name) {
         return Err(already_exists(format!("search index `{target_name}` already exists")));
     }
@@ -232,12 +233,18 @@ pub(crate) async fn run_reindex(
         let mut dst = dst;
         let mut batch_terms = Vec::new();
         commit_staged_documents(&mut dst, staged, &mut batch_terms)?;
+        let built = dst.generation;
+        if let Some(origin) = dst.origin.as_mut() {
+            origin.target_generation = built;
+        }
         // The target is visible from the publish on, so the deadline is
         // checked under the registry's index writer: a call already
         // answered DEADLINE_EXCEEDED publishes nothing and swaps no alias.
         // An identical Reindex that published first answers this one too.
         let summary = match registry.publish_if(dst, || deadline.check_alive()) {
-            Err(f) if f.field == ALREADY_EXISTS_FIELD => rebuilt_target(&registry, &source_arg, &spec_arg).ok_or(f)?,
+            Err(f) if f.field == ALREADY_EXISTS_FIELD => {
+                rebuilt_target(&registry, &source_arg, &spec_arg, &swap_alias).ok_or(f)?
+            }
             other => other?,
         };
         Ok(answer_reindex(&registry, summary, swap_alias, target_name))
