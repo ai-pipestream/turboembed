@@ -112,6 +112,14 @@
 //!   `DocumentSample` extra information; no native format writes them,
 //!   and the samples here do not hold them.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod ad;
 pub mod conll;
 pub mod conllu;

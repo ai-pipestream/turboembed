@@ -2,7 +2,7 @@
 //!
 //! Each type holds what its OpenNLP class holds, and the bytes of the
 //! source each part came from: a token, tag or lemma is a
-//! [`Field`](crate::Field) of the source text, and a sample made of
+//! [`Field`] of the source text, and a sample made of
 //! text of its own (a token or sentence sample) keeps the source span of
 //! each token or sentence beside its span in that text. `Display` writes
 //! a sample as its OpenNLP class's `toString` does, which is the sample's

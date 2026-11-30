@@ -38,7 +38,7 @@
 //! | part-of-speech | [`AdPosReader`] | `ADPOSSampleStream` | `ad` ([`AdPos`]) |
 //! | chunks | [`AdChunkReader`] | `ADChunkSampleStream` | `ad` ([`AdChunks`]) |
 //! | sentences | [`AdSentenceReader`] | `ADSentenceSampleStream` | `ad` ([`AdSentences`]) |
-//! | tokens | [`ToTokenSamples`](crate::convert::ToTokenSamples) over [`AdNameReader`] | `ADTokenSampleStreamFactory` | `ad` ([`AdTokens`]) |
+//! | tokens | [`ToTokenSamples`] over [`AdNameReader`] | `ADTokenSampleStreamFactory` | `ad` ([`AdTokens`]) |
 //!
 //! The readers take decoded text ([`crate::decode`]); the factories read
 //! the corpus in the encoding they are given (older Floresta releases are
