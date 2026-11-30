@@ -250,7 +250,7 @@ async fn a_target_deleted_while_the_check_waits_is_free() {
     let (srv, mut client) = server_with_index("src").await;
     reindexed(&mut client).await;
     let reg = Arc::clone(&srv.search_registry);
-    // The check finds `dst`, then waits on the held alias map.
+    // The held alias map keeps the check from looking up `dst`.
     let held = reg.aliases.write().unwrap();
     let (tx, rx) = mpsc::channel();
     let check = {
