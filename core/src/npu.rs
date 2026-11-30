@@ -231,8 +231,8 @@ unsafe impl Send for Driver {}
 unsafe impl Sync for Device {}
 unsafe impl Send for Device {}
 
-/// Ok(None) when there is no loader or no NPU driver: nothing to list,
-/// not an error. Err when a driver is there and answers wrongly, or NPU
+/// Ok(None) when no NPU is found. Err when a Linux Intel NPU node is visible
+/// but the loader cannot open, a driver is there and answers wrongly, or NPU
 /// hardware is there and every device had to be skipped. The result,
 /// an Err too, is found once and kept for the life of the process: a
 /// driver fixed underneath a running process is seen by the next one.
@@ -243,7 +243,7 @@ fn driver() -> Result<Option<&'static Driver>, &'static str> {
 
 impl Driver {
     fn open() -> Result<Option<Driver>, String> {
-        let Some(api) = ze::Api::load("npu")? else {
+        let Some(api) = accel::open_api()? else {
             return Ok(None);
         };
         let mut desc = ze::InitDriverTypeDesc {

@@ -287,7 +287,7 @@ impl Api {
     /// None when the loader is not installed. A loader without
     /// zeInitDrivers predates Level Zero 1.10 and is an error.
     pub fn load() -> Result<Option<Api>, String> {
-        let Some(core) = CoreApi::load("levelzero")? else {
+        let Some(core) = CoreApi::load("levelzero", |_| None)? else {
             return Ok(None);
         };
         // A closure is one type. Each symbol is a different function
