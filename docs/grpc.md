@@ -387,8 +387,9 @@ state-mutating admin RPCs, while admin tokens authorize both.
 succeeds without embedding credentials.
 
 Per-call `x-turbo-priority` metadata (`interactive` or `bulk`) routes
-`ModelInfer`, `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`,
-`IndexDocuments`, and `Reindex` through a bounded two-lane session queue
+`ModelInfer`, `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
+`AnalyzeDocumentProgressive`, `Search`, `IndexDocuments`, and `Reindex`
+through a bounded two-lane session queue
 (`MAX_QUEUE_DEPTH`) in front of each model's session pool. `interactive`
 preempts queued `bulk` work while yielding one slot every
 `MAX_INTERACTIVE_BURST` grants so bulk ingest never starves; excess queued
