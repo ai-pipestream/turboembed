@@ -98,17 +98,62 @@ fn a_kind_scoped_city_rule_carries_its_scope_to_the_nested_name() {
 fn an_allowed_head_city_suppresses_both_person_kinds_inside_it() {
     let text = "Mount Pleasant Smith is on the map";
     let allow = AllowList::from_terms(["Mount Pleasant Smith"]).unwrap();
-    let model = [("Mount Pleasant Smith", "city", 0.9), ("Pleasant", "first-name", 0.8), ("Smith", "last-name", 0.8)];
+    let model = [
+        ("Mount Pleasant Smith", "city", 0.9),
+        ("Mount", "first-name", 0.8),
+        ("Pleasant", "first-name", 0.8),
+        ("Smith", "last-name", 0.8),
+    ];
     let (mentions, rows) = resolve(None, Some(&allow), text, &model);
     assert_eq!(mentions, []);
     assert_eq!(
         rows,
         [
             row("Mount Pleasant Smith", "city", GLOBAL_TERM),
+            row("Mount", "first-name", GLOBAL_TERM),
             row("Pleasant", "first-name", GLOBAL_TERM),
             row("Smith", "last-name", GLOBAL_TERM),
         ]
     );
+}
+
+#[test]
+fn a_shorter_allowed_span_inside_keeps_the_outer_reach_and_rule() {
+    let text = "Mount Pleasant Smith is on the map";
+    // The county ends before `Smith` and must not shrink the reach of the
+    // city around both; the suffix county ends with the city and must not
+    // take over its rule.
+    let allow = AllowList::from_terms(["Mount Pleasant Smith", "Mount Pleasant", "Pleasant Smith"]).unwrap();
+    let model = [
+        ("Mount Pleasant Smith", "city", 0.9),
+        ("Mount Pleasant", "county", 0.9),
+        ("Pleasant Smith", "county", 0.9),
+        ("Smith", "last-name", 0.8),
+    ];
+    let (mentions, rows) = resolve(None, Some(&allow), text, &model);
+    let term = |i| PiiDisposition::AllowedByRule { scope: AllowScope::Global, rule: AllowRule::Term(i) };
+    assert_eq!(mentions, []);
+    assert_eq!(
+        rows,
+        [
+            row("Mount Pleasant Smith", "city", term(0)),
+            row("Mount Pleasant", "county", term(1)),
+            row("Pleasant Smith", "county", term(2)),
+            row("Smith", "last-name", term(0)),
+        ]
+    );
+}
+
+#[test]
+fn a_name_on_the_same_span_as_an_allowed_city_is_decided_on_its_own() {
+    let text = "Paulo is lovely in spring";
+    let rules = PiiDetector::new(vec![]).allow_kind_term(PiiKind::City, "Paulo").unwrap();
+    let model = [("Paulo", "city", 0.9), ("Paulo", "first-name", 0.8)];
+    let (mentions, rows) = resolve(Some(&rules), None, text, &model);
+    let kind_term = PiiDisposition::AllowedByRule { scope: AllowScope::Kind, rule: AllowRule::Term(0) };
+    assert_eq!(mentions, [("Paulo".to_owned(), "first-name".to_owned())]);
+    assert_eq!(rows[0], row("Paulo", "city", kind_term));
+    assert!(matches!(rows[1].2, PiiDisposition::Kept { .. }), "{rows:?}");
 }
 
 #[test]
