@@ -590,7 +590,7 @@ In the server's flags and variables (docs/grpc.md, Flags):
   caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
   `ModelInfer` the queue is opt-in: without the header a call never
   waits, and is refused at once with `UNAVAILABLE` when every session
-  is held, as in v0.1.0, or when either priority lane has waiters.
+  is held or when either priority lane has waiters.
   `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
   `AnalyzeDocumentProgressive`, `Search`, `IndexDocuments` and
   `Reindex` use the queue whenever they need a model session (a
