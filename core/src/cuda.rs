@@ -200,8 +200,8 @@ pub fn quantize(
 /// epilogue done on the host: the largest absolute difference and the
 /// largest reference value. `half` takes F16 operands; `tensor_cores`
 /// computes on tensor cores (F16 or TF32), else with FMAs. `tile` selects
-/// the GEMM tile. `blocks` sets the launch's block count (0 for as many as
-/// the device holds at once). Pass positive `heads` (use 1 outside QKV).
+/// the GEMM tile. A positive `blocks` caps the automatic launch count.
+/// Zero uses the automatic count. Pass positive `heads` (use 1 outside QKV).
 /// QKV requires positive `n` equal to three times a hidden width divisible
 /// by `heads`. Invalid layouts return `INVALID_ARGUMENT`. The GEMM runs twice
 /// and must repeat its bits. Built only with `internals`.
