@@ -218,8 +218,8 @@ run_case lagging-404 0 'delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 2'
 run_case retry 125 'inspect|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60'
 run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|sleep 60'
 
-run_case persistent 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|inspect|delete 4242|lookup' ''
-run_case persistent-404 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60' ''
+run_case persistent 125 'inspect|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60|inspect|delete 4242' ''
+run_case persistent-404 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|inspect|delete 4242|lookup' ''
 run_case disconnect-stop 255 'inspect|sleep 60|inspect' ''
 
 

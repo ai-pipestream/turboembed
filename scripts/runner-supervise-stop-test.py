@@ -18,6 +18,12 @@ for fd in /proc/$$/fd/*; do
 done
 case "${0##*/}:${1-}" in
   gh:api)
+    if [ "$2 $3 $4" = "-i -X DELETE" ]; then
+      echo "delete ${5##*/}" >> "$trace"
+      if [ "$api" = ok ]; then exit 0; fi
+      printf 'HTTP/2.0 404 Not Found\r\n\r\n'
+      exit 1
+    fi
     case "$3" in
       POST)
         echo post >> "$trace"
