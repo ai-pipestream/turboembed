@@ -377,3 +377,21 @@ async fn a_reindex_retry_past_its_deadline_is_not_answered_ok() {
     assert!(out.is_err(), "a retry writes nothing, so it cannot answer OK after its deadline: {out:?}");
     srv.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_naming_the_source_or_alias_otherwise_is_not_a_retry() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    client.set_alias(SetAliasRequest { alias: "feed".into(), index_name: "src".into() }).await.unwrap();
+    let req = |source: &str, alias: &str| ReindexRequest {
+        source_index: source.into(),
+        target_spec: Some(spec("dst", 32)),
+        swap_alias: alias.into(),
+    };
+    client.reindex(req("src", "live")).await.unwrap();
+    let no_alias = client.reindex(req("src", "")).await.unwrap_err();
+    assert_eq!(no_alias.code(), Code::AlreadyExists, "the first call swapped `live`; this one swaps nothing");
+    let by_alias = client.reindex(req("feed", "live")).await.unwrap_err();
+    assert_eq!(by_alias.code(), Code::AlreadyExists, "`feed` names the same index, but the request named `src`");
+    srv.stop().await;
+}
