@@ -16,7 +16,7 @@ use turbo_tokenize::{
 use turbo_unicode::utf16::byte_to_utf16;
 
 use super::sentences::no_options;
-use super::tokens_lines::{port_divergence, simple_outcome, whitespace_outcome};
+use super::tokens_lines::{is_recorded_simple_throw, port_divergence, simple_outcome, whitespace_outcome};
 use super::tokens_sound::{input_matches, sound_tokens};
 use super::{Checked, Outcome, Run, RustError, analyze, has_cut, jvm_threw, outcome, token_spans};
 use crate::resources::{Resources, Unavailable};
@@ -201,9 +201,8 @@ impl Run for Plain {
         if let Err(what) = input_matches(golden, text) {
             return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
         }
-        let has_break = text.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32));
         let outcome = match &golden.header.error {
-            Some(e) if e.class.ends_with("IllegalArgumentException") && has_break => Outcome::Documented(format!(
+            Some(e) if is_recorded_simple_throw(text, &e.class, &e.message) => Outcome::Documented(format!(
                 "SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break (analysis/tokenize/tests/golden.rs, simple_newlines_unicode)",
                 e.class, e.message
             )),

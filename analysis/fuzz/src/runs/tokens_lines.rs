@@ -48,14 +48,24 @@ pub(crate) fn port_divergence(got: &[(u32, u32)], corrected: &[(u32, u32)]) -> O
     })
 }
 
+/// Whether a simple keep-new-lines fixture's recorded throw is the one the
+/// checked in fixture `edge/whitespace-only` records: that exact class and
+/// message, on a text that holds a CR or LF, the breaks those fixtures keep.
+/// Any other class, message or text stays a divergence.
+pub(crate) fn is_recorded_simple_throw(text: &str, class: &str, message: &str) -> bool {
+    class == "java.lang.IllegalArgumentException"
+        && message == "start index must be zero or greater: -1"
+        && text.contains(['\r', '\n'])
+}
+
 /// The simple tokenizer's keep-new-lines outcome for a fixture whose spans
 /// `fixture` are sound, given the port's native `corrected` spans (UTF-8
 /// bytes) and what the exact comparison gave. The halves of a character
 /// the fixture cut are joined first, as on the plain run. The difference
 /// is documented only when the text holds a line break, every span only
 /// the port gives is a line break, and every span only the fixture gives
-/// is one UTF-16 unit long, there are no more of those than line breaks
-/// without a token, and the fixture's spans are in text order and
+/// is one UTF-16 unit long, in no run of blank space are there more of
+/// those than line breaks without a token, and the fixture's spans are in text order and
 /// disjoint, so the plain tokens of both agree. The note
 /// names what was observed, in UTF-16 units.
 pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32, u32)], compared: Outcome) -> Outcome {
@@ -99,14 +109,23 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     // The fixture's spans must be in text order and disjoint,
     // which also rules out a repeated or reordered span. One-unit spans
     // the port does not give can stand only for line breaks the fixture
-    // gives no token, so there are never more of them than of those.
+    // gives no token, each a distinct one in the same run of blank space,
+    // between the same two plain tokens of the port: in no run are there
+    // more of them than of those.
     let in_text_order = fixture.windows(2).all(|w| w[0].1 <= w[1].0);
-    let few_enough = one_unit.len() <= missing.len();
+    let plain_ends: Vec<u32> = port.iter().filter(|s| !breaks.contains(*s)).map(|s| s.1).collect();
+    let run_of = |s: &(u32, u32)| plain_ends.partition_point(|&end| end <= s.0);
+    let in_run = |spans: &[&(u32, u32)], run| spans.iter().filter(|s| run_of(s) == run).count();
+    let unpaired: Vec<_> =
+        one_unit.iter().filter(|u| in_run(&one_unit, run_of(u)) > in_run(&missing, run_of(u))).collect();
+    let few_enough = unpaired.is_empty();
     if !in_text_order {
         parts.insert(0, "gives spans that overlap or are out of text order".into());
     }
     if !few_enough {
-        parts.push(format!("has {} one-unit spans for {} line breaks without a token", one_unit.len(), missing.len()));
+        parts.push(format!(
+            "has the one-unit spans {unpaired:?}, more than the line breaks without a token in their run of blank space"
+        ));
     }
     // A note that names nothing documents nothing.
     if parts.is_empty() {
@@ -383,10 +402,23 @@ mod tests {
     fn more_one_unit_spans_than_missing_line_breaks_are_a_divergence() {
         // Every line break has its token, yet a space has one too.
         let out = simple("a b\nc", &[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)], &[(0, 1), (2, 3), (3, 4), (4, 5)]);
-        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("1 one-unit spans for 0 line breaks")), "{out}");
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(1, 2)], more than the line breaks")), "{out}");
         // One line break without a token, two spaces with one each.
         let out = simple("a   \nb", &[(0, 1), (1, 2), (2, 3), (5, 6)], &[(0, 1), (4, 5), (5, 6)]);
-        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("2 one-unit spans for 1 line breaks")), "{out}");
+        assert!(
+            matches!(&out, Outcome::Divergence(w) if w.contains("[(1, 2), (2, 3)], more than the line breaks")),
+            "{out}"
+        );
+        // A line feed without a token and a one-unit span on a space with
+        // a word between them: as many of each overall, but not in one run.
+        let out = simple("a\nb c", &[(0, 1), (2, 3), (3, 4), (4, 5)], &[(0, 1), (1, 2), (2, 3), (4, 5)]);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(3, 4)], more than the line breaks")), "{out}");
+        let out =
+            simple("a \nb\nc", &[(0, 1), (1, 2), (3, 4), (4, 5), (5, 6)], &[(0, 1), (2, 3), (3, 4), (4, 5), (5, 6)]);
+        assert!(matches!(out, Outcome::Documented(_)), "{out}");
+        let out =
+            simple("a\nb \nc", &[(0, 1), (2, 3), (3, 4), (4, 5), (5, 6)], &[(0, 1), (1, 2), (2, 3), (4, 5), (5, 6)]);
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(3, 4)], more than")), "{out}");
         // As many as there are line breaks without a token is documented.
         assert!(
             documented_or(simple("a  \n\nb", &[(0, 1), (1, 2), (2, 3), (5, 6)], &[(0, 1), (3, 4), (4, 5), (5, 6)]))

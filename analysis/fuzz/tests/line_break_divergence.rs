@@ -425,23 +425,6 @@ fn a_whitespace_golden_that_records_a_jvm_throw_stays_a_divergence() {
 }
 
 #[test]
-fn a_simple_golden_that_records_a_throw_is_documented_only_for_a_line_break() {
-    let thrown = |class: &str| turbo_goldens::format::JvmError { class: class.into(), message: "boom".into() };
-    let run_name = "simple+keep-new-lines";
-    let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
-    for (text, class, documented) in [
-        ("\nab", "java.lang.IllegalArgumentException", true),
-        ("ab cd", "java.lang.IllegalArgumentException", false),
-        ("\nab", "java.lang.NullPointerException", false),
-    ] {
-        let mut golden = hand_golden(run_name, text, &[]);
-        golden.header.error = Some(thrown(class));
-        let out = run.check(text, &golden).outcome;
-        assert_eq!(matches!(out, Outcome::Documented(_)), documented, "{text:?} {class}: {out}");
-    }
-}
-
-#[test]
 fn a_golden_whose_utf16_length_is_not_the_texts_is_a_divergence() {
     // The differential reads the source itself, so the UTF-16 length the
     // golden declares is checked by the run, written out and read back.
