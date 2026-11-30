@@ -1,13 +1,18 @@
 //! A retried `IndexDocuments` or `Reindex` whose first call already
 //! committed writes nothing twice (#2634).
 
+use std::time::Duration;
+
 use tonic::Code;
 use turbo_analysis::{Document, Key, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::Tokens;
 
 use crate::config::DEFAULT_MAX_MESSAGE_BYTES as MAX;
+use crate::deadline::Deadline;
+use crate::priority::Priority;
 use crate::proto::search::turbo_search_service_client::TurboSearchServiceClient;
 use crate::proto::search::*;
+use crate::search::exec::run_reindex;
 use crate::search::exec_tests::tiny_embed;
 use crate::search::registry::RetainedDocument;
 use crate::{Serve, Server};
@@ -298,5 +303,77 @@ async fn a_reindex_source_holding_a_doc_id_twice_carries_it_once_or_names_the_so
     let err = client.reindex(req("differ")).await.unwrap_err();
     assert_eq!(err.code(), Code::FailedPrecondition, "{err:?}");
     assert!(err.message().contains("source index `old`"), "{}", err.message());
+    srv.stop().await;
+}
+
+fn with_box(index: &str, id: &str, page: u32) -> IndexDocumentRequest {
+    let b = LayoutBoxInput { span: Some(SpanProto { start: 0, end: 5 }), page, x0: 0.0, y0: 0.0, x1: 1.0, y1: 1.0 };
+    IndexDocumentRequest { layout_boxes: vec![b], ..doc(index, id, TEXT) }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn layout_boxes_count_as_content_and_survive_a_reindex() {
+    let (srv, mut client) = server_with_index("pages").await;
+    send(&mut client, vec![with_box("pages", "p1", 1)]).await.unwrap();
+    assert_eq!(send(&mut client, vec![with_box("pages", "p1", 1)]).await.unwrap().indexed_documents, 0);
+    let err = send(&mut client, vec![with_box("pages", "p1", 3)]).await.unwrap_err();
+    assert_eq!(err.code(), Code::AlreadyExists, "other layout boxes: {err:?}");
+    let err = send(&mut client, vec![with_box("pages", "p2", 1), with_box("pages", "p2", 3)]).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument, "other layout boxes in one stream: {err:?}");
+
+    // A new budget segments the text again; the pages come from the boxes the document was sent with.
+    let req =
+        ReindexRequest { source_index: "pages".into(), target_spec: Some(spec("paged", 32)), ..Default::default() };
+    client.reindex(req).await.unwrap();
+    let (_, ix) = srv.search_registry.resolve_index("paged").unwrap();
+    let (page_span, boxes) = {
+        let ix = ix.read().unwrap();
+        (ix.chunks[0].page_span, ix.docs[0].layout_boxes.clone())
+    };
+    assert_eq!(page_span, Some((1, 1)));
+    assert_eq!(boxes, with_box("paged", "p1", 1).layout_boxes);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindexed_target_keeps_what_each_document_was_sent_with() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    let req =
+        ReindexRequest { source_index: "src".into(), target_spec: Some(spec("dst", 64)), swap_alias: "live".into() };
+    client.reindex(req).await.unwrap();
+    let (_, ix) = srv.search_registry.resolve_index("dst").unwrap();
+    assert!(ix.read().unwrap().docs[0].raw_chunks.is_empty(), "d1 was sent without chunks");
+
+    let retry = send(&mut client, vec![doc("live", "d1", TEXT)]).await.unwrap();
+    assert_eq!((retry.indexed_documents, retry.indexed_chunks), (0, 0), "the original write, retried through live");
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_from_a_deleted_input_alias_is_not_found() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    client.set_alias(SetAliasRequest { alias: "feed".into(), index_name: "src".into() }).await.unwrap();
+    let req =
+        || ReindexRequest { source_index: "feed".into(), target_spec: Some(spec("dst", 32)), ..Default::default() };
+    client.reindex(req()).await.unwrap();
+    client.delete_alias(DeleteAliasRequest { alias: "feed".into() }).await.unwrap();
+    assert_eq!(client.reindex(req()).await.unwrap_err().code(), Code::NotFound);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_retry_past_its_deadline_is_not_answered_ok() {
+    let (srv, mut client) = server_with_index("src").await;
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+    let req =
+        || ReindexRequest { source_index: "src".into(), target_spec: Some(spec("dst", 32)), ..Default::default() };
+    client.reindex(req()).await.unwrap();
+    let expired = Deadline::with_timeout(Duration::from_millis(1));
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let (reg, state) = (srv.search_registry.clone(), srv.state.clone());
+    let out = run_reindex(reg, state, req(), Priority::Bulk, expired).await;
+    assert!(out.is_err(), "a retry writes nothing, so it cannot answer OK after its deadline: {out:?}");
     srv.stop().await;
 }

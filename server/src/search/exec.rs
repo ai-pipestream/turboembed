@@ -11,8 +11,8 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::deadline::Deadline;
 use crate::priority::Priority;
 use crate::proto::search::{
-    IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, IndexSummary, MatchedSpan, ReindexRequest,
-    ReindexResponse, SearchRequest, SearchResponse, SpanProto,
+    IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
+    SearchRequest, SearchResponse, SpanProto,
 };
 use crate::search::ingest::{
     StagedDocument, commit_staged_documents, embed_prepared_documents, finalize_prepared_document, prepare_document,
@@ -140,20 +140,6 @@ pub(crate) async fn run_index_documents(
     .map_err(|e| task_failed("index_documents commit", e))?
 }
 
-/// Binds `swap_alias`, when set, to the published target.
-fn answer_reindex(
-    registry: &SearchRegistry,
-    summary: IndexSummary,
-    swap_alias: String,
-    target_name: String,
-) -> ReindexResponse {
-    if !swap_alias.is_empty() {
-        let mut aliases = registry.aliases.write().unwrap_or_else(|e| e.into_inner());
-        aliases.insert(swap_alias.clone(), target_name);
-    }
-    ReindexResponse { summary: Some(summary), swapped_alias: swap_alias }
-}
-
 pub(crate) async fn run_reindex(
     registry: Arc<SearchRegistry>,
     state: Arc<State>,
@@ -167,8 +153,10 @@ pub(crate) async fn run_reindex(
     let swap_alias = req.swap_alias;
     // Before the source is resolved: the first call may have moved an
     // alias named as the source onto this target.
+    // A retry writes nothing, so a deadline that passed fails it.
     if let Some(summary) = rebuilt_target(&registry, &req.source_index, &target_spec, &swap_alias) {
-        return Ok(answer_reindex(&registry, summary, swap_alias, target_name));
+        deadline.check_alive()?;
+        return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
     }
     let (_, src_lock) = registry.resolve_index(&req.source_index)?;
     let (src_space, src_budget, src_had_vectors, retained_docs, src_generation) = {
@@ -198,9 +186,13 @@ pub(crate) async fn run_reindex(
         .map_err(|e| task_failed("reindex init", e))??;
     dst.origin = Some(origin);
 
+    // What each document was sent with is carried as it was, whatever
+    // chunks the target is staged from.
+    let mut sent = Vec::with_capacity(retained_docs.len());
     let doc_reqs: Vec<IndexDocumentRequest> = retained_docs
         .into_iter()
         .map(|d| {
+            sent.push(d.raw_chunks.clone());
             let chunks = if space_changed {
                 let mut stripped = d.raw_chunks;
                 for c in &mut stripped {
@@ -220,14 +212,17 @@ pub(crate) async fn run_reindex(
                 graph: d.graph,
                 chunks,
                 attributes: d.attributes.into_iter().collect(),
-                layout_boxes: Vec::new(),
+                layout_boxes: d.layout_boxes,
             }
         })
         .collect();
 
     let dst_spec = dst.spec.clone();
     let dst_space = dst.space.clone();
-    let staged = stage_documents_async(&state, dst_spec, dst_space, false, doc_reqs, priority, &deadline).await?;
+    let mut staged = stage_documents_async(&state, dst_spec, dst_space, false, doc_reqs, priority, &deadline).await?;
+    for (sd, raw) in staged.iter_mut().zip(sent) {
+        sd.retained.raw_chunks = raw;
+    }
 
     tokio::task::spawn_blocking(move || {
         let mut dst = dst;
@@ -238,16 +233,19 @@ pub(crate) async fn run_reindex(
             origin.target_generation = built;
         }
         // The target is visible from the publish on, so the deadline is
-        // checked under the registry's index writer: a call already
-        // answered DEADLINE_EXCEEDED publishes nothing and swaps no alias.
-        // An identical Reindex that published first answers this one too.
-        let summary = match registry.publish_if(dst, || deadline.check_alive()) {
+        // checked under the registry's index writer, which also binds the
+        // alias: a call already answered DEADLINE_EXCEEDED publishes nothing
+        // and swaps no alias. An identical Reindex that published first
+        // answers this one too, while its deadline holds.
+        let summary = match registry.publish_if(dst, &swap_alias, || deadline.check_alive()) {
             Err(f) if f.field == ALREADY_EXISTS_FIELD => {
-                rebuilt_target(&registry, &source_arg, &spec_arg, &swap_alias).ok_or(f)?
+                let summary = rebuilt_target(&registry, &source_arg, &spec_arg, &swap_alias).ok_or(f)?;
+                deadline.check_alive()?;
+                summary
             }
             other => other?,
         };
-        Ok(answer_reindex(&registry, summary, swap_alias, target_name))
+        Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias })
     })
     .await
     .map_err(|e| task_failed("reindex commit", e))?

@@ -29,6 +29,7 @@ pub(crate) struct PreparedDocument {
     pub raw_chunks: Vec<ChunkInput>,
     pub prepared_chunks: Vec<ChunkInput>,
     pub doc_attrs: BTreeMap<String, String>,
+    pub layout_boxes: Vec<LayoutBoxInput>,
 }
 
 pub(crate) struct StagedDocument {
@@ -89,7 +90,15 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         apply_layout_boxes_to_chunks(Some(d), ViewId::SOURCE, layout, &mut prepared_chunks);
     }
 
-    Ok(PreparedDocument { doc_id: req.doc_id, doc_text, graph: req.graph, raw_chunks, prepared_chunks, doc_attrs })
+    Ok(PreparedDocument {
+        doc_id: req.doc_id,
+        doc_text,
+        graph: req.graph,
+        raw_chunks,
+        prepared_chunks,
+        doc_attrs,
+        layout_boxes: req.layout_boxes,
+    })
 }
 
 pub(crate) fn embed_prepared_documents(
@@ -208,6 +217,7 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
             raw_chunks: doc.raw_chunks,
             chunks: doc.prepared_chunks,
             attributes: doc.doc_attrs,
+            layout_boxes: doc.layout_boxes,
         },
         chunks: staged_chunks,
         chunk_terms,

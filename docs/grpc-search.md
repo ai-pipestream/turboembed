@@ -103,8 +103,9 @@ with `FAILED_PRECONDITION` (`TURBO_E_INVALID_STATE`).
 ### Persisting and reloading snapshots
 
 `PersistIndex` (admin-only) resolves `index_name` (concrete index or
-alias) and writes an atomic binary snapshot (`TSRCHIX\x01` header,
-encoded `IndexSpec`, seal state, retained documents, chunks, BM25
+alias) and writes an atomic binary snapshot (`TSRCHIX\x02` header,
+encoded `IndexSpec`, seal state, retained documents (with the
+`chunks`, `attributes` and `layout_boxes` each was sent with), chunks, BM25
 postings, compiled dense or quantized index, and token index) into the
 server's snapshot directory (`Server::set_search_snapshot_dir`,
 defaulting to a process-scoped temporary directory). The file is written
@@ -135,6 +136,10 @@ every retained document into the destination index:
 - If `target_spec.chunk_budget_tokens` differs from the source index's
   budget and a document was originally ingested without explicit
   `chunks`, the document is re-segmented under the new budget.
+- Each document keeps the `chunks` and `layout_boxes` it was sent with,
+  so page citations are derived again for re-segmented chunks, and the
+  target answers a retry of the original `IndexDocuments` call as the
+  source would.
 - When `swap_alias` is non-empty, `swap_alias` is atomically bound to
   `target_spec.index_name` after the destination index commits.
 - If `target_spec.index_name` already names an index that a `Reindex`
@@ -145,7 +150,9 @@ every retained document into the destination index:
   unless it is the `swap_alias` that call moved onto the target; that
   index is still registered and took no write; the target took no
   write; and `swap_alias`, when set, still names the target), the call is a retry: it answers that index's
-  current `IndexSummary` and builds nothing. A source deleted and
+  current `IndexSummary` and builds nothing; past its deadline it fails
+  `DEADLINE_EXCEEDED`. A published target and its `swap_alias` become
+  visible together. A source deleted and
   created again under the same name is another source. Any other
   existing index of that name is refused with
   `ALREADY_EXISTS`. An index loaded from a snapshot does not record the
@@ -167,7 +174,8 @@ any change is committed to the target index:
    `DocumentGraph` bytes, at most `max_graph_bytes` = 64 MiB) must be
    non-empty. A `doc_id` is unique within an index: a document whose
    `doc_id` the index (or an earlier message of the same stream) already
-   holds with the same `text`, `graph`, `chunks` and `attributes` is
+   holds with the same `text`, `graph`, `chunks`, `attributes` and
+   `layout_boxes` is
    skipped and not counted, so a retried call writes nothing twice. The
    same `doc_id` with different content refuses the whole stream, with
    `ALREADY_EXISTS` against the index and `INVALID_ARGUMENT` within one

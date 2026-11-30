@@ -17,9 +17,9 @@ use crate::api::{
     TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED, field,
 };
 use crate::proto::search::{
-    ChunkInput, CollectionEvent, DistanceMetric, IndexSpec, IndexSummary, ModelIdentity, NormalizationMode,
-    PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput, VectorStorageKind,
-    VocabularyDriftReport,
+    ChunkInput, CollectionEvent, DistanceMetric, IndexSpec, IndexSummary, LayoutBoxInput, ModelIdentity,
+    NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput,
+    VectorStorageKind, VocabularyDriftReport,
 };
 use crate::state::{Loaded, State};
 
@@ -59,6 +59,7 @@ pub struct RetainedDocument {
     pub raw_chunks: Vec<ChunkInput>,
     pub chunks: Vec<ChunkInput>,
     pub attributes: BTreeMap<String, String>,
+    pub layout_boxes: Vec<LayoutBoxInput>,
 }
 
 pub enum CompiledDense {
@@ -143,7 +144,7 @@ impl SearchRegistry {
     }
 
     pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
-        self.publish_if(HybridIndex::empty(state, spec)?, || Ok(()))
+        self.publish_if(HybridIndex::empty(state, spec)?, "", || Ok(()))
     }
 
     /// Registers an index under a name that no index and no alias has,
@@ -170,8 +171,15 @@ impl SearchRegistry {
         Ok(summary)
     }
 
-    /// Registers an index under a name no index has, once `ready` (a live deadline) passes under the writer.
-    pub(crate) fn publish_if(&self, index: HybridIndex, ready: impl FnOnce() -> Result<()>) -> Result<IndexSummary> {
+    /// Registers an index under a name no index has, once `ready` (a live
+    /// deadline) passes under the writer, and binds `alias` to it, when set,
+    /// before the writer is let go.
+    pub(crate) fn publish_if(
+        &self,
+        index: HybridIndex,
+        alias: &str,
+        ready: impl FnOnce() -> Result<()>,
+    ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
         if indexes.contains_key(&name) {
@@ -179,7 +187,10 @@ impl SearchRegistry {
         }
         ready()?;
         let summary = index.summary();
-        indexes.insert(name, Arc::new(RwLock::new(index)));
+        indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
+        if !alias.is_empty() {
+            self.aliases.write().unwrap_or_else(|e| e.into_inner()).insert(alias.to_owned(), name);
+        }
         Ok(summary)
     }
 

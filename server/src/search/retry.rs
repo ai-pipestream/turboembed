@@ -52,7 +52,11 @@ impl ReindexOrigin {
 /// compared are the ones the request carried, not the ones the server
 /// derived or embedded from them.
 fn same_content(a: &RetainedDocument, b: &RetainedDocument) -> bool {
-    a.text == b.text && a.graph == b.graph && a.raw_chunks == b.raw_chunks && a.attributes == b.attributes
+    a.text == b.text
+        && a.graph == b.graph
+        && a.raw_chunks == b.raw_chunks
+        && a.attributes == b.attributes
+        && a.layout_boxes == b.layout_boxes
 }
 
 /// The staged documents that are not yet in `docs`. A document already in

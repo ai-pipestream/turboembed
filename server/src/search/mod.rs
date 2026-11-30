@@ -15,6 +15,7 @@ mod retry_tests;
 pub mod segment;
 pub mod service;
 pub mod snapshot;
+mod snapshot_io;
 
 pub use registry::SearchRegistry;
 pub use service::SearchService;
