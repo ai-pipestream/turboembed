@@ -590,10 +590,17 @@ In the server's flags and variables (docs/grpc.md, Flags):
   caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
   `ModelInfer` the queue is opt-in: without the header a call with every
   session held is still refused at once with `UNAVAILABLE`, as in
-  v0.1.0. The search service and `ProjectChunks` always queue, with a
-  default priority when the header is absent: `interactive` for
-  `Search` and `ProjectChunks`, `bulk` for `IndexDocuments` and
-  `Reindex` (#2614).
+  v0.1.0. `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
+  `AnalyzeDocumentProgressive`, `Search`, `IndexDocuments` and
+  `Reindex` use the queue whenever they need a model session (a
+  `ProjectChunks` call without a query, for example, takes none), with
+  a default lane when the header is absent: `interactive` for
+  `AnalyzeQuery` and `RerankAndHighlight` (#2370), `Search` and
+  `ProjectChunks` (#2614) and `AnalyzeDocumentProgressive` (#2615),
+  `bulk` for `IndexDocuments` and `Reindex` (#2614). `AnalyzeStream`
+  ignores the header: its batches take a free session as `bulk` work,
+  yield to queued `interactive` calls, and otherwise wait in the
+  stream's own backlog (#2370).
 - The catalog and the zoo: `--catalog-dir` and `--catalog-index`
   (#1254), `--catalog-store` (#1676), `--zoo` (#1680),
   `--catalog-prefetch` (#1691) and `--catalog-data` (#2217), each with
