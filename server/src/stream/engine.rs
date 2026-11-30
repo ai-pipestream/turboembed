@@ -224,7 +224,9 @@ impl Engine {
     /// Drops the documents no session was given and notes that there
     /// were any. A stream that ends having dropped one counts once as
     /// cancelled before execution, whatever ended it: its deadline, the
-    /// client's cancel, a failed input, the client gone (#2722).
+    /// client's cancel, a failed input, the client gone, or the server's
+    /// own failure, a batch task that failed or a reader that was lost
+    /// (#2722).
     fn drop_queued(&mut self) {
         self.dropped |= !self.pending.is_empty() || !self.stalled.is_empty();
         self.pending.clear();

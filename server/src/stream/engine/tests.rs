@@ -138,3 +138,19 @@ async fn a_deadline_that_runs_out_on_a_queued_document_counts_the_stream_once() 
     assert_eq!(shared.stats().dispatched, 0);
     drop(open);
 }
+
+/// A reader that is lost with a document queued counts the stream
+/// once: the input closes with no end of its own, which is the
+/// server's failure and neither a cancel nor a deadline.
+#[tokio::test]
+async fn a_reader_lost_with_a_document_queued_counts_the_stream_once() {
+    let (shared, mut left) = read_of(&[QUEUED], None).await;
+    let (lost, work) = mpsc::channel(8);
+    assert!(lost.send(left.recv().await.expect("the queued document")).await.is_ok());
+    drop(lost);
+    let (answers, mut answered) = mpsc::channel(8);
+    Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, Dead::new()).await;
+    assert_eq!(answered.recv().await.unwrap().unwrap_err().code(), Code::Internal);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 1);
+    assert_eq!(shared.stats().dispatched, 0);
+}
