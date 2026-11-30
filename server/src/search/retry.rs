@@ -123,41 +123,63 @@ pub(crate) struct ReindexCall<'a> {
 /// target. `source_index` still resolves to the index that call read,
 /// unless it is the alias that call moved onto this target.
 pub(crate) fn rebuilt_target(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<IndexSummary> {
+    loop {
+        match check_once(registry, call) {
+            Check::Retry(summary) => return Some(summary),
+            Check::Other => return None,
+            // A write holds the index or waits for it. Wait for it with no
+            // registry guard held, then check again from the start: a write
+            // that changed nothing (an identical replay) leaves a retry.
+            Check::Busy(index) => drop(index.read().unwrap_or_else(|e| e.into_inner())),
+        }
+    }
+}
+
+enum Check {
+    Retry(IndexSummary),
+    Other,
+    Busy(Arc<RwLock<HybridIndex>>),
+}
+
+/// One pass of [`rebuilt_target`]. Every check reads one view: the index
+/// map, then the alias map, then the indexes' own locks, the order every
+/// other path takes them in, so no alias move or registration lands between
+/// two of the checks. An index lock is never waited for under the
+/// registry's guards: a busy index ends the pass as `Busy`.
+fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Check {
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
-    // Every check reads one view: the index map, then the alias map, then
-    // the indexes' own locks, the order every other path takes them in. No
-    // alias move or registration lands between two of the checks. An index
-    // lock is never waited for under the registry's guards: an index that a
-    // write holds is not as the first call left it, so it is not a retry.
     let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
     let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
-    let target = Arc::clone(indexes.get(&spec.index_name)?);
-    let ix = read_now(&target)?;
-    let origin = ix.origin.as_ref()?;
+    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Check::Other };
+    let Some(ix) = read_now(&target) else { return Check::Busy(Arc::clone(&target)) };
+    let Some(origin) = ix.origin.as_ref() else { return Check::Other };
     let same_request =
         origin.requested_source == source_index && origin.spec == *spec && origin.swap_alias == swap_alias;
     if !same_request || ix.sealed || ix.generation != origin.target_generation {
-        return None;
+        return Check::Other;
     }
     if !swap_alias.is_empty() && aliases.get(swap_alias) != Some(&spec.index_name) {
-        return None;
+        return Check::Other;
     }
-    let source = origin.source.upgrade()?;
+    let Some(source) = origin.source.upgrade() else { return Check::Other };
     let reads_the_same_source = if !swap_alias.is_empty() && source_index == swap_alias {
         indexes.values().any(|ix| Arc::ptr_eq(ix, &source))
     } else {
         let name = aliases.get(source_index).map_or(source_index, String::as_str);
         indexes.get(name).is_some_and(|ix| Arc::ptr_eq(ix, &source))
     };
+    if !reads_the_same_source {
+        return Check::Other;
+    }
     // The source is never the target: a Reindex builds a new index.
-    let source_unchanged = || read_now(&source).is_some_and(|src| src.generation == origin.source_generation);
-    if !(reads_the_same_source && source_unchanged()) {
-        return None;
+    let Some(src) = read_now(&source) else { return Check::Busy(source) };
+    if src.generation != origin.source_generation {
+        return Check::Other;
     }
     // The registry's guards cover the checks only; the summary scans the
     // target's chunks under its own read lock.
-    drop((aliases, indexes));
-    Some(ix.summary())
+    drop((src, aliases, indexes));
+    Check::Retry(ix.summary())
 }
 
 /// The lock's read guard when no write holds it or waits for it, without

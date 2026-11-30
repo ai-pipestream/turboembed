@@ -102,29 +102,38 @@ async fn a_sealed_target_and_an_all_skipped_source_write() {
     srv.stop().await;
 }
 
-/// [`rebuilt_target`] on another thread, answered within a few seconds.
-fn check_soon(reg: &Arc<SearchRegistry>) -> Option<IndexSummary> {
+/// [`rebuilt_target`] on another thread; its answer arrives on the channel.
+fn check_on_a_thread(reg: &Arc<SearchRegistry>) -> mpsc::Receiver<Option<IndexSummary>> {
     let (tx, rx) = mpsc::channel();
     let checker = Arc::clone(reg);
     std::thread::spawn(move || {
         let (dst, none) = (spec("dst", 32), Deadline::none());
         let _ = tx.send(rebuilt_target(&checker, call(&dst, "live", &none)));
     });
-    rx.recv_timeout(Duration::from_secs(5)).expect("the retry check waited on a write instead of answering")
+    rx
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_retry_check_never_waits_on_an_index_a_write_holds() {
+async fn a_retry_check_waits_out_a_write_that_changes_nothing_without_holding_the_registry() {
     let (srv, mut client) = server_with_index("src").await;
     let first = reindexed(&mut client).await;
     let reg = Arc::clone(&srv.search_registry);
     for name in ["src", "dst"] {
         let (_, ix) = reg.resolve_index(name).unwrap();
+        // A write that changes nothing, such as an identical replay, holds the lock.
         let write = ix.write().unwrap();
-        assert_eq!(check_soon(&reg), None, "`{name}` is being written, so this is not a retry");
-        assert!(reg.aliases.try_write().is_ok(), "the check holds no registry guard once it answered");
+        let answer = check_on_a_thread(&reg);
+        assert!(answer.recv_timeout(Duration::from_millis(200)).is_err(), "`{name}` busy: no answer yet");
+        // While the check waits, other calls still reach the registry.
+        let give_up = std::time::Instant::now() + Duration::from_secs(5);
+        while reg.aliases.try_write().is_err() || reg.indexes.try_write().is_err() {
+            assert!(std::time::Instant::now() < give_up, "the check held the registry while it waited on `{name}`");
+            std::thread::yield_now();
+        }
+        assert!(reg.resolve_index("src").is_ok());
         drop(write);
+        let answer = answer.recv_timeout(Duration::from_secs(5)).expect("the check answers once the write ends");
+        assert_eq!(answer, Some(first.clone()), "the write changed nothing, so the retry answers");
     }
-    assert_eq!(check_soon(&reg), Some(first), "with no write in progress the retry answers");
     srv.stop().await;
 }
