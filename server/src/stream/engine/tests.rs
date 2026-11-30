@@ -142,15 +142,20 @@ async fn a_deadline_that_runs_out_on_a_queued_document_counts_the_stream_once() 
 /// A document the reader is handing over as the stream ends still
 /// counts. The reader takes its place in the queue before it puts the
 /// document there, and a queue closed between the two looks empty, so
-/// the engine waits for every place taken before the close to be used.
-/// Here the client is gone, the place is held through the engine's
-/// end, and the stream's only document goes in after it.
+/// the engine reads the closed queue until every place taken before
+/// the close is used. Here the client is gone and two places are held
+/// through the engine's end: a refusal goes into the first and the
+/// stream's only queued document into the second, so the document is
+/// counted only by an engine that reads past the refusal to the end.
 #[tokio::test]
 async fn a_document_handed_over_as_the_stream_ends_counts_the_stream_once() {
-    let (shared, mut left) = read_of(&[QUEUED], None).await;
+    let (shared, mut left) = read_of(&[REFUSED, QUEUED], None).await;
+    let refused = left.recv().await.expect("the refusal");
     let document = left.recv().await.expect("the queued document");
+    assert!(matches!((&refused, &document), (Envelope::Failed { .. }, Envelope::Doc(_))));
     let (reader, work) = mpsc::channel(8);
-    let place = reader.reserve_owned().await.expect("a place in the queue");
+    let first = reader.clone().reserve_owned().await.expect("a place in the queue");
+    let second = reader.reserve_owned().await.expect("a second place");
     let (answers, answered) = mpsc::channel(8);
     drop(answered);
     let dead = Dead::new();
@@ -158,9 +163,11 @@ async fn a_document_handed_over_as_the_stream_ends_counts_the_stream_once() {
         while !dead.is_set() {
             tokio::task::yield_now().await;
         }
-        drop(place.send(document));
+        drop(first.send(refused));
+        drop(second.send(document));
     };
     tokio::join!(Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, dead.clone()), hand_over);
     assert_eq!(shared.metrics.cancelled_before_exec(), 1);
-    assert_eq!(shared.stats().dispatched, 0);
+    let stats = shared.stats();
+    assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
 }
