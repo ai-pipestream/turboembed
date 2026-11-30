@@ -111,6 +111,11 @@ server's snapshot directory (`Server::set_search_snapshot_dir`,
 defaulting to a process-scoped temporary directory). The file is written
 to `<path>.tmp_snapshot` and renamed into place.
 
+The snapshot version is the last header byte. Version 2 added each
+retained document's `layout_boxes`; a server reads only its own version
+and refuses any other with `DATA_LOSS`, naming the version it found and
+the one it reads.
+
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
 a regular file (symlinks are refused) of at most 128 MiB

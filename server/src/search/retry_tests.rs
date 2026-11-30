@@ -15,6 +15,7 @@ use crate::proto::search::*;
 use crate::search::exec::run_reindex;
 use crate::search::exec_tests::tiny_embed;
 use crate::search::registry::RetainedDocument;
+use crate::search::snapshot::{decode_snapshot, encode_snapshot};
 use crate::{Serve, Server};
 
 type Client = TurboSearchServiceClient<tonic::transport::Channel>;
@@ -393,5 +394,22 @@ async fn a_reindex_naming_the_source_or_alias_otherwise_is_not_a_retry() {
     assert_eq!(no_alias.code(), Code::AlreadyExists, "the first call swapped `live`; this one swaps nothing");
     let by_alias = client.reindex(req("feed", "live")).await.unwrap_err();
     assert_eq!(by_alias.code(), Code::AlreadyExists, "`feed` names the same index, but the request named `src`");
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_snapshot_keeps_the_layout_boxes_and_names_a_version_it_does_not_read() {
+    let (srv, mut client) = server_with_index("pages").await;
+    send(&mut client, vec![with_box("pages", "p1", 2)]).await.unwrap();
+    let (_, ix) = srv.search_registry.resolve_index("pages").unwrap();
+    let bytes = encode_snapshot(&ix.read().unwrap());
+    let loaded = decode_snapshot(&bytes).unwrap();
+    assert_eq!(loaded.docs[0].layout_boxes, with_box("pages", "p1", 2).layout_boxes);
+
+    let mut old = bytes;
+    old[7] = 1;
+    let err = decode_snapshot(&old).err().expect("a version 1 snapshot is refused");
+    assert!(err.message.contains("version 1 is not supported"), "{}", err.message);
+    assert!(err.message.contains("version 2"), "{}", err.message);
     srv.stop().await;
 }

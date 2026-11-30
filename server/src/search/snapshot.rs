@@ -179,7 +179,16 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
 
 pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
     let mut r = SnapReader(bytes);
-    if r.take(SNAPSHOT_MAGIC.len())? != SNAPSHOT_MAGIC {
+    let magic = r.take(SNAPSHOT_MAGIC.len())?;
+    if magic != SNAPSHOT_MAGIC {
+        let (name, version) = magic.split_at(SNAPSHOT_MAGIC.len() - 1);
+        if name == &SNAPSHOT_MAGIC[..SNAPSHOT_MAGIC.len() - 1] {
+            return Err(corrupt_snapshot(format!(
+                "search index snapshot version {} is not supported: this server reads version {} only",
+                version[0],
+                SNAPSHOT_MAGIC[SNAPSHOT_MAGIC.len() - 1]
+            )));
+        }
         return Err(corrupt_snapshot("not a valid TurboSearchService snapshot"));
     }
     let spec_bytes = r.bytes()?;
