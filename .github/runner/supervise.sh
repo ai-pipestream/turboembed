@@ -126,8 +126,9 @@ remove_registration() {
   delete_status=${delete_status%"$cr"}
   proto=${delete_status%% *}
   rest=${delete_status#* }
-  case "$proto:$rest" in
-    HTTP/*:404 | HTTP/*:404\ *) registration_gone ;;
+  case $proto in HTTP/*) ;; *) return 1 ;; esac
+  case $rest in
+    404 | 404\ *) registration_gone ;;
     *) return 1 ;;
   esac
 }

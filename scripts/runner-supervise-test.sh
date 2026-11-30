@@ -50,7 +50,7 @@ case "$1 $2 $3 $4" in
         if [[ ! -f "$state/delete-retried" ]]; then
           touch "$state/delete-retried"
           if [[ $scenario == lagging-absent ]]; then
-            printf 'HTTP/1.1 502 Upstream 404\r\n\r\n'
+            printf 'HTTP/1.1 502 Upstream:404\r\n\r\n'
           else
             echo 'HTTP/2.0 4040 Not A Status'
           fi
