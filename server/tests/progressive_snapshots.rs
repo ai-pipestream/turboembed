@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use tokio_stream::StreamExt;
 use turbo_analysis::export::{DocumentGraph, export, import};
-use turbo_analysis::{Analyzer, Bound, Document, Key, Status};
+use turbo_analysis::{Analyzer, Bound, Document, Key, Provenance, Status};
 use turbo_analysis_layers::{Sentences, Terms};
 use turbo_keywords::Keywords;
 use turbo_kserve::progressive::compile_analyzer;
@@ -141,4 +141,43 @@ async fn rpc_failure_cascade_keeps_every_layer_batch_importable() {
     check_snapshot(&complete.graph).unwrap();
     assert_eq!(complete.graph, graph(&expected));
     assert!(invalid.is_empty(), "RPC layer batches cannot cross the graph transport: {invalid:?}");
+}
+
+/// The keywords arrive skipped, and their step is put off when the
+/// stemmer fails before the sentences are made. Its own skip, stored
+/// later, is refused. The step is still reported once: as the
+/// stemmer's skipped dependent, never as a second failed step.
+#[tokio::test]
+async fn a_dependent_put_off_and_then_refused_is_reported_once() {
+    let mut initial = seed();
+    initial.skip(Key::<Keywords>::DEFAULT.id(), "upstream declined".into(), Provenance::by("test:keywords")).unwrap();
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![],
+        8 * 1024 * 1024,
+        Serve { admin: true, ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    let request = AnalyzePipelineRequest {
+        initial_graph: graph(&initial),
+        steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
+        ..Default::default()
+    };
+    let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
+    let mut failed = Vec::new();
+    while let Some(event) = stream.next().await {
+        if let Some(Event::StepFailed(f)) = event.unwrap().event {
+            failed.push((f.step_id, f.skipped_dependents));
+        }
+    }
+    let metrics = server.metrics();
+    server.stop().await;
+    assert_eq!(failed, [("turbo-stem:terms".to_owned(), vec!["turbo-keywords:yake".to_owned()])]);
+    let counted: Vec<&str> = metrics
+        .lines()
+        .filter(|l| l.starts_with("turbo_kserve_steps_total") && l.contains("turbo-keywords:yake"))
+        .collect();
+    assert!(matches!(counted[..], [once] if once.contains("outcome=\"skipped\"")), "{counted:?}");
 }

@@ -1,10 +1,13 @@
+#[path = "progressive/order.rs"]
+mod order;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use turbo_analysis::{
-    Analyzer, Annotator, Bound, Document, Error, Key, ModelRef, Provenance, Span, Spans, Status, Tag, TagSet, View,
-    export,
+    Analyzer, Annotator, Bound, Document, Error, Key, ModelRef, Provenance, Refs, Span, Spans, Status, Tag, TagSet,
+    View, export,
 };
 use turbo_analysis_layers::{Language, Lemmas, PosTags, Sentences, Stems, Strs, Tokens, Vectors, export::codecs};
 
@@ -333,40 +336,145 @@ fn a_step_whose_store_is_refused_fails_in_its_event() {
     assert!(matches!(docs[1].status(tokens), Some(Status::Failed(_))));
 }
 
-/// A layer that came with the document under a key a step writes keeps
-/// its place however the pipeline runs: the store onto it is refused, so
-/// no run put it there (#2839). The second document shows the order of
-/// a run that stores everything is as it was.
+/// An annotator held until its gate opens, or ten seconds pass: with
+/// it a test picks which of two steps reports first.
+struct Held<A>(A, Arc<AtomicBool>);
+impl<A: Annotator> Annotator for Held<A> {
+    const ID: &'static str = A::ID;
+    type Reads = A::Reads;
+    type Writes = A::Writes;
+
+    fn annotate(&self, input: Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        for _ in 0..10_000 {
+            if self.1.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.0.annotate(input)
+    }
+}
+
+/// A failed step names the steps skipped for it, and no others. The
+/// language and the tokens both came with the document, skipped, so two
+/// steps' stores are refused. The stemmer reads the tokens and not the
+/// language: it is the tokenizer's dependent whichever of the two
+/// reports first. Each round holds one of them until the other has.
 #[test]
-fn a_layer_that_came_with_the_document_keeps_its_place_in_every_run() {
-    let build = |pooled: bool| {
-        let steps = Analyzer::builder().add(Sentencer).add(Tokenizer { fail_on_marker: false }).add(Stemmer);
-        if pooled { steps.workers(2).build().unwrap() } else { steps.build().unwrap() }
-    };
-    let tokens = Key::<Tokens>::DEFAULT.id();
-    let documents = || {
-        let mut came = Document::new("Hello world");
-        came.skip(tokens, "it came skipped".into(), Provenance::by("test:given")).unwrap();
-        vec![came, Document::new("Rust pipelines")]
-    };
-    let exported = |docs: &[Document]| -> Vec<Vec<u8>> {
-        docs.iter().map(|d| export(d, &codecs()).unwrap().to_bytes().unwrap()).collect()
-    };
-    let layers = |d: &Document| -> Vec<String> {
-        export(d, &codecs()).unwrap().layers.iter().map(|l| l.layer.clone()).collect()
-    };
-    let refused = [Err(Error::Duplicate(tokens)), Ok(())];
+fn a_failed_step_names_only_the_steps_skipped_for_it() {
+    let (language, tokens) = (Key::<Language>::DEFAULT.id(), Key::<Tokens>::DEFAULT.id());
+    let by_language = ("test:lang", Some(Error::Duplicate(language)), vec![]);
+    let by_tokens = ("test:tokens", Some(Error::Duplicate(tokens)), vec!["test:stems"]);
+    for held in ["test:lang", "test:tokens"] {
+        let open = Arc::new(AtomicBool::new(false));
+        let gate = |step: &str| if step == held { open.clone() } else { Arc::new(AtomicBool::new(true)) };
+        let analyzer = Analyzer::builder()
+            .add(Held(LangDetector, gate("test:lang")))
+            .add(Sentencer)
+            .add(Held(Tokenizer { fail_on_marker: false }, gate("test:tokens")))
+            .add(Stemmer)
+            .build()
+            .unwrap();
+        let mut docs = vec![Document::new("Hello world")];
+        for key in [language, tokens] {
+            docs[0].skip(key, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+        }
+        let mut failed = Vec::new();
+        analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+            if ev.failure.is_some() {
+                open.store(true, Ordering::SeqCst);
+                failed.push((ev.timing.step_id, ev.failure, ev.skipped_dependents));
+            }
+        });
+        let first_then_held = if held == "test:lang" { [&by_tokens, &by_language] } else { [&by_language, &by_tokens] };
+        assert_eq!(failed.iter().collect::<Vec<_>>(), first_then_held, "{held} held");
+        assert!(matches!(docs[0].status(Key::<Stems>::DEFAULT.id()), Some(Status::Skipped(_))), "{held} held");
+    }
+}
 
-    let mut staged = documents();
-    assert_eq!(build(false).run(&mut staged), refused);
-    assert_eq!(layers(&staged[0]), ["turbo:tokens", "turbo:sentences", "turbo:stems"]);
-    assert_eq!(layers(&staged[1]), ["turbo:sentences", "turbo:tokens", "turbo:stems"]);
+/// Reads the tokens and the language, two layers no step here makes
+/// from one another.
+struct LemmasByLanguage;
+impl Annotator for LemmasByLanguage {
+    const ID: &'static str = "test:lemmas-by-language";
+    type Reads = (Tokens, Language);
+    type Writes = (Lemmas,);
 
-    let mut pooled = documents();
-    assert_eq!(build(true).run(&mut pooled), refused);
-    assert_eq!(exported(&pooled), exported(&staged));
+    fn annotate(&self, (tokens, language): (&Tokens, &Language)) -> Result<(Lemmas,), Error> {
+        let mut lemma = Strs::default();
+        for _ in tokens.spans.iter() {
+            lemma.push(language.code.get(0));
+        }
+        Ok((Lemmas { lemma },))
+    }
+}
 
-    let mut progressive = documents();
-    assert_eq!(build(false).run_progressive(&mut progressive, &AtomicBool::new(false), |_| {}), refused);
-    assert_eq!(exported(&progressive), exported(&staged));
+/// A step put off: its tokens failed while its other input, the
+/// language, was still being made. It is named once, as skipped by the
+/// tokenizer. When its own skip is stored later it is not reported
+/// again as failed, even where that store is refused because the layer
+/// came with the document.
+#[test]
+fn a_dependent_put_off_is_reported_once_though_its_store_is_refused() {
+    let open = Arc::new(AtomicBool::new(false));
+    let analyzer = Analyzer::builder()
+        .add(Sentencer)
+        .add(Tokenizer { fail_on_marker: true })
+        .add(Held(LangDetector, open.clone()))
+        .add(LemmasByLanguage)
+        .build()
+        .unwrap();
+    let lemmas = Key::<Lemmas>::DEFAULT.id();
+    let mut docs = vec![Document::new("FAIL_TOKENS now")];
+    docs[0].skip(lemmas, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+    let mut events = Vec::new();
+    let status = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+        if ev.failure.is_some() {
+            open.store(true, Ordering::SeqCst);
+        }
+        events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
+    });
+    let put_off = "test:lemmas-by-language";
+    let by_tokens = ("test:tokens", true, vec![put_off]);
+    assert_eq!(
+        events,
+        [("test:sentences", false, vec![]), by_tokens, ("test:lang", false, vec![]), (put_off, false, vec![])]
+    );
+    assert!(matches!(status[0], Err(Error::Annotator { annotator: "test:tokens", .. })));
+    assert!(matches!(docs[0].status(lemmas), Some(Status::Skipped(why)) if why == "it came skipped"));
+}
+
+/// Reads the stems alone: nothing the tokenizer writes.
+struct LanguageOfStems;
+impl Annotator for LanguageOfStems {
+    const ID: &'static str = "test:language-of-stems";
+    type Reads = (Stems,);
+    type Writes = (Language,);
+
+    fn annotate(&self, (stems,): (&Stems,)) -> Result<(Language,), Error> {
+        Ok((Language { code: stems.stem.clone(), score: vec![1.0] },))
+    }
+}
+
+/// A failed step names the steps skipped behind its dependents too. The
+/// tokenizer fails, the stemmer is skipped for want of tokens, and the
+/// step that reads only the stems is skipped for want of those: both
+/// are the tokenizer's.
+#[test]
+fn a_failed_step_names_the_steps_skipped_behind_its_dependents() {
+    let analyzer = Analyzer::builder()
+        .add(Sentencer)
+        .add(Tokenizer { fail_on_marker: true })
+        .add(Stemmer)
+        .add(LanguageOfStems)
+        .build()
+        .unwrap();
+    let mut docs = vec![Document::new("FAIL_TOKENS now")];
+    let mut events = Vec::new();
+    analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+        events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
+    });
+    let by_tokens = ("test:tokens", true, vec!["test:stems", "test:language-of-stems"]);
+    assert_eq!(events, [("test:sentences", false, vec![]), by_tokens]);
+    assert!(matches!(docs[0].status(Key::<Language>::DEFAULT.id()), Some(Status::Skipped(_))));
 }

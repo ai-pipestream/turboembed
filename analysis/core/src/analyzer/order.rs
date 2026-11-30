@@ -20,11 +20,13 @@ impl Analyzer {
     /// What came with `docs` under keys the pipeline writes, taken
     /// before the run stores anything.
     pub(super) fn arrived(&self, docs: &[Document]) -> Arrived {
-        let written = |d: &Document| d.entries.iter().map(|e| e.key).filter(|k| self.order_map.contains_key(k));
-        if docs.iter().all(|d| written(d).next().is_none()) {
+        let written = |d: &Document| -> Vec<KeyId> {
+            d.entries.iter().map(|e| e.key).filter(|k| self.order_map.contains_key(k)).collect()
+        };
+        if docs.iter().all(|d| d.entries.iter().all(|e| !self.order_map.contains_key(&e.key))) {
             return Arrived(None);
         }
-        Arrived(Some(docs.iter().map(|d| written(d).collect()).collect()))
+        Arrived(Some(docs.iter().map(written).collect()))
     }
 
     /// Sorts each document's layers into the pipeline's order. A layer

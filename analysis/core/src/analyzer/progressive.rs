@@ -181,6 +181,9 @@ impl Analyzer {
 
             spawn_ready(docs, &mut step_state, &mut inflight, &mut view_step_inflight);
 
+            // What each document's store gave for the step at hand: one
+            // vector for the run, refilled for every step.
+            let mut stored: Vec<Result<(), Error>> = Vec::with_capacity(docs.len());
             while inflight > 0 {
                 let (step_ix, duration_us, out) = rx.recv().expect("sender held while inflight > 0");
                 inflight -= 1;
@@ -190,7 +193,8 @@ impl Analyzer {
                 step_state[step_ix] = 2;
 
                 let written = self.steps[step_ix].writes();
-                let mut stored: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
+                stored.clear();
+                stored.resize_with(docs.len(), || Ok(()));
                 self.steps[step_ix].store(out, docs, &mut stored);
                 for doc in docs.iter_mut() {
                     for &w in &written {
@@ -200,9 +204,14 @@ impl Analyzer {
 
                 // The step's failure is the first error its store gave. A
                 // store that is refused gives one too, though it leaves the
-                // layer as it was and no failed status to read.
-                let failure: Option<Error> = stored.iter().find_map(|s| s.as_ref().err().cloned());
-                for (first, this) in status.iter_mut().zip(stored) {
+                // layer as it was and no failed status to read. A step put
+                // off below was named as skipped by the failure that took
+                // its inputs, and is not reported again as failed: what its
+                // store gave is the documents' alone, as it is for a step
+                // skipped on the spot.
+                let failure: Option<Error> =
+                    if deferred_skips[step_ix] { None } else { stored.iter().find_map(|s| s.as_ref().err().cloned()) };
+                for (first, this) in status.iter_mut().zip(stored.drain(..)) {
                     if first.is_ok() {
                         *first = this;
                     }
@@ -210,6 +219,11 @@ impl Analyzer {
 
                 let mut skipped_dependents = Vec::new();
                 if failure.is_some() && !docs.is_empty() {
+                    // What this failure takes with it: the layers the step
+                    // writes, then those of each step skipped for it. A step
+                    // whose inputs are all missing for another reason is not
+                    // this step's dependent, and is left to its own cause.
+                    let mut lost = written.clone();
                     for &dep_ix in &topo_steps {
                         if step_state[dep_ix] != 0 {
                             continue;
@@ -221,13 +235,15 @@ impl Analyzer {
                             .filter(|&(_, req)| req)
                             .map(|(k, _)| k)
                             .collect();
-                        let all_docs_blocked = docs.iter().all(|d| {
-                            req_reads.iter().any(|&rk| {
-                                matches!(d.status(rk), Some(Status::Failed(_) | Status::Skipped(_)))
-                                    || producer_of.get(&rk).is_some_and(|&p| deferred_skips[p])
-                            })
-                        });
-                        if all_docs_blocked {
+                        let missing = |d: &Document, rk: KeyId| {
+                            matches!(d.status(rk), Some(Status::Failed(_) | Status::Skipped(_)))
+                                || producer_of.get(&rk).is_some_and(|&p| deferred_skips[p])
+                        };
+                        let all_docs_blocked = docs.iter().all(|d| req_reads.iter().any(|&rk| missing(d, rk)));
+                        let by_this_step = deferred_skips[dep_ix]
+                            || docs.iter().any(|d| req_reads.iter().any(|&rk| lost.contains(&rk) && missing(d, rk)));
+                        if all_docs_blocked && by_this_step {
+                            lost.extend(self.steps[dep_ix].writes());
                             if !deferred_skips[dep_ix] {
                                 skipped_dependents.push(self.steps[dep_ix].id());
                             }
