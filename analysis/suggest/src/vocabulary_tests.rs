@@ -152,3 +152,22 @@ fn the_first_broken_line_is_named_whatever_breaks_it() {
     let e = read("office\tterm\tx\t3\t0.1\t\t0\nsup\rreme\tterm\t4\t1\t0.9\t\t0\n").unwrap_err();
     assert_eq!(e, "line 4: tf \"x\" is not a whole number");
 }
+
+#[test]
+fn a_piece_of_ascii_white_space_alone_is_no_word() {
+    for t in ["new \u{b}", "new \u{c} york", "\u{b} york"] {
+        let e = read(&format!("{t}\tngram\t1\t1\t0.9\t6.5\t0\n")).unwrap_err();
+        assert_eq!(e, format!("line 4: {t:?} ngram has a piece that is no word"));
+    }
+    assert_eq!(read("new\u{1} york\tngram\t1\t1\t0.9\t6.5\t0\n").unwrap(), [row("new\u{1} york", Kind::Ngram, 1)]);
+}
+
+#[test]
+fn each_hands_over_the_rows_before_the_first_broken_line() {
+    let text =
+        format!("{HEAD}office\tterm\t5\t3\t0.1\t\t0\nnew york\tngram\t3\t2\t0.4\t3.2\t0\nhome\tterm\tx\t3\t0.1\t\t0\n");
+    let mut got = Vec::new();
+    let e = each(&text, |r| got.push((r.term, r.kind, r.tf))).unwrap_err();
+    assert_eq!(e, "line 6: tf \"x\" is not a whole number");
+    assert_eq!(got, [("office", Kind::Term, 5), ("new york", Kind::Ngram, 3)]);
+}

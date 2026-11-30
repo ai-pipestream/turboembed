@@ -176,8 +176,13 @@ fn step(p: Progress) -> TrainStaticModelProgress {
 /// too, and after the column header a term may start with `#`.
 fn vocabulary_terms(tsv: &[u8]) -> Result<Vec<String>, String> {
     let text = std::str::from_utf8(tsv).map_err(|e| format!("the vocabulary is not UTF-8: {e}"))?;
-    let rows = turbo_suggest::vocabulary::rows(text)?;
-    Ok(rows.into_iter().filter(|r| r.kind == turbo_suggest::vocabulary::Kind::Term).map(|r| r.term.into()).collect())
+    let mut terms = Vec::new();
+    turbo_suggest::vocabulary::each(text, |r| {
+        if r.kind == turbo_suggest::vocabulary::Kind::Term {
+            terms.push(r.term.into());
+        }
+    })?;
+    Ok(terms)
 }
 
 /// The request's checks, its defaults, and the vocabulary's terms. A

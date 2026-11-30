@@ -87,12 +87,14 @@ fn sorted_stopwords(words: impl IntoIterator<Item = String>) -> Result<Arc<[Box<
 /// #2752 could write (`Bonjour` and U+202F); white space inside it stays.
 fn parse_learned_vocabulary(bytes: &[u8]) -> Result<Vec<(&str, &str)>, ResolveError> {
     let text = std::str::from_utf8(bytes).map_err(|_| ResolveError::Unreadable)?;
-    let rows = turbo_suggest::vocabulary::rows(text).map_err(|_| ResolveError::Unreadable)?;
+    let kind = |k| if k == turbo_suggest::vocabulary::Kind::Term { "term" } else { "ngram" };
+    let mut rows = Vec::new();
+    turbo_suggest::vocabulary::each(text, |r| rows.push((r.term.trim(), kind(r.kind))))
+        .map_err(|_| ResolveError::Unreadable)?;
     if rows.is_empty() {
         return Err(ResolveError::Unreadable);
     }
-    let kind = |k| if k == turbo_suggest::vocabulary::Kind::Term { "term" } else { "ngram" };
-    Ok(rows.into_iter().map(|r| (r.term.trim(), kind(r.kind))).collect())
+    Ok(rows)
 }
 
 fn hash_with_model(base: u64, model: &ModelRef) -> u64 {
