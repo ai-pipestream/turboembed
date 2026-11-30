@@ -19,7 +19,7 @@ use tokio_stream::StreamExt as _;
 use turbo_analysis::export::{Codecs, ErrorRecord, StatusRecord, export};
 use turbo_analysis::{Document, Error, Key, Provenance};
 use turbo_analysis_layers::Tokens;
-use turbo_kserve::api::{TURBO_E_CAPACITY, TURBO_E_INTERNAL};
+use turbo_kserve::api::{TURBO_E_CAPACITY, TURBO_E_INTERNAL, TURBO_E_INVALID_STATE};
 use turbo_kserve::config::DEFAULT_MAX_MESSAGE_BYTES as MAX;
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
@@ -167,11 +167,18 @@ async fn an_imported_over_limit_record_with_an_unlisted_limit_name_is_not_publis
         events.push(event);
     }
     let [failure] = &failures[..] else { panic!("one failed step: {failures:?}") };
+    // The tokenizer's own failure is its refused store: the tokens are on
+    // the document already. The imported record stays the layer's, and is
+    // shown as a plain annotator failure.
     let wire = failure.failure.as_ref().unwrap();
-    assert_eq!(wire.turbo_code, TURBO_E_INTERNAL, "{wire:?}");
-    assert_eq!(wire.message, "step 'turbo-tokenize:uax29-untyped' failed: annotator failure");
+    assert_eq!(wire.turbo_code, TURBO_E_INVALID_STATE, "{wire:?}");
+    assert_eq!(wire.message, "step 'turbo-tokenize:uax29-untyped' failed: duplicate layer");
     let error = failure.error.as_ref().unwrap();
-    assert_eq!((error.kind, error.turbo_code), (LayerErrorKind::Annotator as i32, TURBO_E_INTERNAL));
+    assert_eq!((error.kind, error.turbo_code), (LayerErrorKind::Duplicate as i32, TURBO_E_INVALID_STATE));
+    let [layer] = &failure.layers[..] else { panic!("one layer: {:?}", failure.layers) };
+    let imported = layer.error.as_ref().unwrap();
+    assert_eq!(layer.layer, "turbo:tokens");
+    assert_eq!((imported.kind, imported.turbo_code), (LayerErrorKind::Annotator as i32, TURBO_E_INTERNAL));
     let shown = format!("{events:?}");
     assert!(!shown.contains("patient jane doe"), "{shown}");
 }

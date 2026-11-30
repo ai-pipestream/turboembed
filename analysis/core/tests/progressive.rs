@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use turbo_analysis::{
-    Analyzer, Annotator, Bound, Document, Error, Key, ModelRef, Span, Spans, Status, Tag, TagSet, View, export,
+    Analyzer, Annotator, Bound, Document, Error, Key, ModelRef, Provenance, Span, Spans, Status, Tag, TagSet, View,
+    export,
 };
 use turbo_analysis_layers::{Language, Lemmas, PosTags, Sentences, Stems, Strs, Tokens, Vectors, export::codecs};
 
@@ -270,4 +271,64 @@ fn cancellation_flag_stops_unstarted_downstream_steps() {
     assert!(docs[0].get::<Sentences>().is_some());
     assert!(docs[0].get::<Tokens>().is_none());
     assert!(docs[0].get::<PosTags>().is_none());
+}
+
+/// A step whose store is refused fails in its event. The tokens are on
+/// the document already, skipped, so the tokenizer's own cannot be
+/// stored: the layer stays as it came, and the event carries the
+/// refusal and names the step that reads the layer.
+#[test]
+fn a_step_whose_store_is_refused_fails_in_its_event() {
+    let analyzer =
+        Analyzer::builder().add(Sentencer).add(Tokenizer { fail_on_marker: false }).add(Stemmer).build().unwrap();
+    let tokens = Key::<Tokens>::DEFAULT.id();
+    let came = |text: &str| {
+        let mut d = Document::new(text);
+        d.skip(tokens, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+        d
+    };
+    let mut batch_docs = vec![came("Hello world")];
+    let batch_status = analyzer.run(&mut batch_docs);
+    assert_eq!(batch_status, [Err(Error::Duplicate(tokens))]);
+
+    let mut docs = vec![came("Hello world")];
+    let mut events = Vec::new();
+    let status = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+        events.push((ev.timing.step_id, ev.failure, ev.skipped_dependents));
+    });
+    assert_eq!(status, batch_status);
+    let refused = ("test:tokens", Some(Error::Duplicate(tokens)), vec!["test:stems"]);
+    assert_eq!(events, [("test:sentences", None, vec![]), refused]);
+    assert!(matches!(docs[0].status(tokens), Some(Status::Skipped(why)) if why == "it came skipped"));
+    assert!(matches!(docs[0].status(Key::<Stems>::DEFAULT.id()), Some(Status::Skipped(_))));
+    // Beside a document the step stores for, the refusal is still the
+    // event's failure, and the step after it runs for the other. That
+    // step's own output is refused too where its layer came with the
+    // document, and the document keeps its first error.
+    let stems = Key::<Stems>::DEFAULT.id();
+    let mut docs = vec![came("Hello world"), Document::new("Rust pipelines")];
+    docs[0].skip(stems, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+    let mut events = Vec::new();
+    let status = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+        events.push((ev.timing.step_id, ev.failure, ev.skipped_dependents));
+    });
+    assert_eq!(status, [Err(Error::Duplicate(tokens)), Ok(())]);
+    let refused = ("test:tokens", Some(Error::Duplicate(tokens)), vec![]);
+    let after = ("test:stems", Some(Error::Duplicate(stems)), vec![]);
+    assert_eq!(events, [("test:sentences", None, vec![]), refused, after]);
+    assert!(docs[1].present(stems));
+
+    // The failure of an event is the first document's: here a refusal,
+    // before another document's failed annotation.
+    let analyzer =
+        Analyzer::builder().add(Sentencer).add(Tokenizer { fail_on_marker: true }).add(Stemmer).build().unwrap();
+    let mut docs = vec![came("Hello world"), Document::new("FAIL_TOKENS now")];
+    let mut failures = Vec::new();
+    let status = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+        failures.push((ev.timing.step_id, ev.failure, ev.skipped_dependents));
+    });
+    assert_eq!(failures[1], ("test:tokens", Some(Error::Duplicate(tokens)), vec!["test:stems"]));
+    assert_eq!(status[0], Err(Error::Duplicate(tokens)));
+    assert!(matches!(status[1], Err(Error::Annotator { annotator: "test:tokens", .. })));
+    assert!(matches!(docs[1].status(tokens), Some(Status::Failed(_))));
 }
