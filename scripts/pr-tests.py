@@ -32,6 +32,8 @@ import sys
 CROSS_CRATE_INPUTS = (
     ("server/proto/", ("turbo-client", "turbo-zoo-remote", "turbo-kserve-demo")),
     ("docs/analysis.md", ("turbo-structure",)),
+    ("docs/normalizers.md", ("turbo-normalize",)),
+    ("docs/grpc.md", ("turbo-kserve",)),
     ("docs/pii.md", ("turbo-pii",)),
     ("docs/licences.md", ("turbo-normalize",)),
     ("docs/splate.md", ("turbo-eval",)),
@@ -39,6 +41,8 @@ CROSS_CRATE_INPUTS = (
     ("clients/java/src/test/resources/mapping-cases.txt", ("turbo-kserve",)),
     ("include/", ("turbo",)),
     ("bundle/recipes/", ("turbo", "turbo-eval")),
+    ("analysis/sat/tests/data/texts.jsonl", ("turbo",)),
+    ("analysis/goldens/data/", ("turbo-hunspell", "turbo-phrase-chunker")),
     ("analysis/zoo/index/zoo.json", ("turbo-pins",)),
     ("analysis/train-recipes/masc-references.txt", ("turbo-pins",)),
     ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt", ("turbo-tokenize",)),

@@ -31,6 +31,8 @@ CRATES = {
     "analysis/tokenize": "turbo-tokenize",
     "analysis/pins": "turbo-pins",
     "analysis/goldens-tool": "turbo-goldens-tool",
+    "analysis/hunspell": "turbo-hunspell",
+    "analysis/phrase-chunker": "turbo-phrase-chunker",
     "trainer": "turbo-trainer",
     "trainer/recipes": "recipes",
     "server": "turbo-kserve",
@@ -183,6 +185,8 @@ class PullRequestTests(unittest.TestCase):
         ("server/proto/turbo_analysis.proto",
          ["turbo-client", "turbo-kserve", "turbo-kserve-demo", "turbo-zoo-remote"], ["proto"]),
         ("docs/analysis.md", ["turbo-structure"], []),
+        ("docs/normalizers.md", ["turbo-normalize"], []),
+        ("docs/grpc.md", ["turbo-kserve"], []),
         ("docs/pii.md", ["turbo-pii"], []),
         ("docs/licences.md", ["turbo-normalize"], []),
         ("docs/splate.md", ["turbo-eval"], []),
@@ -191,11 +195,13 @@ class PullRequestTests(unittest.TestCase):
         ("include/turbo/turbo.h", ["turbo"], ["backend-linux", "backend-macos", "java", "static"]),
         ("bundle/recipes/bge-m3.json", ["turbo", "turbo-bundle", "turbo-eval"],
          ["backend-linux", "backend-macos", "java", "static"]),
+        ("analysis/sat/tests/data/texts.jsonl", ["turbo"], ["backend-linux", "backend-macos", "java", "static"]),
+        ("analysis/goldens/data/example.golden", ["turbo-hunspell", "turbo-phrase-chunker"], []),
         ("analysis/zoo/index/zoo.json", ["turbo-pins"], []),
         ("analysis/train-recipes/masc-references.txt", ["turbo-pins"], []),
         ("analysis/normalize/tests/data/WordBreakTest-18.0.0.txt",
          ["turbo-normalize", "turbo-tokenize"], []),
-        ("analysis/hunspell/tests/snapshot-pairs.txt", ["turbo-goldens-tool"], []),
+        ("analysis/hunspell/tests/snapshot-pairs.txt", ["turbo-goldens-tool", "turbo-hunspell"], []),
     ]
 
     def test_cross_crate_non_rust_inputs_map_to_consumers(self):
