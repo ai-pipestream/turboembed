@@ -90,10 +90,11 @@ clear_pending() {
   id=
 }
 
-# Resolve a successful reply whose ID was unusable. A clean empty listing
-# confirms absence, one numeric ID can be deleted, and every other result
-# waits. A stop while waiting keeps the name-only record for the operator.
+# Resolve a successful reply whose ID was unusable. One backoff precedes a
+# clean empty absence check, one numeric ID can be deleted, and every other
+# result waits. A stop while waiting keeps the name-only record for the operator.
 recover_registration() {
+  empty=
   while :; do
     if ids=$(exec 9>&-; call gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id'); then
       set -f
@@ -101,9 +102,15 @@ recover_registration() {
       set -- $ids
       set +f
       if [ "$#" -eq 0 ]; then
-        id=
-        return 0
+        if [ -n "$empty" ]; then
+          id=
+          return 0
+        fi
+        empty=yes
+        sleep 60 9>&-
+        continue
       fi
+      empty=
       if [ "$#" -eq 1 ]; then
         case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
       fi
