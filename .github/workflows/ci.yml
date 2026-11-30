@@ -479,7 +479,8 @@ jobs:
   # test change the core, analysis/, the headers, the root Cargo.toml,
   # the lock file or this file, and in the daily run; the Windows CUDA
   # lane, the slowest job of a run, runs for a manifest or a build script
-  # under analysis/ and not for the sources there
+  # under analysis/ and not for the sources there. Its server build also
+  # watches the crate manifests and build scripts in server/, bundle/ and trainer/
   # (scripts/backend-lanes.sh says why). `changes` decides
   # that on a Linux runner first, so that a lane with nothing to do asks
   # for no runner: a macOS runner that is never assigned fails the run.

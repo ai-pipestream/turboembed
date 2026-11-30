@@ -11,6 +11,15 @@ git init -q -b main .
 git config user.name test
 git config user.email test@example.invalid
 mkdir -p core/metal analysis/unicode/src docs .github/actions/apt-install
+mkdir -p server
+cat > server/Cargo.toml <<'EOF'
+[package]
+name = "turbo-kserve"
+version = "0.1.0"
+
+[dependencies]
+turbo = { path = "../core" }
+EOF
 echo kernel > core/metal/backend.mm
 echo text > docs/page.md
 echo parser > analysis/unicode/src/lib.rs
@@ -76,6 +85,38 @@ expect "a source file named as a build script needs two" merge_group true true f
 
 echo other > analysis/unicode/Cargo.toml.orig; echo other > analysis/unicode/xbuild.rs; change
 expect "files named nearly as a manifest or a build script need two" pull_request true true false
+
+for event in pull_request merge_group; do
+  printf '\n[features]\ndefault = ["turbo/cuda-cublas"]\n' >> server/Cargo.toml
+  change
+  expect "server dependency features need Windows CUDA on $event" "$event" false false true
+done
+
+for crate in bundle trainer; do
+  mkdir -p "$crate"
+  echo '[dependencies]' > "$crate/Cargo.toml"; change
+  expect "the $crate manifest needs Windows CUDA" merge_group false false true
+done
+
+for crate in server trainer; do
+  mkdir -p "$crate"
+  echo 'fn main() {}' > "$crate/build.rs"; change
+  expect "the $crate build script needs Windows CUDA" pull_request false false true
+done
+
+mkdir -p server/src bench/src/throughput
+touch server/src/build.rs bench/src/throughput/build.rs; change
+expect "source modules named build.rs need no lane" merge_group false false false
+
+mkdir -p bench clients/rust
+touch bench/Cargo.toml clients/rust/build.rs; change
+expect "a manifest and build script outside the backend graph need no lane" pull_request false false false
+
+echo more >> analysis/unicode/src/lib.rs; echo '# feature wiring' >> server/Cargo.toml; change
+expect "analysis source and a server manifest need all three lanes" pull_request true true true
+
+echo more >> .github/actions/apt-install/action.yml; echo '# feature wiring' >> server/Cargo.toml; change
+expect "an apt change and a server manifest need Linux and Windows" merge_group true false true
 
 echo more >> .github/actions/apt-install/action.yml; change
 expect "an apt-install change needs the Linux lane" pull_request true false false

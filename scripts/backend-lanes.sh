@@ -14,6 +14,8 @@
 # A crate's manifest or build script under analysis/ does need it: a
 # manifest can turn on a feature of the core, which changes what the
 # native side compiles and links, with no change to the lock file.
+# Windows also builds turbo-kserve. Its workspace dependencies outside
+# core/ and analysis/ are turbo-bundle and turbo-trainer.
 #
 #   scripts/backend-lanes.sh <event> [<base> <head>]
 #
@@ -29,6 +31,7 @@ every='^(core/|include/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$|sc
 analysis_build='^analysis/((.*/)?Cargo\.toml|[^/]+/build\.rs)$'
 linux_and_macos='^analysis/'
 linux_only='^\.github/actions/apt-install/'
+windows_build='^(server|bundle|trainer)/(Cargo\.toml|build\.rs)$'
 
 linux=true
 macos=true
@@ -52,6 +55,9 @@ case "$event" in
         macos=true
       elif grep -qE "$linux_only" <<<"$paths"; then
         linux=true
+      fi
+      if grep -qE "$windows_build" <<<"$paths"; then
+        windows=true
       fi
     else
       echo "cannot read the changed paths between $base and $head: every lane runs" >&2
