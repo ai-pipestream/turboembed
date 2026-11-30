@@ -255,3 +255,25 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
     assert_eq!(terms.glossary.len(), 1);
     assert_eq!(terms.glossary.get(EntryIx(0)).term, "#hash tag");
 }
+
+/// A learner before #2752 could leave U+202F at a word's end (`Bonjour !`
+/// in French). The binding trims it, so the glossary still matches the
+/// word, and keeps the U+202F inside `10 000`.
+#[test]
+fn a_term_written_with_white_space_at_its_end_still_matches() {
+    let (_dir, store) = temp_store("trailing-space");
+    let r = put_raw_vocab(
+        &store,
+        "vocab-trailing-space",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n\
+         bonjour\u{202f}\tterm\t1\t1\t0.1\t\t0\n10\u{202f}000\tterm\t1\t1\t0.1\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let gloss = resolver.resolve_glossary("vocabulary.glossary", &r).expect("glossary resolves");
+    let doc = tokenized_doc(&["bonjour", "10\u{202f}000"]);
+    let (view, toks) = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap());
+    let (terms,) = gloss.annotator().annotate((view, toks, None)).unwrap();
+    let mut got: Vec<&str> = (0..terms.glossary.len()).map(|i| terms.glossary.get(EntryIx(i as u32)).term).collect();
+    got.sort_unstable();
+    assert_eq!(got, ["10\u{202f}000", "bonjour"]);
+}
