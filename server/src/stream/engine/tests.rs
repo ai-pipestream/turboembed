@@ -40,6 +40,7 @@ async fn a_cancelled_input_ends_the_stream_cancelled_and_nothing_is_dispatched()
     assert_eq!(answered.recv().await.unwrap().unwrap_err().code(), Code::Cancelled);
     assert!(answered.recv().await.is_none());
     assert_eq!(shared.stats().dispatched, 0);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 1);
 }
 
 #[tokio::test]
@@ -55,6 +56,7 @@ async fn a_half_closed_input_is_dispatched_once_and_both_documents_answer() {
     assert!(answered.recv().await.is_none());
     let stats = shared.stats();
     assert_eq!((stats.dispatched, stats.cancelled), (1, 0));
+    assert_eq!(shared.metrics.cancelled_before_exec(), 0);
 }
 
 /// A client that half-closed and then went away: the end of the input

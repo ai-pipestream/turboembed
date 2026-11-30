@@ -144,6 +144,9 @@ impl Engine {
                         }
                     }
                     Some(Envelope::Abort(status)) => {
+                        if !self.pending.is_empty() || !self.stalled.is_empty() {
+                            self.shared.metrics.record_cancelled_before_exec();
+                        }
                         let _ = answers.send(Err(status)).await;
                         break;
                     }
