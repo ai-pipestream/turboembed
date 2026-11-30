@@ -6,7 +6,7 @@ pub(crate) struct Natural {
 }
 
 impl Natural {
-    pub(crate) fn zero() -> Self {
+    fn zero() -> Self {
         Self { limbs: Vec::new() }
     }
 
@@ -28,7 +28,7 @@ impl Natural {
         out
     }
 
-    pub(crate) fn is_zero(&self) -> bool {
+    fn is_zero(&self) -> bool {
         self.limbs.is_empty()
     }
 
@@ -36,7 +36,7 @@ impl Natural {
         self.limbs.first().is_none_or(|low| low % 2 == 0)
     }
 
-    pub(crate) fn add_small(&mut self, value: u32) {
+    fn add_small(&mut self, value: u32) {
         let mut carry = value as u64;
         let mut at = 0;
         while carry != 0 {
@@ -50,7 +50,7 @@ impl Natural {
         }
     }
 
-    pub(crate) fn sub_small(&mut self, value: u32) {
+    fn sub_small(&mut self, value: u32) {
         let mut borrow = value as i64;
         for limb in &mut self.limbs {
             let next = *limb as i64 - borrow;
@@ -99,7 +99,7 @@ impl Natural {
         out
     }
 
-    pub(crate) fn trim(&mut self) {
+    fn trim(&mut self) {
         while self.limbs.last() == Some(&0) {
             self.limbs.pop();
         }
@@ -109,7 +109,7 @@ impl Natural {
         self.limbs.len().cmp(&other.limbs.len()).then_with(|| self.limbs.iter().rev().cmp(other.limbs.iter().rev()))
     }
 
-    pub(crate) fn sub_magnitude(&self, other: &Self) -> Self {
+    fn sub_magnitude(&self, other: &Self) -> Self {
         let mut limbs = Vec::with_capacity(self.limbs.len());
         let mut borrow = 0i64;
         for (i, a) in self.limbs.iter().enumerate() {
@@ -136,7 +136,7 @@ impl Natural {
         }
     }
 
-    pub(crate) fn multiply(&self, other: &Self) -> Self {
+    fn multiply(&self, other: &Self) -> Self {
         if self.is_zero() || other.is_zero() {
             return Self::zero();
         }
@@ -155,7 +155,7 @@ impl Natural {
         out
     }
 
-    pub(crate) fn decimal_string(&self) -> String {
+    fn decimal_string(&self) -> String {
         if self.is_zero() {
             return "0".into();
         }

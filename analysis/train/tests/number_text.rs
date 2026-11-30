@@ -199,6 +199,16 @@ fn expect_float(x: f32, text: &str) {
 }
 
 #[test]
+fn division_carries_between_limbs_and_trims_the_quotient() {
+    for (dividend, remainder) in [(1_000_000_000, 0), (1_000_000_009, 9)] {
+        let mut quotient = Natural::from_u64(dividend);
+        assert_eq!(quotient.div_small(10), remainder);
+        assert_eq!(quotient, Natural::from_u64(100_000_000));
+        assert_eq!(quotient.to_string(), "100000000");
+    }
+}
+
+#[test]
 fn unequal_limb_subtraction_keeps_high_limbs() {
     let nines = |count: usize| Natural::from_digits(&vec![9u8; count]);
     assert_eq!(Natural::pow(10, 18).abs_diff(Natural::from_u64(1)), nines(18));
