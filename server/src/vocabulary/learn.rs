@@ -22,7 +22,7 @@ use std::num::NonZeroU32;
 use turbo_analysis::Span;
 use turbo_chunker::terms::Bm25;
 use turbo_stopword::{StopwordLanguage, StopwordList};
-use turbo_tokenize::{WordType, word_tokens};
+use turbo_tokenize::word_spans;
 
 use crate::proto::vocabulary::LearnVocabularyHeader;
 
@@ -96,7 +96,6 @@ pub(crate) struct Learner {
     documents: u64,
     tokens: u64,
     spans: Vec<Span>,
-    types: Vec<WordType>,
 }
 
 /// A learned vocabulary's bytes and what they hold.
@@ -134,15 +133,13 @@ impl Learner {
             documents: 0,
             tokens: 0,
             spans: Vec::new(),
-            types: Vec::new(),
         }
     }
 
     /// Counts one document.
     pub(crate) fn add(&mut self, text: &str) {
         self.spans.clear();
-        self.types.clear();
-        word_tokens(text, MAX_WORD, &mut self.spans, &mut self.types);
+        word_spans(text, MAX_WORD, &mut self.spans);
         // A token can start with white space the tokenizer joined to a mark
         // after it (a tab or space before U+FF9E), and a cut at MAX_WORD can
         // leave a piece of white space alone. A word is written without
