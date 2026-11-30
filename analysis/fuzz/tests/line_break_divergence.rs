@@ -113,3 +113,17 @@ fn the_simple_note_on_cr_and_lf_only_does_not_name_the_break_set() {
     }
     assert!(seen > 0, "no CR/LF-only simple+keep-new-lines golden is documented");
 }
+
+#[test]
+fn the_simple_run_refuses_a_golden_of_another_text_or_without_tokens() {
+    for id in ["line-separators", "crlf"] {
+        let (run, mut golden, text) = open("simple+keep-new-lines", id);
+        golden.header.input.sha256[0] ^= 1;
+        let out = run.check(&text, &golden).outcome;
+        assert!(matches!(out, Outcome::Divergence(_)), "{id}: {out}");
+    }
+    let (run, mut golden, text) = open("simple+keep-new-lines", "line-separators");
+    golden.layers.retain(|l| l.id != "turbo:tokens");
+    let out = run.check(&text, &golden).outcome;
+    assert!(matches!(out, Outcome::Divergence(_)), "{out}");
+}

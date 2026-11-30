@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Confidence, Tokens};
 use turbo_goldens::expect::{
     JvmSpan, joined_me_spans, jvm_simple_newline_spans, jvm_token_spans, simple_newline_spans, whole_character_spans,
 };
-use turbo_goldens::{Golden, Tolerance, matches_golden};
+use turbo_goldens::{Golden, Tolerance, check_input, matches_golden};
 use turbo_tokenize::lattice::Scratch as LatticeScratch;
 use turbo_tokenize::me::{TokenizerMe, TokenizerModel};
 use turbo_tokenize::{
@@ -198,6 +198,10 @@ impl Run for Plain {
             };
             return Checked { doc: Some(doc), outcome };
         }
+        if check_input(golden, text).is_err() {
+            let what = "the golden was not made from this text".to_string();
+            return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
+        }
         let model = jvm_simple_newline_spans(text);
         let outcome = match (&golden.header.error, model) {
             (Some(e), Err(class)) if e.class.ends_with("IllegalArgumentException") && class == e.class => {
@@ -216,7 +220,7 @@ impl Run for Plain {
             (None, Ok(model)) => {
                 let jvm = match jvm_spans(golden, text) {
                     Ok(j) => j,
-                    Err(o) => return Checked { doc: Some(doc), outcome: o },
+                    Err(o) => return Checked { doc: Some(doc), outcome: Outcome::Divergence(o.to_string()) },
                 };
                 let jvm16: Vec<(u32, u32)> = jvm.iter().map(|s| s.utf16).collect();
                 if jvm16 != model {
