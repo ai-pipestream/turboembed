@@ -139,6 +139,79 @@ impl StepTally {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::TURBO_E_CAPACITY;
+    use crate::proto::result::{AnalysisLayerBatch, AnalysisStepFailure, AnalyzeFailure};
+
+    /// A step that returned: its layers are ready.
+    fn ready(step: &str) -> AnalyzeProgressiveEvent {
+        let batch = AnalysisLayerBatch { completed_step: step.into(), ..Default::default() };
+        AnalyzeProgressiveEvent { event: Some(Event::LayersReady(batch)), ..Default::default() }
+    }
+
+    /// A step that failed with `code`, or with no failure at all, and
+    /// the steps it leaves unrun.
+    fn failed(step: &str, code: Option<i32>, unrun: &[&str]) -> AnalyzeProgressiveEvent {
+        let failure = AnalysisStepFailure {
+            step_id: step.into(),
+            failure: code.map(|turbo_code| AnalyzeFailure { turbo_code, ..Default::default() }),
+            skipped_dependents: unrun.iter().map(|s| (*s).to_owned()).collect(),
+            ..Default::default()
+        };
+        AnalyzeProgressiveEvent { event: Some(Event::StepFailed(failure)), ..Default::default() }
+    }
+
+    /// The step series one run leaves, each event with whether its step
+    /// stored skipped outputs.
+    fn tallied(events: &[(AnalyzeProgressiveEvent, bool)]) -> Vec<String> {
+        let metrics = crate::metrics::Metrics::new();
+        let mut tally = StepTally::default();
+        for (event, wrote_skipped) in events {
+            tally.count(&metrics, event, *wrote_skipped);
+        }
+        let mut out = String::new();
+        metrics.outcomes.render(&mut out);
+        let series = out.lines().filter_map(|l| l.strip_prefix("turbo_kserve_steps_total"));
+        series.map(str::to_owned).collect()
+    }
+
+    fn series(step: &str, outcome: &str, code: &str, n: u64) -> String {
+        format!("{{step=\"{step}\",outcome=\"{outcome}\",turbo_code=\"{code}\"}} {n}")
+    }
+
+    /// A step left unrun carries the status of the failure it depends
+    /// on, and is counted once: the later event of one that still ran
+    /// and stored skipped outputs adds nothing, as skipped or as ok.
+    #[test]
+    fn a_step_left_unrun_carries_the_status_of_the_failure_it_depends_on() {
+        let run = [
+            (ready("first"), false),
+            (failed("stem", Some(TURBO_E_CAPACITY), &["keywords", "summary"]), false),
+            (ready("keywords"), true),
+        ];
+        let want = [
+            series("first", "ok", "TURBO_OK", 1),
+            series("keywords", "skipped", "TURBO_E_CAPACITY", 1),
+            series("stem", "failed", "TURBO_E_CAPACITY", 1),
+            series("summary", "skipped", "TURBO_E_CAPACITY", 1),
+        ];
+        assert_eq!(tallied(&run), want);
+    }
+
+    /// A step that stored skipped outputs with no failure before it
+    /// declined on its own: skipped, and with no failure's status.
+    #[test]
+    fn a_step_that_declined_on_its_own_is_skipped_with_no_failure_status() {
+        assert_eq!(tallied(&[(ready("gliner"), true)]), [series("gliner", "skipped", "TURBO_OK", 1)]);
+    }
+
+    /// A failed step whose event carries no failure is still a failure:
+    /// it and the steps it leaves unrun count as INTERNAL, never as OK.
+    #[test]
+    fn a_failed_step_with_no_failure_attached_counts_as_internal() {
+        let want =
+            [series("keywords", "skipped", "TURBO_E_INTERNAL", 1), series("stem", "failed", "TURBO_E_INTERNAL", 1)];
+        assert_eq!(tallied(&[(failed("stem", None, &["keywords"]), false)]), want);
+    }
 
     #[test]
     fn each_outcome_is_its_own_series() {
