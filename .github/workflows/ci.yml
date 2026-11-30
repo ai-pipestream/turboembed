@@ -37,7 +37,7 @@ env:
 # queue gate.
 #
 # merge_group is the fast hosted gate: fmt, clippy, headers, proto, the
-# throughput build tests, line-limit plus workspace lib tests, windows-lint,
+# throughput build tests, repository tree and workspace lib tests, windows-lint,
 # and the Linux and macOS backend clippy lanes when backend-lanes.sh says
 # they are needed. The full test shards, fuzz, features, java-jni, parity,
 # static-parity, and windows-cuda do not run in the merge queue. They run
@@ -738,9 +738,8 @@ jobs:
           TURBO_PARITY_GOLDEN: ${{ github.workspace }}/.potion/golden/out
         run: cargo test --release -p turbo --test static_parity -- --nocapture
 
-  # Fast tests for the merge queue: the 500-line tree check, and the
-  # workspace library tests. Integration tests, fuzz, and the feature
-  # lanes stay on pull requests and on the hourly run.
+  # Run both repository tree suites on the combined queue commit. Other
+  # integration tests, fuzz, and feature lanes stay on PRs and the hourly run.
   gate-tests:
     needs: changes
     # changes is skipped on pushes. Workflow PRs exercise this job before merge.
@@ -753,10 +752,19 @@ jobs:
         with:
           key: gate-tests
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: line limit
-        run: cargo test --locked -p turbo-bench --test tree -- line_limit --nocapture
+      - name: prepare test scratch directory
+        run: echo "TEST_SCRATCH=$(mktemp -d /tmp/turbo-gate-scratch.XXXXXX)" >> "$GITHUB_ENV"
+      - name: repository tree tests
+        run: scripts/test-in-scratch.sh cargo test --locked -p turbo-bench -p turbo-pins --test tree --no-fail-fast
       - name: workspace library tests
-        run: cargo test --locked --workspace --lib --exclude turbo-fuzz --no-fail-fast
+        run: scripts/test-in-scratch.sh cargo test --locked --workspace --lib --exclude turbo --exclude turbo-fuzz --no-fail-fast
+      # The core's own tests enable internals and need a separate libturbo.rlib (#358).
+      - name: core library tests
+        env:
+          CARGO_TARGET_DIR: target/core
+        run: scripts/test-in-scratch.sh cargo test --locked -p turbo --lib --no-fail-fast
+      - name: verify the tests left their scratch directory empty
+        run: rmdir "$TEST_SCRATCH"
 
   check:
     if: always()
