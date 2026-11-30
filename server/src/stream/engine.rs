@@ -117,6 +117,17 @@ impl Engine {
                 self.abort_deadline(&answers, &dead).await;
                 break;
             }
+            // The clean end: the input closed and every document is
+            // answered. It is asked after the deadline, so a half-close
+            // read as the deadline runs out does not end the stream OK.
+            if input_ended
+                && self.pending.is_empty()
+                && self.inflight.is_empty()
+                && self.buffer.is_empty()
+                && self.stalled.is_empty()
+            {
+                break;
+            }
             let deadline = self.deadline(input_ended);
             sleeper.as_mut().reset(deadline.unwrap_or_else(far));
             let stalled_deadline = self.stalled_at.map(|at| at + SESSION_RETRY);
@@ -207,14 +218,6 @@ impl Engine {
             // this loop would otherwise spin without ever polling the
             // timer that drives the linger and the stalled retries.
             tokio::task::yield_now().await;
-            if input_ended
-                && self.pending.is_empty()
-                && self.inflight.is_empty()
-                && self.buffer.is_empty()
-                && self.stalled.is_empty()
-            {
-                break;
-            }
         }
         dead.set();
         // What the reader handed over and the loop never took is

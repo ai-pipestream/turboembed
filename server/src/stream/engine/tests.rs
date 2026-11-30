@@ -118,6 +118,46 @@ async fn a_deadline_that_closes_the_queue_ends_the_stream_by_its_deadline() {
     }
 }
 
+/// A half-close read as the deadline runs out. The deadline and the
+/// end of the input are ready together and the engine may take either
+/// first. Whichever it takes, the stream ends by its deadline and not
+/// with a clean end. Each round is a new stream.
+#[tokio::test(start_paused = true)]
+async fn a_half_close_read_as_the_deadline_runs_out_ends_the_stream_by_its_deadline() {
+    for round in 0..300 {
+        let (open, work) = mpsc::channel::<Envelope>(8);
+        let (answers, mut answered) = mpsc::channel(8);
+        let dead = Dead::new();
+        let deadline = Deadline::with_timeout(Duration::from_secs(1));
+        let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+        let mut engine = std::pin::pin!(Engine::new(shared, config(deadline)).run(work, answers, dead.clone()));
+        // The engine waits on an empty queue and is not polled again
+        // until the deadline has run out and the half-close is queued.
+        assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await, "round {round}");
+        dead.wait().await;
+        assert!(open.send(Envelope::End).await.is_ok());
+        engine.await;
+        let end = answered.recv().await.unwrap_or_else(|| panic!("round {round}: a clean end"));
+        assert_eq!(end.unwrap_err().code(), Code::DeadlineExceeded, "round {round}");
+        assert!(answered.recv().await.is_none(), "round {round}");
+        drop(open);
+    }
+}
+
+/// A half-close read before the deadline still ends the stream clean,
+/// with the deadline's timer left running.
+#[tokio::test(start_paused = true)]
+async fn a_half_close_before_the_deadline_ends_the_stream_clean() {
+    let (open, work) = mpsc::channel::<Envelope>(8);
+    let (answers, mut answered) = mpsc::channel(8);
+    let deadline = Deadline::with_timeout(Duration::from_secs(1));
+    assert!(open.send(Envelope::End).await.is_ok());
+    let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+    Engine::new(shared, config(deadline.clone())).run(work, answers, Dead::new()).await;
+    assert!(answered.recv().await.is_none());
+    assert!(!deadline.is_expired());
+}
+
 /// A stream that ends with a document no session was given counts once
 /// as cancelled before execution, whatever ended it: the client's
 /// cancel, any other failed input, or the client gone, where the
