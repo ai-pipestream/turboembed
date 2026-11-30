@@ -22,10 +22,14 @@ case "$1 $2 $3 $4" in
       if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
     done
     case "$scenario" in
-      bad-reply|bad-reply-unknown) echo 'null null'; exit 0 ;;
+      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial)
+        echo 'null null'; exit 0
+        ;;
       bad-reply-space) echo '4242'; exit 0 ;;
       bad-reply-id) echo ' ZW5jb2RlZA=='; exit 0 ;;
       bad-reply-jit) echo '4242 null'; exit 0 ;;
+      bad-reply-empty-jit) echo '4242 '; exit 0 ;;
+      bad-reply-whitespace) echo '4242   '; exit 0 ;;
     esac
     echo '4242 ZW5jb2RlZA=='
     ;;
@@ -37,8 +41,11 @@ case "$1 $2 $3 $4" in
   "api -X GET $endpoint")
     [[ " $* " == *" -f $(cat "$state/name") "* && " $* " == *' --paginate --jq .runners[].id '* ]]
     echo lookup >> "$log"
-    if [[ $scenario == absent ]]; then exit 0; fi
+    if [[ $scenario == absent || $scenario == bad-reply-no-runner ]]; then exit 0; fi
     if [[ $scenario == absent-other-id ]]; then echo 14242; exit 0; fi
+    if [[ $scenario == bad-reply-multiple ]]; then echo 4242; echo 4243; exit 0; fi
+    if [[ $scenario == bad-reply-nonnumeric ]]; then echo null; exit 0; fi
+    if [[ $scenario == bad-reply-partial ]]; then echo 4242; exit 1; fi
     if [[ $scenario == persistent || $scenario == bad-reply-unknown ]]; then exit 1; fi
     case "$(grep -cx lookup "$log")" in
       1) echo 4242 ;;          # DELETE failed and the runner still exists.
@@ -108,11 +115,15 @@ cat > "$work/bin/sleep" <<'FAKE'
 echo "sleep $1" >> "$log"
 # Failed second POST ends each case. Bound retries so a broken supervisor
 # reports its trace instead of hanging the test job.
+if [[ $scenario == bad-reply-loop && $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then exit 0; fi
 if [[ $1 == 30 || $(wc -l < "$log") -gt 32 ||
       ($scenario == persistent && $(grep -cx 'sleep 60' "$log") == 3) ||
       ($scenario == disconnect-stop && $1 == 60) ||
       ($scenario == live-volume && $1 == 60) ||
-      ($scenario == conflict-running && $1 == 60) ]]; then
+      ($scenario == conflict-running && $1 == 60) ||
+      (($scenario == bad-reply-unknown || $scenario == bad-reply-multiple ||
+        $scenario == bad-reply-nonnumeric || $scenario == bad-reply-partial ||
+        $scenario == wipe-fails) && $1 == 60) ]]; then
   kill -TERM "$PPID"
 fi
 FAKE
@@ -159,7 +170,7 @@ run_trace_case() {
   mkdir "$state"
   export scenario status state log
   WORK_DIR="$work_dir" WORK_IMAGE="$work_image" DOCKER="$docker" \
-    "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr" || true
+    "${SUPERVISOR_SHELL:-sh}" "$script" runner-1 turbo-ci 2>"$state/stderr"
   local trace
   trace=$(paste -sd '|' "$log")
   if [[ "$trace" != "$want" ]]; then
@@ -171,12 +182,20 @@ run_trace_case() {
 run_trace_case disconnect-during-run 255 'ssh -T example.invalid docker' 'post|run 255'
 
 # An unusable successful reply launches nothing. Reconcile the registration
-# before retrying; an inconclusive unknown-ID lookup stops another POST.
+# before retrying; an inconclusive unknown-ID lookup parks without another POST.
 run_trace_case bad-reply 0 docker 'post|lookup|delete 4242|sleep 30'
 run_trace_case bad-reply-space 0 docker 'post|delete 4242|sleep 30'
 run_trace_case bad-reply-id 0 docker 'post|lookup|delete 4242|sleep 30'
 run_trace_case bad-reply-jit 0 docker 'post|delete 4242|sleep 30'
-run_trace_case bad-reply-unknown 0 docker 'post|lookup'
+run_trace_case bad-reply-empty-jit 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-whitespace 0 docker 'post|delete 4242|sleep 30'
+run_trace_case bad-reply-loop 0 docker 'post|lookup|delete 4242|sleep 30|post|sleep 30'
+run_trace_case bad-reply-no-runner 0 docker 'post|lookup|sleep 30'
+run_trace_case bad-reply-unknown 0 docker 'post|lookup|sleep 60'
+run_trace_case bad-reply-multiple 0 docker 'post|lookup|sleep 60'
+run_trace_case bad-reply-nonnumeric 0 docker 'post|lookup|sleep 60'
+run_trace_case bad-reply-partial 0 docker 'post|lookup|sleep 60'
+run_trace_case wipe-fails 0 docker 'sleep 60' /volumes/runner-1 /images/other.img
 
 # A live container's volume is never wiped, whether startup finds it or
 # the new run collides with its name. A disconnect wipes only after absence.

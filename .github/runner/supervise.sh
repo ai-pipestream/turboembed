@@ -59,16 +59,25 @@ registration_gone() {
   printf '%s\n' "$ids" | omits_line "$id"
 }
 
-# Resolve a successful reply whose ID was unusable. One exact numeric ID
-# is required; zero, several, or an inconclusive listing cannot be cleaned safely.
-registration_id() {
-  ids=$(gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id') || return 1
-  set -f
-  set -- $ids
-  set +f
-  [ "$#" -eq 1 ] || return 1
-  case $1 in ''|*[!0-9]*) return 1 ;; esac
-  printf '%s\n' "$1"
+# Resolve a successful reply whose ID was unusable. A clean empty listing
+# confirms absence, one numeric ID can be deleted, and every other result waits.
+recover_registration() {
+  while :; do
+    if ids=$(gh api -X GET "repos/$repo/actions/runners" -f name="$registration" --paginate --jq '.runners[].id'); then
+      set -f
+      set -- $ids
+      set +f
+      if [ "$#" -eq 0 ]; then
+        id=
+        return 0
+      fi
+      if [ "$#" -eq 1 ]; then
+        case $1 in ''|*[!0-9]*) ;; *) id=$1; return 0 ;; esac
+      fi
+    fi
+    echo "turbo-ci: $name: registration ID for $registration unconfirmed; retrying in 60 seconds" >&2
+    sleep 60
+  done
 }
 
 finish_registration() {
@@ -155,13 +164,15 @@ while :; do
   case $reply in *' '*) ;; *) unusable=yes ;; esac
   case $id in ''|*[!0-9]*)
     unusable=yes
-    id=$(registration_id) || { echo "turbo-ci: $name: cannot identify registration $registration for cleanup" >&2; exit 1; }
+    recover_registration
     ;;
   esac
   case $jit in null) unusable=yes ;; *[![:space:]]*) ;; *) unusable=yes ;; esac
   if [ -n "$unusable" ]; then
-    echo "turbo-ci: $name: unusable registration reply; reconciling runner $id" >&2
-    finish_registration
+    if [ -n "$id" ]; then
+      echo "turbo-ci: $name: unusable registration reply; reconciling runner $id" >&2
+      finish_registration
+    fi
     sleep 30
     continue
   fi
