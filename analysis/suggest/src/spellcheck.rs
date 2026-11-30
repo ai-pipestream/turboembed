@@ -17,6 +17,7 @@ use turbo_normalize::spellcheck::{ConfusableSet, SymSpell, SymSpellConfig, Verbo
 use turbo_unicode::script::{Script, script};
 
 use crate::fold::canonical_surface_lowercase;
+use crate::vocabulary::{self, Kind, Row};
 
 const STUPID_BACKOFF_ALPHA: f64 = 0.4;
 const UNSEEN_FLOOR: f64 = 1e-9;
@@ -122,7 +123,9 @@ impl QuerySpellchecker {
     }
 
     /// Builds a [`QuerySpellchecker`] from `# turbo-vocabulary 1` TSV bytes
-    /// produced by `TurboVocabularyService::LearnVocabulary`.
+    /// produced by `TurboVocabularyService::LearnVocabulary`. Text that does
+    /// not follow that format is refused with the line that breaks it; a row
+    /// whose `tf` is 0 (a seed the corpus never has) adds nothing.
     pub fn from_vocabulary_tsv(bytes: &[u8], config: SpellcheckConfig) -> Result<Self, String> {
         let text = std::str::from_utf8(bytes).map_err(|e| format!("invalid UTF-8 vocabulary TSV: {e}"))?;
         let sym_cfg = SymSpellConfig::builder()
@@ -133,29 +136,19 @@ impl QuerySpellchecker {
             .map_err(|e| e.to_string())?;
         let mut sym = SymSpell::new(sym_cfg);
         let mut lm = NGramLanguageModel::new(3).map_err(|e| e.to_string())?;
-        for line in text.lines() {
-            if line.is_empty() || line.starts_with('#') || line.starts_with("term\tkind\t") {
-                continue;
-            }
-            let cols: Vec<&str> = line.split('\t').collect();
-            if cols.len() < 4 {
-                continue;
-            }
-            let term = cols[0];
-            let kind = cols[1];
-            let tf: u64 = cols[2].parse().unwrap_or(0);
+        for Row { term, kind, tf } in vocabulary::rows(text)? {
             if tf == 0 {
                 continue;
             }
             let clamped = i32::try_from(tf.min(i32::MAX as u64)).unwrap_or(i32::MAX);
             match kind {
-                "term" => {
+                Kind::Term => {
                     sym.add(term, tf);
                     let single = [term];
                     let _ = lm.model_mut().add(&single);
                     let _ = lm.model_mut().set_count(&single, clamped);
                 }
-                "ngram" => {
+                Kind::Ngram => {
                     let parts: Vec<&str> = term.split(' ').filter(|s| !s.is_empty()).collect();
                     if parts.len() == 2 {
                         sym.add_bigram(parts[0], parts[1], tf);
@@ -165,7 +158,6 @@ impl QuerySpellchecker {
                         let _ = lm.model_mut().set_count(&parts, clamped);
                     }
                 }
-                _ => {}
             }
         }
         Ok(Self::new(Arc::new(sym), Arc::new(lm), config))

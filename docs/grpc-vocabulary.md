@@ -107,6 +107,13 @@ n-grams, each most frequent first with ties in byte order. The artifact
 id is derived from the bytes, so the same documents in the same order
 with the same header are one artifact.
 
+`SpellcheckQuery` reads a vocabulary in exactly this shape: the format
+line first, `#` lines only before the column line (after it, a term
+may start with `#`), and seven fields per row with `kind` `term` or
+`ngram` and a whole-number `tf`. A vocabulary that breaks the shape is
+refused with `INVALID_ARGUMENT` naming the first line that breaks it,
+rather than loaded without the rows it cannot read.
+
 ## Binding into an analysis pipeline (issue #2013)
 
 A stored dictionary or learned vocabulary is bound into a running

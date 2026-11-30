@@ -13,6 +13,7 @@ mod aligned;
 pub mod fold;
 pub mod lexicon;
 pub mod spellcheck;
+mod vocabulary;
 
 pub use aligned::ImageBuf;
 #[cfg(feature = "mmap")]
