@@ -149,7 +149,15 @@ impl Engine {
                     }
                     Some(Envelope::End) => input_ended = true,
                     None => {
-                        guard::reader_lost(&answers, &dead).await;
+                        // The reader ends with the stream, so a deadline
+                        // that has run out can close the queue before
+                        // its own branch above is taken: the stream
+                        // ends by its deadline all the same.
+                        if self.config.deadline.is_expired() {
+                            self.abort_deadline(&answers, &dead).await;
+                        } else {
+                            guard::reader_lost(&answers, &dead).await;
+                        }
                         break;
                     }
                 },

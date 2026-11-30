@@ -1,6 +1,9 @@
 //! What the engine does with the queue a reader left it, at each end
 //! of the input and with the client gone.
 
+use std::future::{Future, poll_fn};
+use std::task::Poll;
+
 use tonic::{Code, Status};
 
 use super::*;
@@ -84,6 +87,34 @@ async fn nothing_is_dispatched_once_the_answers_are_closed() {
     for round in 0..300 {
         let (shared, _) = run(None, gone).await;
         assert_eq!(shared.stats().dispatched, 0, "round {round}");
+    }
+}
+
+/// A deadline that runs out while the reader waits for the client. The
+/// reader ends with the stream and closes the queue, so the deadline
+/// and the queue's end are ready together and the engine may take
+/// either first. Whichever it takes, the stream ends by its deadline
+/// and never with a clean end. Each round is a new stream, so an end
+/// that one branch order alone gives shows within the rounds.
+#[tokio::test(start_paused = true)]
+async fn a_deadline_that_closes_the_queue_ends_the_stream_by_its_deadline() {
+    for round in 0..300 {
+        let (open, work) = mpsc::channel::<Envelope>(8);
+        let (answers, mut answered) = mpsc::channel(8);
+        let dead = Dead::new();
+        let deadline = Deadline::with_timeout(Duration::from_secs(1));
+        let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+        let mut engine = std::pin::pin!(Engine::new(shared, config(deadline)).run(work, answers, dead.clone()));
+        // The engine waits on an empty queue. It is not polled again
+        // until the deadline has marked the stream dead and the reader,
+        // ending with the stream, has let go of the queue.
+        assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await, "round {round}");
+        dead.wait().await;
+        drop(open);
+        engine.await;
+        let end = answered.recv().await.unwrap_or_else(|| panic!("round {round}: a clean end"));
+        assert_eq!(end.unwrap_err().code(), Code::DeadlineExceeded, "round {round}");
+        assert!(answered.recv().await.is_none(), "round {round}");
     }
 }
 
