@@ -171,11 +171,13 @@ fn step(p: Progress) -> TrainStaticModelProgress {
 }
 
 /// The single terms of a learned vocabulary (vocabulary/learn.rs), in its
-/// order: the rows whose kind is `term`, after the `#` lines and the
-/// column header.
+/// order: the rows whose kind is `term`, after the `#` lines that open
+/// the file and the column header. A `#` begins a line of the file's own
+/// only before that header: after it a row is a term's, and a term may
+/// start with `#`.
 fn vocabulary_terms(tsv: &[u8]) -> Result<Vec<String>, String> {
     let text = std::str::from_utf8(tsv).map_err(|e| format!("the vocabulary is not UTF-8: {e}"))?;
-    let mut rows = text.lines().filter(|l| !l.starts_with('#'));
+    let mut rows = text.lines().skip_while(|l| l.starts_with('#'));
     if !rows.next().is_some_and(|h| h.starts_with("term\tkind\t")) {
         return Err("the vocabulary has no term\\tkind column header".into());
     }
@@ -415,9 +417,47 @@ pub(super) fn run(job: &Job, plan: &Plan, staging: &Path, tx: &dyn Watch) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{TeacherRun, teacher_run};
+    use super::{TeacherRun, teacher_run, vocabulary_terms};
+    use crate::proto::vocabulary::LearnVocabularyHeader;
+    use crate::vocabulary::{Learner, Options};
     use turbo::backend::{TURBO_CAP_EXPERIMENTAL, TURBO_CAP_SUPPORTED, TURBO_CAP_UNSUPPORTED};
     use turbo::{TURBO_DEVICE_CPU, TURBO_DEVICE_GPU, TURBO_DEVICE_NPU};
+
+    /// What the learner writes for `docs` and `seeds`, with word pairs.
+    fn learned(docs: &[&str], seeds: &[&str]) -> Vec<u8> {
+        let header = LearnVocabularyHeader {
+            min_term_frequency: 1,
+            lowercase: true,
+            include_ngrams: true,
+            min_ngram_size: 2,
+            max_ngram_size: 2,
+            min_pmi: -100.0,
+            language: "en".into(),
+            ..Default::default()
+        };
+        let mut learner = Learner::new(Options::new(&header, 5).unwrap());
+        docs.iter().for_each(|d| learner.add(d));
+        learner.finish(&seeds.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).bytes
+    }
+
+    /// A seed is kept whatever it begins with, so a learned term may start
+    /// with `#`. The static model takes every term row of the artifact in its
+    /// order, such a term among them, and no row of a word pair.
+    #[test]
+    fn a_learned_term_that_starts_with_a_hash_is_one_of_the_vocabulary_s_terms() {
+        let tsv = learned(&["apple pie and apple tart"], &["#hashtag", "#1", "sky blue"]);
+        let text = std::str::from_utf8(&tsv).unwrap();
+        assert!(text.starts_with("# turbo-vocabulary 1\n# language=en\t"), "{text}");
+        assert!(text.contains("\n#hashtag\tterm\t") && text.contains("\nsky blue\tngram\t"), "{text}");
+        assert_eq!(vocabulary_terms(&tsv).unwrap(), ["apple", "and", "pie", "tart", "#1", "#hashtag"]);
+        // The lines before the column header are still the file's own,
+        // and a file with no header is still refused.
+        assert_eq!(
+            vocabulary_terms(b"# a\n# b\nterm\tkind\ttf\n#x\tterm\t1\n#y\tngram\t1\nz\tterm\t1\n").unwrap(),
+            ["#x", "z"]
+        );
+        assert!(vocabulary_terms(b"# turbo-vocabulary 1\n#x\tterm\t1\n").is_err());
+    }
 
     #[test]
     fn a_teacher_on_a_device_without_exact_distils_on_the_cpu() {
