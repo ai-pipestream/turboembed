@@ -6,8 +6,11 @@ set -euo pipefail
 # Config given through the environment (`git -c`, GIT_CONFIG_COUNT) outranks
 # a repository's own, and a global or system file could turn quoting off.
 # Git's default quoting, which the cases with quoted names are about, is
-# pinned here for every Git this test and the script run.
-unset GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# pinned here for every Git this test and the script run. GIT_CONFIG names
+# the file `git config` writes, so it is cleared before the scratch
+# repository gets its identity; the file it named is checked at the end.
+caller_config="${GIT_CONFIG:-}"
+unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=true
 
@@ -15,6 +18,9 @@ lanes="$(cd "$(dirname "$0")" && pwd)/backend-lanes.sh"
 repo="$(mktemp -d)"
 spare="$(mktemp -d)"
 trap 'rm -rf "$repo" "$spare"' EXIT
+if [ -n "$caller_config" ] && [ -f "$caller_config" ]; then
+  cp "$caller_config" "$spare/caller-config"
+fi
 cd "$repo"
 git init -q -b main .
 git config user.name test
@@ -243,7 +249,18 @@ if [ "$(grep -c -e '--name-only -z ' -e "read -r -d '' path" "$mutant")" != 0 ] 
   echo "FAIL the plain-list copy of the script still reads NUL-delimited paths" >&2
   failed=1
 else
-  quoted_cases
+  # The copy must still read an ordinary path, or every quoted case would
+  # be wrong there for a reason other than quoting.
+  echo '# plain' >> server/Cargo.toml; change
+  got="$("$mutant" merge_group "$base" HEAD 2>/dev/null | tr '\n' ' ')"
+  git reset -q --hard "$base"
+  if [ "$got" != "linux=false macos=false windows=true " ]; then
+    echo "FAIL the plain-list copy of the script reads no ordinary path: got '$got'" >&2
+    failed=1
+  else
+    echo "ok   the plain-list copy reads an ordinary path"
+    quoted_cases
+  fi
 fi
 mutant=""
 
@@ -266,5 +283,14 @@ usage() {
 }
 usage "a missing base is named" "the base of the change" pull_request
 usage "a missing head is named" "the head of the change" merge_group "$base"
+
+if [ -f "$spare/caller-config" ]; then
+  if cmp -s "$caller_config" "$spare/caller-config"; then
+    echo "ok   the caller's GIT_CONFIG file is unchanged"
+  else
+    echo "FAIL the caller's GIT_CONFIG file changed" >&2
+    failed=1
+  fi
+fi
 
 exit "$failed"
