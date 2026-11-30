@@ -19,13 +19,15 @@
 //!   the diff's granularity; two edit lists that change the same stretches
 //!   into the same text are equivalent (`view_edits_equivalent`).
 
+mod offsets;
 #[cfg(test)]
 mod tests;
+
+pub use offsets::Utf16Offsets;
 
 use turbo_unicode::GeneralCategory;
 use turbo_unicode::category::general_category;
 use turbo_unicode::java::code_point::{is_alphabetic, is_digit};
-use turbo_unicode::utf16::{byte_to_utf16, utf16_to_byte};
 use turbo_unicode::whitespace::{is_line_break, is_whitespace};
 
 use crate::format::Golden;
@@ -93,7 +95,8 @@ pub fn jvm_spans(golden: &Golden, text: &str, id: &str) -> Result<Vec<JvmSpan>, 
         }
         None => None,
     };
-    let unit = |b: u32| byte_to_utf16(text, b as usize).map(|u| u as u32).ok_or(format!("{b} cuts a character"));
+    let offsets = units.is_none().then(|| Utf16Offsets::new(text));
+    let unit = |b: u32| offsets.as_ref().and_then(|o| o.unit(b)).ok_or(format!("{b} cuts a character"));
     (0..n)
         .map(|i| {
             let (utf16, cut) = match units {
@@ -123,7 +126,8 @@ pub fn jvm_token_spans(golden: &Golden, text: &str) -> Result<Vec<JvmSpan>, Stri
 /// goes on multiplying the token's decisions. Gives (UTF-8 start, UTF-8
 /// end, probability). Fails on spans that do not pair up.
 pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f64)>, String> {
-    let byte = |unit: u32| utf16_to_byte(text, unit as usize).map(|b| b as u32);
+    let offsets = Utf16Offsets::new(text);
+    let byte = |unit: u32| offsets.byte(unit);
     let mut out = Vec::new();
     let mut open: Option<(u32, f64)> = None;
     for s in spans {
@@ -159,6 +163,8 @@ pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f
 /// outside the BMP become one span covering the character, with the first
 /// row's type. Every other span is kept as it is.
 pub fn whole_character_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<JvmSpan>, String> {
+    let offsets = spans.iter().any(|s| s.cut).then(|| Utf16Offsets::new(text));
+    let byte = |u: u32| offsets.as_ref().and_then(|o| o.byte(u));
     let mut out = Vec::new();
     let mut it = spans.iter();
     while let Some(span) = it.next() {
@@ -172,8 +178,8 @@ pub fn whole_character_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<JvmSpa
         if !(mid == mid2 && mid == high + 1 && low == mid + 1) {
             return Err(format!("{:?} and {:?} are not the halves of one character", span.utf16, other.utf16));
         }
-        let start = utf16_to_byte(text, high as usize).ok_or("the pair starts a character")? as u32;
-        let end = utf16_to_byte(text, low as usize).ok_or("the pair ends a character")? as u32;
+        let start = byte(high).ok_or("the pair starts a character")?;
+        let end = byte(low).ok_or("the pair ends a character")?;
         if text[start as usize..end as usize].chars().count() != 1 {
             return Err(format!("{start}..{end} is not one character"));
         }

@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Confidence, Tokens};
 use turbo_goldens::expect::{
     JvmSpan, joined_me_spans, jvm_simple_newline_spans, jvm_token_spans, simple_newline_spans, whole_character_spans,
 };
-use turbo_goldens::{Golden, Tolerance, check_input, matches_golden};
+use turbo_goldens::{Golden, Tolerance, matches_golden};
 use turbo_tokenize::lattice::Scratch as LatticeScratch;
 use turbo_tokenize::me::{TokenizerMe, TokenizerModel};
 use turbo_tokenize::{
@@ -19,7 +19,7 @@ use turbo_unicode::utf16::byte_to_utf16;
 
 use super::sentences::no_options;
 use super::tokens_lines::{port_divergence, simple_break_set, whitespace_outcome};
-use super::tokens_sound::sound_tokens;
+use super::tokens_sound::{input_matches, sound_tokens};
 use super::{Checked, Outcome, Run, RustError, analyze, has_cut, jvm_threw, outcome, token_spans};
 use crate::resources::{Resources, Unavailable};
 
@@ -200,8 +200,7 @@ impl Run for Plain {
             };
             return Checked { doc: Some(doc), outcome };
         }
-        if check_input(golden, text).is_err() {
-            let what = "the golden was not made from this text".to_string();
+        if let Err(what) = input_matches(golden, text) {
             return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
         }
         let model = jvm_simple_newline_spans(text);
