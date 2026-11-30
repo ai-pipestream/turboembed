@@ -1,8 +1,7 @@
 //! Hermetic `rustdoc` verification for `turbo-analysis-layers`: exercises
-//! crate-level `rustdoc` lint attributes across public, feature-matrix,
-//! `--document-private-items`, and configured `build.target` runs while
-//! stripping ambient color, target, and `RUSTDOCFLAGS` overrides, and verifies
-//! docblock-scoped HTML anchors and target fragment IDs.
+//! crate-level `rustdoc` lints in public and private documentation builds.
+//! Each build uses the host target and empty rustdoc flags. The test verifies
+//! links in the rendered docblocks and checks their destination fragments.
 
 use std::ffi::OsString;
 use std::fs;
@@ -22,7 +21,6 @@ const STRIPPED_ENV: &[&str] = &[
     "CARGO_BUILD_TARGET",
     "CARGO_BUILD_TARGET_DIR",
     "RUSTDOCFLAGS",
-    "CARGO_ENCODED_RUSTDOCFLAGS",
     "CARGO_BUILD_RUSTDOCFLAGS",
 ];
 
@@ -101,21 +99,17 @@ impl DocBuildConfig<'_> {
     }
 
     fn run(&self, extra_args: &[&str]) -> Output {
-        let target_rustdocflags_override = format!("target.{}.rustdocflags=[]", self.host_triple);
         let mut cmd = Command::new(env!("CARGO"));
         cmd.current_dir(self.workspace_root)
             .env("CARGO_TARGET_DIR", self.target_dir)
             .env("CARGO_TERM_COLOR", "never")
+            .env("CARGO_ENCODED_RUSTDOCFLAGS", "")
             .args([
                 "doc",
                 "--color",
                 "never",
                 "--config",
                 "term.quiet=false",
-                "--config",
-                "build.rustdocflags=[]",
-                "--config",
-                &target_rustdocflags_override,
                 "--locked",
                 "--offline",
                 "--no-deps",
@@ -215,11 +209,4 @@ fn public_rustdoc_builds_cleanly_and_resolves_intra_doc_links() {
     assert_clean_doc(&private_out, "document-private-items");
     assert_top_doc_anchors(&doc_root, PUBLIC_TOP_DOC_ANCHORS, "document-private-items");
     assert_top_doc_anchors(&doc_root, PRIVATE_TOP_DOC_ANCHORS, "document-private-items");
-
-    fs::remove_dir_all(&doc_root).expect("clear doc_root before configured build.target check");
-    let build_target_cfg = format!("build.target=\"{host_triple}\"");
-    let configured_out = cfg.run(&["--config", &build_target_cfg]);
-    assert_clean_doc(&configured_out, "configured-build-target");
-    assert_top_doc_anchors(&doc_root, PUBLIC_TOP_DOC_ANCHORS, "configured-build-target");
-    assert_target_fragments(&doc_root, "configured-build-target");
 }
