@@ -10,6 +10,8 @@ use std::process::ExitCode;
 #[cfg(feature = "catalog-http")]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use turbo_zoo::fetch::valid_bucket;
+
 const ENV_CATALOG_STORE: &str = "TURBO_KSERVE_CATALOG_STORE";
 const ENV_ENDPOINT_S3: &str = "AWS_ENDPOINT_URL_S3";
 const ENV_ENDPOINT: &str = "AWS_ENDPOINT_URL";
@@ -224,15 +226,6 @@ fn ensure_sync(cfg: &BucketConfig, attempts: usize, retry_delay: Duration) -> Ex
     }
     eprintln!("zoo-bucket: {} did not answer in a minute", cfg.endpoint_display);
     ExitCode::FAILURE
-}
-
-fn valid_bucket(name: &str) -> bool {
-    let b = name.as_bytes();
-    (3..=63).contains(&b.len())
-        && b.iter().all(|&c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'.' || c == b'-')
-        && b[0].is_ascii_alphanumeric()
-        && b[b.len() - 1].is_ascii_alphanumeric()
-        && !name.contains("..")
 }
 
 fn split_endpoint(endpoint: &str) -> Option<(&'static str, String)> {

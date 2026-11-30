@@ -54,26 +54,7 @@ impl<const N: usize> FromStr for Hex<N> {
     /// `sha512sum` print. Uppercase is refused so that one digest has one
     /// spelling in the index.
     fn from_str(s: &str) -> Result<Self, String> {
-        let b = s.as_bytes();
-        if b.len() != 2 * N {
-            return Err(format!("{s:?} is not {} lowercase hex digits", 2 * N));
-        }
-        let mut out = [0u8; N];
-        for (i, pair) in b.as_chunks::<2>().0.iter().enumerate() {
-            let (Some(hi), Some(lo)) = (nibble(pair[0]), nibble(pair[1])) else {
-                return Err(format!("{s:?} is not {} lowercase hex digits", 2 * N));
-            };
-            out[i] = hi << 4 | lo;
-        }
-        Ok(Hex(out))
-    }
-}
-
-fn nibble(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        _ => None,
+        turbo_sha256::parse_hex(s).map(Hex).ok_or_else(|| format!("{s:?} is not {} lowercase hex digits", 2 * N))
     }
 }
 
