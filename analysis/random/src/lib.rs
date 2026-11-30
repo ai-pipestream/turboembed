@@ -7,7 +7,7 @@
 //! addend 11, 48-bit state). One seed gives one sequence on every machine,
 //! so a committed record, a trained model and a sampled corpus can be made
 //! again to the bit; [`JavaRng::next_gaussian`] is the one exception, and
-//! says why. `tests/draws.rs` holds every method to what a JDK prints.
+//! says why. `tests/draws.rs` checks every method against an independent model.
 
 const MULTIPLIER: u64 = 0x5_DEEC_E66D;
 const ADDEND: u64 = 0xB;

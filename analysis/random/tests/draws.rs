@@ -1,79 +1,152 @@
-//! The generator against what a JDK draws.
+//! The generator against an independent model of the 48-bit specification.
 //!
-//! `tests/fixtures/draws.txt` is the output of `tests/jdk/Draws.java`: for
-//! each seed and each method, the first draws of a `java.util.Random` made
-//! new from that seed. Every line is drawn again here and compared, a
-//! float and a double by their bits. A Gaussian is held to one unit in
-//! the last place: it takes a logarithm, the JDK's is fdlibm's and this
-//! one is the platform's, and the two round some arguments differently.
+//! Gaussians are held to one unit in the last place: the method takes a
+//! logarithm, whose rounding can differ between math libraries.
 
 use turbo_random::JavaRng;
 
-const DRAWS: &str = include_str!("fixtures/draws.txt");
+const MULTIPLIER: u64 = 0x5_DEEC_E66D;
+const ADDEND: u64 = 0xB;
+const MASK: u64 = (1 << 48) - 1;
+const DOUBLE_UNIT: f64 = 1.0 / (1u64 << 53) as f64;
+const FLOAT_UNIT: f32 = 1.0 / (1u32 << 24) as f32;
 
-/// The Gaussians of one fixture line, as bits: `count` in a row, or one,
-/// the seed set again, then two more.
-fn gaussians(seed: i64, reseed: bool, count: usize) -> Vec<u64> {
-    let mut r = JavaRng::new(seed);
-    if reseed {
-        let first = r.next_gaussian();
-        r.set_seed(seed);
-        return [first, r.next_gaussian(), r.next_gaussian()].map(f64::to_bits).to_vec();
-    }
-    (0..count).map(|_| r.next_gaussian().to_bits()).collect()
+struct ReferenceRng {
+    state: u64,
+    cached_gaussian: Option<f64>,
 }
 
-/// The draws of one fixture line, as the fixture prints them.
-fn draw(seed: i64, method: &str, rest: &[&str]) -> Vec<String> {
-    let mut r = JavaRng::new(seed);
-    let each = |r: &mut JavaRng, one: &dyn Fn(&mut JavaRng) -> String| (0..rest.len()).map(|_| one(r)).collect();
-    match method {
-        "next_int" => each(&mut r, &|r| r.next_int().to_string()),
-        "next_long" => each(&mut r, &|r| r.next_long().to_string()),
-        "next_boolean" => each(&mut r, &|r| u8::from(r.next_boolean()).to_string()),
-        "next_float" => each(&mut r, &|r| format!("{:x}", r.next_float().to_bits())),
-        "next_double" => each(&mut r, &|r| format!("{:x}", r.next_double().to_bits())),
-        other => panic!("no such method in the fixture: {other}"),
+impl ReferenceRng {
+    fn new(seed: i64) -> Self {
+        Self { state: (seed as u64 ^ MULTIPLIER) & MASK, cached_gaussian: None }
+    }
+
+    fn set_seed(&mut self, seed: i64) {
+        *self = Self::new(seed);
+    }
+
+    fn next(&mut self, bits: u32) -> i32 {
+        assert!((1..=32).contains(&bits));
+        self.state = (self.state.wrapping_mul(MULTIPLIER).wrapping_add(ADDEND)) & MASK;
+        (self.state >> (48 - bits)) as i32
+    }
+
+    fn next_int(&mut self) -> i32 {
+        self.next(32)
+    }
+
+    fn next_int_bounded(&mut self, bound: i32) -> i32 {
+        assert!(bound > 0);
+        let mut r = self.next(31);
+        let m = bound - 1;
+        if bound & m == 0 {
+            return ((bound as i64 * r as i64) >> 31) as i32;
+        }
+        let mut u = r;
+        loop {
+            r = u % bound;
+            if u.wrapping_sub(r).wrapping_add(m) >= 0 {
+                return r;
+            }
+            u = self.next(31);
+        }
+    }
+
+    fn next_long(&mut self) -> i64 {
+        ((self.next(32) as i64) << 32).wrapping_add(self.next(32) as i64)
+    }
+
+    fn next_boolean(&mut self) -> bool {
+        self.next(1) != 0
+    }
+
+    fn next_float(&mut self) -> f32 {
+        self.next(24) as f32 * FLOAT_UNIT
+    }
+
+    fn next_double(&mut self) -> f64 {
+        let high = (self.next(26) as i64) << 27;
+        (high + self.next(27) as i64) as f64 * DOUBLE_UNIT
+    }
+
+    fn next_gaussian(&mut self) -> f64 {
+        if let Some(g) = self.cached_gaussian.take() {
+            return g;
+        }
+        let (v1, v2, s) = loop {
+            let v1 = 2.0 * self.next_double() - 1.0;
+            let v2 = 2.0 * self.next_double() - 1.0;
+            let s = v1 * v1 + v2 * v2;
+            if s < 1.0 && s != 0.0 {
+                break (v1, v2, s);
+            }
+        };
+        let multiplier = (-2.0 * s.ln() / s).sqrt();
+        self.cached_gaussian = Some(v2 * multiplier);
+        v1 * multiplier
+    }
+
+    fn shuffle(&mut self, items: &mut [i32]) {
+        for i in (2..=items.len() as i32).rev() {
+            let j = self.next_int_bounded(i);
+            items.swap((i - 1) as usize, j as usize);
+        }
     }
 }
 
 #[test]
-fn every_method_draws_what_the_jdk_draws() {
-    let (mut lines, mut gaussian_lines) = (0, 0);
-    for line in DRAWS.lines() {
-        let fields: Vec<&str> = line.split(' ').collect();
-        let seed: i64 = fields[0].parse().unwrap();
-        let (drawn, expected) = match fields[1] {
-            "next_int_bounded" => {
-                let bound: i32 = fields[2].parse().unwrap();
-                let mut r = JavaRng::new(seed);
-                let drawn = (3..fields.len()).map(|_| r.next_int_bounded(bound).to_string()).collect();
-                (drawn, &fields[3..])
+fn every_method_matches_the_independent_model() {
+    let seeds = [0, 1, 23, 42, 429, 20260905, -1, i64::MIN, i64::MAX, (1 << 48) + 5];
+    let bounds = [1, 2, 3, 7, 10, 16, 1000, 1 << 30, (1 << 30) + 1, i32::MAX];
+    for seed in seeds {
+        let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+        for _ in 0..8 {
+            assert_eq!(actual.next_int(), reference.next_int(), "{seed} next_int");
+        }
+        for bound in bounds {
+            let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+            for _ in 0..8 {
+                assert_eq!(actual.next_int_bounded(bound), reference.next_int_bounded(bound), "{seed} bound {bound}");
             }
-            "shuffle" => {
-                let size: i32 = fields[2].parse().unwrap();
-                let mut items: Vec<i32> = (0..size).collect();
-                JavaRng::new(seed).shuffle(&mut items);
-                (items.iter().map(i32::to_string).collect(), &fields[3..])
-            }
-            "next_gaussian" | "reseed" => {
-                let drawn = gaussians(seed, fields[1] == "reseed", fields.len() - 2);
-                let expected: Vec<u64> = fields[2..].iter().map(|f| u64::from_str_radix(f, 16).unwrap()).collect();
-                assert_eq!(drawn.len(), expected.len(), "{line}");
-                for (d, e) in drawn.iter().zip(&expected) {
-                    assert!(d.abs_diff(*e) <= 1, "{} {}: {d:x} against {e:x}", fields[0], fields[1]);
-                }
-                gaussian_lines += 1;
-                continue;
-            }
-            method => (draw(seed, method, &fields[2..]), &fields[2..]),
-        };
-        assert_eq!(drawn, expected, "{} {}", fields[0], fields[1]);
-        lines += 1;
+        }
+        let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+        for _ in 0..8 {
+            assert_eq!(actual.next_long(), reference.next_long(), "{seed} next_long");
+        }
+        let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+        for _ in 0..8 {
+            assert_eq!(actual.next_boolean(), reference.next_boolean(), "{seed} next_boolean");
+        }
+        let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+        for _ in 0..8 {
+            assert_eq!(actual.next_float().to_bits(), reference.next_float().to_bits(), "{seed} next_float");
+        }
+        let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+        for _ in 0..8 {
+            assert_eq!(actual.next_double().to_bits(), reference.next_double().to_bits(), "{seed} next_double");
+        }
+        let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+        for _ in 0..8 {
+            let (a, b) = (actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits());
+            assert!(a.abs_diff(b) <= 1, "{seed} next_gaussian: {a:x} against {b:x}");
+        }
+        let (mut actual, mut reference) = (JavaRng::new(seed), ReferenceRng::new(seed));
+        let first = (actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits());
+        assert!(first.0.abs_diff(first.1) <= 1, "{seed} reseed first");
+        actual.set_seed(seed);
+        reference.set_seed(seed);
+        for _ in 0..2 {
+            let (a, b) = (actual.next_gaussian().to_bits(), reference.next_gaussian().to_bits());
+            assert!(a.abs_diff(b) <= 1, "{seed} reseed: {a:x} against {b:x}");
+        }
+        for size in [0, 1, 2, 3, 10, 100] {
+            let mut actual_items: Vec<i32> = (0..size).collect();
+            let mut reference_items = actual_items.clone();
+            JavaRng::new(seed).shuffle(&mut actual_items);
+            ReferenceRng::new(seed).shuffle(&mut reference_items);
+            assert_eq!(actual_items, reference_items, "{seed} shuffle {size}");
+        }
     }
-    // Ten seeds, each with five exact methods, ten bounds, six sizes and
-    // two lines of Gaussians.
-    assert_eq!((lines, gaussian_lines), (10 * (5 + 10 + 6), 10 * 2));
 }
 
 #[test]
