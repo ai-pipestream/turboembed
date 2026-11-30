@@ -71,11 +71,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: fmt
         run: cargo fmt --all --check
-      - name: queued review guard (offline)
-        run: python3 -B -m unittest discover -s scripts -p test_queued_review.py
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
       - uses: astral-sh/setup-uv@v7
+      - name: queued review guard (offline)
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
       - name: runner supervisor removes its registration
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
