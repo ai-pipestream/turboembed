@@ -138,7 +138,8 @@ fn let_statement(text: &str, pos: usize) -> Option<(String, String, usize)> {
 /// The one shape the helper's own read may take, so the lane each caller
 /// passes is the lane it gets:
 /// `fn check_rpc_headers(.., p: Priority) { let v = Priority::from_metadata(req.metadata())?.unwrap_or(p); .. Ok((v, ..)) }`,
-/// with `p` used nowhere else and `v` used only in that `Ok((v, ..))`.
+/// with `p` used nowhere else, `v` used only in an `Ok((v, ..))`, and every
+/// `Ok(` of the body one of those, so no path returns a lane of its own.
 fn plain_helper_read(text: &str, pos: usize) -> bool {
     let (Some((var, value, end)), Some((sig, at, body))) = (let_statement(text, pos), fn_parts(text, pos)) else {
         return false;
@@ -147,12 +148,15 @@ fn plain_helper_read(text: &str, pos: usize) -> bool {
     let param = ident_start(param);
     let sig = compact(sig);
     let after = &text[end + 1..at + body.len()];
+    let returned = format!("Ok(({var},");
+    let returns = |i: usize| body[i..].chars().filter(|c| !c.is_whitespace()).take(returned.len()).eq(returned.chars());
     !param.is_empty()
         && value.ends_with(&format!("({param})"))
         && (sig.contains(&format!("{param}:Priority,")) || sig.contains(&format!("{param}:Priority)")))
         && standalone(body, param).count() == 1
         && standalone(after, &var).count() > 0
         && standalone(after, &var).all(|u| after[..u].trim_end().ends_with("Ok(("))
+        && standalone(body, "Ok").all(returns)
 }
 
 /// The lane a statement starting at `pos` defaults to, read with the

@@ -406,6 +406,22 @@ fn a_helper_returning_a_fixed_lane_is_an_error() {
 }
 
 #[test]
+fn a_helper_returning_a_fixed_lane_on_an_early_path_is_an_error() {
+    let early = "if req.metadata().is_empty() {\n        return Ok((Priority::Bulk, Deadline::from_request(req)?));\n    }\n    ";
+    let err = with_helper(HELPER_READ, &format!("{early}{HELPER_READ}"))
+        .expect_err("a helper that returns a fixed lane before its read passed");
+    assert!(err.contains("check_rpc_headers"), "{err}");
+}
+
+#[test]
+fn a_helper_returning_a_fixed_lane_on_a_second_path_is_an_error() {
+    let second = "if req.metadata().is_empty() {\n        return Ok((Priority::Bulk, deadline));\n    }\n    Ok((priority, deadline))";
+    let err = with_helper("Ok((priority, deadline))", second)
+        .expect_err("a helper that returns a fixed lane beside its read passed");
+    assert!(err.contains("check_rpc_headers"), "{err}");
+}
+
+#[test]
 fn a_burst_value_that_differs_from_the_code_is_refused() {
     let t = tree();
     let mut files = t.files.clone();
