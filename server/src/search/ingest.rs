@@ -97,7 +97,8 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
     if !req.layout_boxes.is_empty() {
         let layout = build_request_layout_boxes(&doc_text, &req.layout_boxes)?;
         apply_layout_boxes_to_chunks(imported_doc.as_ref(), ViewId::SOURCE, &layout, &mut prepared_chunks);
-    } else if let Some(d) = &imported_doc
+    } else if !raw_chunks.is_empty()
+        && let Some(d) = &imported_doc
         && let Some(layout) = d.get::<LayoutBoxes>()
     {
         apply_layout_boxes_to_chunks(Some(d), ViewId::SOURCE, layout, &mut prepared_chunks);
