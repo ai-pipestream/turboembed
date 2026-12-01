@@ -210,7 +210,12 @@ any change is committed to the target index:
    `INVALID_ARGUMENT`.
 3. Every chunk `span_start..span_end`, optional
    `parent_start..parent_end`, and `layout_boxes` span must lie within
-   the document text on UTF-8 character boundaries. Page citations
+   the document text on UTF-8 character boundaries. For explicit
+   `sparse_terms` and `token_vectors` entries with `has_span` set, use
+   half-open UTF-8 byte ranges relative to the document text. Both
+   endpoints must lie on character boundaries inside the containing
+   chunk. Empty ranges are valid. An invalid range causes
+   `INVALID_ARGUMENT`. Page citations
    (`has_page_span`, `page_start..=page_end`, and `page_boxes`) must use
    1-based pages, finite coordinates with `x0 <= x1` and `y0 <= y1`, and
    strictly ascending page numbers matching `page_start` and `page_end`.
