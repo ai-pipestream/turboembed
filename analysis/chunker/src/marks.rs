@@ -1,6 +1,6 @@
-//! Punctuation tokens in any script: a comma, a semicolon, or a token of
-//! punctuation alone, as the ASCII marks are and as the other scripts'
-//! marks are too.
+//! Punctuation tokens in any script: a comma, a semicolon, a colon, or
+//! a token of punctuation alone, as the ASCII marks are and as the other
+//! scripts' marks are too.
 
 use turbo_unicode::category::general_category;
 
@@ -68,4 +68,10 @@ pub(crate) fn is_semicolon(s: &str) -> bool {
             | "\u{FF1B}"
             | "\u{1DA89}"
     )
+}
+
+/// A colon of any script: ASCII, Ethiopic, Mongolian, Bamum,
+/// SignWriting, and the vertical, small and fullwidth forms.
+pub(crate) fn is_colon(s: &str) -> bool {
+    matches!(s, ":" | "\u{1365}" | "\u{1804}" | "\u{A6F4}" | "\u{FE13}" | "\u{FE55}" | "\u{FF1A}" | "\u{1DA8A}")
 }

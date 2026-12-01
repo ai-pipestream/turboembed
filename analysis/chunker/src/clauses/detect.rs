@@ -85,7 +85,8 @@ fn is_unicode_closing_or_sep(s: &str) -> bool {
 /// bar, or `--`, the typewriter form of the em dash.
 fn is_hard_clause_mark(s: &str) -> bool {
     crate::marks::is_semicolon(s)
-        || matches!(s, ":" | "\u{FE13}" | "\u{FE55}" | "\u{FF1A}" | "--" | "\u{2013}" | "\u{2014}" | "\u{2015}")
+        || crate::marks::is_colon(s)
+        || matches!(s, "--" | "\u{2013}" | "\u{2014}" | "\u{2015}")
 }
 
 fn is_closing_or_sep_punct(

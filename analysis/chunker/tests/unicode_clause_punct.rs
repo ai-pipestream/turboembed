@@ -71,7 +71,18 @@ fn commas_of_other_scripts_are_commas() {
     assert!(ascii.contains(&"phrase"), "{ascii:?}");
     let and = kinds(&cuts("one two , and four"));
     assert!(and.contains(&"clause"), "{and:?}");
-    for comma in ["\u{060C}", "\u{FF0C}", "\u{3001}", "\u{055D}", "\u{1363}", "\u{FF64}"] {
+    for comma in [
+        "\u{060C}",
+        "\u{FF0C}",
+        "\u{3001}",
+        "\u{055D}",
+        "\u{1363}",
+        "\u{FF64}",
+        "\u{A6F5}",
+        "\u{1144D}",
+        "\u{16E97}",
+        "\u{1DA87}",
+    ] {
         assert_eq!(kinds(&cuts(&format!("one two {comma} three four"))), ascii, "{comma}");
         assert_eq!(kinds(&cuts(&format!("one two {comma} and four"))), and, "{comma}");
     }
@@ -89,7 +100,21 @@ fn a_dash_between_clauses_is_the_double_hyphen() {
 #[test]
 fn semicolons_and_colons_of_other_scripts_are_hard_clause_marks() {
     let ascii = kinds(&cuts("yes but ; no more"));
-    for mark in ["\u{037E}", "\u{0387}", "\u{1364}", "\u{FE54}", ":", "\u{FF1A}", "\u{FE55}"] {
+    for mark in [
+        "\u{037E}",
+        "\u{0387}",
+        "\u{1364}",
+        "\u{FE54}",
+        "\u{A6F6}",
+        "\u{1DA89}",
+        ":",
+        "\u{FF1A}",
+        "\u{FE55}",
+        "\u{1365}",
+        "\u{1804}",
+        "\u{A6F4}",
+        "\u{1DA8A}",
+    ] {
         assert_eq!(kinds(&cuts(&format!("yes but {mark} no more"))), ascii, "{mark}");
     }
 }
