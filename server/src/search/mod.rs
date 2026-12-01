@@ -9,6 +9,8 @@ pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
 #[cfg(test)]
+mod fold_tests;
+#[cfg(test)]
 mod graph_text_tests;
 pub mod ingest;
 #[cfg(test)]

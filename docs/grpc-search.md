@@ -269,7 +269,11 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   - `FilterClause`: matches `doc_id`, `level_kind`, all `attributes`
     key-value pairs, and case-insensitive `contains_text`. When `query_ast`
     is a top-level `FilterClause` alongside `natural_query` or
-    `query_vector`, it acts as a narrowing filter.
+    `query_vector`, it acts as a narrowing filter. `contains_text`, like
+    the filters extracted from `natural_query`, compares the full Unicode
+    case folding of both sides (`münchen` matches `MÜNCHEN`, `strasse`
+    matches `Straße`). Each filter reports its first match as a half-open
+    UTF-8 byte range in the original document, widened to whole characters.
   - `BoostClause`: multiplies a child `QueryNode`'s scores and span
     attributions by a finite `boost >= 0.0`.
   - `JoinClause`: combines child `QueryNode`s with `JOIN_OPERATOR_OR` (0)
