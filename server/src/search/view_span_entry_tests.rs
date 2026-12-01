@@ -18,8 +18,12 @@ fn model() -> ModelRef {
 fn chunks(d: &mut Document, view: ViewId, rows: &[(u32, u32)]) {
     let by = Provenance::by("test");
     d.add(&Key::DEFAULT, Sentences { spans: spans(view, rows) }, by.clone()).unwrap();
+    d.add(&Key::DEFAULT, chunk_rows(view, rows), by).unwrap();
+}
+
+fn chunk_rows(view: ViewId, rows: &[(u32, u32)]) -> Chunks {
     let n = rows.len();
-    let c = Chunks {
+    Chunks {
         spans: spans(view, rows),
         level: vec![0; n],
         parent: vec![None; n],
@@ -29,8 +33,7 @@ fn chunks(d: &mut Document, view: ViewId, rows: &[(u32, u32)]) {
         model_tokens: vec![1; n],
         over_budget: vec![false; n],
         prompt_overhead: 0,
-    };
-    d.add(&Key::DEFAULT, c, by).unwrap();
+    }
 }
 
 /// Subwords at `rows` of `view`, each with a unit vector of width 8.
@@ -105,4 +108,94 @@ async fn a_subword_wider_than_its_chunk_is_cited_inside_the_chunk() {
     chunks(&mut d, ViewId::SOURCE, &[(0, 1), (1, 2)]);
     subwords(&mut d, view, &[(0, 1)]);
     assert_eq!(token_spans(&d, "fold").await, [vec![(0, 1)], vec![(1, 2)]]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_row_sees_only_layout_boxes_in_its_view_span() {
+    use crate::proto::search::{FilterClause, QueryNode, SearchRequest, query_node::Clause};
+    use turbo_analysis_layers::LayoutBoxes;
+    let (srv, mut client) = server_with_index("layout-views").await;
+    for right_page in [false, true] {
+        let (mut d, view) = derived("\u{fb01}le", |b| b.replace(3, "fi"));
+        let by = Provenance::by("test");
+        d.add(&Key::DEFAULT, Sentences { spans: spans(view, &[(0, 1), (1, 4)]) }, by.clone()).unwrap();
+        let mut layout = LayoutBoxes::new(view);
+        layout.push(Span::new(0, 1), 1, 0., 0., 10., 10.);
+        if right_page {
+            layout.push(Span::new(1, 4), 2, 0., 0., 10., 10.);
+        }
+        d.add(&Key::DEFAULT, layout, by).unwrap();
+        let id = if right_page { "both" } else { "left-only" };
+        let req = crate::proto::search::IndexDocumentRequest { graph: graph(&d), ..doc("layout-views", id, "") };
+        send(&mut client, vec![req]).await.unwrap();
+        let filter = FilterClause { doc_id: id.into(), ..Default::default() };
+        let hits = client
+            .search(SearchRequest {
+                index_name: "layout-views".into(),
+                top_k: 2,
+                query_ast: Some(QueryNode { clause: Some(Clause::Filter(filter)) }),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner()
+            .hits;
+        let mut rows: Vec<_> = hits
+            .into_iter()
+            .map(|hit| (hit.chunk_id, hit.page_boxes.into_iter().map(|b| b.page).collect::<Vec<_>>()))
+            .collect();
+        rows.sort();
+        assert_eq!(
+            rows,
+            [(format!("{id}#S0"), vec![1]), (format!("{id}#S1"), if right_page { vec![2] } else { vec![] })]
+        );
+    }
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn token_vectors_use_their_named_subword_instance() {
+    let (mut d, view) = derived("  Left Right", |b| b.replace(2, ""));
+    let by = Provenance::by("test");
+    d.add(&Key::DEFAULT, Sentences { spans: spans(view, &[(0, 4), (5, 10)]) }, by.clone()).unwrap();
+    let named = Key::<Subwords>::named("right");
+    for (key, v, row) in [(Key::DEFAULT, ViewId::SOURCE, (2, 6)), (named, view, (5, 10))] {
+        d.add(&key, Subwords { spans: spans(v, &[row]), ids: vec![1], model: model(), token: None }, by.clone())
+            .unwrap();
+    }
+    let vector = Vectors::<Subwords>::new(8, vec![1., 0., 0., 0., 0., 0., 0., 0.], vec![], model());
+    d.add(&Key::DEFAULT, vector, Provenance { reads: vec![named.id()], ..by }).unwrap();
+    assert_eq!(token_spans(&d, "named-sub").await, [vec![], vec![(7, 12)]]);
+}
+
+#[test]
+fn chunk_features_must_share_a_chunk_instance() {
+    let (mut d, view) = derived("  Left Right", |b| b.replace(2, ""));
+    let by = Provenance::by("test");
+    d.add(&Key::DEFAULT, Sentences { spans: spans(ViewId::SOURCE, &[(2, 6), (7, 12)]) }, by.clone()).unwrap();
+    d.add(&Key::DEFAULT, chunk_rows(ViewId::SOURCE, &[(2, 6)]), by.clone()).unwrap();
+    let named = Key::<Chunks>::named("right");
+    let mut right = chunk_rows(view, &[(5, 10)]);
+    right.sentences[0] = IxRange::new(1, 2);
+    d.add(&named, right, by.clone()).unwrap();
+    let provenance = Provenance { reads: vec![named.id()], ..by.clone() };
+    let sparse = SparseTerms::<Chunks> {
+        row: vec![0, 1],
+        term: vec![7],
+        weight: vec![1.],
+        span: vec![Some(Span::new(5, 10))],
+        occ: vec![],
+        occ_at: vec![],
+        model: model(),
+        _of: PhantomData,
+    };
+    d.add(&Key::DEFAULT, sparse, provenance.clone()).unwrap();
+    let row = extract_chunks_from_doc(&d, "d", 64).unwrap().remove(0);
+    assert_eq!((row.span_start, row.span_end), (7, 12));
+    assert_eq!((row.sparse_terms[0].span_start, row.sparse_terms[0].span_end), (7, 12));
+    let vector = Vectors::<Chunks>::new(1, vec![1.], vec![], model());
+    d.add(&Key::DEFAULT, vector, Provenance { reads: vec![Key::<Chunks>::DEFAULT.id()], ..by }).unwrap();
+    let error = extract_chunks_from_doc(&d, "d", 64).unwrap_err();
+    assert_eq!(error.code, turbo::status::INVALID_ARGUMENT);
+    assert!(error.message.contains("different chunk layers"));
 }

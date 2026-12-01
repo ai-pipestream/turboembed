@@ -195,11 +195,13 @@ any change is committed to the target index:
 2. When `chunks` is empty, chunks are extracted from `graph` (preferring
    `Levels`, then `Chunks` with `Vectors<Chunks>`,
    `SparseTerms<Chunks>`, and `ChunkCitations`, then `Sentences`, and
-   attaching `Subwords` + `Vectors<Subwords>` and `LayoutBoxes` when
-   present) or segmented from `text` with `RuleSentenceDetector("en")`
-   using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words). A
-   graph layer on a derived view (a trimmed or normalized text) is mapped
-   to the source text through the view's alignment, so every chunk,
+   attaching token vectors and layout boxes when present) or segmented from
+   `text` with `RuleSentenceDetector("en")` using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words). A
+   chunk feature layer selects the `Chunks` instance it names. Chunk features
+   that name different instances cause `INVALID_ARGUMENT`. Token vectors use
+   the `Subwords` instance they name. Layout boxes are selected using the
+   row in its own view. The alignment of a derived view, such as trimmed or
+   normalized text, maps its graph layer to the source text. Every chunk,
    parent, sparse-term and token span is a span of the source text. An
    entry span that maps wider than its chunk (a view that folds several
    characters into one) is cut to the chunk. A span with no

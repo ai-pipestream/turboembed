@@ -1,7 +1,7 @@
 //! Document graph chunk extraction and sentence-budget raw text segmentation
 //! for `TurboSearchService` (`#1221`).
 
-use turbo_analysis::{Document, Ix, Key, Layer, Span, ViewId};
+use turbo_analysis::{Document, Ix, Key, Layer, Span, Spans, ViewId};
 use turbo_analysis_layers::{
     Chunks, LayoutBoxes, Level, Levels, PageBoundingBox, Sentences, SparseTerms, Subwords, Vectors,
 };
@@ -22,22 +22,34 @@ pub(crate) fn apply_layout_boxes_to_chunks(
     chunks: &mut [ChunkInput],
 ) {
     for c in chunks {
-        if c.has_page_span || !c.page_boxes.is_empty() {
-            continue;
-        }
-        let span = Span::new(c.span_start, c.span_end);
-        let mapped = if chunk_view == layout.spans.view() {
-            Some(span)
-        } else {
-            doc.and_then(|d| d.map_span(chunk_view, layout.spans.view(), span).ok())
-        };
-        let Some(target_span) = mapped else { continue };
-        let union = layout.union_boxes_by_page(target_span);
-        if let (Some(first), Some(last)) = (union.first(), union.last()) {
-            c.page_start = first.page;
-            c.page_end = last.page;
-            c.has_page_span = true;
-            c.page_boxes = to_proto_boxes(&union);
+        apply_layout_span(doc, chunk_view, Span::new(c.span_start, c.span_end), layout, c);
+    }
+}
+
+fn apply_layout_span(doc: Option<&Document>, view: ViewId, span: Span, layout: &LayoutBoxes, chunk: &mut ChunkInput) {
+    if chunk.has_page_span || !chunk.page_boxes.is_empty() {
+        return;
+    }
+    let target = if view == layout.spans.view() {
+        span
+    } else if let Some(mapped) = doc.and_then(|d| d.map_span(view, layout.spans.view(), span).ok()) {
+        mapped
+    } else {
+        return;
+    };
+    let boxes = layout.union_boxes_by_page(target);
+    if let (Some(first), Some(last)) = (boxes.first(), boxes.last()) {
+        chunk.page_start = first.page;
+        chunk.page_end = last.page;
+        chunk.has_page_span = true;
+        chunk.page_boxes = to_proto_boxes(&boxes);
+    }
+}
+
+fn apply_row_layout<L: Layer>(doc: &Document, spans: &Spans<L>, chunks: &mut [ChunkInput]) {
+    if let Some(layout) = doc.get::<LayoutBoxes>() {
+        for ((_, span), chunk) in spans.iter().zip(chunks) {
+            apply_layout_span(Some(doc), spans.view(), span, layout, chunk);
         }
     }
 }
@@ -46,8 +58,14 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
     let text = doc.source();
     let dense_chunks = doc.get::<Vectors<Chunks>>();
     let sparse_chunks = doc.get::<SparseTerms<Chunks>>();
-    let subwords = doc.get::<Subwords>();
-    let subword_vecs = doc.get::<Vectors<Subwords>>();
+    let token_data = doc
+        .get::<Vectors<Subwords>>()
+        .map(|vectors| -> Result<_> {
+            let anchor = indexed_on::<Vectors<Subwords>, Subwords>(doc)?;
+            let subwords = doc.get_key(&anchor).ok_or_else(|| bad_arg("token vectors name an absent subword layer"))?;
+            Ok((subwords, vectors))
+        })
+        .transpose()?;
 
     if let Some(levels) = doc.get::<Levels>()
         && !levels.is_empty()
@@ -78,13 +96,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent,
                 dense_vector: Vec::new(),
                 sparse_terms: Vec::new(),
-                token_vectors: token_vecs(
-                    doc,
-                    subwords,
-                    subword_vecs,
-                    (levels.spans.view(), levels.spans.get(ix)),
-                    span,
-                )?,
+                token_vectors: token_vecs(doc, token_data, (levels.spans.view(), levels.spans.get(ix)), span)?,
                 attributes: Default::default(),
                 page_start: 0,
                 page_end: 0,
@@ -92,20 +104,14 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 page_boxes: Vec::new(),
             });
         }
-        if let Some(layout) = doc.get::<LayoutBoxes>() {
-            apply_layout_boxes_to_chunks(Some(doc), ViewId::SOURCE, layout, &mut out);
-        }
+        apply_row_layout(doc, &levels.spans, &mut out);
         return Ok(out);
     }
 
-    if let Some(chunks) = doc.get::<Chunks>()
+    if let Some(chunks) = indexed_chunks(doc)?
         && !chunks.is_empty()
     {
         let citations = doc.get::<ChunkCitations>().filter(|c| c.len() == chunks.len());
-        let sparse_view = match sparse_chunks {
-            Some(_) => sparse_anchor_view(doc)?,
-            None => ViewId::SOURCE,
-        };
         let mut out = Vec::with_capacity(chunks.len());
         for i in 0..chunks.len() {
             let ix = Ix::<Chunks>::new(i as u32);
@@ -113,7 +119,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
             let dense_vector =
                 dense_chunks.filter(|v| i < v.len() && !v.is_empty(ix)).map(|v| v.row(ix).to_vec()).unwrap_or_default();
             let sparse_terms = match sparse_chunks.filter(|s| i < s.len()) {
-                Some(s) => extract_sparse_unit(doc, s, i, sparse_view, span)?,
+                Some(s) => extract_sparse_unit(doc, s, i, chunks.spans.view(), span)?,
                 None => Vec::new(),
             };
             let (page_start, page_end, has_page_span, page_boxes) = match citations {
@@ -133,13 +139,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent: true,
                 dense_vector,
                 sparse_terms,
-                token_vectors: token_vecs(
-                    doc,
-                    subwords,
-                    subword_vecs,
-                    (chunks.spans.view(), chunks.spans.get(ix)),
-                    span,
-                )?,
+                token_vectors: token_vecs(doc, token_data, (chunks.spans.view(), chunks.spans.get(ix)), span)?,
                 attributes: Default::default(),
                 page_start,
                 page_end,
@@ -147,11 +147,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 page_boxes,
             });
         }
-        if citations.is_none()
-            && let Some(layout) = doc.get::<LayoutBoxes>()
-        {
-            apply_layout_boxes_to_chunks(Some(doc), ViewId::SOURCE, layout, &mut out);
-        }
+        apply_row_layout(doc, &chunks.spans, &mut out);
         return Ok(out);
     }
 
@@ -172,13 +168,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent: true,
                 dense_vector: Vec::new(),
                 sparse_terms: Vec::new(),
-                token_vectors: token_vecs(
-                    doc,
-                    subwords,
-                    subword_vecs,
-                    (sents.spans.view(), sents.spans.get(ix)),
-                    span,
-                )?,
+                token_vectors: token_vecs(doc, token_data, (sents.spans.view(), sents.spans.get(ix)), span)?,
                 attributes: Default::default(),
                 page_start: 0,
                 page_end: 0,
@@ -186,9 +176,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 page_boxes: Vec::new(),
             });
         }
-        if let Some(layout) = doc.get::<LayoutBoxes>() {
-            apply_layout_boxes_to_chunks(Some(doc), ViewId::SOURCE, layout, &mut out);
-        }
+        apply_row_layout(doc, &sents.spans, &mut out);
         return Ok(out);
     }
 
@@ -199,15 +187,35 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
     Ok(out)
 }
 
-/// The view of the `Chunks` instance `SparseTerms<Chunks>` was made on: its
-/// entry spans are offsets into that view.
-fn sparse_anchor_view(doc: &Document) -> Result<ViewId> {
-    let key = Key::<SparseTerms<Chunks>>::DEFAULT.id();
-    let anchor = doc.made_on(key).first().ok_or_else(|| bad_arg("sparse chunk terms name no chunk layer"))?;
-    let chunks = doc
-        .get_key(&Key::<Chunks>::named(anchor.name))
-        .ok_or_else(|| bad_arg(format!("sparse chunk terms name chunk layer `{}`, which is absent", anchor.name)))?;
-    Ok(chunks.spans.view())
+fn indexed_on<L: Layer, A: Layer>(doc: &Document) -> Result<Key<A>> {
+    let anchor = doc
+        .made_on(Key::<L>::DEFAULT.id())
+        .first()
+        .filter(|id| id.ty == Key::<A>::DEFAULT.id().ty)
+        .ok_or_else(|| bad_arg(format!("{} names no {} layer", L::ID, A::ID)))?;
+    Ok(Key::named(anchor.name))
+}
+
+/// Row ordinals belong to one chunk instance. Features for different instances
+/// cannot be joined by position, even when they have the same number of rows.
+fn indexed_chunks(doc: &Document) -> Result<Option<&Chunks>> {
+    let anchors = [
+        doc.get::<Vectors<Chunks>>().map(|_| indexed_on::<Vectors<Chunks>, Chunks>(doc)),
+        doc.get::<SparseTerms<Chunks>>().map(|_| indexed_on::<SparseTerms<Chunks>, Chunks>(doc)),
+        doc.get::<ChunkCitations>().map(|_| indexed_on::<ChunkCitations, Chunks>(doc)),
+    ];
+    let mut key: Option<Key<Chunks>> = None;
+    for anchor in anchors.into_iter().flatten() {
+        let anchor = anchor?;
+        if key.as_ref().is_some_and(|k| k.id() != anchor.id()) {
+            return Err(bad_arg("chunk features name different chunk layers"));
+        }
+        key = Some(anchor);
+    }
+    match key {
+        Some(k) => doc.get_key(&k).map(Some).ok_or_else(|| bad_arg("chunk features name an absent chunk layer")),
+        None => Ok(doc.get::<Chunks>()),
+    }
 }
 
 /// The entries of one chunk, each span mapped from `view` to the source
@@ -278,12 +286,11 @@ fn row_source_span(doc: &Document, view: ViewId, span: Span) -> Result<Span> {
 /// in a neighbour's subwords.
 fn token_vecs(
     doc: &Document,
-    subwords: Option<&Subwords>,
-    vecs: Option<&Vectors<Subwords>>,
+    data: Option<(&Subwords, &Vectors<Subwords>)>,
     (view, row): (ViewId, Span),
     chunk: Span,
 ) -> Result<Vec<TokenVectorInput>> {
-    let (Some(sub), Some(v)) = (subwords, vecs) else { return Ok(Vec::new()) };
+    let Some((sub, v)) = data else { return Ok(Vec::new()) };
     let sub_view = sub.spans.view();
     let within = if view == sub_view {
         row
