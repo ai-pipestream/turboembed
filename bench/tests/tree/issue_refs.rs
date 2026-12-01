@@ -37,12 +37,17 @@ fn issue_refs(text: &str) -> Vec<String> {
         if digits == 0 || joined {
             continue;
         }
-        if let Some(start) = qualified_start(&bytes[..at]) {
-            found.push(text[start..end].to_owned());
+        let start = if let Some(start) = qualified_start(&bytes[..at]) {
+            start
         } else if (3..=5).contains(&digits)
             && (at == 0 || !matches!(bytes[at - 1], b'&' | b'/') && !bytes[at - 1].is_ascii_alphanumeric())
         {
-            found.push(text[at..end].to_owned());
+            at
+        } else {
+            continue;
+        };
+        if !destination_start(&text[..start]) && !shell_prefix_pattern(&text[..at]) {
+            found.push(text[start..end].to_owned());
         }
     }
     found.extend(tracker_links(text));
@@ -58,10 +63,32 @@ fn qualified_start(prefix: &[u8]) -> Option<usize> {
     }
     let owner_len = prefix[..slash].iter().rev().take_while(|&&b| is_name_byte(b)).count();
     let start = slash - owner_len;
-    let before_owner = &prefix[..start];
-    // A path prefix or Markdown link destination can carry a numeric fragment.
-    (owner_len > 0 && ![b"/".as_slice(), b"](", b"](<"].iter().any(|suffix| before_owner.ends_with(suffix)))
-        .then_some(start)
+    (owner_len > 0 && !prefix[..start].ends_with(b"/")).then_some(start)
+}
+
+/// Does the candidate start at a Markdown link destination or an HTML href?
+/// The visible label and text following the destination are still scanned.
+fn destination_start(prefix: &str) -> bool {
+    let before = prefix.strip_suffix('<').unwrap_or(prefix).trim_end();
+    if before.ends_with("](") {
+        return true;
+    }
+    if let Some(label) = before.trim_start().strip_prefix('[').and_then(|s| s.strip_suffix("]:")) {
+        return !label.is_empty() && !label.contains(']');
+    }
+    let Some(attr) = prefix.trim_end_matches(['\'', '"']).trim_end().strip_suffix('=') else {
+        return false;
+    };
+    let Some((_, tag)) = attr.rsplit_once('<') else { return false };
+    !tag.contains('>') && tag.split_ascii_whitespace().next_back().is_some_and(|s| s.eq_ignore_ascii_case("href"))
+}
+
+/// The second hash in the shell's `${name##pattern}` prefix removal.
+fn shell_prefix_pattern(prefix: &str) -> bool {
+    prefix
+        .strip_suffix('#')
+        .and_then(|s| s.rsplit_once("${"))
+        .is_some_and(|(_, name)| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
 }
 
 /// Each link to an issue or pull request of this repository, such as
@@ -106,6 +133,25 @@ fn issue_refs_finds_qualified_and_five_digit_references() {
     );
     assert!(issue_refs("&#12345; a/#12345 name#12345 https://example.invalid/owner/repo#12345").is_empty());
     assert!(issue_refs("[link](owner/repo#12345) [link](<owner/repo#12345>)").is_empty());
+}
+
+#[test]
+fn destination_fragments_and_shell_patterns_are_not_tracker_references() {
+    for text in [
+        "[Jump](#12345)",
+        "[Guide]( docs/guide#12345 )",
+        "[guide]: docs/guide#12345",
+        "[guide]: <docs/guide#12345>",
+        r#"<a href="docs/guide#12345">Jump</a>"#,
+        "<A HREF = '#12345'>Jump</A>",
+        r#"printf '%s\n' "${part##12345}""#,
+    ] {
+        assert!(issue_refs(text).is_empty(), "{text}");
+    }
+    assert_eq!(
+        issue_refs("[#12345](#12345) and `owner/repo#7` beside `#12345`."),
+        ["#12345", "owner/repo#7", "#12345"]
+    );
 }
 
 #[test]
