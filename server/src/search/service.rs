@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
@@ -114,13 +114,7 @@ impl TurboSearchService for SearchService {
                 let override_name = r.spec.as_ref().map(|s| s.index_name.as_str()).filter(|s| !s.is_empty());
                 let snap_dir = registry.snapshot_dir();
                 let loaded = load_index_from_dir(&snap_dir, &r.load_from_path, override_name)?;
-                let name = loaded.spec.index_name.clone();
-                let summary = loaded.summary();
-                let mut indexes = registry.indexes.write().unwrap_or_else(|e| e.into_inner());
-                if indexes.contains_key(&name) {
-                    return Err(already_exists(format!("search index `{name}` already exists")));
-                }
-                indexes.insert(name, Arc::new(RwLock::new(loaded)));
+                let summary = registry.publish_after(loaded, || Ok(()))?;
                 return Ok(CreateIndexResponse { summary: Some(summary) });
             }
             let spec = r.spec.ok_or_else(|| bad_arg("CreateIndexRequest.spec is required"))?;
@@ -250,6 +244,9 @@ impl TurboSearchService for SearchService {
         let indexes = self.registry.indexes.read().unwrap_or_else(|e| e.into_inner());
         if !indexes.contains_key(&r.index_name) {
             return reply(Err(not_found(format!("target index `{}` does not exist", r.index_name))));
+        }
+        if indexes.contains_key(&r.alias) {
+            return reply(Err(already_exists(format!("alias `{}` is the name of a search index", r.alias))));
         }
         // Keep target validation and alias insertion in the same lock order as DeleteIndex.
         let mut aliases = self.registry.aliases.write().unwrap_or_else(|e| e.into_inner());

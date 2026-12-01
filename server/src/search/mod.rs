@@ -14,6 +14,8 @@ mod fold_tests;
 mod graph_text_tests;
 pub mod ingest;
 #[cfg(test)]
+mod namespace_tests;
+#[cfg(test)]
 mod phrase_tests;
 pub mod query;
 pub mod registry;
