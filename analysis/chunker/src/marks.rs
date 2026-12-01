@@ -6,8 +6,17 @@ use turbo_unicode::category::general_category;
 
 /// Every character of `s` is punctuation: ASCII punctuation (which
 /// counts `$`, `+` and the other ASCII symbols) or a Unicode P category.
+#[inline]
 pub(crate) fn is_punctuation(s: &str) -> bool {
-    s.chars().all(|c| if c.is_ascii() { c.is_ascii_punctuation() } else { general_category(c).is_punctuation() })
+    s.chars().all(|c| if c.is_ascii() { c.is_ascii_punctuation() } else { wide_punctuation(c) })
+}
+
+/// A character outside ASCII in a Unicode P category. Kept out of line
+/// so the category table does not slow the ASCII test above.
+#[cold]
+#[inline(never)]
+fn wide_punctuation(c: char) -> bool {
+    general_category(c).is_punctuation()
 }
 
 /// A comma of any script: ASCII, Armenian, Arabic, N'Ko, Ethiopic,
