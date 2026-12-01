@@ -55,10 +55,26 @@ fn a_missing_tensor_is_invalid_and_named() {
 #[test]
 fn a_layer_count_the_weights_cannot_hold_is_invalid() {
     // A count past memory once aborted the process sizing the tensor list.
-    for layers in [u32::MAX, 1 << 31, 1_000_000, 3] {
+    for layers in [u32::MAX, 1 << 31, 1_000_000, 39] {
         let e = with("layers", |m| m["architecture"]["layers"] = json!(layers));
-        assert!(e.is(BUNDLE_INVALID, &format!("architecture.layers: {layers} layers need more tensors")), "{e:?}");
+        assert!(
+            e.is(BUNDLE_INVALID, &format!("architecture.layers: {layers}, more layers than the 38 tensors")),
+            "{e:?}"
+        );
     }
+    // Over by less, the first layer the weights lack is named.
+    let e = with("layers", |m| m["architecture"]["layers"] = json!(3));
+    assert!(e.is(BUNDLE_INVALID, "(q_weight of layer 2)"), "{e:?}");
+}
+
+#[test]
+fn roles_may_share_one_tensor() {
+    let mut t = tiny_weights(0);
+    t.retain(|t| !t.name.ends_with("attention.self.key.bias"));
+    let mut f = Fixture::model("alias");
+    f.weights("weights/model.safetensors", &t);
+    f.manifest["artifacts"][0]["tensor_names"]["k_bias"] = json!("encoder.layer.{layer}.attention.self.query.bias");
+    f.load().expect("k_bias and q_bias name one tensor");
 }
 
 #[test]

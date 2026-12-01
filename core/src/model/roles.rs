@@ -121,16 +121,18 @@ fn tensors_of(index: usize, art: &Artifact, a: &Architecture, layers: u32, room:
         None => (&BERT_EMBEDDING_ROLES, &BERT_LAYER_ROLES),
     };
     let absent = super::rotary::absent(a.family);
-    let skipped = usize::from(absent.is_some() && layers > 0);
+    // Every per-layer name holds `{layer}`, so each layer needs a tensor
+    // of its own, though roles may share one: a count past the tensors
+    // the files hold cannot load, and is refused before anything is
+    // sized for it. A count over by less falls to the missing tensor.
     let need = usize::try_from(layers)
         .ok()
+        .filter(|l| *l <= room)
         .and_then(|l| l.checked_mul(layer_roles.len()))
-        .and_then(|n| n.checked_add(embeddings.len()))
-        .map(|n| n - skipped)
-        .filter(|n| *n <= room);
+        .and_then(|n| n.checked_add(embeddings.len()));
     let Some(need) = need else {
         return Err(invalid(format!(
-            "manifest.json: architecture.layers: {layers} layers need more tensors than the {room} in artifacts[{index}]"
+            "manifest.json: architecture.layers: {layers}, more layers than the {room} tensors in artifacts[{index}]"
         )));
     };
     let mut out = Vec::with_capacity(need);
