@@ -175,11 +175,17 @@ impl Analyzer {
                         step_state[i] = 1;
                         *inflight += 1;
                         let tx = tx.clone();
-                        let snap = Arc::clone(&snapshot);
+                        let mut snap = Arc::clone(&snapshot);
+                        let hidden = &self.backedge_reads[i];
                         let step = &*self.steps[i];
                         s.spawn(move || {
                             WorkerPool::inherit_worker_thread(pooled);
                             let start = Instant::now();
+                            if !hidden.is_empty() {
+                                for doc in Arc::make_mut(&mut snap) {
+                                    doc.take_entries(hidden);
+                                }
+                            }
                             let out = step.compute(&snap);
                             let duration_us = start.elapsed().as_micros() as u64;
                             let _ = tx.send((i, duration_us, out));
@@ -203,7 +209,7 @@ impl Analyzer {
                 let written = self.steps[step_ix].writes();
                 stored.clear();
                 stored.resize_with(docs.len(), || Ok(()));
-                self.steps[step_ix].store(out, docs, &mut stored);
+                self.store_progressive_step(step_ix, Some(out), docs, &mut stored);
                 mark_stored(docs, &written);
 
                 // The step's failure is the first error its store gave. A
@@ -279,8 +285,7 @@ impl Analyzer {
                     let marked = step_state[dep_ix] == 0 && deferred_skips[dep_ix];
                     if marked && !cancel.load(Ordering::Relaxed) && deps_ready(dep_ix, &step_state) {
                         step_state[dep_ix] = 2;
-                        let dep_out = self.steps[dep_ix].compute(docs);
-                        self.steps[dep_ix].store(dep_out, docs, &mut status);
+                        self.store_progressive_step(dep_ix, None, docs, &mut status);
                         mark_stored(docs, &self.steps[dep_ix].writes());
                     }
                 }
@@ -310,6 +315,25 @@ impl Analyzer {
         }
 
         status
+    }
+
+    fn store_progressive_step(
+        &self,
+        index: usize,
+        out: Option<Box<dyn Any + Send>>,
+        docs: &mut [Document],
+        status: &mut [Result<(), Error>],
+    ) {
+        let step = &self.steps[index];
+        let hidden = &self.backedge_reads[index];
+        // Compute and store see the same inputs so provenance omits hidden reads.
+        let removed: Vec<_> =
+            if hidden.is_empty() { Vec::new() } else { docs.iter_mut().map(|doc| doc.hide_entries(hidden)).collect() };
+        let out = out.unwrap_or_else(|| step.compute(docs));
+        step.store(out, docs, status);
+        for (doc, entries) in docs.iter_mut().zip(removed) {
+            doc.unhide_entries(entries);
+        }
     }
 }
 
