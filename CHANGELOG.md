@@ -584,10 +584,10 @@ In the server's flags and variables (docs/grpc.md, Flags):
   `--addr`, `--service` and `--timeout-ms` (#1327), and a TLS or mTLS
   client with `--tls-ca`, `--tls-cert`, `--tls-key` and `--tls-name`
   (`TURBO_KSERVE_HEALTH_TLS_CA`, `_CERT`, `_KEY`, `_NAME`) (#1692).
-- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): a call
-  that sends it waits in a bounded two-lane queue in front of the
-  model's session pool, within its `grpc-timeout`, before an excess
-  caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
+- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`):
+  supported calls that need a model session may wait within their
+  `grpc-timeout` in a bounded two-lane queue. If the queue is full,
+  excess callers receive `UNAVAILABLE` (`TURBO_E_BUSY`) immediately (#2370). For
   `ModelInfer` the queue is opt-in: without the header a call never
   waits, and is refused at once with `UNAVAILABLE` when every session
   is held or when either priority lane has waiters.

@@ -452,3 +452,12 @@ fn a_burst_value_that_differs_from_the_code_is_refused() {
     says(&found, "CHANGELOG: the x-turbo-priority text no longer says \"`MAX_INTERACTIVE_BURST` (4)\"");
     says(&found, "docs/grpc.md: the x-turbo-priority text no longer says \"`MAX_INTERACTIVE_BURST` (4)\"");
 }
+
+#[test]
+fn comments_and_literals_do_not_change_the_helper_lane() {
+    let last = "Ok((priority, deadline))";
+    let with_noise = r###"// Return the parsed priority in Ok.
+    let _description = r#"Ok((default_priority, return))"#;
+    Ok(/* return Err( */ (priority, deadline))"###;
+    assert_eq!(with_helper(last, with_noise), Ok(Vec::new()));
+}

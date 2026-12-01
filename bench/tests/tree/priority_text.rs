@@ -148,37 +148,41 @@ fn plain_helper_read(text: &str, pos: usize) -> bool {
     let Some(param) = value.strip_prefix("Priority::from_metadata(req.metadata())?.unwrap_or(") else { return false };
     let param = ident_start(param);
     let sig = compact(sig);
+    let tokens = crate::rust_lex::tokens(body);
+    let mut successes = tokens.iter().enumerate().filter(|(_, t)| t.word("Ok"));
+    let Some((ok, token)) = successes.next() else { return false };
+    let [open, tuple, lane, comma, ..] = &tokens[ok + 1..] else { return false };
     let after = &text[end + 1..at + body.len()];
-    let returned = format!("Ok(({var},");
-    let flat =
-        |from: usize, n: usize| -> String { body[from..].chars().filter(|c| !c.is_whitespace()).take(n).collect() };
-    let last = standalone(body, "Ok").last();
     !param.is_empty()
         && value.ends_with(&format!("({param})"))
         && (sig.contains(&format!("{param}:Priority,")) || sig.contains(&format!("{param}:Priority)")))
-        && standalone(body, param).count() == 1
-        && standalone(after, &var).count() > 0
-        && standalone(after, &var).all(|u| after[..u].trim_end().ends_with("Ok(("))
-        && standalone(body, "Ok").count() == 1
-        && last.is_some_and(|i| flat(i, returned.len()) == returned && balanced_to_end(&body[i + 2..]))
-        && standalone(body, "return").all(|i| flat(i, 10) == "returnErr(")
+        && tokens.iter().filter(|t| t.word(param)).count() == 1
+        && crate::rust_lex::tokens(after).iter().filter(|t| t.word(&var)).count() == 1
+        && token.text.as_ptr() as usize >= after.as_ptr() as usize
+        && successes.next().is_none()
+        && open.is('(')
+        && tuple.is('(')
+        && lane.word(&var)
+        && comma.is(',')
+        && balanced_to_end(&tokens[ok + 1..])
+        && tokens
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.word("return"))
+            .all(|(i, _)| matches!(tokens.get(i + 1..i + 3), Some([err, open]) if err.word("Err") && open.is('(')))
 }
 
-/// Whether `tail`, which starts at a call, is that one call and nothing
-/// after it: its parentheses close on its last character.
-fn balanced_to_end(tail: &str) -> bool {
-    let tail = tail.trim_end();
+/// The call's closing parenthesis must be the final token of the function.
+fn balanced_to_end(tail: &[crate::rust_lex::Token<'_>]) -> bool {
     let mut depth = 0usize;
-    for (i, c) in tail.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return i + 1 == tail.len();
-                }
+    for (i, token) in tail.iter().enumerate() {
+        if token.is('(') {
+            depth += 1;
+        } else if token.is(')') {
+            depth -= 1;
+            if depth == 0 {
+                return i + 1 == tail.len();
             }
-            _ => {}
         }
     }
     false

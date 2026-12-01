@@ -738,7 +738,7 @@ jobs:
           TURBO_PARITY_GOLDEN: ${{ github.workspace }}/.potion/golden/out
         run: cargo test --release -p turbo --test static_parity -- --nocapture
 
-  # Fast tests for the merge queue: the 500-line tree check, and the
+  # Fast tests for the merge queue: line limits, priority text, and the
   # workspace library tests. Integration tests, fuzz, and the feature
   # lanes stay on pull requests and on the hourly run.
   gate-tests:
@@ -755,6 +755,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: line limit
         run: cargo test --locked -p turbo-bench --test tree -- line_limit --nocapture
+      - name: priority text
+        run: cargo test --locked -p turbo-bench --test tree -- priority_text --nocapture
       - name: workspace library tests
         run: cargo test --locked --workspace --lib --exclude turbo-fuzz --no-fail-fast
 
