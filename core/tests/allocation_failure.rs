@@ -149,6 +149,17 @@ fn static_session_reports_row_refusal() {
 }
 
 #[test]
+fn cold_deberta_session_retries_weight_packing_after_refusal() {
+    let shape = &deberta_common::TINY;
+    let fixture = deberta_common::fixture("deberta-weight-allocation-failure", shape);
+    let loaded = fixture.load().unwrap();
+    let mut desc = session_desc(2, 13, TURBO_PRECISION_EXACT);
+    desc.cpu_threads = 1;
+    let bytes = (2 * shape.buckets * 3 * shape.hidden) as usize * size_of::<f32>();
+    check_session_refusal(&loaded, &desc, bytes, align_of::<f32>(), "for the DeBERTa weights");
+}
+
+#[test]
 fn deberta_session_reports_workspace_refusal() {
     let fixture = deberta_common::fixture("deberta-allocation-failure", &deberta_common::TINY);
     let loaded = fixture.load().unwrap();

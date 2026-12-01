@@ -170,7 +170,14 @@ pub(super) unsafe fn open(
     if m.desc.family == TURBO_FAMILY_DEBERTA_V2 {
         let encoder = match m.deberta(&tensors) {
             Ok(e) => e,
-            Err(msg) => return unsafe { refuse(err, INVALID_ARGUMENT, &msg) },
+            Err(crate::deberta::WeightError::Invalid(error)) => {
+                return unsafe { refuse(err, INVALID_ARGUMENT, &error.message) };
+            }
+            Err(crate::deberta::WeightError::Allocation(bytes)) => {
+                return unsafe {
+                    super::buffers::out_of_memory(err, format_args!("{bytes} bytes for the DeBERTa weights"))
+                };
+            }
         };
         let pool = pool::Pool::new(threads);
         let rows = super::deberta::Rows::new(encoder, hidden, max_batch as usize, max_seq as usize, max_ranges, &pool);
