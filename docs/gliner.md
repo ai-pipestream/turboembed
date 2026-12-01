@@ -355,6 +355,13 @@ Legacy packages without `encoder-bundle/` or `encoder-seal.json` continue
 to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
 refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 
+GLiNER head-only tuning keeps the encoder unchanged and copies an existing
+embedded bundle and seal. LoRA tuning merges the adapters into the weights
+in `encoder/` and omits `encoder-bundle/` and `encoder-seal.json`. The
+resulting package serves on CPU. To serve it on a named accelerator, rebuild
+the embedded bundle from the merged encoder with an artifact for that backend
+and seal it against the tuned encoder.
+
 `PRECISION_MODEL` and `PRECISION_EXACT` both compute on the encoder's
 F32 (CPU) or selected device dtype. `PRECISION_FASTEST` is refused with
 `TURBO_E_UNSUPPORTED_OPTION` (`precision PRECISION_FASTEST: GLiNER packages
