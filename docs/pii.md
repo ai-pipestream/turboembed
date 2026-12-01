@@ -1286,6 +1286,14 @@ same span. On the person-name memo the rules alone score `13` true, `5`
 false and `0` missed cities; with person spans on every person use, `13`,
 `0` and `0` (`places_eval.rs`).
 
+One exception is an eligible Places city at the start of the text with
+an attached residence clause, such as `Boston where he lived` or
+`Paris is where she grew up`. It stays a city over an exact-span person
+candidate, which retains its model score and a `rule-precedence` audit
+row. A wider person span still takes precedence. The exception does not
+apply if the caller allowlist excludes the city, even when only the
+city's canonical spelling matches the allowlist.
+
 The head also tags cities of its own, and the person rules above decide
 those too (#2388): a `city` candidate of the head on a name with a
 person verb before it (at a sentence's start as well, `Ask Dayton`), or
