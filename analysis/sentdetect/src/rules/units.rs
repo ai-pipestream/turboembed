@@ -2,6 +2,8 @@
 //! class the rules read, after a language's terminators and the line break
 //! handling have changed it.
 
+use std::sync::LazyLock;
+
 use turbo_unicode::SentenceBreak::{self, *};
 use turbo_unicode::sentence_break::sentence_break;
 
@@ -13,6 +15,19 @@ use super::{LineBreaks, Rules};
 pub(crate) struct Unit {
     pub start: u32,
     pub class: SentenceBreak,
+}
+
+impl Unit {
+    /// The unit's character in `text`, or none for a unit at the text's
+    /// end. An ASCII byte where the unit starts is the character, as
+    /// nearly every one is, and is read without decoding.
+    #[inline]
+    pub(crate) fn char_in(self, text: &str) -> Option<char> {
+        match text.as_bytes().get(self.start as usize) {
+            Some(&b) if b.is_ascii() => Some(b as char),
+            _ => text[self.start as usize..].chars().next(),
+        }
+    }
 }
 
 /// U+2026 HORIZONTAL ELLIPSIS, `Other` in Unicode, ends a sentence here as
@@ -32,6 +47,26 @@ fn is_line_break(c: char) -> bool {
     matches!(c, '\r' | '\n' | '\u{85}' | '\u{2028}')
 }
 
+/// The `Sentence_Break` value of each ASCII character.
+static ASCII_CLASSES: LazyLock<[SentenceBreak; 128]> =
+    LazyLock::new(|| std::array::from_fn(|c| sentence_break(c as u32)));
+
+/// The class of `c`: its `Sentence_Break` value, or what the language's
+/// terminators and the ellipsis make of it.
+fn class_of(c: char, rules: Rules, language: &LanguageRules) -> SentenceBreak {
+    let mut class = sentence_break(c as u32);
+    if rules.terminators {
+        if language.enders.contains(&c) {
+            class = STerm;
+        } else if language.not_enders.contains(&c) {
+            class = SContinue;
+        } else if c == ELLIPSIS {
+            class = ATerm;
+        }
+    }
+    class
+}
+
 /// Fills `units` with one unit per character of `text`.
 pub(crate) fn classify(
     text: &str,
@@ -42,17 +77,15 @@ pub(crate) fn classify(
 ) {
     units.clear();
     units.reserve(text.len() / 2);
+    // Nearly every character of a text is ASCII, and few languages change
+    // what an ASCII character is: its class is then read from a table.
+    let ascii = &*ASCII_CLASSES;
+    let tailors_ascii = rules.terminators && language.enders.iter().chain(language.not_enders).any(char::is_ascii);
     for (i, c) in text.char_indices() {
-        let mut class = sentence_break(c as u32);
-        if rules.terminators {
-            if language.enders.contains(&c) {
-                class = STerm;
-            } else if language.not_enders.contains(&c) {
-                class = SContinue;
-            } else if c == ELLIPSIS {
-                class = ATerm;
-            }
-        }
+        let class = match ascii.get(c as usize) {
+            Some(&class) if !tailors_ascii => class,
+            _ => class_of(c, rules, language),
+        };
         units.push(Unit { start: i as u32, class });
     }
     if rules.terminators {
@@ -93,7 +126,7 @@ fn bracketed_ellipses(text: &str, units: &mut [Unit]) {
 /// line break or U+2029; a CR LF pair is one line break.
 fn join_lines(text: &str, units: &mut [Unit]) {
     let bytes = text.as_bytes();
-    let char_at = |u: &Unit| text[u.start as usize..].chars().next().unwrap_or(' ');
+    let char_at = |u: &Unit| u.char_in(text).unwrap_or(' ');
     let mut i = 0;
     while i < units.len() {
         let u = units[i];
@@ -131,6 +164,29 @@ mod tests {
         let mut units = Vec::new();
         classify(text, rules, language, lines, &mut units);
         units.iter().map(|u| u.class).collect()
+    }
+
+    /// Every character gets the class its `Sentence_Break` value and the
+    /// language's terminators give it, read from the ASCII table or not:
+    /// for every language with rules, with the terminators on and off,
+    /// over every ASCII character and a few others.
+    #[test]
+    fn a_character_is_classed_alike_from_the_table_and_without_it() {
+        use crate::rules::languages::LANGUAGES;
+        let mut text: String = (0..128u8).map(char::from).collect();
+        text.push_str("\u{2026}\u{37E}\u{589}\u{2024}\u{104F}\u{E9}\u{3002}\u{1F600};:.");
+        let (mut tailored, mut plain) = (0, 0);
+        for language in LANGUAGES.iter().filter_map(|l| l.rules).chain([&ROOT]) {
+            for rules in [Rules::ALL, Rules::NONE] {
+                let expected: Vec<_> = text.chars().map(|c| class_of(c, rules, language)).collect();
+                assert_eq!(classes(&text, rules, language, LineBreaks::Sentence), expected, "{language:?}");
+                let changes_ascii =
+                    text.chars().any(|c| c.is_ascii() && class_of(c, rules, language) != sentence_break(c as u32));
+                tailored += usize::from(changes_ascii);
+                plain += usize::from(!changes_ascii);
+            }
+        }
+        assert!(tailored >= 2 && plain > 20, "{tailored} tailored, {plain} plain");
     }
 
     #[test]

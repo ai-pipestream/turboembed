@@ -30,6 +30,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis_layers::{Tag, TagSet};
+use turbo_unicode::chars::strip_byte_order_mark;
 use turbo_unicode::java::{lowercase_code_points_changes as needs_lowering, to_lowercase_code_points};
 
 use crate::error::Error;
@@ -62,7 +63,7 @@ impl Dictionary {
         let mut case_sensitive = true;
         let mut seen_directive = false;
         let mut given: Vec<GivenEntry> = Vec::new();
-        for (at, line) in text.lines().enumerate() {
+        for (at, line) in strip_byte_order_mark(text).lines().enumerate() {
             let line = line.trim_end_matches('\r');
             if line.trim().is_empty() || line.trim_start().starts_with('#') {
                 continue;
@@ -315,5 +316,13 @@ mod tests {
             DictionaryNameFinder::new(Dictionary::read("# nothing\n").unwrap()).unwrap_err(),
             Error::EmptyDictionary
         );
+    }
+
+    #[test]
+    fn a_leading_byte_order_mark_is_not_part_of_the_first_type() {
+        let d = Dictionary::read("\u{feff}person John Smith\nplace New York\n").unwrap();
+        assert_eq!(d.types().collect::<Vec<_>>(), ["person", "place"]);
+        let d = Dictionary::read("\u{feff}# comment\nplace New York\n").unwrap();
+        assert_eq!(d.types().collect::<Vec<_>>(), ["place"]);
     }
 }

@@ -264,7 +264,7 @@ an encoder bundle entry (`TYPE_ENCODER_BUNDLE`, docs/zoo.md, Model
 types), once every file is verified the bundle's `manifest.json` must
 describe the entry; one that names another model or other files ends
 the stream with the same `DATA_LOSS` (`TURBO_E_BUNDLE_INTEGRITY`), and
-no `Installed` answer is sent. A
+no `InstallModelUpdate.installed` answer is sent. A
 transport or disk failure ends it with `INTERNAL` (`TURBO_E_RUNTIME`).
 An install the client abandons carries on to its end, so the files it
 fetched are cached for the next one.
@@ -342,8 +342,8 @@ reading user's sources in order, then the catalog's own.
 
 ## Describing, resolving and reading
 
-These are the calls a client that loads models from this server makes
-(#1613). None is an admin call.
+These are the calls a client that loads models from this server
+makes. None is an admin call.
 
 `DescribeModel` takes an `artifact_id` and an optional `user` and
 answers with the artifact's `CatalogEntry`, the one `ListModelCatalog`

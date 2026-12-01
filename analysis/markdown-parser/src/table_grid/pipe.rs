@@ -3,7 +3,7 @@ use crate::marker;
 
 /// The actual GFM cell boundary rule: escaped pipes stay content, also
 /// inside code spans. Unescaped pipes delimit cells regardless of backticks.
-pub(super) fn cells(text: &str, start: usize, end: usize) -> Vec<Span> {
+pub(crate) fn cells(text: &str, start: usize, end: usize) -> Vec<Span> {
     let bounds = trim(text, start, end);
     let (start, end) = (bounds.start as usize, bounds.end as usize);
     let b = text.as_bytes();
@@ -12,7 +12,7 @@ pub(super) fn cells(text: &str, start: usize, end: usize) -> Vec<Span> {
     let mut out = Vec::new();
     while at < end {
         match b[at] {
-            b'\\' => at += 2,
+            b'\\' if b.get(at + 1) == Some(&b'|') => at += 2,
             b'|' => {
                 out.push(trim(text, cell, at));
                 cell = at + 1;
@@ -84,7 +84,7 @@ fn has_separator(text: &str, mut at: usize, end: usize) -> bool {
     let bytes = text.as_bytes();
     while at < end {
         match bytes[at] {
-            b'\\' => at += 2,
+            b'\\' if bytes.get(at + 1) == Some(&b'|') => at += 2,
             b'|' => return true,
             _ => at += 1,
         }

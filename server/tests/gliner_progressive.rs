@@ -112,17 +112,14 @@ async fn analyze(
     complete.expect("a complete graph")
 }
 
-#[tokio::test]
-async fn skipped_tokens_skip_every_gliner_output() {
+/// The tokenizer and the model over a document whose tokens arrive
+/// skipped, with `also` skipped on it too: the complete graph.
+async fn over_skipped_tokens(also: Option<turbo_analysis::KeyId>) -> DocumentGraphResponse {
     let (server, mut client, _) = serve().await;
     let mut initial = turbo_analysis::Document::new("Ann");
-    initial
-        .skip(
-            Key::<turbo_analysis_layers::Tokens>::DEFAULT.id(),
-            "upstream declined".into(),
-            turbo_analysis::Provenance::by("test:tokens"),
-        )
-        .unwrap();
+    for key in std::iter::once(Key::<turbo_analysis_layers::Tokens>::DEFAULT.id()).chain(also) {
+        initial.skip(key, "upstream declined".into(), turbo_analysis::Provenance::by("test:given")).unwrap();
+    }
     let initial_graph = turbo_analysis::export::export(&initial, codecs()).unwrap().to_bytes().unwrap();
     let complete = analyze(
         &mut client,
@@ -140,6 +137,15 @@ async fn skipped_tokens_skip_every_gliner_output() {
         },
     )
     .await;
+    server.stop().await;
+    complete
+}
+
+const OUTPUTS: [&str; 3] = ["turbo:entities", "turbo:gliner-decisions", "turbo:evidence<turbo:entities>"];
+
+#[tokio::test]
+async fn skipped_tokens_skip_every_gliner_output() {
+    let complete = over_skipped_tokens(None).await;
     let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
     for key in [Key::<Entities>::DEFAULT.id(), Key::<Decisions>::DEFAULT.id(), Key::<Evidence<Entities>>::DEFAULT.id()]
     {
@@ -149,14 +155,26 @@ async fn skipped_tokens_skip_every_gliner_output() {
             doc.status(key)
         );
     }
-    for layer in ["turbo:entities", "turbo:gliner-decisions", "turbo:evidence<turbo:entities>"] {
+    for layer in OUTPUTS {
         assert!(
             complete.layers.iter().any(|row| row.layer == layer && row.status == LayerWireStatus::Skipped as i32),
             "{layer}: {:?}",
             complete.layers
         );
     }
-    server.stop().await;
+}
+
+/// The entities arrive skipped as well, so the model's own skip of them
+/// is refused. The entities stay as they came, and the two outputs the
+/// refused skip did not reach are failed, not left as skipped.
+#[tokio::test]
+async fn a_refused_skip_fails_the_outputs_it_did_not_reach() {
+    let complete = over_skipped_tokens(Some(Key::<Entities>::DEFAULT.id())).await;
+    let status = |layer: &str| complete.layers.iter().find(|row| row.layer == layer).map(|row| row.status);
+    let expected = [LayerWireStatus::Skipped, LayerWireStatus::Failed, LayerWireStatus::Failed];
+    for (layer, expected) in OUTPUTS.into_iter().zip(expected) {
+        assert_eq!(status(layer), Some(expected as i32), "{layer}: {:?}", complete.layers);
+    }
 }
 
 #[tokio::test]
@@ -255,6 +273,12 @@ async fn case_fold_projects_tokens_and_gliner_validates_its_schema() {
     let error = client.analyze_document_progressive(missing).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     assert!(error.message().contains("open_span"));
+    // The step picks no model itself: without a name it is refused.
+    let mut unnamed = request("Ann", true);
+    unnamed.model = String::new();
+    let error = client.analyze_document_progressive(unnamed).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    assert!(error.message().contains("turbo:gliner requires model to name a converted GLiNER package"));
     let mut unexpected = request("Ann", false);
     unexpected.open_span =
         Some(OpenSpanSchema { labels: vec!["person".into()], threshold: None, nested: false, prompts: Vec::new() });

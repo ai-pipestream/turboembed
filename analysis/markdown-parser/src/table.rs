@@ -31,13 +31,8 @@ pub(crate) fn delimiter_row(text: &str, p: usize, e: usize) -> Option<usize> {
     Some(n)
 }
 
-/// Appends the span of every cell of the row `text[s..e]` to `cells`,
-/// each trimmed of whitespace; an empty cell is the empty span where it
-/// starts. `runs` is scratch space for the row's backtick runs.
-pub(crate) fn cells(text: &str, s: usize, e: usize, runs: &mut Vec<(usize, usize)>, cells: &mut Vec<(usize, usize)>) {
-    let b = text.as_bytes();
-    // Every backtick run of the row, as (length, start), sorted, so the
-    // closer of a code span is a binary search, not a scan of the rest.
+/// Index maximal backtick runs by (width, byte offset) for delimiter lookup.
+pub(crate) fn tick_runs(b: &[u8], s: usize, e: usize, runs: &mut Vec<(usize, usize)>) {
     runs.clear();
     let mut i = s;
     while i < e {
@@ -50,6 +45,19 @@ pub(crate) fn cells(text: &str, s: usize, e: usize, runs: &mut Vec<(usize, usize
         }
     }
     runs.sort_unstable();
+}
+
+pub(crate) fn closing_tick(runs: &[(usize, usize)], width: usize, start: usize) -> Option<usize> {
+    let next = runs.partition_point(|&run| run <= (width, start));
+    runs.get(next).filter(|&&(len, _)| len == width).map(|&(_, at)| at)
+}
+
+/// Appends the span of every cell of the row `text[s..e]` to `cells`,
+/// each trimmed of whitespace; an empty cell is the empty span where it
+/// starts. `runs` is scratch space for the row's backtick runs.
+pub(crate) fn cells(text: &str, s: usize, e: usize, runs: &mut Vec<(usize, usize)>, cells: &mut Vec<(usize, usize)>) {
+    let b = text.as_bytes();
+    tick_runs(b, s, e, runs);
     let start = if b.get(s) == Some(&b'|') && s < e { s + 1 } else { s };
     let mut cell = start;
     let mut i = start;
@@ -58,11 +66,7 @@ pub(crate) fn cells(text: &str, s: usize, e: usize, runs: &mut Vec<(usize, usize
             b'\\' => i += 2,
             b'`' => {
                 let n = b[i..e].iter().take_while(|&&x| x == b'`').count();
-                let k = runs.partition_point(|&(len, at)| (len, at) <= (n, i));
-                i = match runs.get(k) {
-                    Some(&(len, at)) if len == n => at + n,
-                    _ => i + n,
-                };
+                i = closing_tick(runs, n, i).unwrap_or(i) + n;
             }
             b'|' => {
                 push_cell(text, cell, i, cells);

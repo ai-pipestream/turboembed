@@ -1,6 +1,8 @@
 //! Delimited (CSV / TSV) catalog parsing and binary snapshot serialization
 //! for [`KnowledgeBase`].
 
+use turbo_unicode::chars::strip_byte_order_mark;
+
 use crate::kb::{CatalogError, KbEntity, KnowledgeBase};
 
 const SNAPSHOT_MAGIC: &[u8; 8] = b"TBKB\x01\x00\x00\x00";
@@ -132,7 +134,7 @@ fn get_str(bytes: &[u8], pos: &mut usize) -> Result<String, CatalogError> {
 
 pub(crate) fn parse_delimited(provider_id: String, text: &str, delimiter: char) -> Result<KnowledgeBase, CatalogError> {
     let mut entities = Vec::new();
-    for (idx, raw_line) in text.lines().enumerate() {
+    for (idx, raw_line) in strip_byte_order_mark(text).lines().enumerate() {
         let line_no = idx + 1;
         let trimmed = raw_line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {

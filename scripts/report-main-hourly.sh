@@ -10,9 +10,31 @@ server="${GITHUB_SERVER_URL:-https://github.com}"
 run_url="${server}/${repo}/actions/runs/${run_id}"
 short="${sha:0:12}"
 title_prefix="main hourly CI failed"
+jobs_api="repos/${repo}/actions/runs/${run_id}/jobs?per_page=100"
 
-failed="$(gh api "repos/${repo}/actions/runs/${run_id}/jobs?per_page=100" \
-  --jq '[.jobs[] | select(.conclusion=="failure" and .name != "check" and .name != "report-main-hourly") | .name] | unique | join(", ")')"
+# Lanes failed or timed out are named straight from the jobs response. A
+# job-level timeout instead surfaces as conclusion "cancelled"; only that
+# job's own annotations tell it apart from a fail-fast or concurrency
+# cancellation, so a cancelled lane is named only when an annotation says
+# the maximum execution time was exceeded. The "check" aggregator and this
+# reporter are never named.
+failed_names="$(gh api "$jobs_api" --jq '[.jobs[] | select((.conclusion=="failure" or .conclusion=="timed_out") and .name != "check" and .name != "report-main-hourly") | .name] | .[]')"
+cancelled="$(gh api "$jobs_api" --jq '.jobs[] | select(.conclusion=="cancelled" and .name != "check" and .name != "report-main-hourly") | "\(.id) \(.name)"')"
+timeout_names="$(
+  printf '%s\n' "$cancelled" | while IFS=' ' read -r job_id job_name; do
+    [ -n "$job_id" ] || continue
+    timeout="$(gh api --paginate "repos/${repo}/check-runs/${job_id}/annotations?per_page=100" --jq '
+      .[] | select(.annotation_level == "failure") | .message
+      | select(test("^The job( running on runner .+)? has exceeded the maximum execution time([ .:]|$)"))
+    ')" || exit 1
+    if [ -n "$timeout" ]; then
+      printf '%s\n' "$job_name"
+    fi
+  done
+)"
+
+names="$(printf '%s\n%s\n' "$failed_names" "$timeout_names")"
+failed="$(printf '%s\n' "$names" | sed '/^$/d' | sort -u | awk 'NR > 1 { printf ", " } { printf "%s", $0 } END { printf "\n" }')"
 if [ -z "$failed" ]; then
   failed="(see the run; the check aggregator failed)"
 fi

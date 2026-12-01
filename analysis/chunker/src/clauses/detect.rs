@@ -6,6 +6,7 @@ use std::ops::Range;
 use turbo_analysis::{Ix, Span, View};
 use turbo_analysis_layers::{Dependencies, PhraseChunks, Phrases, PosTags, Tokens};
 
+use super::punctuation::{Mark, Surface, closing, mark, opening};
 use super::{ClauseBreak, ClauseCosts, SentenceClauseCuts};
 
 fn base_rel(rel: &str) -> &str {
@@ -24,66 +25,10 @@ fn dep_label(deps: Option<&Dependencies<Tokens>>, tok_ix: usize) -> Option<&str>
     deps.and_then(|d| d.relation.get(tok_ix).map(|&t| d.relations.label(t)))
 }
 
-fn is_opening_punct(text: Option<&str>, pos: Option<&str>) -> bool {
-    use turbo_unicode::category::{GeneralCategory, general_category};
-    let by_text = match text {
-        Some("``") => true,
-        Some(s) => {
-            let mut chars = s.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) => matches!(general_category(c), GeneralCategory::Ps | GeneralCategory::Pi),
-                _ => false,
-            }
-        }
-        None => false,
-    };
-    by_text || matches!(pos, Some("-LRB-" | "``"))
-}
-
-/// A single-character token that closes a quote or bracket, or
-/// separates clauses: Pe/Pf by category (the closing guillemet
-/// is Pf in some conventions, Pi/Pf pairs), plus the Po clause
-/// and sentence marks beyond ASCII (fullwidth and CJK marks,
-/// Arabic semicolon, inverted marks, ellipsis, danda).
-fn is_unicode_closing_or_sep(s: &str) -> bool {
-    use turbo_unicode::category::{GeneralCategory, general_category};
-    let mut chars = s.chars();
-    let (Some(c), None) = (chars.next(), chars.next()) else { return false };
-    match general_category(c) {
-        GeneralCategory::Pe => true,
-        GeneralCategory::Pf => true,
-        GeneralCategory::Po => matches!(
-            c,
-            '\u{060C}'
-                | '\u{061B}'
-                | '\u{061F}'
-                | '\u{06D4}'
-                | '\u{0964}'
-                | '\u{0965}'
-                | '\u{104A}'
-                | '\u{104B}'
-                | '\u{1802}'
-                | '\u{1808}'
-                | '\u{201D}'
-                | '\u{2019}'
-                | '\u{2026}'
-                | '\u{3001}'
-                | '\u{3002}'
-                | '\u{FF01}'
-                | '\u{FF0C}'
-                | '\u{FF1A}'
-                | '\u{FF1B}'
-                | '\u{FF1F}'
-                | '\u{FF0E}'
-        ),
-        _ => false,
-    }
-}
-
-/// A single-character hard clause mark beyond ASCII `;`/`:`:
-/// the Arabic and fullwidth semicolons and colons.
-fn is_unicode_hard_clause(s: &str) -> bool {
-    matches!(s, "\u{061B}" | "\u{FF1B}" | "\u{FF1A}")
+fn opening_token(span: Span, pos: Option<&str>, view: Option<&View>) -> bool {
+    let text = token_text(view, span);
+    let after = view.and_then(|v| v.text().get(span.end as usize..)).unwrap_or("");
+    text == Some("``") || matches!(pos, Some("-LRB-" | "``")) || text.is_some_and(|s| opening(s, after))
 }
 
 fn is_closing_or_sep_punct(
@@ -95,28 +40,16 @@ fn is_closing_or_sep_punct(
 ) -> bool {
     let txt = token_text(view, span);
     let p = pos_label(pos, tok_ix);
-    if is_opening_punct(txt, p) {
+    if opening_token(span, p, view) {
         return false;
     }
-    if matches!(txt, Some("," | ";" | ":" | "." | "!" | "?" | ")" | "]" | "}" | "--" | "-"))
-        || txt.is_some_and(is_unicode_closing_or_sep)
-    {
+    if txt.is_some_and(|s| mark(s).is_some() || closing(s)) {
         return true;
     }
     if matches!(p, Some("," | ":" | "." | "-RRB-" | "PUNCT" | "''")) {
         return true;
     }
     matches!(dep_label(deps, tok_ix).map(base_rel), Some("punct"))
-}
-
-fn is_hard_clause_punct(tok_ix: usize, span: Span, pos: Option<&PosTags>, view: Option<&View>) -> bool {
-    let txt = token_text(view, span);
-    let p = pos_label(pos, tok_ix);
-    matches!(txt, Some(";" | ":" | "--")) || txt.is_some_and(is_unicode_hard_clause) || matches!(p, Some(":"))
-}
-
-fn is_comma(tok_ix: usize, span: Span, pos: Option<&PosTags>, view: Option<&View>) -> bool {
-    matches!(token_text(view, span), Some(",")) || matches!(pos_label(pos, tok_ix), Some(","))
 }
 
 fn is_coordinator_or_subordinator(
@@ -325,7 +258,7 @@ pub(super) fn build_sentence_cuts(
     }
     let m = tok_spans.len();
     if m <= 1 {
-        return SentenceClauseCuts { tokens: tok_spans, breaks: Vec::new() };
+        return SentenceClauseCuts { tokens: tok_spans, ..Default::default() };
     }
     let mut breaks: Vec<ClauseBreak> = (0..m - 1)
         .map(|k| {
@@ -464,23 +397,40 @@ pub(super) fn build_sentence_cuts(
         }
     }
 
+    let surface =
+        Surface { text: view.and_then(|v| v.text().get(sent_span.range())).unwrap_or(""), start: sent_span.start };
+    let mut cut_gaps = Vec::new();
     for k in 0..m - 1 {
         let t = tok_range.start + k;
-        if is_hard_clause_punct(t, tok_spans[k], pos, view) {
-            if let Some(g) = adjust_cut(k + 1, tok_range.clone(), &tok_spans, &breaks, deps, pos, view) {
-                breaks[g].upgrade(ClauseBreak::Clause(costs.clause));
-            }
-        } else if is_comma(t, tok_spans[k], pos, view) {
-            let next_coord = is_coordinator_or_subordinator(t + 1, tok_spans[k + 1], deps, pos, view);
-            let brk =
-                if next_coord { ClauseBreak::Clause(costs.subordinate) } else { ClauseBreak::Phrase(costs.phrase) };
-            if let Some(g) = adjust_cut(k + 1, tok_range.clone(), &tok_spans, &breaks, deps, pos, view) {
-                breaks[g].upgrade(brk);
-            }
+        let mut kind = surface.token_mark(tok_spans[k], pos_label(pos, t));
+        if breaks[k] != ClauseBreak::Held
+            && let Some((gap_kind, retained)) = surface.gap_mark(tok_spans[k], tok_spans[k + 1])
+        {
+            kind = kind.max(Some(gap_kind));
+            cut_gaps.push((k, retained));
+        }
+        let Some(kind) = kind else { continue };
+        if let Some(g) = adjust_cut(k + 1, tok_range.clone(), &tok_spans, &breaks, deps, pos, view) {
+            let brk = match kind {
+                Mark::Hard => ClauseBreak::Clause(costs.clause),
+                Mark::Comma => {
+                    // Classify the first word on the right even when its opening
+                    // quote or bracket occupies a token. Keep the cut before it.
+                    let word =
+                        (g + 1..m).find(|&i| !opening_token(tok_spans[i], pos_label(pos, tok_range.start + i), view));
+                    if word.is_some_and(|i| {
+                        is_coordinator_or_subordinator(tok_range.start + i, tok_spans[i], deps, pos, view)
+                    }) {
+                        ClauseBreak::Clause(costs.subordinate)
+                    } else {
+                        ClauseBreak::Phrase(costs.phrase)
+                    }
+                }
+            };
+            breaks[g].upgrade(brk);
         }
     }
-
-    SentenceClauseCuts { tokens: tok_spans, breaks }
+    SentenceClauseCuts { tokens: tok_spans, breaks, cut_gaps }
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ use crate::proto::result::pii_kind_ref::Kind;
 use crate::proto::result::pii_value::Form;
 use crate::proto::result::{
     PiiCandidateAnnotation, PiiDetectorRef, PiiDisposition, PiiEvidence as WireEvidence, PiiMention, PiiScore,
-    PiiWithheldReason, TypedLayer, pii_disposition, pii_evidence,
+    PiiWithheldReason, TypedLayer, pii_allow_rule_ref, pii_disposition, pii_evidence,
 };
 
 /// Whether `lid` is one of the four layers that carry a PII kind table.
@@ -294,13 +294,21 @@ fn disposition(row: &Row<'_>, d: Option<&PiiDisposition>) -> Result<(), Failure>
         | pii_disposition::Disposition::NestedIn(m)
         | pii_disposition::Disposition::Repeats(m) => mention(*m),
         pii_disposition::Disposition::AllowedByRule(a) => {
-            if !(1..=2).contains(&a.scope) {
+            // Global 1, kind 2, enclosing 3 (a name inside an allowed span).
+            if !(1..=3).contains(&a.scope) {
                 return Err(row.refuse("pii candidate allow scope is not known"));
             }
-            if a.rule.as_ref().and_then(|r| r.rule).is_none() {
-                return Err(row.refuse("pii candidate allow rule is missing or unknown"));
+            match (a.scope, a.rule.as_ref().and_then(|r| r.rule)) {
+                (_, None) => Err(row.refuse("pii candidate allow rule is missing or unknown")),
+                // An enclosing row names an earlier row of this layer as
+                // its owner, and only an enclosing row does.
+                (3, Some(pii_allow_rule_ref::Rule::Owner(o))) if (o as usize) < row.i => Ok(()),
+                (3, _) => Err(row.refuse("pii candidate enclosing allow rule names no earlier owner row")),
+                (_, Some(pii_allow_rule_ref::Rule::Owner(_))) => {
+                    Err(row.refuse("pii candidate names an owner row outside the enclosing scope"))
+                }
+                _ => Ok(()),
             }
-            Ok(())
         }
         pii_disposition::Disposition::RejectedByRule(reason) => {
             if u32::try_from(*reason).ok().and_then(RejectReason::from_id).is_none() {
