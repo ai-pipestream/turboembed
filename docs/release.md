@@ -470,7 +470,7 @@ an RPC, message, field, flag or variable; reusing or retyping a field
 number; changing what a field, a status or a default means. A removed
 field's number and name are reserved, never reused.
 
-Once the `turbo.*` packages carry a version (`turbo.<name>.v1`, #1296),
+Once the `turbo.*` packages carry a version (`turbo.<name>.v1`),
 a breaking change is a new package version, served beside the old one
 for at least one minor release before the old one goes.
 

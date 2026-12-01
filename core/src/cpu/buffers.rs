@@ -74,7 +74,7 @@ pub(super) unsafe extern "C" fn buffer_alloc(
         return rc;
     }
     let too_big =
-        || unsafe { refuse(err, OUT_OF_MEMORY, &format!("{} bytes is more than the host can address", desc.bytes)) };
+        || unsafe { out_of_memory(err, format_args!("{} bytes is more than the host can address", desc.bytes)) };
     let Ok(bytes) = usize::try_from(desc.bytes) else {
         return too_big();
     };
@@ -88,8 +88,17 @@ pub(super) unsafe extern "C" fn buffer_alloc(
     // Not zeroed: turbo.h promises no contents, and the caller writes them.
     match Buffer::alloc(layout) {
         Some(buf) => unsafe { give(buf, out, host) },
-        None => unsafe { refuse(err, OUT_OF_MEMORY, &format!("{bytes} bytes of host memory")) },
+        None => unsafe { out_of_memory(err, format_args!("{bytes} bytes of host memory")) },
     }
+}
+
+pub(super) unsafe fn out_of_memory(err: *mut turbo_error, message: std::fmt::Arguments<'_>) -> i32 {
+    if let Some(err) = unsafe { err.as_mut() } {
+        err.code = OUT_OF_MEMORY;
+        err.field = 0;
+        crate::ffi::write_message(&mut err.message, message);
+    }
+    OUT_OF_MEMORY
 }
 
 impl Buffer {

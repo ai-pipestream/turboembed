@@ -342,8 +342,8 @@ reading user's sources in order, then the catalog's own.
 
 ## Describing, resolving and reading
 
-These are the calls a client that loads models from this server makes
-(#1613). None is an admin call.
+These are the calls a client that loads models from this server
+makes. None is an admin call.
 
 `DescribeModel` takes an `artifact_id` and an optional `user` and
 answers with the artifact's `CatalogEntry`, the one `ListModelCatalog`

@@ -42,7 +42,6 @@ const NOT_PROTOBUF: &[&str] = &[
     "IncivilityScore",
     "Iterations",
     "LayerCodec",
-    "LayoutBoxes",
     "Lemmas",
     "Levels",
     "Limits",

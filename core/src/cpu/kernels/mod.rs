@@ -128,10 +128,16 @@ pub(super) struct Panels {
     nr: usize,
 }
 
-/// Zeroed memory, or the bytes that could not be had.
-pub(super) fn zeroed<T: Clone + Default>(n: usize) -> Result<Vec<T>, usize> {
+/// Reserve space without allocating an error when the allocator refuses.
+pub(crate) fn reserved_vec<T>(n: usize) -> Result<Vec<T>, usize> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| n.saturating_mul(size_of::<T>()))?;
+    Ok(v)
+}
+
+/// Zeroed memory, or the bytes that could not be had.
+pub(crate) fn zeroed<T: Clone + Default>(n: usize) -> Result<Vec<T>, usize> {
+    let mut v = reserved_vec(n)?;
     v.resize(n, T::default());
     Ok(v)
 }
@@ -193,12 +199,10 @@ impl Packed {
     ) -> Result<Packed, usize> {
         use super::encoder::{FFN_IN_W, FFN_OUT_W, K_B, K_W, O_W, Q_B, Q_W, V_B, V_W};
         let (h, i) = (d.hidden as usize, d.intermediate as usize);
-        let mut layers = Vec::new();
-        layers.try_reserve_exact(d.layers as usize).map_err(|_| usize::MAX)?;
+        let mut layers = reserved_vec(d.layers as usize)?;
         for l in 0..d.layers as usize {
             let w = |r| layer(l, r);
-            let mut qkv_bias = zeroed(0)?;
-            qkv_bias.try_reserve_exact(3 * h).map_err(|_| 12 * h)?;
+            let mut qkv_bias = reserved_vec(3 * h)?;
             qkv_bias.extend([w(Q_B), w(K_B), w(V_B)].iter().flat_map(|b| b[..h].iter()));
             layers.push(PackedLayer {
                 qkv: Panels::pack(&[w(Q_W), w(K_W), w(V_W)], h, isa)?,
