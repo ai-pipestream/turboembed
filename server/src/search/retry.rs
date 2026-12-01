@@ -162,8 +162,11 @@ pub(crate) fn read_until<'a, T>(lock: &'a RwLock<T>, deadline: &Deadline) -> Res
     poll_until(deadline, || read_now(lock))
 }
 
-/// [`SearchRegistry::resolve_index`], with each registry read waited for
-/// by polling until `deadline`.
+/// [`SearchRegistry::resolve_index`], with the registry's guards waited
+/// for by polling until `deadline`. The alias and its target are read in
+/// one view, the index map then the alias map as every other path takes
+/// them, so a target repointed and deleted between the two reads is not
+/// resolved.
 pub(crate) fn resolve_until(
     registry: &SearchRegistry,
     name_or_alias: &str,
@@ -172,9 +175,12 @@ pub(crate) fn resolve_until(
     if name_or_alias.is_empty() {
         return Err(bad_arg("index_name must not be empty"));
     }
-    let target = read_until(&registry.aliases, deadline)?.get(name_or_alias).cloned();
-    let target = target.as_deref().unwrap_or(name_or_alias);
-    let ix = read_until(&registry.indexes, deadline)?.get(target).cloned();
+    let ix = poll_until(deadline, || {
+        let indexes = read_now(&registry.indexes)?;
+        let aliases = read_now(&registry.aliases)?;
+        let target = aliases.get(name_or_alias).map_or(name_or_alias, String::as_str);
+        Some(indexes.get(target).cloned())
+    })?;
     ix.ok_or_else(|| not_found(format!("no search index or alias `{name_or_alias}` exists")))
 }
 
