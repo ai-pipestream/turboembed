@@ -117,12 +117,59 @@ async fn maxsim_cites_the_source_token_or_its_chunk_for_inserted_text() {
         }],
         ..doc("s", "explicit", source)
     };
-    send(&mut client, vec![derived, explicit]).await.unwrap();
+    let edited_graph = |nested: bool, axis| {
+        let mut graph = Document::new("xabz!");
+        let mut builder = ViewBuilder::new(graph.source());
+        builder.keep(1);
+        if nested {
+            builder.replace(3, "XYZ");
+        } else {
+            builder.replace(1, "-");
+            builder.replace(3, "");
+            builder.replace(3, "-");
+        }
+        let (text, alignment) = builder.finish();
+        let by = Provenance::by("test");
+        let key = Key::<View>::named("edited");
+        graph.add(&key, View::derived(graph.get::<View>().unwrap(), text, alignment), by.clone()).unwrap();
+        let mut view = graph.get_key(&key).unwrap();
+        let token_span = if nested {
+            let mut builder = ViewBuilder::new(view.text());
+            builder.keep(2);
+            builder.replace(2, "-");
+            let (text, alignment) = builder.finish();
+            let leaf = Key::<View>::named("inserted");
+            graph.add(&leaf, View::derived(view, text, alignment), by.clone()).unwrap();
+            view = graph.get_key(&leaf).unwrap();
+            Span::new(2, 3)
+        } else {
+            Span::new(1, 3)
+        };
+        let mut spans = Spans::new(view.id());
+        spans.push(token_span);
+        let mut sentences = Spans::new(ViewId::SOURCE);
+        sentences.push(Span::new(0, 4));
+        graph.add(&Key::DEFAULT, Sentences { spans: sentences }, by.clone()).unwrap();
+        let model = ModelRef { id: "test".into(), revision: "test".into(), sha256: "test".into() };
+        graph
+            .add(&Key::DEFAULT, Subwords { spans, ids: vec![1], model: model.clone(), token: None }, by.clone())
+            .unwrap();
+        graph.add(&Key::DEFAULT, Vectors::<Subwords>::new(8, unit_vector(axis), vec![], model), by).unwrap();
+        turbo_analysis::export::export(&graph, crate::results::document::codecs()).unwrap().to_bytes().unwrap()
+    };
+    let nested = IndexDocumentRequest { graph: edited_graph(true, 3), ..doc("s", "nested", "") };
+    let across_deletion = IndexDocumentRequest { graph: edited_graph(false, 4), ..doc("s", "across-deletion", "") };
+    send(&mut client, vec![derived, explicit, nested, across_deletion]).await.unwrap();
 
     // Each query has exactly one winning token with score 1.
-    for (axis, id, expected, citation) in
-        [(0, "derived", (0, 2), "é"), (1, "derived", (0, 4), source), (2, "explicit", (3, 3), "")]
-    {
+    let mut wrong_citations = Vec::new();
+    for (axis, id, expected, citation, source) in [
+        (0, "derived", (0, 2), "é", source),
+        (1, "derived", (0, 4), source, source),
+        (2, "explicit", (3, 3), "", source),
+        (3, "nested", (0, 4), "xabz", "xabz!"),
+        (4, "across-deletion", (0, 4), "xabz", "xabz!"),
+    ] {
         let response = client
             .search(SearchRequest {
                 index_name: "s".into(),
@@ -147,8 +194,11 @@ async fn maxsim_cites_the_source_token_or_its_chunk_for_inserted_text() {
         assert_eq!(matches.len(), 1);
         assert_eq!((matches[0].source.as_str(), matches[0].score), ("maxsim", 1.0));
         let span = matches[0].span.as_ref().unwrap();
-        assert_eq!((span.start, span.end), expected, "axis {axis}");
-        assert_eq!(&source[span.start as usize..span.end as usize], citation);
+        let actual = (span.start, span.end);
+        if actual != expected || source.get(span.start as usize..span.end as usize) != Some(citation) {
+            wrong_citations.push((id, axis, actual, expected));
+        }
     }
     srv.stop().await;
+    assert!(wrong_citations.is_empty(), "wrong citations: {wrong_citations:?}");
 }

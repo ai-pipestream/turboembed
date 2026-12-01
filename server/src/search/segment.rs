@@ -303,15 +303,13 @@ fn token_vecs(
         let ix = Ix::<Subwords>::new(i as u32);
         if !v.is_empty(ix) {
             let native = sub.spans.get(ix);
-            let source = source_span(doc, sub_view, native)?;
-            let sp = within_chunk(source, chunk);
-            out.push(TokenVectorInput {
-                values: v.row(ix).to_vec(),
-                span_start: sp.start,
-                span_end: sp.end,
-                // A token inserted by a text edit can score, but only its chunk has source text to cite.
-                has_span: native.is_empty() || !source.is_empty(),
-            });
+            let sp = within_chunk(source_span(doc, sub_view, native)?, chunk);
+            // Inserted tokens score and cite their chunk. A bounding
+            // projection can cover source bytes the token never spans.
+            let has_span = native.is_empty()
+                || sub_view == ViewId::SOURCE
+                || doc.has_source_text(sub_view, native).map_err(|e| bad_arg(e.to_string()))?;
+            out.push(TokenVectorInput { values: v.row(ix).to_vec(), span_start: sp.start, span_end: sp.end, has_span });
         }
     }
     Ok(out)
