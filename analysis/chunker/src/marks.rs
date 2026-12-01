@@ -24,9 +24,12 @@ fn wide_punctuation(c: char) -> bool {
 /// SignWriting, and the reversed, small, vertical, fullwidth and
 /// halfwidth forms.
 pub(crate) fn is_comma(s: &str) -> bool {
+    if s.as_bytes().first().is_none_or(u8::is_ascii) {
+        return s == ",";
+    }
     matches!(
         s,
-        "," | "\u{055D}"
+        "\u{055D}"
             | "\u{060C}"
             | "\u{07F8}"
             | "\u{1363}"
@@ -55,9 +58,12 @@ pub(crate) fn is_comma(s: &str) -> bool {
 /// SignWriting, and the reversed, turned, vertical, small and fullwidth
 /// forms.
 pub(crate) fn is_semicolon(s: &str) -> bool {
+    if s.as_bytes().first().is_none_or(u8::is_ascii) {
+        return s == ";";
+    }
     matches!(
         s,
-        ";" | "\u{037E}"
+        "\u{037E}"
             | "\u{0387}"
             | "\u{061B}"
             | "\u{1364}"
