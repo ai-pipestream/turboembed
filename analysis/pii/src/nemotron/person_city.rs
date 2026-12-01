@@ -15,7 +15,7 @@ use turbo_analysis_layers::{CustomKinds, PiiDetectorRef, PiiKind};
 use super::ModelCandidate;
 use crate::hits::{Hits, PERSON_KINDS};
 use crate::scan::city::anchored_at;
-use crate::scan::city_bare::person_context;
+use crate::scan::city_bare::{person_context, residence_clause};
 
 /// The spans of the bare city candidates of the `city` detector that lie
 /// inside a person span the head admits (its probability at or above
@@ -23,6 +23,8 @@ use crate::scan::city_bare::person_context;
 /// same span. With no person span, no city is looked at. A person
 /// candidate under a likelier `city` candidate of the head on the same
 /// span is the head's second reading and counts as no person span.
+/// An admitted city in an opening residence clause survives exact-span
+/// person competition if the caller allowlist permits the city.
 pub(super) fn bare_cities_in_persons(
     text: &str,
     hits: &Hits,
@@ -30,6 +32,7 @@ pub(super) fn bare_cities_in_persons(
     candidates: &[ModelCandidate],
     model_kinds: &CustomKinds,
     threshold: Option<f32>,
+    still_admitted_city: impl Fn(Span) -> bool,
 ) -> Vec<Span> {
     let persons: Vec<Span> = candidates
         .iter()
@@ -50,8 +53,13 @@ pub(super) fn bare_cities_in_persons(
     }
     hits.admitted_spans(city)
         .filter(|c| {
-            persons.iter().any(|p| p.start <= c.start && c.end <= p.end)
-                && !hits.other_at(city, *c)
+            // A residence construction can protect the rule city against
+            // an exact competing name, never veto a wider person span.
+            persons.iter().any(|p| {
+                p.start <= c.start
+                    && c.end <= p.end
+                    && (p != c || !residence_clause(text, c.start as usize, c.end as usize) || !still_admitted_city(*c))
+            }) && !hits.other_at(city, *c)
                 && !anchored_at(text, c.start as usize, c.end as usize)
         })
         .collect()
