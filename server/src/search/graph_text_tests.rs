@@ -32,6 +32,15 @@ async fn text_beside_a_graph_must_be_the_graphs_source() {
         assert!(err.message().contains(&format!("document `{id}`: text")), "{id}: {}", err.message());
         assert!(err.message().contains("not the source text of graph"), "{id}: {}", err.message());
     }
+    // An id longer than a response header may hold is cut in the message,
+    // at a character boundary, so the refusal still reaches the client.
+    let long = "\u{e9}".repeat(10 * 1024);
+    let err = send(&mut client, vec![with(&long, "tiny")]).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
+    let cut = &long[..crate::search::ingest::SHOWN_ID_BYTES];
+    assert!(err.message().contains(&format!("document `{cut}... (20480 bytes)`: text")), "{}", err.message());
+    assert!(err.message().len() < 1024, "{}", err.message().len());
+
     // Explicit chunks do not lift the rule: the graph's layers still name
     // spans of its own text.
     let chunked = IndexDocumentRequest {

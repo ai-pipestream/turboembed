@@ -38,6 +38,18 @@ pub(crate) struct StagedDocument {
     pub chunk_terms: Vec<Vec<String>>,
 }
 
+/// Bytes of a `doc_id` an error message quotes. An id may be as long as a
+/// request allows, but a status message travels in a response header, which
+/// clients cap (16 KiB by default), so a longer id is cut and marked.
+pub(crate) const SHOWN_ID_BYTES: usize = 256;
+
+fn shown_id(id: &str) -> std::borrow::Cow<'_, str> {
+    if id.len() <= SHOWN_ID_BYTES {
+        return id.into();
+    }
+    format!("{}... ({} bytes)", &id[..id.floor_char_boundary(SHOWN_ID_BYTES)], id.len()).into()
+}
+
 pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumentRequest) -> Result<PreparedDocument> {
     if sealed {
         return Err(bad_state(format!("search index `{}` is sealed and accepts no writes", spec.index_name)));
@@ -65,7 +77,7 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
     {
         return Err(bad_arg(format!(
             "document `{}`: text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
-            req.doc_id,
+            shown_id(&req.doc_id),
             req.text.len(),
             d.source().len()
         )));
