@@ -264,12 +264,16 @@ fn code_spans<'a>(block: &'a str, mut found: impl FnMut(usize, &'a str)) {
     }
 }
 
-/// Every `Name` and `Name.member` a page sets in code font outside its
-/// code blocks, with the line it begins on. A code block is fenced with
-/// backticks or with tildes, and ends at a fence of its own character
-/// that is as long as the one that opened it. Code font is read a block
-/// at a time, the lines between two fences or empty lines; code font
-/// that runs over a line end holds the line end and is no name.
+fn atx_heading(line: &str) -> bool {
+    let text = line.trim_start_matches(' ');
+    let marks = text.bytes().take_while(|&byte| byte == b'#').count();
+    line.len() - text.len() <= 3
+        && (1..=6).contains(&marks)
+        && (text[marks..].is_empty() || text[marks..].starts_with([' ', '\t', '\r']))
+}
+
+/// Collects inline protobuf names and their line numbers, skipping fenced blocks.
+/// ATX headings form separate blocks. A multiline code span cannot be a name.
 fn names(page: &str) -> Vec<(usize, &str, Option<&str>)> {
     let mut fenced: Option<(u8, usize)> = None;
     let mut out = Vec::new();
@@ -295,6 +299,10 @@ fn names(page: &str) -> Vec<(usize, &str, Option<&str>)> {
                 fenced = Some((mark, run));
             }
             (None, _) if line.trim().is_empty() => read(&mut block),
+            (None, _) if atx_heading(line) => {
+                read(&mut block);
+                read(&mut Some((at + 1, start..end)));
+            }
             (None, _) => {
                 let (first, from) = block.take().map_or((at + 1, start), |(first, bytes)| (first, bytes.start));
                 block = Some((first, from..end));
@@ -478,4 +486,12 @@ fn a_run_of_backticks_that_nothing_closes_is_text() {
     assert_eq!(found("`Outer`\n`Gone`"), gone(2));
     // The run that opens is the first that something closes.
     assert_eq!(found("``` `` `Gone` `` and `Outer.gone`\n"), ["1: `Outer` has no `gone` in server/proto"]);
+}
+
+#[test]
+fn heading_keeps_its_code_spans_separate() {
+    let check = |page| undefined(page, &Protos::new(), &mut BTreeSet::new());
+    assert_eq!(check("Literal ``\n## `Gone` and ``\n"), ["2: `Gone` is not in server/proto"]);
+    assert_eq!(check("   ###### Literal ``\n`Gone` and ``\n"), ["2: `Gone` is not in server/proto"]);
+    assert!(check("``Outer\n##literal `Gone` x``\n").is_empty());
 }
