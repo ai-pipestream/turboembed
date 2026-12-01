@@ -95,7 +95,7 @@ fn a_name_inside_an_allowed_city_is_served_under_the_enclosing_scope() {
     }
 }
 
-/// Codex's case on #2949: two allowed rows whose ends differ on a derived
+/// Two allowed rows whose ends differ on a derived
 /// view project to one source end (the ligature `\u{fb01}` is `fi` on the
 /// view). The owner is a row index, so the projected answer still names
 /// the county row whose rule hid the name, not the city row tied with it.
