@@ -45,6 +45,7 @@ members = [
     "analysis/sentdetect",
     "analysis/sequence",
     "analysis/structure",
+    "analysis/markdown-parser",
     "analysis/tokenize",
     "analysis/tokenize-layers",
     "analysis/langdetect",
