@@ -302,12 +302,15 @@ fn token_vecs(
     for i in r.start.get()..r.end.get() {
         let ix = Ix::<Subwords>::new(i as u32);
         if !v.is_empty(ix) {
-            let sp = within_chunk(source_span(doc, sub_view, sub.spans.get(ix))?, chunk);
+            let native = sub.spans.get(ix);
+            let source = source_span(doc, sub_view, native)?;
+            let sp = within_chunk(source, chunk);
             out.push(TokenVectorInput {
                 values: v.row(ix).to_vec(),
                 span_start: sp.start,
                 span_end: sp.end,
-                has_span: true,
+                // A token inserted by a text edit can score, but only its chunk has source text to cite.
+                has_span: native.is_empty() || !source.is_empty(),
             });
         }
     }

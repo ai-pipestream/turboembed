@@ -265,7 +265,9 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
     non-zero) or `term_text` entries.
   - `LateInteractionClause`: ColBERT MaxSim scoring over flattened
     `query_token_vectors` (`n_tokens * dim`) verified against
-    `query_space`, emitting per-query-token `maxsim` attributions.
+    `query_space`, emitting per-query-token `maxsim` attributions. If a
+    winning graph token consists entirely of text inserted by a view edit,
+    it keeps its score and its attribution cites the containing chunk.
   - `FilterClause`: matches `doc_id`, `level_kind`, all `attributes`
     key-value pairs, and case-insensitive `contains_text`. When `query_ast`
     is a top-level `FilterClause` alongside `natural_query` or
