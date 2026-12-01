@@ -64,7 +64,8 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         && req.text != d.source()
     {
         return Err(bad_arg(format!(
-            "text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
+            "document `{}`: text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
+            req.doc_id,
             req.text.len(),
             d.source().len()
         )));

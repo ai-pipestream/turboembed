@@ -29,6 +29,7 @@ async fn text_beside_a_graph_must_be_the_graphs_source() {
     ] {
         let err = send(&mut client, vec![with(id, text)]).await.unwrap_err();
         assert_eq!(err.code(), Code::InvalidArgument, "{id}: {err:?}");
+        assert!(err.message().contains(&format!("document `{id}`: text")), "{id}: {}", err.message());
         assert!(err.message().contains("not the source text of graph"), "{id}: {}", err.message());
     }
     // Explicit chunks do not lift the rule: the graph's layers still name
