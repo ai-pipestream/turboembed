@@ -180,7 +180,9 @@ any change is committed to the target index:
 
 1. `doc_id` must be non-empty, and either `text` or `graph` (serialized
    `DocumentGraph` bytes, at most `max_graph_bytes` = 64 MiB) must be
-   non-empty. A `doc_id` is unique within an index: a document whose
+   non-empty. When both are sent, `text` must be the graph's source text
+   byte for byte, since the graph's spans are offsets into it; otherwise
+   the request is `INVALID_ARGUMENT`. A `doc_id` is unique within an index: a document whose
    `doc_id` the index (or an earlier message of the same stream) already
    holds with the same `text`, `graph`, `chunks`, `attributes` and
    `layout_boxes` is
