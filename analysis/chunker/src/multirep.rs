@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 use turbo_analysis::{Ix, Layer, Span};
 use turbo_analysis_layers::{Level, Levels, Sentences, Unit};
+use turbo_unicode::category::general_category;
+use turbo_unicode::normalize::{Form, is_normalized, normalize};
 
 use crate::hashes::{ChunkId, ContentHashes};
 use crate::terms::{TermStats, Vocabulary};
@@ -317,28 +319,55 @@ fn slice(text: &str, span: Span, unit: Ix<Levels>) -> Result<&str, String> {
         .ok_or_else(|| format!("unit {} span {}..{} does not slice the text", unit.get(), span.start, span.end))
 }
 
-/// Query and representation tokens: alphanumeric runs, folded.
-/// Deliberately the same fold on both sides of a ranking.
+/// Query and representation tokens: the text in NFKC, cut into runs of
+/// letters, digits and combining marks, each run case folded and put in
+/// NFKC again. A mark stays in its word (a virama, a vowel sign, a tone
+/// mark), and a word matches itself in any normal form. Deliberately the
+/// same fold on both sides of a ranking.
 fn tokens(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let push_current = |current: &mut String, out: &mut Vec<String>| {
-        if !current.is_empty() {
-            let raw = std::mem::take(current);
-            let mut folded = String::new();
-            turbo_unicode::casefold::fold(&raw, &mut folded);
-            out.push(folded);
-        }
+    let nfkc;
+    let text = if text.is_ascii() || is_normalized(Form::Nfkc, text) {
+        text
+    } else {
+        let mut s = String::new();
+        normalize(Form::Nfkc, text, &mut s);
+        nfkc = s;
+        nfkc.as_str()
     };
-    for c in text.chars() {
-        if c.is_alphanumeric() {
-            current.push(c);
-        } else {
-            push_current(&mut current, &mut out);
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        if c.is_alphanumeric() || (!c.is_ascii() && is_mark(c)) {
+            start.get_or_insert(i);
+        } else if let Some(s) = start.take() {
+            out.push(fold(&text[s..i]));
         }
     }
-    push_current(&mut current, &mut out);
+    if let Some(s) = start {
+        out.push(fold(&text[s..]));
+    }
     out
+}
+
+/// A run of [`tokens`], case folded, and put back in NFKC when it is
+/// not ASCII: folding can leave a letter and a mark that NFKC composes.
+fn fold(run: &str) -> String {
+    let mut folded = String::new();
+    turbo_unicode::casefold::fold(run, &mut folded);
+    if folded.is_ascii() || is_normalized(Form::Nfkc, &folded) {
+        return folded;
+    }
+    let mut out = String::new();
+    normalize(Form::Nfkc, &folded, &mut out);
+    out
+}
+
+/// A combining mark. Kept out of line so the category table does not
+/// slow the letter and digit test before it.
+#[cold]
+#[inline(never)]
+fn is_mark(c: char) -> bool {
+    general_category(c).is_mark()
 }
 
 /// The chunk unit a `Levels` unit names, for callers mapping

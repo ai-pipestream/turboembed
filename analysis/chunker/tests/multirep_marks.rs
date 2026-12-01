@@ -1,0 +1,47 @@
+//! `MultiRepChunkIndex` keeps a combining mark inside its word and
+//! matches a word in any normal form.
+
+use turbo_analysis::{Ix, Span};
+use turbo_chunker::multirep::{MultiRepChunkIndex, RepresentationKind};
+
+fn indexed(texts: &[&str]) -> MultiRepChunkIndex {
+    let mut index = MultiRepChunkIndex::new();
+    for (i, text) in texts.iter().enumerate() {
+        let i = i as u32;
+        index.add(RepresentationKind::Summary, Ix::new(i), None, Span { start: i, end: i + 1 }, *text).unwrap();
+    }
+    index
+}
+
+#[test]
+fn marks_do_not_split_words() {
+    let index =
+        indexed(&["\u{0909}\u{0938}\u{0928}\u{0947} \u{0915}\u{093F}\u{0924}\u{093E}\u{092C} \u{0926}\u{0940}"]);
+    // The virama joins the consonants of one word: no part of it is the word "di".
+    assert!(index.rank(&["\u{0939}\u{093F}\u{0928}\u{094D}\u{0926}\u{0940}"]).unwrap().is_empty());
+    assert_eq!(index.rank(&["\u{0926}\u{0940}"]).unwrap().len(), 1);
+    // A final mark is part of the word too.
+    let thai = indexed(&["\u{0E1E}\u{0E35}\u{0E48} \u{0E19}\u{0E49}\u{0E2D}\u{0E07}"]);
+    assert_eq!(thai.rank(&["\u{0E1E}\u{0E35}\u{0E48}"]).unwrap().len(), 1);
+    assert!(thai.rank(&["\u{0E1E}\u{0E35}"]).unwrap().is_empty());
+}
+
+#[test]
+fn a_word_matches_itself_in_any_normal_form() {
+    let index = indexed(&["the cafe\u{301} opens"]);
+    for query in ["caf\u{e9}", "cafe\u{301}", "CAF\u{c9}", "CAFE\u{301}"] {
+        assert_eq!(index.rank(&[query]).unwrap().len(), 1, "{query}");
+    }
+    assert!(index.rank(&["cafe"]).unwrap().is_empty());
+    let composed = indexed(&["the caf\u{e9} opens"]);
+    assert_eq!(composed.rank(&["cafe\u{301}"]).unwrap().len(), 1);
+}
+
+#[test]
+fn ascii_words_still_match_by_case_folding() {
+    let index = indexed(&["Alpha, beta; gamma-delta."]);
+    for query in ["alpha", "BETA", "Gamma", "delta"] {
+        assert_eq!(index.rank(&[query]).unwrap().len(), 1, "{query}");
+    }
+    assert!(index.rank(&["gammadelta"]).unwrap().is_empty());
+}
