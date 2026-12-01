@@ -13,8 +13,8 @@ use turbo_analysis::{Annotator, Error, Execution, Fnv1a, Ix, Layer, ModelRef, Re
 use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Pii, PiiCandidates, Subwords, Tokens};
 use turbo_pii::{
-    AllowList, CustomKinds, ModelCandidate, ModelProvenance, ModelResolution, PiiDetector, PiiKind,
-    register_nemotron_kinds, resolve_model_with_rules, resolve_nemotron_kind,
+    ALLOW_COVERS_NESTED_NAMES, AllowList, CustomKinds, ModelCandidate, ModelProvenance, ModelResolution, PiiDetector,
+    PiiKind, register_nemotron_kinds, resolve_model_with_rules, resolve_nemotron_kind,
 };
 
 use crate::annotate::{HeadRunner, LabelGroups, NO_GROUP};
@@ -38,6 +38,7 @@ pub const SECOND_READING_MIN: f32 = 0.05;
 // Revision 2 limits the second reading to scores below the first.
 const SECOND_READING_REVISION: &str = "turbo-tagger:pii/second-reading/2";
 const BARE_CITY_AUDIT_REVISION: &str = "turbo-tagger:pii/bare-city-audit/1";
+const RESIDENCE_PRECEDENCE_REVISION: &str = "turbo-tagger:pii/residence-precedence/2";
 
 /// The configuration hash of a tagger that gives second readings from
 /// the share `min` up, over its hash `before` it gave any.
@@ -283,7 +284,7 @@ impl PiiTagger {
             h.u8(0x72).u64(r.config_hash());
         }
         if !self.allow.is_empty() {
-            h.u8(0x61).u64(self.allow.config_hash());
+            h.u8(0x61).u64(self.allow.config_hash()).str(ALLOW_COVERS_NESTED_NAMES);
         }
         h.finish()
     }
@@ -312,6 +313,10 @@ impl Annotator for PiiTagger {
         let hash = second_reading_config_hash(self.single_reading_config_hash(), SECOND_READING_MIN);
         // Resolved candidate rows changed when combining with rules;
         // older layers may be missing rejected Places candidates.
-        if self.rules.is_some() { Fnv1a::new().u64(hash).str(BARE_CITY_AUDIT_REVISION).finish() } else { hash }
+        if self.rules.is_some() {
+            Fnv1a::new().u64(hash).str(BARE_CITY_AUDIT_REVISION).str(RESIDENCE_PRECEDENCE_REVISION).finish()
+        } else {
+            hash
+        }
     }
 }

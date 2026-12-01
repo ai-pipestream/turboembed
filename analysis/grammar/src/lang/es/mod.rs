@@ -7,7 +7,7 @@
 //!
 //! The lexer folds accents, so the lexicon and the rules hold folded words
 //! (`dieciseis`, `ultimo`), and cuts compound number words into glued
-//! pieces ([`split`]). docs/grammar.md lists what the rules read.
+//! pieces (`split`). docs/grammar.md lists what the rules read.
 
 mod lexicon;
 mod rules;

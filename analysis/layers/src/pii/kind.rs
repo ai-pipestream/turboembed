@@ -18,8 +18,9 @@ macro_rules! pii_kinds {
         /// [`PiiKind::Custom`] kind indexing the custom-kind table of the
         /// layer or policy that holds it.
         ///
-        /// There is deliberately no `Ord`: identity ([`PiiKind::id`]) and
-        /// tie-break order ([`PiiKind::priority`]) are separate columns.
+        /// There is deliberately no `Ord`: identity ([`PiiKind::builtin_id`],
+        /// [`KindRow::id`]) and tie-break order ([`PiiKind::priority`]) are
+        /// separate columns.
         #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
         pub enum PiiKind {
             $( $(#[$doc])* $variant, )*

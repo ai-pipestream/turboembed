@@ -398,7 +398,7 @@ impl WebLanguageCard {
         crate::card_json(self)
     }
 
-    /// Reads a card written by [`write_web_language_dir`].
+    /// Reads a card written by [`write_web_language_dir`](super::write_web_language_dir).
     ///
     /// # Errors
     ///

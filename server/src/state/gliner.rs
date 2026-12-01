@@ -7,6 +7,7 @@ use turbo_relation::Gliner2Relations;
 
 use super::{LoadError, Served, State};
 use crate::api::{Failure, TURBO_E_BUNDLE_INVALID, TURBO_E_UNSUPPORTED_OPTION};
+use crate::capabilities::Placement;
 use crate::config::Device;
 
 fn failure(served: &Served, call: &'static str, message: String) -> LoadError {
@@ -24,7 +25,7 @@ fn failure(served: &Served, call: &'static str, message: String) -> LoadError {
 /// whose number has moved, crate::device::resolve), one that is not the
 /// CPU, or a precision other than the model's. `select` leaves the
 /// choice to the server, and the CPU encoder is the choice it has.
-fn require_cpu(state: &State, served: &Served, call: &'static str) -> Result<(), LoadError> {
+fn require_cpu(state: &State, served: &Served, call: &'static str) -> Result<Placement, LoadError> {
     let c = &served.config;
     // The CPU encoder computes in f32, which is both the model's own
     // precision and the exact one; anything else would be ignored.
@@ -43,18 +44,20 @@ fn require_cpu(state: &State, served: &Served, call: &'static str) -> Result<(),
             fields: &[],
         });
     }
-    let asked = match c.device {
-        Device::Select => return Ok(()),
-        Device::Named(n) => n.to_string(),
-        Device::Index(i) | Device::Position(i) => i.to_string(),
-    };
     let fail = |call, failure| LoadError { model: served.name.clone(), call, failure, fields: &[] };
     let rt = state.runtime().map_err(|f| fail("turbo_runtime_create", f))?;
-    let index = crate::device::resolve(rt, c.device, 0).map_err(|f| fail(call, f))?;
+    let (target, asked) = match c.device {
+        Device::Select => (Device::Named(crate::device::Named { backend: "cpu", ordinal: 0 }), None),
+        Device::Named(n) => (c.device, Some(n.to_string())),
+        Device::Index(i) | Device::Position(i) => (c.device, Some(i.to_string())),
+    };
+    let index = crate::device::resolve(rt, target, 0).map_err(|f| fail(call, f))?;
     let info = rt.device_info(index).map_err(|f| fail("turbo_runtime_device_info", f))?;
     if info.kind == turbo::TURBO_DEVICE_CPU {
-        return Ok(());
+        return Placement::from_runtime(index, &info, c.precision, turbo::TURBO_DTYPE_F32)
+            .map_err(|f| fail("turbo_runtime_device_info", f));
     }
+    let asked = asked.unwrap_or_else(|| "select".into());
     Err(LoadError {
         model: served.name.clone(),
         call,
@@ -78,19 +81,21 @@ pub(crate) fn is_loaded(served: &Served) -> bool {
 pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadError> {
     let path = Path::new(&served.config.bundle);
     if path.join("gliner.json").is_file() {
-        require_cpu(state, served, "gliner_load")?;
+        let placement = require_cpu(state, served, "gliner_load")?;
         let model = Manifest::load(path).map_err(|message| failure(served, "gliner_load", message))?;
+        let _ = served.placement.set(placement);
         let _ = served.gliner.set(Arc::new(model));
         state.notify_health();
         return Ok(true);
     }
     if path.join("added_tokens.json").is_file() && path.join("encoder/deberta.json").is_file() {
-        require_cpu(state, served, "gliner2_load")?;
+        let placement = require_cpu(state, served, "gliner2_load")?;
         let (identity, encoder) = PackageManifest::load(&path.join("encoder"))
             .map_err(|error| failure(served, "gliner2_encoder_load", error.message))?;
         let model =
             Gliner2Relations::load_with(encoder.into(), path, &identity.source_repository, &identity.source_revision)
                 .map_err(|message| failure(served, "gliner2_load", message))?;
+        let _ = served.placement.set(placement);
         let _ = served.relations.set(Arc::new(model));
         state.notify_health();
         return Ok(true);

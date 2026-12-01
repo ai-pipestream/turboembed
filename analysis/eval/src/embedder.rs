@@ -6,9 +6,9 @@
 //! rows through a turbo session (`turbo-analysis-embed`'s `Encoder`); the
 //! tests run a stub behind the same trait.
 
-use std::ffi::c_char;
 use std::path::Path;
 
+use turbo::backend::cstr as field;
 use turbo::bundle::Bundle;
 use turbo::manifest::{PromptRole, Truncation};
 use turbo::record::{BundleId, Device, Machine, kind_name};
@@ -143,12 +143,6 @@ pub struct TurboEmbedder {
     /// One row's ids per text, kept between calls.
     ids: Vec<Vec<i32>>,
     vectors: Vec<f32>,
-}
-
-/// A fixed-size C string field as a String.
-fn field(b: &[c_char]) -> String {
-    let bytes: Vec<u8> = b.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect();
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 impl TurboEmbedder {

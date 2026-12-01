@@ -81,10 +81,6 @@ engine_id() {
   call $docker info --format '{{.ID}}'
 }
 
-remove_registration() {
-  call gh api -X DELETE "repos/$repo/actions/runners/$id" >/dev/null 2>&1 || registration_gone
-}
-
 clear_pending() {
   rm -f "$pending" 9>&- || exit 1
   id=
@@ -121,8 +117,24 @@ recover_registration() {
   done
 }
 
-# Keep the checkpoint until removal succeeds or the repository's
-# named-runner listing confirms that this exact ID is absent.
+remove_registration() {
+  response=$(exec 9>&-; call gh api -i -X DELETE "repos/$repo/actions/runners/$id" 2>/dev/null) && return 0
+  nl='
+'
+  cr=$(exec 9>&-; printf '\r')
+  delete_status=${response%%"$nl"*}
+  delete_status=${delete_status%"$cr"}
+  proto=${delete_status%% *}
+  rest=${delete_status#* }
+  case $proto in HTTP/*) ;; *) return 1 ;; esac
+  case $rest in
+    404 | 404\ *) registration_gone ;;
+    *) return 1 ;;
+  esac
+}
+
+# Keep the checkpoint until removal succeeds or an HTTP 404 lets the
+# repository's named-runner listing confirm that this exact ID is absent.
 finish_registration() {
   until remove_registration; do
     echo "turbo-ci: $name: cleanup of runner $id unconfirmed; retrying in 60 seconds" >&2

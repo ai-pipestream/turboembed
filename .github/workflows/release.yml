@@ -25,6 +25,9 @@ on:
       - "server/tests/image_ports.sh"
       - "server/proto/**"
       - "clients/**"
+      # The Rust client crate runs its source and integration tests in PR CI.
+      - "!clients/rust/src/**/*.rs"
+      - "!clients/rust/tests/**/*.rs"
       - "examples/docling/**"
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
@@ -600,10 +603,18 @@ jobs:
     needs: [linux-x86_64, macos-arm64, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
     runs-on: ubuntu-24.04
     steps:
+      # The script that publishes.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      # A tag with a pre-release suffix is published as a pre-release. A
+      # full release is published without Latest, and Latest is then put
+      # on the highest full release that is published
+      # (scripts/publish-release.sh, docs/release.md).
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -612,5 +623,5 @@ jobs:
           cd dist
           ls -l
           for b in *.BUILD; do cat "$b"; echo; done > notes
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes \
+          ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
             *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256

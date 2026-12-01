@@ -14,7 +14,7 @@ pub unsafe extern "C" fn turbo_session_create(
     err: *mut turbo_error,
 ) -> i32 {
     unsafe {
-        call(err, || {
+        ffi::call_with_backend(err, |failure| {
             let m = &model_handle(m)?.inner;
             let out = out_ptr(out, "out")?;
             // NULL is 0 in every field, as for turbo_runtime_create. A
@@ -42,7 +42,7 @@ pub unsafe extern "C" fn turbo_session_create(
                     size as usize,
                 );
             }
-            let inner = create_session(m, d)?;
+            let inner = create_session(m, d, failure)?;
             *out = Box::into_raw(Box::new(turbo_session { magic: SESSION_MAGIC, inner: Arc::new(inner) }));
             Ok(())
         })
@@ -53,9 +53,15 @@ pub unsafe extern "C" fn turbo_session_create(
 /// timed, per GEMM and bin.
 pub(super) const TIMINGS_LEN: usize = 16384;
 
-pub(super) fn create_session(m: &Arc<Model>, d: turbo_session_desc) -> Result<SessionInner> {
+fn create_session(
+    m: &Arc<Model>,
+    d: turbo_session_desc,
+    failure: &mut ffi::BackendError,
+) -> std::result::Result<SessionInner, ffi::CallError> {
     if d.precision > TURBO_PRECISION_EXACT {
-        return Err(Error::new(INVALID_ENUM, format!("precision: {} is not a TURBO_PRECISION_* value", d.precision)));
+        return Err(
+            Error::new(INVALID_ENUM, format!("precision: {} is not a TURBO_PRECISION_* value", d.precision)).into()
+        );
     }
     let mi = &m.info;
     let backend_task =
@@ -102,12 +108,14 @@ pub(super) fn create_session(m: &Arc<Model>, d: turbo_session_desc) -> Result<Se
                 UNSUPPORTED_OPTION,
                 3,
                 format!("precision {}: the {} backend does not run it: {reason}", d.precision, b.name()),
-            ));
+            )
+            .into());
         }
         return Err(Error::new(
             UNSUPPORTED_TASK,
             format!("the {} backend does not run task {}: {reason}", b.name(), mi.task),
-        ));
+        )
+        .into());
     }
     let mut compute_dtype = 0;
     let mut raw = std::ptr::null_mut();
@@ -166,14 +174,13 @@ pub(super) fn create_session(m: &Arc<Model>, d: turbo_session_desc) -> Result<Se
             t.tune_ms = 0;
             t.choices[0] = 0;
             t.numerics_used = t.numerics_allowed;
-            backend::check(b, "session_open", |err| unsafe {
-                f(m.raw, &desc, &mut t, &mut compute_dtype, &mut raw, err)
-            })?
+            failure
+                .check(b, "session_open", |err| unsafe { f(m.raw, &desc, &mut t, &mut compute_dtype, &mut raw, err) })?
         }
-        (None, Some(f), _) => backend::check(b, "session_create_tuned", |err| unsafe {
+        (None, Some(f), _) => failure.check(b, "session_create_tuned", |err| unsafe {
             f(m.raw, backend_task, max_batch, max_seq, d.precision, &mut t, &mut compute_dtype, &mut raw, err)
         })?,
-        (None, None, Some(f)) => backend::check(b, "session_create", |err| unsafe {
+        (None, None, Some(f)) => failure.check(b, "session_create", |err| unsafe {
             f(m.raw, backend_task, max_batch, max_seq, d.precision, &mut compute_dtype, &mut raw, err)
         })?,
         (None, None, None) => unreachable!("offered above"),
@@ -194,14 +201,16 @@ pub(super) fn create_session(m: &Arc<Model>, d: turbo_session_desc) -> Result<Se
                 b.name(),
                 t.tuned
             ),
-        ));
+        )
+        .into());
     }
     if !matches!(compute_dtype, TURBO_DTYPE_I8 | TURBO_DTYPE_F16 | TURBO_DTYPE_BF16 | TURBO_DTYPE_F32) {
         unsafe { release(raw) };
         return Err(Error::new(
             INTERNAL,
             format!("{} backend: compute dtype {compute_dtype} is not a TURBO_DTYPE_* a model computes in", b.name()),
-        ));
+        )
+        .into());
     }
     // Only a measured choice with nothing forced and nothing widened is
     // kept: any other session's choice is not the key's to give.

@@ -1,6 +1,7 @@
 //! Shared FFI error, text, and array-boundary checks.
 
 use std::cell::UnsafeCell;
+use std::fmt::{self, Write};
 
 use super::*;
 
@@ -27,24 +28,125 @@ pub(crate) fn set_last_error(msg: &str) {
 /// before anything else, a panic stops at this boundary, and the status is
 /// both returned and written to `err`.
 pub(super) unsafe fn call(err: *mut turbo_error, f: impl FnOnce() -> Result<()>) -> i32 {
+    if let Some(code) = unsafe { invalid_error_size(err) } {
+        return code;
+    }
+    let outcome = catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|p| Err(panic_error(p)));
+    match outcome {
+        Ok(()) => unsafe { report(err, status::OK, 0, "") },
+        Err(e) => unsafe { report(err, e.code, e.field, &e.message) },
+    }
+}
+
+unsafe fn invalid_error_size(err: *mut turbo_error) -> Option<i32> {
     if let Some(e) = unsafe { err.as_ref() }
         && e.struct_size as usize != size_of::<turbo_error>()
     {
         set_last_error("turbo_error.struct_size does not match this library");
-        return INVALID_STRUCT_SIZE;
+        return Some(INVALID_STRUCT_SIZE);
     }
-    let outcome = catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|p| Err(panic_error(p)));
-    let e = match outcome {
-        Ok(()) => Error::new(status::OK, ""),
-        Err(e) => e,
-    };
-    set_last_error(&e.message);
+    None
+}
+
+/// Backend OOM uses the caller's stack slot instead of allocating an Error message.
+pub(super) enum CallError {
+    Rust(Error),
+    BackendOutOfMemory,
+}
+
+impl From<Error> for CallError {
+    fn from(err: Error) -> Self {
+        Self::Rust(err)
+    }
+}
+
+pub(super) struct BackendError {
+    raw: turbo_error,
+    context: (&'static str, &'static str),
+}
+
+impl BackendError {
+    pub(super) fn check(
+        &mut self,
+        backend: &'static backend::turbo_backend,
+        operation: &'static str,
+        f: impl FnOnce(*mut turbo_error) -> i32,
+    ) -> std::result::Result<(), CallError> {
+        match f(&mut self.raw) {
+            status::OK => Ok(()),
+            status::OUT_OF_MEMORY => {
+                self.context = (backend.name(), operation);
+                Err(CallError::BackendOutOfMemory)
+            }
+            code => Err(backend::failed(backend, operation, code, &self.raw).into()),
+        }
+    }
+
+    unsafe fn report_oom(&self, err: *mut turbo_error) -> i32 {
+        // The backend's message is NUL-terminated UTF-8.
+        let text = std::ffi::CStr::from_bytes_until_nul(message_bytes(&self.raw.message))
+            .ok()
+            .and_then(|message| message.to_str().ok())
+            .unwrap_or("out of memory");
+        let (backend, operation) = self.context;
+        let mut message = [0; TURBO_ERROR_MESSAGE_LEN];
+        write_message(&mut message, format_args!("{backend} backend, {operation}: {text}"));
+        let message = std::ffi::CStr::from_bytes_until_nul(message_bytes(&message))
+            .expect("write_message terminates the buffer")
+            .to_str()
+            .expect("write_message preserves UTF-8");
+        unsafe { report(err, status::OUT_OF_MEMORY, self.raw.field, message) }
+    }
+}
+
+pub(super) unsafe fn call_with_backend(
+    err: *mut turbo_error,
+    f: impl FnOnce(&mut BackendError) -> std::result::Result<(), CallError>,
+) -> i32 {
+    if let Some(code) = unsafe { invalid_error_size(err) } {
+        return code;
+    }
+    let mut backend = BackendError { raw: new_error(), context: ("", "") };
+    let outcome = catch_unwind(AssertUnwindSafe(|| f(&mut backend))).unwrap_or_else(|p| Err(panic_error(p).into()));
+    match outcome {
+        Ok(()) => unsafe { report(err, status::OK, 0, "") },
+        Err(CallError::Rust(e)) => unsafe { report(err, e.code, e.field, &e.message) },
+        Err(CallError::BackendOutOfMemory) => unsafe { backend.report_oom(err) },
+    }
+}
+
+unsafe fn report(err: *mut turbo_error, code: i32, field: u32, message: &str) -> i32 {
+    set_last_error(message);
     if let Some(out) = unsafe { err.as_mut() } {
-        out.code = e.code;
-        out.field = e.field;
-        write_str(&mut out.message, &e.message);
+        out.code = code;
+        out.field = field;
+        write_str(&mut out.message, message);
     }
-    e.code
+    code
+}
+
+pub(crate) fn write_message(dst: &mut [c_char], message: fmt::Arguments<'_>) {
+    struct Writer<'a>(&'a mut [c_char]);
+
+    impl Write for Writer<'_> {
+        fn write_str(&mut self, value: &str) -> fmt::Result {
+            let mut len = value.len().min(self.0.len() - 1);
+            while !value.is_char_boundary(len) {
+                len -= 1;
+            }
+            write_str(self.0, &value[..len]);
+            self.0 = &mut std::mem::take(&mut self.0)[len..];
+            if len == value.len() { Ok(()) } else { Err(fmt::Error) }
+        }
+    }
+
+    dst[0] = 0;
+    let _ = Writer(dst).write_fmt(message);
+}
+
+fn message_bytes(message: &[c_char]) -> &[u8] {
+    // c_char is one byte on all supported targets.
+    unsafe { std::slice::from_raw_parts(message.as_ptr().cast(), message.len()) }
 }
 
 /// The error a panic caught at a language boundary becomes: the C ABI's
@@ -115,13 +217,22 @@ pub(super) fn version() -> std::ffi::CString {
     std::ffi::CString::new(v).expect("backend names hold no NUL")
 }
 
-pub(crate) fn new_error() -> turbo_error {
-    turbo_error {
-        struct_size: size_of::<turbo_error>() as u32,
-        code: 0,
-        field: 0,
-        message: [0; TURBO_ERROR_MESSAGE_LEN],
+impl turbo_error {
+    /// An empty error for one call of the C interface: its size set, and
+    /// no status, field or message. A call writes its outcome there, so
+    /// a caller makes a new one where it wants one call's outcome alone.
+    pub fn empty() -> turbo_error {
+        turbo_error {
+            struct_size: size_of::<turbo_error>() as u32,
+            code: 0,
+            field: 0,
+            message: [0; TURBO_ERROR_MESSAGE_LEN],
+        }
     }
+}
+
+pub(crate) fn new_error() -> turbo_error {
+    turbo_error::empty()
 }
 
 /// A backend's `device_count`: the number of devices its driver lists
@@ -205,6 +316,36 @@ mod tests {
         assert!(array_len::<[u32; 2]>(isize::MAX as u64 / 8 + 1, "spans").is_err());
         assert!(array_len::<i32>(u32::MAX as u64 * u32::MAX as u64, "rows").is_err());
         assert_eq!(array_len::<i32>(0, "empty").unwrap(), 0);
+    }
+
+    /// An empty error is the one the calling convention takes: of this
+    /// library's size, with no status, field or message. A call through
+    /// it passes the size check and leaves its outcome there; one of
+    /// another size is refused before the call runs.
+    #[test]
+    fn an_empty_error_is_one_a_call_takes_and_writes_its_outcome_to() {
+        let mut e = turbo_error::empty();
+        assert_eq!(e.struct_size as usize, size_of::<turbo_error>());
+        assert_eq!((e.code, e.field), (0, 0));
+        assert!(e.message.iter().all(|&c| c == 0));
+        assert_eq!(new_error().struct_size, e.struct_size);
+
+        let refused = || Err(Error::field(INVALID_ARGUMENT, 7, "no such thing"));
+        assert_eq!(unsafe { call(&mut e, refused) }, INVALID_ARGUMENT);
+        assert_eq!((e.code, e.field), (INVALID_ARGUMENT, 7));
+        assert_eq!(crate::backend::cstr(&e.message), "no such thing");
+        assert_eq!(unsafe { call(&mut e, || Ok(())) }, 0);
+        assert_eq!((e.code, e.field), (0, 0));
+        assert_eq!(crate::backend::cstr(&e.message), "");
+
+        let mut ran = false;
+        e.struct_size -= 1;
+        let run = || {
+            ran = true;
+            Ok(())
+        };
+        assert_eq!(unsafe { call(&mut e, run) }, INVALID_STRUCT_SIZE);
+        assert!(!ran);
     }
 
     #[test]

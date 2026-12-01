@@ -170,7 +170,8 @@ impl Kind for ZooServerKind {
 }
 
 /// `s3://bucket/prefix`, signed in from the `AWS_*` environment or with
-/// the holder's own S3 keys ([`crate::S3Bucket::signed_in`]).
+#[cfg_attr(feature = "s3", doc = " the holder's own S3 keys ([`crate::S3Bucket::signed_in`]).")]
+#[cfg_attr(not(feature = "s3"), doc = " the holder's own S3 keys (`S3Bucket::signed_in`).")]
 pub struct S3Kind;
 
 impl Kind for S3Kind {

@@ -2,7 +2,7 @@
 
 use crate::status::{Error, INTERNAL, INVALID_ARGUMENT, Result, UNSUPPORTED_TASK};
 use crate::*;
-use std::{ffi::c_char, path::Path, ptr};
+use std::{path::Path, ptr};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RerankIdentity {
@@ -72,12 +72,8 @@ impl Drop for Reranker {
     }
 }
 
-fn string(chars: &[c_char]) -> String {
-    String::from_utf8_lossy(&chars.iter().take_while(|&&c| c != 0).map(|&c| c.to_ne_bytes()[0]).collect::<Vec<_>>())
-        .into_owned()
-}
 fn check(code: i32, e: &turbo_error) -> Result<()> {
-    if code == 0 { Ok(()) } else { Err(Error::field(code, e.field, string(&e.message))) }
+    if code == 0 { Ok(()) } else { Err(Error::field(code, e.field, cstr(&e.message))) }
 }
 fn text(s: &str) -> turbo_text {
     turbo_text { ptr: s.as_ptr().cast(), len: s.len() as u64 }
@@ -130,7 +126,7 @@ impl Reranker {
             let mut d: turbo_device_info = std::mem::zeroed();
             d.struct_size = size_of::<turbo_device_info>() as u32;
             check(turbo_runtime_device_info(s.runtime, device, &mut d, &mut e), &e)?;
-            s.backend = string(&d.backend);
+            s.backend = cstr(&d.backend);
             s.device = device;
             check(turbo_context_create(s.runtime, device, &mut s.context, &mut e), &e)?;
             check(turbo_model_load(s.context, text(path), &mut s.model, &mut e), &e)?;
@@ -153,10 +149,10 @@ impl Reranker {
             check(turbo_session_create(s.model, &desc, &mut s.session, &mut e), &e)?;
             s.max_batch = info.max_batch as usize;
             s.identity = RerankIdentity {
-                model_id: string(&info.model_id),
-                revision: string(&info.revision),
-                manifest_sha256: string(&info.manifest_sha256),
-                artifact_sha256: string(&info.artifact_sha256),
+                model_id: cstr(&info.model_id),
+                revision: cstr(&info.revision),
+                manifest_sha256: cstr(&info.manifest_sha256),
+                artifact_sha256: cstr(&info.artifact_sha256),
             };
         }
         Ok(s)
@@ -251,7 +247,7 @@ unsafe fn device_of(rt: *mut turbo_runtime, name: &str) -> Result<u32> {
         let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
         info.struct_size = size_of::<turbo_device_info>() as u32;
         check(unsafe { turbo_runtime_device_info(rt, i, &mut info, &mut e) }, &e)?;
-        if string(&info.backend) == name {
+        if cstr(&info.backend) == name {
             return Ok(i);
         }
     }

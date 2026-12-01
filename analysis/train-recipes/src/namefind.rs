@@ -15,7 +15,7 @@
 //! A sample is a sentence of a document with a named entity file, its
 //! Penn tokens, and the named entities of the recipe's type
 //! ([`read_samples`]). The names are MASC's entities as the named entity
-//! file links them to Penn tokens ([`MascSentence::entities`]), not the
+//! file links them to Penn tokens ([`turbo_formats::masc::MascSentence::entities`]), not the
 //! names OpenNLP's `MascNamedEntitySampleStream` reads, which make a name
 //! of one token at a sentence's start empty, mostly keep one name of a
 //! sentence or none in its overlap removal (which the port's
@@ -32,7 +32,7 @@
 //! ([`crate::card::NamesCard::overlapping`]), since a sample's names may
 //! not overlap. A sentence of no tokens is skipped: it gives no event,
 //! and as a held-out unit it would count nothing. An entity with no
-//! complete sentence sample ([`MascDocument::unplaced_entities`]: outside
+//! complete sentence sample ([`turbo_formats::masc::MascDocument::unplaced_entities`]: outside
 //! every region of the sentence file, in a region the reader drops, or
 //! crossing kept sentences) is in no sample, and counted
 //! ([`crate::card::NamesCard::outside_sentences`],
