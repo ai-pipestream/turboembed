@@ -379,3 +379,19 @@ async fn deadline_expires_while_handling_reader_exit() {
     assert_eq!(status.code(), Code::DeadlineExceeded);
     assert!(answered.recv().await.is_none());
 }
+
+#[tokio::test]
+async fn a_reader_lost_on_a_stream_already_dead_still_ends_internal() {
+    let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+    let engine = Engine::new(shared, config(Deadline::none()));
+    let (work, queued) = mpsc::channel::<Envelope>(1);
+    let (answers, mut answered) = mpsc::channel(2);
+    let dead = Dead::new();
+    dead.set();
+
+    drop(work);
+    engine.run(queued, answers, dead).await;
+    let status = answered.recv().await.expect("reader exit must send a terminal status").unwrap_err();
+    assert_eq!(status.code(), Code::Internal);
+    assert!(answered.recv().await.is_none());
+}
