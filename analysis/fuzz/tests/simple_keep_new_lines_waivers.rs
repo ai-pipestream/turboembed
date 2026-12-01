@@ -106,3 +106,22 @@ fn a_one_unit_span_stands_only_for_a_missing_cr_or_lf() {
     let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (2, 5), (6, 7)]));
     assert!(matches!(&out, Outcome::Documented(w) if w.contains("[(3, 4)]") && w.contains("[(1, 2)]")), "{out}");
 }
+
+#[test]
+fn each_missing_cr_or_lf_requires_its_own_earlier_span() {
+    for text in ["a\nb", "a\rb"] {
+        let out = round_tripped(text, &hand_golden(text, &[(0, 1), (2, 3)]));
+        assert!(matches!(&out, Outcome::Divergence(w) if w.contains("without an earlier replacement")), "{out}");
+    }
+
+    for (text, spans) in [("a \nb", [(0, 1), (1, 2), (3, 4)]), ("a\u{2028}\nb", [(0, 1), (1, 4), (5, 6)])] {
+        let out = round_tripped(text, &hand_golden(text, &spans));
+        assert!(matches!(out, Outcome::Documented(_)), "{out}");
+    }
+    let text = "a\u{2028}\n\nb";
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 4), (6, 7)]));
+    assert!(matches!(&out, Outcome::Divergence(w) if w.contains("without an earlier replacement")), "{out}");
+
+    let text = "a\u{2028}b";
+    assert!(matches!(round_tripped(text, &hand_golden(text, &[(0, 1), (4, 5)])), Outcome::Documented(_)));
+}

@@ -1,12 +1,5 @@
-//! The keep-new-lines rules of the whitespace and simple tokenizer runs.
-//! The port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as its
-//! own token; the checked in JVM goldens keep only CR and LF. The port is
-//! held to its native contract, the plain spans plus a span per line
-//! break. A fixture that differs from it is described as observed, never
-//! modelled: the whitespace run documents a fixture that is exactly the
-//! port's spans without the breaks beyond CR and LF, the simple run one
-//! whose plain tokens all agree with the port's. Anything else stays a
-//! divergence.
+//! The keep-new-lines runs require one native token per line break.
+//! A fixture waiver requires matching plain spans and accounted-for breaks.
 
 use std::collections::HashSet;
 
@@ -73,7 +66,6 @@ pub(crate) fn is_recorded_simple_throw(text: &str, corrected: &[(u32, u32)], cla
 /// is one UTF-16 unit long and pairs with a distinct later CR or LF
 /// without a token in its run of blank space, and the fixture's spans are
 /// in text order and disjoint, so the plain tokens of both agree. The note
-/// names what was observed, in UTF-16 units.
 pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32, u32)], compared: Outcome) -> Outcome {
     let Outcome::Divergence(what) = compared else {
         return compared;
@@ -115,34 +107,32 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     if !port_other.is_empty() {
         parts.push(format!("does not have the port's {port_other:?}"));
     }
-    // The fixture's spans must be in text order and disjoint,
-    // which also rules out a repeated or reordered span. One-unit spans
-    // the port does not give can stand only for line breaks the fixture
-    // gives no token, each a distinct CR or LF after it in the same run of
-    // blank space, between the same two plain tokens of the port. Any other
-    // break without a token (VT, FF, NEL, LS, PS) is documented on its own
-    // and stands for no span.
     let in_text_order = fixture.windows(2).all(|w| w[0].1 <= w[1].0);
-    let plain_ends: Vec<u32> = port.iter().filter(|s| !breaks.contains(*s)).map(|s| s.1).collect();
-    let missing_cr_lf: Vec<_> = missing.iter().copied().filter(|s| cr_lf.contains(&s.0)).collect();
-    let unpaired = unpaired_one_unit_spans(&one_unit, &missing_cr_lf, &plain_ends);
-    let few_enough = unpaired.is_empty();
+    let plain_ends: Vec<_> = port.iter().filter(|s| !breaks.contains(*s)).map(|s| s.1).collect();
+    let shared_separators = fixture.iter().filter(|s| breaks.contains(*s) && !cr_lf.contains(&s.0));
+    let missing_cr_lf = missing.iter().copied().filter(|s| cr_lf.contains(&s.0));
+    let (unpaired, unreplaced) = unpaired_spans(&one_unit, shared_separators, missing_cr_lf, &plain_ends);
     if !in_text_order {
         parts.insert(0, "gives spans that overlap or are out of text order".into());
     }
-    if !few_enough {
+    if !unpaired.is_empty() {
         parts.push(format!(
             "has the one-unit spans {unpaired:?}, more than the line breaks without a token in their run of blank space"
         ));
     }
-    // A note that names nothing documents nothing.
+    if !unreplaced.is_empty() {
+        parts.push(format!("has missing CR or LF spans {unreplaced:?} without an earlier replacement"));
+    }
     if parts.is_empty() {
         return Outcome::Divergence(what);
     }
     let parts = parts.join("; ");
-    // Without a line break nothing is missing, so no one-unit span passes
-    // and the note names only a divergence.
-    if !fixture_other.is_empty() || !port_other.is_empty() || !in_text_order || !few_enough {
+    if !fixture_other.is_empty()
+        || !port_other.is_empty()
+        || !in_text_order
+        || !unpaired.is_empty()
+        || !unreplaced.is_empty()
+    {
         return Outcome::Divergence(format!(
             "the fixture's spans with keepNewLines differ from the port's beyond line breaks: it {parts}, in UTF-16 units ({what})"
         ));
@@ -152,36 +142,45 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     ))
 }
 
-/// The one-unit spans that no line break `missing` pairs with: each pairs
-/// with the first such break after it in the same run of blank space
-/// (between the same two plain token ends `plain_ends`) not already taken.
-/// The events are sorted once and each looks up its run by binary search,
-/// so it takes n log n time.
-fn unpaired_one_unit_spans<'s>(
-    one_unit: &[&'s (u32, u32)],
-    missing: &[&(u32, u32)],
+type Utf16Span = (u32, u32);
+
+/// Report unmatched extra spans and missing CR/LF spans. A shared separator
+/// is optional, so a missing break consumes a required span first.
+fn unpaired_spans<'a>(
+    required: &[&'a Utf16Span],
+    optional: impl Iterator<Item = &'a Utf16Span>,
+    missing: impl Iterator<Item = &'a Utf16Span>,
     plain_ends: &[u32],
-) -> Vec<&'s (u32, u32)> {
-    let run_of = |s: &(u32, u32)| plain_ends.partition_point(|&end| end <= s.0);
-    let mut events: Vec<(u32, bool, usize)> = one_unit.iter().enumerate().map(|(i, s)| (s.0, true, i)).collect();
-    events.extend(missing.iter().map(|m| (m.0, false, 0)));
+) -> (Vec<Utf16Span>, Vec<Utf16Span>) {
+    #[derive(PartialEq, Eq, PartialOrd, Ord)]
+    enum Event {
+        Missing,
+        Optional,
+        Required,
+    }
+    let mut events: Vec<_> = required.iter().map(|&&s| (s, Event::Required)).collect();
+    events.extend(optional.map(|&s| (s, Event::Optional)));
+    events.extend(missing.map(|&s| (s, Event::Missing)));
     events.sort_unstable();
-    let (mut unpaired, mut waiting, mut run) = (Vec::new(), Vec::new(), usize::MAX);
-    for (start, is_span, i) in events {
-        let here = run_of(&(start, start));
+    let (mut unpaired, mut unreplaced, mut waiting) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut run, mut optional_count) = (0, 0);
+    for (span, event) in events {
+        let here = plain_ends.partition_point(|&end| end <= span.0);
         if here != run {
             unpaired.append(&mut waiting);
+            optional_count = 0;
             run = here;
         }
-        if is_span {
-            waiting.push(one_unit[i]);
-        } else {
-            waiting.pop();
+        match event {
+            Event::Required => waiting.push(span),
+            Event::Optional => optional_count += 1,
+            Event::Missing if waiting.pop().is_some() => {}
+            Event::Missing if optional_count > 0 => optional_count -= 1,
+            Event::Missing => unreplaced.push(span),
         }
     }
     unpaired.append(&mut waiting);
-    unpaired.sort_unstable();
-    unpaired
+    (unpaired, unreplaced)
 }
 
 /// `spans` in UTF-8 bytes of `text` as UTF-16 units, the unit of the JVM's spans.
