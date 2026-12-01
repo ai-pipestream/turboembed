@@ -41,6 +41,13 @@ pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Spa
     for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, types));
 }
 
+/// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
+/// `max_token_length` is in UTF-16 code units. When the limit is one,
+/// a supplementary Unicode scalar is emitted intact as its own piece.
+pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
+    for_each_segment(text, |start, end| push_word_inner(text, start, end, max_token_length, spans, None));
+}
+
 /// Appends the segment `text[start..end]` to `spans` and its type to
 /// `types` when it is a word, cut into pieces of at most `max` UTF-16
 /// code units.
@@ -53,6 +60,18 @@ pub(crate) fn push_word(
     spans: &mut Vec<Span>,
     types: &mut Vec<WordType>,
 ) {
+    push_word_inner(text, start, end, max, spans, Some(types));
+}
+
+#[inline]
+fn push_word_inner(
+    text: &str,
+    start: u32,
+    end: u32,
+    max: NonZeroU32,
+    spans: &mut Vec<Span>,
+    types: Option<&mut Vec<WordType>>,
+) {
     let max = max.get();
     let segment = &text[start as usize..end as usize];
     let Some(ty) = word_type(segment) else { return };
@@ -60,7 +79,9 @@ pub(crate) fn push_word(
     // no longer than the maximum in bytes needs no cut.
     if end - start <= max {
         spans.push(Span { start, end });
-        types.push(ty);
+        if let Some(types) = types {
+            types.push(ty);
+        }
     } else {
         cut(segment, start, max, ty, spans, types);
     }
@@ -69,7 +90,7 @@ pub(crate) fn push_word(
 /// Emits `segment`, which starts at byte `base`, as pieces of at most
 /// `max` UTF-16 code units, never cutting a character.
 #[cold]
-fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
+fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, mut types: Option<&mut Vec<WordType>>) {
     let bytes = segment.as_bytes();
     let mut from = 0;
     while from < bytes.len() {
@@ -88,7 +109,9 @@ fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, 
             at += decode(bytes, from).1;
         }
         spans.push(Span { start: base + from as u32, end: base + at as u32 });
-        types.push(ty);
+        if let Some(types) = &mut types {
+            types.push(ty);
+        }
         from = at;
     }
 }
@@ -233,6 +256,20 @@ mod tests {
         // Every piece carries the type of the whole word.
         // Hangul syllables are ALetter, so "ab" and U+D55C are one Hangul word.
         assert_eq!(tokens("ab\u{d55c}", 2), [("ab", Hangul), ("\u{d55c}", Hangul)]);
+    }
+
+    #[test]
+    fn span_only_tokens_match_typed_tokens() {
+        for text in ["Hello, world! 3.14", "ab\u{10400}c"] {
+            for max in [1, 3, 255] {
+                let max = NonZeroU32::new(max).unwrap();
+                let (mut expected, mut types) = (Vec::new(), Vec::new());
+                word_tokens(text, max, &mut expected, &mut types);
+                let mut actual = Vec::new();
+                word_spans(text, max, &mut actual);
+                assert_eq!(actual, expected, "{text:?} at {max}");
+            }
+        }
     }
 
     #[test]

@@ -128,7 +128,7 @@ pub(crate) fn embed_prepared_documents(
     }
     let unit = matches!(space.normalization, Normalization::Unit);
     let opts = prompt_embed_options(TURBO_PROMPT_DOCUMENT, unit, loaded.model_info.dim, space.dim);
-    let _docs = loaded.metrics.track_docs(slices.len(), Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(slices.len(), Some(loaded.device_label));
     let vectors = embed_f32_batches(state, loaded, slot, &slices, &opts, deadline)?;
     for ((di, ci), vec) in targets.into_iter().zip(vectors) {
         docs[di].prepared_chunks[ci].dense_vector = vec;

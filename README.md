@@ -414,21 +414,15 @@ The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
 external NLP dependencies, every Rust file under 500 lines, model
 settings in the bundle rather than in code, and no result called working
-until it has run on the real device. CI runs formatting, clippy, an
-aarch64 check, four test shards, fuzzing, feature builds and their
-tests, proto lint and breaking-change checks with the generated client
-stubs, the Java JNI binding, and reference conformance checks. The
-feature tests run with a temporary directory of their own, and the run
-fails when a test leaves anything there (`scripts/test-in-scratch.sh`;
-tests hold such files in `turbo_scratch::Scratch`). The CUDA and Level
-Zero clippy lane and the Metal clippy lane run for a pull request or
-the merge queue only when the change touches a path they build from
-(`scripts/backend-lanes.sh`), and in the daily run; the Windows CUDA
-build lane likewise, but under `analysis/` only for a crate's manifest
-or build script, not for its sources. It also runs for changes to the
-crate manifests and build scripts in `server/`, `bundle/` and `trainer/`
-because it links the server. The Windows lint, test, fuzz and
-core lanes run on pushes to main.
+until it has run on the real device. Pull requests run formatting, Clippy, tree
+checks and Windows lint. CI tests the crates that own the changed files
+and their affected consumers, including eligible doctests. It also runs
+the relevant feature, client and backend tests. Shared fixtures, workspace configuration and unclassified
+paths select the full set of Rust packages. The merge queue runs the
+hosted checks on the combined commit. At minute 17 of each hour, CI
+requests the full suite on main, including the Linux and Windows test
+shards, fuzz, features, Java and Python clients, parity and backend checks.
+A failed hourly run opens or updates a tracking issue.
 
 ## Documentation
 

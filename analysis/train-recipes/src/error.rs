@@ -78,9 +78,8 @@ pub enum Error {
     /// FineWeb-2's or FineWeb's files or ranges could not be read, or are
     /// not the listed ones.
     Web(crate::fineweb::WebError),
-    /// A run on the recorded release whose reader skipped `count`
-    /// sentences, not the `recorded` count the recipe records for it
-    /// ([`crate::chunk::RECORDED_SKIPPED_SENTENCES`]).
+    /// A run on a recorded release skipped `count` sentences, which differs
+    /// from the expected `recorded` count.
     SkippedNotRecorded { what: LeftOut, count: u64, recorded: u64 },
     /// The tagger's reference cannot give the tags of more held-out tokens
     /// than the recipe's limit allows ([`crate::postag::PosRecipe::max_left_out`]:

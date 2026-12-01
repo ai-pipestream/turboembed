@@ -1,6 +1,9 @@
 //! What the engine does with the queue a reader left it, at each end
 //! of the input and with the client gone.
 
+use std::future::{Future, poll_fn};
+use std::task::Poll;
+
 use tonic::{Code, Status};
 
 use super::*;
@@ -84,6 +87,34 @@ async fn nothing_is_dispatched_once_the_answers_are_closed() {
     for round in 0..300 {
         let (shared, _) = run(None, gone).await;
         assert_eq!(shared.stats().dispatched, 0, "round {round}");
+    }
+}
+
+/// A deadline that runs out while the reader waits for the client. The
+/// reader ends with the stream and closes the queue, so the deadline
+/// and the queue's end are ready together and the engine may take
+/// either first. Whichever it takes, the stream ends by its deadline
+/// and never with a clean end. Each round is a new stream, so an end
+/// that one branch order alone gives shows within the rounds.
+#[tokio::test(start_paused = true)]
+async fn a_deadline_that_closes_the_queue_ends_the_stream_by_its_deadline() {
+    for round in 0..300 {
+        let (open, work) = mpsc::channel::<Envelope>(8);
+        let (answers, mut answered) = mpsc::channel(8);
+        let dead = Dead::new();
+        let deadline = Deadline::with_timeout(Duration::from_secs(1));
+        let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+        let mut engine = std::pin::pin!(Engine::new(shared, config(deadline)).run(work, answers, dead.clone()));
+        // The engine waits on an empty queue. It is not polled again
+        // until the deadline has marked the stream dead and the reader,
+        // ending with the stream, has let go of the queue.
+        assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await, "round {round}");
+        dead.wait().await;
+        drop(open);
+        engine.await;
+        let end = answered.recv().await.unwrap_or_else(|| panic!("round {round}: a clean end"));
+        assert_eq!(end.unwrap_err().code(), Code::DeadlineExceeded, "round {round}");
+        assert!(answered.recv().await.is_none(), "round {round}");
     }
 }
 
@@ -186,4 +217,137 @@ async fn a_document_handed_over_as_the_stream_ends_counts_the_stream_once() {
     assert_eq!(shared.metrics.cancelled_before_exec(), 1);
     let stats = shared.stats();
     assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
+}
+
+/// A grpc-timeout that expires while an open stream's reader waits for
+/// the client: the reader and the engine run live beside each other on a
+/// multi-threaded runtime, so the deadline's wake of the reader races the
+/// engine's own timer branch. Every round ends DEADLINE_EXCEEDED, never
+/// a clean end, whichever side the race takes. Each round is a new
+/// stream, so a clean end that one order alone gives shows within the
+/// rounds (#2859).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_open_streams_deadline_ends_it_deadline_exceeded_with_the_reader_live() {
+    use tokio::sync::Semaphore;
+
+    use crate::state::State;
+    use crate::stream::reader::Reader;
+    use crate::stream::testing::open_input;
+    use crate::stream::{MAX_QUEUED_BYTES_PER_STREAM, MAX_QUEUED_ITEMS_PER_STREAM};
+
+    for round in 0..100 {
+        let state = Arc::new(State::new(Vec::new(), Vec::new()));
+        let shared = state.stream.clone();
+        let stream_items = Arc::new(Semaphore::new(MAX_QUEUED_ITEMS_PER_STREAM));
+        let stream_bytes = Arc::new(Semaphore::new(MAX_QUEUED_BYTES_PER_STREAM));
+        let (work, queued) = mpsc::channel(MAX_QUEUED_ITEMS_PER_STREAM);
+        let (answers, mut answered) = mpsc::channel(8);
+        let dead = Dead::new();
+        let reader = Reader { state, shared: shared.clone(), stream_items, stream_bytes, work, dead: dead.clone() };
+        let (inbound, mark) = open_input();
+        let engine = tokio::spawn(
+            Engine::new(shared.clone(), config(Deadline::with_timeout(Duration::from_millis(2))))
+                .run(queued, answers, dead),
+        );
+        let reading = tokio::spawn(reader.run(inbound, mark));
+        let end = answered.recv().await.unwrap_or_else(|| panic!("round {round}: a clean end"));
+        assert_eq!(end.unwrap_err().code(), Code::DeadlineExceeded, "round {round}");
+        assert!(answered.recv().await.is_none(), "round {round}");
+        engine.await.expect("the engine");
+        reading.await.expect("the reader");
+        let stats = shared.stats();
+        assert_eq!((stats.dispatched, stats.cancelled), (0, 0), "round {round}");
+        assert_eq!(shared.metrics.cancelled_before_exec(), 0, "round {round}");
+    }
+}
+
+/// A document the engine dropped and one the reader could not hand over
+/// count once between them. The queue holds one place: the reader fills
+/// it and its next handover waits; the engine takes what the queue held,
+/// and the client gone, ends the stream and counts it; the reader's
+/// waiting handover then fails on the closed queue and finds the count
+/// already taken. The once-gate settles the two counts however the
+/// engine's own select ordered them.
+#[tokio::test]
+async fn an_engine_dropped_document_and_a_failed_handover_count_once_between_them() {
+    use tokio::sync::Semaphore;
+
+    use crate::state::State;
+    use crate::stream::reader::Reader;
+    use crate::stream::testing::input;
+    use crate::stream::{MAX_QUEUED_BYTES_PER_STREAM, MAX_QUEUED_ITEMS_PER_STREAM};
+
+    let state = Arc::new(State::new(Vec::new(), Vec::new()));
+    let shared = state.stream.clone();
+    let stream_items = Arc::new(Semaphore::new(MAX_QUEUED_ITEMS_PER_STREAM));
+    let stream_bytes = Arc::new(Semaphore::new(MAX_QUEUED_BYTES_PER_STREAM));
+    let (sender, work) = mpsc::channel(1);
+    let (answers, answered) = mpsc::channel(8);
+    drop(answered);
+    let dead = Dead::new();
+    let reader = Reader { state, shared: shared.clone(), stream_items, stream_bytes, work: sender, dead: dead.clone() };
+    let (inbound, mark) = input(&[QUEUED, QUEUED], None);
+    // Window zero keeps what the engine takes queued, so the engine
+    // drops it instead of running it.
+    let stalled =
+        Config { order: AnalyzeOrder::Input, window: 0, linger: MAX_BATCH_LINGER, deadline: Deadline::none() };
+    let engine = Engine::new(shared.clone(), stalled).run(work, answers, dead.clone());
+    // The biased join runs the reader first: its first handover fills
+    // the one-place queue, and its second waits on it.
+    tokio::join! { biased; reader.run(inbound, mark), engine };
+    assert!(dead.is_set());
+    assert_eq!(shared.metrics.cancelled_before_exec(), 1);
+    let stats = shared.stats();
+    assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
+}
+
+#[tokio::test]
+async fn cancellation_while_waiting_for_admission_counts_valid_work_once() {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    use tokio::sync::Semaphore;
+
+    use crate::state::State;
+    use crate::stream::MAX_QUEUED_BYTES_PER_STREAM;
+    use crate::stream::reader::Reader;
+    use crate::stream::testing::input;
+
+    for (message, queued, count) in [(QUEUED, false, 1), (QUEUED, true, 1), (REFUSED, false, 0)] {
+        let state = Arc::new(State::new(Vec::new(), Vec::new()));
+        let shared = state.stream.clone();
+        let capacity = (shared.queued_items.available_permits(), shared.queued_bytes.available_permits());
+        let stream_items = Arc::new(Semaphore::new(1));
+        let stream_bytes = Arc::new(Semaphore::new(MAX_QUEUED_BYTES_PER_STREAM));
+        let held = (!queued).then(|| stream_items.clone().try_acquire_owned().unwrap());
+        let (sender, work) = mpsc::channel(8);
+        let dead = Dead::new();
+        let reader = Reader {
+            state,
+            shared: shared.clone(),
+            stream_items: stream_items.clone(),
+            stream_bytes: stream_bytes.clone(),
+            work: sender,
+            dead: dead.clone(),
+        };
+        let messages = [QUEUED, message];
+        let (inbound, mark) = input(&messages[usize::from(!queued)..], None);
+        let mut reading = std::pin::pin!(reader.run(inbound, mark));
+        poll_fn(|cx| {
+            assert!(reading.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert_eq!(work.len(), usize::from(queued));
+        assert_eq!(shared.queued_items.available_permits(), capacity.0 - work.len() - 1);
+        let (answers, answered) = mpsc::channel(8);
+        drop(answered);
+        tokio::join!(Engine::new(shared.clone(), config(Deadline::none())).run(work, answers, dead), reading);
+        assert_eq!(shared.metrics.cancelled_before_exec(), count, "{message:?}, queued={queued}");
+        let stats = shared.stats();
+        assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
+        assert_eq!((shared.queued_items.available_permits(), shared.queued_bytes.available_permits()), capacity);
+        assert_eq!(stream_bytes.available_permits(), MAX_QUEUED_BYTES_PER_STREAM);
+        drop(held);
+        assert_eq!(stream_items.available_permits(), 1);
+    }
 }

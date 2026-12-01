@@ -53,10 +53,12 @@ turbo-kserve --listen 0.0.0.0:8081 \
 
 The server answers gRPC as soon as it listens: `ServerLive` is true
 while the bundles load, and `ServerReady` turns true once every model
-and all its sessions are made. It logs `listening on ADDR:PORT`, then
-`ready`. A model that fails to load stops the server with a non-zero
-exit, naming the model, the failing call, its status, the field it names
-and the library's message.
+and all its sessions are made. It logs `listening on ADDR:PORT`, one
+`model NAME: backend=... kind=... ordinal=... precision=... dtype=... device=...`
+line per loaded model (and on each `LoadBundle`), then `ready`. A model
+that fails to load stops the server with a non-zero exit, naming the
+model, the failing call, its status, the field it names and the
+library's message.
 
 The connection is plaintext gRPC by default: pass `--tls-cert` and
 `--tls-key` for TLS, and add `--tls-client-ca` to require client
@@ -356,9 +358,9 @@ interface. It exposes these metrics:
 | `turbo_kserve_queued_documents` | gauge | none | Stream documents admitted and awaiting completion. |
 | `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
 | `turbo_kserve_batch_size` | histogram | none | Inference batch size distribution. |
-| `turbo_kserve_device_queue_depth` | gauge | `device` | Documents queued or executing per runtime device. |
-| `turbo_kserve_device_active_sessions` | gauge | `device` | Held sessions currently executing per runtime device. |
-| `turbo_kserve_device_idle_sessions` | gauge | `device` | Idle sessions available per runtime device. |
+| `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
+| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. |
+| `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
 | `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
 | `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
 | `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles. |
