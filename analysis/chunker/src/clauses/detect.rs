@@ -78,9 +78,7 @@ fn is_unicode_closing_or_sep(s: &str) -> bool {
 /// bar, or `--`, the typewriter form of the em dash.
 fn is_hard_clause_mark(s: &str) -> bool {
     crate::marks::may_be_mark(s)
-        && (crate::marks::is_semicolon(s)
-            || crate::marks::is_colon(s)
-            || matches!(s, "--" | "\u{2013}" | "\u{2014}" | "\u{2015}"))
+        && (crate::marks::is_semicolon(s) || crate::marks::is_colon(s) || crate::marks::is_clause_dash(s))
 }
 
 /// A comma, a semicolon or a colon of any script, or a clause dash.

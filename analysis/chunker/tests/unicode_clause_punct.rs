@@ -7,6 +7,44 @@ use turbo_analysis::{Document, Span, Spans, View, ViewId};
 use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_chunker::{ClauseBreak, ClauseCosts, clause_cuts};
 
+/// Every comma, semicolon and colon the clause cuts take, but ASCII.
+const COMMAS: [&str; 20] = [
+    "\u{055D}",
+    "\u{060C}",
+    "\u{07F8}",
+    "\u{1363}",
+    "\u{1802}",
+    "\u{1808}",
+    "\u{2E41}",
+    "\u{3001}",
+    "\u{A4FE}",
+    "\u{A60D}",
+    "\u{A6F5}",
+    "\u{FE10}",
+    "\u{FE11}",
+    "\u{FE50}",
+    "\u{FE51}",
+    "\u{FF0C}",
+    "\u{FF64}",
+    "\u{1144D}",
+    "\u{16E97}",
+    "\u{1DA87}",
+];
+const SEMICOLONS: [&str; 11] = [
+    "\u{037E}",
+    "\u{0387}",
+    "\u{061B}",
+    "\u{1364}",
+    "\u{204F}",
+    "\u{2E35}",
+    "\u{A6F6}",
+    "\u{FE14}",
+    "\u{FE54}",
+    "\u{FF1B}",
+    "\u{1DA89}",
+];
+const COLONS: [&str; 8] = [":", "\u{1365}", "\u{1804}", "\u{A6F4}", "\u{FE13}", "\u{FE55}", "\u{FF1A}", "\u{1DA8A}"];
+
 fn cuts(text: &str) -> Vec<ClauseBreak> {
     let doc = Document::new(text);
     let view: View = doc.get::<View>().unwrap().clone();
@@ -71,18 +109,7 @@ fn commas_of_other_scripts_are_commas() {
     assert!(ascii.contains(&"phrase"), "{ascii:?}");
     let and = kinds(&cuts("one two , and four"));
     assert!(and.contains(&"clause"), "{and:?}");
-    for comma in [
-        "\u{060C}",
-        "\u{FF0C}",
-        "\u{3001}",
-        "\u{055D}",
-        "\u{1363}",
-        "\u{FF64}",
-        "\u{A6F5}",
-        "\u{1144D}",
-        "\u{16E97}",
-        "\u{1DA87}",
-    ] {
+    for comma in COMMAS {
         assert_eq!(kinds(&cuts(&format!("one two {comma} three four"))), ascii, "{comma}");
         assert_eq!(kinds(&cuts(&format!("one two {comma} and four"))), and, "{comma}");
     }
@@ -100,21 +127,7 @@ fn a_dash_between_clauses_is_the_double_hyphen() {
 #[test]
 fn semicolons_and_colons_of_other_scripts_are_hard_clause_marks() {
     let ascii = kinds(&cuts("yes but ; no more"));
-    for mark in [
-        "\u{037E}",
-        "\u{0387}",
-        "\u{1364}",
-        "\u{FE54}",
-        "\u{A6F6}",
-        "\u{1DA89}",
-        ":",
-        "\u{FF1A}",
-        "\u{FE55}",
-        "\u{1365}",
-        "\u{1804}",
-        "\u{A6F4}",
-        "\u{1DA8A}",
-    ] {
+    for mark in SEMICOLONS.into_iter().chain(COLONS) {
         assert_eq!(kinds(&cuts(&format!("yes but {mark} no more"))), ascii, "{mark}");
     }
 }
@@ -123,7 +136,15 @@ fn semicolons_and_colons_of_other_scripts_are_hard_clause_marks() {
 fn an_en_dash_between_numbers_is_a_range_not_a_clause_mark() {
     let hyphen = kinds(&cuts("from 10 - 20 people came"));
     assert!(!hyphen.contains(&"clause"), "{hyphen:?}");
-    for range in ["from 10 \u{2013} 20 people came", "pages 3 \u{2013} 7 and more"] {
+    for range in [
+        "from 10 \u{2013} 20 people came",
+        "pages 3 \u{2013} 7 and more",
+        "cost $10 \u{2013} $20 total here",
+        "from 10 \u{2013} $20 people came",
+        "about 10% \u{2013} 20% total here",
+        "from 10 \u{2013} -5 units here",
+        "from 10 \u{FE32} 20 people came",
+    ] {
         assert!(!kinds(&cuts(range)).contains(&"clause"), "{range}");
     }
     // Between words the en dash still cuts, as the em dash does.
@@ -144,5 +165,24 @@ fn a_mark_of_any_script_beside_another_cuts_like_its_ascii_form() {
         ("one two : , three four", "one two \u{1365} \u{FF0C} three four"),
     ] {
         assert_eq!(kinds(&cuts(other)), kinds(&cuts(ascii)), "{other}");
+    }
+}
+
+#[test]
+fn the_vertical_and_small_dashes_cut_like_the_em_dash() {
+    let em = kinds(&cuts("yes but \u{2014} no more"));
+    for dash in ["\u{FE31}", "\u{FE32}", "\u{FE58}"] {
+        assert_eq!(kinds(&cuts(&format!("yes but {dash} no more"))), em, "{dash}");
+    }
+}
+
+#[test]
+fn a_mark_inside_a_number_is_no_cut() {
+    for (with, without) in [
+        ("we paid 1,000 for it", "we paid 1000 for it"),
+        ("we paid 1.000,50 for it", "we paid 1000 for it"),
+        ("we met at 12:30 then", "we met at 1230 then"),
+    ] {
+        assert_eq!(kinds(&cuts(with)), kinds(&cuts(without)), "{with}");
     }
 }
