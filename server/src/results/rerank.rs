@@ -16,22 +16,48 @@ use crate::stream::run::input_tokens;
 /// name and the instance the key names (two instances of one layer
 /// index different items under one type), its items in relevance order,
 /// one finite descending score per item, and the scoring model's
-/// identity.
+/// identity. The fields are private and read through accessors, so every
+/// value comes from `new` or `from_msg`, each of which checks it.
 #[derive(Debug)]
 pub struct RerankScores {
-    pub model: ModelRef,
+    model: ModelRef,
     /// The layer the items index, its full name (turbo:levels, say).
-    pub source: String,
+    source: String,
     /// The source key's instance name; empty is the default instance.
-    pub instance: String,
-    pub items: Vec<u32>,
-    pub scores: Vec<f32>,
-    pub query: Option<InputTokens>,
+    instance: String,
+    items: Vec<u32>,
+    scores: Vec<f32>,
+    query: Option<InputTokens>,
 }
 
 impl RerankScores {
-    /// The layer result projected as is; only `new` may call it, so no
-    /// unchecked result leaves this module.
+    pub fn model(&self) -> &ModelRef {
+        &self.model
+    }
+
+    /// The layer the items index, its full name (turbo:levels, say).
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The source key's instance name; empty is the default instance.
+    pub fn instance(&self) -> &str {
+        &self.instance
+    }
+
+    pub fn items(&self) -> &[u32] {
+        &self.items
+    }
+
+    pub fn scores(&self) -> &[f32] {
+        &self.scores
+    }
+
+    pub fn query(&self) -> Option<InputTokens> {
+        self.query
+    }
+
+    /// The layer result projected as is, unchecked; only `new` calls it.
     fn project<L: Layer>(r: &Reranked<L>) -> RerankScores {
         let query = r.query_tokens.map(|t| InputTokens {
             kept: t.kept,
@@ -62,8 +88,12 @@ impl RerankScores {
     }
 
     /// The layer's own check, re-proved on the plain columns: one finite
-    /// score per item, descending, the items unique.
+    /// score per item, descending, the items unique, and no more items
+    /// than the wire allows.
     fn check(&self) -> Result<(), Failure> {
+        if self.items.len() as u64 > MAX_RERANK_ITEMS {
+            return Err(over("max_rerank_items", "reranked items", self.items.len() as u64));
+        }
         if self.scores.len() != self.items.len() {
             return Err(mismatched("score", self.scores.len(), self.items.len()));
         }
@@ -223,6 +253,44 @@ mod tests {
             let projected = RerankScores::project(&layer);
             assert!(projected.check().is_ok(), "{counts:?}");
         }
+    }
+
+    #[test]
+    fn new_refuses_every_column_fault_the_layer_refuses() {
+        type Fault = fn(&mut Reranked<Chunks>);
+        let faults: [(&str, Fault); 5] = [
+            ("score", |r| r.scores.truncate(1)),
+            ("finite", |r| r.scores[1] = f32::NAN),
+            ("descending", |r| r.scores.swap(0, 1)),
+            ("unique", |r| r.items[1] = r.items[0]),
+            ("scored item", |r| {
+                r.items.clear();
+                r.scores.clear();
+            }),
+        ];
+        for (word, fault) in faults {
+            let mut layer = sample();
+            fault(&mut layer);
+            assert!(layer.check().is_err(), "{word}");
+            let e = RerankScores::new(&layer).unwrap_err();
+            assert_eq!(e.code, TURBO_E_INVALID_ARGUMENT, "{word}");
+            assert!(e.message.contains(word), "{word}: {e:?}");
+        }
+    }
+
+    #[test]
+    fn both_checked_paths_share_the_item_limit() {
+        let n = MAX_RERANK_ITEMS as usize + 1;
+        let layer = Reranked {
+            source: Key::<Chunks>::DEFAULT,
+            items: (0..n as u32).map(turbo_analysis::Ix::new).collect(),
+            scores: vec![1.0; n],
+            model: model(),
+            query_tokens: None,
+        };
+        let e = RerankScores::new(&layer).unwrap_err();
+        assert_eq!(e.code, TURBO_E_CAPACITY);
+        assert!(e.message.contains("max_rerank_items"), "{e:?}");
     }
 
     #[test]

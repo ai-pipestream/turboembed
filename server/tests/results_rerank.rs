@@ -17,12 +17,12 @@ async fn rerank_scores_cross_the_wire_unchanged() {
     let back = c.round_trip_rerank_scores(msg.clone()).await.unwrap().into_inner();
     assert_eq!(back, msg);
     let decoded = RerankScores::from_msg(&back).unwrap();
-    assert_eq!(decoded.model, r.model);
-    assert_eq!(decoded.source, "turbo:chunks");
-    assert_eq!(decoded.instance, "candidates");
-    assert_eq!(decoded.items, r.items.iter().map(|i| i.get() as u32).collect::<Vec<_>>());
-    assert_eq!(decoded.scores, r.scores);
-    assert_eq!(decoded.query.unwrap().seen, Some(20));
+    assert_eq!(decoded.model(), &r.model);
+    assert_eq!(decoded.source(), "turbo:chunks");
+    assert_eq!(decoded.instance(), "candidates");
+    assert_eq!(decoded.items(), &r.items.iter().map(|i| i.get() as u32).collect::<Vec<_>>());
+    assert_eq!(decoded.scores(), &r.scores[..]);
+    assert_eq!(decoded.query().unwrap().seen, Some(20));
     // Named instances of one layer keep their identity on the wire.
     for name in ["shortlist-a", "shortlist-b"] {
         let r = Reranked {
@@ -33,6 +33,6 @@ async fn rerank_scores_cross_the_wire_unchanged() {
             query_tokens: None,
         };
         let decoded = RerankScores::from_msg(&RerankScores::new(&r).unwrap().to_msg()).unwrap();
-        assert_eq!(decoded.instance, name);
+        assert_eq!(decoded.instance(), name);
     }
 }
