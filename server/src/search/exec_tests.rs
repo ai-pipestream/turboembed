@@ -327,3 +327,43 @@ async fn training_staging_fails_busy_instead_of_parking_on_a_held_session() {
     assert_eq!(out.unwrap_err().code, TURBO_E_BUSY);
     srv.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn search_resolves_an_alias_while_its_target_is_repointed() {
+    let (srv, mut client) = crate::search::retry_tests::server_with_index("src").await;
+    client
+        .create_index(CreateIndexRequest {
+            spec: Some(crate::search::retry_tests::spec("dst", 64)),
+            load_from_path: String::new(),
+        })
+        .await
+        .unwrap();
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+
+    let registry = &srv.search_registry;
+    let (search, index_guard_held) = {
+        let mut aliases = registry.aliases.write().unwrap();
+        let mut reader = client.clone();
+        let search = tokio::spawn(async move {
+            reader.search(SearchRequest { index_name: "live".into(), ..Default::default() }).await
+        });
+        // The alias writer parks Search before it can read the binding.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let held = loop {
+            match registry.indexes.try_write() {
+                Err(std::sync::TryLockError::WouldBlock) => break true,
+                Err(e) => panic!("index registry lock failed: {e}"),
+                Ok(_) if std::time::Instant::now() >= deadline => break false,
+                Ok(_) => std::thread::sleep(Duration::from_millis(1)),
+            }
+        };
+        aliases.insert("live".into(), "dst".into());
+        (search, held)
+    };
+    client.delete_index(DeleteIndexRequest { index_name: "src".into() }).await.unwrap();
+    let resolved = search.await.unwrap().unwrap().into_inner().resolved_index;
+    srv.stop().await;
+
+    assert_eq!(resolved, "dst");
+    assert!(index_guard_held, "Search must hold the index registry read guard when it reads the alias");
+}
