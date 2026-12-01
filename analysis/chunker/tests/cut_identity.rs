@@ -164,6 +164,7 @@ fn clause_fallbacks_do_not_inherit_a_sentence_margin() {
     let b = Boundaries { cost: vec![0], reason: vec![Cut::Sentence] };
     let cl = ClauseCuts {
         sentences: vec![SentenceClauseCuts {
+            cut_gaps: vec![],
             tokens: (0..4).map(|i| Span::new(i * 10, i * 10 + 9)).collect(),
             breaks: vec![ClauseBreak::Token(0); 3],
         }],
