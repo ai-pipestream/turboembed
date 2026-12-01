@@ -10,8 +10,14 @@ use turbo_analysis_layers::{Language, Lemmas, PosTags, Sentences, Stems, Strs, T
 
 #[path = "progressive/batch.rs"]
 mod batch;
+#[path = "progressive/cause.rs"]
+mod cause;
+#[path = "progressive/order.rs"]
+mod order;
 #[path = "progressive/put_off.rs"]
 mod put_off;
+#[path = "progressive/scan.rs"]
+mod scan;
 
 struct Sentencer;
 impl Annotator for Sentencer {
