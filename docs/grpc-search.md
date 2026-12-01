@@ -196,7 +196,9 @@ any change is committed to the target index:
    using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words).
 3. Every chunk `span_start..span_end`, optional
    `parent_start..parent_end`, and `layout_boxes` span must lie within
-   the document text on UTF-8 character boundaries. Page citations
+   the document text on UTF-8 character boundaries. So must the span of
+   every `sparse_terms` and `token_vectors` entry that sets `has_span`,
+   and it must also lie inside its chunk's span. Page citations
    (`has_page_span`, `page_start..=page_end`, and `page_boxes`) must use
    1-based pages, finite coordinates with `x0 <= x1` and `y0 <= y1`, and
    strictly ascending page numbers matching `page_start` and `page_end`.

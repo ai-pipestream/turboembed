@@ -79,6 +79,7 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         if c.has_parent {
             validate_utf8_span(&doc_text, c.parent_start, c.parent_end, &format!("chunk {ci} parent_span"))?;
         }
+        validate_entry_spans(&doc_text, ci, c)?;
     }
 
     if !req.layout_boxes.is_empty() {
@@ -290,6 +291,34 @@ fn validate_utf8_span(doc_text: &str, start: u32, end: u32, label: &str) -> Resu
     }
     if !doc_text.is_char_boundary(s) || !doc_text.is_char_boundary(e) {
         return Err(bad_arg(format!("{label} {start}..{end} is not on UTF-8 char boundaries")));
+    }
+    Ok(())
+}
+
+/// The spans a chunk's sparse terms and token vectors carry, when set, are
+/// spans of the document text, as the chunk span is, and lie inside the
+/// chunk: `Search` returns them for a client to slice the text with.
+fn validate_entry_spans(doc_text: &str, ci: usize, c: &ChunkInput) -> Result<()> {
+    let sparse = c
+        .sparse_terms
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.has_span)
+        .map(|(i, t)| ("sparse_term", i, t.span_start, t.span_end));
+    let tokens = c
+        .token_vectors
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.has_span)
+        .map(|(i, t)| ("token_vector", i, t.span_start, t.span_end));
+    for (kind, i, start, end) in sparse.chain(tokens) {
+        validate_utf8_span(doc_text, start, end, &format!("chunk {ci} {kind} {i} span"))?;
+        if start < c.span_start || end > c.span_end {
+            return Err(bad_arg(format!(
+                "chunk {ci} {kind} {i} span {start}..{end} lies outside the chunk span {}..{}",
+                c.span_start, c.span_end
+            )));
+        }
     }
     Ok(())
 }
