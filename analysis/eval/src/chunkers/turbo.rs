@@ -387,6 +387,9 @@ mod tests {
             ("first part; $10 remains", ["first part;", "$10 remains"]),
             ("il gèle; −5 degrés", ["il gèle;", "−5 degrés"]),
             ("first part; ±5 remains", ["first part;", "±5 remains"]),
+            ("first part; -$10 remains", ["first part;", "-$10 remains"]),
+            ("first part; -.5 remains", ["first part;", "-.5 remains"]),
+            ("first part; €,5 remains", ["first part;", "€,5 remains"]),
             (r#"one two, "and more""#, ["one two,", r#""and more""#]),
         ] {
             let doc = analyzed(text, &embedder, None);

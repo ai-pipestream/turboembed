@@ -23,13 +23,37 @@ pub(super) fn mark(s: &str) -> Option<Mark> {
     }
 }
 
+fn sign(c: char) -> bool {
+    matches!(c, '+' | '-' | '±' | '−' | '＋' | '－')
+}
+
+fn currency(c: char) -> bool {
+    general_category(c) == GeneralCategory::Sc
+}
+
+fn decimal(c: char) -> bool {
+    matches!(c, '.' | ',' | '٫' | '．' | '，' | '﹒' | '﹐')
+}
+
+/// An unsigned integer or a fraction whose integer part is omitted.
+fn starts_number(text: &str) -> bool {
+    text.strip_prefix(decimal).unwrap_or(text).starts_with(char::is_numeric)
+}
+
 /// A quote or bracket opening the right clause, or a prefix of its first number.
 pub(super) fn opening(s: &str, after: &str) -> bool {
     let mut chars = s.chars();
     let (Some(c), None) = (chars.next(), chars.next()) else { return false };
     match c {
-        '"' | '\'' => after.chars().next().is_some_and(|n| !n.is_whitespace() && !is_closing_mark(n)),
-        '-' | '+' | '±' | '−' => after.starts_with(char::is_numeric),
+        '"' | '\'' => {
+            after.chars().next().is_some_and(|n| !n.is_whitespace() && (!is_closing_mark(n) || starts_number(after)))
+        }
+        c if sign(c) => {
+            let space = |c: char| c == ' ' || c == '\t' || general_category(c) == GeneralCategory::Zs;
+            let rest = after.trim_start_matches(space);
+            starts_number(rest.strip_prefix(currency).unwrap_or(rest).trim_start_matches(space))
+        }
+        c if decimal(c) => after.starts_with(char::is_numeric),
         _ => matches!(general_category(c), GeneralCategory::Ps | GeneralCategory::Pi | GeneralCategory::Sc),
     }
 }
@@ -65,22 +89,28 @@ fn internal_separator(before: &str, s: &str, after: &str) -> bool {
     if s == ":" && after.starts_with("//") {
         return true;
     }
-    let (left, right) = match s {
-        "\u{2013}" | "\u{FE32}" => {
-            let suffix = |c: char| {
-                c.is_whitespace()
-                    || matches!(c, '%' | '٪' | '‰' | '‱' | '％')
-                    || general_category(c) == GeneralCategory::Sc
-            };
-            let prefix = |c: char| {
-                c.is_whitespace() || matches!(c, '+' | '-' | '±' | '−') || general_category(c) == GeneralCategory::Sc
-            };
-            (before.trim_end_matches(suffix), after.trim_start_matches(prefix))
-        }
-        s if marks::is_comma(s) || marks::is_colon(s) => (before, after),
-        _ => return false,
-    };
-    left.ends_with(char::is_numeric) && right.starts_with(char::is_numeric)
+    if matches!(s, "\u{2013}" | "\u{FE32}") {
+        let suffix = |c: char| c.is_whitespace() || matches!(c, '%' | '٪' | '‰' | '‱' | '％') || currency(c);
+        let prefix = |c: char| c.is_whitespace() || sign(c) || currency(c);
+        return before.trim_end_matches(suffix).ends_with(char::is_numeric)
+            && starts_number(after.trim_start_matches(prefix));
+    }
+    if !(marks::is_comma(s) || marks::is_colon(s)) || !after.starts_with(char::is_numeric) {
+        return false;
+    }
+    if before.ends_with(char::is_numeric) {
+        return true;
+    }
+    // A decimal comma can begin a fraction after whitespace, a sign, a
+    // currency symbol or an opening delimiter, as in "-€,5".
+    s.starts_with(decimal)
+        && before.chars().next_back().is_none_or(|c| {
+            c.is_whitespace()
+                || sign(c)
+                || currency(c)
+                || matches!(c, ';' | ':' | '"' | '\'')
+                || matches!(general_category(c), GeneralCategory::Ps | GeneralCategory::Pi)
+        })
 }
 
 /// The source sentence, with offsets in its own view.

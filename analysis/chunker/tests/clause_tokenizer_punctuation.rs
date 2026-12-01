@@ -63,6 +63,8 @@ fn numeric_and_uri_separators_give_no_phrase_or_clause_candidate() {
         "from $10 – $20 today",
         "rates 10% – 20% today",
         "from 10 – -5 units",
+        "from 10 – -$.5 units",
+        "from 10 – -,5 units",
         "from €10 \u{FE32} €20 today",
         "from ٢٪ – ٣٪ today",
         "we paid 1,000 yesterday",
@@ -105,6 +107,31 @@ fn a_clause_split_keeps_left_punctuation_and_right_prefixes_in_both_token_layout
     ] {
         for simple in [false, true] {
             check_chunk_graph(text, simple, expected);
+        }
+    }
+}
+
+#[test]
+fn currency_and_signs_stay_with_integers_and_leading_fractions() {
+    for prefix in ["", "-", "±", "$", "-$", "$-", "+€", "€+", "−£", "£−"] {
+        for number in ["5", ".5", ",5", "٫٥"] {
+            let right = format!("{prefix}{number} remains");
+            let text = format!("first part; {right}");
+            for simple in [false, true] {
+                check_chunk_graph(&text, simple, ["first part;", &right]);
+                let row = cuts(&text, simple);
+                assert_eq!(
+                    row.breaks.iter().filter(|b| !matches!(b, ClauseBreak::Token(_))).count(),
+                    1,
+                    "{text}, simple={simple}"
+                );
+            }
+        }
+    }
+    for right in [r#"".5 remains""#, r#""-,5 remains""#, ".５ remains", "-€\u{202f}5 remains", "- $5 remains"] {
+        let text = format!("first part; {right}");
+        for simple in [false, true] {
+            check_chunk_graph(&text, simple, ["first part;", right]);
         }
     }
 }
