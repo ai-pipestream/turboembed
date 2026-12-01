@@ -651,7 +651,9 @@ Status codes are the header's `TURBO_E_*`.
    same, and start at a byte offset in its file that is a multiple of its
    element size; each file's header length is a multiple of 8. Else
    `BUNDLE_INVALID` naming the tensor or the file. Tensors the model does
-   not use are not checked.
+   not use are not checked. For a raw-weight encoder, if `architecture.layers`
+   exceeds the total tensor count across the chosen artifact's files, loading
+   returns `BUNDLE_INVALID` naming `architecture.layers`.
 9. A vendor load failure is `RUNTIME` with the vendor's text.
 
 A size mismatch or a hash mismatch is `BUNDLE_INTEGRITY`, naming the
