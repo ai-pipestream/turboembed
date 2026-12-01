@@ -123,10 +123,9 @@ vocabulary with one reader, which checks this shape:
   space the tokenizer left in it, such as U+202F in `10 000`), and an
   `ngram` holds two or more such words; `tf` is a whole number.
 
-A term is read without white space at its ends, which a learner before
-#2752 could leave after a word, so all three see the same terms. A
-vocabulary that breaks the shape is refused whole, never loaded with the
-rows before the line that breaks it:
+The reader trims Unicode whitespace from the ends of validated terms
+and preserves internal whitespace. A malformed row causes the entire
+artifact to be rejected:
 
 | reader | a vocabulary that breaks the shape | a vocabulary with no rows |
 |---|---|---|

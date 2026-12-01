@@ -259,9 +259,8 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
     assert_eq!(terms.glossary.get(EntryIx(0)).term, "#hash tag");
 }
 
-/// A learner before #2752 could leave U+202F at a word's end (`Bonjour !`
-/// in French). The shared reader leaves it out of the term, so the
-/// glossary still matches the word, and keeps the U+202F inside `10 000`.
+/// Glossary binding matches a term with trailing U+202F removed and
+/// keeps U+202F inside a term.
 #[test]
 fn a_term_written_with_white_space_at_its_end_still_matches() {
     let (_dir, store) = temp_store("trailing-space");

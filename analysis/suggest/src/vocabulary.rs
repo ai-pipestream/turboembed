@@ -1,10 +1,7 @@
-//! The rows of a `# turbo-vocabulary 1` artifact, as `LearnVocabulary`
-//! writes it (docs/grpc-vocabulary.md): the format line, `#` metadata
-//! lines, the column line, then one row of seven tab separated fields per
-//! term or n-gram. Anything else is refused with its line number, so a
-//! damaged artifact never loads as a smaller vocabulary. Every reader of
-//! the artifact (the spellchecker, the pipeline binding, training) reads
-//! it through [`rows`], so they accept and refuse the same files.
+//! The rows of a `# turbo-vocabulary 1` artifact. The format line is followed
+//! by `#` metadata lines, the column line, and seven tab-separated fields
+//! per term or n-gram. All consumers validate rows through [`each`],
+//! directly or through [`rows`]. Bindings also require at least one row.
 
 /// The first line of every artifact.
 const FORMAT_LINE: &str = "# turbo-vocabulary 1";
@@ -27,9 +24,8 @@ pub enum Kind {
 /// The fields of a row the spellchecker uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row<'a> {
-    /// The term or the n-gram's words, without white space at its ends
-    /// (a learner before #2752 could leave U+202F after a word); white
-    /// space inside it stays, as in `10 000`.
+    /// The term or n-gram with Unicode whitespace trimmed from both ends.
+    /// Internal whitespace is preserved.
     pub term: &'a str,
     /// What the row counts.
     pub kind: Kind,
