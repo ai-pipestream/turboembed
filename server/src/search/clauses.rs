@@ -191,7 +191,7 @@ pub(crate) fn eval_late_clause(ix: &HybridIndex, c: &LateInteractionClause, defa
 
 pub(crate) fn eval_filter_clause(ix: &HybridIndex, c: &FilterClause) -> ScoreMap {
     let mut out = ScoreMap::new();
-    let needle = c.contains_text.to_ascii_lowercase();
+    let needle = fold(&c.contains_text);
     for (row, ch) in ix.chunks.iter().enumerate() {
         if !c.doc_id.is_empty() && ch.doc_id != c.doc_id {
             continue;
@@ -204,14 +204,10 @@ pub(crate) fn eval_filter_clause(ix: &HybridIndex, c: &FilterClause) -> ScoreMap
         }
         let mut sp = SpanProto { start: ch.span.start, end: ch.span.end };
         if !needle.is_empty() {
-            if let Some(pos) = ch.text.to_ascii_lowercase().find(&needle) {
-                sp = SpanProto {
-                    start: ch.span.start + pos as u32,
-                    end: ch.span.start + (pos + c.contains_text.len()) as u32,
-                };
-            } else {
+            let Some((start, end)) = find_folded(&ch.text, &needle) else {
                 continue;
-            }
+            };
+            sp = SpanProto { start: ch.span.start + start as u32, end: ch.span.start + end as u32 };
         }
         out.insert(
             row as u32,
@@ -316,4 +312,38 @@ pub(crate) fn eval_semantic_clause(
         }
     }
     Ok(out)
+}
+
+/// The full case folding of `text`.
+pub(crate) fn fold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    turbo_unicode::casefold::fold(text, &mut out);
+    out
+}
+
+/// The byte range in `text` of the first match of `needle`, already folded,
+/// in the full case folding of `text`, so case is ignored for every letter.
+/// A folding can change a character's length, so the range is mapped back
+/// to `text`, covering each character whose folding the match touches.
+pub(crate) fn find_folded(text: &str, needle: &str) -> Option<(usize, usize)> {
+    if needle.is_empty() {
+        return Some((0, 0));
+    }
+    if text.is_ascii() {
+        let at = text.to_ascii_lowercase().find(needle)?;
+        return Some((at, at + needle.len()));
+    }
+    let at = fold(text).find(needle)?;
+    let stop = at + needle.len();
+    let (mut start, mut folded) = (None, 0);
+    for (i, c) in text.char_indices() {
+        folded += turbo_unicode::casefold::full(c).map_or(c.len_utf8(), str::len);
+        if start.is_none() && folded > at {
+            start = Some(i);
+        }
+        if folded >= stop {
+            return Some((start?, i + c.len_utf8()));
+        }
+    }
+    None
 }

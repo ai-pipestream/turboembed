@@ -1,6 +1,6 @@
-//! Punctuation tokens in any script: a comma, a semicolon, or a token of
-//! punctuation alone, as the ASCII marks are and as the other scripts'
-//! marks are too.
+//! Punctuation tokens in any script: a comma, a semicolon, a colon, or
+//! a token of punctuation alone, as the ASCII marks are and as the other
+//! scripts' marks are too.
 
 use turbo_unicode::category::general_category;
 
@@ -17,6 +17,14 @@ pub(crate) fn is_punctuation(s: &str) -> bool {
 #[inline(never)]
 fn wide_punctuation(c: char) -> bool {
     general_category(c).is_punctuation()
+}
+
+/// Whether `s` may be one of the marks below: at most four bytes, and
+/// either one of the ASCII marks' first bytes or not ASCII. A word of
+/// ASCII letters or digits is turned away on its first byte.
+#[inline]
+pub(crate) fn may_be_mark(s: &str) -> bool {
+    s.len() <= 4 && matches!(s.as_bytes().first(), Some(b',' | b';' | b':' | b'-' | 0x80..))
 }
 
 /// A comma of any script: ASCII, Armenian, Arabic, N'Ko, Ethiopic,
@@ -75,4 +83,17 @@ pub(crate) fn is_semicolon(s: &str) -> bool {
             | "\u{FF1B}"
             | "\u{1DA89}"
     )
+}
+
+/// A colon of any script: ASCII, Ethiopic, Mongolian, Bamum,
+/// SignWriting, and the vertical, small and fullwidth forms.
+pub(crate) fn is_colon(s: &str) -> bool {
+    matches!(s, ":" | "\u{1365}" | "\u{1804}" | "\u{A6F4}" | "\u{FE13}" | "\u{FE55}" | "\u{FF1A}" | "\u{1DA8A}")
+}
+
+/// A dash between clauses: `--`, the typewriter form of the em dash, the
+/// em dash, the en dash, the horizontal bar, and the vertical and small
+/// em and en dash forms.
+pub(crate) fn is_clause_dash(s: &str) -> bool {
+    matches!(s, "--" | "\u{2013}" | "\u{2014}" | "\u{2015}" | "\u{FE31}" | "\u{FE32}" | "\u{FE58}")
 }

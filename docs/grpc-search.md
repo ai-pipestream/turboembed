@@ -195,12 +195,27 @@ any change is committed to the target index:
 2. When `chunks` is empty, chunks are extracted from `graph` (preferring
    `Levels`, then `Chunks` with `Vectors<Chunks>`,
    `SparseTerms<Chunks>`, and `ChunkCitations`, then `Sentences`, and
-   attaching `Subwords` + `Vectors<Subwords>` and `LayoutBoxes` when
-   present) or segmented from `text` with `RuleSentenceDetector("en")`
-   using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words).
+   attaching token vectors and layout boxes when present) or segmented from
+   `text` with `RuleSentenceDetector("en")` using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words). A
+   chunk feature layer selects the `Chunks` instance it names. Chunk features
+   that name different instances cause `INVALID_ARGUMENT`. Token vectors use
+   the `Subwords` instance they name. Layout boxes are selected using the
+   row in its own view. The alignment of a derived view, such as trimmed or
+   normalized text, maps its graph layer to the source text. Every chunk,
+   parent, sparse-term and token span is a span of the source text. An
+   entry span that maps wider than its chunk (a view that folds several
+   characters into one) is cut to the chunk. A span with no
+   source span, or a non-empty chunk or level row with no text in the
+   source (text a normalizer inserted), refuses the request with
+   `INVALID_ARGUMENT`.
 3. Every chunk `span_start..span_end`, optional
    `parent_start..parent_end`, and `layout_boxes` span must lie within
-   the document text on UTF-8 character boundaries. Page citations
+   the document text on UTF-8 character boundaries. For explicit
+   `sparse_terms` and `token_vectors` entries with `has_span` set, use
+   half-open UTF-8 byte ranges relative to the document text. Both
+   endpoints must lie on character boundaries inside the containing
+   chunk. Empty ranges are valid. An invalid range causes
+   `INVALID_ARGUMENT`. Page citations
    (`has_page_span`, `page_start..=page_end`, and `page_boxes`) must use
    1-based pages, finite coordinates with `x0 <= x1` and `y0 <= y1`, and
    strictly ascending page numbers matching `page_start` and `page_end`.
@@ -254,7 +269,11 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   - `FilterClause`: matches `doc_id`, `level_kind`, all `attributes`
     key-value pairs, and case-insensitive `contains_text`. When `query_ast`
     is a top-level `FilterClause` alongside `natural_query` or
-    `query_vector`, it acts as a narrowing filter.
+    `query_vector`, it acts as a narrowing filter. `contains_text`, like
+    the filters extracted from `natural_query`, compares the full Unicode
+    case folding of both sides (`münchen` matches `MÜNCHEN`, `strasse`
+    matches `Straße`). Each filter reports its first match as a half-open
+    UTF-8 byte range in the original document, widened to whole characters.
   - `BoostClause`: multiplies a child `QueryNode`'s scores and span
     attributions by a finite `boost >= 0.0`.
   - `JoinClause`: combines child `QueryNode`s with `JOIN_OPERATOR_OR` (0)

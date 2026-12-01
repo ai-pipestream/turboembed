@@ -1,10 +1,34 @@
-# Structure block conformance
+# Markdown structure conformance
 
 `turbo-structure` reads raw HTML blocks, footnote definitions, list tightness and
 aligned-column plain-text tables. No runtime dependency was added.
 `StructureAnnotator::VERSION` is 1. New `LooseList` and `Html` block tags
 are appended after the 14 existing tags in both graph and server codecs;
 existing tag numbers and the `Structure` column layout stay unchanged.
+
+## Reading inline code
+
+`turbo_markdown_parser::for_each_code_span` visits code in headings,
+paragraphs, and GFM pipe-table cells in document order. Each value includes
+the normalized text, the byte range of its backtick delimiters in the
+original UTF-8 input, and the first content byte. Use the content offset
+for line diagnostics when the opening delimiter is on another line.
+
+```rust
+use turbo_markdown_parser::for_each_code_span;
+
+let input = "> Send `\n> Request.id\n> ` next.";
+for_each_code_span(input, |code| {
+    assert_eq!(code.text, "Request.id");
+    assert_eq!(code.content_start, input.find("Request.id").unwrap());
+});
+```
+
+Matching backtick runs have equal lengths. A line break inside a span
+becomes a space, and one padding space at each end is removed when
+the code also contains a non-space character. Inline code in a link label
+is visible. Link destinations, titles, raw HTML markup, and fenced or
+indented code blocks contribute no spans.
 
 ## Reference and scope
 
@@ -13,7 +37,7 @@ come from spec revision `9103e341a973013013bb1a80e13567007c5cef6f`.
 The JSON SHA-256 is
 `d431b29d97b6f73e69d547109cf5081578fac931e72afe95639ebe766c1b2a20`.
 John MacFarlane's spec examples are CC-BY-SA-4.0; the upstream notice is
-`analysis/structure/tests/data/LICENSE.commonmark`. The transformed fixture
+`analysis/markdown-parser/tests/data/LICENSE.commonmark`. The transformed fixture
 keeps that licence. Hex encoding preserves every input byte, including
 control characters, without embedding control characters in source files.
 
@@ -21,10 +45,15 @@ The offline oracle is [cmark 0.31.1](https://github.com/commonmark/cmark/tree/bb
 revision `bb3678d7a73cb02d35c8876ecd097072636200a8`, BSD-2-Clause.
 Its source archive SHA-256 is
 `3da93db5469c30588cfeb283d9d62edfc6ded9eb0edc10a4f5bbfb7d722ea802`.
-`analysis/structure/reference/commonmark.py` first requires cmark to render
+`analysis/markdown-parser/reference/commonmark.py` first requires cmark to render
 all 652 published HTML outputs exactly. It then extracts cmark's XML block
 trees, heading levels and tightness flags into the committed TSV. The TSV
 SHA-256 is `16b52a93d83391f3071d0a30bb4184dc887c75f1bc54982731ee7707f86a5e2c`.
+The companion `commonmark-code.tsv` records the inline code text from the
+same XML under the fixture's CC-BY-SA-4.0 licence. Supply its path as the
+fourth argument to `commonmark.py` to regenerate it. Rust checks the code
+values for all 652 examples, including examples with zero inline spans.
+Separate tests check byte offsets across nested containers and line endings.
 No reference executable or Python package is needed by the Rust tests.
 
 The comparison removes cmark thematic-break nodes, which this layer does
@@ -56,7 +85,7 @@ matches.
 
 ### Recorded block differences
 
-The [difference ledger](../analysis/structure/tests/data/commonmark-differences.tsv)
+The [difference ledger](../analysis/markdown-parser/tests/data/commonmark-differences.tsv)
 records all 75 examples as tab-separated fields: example number, upstream
 section, reason, actual tree, and upstream tree. `<empty>` denotes an empty
 tree. Trees use `Kind:parent-index:heading-level`; parent `-1` is a root and levels are zero outside headings. The ledger uses the same
@@ -133,8 +162,9 @@ release measurements below remain historical evidence for the feature
 implementation, not measurements of later main revisions.
 
 To regenerate the oracle, pass the downloaded spec JSON, the pinned cmark
-executable and an output file to `analysis/structure/reference/commonmark.py`.
-Run the committed corpus with `cargo test --locked -p turbo-structure`.
+executable and an output file to `analysis/markdown-parser/reference/commonmark.py`.
+Run `cargo test --locked -p turbo-markdown-parser -p turbo-structure` to
+check the committed parser fixtures and their projection through document views.
 
 ## Original release timing (blocked head)
 
