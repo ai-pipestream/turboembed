@@ -70,9 +70,9 @@ pub(crate) fn is_recorded_simple_throw(text: &str, corrected: &[(u32, u32)], cla
 /// the fixture cut are joined first, as on the plain run. The difference
 /// is documented only when the text holds a line break, every span only
 /// the port gives is a line break, and every span only the fixture gives
-/// is one UTF-16 unit long, in no run of blank space are there more of
-/// those than line breaks without a token, and the fixture's spans are in text order and
-/// disjoint, so the plain tokens of both agree. The note
+/// is one UTF-16 unit long and pairs with a distinct later CR or LF
+/// without a token in its run of blank space, and the fixture's spans are
+/// in text order and disjoint, so the plain tokens of both agree. The note
 /// names what was observed, in UTF-16 units.
 pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32, u32)], compared: Outcome) -> Outcome {
     let Outcome::Divergence(what) = compared else {
@@ -86,11 +86,14 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
         return Outcome::Divergence(what);
     };
     let fixture: Vec<(u32, u32)> = joined.iter().map(|s| s.utf16).collect();
-    let mut breaks = HashSet::new();
+    let (mut breaks, mut cr_lf) = (HashSet::new(), HashSet::new());
     let mut unit = 0u32;
     for c in text.chars() {
         if is_line_break(c as u32) {
             breaks.insert((unit, unit + c.len_utf16() as u32));
+        }
+        if c == '\r' || c == '\n' {
+            cr_lf.insert(unit);
         }
         unit += c.len_utf16() as u32;
     }
@@ -115,11 +118,14 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     // The fixture's spans must be in text order and disjoint,
     // which also rules out a repeated or reordered span. One-unit spans
     // the port does not give can stand only for line breaks the fixture
-    // gives no token, each a distinct one after it in the same run of blank
-    // space, between the same two plain tokens of the port.
+    // gives no token, each a distinct CR or LF after it in the same run of
+    // blank space, between the same two plain tokens of the port. Any other
+    // break without a token (VT, FF, NEL, LS, PS) is documented on its own
+    // and stands for no span.
     let in_text_order = fixture.windows(2).all(|w| w[0].1 <= w[1].0);
     let plain_ends: Vec<u32> = port.iter().filter(|s| !breaks.contains(*s)).map(|s| s.1).collect();
-    let unpaired = unpaired_one_unit_spans(&one_unit, &missing, &plain_ends);
+    let missing_cr_lf: Vec<_> = missing.iter().copied().filter(|s| cr_lf.contains(&s.0)).collect();
+    let unpaired = unpaired_one_unit_spans(&one_unit, &missing_cr_lf, &plain_ends);
     let few_enough = unpaired.is_empty();
     if !in_text_order {
         parts.insert(0, "gives spans that overlap or are out of text order".into());
@@ -146,10 +152,11 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
     ))
 }
 
-/// The one-unit spans that no line break without a token pairs with: each
-/// pairs with the first such break after it in the same run of blank space
+/// The one-unit spans that no line break `missing` pairs with: each pairs
+/// with the first such break after it in the same run of blank space
 /// (between the same two plain token ends `plain_ends`) not already taken.
-/// One walk over both lists in source order, so it stays linear.
+/// The events are sorted once and each looks up its run by binary search,
+/// so it takes n log n time.
 fn unpaired_one_unit_spans<'s>(
     one_unit: &[&'s (u32, u32)],
     missing: &[&(u32, u32)],

@@ -51,6 +51,7 @@ fn a_recorded_throw_is_documented_only_as_the_checked_in_fixture_records_it() {
     for (text, class, message, documented) in [
         ("\nab", iae, msg, true),
         ("  \t\n  \r\n ", iae, msg, true),
+        ("\u{2028}\n", iae, msg, true),
         ("ab cd", iae, msg, false),
         ("a\nb", iae, msg, false),
         (" a\r\n", iae, msg, false),
@@ -89,4 +90,18 @@ fn a_one_unit_span_stands_only_for_a_line_break_in_its_own_run_of_blank_space() 
     let text = "a  \nb\nc";
     let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (2, 3), (4, 5), (6, 7)]));
     assert!(matches!(&out, Outcome::Divergence(w) if w.contains("more than the line breaks")), "{out}");
+}
+
+#[test]
+fn a_one_unit_span_stands_only_for_a_missing_cr_or_lf() {
+    // U+2028 without a token is documented on its own.
+    let text = "a \u{2028}\nb";
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (3, 4), (4, 5)]));
+    assert!(matches!(&out, Outcome::Documented(w) if w.contains("[(2, 3)]")), "{out}");
+    // It cannot stand for a one-unit span on the space before it.
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (3, 4), (4, 5)]));
+    assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(1, 2)], more than the line breaks")), "{out}");
+    // The same span with the LF missing instead is documented.
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (2, 3), (4, 5)]));
+    assert!(matches!(&out, Outcome::Documented(w) if w.contains("[(3, 4)]") && w.contains("[(1, 2)]")), "{out}");
 }
