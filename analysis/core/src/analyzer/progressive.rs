@@ -406,14 +406,14 @@ impl<'a> ProgressiveRun<'a> {
         }
     }
 
-    /// Records which of a stored step's written layers each document lost
-    /// for a cause, for the failure scans to come. A layer the store
-    /// failed is one, and so is every skip beside it when the step's store
-    /// failed on any document. A skip is one too on a document that lacks
-    /// a required input of the step: it traces to what that input was lost
-    /// to, a failure or a skip the document came with. A step named as
-    /// skipped for a failure lacks one on every document. A decline on a
-    /// document that has all the step requires is the document's alone.
+    /// Records which of the skips a step stored trace to a cause, for the
+    /// failure scans to come; a failed layer says so itself. Every skip
+    /// does when the step's store failed on any document. A skip does too
+    /// on a document that lacks a required input of the step: it traces to
+    /// what that input was lost to, a failure or a skip the document came
+    /// with. A step named as skipped for a failure lacks one on every
+    /// document. A decline on a document that has all the step requires
+    /// is the document's alone.
     fn record_causes(&mut self, step: &dyn Step, stored: &[Result<(), Error>], docs: &[Document]) {
         let failed_any = stored.iter().any(Result::is_err);
         let (reads, reqs, writes) = (step.reads(), step.required(), step.writes());
@@ -422,7 +422,7 @@ impl<'a> ProgressiveRun<'a> {
                 continue;
             }
             for &k in &writes {
-                if matches!(doc.status(k), Some(Status::Failed(_) | Status::Skipped(_))) {
+                if matches!(doc.status(k), Some(Status::Skipped(_))) {
                     self.caused[i].insert(k);
                 }
             }

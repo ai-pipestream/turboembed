@@ -1,8 +1,9 @@
 //! A step stopped through the skip of a healthy step is stopped alike in
 //! either completion order: where the healthy step's input came with the
-//! document skipped, and where it was lost to a failure two steps back.
+//! document skipped, where it was lost to a failure two steps back, and
+//! where it is the skip of a step named as skipped for a failure.
 
-use super::cause::language_skipped;
+use super::cause::{LanguageOfTokensAndVectors, language_skipped};
 use super::put_off::{english, with_language};
 use super::*;
 
@@ -56,6 +57,33 @@ impl Annotator for LanguageWithVectors {
 
     fn annotate(&self, (language, _): (&Language, &Vectors<Sentences>)) -> Result<(Language,), Error> {
         Ok((Language { code: language.code.clone(), score: language.score.clone() },))
+    }
+}
+
+/// Fails the FAIL_OTHER document.
+struct OtherLanguage;
+impl Annotator for OtherLanguage {
+    const ID: &'static str = "test:other-language";
+    type Reads = (View,);
+    type Writes = (Language,);
+
+    fn annotate(&self, (view,): (&View,)) -> Result<(Language,), Error> {
+        if view.text().contains("FAIL_OTHER") {
+            return Err(Error::Annotator { annotator: Self::ID, detail: "no other language".into() });
+        }
+        Ok((english(),))
+    }
+}
+
+/// Makes a language where the document has its lemmas and a language.
+struct LanguageOfLemmas;
+impl Annotator for LanguageOfLemmas {
+    const ID: &'static str = "test:language-of-lemmas";
+    type Reads = (Lemmas, Language);
+    type Writes = (Language,);
+
+    fn annotate(&self, _: (&Lemmas, &Language)) -> Result<(Language,), Error> {
+        Ok((english(),))
     }
 }
 
@@ -174,4 +202,61 @@ fn a_failure_reaches_a_step_through_two_healthy_skips_in_either_order() {
         ]
     );
     assert_eq!(chain_first.2, vectors_first.2);
+}
+
+/// The skip of a step named as skipped for a failure is the failure's on
+/// every document, also where the step was stopped by a layer that came
+/// skipped, and a healthy step that skips behind it carries that on. The
+/// tokenizer fails the first document and names the step that makes the
+/// language of the tokens and the vectors: the vectors of the other two
+/// came skipped. The second document came with its language, so the
+/// lemmatizer is not named and runs there; on the third it skips for the
+/// language the named step did not make. The step that reads the lemmas
+/// and another language, which fails the second document, can then run
+/// on none. Whichever failure completes that names it, and in neither
+/// order has it an event of its own.
+#[test]
+fn a_skip_behind_a_step_named_for_a_failure_stops_a_step_alike_in_either_order() {
+    let vectors = Key::<Vectors<Sentences>>::DEFAULT.id();
+    let docs = || {
+        let mut docs =
+            vec![Document::new("FAIL_TOKENS now"), with_language("FAIL_OTHER now"), Document::new("Hello world")];
+        for doc in &mut docs[1..] {
+            doc.skip(vectors, "it came skipped".into(), Provenance::by("test:given")).unwrap();
+        }
+        docs
+    };
+    let pipeline = |tokens: Arc<AtomicBool>, other: Arc<AtomicBool>| {
+        Analyzer::builder()
+            .add(Sentencer)
+            .add(Held(Tokenizer { fail_on_marker: true }, tokens))
+            .add(SlowSentenceEmbedder { sleep_ms: 0, ran: Arc::default() })
+            .add(LanguageOfTokensAndVectors)
+            .add(LemmasByLanguage)
+            .step(Bound::new(Held(OtherLanguage, other)).write(0, "other"))
+            .step(Bound::new(LanguageOfLemmas).read(1, "other").write(0, "of-lemmas"))
+            .build()
+            .unwrap()
+    };
+    let named = |by: &'static str| {
+        let names = |step: &'static str, others: &[&'static str]| {
+            let mut all = others.to_vec();
+            all.extend((step == by).then_some("test:language-of-lemmas"));
+            (step, true, all)
+        };
+        [
+            ("test:lemmas-by-language", false, vec![]),
+            names("test:other-language", &[]),
+            ("test:sentence-embed", true, vec![]),
+            names("test:tokens", &["test:language-tv"]),
+        ]
+    };
+    // The other language is held until the lemmatizer has stored its
+    // skips, behind the named step's.
+    let lemmas_first = run(pipeline, "test:lemmas-by-language", docs());
+    assert_eq!(lemmas_first.1, named("test:other-language"));
+    // The tokenizer is held until the other language has failed.
+    let other_first = run(|open, held| pipeline(held, open), "test:other-language", docs());
+    assert_eq!(other_first.1, named("test:tokens"));
+    assert_eq!(lemmas_first.2, other_first.2);
 }

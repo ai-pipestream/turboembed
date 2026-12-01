@@ -57,7 +57,7 @@ impl Annotator for FailingLanguage {
 
 /// Makes the language where the document has its tokens and its sentence
 /// vectors.
-struct LanguageOfTokensAndVectors;
+pub(super) struct LanguageOfTokensAndVectors;
 impl Annotator for LanguageOfTokensAndVectors {
     const ID: &'static str = "test:language-tv";
     type Reads = (Tokens, Vectors<Sentences>);
