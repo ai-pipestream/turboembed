@@ -260,7 +260,11 @@ impl Weights {
         let (files, tensors, dtype) = match tensor_art {
             Some(t) => {
                 let ta = &m.artifacts[t];
-                let mut expected = if t == index { bert_tensors(t, ta, a)? } else { embedding_tensors(t, ta, a)? };
+                let files = ta.files.iter().map(|f| bundle.read_verified_aligned(f)).collect::<Result<Vec<_>>>()?;
+                let parsed = place::parse(ta, &files)?;
+                let room = parsed.iter().map(crate::safetensors::File::len).sum();
+                let mut expected =
+                    if t == index { bert_tensors(t, ta, a, room)? } else { embedding_tensors(t, ta, a)? };
                 let encoder_len = expected.len();
                 if t == index
                     && let Some(c) = &m.classifier
@@ -277,8 +281,8 @@ impl Weights {
                 if t == index && m.embed.as_ref().is_some_and(|e| e.sparse.is_some()) {
                     expected.extend(mlm_tensors(t, ta, a)?);
                 }
-                let files = ta.files.iter().map(|f| bundle.read_verified_aligned(f)).collect::<Result<Vec<_>>>()?;
-                let (mut tensors, dtype) = place(ta, &files, &expected)?;
+                let (mut tensors, dtype) = place::place_parsed(ta, &files, &parsed, &expected)?;
+                drop(parsed);
                 tensors.truncate(encoder_len);
                 let mut tensors: Vec<Option<Placed>> = tensors.into_iter().map(Some).collect();
                 if let Some(slot) = absent(a.family).filter(|_| t == index) {

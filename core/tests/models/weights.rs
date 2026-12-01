@@ -53,6 +53,15 @@ fn a_missing_tensor_is_invalid_and_named() {
 }
 
 #[test]
+fn a_layer_count_the_weights_cannot_hold_is_invalid() {
+    // A count past memory once aborted the process sizing the tensor list.
+    for layers in [u32::MAX, 1 << 31, 1_000_000, 3] {
+        let e = with("layers", |m| m["architecture"]["layers"] = json!(layers));
+        assert!(e.is(BUNDLE_INVALID, &format!("architecture.layers: {layers} layers need more tensors")), "{e:?}");
+    }
+}
+
+#[test]
 fn a_tensor_of_the_wrong_shape_is_invalid_and_named() {
     // The same bytes, transposed.
     let t = edited("encoder.layer.0.intermediate.dense.weight", |t| t.shape = vec![8, 16]);
