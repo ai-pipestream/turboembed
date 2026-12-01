@@ -42,6 +42,7 @@ impl Bm25PostingIndex {
         let (units, mean) = (collection.units(), collection.mean_length());
         let idf_sum: f64 = terms.iter().map(|&t| Bm25::idf(units, collection.df(t))).sum();
         let copy_of = copies(terms);
+        let repeats = copy_of.iter().any(Option::is_some);
         let mut top = TopK::new(k);
         for &(row, first_tf) in &postings[0].rows {
             if !postings[1..].iter().all(|p| p.rows.binary_search_by_key(&row, |&(r, _)| r).is_ok()) {
@@ -57,7 +58,11 @@ impl Bm25PostingIndex {
                     })
                     .collect();
                 let Some(pos_lists) = pos_lists else { continue };
-                phrase_matches(&copy_of, &pos_lists, slop)
+                if repeats {
+                    Repeats::new(&copy_of, &pos_lists, slop).count()
+                } else {
+                    phrase_matches(&pos_lists, slop)
+                }
             };
             if freq > 0 {
                 top.offer(row, idf_sum * model.weight(freq, self.length[row as usize], mean));
@@ -80,12 +85,13 @@ impl Bm25PostingIndex {
             }
         }
         let lists: Vec<&[u32]> = lists.iter().map(Vec::as_slice).collect();
-        if lists.is_empty() || lists.iter().any(|l| l.is_empty()) {
-            return None;
-        }
+        let slop = slop.min(MAX_PHRASE_SLOP);
         let copy_of = copies(terms);
-        let mut m = Matcher::new(&copy_of, &lists, slop.min(MAX_PHRASE_SLOP), true);
-        lists[0].iter().any(|&p0| m.match_from(p0)).then_some(m.path)
+        if copy_of.iter().any(Option::is_some) {
+            return Repeats::new(&copy_of, &lists, slop).first();
+        }
+        let mut path = Vec::with_capacity(terms.len());
+        phrase_scan(&lists, slop, &mut path).then_some(path)
     }
 
     /// Serializes this posting index (including collection statistics, row
@@ -202,125 +208,121 @@ impl Bm25PostingIndex {
     }
 }
 
-/// For each phrase term, the earlier phrase term it repeats, if any.
-fn copies(terms: &[&str]) -> Vec<Option<usize>> {
-    terms.iter().enumerate().map(|(i, t)| terms[..i].iter().rposition(|u| u == t)).collect()
-}
-
-/// The phrase matches in one row's position lists, one per term.
-fn phrase_matches(copy_of: &[Option<usize>], pos_lists: &[&[u32]], slop: u32) -> u32 {
+fn phrase_matches(pos_lists: &[&[u32]], slop: u32) -> u32 {
     if pos_lists.is_empty() || pos_lists.iter().any(|l| l.is_empty()) {
         return 0;
     }
-    let mut m = Matcher::new(copy_of, pos_lists, slop, false);
-    pos_lists[0].iter().filter(|&&p0| m.match_from(p0)).count() as u32
+    let mut failed = HashSet::new();
+    pos_lists[0].iter().filter(|&&p0| match_from(pos_lists, p0, slop, &mut failed, &mut ())).count() as u32
 }
 
-/// A failed branch: its depth, the index of its position in that depth's
-/// list and the slop left; with repeated terms also the positions later
-/// copies must pass, kept apart so a phrase without repeats hashes no list.
-#[derive(Default)]
-struct Failed {
-    plain: HashSet<(usize, usize, u32)>,
-    repeated: HashSet<Vec<u32>>,
+/// Where a match's positions go. A `Vec` keeps them for the span of a
+/// hit; `()` drops them, so counting matches for scoring costs nothing
+/// extra.
+trait MatchPath {
+    fn start(&mut self, p0: u32);
+    fn push(&mut self, p: u32);
+    fn pop(&mut self);
+    fn run(&mut self, p0: u32, len: usize);
 }
 
-/// Walks a phrase over one row's position lists. Each match takes one
-/// position per phrase term, and no position twice: a term the phrase
-/// repeats takes its copies at increasing positions, and different terms
-/// never share a position.
-struct Matcher<'a> {
-    lists: &'a [&'a [u32]],
-    /// For each term, the earlier phrase term it repeats, if any.
-    copy_of: &'a [Option<usize>],
-    repeats: bool,
-    /// Whether `path` is kept: for a caller that wants the match, or for
-    /// repeated terms, whose copies are placed by it.
-    track: bool,
+impl MatchPath for Vec<u32> {
+    fn start(&mut self, p0: u32) {
+        self.clear();
+        self.push(p0);
+    }
+    fn push(&mut self, p: u32) {
+        Vec::push(self, p);
+    }
+    fn pop(&mut self) {
+        Vec::pop(self);
+    }
+    fn run(&mut self, p0: u32, len: usize) {
+        self.extend((1..len as u32).map(|i| p0 + i));
+    }
+}
+
+impl MatchPath for () {
+    #[inline(always)]
+    fn start(&mut self, _: u32) {}
+    #[inline(always)]
+    fn push(&mut self, _: u32) {}
+    #[inline(always)]
+    fn pop(&mut self) {}
+    #[inline(always)]
+    fn run(&mut self, _: u32, _: usize) {}
+}
+
+/// Whether `terms` match anywhere, leaving the positions of the first match
+/// in `path`.
+fn phrase_scan(pos_lists: &[&[u32]], slop: u32, path: &mut Vec<u32>) -> bool {
+    if pos_lists.is_empty() || pos_lists.iter().any(|l| l.is_empty()) {
+        return false;
+    }
+    let mut failed = HashSet::new();
+    pos_lists[0].iter().any(|&p0| match_from(pos_lists, p0, slop, &mut failed, path))
+}
+
+/// Whether a match starts at `p0`, leaving its positions in `path`.
+fn match_from(
+    pos_lists: &[&[u32]],
+    p0: u32,
     slop: u32,
-    failed: Failed,
-    /// The positions of the match being built, one per term so far.
-    path: Vec<u32>,
+    failed: &mut HashSet<(usize, usize, u32)>,
+    path: &mut impl MatchPath,
+) -> bool {
+    path.start(p0);
+    if slop == 0 {
+        let ok = pos_lists[1..]
+            .iter()
+            .enumerate()
+            .all(|(i, list)| p0.checked_add((i + 1) as u32).is_some_and(|want| list.binary_search(&want).is_ok()));
+        if ok {
+            path.run(p0, pos_lists.len());
+        }
+        return ok;
+    }
+    match_chain(&pos_lists[1..], 1, p0, slop, failed, path)
 }
 
-impl<'a> Matcher<'a> {
-    fn new(copy_of: &'a [Option<usize>], lists: &'a [&'a [u32]], slop: u32, want_path: bool) -> Self {
-        let repeats = copy_of.iter().any(Option::is_some);
-        let track = repeats || want_path;
-        let path = Vec::with_capacity(lists.len());
-        Matcher { lists, copy_of, repeats, track, slop, failed: Failed::default(), path }
-    }
-
-    /// Whether a match starts at `p0`, leaving its positions in `path`.
-    fn match_from(&mut self, p0: u32) -> bool {
-        self.path.clear();
-        self.path.push(p0);
-        if self.slop == 0 {
-            let ok = self.lists[1..]
-                .iter()
-                .enumerate()
-                .all(|(i, list)| p0.checked_add((i + 1) as u32).is_some_and(|want| list.binary_search(&want).is_ok()));
-            if ok && self.track {
-                self.path.extend((1..self.lists.len() as u32).map(|i| p0 + i));
-            }
-            return ok;
+fn match_chain(
+    rest: &[&[u32]],
+    depth: usize,
+    prev: u32,
+    rem_slop: u32,
+    failed: &mut HashSet<(usize, usize, u32)>,
+    path: &mut impl MatchPath,
+) -> bool {
+    let Some((&first, tail)) = rest.split_first() else {
+        return true;
+    };
+    let min_pos = prev.saturating_sub(rem_slop);
+    let max_pos = prev.saturating_add(1).saturating_add(rem_slop);
+    let start_ix = first.partition_point(|&p| p < min_pos);
+    for (offset, &p) in first[start_ix..].iter().enumerate() {
+        if p > max_pos {
+            break;
         }
-        self.chain(1, p0, self.slop)
-    }
-
-    /// The memo key of the branch at `depth`, position index `ix` and slop
-    /// left `slop`, `path` ending at its position: with repeated terms it
-    /// also holds the positions later copies must pass.
-    fn key(&self, depth: usize, ix: usize, slop: u32) -> Option<Vec<u32>> {
-        self.repeats.then(|| {
-            let bounds = self.copy_of[depth + 1..].iter().filter_map(|&j| j.filter(|&j| j <= depth));
-            bounds.map(|j| self.path[j]).chain([depth as u32, ix as u32, slop]).collect()
-        })
-    }
-
-    fn chain(&mut self, depth: usize, prev: u32, rem_slop: u32) -> bool {
-        let Some(&list) = self.lists.get(depth) else {
-            return true;
-        };
-        let floor = self.copy_of[depth].map(|j| self.path[j]);
-        let min_pos = prev.saturating_sub(rem_slop);
-        let max_pos = prev.saturating_add(1).saturating_add(rem_slop);
-        let start_ix = list.partition_point(|&p| p < min_pos);
-        for (offset, &p) in list[start_ix..].iter().enumerate() {
-            if p > max_pos {
-                break;
-            }
-            if p == prev || floor.is_some_and(|f| p <= f) {
+        if p == prev {
+            continue;
+        }
+        let step = (p as i64) - (prev as i64);
+        let cost = (step - 1).unsigned_abs() as u32;
+        if cost <= rem_slop {
+            let next_slop = rem_slop - cost;
+            let pos_ix = start_ix + offset;
+            if failed.contains(&(depth, pos_ix, next_slop)) {
                 continue;
             }
-            let cost = ((p as i64) - (prev as i64) - 1).unsigned_abs() as u32;
-            if cost <= rem_slop {
-                let next_slop = rem_slop - cost;
-                if self.track {
-                    self.path.push(p);
-                }
-                let ix = start_ix + offset;
-                let key = self.key(depth, ix, next_slop);
-                let seen = match &key {
-                    None => self.failed.plain.contains(&(depth, ix, next_slop)),
-                    Some(k) => self.failed.repeated.contains(k),
-                };
-                if !seen {
-                    if self.chain(depth + 1, p, next_slop) {
-                        return true;
-                    }
-                    match key {
-                        None => self.failed.plain.insert((depth, ix, next_slop)),
-                        Some(k) => self.failed.repeated.insert(k),
-                    };
-                }
-                if self.track {
-                    self.path.pop();
-                }
+            path.push(p);
+            if match_chain(tail, depth + 1, p, next_slop, failed, path) {
+                return true;
             }
+            path.pop();
+            failed.insert((depth, pos_ix, next_slop));
         }
-        false
     }
+    false
 }
 
 struct ByteReader<'a>(&'a [u8]);
@@ -341,5 +343,103 @@ impl<'a> ByteReader<'a> {
 
     fn u64(&mut self) -> Result<u64, String> {
         Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
+}
+
+/// For each phrase term, the earlier phrase term it repeats, if any.
+fn copies(terms: &[&str]) -> Vec<Option<usize>> {
+    terms.iter().enumerate().map(|(i, t)| terms[..i].iter().rposition(|u| u == t)).collect()
+}
+
+/// The phrase walk for a phrase that repeats a term. Each match takes one
+/// token per phrase term and no token twice: the copies of a repeated term
+/// take increasing positions (different terms never share a position).
+/// A failed branch is remembered with the positions later copies must
+/// pass, so it never stands for a branch that has other tokens free. A
+/// phrase without repeats takes `match_from`, whose memo needs no list.
+struct Repeats<'a> {
+    lists: &'a [&'a [u32]],
+    /// For each term, the earlier phrase term it repeats, if any.
+    copy_of: &'a [Option<usize>],
+    slop: u32,
+    failed: HashSet<Vec<u32>>,
+    /// The positions of the match being built, one per term so far.
+    path: Vec<u32>,
+}
+
+impl<'a> Repeats<'a> {
+    fn new(copy_of: &'a [Option<usize>], lists: &'a [&'a [u32]], slop: u32) -> Self {
+        Repeats { lists, copy_of, slop, failed: HashSet::new(), path: Vec::with_capacity(lists.len()) }
+    }
+
+    fn ready(&self) -> bool {
+        !self.lists.is_empty() && self.lists.iter().all(|l| !l.is_empty())
+    }
+
+    /// The number of start positions that begin a match.
+    fn count(&mut self) -> u32 {
+        if !self.ready() {
+            return 0;
+        }
+        self.lists[0].iter().filter(|&&p0| self.match_from(p0)).count() as u32
+    }
+
+    /// The positions of the first match.
+    fn first(mut self) -> Option<Vec<u32>> {
+        (self.ready() && self.lists[0].iter().any(|&p0| self.match_from(p0))).then_some(self.path)
+    }
+
+    /// Whether a match starts at `p0`, leaving its positions in `path`.
+    fn match_from(&mut self, p0: u32) -> bool {
+        self.path.clear();
+        self.path.push(p0);
+        if self.slop == 0 {
+            let ok = self.lists[1..]
+                .iter()
+                .enumerate()
+                .all(|(i, list)| p0.checked_add((i + 1) as u32).is_some_and(|want| list.binary_search(&want).is_ok()));
+            if ok {
+                self.path.extend((1..self.lists.len() as u32).map(|i| p0 + i));
+            }
+            return ok;
+        }
+        self.chain(1, p0, self.slop)
+    }
+
+    fn chain(&mut self, depth: usize, prev: u32, rem_slop: u32) -> bool {
+        let Some(&list) = self.lists.get(depth) else {
+            return true;
+        };
+        let floor = self.copy_of[depth].map(|j| self.path[j]);
+        let min_pos = prev.saturating_sub(rem_slop);
+        let max_pos = prev.saturating_add(1).saturating_add(rem_slop);
+        let start_ix = list.partition_point(|&p| p < min_pos);
+        for (offset, &p) in list[start_ix..].iter().enumerate() {
+            if p > max_pos {
+                break;
+            }
+            if p == prev || floor.is_some_and(|f| p <= f) {
+                continue;
+            }
+            let cost = ((p as i64) - (prev as i64) - 1).unsigned_abs() as u32;
+            if cost > rem_slop {
+                continue;
+            }
+            let next_slop = rem_slop - cost;
+            self.path.push(p);
+            // The memo key: the positions later copies must pass, then the
+            // depth, the position's index in its list and the slop left.
+            let later = self.copy_of[depth + 1..].iter().filter_map(|&j| j.filter(|&j| j <= depth));
+            let key: Vec<u32> =
+                later.map(|j| self.path[j]).chain([depth as u32, (start_ix + offset) as u32, next_slop]).collect();
+            if !self.failed.contains(&key) {
+                if self.chain(depth + 1, p, next_slop) {
+                    return true;
+                }
+                self.failed.insert(key);
+            }
+            self.path.pop();
+        }
+        false
     }
 }
