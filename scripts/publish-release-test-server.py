@@ -12,13 +12,14 @@ holds comes from a scenario file, one line for each thing:
     arrive <tag>       a release that another publication makes, and puts
                        Latest on, just before the next write of Latest
                        reaches the repository; one line for each write
+    require-auth       reads require the same token as writes
     refuse             every read of the list is refused
     garbled            every read of the list gives a list of things that
                        are no releases
 
 Like a repository, it takes one token, `test-token`. A read may come
-without a token; a read with another token, and a write with another or
-none, is refused.
+without a token unless the scenario requires authentication. A request
+with the wrong token is refused, and writes always require the token.
 
 After each call it writes what happened to the state file: `write <tag>`
 for each write of Latest, `unsigned <method>` for a call it refused for
@@ -34,6 +35,7 @@ import urllib.parse
 scenario, state_path = sys.argv[1], sys.argv[2]
 releases, arrivals, events = [], [], []
 latest, refuse, garbled = "", False, None
+require_auth = False
 for line in open(scenario, encoding="utf-8").read().split("\n"):
     word, _, tag = line.partition(" ")
     if word in ("release", "prerelease", "draft"):
@@ -42,6 +44,8 @@ for line in open(scenario, encoding="utf-8").read().split("\n"):
         latest = tag
     elif word == "arrive":
         arrivals.append(tag)
+    elif word == "require-auth":
+        require_auth = True
     elif word == "refuse":
         refuse = True
     elif word == "garbled":
@@ -91,7 +95,7 @@ class Releases(http.server.BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(url.query)
         if url.path != "/repos/o/r/releases" or query.get("per_page") != ["100"]:
             return self.stray()
-        if self.unsigned(may_be_absent=True):
+        if self.unsigned(may_be_absent=not require_auth):
             return
         if refuse:
             return self.reply(503, {"message": "Service Unavailable"})
