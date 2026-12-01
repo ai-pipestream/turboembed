@@ -151,6 +151,35 @@ fn fallback_gaps_retain_source_text_without_changing_the_word_tokens_or_costs() 
     }
 }
 
+#[test]
+fn a_token_window_retains_an_ordinary_word_omitted_by_the_clause_tokenizer() {
+    let text = "abc xy de";
+    let (view, sentences, words) = inputs(text, false);
+    // The model counts all three words, but the clause tokenizer supplies only "abc" and "de".
+    let mut pieces = Spans::new(ViewId::SOURCE);
+    for (_, span) in words.spans.iter() {
+        pieces.push(span);
+    }
+    let subwords = Subwords {
+        ids: vec![1; pieces.len()],
+        spans: pieces,
+        token: None,
+        model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
+    };
+    let mut spans = Spans::new(ViewId::SOURCE);
+    spans.push(Span::new(0, 3));
+    spans.push(Span::new(7, 9));
+    let tokens = Tokens { spans, sentence: None };
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
+    let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+        .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
+        .unwrap();
+    assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), ["abc xy", "de"]);
+    assert_eq!(chunks.model_tokens, [2, 1]);
+}
+
 fn check_chunk_graph(text: &str, simple: bool, expected: [&str; 2]) {
     let (view, sentences, tokens) = inputs(text, simple);
     let (cuts,) =
