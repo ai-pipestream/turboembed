@@ -601,8 +601,8 @@ message RerankScoresResult
   // type, so the name rides with the layer name.
   string source_instance = 5;
 
-  // The source layer's items, a vocabulary index per entry, in
-  // relevance order, each once.
+  // Zero-based indices into the document-local layer identified by source
+  // and source_instance. Each item appears once, in relevance order.
   repeated uint32 item = 3;
 
   // The relevance score per item: finite, descending.
