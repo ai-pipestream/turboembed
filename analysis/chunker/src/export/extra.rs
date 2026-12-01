@@ -13,21 +13,28 @@ impl LayerCodec for ClauseCuts {
                 w.span(*t);
             }
             w.usize(s.breaks.len())?;
-            for b in &s.breaks {
+            let mut gaps = s.cut_gaps.iter().peekable();
+            for (i, b) in s.breaks.iter().enumerate() {
+                let gap = gaps.next_if(|&&(k, _)| k == i);
+                // The high bit adds the source interval to skip between chunks.
+                let flag = if gap.is_some() { 0x80 } else { 0 };
                 match b {
                     ClauseBreak::Clause(c) => {
-                        w.u8(0);
+                        w.u8(flag);
                         w.u32(*c as u32);
                     }
                     ClauseBreak::Phrase(c) => {
-                        w.u8(1);
+                        w.u8(flag | 1);
                         w.u32(*c as u32);
                     }
                     ClauseBreak::Token(c) => {
-                        w.u8(2);
+                        w.u8(flag | 2);
                         w.u32(*c as u32);
                     }
                     ClauseBreak::Held => w.u8(3),
+                }
+                if let Some(&(_, span)) = gap {
+                    w.span(span);
                 }
             }
         }
@@ -43,16 +50,21 @@ impl LayerCodec for ClauseCuts {
                 tokens.push(r.span()?);
             }
             let mut breaks = Vec::new();
-            for _ in 0..r.usize()? {
-                breaks.push(match r.u8()? {
+            let mut cut_gaps = Vec::new();
+            for i in 0..r.usize()? {
+                let tag = r.u8()?;
+                breaks.push(match tag & 0x7f {
                     0 => ClauseBreak::Clause(r.u32()? as i32),
                     1 => ClauseBreak::Phrase(r.u32()? as i32),
                     2 => ClauseBreak::Token(r.u32()? as i32),
                     3 => ClauseBreak::Held,
                     tag => return Err(malformed(format!("a clause break tag of {tag}"))),
                 });
+                if tag & 0x80 != 0 {
+                    cut_gaps.push((i, r.span()?));
+                }
             }
-            sentences.push(SentenceClauseCuts { tokens, breaks });
+            sentences.push(SentenceClauseCuts { tokens, breaks, cut_gaps });
         }
         done(&r, "clause cuts")?;
         let want = aligned_len::<Sentences>(cx)?;
@@ -67,6 +79,13 @@ impl LayerCodec for ClauseCuts {
         let text = doc.text(restored.spans.view());
         for (i, row) in sentences.iter().enumerate() {
             let sentence = restored.spans.get(Ix::new(i as u32));
+            if row
+                .cut_gaps
+                .iter()
+                .any(|&(_, gap)| !text.get(gap.range()).is_some_and(|s| s.chars().all(char::is_whitespace)))
+            {
+                return Err(malformed(format!("clause cut in sentence {i} does not skip a UTF-8 whitespace interval")));
+            }
             for token in &row.tokens {
                 if !sentence.contains(*token)
                     || !text.is_char_boundary(token.start as usize)

@@ -15,7 +15,7 @@ use crate::deberta::{Encoder, Workspace};
 use crate::session::turbo_token_range;
 use crate::{TURBO_NORMALIZE_L2, TURBO_POOLING_CLS, TURBO_POOLING_LAST};
 
-use super::pool::Pool;
+use super::{pool::Pool, reserved_vec, zeroed};
 
 /// The tensors a DeBERTa-v2 model of `layers` layers hands model_load.
 pub(super) fn tensor_count(layers: u32) -> u64 {
@@ -47,7 +47,8 @@ pub(super) struct Rows {
 
 impl Rows {
     /// The rows of a session of `max_batch` rows of `max_seq` tokens on
-    /// `pool`, everything a run computes in allocated here.
+    /// `pool`, with the workspace allocated up front. On refusal, return
+    /// the byte count and the name of the allocation.
     pub(super) fn new(
         encoder: Arc<Encoder>,
         hidden: usize,
@@ -55,20 +56,15 @@ impl Rows {
         max_seq: usize,
         max_ranges: usize,
         pool: &Pool,
-    ) -> Result<Rows, String> {
-        let run = encoder.workspace(pool, max_seq).map_err(|e| e.message)?;
+    ) -> Result<Rows, (usize, &'static str)> {
+        let run = encoder.workspace(pool, max_seq).map_err(|bytes| (bytes, "the DeBERTa workspace"))?;
         let tokens = max_batch * max_seq;
-        let mut states = Vec::new();
-        states
-            .try_reserve_exact(tokens * hidden)
-            .map_err(|_| format!("{} values for the session's states", tokens * hidden))?;
-        states.resize(tokens * hidden, 0.0);
-        let (mut ids, mut mask, mut lens, mut ranges) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let short = |_| "the session's rows".to_string();
-        ids.try_reserve_exact(tokens).map_err(short)?;
-        mask.try_reserve_exact(tokens).map_err(short)?;
-        lens.try_reserve_exact(max_batch).map_err(short)?;
-        ranges.try_reserve_exact(max_ranges).map_err(short)?;
+        let states = zeroed(tokens * hidden).map_err(|bytes| (bytes, "the session's states"))?;
+        let rows = |bytes| (bytes, "the session's rows");
+        let ids = reserved_vec(tokens).map_err(rows)?;
+        let mask = reserved_vec(tokens).map_err(rows)?;
+        let lens = reserved_vec(max_batch).map_err(rows)?;
+        let ranges = reserved_vec(max_ranges).map_err(rows)?;
         Ok(Rows {
             encoder,
             hidden,

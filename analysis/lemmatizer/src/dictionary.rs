@@ -7,6 +7,7 @@ use std::path::Path;
 use turbo_analysis::{Annotator, Error, Key, Locality, ModelRef, Refs, View};
 use turbo_analysis_layers::{Lemmas, PosTags, Sentences, Strs, Tokens};
 use turbo_maxent::sha256;
+use turbo_unicode::chars::strip_byte_order_mark;
 use turbo_unicode::java::{lines as java_lines, lowercase_cow};
 
 use crate::error::DictionaryError;
@@ -49,7 +50,7 @@ impl DictionaryLemmatizer {
     pub fn parse(bytes: &[u8], name: &str) -> Result<DictionaryLemmatizer, DictionaryError> {
         let text = String::from_utf8_lossy(bytes);
         let mut entries: HashMap<String, HashMap<String, Vec<String>>> = HashMap::new();
-        for (n, line) in java_lines(&text).enumerate() {
+        for (n, line) in java_lines(strip_byte_order_mark(&text)).enumerate() {
             let fields = java_split(line, '\t');
             if fields.len() < 3 {
                 return Err(DictionaryError { line: n + 1, fields: fields.len() });
@@ -289,5 +290,11 @@ mod tests {
         let mid_tokens = Tokens { spans: mid_spans, sentence: None };
         let err = d.annotate((view, &mid_tokens, &tags)).err().unwrap();
         assert!(err.to_string().contains("not a valid slice"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn a_leading_byte_order_mark_is_not_part_of_the_first_word() {
+        let d = DictionaryLemmatizer::parse("\u{feff}went\tVBD\tgo\n".as_bytes(), "t").unwrap();
+        assert_eq!(d.lemma("went", "VBD"), "go");
     }
 }
