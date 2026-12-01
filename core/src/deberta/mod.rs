@@ -28,6 +28,7 @@ pub(crate) use attention::Run as Workspace;
 pub use config::Config;
 pub use math::bucket;
 pub use projections::TokenPromptProjections;
+pub(crate) use weights::WeightError;
 use weights::Weights;
 
 /// Immutable, checked weights. Calls may run concurrently on the same
@@ -75,7 +76,7 @@ impl Encoder {
     /// The encoder from a backend table's F32 tensors, in TURBO_DEBERTA_*
     /// then TURBO_BERT_* layer order (turbo_backend.h). It computes on the
     /// pool its caller hands `encode_on`.
-    pub(crate) fn from_table(config: Config, tensors: &[&[f32]]) -> Result<Self> {
+    pub(crate) fn from_table(config: Config, tensors: &[&[f32]]) -> std::result::Result<Self, WeightError> {
         config.check()?;
         let weights = Weights::from_table(&config, tensors)?;
         Ok(Self { config, weights, pool: Mutex::new(Pool::new(1)) })
@@ -83,9 +84,12 @@ impl Encoder {
 
     /// A workspace for runs of up to `max_seq` positions on `pool`, which
     /// `encode_into` then computes in without allocating.
-    pub(crate) fn workspace(&self, pool: &Pool, max_seq: usize) -> Result<Workspace> {
+    pub(crate) fn workspace(&self, pool: &Pool, max_seq: usize) -> std::result::Result<Workspace, usize> {
         let cached = self.weights.layers.iter().all(|l| l.pos.is_some());
-        let mut run = Run::new(&self.config, &vec![true; max_seq.max(1)], cached, pool.threads())?;
+        let len = max_seq.max(1);
+        let mut mask = crate::cpu::reserved_vec(len)?;
+        mask.resize(len, true);
+        let mut run = Run::new(&self.config, &mask, cached, pool.threads())?;
         run.presize(&self.config)?;
         Ok(run)
     }
@@ -211,7 +215,8 @@ impl Encoder {
         self.check(ids, mask)?;
         let h = c.hidden;
         let cached = self.weights.layers.iter().all(|l| l.pos.is_some());
-        let mut run = Run::new(c, mask, cached, pool.as_ref().map_or(1, |p| p.threads()))?;
+        let mut run =
+            Run::new(c, mask, cached, pool.as_ref().map_or(1, |p| p.threads())).map_err(weights::allocation_error)?;
         let mut layers = Vec::new();
         self.forward(&mut run, ids, trace.then_some(&mut layers), pool)?;
         let mut last = weights::zeros(run.n * h)?;
