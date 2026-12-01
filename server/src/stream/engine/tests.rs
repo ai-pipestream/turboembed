@@ -351,3 +351,29 @@ async fn cancellation_while_waiting_for_admission_counts_valid_work_once() {
         assert_eq!(stream_items.available_permits(), 1);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn reader_exit_reports_one_status_with_or_without_expiry() {
+    for (expires, code) in [(false, Code::Internal), (true, Code::DeadlineExceeded)] {
+        let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+        let deadline = Deadline::with_timeout(Duration::from_secs(1));
+        let mut engine = Engine::new(shared, config(deadline.clone()));
+        let dead = Dead::new();
+        deadline.bind_stream_dead(dead.clone());
+        let (work, mut queued) = mpsc::channel::<Envelope>(1);
+        let (answers, mut answered) = mpsc::channel(2);
+
+        drop(work);
+        assert!(queued.recv().await.is_none());
+        assert!(!deadline.is_expired());
+        if expires {
+            dead.wait().await;
+        }
+
+        engine.end_after_reader_exit(&answers, &dead).await;
+        drop(answers);
+        let status = answered.recv().await.expect("reader exit must send a terminal status").unwrap_err();
+        assert_eq!(status.code(), code);
+        assert!(answered.recv().await.is_none());
+    }
+}

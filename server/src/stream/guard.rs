@@ -59,17 +59,6 @@ pub(crate) fn watch<T: Send + 'static>(worker: JoinHandle<()>, what: &'static st
     });
 }
 
-/// The engine's input ended with no [`Envelope::End`](super::Envelope):
-/// the reader stopped without closing the input, so documents the client
-/// sent or was about to send are unanswered. A stream already dead is
-/// ending for its own reason and says nothing more.
-pub(crate) async fn reader_lost<T>(reply: &Reply<T>, dead: &Dead) {
-    if !dead.is_set() {
-        let lost = "the stream's reader stopped before the input closed: documents it had not handed over are lost";
-        let _ = reply.send(Err(Status::internal(lost))).await;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
