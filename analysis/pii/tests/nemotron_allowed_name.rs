@@ -150,9 +150,8 @@ fn a_shorter_allowed_span_inside_keeps_the_outer_reach_and_rule() {
     );
 }
 
-/// Codex's case on #2949: overlapping allowed city and county spans under
-/// kind-scoped rules. The name's rule is resolved through its owner, the
-/// earlier allowed row reaching furthest, never through the name's kind.
+/// An enclosing candidate uses the rule of the earlier allowed row whose
+/// span reaches furthest.
 #[test]
 fn an_enclosing_rule_resolves_through_the_furthest_allowed_row() {
     let text = "Avery Hill Park Lane is quiet";
