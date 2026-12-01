@@ -2,7 +2,7 @@
 //! a token of punctuation alone, as the ASCII marks are and as the other
 //! scripts' marks are too.
 
-use turbo_unicode::category::{GeneralCategory, general_category};
+use turbo_unicode::category::general_category;
 
 /// Every character of `s` is punctuation: ASCII punctuation (which
 /// counts `$`, `+` and the other ASCII symbols) or a Unicode P category.
@@ -96,16 +96,4 @@ pub(crate) fn is_colon(s: &str) -> bool {
 /// em and en dash forms.
 pub(crate) fn is_clause_dash(s: &str) -> bool {
     matches!(s, "--" | "\u{2013}" | "\u{2014}" | "\u{2015}" | "\u{FE31}" | "\u{FE32}" | "\u{FE58}")
-}
-
-/// An en dash standing alone between two numbers, as in `10 \u{2013} 20`,
-/// `$10 \u{2013} $20` or `10% \u{2013} 20%`: a range, not a dash between
-/// clauses. A currency sign or a sign before the second number, and a
-/// percent or currency sign after the first, are part of the numbers.
-pub(crate) fn is_number_range_dash(before: Option<&str>, dash: Option<&str>, after: Option<&str>) -> bool {
-    let affix = |c: char| matches!(c, '%' | '\u{2030}') || general_category(c) == GeneralCategory::Sc;
-    let sign = |c: char| matches!(c, '+' | '-' | '\u{2212}') || general_category(c) == GeneralCategory::Sc;
-    matches!(dash, Some("\u{2013}" | "\u{FE32}"))
-        && before.and_then(|b| b.trim_end_matches(affix).chars().next_back()).is_some_and(char::is_numeric)
-        && after.and_then(|a| a.trim_start_matches(sign).chars().next()).is_some_and(char::is_numeric)
 }

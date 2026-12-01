@@ -1,0 +1,140 @@
+//! Clause punctuation in the same source view, with and without punctuation tokens.
+use turbo_analysis::export::{DocumentGraph, export, import};
+use turbo_analysis::{Annotator, Document, Key, ModelRef, Provenance, Span, Spans, View, ViewId};
+use turbo_analysis_layers::{Boundaries, Cut, Sentences, Subwords, Tokens};
+use turbo_chunker::{Budget, Chunker, ClauseBoundaries, ClauseBreak, ClauseCuts, SentenceClauseCuts};
+use turbo_tokenize::{SimpleTokenizer, UntypedWordTokenizer};
+
+fn inputs(text: &str, simple: bool) -> (View, Sentences, Tokens) {
+    let doc = Document::new(text);
+    let view = doc.get::<View>().unwrap().clone();
+    let mut spans = Spans::new(ViewId::SOURCE);
+    spans.push(Span::new(0, text.len() as u32));
+    let sentences = Sentences { spans };
+    let args = (&view, Some(&sentences));
+    let (tokens,) =
+        if simple { SimpleTokenizer::default().annotate(args) } else { UntypedWordTokenizer::default().annotate(args) }
+            .unwrap();
+    (view, sentences, tokens)
+}
+
+fn cuts(text: &str, simple: bool) -> SentenceClauseCuts {
+    let (view, sentences, tokens) = inputs(text, simple);
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let cut = cuts.sentences.into_iter().next().unwrap();
+    assert_eq!(cut.tokens, tokens.spans.iter().map(|(_, s)| s).collect::<Vec<_>>());
+    cut
+}
+
+#[test]
+fn punctuation_candidates_precede_the_same_word_in_either_token_layout() {
+    for (text, next, hard) in [
+        ("واحد اثنان، ثلاثة أربعة", "ثلاثة", false),
+        ("甲乙，丙丁", "丙", false),
+        ("two words 、 and more", "and", true),
+        ("two words ; then more", "then", true),
+        ("甲乙：丙丁", "丙", true),
+        ("two words -- then more", "then", true),
+        ("two words \u{2014} then more", "then", true),
+        ("two words \u{FE32} then more", "then", true),
+        ("two words \u{1DA87} three more", "three", false),
+    ] {
+        for simple in [false, true] {
+            let row = cuts(text, simple);
+            let candidates: Vec<_> = row
+                .breaks
+                .iter()
+                .enumerate()
+                .filter_map(|(i, b)| match b {
+                    ClauseBreak::Clause(_) => Some((row.tokens[i + 1].start as usize, true)),
+                    ClauseBreak::Phrase(_) => Some((row.tokens[i + 1].start as usize, false)),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(candidates, [(text.find(next).unwrap(), hard)], "{text:?}, simple={simple}");
+        }
+    }
+}
+
+#[test]
+fn numeric_and_uri_separators_give_no_phrase_or_clause_candidate() {
+    for text in [
+        "from $10 – $20 today",
+        "rates 10% – 20% today",
+        "from 10 – -5 units",
+        "from €10 \u{FE32} €20 today",
+        "from ٢٪ – ٣٪ today",
+        "we paid 1,000 yesterday",
+        "we met at 12:30 then",
+        "we met at １２：３０ then",
+        "from 10 – 20 today",
+        "we paid 1.000,50 yesterday",
+        "read https://example.com for details",
+    ] {
+        for simple in [false, true] {
+            assert!(
+                cuts(text, simple).breaks.iter().all(|b| matches!(b, ClauseBreak::Token(_))),
+                "{text:?}, simple={simple}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_chunk_split_at_an_omitted_mark_retains_the_original_punctuation() {
+    for (text, expected) in [
+        ("甲乙：丙丁", ["甲乙：", "丙丁"]),
+        ("first part ; next part", ["first part ;", "next part"]),
+        ("first part; “next part”", ["first part;", "“next part”"]),
+    ] {
+        let (view, sentences, tokens) = inputs(text, false);
+        let (cuts,) =
+            ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+        let mut doc = Document::new(text);
+        doc.add(&Key::DEFAULT, sentences, Provenance::by("test")).unwrap();
+        let on_sentences = Provenance { reads: vec![Key::<Sentences>::DEFAULT.id()], ..Provenance::by("test") };
+        doc.add(&Key::DEFAULT, cuts.clone(), on_sentences).unwrap();
+        let mut codecs = turbo_analysis_layers::export::codecs();
+        turbo_chunker::export::register_codecs(&mut codecs);
+        let bytes = export(&doc, &codecs).unwrap().to_bytes().unwrap();
+        let restored = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap();
+        let restored_cuts = restored.get::<ClauseCuts>().unwrap();
+        assert_eq!(restored_cuts, &cuts);
+        let mut spans = Spans::new(ViewId::SOURCE);
+        for (_, span) in tokens.spans.iter() {
+            spans.push(span);
+        }
+        let subwords = Subwords {
+            ids: vec![1; spans.len()],
+            spans,
+            token: None,
+            model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
+        };
+        let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
+        let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+            .annotate((restored.get::<Sentences>().unwrap(), &subwords, &bounds, None, Some(restored_cuts), None))
+            .unwrap();
+        assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), expected, "{text}");
+        assert_eq!(chunks.cut, [Cut::DocumentStart, Cut::Clause]);
+    }
+}
+
+#[test]
+fn omitted_marks_use_document_offsets_and_stop_at_sentence_edges() {
+    let text = "déjà.\n甲乙：丙丁";
+    let doc = Document::new(text);
+    let view = doc.get::<View>().unwrap();
+    let start = text.find('甲').unwrap() as u32;
+    let right = text.find('丙').unwrap() as u32;
+    let mut spans = Spans::new(ViewId::SOURCE);
+    spans.push(Span::new(0, start - 1));
+    spans.push(Span::new(start, text.len() as u32));
+    let sentences = Sentences { spans };
+    let (tokens,) = UntypedWordTokenizer::default().annotate((view, Some(&sentences))).unwrap();
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(view))).unwrap();
+    assert!(cuts.sentences[0].cut_gaps.is_empty());
+    assert_eq!(cuts.sentences[1].cut_gaps, [(1, Span::new(right, right))]);
+    assert!(matches!(cuts.sentences[1].breaks[1], ClauseBreak::Clause(_)));
+}
