@@ -784,8 +784,9 @@ the server's prost types. Nothing is mocked.
   compressed and cut-short frames, a frame over the message limit, a
   body over 2 GiB by its `Content-Length`, and the server's refusal with
   its `turbo-code` and `turbo-field` headers. With `TURBO_TEST_2GIB=1` it
-  also streams 2 GiB of `StreamDocuments` frames, all accepted, and one
-  frame more, refused 413.
+  also verifies that a chunked PUT with exactly 2 GiB of `StreamDocuments`
+  frame bytes returns HTTP 200 with every item accepted. A PUT with one byte
+  more returns HTTP 413 before the client finishes sending the request body.
 
 `scripts/e2e-web.sh` runs the page itself in a browser: it builds both
 binaries, starts the server on the CPU with `testdata/tiny-bert-bundle`
