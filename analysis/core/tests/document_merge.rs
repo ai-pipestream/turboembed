@@ -409,3 +409,41 @@ fn merges_reuse_free_slots_in_an_appended_suffix() {
         assert_test_view(&doc, &sibling, "hello", Span::new(0, 5));
     }
 }
+
+/// A slot the other document freed stays taken here while this document's
+/// own view lives in it: a view added after the merge takes a new slot, and
+/// the view that was there is intact.
+fn check_slot_freed_by_other(independent: bool) {
+    let original = Key::named("original");
+    let retained = Key::named("retained");
+    let sibling = Key::named("sibling");
+    let make = || {
+        let mut doc = Document::new("  hello");
+        add_test_view(&mut doc, &original, false);
+        add_test_view(&mut doc, &retained, false);
+        doc
+    };
+    let mut doc = make();
+    let mut other = if independent { make() } else { doc.clone() };
+    let original_id = doc.get_key(&original).unwrap().id();
+    assert!(other.remove(original.id()));
+    if independent {
+        doc.merge_with(&other, DuplicateLayerPolicy::Refuse).unwrap();
+    } else {
+        doc.merge(&other).unwrap();
+    }
+    assert_ne!(add_test_view(&mut doc, &sibling, true), original_id);
+    assert_eq!(doc.get_key(&original).unwrap().id(), original_id);
+    assert_test_view(&doc, &original, "  hello", Span::new(2, 7));
+    assert_test_view(&doc, &sibling, "hello", Span::new(0, 5));
+}
+
+#[test]
+fn branch_merge_keeps_a_slot_the_other_freed_taken() {
+    check_slot_freed_by_other(false);
+}
+
+#[test]
+fn independent_merge_keeps_a_slot_the_other_freed_taken() {
+    check_slot_freed_by_other(true);
+}
