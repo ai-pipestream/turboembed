@@ -332,12 +332,16 @@ server. Name a package with `--model`, for example
 `LoadBundle`. `--bundle-dir` does not find these packages: it serves only
 directories with a top-level `manifest.json`, which they do not have.
 
-These settings load on the CPU: `device=cpu` or `device=select`, and in
-`LoadBundle` a `device_name` with `DEVICE_BACKEND_CPU`, or `select_device`
-set. The CPU's own runtime index loads there too, but an index is a
-position: `device=0`, which is also `LoadBundle`'s default when neither
-`device_name` nor `select_device` is set, names the first GPU on a build
-that lists one.
+Use `device=cpu` or `device=select` with `--model`. In `LoadBundle`, set
+`device_name.backend = DEVICE_BACKEND_CPU` and `device_name.ordinal = 0`,
+leaving `device = 0` and `select_device = false`. For automatic CPU
+selection, leave `device_name` unset and set `select_device = true` with
+`device = 0`.
+
+With neither selector set, `LoadBundle` uses `device` as a runtime index.
+Its default, 0, is the first position, which can identify the CPU or an
+accelerator. A runtime index is refused if a linked backend ahead of
+the device lists no devices.
 
 A load is refused with `TURBO_E_UNSUPPORTED_OPTION` before the package is
 read when:
