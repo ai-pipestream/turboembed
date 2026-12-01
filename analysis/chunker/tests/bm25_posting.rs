@@ -447,11 +447,28 @@ fn the_first_phrase_match_is_where_the_phrase_is() {
     assert_eq!(first(&["house", "red"], 2), Some(vec![5, 4]));
     assert_eq!(first(&["missing"], 3), None);
 
+    // A repeated phrase word takes a position of its own for each copy:
+    // `red blue red` needs two `red`s, and no match reuses one.
+    let three = ["red", "blue", "red", "x"];
+    let first3 = |terms: &[&str], slop| Bm25PostingIndex::first_phrase_match(&three, terms, slop);
+    assert_eq!(first3(&["red", "blue", "red"], 0), Some(vec![0, 1, 2]));
+    assert_eq!(first3(&["red", "blue", "red"], 2), Some(vec![0, 1, 2]));
+    assert_eq!(first3(&["red", "red"], 4), Some(vec![0, 2]));
+    let two = ["red", "blue", "x", "y"];
+    assert_eq!(Bm25PostingIndex::first_phrase_match(&two, &["red", "blue", "red"], 6), None);
+    assert_eq!(Bm25PostingIndex::first_phrase_match(&["red"], &["red", "red"], 6), None);
+
     // A row has a first match exactly when `phrase` counts the row.
     let mut builder = Bm25PostingIndexBuilder::new();
     builder.add_row_tokens(&row).unwrap();
+    builder.add_row_tokens(&two).unwrap();
     let index = builder.build();
-    for (terms, slop) in [(vec!["red", "house"], 0), (vec!["house", "red"], 2), (vec!["apple", "house"], 0)] {
+    for (terms, slop) in [
+        (vec!["red", "house"], 0),
+        (vec!["house", "red"], 2),
+        (vec!["apple", "house"], 0),
+        (vec!["red", "blue", "red"], 6),
+    ] {
         assert_eq!(first(&terms, slop).is_some(), !index.phrase(Bm25::LUCENE, &terms, slop, 1).is_empty(), "{terms:?}");
     }
 }

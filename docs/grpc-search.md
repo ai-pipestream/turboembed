@@ -238,8 +238,10 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   - `TermClause`: BM25 term search with `TERM_MATCH_MODE_ANY` (0) or
     `TERM_MATCH_MODE_ALL` (1).
   - `PhraseClause`: positional BM25 phrase match with `slop` and at most
-    64 terms (`MAX_PHRASE_TERMS`). A hit's `phrase` span covers the first
-    match in the chunk, from its first token to its last.
+    64 terms (`MAX_PHRASE_TERMS`). A match takes a token of its own for
+    every phrase term, so a word the phrase repeats needs as many
+    occurrences. A hit's `phrase` span covers the first match in the
+    chunk, from its first token to its last.
   - `SparseClause`: dot-product scoring over matching `term_id` (when
     non-zero) or `term_text` entries.
   - `LateInteractionClause`: ColBERT MaxSim scoring over flattened
