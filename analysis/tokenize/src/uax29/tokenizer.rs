@@ -41,9 +41,10 @@ pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Spa
     for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
 
-/// Appends the segment `text[start..end]` to `spans` and its type to
-/// `types` when requested. Word segments are cut into pieces at UTF-16
-/// code unit limits without splitting a Unicode scalar.
+/// Skips non-word segments. Appends the spans of each word piece and,
+/// when requested, the word type of each piece.
+/// Splits words at the UTF-16 code unit limit without splitting scalars.
+/// At a limit of one code unit, a supplementary scalar forms a whole piece.
 #[inline]
 pub(crate) fn push_word(
     text: &str,
