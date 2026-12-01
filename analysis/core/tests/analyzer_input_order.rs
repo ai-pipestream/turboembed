@@ -34,9 +34,11 @@ fn an_input_layer_hidden_from_an_optional_read_keeps_its_position() {
     input.skip(key, "input".into(), Provenance::by("probe:input")).unwrap();
     input.skip(Key::<Language>::named("other").id(), "input".into(), Provenance::by("probe:input")).unwrap();
     let mut staged = [input.clone()];
+    let mut sequential = [input.clone()];
     let mut pooled = [input.clone()];
     let mut progressive = [input];
     assert_eq!(a.run_staged(&mut staged), [Err(Error::Duplicate(key))]);
+    assert_eq!(a.run_sequential(&mut sequential), [Err(Error::Duplicate(key))]);
     assert_eq!(a.run_with_workers(&mut pooled, 2), [Err(Error::Duplicate(key))]);
     assert_eq!(a.run_progressive(&mut progressive, &AtomicBool::new(false), |_| {}), [Err(Error::Duplicate(key))]);
     let graph = |docs: &[Document]| export(&docs[0], &codecs()).unwrap();
@@ -44,6 +46,7 @@ fn an_input_layer_hidden_from_an_optional_read_keeps_its_position() {
     let order: Vec<_> = stage_graph.layers.iter().map(|layer| layer.instance.as_str()).collect();
     assert_eq!(order, ["second", "other", "first"]);
     let stage_bytes = stage_graph.to_bytes().unwrap();
+    assert_eq!(graph(&sequential).to_bytes().unwrap(), stage_bytes);
     assert_eq!(graph(&pooled).to_bytes().unwrap(), stage_bytes);
     assert_eq!(graph(&progressive).to_bytes().unwrap(), stage_bytes);
 }
@@ -64,11 +67,13 @@ fn an_input_layer_hidden_behind_another_goes_back_behind_it() {
     let order = |docs: &[Document]| -> Vec<String> {
         export(&docs[0], &codecs()).unwrap().layers.iter().map(|layer| layer.instance.clone()).collect()
     };
-    let (mut staged, mut pooled, mut progressive) = ([input.clone()], [input.clone()], [input]);
+    let (mut staged, mut pooled, mut progressive) = ([input.clone()], [input.clone()], [input.clone()]);
+    let mut sequential = [input];
     assert_eq!(a.run_staged(&mut staged), [Err(Error::Duplicate(key))]);
+    assert_eq!(a.run_sequential(&mut sequential), [Err(Error::Duplicate(key))]);
     assert_eq!(a.run_with_workers(&mut pooled, 2), [Err(Error::Duplicate(key))]);
     assert_eq!(a.run_progressive(&mut progressive, &AtomicBool::new(false), |_| {}), [Err(Error::Duplicate(key))]);
-    for docs in [&staged, &pooled, &progressive] {
+    for docs in [&staged, &sequential, &pooled, &progressive] {
         assert_eq!(order(docs), ["other", "second", "first"]);
     }
 }
