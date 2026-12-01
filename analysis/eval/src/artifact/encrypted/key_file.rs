@@ -14,6 +14,8 @@ use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use turbo_sha256::parse_hex;
+
 use super::{Error, KeyId, KeyMaterial, KeyProvider, PrincipalId};
 
 enum Entry {
@@ -57,7 +59,7 @@ impl KeyFile {
             }
             if let Some(id_hex) = line.strip_prefix("revoked:") {
                 let id = KeyId(
-                    parse_lower_hex::<16>(id_hex)
+                    parse_hex::<16>(id_hex)
                         .ok_or_else(|| format!("line {line_no}: revoked entry needs 32 lower-case hex digits"))?,
                 );
                 if entries.iter().any(|(k, _)| *k == id) {
@@ -71,8 +73,7 @@ impl KeyFile {
                     "line {line_no}: expected <32-hex-key-id>:<64-hex-key> or revoked:<32-hex-key-id>"
                 ));
             };
-            let (Some(id_bytes), Some(secret)) = (parse_lower_hex::<16>(id_hex), parse_lower_hex::<32>(secret_hex))
-            else {
+            let (Some(id_bytes), Some(secret)) = (parse_hex::<16>(id_hex), parse_hex::<32>(secret_hex)) else {
                 return Err(format!("line {line_no}: expected <32-hex-key-id>:<64-hex-key> in lower-case hex"));
             };
             let id = KeyId(id_bytes);
@@ -111,21 +112,8 @@ impl KeyProvider for KeyFile {
 impl PrincipalId {
     /// Parses a 32-character lower-case hexadecimal principal identifier.
     pub fn parse_hex(s: &str) -> Result<Self, String> {
-        parse_lower_hex::<16>(s).map(Self).ok_or_else(|| "principal id needs 32 lower-case hex digits".into())
+        parse_hex::<16>(s).map(Self).ok_or_else(|| "principal id needs 32 lower-case hex digits".into())
     }
-}
-
-pub(crate) fn parse_lower_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
-    let bytes = s.as_bytes();
-    if bytes.len() != N * 2 || !bytes.iter().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)) {
-        return None;
-    }
-    let mut out = [0u8; N];
-    for (i, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
-        let digit = |b: u8| if b.is_ascii_digit() { b - b'0' } else { b - b'a' + 10 };
-        out[i] = digit(pair[0]) * 16 + digit(pair[1]);
-    }
-    Some(out)
 }
 
 #[cfg(test)]
@@ -162,5 +150,20 @@ mod tests {
         assert!(dup.contains("duplicate key id") && !dup.contains(KEY_1), "{dup}");
         let revoked_only = KeyFile::parse(&format!("revoked:{ID_1}\n")).unwrap();
         assert!(matches!(revoked_only.active(), Err(Error::RevokedKey)));
+    }
+
+    #[test]
+    fn ids_and_secrets_are_lowercase_hex_of_their_exact_length() {
+        assert_eq!(PrincipalId::parse_hex(&"0a".repeat(16)).unwrap().0, [0x0a; 16]);
+        assert_eq!(PrincipalId::parse_hex("00112233445566778899aabbccddeeff").unwrap().0[15], 0xff);
+        let upper = "0A".repeat(16);
+        for bad in [upper.as_str(), &ID_1[1..], &format!("{ID_1}0"), &ID_1.replace('1', "g"), ""] {
+            assert!(PrincipalId::parse_hex(bad).is_err(), "{bad}");
+            assert!(KeyFile::parse(&format!("{bad}:{KEY_1}")).is_err(), "{bad}");
+            assert!(KeyFile::parse(&format!("{ID_1}:{KEY_1}\nrevoked:{bad}")).is_err(), "{bad}");
+        }
+        for bad in [KEY_1.replace('4', "A"), KEY_1[1..].to_owned(), format!("{KEY_1}0")] {
+            assert!(KeyFile::parse(&format!("{ID_1}:{bad}")).is_err(), "{bad}");
+        }
     }
 }
