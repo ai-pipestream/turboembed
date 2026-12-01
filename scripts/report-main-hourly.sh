@@ -23,10 +23,13 @@ cancelled="$(gh api "$jobs_api" --jq '.jobs[] | select(.conclusion=="cancelled" 
 timeout_names="$(
   printf '%s\n' "$cancelled" | while IFS=' ' read -r job_id job_name; do
     [ -n "$job_id" ] || continue
-    messages="$(gh api --paginate "repos/${repo}/check-runs/${job_id}/annotations?per_page=100" --jq '.[] | .message')" || exit 1
-    case "$messages" in
-      *"maximum execution time"*) printf '%s\n' "$job_name" ;;
-    esac
+    timeout="$(gh api --paginate "repos/${repo}/check-runs/${job_id}/annotations?per_page=100" --jq '
+      .[] | select(.annotation_level == "failure") | .message
+      | select(test("^The job( running on runner .+)? has exceeded the maximum execution time of "))
+    ')" || exit 1
+    if [ -n "$timeout" ]; then
+      printf '%s\n' "$job_name"
+    fi
   done
 )"
 

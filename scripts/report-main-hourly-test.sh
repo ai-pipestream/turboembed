@@ -76,7 +76,7 @@ JSON
         case "$3" in
           *'/check-runs/1101/annotations'*)
             {
-              printf '%s\n' '[{"path":".github/workflows/ci.yml","start_line":1,"end_line":1,"annotation_level":"failure","title":"Job timeout","message":"The job has exceeded the maximum execution time of 6h0m0s","raw_details":null},'
+              printf '%s\n' '[{"path":".github/workflows/ci.yml","start_line":1,"end_line":1,"annotation_level":"failure","title":"Job timeout","message":"The job running on runner Hosted Agent has exceeded the maximum execution time of 6h0m0s","raw_details":null},'
               printf '%s' '{"path":".github/workflows/ci.yml","start_line":2,"end_line":2,"annotation_level":"notice","title":"Log","message":"'
               head -c 1000000 /dev/zero | tr '\0' x
               printf '%s\n' '","raw_details":null}]'
@@ -97,7 +97,10 @@ JSON
         *'/check-runs/1105/annotations'*)
           jq -r "$5" <<'JSON'
 [
-  {"path":".github/workflows/ci.yml","start_line":2,"end_line":2,"annotation_level":"notice","title":"Cancelled","message":"Canceling since a higher priority waiting request for 'ci' exists","raw_details":null}
+  {"path":".github/workflows/ci.yml","start_line":2,"end_line":2,"annotation_level":"notice","title":"Cancelled","message":"Canceling since a higher priority waiting request for 'ci' exists","raw_details":null},
+  {"annotation_level":"failure","message":"Configured maximum execution time: 6h"},
+  {"annotation_level":"failure","message":"The probe exceeded the maximum execution time of 1s"},
+  {"annotation_level":"notice","message":"The job has exceeded the maximum execution time of 6h0m0s"}
 ]
 JSON
           ;;
