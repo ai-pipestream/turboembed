@@ -25,7 +25,7 @@ timeout_names="$(
     [ -n "$job_id" ] || continue
     timeout="$(gh api --paginate "repos/${repo}/check-runs/${job_id}/annotations?per_page=100" --jq '
       .[] | select(.annotation_level == "failure") | .message
-      | select(test("^The job( running on runner .+)? has exceeded the maximum execution time of "))
+      | select(test("^The job( running on runner .+)? has exceeded the maximum execution time([ .:]|$)"))
     ')" || exit 1
     if [ -n "$timeout" ]; then
       printf '%s\n' "$job_name"

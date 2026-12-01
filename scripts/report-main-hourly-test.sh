@@ -87,7 +87,12 @@ JSON
         esac
       fi
       case "$3" in
-        *'/check-runs/1101/annotations'* | *'/check-runs/1104/annotations'*)
+        *'/check-runs/1104/annotations'*)
+          jq -r "$5" <<'JSON'
+[{"annotation_level":"failure","message":"The job has exceeded the maximum execution time while awaiting a runner for 24h0m0s"}]
+JSON
+          ;;
+        *'/check-runs/1101/annotations'*)
           jq -r "$5" <<'JSON'
 [
   {"path":".github/workflows/ci.yml","start_line":1,"end_line":1,"annotation_level":"failure","title":"Job timeout","message":"The job has exceeded the maximum execution time of 6h0m0s","raw_details":null}
