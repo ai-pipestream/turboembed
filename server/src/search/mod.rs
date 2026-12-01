@@ -6,6 +6,8 @@ pub mod collection;
 pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
+#[cfg(test)]
+mod fold_tests;
 pub mod ingest;
 pub mod query;
 pub mod registry;
