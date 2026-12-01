@@ -78,7 +78,7 @@ fn a_row_needs_a_known_kind() {
 
 #[test]
 fn tf_is_a_whole_number() {
-    for tf in ["", "five", "-1", "+5", "1.5", " 5", "18446744073709551616"] {
+    for tf in ["", "five", "-1", "+5", "1.5", " 5", "18446744073709551616", "1:", "/"] {
         let e = read(&format!("office\tterm\t{tf}\t3\t0.1\t\t0\n")).unwrap_err();
         assert_eq!(e, format!("line 4: tf {tf:?} is not a whole number"));
     }
@@ -209,4 +209,32 @@ fn trimming_the_edges_does_not_hide_an_empty_word() {
         let e = read(&format!("{field}\tterm\t3\t1\t0.9\t\t0\n")).unwrap_err();
         assert_eq!(e, format!("line 4: {field:?} term has a piece that is no word"));
     }
+}
+
+#[test]
+fn rows_read_the_same_at_every_byte_offset() {
+    let body = "office\tterm\t5\t3\t0.1\t\t0\r\nnew york\tngram\t3\t2\t0.4\t3.2\t0\n\
+                caf\u{e9}\u{3000}\tterm\t7\t1\t0.2\t\t0\n x\tterm\t9\t1\t0.2\t\t0";
+    let want = [
+        row("office", Kind::Term, 5),
+        row("new york", Kind::Ngram, 3),
+        row("caf\u{e9}", Kind::Term, 7),
+        row("x", Kind::Term, 9),
+    ];
+    for pad in 0..16 {
+        let text = format!("# turbo-vocabulary 1\n#{}\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n{body}", "=".repeat(pad));
+        let got: Vec<_> = rows(&text).unwrap().into_iter().map(|r| (r.term.to_owned(), r.kind, r.tf)).collect();
+        assert_eq!(got, want, "pad {pad}");
+        let broken = text.replace("\t0.2\t\t0\n x", "\t0.2\t\t0\r x");
+        assert_eq!(rows(&broken).unwrap_err(), "line 6: a carriage return that does not end the line", "pad {pad}");
+    }
+}
+
+#[test]
+fn tf_of_nineteen_digits_or_more_is_read_whole() {
+    for (tf, want) in [("9999999999999999999", Some(9_999_999_999_999_999_999)), ("00000000000000000005", Some(5))] {
+        let got = read(&format!("office\tterm\t{tf}\t3\t0.1\t\t0\n")).ok().map(|r| r[0].2);
+        assert_eq!(got, want, "{tf}");
+    }
+    assert!(read("office\tterm\t99999999999999999999\t3\t0.1\t\t0\n").is_err());
 }
