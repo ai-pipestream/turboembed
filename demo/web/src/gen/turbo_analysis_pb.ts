@@ -1034,8 +1034,8 @@ export type RerankScoresResult = Message<"turbo.result.v1.RerankScoresResult"> &
   sourceInstance: string;
 
   /**
-   * The source layer's items, a vocabulary index per entry, in
-   * relevance order, each once.
+   * Zero-based indices into the document-local layer identified by source
+   * and source_instance. Each item appears once, in relevance order.
    *
    * @generated from field: repeated uint32 item = 3;
    */
