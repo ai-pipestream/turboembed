@@ -8,9 +8,29 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use http_body::{Body as HttpBody, Frame, SizeHint};
-use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::{Bytes, http};
+use tonic::{Code, Status};
+
+/// tonic refuses a request message over the decoding limit with
+/// OUT_OF_RANGE, read from the frame's length prefix before the message.
+/// The services' own refusals all carry turbo-code, so an OUT_OF_RANGE
+/// without it is that one, and is answered RESOURCE_EXHAUSTED as other gRPC
+/// servers answer it: OUT_OF_RANGE is TURBO_E_CAPACITY's (docs/kserve.md).
+pub(crate) fn too_large<B>(mut r: http::Response<B>) -> http::Response<B> {
+    too_large_status(r.headers_mut());
+    r
+}
+
+/// [`too_large`] on one header block: a response's headers, or the
+/// trailers a streaming reply ends with, where a refusal of a message
+/// read mid-stream arrives (#2517).
+pub(crate) fn too_large_status(h: &mut http::HeaderMap) {
+    let out_of_range = (Code::OutOfRange as i32).to_string();
+    if h.get("grpc-status").is_some_and(|v| v.as_bytes() == out_of_range.as_bytes()) && !h.contains_key("turbo-code") {
+        h.insert("grpc-status", (Code::ResourceExhausted as i32).into());
+    }
+}
 
 /// A request body counted against `ceiling`.
 pub(crate) struct Capped {

@@ -114,7 +114,7 @@ where
                     return Err(e);
                 }
             };
-            let res = crate::too_large(res);
+            let res = crate::ceiling::too_large(res);
             let initial_code = parse_grpc_status(res.headers());
             Ok(res.map(|body| MetricsBody {
                 inner: Box::pin(body),
@@ -209,7 +209,7 @@ impl<B: Body<Data = Bytes>> Body for MetricsBody<B> {
                 if let Some(trailers) = frame.trailers_mut() {
                     // A stream's trailers get the same mapping as headers,
                     // so the wire status and the recorded one agree.
-                    crate::too_large_status(trailers);
+                    crate::ceiling::too_large_status(trailers);
                     if let Some(c) = parse_grpc_status(trailers) {
                         self.code = Some(c);
                     }
@@ -343,6 +343,14 @@ mod tests {
             named("inference.GRPCInferenceService", "ServerReady")
         );
         assert_eq!(split_grpc_path("/grpc.health.v1.Health/Check"), named("grpc.health.v1.Health", "Check"));
+        assert_eq!(
+            split_grpc_path("/grpc.reflection.v1.ServerReflection/ServerReflectionInfo"),
+            named("grpc.reflection.v1.ServerReflection", "ServerReflectionInfo")
+        );
+        assert_eq!(
+            split_grpc_path("/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo"),
+            named("grpc.reflection.v1alpha.ServerReflection", "ServerReflectionInfo")
+        );
         for junk in [
             "/inference.GRPCInferenceService/Nope",
             "/junk.Svc/x",
