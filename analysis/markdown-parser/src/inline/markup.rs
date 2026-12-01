@@ -4,7 +4,16 @@ use std::collections::HashSet;
 use crate::html;
 
 pub(super) fn angle(text: &str) -> Option<usize> {
-    for (prefix, closer) in [("<!--", "-->"), ("<?", "?>"), ("<![CDATA[", "]]>")] {
+    if let Some(rest) = text.strip_prefix("<!--") {
+        return if rest.starts_with('>') {
+            Some(5)
+        } else if rest.starts_with("->") {
+            Some(6)
+        } else {
+            rest.find("-->").map(|at| at + 7)
+        };
+    }
+    for (prefix, closer) in [("<?", "?>"), ("<![CDATA[", "]]>")] {
         if let Some(rest) = text.strip_prefix(prefix) {
             return rest.find(closer).map(|at| prefix.len() + at + closer.len());
         }

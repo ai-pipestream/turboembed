@@ -102,3 +102,28 @@ fn escaped_pipes_keep_source_positions_and_do_not_add_columns() {
         assert_eq!(spans(&text)[0].0, format!("a{}|b", "\\".repeat(count - 1)));
     }
 }
+
+#[test]
+fn code_after_an_empty_inline_html_comment_is_visible() {
+    for empty in ["<!-->", "<!--->", "<!---->"] {
+        let text = format!("Before {empty} `Visible` <!-- hidden `No` --> end.");
+        assert_eq!(spans(&text), vec![("Visible".into(), "`Visible`".into(), text.find("Visible").unwrap())]);
+    }
+}
+
+#[test]
+fn a_reference_definition_before_a_setext_heading_registers_its_label() {
+    for underline in ["=======", "-------"] {
+        let text = format!("[`Hidden`]: /reference\nSection\n{underline}\n\n[Read][`Hidden`] and `Visible`.");
+        assert_eq!(spans(&text), vec![("Visible".into(), "`Visible`".into(), text.find("Visible").unwrap())]);
+    }
+}
+
+#[test]
+fn reference_like_text_inside_headings_and_table_cells_stays_visible() {
+    for prefix in ["# [`Shown`]: /reference", "| Name |\n|---|\n| [`Shown`]: /reference |"] {
+        let text = format!("{prefix}\n\n[Read][`Shown`]");
+        let positions: Vec<_> = spans(&text).into_iter().map(|row| row.2).collect();
+        assert_eq!(positions, [text.find("Shown").unwrap(), text.rfind("Shown").unwrap()]);
+    }
+}

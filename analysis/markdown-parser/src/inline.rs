@@ -47,7 +47,7 @@ pub fn for_each_code_span(text: &str, mut visit: impl FnMut(InlineCode<'_>)) {
         let first = lines.partition_point(|line| line.end <= source.start);
         let count = lines[first..].partition_point(|line| line.start < source.end);
         let mut paragraph = InlineBlock::new(text, source, &lines[first..first + count], node.kind == Block::TableCell);
-        if node.kind == Block::Paragraph {
+        if matches!(node.kind, Block::Paragraph | Block::Heading) {
             paragraph.start = markup::definitions(&paragraph.text, &mut labels);
         }
         if paragraph.text[paragraph.start..].contains('`') {
