@@ -393,7 +393,14 @@ async fn a_call_that_ends_while_its_summary_is_built_publishes_nothing() {
     for alias in ["live", ""] {
         let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
         let deadline = Deadline::none();
-        WHILE_SUMMARY.with(|h| h.set(Some(Deadline::trip)));
+        WHILE_SUMMARY.with(|h| {
+            h.set(Some(|registry, deadline| {
+                let indexes = registry.indexes.try_write().expect("index writer is free during summary preparation");
+                let aliases = registry.aliases.try_write().expect("alias writer is free during summary preparation");
+                drop((aliases, indexes));
+                deadline.trip();
+            }));
+        });
         let error = publish_or_retry(&srv.search_registry, built, call(&dst, alias, &deadline)).unwrap_err();
         assert!(error.message.contains("deadline"), "{alias:?}: {error:?}");
         assert!(srv.search_registry.resolve_index("dst").is_err(), "{alias:?}");

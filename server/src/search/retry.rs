@@ -277,7 +277,7 @@ pub(crate) fn publish_or_retry(
     call: ReindexCall<'_>,
 ) -> Result<IndexSummary> {
     let name = dst.spec.index_name.clone();
-    let summary = publication_summary(&dst, call.deadline);
+    let summary = publication_summary(&dst, registry, call.deadline);
     let writers = poll_until(call.deadline, || {
         let indexes = available(registry.indexes.try_write())?;
         if indexes.contains_key(&name) {
@@ -303,20 +303,23 @@ pub(crate) fn publish_or_retry(
 /// The reply summary scans every chunk, so it is built before either
 /// registry writer is taken: nothing else waits on the registry for it,
 /// and a call that ends meanwhile is refused before anything is published.
-fn publication_summary(dst: &HybridIndex, deadline: &Deadline) -> IndexSummary {
+fn publication_summary(dst: &HybridIndex, registry: &SearchRegistry, deadline: &Deadline) -> IndexSummary {
     #[cfg(test)]
     if let Some(hook) = WHILE_SUMMARY.with(|h| h.take()) {
-        hook(deadline);
+        hook(registry, deadline);
     }
     #[cfg(not(test))]
-    let _ = deadline;
+    let _ = (registry, deadline);
     dst.summary()
 }
 
 #[cfg(test)]
+type SummaryHook = fn(&SearchRegistry, &Deadline);
+
+#[cfg(test)]
 thread_local! {
     /// Runs once, as the next publication summary is built.
-    pub(super) static WHILE_SUMMARY: std::cell::Cell<Option<fn(&Deadline)>> = const { std::cell::Cell::new(None) };
+    pub(super) static WHILE_SUMMARY: std::cell::Cell<Option<SummaryHook>> = const { std::cell::Cell::new(None) };
 }
 
 /// The retained documents of a `Reindex` source, each `doc_id` once. An
