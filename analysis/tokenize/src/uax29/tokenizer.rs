@@ -41,6 +41,13 @@ pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Spa
     for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
 
+/// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
+/// `max_token_length` is in UTF-16 code units. When the limit is one,
+/// a supplementary Unicode scalar is emitted intact as its own piece.
+pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, None));
+}
+
 /// Skips non-word segments. Appends the spans of each word piece and,
 /// when requested, the word type of each piece.
 /// Splits words at the UTF-16 code unit limit without splitting scalars.
@@ -239,6 +246,20 @@ mod tests {
         // Every piece carries the type of the whole word.
         // Hangul syllables are ALetter, so "ab" and U+D55C are one Hangul word.
         assert_eq!(tokens("ab\u{d55c}", 2), [("ab", Hangul), ("\u{d55c}", Hangul)]);
+    }
+
+    #[test]
+    fn span_only_tokens_match_typed_tokens() {
+        for text in ["Hello, world! 3.14", "ab\u{10400}c"] {
+            for max in [1, 3, 255] {
+                let max = NonZeroU32::new(max).unwrap();
+                let (mut expected, mut types) = (Vec::new(), Vec::new());
+                word_tokens(text, max, &mut expected, &mut types);
+                let mut actual = Vec::new();
+                word_spans(text, max, &mut actual);
+                assert_eq!(actual, expected, "{text:?} at {max}");
+            }
+        }
     }
 
     #[test]

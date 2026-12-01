@@ -60,7 +60,7 @@ pub use detok::{Detokenizer, DetokenizerDictionary, DictionaryError, DictionaryO
 pub use lattice::{DictionaryFormat, LatticeAnalyzer, LatticeGraphAnnotator, LatticeTokenizer, MecabDictionary};
 pub use simple::{SimpleTokenizer, simple_spans};
 pub use turbo_tokenize_layers::{Readings, WordType, WordTypes};
-pub use uax29::{UntypedWordTokenizer, WordTokenizer, word_boundaries, word_tokens};
+pub use uax29::{UntypedWordTokenizer, WordTokenizer, word_boundaries, word_spans, word_tokens};
 pub use unigram::{LexiconError, UnigramLexicon, UnigramMode, UnigramSegmenter};
 pub use unit::{UnitToken, tokenize_units, tokenize_units_with};
 pub use whitespace::{WhitespaceTokenizer, whitespace_spans};
