@@ -247,8 +247,10 @@ message BundleCapabilities
   // request may name by output_dim, ascending.
   repeated uint32 widths = 5;
 
-  // Tokens per row; a longer row is TURBO_E_CAPACITY naming
-  // context_limit.
+  // The session's row ceiling, specials included: the longest token row
+  // a run accepts, and the largest max_tokens a text request may name.
+  // A longer row is TURBO_E_CAPACITY naming max_seq. The default
+  // embedding text-row budget can exceed this ceiling.
   uint32 context_limit = 6;
 
   // Rows per run; a larger batch is TURBO_E_CAPACITY naming
@@ -275,6 +277,20 @@ message BundleCapabilities
   // Where and how the bundle executes, read back from
   // turbo_runtime_device_info and turbo_session_get_info (#2515).
   BundleExecution execution = 11;
+
+  // TASK_EMBED only: the default token budget of one embedding text row
+  // (vectors and vector codes), specials and any prompt prefix included,
+  // used when the request names no max_tokens. It is the bundle's own
+  // length, not the session's: static_embedding.max_length for a static
+  // model, else embed.max_seq. A longer text is cut to it under
+  // TRUNCATE_MODEL, TRUNCATE_RIGHT or TRUNCATE_LEFT and is
+  // TURBO_E_CAPACITY naming max_tokens under TRUNCATE_NONE. A request's
+  // own max_tokens replaces this budget, up to context_limit. A row of
+  // this budget that is still longer than context_limit (a fixed-shape
+  // artifact, or a server started with a smaller max_seq) is
+  // TURBO_E_CAPACITY. This budget applies only to embedding text rows.
+  // It is 0 for tasks that do not serve those rows.
+  uint32 truncate_limit = 12;
 }
 
 // A stored dictionary or learned vocabulary in the server's vocabulary
@@ -804,7 +820,11 @@ message AnalyzeOptions
   // TURBO_TRUNCATE_*.
   uint32 truncate = 1;
 
-  // Tokens per row; 0 is the model's max_seq.
+  // Token budget per row or window, including specials and prompt tokens.
+  // A nonzero value must be at most context_limit. With 0, vectors and
+  // vector codes use truncate_limit, which can exceed context_limit.
+  // Sparse terms, token vectors, and multires vectors use context_limit
+  // as their default window budget.
   uint32 max_tokens = 2;
 
   // TURBO_PROMPT_*.

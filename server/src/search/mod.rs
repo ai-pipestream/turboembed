@@ -3,9 +3,13 @@
 
 pub mod clauses;
 pub mod collection;
+#[cfg(test)]
+mod entry_span_tests;
 pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod graph_text_tests;
 pub mod ingest;
@@ -22,6 +26,8 @@ pub mod segment;
 pub mod service;
 pub mod snapshot;
 mod snapshot_io;
+#[cfg(test)]
+mod snapshot_rows_tests;
 #[cfg(test)]
 mod snapshot_size_tests;
 #[cfg(test)]

@@ -14,7 +14,7 @@ import sys
 #
 #   server/proto/           compiled by the clients/rust and zoo-remote
 #                           build scripts, parsed by demo/tests/methods.rs
-#   docs/analysis.md        embedded by analysis/structure src and tests
+#   docs/analysis.md        embedded by the Markdown parser and structure tests
 #   docs/pii.md             checked by analysis/pii/tests/docs_paths.rs
 #   docs/licences.md        embedded by analysis/normalize/tests/extracted_pdf.rs
 #   docs/splate.md          embedded by analysis/eval/tests/splate_record.rs
@@ -31,7 +31,7 @@ import sys
 #                           read by the goldens-tool recipe tests
 CROSS_CRATE_INPUTS = (
     ("server/proto/", ("turbo-client", "turbo-zoo-remote", "turbo-kserve-demo")),
-    ("docs/analysis.md", ("turbo-structure", "turbo-bpe-trainer")),
+    ("docs/analysis.md", ("turbo-markdown-parser", "turbo-structure", "turbo-bpe-trainer")),
     ("docs/normalizers.md", ("turbo-normalize",)),
     ("docs/grpc.md", ("turbo-kserve",)),
     ("docs/pii.md", ("turbo-pii",)),

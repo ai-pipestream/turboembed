@@ -132,9 +132,8 @@ pub unsafe extern "C" fn turbo_embed_write_text(
                 ));
             }
             let tok = &s.model.tokenizer;
-            // TURBO_TRUNCATE_MODEL cuts at the bundle's max_seq on every
-            // device (docs/bundle.md); a row that is then longer than the
-            // session takes is CAPACITY, not cut again.
+            // The tokenizer applies its budget before the session checks
+            // row length. A resulting row over the session limit is CAPACITY.
             let max_tokens = if o.max_tokens == 0 { tok.max_seq } else { o.max_tokens };
             let specials = tok.specials_per_sequence();
             if max_tokens < specials {

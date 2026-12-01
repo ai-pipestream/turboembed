@@ -127,16 +127,24 @@ fn backend_dtype(d: safetensors::Dtype) -> u32 {
     }
 }
 
+/// The safetensors headers of `files`, the verified bytes of `art`'s files.
+pub(crate) fn parse<'a>(art: &Artifact, files: &'a [AlignedBytes]) -> Result<Vec<safetensors::File<'a>>> {
+    art.files.iter().zip(files).map(|(name, bytes)| safetensors::File::parse(name, &bytes[..])).collect()
+}
+
 /// Rule 8: find each of `expected` in `files`, the verified bytes of
 /// `art`'s files, with its shape, one dtype for all, and an aligned start.
 pub(crate) fn place(art: &Artifact, files: &[AlignedBytes], expected: &[Expected]) -> Result<(Vec<Placed>, u32)> {
-    let parsed = art
-        .files
-        .iter()
-        .zip(files)
-        .map(|(name, bytes)| safetensors::File::parse(name, &bytes[..]))
-        .collect::<Result<Vec<_>>>()?;
+    place_parsed(art, files, &parse(art, files)?, expected)
+}
 
+/// [`place`], with `parsed` the headers of `files` already read.
+pub(crate) fn place_parsed(
+    art: &Artifact,
+    files: &[AlignedBytes],
+    parsed: &[safetensors::File],
+    expected: &[Expected],
+) -> Result<(Vec<Placed>, u32)> {
     let mut dtype = None;
     let mut tensors = Vec::with_capacity(expected.len());
     for e in expected {
