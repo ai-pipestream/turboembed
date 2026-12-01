@@ -83,9 +83,12 @@ impl Encoder {
 
     /// A workspace for runs of up to `max_seq` positions on `pool`, which
     /// `encode_into` then computes in without allocating.
-    pub(crate) fn workspace(&self, pool: &Pool, max_seq: usize) -> Result<Workspace> {
+    pub(crate) fn workspace(&self, pool: &Pool, max_seq: usize) -> std::result::Result<Workspace, usize> {
         let cached = self.weights.layers.iter().all(|l| l.pos.is_some());
-        let mut run = Run::new(&self.config, &vec![true; max_seq.max(1)], cached, pool.threads())?;
+        let len = max_seq.max(1);
+        let mut mask = crate::cpu::reserved_vec(len)?;
+        mask.resize(len, true);
+        let mut run = Run::new(&self.config, &mask, cached, pool.threads())?;
         run.presize(&self.config)?;
         Ok(run)
     }
@@ -211,7 +214,9 @@ impl Encoder {
         self.check(ids, mask)?;
         let h = c.hidden;
         let cached = self.weights.layers.iter().all(|l| l.pos.is_some());
-        let mut run = Run::new(c, mask, cached, pool.as_ref().map_or(1, |p| p.threads()))?;
+        let mut run = Run::new(c, mask, cached, pool.as_ref().map_or(1, |p| p.threads())).map_err(|bytes| {
+            Error::new(crate::status::OUT_OF_MEMORY, format!("{bytes} bytes for the DeBERTa workspace"))
+        })?;
         let mut layers = Vec::new();
         self.forward(&mut run, ids, trace.then_some(&mut layers), pool)?;
         let mut last = weights::zeros(run.n * h)?;
