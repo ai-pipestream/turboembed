@@ -87,7 +87,10 @@ fn a_word_may_start_beyond_ascii_and_white_space_starts_none() {
     for term in ["new \u{a0}", "\u{3000} \u{e9}"] {
         assert_eq!(read(term, "ngram"), Err(format!("{term:?} ngram is not two or more words")));
     }
-    for term in ["\u{e9} \u{a0} b", "\u{a0}", "\u{2028} \u{e9}  \u{a0}\u{a0} x"] {
+    // The last two hold their piece that is no word after a later space.
+    let no_word =
+        ["\u{e9} \u{a0} b", "\u{a0}", "\u{2028} \u{e9}  \u{a0}\u{a0} x", "\u{e9} \u{e9} \u{a0} b", "a \u{e9} \u{b} b"];
+    for term in no_word {
         assert_eq!(read(term, "ngram"), Err(format!("{term:?} ngram has a piece that is no word")), "{term:?}");
     }
 }
