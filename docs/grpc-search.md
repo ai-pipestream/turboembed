@@ -186,7 +186,9 @@ any change is committed to the target index:
    `DocumentGraph` bytes, at most `max_graph_bytes` = 64 MiB) must be
    non-empty. When both are sent, `text` must be the graph's source text
    byte for byte, since the graph's spans are offsets into it; otherwise
-   the request is `INVALID_ARGUMENT`. A `doc_id` is unique within an index: a document whose
+   the request is `INVALID_ARGUMENT`. The error names the document's
+   one-based position in the stream and shows its ID, truncated if long.
+   A `doc_id` is unique within an index: a document whose
    `doc_id` the index (or an earlier message of the same stream) already
    holds with the same `text`, `graph`, `chunks`, `attributes` and
    `layout_boxes` is
