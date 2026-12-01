@@ -74,13 +74,16 @@ impl<'a> Parser<'a> {
         }
         match self.leaf {
             Leaf::Columns { node } => self.columns_row(node, p, le),
-            Leaf::Table { node } => self.table_row(node, p, le),
+            Leaf::Table { node, width } => self.table_row(node, width, p, le),
             Leaf::Paragraph { .. } => self.paragraph_line(p, le),
             _ => {
                 self.close_leaf();
                 self.close_lists();
                 let start = self.first_char(p, le);
                 let end = self.trim_end(start, le);
+                if let Some(lines) = &mut self.paragraph_lines {
+                    lines.push(p..le);
+                }
                 let node = self.tree.open(Block::Paragraph, start, end, self.parent(), 0);
                 self.leaf = Leaf::Paragraph { node, lines: 1, last_start: start, prev_end: start };
             }
@@ -93,8 +96,7 @@ impl<'a> Parser<'a> {
         let Leaf::Paragraph { node, lines, last_start, prev_end } = self.leaf else { return false };
         let Some(n) = delimiter_row(self.text, p, le) else { return false };
         let header_end = self.tree.nodes[node as usize].end as usize;
-        self.cells.clear();
-        cells(self.text, last_start, header_end, &mut self.runs, &mut self.cells);
+        self.read_cells(last_start, header_end);
         if self.cells.len() != n {
             return false;
         }
@@ -110,18 +112,33 @@ impl<'a> Parser<'a> {
             let parent = self.tree.nodes[node as usize].parent;
             self.tree.open(Block::Table, last_start, end, parent, 0)
         };
-        self.leaf = Leaf::Table { node: table };
+        self.leaf = Leaf::Table { node: table, width: n };
         self.push_row(table, last_start, header_end);
         true
     }
 
-    pub(super) fn table_row(&mut self, table: u32, p: usize, le: usize) {
+    pub(super) fn table_row(&mut self, table: u32, width: usize, p: usize, le: usize) {
         let start = self.first_char(p, le);
         let end = self.trim_end(start, le);
-        self.cells.clear();
-        cells(self.text, start, end, &mut self.runs, &mut self.cells);
+        self.read_cells(start, end);
+        if self.paragraph_lines.is_some() {
+            self.cells.truncate(width);
+        }
         self.push_row(table, start, end);
         self.tree.node(table).end = end as u32;
+    }
+
+    fn read_cells(&mut self, start: usize, end: usize) {
+        self.cells.clear();
+        if self.paragraph_lines.is_some() {
+            self.cells.extend(
+                crate::table_grid::pipe_cells(self.text, start, end)
+                    .into_iter()
+                    .map(|span| (span.start as usize, span.end as usize)),
+            );
+        } else {
+            cells(self.text, start, end, &mut self.runs, &mut self.cells);
+        }
     }
 
     /// A row of the cells in `self.cells`.
@@ -136,6 +153,9 @@ impl<'a> Parser<'a> {
 
     pub(super) fn paragraph_line(&mut self, p: usize, le: usize) {
         let Leaf::Paragraph { node, lines, .. } = self.leaf else { return };
+        if let Some(parts) = &mut self.paragraph_lines {
+            parts.push(p..le);
+        }
         let start = self.first_char(p, le);
         let end = self.trim_end(start, le);
         // Plain text: a first line in capitals over a second with lower
@@ -180,7 +200,7 @@ impl<'a> Parser<'a> {
             | Leaf::Columns { node }
             | Leaf::Fenced { node, .. }
             | Leaf::Indented { node }
-            | Leaf::Table { node } => self.tree.close(node),
+            | Leaf::Table { node, .. } => self.tree.close(node),
         }
     }
 
