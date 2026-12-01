@@ -75,3 +75,24 @@ fn a_variation_selector_is_no_part_of_its_word() {
         assert_eq!(hits.iter().map(|hit| hit.rep).collect::<Vec<_>>(), [rep], "{query:?}");
     }
 }
+
+#[test]
+fn selectors_inside_words_do_not_create_fragment_hits() {
+    let plain = "葛飾";
+    let variant = "葛\u{e0100}飾";
+    for (text, query) in [(variant, plain), (plain, variant)] {
+        let index = indexed(&[text, "飾"]);
+        let hits = index.rank(&[query]).unwrap();
+        assert_eq!(hits.iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0]);
+        assert_eq!(index.rank(&["飾"]).unwrap().iter().map(|hit| hit.rep).collect::<Vec<_>>(), [1]);
+    }
+}
+
+#[test]
+fn both_forms_of_a_digit_keycap_match_the_plain_digit() {
+    let index = indexed(&["press 1\u{fe0f}\u{20e3} now", "press 1\u{20e3} now", "press 1 now"]);
+    for query in ["1", "1\u{20e3}", "1\u{fe0f}\u{20e3}"] {
+        let hits = index.rank(&[query]).unwrap();
+        assert_eq!(hits.iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0, 1, 2]);
+    }
+}

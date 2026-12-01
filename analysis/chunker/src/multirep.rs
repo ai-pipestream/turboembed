@@ -12,6 +12,7 @@ use turbo_analysis::{Ix, Layer, Span};
 use turbo_analysis_layers::{Level, Levels, Sentences, Unit};
 use turbo_unicode::category::general_category;
 use turbo_unicode::normalize::{Form, is_normalized, normalize};
+use turbo_unicode::props::variation_selector;
 
 use crate::hashes::{ChunkId, ContentHashes};
 use crate::terms::{TermStats, Vocabulary};
@@ -256,6 +257,12 @@ impl MultiRepChunkIndex {
     /// deterministic tf-idf sum over the representations
     /// themselves as the collection: score desc, then entry
     /// index asc. Representations scoring zero are omitted.
+    ///
+    /// Queries and representations use NFKC and full case folding.
+    /// Attached marks affect matching. Variation selectors are ignored,
+    /// and a digit keycap ends the term at its digit.
+    ///
+    /// Returns an error when the query contains no terms.
     pub fn rank(&self, query: &[&str]) -> Result<Vec<RepHit>, String> {
         let terms: Vec<String> = query.iter().flat_map(|q| tokens(q)).collect();
         if terms.is_empty() {
@@ -336,43 +343,52 @@ fn tokens(text: &str) -> Vec<String> {
     };
     let mut out = Vec::new();
     let mut start = None;
+    let mut has_selector = false;
     for (i, c) in text.char_indices() {
-        if is_word_char(c, start.is_some()) {
+        let word_char = if c.is_ascii() {
+            c.is_ascii_alphanumeric()
+        } else {
+            let category = general_category(c);
+            if category.is_mark() {
+                if variation_selector(c) {
+                    has_selector |= start.is_some();
+                    continue;
+                }
+                // A digit keycap ends the run with or without a selector.
+                start.is_some()
+                    && !(c == '\u{20e3}'
+                        && text[..i].trim_end_matches(variation_selector).ends_with(|c: char| c.is_ascii_digit()))
+            } else {
+                category.is_letter() || category.is_number()
+            }
+        };
+        if word_char {
             start.get_or_insert(i);
         } else if let Some(s) = start.take() {
-            out.push(fold(&text[s..i]));
+            out.push(fold(&text[s..i], has_selector));
+            has_selector = false;
         }
     }
     if let Some(s) = start {
-        out.push(fold(&text[s..]));
+        out.push(fold(&text[s..], has_selector));
     }
     out
 }
 
 /// A run of [`tokens`], case folded, and put back in NFKC when it is
 /// not ASCII: folding can leave a letter and a mark that NFKC composes.
-fn fold(run: &str) -> String {
+fn fold(run: &str, has_selector: bool) -> String {
     let mut folded = String::new();
     turbo_unicode::casefold::fold(run, &mut folded);
+    if has_selector {
+        folded.retain(|c| !variation_selector(c));
+    }
     if folded.is_ascii() || is_normalized(Form::Nfkc, &folded) {
         return folded;
     }
     let mut out = String::new();
     normalize(Form::Nfkc, &folded, &mut out);
     out
-}
-
-/// Letters and numbers start a word; marks can only extend one. A
-/// variation selector picks a glyph and is no part of the word, so it
-/// ends the run: `1` matches a keycap `1`.
-fn is_word_char(c: char, in_word: bool) -> bool {
-    if c.is_ascii() {
-        return c.is_ascii_alphanumeric();
-    }
-    let category = general_category(c);
-    category.is_letter()
-        || category.is_number()
-        || (in_word && category.is_mark() && !turbo_unicode::props::variation_selector(c))
 }
 
 /// The chunk unit a `Levels` unit names, for callers mapping
