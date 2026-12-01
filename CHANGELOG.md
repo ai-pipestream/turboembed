@@ -563,7 +563,7 @@ In the gRPC services:
   index whose device has moved is refused (#2532).
 - KServe `ModelInfer` answers to `TASK_EMBED` text requests carry
   `empty_rows`: how many rows kept no token, which a static model
-  answers with the zero vector (#2951).
+  answers with the zero vector (#2907).
 
 In the server's flags and variables (docs/grpc.md, Flags):
 
