@@ -3,9 +3,13 @@
 
 pub mod clauses;
 pub mod collection;
+#[cfg(test)]
+mod entry_span_tests;
 pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
+#[cfg(test)]
+mod fold_tests;
 #[cfg(test)]
 mod graph_text_tests;
 pub mod ingest;

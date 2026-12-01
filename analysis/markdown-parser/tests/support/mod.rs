@@ -6,7 +6,7 @@
 
 use turbo_analysis::{Document, Key, Provenance, ViewId};
 use turbo_analysis_layers::Structure;
-use turbo_structure::{Syntax, detect};
+use turbo_markdown_parser::{Syntax, detect};
 
 pub fn outline(text: &str, syntax: Syntax) -> String {
     let s = detect(text, syntax, ViewId::SOURCE);
