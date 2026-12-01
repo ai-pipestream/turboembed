@@ -63,6 +63,8 @@ jobs:
       - name: Hourly failure report names failed lanes
         run: scripts/report-main-hourly-test.sh
       - uses: astral-sh/setup-uv@v7
+      - name: queued review guard (offline)
+        run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
       - name: release publishing marks pre-releases and the latest release
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
       - name: runner supervisor removes its registration
