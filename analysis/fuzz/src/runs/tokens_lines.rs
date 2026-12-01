@@ -149,7 +149,8 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
 /// The one-unit spans that no line break without a token pairs with: each
 /// pairs with the first such break after it in the same run of blank space
 /// (between the same two plain token ends `plain_ends`) not already taken.
-/// One walk over both lists in source order, so it stays linear.
+/// The helper sorts events by source offset and uses binary search to
+/// locate each event's whitespace run.
 fn unpaired_one_unit_spans<'s>(
     one_unit: &[&'s (u32, u32)],
     missing: &[&(u32, u32)],
