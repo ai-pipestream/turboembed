@@ -38,7 +38,7 @@ async fn an_entry_span_outside_the_text_or_its_chunk_is_refused() {
     // Each bad span, first as a sparse term and then as a token vector,
     // behind a good entry so a check may not stop at the first one.
     let bad = [
-        ((0, len), (900, 5), "inverted and past the end"),
+        ((0, len), (5, 3), "inverted, both ends on the text"),
         ((0, len), (2, 3), "inside the two-byte `é`"),
         ((0, len), (4_000_000_000, 4_000_000_001), "past the end"),
         ((0, len), (5, len + 1), "one byte past the end"),
