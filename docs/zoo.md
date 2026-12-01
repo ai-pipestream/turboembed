@@ -110,8 +110,8 @@ data mixed into a local-only artifact keeps it refused.
 ### Non-commercial data
 
 Data under CC BY-NC or CC BY-NC-SA, such as English GUM in Universal
-Dependencies (CC BY-NC-SA 4.0), is `CLASS_LOCAL_ONLY` as well. The rule
-is Kristian's, from 2026-10-14, for data the project cannot distribute.
+Dependencies (CC BY-NC-SA 4.0), is `CLASS_LOCAL_ONLY` as well. The rule,
+from 2026-10-14, covers data the project cannot distribute.
 It is this project's policy, stricter than the
 licences, which allow sharing the data and adapted material for
 non-commercial purposes:
