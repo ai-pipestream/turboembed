@@ -1,6 +1,6 @@
 //! User docs describe the software, not the tracker: a page listed in
-//! `CLEAN` carries no issue or pull request reference, neither a bare
-//! `#1234` nor a link to an issue or pull request of this repository.
+//! `CLEAN` carries no issue or pull request reference, including a bare
+//! `#1234`, a qualified `owner/repo#123`, or a link to this repository's tracker.
 //! A page joins the list once its references are gone.
 
 use crate::common::workspace;
@@ -23,9 +23,7 @@ const CLEAN: &[&str] = &[
     "docs/setup/bundles.md",
 ];
 
-/// Each `#NNN` or `#NNNN` in `text` that reads as an issue reference: the
-/// `#` does not follow a letter, a digit, `&` or `/` (an HTML entity or a
-/// URL fragment), and the digits are not followed by another letter or digit.
+/// Bare three- to five-digit references, qualified references, and tracker links.
 fn issue_refs(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
@@ -33,21 +31,35 @@ fn issue_refs(text: &str) -> Vec<String> {
         if b != b'#' {
             continue;
         }
-        if at > 0 {
-            let before = bytes[at - 1];
-            if before.is_ascii_alphanumeric() || before == b'&' || before == b'/' {
-                continue;
-            }
-        }
         let digits = bytes[at + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
         let end = at + 1 + digits;
         let joined = bytes.get(end).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_');
-        if (3..=4).contains(&digits) && !joined {
+        if digits == 0 || joined {
+            continue;
+        }
+        if let Some(start) = qualified_start(&bytes[..at]) {
+            found.push(text[start..end].to_owned());
+        } else if (3..=5).contains(&digits)
+            && (at == 0 || !matches!(bytes[at - 1], b'&' | b'/') && !bytes[at - 1].is_ascii_alphanumeric())
+        {
             found.push(text[at..end].to_owned());
         }
     }
     found.extend(tracker_links(text));
     found
+}
+
+/// Find the start of a whole `owner/repo` immediately before the hash.
+fn qualified_start(prefix: &[u8]) -> Option<usize> {
+    let repo_len = prefix.iter().rev().take_while(|&&b| is_name_byte(b)).count();
+    let slash = prefix.len().checked_sub(repo_len + 1)?;
+    if repo_len == 0 || prefix[slash] != b'/' {
+        return None;
+    }
+    let owner_len = prefix[..slash].iter().rev().take_while(|&&b| is_name_byte(b)).count();
+    let start = slash - owner_len;
+    // A slash before the owner marks a path or URL fragment.
+    (owner_len > 0 && (start == 0 || prefix[start - 1] != b'/')).then_some(start)
 }
 
 /// Each link to an issue or pull request of this repository, such as
@@ -80,8 +92,17 @@ fn is_name_byte(b: u8) -> bool {
 #[test]
 fn issue_refs_finds_references_and_skips_entities_and_fragments() {
     assert_eq!(issue_refs("fixed in #1234, see (#321)."), vec!["#1234", "#321"]);
-    assert_eq!(issue_refs("`#913` and #42 and #12345"), vec!["#913"]);
+    assert_eq!(issue_refs("`#913` and #42 and #123456"), vec!["#913"]);
     assert!(issue_refs("&#8212; a/#1234 x#1234 #1234a [x](#audit-326)").is_empty());
+}
+
+#[test]
+fn issue_refs_finds_qualified_and_five_digit_references() {
+    assert_eq!(
+        issue_refs("See (owner/repo#7), `other-org/model.data#12345`, and #12345."),
+        vec!["owner/repo#7", "other-org/model.data#12345", "#12345"]
+    );
+    assert!(issue_refs("&#12345; a/#12345 name#12345 https://example.invalid/owner/repo#12345").is_empty());
 }
 
 #[test]
