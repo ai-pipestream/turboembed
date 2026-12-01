@@ -305,9 +305,9 @@ counter above the largest `int64_t` is clamped to it.
 | `task`, `batch`, `dim`, `dtype`, `compute_dtype`, `placement`, `device` | the same |
 | `bytes`, `h2d_bytes`, `d2h_bytes`, `host_allocs`, `device_allocs` | the same |
 | `backend`, `arch`, `runtime_version`, `manifest_sha256`, `artifact_sha256`, `tokenizer_sha256` | the same |
-
 | `stage_count` | the same |
 | `truncated_rows` | `TASK_EMBED` text requests only: how many rows were cut at the session's token limit (`turbo_session_row_tokens`, issue #2511); absent for token requests, whose rows are the caller's own |
+| `empty_rows` | Number of rows that retain zero tokens after tokenization, including any template special tokens in the token count. Present in every successful `TASK_EMBED` text response, including when the count is 0. Static models produce a zero vector for such rows before output quantization, even with `NORMALIZE_L2`. An encoder accepts a row with only special tokens and returns `INVALID_ARGUMENT` if a row retains zero tokens. Absent for token requests. |
 | `query_tokens` | `TASK_RERANK` only: query tokens kept, counted without special tokens (`turbo_session_row_tokens`); sent only when every pair's query kept the same count and the same `query_tokens_seen`, so a request whose pairs carry different queries may leave it out |
 | `query_tokens_seen` | `TASK_RERANK` only: query tokens in the whole query, without special tokens; sent with `query_tokens` and only when known |
 | `truncated_query` | `TASK_RERANK` only: `bool_param`, true when any pair's query was cut at its token budget |
