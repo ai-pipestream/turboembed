@@ -65,3 +65,13 @@ fn an_orphan_mark_does_not_hide_the_next_word_or_its_count() {
         assert_eq!(scores, [(0, 2.0 / 3.0), (1, 0.5)], "{query:?}");
     }
 }
+
+#[test]
+fn a_variation_selector_is_no_part_of_its_word() {
+    // A keycap digit, an ideograph with a variation sequence, and a letter in text presentation.
+    let index = indexed(&["press 1\u{fe0f}\u{20e3} now", "\u{845b}\u{e0100} ward", "A\u{fe0e} b"]);
+    for (query, rep) in [("1", 0), ("\u{845b}", 1), ("a", 2)] {
+        let hits = index.rank(&[query]).unwrap();
+        assert_eq!(hits.iter().map(|hit| hit.rep).collect::<Vec<_>>(), [rep], "{query:?}");
+    }
+}

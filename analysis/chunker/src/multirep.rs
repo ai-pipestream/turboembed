@@ -362,13 +362,17 @@ fn fold(run: &str) -> String {
     out
 }
 
-/// Letters and numbers start a word; marks can only extend one.
+/// Letters and numbers start a word; marks can only extend one. A
+/// variation selector picks a glyph and is no part of the word, so it
+/// ends the run: `1` matches a keycap `1`.
 fn is_word_char(c: char, in_word: bool) -> bool {
     if c.is_ascii() {
         return c.is_ascii_alphanumeric();
     }
     let category = general_category(c);
-    category.is_letter() || category.is_number() || (in_word && category.is_mark())
+    category.is_letter()
+        || category.is_number()
+        || (in_word && category.is_mark() && !turbo_unicode::props::variation_selector(c))
 }
 
 /// The chunk unit a `Levels` unit names, for callers mapping
