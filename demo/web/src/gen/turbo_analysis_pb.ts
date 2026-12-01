@@ -2582,7 +2582,13 @@ export type AnalyzePipelineRequest = Message<"turbo.result.v1.AnalyzePipelineReq
   steps: string[];
 
   /**
-   * Optional served bundle name for model-backed steps.
+   * Optional name of a served model. Steps that read a model run on the
+   * one named here; when this is empty they run on a served model that
+   * provides what they need. A pipeline whose steps read no model can
+   * name a ready model to use the vocabulary bound on it. Leave this
+   * empty otherwise: a served model with no bound vocabulary is refused
+   * as INVALID_ARGUMENT naming this field. A name that is not served is
+   * NOT_FOUND.
    *
    * @generated from field: string model = 7;
    */

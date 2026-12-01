@@ -55,13 +55,29 @@ async fn a_served_model_a_step_list_does_not_use_is_an_invalid_argument() {
     server.stop().await;
 }
 
+/// Listed steps override the profile, so a refusal of them names the
+/// pipeline whatever the `profile` field holds beside them: a profile
+/// that reads no model, and one that reads one.
+#[tokio::test]
+async fn a_step_list_sent_with_a_profile_is_refused_as_a_pipeline() {
+    let (server, mut client) = serve().await;
+    let message = "TURBO_E_INVALID_ARGUMENT field 7: pipeline uses no model; leave model empty \
+                   (model \"tiny-bert-bundle\" is served but has no vocabulary for this pipeline)";
+    for profile in ["minimal-v1", "default-v1"] {
+        let status = refusal(&mut client, profile, &["turbo-sentdetect:rules"], NAME).await;
+        assert_eq!(parts(&status), (Code::InvalidArgument, TURBO_E_INVALID_ARGUMENT, 7, message), "{profile}");
+    }
+    server.stop().await;
+}
+
 /// A name that is not served is not found, in the words every other call
-/// uses, whether a profile or a step list was asked for.
+/// uses, whether a profile, a step list or both were asked for.
 #[tokio::test]
 async fn a_model_that_is_not_served_is_not_found() {
     let (server, mut client) = serve().await;
     let message = "TURBO_E_BUNDLE_NOT_FOUND: no model no-such-model is served here";
-    for (profile, steps) in [("minimal-v1", &[][..]), ("", &["turbo-sentdetect:rules"][..])] {
+    let listed = &["turbo-sentdetect:rules"][..];
+    for (profile, steps) in [("minimal-v1", &[][..]), ("", listed), ("minimal-v1", listed)] {
         let status = refusal(&mut client, profile, steps, "no-such-model").await;
         assert_eq!(parts(&status), (Code::NotFound, TURBO_E_BUNDLE_NOT_FOUND, 0, message), "{profile:?} {steps:?}");
     }
