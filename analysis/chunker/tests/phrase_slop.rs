@@ -272,3 +272,14 @@ fn sloppy_phrase_frequency_counts_non_overlapping_spans() {
     assert_eq!(score(&overlapping), score(&single));
     assert!(score(&disjoint) > score(&single));
 }
+
+#[test]
+fn exact_repeated_phrase_counts_only_non_overlapping_occurrences() {
+    let cases: &[(&[&str], u32)] = &[(&["a", "a", "a"], 1), (&["a", "a", "x", "a", "a"], 2)];
+    for &(row, frequency) in cases {
+        // In a single-row index each query term has the same IDF and the row has mean length.
+        let length = row.len() as u32;
+        let expected = 2.0 * Bm25::idf(1, 1) * Bm25::LUCENE.weight(frequency, length, f64::from(length));
+        assert_eq!(phrase_hits(row, &["a", "a"], 0), [(0, expected)], "row {row:?}");
+    }
+}
