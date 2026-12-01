@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <mutex>
 #include <new>
 #include <string>
@@ -380,7 +381,9 @@ struct Buffer {
 };
 
 void *aligned(uint64_t bytes) {
-    const size_t n = (size_t)((bytes + ALIGN - 1) / ALIGN * ALIGN);
+    constexpr size_t max_aligned = std::numeric_limits<size_t>::max() / ALIGN * ALIGN;
+    if (bytes > max_aligned) return nullptr;
+    const size_t n = (static_cast<size_t>(bytes) + (ALIGN - 1)) / ALIGN * ALIGN;
     return aligned_alloc(ALIGN, n ? n : ALIGN);
 }
 
