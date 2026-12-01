@@ -373,21 +373,6 @@ impl Document {
         })
     }
 
-    /// Returns the set of [`ViewId`]s currently live in `self.entries`.
-    pub(super) fn live_view_ids(&self) -> HashSet<ViewId> {
-        let view_ty = TypeId::of::<View>();
-        let mut live = HashSet::with_capacity(self.views.len());
-        live.insert(ViewId::SOURCE);
-        for e in &self.entries {
-            if e.key.ty == view_ty
-                && let Some(v) = e.value.as_ref().and_then(|val| val.downcast_ref::<View>())
-            {
-                live.insert(v.id());
-            }
-        }
-        live
-    }
-
     /// Removes a layer or derived view entry so an invalidated stage in
     /// [`crate::Analyzer::analyze_incremental`] can recompute and store its output.
     ///
@@ -450,8 +435,8 @@ impl Document {
                 }
             }
             self.entries.retain(|e| !removed_keys.contains(&e.key));
-            let live = self.live_view_ids();
-            while self.views.len() > 1 && !live.contains(&ViewId((self.views.len() - 1) as u16)) {
+            self.free_view_slots.extend(removed_views);
+            while self.free_view_slots.remove(&ViewId((self.views.len() - 1) as u16)) {
                 self.views.pop();
             }
             return true;
