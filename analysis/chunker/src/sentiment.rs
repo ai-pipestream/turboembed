@@ -438,6 +438,10 @@ impl Annotator for SentimentBoundaries {
 /// `STRASSE`, are one aspect, as `Service` and `SERVICE` are.
 fn aspect_key(label: &str) -> String {
     use turbo_unicode::casefold;
+    if label.is_ascii() {
+        // ASCII is its own NFKC and folds to its lower case.
+        return label.to_ascii_lowercase();
+    }
     use turbo_unicode::normalize::{Form, normalize};
     let mut nfkc = String::new();
     normalize(Form::Nfkc, label, &mut nfkc);
