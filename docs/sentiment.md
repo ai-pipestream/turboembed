@@ -11,7 +11,7 @@ pragmatics analysis across lexicon, rule, and vector-head stages:
   `Aspects`, `EmotionLayer`, `Incivility`, `Pragmatics`, `Polarity`,
   `PolarityScores`).
 - **Learned and hybrid polarity classification (`PolarityAnnotator`,
-  `SentencePolarityAnnotator`, and `PolarityVectorHead`, `#1526`)**:
+  `SentencePolarityAnnotator`, and `PolarityVectorHead`)**:
   `PolarityVectorHead` (`analysis/doccat/src/sentiment/polarity/`) is a
   three-class (`positive`, `negative`, `neutral`) dense linear head (`TPVH` v1)
   trained end to end with `turbo-trainer` (`AdamW`, `linear::forward`,
@@ -59,11 +59,11 @@ pragmatics analysis across lexicon, rule, and vector-head stages:
   with training support in `turbo_train_components::sentiment`.
 
 Dataset, lexicon and checkpoint permissions are recorded in the
-[complex sentiment licence audit](licences.md#complex-sentiment-licence-audit-326).
+[complex sentiment licence audit](licences.md#complex-sentiment-licence-audit).
 It distinguishes shipped material, local evaluation and candidates awaiting
 source permissions.
 
-## Lexicon and negation sentiment baseline (`LexiconSentiment`, #320)
+## Lexicon and negation sentiment baseline (`LexiconSentiment`)
 
 `turbo_doccat::sentiment::lexicon` (`LexiconSentiment`, `VaderLexicon`,
 `VaderScore`, `SentenceSentiment`, `NegationMode`) provides a deterministic,
@@ -140,11 +140,11 @@ three-token window in two documented ways:
    governing complement head has a negation dependent and leaves `"good"`
    unnegated.
 
-## Embedding classifier heads and label centroids (`turbo_analysis_embed`, `#321`)
+## Embedding classifier heads and label centroids (`turbo_analysis_embed`)
 
 `turbo_analysis_embed::centroids` and `turbo_analysis_embed::heads` classify
 document, sentence, chunk, opinion, and aspect vectors produced by the
-turboembed encoder (`#262` and `#263`):
+turboembed encoder:
 
 - **Centroids (`centroid`, `CentroidNorm`, `category_sentence_centroids`)**:
   `centroid` computes the element-wise arithmetic mean of a non-empty slice of
@@ -176,8 +176,8 @@ turboembed encoder (`#262` and `#263`):
     and writes `Categories<L>` (`turbo:categories<L>`).
   - `SentenceSpanHead`, `ChunkSpanHead`, `OpinionSpanHead`, and
     `AspectSpanHead` pool exact subword ranges from `Subwords`
-    through the stage 2 range write (`#263`,
-    `VectorAnnotator::embed_spans`). Because `OpinionSpanHead` and
+    through the stage 2 range write
+    (`VectorAnnotator::embed_spans`). Because `OpinionSpanHead` and
     `AspectSpanHead` pool only the subword range of each opinion expression or
     aspect term within its enclosing sentence window, two opinion spans or two
     aspect terms with opposite polarity inside the same sentence receive
@@ -186,11 +186,11 @@ turboembed encoder (`#262` and `#263`):
     `Vectors<Sentences>` with a multi-label `ClassifierHead` to populate
     `Incivility` (`turbo:incivility`) and `Pragmatics` (`turbo:pragmatics`).
 
-### Sentiment classification comparison, default-tier ModernBERT head, and CPU/GPU parity (`#321`, `#1526`, `#1732`)
+### Sentiment classification comparison, default-tier ModernBERT head, and CPU/GPU parity
 
-`analysis/embed/tests/heads_sentiment.rs` compares `LexiconSentiment` (`#320`),
-`LabelCentroids` (`#321`), `ClassifierHead` (`#321`), and `PolarityVectorHead`
-(`#1526`, `#1732`) on a self-contained 12-sentence evaluation benchmark
+`analysis/embed/tests/heads_sentiment.rs` compares `LexiconSentiment`,
+`LabelCentroids`, `ClassifierHead`, and `PolarityVectorHead`
+on a self-contained 12-sentence evaluation benchmark
 (`testdata/tiny-bert-bundle`, 32-dim) and on 471 MPQA subjective polarity spans
 from MASC 3.0.0 (`CC BY 3.0 US`, 376 train / 95 test spans, `79` positive and
 `16` negative in test) embedded with the default-tier encoder
@@ -206,7 +206,7 @@ is published in `models-sentiment-1732-1` as `CLASS_PERMISSIVE` and loaded via
 paired-bootstrap comparisons are committed in
 `docs/receipts/polarity-1732/modernbert-base.json`:
 
-| Dataset | Embedding model | Majority baseline (`positive`) | `LexiconSentiment` (`#320`) | `LabelCentroids` (`#321`) | `ClassifierHead` (`#321`) | `PolarityVectorHead` (`Learned`, `#1526` / `#1732`) | `PolarityAnnotator` (`Hybrid`, `#1526` / `#1732`) |
+| Dataset | Embedding model | Majority baseline (`positive`) | `LexiconSentiment` | `LabelCentroids` | `ClassifierHead` | `PolarityVectorHead` (`Learned`) | `PolarityAnnotator` (`Hybrid`) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Self-contained benchmark (12 test sentences) | `tiny-bert-bundle` (32-dim) | `6 / 12` (`50.0%`) | `12 / 12` (`100.0%`) | `10 / 12` (`83.3%`) | `10 / 12` (`83.3%`) | `12 / 12` (`100.0%`) | `12 / 12` (`100.0%`) |
 | MASC 3.0.0 MPQA polarity spans (376 train, 95 test) | `answerdotai/ModernBERT-base` (768-dim, default tier) | `79 / 95` (`83.2%`, macro F1 `0.454`) | `87 / 95` (`91.6%`, macro F1 `0.809`) | `61 / 95` (`64.2%`, macro F1 `0.578`) | `70 / 95` (`73.7%`, macro F1 `0.647`) | `73 / 95` (`76.8%`, macro F1 `0.684`, `p = 0.0001` vs majority macro F1) | `84 / 95` (`88.4%`, macro F1 `0.815`, `p = 0.0000` vs majority macro F1) |
@@ -226,7 +226,7 @@ repeated GPU runs produce bit-for-bit identical probability vectors, and CPU
 and CUDA `LabelCentroids` and `ClassifierHead` scores agree within `1e-5` with
 identical predicted labels.
 
-## Sarcasm and irony detection (`PragmaticsAnnotator`, `#324`)
+## Sarcasm and irony detection (`PragmaticsAnnotator`)
 
 `turbo_doccat::sentiment::pragmatics` (`PragmaticsAnnotator`,
 `PragmaticsVectorScorer`, `DEFAULT_MIN_POSITIVE_POLARITY`,
@@ -255,21 +255,21 @@ and combines three signals:
    sentiment (for example, *"The hotel room was lovely, but the flight was
    delayed."*) and excluded from incongruity triggering.
 2. **Text against emoji polarity mismatch (`Some(Incongruity)`)**: contrasts
-   positive text opinions against negative emoji (`turbo:emoji` from `#183`,
+   positive text opinions against negative emoji (`turbo:emoji`,
    scored via the emoji polarity table in `turbo_normalize::emoji` and Unicode 18.0 CLDR short names,
    such as `😭`, `😒`, `🙄`, `💔`, `😡`), or negative text opinions and
    situations against positive emoji (`😍`, `🎉`, `🥳`, `😂`, `👍`), recording
    the positive and negative token spans in `Incongruity { positive, negative }`.
 3. **Sentence embedding head (`evidence: None`)**: scores `Vectors<Sentences>`
    with a `PragmaticsVectorScorer` (such as a `ClassifierHead` or
-   `LabelCentroids` head from `#321`) or reads `sarcasm`/`irony` probabilities
+   `LabelCentroids` head) or reads `sarcasm`/`irony` probabilities
    from `Categories<Sentences>` to catch implicit irony with no explicit
    surface contrast. When the embedding head fires without explicit contrast,
    `PragmaticsItem.evidence` is `None`.
 
 ### Tests and license posture
 
-Per `#326`, external sarcasm datasets with Twitter/Reddit platform terms or
+Per the [complex sentiment licence audit](licences.md#complex-sentiment-licence-audit), external sarcasm datasets with Twitter/Reddit platform terms or
 unspecified licenses (`iSarcasm`, `SARC`, `SemEval-2018 Task 3`) are not
 redistributed in the repository. The MIT-licensed Conversational Sarcasm
 Corpus provides an external alternative, evaluated below. There is also a
@@ -289,14 +289,14 @@ the three signals end to end over `tiny-bert-bundle` with a fitted
 `ClassifierHead` as the sentence scorer and a `LabelCentroids` head written
 beside it, and compares CPU with a device when `TURBO_TEST_DEVICE` is set.
 
-### Trained CSC sarcasm head and external evaluation (`#925`)
+### Trained CSC sarcasm head and external evaluation
 
 The zoo lists `csc-conversational-sarcasm-2024` at CoPsyN/CSC commit
 `f11c92b8d54686f64cf1d92766cef07201efb986`. CSC is MIT licensed; its notice
 and the authors, Hyewon Jang, Bettina Braun, and Diego Frassinelli, must be
 retained. The dataset and corpus text are not committed. No CSC sarcasm
 head is registered in the zoo: the trained head does not beat the majority
-baseline (below), so #925 stays open.
+baseline (below).
 
 The receipt in `analysis/embed/tests/pragmatics_csc.rs` aggregates the median
 external-evaluator rating for each unique response and labels ratings of at
@@ -348,7 +348,7 @@ is deterministic: a fresh `TURBO_PRAGMATICS_OUT` run reproduces the head
 digest in that file. Verification (`TURBO_PRAGMATICS_HEAD`) and training
 output (`TURBO_PRAGMATICS_OUT`) are mutually exclusive.
 
-## Aspect and opinion extraction (`RuleAspectSentiment` and `LearnedAspectSentiment`, `#322`)
+## Aspect and opinion extraction (`RuleAspectSentiment` and `LearnedAspectSentiment`)
 
 Aspect-based sentiment analysis (ABSA) is implemented through two annotator
 paths that write the same `(Opinions, Aspects)` layers (`turbo:opinions` and
@@ -404,14 +404,14 @@ paths that write the same `(Opinions, Aspects)` layers (`turbo:opinions` and
      and writes `(Opinions, Aspects)`.
    - **Contextual subword vectors (`SubwordVectors`, `VectorAnnotator::embed_subwords`)**:
      extracts each subword piece's contextual hidden state (`Vectors<Subwords>`)
-     from its enclosing sentence window via the stage 2 range write (`#263`).
+     from its enclosing sentence window via the stage 2 range write.
    - **Subword BIO tagging mapped to `Tokens`**: scores each subword piece with
      a 5-class `ClassifierHead` (`["O", "B-ASP", "I-ASP", "B-OP", "I-OP"]`),
      maps subword piece probabilities back to `Tokens` through `Subwords`
      alignments (`subwords.token` or byte-span overlap), and decodes
      clause-bounded `IxRange<Tokens>` spans for aspects and opinions (expanding
      compound noun phrases when `PhraseChunks` is present).
-   - **Span-pooled polarity and category heads (`#263`)**: pools the exact
+   - **Span-pooled polarity and category heads**: pools the exact
      subword range of each decoded opinion span (`Vectors<Opinions>`) and
      aspect span (`Vectors<Aspects>`) via `VectorAnnotator::embed_spans` and
      scores them with the polarity `ClassifierHead` and optional
@@ -421,7 +421,7 @@ paths that write the same `(Opinions, Aspects)` layers (`turbo:opinions` and
 
 ### Tests and license posture
 
-Per `#326`, SemEval ABSA XML datasets (`SemEval-2014 Task 4`, `SemEval-2015 Task 12`,
+Per the [complex sentiment licence audit](licences.md#complex-sentiment-licence-audit), SemEval ABSA XML datasets (`SemEval-2014 Task 4`, `SemEval-2015 Task 12`,
 `SemEval-2016 Task 5`) are non-commercial or carry unspecified redistribution
 terms and are not committed to the repository.
 
@@ -448,10 +448,10 @@ terms and are not committed to the repository.
   distinct `Provenance.annotator` IDs and that CPU and device (`TURBO_TEST_DEVICE`)
   outputs agree within `1e-5`.
 
-### Trained MASC aspect head and external evaluation (`#924`, `#1732`)
+### Trained MASC aspect head and external evaluation
 
 The zoo lists `turbo-en-masc-3.0.0-aspect-sentiment-1` (`CLASS_LOCAL_ONLY` via
-MS MARCO in `all-MiniLM-L6-v2`'s training lineage, `#1732`) as an experimental
+MS MARCO in `all-MiniLM-L6-v2`'s training lineage) as an experimental
 zip containing BIO and polarity `THEAD001` heads and their complete training
 configuration. It uses `sentence-transformers/all-MiniLM-L6-v2` at 384
 dimensions and MASC 3.0.0 MPQA target, attitude, and direct-subjective links
@@ -482,11 +482,11 @@ aspect-range F1 and polarity accuracy on exact matches are:
 Because `LearnedAspectSentiment` on `answerdotai/ModernBERT-base` does not beat
 `RuleAspectSentiment` on the held-out MASC split (`0.000000` vs `0.000000`
 exact aspect F1), `RuleAspectSentiment` remains the default extractor and no
-`CLASS_PERMISSIVE` aspect head is published in the zoo (`#1732`). The legacy
+`CLASS_PERMISSIVE` aspect head is published in the zoo. The legacy
 `turbo-en-masc-3.0.0-aspect-sentiment-1` entry remains available as
 `CLASS_LOCAL_ONLY` so later training work must improve on a visible baseline.
 
-## Incivility and toxicity annotator (`IncivilityAnnotator`, `#323`)
+## Incivility and toxicity annotator (`IncivilityAnnotator`)
 
 `turbo_doccat::sentiment::incivility` (`IncivilityAnnotator`,
 `IncivilityLexicon`, `IncivilityVectorScorer`, `IncivilityUnit`,
@@ -494,8 +494,7 @@ exact aspect F1), `RuleAspectSentiment` remains the default extractor and no
 `evaluate_incivility_corpus`, `evaluate_incivility_corpus_with_thresholds`,
 `char_span_to_utf8_span`, `char_span_to_token_range`,
 `evaluate_toxic_spans`) scores sentences, retrieval chunks, or structure blocks
-across the six multi-label dimensions of `Incivility` (`turbo:incivility` from
-`#319`), following the Oasis (ICDMW 2019) and HKBU (ICA 2026) label set:
+across the six multi-label dimensions of `Incivility` (`turbo:incivility`), following the Oasis (ICDMW 2019) and HKBU (ICA 2026) label set:
 
 - `IncivilityLabel::Insult` (`"insult"`)
 - `IncivilityLabel::Profanity` (`"profanity"`)
@@ -520,7 +519,7 @@ and writes `Incivility`:
    (`IncivilityUnit::Chunks`) through an `IncivilityVectorScorer`. Neither
    head type implements the trait itself: a small wrapper calls
    `ClassifierHead::score_incivility_vector` or
-   `LabelCentroids::score_incivility_vector` from `#321` (the adapters in
+   `LabelCentroids::score_incivility_vector` (the adapters in
    `analysis/embed/tests/heads_incivility.rs` show both). A scorer that names its
    encoder makes the annotator refuse vectors from any other encoder. A
    unit with no tokens is scored by the head but gets no evidence span,
@@ -539,7 +538,7 @@ and writes `Incivility`:
    `with_fusion_gate` (`DEFAULT_INCIVILITY_FUSION_GATE = 0.25`), the fused
    stage combines them probabilistically (`1 - (1 - l)(1 - h)`); otherwise it
    takes `max(l, h)` so sub-gate background head probabilities do not inflate
-   lexicon scores (`#963`).
+   lexicon scores.
 4. **Optional reply-context conflict scoring (`with_reply_context`)**:
    following Opinion Conflicts (Zhang et al., 2018, arXiv:1809.00289), when
    `use_reply_context` is enabled and `turbo:structure` (`Structure`) is
@@ -741,7 +740,7 @@ Insult on the madlibs, with the lowest BPSN and BNSP over the 50 terms:
 The lexicon finds few of the templates' toxic adjectives, so its scores
 barely depend on the identity term and every term has the same AUC.
 
-### Civil Comments soft-target and parent-context heads, fusion tuning, and Toxic Spans evidence evaluation (`#888`, `#963`, `#890`, `#1732`)
+### Civil Comments soft-target and parent-context heads, fusion tuning, and Toxic Spans evidence evaluation
 
 Threshold selection first scores each uniform candidate on development using
 production Unicode token keys (`evaluation_protocol`:
@@ -769,7 +768,7 @@ val / 133,782 test comments, CC0-1.0) and evaluates evidence spans on
 `answerdotai/ModernBERT-base` heads are published under `models-sentiment-1732-1`
 as `CLASS_PERMISSIVE`, while the four legacy `all-MiniLM-L6-v2` and
 `bge-small-en-v1.5` heads under `models-civil-comments-1` are classified as
-`CLASS_LOCAL_ONLY` (`#1732`). All six are loadable via
+`CLASS_LOCAL_ONLY`. All six are loadable via
 `IncivilityVectorHead::from_zoo`:
 
 | Zoo constant / entry ID | Encoder | Class | Context matrix | Size (bytes) | SHA-256 | Fit time (s) |
@@ -801,7 +800,7 @@ growth within the earlier peak. Full JSON receipts are in
 spans per comment and verifies every evidence span against the borrowed source
 comment and production `Analyzer`.
 
-#### Civil Comments held-out test P / R / F1 with per-label dev thresholds (`#888`, `#1732`)
+#### Civil Comments held-out test P / R / F1 with per-label dev thresholds
 
 Per-label and macro/micro precision, recall, and F1 on the 133,782 test
 comments using per-label thresholds tuned on the 45,180 val comments (`0.05`
@@ -842,7 +841,7 @@ In the 2,000-resample paired bootstrap on the 133,782 test comments
 `Learned` and `Fused` on `ModernBERT-base` beat `Lexicon` and the all-negative
 majority baseline with `p = 0.0000` on both macro F1 and micro F1.
 
-#### Fusion gate and `SevereToxicity` co-occurrence rule tuning (`#963`)
+#### Fusion gate and `SevereToxicity` co-occurrence rule tuning
 
 `incivility_eval` sweeps `with_fusion_gate(g)` across
 `g in {0.05, 0.10, 0.15, 0.20, 0.25, 0.35, 1.0}` and
@@ -894,7 +893,7 @@ In the within-binary configuration timing check over 10,000 units
 (`1.56 us / unit`), `max = 16.01 ms` at `fusion_gate = 0.25` against
 `min = 15.48 ms`, `median = 15.57 ms`, `max = 15.98 ms` at `fusion_gate = 0.0`.
 
-#### Toxic Spans character-to-byte/token projection and evidence span evaluation (`#890`)
+#### Toxic Spans character-to-byte/token projection and evidence span evaluation
 
 `char_span_to_utf8_span` projects a half-open Unicode codepoint interval
 `[char_start, char_end)` from `ipavlopoulos/toxic_spans` (`beaf170538df8275c3447b2e26070f2f82e55272`,
@@ -940,7 +939,7 @@ raw majority-vote comments.
 
 ### Tests and license posture
 
-The [#326 audit](licences.md#complex-sentiment-licence-audit-326) approves
+The [complex sentiment licence audit](licences.md#complex-sentiment-licence-audit) approves
 the published Civil Comments / Jigsaw Unintended Bias release under CC0,
 including its comment text. It is eligible for redistributable training
 and bundles. The actual WILDS CSV is pinned as `civil-comments-wilds`
@@ -965,7 +964,7 @@ incivility rules and fixtures use the repository licence.
   `with_reply_context(true)` over `Block::Quote` + `Block::Paragraph`), and
   per-label precision, recall, F1, and evidence-span coverage via
   `evaluate_incivility_corpus` on a 10-sentence regression fixture written
-  beside the lexicon rules. As with `#324`, this fixture pins the rule and
+  beside the lexicon rules. As with the sarcasm fixture, this fixture pins the rule and
   layer invariants rather than claiming generalisation accuracy on external
   benchmarks.
 - `analysis/doccat/src/sentiment/incivility/tests/head.rs` tests the head's
@@ -991,7 +990,7 @@ incivility rules and fixtures use the repository licence.
   `char_span_to_utf8_span`, `char_span_to_token_range`, and
   `evaluate_toxic_spans` on ASCII and multi-byte non-ASCII text (Spanish/French
   diacritics, CJK, and emoji), partial-token and multi-token spans, and
-  comparison across `Lexicon`, `Learned`, and `Fused` stages (`#890`), while
+  comparison across `Lexicon`, `Learned`, and `Fused` stages, while
   `analysis/embed/examples/incivility_eval/tests.rs` checks UTF-8, UTF-16, and
   Unicode codepoint span projection and production `Analyzer` parity on
   corpus comments.
@@ -1009,7 +1008,7 @@ incivility rules and fixtures use the repository licence.
   rows, so the test shows the head firing on a sentence it was fitted to,
   not generalisation.
 
-## Emotion annotator (`EmotionAnnotator`, `#855`)
+## Emotion annotator (`EmotionAnnotator`)
 
 `turbo_doccat::sentiment::emotion` (`EmotionAnnotator`,
 `EmotionVectorHead`, `EmotionVectorScorer`, `EmotionStage`,
@@ -1071,7 +1070,7 @@ evidence spans and `Provenance` hash differentiation), and
 per-label precision, recall and F1, macro and micro averages, and how many
 active emotions carry evidence.
 
-### Trained GoEmotions heads and evaluation (`#926`, `#1732`)
+### Trained GoEmotions heads and evaluation
 
 `analysis/embed/examples/goemotions_eval` trains and evaluates
 `EmotionVectorHead` on the GoEmotions filtered split (`goemotions` in
@@ -1084,7 +1083,7 @@ is embedded as one unit vector (up to 512 tokens for
 on the 43,410 train comments with `EmotionFitOptions { epochs: 500, learning_rate: 16.0, l2: 1e-4 }`.
 The default-tier `ModernBERT-base` head is published in `models-sentiment-1732-1`
 as `CLASS_PERMISSIVE`, while the two legacy heads in `models-goemotions-1` are
-classified as `CLASS_LOCAL_ONLY` (`#1732`):
+classified as `CLASS_LOCAL_ONLY`:
 
 - `turbo-en-goemotions-modernbert-base-head-1` (`86,248` bytes, SHA-256
   `e5e54e034221c36b5f89715e09c7c5ef08488ecac71151f2b43acdc4b3913919`, bound to
@@ -1190,7 +1189,7 @@ Each cell is `precision / recall / F1` on the 5,427 test comments (`lexicon` at
 The common emotion lexicons (NRC Emotion Lexicon, LIWC) carry non-commercial
 terms and are not used; the seed lexicon is project-authored under the
 repository licence. GoEmotions (`google-research/google-research/goemotions`,
-CC BY 4.0) is approved in [docs/licences.md](licences.md#complex-sentiment-licence-audit-326)
+CC BY 4.0) is approved in [docs/licences.md](licences.md#complex-sentiment-licence-audit)
 and pinned in `analysis/zoo/index/zoo.json` (`goemotions` and `goemotions-raw`),
 and the default-tier `ModernBERT-base` linear head
 (`turbo-en-goemotions-modernbert-base-head-1`) is published in the
@@ -1216,7 +1215,7 @@ heads (`turbo-en-goemotions-minilm-l6-v2-head-1` and
   checks on each pushed item, and `EmotionLayer::check` on broken
   layers.
 
-## Sentiment and aspect shift as a boundary signal (`SentimentBoundaries` and `ChunkFacets`, `#325`)
+## Sentiment and aspect shift as a boundary signal (`SentimentBoundaries` and `ChunkFacets`)
 
 `turbo_chunker` scores sentiment, aspect, and incivility transitions across
 sentence boundaries: instead of forcing a hard
@@ -1352,7 +1351,7 @@ execution order when comparing. Raw six-run samples (milliseconds):
 | GLiNER2 | 364.053, 310.985, 319.985, 312.569, 302.608, 303.863 | 303.214, 351.832, 301.616, 300.673, 302.207, 298.797 |
 | SaT | 77.445, 81.898, 81.034, 74.445, 76.735, 77.753 | 62.754, 62.958, 58.943, 64.465, 58.403, 59.835 |
 
-### MASC release verification (`#924`)
+### MASC release verification
 
 The release path (`TURBO_ASPECT_HEAD`) checks the archived configuration,
 BIO and polarity file digests, encoder identity, source text and annotation

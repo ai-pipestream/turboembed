@@ -146,8 +146,8 @@ mod models;
 
 pub use models::{Models, PLACES, compile_analyzer_with_models};
 
-use embed::resolve_embed_context;
 pub(crate) use embed::{EmbedContext, served_encoder_options};
+use embed::{EmbedRequest, resolve_embed_context};
 
 fn add_norm<N: Normalizer>(
     builder: Builder,
@@ -234,8 +234,15 @@ pub(crate) fn compile_analyzer_with_state(
         }
         None
     };
-    let embed_cx =
-        resolve_embed_context(state, model_name, profile_name, required_bundles, &step_vec, gliner.is_some(), scope)?;
+    let request = EmbedRequest {
+        state,
+        model_name,
+        profile_name,
+        required_bundles,
+        step_names: &step_vec,
+        other_model: gliner.is_some(),
+    };
+    let embed_cx = resolve_embed_context(request, scope)?;
     let vocab = block5::resolve_vocabulary(
         state,
         model_name,
@@ -403,7 +410,7 @@ fn compile_pipeline_with(
                 })
             }
             "turbo-sentdetect:rules" | "turbo:sentences" => {
-                let ann = RuleSentenceDetector::new("eng");
+                let ann = RuleSentenceDetector::new("en");
                 if let Some(nv) = cased_norm_view {
                     builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
                 } else {

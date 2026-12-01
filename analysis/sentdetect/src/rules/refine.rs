@@ -17,7 +17,7 @@ pub(crate) struct Text<'a> {
 
 impl Text<'_> {
     pub fn char_at(&self, i: usize) -> Option<char> {
-        self.units.get(i).and_then(|u| self.text[u.start as usize..].chars().next())
+        self.units.get(i).and_then(|u| u.char_in(self.text))
     }
 
     pub fn class(&self, i: usize) -> Option<SentenceBreak> {

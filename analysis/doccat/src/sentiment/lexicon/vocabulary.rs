@@ -1,4 +1,5 @@
 use super::*;
+use turbo_unicode::chars::strip_byte_order_mark;
 
 /// Sentiment lexicon mapping lowercase token strings to prior valence scores.
 #[derive(Clone, Debug)]
@@ -28,7 +29,7 @@ impl VaderLexicon {
             detail: format!("lexicon line {}: {detail}", line_no + 1),
         };
         let mut entries = HashMap::new();
-        for (line_no, raw_line) in tsv.lines().enumerate() {
+        for (line_no, raw_line) in strip_byte_order_mark(tsv).lines().enumerate() {
             let line = raw_line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;

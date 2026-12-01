@@ -48,7 +48,7 @@ fn analyzed(value: &str, on: On) -> Document {
     let analyzer = Analyzer::builder()
         .add(PiiDetector::cursor())
         .step(RedactedView::new(RewritePolicy::new(StaticReplacer::new("[E]"))).bound())
-        .step(Bound::new(RuleSentenceDetector::new("eng")).read(0, name))
+        .step(Bound::new(RuleSentenceDetector::new("en")).read(0, name))
         .step(Bound::new(UntypedWordTokenizer::default()).read(0, name))
         .step(Bound::new(TextQualityAnnotator).read(0, name))
         .step(Bound::new(NoiseScorer::new()).read(0, name))
@@ -239,11 +239,11 @@ fn redacted_tokens_doc(text: String, source_modality: bool) -> Document {
     let mut builder = Analyzer::builder()
         .add(PiiDetector::cursor())
         .step(RedactedView::new(RewritePolicy::new(StaticReplacer::new("[E]"))).bound())
-        .step(Bound::new(RuleSentenceDetector::new("eng")).read(0, REDACTED.name))
+        .step(Bound::new(RuleSentenceDetector::new("en")).read(0, REDACTED.name))
         .step(Bound::new(UntypedWordTokenizer::default()).read(0, REDACTED.name));
     if source_modality {
         builder = builder
-            .step(Bound::new(RuleSentenceDetector::new("eng")).write(0, "source"))
+            .step(Bound::new(RuleSentenceDetector::new("en")).write(0, "source"))
             .step(Bound::new(UntypedWordTokenizer::default()).read(1, "source").write(0, "source"))
             .step(Bound::new(ModalityAnnotator::new()).read(1, "source"));
     }
