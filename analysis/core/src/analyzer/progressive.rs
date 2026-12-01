@@ -82,9 +82,8 @@ impl Analyzer {
     /// and the outputs of a step reported as skipped from being stored: the
     /// flag is read before each such step, so one set while the first of two
     /// is stored leaves the second unstored.
-    /// When all steps complete without cancellation, each document's layer
-    /// entries are placed in canonical stage order so the final [`Document`]s
-    /// match [`Analyzer::run`] identically.
+    /// When all steps complete without cancellation, each document
+    /// keeps its input layers in order, followed by new layers in stage order.
     pub fn run_progressive<F>(
         &self,
         docs: &mut [Document],

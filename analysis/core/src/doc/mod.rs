@@ -294,6 +294,21 @@ impl Document {
         &self.entries
     }
 
+    /// Temporarily hides layers while retaining their positions among the input entries.
+    pub(crate) fn hide_entries(&mut self, keys: &[KeyId]) -> Vec<(usize, Arc<Entry>)> {
+        let positions: Vec<_> =
+            self.entries.iter().enumerate().filter_map(|(i, e)| keys.contains(&e.key).then_some(i)).collect();
+        positions.into_iter().zip(self.take_entries(keys)).collect()
+    }
+
+    pub(crate) fn unhide_entries(&mut self, hidden: Vec<(usize, Arc<Entry>)>) {
+        for (position, entry) in hidden {
+            if !self.has(entry.key) {
+                self.entries.insert(position.min(self.entries.len()), entry);
+            }
+        }
+    }
+
     pub fn has(&self, key: KeyId) -> bool {
         self.entries.iter().any(|e| e.key == key)
     }

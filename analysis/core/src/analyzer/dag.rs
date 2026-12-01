@@ -364,7 +364,7 @@ impl Analyzer {
                 let taken: Vec<_> = if backedges.is_empty() {
                     Vec::new()
                 } else {
-                    docs.iter_mut().map(|d| d.take_entries(backedges)).collect()
+                    docs.iter_mut().map(|d| d.hide_entries(backedges)).collect()
                 };
                 step.store(out, docs, step_status);
                 for doc in docs.iter_mut() {
@@ -373,7 +373,7 @@ impl Analyzer {
                     }
                 }
                 for (doc, entries) in docs.iter_mut().zip(taken) {
-                    doc.restore_entries(entries);
+                    doc.unhide_entries(entries);
                 }
             }
             Err(panic) => {
