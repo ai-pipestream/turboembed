@@ -40,15 +40,15 @@ BLOCK. For same-second verdicts the guard uses the chronological order
 of GitHub's list-reviews endpoint.
 
 The queued-review workflow runs after the completed review signal and
-checks the review author's current push access, rereads the verdict, PR
-head and queue entry, and removes only the observed queue entry using the
-default-branch workflow and the job's pull-request write token. Only a
-submitted review can signal. Issue comments and edited reviews are
-ignored, and a PR that changes the signal workflow can suppress its own
-signal. Automatic removal requires the review timestamp to be strictly
+checks the review author's current push access. It rereads the verdict,
+PR head and queue entry before requesting removal from the default-branch
+workflow with the job's pull-request write token. Only a submitted review
+can signal. Issue comments and edited reviews are ignored. A PR that
+changes the signal workflow can suppress its own signal. Automatic removal requires the review timestamp to be strictly
 later than the enqueue timestamp. If the timestamps are equal, the guard
 leaves the PR queued. Inspect the queue manually in that case. GitHub can
 finish a merge before delivery, and its dequeue mutation takes only a PR
-ID. If the workflow is delayed, denied or reports a different entry,
-inspect the PR and queue manually. A BLOCK already present before enqueue
-still needs the normal pre-enqueue review.
+ID, so the queue entry can change between the final read and the removal
+request. If the workflow is delayed, denied or reports a different entry
+ID in the response, inspect the PR and queue manually. A BLOCK already
+present before enqueue still needs the normal pre-enqueue review.
