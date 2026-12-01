@@ -455,7 +455,7 @@ int32_t turbo_model_get_info(turbo_model *m, turbo_model_info *out, turbo_error 
 typedef struct turbo_tokenizer_info {
     uint32_t struct_size;
     uint32_t vocab_size;
-    uint32_t max_seq;
+    uint32_t max_seq;   /* tokens a text keeps under TURBO_TRUNCATE_MODEL */
     uint32_t specials_per_sequence;
     int32_t  pad_id;    /* or -1 */
     int32_t  bos_id;
@@ -472,8 +472,8 @@ typedef struct turbo_encode_options {
     uint32_t struct_size;
     uint32_t omit_special_tokens;  /* 1: 0 = the bundle's template, 1 = the text's ids alone */
     uint32_t truncate;             /* 2: TURBO_TRUNCATE_* */
-    uint32_t max_tokens;           /* 3: including specials; 0 = the bundle's max_seq. No
-                                      session limit applies here: rows are cut where told */
+    uint32_t max_tokens;           /* 3: including specials; 0 = turbo_tokenizer_info.max_seq.
+                                      No session limit applies here: rows are cut where told */
     uint32_t prompt_role;          /* 4: TURBO_PROMPT_* */
 } turbo_encode_options;
 
@@ -567,8 +567,10 @@ typedef struct turbo_embed_options {
     uint32_t struct_size;
     uint32_t truncate;      /* 1: TURBO_TRUNCATE_* */
     uint32_t max_tokens;    /* 2: token budget per row, specials included; 0 = the
-                               bundle's embed.max_seq, not the session's. Above the
-                               session's max_seq is TURBO_E_CAPACITY */
+                               bundle's own length, turbo_tokenizer_info.max_seq
+                               (static_embedding.max_length for a static model,
+                               else embed.max_seq), not the session's. A row longer
+                               than the session's max_seq is TURBO_E_CAPACITY */
     uint32_t prompt_role;   /* 3: TURBO_PROMPT_* */
     uint32_t normalize;     /* 4: TURBO_NORMALIZE_* */
     uint32_t pooling;       /* 5: TURBO_POOLING_* */

@@ -27,6 +27,8 @@ pub mod service;
 pub mod snapshot;
 mod snapshot_io;
 #[cfg(test)]
+mod snapshot_rows_tests;
+#[cfg(test)]
 mod snapshot_size_tests;
 #[cfg(test)]
 mod view_span_entry_tests;
