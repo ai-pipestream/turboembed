@@ -152,3 +152,22 @@ async fn reindex_name_collisions_do_not_wait_for_an_embedding_session() {
     assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "target");
     srv.stop().await;
 }
+
+/// Publication checks the alias again under the writers. An index that
+/// took the alias's name after the check made before staging is still
+/// refused, and neither the target nor the alias is published.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publication_refuses_an_alias_that_became_an_index_name() {
+    use crate::search::registry::{ALREADY_EXISTS_FIELD, HybridIndex};
+
+    let (srv, mut client) = server_with_index("source").await;
+    let built = HybridIndex::empty(&srv.state, spec("target", 64)).unwrap();
+    client.create_index(create("live")).await.unwrap();
+
+    let err = srv.search_registry.publish_if(built, "live", || Ok(())).unwrap_err();
+    assert_eq!(err.field, ALREADY_EXISTS_FIELD, "{err:?}");
+    assert_eq!(err.message, "alias `live` conflicts with a search index name");
+    assert_eq!(index_names(&mut client).await, ["live", "source"]);
+    assert!(srv.search_registry.aliases.read().unwrap().is_empty());
+    srv.stop().await;
+}
