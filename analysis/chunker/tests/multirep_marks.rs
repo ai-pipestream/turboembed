@@ -96,3 +96,16 @@ fn both_forms_of_a_digit_keycap_match_the_plain_digit() {
         assert_eq!(hits.iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0, 1, 2]);
     }
 }
+
+#[test]
+fn selectors_and_non_joiners_within_a_term_are_ignored_together() {
+    let decorated = "葛\u{e0100}\u{200c}飾";
+    for (text, query) in [(decorated, "葛飾"), ("葛飾", decorated)] {
+        let index = indexed(&[text, "飾"]);
+        assert_eq!(index.rank(&[query]).unwrap().iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0]);
+        assert_eq!(index.rank(&["飾"]).unwrap().iter().map(|hit| hit.rep).collect::<Vec<_>>(), [1]);
+    }
+    let index = indexed(&["1\u{fe0f}\u{200c}\u{20e3}a"]);
+    assert_eq!(index.rank(&["1"]).unwrap().len(), 1);
+    assert_eq!(index.rank(&["a"]).unwrap().len(), 1);
+}

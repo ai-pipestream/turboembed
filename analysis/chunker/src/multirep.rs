@@ -259,8 +259,8 @@ impl MultiRepChunkIndex {
     /// index asc. Representations scoring zero are omitted.
     ///
     /// Queries and representations use NFKC and full case folding.
-    /// Attached marks affect matching. Variation selectors are ignored,
-    /// and a digit keycap ends the term at its digit.
+    /// Attached marks affect matching. Variation selectors and U+200C ZERO WIDTH
+    /// NON-JOINER are ignored. A digit keycap ends the term at its digit.
     ///
     /// Returns an error when the query contains no terms.
     pub fn rank(&self, query: &[&str]) -> Result<Vec<RepHit>, String> {
@@ -343,21 +343,20 @@ fn tokens(text: &str) -> Vec<String> {
     };
     let mut out = Vec::new();
     let mut start = None;
-    let mut has_selector = false;
+    let mut has_ignored = false;
     for (i, c) in text.char_indices() {
         let word_char = if c.is_ascii() {
             c.is_ascii_alphanumeric()
+        } else if ignored_in_word(c) {
+            has_ignored |= start.is_some();
+            continue;
         } else {
             let category = general_category(c);
             if category.is_mark() {
-                if variation_selector(c) {
-                    has_selector |= start.is_some();
-                    continue;
-                }
                 // A digit keycap ends the run with or without a selector.
                 start.is_some()
                     && !(c == '\u{20e3}'
-                        && text[..i].trim_end_matches(variation_selector).ends_with(|c: char| c.is_ascii_digit()))
+                        && text[..i].trim_end_matches(ignored_in_word).ends_with(|c: char| c.is_ascii_digit()))
             } else {
                 category.is_letter() || category.is_number()
             }
@@ -365,23 +364,27 @@ fn tokens(text: &str) -> Vec<String> {
         if word_char {
             start.get_or_insert(i);
         } else if let Some(s) = start.take() {
-            out.push(fold(&text[s..i], has_selector));
-            has_selector = false;
+            out.push(fold(&text[s..i], has_ignored));
+            has_ignored = false;
         }
     }
     if let Some(s) = start {
-        out.push(fold(&text[s..], has_selector));
+        out.push(fold(&text[s..], has_ignored));
     }
     out
 }
 
+fn ignored_in_word(c: char) -> bool {
+    c == '\u{200c}' || variation_selector(c)
+}
+
 /// A run of [`tokens`], case folded, and put back in NFKC when it is
 /// not ASCII: folding can leave a letter and a mark that NFKC composes.
-fn fold(run: &str, has_selector: bool) -> String {
+fn fold(run: &str, has_ignored: bool) -> String {
     let mut folded = String::new();
     turbo_unicode::casefold::fold(run, &mut folded);
-    if has_selector {
-        folded.retain(|c| !variation_selector(c));
+    if has_ignored {
+        folded.retain(|c| !ignored_in_word(c));
     }
     if folded.is_ascii() || is_normalized(Form::Nfkc, &folded) {
         return folded;

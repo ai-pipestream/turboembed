@@ -598,8 +598,9 @@ export type LoadBundleRequest = Message<"turbo.result.v1.LoadBundleRequest"> & {
   maxSeq: number;
 
   /**
-   * Select a device with turbo_runtime_select for the bundle's task
-   * instead of indexing `device` (must leave `device` at 0).
+   * Select a device for the bundle's task with turbo_runtime_select for session-backed
+   * bundles, or select the CPU at ordinal 0 for GLiNER and GLiNER2 packages.
+   * Leave `device` at 0 and omit `device_name` when this is true.
    *
    * @generated from field: bool select_device = 11;
    */
