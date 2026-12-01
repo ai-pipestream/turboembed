@@ -8,7 +8,7 @@ use super::put_off::{english, with_language};
 use super::*;
 
 /// Copies the language it reads.
-struct CopyLanguage;
+pub(super) struct CopyLanguage;
 impl Annotator for CopyLanguage {
     const ID: &'static str = "test:copy-language";
     type Reads = (Language,);

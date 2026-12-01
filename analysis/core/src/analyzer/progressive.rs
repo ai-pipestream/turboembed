@@ -253,24 +253,41 @@ impl<'a> ProgressiveRun<'a> {
     /// decline a healthy step stored mid-run does not count. The scans
     /// before a step stores and the record after it ask this one
     /// question, so a step is stopped alike whichever completes first.
-    fn lacking(&self, d: &Document, i: usize, rk: KeyId) -> bool {
+    /// `seen` is what the scan at hand has worked out, as [`Self::seen`]
+    /// makes it.
+    fn lacking(&self, d: &Document, i: usize, rk: KeyId, seen: &mut [Option<bool>]) -> bool {
         match d.status(rk) {
             Some(Status::Failed(_)) => true,
             Some(Status::Skipped(_)) => self.imported[i].contains(&rk) || self.caused[i].contains(&rk),
             Some(Status::Complete) => false,
-            None => self.producer_of.get(&rk).is_some_and(|&p| self.deferred_skips[p] || self.will_skip(d, i, p)),
+            None => self.producer_of.get(&rk).is_some_and(|&p| self.deferred_skips[p] || self.will_skip(d, i, p, seen)),
         }
     }
 
     /// Whether step `p`, not yet stored, can only store a skip on the
     /// document: a required input made at an earlier stage is unavailable
     /// there. What it would write is then as lost as that input, though
-    /// the step still runs for other documents.
-    fn will_skip(&self, d: &Document, i: usize, p: usize) -> bool {
+    /// the step still runs for other documents. The answer is kept in
+    /// `seen`, so a step that many paths lead to is worked out once.
+    fn will_skip(&self, d: &Document, i: usize, p: usize, seen: &mut [Option<bool>]) -> bool {
+        let at = i * self.steps.len() + p;
+        if let Some(known) = seen[at] {
+            return known;
+        }
         let step = &self.steps[p];
         let earlier = |r: &KeyId| self.producer_of.get(r).is_none_or(|&q| self.stage_of[q] < self.stage_of[p]);
-        self.step_state[p] != 2
-            && step.reads().into_iter().zip(step.required()).any(|(r, req)| req && earlier(&r) && self.lacking(d, i, r))
+        let skips = self.step_state[p] != 2
+            && (step.reads().into_iter().zip(step.required()))
+                .any(|(r, req)| req && earlier(&r) && self.lacking(d, i, r, seen));
+        seen[at] = Some(skips);
+        skips
+    }
+
+    /// What a scan has worked out so far: for each document and step,
+    /// whether the step can only skip the document. It holds while no
+    /// step is stored or named, so each scan of that length has its own.
+    fn seen(&self, docs: &[Document]) -> Vec<Option<bool>> {
+        vec![None; docs.len() * self.steps.len()]
     }
 
     /// Spawns every step whose reads are all made, in topological order,
@@ -353,12 +370,14 @@ impl<'a> ProgressiveRun<'a> {
             // A layer the document has stays as it is. One it has not is
             // lacking for a cause or of its own, as recorded when layers
             // stored.
-            let all_blocked = docs.iter().enumerate().all(|(i, d)| req_reads.iter().any(|&rk| self.lacking(d, i, rk)));
+            let seen = &mut self.seen(docs);
+            let all_blocked =
+                docs.iter().enumerate().all(|(i, d)| req_reads.iter().any(|&rk| self.lacking(d, i, rk, seen)));
             let stopped: Vec<bool> = docs
                 .iter()
                 .enumerate()
                 .zip(&mut *lost)
-                .map(|((i, d), lost)| req_reads.iter().any(|&rk| lost.contains(&rk) && self.lacking(d, i, rk)))
+                .map(|((i, d), lost)| req_reads.iter().any(|&rk| lost.contains(&rk) && self.lacking(d, i, rk, seen)))
                 .collect();
             // What the failure stops the step from writing is lost to the
             // steps behind it, whether the step is named or still runs on
@@ -417,8 +436,9 @@ impl<'a> ProgressiveRun<'a> {
     fn record_causes(&mut self, step: &dyn Step, stored: &[Result<(), Error>], docs: &[Document]) {
         let failed_any = stored.iter().any(Result::is_err);
         let (reads, reqs, writes) = (step.reads(), step.required(), step.writes());
+        let seen = &mut self.seen(docs);
         for (i, doc) in docs.iter().enumerate() {
-            if !failed_any && !reads.iter().zip(&reqs).any(|(&r, &req)| req && self.lacking(doc, i, r)) {
+            if !failed_any && !reads.iter().zip(&reqs).any(|(&r, &req)| req && self.lacking(doc, i, r, seen)) {
                 continue;
             }
             for &k in &writes {

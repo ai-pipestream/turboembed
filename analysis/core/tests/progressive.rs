@@ -16,6 +16,8 @@ mod cause;
 mod order;
 #[path = "progressive/put_off.rs"]
 mod put_off;
+#[path = "progressive/scan.rs"]
+mod scan;
 
 struct Sentencer;
 impl Annotator for Sentencer {
