@@ -123,8 +123,8 @@ vocabulary with one reader, which checks this shape:
   space the tokenizer left in it, such as U+202F in `10 000`), and an
   `ngram` holds two or more such words; `tf` is a whole number.
 
-The reader trims Unicode whitespace from the ends of validated terms
-and preserves internal whitespace. A malformed row causes the entire
+The reader trims Unicode whitespace from both ends before checking a term's
+words. It preserves internal whitespace. A malformed row causes the entire
 artifact to be rejected:
 
 | reader | a vocabulary that breaks the shape | a vocabulary with no rows |

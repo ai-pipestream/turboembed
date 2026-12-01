@@ -102,12 +102,10 @@ fn a_row_needs_a_word_and_an_ngram_a_space() {
     assert_eq!(e, "line 4: \"supreme\" ngram is not two or more words");
     assert!(read("10\u{202f}000\tngram\t4\t1\t0.9\t1.0\t0\n").is_err());
     // A space at an end does not make a second word.
-    for t in [" supreme", "supreme ", " \u{ff9e}"] {
+    for t in [" supreme", "supreme ", " \u{ff9e}", "supreme \u{a0}", "new \u{b}", "\u{b} york"] {
         let e = read(&format!("{t}\tngram\t1\t1\t0.9\t6.5\t0\n")).unwrap_err();
         assert_eq!(e, format!("line 4: {t:?} ngram is not two or more words"));
     }
-    let e = read("supreme \u{a0}\tngram\t40\t40\t0.9\t6.5\t0\n").unwrap_err();
-    assert_eq!(e, "line 4: \"supreme \\u{a0}\" ngram has a piece that is no word");
 }
 
 #[test]
@@ -155,7 +153,7 @@ fn the_first_broken_line_is_named_whatever_breaks_it() {
 
 #[test]
 fn a_piece_of_ascii_white_space_alone_is_no_word() {
-    for t in ["new \u{b}", "new \u{c} york", "\u{b} york"] {
+    for t in ["new \u{b} york", "new \u{c} york"] {
         let e = read(&format!("{t}\tngram\t1\t1\t0.9\t6.5\t0\n")).unwrap_err();
         assert_eq!(e, format!("line 4: {t:?} ngram has a piece that is no word"));
     }
@@ -191,4 +189,24 @@ fn a_term_is_read_without_white_space_at_its_ends() {
     let got =
         read("bonjour\u{202f}\tterm\t1\t1\t0.1\t\t0\n\u{a0}10\u{202f}000 ans\tngram\t1\t1\t0.1\t1.0\t0\n").unwrap();
     assert_eq!(got, [row("bonjour", Kind::Term, 1), row("10\u{202f}000 ans", Kind::Ngram, 1)]);
+}
+
+#[test]
+fn mixed_edge_padding_does_not_change_the_words() {
+    for (field, kind, expected, parsed_kind) in [
+        ("\u{a0} apple pie", "ngram", "apple pie", Kind::Ngram),
+        ("apple pie \u{202f}", "ngram", "apple pie", Kind::Ngram),
+        (" \u{a0} 10\u{202f}000 \u{b} ", "term", "10\u{202f}000", Kind::Term),
+    ] {
+        let got = read(&format!("{field}\t{kind}\t3\t1\t0.9\t\t0\n")).unwrap();
+        assert_eq!(got, [row(expected, parsed_kind, 3)]);
+    }
+}
+
+#[test]
+fn trimming_the_edges_does_not_hide_an_empty_word() {
+    for field in ["\u{a0}   \u{202f}", " apple \u{a0} pie "] {
+        let e = read(&format!("{field}\tterm\t3\t1\t0.9\t\t0\n")).unwrap_err();
+        assert_eq!(e, format!("line 4: {field:?} term has a piece that is no word"));
+    }
 }

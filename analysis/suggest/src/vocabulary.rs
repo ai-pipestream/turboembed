@@ -176,7 +176,8 @@ fn row(line: &str, cuts: Cuts) -> Result<Row<'_>, String> {
     // A term that starts with a visible ASCII character, each of whose
     // spaces does too, holds a word more than it has spaces.
     let plain = plain && term.bytes().next().is_some_and(visible);
-    let count = if plain { Some(spaces + 1) } else { words(term) };
+    let trimmed = term.trim();
+    let count = if plain { Some(spaces + 1) } else { words(trimmed) };
     let Some(count) = count else {
         return Err(format!("{term:?} {kind_field} has a piece that is no word"));
     };
@@ -184,7 +185,7 @@ fn row(line: &str, cuts: Cuts) -> Result<Row<'_>, String> {
         return Err(format!("{term:?} ngram is not two or more words"));
     }
     let tf = whole(tf).ok_or_else(|| format!("tf {tf:?} is not a whole number"))?;
-    Ok(Row { term: term.trim(), kind, tf })
+    Ok(Row { term: trimmed, kind, tf })
 }
 
 /// How many words `term` holds, or `None` when it holds none or a piece
