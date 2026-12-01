@@ -78,7 +78,7 @@ fn a_row_needs_a_known_kind() {
 
 #[test]
 fn tf_is_a_whole_number() {
-    for tf in ["", "five", "-1", "+5", "1.5", " 5", "18446744073709551616"] {
+    for tf in ["", "five", "-1", "+5", "1.5", " 5", "18446744073709551616", "1:", "/"] {
         let e = read(&format!("office\tterm\t{tf}\t3\t0.1\t\t0\n")).unwrap_err();
         assert_eq!(e, format!("line 4: tf {tf:?} is not a whole number"));
     }
