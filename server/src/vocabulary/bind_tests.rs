@@ -292,5 +292,7 @@ fn a_bad_row_after_good_ones_binds_nothing() {
          apple\tterm\t2\t1\t0.2\t\t0\npear\tterm\tx\t1\t0.2\t\t0\n",
     );
     let resolver = VocabularyResolver::new(Some(store));
-    assert!(resolver.resolve_glossary("vocabulary.glossary", &r).is_err());
+    let e = resolver.resolve_glossary("vocabulary.glossary", &r).expect_err("refused");
+    assert_eq!(e.code, TURBO_E_INVALID_ARGUMENT, "{e:?}");
+    assert_eq!(e.message, "vocabulary.glossary \"vocab-bad-after-good\": the stored dictionary cannot be read");
 }

@@ -130,7 +130,7 @@ artifact to be rejected:
 | reader | a vocabulary that breaks the shape | a vocabulary with no rows |
 |---|---|---|
 | `SpellcheckQuery` | `INVALID_ARGUMENT` naming the first line that breaks it | an empty spellchecker, which corrects nothing |
-| pipeline binding | `INVALID_ARGUMENT` naming the binding field: the stored artifact cannot be read | refused the same way: it binds nothing |
+| pipeline binding | `INVALID_ARGUMENT` naming the binding field and artifact: `the stored dictionary cannot be read`. `LoadBundle` and `AnalyzeDocumentProgressive` fail the call; `AnalyzeStream` fails only that document and keeps the stream open | refused the same way: it binds nothing |
 | training (`vocabulary_artifact_id`) | `INVALID_ARGUMENT` at `vocabulary_artifact_id`, naming the first line that breaks it | no learned terms; the request's own terms are trained |
 
 ## Binding into an analysis pipeline (issue #2013)

@@ -228,6 +228,8 @@ fn a_stored_vocabulary_with_a_bad_row_after_good_ones_plans_nothing() {
         ..request("bad-after-good", &["zebra"])
     };
     let e = plan(&job, named, None).err().expect("refused");
+    assert_eq!(e.code(), tonic::Code::InvalidArgument, "{e:?}");
+    assert_eq!(e.metadata().get("turbo-field").unwrap(), "7", "vocabulary_artifact_id is field 7");
     assert!(e.message().contains("line 4: tf \"x\" is not a whole number"), "{e:?}");
     assert!(!job.dir.exists(), "planning starts no training");
 }
