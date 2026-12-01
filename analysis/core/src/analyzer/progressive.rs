@@ -184,6 +184,12 @@ impl Analyzer {
     }
 }
 
+/// What a scan has worked out so far: for each document and step, whether
+/// the step can only skip the document. It is empty until a scan first
+/// asks, which a run where every layer is made never does. It holds while
+/// no step is stored or named, so each scan of that length has its own.
+type Seen = Vec<Option<bool>>;
+
 /// The progressive run's mutable bookkeeping: which steps have run, which
 /// were reported as skipped for a failure, and, per document, which layer
 /// keys were already skipped when the document arrived (`imported`) and
@@ -253,9 +259,8 @@ impl<'a> ProgressiveRun<'a> {
     /// decline a healthy step stored mid-run does not count. The scans
     /// before a step stores and the record after it ask this one
     /// question, so a step is stopped alike whichever completes first.
-    /// `seen` is what the scan at hand has worked out, as [`Self::seen`]
-    /// makes it.
-    fn lacking(&self, d: &Document, i: usize, rk: KeyId, seen: &mut [Option<bool>]) -> bool {
+    /// `seen` is what the scan at hand has worked out.
+    fn lacking(&self, d: &Document, i: usize, rk: KeyId, seen: &mut Seen) -> bool {
         match d.status(rk) {
             Some(Status::Failed(_)) => true,
             Some(Status::Skipped(_)) => self.imported[i].contains(&rk) || self.caused[i].contains(&rk),
@@ -269,7 +274,10 @@ impl<'a> ProgressiveRun<'a> {
     /// there. What it would write is then as lost as that input, though
     /// the step still runs for other documents. The answer is kept in
     /// `seen`, so a step that many paths lead to is worked out once.
-    fn will_skip(&self, d: &Document, i: usize, p: usize, seen: &mut [Option<bool>]) -> bool {
+    fn will_skip(&self, d: &Document, i: usize, p: usize, seen: &mut Seen) -> bool {
+        if seen.is_empty() {
+            seen.resize(self.caused.len() * self.steps.len(), None);
+        }
         let at = i * self.steps.len() + p;
         if let Some(known) = seen[at] {
             return known;
@@ -281,13 +289,6 @@ impl<'a> ProgressiveRun<'a> {
                 .any(|(r, req)| req && earlier(&r) && self.lacking(d, i, r, seen));
         seen[at] = Some(skips);
         skips
-    }
-
-    /// What a scan has worked out so far: for each document and step,
-    /// whether the step can only skip the document. It holds while no
-    /// step is stored or named, so each scan of that length has its own.
-    fn seen(&self, docs: &[Document]) -> Vec<Option<bool>> {
-        vec![None; docs.len() * self.steps.len()]
     }
 
     /// Spawns every step whose reads are all made, in topological order,
@@ -370,7 +371,7 @@ impl<'a> ProgressiveRun<'a> {
             // A layer the document has stays as it is. One it has not is
             // lacking for a cause or of its own, as recorded when layers
             // stored.
-            let seen = &mut self.seen(docs);
+            let seen = &mut Seen::new();
             let all_blocked =
                 docs.iter().enumerate().all(|(i, d)| req_reads.iter().any(|&rk| self.lacking(d, i, rk, seen)));
             let stopped: Vec<bool> = docs
@@ -436,7 +437,7 @@ impl<'a> ProgressiveRun<'a> {
     fn record_causes(&mut self, step: &dyn Step, stored: &[Result<(), Error>], docs: &[Document]) {
         let failed_any = stored.iter().any(Result::is_err);
         let (reads, reqs, writes) = (step.reads(), step.required(), step.writes());
-        let seen = &mut self.seen(docs);
+        let seen = &mut Seen::new();
         for (i, doc) in docs.iter().enumerate() {
             if !failed_any && !reads.iter().zip(&reqs).any(|(&r, &req)| req && self.lacking(doc, i, r, seen)) {
                 continue;
