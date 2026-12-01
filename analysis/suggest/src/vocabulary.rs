@@ -60,22 +60,14 @@ pub fn each<'a>(text: &'a str, mut f: impl FnMut(Row<'a>)) -> Result<(), String>
     let mut lines = Lines { text, n: 0, head: Head::Format };
     let mut at = At { start: 0, cuts: Cuts::NONE };
     // Space, tab, LF and CR are all at or below a space, and most bytes
-    // are above it, so a block of 64 is tested for such bytes at once
-    // and only the bytes found are read. One loop over a block's bytes
-    // ends once a block, where a loop for each eight bytes ends, at a
-    // count nothing foretells, eight times.
-    let (blocks, rest) = bytes.as_chunks::<64>();
-    for (k, block) in blocks.iter().enumerate() {
-        let mut low = at_or_below_space(block);
+    // are above it, so eight bytes at a time are tested for one and only
+    // the bytes found are read.
+    let (words, rest) = bytes.as_chunks::<8>();
+    for (w, &word) in words.iter().enumerate() {
+        let mut low = low_bytes(u64::from_le_bytes(word));
         while low != 0 {
-            let j = low.trailing_zeros() as usize;
+            at.byte(text, w * 8 + (low.trailing_zeros() / 8) as usize, &mut lines, &mut f)?;
             low &= low - 1;
-            // Six of a row's seven such bytes are tabs.
-            if block[j] == b'\t' {
-                at.tab(k * 64 + j);
-            } else {
-                at.byte(text, k * 64 + j, &mut lines, &mut f)?;
-            }
         }
     }
     let done = bytes.len() - rest.len();
@@ -103,19 +95,6 @@ fn low_bytes(word: u64) -> u64 {
     !(((word & LOW) + (LOW - 0x2020_2020_2020_2020)) | word) & HIGH
 }
 
-/// One bit for each byte of `block`, in order from the lowest, set where
-/// the byte is at or below a space.
-fn at_or_below_space(block: &[u8; 64]) -> u64 {
-    let mut bits = 0;
-    for (k, word) in block.as_chunks::<8>().0.iter().enumerate() {
-        // The product moves the eight high bits, brought to the bottom
-        // of their bytes, side by side into the highest byte.
-        let low = low_bytes(u64::from_le_bytes(*word)) >> 7;
-        bits |= (low.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (8 * k);
-    }
-    bits
-}
-
 /// The start of the line being read and its cuts so far.
 struct At {
     start: usize,
@@ -123,14 +102,8 @@ struct At {
 }
 
 impl At {
-    /// Notes a tab at byte `i`. The last place of `tabs` takes every tab
-    /// after the third, so none is asked how many came before it.
-    fn tab(&mut self, i: usize) {
-        self.cuts.tabs[self.cuts.count.min(3)] = i - self.start;
-        self.cuts.count += 1;
-    }
-
     /// Reads byte `i`, one at or below a space.
+    #[inline(always)]
     fn byte<'a>(
         &mut self,
         text: &'a str,
@@ -139,24 +112,30 @@ impl At {
         f: &mut impl FnMut(Row<'a>),
     ) -> Result<(), String> {
         let bytes = text.as_bytes();
-        let b = bytes[i];
-        if b == b'\n' || b == b'\r' {
+        let cuts = &mut self.cuts;
+        match bytes[i] {
             // The LF of a CRLF already read.
-            if i < self.start {
-                return Ok(());
-            }
-            let crlf = b == b'\r';
-            if crlf && bytes.get(i + 1) != Some(&b'\n') {
-                return Err(format!("line {}: a carriage return that does not end the line", lines.n + 1));
-            }
-            lines.take(self.start, i, self.cuts, f)?;
-            (self.start, self.cuts) = (i + 1 + usize::from(crlf), Cuts::NONE);
-        } else if b == b'\t' {
-            self.tab(i);
-        } else if b == b' ' && self.cuts.count == 0 {
+            b'\n' if i < self.start => {}
             // A space in the first field, where a term's words part.
-            self.cuts.spaces += 1;
-            self.cuts.plain &= starts_word(text, i + 1);
+            b' ' if cuts.count == 0 => {
+                cuts.spaces += 1;
+                cuts.plain &= starts_word(text, i + 1);
+            }
+            b'\t' => {
+                if let Some(t) = cuts.tabs.get_mut(cuts.count) {
+                    *t = i - self.start;
+                }
+                cuts.count += 1;
+            }
+            b @ (b'\n' | b'\r') => {
+                let crlf = b == b'\r';
+                if crlf && bytes.get(i + 1) != Some(&b'\n') {
+                    return Err(format!("line {}: a carriage return that does not end the line", lines.n + 1));
+                }
+                lines.take(self.start, i, *cuts, f)?;
+                (self.start, self.cuts) = (i + 1 + usize::from(crlf), Cuts::NONE);
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -168,14 +147,14 @@ impl At {
 /// word.
 #[derive(Clone, Copy)]
 struct Cuts {
-    tabs: [usize; 4],
+    tabs: [usize; 3],
     count: usize,
     spaces: usize,
     plain: bool,
 }
 
 impl Cuts {
-    const NONE: Cuts = Cuts { tabs: [0; 4], count: 0, spaces: 0, plain: true };
+    const NONE: Cuts = Cuts { tabs: [0; 3], count: 0, spaces: 0, plain: true };
 }
 
 /// A visible ASCII character: no space, no control.
@@ -187,12 +166,21 @@ fn visible(b: u8) -> bool {
 /// ends: with a visible ASCII character, or with one beyond ASCII that
 /// is no white space. An ASCII control starts none here, so a piece
 /// that begins with one is read character by character.
+#[inline(always)]
 fn starts_word(text: &str, i: usize) -> bool {
     match text.as_bytes().get(i) {
         Some(b) if b.is_ascii() => visible(*b),
-        Some(_) => text[i..].chars().next().is_some_and(|c| !c.is_whitespace()),
+        Some(_) => beyond_ascii_word(text, i),
         None => false,
     }
+}
+
+/// Whether the character at `i`, one beyond ASCII, is no white space.
+/// Kept out of line, so the loop over a file's bytes stays as small as
+/// it is for ASCII terms.
+#[inline(never)]
+fn beyond_ascii_word(text: &str, i: usize) -> bool {
+    text[i..].chars().next().is_some_and(|c| !c.is_whitespace())
 }
 
 /// Which line an artifact's reader looks for next.
@@ -324,5 +312,5 @@ fn whole(field: &[u8]) -> Option<u64> {
 mod tests;
 
 #[cfg(test)]
-#[path = "vocabulary_block_tests.rs"]
-mod block_tests;
+#[path = "vocabulary_place_tests.rs"]
+mod place_tests;

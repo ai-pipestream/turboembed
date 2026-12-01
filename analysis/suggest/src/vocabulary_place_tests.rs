@@ -1,6 +1,6 @@
-//! The reader tests a block of 64 bytes at once for the bytes that cut a
-//! file. These hold that it finds every such byte, and that a file reads
-//! the same wherever its blocks fall.
+//! The reader tests eight bytes at once for the bytes that cut a file.
+//! These hold that a file reads the same wherever its rows fall among
+//! those eights, and that a word may start beyond ASCII.
 
 use super::*;
 
@@ -17,22 +17,7 @@ fn line(pad: usize, row: usize) -> usize {
 }
 
 #[test]
-fn every_byte_at_or_below_a_space_is_found_at_every_place() {
-    for fill in [0x00, 0x20, 0x21, 0x7f, 0x80, 0xa0, 0xa1, 0xff] {
-        let all = if fill <= b' ' { u64::MAX } else { 0 };
-        for byte in 0..=u8::MAX {
-            for at in 0..64 {
-                let mut block = [fill; 64];
-                block[at] = byte;
-                let expected = if byte <= b' ' { all | 1 << at } else { all & !(1 << at) };
-                assert_eq!(at_or_below_space(&block), expected, "{byte:#x} at {at} among {fill:#x}");
-            }
-        }
-    }
-}
-
-#[test]
-fn rows_read_the_same_wherever_the_blocks_fall() {
+fn rows_read_the_same_wherever_they_fall() {
     let body = "office\tterm\t5\t3\t0.133531\t\t0\n\
                 new york city\tngram\t3\t2\t0.470004\t3.245112\t0\n\
                 \n\
@@ -46,7 +31,7 @@ fn rows_read_the_same_wherever_the_blocks_fall() {
         ("10\u{202f}000 ans", Kind::Ngram, 1),
         ("last", Kind::Term, u64::MAX),
     ];
-    for pad in 0..=200 {
+    for pad in 0..=40 {
         for body in [body.to_owned(), body.replace('\n', "\r\n"), format!("{body}\n"), format!("{body}\r\n")] {
             let text = padded(pad, &body);
             let got: Vec<_> = rows(&text).unwrap().into_iter().map(|r| (r.term, r.kind, r.tf)).collect();
@@ -56,9 +41,9 @@ fn rows_read_the_same_wherever_the_blocks_fall() {
 }
 
 #[test]
-fn a_broken_line_is_named_the_same_wherever_the_blocks_fall() {
+fn a_broken_line_is_named_the_same_wherever_it_falls() {
     let good = "office\tterm\t5\t3\t0.1\t\t0\n";
-    for pad in 0..=200 {
+    for pad in 0..=40 {
         let read = |bad: &str| {
             let text = padded(pad, &format!("{good}{good}{bad}{good}"));
             let mut before = 0;
@@ -82,8 +67,8 @@ fn a_broken_line_is_named_the_same_wherever_the_blocks_fall() {
 }
 
 #[test]
-fn a_carriage_return_that_ends_the_file_is_refused_wherever_the_blocks_fall() {
-    for pad in 0..=200 {
+fn a_carriage_return_that_ends_the_file_is_refused_wherever_it_falls() {
+    for pad in 0..=40 {
         let e = rows(&padded(pad, "office\tterm\t5\t3\t0.1\t\t0\r")).unwrap_err();
         assert_eq!(e, format!("line {}: a carriage return that does not end the line", line(pad, 1)));
     }
