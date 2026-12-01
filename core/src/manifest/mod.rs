@@ -198,6 +198,15 @@ impl Manifest {
         serde_json::to_vec_pretty(self).expect("a validated manifest serializes")
     }
 
+    /// The tokens a text keeps under TURBO_TRUNCATE_MODEL when a request
+    /// names no max_tokens, specials included: a static model's
+    /// `static_embedding.max_length`, else the encoder's `max_seq`. A
+    /// session started below it, or a fixed-shape artifact, refuses a row
+    /// cut to it that is still longer than the session takes.
+    pub fn truncate_seq(&self) -> u32 {
+        self.static_embedding.as_ref().map_or_else(|| self.encoder().max_seq, |st| st.max_length)
+    }
+
     pub fn embed(&self) -> &Embed {
         self.embed.as_ref().expect("validate() requires embed for TASK_EMBED")
     }

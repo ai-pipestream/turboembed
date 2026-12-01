@@ -12,7 +12,9 @@ use crate::priority::Priority;
 use crate::proto::search::*;
 use crate::search::exec::run_reindex;
 use crate::search::registry::{HybridIndex, SearchRegistry};
-use crate::search::retry::{ReindexCall, publish_or_retry, rebuilt_target, target_free};
+use crate::search::retry::{
+    ReindexCall, poll_until, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free,
+};
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
 fn req(alias: &str) -> ReindexRequest {
@@ -250,7 +252,7 @@ async fn a_target_deleted_while_the_check_waits_is_free() {
     let (srv, mut client) = server_with_index("src").await;
     reindexed(&mut client).await;
     let reg = Arc::clone(&srv.search_registry);
-    // The check finds `dst`, then waits on the held alias map.
+    // The held alias map keeps the check from looking up `dst`.
     let held = reg.aliases.write().unwrap();
     let (tx, rx) = mpsc::channel();
     let check = {
@@ -333,4 +335,50 @@ async fn an_already_expired_fresh_publish_with_free_writers_changes_nothing() {
         assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "src");
     }
     srv.stop().await;
+}
+
+#[test]
+fn a_lock_freed_after_the_call_ended_is_never_taken() {
+    let reg = Arc::new(SearchRegistry::new());
+    let spec = spec("dst", 32);
+    for what in ["read_until", "resolve_until", "target_free"] {
+        let held = reg.indexes.write().unwrap();
+        let deadline = Deadline::none();
+        let (tx, rx) = mpsc::channel();
+        let waiter = {
+            let (reg, deadline, spec) = (Arc::clone(&reg), deadline.clone(), spec.clone());
+            std::thread::spawn(move || {
+                let out = match what {
+                    "read_until" => read_until(&reg.indexes, &deadline).map(|_| ()),
+                    "resolve_until" => resolve_until(&reg, "src", &deadline).map(|_| ()),
+                    _ => target_free(&reg, call(&spec, "", &deadline)).map(|_| ()),
+                };
+                let _ = tx.send(out.map_err(|e| e.message));
+            })
+        };
+        // The waiter is polling the held map. The client goes away, and only
+        // then does the writer let go, both between two of its polls.
+        std::thread::sleep(Duration::from_millis(100));
+        deadline.trip();
+        drop(held);
+        let out = rx.recv_timeout(Duration::from_secs(5)).expect("the waiter ends");
+        waiter.join().unwrap();
+        let err = out.expect_err(&format!("{what} took a lock freed after its call ended"));
+        assert!(err.contains("deadline"), "{what}: {err}");
+    }
+}
+
+#[test]
+fn a_call_cancelled_while_it_takes_a_lock_gets_no_guard() {
+    let reg = SearchRegistry::new();
+    let deadline = Deadline::none();
+    // The client goes away at the moment the lock is taken.
+    let out = poll_until(&deadline, || {
+        let guard = reg.indexes.try_read().expect("the lock is free");
+        deadline.trip();
+        Some(guard)
+    });
+    let err = out.err().expect("a guard taken as the call ended is dropped");
+    assert!(err.message.contains("deadline"), "{}", err.message);
+    assert!(reg.indexes.try_write().is_ok(), "the dropped guard released the index map");
 }

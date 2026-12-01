@@ -55,7 +55,7 @@ pub(crate) fn infer_rerank(
         ));
     }
 
-    let _docs = loaded.metrics.track_docs(pairs.len().max(1), Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(pairs.len().max(1), Some(loaded.device_label));
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
     slot.session.write_pairs(&pairs, &opts)?;

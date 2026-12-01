@@ -23,6 +23,14 @@
 //! [`SentenceDetector::detect`], [`RuleSplitter::split`]) for callers
 //! outside a pipeline. docs/segmentation.md describes them all.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod eos;
 pub mod error;
 pub mod features;

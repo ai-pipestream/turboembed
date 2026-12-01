@@ -85,6 +85,7 @@ fn wire_allow_rule(rule: AllowRule) -> PiiAllowRuleRef {
     let rule = match rule {
         AllowRule::Term(i) => pii_allow_rule_ref::Rule::Term(i),
         AllowRule::Pattern(i) => pii_allow_rule_ref::Rule::Pattern(i),
+        AllowRule::Owner(i) => pii_allow_rule_ref::Rule::Owner(i),
     };
     PiiAllowRuleRef { rule: Some(rule) }
 }
@@ -96,6 +97,7 @@ fn wire_disposition(d: PiiDisposition) -> WireDisposition {
             let scope = match scope {
                 AllowScope::Global => 1,
                 AllowScope::Kind => 2,
+                AllowScope::Enclosing => 3,
             };
             pii_disposition::Disposition::AllowedByRule(PiiAllowedByRule { scope, rule: Some(wire_allow_rule(rule)) })
         }

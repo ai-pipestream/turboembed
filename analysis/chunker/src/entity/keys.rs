@@ -1,8 +1,9 @@
 //! Entity keys: which mentions of `turbo:entities` name the same
 //! entity, and in which sentences each entity is mentioned. Two entities
 //! share a key when their normalized surfaces match (NFKC, full case
-//! folding, whitespace collapsed, edge punctuation dropped), optionally
-//! only within one entity kind, or when a coreference chain
+//! folding, whitespace collapsed, edge punctuation dropped, combining
+//! marks kept), optionally only within one entity kind, or when a
+//! coreference chain
 //! (`Groups<Entities>`, or `Groups<Mentions>` with each mention tied to
 //! an entity) puts them together. The mentions of such a chain that are
 //! not entities (a pronoun, a nominal) count as mentions of its entity.
@@ -12,7 +13,9 @@ use std::collections::BTreeMap;
 use turbo_analysis::{Groups, Ix, Span};
 use turbo_analysis_layers::{Entities, Sentences};
 use turbo_unicode::casefold;
+use turbo_unicode::category;
 use turbo_unicode::normalize::{Form, normalize};
+use turbo_unicode::props::variation_selector;
 
 use crate::coref::Mentions;
 
@@ -51,8 +54,14 @@ pub struct Chains<'a> {
 }
 
 /// The surface of an entity as it is compared: NFKC, full case folding
-/// and NFKC again, whitespace runs collapsed to one space, and the
-/// characters that are not letters or digits trimmed from both ends.
+/// and NFKC again, whitespace runs collapsed to one space, and cut from
+/// its first letter or digit to its last, with the combining marks that
+/// follow that last one. A final mark is kept: a word may end in a
+/// virama, a tone mark or a vowel sign, and without it the word is
+/// another word. A mark before the first letter belongs to a character
+/// outside the surface and is dropped, as is a variation selector after
+/// the last letter or digit, which picks how it is drawn and not which
+/// word it is.
 pub fn normalize_surface(surface: &str) -> String {
     let mut nfkc = String::new();
     normalize(Form::Nfkc, surface, &mut nfkc);
@@ -67,7 +76,26 @@ pub fn normalize_surface(surface: &str) -> String {
         }
         out.push_str(word);
     }
-    out.trim_matches(|c: char| !c.is_alphanumeric()).to_owned()
+    word_edges(&out).to_owned()
+}
+
+/// `s` from its first letter or digit to its last, and the combining
+/// marks after the last one; empty when it has no letter or digit. A
+/// vowel sign is alphabetic but a mark, so it is no letter here: it
+/// belongs to the letter before it.
+fn word_edges(s: &str) -> &str {
+    let base = |c: char| c.is_alphanumeric() && !category::general_category(c).is_mark();
+    let Some(start) = s.find(base) else { return "" };
+    let last = s.rfind(base).unwrap_or(start);
+    let rest = &s[last..];
+    let mut end = last;
+    for (i, c) in rest.char_indices() {
+        if i > 0 && (variation_selector(c) || !category::general_category(c).is_mark()) {
+            break;
+        }
+        end = last + i + c.len_utf8();
+    }
+    &s[start..end]
 }
 
 /// The entity keys of one document.

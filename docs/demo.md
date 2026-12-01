@@ -965,4 +965,4 @@ CI runs it in the `proto` job (.github/workflows/ci.yml), after the
 steps that check the generated code and the bundle. On a pull request
 and in the merge queue it runs when `demo/`, `server/`, the two test
 bundles, `scripts/e2e-web.sh`, `scripts/build-web.sh` or the workflow
-changed; the daily run always runs it.
+changed; the hourly run always runs it.

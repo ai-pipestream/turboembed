@@ -140,14 +140,18 @@ fn settled(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Check> {
 
 /// Calls `ready` until it yields, sleeping a short, growing pause between
 /// calls. The wait ends at `deadline`, which a cancelled call trips too,
-/// so no lock a write holds keeps a call past its deadline.
-fn poll_until<T>(deadline: &Deadline, mut ready: impl FnMut() -> Option<T>) -> Result<T> {
+/// so no lock a write holds keeps a call past its deadline. The deadline is
+/// checked before each attempt and again once `ready` yields a value.
+/// If the call has ended, the value is discarded and any guard it holds
+/// is dropped. The callback itself can do guarded work before yielding.
+pub(crate) fn poll_until<T>(deadline: &Deadline, mut ready: impl FnMut() -> Option<T>) -> Result<T> {
     let mut pause = Duration::from_millis(1);
     loop {
+        deadline.check_alive()?;
         if let Some(value) = ready() {
+            deadline.check_alive()?;
             return Ok(value);
         }
-        deadline.check_alive()?;
         std::thread::sleep(pause);
         pause = (pause * 2).min(Duration::from_millis(20));
     }
@@ -158,8 +162,11 @@ pub(crate) fn read_until<'a, T>(lock: &'a RwLock<T>, deadline: &Deadline) -> Res
     poll_until(deadline, || available(lock.try_read()))
 }
 
-/// [`SearchRegistry::resolve_index`], with each registry read waited for
-/// by polling until `deadline`.
+/// [`SearchRegistry::resolve_index`], with the registry's guards waited
+/// for by polling until `deadline`. The alias and its target are read in
+/// one view, the index map then the alias map as every other path takes
+/// them, so a target repointed and deleted between the two reads is not
+/// resolved.
 pub(crate) fn resolve_until(
     registry: &SearchRegistry,
     name_or_alias: &str,
@@ -168,9 +175,12 @@ pub(crate) fn resolve_until(
     if name_or_alias.is_empty() {
         return Err(bad_arg("index_name must not be empty"));
     }
-    let target = read_until(&registry.aliases, deadline)?.get(name_or_alias).cloned();
-    let target = target.as_deref().unwrap_or(name_or_alias);
-    let ix = read_until(&registry.indexes, deadline)?.get(target).cloned();
+    let ix = poll_until(deadline, || {
+        let indexes = available(registry.indexes.try_read())?;
+        let aliases = available(registry.aliases.try_read())?;
+        let target = aliases.get(name_or_alias).map_or(name_or_alias, String::as_str);
+        Some(indexes.get(target).cloned())
+    })?;
     ix.ok_or_else(|| not_found(format!("no search index or alias `{name_or_alias}` exists")))
 }
 

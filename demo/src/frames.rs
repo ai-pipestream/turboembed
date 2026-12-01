@@ -86,10 +86,10 @@ where
                 return Ok(Some(m));
             }
             if self.ended {
-                return match (self.raw, self.buf.is_empty()) {
-                    (_, true) => Ok(None),
-                    (true, false) => Ok(Some(self.chunk(self.buf.len()))),
-                    (false, false) => Err(Refusal::new(Code::InvalidArgument, "the body ends inside a frame")),
+                return if self.buf.is_empty() {
+                    Ok(None)
+                } else {
+                    Err(Refusal::new(Code::InvalidArgument, "the body ends inside a frame"))
                 };
             }
             match self.body.next().await {
@@ -103,7 +103,11 @@ where
     /// A whole message from what is held, if there is one yet.
     fn cut(&mut self) -> Result<Option<Bytes>, Refusal> {
         if self.raw {
-            return Ok((self.buf.len() >= FRAME_BYTES).then(|| self.chunk(FRAME_BYTES)));
+            let len = self.buf.len();
+            if len >= FRAME_BYTES {
+                return Ok(Some(self.chunk(FRAME_BYTES)));
+            }
+            return Ok((self.ended && len > 0).then(|| self.chunk(len)));
         }
         if self.buf.len() < 5 {
             return Ok(None);
@@ -201,6 +205,27 @@ mod tests {
         let got = all(&body, 65536, Kind::HeaderThenRaw).await.unwrap();
         let sizes: Vec<usize> = got.iter().map(Vec::len).collect();
         assert_eq!(sizes, [3, FRAME_BYTES + 5, FRAME_BYTES + 5, 5]);
+    }
+
+    #[tokio::test]
+    async fn final_partial_raw_chunk_obeys_the_stream_cap() {
+        let body = [frame(0, b"h"), b"raw".to_vec()].concat();
+        for extra in [1, 0] {
+            let pieces = [Ok::<_, Infallible>(Bytes::copy_from_slice(&body))];
+            let mut f = Frames::new(futures_util::stream::iter(pieces), Kind::HeaderThenRaw);
+            // Seed the running total so this test only needs the header and final chunk.
+            f.forwarded = MAX_STREAM_BYTES - 18 + extra;
+            assert_eq!(f.next().await.unwrap().unwrap().as_ref(), b"\x0a\x01h");
+            let last = f.next().await;
+            if extra == 0 {
+                assert_eq!(last.unwrap().unwrap().as_ref(), b"\x12\x03raw");
+                assert_eq!(f.forwarded, MAX_STREAM_BYTES);
+                assert!(f.next().await.unwrap().is_none());
+            } else {
+                let error = last.unwrap_err();
+                assert!(error.code == Code::ResourceExhausted && error.too_large);
+            }
+        }
     }
 
     #[tokio::test]

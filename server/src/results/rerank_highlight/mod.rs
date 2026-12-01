@@ -129,7 +129,7 @@ pub(crate) async fn rerank_and_highlight(
             max_tokens: req_c.max_tokens,
             stride: req_c.stride,
         };
-        let _docs = loaded_c.metrics.track_docs(req_c.candidates.len(), Some(loaded_c.device));
+        let _docs = loaded_c.metrics.track_docs(req_c.candidates.len(), Some(loaded_c.device_label));
         let passages: Vec<&str> = req_c.candidates.iter().map(|c| c.text.as_str()).collect();
         let logits =
             score_rerank_batches(&state_c, &loaded_c, held.slot(), &req_c.query, &passages, &rerank_opts, &deadline_c)?;
