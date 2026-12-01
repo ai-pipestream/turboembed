@@ -215,30 +215,76 @@ fn named(span: &str) -> Option<(&str, Option<&str>)> {
     (is_name(name) && member.is_none_or(ident)).then_some((name, member))
 }
 
-/// Every `Name` and `Name.member` a page sets in code font outside its
-/// code blocks, with the line it begins on.
-fn names(page: &str) -> Vec<(usize, &str, Option<&str>)> {
-    let mut fenced = false;
-    let mut out = Vec::new();
-    let mut open = false;
-    for (at, line) in page.lines().enumerate() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-            assert!(!open, "line {}: code font runs into a code block", at + 1);
-        } else if !fenced {
-            // Code font that runs over a line end holds a space and is no
-            // name, so only a piece between two backticks of a line is read.
-            let pieces: Vec<&str> = line.split('`').collect();
-            for (i, piece) in pieces.iter().enumerate().take(pieces.len() - 1).skip(1) {
-                let code = open != (i % 2 == 1);
-                if let (true, Some((name, member))) = (code, named(piece)) {
-                    out.push((at + 1, name, member));
+/// The fence a line opens or closes: its character, a backtick or a
+/// tilde, how many of it the line begins with, three at least, and what
+/// follows them. A line of backticks that holds another backtick after
+/// them is code font and no fence.
+fn fence(line: &str) -> Option<(u8, usize, &str)> {
+    let line = line.trim_start();
+    let mark = *line.as_bytes().first().filter(|b| matches!(b, b'`' | b'~'))?;
+    let run = line.bytes().take_while(|&b| b == mark).count();
+    let rest = &line[run..];
+    (run >= 3 && !(mark == b'`' && rest.contains('`'))).then_some((mark, run, rest))
+}
+
+/// The code font of one line outside a code block, each span given to
+/// `found`. A span opens with a run of backticks and closes with the next
+/// run of as many; a run of another length inside it is its text, and one
+/// space at each end of the text goes with the backticks. `open` is the
+/// length of the run a span left open at the end of the line before, and
+/// is left as this line leaves it. Code font that runs over a line end
+/// holds a space and is no name, so only a span within a line is given.
+/// A backtick after a backslash, outside code font, opens nothing.
+fn code_spans<'a>(line: &'a str, open: &mut Option<usize>, mut found: impl FnMut(&'a str)) {
+    let bytes = line.as_bytes();
+    let (mut at, mut begun) = (0, None);
+    while at < bytes.len() {
+        if bytes[at] == b'\\' && open.is_none() {
+            at += 2;
+            continue;
+        }
+        let run = bytes[at..].iter().take_while(|&&b| b == b'`').count();
+        match *open {
+            _ if run == 0 => {}
+            None => (*open, begun) = (Some(run), Some(at + run)),
+            Some(length) if length == run => {
+                if let Some(text) = begun.map(|from| &line[from..at]) {
+                    let inner = text.strip_prefix(' ').and_then(|t| t.strip_suffix(' '));
+                    found(inner.filter(|t| !t.trim().is_empty()).unwrap_or(text));
                 }
+                (*open, begun) = (None, None);
             }
-            open ^= pieces.len().is_multiple_of(2);
+            Some(_) => {}
+        }
+        at += run.max(1);
+    }
+}
+
+/// Every `Name` and `Name.member` a page sets in code font outside its
+/// code blocks, with the line it begins on. A code block is fenced with
+/// backticks or with tildes, and ends at a fence of its own character
+/// that is as long as the one that opened it.
+fn names(page: &str) -> Vec<(usize, &str, Option<&str>)> {
+    let mut fenced: Option<(u8, usize)> = None;
+    let mut open = None;
+    let mut out = Vec::new();
+    for (at, line) in page.lines().enumerate() {
+        match (fenced, fence(line)) {
+            (Some((mark, run)), Some((m, r, rest))) if m == mark && r >= run && rest.trim().is_empty() => fenced = None,
+            (Some(_), _) => {}
+            (None, Some((mark, run, _))) => {
+                assert!(open.is_none(), "line {}: code font runs into a code block", at + 1);
+                fenced = Some((mark, run));
+            }
+            (None, _) => {
+                assert!(open.is_none() || !line.trim().is_empty(), "line {}: code font is left open", at + 1);
+                code_spans(line, &mut open, |span| {
+                    out.extend(named(span).map(|(name, member)| (at + 1, name, member)))
+                });
+            }
         }
     }
-    assert!(!open && !fenced, "the page closes its code font and its code blocks");
+    assert!(open.is_none() && fenced.is_none(), "the page closes its code font and its code blocks");
     out
 }
 
@@ -349,4 +395,42 @@ fn a_member_is_looked_up_in_its_message_and_other_code_font_is_left() {
             "7: `Kind` has no `json_name` in server/proto",
         ]
     );
+}
+
+/// Code blocks fenced with tildes or with more than three backticks are
+/// left unread to their own closing fence, and code font in more than one
+/// backtick is read as code font in one is.
+#[test]
+fn tilde_fences_and_code_font_of_several_backticks_are_read_as_markdown_has_them() {
+    let mut protos = Protos::new();
+    define("message Outer { string id = 1; }\n", &mut protos);
+    let found = |page: &str| undefined(page, &protos, &mut BTreeSet::new());
+    let gone = |line: usize| vec![format!("{line}: `Gone` is not in server/proto")];
+
+    // A tilde fence, and one of four backticks that holds a line of three:
+    // nothing inside is read, and reading goes on after the closing fence.
+    assert_eq!(found("~~~text\n`Gone`\n```\n`Gone`\n~~~\n`Gone` and `Outer`\n"), gone(6));
+    assert_eq!(found("````\n`Gone`\n```\n~~~~\n`Gone`\n`````\n``Gone``\n"), gone(7));
+    // A tilde fence closes on tildes alone, as many as opened it at least,
+    // with nothing after them.
+    assert_eq!(found("~~~~\n~~~\n`Gone`\n~~~~ x\n`Gone`\n~~~~~\n`Gone`\n"), gone(7));
+    // Three backticks with code font after them on the line are no fence.
+    assert_eq!(found("```Outer``` and `Gone`\n`Gone`\n"), [gone(1), gone(2)].concat());
+
+    // Two backticks, with and without the spaces that go with them.
+    assert_eq!(found("``Gone`` and ``Outer.id``\n`` Gone `` and ``Outer.gone``\n"), {
+        let mut all = gone(1);
+        all.extend(gone(2));
+        all.push("2: `Outer` has no `gone` in server/proto".to_owned());
+        all
+    });
+    // A backtick inside code font of two is its text, and so no name; the
+    // font closes on two, and what follows is read.
+    assert_eq!(found("`` `Gone` `` and ``Gone`x`` then `Gone`\n"), gone(1));
+    assert_eq!(names("`` `Gone` `` and ``Gone`x`` then `Gone`\n").len(), 1);
+    // A backtick after a backslash is text and opens nothing.
+    assert_eq!(found("a \\` then `Gone` and \\`Outer\n"), gone(1));
+    // Code font over a line end is no name, and the lines after it are
+    // read as before.
+    assert_eq!(found("``Gone\nGone`` and `Gone`\n"), gone(2));
 }
