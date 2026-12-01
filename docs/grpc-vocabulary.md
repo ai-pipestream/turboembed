@@ -109,15 +109,29 @@ n-grams, each most frequent first with ties in byte order. The artifact
 id is derived from the bytes, so the same documents in the same order
 with the same header are one artifact.
 
-`SpellcheckQuery` reads a vocabulary in exactly this shape: the format
-line first, `#` lines only before the column line (after it, a term
-may start with `#`), LF or CRLF line ends with no other carriage
-return, and seven fields per row: a `term` must hold something other
-than white space (a word keeps any white space the tokenizer left in
-it, such as U+202F in `10 000`), an `ngram` must also hold a space
-between its words, and `tf` is a whole number. A vocabulary that breaks the shape is
-refused with `INVALID_ARGUMENT` naming the first line that breaks it,
-rather than loaded without the rows it cannot read.
+`SpellcheckQuery`, a pipeline binding and a training all read a
+vocabulary with one reader, which checks this shape:
+
+- the format line first, `#` lines only before the column line (after
+  it, a term may start with `#`), and LF or CRLF line ends with no other
+  carriage return;
+- seven tab separated fields per row; of these the reader checks
+  `term`, `kind` and `tf`, and passes over `df`, `idf`, `pmi` and
+  `seed`, which none of the three uses;
+- `kind` is `term` or `ngram`; a `term` holds something other than
+  white space in each piece between its spaces (a word keeps any white
+  space the tokenizer left in it, such as U+202F in `10 000`), and an
+  `ngram` holds two or more such words; `tf` is a whole number.
+
+The reader trims Unicode whitespace from both ends before checking a term's
+words. It preserves internal whitespace. A malformed row causes the entire
+artifact to be rejected:
+
+| reader | a vocabulary that breaks the shape | a vocabulary with no rows |
+|---|---|---|
+| `SpellcheckQuery` | `INVALID_ARGUMENT` naming the first line that breaks it | an empty spellchecker, which corrects nothing |
+| pipeline binding | `INVALID_ARGUMENT` naming the binding field and artifact: `the stored dictionary cannot be read`. `LoadBundle` and `AnalyzeDocumentProgressive` fail the call; `AnalyzeStream` fails only that document and keeps the stream open | refused the same way: it binds nothing |
+| training (`vocabulary_artifact_id`) | `INVALID_ARGUMENT` at `vocabulary_artifact_id`, naming the first line that breaks it | no learned terms; the request's own terms are trained |
 
 ## Binding into an analysis pipeline (issue #2013)
 

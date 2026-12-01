@@ -17,7 +17,11 @@ endpoint="repos/$RUNNER_REPO/actions/runners"
 case "$1 $2 $3 $4" in
   "api -X POST $endpoint/generate-jitconfig")
     echo post >> "$log"
-    if [[ -f "$state/name" && $scenario != bad-reply-two-cycles ]]; then exit 1; fi
+    # Refuse any repeat POST; bad-reply-two-cycles is allowed exactly two.
+    if [[ -f "$state/name" &&
+          ($scenario != bad-reply-two-cycles || $(grep -cx post "$log") -gt 2) ]]; then
+      exit 1
+    fi
     for arg in "$@"; do
       if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
     done
@@ -272,6 +276,10 @@ run_trace_case bad-reply-whitespace 0 docker 'post|delete 4242|sleep 30'
 run_trace_case bad-reply-loop 0 docker 'post|lookup|delete 4242|sleep 30|post|sleep 30'
 run_trace_case bad-reply-no-runner 0 docker 'post|lookup|sleep 60|lookup|sleep 30'
 run_trace_case bad-reply-two-cycles 0 docker 'post|lookup|sleep 60|lookup|sleep 30|post|lookup|sleep 60|lookup|sleep 30'
+if [[ $(grep -cx post "$work/bad-reply-two-cycles/trace") -ne 2 ]]; then
+  echo "FAIL bad-reply-two-cycles: expected exactly 2 POSTs" >&2
+  failures=$((failures + 1))
+fi
 run_trace_case bad-reply-lagging-empty 0 docker 'post|lookup|sleep 60|lookup|delete 4242|sleep 30'
 run_trace_case bad-reply-ambiguous-empty 0 docker 'post|lookup|sleep 60|lookup|sleep 60|lookup|sleep 60|lookup|sleep 30'
 run_trace_case bad-reply-unknown 0 docker 'post|lookup|sleep 60'

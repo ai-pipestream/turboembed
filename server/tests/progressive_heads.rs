@@ -326,7 +326,7 @@ async fn a_bundle_without_the_head_is_refused_naming_the_head() {
 fn rows_read(dir: &Path, steps: &[HeadStep], text: &str) -> u64 {
     let o = EncoderOptions { max_seq: 8, max_batch: 3, ..encoder_options() };
     let group = HeadGroup::open(dir, steps, &o).unwrap();
-    let mut builder = Analyzer::builder().add(RuleSentenceDetector::new("eng")).add(UntypedWordTokenizer::default());
+    let mut builder = Analyzer::builder().add(RuleSentenceDetector::new("en")).add(UntypedWordTokenizer::default());
     for &s in steps {
         builder = match s {
             HeadStep::Pos => builder.add(GroupStep::<PosTags>::new(group.clone())),
@@ -362,7 +362,7 @@ fn one_encoder_pass_serves_every_head_step_of_a_request() {
 fn pos_analyzer(dir: &Path, steps: &[HeadStep]) -> Analyzer {
     let o = EncoderOptions { max_seq: 8, max_batch: 3, ..encoder_options() };
     let group = HeadGroup::open(dir, steps, &o).unwrap();
-    let builder = Analyzer::builder().add(RuleSentenceDetector::new("eng")).add(UntypedWordTokenizer::default());
+    let builder = Analyzer::builder().add(RuleSentenceDetector::new("en")).add(UntypedWordTokenizer::default());
     builder.add(GroupStep::<PosTags>::new(group)).build().unwrap()
 }
 

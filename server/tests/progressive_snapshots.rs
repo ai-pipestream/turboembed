@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use tokio_stream::StreamExt;
 use turbo_analysis::export::{DocumentGraph, export, import};
-use turbo_analysis::{Analyzer, Bound, Document, Key, Provenance, Status};
+use turbo_analysis::{Analyzer, Bound, Document, Error, Key, Provenance, Status, ViewId};
 use turbo_analysis_layers::{LayoutBoxes, Sentences, Terms};
 use turbo_keywords::Keywords;
 use turbo_kserve::api::TURBO_E_INTERNAL;
@@ -198,4 +198,73 @@ async fn skipped_source_layout_counts_the_projector_as_skipped_without_a_failure
     assert_eq!(complete.graph, graph(&expected));
     let want = [series(STEPS[1], "skipped", "TURBO_OK"), series(STEPS[0], "ok", "TURBO_OK")];
     assert_eq!(step_series(&metrics), want);
+}
+
+/// The keywords arrive with the document, and their step is put off
+/// when the stemmer fails before the sentences are made. Its own skip,
+/// stored later, is refused. The step is still reported once, as the
+/// stemmer's skipped dependent: never as a failed step or as one that
+/// ran, and never counted again, whatever state the layer that refused
+/// the skip came in.
+#[tokio::test]
+async fn a_dependent_put_off_and_then_refused_is_reported_once() {
+    let (keywords, by) = (Key::<Keywords>::DEFAULT, || Provenance::by("test:keywords"));
+    let mut skipped = seed();
+    skipped.skip(keywords.id(), "upstream declined".into(), by()).unwrap();
+    put_off_and_refused(skipped).await;
+    let mut failed = seed();
+    let error = Error::Annotator { annotator: "test:keywords", detail: "upstream failed".into() };
+    failed.fail(keywords.id(), error, by()).unwrap();
+    put_off_and_refused(failed).await;
+    let mut complete = seed();
+    complete.add(&keywords, Keywords::new(ViewId::SOURCE), by()).unwrap();
+    put_off_and_refused(complete).await;
+}
+
+/// Runs the steps over `initial`, which has its keywords already.
+async fn put_off_and_refused(initial: Document) {
+    let came = initial.status(Key::<Keywords>::DEFAULT.id()).cloned();
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![],
+        8 * 1024 * 1024,
+        Serve { admin: true, ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    let request = AnalyzePipelineRequest {
+        initial_graph: graph(&initial),
+        steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
+        ..Default::default()
+    };
+    let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();
+    let (mut failed, mut ready, mut executed, mut left) = (Vec::new(), Vec::new(), None, None);
+    while let Some(event) = stream.next().await {
+        match event.unwrap().event.unwrap() {
+            Event::StepFailed(f) => failed.push((f.step_id, f.skipped_dependents)),
+            Event::LayersReady(batch) => ready.push(batch.completed_step),
+            Event::Receipt(receipt) => executed = Some(receipt.executed_steps),
+            Event::Complete(c) => left = c.layers.iter().find(|l| l.layer == "turbo:keywords").map(|l| l.status),
+            Event::Started(_) => {}
+        }
+    }
+    let metrics = server.metrics();
+    server.stop().await;
+    assert_eq!(failed, [("turbo-stem:terms".to_owned(), vec!["turbo-keywords:yake".to_owned()])], "{came:?}");
+    // The step ran on no document: no batch is its own, the receipt does
+    // not list it as run, and the layer is left as it came.
+    let ran = [ready, executed.expect("a receipt")].concat();
+    assert!(!ran.is_empty() && ran.iter().all(|step| step != "turbo-keywords:yake"), "{came:?}: {ran:?}");
+    let as_it_came = match &came {
+        Some(Status::Skipped(_)) => LayerWireStatus::Skipped,
+        Some(Status::Failed(_)) => LayerWireStatus::Failed,
+        _ => LayerWireStatus::Ok,
+    };
+    assert_eq!(left, Some(as_it_came as i32), "{came:?}");
+    let counted: Vec<&str> = metrics
+        .lines()
+        .filter(|l| l.starts_with("turbo_kserve_steps_total") && l.contains("turbo-keywords:yake"))
+        .collect();
+    assert!(matches!(counted[..], [once] if once.contains("outcome=\"skipped\"")), "{came:?}: {counted:?}");
 }

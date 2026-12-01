@@ -355,6 +355,63 @@ Once the tag is pushed, the next pull request that changes a promised
 surface adds a new top heading to `CHANGELOG.md`, `## v<next> (not yet
 tagged)`, above the tagged one, and the tagged heading gets its date.
 
+A tag with a pre-release suffix, such as `v0.2.0-alpha.1`, is published
+as a GitHub pre-release. A full `v<version>` release is published without
+Latest, and Latest is then put on the highest full release that is
+published: the new one, or the one that has it when the new release is a
+fix on an older line. The workflow's last job does both with
+`scripts/publish-release.sh`, which refuses a tag that begins like a
+version and is neither form. With `--dry-run` the script prints the
+commands it would run and changes nothing:
+
+```
+scripts/publish-release.sh --dry-run v0.2.0-alpha.1 <notes file> <asset>...
+```
+
+A publication needs two settings, which the workflow gives it: `GH_REPO`
+as `<owner>/<repository>` (or `GITHUB_REPOSITORY`) and `GH_TOKEN` (or
+`GITHUB_TOKEN`), a token that may write the repository's releases. The
+script settles both before it creates anything and gives the same two to
+`gh` and to its own calls of the API, so a release is never made in one
+repository and its Latest looked for in another. For a GitHub Enterprise
+instance set `GITHUB_API_URL` to its REST API root. If `GH_HOST` is set,
+it must name the same instance. Without a repository or write token
+it stops and creates nothing; it does not fall back on the repository of
+the checkout or on a stored `gh` login. A full release also reads the
+repository's releases before it creates its own, and stops there when
+they cannot be read or the token is not taken. It needs `gh`, `curl` and
+`jq`.
+
+Latest is decided from the releases, never from the tags, so a tag whose
+publication failed does not count. After the script has written Latest
+it reads the releases again and writes once more when a higher release
+was published meanwhile: two releases published at the same time end
+with Latest on the higher one, in whichever order their jobs finish.
+
+## Model, data and bundle releases
+
+The repository's Latest release is the newest library release. A release
+under any other tag, such as a `models-<name>-<n>` or `data-<name>-<n>`
+tag or a sealed bundle's, is made with the same script, which creates it
+with `--latest=false`, so it does not take Latest from the library:
+
+```
+GH_REPO=<owner>/<repository> GH_TOKEN=<token> \
+  scripts/publish-release.sh models-<name>-<n> <notes file> <asset>...
+```
+
+To mark the highest published library release as Latest, run the command
+below. It can be repeated if a publication stops before updating Latest.
+
+```
+GH_REPO=<owner>/<repository> GH_TOKEN=<token> scripts/publish-release.sh --set-latest
+```
+
+It needs `curl`, `jq`, the repository in `GH_REPO` and a `GH_TOKEN` that
+may write the repository's releases. With `--dry-run` it reads the
+releases, says where Latest would go, and needs no token for a public
+repository.
+
 ## Versions and compatibility
 
 One version names everything a release ships: the tag, the `turbo`

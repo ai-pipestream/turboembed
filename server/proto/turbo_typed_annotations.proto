@@ -1410,6 +1410,10 @@ enum PiiAllowScope
   PII_ALLOW_SCOPE_UNSPECIFIED = 0;
   PII_ALLOW_SCOPE_GLOBAL = 1;
   PII_ALLOW_SCOPE_KIND = 2;
+  // A person's name strictly inside a span an allow rule suppressed. Its
+  // rule is always an owner: the earlier GLOBAL or KIND candidate of the
+  // same layer whose rule it was.
+  PII_ALLOW_SCOPE_ENCLOSING = 3;
 }
 
 // An allow rule by its index in the detector's configuration: a term of
@@ -1422,14 +1426,17 @@ message PiiAllowRuleRef
     uint32 term = 1;
     // The pattern's index in the allow list's patterns.
     uint32 pattern = 2;
+    // Only under PII_ALLOW_SCOPE_ENCLOSING: the index of the owner, the
+    // earlier candidate of the same layer whose allow rule this was.
+    uint32 owner = 3;
   }
 }
 
 // A candidate an allow rule suppressed.
 message PiiAllowedByRule
 {
-  // Whether the global or the kind's allow list matched. UNSPECIFIED is
-  // refused.
+  // Whether the global or the kind's allow list matched, or the rule of
+  // an enclosing allowed candidate. UNSPECIFIED is refused.
   PiiAllowScope scope = 1;
   // The term or pattern that matched.
   PiiAllowRuleRef rule = 2;

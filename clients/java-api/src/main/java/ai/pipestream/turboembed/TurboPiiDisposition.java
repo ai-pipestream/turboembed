@@ -46,7 +46,9 @@ public sealed interface TurboPiiDisposition
     /** Native {@code TURBO_PII_ALLOW_SCOPE_*} codes. */
     enum AllowScope {
         GLOBAL(1),
-        KIND(2);
+        KIND(2),
+        /** A person's name inside a span an allow rule suppressed; its rule kind is {@code OWNER}. */
+        ENCLOSING(3);
 
         private final int nativeCode;
 
@@ -71,7 +73,9 @@ public sealed interface TurboPiiDisposition
     /** Native {@code TURBO_PII_ALLOW_RULE_*} codes. */
     enum AllowRuleKind {
         TERM(1),
-        PATTERN(2);
+        PATTERN(2),
+        /** The rule index is the owner row of the same candidates layer (enclosing scope only). */
+        OWNER(3);
 
         private final int nativeCode;
 
