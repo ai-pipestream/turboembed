@@ -23,6 +23,43 @@ pub(super) fn mark(s: &str) -> Option<Mark> {
     }
 }
 
+/// A quote or bracket opening the right clause, or a prefix of its first number.
+pub(super) fn opening(s: &str, after: &str) -> bool {
+    let mut chars = s.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else { return false };
+    match c {
+        '"' | '\'' => after.chars().next().is_some_and(|n| !n.is_whitespace() && !is_closing_mark(n)),
+        '-' | '+' | '±' | '−' => after.starts_with(char::is_numeric),
+        _ => matches!(general_category(c), GeneralCategory::Ps | GeneralCategory::Pi | GeneralCategory::Sc),
+    }
+}
+
+/// Closing quotes, brackets and sentence ends belong on the left of a cut.
+pub(super) fn closing(s: &str) -> bool {
+    let mut chars = s.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else { return false };
+    matches!(c, '-' | '"' | '\'') || is_closing_mark(c)
+}
+
+fn is_closing_mark(c: char) -> bool {
+    matches!(
+        c,
+        '.' | '!'
+            | '?'
+            | '\u{061F}'
+            | '\u{06D4}'
+            | '\u{0964}'
+            | '\u{0965}'
+            | '\u{104A}'
+            | '\u{104B}'
+            | '\u{2026}'
+            | '\u{3002}'
+            | '\u{FF01}'
+            | '\u{FF1F}'
+            | '\u{FF0E}'
+    ) || matches!(general_category(c), GeneralCategory::Pe | GeneralCategory::Pf)
+}
+
 /// Separators used within decimal numbers, times, numeric ranges and URI schemes.
 fn internal_separator(before: &str, s: &str, after: &str) -> bool {
     if s == ":" && after.starts_with("//") {
@@ -36,7 +73,7 @@ fn internal_separator(before: &str, s: &str, after: &str) -> bool {
                     || general_category(c) == GeneralCategory::Sc
             };
             let prefix = |c: char| {
-                c.is_whitespace() || matches!(c, '+' | '-' | '−') || general_category(c) == GeneralCategory::Sc
+                c.is_whitespace() || matches!(c, '+' | '-' | '±' | '−') || general_category(c) == GeneralCategory::Sc
             };
             (before.trim_end_matches(suffix), after.trim_start_matches(prefix))
         }
@@ -83,7 +120,11 @@ impl Surface<'_> {
             }
             if !c.is_ascii_punctuation() {
                 let category = general_category(c);
-                if !category.is_punctuation() && category != GeneralCategory::Sc && c != '−' {
+                if !category.is_punctuation()
+                    && !category.is_symbol()
+                    && !category.is_mark()
+                    && category != GeneralCategory::Cf
+                {
                     return None;
                 }
             }
@@ -100,10 +141,17 @@ impl Surface<'_> {
             }
         }
         let strongest = strongest?;
-        // Opening quotes/brackets after a separator belong to the next chunk.
+        // Leave closing punctuation on the left and start the next span at
+        // its first prefix, including currency, signed numbers and quotes.
         let right_at = gap[last..]
-            .find(|c| matches!(general_category(c), GeneralCategory::Ps | GeneralCategory::Pi))
-            .map_or(gap.len(), |i| last + i);
+            .char_indices()
+            .find_map(|(i, c)| {
+                let i = last + i;
+                let end = i + c.len_utf8();
+                let s = &gap[i..end];
+                (!c.is_whitespace() && (!closing(s) || opening(s, &self.text[from + end..]))).then_some(i)
+            })
+            .unwrap_or(gap.len());
         let left_at = gap[..right_at].trim_end().len();
         Some((strongest, Span::new(left.end + left_at as u32, left.end + right_at as u32)))
     }

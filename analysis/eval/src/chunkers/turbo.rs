@@ -383,6 +383,15 @@ mod tests {
             let doc = analyzed(&text, &embedder, None);
             assert_eq!(texts(&text, &chunker.chunk(&doc, &mut embedder).unwrap()), [first.as_str(), "next part"]);
         }
+        for (text, expected) in [
+            ("first part; $10 remains", ["first part;", "$10 remains"]),
+            ("il gèle; −5 degrés", ["il gèle;", "−5 degrés"]),
+            ("first part; ±5 remains", ["first part;", "±5 remains"]),
+            (r#"one two, "and more""#, ["one two,", r#""and more""#]),
+        ] {
+            let doc = analyzed(text, &embedder, None);
+            assert_eq!(texts(text, &chunker.chunk(&doc, &mut embedder).unwrap()), expected);
+        }
     }
 
     #[test]

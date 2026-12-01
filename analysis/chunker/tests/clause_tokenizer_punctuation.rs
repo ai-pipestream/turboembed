@@ -82,41 +82,82 @@ fn numeric_and_uri_separators_give_no_phrase_or_clause_candidate() {
 }
 
 #[test]
-fn a_chunk_split_at_an_omitted_mark_retains_the_original_punctuation() {
+fn a_clause_split_keeps_left_punctuation_and_right_prefixes_in_both_token_layouts() {
     for (text, expected) in [
         ("甲乙：丙丁", ["甲乙：", "丙丁"]),
         ("first part ; next part", ["first part ;", "next part"]),
         ("first part; “next part”", ["first part;", "“next part”"]),
+        ("first part; $10 remains", ["first part;", "$10 remains"]),
+        ("first part; €10 remains", ["first part;", "€10 remains"]),
+        ("first part; -5 remains", ["first part;", "-5 remains"]),
+        ("first part; +5 remains", ["first part;", "+5 remains"]),
+        ("first part; ±5 remains", ["first part;", "±5 remains"]),
+        ("il gèle; −5 degrés", ["il gèle;", "−5 degrés"]),
+        ("first part; #topic remains", ["first part;", "#topic remains"]),
+        (r#"first part; "next part""#, ["first part;", r#""next part""#]),
+        (r#"first part;" next part"#, [r#"first part;""#, "next part"]),
+        (r#"first part;". next part"#, [r#"first part;"."#, "next part"]),
+        (r#"first part; "-5 degrees""#, ["first part;", r#""-5 degrees""#]),
+        ("first part;) (next part)", ["first part;)", "(next part)"]),
+        ("first part; ∑ next part", ["first part;", "∑ next part"]),
+        ("one two, “and more”", ["one two,", "“and more”"]),
+        (r#"one two, "and more""#, ["one two,", r#""and more""#]),
     ] {
-        let (view, sentences, tokens) = inputs(text, false);
-        let (cuts,) =
-            ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
-        let mut doc = Document::new(text);
-        doc.add(&Key::DEFAULT, sentences, Provenance::by("test")).unwrap();
-        let on_sentences = Provenance { reads: vec![Key::<Sentences>::DEFAULT.id()], ..Provenance::by("test") };
-        doc.add(&Key::DEFAULT, cuts.clone(), on_sentences).unwrap();
-        let mut codecs = turbo_analysis_layers::export::codecs();
-        turbo_chunker::export::register_codecs(&mut codecs);
-        let bytes = export(&doc, &codecs).unwrap().to_bytes().unwrap();
-        let restored = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap();
-        let restored_cuts = restored.get::<ClauseCuts>().unwrap();
-        assert_eq!(restored_cuts, &cuts);
-        let mut spans = Spans::new(ViewId::SOURCE);
-        for (_, span) in tokens.spans.iter() {
-            spans.push(span);
+        for simple in [false, true] {
+            check_chunk_graph(text, simple, expected);
         }
-        let subwords = Subwords {
-            ids: vec![1; spans.len()],
-            spans,
-            token: None,
-            model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
-        };
-        let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
-        let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
-            .annotate((restored.get::<Sentences>().unwrap(), &subwords, &bounds, None, Some(restored_cuts), None))
-            .unwrap();
-        assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), expected, "{text}");
-        assert_eq!(chunks.cut, [Cut::DocumentStart, Cut::Clause]);
+    }
+}
+
+fn check_chunk_graph(text: &str, simple: bool, expected: [&str; 2]) {
+    let (view, sentences, tokens) = inputs(text, simple);
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let mut doc = Document::new(text);
+    doc.add(&Key::DEFAULT, sentences, Provenance::by("test")).unwrap();
+    let on_sentences = Provenance { reads: vec![Key::<Sentences>::DEFAULT.id()], ..Provenance::by("test") };
+    doc.add(&Key::DEFAULT, cuts.clone(), on_sentences).unwrap();
+    let mut codecs = turbo_analysis_layers::export::codecs();
+    turbo_chunker::export::register_codecs(&mut codecs);
+    let bytes = export(&doc, &codecs).unwrap().to_bytes().unwrap();
+    let restored = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap();
+    let restored_cuts = restored.get::<ClauseCuts>().unwrap();
+    assert_eq!(restored_cuts, &cuts);
+    let mut spans = Spans::new(ViewId::SOURCE);
+    let (_, _, words) = inputs(text, false);
+    for (_, span) in words.spans.iter() {
+        spans.push(span);
+    }
+    let subwords = Subwords {
+        ids: vec![1; spans.len()],
+        spans,
+        token: None,
+        model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
+    };
+    let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
+    let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+        .annotate((restored.get::<Sentences>().unwrap(), &subwords, &bounds, None, Some(restored_cuts), None))
+        .unwrap();
+    assert_eq!(
+        chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(),
+        expected,
+        "{text}, simple={simple}"
+    );
+    assert_eq!(chunks.cut, [Cut::DocumentStart, Cut::Clause]);
+}
+
+#[test]
+fn quoted_coordinators_have_the_same_clause_cost_in_both_token_layouts() {
+    for text in ["one two, “and more”", r#"one two, "and more""#, "one two, (and more)"] {
+        for simple in [false, true] {
+            let row = cuts(text, simple);
+            let at = row.breaks.iter().position(|b| matches!(b, ClauseBreak::Clause(_)));
+            assert_eq!(
+                at.map(|k| row.breaks[k]),
+                Some(ClauseBreak::Clause(turbo_chunker::ClauseCosts::default().subordinate)),
+                "{text}, simple={simple}"
+            );
+        }
     }
 }
 
