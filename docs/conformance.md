@@ -19,8 +19,8 @@ TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=<device> \
   `testdata/tiny-bert-bundle`. Whatever it names,
   `the_rotary_bundles_match_upstream` also runs the sealed
   `testdata/tiny-modernbert-bundle` and `testdata/tiny-nomic-bundle`
-  on a device whose backend runs those families, the CPU so far,
-  and skips them elsewhere.
+  on the selected device when its backend runs those families (CPU,
+  CUDA, Level Zero and Metal do), and skips them on any other.
 - `TURBO_TEST_DEVICE`: a runtime device index, or a backend name
   (`cpu`, `cuda`, ...) for the first device that backend lists. Unset,
   the CPU. A backend behind a feature needs it on the command line too:

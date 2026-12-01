@@ -178,8 +178,7 @@ Measured code: `7b8f5fd56bcfe2ddfdd39b1dd078e01a83a3f1e0`. The
 input/split/truth and binary hashes, model provenance, per-round timings,
 hit hashes, agreement, RSS observations and ambient load. The host was an
 AMD Ryzen 9 9950X3D; each child used one thread pinned to core 7, the least
-busy core in a one-second utilization sample. The shared CPU timing slot
-was explicitly handed over after the previous worker stopped measuring.
+busy core in a one-second utilization sample.
 Other build/test and desktop activity remained: one-minute load average
 was 6.10 at the start and 6.01 at the end. This is a shared-host observation,
 not an isolated-machine or statistical significance claim.
