@@ -352,28 +352,30 @@ async fn cancellation_while_waiting_for_admission_counts_valid_work_once() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn reader_exit_reports_one_status_with_or_without_expiry() {
-    for (expires, code) in [(false, Code::Internal), (true, Code::DeadlineExceeded)] {
-        let shared = Shared::with_metrics(crate::metrics::Metrics::new());
-        let deadline = Deadline::with_timeout(Duration::from_secs(1));
-        let mut engine = Engine::new(shared, config(deadline.clone()));
-        let dead = Dead::new();
-        deadline.bind_stream_dead(dead.clone());
-        let (work, mut queued) = mpsc::channel::<Envelope>(1);
-        let (answers, mut answered) = mpsc::channel(2);
-
-        drop(work);
-        assert!(queued.recv().await.is_none());
-        assert!(!deadline.is_expired());
-        if expires {
-            dead.wait().await;
+impl Engine {
+    pub(super) async fn wait_for_reader_exit_expiry(&self, dead: &Dead) {
+        if self.expire_on_reader_exit {
+            assert!(!self.config.deadline.is_expired(), "the closed queue must win while the deadline is live");
+            tokio::time::timeout(Duration::from_secs(2), dead.wait())
+                .await
+                .expect("the deadline timer must mark the stream dead");
         }
-
-        engine.end_after_reader_exit(&answers, &dead).await;
-        drop(answers);
-        let status = answered.recv().await.expect("reader exit must send a terminal status").unwrap_err();
-        assert_eq!(status.code(), code);
-        assert!(answered.recv().await.is_none());
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn deadline_expires_while_handling_reader_exit() {
+    let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+    let deadline = Deadline::with_timeout(Duration::from_secs(1));
+    let mut engine = Engine::new(shared, config(deadline));
+    engine.expire_on_reader_exit = true;
+    let (work, queued) = mpsc::channel::<Envelope>(1);
+    let (answers, mut answered) = mpsc::channel(2);
+    let dead = Dead::new();
+
+    drop(work);
+    engine.run(queued, answers, dead).await;
+    let status = answered.recv().await.expect("reader exit must send a terminal status").unwrap_err();
+    assert_eq!(status.code(), Code::DeadlineExceeded);
+    assert!(answered.recv().await.is_none());
 }

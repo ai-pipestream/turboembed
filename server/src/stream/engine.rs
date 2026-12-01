@@ -77,6 +77,8 @@ pub(crate) struct Engine {
     stalled_at: Option<Instant>,
     /// Whether the stream dropped a document no session was given.
     dropped: bool,
+    #[cfg(test)]
+    expire_on_reader_exit: bool,
 }
 
 impl Engine {
@@ -94,6 +96,8 @@ impl Engine {
             stalled: VecDeque::new(),
             stalled_at: None,
             dropped: false,
+            #[cfg(test)]
+            expire_on_reader_exit: false,
         }
     }
 
@@ -150,7 +154,14 @@ impl Engine {
                     }
                     Some(Envelope::End) => input_ended = true,
                     None => {
-                        self.end_after_reader_exit(&answers, &dead).await;
+                        #[cfg(test)]
+                        self.wait_for_reader_exit_expiry(&dead).await;
+                        if self.config.deadline.is_expired() {
+                            self.abort_deadline(&answers, &dead).await;
+                        } else {
+                            let lost = "the stream's reader stopped before the input closed: documents it had not handed over are lost";
+                            let _ = answers.send(Err(tonic::Status::internal(lost))).await;
+                        }
                         break;
                     }
                 },
@@ -235,15 +246,6 @@ impl Engine {
         self.dropped |= !self.pending.is_empty() || !self.stalled.is_empty();
         self.pending.clear();
         self.stalled.clear();
-    }
-
-    async fn end_after_reader_exit(&mut self, answers: &Answers, dead: &Arc<Dead>) {
-        if self.config.deadline.is_expired() {
-            self.abort_deadline(answers, dead).await;
-        } else {
-            let lost = "the stream's reader stopped before the input closed: documents it had not handed over are lost";
-            let _ = answers.send(Err(tonic::Status::internal(lost))).await;
-        }
     }
 
     async fn abort_deadline(&mut self, answers: &Answers, dead: &Arc<Dead>) {
