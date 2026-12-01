@@ -148,10 +148,11 @@ async fn the_two_gib_cap_is_enforced_while_streaming() {
     let sink = Serve { sink_receiver: Some(SinkReceiver::new(|_| {})), ..Serve::default() };
     let s = server(&["tiny-bert-bundle"], sink).await;
     let d = demo(&s, &[SINK]).await;
+    const EXPECTED_CAP: u64 = 2 << 30;
     let full_wire_bytes = FRAME_BYTES as u64 + 5;
-    let full_count = MAX_STREAM_BYTES / full_wire_bytes;
+    let full_count = EXPECTED_CAP / full_wire_bytes;
     for (extra, want) in [(0, 200), (1, 413)] {
-        let target = MAX_STREAM_BYTES + extra;
+        let target = EXPECTED_CAP + extra;
         let last_payload_bytes = (target - full_count * full_wire_bytes - 5) as usize;
         let mut p = Put::open(d.local_addr(), SINK, "", None).await;
         let mut sent_bytes = 0;
