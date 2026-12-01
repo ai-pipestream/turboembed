@@ -72,11 +72,12 @@ pub async fn demo_with(server: SocketAddr, options: Options) -> Demo {
     Demo::start_with("127.0.0.1:0".parse().unwrap(), &format!("http://{server}"), options).await.unwrap()
 }
 
-/// An address nothing listens on: a call the demo forwards there fails
-/// `unavailable`, so any other answer was given without the server.
-pub async fn nowhere() -> SocketAddr {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    l.local_addr().unwrap()
+/// Keep this socket bound for the test: no other server can take its
+/// port, and without a listener forwarded calls get connection refused.
+pub fn unavailable_upstream() -> tokio::net::TcpSocket {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    socket
 }
 
 /// An HTTP/1.1 response being read: its status and headers, then its body

@@ -23,7 +23,8 @@ fn allow(paths: &[&str]) -> Allow {
 
 #[tokio::test]
 async fn an_upload_not_allowed_or_not_an_upload_never_reaches_the_server() {
-    let d = demo_at(nowhere().await, &[]).await;
+    let upstream = unavailable_upstream();
+    let d = demo_at(upstream.local_addr().unwrap(), &[]).await;
     for path in [IMPORT, LEARN, INDEX, SINK] {
         let a = put(d.local_addr(), path, "", b"").await;
         assert_eq!((a.status, a.header("grpc-status")), (403, Some("7")), "{path}");
@@ -39,13 +40,14 @@ async fn an_upload_not_allowed_or_not_an_upload_never_reaches_the_server() {
     let r = http(&d, "GET", &format!("/upload{INDEX}"), &[], b"").await;
     assert_eq!((r.status, r.header("allow")), (405, Some("PUT")));
     // Allowed, it goes to the server, which is not there.
-    let d = demo_at(nowhere().await, &[INDEX]).await;
+    let d = demo_at(upstream.local_addr().unwrap(), &[INDEX]).await;
     assert_eq!(put(d.local_addr(), INDEX, "", b"").await.status, 503);
 }
 
 #[tokio::test]
 async fn only_octet_stream_is_taken() {
-    let d = demo_at(nowhere().await, &[IMPORT]).await;
+    let upstream = unavailable_upstream();
+    let d = demo_at(upstream.local_addr().unwrap(), &[IMPORT]).await;
     for kind in ["application/json", "multipart/form-data; boundary=x", "application/proto", "text/plain"] {
         let r = http(&d, "PUT", &format!("/upload{IMPORT}"), &[("Content-Type", kind)], b"{}").await;
         assert_eq!((r.status, r.header("accept")), (415, Some(OCTET)), "{kind}");
@@ -60,7 +62,8 @@ async fn the_gate_holds_for_uploads() {
         origins: vec!["http://app.example".into()],
         ..Options::default()
     };
-    let d = demo_with(nowhere().await, options).await;
+    let upstream = unavailable_upstream();
+    let d = demo_with(upstream.local_addr().unwrap(), options).await;
     let a = put(d.local_addr(), IMPORT, "", b"").await;
     assert_eq!((a.status, a.header("grpc-status")), (401, Some("16")));
     let a = put(d.local_addr(), IMPORT, "Authorization: Bearer wrong\r\n", b"").await;
@@ -84,7 +87,8 @@ async fn the_gate_holds_for_uploads() {
 
 #[tokio::test]
 async fn a_body_or_frame_over_its_limit_is_refused_at_once() {
-    let d = demo_at(nowhere().await, &[INDEX]).await;
+    let upstream = unavailable_upstream();
+    let d = demo_at(upstream.local_addr().unwrap(), &[INDEX]).await;
     let p = Put::open(d.local_addr(), INDEX, "", Some(MAX_STREAM_BYTES + 1)).await;
     let a = p.answer(5).await;
     assert_eq!((a.status, a.header("grpc-status")), (413, Some("8")));
