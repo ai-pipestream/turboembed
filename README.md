@@ -126,13 +126,12 @@ accept` ([zoo.md](docs/zoo.md), [licences.md](docs/licences.md)).
 
 `turbo-pins` (`analysis/pins`) pins every model a test, evaluation or
 record loads by the SHA-256 of its bytes (`analysis/pins/models.txt`,
-keys `blobs/sha256/<hex>` as the model store names them, #1613), and
+keys `blobs/sha256/<hex>` as the model store names them), and
 counts the zoo index and the score-only reference lists as pins too. A
 test that loads a model from a path it is given passes it through
 `turbo_pins::require`, which refuses a model that is not pinned; its
 tree test fails when a checked-in bundle, a bundle a record names, a
-recipe's upstream file or a test that reads a model path lacks a pin
-(#1621).
+recipe's upstream file or a test that reads a model path lacks a pin.
 
 ## Document analysis
 
@@ -317,7 +316,7 @@ backend, and each backend script installs it with `--install`
 ([setup/README.md](docs/setup/README.md)).
 
 Run the tests the way CI does, with the core in its own target
-directory (#358):
+directory:
 
 ```sh
 cargo test --workspace --exclude turbo
@@ -382,8 +381,8 @@ Clients in other languages are generated from `server/proto`
 | `core/` | `libturbo` (crate `turbo`): runtime, bundle loader, tokenizers, sessions, heads, CPU and NPU backends in `core/src`, and the CUDA, Level Zero, Metal and Hailo backends in their own directories |
 | `include/turbo/` | the C header and the backend interface |
 | `bundle/` | `turbo-bundle`, recipes, and the conversion containers |
-| `trainer/` | `turbo-trainer`: training of bundle heads in Rust (#1518) |
-| `trainer/recipes` | `turbo-trainer-recipes`: pinned corpora (MASC Penn POS, MultiCoNER v2 English), the majority baseline, receipts, and the `turbo-train-head` command (#1518) |
+| `trainer/` | `turbo-trainer`: training of bundle heads in Rust |
+| `trainer/recipes` | `turbo-trainer-recipes`: pinned corpora (MASC Penn POS, MultiCoNER v2 English), the majority baseline, receipts, and the `turbo-train-head` command |
 | `bench/` | `turbo-bench`, reference and peer programs, and the repository hygiene tests |
 | `benchmarks/records/` | committed benchmark records |
 | `server/` | `turbo-kserve` and its protos |

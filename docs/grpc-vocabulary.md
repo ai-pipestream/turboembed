@@ -35,10 +35,10 @@ served to every client.
 | `LearnVocabulary` | Client streaming. One `LearnVocabularyHeader`, then `LearnVocabularyDocument` frames. |
 | `DownloadVocabulary` | Server streaming. The artifact's descriptor, then its bytes in frames of at most 64 KiB. |
 | `DeleteVocabularyArtifact` | Removes a dictionary or a vocabulary. |
-| `BuildSuggestLexicon` | Builds and stores a memory-mapped `TSUGLEX1` stem-to-surface and prefix completion lexicon (`#2341`). |
-| `SpellcheckQuery` | Context-aware token-bigram Viterbi spellcheck preserving query syntax and UTF-8 / UTF-16 / code-point spans (`#2341`). |
-| `ImportCorpusStatistics` | Aggregates shard document-frequency deltas into a deterministic `TCIDF001` BM25 IDF snapshot (`#2346`). |
-| `TrainVoronoiCentroids` | Trains spherical k-means Voronoi routing centroids into a `TCENT001` snapshot (`#2346`). |
+| `BuildSuggestLexicon` | Builds and stores a memory-mapped `TSUGLEX1` stem-to-surface and prefix completion lexicon. |
+| `SpellcheckQuery` | Context-aware token-bigram Viterbi spellcheck preserving query syntax and UTF-8 / UTF-16 / code-point spans. |
+| `ImportCorpusStatistics` | Aggregates shard document-frequency deltas into a deterministic `TCIDF001` BM25 IDF snapshot. |
+| `TrainVoronoiCentroids` | Trains spherical k-means Voronoi routing centroids into a `TCENT001` snapshot. |
 
 Every descriptor carries the artifact's id, byte size and the lowercase
 hex SHA-256 of its bytes. A download's bytes always match them: the store
@@ -119,7 +119,7 @@ between its words, and `tf` is a whole number. A vocabulary that breaks the shap
 refused with `INVALID_ARGUMENT` naming the first line that breaks it,
 rather than loaded without the rows it cannot read.
 
-## Binding into an analysis pipeline (issue #2013)
+## Binding into an analysis pipeline
 
 A stored dictionary or learned vocabulary is bound into a running
 analysis pipeline without a restart through `VocabularyArtifactRef`
