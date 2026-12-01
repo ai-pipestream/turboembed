@@ -164,7 +164,8 @@ implementation, not measurements of later main revisions.
 
 To regenerate the oracle, pass the downloaded spec JSON, the pinned cmark
 executable and an output file to `analysis/markdown-parser/reference/commonmark.py`.
-Run the committed corpus with `cargo test --locked -p turbo-structure`.
+Run `cargo test --locked -p turbo-markdown-parser -p turbo-structure` to
+check the committed parser fixtures and their projection through document views.
 
 ## Original release timing (blocked head)
 
