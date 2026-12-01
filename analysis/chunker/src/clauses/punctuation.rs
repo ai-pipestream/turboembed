@@ -136,11 +136,40 @@ impl Surface<'_> {
         (!internal_separator(&self.text[..at], s, &self.text[at + s.len()..])).then_some(kind)
     }
 
-    /// A mark absent from the token layer. Keep the surrounding punctuation
-    /// in the chunk spans: only the whitespace between them may be omitted.
-    pub(super) fn gap_mark(&self, left: Span, right: Span) -> Option<(Mark, Span)> {
+    /// Only whitespace between the returned chunks may be omitted. An
+    /// ordinary token-window cut must also retain un-tokenized source text.
+    pub(super) fn gap(&self, left: Span, right: Span) -> Option<(Option<Mark>, Span)> {
         let from = (left.end - self.start) as usize;
         let gap = self.text.get(from..(right.start - self.start) as usize)?;
+        // Common word-token boundaries need no Unicode scan or saved offsets.
+        if gap.is_empty() || gap == " " || gap.trim_start().is_empty() {
+            return None;
+        }
+        let (kind, right_at) = match self.marked_gap(gap, from) {
+            Some((kind, right_at)) => (Some(kind), right_at),
+            None => (None, self.fallback_split(gap, from)),
+        };
+        let left_at = gap[..right_at].trim_end().len();
+        Some((kind, Span::new(left.end + left_at as u32, left.end + right_at as u32)))
+    }
+
+    /// Split at the last whitespace so an isolated operator stays on the
+    /// left and an attached prefix stays on the right. Without whitespace,
+    /// use the first opening quote, bracket or numeric prefix, if present.
+    fn fallback_split(&self, gap: &str, from: usize) -> usize {
+        if let Some((at, c)) = gap.char_indices().rfind(|(_, c)| c.is_whitespace()) {
+            return at + c.len_utf8();
+        }
+        for (at, c) in gap.char_indices() {
+            let end = at + c.len_utf8();
+            if opening(&gap[at..end], &self.text[from + end..]) {
+                return at;
+            }
+        }
+        gap.len()
+    }
+
+    fn marked_gap(&self, gap: &str, from: usize) -> Option<(Mark, usize)> {
         let mut strongest = None;
         let mut last = 0;
         let mut chars = gap.char_indices().peekable();
@@ -182,7 +211,6 @@ impl Surface<'_> {
                 (!c.is_whitespace() && (!closing(s) || opening(s, &self.text[from + end..]))).then_some(i)
             })
             .unwrap_or(gap.len());
-        let left_at = gap[..right_at].trim_end().len();
-        Some((strongest, Span::new(left.end + left_at as u32, left.end + right_at as u32)))
+        Some((strongest, right_at))
     }
 }

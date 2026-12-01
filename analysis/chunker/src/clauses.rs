@@ -103,7 +103,7 @@ pub struct SentenceClauseCuts {
     pub tokens: Vec<Span>,
     /// Break after each token (`breaks.len() == tokens.len().saturating_sub(1)`).
     pub breaks: Vec<ClauseBreak>,
-    /// For separators omitted by the tokenizer: the token index on the left
+    /// For non-whitespace text omitted by the tokenizer: the token index on the left
     /// and the whitespace interval between the two chunk spans. Other gaps
     /// use the end of the left token and the start of the right token.
     pub cut_gaps: Vec<(usize, Span)>,
@@ -151,8 +151,9 @@ impl turbo_analysis::Layer for ClauseCuts {
 }
 
 /// Derives sub-sentence clause and fallback token cut candidates for every
-/// sentence in `sentences`. With a matching view, clause punctuation may be
-/// supplied by a token or by the source between adjacent tokens.
+/// sentence in `sentences`. With a matching view, chunk spans retain source
+/// text between tokens, including operators at ordinary token cuts. Clause
+/// punctuation may be supplied by a token or by the source between tokens.
 #[allow(clippy::too_many_arguments)]
 pub fn clause_cuts(
     sentences: &Sentences,
@@ -213,7 +214,7 @@ impl ClauseBoundaries {
 
 impl Annotator for ClauseBoundaries {
     const ID: &'static str = "turbo:clause-boundaries";
-    const VERSION: &'static str = "1";
+    const VERSION: &'static str = "2";
     type Reads = (
         Sentences,
         Tokens,

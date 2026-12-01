@@ -136,6 +136,21 @@ fn currency_and_signs_stay_with_integers_and_leading_fractions() {
     }
 }
 
+#[test]
+fn fallback_gaps_retain_source_text_without_changing_the_word_tokens_or_costs() {
+    for (text, expected) in [
+        ("first part + next part", ["first part +", "next part"]),
+        ("first part÷next part", ["first part÷", "next part"]),
+        ("first part $10 remains", ["first part", "$10 remains"]),
+        ("first part$10 remains", ["first part", "$10 remains"]),
+        ("un café\u{a0}×\u{a0}du lait", ["un café\u{a0}×", "du lait"]),
+    ] {
+        let row = cuts(text, false);
+        assert!(row.breaks.iter().all(|b| matches!(b, ClauseBreak::Token(_))));
+        check_chunk_graph(text, false, expected);
+    }
+}
+
 fn check_chunk_graph(text: &str, simple: bool, expected: [&str; 2]) {
     let (view, sentences, tokens) = inputs(text, simple);
     let (cuts,) =

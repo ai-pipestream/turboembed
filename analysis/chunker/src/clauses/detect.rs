@@ -404,9 +404,9 @@ pub(super) fn build_sentence_cuts(
         let t = tok_range.start + k;
         let mut kind = surface.token_mark(tok_spans[k], pos_label(pos, t));
         if breaks[k] != ClauseBreak::Held
-            && let Some((gap_kind, retained)) = surface.gap_mark(tok_spans[k], tok_spans[k + 1])
+            && let Some((gap_kind, retained)) = surface.gap(tok_spans[k], tok_spans[k + 1])
         {
-            kind = kind.max(Some(gap_kind));
+            kind = kind.max(gap_kind);
             cut_gaps.push((k, retained));
         }
         let Some(kind) = kind else { continue };
