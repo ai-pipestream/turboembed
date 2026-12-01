@@ -365,7 +365,7 @@ fn a_page_that_names_a_message_the_protos_do_not_have_is_found() {
 #[test]
 fn a_member_is_looked_up_in_its_message_and_other_code_font_is_left() {
     let mut protos = Protos::new();
-    let proto = "// message Gone {}\nmessage Outer\n{\n  option deprecated = true;\n  string id = 1 [json_name = \"x\"];\n  \
+    let proto = "// message Gone {}\nmessage Outer\n{\n  option depth = 2;\n  string id = 1 [json_name = \"x\", weight = 3];\n  \
                  oneof kind { Inner inner = 2; }\n  message Inner { map<string, Kind> by_name = 1; }\n}\n\
                  enum Kind { KIND_UNSPECIFIED = 0; KIND_LOW = -1; }\n\
                  service Calls { rpc Ask(Outer) returns (stream Outer) {} }\n";
@@ -385,12 +385,13 @@ fn a_member_is_looked_up_in_its_message_and_other_code_font_is_left() {
 
     let page = "`Outer`, `Outer.id`, `Outer.kind`, `Kind.KIND_LOW`, `Ask`, `Calls` and a `Gone\nOuter` span.\n\
                 ```\n`Missing`\n```\n`Outer<Kind>`, `inner`, `KIND_LOW`, `UTF8`, `Outer.Inner.by_name`, `Outer()`.\n\
-                `Gone`, `Outer.deprecated`, `Inner.id` and `Kind.json_name`.\n";
+                `Gone`, `Outer.depth`, `Outer.weight`, `Inner.id` and `Kind.json_name`.\n";
     assert_eq!(
         undefined(page, &protos, &mut BTreeSet::new()),
         [
             "7: `Gone` is not in server/proto",
-            "7: `Outer` has no `deprecated` in server/proto",
+            "7: `Outer` has no `depth` in server/proto",
+            "7: `Outer` has no `weight` in server/proto",
             "7: `Inner` has no `id` in server/proto",
             "7: `Kind` has no `json_name` in server/proto",
         ]
