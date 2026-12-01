@@ -77,7 +77,11 @@ impl RerankScores {
     /// The layer result projected, refused unless its raw query token
     /// counts are canonical and its columns pass the typed check, so a
     /// layer failing `Reranked::check` never becomes a result that passes.
+    /// More than `MAX_RERANK_ITEMS` items is `TURBO_E_CAPACITY`, and a
+    /// score count that is not the item count is refused, both before
+    /// either column is copied.
     pub fn new<L: Layer>(r: &Reranked<L>) -> Result<Self, Failure> {
+        column_bounds(r.items.len(), r.scores.len())?;
         if let Some(t) = r.query_tokens {
             input_tokens(&t)
                 .map_err(|_| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "rerank query token counts disagree"))?;
@@ -126,6 +130,18 @@ impl RerankScores {
     }
 }
 
+/// The item limit and one score per item, checked on the borrowed
+/// columns so an oversized or mismatched input is refused before a copy.
+fn column_bounds(items: usize, scores: usize) -> Result<(), Failure> {
+    if items as u64 > MAX_RERANK_ITEMS {
+        return Err(over("max_rerank_items", "reranked items", items as u64));
+    }
+    if scores != items {
+        return Err(mismatched("score", scores, items));
+    }
+    Ok(())
+}
+
 impl Wire for RerankScores {
     type Msg = RerankScoresResult;
 
@@ -141,9 +157,7 @@ impl Wire for RerankScores {
     }
 
     fn from_msg(msg: &RerankScoresResult) -> Result<Self, Failure> {
-        if msg.item.len() as u64 > MAX_RERANK_ITEMS {
-            return Err(over("max_rerank_items", "reranked items", msg.item.len() as u64));
-        }
+        column_bounds(msg.item.len(), msg.score.len())?;
         let out = RerankScores {
             model: msg.model.as_ref().map(model_from_proto).unwrap_or(ModelRef {
                 id: String::new(),
