@@ -260,6 +260,7 @@ async fn texts_match_the_reference() {
                 "stage_count",
                 "truncated_rows",
                 "empty_rows",
+                "zero_rows",
                 "stage.EMBED_STAGE_TOKENIZE",
                 "stage.EMBED_STAGE_UPLOAD",
                 "stage.EMBED_STAGE_LOOKUP",
