@@ -146,11 +146,16 @@ compiled annotator:
 
 - `stopwords` accepts a `plain-word-list` dictionary from
   `ImportDictionary` or a `# turbo-vocabulary 1` artifact from
-  `LearnVocabulary`, driving `turbo:stopwords` (`turbo-stopword:filter`)
-  and `turbo:keywords` (`turbo-keywords:yake`). The stopword annotator
-  trims and lowercases each learned headword and each token in the
-  analysis view. For example, fullwidth `ＡＰＰＬＥ` matches fullwidth
-  `ａｐｐｌｅ`. ASCII `apple` remains distinct in that view.
+  `LearnVocabulary`. The binding uses only `term` rows from learned
+  vocabularies. It trims and lowercases the entries.
+  - `turbo:stopwords` trims and lowercases the source text of each token
+    before looking it up. It applies no Unicode normalization. Fullwidth
+    `ＡＰＰＬＥ` matches fullwidth `ａｐｐｌｅ`, while ASCII `apple` stays
+    distinct. Composed and decomposed spellings of `café` also stay distinct.
+  - `turbo:keywords` (YAKE) looks up the term annotator's folded text
+    in the same list. With the English term profile, a source token
+    `café` is looked up as `cafe`, so add `cafe` to exclude it from
+    single-word keyword candidates.
 - `glossary` accepts a `glossary-csv`, `glossary-tbx`, or
   `glossary-mapped` dictionary from `ImportDictionary`, or a
   `# turbo-vocabulary 1` artifact from `LearnVocabulary`, driving
