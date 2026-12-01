@@ -9,6 +9,13 @@ impl Document {
     /// Insertions have no parent bytes, deletions contribute no child bytes,
     /// and a touched replacement carries the entire replaced parent span.
     pub fn has_source_text(&self, view: ViewId, span: Span) -> Result<bool, Error> {
+        Ok(self.source_span_with_coverage(view, span)?.1)
+    }
+
+    /// The bounding source span and whether any of its bytes contributed to
+    /// the input. An empty input has no contributing bytes but still maps
+    /// to the same source coordinates as [`Document::map_span`].
+    pub fn source_span_with_coverage(&self, view: ViewId, mut span: Span) -> Result<(Span, bool), Error> {
         let layer = Key::<View>::DEFAULT.id();
         let mut current = self.view_checked(view, layer)?;
         check_spans(&current.text, &[span.start], &[span.end]).map_err(|detail| Error::Bounds {
@@ -16,28 +23,31 @@ impl Document {
             view,
             detail,
         })?;
-        if span.is_empty() {
-            return Ok(false);
-        }
-        if view == ViewId::SOURCE {
-            return Ok(true);
-        }
-
-        // Most spans touch no edit at any level: each level only shifts
-        // them, with nothing to allocate or merge.
-        let mut single = span;
         while let Some(parent) = current.parent {
-            let edits = current.alignment.edits();
-            let first = edits.partition_point(|e| e.child.end <= single.start);
-            if edits.get(first).is_some_and(|e| e.child.start < single.end) {
-                return self.fragment_coverage(current, single);
+            if span.is_empty() {
+                // An insertion's anchor can widen through an earlier replacement.
+                return Ok((self.to_source(current.id(), span), false));
             }
-            let (child_end, parent_end) =
-                first.checked_sub(1).map_or((0, 0), |i| (edits[i].child.end, edits[i].parent.end));
-            single = Span::new(parent_end + (single.start - child_end), parent_end + (single.end - child_end));
+            let edits = current.alignment.edits();
+            let first = edits.partition_point(|e| e.child.end <= span.start);
+            if let Some(edit) = edits.get(first).filter(|e| e.child.start < span.end) {
+                if edit.child.start > span.start || span.end > edit.child.end {
+                    // The bound can bridge deleted bytes. Only contributing
+                    // fragments can establish coverage across the remaining views.
+                    return Ok((self.to_source(current.id(), span), self.fragment_coverage(current, span)?));
+                }
+                // Wholly inside one edit: exactly its parent bytes contribute.
+                span = edit.parent;
+            } else if first > 0 {
+                let prev = &edits[first - 1];
+                span = Span::new(
+                    prev.parent.end + (span.start - prev.child.end),
+                    prev.parent.end + (span.end - prev.child.end),
+                );
+            }
             current = self.view_checked(parent, layer)?;
         }
-        Ok(true)
+        Ok((span, !span.is_empty()))
     }
 
     /// The general walk, from the first level where `span` touches an edit.
@@ -151,9 +161,11 @@ mod tests {
         let (id, len) = (leaf.id(), leaf.text().len() as u32);
         let (mut covered, mut uncovered) = (0, 0);
         for start in 0..len {
-            for end in start + 1..=len {
+            for end in start..=len {
                 let span = Span::new(start, end);
-                let general = doc.fragment_coverage(leaf, span).unwrap();
+                let general = !span.is_empty() && doc.fragment_coverage(leaf, span).unwrap();
+                let bound = doc.map_span(id, ViewId::SOURCE, span).unwrap();
+                assert_eq!(doc.source_span_with_coverage(id, span).unwrap(), (bound, general), "{span:?}");
                 assert_eq!(doc.has_source_text(id, span).unwrap(), general, "{span:?}");
                 if general { covered += 1 } else { uncovered += 1 }
             }

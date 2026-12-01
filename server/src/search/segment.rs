@@ -1,7 +1,7 @@
 //! Document graph chunk extraction and sentence-budget raw text segmentation
 //! for `TurboSearchService` (`#1221`).
 
-use turbo_analysis::{Document, Ix, Key, Layer, Span, Spans, ViewId};
+use turbo_analysis::{Document, Ix, IxRange, Key, Layer, Span, Spans, ViewId};
 use turbo_analysis_layers::{
     Chunks, LayoutBoxes, Level, Levels, PageBoundingBox, Sentences, SparseTerms, Subwords, Vectors,
 };
@@ -298,17 +298,31 @@ fn token_vecs(
         doc.map_span(view, sub_view, row).map_err(|e| bad_arg(format!("subword view {}: {e}", sub_view.0)))?
     };
     let r = sub.spans.within(within);
+    if sub_view == ViewId::SOURCE {
+        return collect_token_vecs(sub, v, r, chunk, |span| Ok((span, true)));
+    }
+    collect_token_vecs(sub, v, r, chunk, |native| {
+        let (source, covered) = doc.source_span_with_coverage(sub_view, native).map_err(|e| {
+            bad_arg(format!("span {}..{} of view {} has no source span: {e}", native.start, native.end, sub_view.0))
+        })?;
+        // An empty native span cites its point. A nonempty insertion cites the chunk.
+        Ok((source, native.is_empty() || covered))
+    })
+}
+
+fn collect_token_vecs(
+    sub: &Subwords,
+    v: &Vectors<Subwords>,
+    r: IxRange<Subwords>,
+    chunk: Span,
+    project: impl Fn(Span) -> Result<(Span, bool)>,
+) -> Result<Vec<TokenVectorInput>> {
     let mut out = Vec::new();
     for i in r.start.get()..r.end.get() {
         let ix = Ix::<Subwords>::new(i as u32);
         if !v.is_empty(ix) {
-            let native = sub.spans.get(ix);
-            let sp = within_chunk(source_span(doc, sub_view, native)?, chunk);
-            // Inserted tokens score and cite their chunk. A bounding
-            // projection can cover source bytes the token never spans.
-            let has_span = native.is_empty()
-                || sub_view == ViewId::SOURCE
-                || doc.has_source_text(sub_view, native).map_err(|e| bad_arg(e.to_string()))?;
+            let (source, has_span) = project(sub.spans.get(ix))?;
+            let sp = within_chunk(source, chunk);
             out.push(TokenVectorInput { values: v.row(ix).to_vec(), span_start: sp.start, span_end: sp.end, has_span });
         }
     }
