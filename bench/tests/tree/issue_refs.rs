@@ -3,7 +3,7 @@
 //! `#1234` nor a link to an issue or pull request of this repository.
 //! A page joins the list once its references are gone.
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use crate::common::workspace;
 
@@ -109,6 +109,49 @@ fn markdown_destination(text: &str, start: usize) -> Option<Range<usize>> {
     Some(start..text.len())
 }
 
+/// Code spans pair equal backtick runs within a paragraph. A different run
+/// length inside a matched span is literal text.
+fn code_spans(text: &str) -> Vec<Range<usize>> {
+    let mut runs = Vec::new();
+    let mut paragraph = 0;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if line.trim_ascii().is_empty() {
+            paragraph += 1;
+        }
+        let mut at = offset;
+        for chunk in line.as_bytes().chunk_by(|a, b| (*a == b'`') == (*b == b'`')) {
+            let end = at + chunk.len();
+            if chunk[0] == b'`' {
+                let escapes = text.as_bytes()[offset..at].iter().rev().take_while(|&&b| b == b'\\').count();
+                runs.push((paragraph, at..end, escapes % 2));
+            }
+            at = end;
+        }
+        offset += line.len();
+    }
+
+    // Index the nearest possible closer so unmatched runs need no rescanning.
+    let mut next_run = HashMap::new();
+    let mut closers = vec![None; runs.len()];
+    for (index, (paragraph, run, escaped)) in runs.iter().enumerate().rev() {
+        closers[index] = next_run.get(&(*paragraph, run.len() - escaped)).copied();
+        next_run.insert((*paragraph, run.len()), index);
+    }
+
+    let mut spans = Vec::new();
+    let mut index = 0;
+    while index < runs.len() {
+        if let Some(close) = closers[index] {
+            spans.push(runs[index].1.end..runs[close].1.start);
+            index = close + 1;
+        } else {
+            index += 1;
+        }
+    }
+    spans
+}
+
 fn markdown_destinations(text: &str) -> Vec<Range<usize>> {
     let mut starts: Vec<_> = text.match_indices("](").map(|(at, _)| at + 2).collect();
     let mut offset = 0;
@@ -126,8 +169,18 @@ fn markdown_destinations(text: &str) -> Vec<Range<usize>> {
         offset += line.len();
     }
 
+    starts.sort_unstable();
+    let mut code = code_spans(text).into_iter().peekable();
     let mut spans: Vec<_> = starts
         .into_iter()
+        .filter(|start| {
+            // The closing bracket determines whether the link syntax is literal.
+            let bracket = start - 2;
+            while code.peek().is_some_and(|span| span.end <= bracket) {
+                code.next();
+            }
+            !code.peek().is_some_and(|span| span.contains(&bracket))
+        })
         .filter_map(|start| markdown_destination(text, start))
         .filter(|span| !span.is_empty())
         .collect();
@@ -262,4 +315,28 @@ fn clean_docs_carry_no_issue_references() {
         }
     }
     assert!(bad.is_empty(), "issue references in user docs:\n  {}", bad.join("\n  "));
+}
+
+#[test]
+fn code_spans_leave_references_visible() {
+    let text = concat!(
+        "Use `[example](<see owner/repo#7>)`.\n",
+        "[example](<see owner/repo#7>)\n",
+        "Use `` a ` [example](<see owner/repo#8>)\n",
+        "and [example](<see owner/repo#9>) ``.\n",
+        "An unmatched ` before [example](<see owner/repo#10>).\n",
+        "\n",
+        "A new paragraph [example](<see owner/repo#11>) ` ends here.\n",
+        "\n",
+        "An escaped \\``[example](<see owner/repo#12>)`.",
+    );
+    assert_eq!(
+        document_issue_refs(text),
+        [
+            (1, "owner/repo#7".into()),
+            (3, "owner/repo#8".into()),
+            (4, "owner/repo#9".into()),
+            (9, "owner/repo#12".into()),
+        ]
+    );
 }
