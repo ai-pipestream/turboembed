@@ -219,6 +219,60 @@ async fn a_document_handed_over_as_the_stream_ends_counts_the_stream_once() {
     assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
 }
 
+enum HalfClose {
+    Healthy,
+    ExpiresDuringDrain,
+    AfterExpiry,
+}
+
+/// Poll the production scheduler up to its wait for input, then control when it next sees End.
+async fn assert_half_close_status(timing: HalfClose) {
+    let (open, work) = mpsc::channel(1);
+    let (answers, mut answered) = mpsc::channel(1);
+    let dead = Dead::new();
+    let deadline = Deadline::with_timeout(Duration::from_secs(1));
+    let shared = Shared::with_metrics(crate::metrics::Metrics::new());
+    let mut engine = std::pin::pin!(Engine::new(shared.clone(), config(deadline)).run(work, answers, dead.clone()));
+    assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await);
+
+    match timing {
+        HalfClose::AfterExpiry => {
+            dead.wait().await;
+            open.send(Envelope::End).await.unwrap();
+        }
+        HalfClose::Healthy | HalfClose::ExpiresDuringDrain => {
+            // Only End is ready. The scheduler consumes it and yields before finishing the drain.
+            open.send(Envelope::End).await.unwrap();
+            assert!(poll_fn(|cx| Poll::Ready(engine.as_mut().poll(cx).is_pending())).await);
+            assert_eq!(open.capacity(), 1);
+            if matches!(timing, HalfClose::ExpiresDuringDrain) {
+                dead.wait().await;
+            }
+        }
+    }
+    engine.await;
+    if !matches!(timing, HalfClose::Healthy) {
+        let status = answered.recv().await.expect("an expired stream ended cleanly").unwrap_err();
+        assert_eq!(status.code(), Code::DeadlineExceeded);
+    }
+    assert!(answered.recv().await.is_none());
+    assert_eq!(shared.metrics.cancelled_before_exec(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_half_close_that_is_draining_ends_by_its_deadline_only_if_it_expires() {
+    assert_half_close_status(HalfClose::Healthy).await;
+    assert_half_close_status(HalfClose::ExpiresDuringDrain).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_half_close_after_expiry_ends_by_its_deadline() {
+    // End and the timer are both ready on the next poll. Exercise either select order.
+    for _ in 0..64 {
+        assert_half_close_status(HalfClose::AfterExpiry).await;
+    }
+}
+
 /// A grpc-timeout that expires while an open stream's reader waits for
 /// the client: the reader and the engine run live beside each other on a
 /// multi-threaded runtime, so the deadline's wake of the reader races the
@@ -350,4 +404,73 @@ async fn cancellation_while_waiting_for_admission_counts_valid_work_once() {
         drop(held);
         assert_eq!(stream_items.available_permits(), 1);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn expiry_between_batch_completion_and_retry_reports_deadline() {
+    let (shared, mut work) = read_of(&[QUEUED, QUEUED], None).await;
+    let deadline = Deadline::with_timeout(Duration::from_secs(1));
+    let mut engine = Engine::new(shared.clone(), config(deadline.clone()));
+    let dead = Dead::new();
+    let (answers, mut answered) = mpsc::channel(2);
+    let mut docs = Vec::new();
+    let mut permits = Vec::new();
+    for _ in 0..2 {
+        let Some(Envelope::Doc(doc)) = work.recv().await else { panic!("expected queued document") };
+        docs.push(doc);
+        permits.push(engine.window_sem.clone().try_acquire_owned().unwrap());
+    }
+    let outcome = Outcome {
+        model: String::new(),
+        version: String::new(),
+        dim: 0,
+        quantization: 0,
+        rows: Err(Whole { failure: Failure::new(crate::api::TURBO_E_INTERNAL, 0, "batch failed"), docs, permits }),
+    };
+
+    // Expire after the completion check, before deliver checks whether it can retry.
+    assert!(!deadline.is_expired());
+    deadline.bind_stream_dead(dead.clone());
+    dead.wait().await;
+    assert!(engine.deliver(outcome, &answers, &dead).await.is_err());
+    drop(answers);
+
+    assert_eq!(answered.recv().await.unwrap().unwrap_err().code(), Code::DeadlineExceeded);
+    assert!(answered.recv().await.is_none());
+    let stats = shared.stats();
+    assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
+    assert_eq!(engine.window_sem.available_permits(), MAX_INFLIGHT_ITEMS_PER_STREAM);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 0);
+}
+
+#[tokio::test]
+async fn a_failed_batch_on_a_stream_dead_before_its_deadline_sends_no_status() {
+    let (shared, mut work) = read_of(&[QUEUED, QUEUED], None).await;
+    let deadline = Deadline::with_timeout(Duration::from_secs(60));
+    let mut engine = Engine::new(shared.clone(), config(deadline.clone()));
+    let dead = Dead::new();
+    let (answers, mut answered) = mpsc::channel(2);
+    let mut docs = Vec::new();
+    let mut permits = Vec::new();
+    for _ in 0..2 {
+        let Some(Envelope::Doc(doc)) = work.recv().await else { panic!("expected queued document") };
+        docs.push(doc);
+        permits.push(engine.window_sem.clone().try_acquire_owned().unwrap());
+    }
+    let outcome = Outcome {
+        model: String::new(),
+        version: String::new(),
+        dim: 0,
+        quantization: 0,
+        rows: Err(Whole { failure: Failure::new(crate::api::TURBO_E_INTERNAL, 0, "batch failed"), docs, permits }),
+    };
+
+    // Dead for another reason, a cancel or a failed input, with time left.
+    dead.set();
+    assert!(engine.deliver(outcome, &answers, &dead).await.is_err());
+    drop(answers);
+
+    assert!(answered.recv().await.is_none());
+    assert!(!deadline.is_expired());
+    assert_eq!(engine.window_sem.available_permits(), MAX_INFLIGHT_ITEMS_PER_STREAM);
 }

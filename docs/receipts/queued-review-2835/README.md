@@ -1,0 +1,34 @@
+# Queued review guard live check (#2835, #2845)
+
+#2845 added `.github/workflows/queued-review.yml`, which removes a PR from
+the merge queue when a trusted reviewer submits an exact-head BLOCK while
+the PR is queued. A `workflow_run` handler only runs from the default
+branch, so the live check happens after merge.
+
+This PR is the scratch subject of that check:
+
+1. Enqueue this PR at its head.
+2. While it is queued, submit a review from an account with push access whose
+   header is `ROLE: REVIEWER (...)`, `COMMIT: <head>`, `DECISION: BLOCK`.
+3. Expect a "Review submitted" run titled `review <pr> <review node> <head>`,
+   then a "Check queued review" run on main that dequeues this PR.
+
+Results are recorded below and on #2835.
+
+## Result (2026-12-01): FAILED, guard reverted
+
+- #2845 merged to main at `5867c2afe6ad1ec67875cdd66515d6b5cd493174` (19:40:52 UTC).
+- #3087 entered the merge queue at 19:51:56 UTC at head
+  `b8e081ad27b8843a371dd05d20f1d207dcb89337`.
+- Exact-head BLOCK review `PRR_kwDOUZQW6s8AAAABbefeEg` (account with push
+  access, `ROLE`/`COMMIT`/`DECISION: BLOCK` header) at 19:52:12 UTC.
+- "Review submitted" run 46731237591 succeeded, titled
+  `review 3087 PRR_kwDOUZQW6s8AAAABbefeEg b8e081ad27b8843a371dd05d20f1d207dcb89337`.
+- "Check queued review" run 46731254334 on main at `5867c2af` completed
+  `skipped`: the `check-review` job condition was false and no step ran.
+- A second exact-head BLOCK review at 20:00:55 UTC gave the same result:
+  signal run 46732864901, handler run 46732879111 `skipped`.
+- #3087 stayed in the queue and merged at 20:05 UTC.
+
+The guard was reverted in the same PR that records this result. The skipped
+handler is tracked in #3088.

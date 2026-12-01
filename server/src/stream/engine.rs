@@ -214,6 +214,10 @@ impl Engine {
                 && self.buffer.is_empty()
                 && self.stalled.is_empty()
             {
+                // The half-close can win the select as the deadline expires, or the drain can outlast it.
+                if self.config.deadline.is_expired() {
+                    self.abort_deadline(&answers, &dead).await;
+                }
                 break;
             }
         }
@@ -392,9 +396,7 @@ impl Engine {
         self.stalled.push_back((docs, permits));
     }
 
-    /// Answers one batch. A batch that failed whole is retried one
-    /// document at a time, so a failing document answers with its own
-    /// error and the others keep their own results.
+    /// Retries a whole-batch failure per document so each gets its own result or error.
     async fn deliver(&mut self, outcome: Outcome, answers: &Answers, dead: &Arc<Dead>) -> std::result::Result<(), ()> {
         let Outcome { model, version, dim, quantization, rows } = outcome;
         match rows {
@@ -420,6 +422,10 @@ impl Engine {
             }
             Err(Whole { failure: _, docs, permits }) => {
                 if dead.is_set() {
+                    drop((docs, permits));
+                    if self.config.deadline.is_expired() {
+                        self.abort_deadline(answers, dead).await;
+                    }
                     return Err(());
                 }
                 for (doc, permit) in docs.into_iter().zip(permits) {

@@ -116,11 +116,18 @@ refused with `OUT_OF_RANGE` before anything is written.
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
 and refuses any other with `DATA_LOSS`, naming the version it found and
-the one it reads. A snapshot whose dense vectors or sparse term weights
-hold a non-finite value is refused with `DATA_LOSS`, since no index
-accepts one. So is a snapshot whose dense, quantized or token index names
-a chunk row past its chunk table, or whose BM25 index does not hold
-exactly one row per chunk.
+the one it reads. A snapshot is refused with `DATA_LOSS` when it holds
+a non-finite float anywhere ingest would refuse one: a dense vector
+value, token vector value or sparse term weight in a stored chunk; any
+of those or a page box coordinate in the chunks a retained document was
+sent with or the chunks prepared from them; or a coordinate of a
+retained document's layout box.
+So is a snapshot whose dense, quantized or token index names a chunk row
+past its chunk table, or whose BM25 index does not hold exactly one row
+per chunk.
+
+A snapshot whose sparse term or token vector entry span fails the ingest
+check below (step 3) is refused with `DATA_LOSS`.
 
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
@@ -163,8 +170,10 @@ every retained document into the destination index:
   write and is not sealed; and `swap_alias`, when set, still names the
   target), the call is a retry: it answers that index's current
   `IndexSummary` and builds nothing; past its deadline it fails
-  `DEADLINE_EXCEEDED`. A published target and its `swap_alias` become
-  visible together. A source deleted and
+  `DEADLINE_EXCEEDED`. Until it starts building, a `Reindex` that finds
+  the registry, the source or the target being written waits for that
+  write and checks again, until its deadline or the client cancels. A
+  published target and its `swap_alias` become visible together. A source deleted and
   created again under the same name is another source. Any other
   existing index of that name is refused with
   `ALREADY_EXISTS`. An index loaded from a snapshot does not record the

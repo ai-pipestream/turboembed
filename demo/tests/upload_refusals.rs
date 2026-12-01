@@ -137,8 +137,7 @@ fn item(sequence: u64, bytes: usize) -> Vec<u8> {
     panic!("no padding makes {bytes} bytes")
 }
 
-/// The 2 GiB cap in frames of `FRAME_BYTES`, chunked so only the frames
-/// say how much: at the cap the upload is answered, one frame more is 413.
+/// Chunked uploads accept exactly 2 GiB of gRPC frames and refuse one byte more.
 /// Four GiB cross loopback, so it runs only with TURBO_TEST_2GIB=1.
 #[tokio::test]
 async fn the_two_gib_cap_is_enforced_while_streaming() {
@@ -149,20 +148,32 @@ async fn the_two_gib_cap_is_enforced_while_streaming() {
     let sink = Serve { sink_receiver: Some(SinkReceiver::new(|_| {})), ..Serve::default() };
     let s = server(&["tiny-bert-bundle"], sink).await;
     let d = demo(&s, &[SINK]).await;
-    let n = MAX_STREAM_BYTES / (FRAME_BYTES as u64 + 5);
-    for (count, want) in [(n, 200), (n + 1, 413)] {
+    const EXPECTED_CAP: u64 = 2 << 30;
+    let full_wire_bytes = FRAME_BYTES as u64 + 5;
+    let full_count = EXPECTED_CAP / full_wire_bytes;
+    for (extra, want) in [(0, 200), (1, 413)] {
+        let target = EXPECTED_CAP + extra;
+        let last_payload_bytes = (target - full_count * full_wire_bytes - 5) as usize;
         let mut p = Put::open(d.local_addr(), SINK, "", None).await;
-        let mut sent = 0;
-        while sent < count && p.chunk(&item(1000 + sent, FRAME_BYTES)).await {
-            sent += 1;
+        let mut sent_bytes = 0;
+        for i in 0..=full_count {
+            let payload_bytes = if i == full_count { last_payload_bytes } else { FRAME_BYTES };
+            let frame = item(1000 + i, payload_bytes);
+            assert!(p.chunk(&frame).await, "upload closed after {sent_bytes} frame bytes");
+            sent_bytes += frame.len() as u64;
         }
-        p.send(b"0\r\n\r\n").await;
-        let a = p.answer(120).await;
-        assert_eq!(a.status, want, "{count} frames, {sent} sent: {a:?}");
+        assert_eq!(sent_bytes, target);
         if want == 200 {
-            assert_eq!(sent, count);
+            assert!(p.send(b"0\r\n\r\n").await);
+        }
+        let a = p.answer(120).await;
+        assert_eq!(a.status, want, "{sent_bytes} frame bytes: {a:?}");
+        if want == 200 {
             let summary = DocumentSinkSummary::decode(&a.body[..]).unwrap();
-            assert_eq!(summary.accepted_count, count, "{summary:?}");
+            assert_eq!(summary.accepted_count, full_count + 1, "{summary:?}");
+        } else {
+            assert_eq!(a.header("grpc-status"), Some("8"));
+            assert!(a.body.is_empty());
         }
     }
 }
