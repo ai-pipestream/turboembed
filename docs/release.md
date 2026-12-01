@@ -400,14 +400,11 @@ GH_REPO=<owner>/<repository> GH_TOKEN=<token> \
   scripts/publish-release.sh models-<name>-<n> <notes file> <asset>...
 ```
 
-`gh release create` without `--latest=false` gives Latest to the release
-made last, whatever its tag. When that has happened, or when a library
-release was published and its job stopped before Latest was written,
-this puts Latest back on the highest published library release, and can
-be run any number of times:
+To mark the highest published library release as Latest, run the command
+below. It can be repeated if a publication stops before updating Latest.
 
 ```
-GH_REPO=<owner>/<repository> scripts/publish-release.sh --set-latest
+GH_REPO=<owner>/<repository> GH_TOKEN=<token> scripts/publish-release.sh --set-latest
 ```
 
 It needs `curl`, `jq`, the repository in `GH_REPO` and a `GH_TOKEN` that

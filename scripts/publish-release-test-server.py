@@ -46,6 +46,8 @@ for line in open(scenario, encoding="utf-8").read().split("\n"):
         refuse = True
     elif word == "garbled":
         garbled = ["no release"]
+    elif word == "two-lists":
+        garbled = b"[] []"
     elif word == "empty-entry":
         garbled = [{}]
     elif word == "missing-id":
@@ -63,7 +65,7 @@ def save():
 
 class Releases(http.server.BaseHTTPRequestHandler):
     def reply(self, status, value):
-        body = json.dumps(value).encode()
+        body = value if isinstance(value, bytes) else json.dumps(value).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

@@ -110,12 +110,13 @@ highest() {
   # and one empty page after it.
   for ((page = 1; ; page++)); do
     body="$(api "$releases?per_page=100&page=$page")" || return 1
-    count="$(jq -er '
+    count="$(jq -ser '
       def release:
         type == "object" and (.tag_name | type == "string" and length > 0)
         and (.id | type == "number" and . > 0 and floor == .)
         and (.draft | type == "boolean") and (.prerelease | type == "boolean");
-      if type == "array" and all(.[]; release) then length else error("invalid release list") end
+      if length == 1 and (.[0] | type == "array" and all(.[]; release))
+      then .[0] | length else error("invalid release list") end
     ' <<< "$body")" ||
       return 1
     ((count > 0)) || break
@@ -205,7 +206,7 @@ if [[ "$dry_run" == false ]]; then
     exit 1
   fi
 fi
-run gh release create "$tag" "${kind[@]}" --title "$tag" --notes-file "$notes" "$@"
+run gh release create "$tag" "${kind[@]}" --title "$tag" --notes-file "$notes" -- "$@"
 if [[ "$settle" == true ]]; then
   if [[ "$dry_run" == true ]]; then
     echo "publish-release.sh --set-latest"

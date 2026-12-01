@@ -62,7 +62,7 @@ expect() {
   local tag=$1 want=$2 got
   got="$(planned "$tag" notes "a b.tar.gz" lib.zip)"
   if [[ "$want" != refused ]]; then
-    want="gh release create $tag $want --title $tag --notes-file notes a\\ b.tar.gz lib.zip "
+    want="gh release create $tag $want --title $tag --notes-file notes -- a\\ b.tar.gz lib.zip "
     # A library release then puts Latest where it belongs.
     if [[ "$tag" != *-* ]] && [[ "$tag" == v[0-9]* ]]; then
       want+=$'\npublish-release.sh --set-latest'
@@ -89,7 +89,9 @@ for tag in v1.2 v1.2.3.4 v1.2.3+build v1.2.3- v01.x 1.0.0 1.0.0-rc.1 V1.0.0 V1.0
   expect "$tag" refused
 done
 [[ "$(planned v1.0.0 no-such-notes lib.zip)" == refused ]] || fail "a missing notes file is not refused"
-[[ "$(planned v1.0.0-rc.1 notes)" == "gh release create v1.0.0-rc.1 --verify-tag --prerelease --title v1.0.0-rc.1 --notes-file notes " ]] ||
+touch -- --help
+[[ "$(planned models-m-1 notes --help)" == *" -- --help " ]] || fail "asset named --help was parsed as an option"
+[[ "$(planned v1.0.0-rc.1 notes)" == "gh release create v1.0.0-rc.1 --verify-tag --prerelease --title v1.0.0-rc.1 --notes-file notes -- " ]] ||
   fail "a pre-release without assets"
 [[ "$(planned --set-latest notes)" == refused ]] || fail "--set-latest with more arguments is not refused"
 
@@ -257,7 +259,7 @@ publishes() {
 # with the token the script was given, under either name of the two, and
 # Latest is then written in the same repository with the same token.
 publishes "a library release" 0 "" \
-  "o/r test-token release create v1.0.0 --verify-tag --latest=false --title v1.0.0 --notes-file notes lib.zip" \
+  "o/r test-token release create v1.0.0 --verify-tag --latest=false --title v1.0.0 --notes-file notes -- lib.zip" \
   $'write v1.0.0\nlatest v1.0.0' v1.0.0 GITHUB_REPOSITORY=o/r GITHUB_TOKEN=test-token << 'EOF'
 release v0.9.0
 release v1.0.0
@@ -267,7 +269,7 @@ EOF
 
 # A model release is created the same way, and Latest stays.
 publishes "a model release" 0 "" \
-  "o/r test-token release create models-m-1 --latest=false --title models-m-1 --notes-file notes lib.zip" \
+  "o/r test-token release create models-m-1 --latest=false --title models-m-1 --notes-file notes -- lib.zip" \
   "latest v0.9.0" models-m-1 GH_REPO=o/r GH_TOKEN=test-token << 'EOF'
 release v0.9.0
 latest v0.9.0
@@ -312,7 +314,7 @@ for endpoint in https://api.github.com https://release.example/api/v3 https://ap
     PATH="$WORK/bin:$PATH" "$SCRIPT" models-m-1 notes lib.zip > out
 done
 
-for invalid in empty-entry missing-id; do
+for invalid in empty-entry missing-id two-lists; do
   publishes "an invalid release object ($invalid)" 1 \
     "error: the releases of o/r cannot be read; nothing is published" "" "latest v0.9.0" \
     v1.0.0 GH_REPO=o/r GH_TOKEN=test-token <<< "$(printf 'release v0.9.0\nlatest v0.9.0\n%s' "$invalid")"
