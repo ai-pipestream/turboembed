@@ -20,8 +20,9 @@ fn wide_punctuation(c: char) -> bool {
 }
 
 /// A comma of any script: ASCII, Armenian, Arabic, N'Ko, Ethiopic,
-/// Mongolian, ideographic, Lisu, Vai, and the reversed, small,
-/// vertical, fullwidth and halfwidth forms.
+/// Mongolian, ideographic, Lisu, Vai, Bamum, Newa, Medefaidrin,
+/// SignWriting, and the reversed, small, vertical, fullwidth and
+/// halfwidth forms.
 pub(crate) fn is_comma(s: &str) -> bool {
     matches!(
         s,
@@ -35,18 +36,23 @@ pub(crate) fn is_comma(s: &str) -> bool {
             | "\u{3001}"
             | "\u{A4FE}"
             | "\u{A60D}"
+            | "\u{A6F5}"
             | "\u{FE10}"
             | "\u{FE11}"
             | "\u{FE50}"
             | "\u{FE51}"
             | "\u{FF0C}"
             | "\u{FF64}"
+            | "\u{1144D}"
+            | "\u{16E97}"
+            | "\u{1DA87}"
     )
 }
 
 /// A semicolon of any script: ASCII, the Greek question mark (which is
-/// canonically `;`), the Greek ano teleia, Arabic, Ethiopic, and the
-/// reversed, turned, vertical, small and fullwidth forms.
+/// canonically `;`), the Greek ano teleia, Arabic, Ethiopic, Bamum,
+/// SignWriting, and the reversed, turned, vertical, small and fullwidth
+/// forms.
 pub(crate) fn is_semicolon(s: &str) -> bool {
     matches!(
         s,
@@ -56,8 +62,10 @@ pub(crate) fn is_semicolon(s: &str) -> bool {
             | "\u{1364}"
             | "\u{204F}"
             | "\u{2E35}"
+            | "\u{A6F6}"
             | "\u{FE14}"
             | "\u{FE54}"
             | "\u{FF1B}"
+            | "\u{1DA89}"
     )
 }
