@@ -28,8 +28,9 @@ image lacks). Running the library or the server needs neither.
 
 ## A first run
 
-On a machine that has never built the tree, with the archive unpacked
-as above and the release's proto archive beside it:
+Start in the directory containing both the unpacked Linux release
+directory and the release's proto tarball. If you just ran the commands
+under "Using it", run `cd ..` first.
 
 ```
 curl -fLO https://github.com/ai-pipestream/turboembed/archive/refs/tags/v<version>.tar.gz
