@@ -34,7 +34,7 @@ pub fn peek_task(bundle_path: &str) -> Result<u32, Failure> {
 /// The default token budget of an embedding text row, used when a
 /// request names no `max_tokens` (`Manifest::truncate_seq`): the bundle's
 /// own length, read from the manifest the model was loaded from. 0 for
-/// every other task, which takes no truncation.
+/// tasks without embedding text rows.
 pub fn truncate_seq(bundle_path: &str, info: &turbo::turbo_model_info) -> Result<u32, Failure> {
     if info.task != TURBO_TASK_EMBED {
         return Ok(0);

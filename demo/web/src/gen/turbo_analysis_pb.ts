@@ -278,8 +278,8 @@ export type BundleCapabilities = Message<"turbo.result.v1.BundleCapabilities"> &
   /**
    * The session's row ceiling, specials included: the longest token row
    * a run accepts, and the largest max_tokens a text request may name.
-   * A longer row is TURBO_E_CAPACITY naming max_seq. An embedding text
-   * request that names no max_tokens is held to truncate_limit instead.
+   * A longer row is TURBO_E_CAPACITY naming max_seq. The default
+   * embedding text-row budget can exceed this ceiling.
    *
    * @generated from field: uint32 context_limit = 6;
    */
@@ -341,9 +341,8 @@ export type BundleCapabilities = Message<"turbo.result.v1.BundleCapabilities"> &
    * own max_tokens replaces this budget, up to context_limit. A row of
    * this budget that is still longer than context_limit (a fixed-shape
    * artifact, or a server started with a smaller max_seq) is
-   * TURBO_E_CAPACITY, not cut again. Outputs that window a text (sparse
-   * terms, token vectors) are not cut by it. 0 for every other task:
-   * those take no truncation and refuse an input over context_limit.
+   * TURBO_E_CAPACITY. This budget applies only to embedding text rows.
+   * It is 0 for tasks that do not serve those rows.
    *
    * @generated from field: uint32 truncate_limit = 12;
    */
@@ -1463,8 +1462,11 @@ export type AnalyzeOptions = Message<"turbo.result.v1.AnalyzeOptions"> & {
   truncate: number;
 
   /**
-   * Tokens per row; 0 is the bundle's truncate_limit
-   * (BundleCapabilities), at most its context_limit.
+   * Token budget per row or window, including specials and prompt tokens.
+   * A nonzero value must be at most context_limit. With 0, vectors and
+   * vector codes use truncate_limit, which can exceed context_limit.
+   * Sparse terms, token vectors, and multires vectors use context_limit
+   * as their default window budget.
    *
    * @generated from field: uint32 max_tokens = 2;
    */
