@@ -64,3 +64,11 @@ fn a_deberta_bundle_without_its_relative_table_is_refused() {
     let e = f.load().err().unwrap();
     assert!(e.is(turbo::status::BUNDLE_INVALID, "no relative_embeddings, which a DeBERTa-v2 encoder needs"), "{e:?}");
 }
+
+#[test]
+fn a_deberta_bundle_with_an_epsilon_over_1_is_refused_at_load() {
+    let mut f = fixture("deberta-eps", &TINY);
+    f.manifest["architecture"]["layer_norm_eps"] = 2.0.into();
+    let e = f.load().err().unwrap();
+    assert!(e.is(turbo::status::BUNDLE_INVALID, "architecture.layer_norm_eps: 2e0 is not in (0, 1]"), "{e:?}");
+}

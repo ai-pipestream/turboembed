@@ -24,8 +24,13 @@ impl Manifest {
                     a.heads, a.hidden
                 )));
             }
-            if !(a.layer_norm_eps > 0.0 && a.layer_norm_eps.is_finite()) {
-                return Err(invalid("manifest.json: architecture.layer_norm_eps: not a positive number"));
+            // The encoders add it as an f32, so it must stay positive once
+            // narrowed; no LayerNorm epsilon is over 1.
+            let eps = a.layer_norm_eps;
+            if !(eps > 0.0 && eps <= 1.0 && eps as f32 > 0.0) {
+                return Err(invalid(format!(
+                    "manifest.json: architecture.layer_norm_eps: {eps:e} is not in (0, 1] as an f32"
+                )));
             }
             // The vectors are pooled hidden states, and no role projects them.
             if e.dim != a.hidden {

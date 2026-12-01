@@ -53,6 +53,21 @@ fn a_missing_tensor_is_invalid_and_named() {
 }
 
 #[test]
+fn a_layer_norm_epsilon_the_encoders_cannot_add_is_invalid() {
+    // 1e300 is infinite as an f32 and 1e-320 is 0: the encoders add it
+    // as one. No LayerNorm epsilon is over 1.
+    for eps in [1e300, 1e-320, 2.0, 0.0, -1e-12] {
+        let e = with("eps", |m| m["architecture"]["layer_norm_eps"] = json!(eps));
+        assert!(e.is(BUNDLE_INVALID, &format!("architecture.layer_norm_eps: {eps:e} is not in (0, 1]")), "{e:?}");
+    }
+    for eps in [1.0, 1e-40] {
+        let mut f = Fixture::model("eps");
+        f.manifest["architecture"]["layer_norm_eps"] = json!(eps);
+        assert!(f.load().is_ok(), "{eps:e}");
+    }
+}
+
+#[test]
 fn a_tensor_of_the_wrong_shape_is_invalid_and_named() {
     // The same bytes, transposed.
     let t = edited("encoder.layer.0.intermediate.dense.weight", |t| t.shape = vec![8, 16]);
