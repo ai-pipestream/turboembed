@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <string>
@@ -391,10 +392,11 @@ int32_t buffer_alloc(void *, const turbo_buffer_desc *desc, void **out, void **h
                           "placement: %u: a hailo context allocates TURBO_PLACE_HOST only; the device's memory is "
                           "HailoRT's",
                           desc->placement);
-        void *p = aligned(desc->bytes);
+        std::unique_ptr<void, decltype(&std::free)> p(aligned(desc->bytes), std::free);
         if (!p) return refuse(err, TURBO_E_OUT_OF_MEMORY, "%llu bytes of host memory", (unsigned long long)desc->bytes);
-        *host = p;
-        *out = new Buffer{p};
+        auto *buffer = new Buffer{p.get()};
+        *host = p.release();
+        *out = buffer;
         return TURBO_OK;
     });
 }
