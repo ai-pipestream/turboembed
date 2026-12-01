@@ -138,8 +138,9 @@ fn let_statement(text: &str, pos: usize) -> Option<(String, String, usize)> {
 /// The one shape the helper's own read may take, so the lane each caller
 /// passes is the lane it gets:
 /// `fn check_rpc_headers(.., p: Priority) { let v = Priority::from_metadata(req.metadata())?.unwrap_or(p); .. Ok((v, ..)) }`,
-/// with `p` used nowhere else, `v` used only in an `Ok((v, ..))`, and every
-/// `Ok(` of the body one of those, so no path returns a lane of its own.
+/// with `p` used nowhere else and `v` used only in that `Ok((v, ..))`, which
+/// is the body's one `Ok` and its last expression, and every `return` a
+/// `return Err(`, so no path returns a lane of its own.
 fn plain_helper_read(text: &str, pos: usize) -> bool {
     let (Some((var, value, end)), Some((sig, at, body))) = (let_statement(text, pos), fn_parts(text, pos)) else {
         return false;
@@ -149,14 +150,38 @@ fn plain_helper_read(text: &str, pos: usize) -> bool {
     let sig = compact(sig);
     let after = &text[end + 1..at + body.len()];
     let returned = format!("Ok(({var},");
-    let returns = |i: usize| body[i..].chars().filter(|c| !c.is_whitespace()).take(returned.len()).eq(returned.chars());
+    let flat =
+        |from: usize, n: usize| -> String { body[from..].chars().filter(|c| !c.is_whitespace()).take(n).collect() };
+    let last = standalone(body, "Ok").last();
     !param.is_empty()
         && value.ends_with(&format!("({param})"))
         && (sig.contains(&format!("{param}:Priority,")) || sig.contains(&format!("{param}:Priority)")))
         && standalone(body, param).count() == 1
         && standalone(after, &var).count() > 0
         && standalone(after, &var).all(|u| after[..u].trim_end().ends_with("Ok(("))
-        && standalone(body, "Ok").all(returns)
+        && standalone(body, "Ok").count() == 1
+        && last.is_some_and(|i| flat(i, returned.len()) == returned && balanced_to_end(&body[i + 2..]))
+        && standalone(body, "return").all(|i| flat(i, 10) == "returnErr(")
+}
+
+/// Whether `tail`, which starts at a call, is that one call and nothing
+/// after it: its parentheses close on its last character.
+fn balanced_to_end(tail: &str) -> bool {
+    let tail = tail.trim_end();
+    let mut depth = 0usize;
+    for (i, c) in tail.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return i + 1 == tail.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The lane a statement starting at `pos` defaults to, read with the

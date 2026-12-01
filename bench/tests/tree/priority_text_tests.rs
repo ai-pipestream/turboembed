@@ -421,6 +421,27 @@ fn a_helper_returning_a_fixed_lane_on_a_second_path_is_an_error() {
     assert!(err.contains("check_rpc_headers"), "{err}");
 }
 
+/// A lane returned without an `Ok` in the helper's body: mapped from the
+/// deadline, handed to another fn, or as one arm of the last expression.
+#[test]
+fn a_helper_returning_a_fixed_lane_without_an_ok_is_an_error() {
+    let last = "Ok((priority, deadline))";
+    let empty = "if req.metadata().is_empty()";
+    for (old, new) in [
+        (
+            HELPER_READ,
+            format!(
+                "{empty} {{ return Deadline::from_request(req).map(|d| (Priority::Bulk, d)); }}\n    {HELPER_READ}"
+            ),
+        ),
+        (last, format!("{empty} {{ return fixed_bulk(deadline); }}\n    {last}")),
+        (last, format!("{empty} {{ fixed_bulk(deadline) }} else {{ {last} }}")),
+    ] {
+        let err = with_helper(old, &new).expect_err("a helper that returns a lane without an Ok passed");
+        assert!(err.contains("check_rpc_headers"), "{new}: {err}");
+    }
+}
+
 #[test]
 fn a_burst_value_that_differs_from_the_code_is_refused() {
     let t = tree();
