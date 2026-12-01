@@ -221,3 +221,28 @@ fn omitted_marks_use_document_offsets_and_stop_at_sentence_edges() {
     assert_eq!(cuts.sentences[1].cut_gaps, [(1, Span::new(right, right))]);
     assert!(matches!(cuts.sentences[1].breaks[1], ClauseBreak::Clause(_)));
 }
+
+#[test]
+fn operator_moves_right_when_left_attachment_exceeds_the_budget() {
+    let text = "ab + c";
+    let (view, sentences, tokens) = inputs(text, false);
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let mut spans = Spans::new(ViewId::SOURCE);
+    for (start, end) in [(0, 1), (1, 2), (3, 4), (5, 6)] {
+        spans.push(Span::new(start, end));
+    }
+    let subwords = Subwords {
+        ids: vec![1; spans.len()],
+        spans,
+        token: None,
+        model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
+    };
+    let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
+    let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+        .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
+        .unwrap();
+    assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), ["ab", "+ c"]);
+    assert_eq!(chunks.model_tokens, [2, 2]);
+    assert_eq!(chunks.over_budget, [false, false]);
+}

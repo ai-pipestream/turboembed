@@ -107,6 +107,8 @@ pub struct SentenceClauseCuts {
     /// and the whitespace interval between the two chunk spans. Other gaps
     /// use the end of the left token and the start of the right token.
     pub cut_gaps: Vec<(usize, Span)>,
+    /// Optional whitespace cuts before isolated operators whose preferred cut is after them.
+    pub alternate_gaps: Vec<(usize, Span)>,
 }
 
 /// Sub-sentence clause cut candidates aligned to [`Sentences`] (`turbo:clause-cuts`).
@@ -141,6 +143,15 @@ impl turbo_analysis::Layer for ClauseCuts {
                 })
             {
                 return Err(format!("sentence {i} has invalid punctuation gap offsets"));
+            }
+            if !s.alternate_gaps.windows(2).all(|p| p[0].0 < p[1].0)
+                || s.alternate_gaps.iter().any(|&(k, gap)| {
+                    s.cut_gaps.binary_search_by_key(&k, |&(k, _)| k).map_or(true, |i| {
+                        gap.start < s.tokens[k].end || gap.start >= gap.end || gap.end >= s.cut_gaps[i].1.start
+                    })
+                })
+            {
+                return Err(format!("sentence {i} has invalid alternate gap offsets"));
             }
             if !s.tokens.windows(2).all(|w| w[0].start <= w[1].start && w[0].end <= w[1].end) {
                 return Err(format!("sentence {i} tokens are not in text order"));
@@ -214,7 +225,7 @@ impl ClauseBoundaries {
 
 impl Annotator for ClauseBoundaries {
     const ID: &'static str = "turbo:clause-boundaries";
-    const VERSION: &'static str = "2";
+    const VERSION: &'static str = "3";
     type Reads = (
         Sentences,
         Tokens,
@@ -298,12 +309,15 @@ pub(crate) fn push_clause_rows(
 
     let mut unit_spans: Vec<Span> = Vec::with_capacity(sc.tokens.len());
     let mut unit_breaks: Vec<ClauseBreak> = Vec::with_capacity(sc.breaks.len());
+    let mut alternatives = Vec::new();
+    let mut alternate_gaps = sc.alternate_gaps.iter().peekable();
     let mut cur_start = sent_span.start;
     let mut cut_gaps = sc.cut_gaps.iter().peekable();
     for (k, &tok) in sc.tokens.iter().enumerate() {
         let mut end = if k + 1 == sc.tokens.len() { sent_span.end } else { tok.end.clamp(cur_start, sent_span.end) };
         if k + 1 < sc.tokens.len() {
             let brk = sc.breaks[k];
+            let alternate = alternate_gaps.next_if(|&&(ix, _)| ix == k);
             let mut next_start = sc.tokens[k + 1].start.clamp(end, sent_span.end);
             if let Some(&(_, gap)) = cut_gaps.next_if(|&&(ix, _)| ix == k) {
                 end = gap.start.clamp(end, next_start);
@@ -317,12 +331,18 @@ pub(crate) fn push_clause_rows(
                 continue;
             }
             unit_spans.push(Span::new(cur_start, end));
+            if let Some(&(_, gap)) = alternate {
+                alternatives.push((unit_spans.len(), gap));
+            }
             unit_breaks.push(brk);
             cur_start = next_start;
         } else if end > cur_start {
             unit_spans.push(Span::new(cur_start, end));
         } else if let Some(last) = unit_spans.last_mut() {
             last.end = last.end.max(sent_span.end);
+            if alternatives.last().is_some_and(|&(ix, _)| ix == unit_spans.len()) {
+                alternatives.pop();
+            }
             unit_breaks.pop();
         }
     }
@@ -380,12 +400,31 @@ pub(crate) fn push_clause_rows(
         }
     }
 
-    if final_pieces.len() <= 1 {
+    let mut repaired = Vec::new();
+    if !alternatives.is_empty() {
+        let overflows = final_pieces.iter().filter(|(_, size, _)| *size > u64::from(budget.max)).count();
+        if overflows != 0 {
+            repaired = super::optimizer::fit_alternate_cuts(
+                &unit_spans,
+                &unit_breaks,
+                &alternatives,
+                sw_starts,
+                sw_ends,
+                budget,
+                overflows,
+            );
+        }
+    }
+    if final_pieces.len().max(repaired.len()) <= 1 {
         return Ok(false);
     }
 
-    for (idx, (u_range, tok_count, seg_cost)) in final_pieces.into_iter().enumerate() {
-        let piece_span = Span::new(unit_spans[u_range.start].start, unit_spans[u_range.end - 1].end);
+    let primary = final_pieces.into_iter().map(|(range, count, cost)| {
+        (Span::new(unit_spans[range.start].start, unit_spans[range.end - 1].end), count, cost)
+    });
+    let keep_primary = repaired.is_empty();
+    let rows = repaired.into_iter().chain(primary.filter(move |_| keep_primary));
+    for (idx, (piece_span, tok_count, seg_cost)) in rows.enumerate() {
         let tokens = u32::try_from(tok_count).map_err(|_| Error::Annotator {
             annotator: id,
             detail: format!("a chunk of {tok_count} tokens, more than a u32 holds"),
@@ -425,6 +464,7 @@ mod tests {
         let cuts = ClauseCuts {
             sentences: vec![SentenceClauseCuts {
                 cut_gaps: vec![],
+                alternate_gaps: vec![],
                 tokens: vec![Span::new(0, 2), Span::new(3, 5), Span::new(7, 7)],
                 breaks: vec![ClauseBreak::Clause(50), ClauseBreak::Clause(50)],
             }],

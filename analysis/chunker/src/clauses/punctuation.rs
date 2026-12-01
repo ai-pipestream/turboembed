@@ -138,7 +138,7 @@ impl Surface<'_> {
 
     /// Only whitespace between the returned chunks may be omitted. An
     /// ordinary token-window cut must also retain un-tokenized source text.
-    pub(super) fn gap(&self, left: Span, right: Span) -> Option<(Option<Mark>, Span)> {
+    pub(super) fn gap(&self, left: Span, right: Span) -> Option<(Option<Mark>, Span, Option<Span>)> {
         let from = (left.end - self.start) as usize;
         let gap = self.text.get(from..(right.start - self.start) as usize)?;
         // Common word-token boundaries need no Unicode scan or saved offsets.
@@ -150,7 +150,9 @@ impl Surface<'_> {
             None => (None, self.fallback_split(gap, from)),
         };
         let left_at = gap[..right_at].trim_end().len();
-        Some((kind, Span::new(left.end + left_at as u32, left.end + right_at as u32)))
+        let preferred = Span::new(left.end + left_at as u32, left.end + right_at as u32);
+        let alternate = (kind.is_none() && right_at == gap.len()).then(|| operator_alternate(gap, left.end)).flatten();
+        Some((kind, preferred, alternate))
     }
 
     /// Split at the last whitespace so an isolated operator stays on the
@@ -213,4 +215,17 @@ impl Surface<'_> {
             .unwrap_or(gap.len());
         Some((strongest, right_at))
     }
+}
+
+/// An isolated operator can attach to either side without moving a word.
+fn operator_alternate(gap: &str, start: u32) -> Option<Span> {
+    let operator = gap.trim();
+    let mut chars = operator.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else { return None };
+    let before = gap.len() - gap.trim_start().len();
+    if before == 0 || before + operator.len() == gap.len() {
+        return None;
+    }
+    (sign(c) || matches!(c, '/' | '*' | '%' | '^') || general_category(c) == GeneralCategory::Sm)
+        .then(|| Span::new(start, start + before as u32))
 }

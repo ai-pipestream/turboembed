@@ -123,6 +123,7 @@ fn restored_punctuation_offsets_must_skip_only_whitespace_within_the_token_gap()
 fn named_parents_multibyte_and_empty_boundaries_preserve_all_break_tags() {
     let first = SentenceClauseCuts {
         cut_gaps: vec![],
+        alternate_gaps: vec![],
         tokens: vec![Span::new(0, 0), Span::new(0, 2), Span::new(3, 4), Span::new(4, 5), Span::new(7, 7)],
         breaks: vec![
             ClauseBreak::Held,
