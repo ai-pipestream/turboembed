@@ -294,7 +294,8 @@ fn disposition(row: &Row<'_>, d: Option<&PiiDisposition>) -> Result<(), Failure>
         | pii_disposition::Disposition::NestedIn(m)
         | pii_disposition::Disposition::Repeats(m) => mention(*m),
         pii_disposition::Disposition::AllowedByRule(a) => {
-            if !(1..=2).contains(&a.scope) {
+            // Global 1, kind 2, enclosing 3 (a name inside an allowed span).
+            if !(1..=3).contains(&a.scope) {
                 return Err(row.refuse("pii candidate allow scope is not known"));
             }
             if a.rule.as_ref().and_then(|r| r.rule).is_none() {
