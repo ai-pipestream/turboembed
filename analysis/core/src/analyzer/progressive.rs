@@ -246,16 +246,27 @@ impl<'a> ProgressiveRun<'a> {
 
     /// Whether a required input is unavailable to the document: it failed,
     /// its skip traces to a failure or came with the document, or its
-    /// producer is itself skipped for the failure. A layer the document has
-    /// stays as it is; a decline a healthy step stored mid-run does not
-    /// count.
+    /// producer is itself skipped for the failure or can only skip the
+    /// document for one. A layer the document has stays as it is; a
+    /// decline a healthy step stored mid-run does not count.
     fn lacking(&self, d: &Document, i: usize, rk: KeyId) -> bool {
         match d.status(rk) {
             Some(Status::Failed(_)) => true,
             Some(Status::Skipped(_)) => self.imported[i].contains(&rk) || self.caused[i].contains(&rk),
             Some(Status::Complete) => false,
-            None => self.producer_of.get(&rk).is_some_and(|&p| self.deferred_skips[p]),
+            None => self.producer_of.get(&rk).is_some_and(|&p| self.deferred_skips[p] || self.will_skip(d, i, p)),
         }
+    }
+
+    /// Whether step `p`, not yet stored, can only store a skip on the
+    /// document: a required input made at an earlier stage is unavailable
+    /// there. What it would write is then as lost as that input, though
+    /// the step still runs for other documents.
+    fn will_skip(&self, d: &Document, i: usize, p: usize) -> bool {
+        let step = &self.steps[p];
+        let earlier = |r: &KeyId| self.producer_of.get(r).is_none_or(|&q| self.stage_of[q] < self.stage_of[p]);
+        self.step_state[p] != 2
+            && step.reads().into_iter().zip(step.required()).any(|(r, req)| req && earlier(&r) && self.lacking(d, i, r))
     }
 
     /// Spawns every step whose reads are all made, in topological order,
@@ -319,8 +330,9 @@ impl<'a> ProgressiveRun<'a> {
 
     /// Names the unstarted steps this failure stops: each that can run on no
     /// document, lacking a required input on every one, with this failure
-    /// stopping it on at least one. Each named step's writes join `lost`,
-    /// for the steps behind it, and it is marked as skipped for the failure.
+    /// stopping it on at least one. The writes of each step the failure
+    /// stops on a document join `lost` there, for the steps behind it,
+    /// named or not; a named step is marked as skipped for the failure.
     fn stopped_dependents(&mut self, docs: &[Document], lost: &mut [Vec<KeyId>]) -> Vec<&'static str> {
         let mut named = Vec::new();
         for &dep_ix in &self.topo_steps {
@@ -344,11 +356,14 @@ impl<'a> ProgressiveRun<'a> {
                 .zip(&mut *lost)
                 .map(|((i, d), lost)| req_reads.iter().any(|&rk| lost.contains(&rk) && self.lacking(d, i, rk)))
                 .collect();
+            // What the failure stops the step from writing is lost to the
+            // steps behind it, whether the step is named or still runs on
+            // other documents.
+            let dep_writes = self.steps[dep_ix].writes();
+            for (lost, _) in lost.iter_mut().zip(&stopped).filter(|&(_, &stopped)| stopped) {
+                lost.extend(dep_writes.iter().copied());
+            }
             if all_blocked && stopped.contains(&true) {
-                let dep_writes = self.steps[dep_ix].writes();
-                for (lost, _) in lost.iter_mut().zip(&stopped).filter(|&(_, &stopped)| stopped) {
-                    lost.extend(dep_writes.iter().copied());
-                }
                 self.deferred_skips[dep_ix] = true;
                 named.push(self.steps[dep_ix].id());
             }

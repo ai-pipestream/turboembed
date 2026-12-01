@@ -265,6 +265,50 @@ fn a_failure_caused_skip_stays_in_the_cascade() {
     }
 }
 
+/// The same pipeline with the other order: the language step fails the
+/// second document first, when the first is not yet stopped, so it names
+/// no one. The tokenizer's failure then stops the tagger on the first
+/// document, and through the tags it will not write there the step that
+/// reads them and the language. That step is named by the tokenizer and,
+/// as in the other order, has no event of its own.
+#[test]
+fn a_failure_reaches_a_step_through_a_producer_that_still_runs() {
+    let held = Arc::new(AtomicBool::new(false));
+    let analyzer = Analyzer::builder()
+        .add(Sentencer)
+        .add(Held(Tokenizer { fail_on_marker: true }, held.clone()))
+        .add(Tagger)
+        .add(FailingLanguage)
+        .step(Bound::new(LanguageOfPos).write(0, "of-pos"))
+        .build()
+        .unwrap();
+    let mut docs = vec![Document::new("FAIL_TOKENS now"), Document::new("FAIL_LANG now")];
+    let mut events = Vec::new();
+    let statuses = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+        if ev.timing.step_id == "test:lang-fail" {
+            held.store(true, Ordering::SeqCst);
+        }
+        if ev.timing.step_id != Sentencer::ID {
+            events.push((ev.timing.step_id, ev.failure.is_some(), ev.skipped_dependents));
+        }
+    });
+    assert_eq!(
+        events,
+        [
+            ("test:lang-fail", true, vec![]),
+            ("test:tokens", true, vec!["test:lang-of-pos"]),
+            ("test:pos", false, vec![]),
+        ]
+    );
+    assert!(matches!(statuses[0], Err(Error::Annotator { annotator: "test:tokens", .. })));
+    assert!(matches!(statuses[1], Err(Error::Annotator { annotator: "test:lang-fail", .. })));
+    let of_pos = Key::<Language>::named("of-pos").id();
+    for doc in &docs {
+        assert!(matches!(doc.status(of_pos), Some(Status::Skipped(_))));
+    }
+    assert!(docs[1].present(Key::<PosTags>::DEFAULT.id()));
+}
+
 /// A step named as skipped for a failure can settle in the same event, but
 /// a step behind it that reads only what it will write is named from the
 /// absent output and the claim on its producer. The tokenizer fails the
