@@ -223,6 +223,7 @@ fn put_dispositions(w: &mut Writer, dispositions: &[PiiDisposition]) -> Result<(
                 w.u8(match scope {
                     AllowScope::Global => 1,
                     AllowScope::Kind => 2,
+                    AllowScope::Enclosing => 3,
                 });
                 match rule {
                     AllowRule::Term(i) => {
@@ -256,6 +257,7 @@ fn get_dispositions(r: &mut Reader<'_>) -> Result<Vec<PiiDisposition>, ExportErr
                 let scope = match r.u8()? {
                     1 => AllowScope::Global,
                     2 => AllowScope::Kind,
+                    3 => AllowScope::Enclosing,
                     s => return Err(malformed(format!("an unknown pii allow scope {s}"))),
                 };
                 let rule = match r.u8()? {

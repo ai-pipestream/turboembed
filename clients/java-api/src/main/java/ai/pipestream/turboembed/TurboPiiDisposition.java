@@ -46,7 +46,9 @@ public sealed interface TurboPiiDisposition
     /** Native {@code TURBO_PII_ALLOW_SCOPE_*} codes. */
     enum AllowScope {
         GLOBAL(1),
-        KIND(2);
+        KIND(2),
+        /** A person's name inside a span an allow rule suppressed; the rule is that enclosing row's. */
+        ENCLOSING(3);
 
         private final int nativeCode;
 

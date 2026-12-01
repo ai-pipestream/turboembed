@@ -206,6 +206,7 @@ fn format_json_disposition(d: PiiDisposition) -> String {
             let scope_str = match scope {
                 AllowScope::Global => "global",
                 AllowScope::Kind => "kind",
+                AllowScope::Enclosing => "enclosing",
             };
             let rule_json = match rule {
                 AllowRule::Term(i) => format!("{{\"term\": {i}}}"),
@@ -322,6 +323,7 @@ fn format_md_disposition(d: PiiDisposition) -> String {
             let scope_str = match scope {
                 AllowScope::Global => "global",
                 AllowScope::Kind => "kind",
+                AllowScope::Enclosing => "enclosing",
             };
             let rule_str = match rule {
                 AllowRule::Term(i) => format!("term {i}"),

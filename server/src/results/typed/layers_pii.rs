@@ -96,6 +96,7 @@ fn wire_disposition(d: PiiDisposition) -> WireDisposition {
             let scope = match scope {
                 AllowScope::Global => 1,
                 AllowScope::Kind => 2,
+                AllowScope::Enclosing => 3,
             };
             pii_disposition::Disposition::AllowedByRule(PiiAllowedByRule { scope, rule: Some(wire_allow_rule(rule)) })
         }

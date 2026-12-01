@@ -288,7 +288,9 @@ confidence tier, the audit report and every policy decision read them.
   produced, with the same kind, detector, evidence and score columns and
   a `PiiDisposition`: `Kept { mention }` (its row in `turbo:pii`),
   `AllowedByRule { scope, rule }` (`AllowScope::Global` or `Kind`,
-  `AllowRule::Term(i)` or `Pattern(i)` by registration index),
+  `AllowRule::Term(i)` or `Pattern(i)` by registration index, or
+  `AllowScope::Enclosing` for a person's name inside an allowed span,
+  whose rule is the enclosing row's; see Allow and deny lists),
   `NestedIn { mention }`, `RejectedByRule { reason }` (`LabelRequired`,
   `Threshold`, or `RulePrecedence` when a candidate yields to a rule
   or a bare Places city yields to an admitted person span) or
@@ -1447,8 +1449,11 @@ values or flag domain-specific terms without writing a custom byte scanner:
   normalized form (`mention.normalized`) matches an active allow rule is
   dropped. A `first-name` or `last-name` candidate strictly inside a span
   an allow rule dropped is part of that allowed name (`Paulo` in an
-  allowed `São Paulo`), so it is dropped too and records the same scope
-  and rule; a candidate of any other kind inside it, or a name crossing
+  allowed `São Paulo`), so it is dropped too, as
+  `AllowedByRule { scope: AllowScope::Enclosing, rule }`: the rule is its
+  owner's, the earlier `Global` or `Kind` row of the candidates layer whose
+  span reaches furthest (the first such row), which contains it. A
+  candidate of any other kind inside it, or a name crossing
   its edge, is decided on its own. When nested mentions are kept, so is
   the name.
   - Scope is either global (`PiiDetector::with_allow_list`,

@@ -108,6 +108,12 @@ impl Default for Hits {
 /// What an allow rule decided for a resolved mention, or nothing.
 pub(crate) type AllowDecision = Option<(AllowScope, AllowRule)>;
 
+/// The revision of allow-list resolution that an allowed span also
+/// suppresses the person names nested in it: annotators with an allow
+/// list fold it into their configuration hash, so a layer cached under the
+/// earlier resolution is computed again.
+pub const ALLOW_COVERS_NESTED_NAMES: &str = "turbo-pii/allow-covers-nested-names/1";
+
 /// The kinds of a person's name, as the PII head labels them.
 pub(crate) const PERSON_KINDS: [&str; 2] = ["first-name", "last-name"];
 
@@ -287,7 +293,7 @@ impl Hits {
         let mut run_start = 0;
         let mut outer: Option<(u32, u32, Ix<Pii>)> = None;
         // The allowed span reaching furthest so far, with its rule.
-        let mut allowed: Option<(u32, u32, AllowScope, AllowRule)> = None;
+        let mut allowed: Option<(u32, u32, AllowRule)> = None;
         let mut facts = Vec::new();
         // The mention each admitted hit became, by hit index, for repeats.
         let mut became: Vec<Option<Ix<Pii>>> = vec![None; self.hits.len()];
@@ -303,10 +309,10 @@ impl Hits {
                 outer.filter(|&(os, oe, _)| !keep_nested && strictly_inside((os, oe), (h.start, h.end)))
             {
                 PiiDisposition::NestedIn { mention: mention.2 }
-            } else if let Some((_, _, scope, rule)) = allowed.filter(|&(os, oe, _, _)| {
+            } else if let Some((_, _, rule)) = allowed.filter(|&(os, oe, _)| {
                 !keep_nested && strictly_inside((os, oe), (h.start, h.end)) && is_person(&out.custom_kinds, h.kind)
             }) {
-                PiiDisposition::AllowedByRule { scope, rule }
+                PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule }
             } else {
                 let value = self.normalized(h);
                 // The admitted twin, if any: a rejected or suppressed hit
@@ -318,8 +324,8 @@ impl Hits {
                 if let Some(mention) = repeat {
                     PiiDisposition::Repeats { mention }
                 } else if let Some((scope, rule)) = allow(h.kind, h.start, h.end, value) {
-                    if allowed.is_none_or(|(_, oe, _, _)| h.end > oe) {
-                        allowed = Some((h.start, h.end, scope, rule));
+                    if allowed.is_none_or(|(_, oe, _)| h.end > oe) {
+                        allowed = Some((h.start, h.end, rule));
                     }
                     PiiDisposition::AllowedByRule { scope, rule }
                 } else {

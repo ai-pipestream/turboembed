@@ -23,6 +23,12 @@ const TEXT: &str = "S\u{e3}o Paulo is where she grew up";
 const GLOBAL_TERM: PiiDisposition =
     PiiDisposition::AllowedByRule { scope: AllowScope::Global, rule: AllowRule::Term(0) };
 
+/// A person's name the allowed row around it suppressed, under that row's
+/// term `i`.
+const fn enclosing(i: u32) -> PiiDisposition {
+    PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Term(i) }
+}
+
 fn span_of(text: &str, needle: &str) -> Span {
     let s = text.find(needle).unwrap();
     Span::new(s as u32, (s + needle.len()) as u32)
@@ -82,16 +88,16 @@ fn an_allowed_places_city_suppresses_the_first_name_inside_it() {
     // both under the one rule that allowed the city.
     let (mentions, rows) = resolve(Some(&rules), Some(&allow), TEXT, &paulo);
     assert_eq!(mentions, []);
-    assert_eq!(rows, [row("S\u{e3}o Paulo", "city", GLOBAL_TERM), row("Paulo", "first-name", GLOBAL_TERM)]);
+    assert_eq!(rows, [row("S\u{e3}o Paulo", "city", GLOBAL_TERM), row("Paulo", "first-name", enclosing(0))]);
 }
 
 #[test]
-fn a_kind_scoped_city_rule_carries_its_scope_to_the_nested_name() {
+fn a_kind_scoped_city_rule_suppresses_the_nested_name_as_enclosing() {
     let rules = PiiDetector::pack(Pack::Places).allow_kind_term(PiiKind::City, "Sao Paulo").unwrap();
     let (mentions, rows) = resolve(Some(&rules), None, TEXT, &[("Paulo", "first-name", 0.99)]);
     let kind_term = PiiDisposition::AllowedByRule { scope: AllowScope::Kind, rule: AllowRule::Term(0) };
     assert_eq!(mentions, []);
-    assert_eq!(rows, [row("S\u{e3}o Paulo", "city", kind_term), row("Paulo", "first-name", kind_term)]);
+    assert_eq!(rows, [row("S\u{e3}o Paulo", "city", kind_term), row("Paulo", "first-name", enclosing(0))]);
 }
 
 #[test]
@@ -110,9 +116,9 @@ fn an_allowed_head_city_suppresses_both_person_kinds_inside_it() {
         rows,
         [
             row("Mount Pleasant Smith", "city", GLOBAL_TERM),
-            row("Mount", "first-name", GLOBAL_TERM),
-            row("Pleasant", "first-name", GLOBAL_TERM),
-            row("Smith", "last-name", GLOBAL_TERM),
+            row("Mount", "first-name", enclosing(0)),
+            row("Pleasant", "first-name", enclosing(0)),
+            row("Smith", "last-name", enclosing(0)),
         ]
     );
 }
@@ -139,9 +145,55 @@ fn a_shorter_allowed_span_inside_keeps_the_outer_reach_and_rule() {
             row("Mount Pleasant Smith", "city", term(0)),
             row("Mount Pleasant", "county", term(1)),
             row("Pleasant Smith", "county", term(2)),
-            row("Smith", "last-name", term(0)),
+            row("Smith", "last-name", enclosing(0)),
         ]
     );
+}
+
+/// Codex's case on #2949: overlapping allowed city and county spans under
+/// kind-scoped rules. The name's rule is resolved through its owner, the
+/// earlier allowed row reaching furthest, never through the name's kind.
+#[test]
+fn an_enclosing_rule_resolves_through_the_furthest_allowed_row() {
+    let text = "Avery Hill Park Lane is quiet";
+    let rules = PiiDetector::new(vec![])
+        .allow_kind_term(PiiKind::City, "Avery Hill")
+        .unwrap()
+        .allow_kind_terms(PiiKind::County, ["Elm", "Hill Park Lane"])
+        .unwrap();
+    let model = [
+        ("Avery Hill", "city", 0.9),
+        ("Avery", "first-name", 0.8),
+        ("Hill Park Lane", "county", 0.9),
+        ("Park", "last-name", 0.8),
+    ];
+    let (mentions, rows) = resolve(Some(&rules), None, text, &model);
+    let kind_term = |i| PiiDisposition::AllowedByRule { scope: AllowScope::Kind, rule: AllowRule::Term(i) };
+    assert_eq!(mentions, []);
+    assert_eq!(
+        rows,
+        [
+            row("Avery Hill", "city", kind_term(0)),
+            row("Avery", "first-name", enclosing(0)),
+            row("Hill Park Lane", "county", kind_term(1)),
+            row("Park", "last-name", enclosing(1)),
+        ]
+    );
+    // The owner of each enclosing row, found as the layer documents it.
+    let spans: Vec<Span> = rows.iter().map(|(covered, _, _)| span_of(text, covered)).collect();
+    for (i, (_, _, d)) in rows.iter().enumerate() {
+        if let PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule } = *d {
+            let owner = (0..i)
+                .filter(|&j| matches!(rows[j].2, PiiDisposition::AllowedByRule { scope, .. } if scope != AllowScope::Enclosing))
+                .fold(None::<usize>, |best, j| match best {
+                    Some(b) if spans[b].end >= spans[j].end => Some(b),
+                    _ => Some(j),
+                })
+                .unwrap();
+            assert!(spans[owner].start <= spans[i].start && spans[i].end <= spans[owner].end);
+            assert!(matches!(rows[owner].2, PiiDisposition::AllowedByRule { rule: r, .. } if r == rule));
+        }
+    }
 }
 
 #[test]
@@ -174,4 +226,17 @@ fn kept_nesting_keeps_the_name_inside_an_allowed_city() {
     let (mentions, rows) = resolve(Some(&rules), Some(&allow), TEXT, &model);
     assert_eq!(mentions, [("Paulo".to_owned(), "first-name".to_owned())]);
     assert_eq!(rows[0], row("S\u{e3}o Paulo", "city", GLOBAL_TERM));
+}
+
+#[test]
+fn an_allow_list_changes_the_detector_config_hash_from_before_2812() {
+    use turbo_analysis::Annotator;
+    // The hashes of these configurations before #2812: a layer cached under
+    // the old resolution must not be reused.
+    let global = PiiDetector::pack(Pack::Places).allow_term("Sao Paulo").unwrap();
+    let kind = PiiDetector::pack(Pack::Places).allow_kind_term(PiiKind::City, "Sao Paulo").unwrap();
+    assert_ne!(global.config_hash(), 0xdb6e1f67fee92ab3);
+    assert_ne!(kind.config_hash(), 0xfebef8f738e9a20c);
+    // Without an allow list nothing resolves differently, so the hash stays.
+    assert_eq!(PiiDetector::pack(Pack::Places).config_hash(), 0x7ee764fb451e3568);
 }

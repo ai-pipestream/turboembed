@@ -981,6 +981,9 @@ void    turbo_result_release(turbo_result *r);
 
 #define TURBO_PII_ALLOW_SCOPE_GLOBAL 1
 #define TURBO_PII_ALLOW_SCOPE_KIND   2
+/* A person's name strictly inside a span an allow rule suppressed: the
+ * rule is that enclosing row's, in its scope (see AllowScope::Enclosing). */
+#define TURBO_PII_ALLOW_SCOPE_ENCLOSING 3
 
 #define TURBO_PII_ALLOW_RULE_TERM    1
 #define TURBO_PII_ALLOW_RULE_PATTERN 2

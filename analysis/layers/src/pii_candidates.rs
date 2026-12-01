@@ -22,6 +22,13 @@ pub enum AllowScope {
     Global,
     /// The allow list scoped to the candidate's kind.
     Kind,
+    /// No list of the candidate's own: it is a person's name strictly
+    /// inside a span an allow rule suppressed, so that rule suppressed it
+    /// too. Its owner is the earlier `Global` or `Kind` row of the same
+    /// layer whose span reaches furthest (the first such row), which
+    /// contains it; the rule is the owner's, resolved in the owner's scope
+    /// and kind.
+    Enclosing,
 }
 
 /// The allow rule that matched: an exact term or a pattern, by its index
@@ -151,6 +158,7 @@ impl PiiDisposition {
                 h.u8(match scope {
                     AllowScope::Global => 1,
                     AllowScope::Kind => 2,
+                    AllowScope::Enclosing => 3,
                 });
                 match rule {
                     AllowRule::Term(i) => h.u8(1).u32(i),
