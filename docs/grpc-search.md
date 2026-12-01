@@ -109,7 +109,9 @@ encoded `IndexSpec`, seal state, retained documents (with the
 postings, compiled dense or quantized index, and token index) into the
 server's snapshot directory (`Server::set_search_snapshot_dir`,
 defaulting to a process-scoped temporary directory). The file is written
-to `<path>.tmp_snapshot` and renamed into place.
+to `<path>.tmp_snapshot` and renamed into place. A snapshot over 128 MiB
+(`MAX_SNAPSHOT_BYTES`), which `CreateIndex` would not load back, is
+refused with `OUT_OF_RANGE` before anything is written.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
@@ -363,6 +365,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `PersistIndex` | Server was started without `--admin` | `UNIMPLEMENTED` | `512` (`TURBO_E_UNSUPPORTED`) |
 | `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `PersistIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
+| `PersistIndex` | The snapshot is over 128 MiB (`MAX_SNAPSHOT_BYTES`), the most `CreateIndex` loads | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
 | `PersistIndex` | Filesystem I/O failure writing or renaming the snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `SealIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
