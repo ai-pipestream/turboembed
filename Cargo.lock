@@ -2638,6 +2638,7 @@ dependencies = [
  "turbo-tokenize-layers",
  "turbo-train",
  "turbo-train-components",
+ "turbo-unicode",
  "turbo-vector-index",
  "turbo-wordnet",
  "turbo-zoo",

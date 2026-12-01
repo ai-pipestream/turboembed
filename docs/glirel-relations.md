@@ -78,7 +78,10 @@ starts and end where a word ends. The text is limited to GLiREL's
 `max_len` (512 words) and to the encoder's `max_sequence` (512 subwords),
 and fails with the limit named.
 
-## On a device
+## On a device (library only)
+
+This section is the Rust library API. `turbo-kserve` does not load GLiREL
+packages, on any device; GLiREL runs in process through the library.
 
 The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
 `EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table

@@ -29,6 +29,10 @@ pub(super) struct Index {
     /// The one-token entries, sorted, unique, without exclusions, an
     /// addition in place of a bundled entry of the same text.
     singles: Vec<(Cow<'static, str>, ContextRule)>,
+    /// `singles[starts[b]..starts[b + 1]]` are the one-token entries whose
+    /// first byte is `b`, so that a token is looked for among the entries
+    /// that begin as it does.
+    starts: [u32; 257],
     /// The multi-token entries in the order they are tried: the
     /// additions, then the bundled entries class by class; each with its
     /// rule and number of parts.
@@ -135,6 +139,7 @@ fn part_text<'e>(entries: &'e [(Cow<'static, str>, ContextRule, u8)], p: &Part) 
 impl Index {
     pub(super) const EMPTY: Index = Index {
         singles: Vec::new(),
+        starts: [0; 257],
         entries: Vec::new(),
         parts: Vec::new(),
         filters: Vec::new(),
@@ -168,6 +173,7 @@ impl Index {
             index.add_single(text, *rule);
         }
         index.singles.retain(|(t, _)| !inv.excluded(t));
+        index.index_singles();
         index.build_multis(inv);
         index
     }
@@ -200,10 +206,27 @@ impl Index {
     /// Adds or replaces a one-token entry the user added.
     pub(super) fn add_single(&mut self, text: &str, rule: ContextRule) {
         match self.singles.binary_search_by(|(t, _)| (**t).cmp(text)) {
+            // The entry keeps its place: no bound moves.
             Ok(i) => self.singles[i].1 = rule,
-            Err(i) => self.singles.insert(i, (Cow::Owned(text.into()), rule)),
+            Err(i) => {
+                self.singles.insert(i, (Cow::Owned(text.into()), rule));
+                self.starts[first_byte(text) + 1..].iter_mut().for_each(|start| *start += 1);
+            }
         }
         self.mark(text);
+    }
+
+    /// Notes where the one-token entries of each first byte lie, by a
+    /// count of every entry: once, when the entries are built. An entry
+    /// added or removed later moves the bounds after its own first byte.
+    fn index_singles(&mut self) {
+        self.starts = [0; 257];
+        for (text, _) in &self.singles {
+            self.starts[first_byte(text) + 1] += 1;
+        }
+        for b in 0..256 {
+            self.starts[b + 1] += self.starts[b];
+        }
     }
 
     /// Notes an entry or a part in the filter and the lengths.
@@ -224,6 +247,7 @@ impl Index {
     pub(super) fn remove_single(&mut self, text: &str) {
         if let Ok(i) = self.singles.binary_search_by(|(t, _)| (**t).cmp(text)) {
             self.singles.remove(i);
+            self.starts[first_byte(text) + 1..].iter_mut().for_each(|start| *start -= 1);
         }
     }
 
@@ -242,7 +266,32 @@ impl Index {
 
     /// The rule of the one-token entry `token`.
     pub(super) fn single(&self, token: &str) -> Option<ContextRule> {
+        let among = match token.as_bytes().first() {
+            Some(&b) => &self.singles[self.starts[usize::from(b)] as usize..self.starts[usize::from(b) + 1] as usize],
+            None => &self.singles[..],
+        };
+        among.binary_search_by(|(t, _)| (**t).cmp(token)).ok().map(|i| among[i].1)
+    }
+
+    /// [`single`](Self::single) by a search of every one-token entry, and
+    /// the entries, for the tests.
+    #[cfg(test)]
+    pub(super) fn single_among_all(&self, token: &str) -> Option<ContextRule> {
         self.singles.binary_search_by(|(t, _)| (**t).cmp(token)).ok().map(|i| self.singles[i].1)
+    }
+
+    #[cfg(test)]
+    pub(super) fn single_texts(&self) -> Vec<String> {
+        self.singles.iter().map(|(t, _)| t.to_string()).collect()
+    }
+
+    /// Whether the bounds are those a count of every entry gives, for
+    /// the tests.
+    #[cfg(test)]
+    pub(super) fn bounds_as_counted(&self) -> bool {
+        let mut counted = self.clone();
+        counted.index_singles();
+        counted.starts == self.starts
     }
 
     /// The parts whose text is `token`.
@@ -272,6 +321,13 @@ impl Index {
     pub(super) fn multi_len(&self) -> usize {
         self.entries.len()
     }
+}
+
+/// The first byte a one-token entry is filed under. An entry ends with a
+/// full stop, so it has one; an entry without would sort first, where the
+/// entries of byte 0 begin.
+fn first_byte(text: &str) -> usize {
+    text.as_bytes().first().map_or(0, |&b| usize::from(b))
 }
 
 #[cfg(test)]

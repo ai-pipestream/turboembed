@@ -36,7 +36,7 @@ pub mod text;
 pub mod window;
 
 pub use detector::{DENY_LIST_DETECTOR, Pack, PiiDetector};
-pub use hits::{PiiSink, SinkError};
+pub use hits::{ALLOW_COVERS_NESTED_NAMES, PiiSink, SinkError};
 pub use lists::{AllowList, Case, DenyList, ListError, Pattern, PatternKind};
 pub use nemotron::{
     ModelCandidate, ModelProvenance, ModelResolution, NEMOTRON_TYPES, nemotron_custom_kinds, nemotron_wire_name,
