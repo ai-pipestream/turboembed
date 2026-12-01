@@ -1,7 +1,7 @@
 //! gRPC Server Reflection (`v1` and `v1alpha`) over the compiled server
 //! descriptors, advertising only the services actually mounted on the listener.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -34,10 +34,13 @@ fn advertised_services(include_sink: bool) -> Vec<&'static str> {
     services
 }
 
+// Root file first. Files shared between replies are encoded and stored only once.
+type FileClosure = Arc<[Arc<[u8]>]>;
+
 struct Descriptors {
     services: Vec<&'static str>,
-    files: HashMap<String, Arc<[u8]>>,
-    symbols: HashMap<String, Arc<[u8]>>,
+    files: HashMap<String, FileClosure>,
+    symbols: HashMap<String, FileClosure>,
 }
 
 impl Descriptors {
@@ -45,8 +48,20 @@ impl Descriptors {
         let mut pool = DescriptorPool::decode(proto::FILE_DESCRIPTOR_SET)?;
         pool.decode_file_descriptor_set(v1::FILE_DESCRIPTOR_SET)?;
         pool.decode_file_descriptor_set(v1alpha::FILE_DESCRIPTOR_SET)?;
-        let files: HashMap<String, Arc<[u8]>> =
-            pool.files().map(|file| (file.name().to_owned(), file.encode_to_vec().into())).collect();
+        let encoded: Vec<Arc<[u8]>> = pool.files().map(|file| file.encode_to_vec().into()).collect();
+        let mut files = HashMap::<String, FileClosure>::new();
+        for root in pool.files() {
+            let mut pending = vec![root.clone()];
+            let mut seen = HashSet::new();
+            let mut closure = Vec::new();
+            while let Some(file) = pending.pop() {
+                if seen.insert(file.index()) {
+                    closure.push(Arc::clone(&encoded[file.index()]));
+                    pending.extend(file.dependencies());
+                }
+            }
+            files.insert(root.name().to_owned(), closure.into());
+        }
         let mut symbols = HashMap::new();
         let mut index = |name: &str, file: &prost_reflect::FileDescriptor| {
             symbols.insert(name.to_owned(), Arc::clone(&files[file.name()]));
@@ -101,9 +116,9 @@ macro_rules! serve_reflection {
                 let replies = request.into_inner().map(move |request| {
                     // A decoding or body-limit error must reach the response trailers.
                     let request = request?;
-                    let file_response = |bytes: &Arc<[u8]>| {
+                    let file_response = |files: &FileClosure| {
                         MessageResponse::FileDescriptorResponse($protocol::FileDescriptorResponse {
-                            file_descriptor_proto: vec![bytes.to_vec()],
+                            file_descriptor_proto: files.iter().map(|file| file.to_vec()).collect(),
                         })
                     };
                     let reply = match request.message_request.as_ref() {
