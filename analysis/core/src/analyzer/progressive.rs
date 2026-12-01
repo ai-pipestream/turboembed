@@ -186,8 +186,8 @@ impl Analyzer {
 
 /// What a scan has worked out so far: for each document and step, whether
 /// the step can only skip the document. It is empty until a scan first
-/// asks, which a run where every layer is made never does. It holds while
-/// no step is stored or named, so each scan of that length has its own.
+/// asks, which a run where every layer is made never does. Each scan shares
+/// its answers while the required-input predictions hold.
 type Seen = Vec<Option<bool>>;
 
 /// The progressive run's mutable bookkeeping: which steps have run, which
@@ -269,6 +269,10 @@ impl<'a> ProgressiveRun<'a> {
         }
     }
 
+    fn earlier_input(&self, read: KeyId, step: usize) -> bool {
+        self.producer_of.get(&read).is_none_or(|&p| self.stage_of[p] < self.stage_of[step])
+    }
+
     /// Whether step `p`, not yet stored, can only store a skip on the
     /// document: a required input made at an earlier stage is unavailable
     /// there. What it would write is then as lost as that input, though
@@ -283,10 +287,9 @@ impl<'a> ProgressiveRun<'a> {
             return known;
         }
         let step = &self.steps[p];
-        let earlier = |r: &KeyId| self.producer_of.get(r).is_none_or(|&q| self.stage_of[q] < self.stage_of[p]);
         let skips = self.step_state[p] != 2
             && (step.reads().into_iter().zip(step.required()))
-                .any(|(r, req)| req && earlier(&r) && self.lacking(d, i, r, seen));
+                .any(|(r, req)| req && self.earlier_input(r, p) && self.lacking(d, i, r, seen));
         seen[at] = Some(skips);
         skips
     }
@@ -357,6 +360,7 @@ impl<'a> ProgressiveRun<'a> {
     /// named or not; a named step is marked as skipped for the failure.
     fn stopped_dependents(&mut self, docs: &[Document], lost: &mut [Vec<KeyId>]) -> Vec<&'static str> {
         let mut named = Vec::new();
+        let seen = &mut Seen::new();
         for &dep_ix in &self.topo_steps {
             if self.step_state[dep_ix] != 0 || self.deferred_skips[dep_ix] {
                 continue;
@@ -371,7 +375,6 @@ impl<'a> ProgressiveRun<'a> {
             // A layer the document has stays as it is. One it has not is
             // lacking for a cause or of its own, as recorded when layers
             // stored.
-            let seen = &mut Seen::new();
             let all_blocked =
                 docs.iter().enumerate().all(|(i, d)| req_reads.iter().any(|&rk| self.lacking(d, i, rk, seen)));
             let stopped: Vec<bool> = docs
@@ -389,6 +392,12 @@ impl<'a> ProgressiveRun<'a> {
             }
             if all_blocked && stopped.contains(&true) {
                 self.deferred_skips[dep_ix] = true;
+                // With required inputs in stage order, all_blocked already
+                // implies will_skip on every document. An unvalidated plan
+                // can name a skip through a read that will_skip excluded.
+                if req_reads.iter().any(|&r| !self.earlier_input(r, dep_ix)) {
+                    seen.clear();
+                }
                 named.push(self.steps[dep_ix].id());
             }
         }
