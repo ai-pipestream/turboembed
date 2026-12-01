@@ -1,5 +1,6 @@
 //! User docs describe the software, not the tracker: a page listed in
-//! `CLEAN` carries no issue or pull request reference such as `#1234`.
+//! `CLEAN` carries no issue or pull request reference, neither a bare
+//! `#1234` nor a link to an issue or pull request of this repository.
 //! A page joins the list once its references are gone.
 
 use crate::common::workspace;
@@ -30,6 +31,27 @@ fn issue_refs(text: &str) -> Vec<String> {
             found.push(text[at..end].to_owned());
         }
     }
+    found.extend(tracker_links(text));
+    found
+}
+
+/// Each link to an issue or pull request of this repository, such as
+/// `github.com/ai-pipestream/turboembed/issues/1234` or `.../pull/1234`.
+fn tracker_links(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for kind in ["issues/", "pull/", "pulls/"] {
+        let stem = format!("ai-pipestream/turboembed/{kind}");
+        let mut from = 0;
+        while let Some(at) = text[from..].find(&stem) {
+            let start = from + at;
+            let digits = text[start + stem.len()..].bytes().take_while(u8::is_ascii_digit).count();
+            let end = start + stem.len() + digits;
+            if digits > 0 {
+                found.push(text[start..end].to_owned());
+            }
+            from = end;
+        }
+    }
     found
 }
 
@@ -38,6 +60,16 @@ fn issue_refs_finds_references_and_skips_entities_and_fragments() {
     assert_eq!(issue_refs("fixed in #1234, see (#321)."), vec!["#1234", "#321"]);
     assert_eq!(issue_refs("`#913` and #42 and #12345"), vec!["#913"]);
     assert!(issue_refs("&#8212; a/#1234 x#1234 #1234a [x](#audit-326)").is_empty());
+}
+
+#[test]
+fn issue_refs_finds_links_to_issues_and_pull_requests() {
+    let issue = "[tracker](https://github.com/ai-pipestream/turboembed/issues/2958)";
+    let pull = "[change](https://github.com/ai-pipestream/turboembed/pull/2958/files)";
+    assert_eq!(issue_refs(issue), vec!["ai-pipestream/turboembed/issues/2958"]);
+    assert_eq!(issue_refs(pull), vec!["ai-pipestream/turboembed/pull/2958"]);
+    assert!(issue_refs("[repo](https://github.com/ai-pipestream/turboembed/issues)").is_empty());
+    assert!(issue_refs("[other](https://github.com/acme/thing/issues/12)").is_empty());
 }
 
 #[test]
