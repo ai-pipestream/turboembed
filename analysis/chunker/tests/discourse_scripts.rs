@@ -23,7 +23,9 @@ fn an_opening_mark_of_any_script_stays_with_the_fronted_clause() {
 fn a_fronted_clause_ends_at_a_comma_of_any_script() {
     let (_, ascii) = run(&doc(&[("Although sales fell , profits rose .", &UNPARSED[..27])], false));
     assert_eq!(ascii.len(), 1);
-    for comma in ["\u{FF0C}", "\u{3001}", "\u{060C}", "\u{055D}", "\u{A6F5}", "\u{1144D}", "\u{16E97}", "\u{1DA87}"] {
+    for comma in
+        ["\u{FF0C}", "\u{3001}", "\u{060C}", "\u{055D}", "\u{A6F5}", "\u{1144D}", "\u{16E97}", "\u{1DA87}", "\u{104A}"]
+    {
         let t = format!("Although sales fell {comma} profits rose .");
         let (units, edges) = run(&doc(&[(t.as_str(), &UNPARSED[..27])], false));
         assert_eq!(units, [format!("Although sales fell {comma}"), "profits rose .".into()], "{comma}");
@@ -47,7 +49,7 @@ fn a_semicolon_of_any_script_cuts_like_the_ascii_one() {
 fn a_connective_after_a_comma_of_any_script_starts_a_unit() {
     let (ascii, _) = run(&doc(&[("Sales rose , however margins fell .", &UNPARSED[..27])], false));
     assert_eq!(ascii.len(), 2);
-    for comma in ["\u{FF0C}", "\u{3001}", "\u{060C}", "\u{A6F5}", "\u{1144D}"] {
+    for comma in ["\u{FF0C}", "\u{3001}", "\u{060C}", "\u{A6F5}", "\u{1144D}", "\u{104A}"] {
         let t = format!("Sales rose {comma} however margins fell .");
         let (units, _) = run(&doc(&[(t.as_str(), &UNPARSED[..27])], false));
         assert_eq!(units, [format!("Sales rose {comma}"), "however margins fell .".into()], "{comma}");
