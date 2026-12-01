@@ -50,5 +50,8 @@ metal = ["turbo/metal"]
 hailo = ["turbo/hailo"]
 
 [dev-dependencies]
+prost-types = "0.14"
+protox-parse = "0.9"
+pulldown-cmark = { version = "0.13", default-features = false }
 turbo-scratch = { path = "../analysis/scratch" }
 turbo-pins = { path = "../analysis/pins" }
