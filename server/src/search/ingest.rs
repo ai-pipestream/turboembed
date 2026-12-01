@@ -56,6 +56,19 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         None
     };
 
+    // The graph's spans, from its chunks to its layout boxes, are offsets
+    // into its own source text, so a request may send `text` beside it only
+    // when the two are the same.
+    if let Some(d) = &imported_doc
+        && !req.text.is_empty()
+        && req.text != d.source()
+    {
+        return Err(bad_arg(format!(
+            "text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
+            req.text.len(),
+            d.source().len()
+        )));
+    }
     let doc_text = if !req.text.is_empty() {
         req.text.clone()
     } else if let Some(d) = &imported_doc {

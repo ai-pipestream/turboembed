@@ -106,39 +106,30 @@ impl Step for GlinerStep {
             let Some(result) = result else { continue };
             let doc = &mut docs[i];
             let provenance = self.expected_provenance(doc);
-            match result {
-                Ok((entities, decisions)) => {
-                    let stored = (|| {
-                        doc.add(&Key::<Entities>::DEFAULT, entities, provenance.clone())?;
-                        doc.add(&Key::<Decisions>::DEFAULT, decisions, provenance.clone())?;
-                        let evidence = GlinerAnnotator::evidence(doc, Key::DEFAULT, Key::DEFAULT)?;
-                        doc.add(&Key::<Evidence<Entities>>::DEFAULT, evidence, provenance.clone())
-                    })();
-                    if let Err(error) = stored {
-                        for key in Self::keys() {
-                            if !doc.has(key) {
-                                let _ = doc.fail(key, error.clone(), provenance.clone());
-                            }
-                        }
-                        if status[i].is_ok() {
-                            status[i] = Err(error);
-                        }
-                    }
-                }
+            // A skip that is refused fails like a store that is: the
+            // outputs it could not write are failed with the refusal, and
+            // the document's status carries it.
+            let failure = match result {
+                Ok((entities, decisions)) => (|| {
+                    doc.add(&Key::<Entities>::DEFAULT, entities, provenance.clone())?;
+                    doc.add(&Key::<Decisions>::DEFAULT, decisions, provenance.clone())?;
+                    let evidence = GlinerAnnotator::evidence(doc, Key::DEFAULT, Key::DEFAULT)?;
+                    doc.add(&Key::<Evidence<Entities>>::DEFAULT, evidence, provenance.clone())
+                })()
+                .err(),
                 Err(Error::Skipped(why)) => {
-                    for key in Self::keys() {
-                        let _ = doc.skip(key, why.clone(), provenance.clone());
+                    Self::keys().into_iter().try_for_each(|key| doc.skip(key, why.clone(), provenance.clone())).err()
+                }
+                Err(error) => Some(error),
+            };
+            if let Some(error) = failure {
+                for key in Self::keys() {
+                    if !doc.has(key) {
+                        let _ = doc.fail(key, error.clone(), provenance.clone());
                     }
                 }
-                Err(error) => {
-                    for key in Self::keys() {
-                        if !doc.has(key) {
-                            let _ = doc.fail(key, error.clone(), provenance.clone());
-                        }
-                    }
-                    if status[i].is_ok() {
-                        status[i] = Err(error);
-                    }
+                if status[i].is_ok() {
+                    status[i] = Err(error);
                 }
             }
         }

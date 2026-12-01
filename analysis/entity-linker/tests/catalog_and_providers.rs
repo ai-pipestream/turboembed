@@ -370,3 +370,14 @@ fn selects_best_eligible_candidate_and_preserves_link_when_top_k_is_zero() {
     assert_eq!(linked_top0.kb_id[0].as_deref(), Some("E_PERSON"));
     assert!(linked_top0.candidates[0].is_empty());
 }
+
+#[test]
+fn a_leading_byte_order_mark_is_not_part_of_the_first_row() {
+    let kb = KnowledgeBase::from_tsv("p", "\u{feff}Q1\tParis\t\tcity\tcapital of France\n").unwrap();
+    assert!(kb.entity_by_id("Q1").is_some());
+    // A header line after the mark is still recognized and skipped.
+    let csv = "\u{feff}id,name,aliases,types,description\nQ1,Paris,,city,capital of France\n";
+    let kb = KnowledgeBase::from_csv("p", csv).unwrap();
+    assert!(kb.entity_by_id("Q1").is_some());
+    assert_eq!(kb.len(), 1);
+}

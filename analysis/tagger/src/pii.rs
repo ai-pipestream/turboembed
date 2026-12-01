@@ -13,8 +13,8 @@ use turbo_analysis::{Annotator, Error, Execution, Fnv1a, Ix, Layer, ModelRef, Re
 use turbo_analysis_embed::EncoderOptions;
 use turbo_analysis_layers::{Pii, PiiCandidates, Subwords, Tokens};
 use turbo_pii::{
-    AllowList, CustomKinds, ModelCandidate, ModelProvenance, ModelResolution, PiiDetector, PiiKind,
-    register_nemotron_kinds, resolve_model_with_rules, resolve_nemotron_kind,
+    ALLOW_COVERS_NESTED_NAMES, AllowList, CustomKinds, ModelCandidate, ModelProvenance, ModelResolution, PiiDetector,
+    PiiKind, register_nemotron_kinds, resolve_model_with_rules, resolve_nemotron_kind,
 };
 
 use crate::annotate::{HeadRunner, LabelGroups, NO_GROUP};
@@ -284,7 +284,7 @@ impl PiiTagger {
             h.u8(0x72).u64(r.config_hash());
         }
         if !self.allow.is_empty() {
-            h.u8(0x61).u64(self.allow.config_hash());
+            h.u8(0x61).u64(self.allow.config_hash()).str(ALLOW_COVERS_NESTED_NAMES);
         }
         h.finish()
     }

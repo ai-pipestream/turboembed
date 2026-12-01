@@ -187,6 +187,33 @@ fn a_word_that_starts_with_a_space_and_ends_in_ascii_is_trimmed() {
 }
 
 #[test]
+fn a_seed_named_twice_is_one_row() {
+    let (learned, rows) = learn(&header(), &["red blue"], &["Sky", "sky", "red", "RED", "sea foam", "Sea Foam"]);
+    for term in ["sky", "red", "sea foam"] {
+        assert_eq!(rows.iter().filter(|r| r[0] == term).count(), 1, "{term}");
+        assert_eq!(row(&rows, term).unwrap()[6], "1", "{term}");
+    }
+    assert_eq!(row(&rows, "blue").unwrap()[6], "0");
+    assert_eq!((learned.terms, learned.ngrams), (3, 2));
+}
+
+#[test]
+fn many_seeds_are_marked_in_near_linear_time() {
+    // A seed list is a whole dictionary; one scan of the rows per seed
+    // took minutes here, a lookup takes well under a second.
+    let n = 100_000;
+    let h = LearnVocabularyHeader { include_ngrams: false, ..header() };
+    let mut l = Learner::new(Options::new(&h, 5).unwrap());
+    l.add(&(0..n).map(|i| format!("w{i} ")).collect::<String>());
+    let mut seeds: Vec<String> = (0..n).map(|i| format!("s{i}")).collect();
+    seeds.extend((0..n).step_by(7).map(|i| format!("w{i}")));
+    let t = std::time::Instant::now();
+    let out = l.finish(&seeds);
+    assert!(t.elapsed() < std::time::Duration::from_secs(10), "{:?}", t.elapsed());
+    assert_eq!(out.terms, 2 * n as u64);
+}
+
+#[test]
 fn lemmatizer_dictionary_seeds_use_dictionary_row_boundaries() {
     use crate::vocabulary::formats::{find, headwords};
 

@@ -101,7 +101,12 @@ impl Buffer {
             return None;
         }
         let ptr = unsafe { std::alloc::alloc(layout) };
-        (!ptr.is_null()).then_some(Buffer { ptr, layout: Some(layout) })
+        // No Buffer is made for a null pointer: dropping one would hand
+        // the null to dealloc.
+        if ptr.is_null() {
+            return None;
+        }
+        Some(Buffer { ptr, layout: Some(layout) })
     }
 }
 

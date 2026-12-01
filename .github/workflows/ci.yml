@@ -60,7 +60,11 @@ jobs:
         run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
       - name: Maven resolution retries and cache cleanup
         run: scripts/maven-ci-test.sh
+      - name: Hourly failure report names failed lanes
+        run: scripts/report-main-hourly-test.sh
       - uses: astral-sh/setup-uv@v7
+      - name: release publishing marks pre-releases and the latest release
+        run: uv run --no-project --isolated --managed-python --python 3.13 scripts/publish-release-test.sh
       - name: runner supervisor removes its registration
         run: uv run --no-project --isolated --managed-python --python 3.13 scripts/runner-supervise-test.sh
       - name: runner work volume guards
@@ -797,6 +801,7 @@ jobs:
       contents: read
       issues: write
       actions: read
+      checks: read
     steps:
       - uses: actions/checkout@v7
       - name: file or comment on a tracked issue
