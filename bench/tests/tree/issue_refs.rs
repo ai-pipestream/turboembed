@@ -1,6 +1,6 @@
 //! User docs describe the software, not the tracker: a page listed in
-//! `CLEAN` carries no issue or pull request reference, including a bare
-//! `#1234`, a qualified `owner/repo#123`, or a link to this repository's tracker.
+//! `CLEAN` carries no issue or pull request reference, neither a bare
+//! `#1234` nor a link to an issue or pull request of this repository.
 //! A page joins the list once its references are gone.
 
 use crate::common::workspace;
