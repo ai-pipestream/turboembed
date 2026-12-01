@@ -368,6 +368,18 @@ commands it would run and changes nothing:
 scripts/publish-release.sh --dry-run v0.2.0-alpha.1 <notes file> <asset>...
 ```
 
+A publication needs two settings, which the workflow gives it: `GH_REPO`
+as `<owner>/<repository>` (or `GITHUB_REPOSITORY`) and `GH_TOKEN` (or
+`GITHUB_TOKEN`), a token that may write the repository's releases. The
+script settles both before it creates anything and gives the same two to
+`gh` and to its own calls of the API, so a release is never made in one
+repository and its Latest looked for in another. Without either setting
+it stops and creates nothing; it does not fall back on the repository of
+the checkout or on a stored `gh` login. A full release also reads the
+repository's releases before it creates its own, and stops there when
+they cannot be read or the token is not taken. It needs `gh`, `curl` and
+`jq`.
+
 Latest is decided from the releases, never from the tags, so a tag whose
 publication failed does not count. After the script has written Latest
 it reads the releases again and writes once more when a higher release
@@ -382,7 +394,8 @@ tag or a sealed bundle's, is made with the same script, which creates it
 with `--latest=false`, so it does not take Latest from the library:
 
 ```
-scripts/publish-release.sh models-<name>-<n> <notes file> <asset>...
+GH_REPO=<owner>/<repository> GH_TOKEN=<token> \
+  scripts/publish-release.sh models-<name>-<n> <notes file> <asset>...
 ```
 
 `gh release create` without `--latest=false` gives Latest to the release
@@ -395,8 +408,10 @@ be run any number of times:
 GH_REPO=<owner>/<repository> scripts/publish-release.sh --set-latest
 ```
 
-It needs `curl`, `jq` and a `GH_TOKEN` that may write the repository's
-releases.
+It needs `curl`, `jq`, the repository in `GH_REPO` and a `GH_TOKEN` that
+may write the repository's releases. With `--dry-run` it reads the
+releases, says where Latest would go, and needs no token for a public
+repository.
 
 ## Versions and compatibility
 

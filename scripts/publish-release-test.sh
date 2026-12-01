@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # What publish-release.sh would run for each kind of tag, read from its dry
-# run, and where it puts Latest, run for real against a loopback stand-in
-# for the repository's releases (publish-release-test-server.py, issue
-# #2904). Needs curl, jq and python3; nothing leaves the machine.
+# run; where it puts Latest, run for real against a loopback stand-in for
+# the repository's releases (publish-release-test-server.py, issue
+# #2904); and what a publication does with and without its repository
+# and token, run for real with a stand-in for gh that writes down how it
+# is called. Needs curl, jq and python3; nothing leaves the machine.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -19,11 +21,21 @@ stop() {
 trap 'stop; rm -rf "$WORK"' EXIT
 # The loopback address is reached directly, whatever proxy the machine has.
 export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
-export GH_REPO=o/r
-unset GH_TOKEN GITHUB_TOKEN GITHUB_REPOSITORY
+# Nothing comes from the machine's own settings: each run below is given
+# its repository and token, or none.
+unset GH_REPO GH_TOKEN GITHUB_TOKEN GITHUB_REPOSITORY
 cd "$WORK"
 echo "the notes" > notes
 touch "a b.tar.gz" lib.zip
+# The stand-in for gh: it makes nothing, and writes down the repository
+# and the token it is given and its arguments.
+mkdir bin
+cat > bin/gh << 'EOF'
+#!/usr/bin/env bash
+echo "${GH_REPO:-} ${GH_TOKEN:-} $*" >> "$GH_CALLS"
+EOF
+chmod +x bin/gh
+export GH_CALLS="$WORK/gh-calls"
 
 fail() {
   echo "publish-release-test: $*" >&2
@@ -31,7 +43,8 @@ fail() {
 }
 
 # The commands for a tag, or "refused" when the script exits non-zero and
-# prints nothing. No stand-in runs here: a dry run for a tag reads nothing.
+# prints nothing. No stand-in runs here, and no repository or token is
+# given: a dry run for a tag reads nothing.
 planned() {
   local out
   if out="$(GITHUB_API_URL=http://127.0.0.1:1 "$SCRIPT" --dry-run "$@" 2>/dev/null)"; then
@@ -76,13 +89,9 @@ done
   fail "a pre-release without assets"
 [[ "$(planned --set-latest notes)" == refused ]] || fail "--set-latest with more arguments is not refused"
 
-# Runs --set-latest (after any other options given) against a stand-in
-# holding the scenario read from standard input, and checks the script's
-# exit status and what the stand-in saw: every write of Latest in order,
-# then the release Latest is on.
-settles() {
-  local name=$1 status=$2 want=$3 got=0
-  shift 3
+# Starts a stand-in holding the scenario read from standard input, and
+# sets api to where it listens.
+serve() {
   cat > scenario
   rm -f port state
   python3 "$HERE/publish-release-test-server.py" scenario state > port &
@@ -91,8 +100,21 @@ settles() {
     [[ -s port ]] && break
     sleep 0.1
   done
-  [[ -s port ]] || fail "$name: the stand-in did not start"
-  GITHUB_API_URL="http://127.0.0.1:$(< port)" "$SCRIPT" "$@" --set-latest > out 2> err || got=$?
+  [[ -s port ]] || fail "$1: the stand-in did not start"
+  api="http://127.0.0.1:$(< port)"
+}
+
+# Runs --set-latest (after any other options given) against a stand-in
+# holding the scenario read from standard input, and checks the script's
+# exit status and what the stand-in saw: every write of Latest in order,
+# then the release Latest is on. The token is the one the stand-in takes,
+# or what TOKEN holds.
+settles() {
+  local name=$1 status=$2 want=$3 got=0
+  shift 3
+  serve "$name"
+  GH_REPO=o/r GH_TOKEN="${TOKEN-test-token}" GITHUB_API_URL="$api" "$SCRIPT" "$@" --set-latest > out 2> err ||
+    got=$?
   stop
   [[ "$got" == "$status" ]] || fail "$name: exit status $got, expected $status: $(cat out err)"
   [[ "$(< state)" == "$want" ]] || fail "$name: expected '$want', the stand-in saw '$(< state)'"
@@ -150,8 +172,8 @@ latest models-coref-litbank-1
 EOF
 [[ "$(< out)" == "no library release is published; Latest is left as it is" ]] || fail "no library release: printed '$(< out)'"
 
-# A dry run reads the releases and writes nothing.
-settles "a dry run" 0 "latest models-coref-litbank-1" --dry-run << 'EOF'
+# A dry run reads the releases and writes nothing, and needs no token.
+TOKEN="" settles "a dry run" 0 "latest models-coref-litbank-1" --dry-run << 'EOF'
 release v0.1.0
 release models-coref-litbank-1
 latest models-coref-litbank-1
@@ -179,11 +201,87 @@ arrive v1.0.4
 arrive v1.0.5
 EOF
 
-# Without a repository to ask, nothing is read.
-unset GH_REPO
-if GITHUB_API_URL=http://127.0.0.1:1 "$SCRIPT" --set-latest > out 2> err; then
+# A token the repository does not take is refused at the first read, and
+# the run fails with nothing written.
+TOKEN=another settles "a token the repository does not take" 1 $'unsigned GET\nlatest v1.0.0' << 'EOF'
+release v1.0.0
+release v2.0.0
+latest v1.0.0
+EOF
+
+# Without a repository to ask, or without a token to write with, nothing
+# is read.
+if GH_TOKEN=test-token GITHUB_API_URL=http://127.0.0.1:1 "$SCRIPT" --set-latest > out 2> err; then
   fail "--set-latest ran without a repository"
 fi
 [[ "$(< err)" == "error: GH_REPO names no repository" ]] || fail "without a repository: printed '$(< err)'"
+if GH_REPO=o/r GITHUB_API_URL=http://127.0.0.1:1 "$SCRIPT" --set-latest > out 2> err; then
+  fail "--set-latest ran without a token"
+fi
+[[ "$(< err)" == "error: GH_TOKEN holds no token" ]] || fail "without a token: printed '$(< err)'"
+
+# Publishes a tag for real, with the settings given as NAME=value words,
+# through the stand-in for gh and against a stand-in holding the scenario
+# read from standard input. Checks the script's exit status, the last
+# line it printed as an error, how gh was called, and what the stand-in
+# for the releases saw.
+publishes() {
+  local name=$1 status=$2 error=$3 calls=$4 want=$5 tag=$6 got=0
+  shift 6
+  serve "$name"
+  rm -f "$GH_CALLS"
+  env "$@" GITHUB_API_URL="$api" PATH="$WORK/bin:$PATH" "$SCRIPT" "$tag" notes lib.zip > out 2> err || got=$?
+  stop
+  [[ "$got" == "$status" ]] || fail "$name: exit status $got, expected $status: $(cat out err)"
+  [[ "$(tail -n 1 err)" == "$error" ]] || fail "$name: expected the error '$error', got '$(cat err)'"
+  [[ "$(cat "$GH_CALLS" 2> /dev/null)" == "$calls" ]] ||
+    fail "$name: expected gh to be called as '$calls', it was called as '$(cat "$GH_CALLS" 2> /dev/null)'"
+  [[ "$(< state)" == "$want" ]] || fail "$name: expected '$want', the stand-in saw '$(< state)'"
+}
+
+# The stand-in for gh makes no release, so each scenario holds the one
+# the run publishes. A library release is created in the repository and
+# with the token the script was given, under either name of the two, and
+# Latest is then written in the same repository with the same token.
+publishes "a library release" 0 "" \
+  "o/r test-token release create v1.0.0 --verify-tag --latest=false --title v1.0.0 --notes-file notes lib.zip" \
+  $'write v1.0.0\nlatest v1.0.0' v1.0.0 GITHUB_REPOSITORY=o/r GITHUB_TOKEN=test-token << 'EOF'
+release v0.9.0
+release v1.0.0
+latest v0.9.0
+EOF
+[[ "$(tail -n 1 out)" == "Latest is v1.0.0" ]] || fail "a library release: printed '$(< out)'"
+
+# A model release is created the same way, and Latest stays.
+publishes "a model release" 0 "" \
+  "o/r test-token release create models-m-1 --latest=false --title models-m-1 --notes-file notes lib.zip" \
+  "latest v0.9.0" models-m-1 GH_REPO=o/r GH_TOKEN=test-token << 'EOF'
+release v0.9.0
+latest v0.9.0
+EOF
+
+# Without a repository, with one that is not an owner and a name, or
+# without a token, nothing is created, whatever the tag: gh is not
+# called. Left to itself it would have found a repository in the checkout
+# and a token in its stored login, and made a release whose Latest the
+# script could not then write.
+for tag in v1.0.0 v1.0.0-rc.1 models-m-1; do
+  publishes "$tag without a repository" 1 "error: GH_REPO names no repository" "" "latest v0.9.0" \
+    "$tag" GH_TOKEN=test-token <<< $'release v0.9.0\nlatest v0.9.0'
+  publishes "$tag with a repository that is no owner and name" 1 \
+    "error: GH_REPO 'r' is not <owner>/<repository>" "" "latest v0.9.0" \
+    "$tag" GH_REPO=r GH_TOKEN=test-token <<< $'release v0.9.0\nlatest v0.9.0'
+  publishes "$tag without a token" 1 "error: GH_TOKEN holds no token" "" "latest v0.9.0" \
+    "$tag" GH_REPO=o/r <<< $'release v0.9.0\nlatest v0.9.0'
+done
+
+# A library release whose repository cannot be read, or does not take the
+# token, is not created either: Latest could not be written after it.
+publishes "a library release of a repository that cannot be read" 1 \
+  "error: the releases of o/r cannot be read; nothing is published" "" "latest v0.9.0" \
+  v1.0.0 GH_REPO=o/r GH_TOKEN=test-token <<< $'release v0.9.0\nlatest v0.9.0\nrefuse'
+publishes "a library release with a token the repository does not take" 1 \
+  "error: the releases of o/r cannot be read; nothing is published" "" $'unsigned GET\nlatest v0.9.0' \
+  v1.0.0 GH_REPO=o/r GH_TOKEN=another <<< $'release v0.9.0\nlatest v0.9.0'
 
 echo "publish-release-test: ok"

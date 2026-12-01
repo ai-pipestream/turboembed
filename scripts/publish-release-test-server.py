@@ -14,9 +14,14 @@ holds comes from a scenario file, one line for each thing:
                        reaches the repository; one line for each write
     refuse             every read of the list is refused
 
+Like a repository, it takes one token, `test-token`. A read may come
+without a token; a read with another token, and a write with another or
+none, is refused.
+
 After each call it writes what happened to the state file: `write <tag>`
-for each write of Latest, `stray <call>` for a call the script should not
-make, and `latest <tag>` last.
+for each write of Latest, `unsigned <method>` for a call it refused for
+its token, `stray <call>` for a call the script should not make, and
+`latest <tag>` last.
 """
 
 import http.server
@@ -58,6 +63,15 @@ class Releases(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
         save()
 
+    def unsigned(self, may_be_absent):
+        """Refuses the call when its token is not the repository's."""
+        sent = self.headers.get("Authorization")
+        if sent == "Bearer test-token" or (sent is None and may_be_absent):
+            return False
+        events.append(f"unsigned {self.command}")
+        self.reply(401, {"message": "Bad credentials"})
+        return True
+
     def stray(self):
         events.append(f"stray {self.command} {self.path}")
         self.reply(404, {"message": "Not Found"})
@@ -67,6 +81,8 @@ class Releases(http.server.BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(url.query)
         if url.path != "/repos/o/r/releases" or query.get("per_page") != ["100"]:
             return self.stray()
+        if self.unsigned(may_be_absent=True):
+            return
         if refuse:
             return self.reply(503, {"message": "Service Unavailable"})
         start = (int(query.get("page", ["1"])[0]) - 1) * 100
@@ -74,6 +90,8 @@ class Releases(http.server.BaseHTTPRequestHandler):
 
     def do_PATCH(self):
         global latest
+        if self.unsigned(may_be_absent=False):
+            return
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"null")
         number = self.path.removeprefix("/repos/o/r/releases/")
         found = [r for r in releases if str(r["id"]) == number]

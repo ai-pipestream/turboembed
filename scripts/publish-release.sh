@@ -28,9 +28,15 @@
 # release has been published meanwhile, so two publications that overlap
 # end on the higher one in whichever order they finish.
 #
-# GH_TOKEN and GH_REPO are set as gh wants them. The releases are read
-# and Latest is written with curl and jq at GITHUB_API_URL. --dry-run
-# prints the commands, reads the releases for --set-latest, and changes
+# A publication needs a repository and a token: GH_REPO as
+# <owner>/<repository> (or GITHUB_REPOSITORY) and GH_TOKEN (or
+# GITHUB_TOKEN). They are settled before anything is created, and gh and
+# the API calls are given the same two; without them the script stops and
+# no release is made. A library release also reads the releases before it
+# creates its own, so a repository or token that does not answer stops it
+# there too. The releases are read and Latest is written with curl and jq
+# at GITHUB_API_URL. --dry-run prints the commands, reads the releases
+# for --set-latest (which then needs the repository alone), and changes
 # nothing.
 set -euo pipefail
 
@@ -45,10 +51,36 @@ full='^v[0-9]+\.[0-9]+\.[0-9]+$'
 # keep arriving.
 rounds=5
 
+# Settles the repository and the token for a run that reads ("read") or
+# changes ("write") the repository, or stops the script. Left to itself
+# gh finds a repository in the checkout and a token in its stored login,
+# where the API calls find neither, so both are given these two.
+access() {
+  repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
+  token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  if [[ -z "$repo" ]]; then
+    echo "error: GH_REPO names no repository" >&2
+    exit 1
+  fi
+  if [[ ! "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    echo "error: GH_REPO '$repo' is not <owner>/<repository>" >&2
+    exit 1
+  fi
+  if [[ -z "$token" && "$1" == write ]]; then
+    echo "error: GH_TOKEN holds no token" >&2
+    exit 1
+  fi
+  export GH_REPO="$repo"
+  if [[ -n "$token" ]]; then
+    export GH_TOKEN="$token"
+  fi
+  releases="${GITHUB_API_URL:-https://api.github.com}/repos/$repo/releases"
+}
+
 api() {
   local auth=()
-  if [[ -n "${GH_TOKEN:-}" ]]; then
-    auth=(-H "Authorization: Bearer $GH_TOKEN")
+  if [[ -n "$token" ]]; then
+    auth=(-H "Authorization: Bearer $token")
   fi
   curl --fail --silent --show-error "${auth[@]}" -H "Accept: application/vnd.github+json" \
     -H "Content-Type: application/json" "$@"
@@ -72,12 +104,6 @@ highest() {
 }
 
 set_latest() {
-  local repo="${GH_REPO:-${GITHUB_REPOSITORY:-}}"
-  if [[ -z "$repo" ]]; then
-    echo "error: GH_REPO names no repository" >&2
-    exit 1
-  fi
-  local releases="${GITHUB_API_URL:-https://api.github.com}/repos/$repo/releases"
   local want written="" round
   for ((round = 0; round <= rounds; round++)); do
     want="$(highest)" || exit 1
@@ -118,6 +144,11 @@ if [[ "${1:-}" == "--dry-run" ]]; then
 fi
 if [[ "${1:-}" == "--set-latest" ]]; then
   (($# == 1)) || usage
+  if [[ "$dry_run" == true ]]; then
+    access read
+  else
+    access write
+  fi
   set_latest
   exit
 fi
@@ -143,6 +174,15 @@ else
   kind=(--latest=false)
 fi
 
+if [[ "$dry_run" == false ]]; then
+  access write
+  # A library release ends with a write of Latest. A repository that
+  # cannot be read now could not be read then, with the release made.
+  if [[ "$settle" == true ]] && ! highest > /dev/null; then
+    echo "error: the releases of $repo cannot be read; nothing is published" >&2
+    exit 1
+  fi
+fi
 run gh release create "$tag" "${kind[@]}" --title "$tag" --notes-file "$notes" "$@"
 if [[ "$settle" == true ]]; then
   if [[ "$dry_run" == true ]]; then
