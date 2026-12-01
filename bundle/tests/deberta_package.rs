@@ -89,6 +89,30 @@ fn gliner2_convert_and_verify_emit_sealed_core_bundle() {
     assert!(pkg.join(ENCODER_SEAL_FILE).is_file());
     turbo_bundle::gliner2::verify_package(&pkg).unwrap();
 
+    let checkpoint = pkg.join("model.safetensors");
+    let original = fs::read(&checkpoint).unwrap();
+    fs::copy(pkg.join("encoder/weights.safetensors"), &checkpoint).unwrap();
+    let missing_heads = turbo_bundle::gliner2::verify_package(&pkg);
+    fs::write(&checkpoint, original).unwrap();
+    assert!(missing_heads.unwrap_err().contains("span_rep"));
+
+    let original = fs::read(&checkpoint).unwrap();
+    let header_len = u64::from_le_bytes(original[..8].try_into().unwrap()) as usize;
+    let mut header: serde_json::Value = serde_json::from_slice(&original[8..8 + header_len]).unwrap();
+    let tensor = &mut header["span_rep.span_rep_layer.out_project.0.weight"];
+    let shape = tensor["shape"].as_array().unwrap();
+    let count = shape.iter().map(|dim| dim.as_u64().unwrap()).product::<u64>();
+    tensor["shape"] = serde_json::json!([count]);
+    let mut header = serde_json::to_vec(&header).unwrap();
+    header.resize(header.len().next_multiple_of(8), b' ');
+    let mut wrong_shape = (header.len() as u64).to_le_bytes().to_vec();
+    wrong_shape.extend(header);
+    wrong_shape.extend_from_slice(&original[8 + header_len..]);
+    fs::write(&checkpoint, wrong_shape).unwrap();
+    let malformed_heads = turbo_bundle::gliner2::verify_package(&pkg);
+    fs::write(&checkpoint, original).unwrap();
+    assert!(malformed_heads.unwrap_err().contains("span_rep"));
+
     // Tamper 1 tensor inside encoder-bundle, re-seal manifest.json only, and verify fails.
     let weights_path = pkg.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");
     let mut weights = fs::read(&weights_path).unwrap();
@@ -174,8 +198,7 @@ fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamp
         serde_json::from_slice(&fs::read(core_dir.join("manifest.json")).unwrap()).unwrap();
     core_m.as_object_mut().unwrap().remove("files");
     turbo_bundle::seal::seal_manifest(core_m, &core_dir).unwrap();
-    let err = verify_core_bundle(&pkg.join(ENCODER_SUBDIR), &core_dir, Some(&pkg.join(ENCODER_SEAL_FILE)), true)
-        .err()
-        .unwrap();
+    let err =
+        verify_core_bundle(&pkg.join(ENCODER_SUBDIR), &core_dir, Some(&pkg.join(ENCODER_SEAL_FILE))).err().unwrap();
     assert!(err.message.contains("encoder-seal.json"), "{err:?}");
 }

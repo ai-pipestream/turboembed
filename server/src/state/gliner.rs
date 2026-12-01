@@ -170,6 +170,47 @@ fn load_on_device(
     Ok((loaded, placement))
 }
 
+fn ranked_accelerators(rt: &crate::api::Runtime, precision: u32) -> crate::api::Result<Vec<u32>> {
+    let mut devices = Vec::new();
+    for index in 0..rt.device_count()? {
+        if rt.device_info(index)?.kind != turbo::TURBO_DEVICE_CPU {
+            let cap = rt.capability(index, turbo::TURBO_TASK_EMBED, precision)?;
+            if cap.status != turbo::backend::TURBO_CAP_UNSUPPORTED {
+                devices.push((index, cap));
+            }
+        }
+    }
+    devices.sort_by(|(_, a), (_, b)| {
+        use std::cmp::Ordering;
+        if turbo::ranks_above(a, b) {
+            Ordering::Less
+        } else if turbo::ranks_above(b, a) {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        }
+    });
+    Ok(devices.into_iter().map(|(index, _)| index).collect())
+}
+
+fn first_supported<T>(
+    devices: Vec<u32>,
+    mut load: impl FnMut(u32) -> Result<T, LoadError>,
+) -> Result<Option<T>, LoadError> {
+    for index in devices {
+        match load(index) {
+            Ok(loaded) => return Ok(Some(loaded)),
+            Err(err)
+                if matches!(
+                    err.failure.code,
+                    TURBO_E_UNSUPPORTED_OPTION | TURBO_E_BUNDLE_NO_ARTIFACT | TURBO_E_UNSUPPORTED
+                ) => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(None)
+}
+
 pub(crate) fn is_loaded(served: &Served) -> bool {
     served.loaded.get().is_some() || served.gliner.get().is_some() || served.relations.get().is_some()
 }
@@ -200,26 +241,13 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
 
     let (loaded, placement) = match served.config.device {
         Device::Select => {
-            let gpu_attempt = if target.has_core {
-                match crate::device::resolve(rt, Device::Select, turbo::TURBO_TASK_EMBED) {
-                    Ok(gpu_idx) => Some(load_on_device(state, served, &target, gpu_idx, "select")),
-                    Err(_) => None,
-                }
+            let accelerators = if target.has_core {
+                ranked_accelerators(rt, served.config.precision).map_err(|f| fail(call, f))?
             } else {
-                None
+                Vec::new()
             };
-            match gpu_attempt {
-                Some(Ok(ok)) => ok,
-                Some(Err(err))
-                    if matches!(
-                        err.failure.code,
-                        TURBO_E_UNSUPPORTED_OPTION | TURBO_E_BUNDLE_NO_ARTIFACT | TURBO_E_UNSUPPORTED
-                    ) =>
-                {
-                    let cpu_idx = crate::device::resolve(rt, cpu_target(), 0).map_err(|f| fail(call, f))?;
-                    load_on_device(state, served, &target, cpu_idx, "select")?
-                }
-                Some(Err(err)) => return Err(err),
+            match first_supported(accelerators, |index| load_on_device(state, served, &target, index, "select"))? {
+                Some(loaded) => loaded,
                 None => {
                     let cpu_idx = crate::device::resolve(rt, cpu_target(), 0).map_err(|f| fail(call, f))?;
                     load_on_device(state, served, &target, cpu_idx, "select")?
@@ -244,4 +272,44 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
     }
     state.notify_health();
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(code: i32) -> LoadError {
+        LoadError {
+            model: "fixture".into(),
+            call: "load",
+            failure: Failure::new(code, 0, "fixture refusal"),
+            fields: &[],
+        }
+    }
+
+    #[test]
+    fn select_uses_the_next_accelerator_after_an_artifact_miss() {
+        let mut attempted = Vec::new();
+        let selected = first_supported(vec![2, 0, 1], |index| {
+            attempted.push(index);
+            if index == 2 { Err(refused(TURBO_E_BUNDLE_NO_ARTIFACT)) } else { Ok(index) }
+        });
+        assert_eq!(selected.unwrap(), Some(0));
+        assert_eq!(attempted, [2, 0]);
+    }
+
+    #[test]
+    fn select_stops_on_an_integrity_error() {
+        let result = first_supported(vec![2, 0], |index| {
+            assert_eq!(index, 2);
+            Err::<(), _>(refused(TURBO_E_BUNDLE_INVALID))
+        });
+        assert_eq!(result.unwrap_err().failure.code, TURBO_E_BUNDLE_INVALID);
+    }
+
+    #[test]
+    fn select_allows_cpu_fallback_when_no_accelerator_supports_the_package() {
+        let result = first_supported(vec![2, 0], |_| Err::<(), _>(refused(TURBO_E_UNSUPPORTED_OPTION)));
+        assert_eq!(result.unwrap(), None);
+    }
 }

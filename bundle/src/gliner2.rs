@@ -5,7 +5,7 @@
 use std::{fs, path::Path};
 
 use serde_json::Value;
-use turbo::deberta::package::{PackageManifest, digest};
+use turbo::deberta::package::PackageManifest;
 use turbo::safetensors::{Dtype, File};
 use turbo::sentencepiece::SentencePiece;
 
@@ -104,7 +104,7 @@ pub fn convert_files(
 /// Verify a GLiNER2 package, including its `encoder/`, `encoder-bundle/`,
 /// and `encoder-seal.json`.
 pub fn verify_package(dir: &Path) -> Result<()> {
-    let (enc_meta, _) = PackageManifest::load(&dir.join("encoder")).map_err(|e| e.message)?;
+    let (enc_meta, encoder) = PackageManifest::load(&dir.join("encoder")).map_err(|e| e.message)?;
     let gc_bytes = read_limited(&dir.join("config.json"), 65536)?;
     check_gliner2_config(&gc_bytes)?;
     let added_bytes = read_limited(&dir.join("added_tokens.json"), 65536)?;
@@ -113,6 +113,12 @@ pub fn verify_package(dir: &Path) -> Result<()> {
     SentencePiece::parse(&spm_bytes).map_err(|e| e.message)?;
     let weights_bytes = read_limited(&dir.join("model.safetensors"), 2 << 30)?;
     check_finite_weights(&weights_bytes)?;
-    let _ = digest(&weights_bytes);
+    drop(weights_bytes);
+    turbo_relation::Gliner2Relations::load_with(
+        encoder.into(),
+        dir,
+        &enc_meta.source_repository,
+        &enc_meta.source_revision,
+    )?;
     verify_core_package(dir)
 }

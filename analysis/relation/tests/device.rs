@@ -287,6 +287,18 @@ fn gliner2_and_glirel_packages_open_from_single_path_and_refuse_tamper_or_missin
     });
     std::fs::write(glirel_pkg.join("glirel.json"), serde_json::to_vec(&rel_meta).unwrap()).unwrap();
 
+    turbo_bundle::glirel::verify_package(&glirel_pkg).unwrap();
+    let heads_path = glirel_pkg.join("heads.safetensors");
+    let meta_path = glirel_pkg.join("glirel.json");
+    std::fs::write(&heads_path, &weights).unwrap();
+    let mut encoder_only = rel_meta.clone();
+    encoder_only["heads_sha256"] = serde_json::json!(digest(&weights));
+    std::fs::write(&meta_path, serde_json::to_vec(&encoder_only).unwrap()).unwrap();
+    let verification = turbo_bundle::glirel::verify_package(&glirel_pkg);
+    std::fs::write(&heads_path, &rel_heads).unwrap();
+    std::fs::write(&meta_path, serde_json::to_vec(&rel_meta).unwrap()).unwrap();
+    assert!(verification.is_err(), "a matching digest cannot replace the required heads");
+
     let rel_cpu = glirel::GlirelRelations::load(&glirel_pkg, &glirel_pkg.join("encoder-bundle/spm.model")).unwrap();
     let rel_pkg_cpu = glirel::GlirelRelations::open_package(&glirel_pkg).unwrap();
     let rel_pkg_dev = glirel::GlirelRelations::open_package_on(&glirel_pkg, &test_options()).unwrap();
@@ -329,6 +341,15 @@ fn gliner2_and_glirel_packages_open_from_single_path_and_refuse_tamper_or_missin
         .unwrap(),
     )
     .unwrap();
+    for pkg in [&glirel_pkg, &gliner2_pkg] {
+        let seal = pkg.join(turbo::deberta::package::ENCODER_SEAL_FILE);
+        let bytes = std::fs::read(&seal).unwrap();
+        std::fs::remove_file(&seal).unwrap();
+        let result = DebertaEncoder::open_package_on(pkg, &turbo_relation::encoder::EncoderOptions::default());
+        std::fs::write(&seal, bytes).unwrap();
+        assert_eq!(result.err().expect("missing seal must fail").code, turbo::status::BUNDLE_NOT_FOUND);
+    }
+
     let g2_cpu =
         gliner2::Gliner2Relations::load(&gliner2_pkg.join("encoder"), &gliner2_pkg, source.0, source.1).unwrap();
     let g2_pkg_cpu = gliner2::Gliner2Relations::open_package(&gliner2_pkg).unwrap();

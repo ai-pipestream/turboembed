@@ -349,6 +349,13 @@ fn manifest_open_package_on_loads_from_single_path_and_refuses_tamper_or_missing
     std::fs::write(pkg.join("gliner.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
     turbo_bundle::deberta::write_core_bundle(&enc_cfg, &enc_weights, &spm_bytes, source, &pkg).unwrap();
 
+    let seal_path = pkg.join(turbo::deberta::package::ENCODER_SEAL_FILE);
+    let seal_bytes = std::fs::read(&seal_path).unwrap();
+    std::fs::remove_file(&seal_path).unwrap();
+    let result = Manifest::open_package_on(&pkg, &EncoderOptions::default());
+    std::fs::write(&seal_path, seal_bytes).unwrap();
+    assert_eq!(result.err().expect("missing seal must fail").code, turbo::status::BUNDLE_NOT_FOUND);
+
     // CPU single-path load is byte-identical to Manifest::load.
     let cpu_ref = Manifest::load(&pkg).unwrap();
     let cpu_pkg = Manifest::open_package_on(&pkg, &EncoderOptions::default()).unwrap();
@@ -366,6 +373,20 @@ fn manifest_open_package_on_loads_from_single_path_and_refuses_tamper_or_missing
     if let Some(b) = required() {
         assert_eq!(exec.backend, b);
     }
+
+    let core_dir = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
+    let core_manifest = core_dir.join("manifest.json");
+    let original_manifest = std::fs::read(&core_manifest).unwrap();
+    let mut mismatched: serde_json::Value = serde_json::from_slice(&original_manifest).unwrap();
+    mismatched["architecture"]["layer_norm_eps"] = serde_json::json!(0.01);
+    std::fs::write(&core_manifest, serde_json::to_vec(&mismatched).unwrap()).unwrap();
+    turbo::deberta::package::write_package_seal(&pkg).unwrap();
+    let result = Manifest::open_package_on(&pkg, &EncoderOptions::default());
+    std::fs::write(&core_manifest, original_manifest).unwrap();
+    turbo::deberta::package::write_package_seal(&pkg).unwrap();
+    let err = result.err().expect("different epsilon must fail even with identical weights");
+    assert_eq!(err.code, turbo::status::BUNDLE_INVALID);
+    assert!(err.message.contains("architecture"), "{err}");
 
     // Remove "cpu" from core bundle artifact backends, re-seal, and verify UNSUPPORTED_OPTION names "cpu".
     let core_dir = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);

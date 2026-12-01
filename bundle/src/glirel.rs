@@ -81,23 +81,11 @@ pub fn write_package(
 /// Verify a GLiREL package's metadata, heads, tokenizer digest, encoder,
 /// sealed core bundle, and `encoder-seal.json`.
 pub fn verify_package(dir: &Path) -> Result<()> {
-    let meta_bytes = fs::read(dir.join("glirel.json")).map_err(|e| format!("glirel.json: {e}"))?;
-    let meta: serde_json::Value = serde_json::from_slice(&meta_bytes).map_err(|e| format!("glirel.json: {e}"))?;
-    if meta.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
-        return Err("glirel.json: version 1 only".into());
-    }
-    let heads = fs::read(dir.join("heads.safetensors")).map_err(|e| format!("heads.safetensors: {e}"))?;
-    if Some(digest(&heads).as_str()) != meta.get("heads_sha256").and_then(serde_json::Value::as_str) {
-        return Err("glirel heads_sha256 mismatch".into());
-    }
     let spm_path = if dir.join("spm.model").is_file() {
         dir.join("spm.model")
     } else {
         dir.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR).join("spm.model")
     };
-    let spm = fs::read(&spm_path).map_err(|e| format!("{}: {e}", spm_path.display()))?;
-    if Some(digest(&spm).as_str()) != meta.get("spm_sha256").and_then(serde_json::Value::as_str) {
-        return Err("glirel spm_sha256 mismatch".into());
-    }
+    turbo_relation::GlirelRelations::load(dir, &spm_path)?;
     crate::deberta::verify_core_package(dir)
 }

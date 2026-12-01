@@ -3,9 +3,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::Config;
 use super::package::{MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
 use crate::bundle::Bundle;
-use crate::manifest::{Family, Format};
+use crate::manifest::{Architecture, Family, Format, Relative};
 use crate::model::artifact_sha256;
 use crate::safetensors::{Dtype, File};
 use crate::status::{Error, Result, invalid};
@@ -80,7 +81,7 @@ fn sealed_artifacts(bundle: &Bundle) -> Vec<SealedArtifact> {
 pub fn build_seal(encoder_dir: &Path, bundle_dir: &Path) -> Result<EncoderBundleSeal> {
     let (meta, meta_bytes, _) = read_encoder(encoder_dir)?;
     let bundle = Bundle::open(bundle_dir)?;
-    check_deberta_family(&bundle)?;
+    deberta_architecture(&bundle)?;
     Ok(EncoderBundleSeal {
         version: 1,
         encoder_sha256: digest(&meta_bytes),
@@ -90,10 +91,32 @@ pub fn build_seal(encoder_dir: &Path, bundle_dir: &Path) -> Result<EncoderBundle
     })
 }
 
-fn check_deberta_family(bundle: &Bundle) -> Result<()> {
+fn deberta_architecture(bundle: &Bundle) -> Result<(&Architecture, Relative)> {
     let a = bundle.manifest.architecture.as_ref().ok_or_else(|| invalid("encoder bundle: no architecture"))?;
-    if a.family != Family::DebertaV2 || a.relative.is_none() {
-        return Err(invalid("encoder bundle: the family is not FAMILY_DEBERTA_V2"));
+    let relative = a
+        .relative
+        .filter(|_| a.family == Family::DebertaV2)
+        .ok_or_else(|| invalid("encoder bundle: the family is not FAMILY_DEBERTA_V2"))?;
+    Ok((a, relative))
+}
+
+fn check_encoder_config(meta: &PackageManifest, bundle: &Bundle) -> Result<()> {
+    let (a, r) = deberta_architecture(bundle)?;
+    let config = Config {
+        hidden: a.hidden as usize,
+        intermediate: a.intermediate as usize,
+        heads: a.heads as usize,
+        layers: a.layers as usize,
+        vocabulary: a.vocab_size as usize,
+        max_sequence: bundle.manifest.embed.as_ref().map_or(a.max_positions, |e| e.max_seq) as usize,
+        position_buckets: r.position_buckets as usize,
+        max_relative_positions: r.max_relative_positions as usize,
+        layer_norm_eps: a.layer_norm_eps,
+    };
+    let mut expected = meta.config.clone();
+    expected.max_sequence = expected.max_sequence.min(config.max_sequence);
+    if config != expected {
+        return Err(invalid("encoder bundle: architecture does not match the package encoder configuration"));
     }
     Ok(())
 }
@@ -150,29 +173,26 @@ fn check_safetensors_weights(
 
 /// Verify that `bundle_dir` is a `FAMILY_DEBERTA_V2` core bundle matching
 /// `encoder_dir` tensor-for-tensor (for any safetensors artifact) and, when
-/// `seal_path` is present or `require_seal` is true, matching `encoder-seal.json`.
+/// a seal path is supplied, requiring and checking that file.
+/// The encoder configurations must match.
 pub fn verify_core_bundle(
     encoder_dir: &Path,
     bundle_dir: &Path,
     seal_path: Option<&Path>,
-    require_seal: bool,
 ) -> Result<(PackageManifest, Bundle)> {
     let (meta, meta_bytes, weights_bytes) = read_encoder(encoder_dir)?;
     let bundle = Bundle::open(bundle_dir)?;
-    check_deberta_family(&bundle)?;
-    let mut sealed = false;
-    if let Some(p) = seal_path {
-        if p.is_file() {
-            check_seal_file(p, &meta_bytes, &meta, &bundle)?;
-            sealed = true;
-        } else if require_seal {
+    check_encoder_config(&meta, &bundle)?;
+    if let Some(path) = seal_path {
+        if !path.is_file() {
             return Err(Error::new(
                 crate::status::BUNDLE_NOT_FOUND,
-                format!("{}: missing encoder-seal.json", p.display()),
+                format!("{}: missing encoder-seal.json", path.display()),
             ));
         }
+        check_seal_file(path, &meta_bytes, &meta, &bundle)?;
     }
-    check_safetensors_weights(&meta, &weights_bytes, &bundle, !sealed)?;
+    check_safetensors_weights(&meta, &weights_bytes, &bundle, seal_path.is_none())?;
     Ok((meta, bundle))
 }
 

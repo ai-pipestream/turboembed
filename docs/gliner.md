@@ -342,7 +342,8 @@ When `encoder-bundle/` (or `encoder-seal.json`) is present:
 - `device=cpu`, `device=cuda[:N]`, `device=levelzero[:N]`, `device=metal[:N]`
   and `device=select` open the embedded `encoder-bundle/` through the
   backend table at `PRECISION_MODEL` or `PRECISION_EXACT`, checking
-  `encoder-seal.json` and tensor equality against `encoder/`.
+  the required `encoder-seal.json` and matching encoder configuration and
+  weights against `encoder/`. A missing seal refuses the load.
 - `device=select` picks the best linked backend with a matching sealed
   artifact and device, falling back to CPU only when no listed accelerator
   has both a device and an artifact (never on weight-tamper or seal
