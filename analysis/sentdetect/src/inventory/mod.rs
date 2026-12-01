@@ -33,6 +33,8 @@ mod index;
 mod judge;
 mod languages;
 #[cfg(test)]
+mod penultimate_tests;
+#[cfg(test)]
 mod tests;
 
 use std::fmt;

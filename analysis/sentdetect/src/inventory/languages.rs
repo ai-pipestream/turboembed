@@ -68,3 +68,9 @@ static LANGUAGES: [Language; 13] = [
 pub(super) fn bundle(code: &str) -> Option<&'static Bundle> {
     LANGUAGES.iter().find(|l| code.eq_ignore_ascii_case(l.code)).map(Language::get)
 }
+
+/// The code of every bundled language but English.
+#[cfg(test)]
+pub(super) fn codes() -> impl Iterator<Item = &'static str> {
+    LANGUAGES.iter().map(|l| l.code)
+}
