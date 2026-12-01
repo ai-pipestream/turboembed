@@ -1,6 +1,8 @@
 //! Verify that ModelInfer counts static text rows that retain no tokens,
 //! returns zero vectors for those rows under `NORMALIZE_L2`, and omits
-//! the row counts for token requests.
+//! the row counts for token requests; and that it counts every row that
+//! came back as the zero vector, including a text whose only tokens have
+//! rows of zeros in the table (issue #2986), for float outputs alone.
 
 mod common;
 
@@ -11,7 +13,7 @@ use common::*;
 use turbo_kserve::config::{Device, ModelConfig};
 use turbo_kserve::proto::infer_parameter::ParameterChoice;
 use turbo_kserve::proto::model_infer_request::InferInputTensor;
-use turbo_kserve::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
+use turbo_kserve::proto::{InferParameter, InferTensorContents, ModelInferRequest, ModelInferResponse};
 use turbo_kserve::{Serve, Server};
 
 const MODEL: &str = "tiny-static";
@@ -71,13 +73,44 @@ async fn model_infer_counts_the_rows_of_no_tokens() {
     let norm = v[1].iter().map(|x| x * x).sum::<f32>().sqrt();
     assert!((norm - 1.0).abs() < 1e-3, "hello is a normalized row: {norm}");
 
+    assert_eq!(int_param(&r, "zero_rows"), Some(2), "{:?}", r.parameters.keys());
+
     // A request whose every row kept tokens counts none.
     let whole = k.model_infer(texts_req(MODEL, &[b"hello", b"hello there"])).await.unwrap().into_inner();
     assert_eq!(int_param(&whole, "empty_rows"), Some(0), "{:?}", whole.parameters.keys());
+    assert_eq!(int_param(&whole, "zero_rows"), Some(0), "{:?}", whole.parameters.keys());
     s.stop().await;
 }
 
-/// Token requests are the caller's own rows: neither count is sent.
+/// The tiny table leaves [CLS], [SEP] and [MASK] at rows of zeros, as a
+/// distilled table leaves the special tokens it does not embed: a text of
+/// them alone keeps its tokens, so it is not empty, but its vector is zero.
+#[tokio::test]
+async fn model_infer_counts_the_rows_that_came_back_zero() {
+    let (s, mut k) = serve().await;
+    let texts: [&[u8]; 5] = [b"[CLS]", b"[SEP] [MASK]", b"hello", b"", b"[CLS] hello"];
+    let r = k.model_infer(texts_req(MODEL, &texts)).await.unwrap().into_inner();
+    assert_eq!(int_param(&r, "empty_rows"), Some(1), "{:?}", r.parameters.keys());
+    assert_eq!(int_param(&r, "zero_rows"), Some(3), "{:?}", r.parameters.keys());
+    let v = rows(&r);
+    for (i, row) in v.iter().enumerate() {
+        assert_eq!(row.iter().all(|&x| x == 0.0), matches!(i, 0 | 1 | 3), "row {i}: {row:?}");
+    }
+
+    // Codes do not say whether the vector was zero: no count is sent.
+    let mut q = texts_req(MODEL, &texts);
+    q.parameters.insert(
+        "quantization".into(),
+        InferParameter { parameter_choice: Some(ParameterChoice::StringParam("QUANTIZE_UBINARY".into())) },
+    );
+    let r = k.model_infer(q).await.unwrap().into_inner();
+    assert_eq!(r.outputs[0].datatype, "UINT8");
+    assert!(!r.parameters.contains_key("zero_rows"), "{:?}", r.parameters.keys());
+    assert_eq!(int_param(&r, "empty_rows"), Some(1), "{:?}", r.parameters.keys());
+    s.stop().await;
+}
+
+/// Token requests are the caller's own rows: neither token count is sent.
 #[tokio::test]
 async fn token_requests_carry_no_row_counts() {
     let (s, mut k) = serve().await;
@@ -97,5 +130,7 @@ async fn token_requests_carry_no_row_counts() {
     let r = k.model_infer(req).await.unwrap().into_inner();
     assert!(!r.parameters.contains_key("empty_rows"), "{:?}", r.parameters.keys());
     assert!(!r.parameters.contains_key("truncated_rows"), "{:?}", r.parameters.keys());
+    // The vector is counted whatever wrote the row.
+    assert_eq!(int_param(&r, "zero_rows"), Some(0), "{:?}", r.parameters.keys());
     s.stop().await;
 }
