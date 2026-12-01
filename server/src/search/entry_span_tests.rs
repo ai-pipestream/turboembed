@@ -72,3 +72,55 @@ async fn an_entry_span_outside_the_text_or_its_chunk_is_refused() {
     send(&mut client, vec![ok]).await.unwrap();
     srv.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn maxsim_cites_the_source_span_of_a_token_in_a_derived_view() {
+    use turbo_analysis::{Document, Key, ModelRef, Provenance, Span, Spans, View, ViewBuilder, ViewId};
+    use turbo_analysis_layers::{Sentences, Subwords, Vectors};
+
+    let source = "éx";
+    let mut graph = Document::new(source);
+    let parent = graph.get::<View>().unwrap().clone();
+    let mut builder = ViewBuilder::new(source);
+    builder.replace(2, "e");
+    let (text, alignment) = builder.finish();
+    let key = Key::<View>::named("normalized");
+    let by = Provenance::by("test");
+    graph.add(&key, View::derived(&parent, text, alignment), by.clone()).unwrap();
+    let mut sentences = Spans::new(ViewId::SOURCE);
+    sentences.push(Span::new(0, 3));
+    graph.add(&Key::DEFAULT, Sentences { spans: sentences }, by.clone()).unwrap();
+    let mut spans = Spans::new(graph.get_key(&key).unwrap().id());
+    spans.push(Span::new(0, 1));
+    let model = ModelRef { id: "test".into(), revision: "test".into(), sha256: "test".into() };
+    graph.add(&Key::DEFAULT, Subwords { spans, ids: vec![1], model: model.clone(), token: None }, by.clone()).unwrap();
+    let values = token(0, 1).values;
+    graph.add(&Key::DEFAULT, Vectors::<Subwords>::new(8, values.clone(), vec![], model), by).unwrap();
+    let graph = turbo_analysis::export::export(&graph, crate::results::document::codecs()).unwrap().to_bytes().unwrap();
+
+    let (srv, mut client) = server_with_index("s").await;
+    send(&mut client, vec![IndexDocumentRequest { graph, ..doc("s", "derived", "") }]).await.unwrap();
+    let response = client
+        .search(SearchRequest {
+            index_name: "s".into(),
+            query_ast: Some(QueryNode {
+                clause: Some(query_node::Clause::LateInteraction(LateInteractionClause {
+                    query_space: super::retry_tests::spec("s", 64).space,
+                    query_token_vectors: values,
+                    top_k: 1,
+                })),
+            }),
+            top_k: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.hits.len(), 1);
+    let matched = &response.hits[0].attribution.as_ref().unwrap().matched_spans[0];
+    assert_eq!(matched.source, "maxsim");
+    let span = matched.span.as_ref().unwrap();
+    assert_eq!((span.start, span.end), (0, 2));
+    assert_eq!(&source[span.start as usize..span.end as usize], "é");
+    srv.stop().await;
+}
