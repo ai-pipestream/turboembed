@@ -238,7 +238,9 @@ impl Learner {
         }
         let folded: Vec<String> =
             seeds.iter().map(|s| if o.lowercase { s.to_lowercase() } else { s.clone() }).collect();
-        let (mut term_at, mut gram_at) = (row_index(&terms), row_index(&grams));
+        // Only a call with seeds pays for the two maps.
+        let (mut term_at, mut gram_at) =
+            if folded.is_empty() { Default::default() } else { (row_index(&terms), row_index(&grams)) };
         for s in &folded {
             let gram = s.contains(' ');
             let (rows, at, counts) =
