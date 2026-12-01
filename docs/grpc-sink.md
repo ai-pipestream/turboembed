@@ -88,9 +88,9 @@ does that on its own and answers with the final counts, and
 ## Forwarding document graphs
 
 With `--sink-documents` as well (`SinkConfig::documents`), every
-`AnalyzeDocumentProgressive` call that hands the client its `complete`
-event, the document's whole graph, forwards that graph once the reply,
-which the `receipt` event closes, has ended. The item's `doc_id` is the
+`AnalyzeDocumentProgressive` call forwards the document's whole graph
+once the server has handed the client its `complete` event and the reply
+has ended. The item's `doc_id` is the
 request's `doc_id`, as the call's own events carry it, empty when the
 request gives none, as an `AnalyzeStream` answer carries the id its
 document gave. A call that ends in an error, runs out of time, or whose
