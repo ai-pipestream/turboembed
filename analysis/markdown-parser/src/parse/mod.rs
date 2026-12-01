@@ -80,6 +80,7 @@ enum Leaf {
     },
     Table {
         node: u32,
+        width: usize,
     },
 }
 
@@ -88,6 +89,7 @@ pub(crate) struct Parser<'a> {
     bytes: &'a [u8],
     markdown: bool,
     tree: Tree,
+    paragraph_lines: Option<&'a mut Vec<std::ops::Range<usize>>>,
     stack: Vec<Container>,
     /// Where in `stack` the quotes are, in order; how many there are is a
     /// new quote's depth.
@@ -152,6 +154,7 @@ impl<'a> Parser<'a> {
             bytes: text.as_bytes(),
             markdown: syntax == Syntax::Markdown,
             tree: Tree::default(),
+            paragraph_lines: None,
             stack: Vec::new(),
             quote_at: Vec::new(),
             lists: 0,
@@ -162,6 +165,12 @@ impl<'a> Parser<'a> {
             cells: Vec::new(),
             column_starts: Vec::new(),
         }
+    }
+
+    /// Retain logical paragraph lines and use GFM column boundaries for inline content.
+    pub(crate) fn for_inline_code(mut self, lines: &'a mut Vec<std::ops::Range<usize>>) -> Self {
+        self.paragraph_lines = Some(lines);
+        self
     }
 
     /// Every block of the text, closed. A byte order mark at the start is

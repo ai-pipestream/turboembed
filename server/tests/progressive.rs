@@ -313,7 +313,7 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
     assert_eq!(err.code(), Code::InvalidArgument);
     assert!(err.message().contains("unknown pipeline step"));
 
-    // Non-empty model is refused on built-in progressive profiles.
+    // A model that is not served is not found, also where the profile reads none.
     let bad_model_req = AnalyzePipelineRequest {
         binding: None,
         doc_id: "doc-bad-model".into(),
@@ -335,7 +335,8 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
         typed_result: None,
     };
     let err = client.analyze_document_progressive(bad_model_req).await.unwrap_err();
-    assert_eq!(err.code(), Code::InvalidArgument);
+    assert_eq!(err.code(), Code::NotFound);
+    assert!(err.message().contains("no model unknown-bundle is served here"), "{}", err.message());
 
     server.stop().await;
 }

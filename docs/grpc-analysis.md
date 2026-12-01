@@ -2,7 +2,7 @@
 
 Beside the Open Inference Protocol (docs/kserve.md), `turbo-kserve` serves
 `turbo.result.v1.AnalysisService` on the same port: the Stage 5 analysis
-result kinds on the wire (epic #151), and a capability call that says what
+result kinds on the wire, and a capability call that says what
 every loaded bundle is, so a client rejects an incompatible request
 before sending it. `server/proto/turbo_analysis.proto` is the crate's
 own file; generate a client from it in any language with gRPC.
@@ -28,28 +28,34 @@ own file; generate a client from it in any language with gRPC.
 | `AnalyzeDocumentProgressive` | Progressive server-streaming document analysis by step list or named profile. |
 | `InspectDocumentGraph` | Projects a binary document graph into `TypedDocumentResult` for a requested view and offset mode. |
 | `RoundTripTypedDocument` | The typed document message, validated, unchanged. |
-| `RoundTripMultiResVectors` | Multi-resolution dense, Matryoshka, `TurboQuant`, and sentence vectors (`#2344`), validated, unchanged. |
-| `ProjectSearchDocument` | Projects a binary document graph into `SearchDocumentProjection` (`#2345`) in the requested view and offset mode. |
+| `RoundTripMultiResVectors` | Multi-resolution dense, Matryoshka, `TurboQuant`, and sentence vectors, validated, unchanged. |
+| `ProjectSearchDocument` | Projects a binary document graph into `SearchDocumentProjection` in the requested view and offset mode. |
 | `RoundTripSearchProjection` | The `SearchDocumentProjection` message, validated, unchanged. |
-| `AnalyzeQuery` | One-pass per-field BM25 terms, multi-word query synonyms, structured NLP filters, and dense/SPLADE query encoding (`#2339`). |
+| `AnalyzeQuery` | One-pass per-field BM25 terms, multi-word query synonyms, structured NLP filters, and dense/SPLADE query encoding. |
 | `RoundTripAnalyzeQuery` | The `AnalyzeQueryResponse` message, validated, unchanged. |
-| `RerankAndHighlight` | Calibrated cross-encoder reranking with source-projected semantic highlight spans (`#2342`). |
+| `RerankAndHighlight` | Calibrated cross-encoder reranking with source-projected semantic highlight spans. |
 | `RoundTripRerankAndHighlight` | The `RerankAndHighlightResponse` message, validated, unchanged. |
 
 See [inspection, projection and export RPCs](grpc-inspect.md) for their
 request fields, limits and output semantics.
 
-## Progressive document analysis and named profiles (issues #1218, #1302, #1325)
+## Progressive document analysis and named profiles
 
 `AnalyzeDocumentProgressive` executes a document analysis pipeline stage by
-stage and streams `ProgressiveAnalysisEvent` messages (`step_started`,
-`step_finished`, `step_skipped`, `step_failed`, and final `completed` carrying
-both `DocumentGraphResponse` and `ProgressiveSummary` timings).
+stage and streams `AnalyzeProgressiveEvent` messages. Each holds one of:
+
+| Event | Message | When |
+|---|---|---|
+| `AnalyzeProgressiveEvent.started` | `AnalysisStarted` | First, once the pipeline is built: its `step_ids` and the document's views. |
+| `AnalyzeProgressiveEvent.layers_ready` | `AnalysisLayerBatch` | A step stored its layers: `completed_step`, its `stage` and its `duration_us`. |
+| `AnalyzeProgressiveEvent.step_failed` | `AnalysisStepFailure` | A step failed: its `failure`, and in `skipped_dependents` the steps skipped because of it. |
+| `AnalyzeProgressiveEvent.complete` | `DocumentGraphResponse` | The run is through: the final graph. |
+| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. If the deadline expires during pipeline execution, a cancellation receipt precedes `DEADLINE_EXCEEDED`. Other errors can end the stream without a receipt. |
 
 The final `DocumentGraphResponse.graph` is DocumentGraph bytes, which
 only a DocumentGraph reader or a second `InspectDocumentGraph` call can
 read. A request that sets `typed_result` (`TypedResultOptions`: `view`
-and `offsets`, issue #2517 F15) gets the typed projection of that final
+and `offsets`) gets the typed projection of that final
 graph in `DocumentGraphResponse.typed` on the same event: the
 `TypedDocumentResult` `InspectDocumentGraph` answers for the same graph,
 view and offsets, under the request's `pii_output`, with its
@@ -59,11 +65,11 @@ its layers, provenance and receipt come in the graph's order, not the
 order the steps wrote them. A `view` past `u16::MAX` is
 `TURBO_E_INVALID_ARGUMENT` naming field 18 before anything runs, and a
 view the graph does not hold fails the stream `TURBO_E_INVALID_ARGUMENT`
-when the projection is made, after every step ran, with no Complete
+when the projection is made, after every step ran, with no `complete`
 event. Unset, `typed` is absent.
 
 A request may specify either an explicit `steps` list or a named, versioned
-`profile` (`AnalyzeDocumentProgressiveRequest.profile`). `Capabilities` lists
+`profile` (`AnalyzePipelineRequest.profile`). `Capabilities` lists
 every served profile under `CapabilitiesResponse.profiles` (`ProfileCapabilities`:
 `name`, `version`, `steps`, `layers`, and `required_bundles`):
 
@@ -74,7 +80,7 @@ every served profile under `CapabilitiesResponse.profiles` (`ProfileCapabilities
 | `minimal-v1` | `"1"` | `turbo-structure:blocks`, `turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped` | `turbo:structure`, `Sentences`, `Tokens` | *(none)* |
 | `annotate-v1` | `"1"` | `turbo-structure:blocks`, `turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped`, `turbo-tagger:heads` | `turbo:structure`, `Sentences`, `Tokens`, then the layers of every head step the bundle lists | `TASK_EMBED`, `head.any` |
 
-`annotate-v1` (#1775, #1832) is capability driven: it runs every head
+`annotate-v1` is capability driven: it runs every head
 step the selected bundle lists in
 `head_steps`, so a partial bundle (a span-classifier-only entity bundle,
 say) runs what it carries, and `head.any` is met by any bundle with a
@@ -176,7 +182,8 @@ such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
 first loaded embed bundle providing every head it needs.
 
 Converted GLiNER and GLiNER2 packages add two request-driven steps outside the
-bundle-head table:
+bundle-head table. [Load these packages on the CPU](#load-gliner-packages-on-the-cpu)
+before requesting either step.
 
 | Step | Request fields | Layers written |
 |---|---|---|
@@ -337,28 +344,28 @@ servers pin the wire format: the answer is the request, validated. They
 are the shared layer's round-trip proof, and later stages build their own
 rpcs from the same messages.
 
-- `SparseTermsResult`: the `SparseTerms` layer (issue #708): sparse rows
+- `SparseTermsResult`: the `SparseTerms` layer: sparse rows
   by column, one entry per (unit, term), ascending term ids, finite
   weights over 0, a source span per input term (expanded terms carry
   none), occurrence spans where the producer recorded them, and optional
   calibrated `u8` / `u16` integer impacts (`impact`, `impact_bits`,
   `impact_scale`, `impact_w_max`, `impact_l1_rounding_bound`,
-  `impact_dot_error_bound`, and `term_key`, issue #2343).
+  `impact_dot_error_bound`, and `term_key`).
 - `TokenVectorsResult`: the `Vectors<Subwords>` and `TokenVectorWindows`
-  layers (issue #709): one contextual vector per model token
+  layers: one contextual vector per model token
   (little-endian f32, row-major, the way `raw_output_contents` carries
   vectors), the zero rows a producer could make no vector for, and the
   encoder windows on their text view, in text order, non-overlapping,
   that tie each row to its source span.
-- `RerankScoresResult`: the `Reranked` layer (issue #707): the source
+- `RerankScoresResult`: the `Reranked` layer: the source
   layer's items in relevance order, one finite descending score per item,
   the source key's instance name (two instances of one layer index
   different items under one type), and the scoring model's identity, not
-  a bare float. `query` (`InputTokens`, issue #2511) says how much of the
+  a bare float. `query` (`InputTokens`) says how much of the
   shared rerank query the model read: `kept`, `seen` when known, and
   `truncated`. It is absent on a legacy result or one where no rerank run
   was made.
-- `ExtractionResult`: the `Answers` layer of extractive QA (issue #745):
+- `ExtractionResult`: the `Answers` layer of extractive QA:
   ranked answer spans over a text view with scores, normalized
   probabilities, and the abstention score and its probability; an empty
   result is a calibrated abstention. Answers made of separated pieces
@@ -479,15 +486,18 @@ request, per loaded bundle:
 | `task` | The task it serves, the header constant's name (`TASK_EMBED`, `TASK_RERANK`, or `TASK_EXTRACTIVE_QA`). |
 | `roles` | The prompt roles it takes: `PROMPT_QUERY` for a non-empty `prefix_query`, `PROMPT_DOCUMENT` for a non-empty `prefix_document`, `PROMPT_NONE` when it carries neither. |
 | `widths` | `dim` first, then the `output_dims` a request may name by `output_dim`, ascending. |
-| `context_limit` | Tokens per row; a longer row is `TURBO_E_CAPACITY` naming `max_seq`. |
+| `context_limit` | The session's row ceiling, specials included: the longest token row a run accepts, and the largest `max_tokens` a text request may name. A longer row is `TURBO_E_CAPACITY` naming `max_seq`. The default embedding text-row budget can exceed this ceiling. |
 | `batch_limit` | Rows per run; a larger batch is `TURBO_E_CAPACITY` naming `max_batch`. |
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
-| `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle` (`#2013`). |
+| `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
 | `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`). For session-backed bundles, the device and session report these values. GLiNER and GLiNER2 report the resolved CPU device, F32 compute, and the accepted precision setting. |
+| `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 
 The limits are the session's: what a request is actually held to, where a
-server started below the model's limits. The response's `limits` field
+server started below the model's limits. `truncate_limit` alone is the
+bundle's, so a client sizing chunks for an embedding text with no
+`max_tokens` reads the smaller of the two. The response's `limits` field
 names what one result message may carry (`max_sparse_entries`,
 `max_sparse_occurrences`, `max_token_vector_bytes`, `max_rerank_items`,
 `max_answers`, `max_record_values`, `max_mapping_edits` and the rest); a larger message is `TURBO_E_CAPACITY` (771,
@@ -503,10 +513,11 @@ Load and unload are admin calls, and the server does not serve them by
 default: start it with `--admin` (docs/grpc.md, Flags) to answer them
 (which also allows starting with zero pre-loaded models),
 and until then they refuse with `TURBO_E_UNSUPPORTED` (`UNIMPLEMENTED`).
-`LoadBundleRequest` accepts either an explicit `device` index or
-`select_device = true` (with `device = 0`) to pick a device for the
-bundle's task via `turbo_runtime_select`, and optionally `vocabulary`
-(`VocabularyBinding`, field 13, issue #2013; see
+`LoadBundleRequest` accepts a `device_name` (backend and ordinal), a
+`device` index, or `select_device = true` to let the server choose. For
+session-backed bundles, the server chooses via `turbo_runtime_select`.
+The request can also carry `vocabulary`
+(`VocabularyBinding`, field 13; see
 [docs/grpc-vocabulary.md](grpc-vocabulary.md)) to bind stored
 `stopwords` and `glossary` artifacts (`VocabularyArtifactRef`:
 `artifact_id` plus `sha256`) as the bundle's default vocabulary,
@@ -535,7 +546,7 @@ asking. One request's load, answer, and rollback carry the exact
 registration it made: a same-named replacement is a different
 registration and is never touched.
 
-`CapabilitiesResponse.runtime_warnings` (field 5, issue #2512) lists
+`CapabilitiesResponse.runtime_warnings` (field 5) lists
 what the runtime logged at warning or error level since the server
 created it, oldest first, each a `RuntimeLogEntry` of a
 `RuntimeLogLevel` and the library's message: a backend whose probe
@@ -549,6 +560,34 @@ number it lists. The first load creates the runtime, so both fields are
 empty before it. `Capabilities` is not an admin call, and a message can
 name a file on the server (a kernel or tuning cache path), so any caller
 that may list capabilities reads those paths.
+
+### Load GLiNER packages on the CPU
+
+Start `turbo-kserve` with `--admin`. Point `bundle` to the converted
+GLiNER or GLiNER2 package directory on the server. For example, with
+grpcurl and a local plaintext gRPC listener:
+
+```sh
+grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
+    -d '{"name":"gliner","bundle":"/models/gliner","sessions":1,
+         "deviceName":{"backend":"DEVICE_BACKEND_CPU","ordinal":0},"precision":0}' \
+    127.0.0.1:8081 turbo.result.v1.AnalysisService/LoadBundle
+```
+
+Use the returned served name as `model` for GLiNER or `relation_model`
+for GLiNER2. With `device_name` set, leave `device` at zero and
+`select_device` false. Alternatively, set `select_device = true` by
+itself to let this package loader choose the CPU. With neither set,
+`device` is a runtime position and defaults to zero, which can identify
+an accelerator.
+
+Send a numeric value in `LoadBundleRequest.precision`. Both
+`TURBO_PRECISION_MODEL` (0, the default) and `TURBO_PRECISION_EXACT` (2)
+use F32 compute. A listed accelerator or `TURBO_PRECISION_FASTEST` (1) returns `TURBO_E_UNSUPPORTED_OPTION`
+(`UNIMPLEMENTED`). A device the runtime does not list, or a runtime
+position whose index has shifted, returns `TURBO_E_DEVICE_NOT_FOUND`
+(`FAILED_PRECONDITION`). Unknown numeric precision values return
+`TURBO_E_INVALID_ENUM`.
 
 ## A client call
 
@@ -575,7 +614,7 @@ From Rust, the crate's generated client does the same, and
 layers: `Wire::to_msg` builds a message from a result, `Wire::from_msg`
 reads one back with the message's own validation.
 
-## Typed document inspection (issue #1219)
+## Typed document inspection
 
 `InspectDocumentGraph` projects a binary graph into `TypedDocumentResult`
 for a requested view and offset mode. `RoundTripTypedDocument` validates
@@ -585,8 +624,8 @@ A layer over another view is projected through the lowest common
 ancestor of its view and the requested one, as `Document::map_span`
 maps spans, so a span outside the edits between the two keeps its exact
 bytes; a detour through the source would widen it to the whole of every
-lossy edit above that ancestor (#1906). Every projected `SpanFragment`
-says what the projection did to it (#1907, below). In debug builds, and so in
+lossy edit above that ancestor. Every projected `SpanFragment`
+says what the projection did to it (below). In debug builds, and so in
 tests, the projection runs the `RoundTripTypedDocument` validation on its
 own message and refuses, with `TURBO_E_INVALID_ARGUMENT`, a document it
 cannot project to a message that validation accepts. Release builds skip
@@ -599,7 +638,7 @@ index into the layer's `custom_pii_kinds`, and a `PiiConfidenceTier`
 (format 1, checksum 2, labelled checksum 3, labelled 4).
 `UNSPECIFIED` (0) and unknown numbers are refused. `custom_pii_kinds` is
 empty on every other layer; on `turbo:pii` it holds at most 256 distinct
-names of 1 to 64 bytes, none a built-in kind name (#1901). A refusal
+names of 1 to 64 bytes, none a built-in kind name. A refusal
 names the layer, the row and its wire spans, never the mention's text, a
 custom kind name or the refused number. A mention whose
 text the requested view deletes keeps an empty span where it was.
@@ -613,13 +652,13 @@ the covered `turbo:pii` layer, ascending; `rule` is `default_rule` or a
 covered pii layer's table; `strategy` is a `PiiStrategy`; and
 `policy_revision` is the caller's number. No value is carried. Validation
 refuses an edit with no source span, no members, members out of order or
-past the covered layer, a missing rule, or an unknown strategy (#1902).
+past the covered layer, a missing rule, or an unknown strategy.
 The edits' view is the layer's `native_view` in the mapping, whatever
 other views the message has: projected onto that view, the unchanged
 stretches between edits are as long in the parent as in the view;
 projected onto the source when the source is the parent, every edit's
 span is its source span and its members are exactly the mentions under
-it; onto any other view only the layer-wide checks apply (#1907).
+it; onto any other view only the layer-wide checks apply.
 
 Evidence producers record only annotator and optional model identity.
 Their model-table entries use version `"0"`, config hash `0`, and absent
@@ -658,7 +697,7 @@ event argument spans and checks their offsets and anchor references;
 asset payload spans and outer spans are required, and the payload must
 remain inside its projected outer span, including at an empty boundary.
 
-## PII output (issue #1904)
+## PII output
 
 Detection identifies PII; what a response carries beyond the findings is
 an output option. A document holding PII findings is one with a
@@ -676,17 +715,17 @@ bytes, no `source_text` and an empty `raw_text`. `DocumentGraphResponse`
 then carries `findings`, the typed projection onto the source view in
 UTF-8 offsets, in place of the graph; progressive step snapshots carry no
 graph once the PII step has run. Layer and view errors are the typed
-`LayerError` of every answer (#1908), which never carries free text. Other layers
+`LayerError` of every answer, which never carries free text. Other layers
 carry the view's words (sentence text, token surfaces, lemmas), so while
 the text is withheld they are listed with their status and no
 annotations. A typed result is refused on validation when a mention's
 value is missing or has no form, is an empty clear value, a token that is
 not 32 bytes or names no key id and version, or a ciphertext that is
 empty, names no key id and version, or names a scheme other than
-`turbo-pii-aes-256-gcm-v1` (#1885).
-The result envelope (#1907) is kept with its lengths, versions and the
+`turbo-pii-aes-256-gcm-v1`.
+The result envelope is kept with its lengths, versions and the
 edit chain's offsets, never a text, and without any digest of what the
-answer withholds (#2403). None of the envelope's digests is keyed, so
+answer withholds. None of the envelope's digests is keyed, so
 each names its input to anyone who can guess it: the SHA-256 of a short
 source (an address, a phone number, an id) gives the value back by
 hashing candidates, and so does every digest that chains it. A digest
@@ -721,7 +760,7 @@ that plans PII findings. A caller that needs the digests asks for
 One module, `server/src/results/withheld_identity.rs`, writes and checks
 these input and result identities for this envelope, for
 `ProjectSearchDocument` and for every receipt, so the rule is the same
-on each (#2408). The surfaces differ in one named parameter,
+on each. The surfaces differ in one named parameter,
 `WithheldLengths`: this envelope and its receipts keep the source
 lengths, because finding spans, the edit chain's offsets and the
 assessed ranges are counted in that text; `ProjectSearchDocument`, which
@@ -752,7 +791,7 @@ and the stacks are built from the projected view's tokens.
 
 `ProjectSearchDocument` follows the same view rule, and without
 `full_text` its replay provenance carries no digest or length of what it
-withholds (#2403): `input.raw_bytes_digest`, `input.source_text_digest`,
+withholds: `input.raw_bytes_digest`, `input.source_text_digest`,
 `result.result_id` and `result.content_digest` are empty,
 `input.raw_bytes_len`, `input.source_text_len` and
 `result.graph_bytes_len` are 0, and a view whose text may not leave is
@@ -770,7 +809,7 @@ length of the rewrite view the answer is on are kept.
   counts only when it rewrote every finding: a `turbo:pii` instance it
   did not read that holds a mention (a second detector run after the
   rewrite) may sit in clear in its text, so that view also needs
-  `full_text` (#1932). Findings a parent rewrite view covered, or that a
+  `full_text`. Findings a parent rewrite view covered, or that a
   rewrite read as a projected copy, count as covered. A layer is judged
   by its lineage (its own view and every layer it read or was made on,
   back to a view): one made from another view's text (the source's
@@ -780,7 +819,7 @@ length of the rewrite view the answer is on are kept.
   kept.
 - `full_text`: source and view texts and graph bytes, as for a document
   without PII.
-- `detail`: candidates and evidence detail (#1903).
+- `detail`: candidates and evidence detail.
 - `values`: `UNSPECIFIED` or `WITHHELD` withholds them. `TOKEN`,
   `CIPHERTEXT` and `CLEAR` are released by `InspectDocumentGraph` only,
   as the next section says. A value form on any other call or on a
@@ -813,7 +852,7 @@ text included. Native
 `<withheld>` in place of a value in `Debug`, and Java `TurboSpanData`'s
 `toString` does the same.
 
-## PII value release (issue #1909)
+## PII value release
 
 A calling service is identified by the client certificate its mTLS
 connection verified against `--tls-client-ca`, and by nothing else:
@@ -831,7 +870,7 @@ with that fingerprint the forms in `FORMS` (`token`, `ciphertext` and
 included). Grants of one fingerprint add up. A grant needs `--tls-cert`,
 `--tls-key` and `--tls-client-ca`, and `--pii-audit-endpoint`. A grant
 with `ciphertext` also needs a server built with the `pii-reversible`
-feature and an encryption key (#1885), as below.
+feature and an encryption key, as below.
 
 For each mention the forms in effect are the request's form ∩ the forms
 `--pii-output-allow` lists ∩ the release ceiling of the request's
@@ -841,7 +880,7 @@ the one function `release::caps::effective`. A request for a form the
 policy does not list is refused with `TURBO_E_INVALID_STATE`
 (`FAILED_PRECONDITION`).
 
-Per-kind release ceiling (#1943). `PiiKindRule.release_ceiling` is a
+Per-kind release ceiling. `PiiKindRule.release_ceiling` is a
 `PiiReleaseCeiling`, a set of `PiiValueForm` values (token, ciphertext,
 clear), in a message so that unset and empty differ: unset sets no limit
 beyond the grant, and an empty set releases no form for the kind. A
@@ -864,7 +903,7 @@ that strips the edits or names no policy, which the grant is.
 
 `--pii-require-recorded-policy` (`TURBO_KSERVE_PII_REQUIRE_RECORDED_POLICY`,
 `1`, `true` or `yes`; off by default; needs `--pii-grant`) makes a
-recorded ceiling apply to every values request (#1977). With it on, a
+recorded ceiling apply to every values request. With it on, a
 values request that names no `pii_policy` is refused with
 `TURBO_E_INVALID_ARGUMENT` naming field 8 when any `turbo:pii-edits`
 layer of the graph records a policy digest; the error names no kind and
@@ -873,7 +912,7 @@ digest, or that has none, is released as without the setting. It still
 does not hold a caller that strips the edits from the graph: the grant
 does.
 
-Why a values request released nothing (#1931). Causes that do not depend
+Why a values request released nothing. Causes that do not depend
 on the document are refused before the graph is read, so they tell the
 caller nothing about it:
 
@@ -888,7 +927,7 @@ Outcomes that depend on the document are on the answer, per mention.
 `NOT_REQUESTED` when the request asked for no value, `NOT_GRANTED` when
 the service is not granted the form for the mention's kind, and
 `NOT_ALLOWED_BY_POLICY` when it is but the release ceiling of the
-request's policy for the kind excludes the form (#1943). The server-wide
+request's policy for the kind excludes the form. The server-wide
 `--pii-output-allow` never gives a per-mention reason: it refuses the
 whole request instead, as above.
 `UNSPECIFIED` is never produced and the validator refuses it. A released
@@ -904,12 +943,12 @@ under. `PiiValueToken` carries the 32-byte token and the key's id and
 version; key bytes never appear in a message, an error or a `Debug`
 string. The MAC is over the domain `turbo-pii-token-v1`, then the
 mention's kind code (`builtin:ID`, or `custom:NAME`) and the value, each
-prefixed with its length as 4 big-endian bytes (#1930). Equal values of
+prefixed with its length as 4 big-endian bytes. Equal values of
 one kind under one key give equal tokens; one value under two kinds
 gives two, so tokens never show that two kinds share a value. `clear`
 carries the normalized value.
 
-Ciphertexts (#1885) are AES-256-GCM under a registered encryption key,
+Ciphertexts are AES-256-GCM under a registered encryption key,
 `--pii-encryption-key ID:VERSION:PATH` (the keys a redaction policy's
 encryption strategies name, each exactly 32 bytes). With several keys,
 `--pii-encryption-key-active ID:VERSION`
@@ -936,17 +975,17 @@ Before any value leaves, the server records one `PiiAccessEvent` with
 at most `--pii-audit-timeout-ms` (`TURBO_KSERVE_PII_AUDIT_TIMEOUT_MS`,
 5000 by default). A call that fails, times out or acknowledges another
 event id fails the request with `TURBO_E_BUSY` (`UNAVAILABLE`) and no
-value. A release needs the request's `operation_key` (#1908), as above.
+value. A release needs the request's `operation_key`, as above.
 The
 event carries the operation key and the attempt id the answer's receipt
 names, the input
-digest (the source text's SHA-256, taken from the graph: the answer names its source by digest only with `full_text`, #2403), the service fingerprint, the forms in effect per kind, the released mentions by layer
+digest (the source text's SHA-256, taken from the graph: the answer names its source by digest only with `full_text`), the service fingerprint, the forms in effect per kind, the released mentions by layer
 instance and index with their kind and form, the policy id and the
 SHA-256 of its rules (the server output ceiling and the grant that
 allowed the release, and the digest of the redaction policy the request
 named for its release ceilings, when it named one), the time and the document id; never a value, token
 or text. Each released mention also names the redaction policy that
-covers it (#1882 part C): `rule_id`, `policy_revision` and
+covers it: `rule_id`, `policy_revision` and
 `redaction_policy_digest` copied from the `turbo:pii-edits` edit of a
 named `RedactionPolicy` in the same graph whose members include it, and
 empty when no such edit covers it. Its id is the SHA-256 of what a retry
@@ -958,7 +997,7 @@ release has the same id and the audit service keeps one record. The sink drops i
 never carries these events. A request that releases nothing records
 nothing.
 
-## The result envelope (issue #1907)
+## The result envelope
 
 Every `TypedDocumentResult` carries, beside the projected layers, what
 it was computed from, what it is, how each layer was made, and the view
@@ -968,7 +1007,7 @@ two views without the server. Every digest is the raw 32 bytes of a
 SHA-256 and the proto comment on each field says what it is over; a
 digest that is not available is absent, never zero-filled or invented.
 An answer that withholds the source of a document holding PII carries
-no digest of it: see PII output above (#2403). What follows describes
+no digest of it: see PII output above. What follows describes
 an answer that may carry the source.
 
 - `input` (`InputIdentity`): the SHA-256 and length of the document's
@@ -977,7 +1016,7 @@ an answer that may carry the source.
   (source repository revision, parse artifact id and digest) copied from
   `InspectDocumentGraphRequest.binding` exactly as given. The server
   never invents repository provenance: no binding sent, none returned.
-  `AnalyzePipelineRequest.binding` (field 13, issue #1939) is copied the
+  `AnalyzePipelineRequest.binding` (field 13) is copied the
   same way into the progressive call's receipt and onto its sink item;
   `AnalyzeDocument.binding` on `AnalyzeStream` is below. On every path a
   `parse_artifact_digest` without a `parse_artifact_id` is refused.
@@ -1025,7 +1064,7 @@ an answer that may carry the source.
   It checks bounds only: the chain carries byte lengths, not every
   view's text, so a span that splits a UTF-8 scalar, which
   `Document::map_span` refuses, is mapped by the wire consumer, and a
-  port of it (#1910) need not promise that refusal. The mapping is inline only
+  port of it need not promise that refusal. The mapping is inline only
   and bounded by `max_mapping_edits` (4,194,304 native edits over every
   view); a document over it is refused with `TURBO_E_CAPACITY`, never
   truncated. Oneof arm 2, `artifact`, is reserved for an immutable
@@ -1073,8 +1112,7 @@ and never recomputed on the wire:
   stays as an empty anchor of its own, so an item with two fragments on
   deleted text has two empty anchors, and one that lands inside or
   touching another projected fragment coalesces into it as a member
-  with outcome deleted. Before #1907 a deleted fragment was dropped from
-  a multi-fragment span.
+  with outcome deleted.
 
 Coalescing is a separate fact. Onto another view, projected fragments
 that overlap, or an empty one inside or touching another, coalesce into
@@ -1101,7 +1139,7 @@ per projected span, 122 ns against 63 ns for the map alone, and 2 bytes
 per fragment on the wire (12.5 KB on 201 KB); projection onto the source
 1.34 ms, onto a lossy view 2.89 ms.
 
-## The processing receipt (issue #1908)
+## The processing receipt
 
 A `ProcessingReceipt` says what one attempt at one operation did. It is
 kept apart from the result: `TypedDocumentResult.receipt` and the
@@ -1142,17 +1180,17 @@ The progressive stream ends with the receipt: after `complete`, or, when
 a deadline cancels the run, as a CANCELLED receipt before the deadline
 status. A stream that ends without one (a dropped connection, an
 internal error) is incomplete whatever it delivered before, and a run
-that panics ends it with INTERNAL, never OK (issue #2516);
+that panics ends it with INTERNAL, never OK;
 `turbo_kserve::results::receipt::stream::terminal_receipt` is the
 consumer check: the receipt must be whole and self-consistent, and
 bound to the caller's operation key, the source text it sent and the
 delivered graph; after no graph it must name no result and be CANCELLED
 or FAILED. A stream that withheld its graph for PII ends with a receipt
 that names the input by length and the result by version, with no
-digest (#2403): it is complete when no graph bytes arrived, and such a
+digest: it is complete when no graph bytes arrived, and such a
 receipt beside delivered bytes is refused. So is one that leaves the
 digests out and still names the graph by `result_id`, which is the
-digest in hexadecimal, or by `graph_bytes_len` (#2408).
+digest in hexadecimal, or by `graph_bytes_len`.
 `RoundTripTypedDocument` applies the same receipt checks and
 binds the receipt to its envelope: the same input and result, and one
 entry per view and layer with the envelope's provenance digest.
@@ -1165,7 +1203,7 @@ annotator's name) in place of the old free-text `status_detail`;
 the step and the kind only. No receipt or error carries document text,
 values, detail strings or debug renderings.
 
-## Redaction policy (issue #1882)
+## Redaction policy
 
 `server/proto/turbo_pii_policy.proto` defines `RedactionPolicy`, the typed
 policy the `turbo-pii:redact` step runs under (see "The redact step"
@@ -1179,7 +1217,7 @@ and detector lists, with a typed `PolicyError` naming the field.
   `PiiRuleState`, an ordered list of `PiiStrategyEntry`, a per-kind allow
   list and an optional label override. At most one rule per kind.
 - **Strategy entries** are tried in order; the first whose conditions all
-  hold rewrites the mention. Conditions read #1903 evidence facts, never
+  hold rewrites the mention. Conditions read evidence facts, never
   the confidence tier: a passed checksum (optionally of named
   algorithms), a label fact, the detector id and version, a score of a
   kind at or above a threshold (optionally calibrated only).
@@ -1304,7 +1342,7 @@ An unknown name is refused without echoing it.
   without the feature it fails start-up. It does not need `--pii-grant`
   or mTLS, unlike the token keys: encrypting during redaction releases
   no value, it only writes ciphertext into the redacted view, so a server
-  with no grant still loads its encryption keys for these arms (#2111).
+  with no grant still loads its encryption keys for these arms.
   `--pii-encryption-key-active` still needs a grant with ciphertext, since
   it only picks the key releases are made under.
   Without a grant no caller need be authenticated, so those keys serve
@@ -1347,7 +1385,7 @@ An unknown name is refused without echoing it.
   tests each whitespace-separated word, trimmed of surrounding
   punctuation, against the identifier shapes.
 - **Output**: the `redacted` view and its `turbo:pii-edits` layer, as
-  #1902's `RedactedView` writes them. Each strategy is chosen per mention
+  `RedactedView` writes them. Each strategy is chosen per mention
   by the policy's rules; overlapping mentions form one edit written by
   the cluster winner's choice. Every `PiiEditAnnotation` carries the
   choosing rule's `rule_id` (empty for the default), the
@@ -1369,7 +1407,7 @@ An unknown name is refused without echoing it.
   converted; with `redact_and_flag_unknown` they become whole-value masks
   (a `PolicyFlag` each), never a pass-through.
 
-## Streaming bulk document analysis (issue #722)
+## Streaming bulk document analysis
 
 `AnalyzeStream` is one bidirectional stream for many documents. The
 first message must be an `AnalyzeStreamHeader` naming the ordering,
@@ -1396,9 +1434,9 @@ per-token contextual vectors and encoder window spans,
 pipeline), and `offsets`
 (`OFFSET_MODE_UTF8`, `OFFSET_MODE_UTF16`, or `OFFSET_MODE_CODE_POINT` for
 span offsets on `SparseTermsResult` and `TokenVectorsResult`),
-optionally `binding` (field 7, issue #1939), the caller's `InputBinding`
+optionally `binding` (field 7), the caller's `InputBinding`
 of the text: its source revision and parse artifact id and digest, and
-optionally `vocabulary` (field 8, issue #2013), a `VocabularyBinding`
+optionally `vocabulary` (field 8), a `VocabularyBinding`
 (`stopwords` and `glossary` `VocabularyArtifactRef` pairs of
 `artifact_id` and `sha256` resolved against the vocabulary store and
 cached by digest; see [docs/grpc-vocabulary.md](grpc-vocabulary.md))
@@ -1421,14 +1459,14 @@ its id:
   `[2, width]` row-major, width the document's `output_dim` or the
   model's `dim`; another length is the document's
   `TURBO_E_INVALID_ARGUMENT` naming field 8, and documents batch together
-  only under the same table. `tokens` (`InputTokens`, issue #2511)
+  only under the same table. `tokens` (`InputTokens`)
   says how much of the text the vector read: `kept` tokens went into
   the model, `seen` is how many the whole text has (absent when the
   text was cut by characters before tokenizing, so its full count is
   unknown), and `truncated` is set when `kept` is less than the text.
   A vector of a cut text never passes for the whole text's. `kept` 0
   is a text that gave no tokens, which a static model answers with the
-  zero vector (issue #2517). A float row holding a NaN or an infinity
+  zero vector. A float row holding a NaN or an infinity
   is never sent, under any output: the core refuses an embed run whose
   vectors are not finite (`turbo_session_run`, which also refuses INT8 or
   UBINARY codes of such vectors, made on the host or, on CUDA and Level
@@ -1442,21 +1480,21 @@ its id:
   document-graph `output`
   is `TURBO_E_UNSUPPORTED_OPTION` naming field 7, as is a codes output
   whose `quantization` names f32;
-- `SparseTermsResult` (`ANALYZE_OUTPUT_SPARSE_TERMS`, issue #917),
+- `SparseTermsResult` (`ANALYZE_OUTPUT_SPARSE_TERMS`),
   computed on the model's pooled sessions with its MLM head (`SPLADE`
   max-log pooling) and matching `SparseAnnotator`;
-- `TokenVectorsResult` (`ANALYZE_OUTPUT_TOKEN_VECTORS`, issue #917),
+- `TokenVectorsResult` (`ANALYZE_OUTPUT_TOKEN_VECTORS`),
   computed on the model's pooled sessions (with optional linear
   `ProjectionHead` for `ColBERT` / late-interaction bundles) and matching
   `VectorAnnotator` (`SubwordVectors` and `TokenVectorWindows`);
-- `VectorCodesResult` (`ANALYZE_OUTPUT_VECTOR_CODES`, issue #1601), the
+- `VectorCodesResult` (`ANALYZE_OUTPUT_VECTOR_CODES`), the
   pooled vector's codes as their own outcome: the same bytes
   `AnalyzeVectors` carries under `TURBO_QUANTIZE_INT8` (with the
   document's `int8_ranges` table) or `TURBO_QUANTIZE_UBINARY`, so a
   client asks for codes without asking for vectors, with the same
   `tokens` as `AnalyzeVectors`;
-- `DocumentGraphResponse` (`ANALYZE_OUTPUT_DOCUMENT_GRAPH`, field 8,
-  issue #2013), the exported document graph with its `layers` (carrying
+- `DocumentGraphResponse` (`ANALYZE_OUTPUT_DOCUMENT_GRAPH`, field 8),
+  the exported document graph with its `layers` (carrying
   `ModelRef { id: artifact_id, revision: format_id, sha256 }` on any
   bound `turbo:stopwords`, `turbo:keywords`, or `turbo:glossary-terms`
   layer) and `findings` (`TypedDocumentResult`); or
@@ -1470,20 +1508,20 @@ failure lands on its document alone.
 
 What does end the stream is never reported as OK: a batch task, the
 scheduler, or the input reader that dies ends it with INTERNAL, naming
-the worker and not the panic's text (issue #2516). A stream that ends OK
+the worker and not the panic's text. A stream that ends OK
 has answered every document it was sent before the half-close. Input
 that fails ends the stream with the input's own status: a message over
 `max_message_bytes` or the stream's byte ceiling is RESOURCE_EXHAUSTED
 naming that limit, with no `turbo-code`, as docs/grpc.md says, a
 message that does not decode is reported as such, and only the client's
-own cancel answers CANCELLED (issue #2517).
+own cancel answers CANCELLED.
 Either way the documents still queued for the stream are dropped, not
 run: a cancel is never taken for the half-close, which would dispatch
-them (issue #2711). A stream that ends with documents no session was
+them. A stream that ends with documents no session was
 given counts once in `turbo_kserve_cancelled_before_exec_total`,
 whatever ended it: its deadline, the client's cancel, input that fails,
 the client gone, or the server's own failure, a batch task that failed
-or a reader that was lost (issue #2722).
+or a reader that was lost.
 
 Documents waiting on the same load with the same output kind, offset
 mode, and options gather into one batch up to the bundle's `batch_limit`,
@@ -1549,7 +1587,7 @@ Unicode text read in several windows, every head layer's offsets in all
 three `OffsetMode`s, the named selection refusals, and encoder forwards
 over whole requests.
 `server/tests/input_binding.rs` proves the caller's `InputBinding` on
-`AnalyzeStream` answers, progressive receipts and sink items (#1939):
+`AnalyzeStream` answers, progressive receipts and sink items:
 copied as given, absent when not sent, the projection and its receipt
 agreeing, and the refusals of an orphan digest and a disagreeing item.
 `cargo test --release -p turbo-kserve --test speed --

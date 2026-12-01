@@ -57,6 +57,19 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         None
     };
 
+    // The graph's spans, from its chunks to its layout boxes, are offsets
+    // into its own source text, so a request may send `text` beside it only
+    // when the two are the same.
+    if let Some(d) = &imported_doc
+        && !req.text.is_empty()
+        && req.text != d.source()
+    {
+        return Err(bad_arg(format!(
+            "text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
+            req.text.len(),
+            d.source().len()
+        )));
+    }
     let doc_text = if !req.text.is_empty() {
         req.text.clone()
     } else if let Some(d) = &imported_doc {
@@ -77,22 +90,25 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
 
     for (ci, c) in prepared_chunks.iter().enumerate() {
         validate_utf8_span(&doc_text, c.span_start, c.span_end, &format!("chunk {ci} span"))?;
-        validate_entry_spans(
-            Some(&doc_text),
-            Span::new(c.span_start, c.span_end),
-            &c.sparse_terms,
-            &c.token_vectors,
-            |message| bad_arg(format!("chunk {ci}: {message}")),
-        )?;
         if c.has_parent {
             validate_utf8_span(&doc_text, c.parent_start, c.parent_end, &format!("chunk {ci} parent_span"))?;
         }
+        let chunk = Span::new(c.span_start, c.span_end);
+        validate_entry_spans(
+            Some(&doc_text),
+            &format!("chunk {ci}"),
+            chunk,
+            &c.sparse_terms,
+            &c.token_vectors,
+            bad_arg,
+        )?;
     }
 
     if !req.layout_boxes.is_empty() {
         let layout = build_request_layout_boxes(&doc_text, &req.layout_boxes)?;
         apply_layout_boxes_to_chunks(imported_doc.as_ref(), ViewId::SOURCE, &layout, &mut prepared_chunks);
-    } else if let Some(d) = &imported_doc
+    } else if !raw_chunks.is_empty()
+        && let Some(d) = &imported_doc
         && let Some(layout) = d.get::<LayoutBoxes>()
     {
         apply_layout_boxes_to_chunks(Some(d), ViewId::SOURCE, layout, &mut prepared_chunks);

@@ -58,7 +58,7 @@ async fn snapshot_entry_spans_must_be_inside_the_chunk_on_utf8_boundaries() {
 
     for place in ["stored chunk", "raw chunk", "retained chunk"] {
         for (start, end) in [(3, 1), (0, 1), (3, 5), (2, 3), (1, 6)] {
-            for kind in ["sparse term", "token vector"] {
+            for kind in ["sparse_term", "token_vector"] {
                 let mut loaded = decode_snapshot(&original).unwrap();
                 let (sparse, tokens) = match place {
                     "stored chunk" => {
@@ -71,7 +71,7 @@ async fn snapshot_entry_spans_must_be_inside_the_chunk_on_utf8_boundaries() {
                         (&mut chunk.sparse_terms, &mut chunk.token_vectors)
                     }
                 };
-                if kind == "sparse term" {
+                if kind == "sparse_term" {
                     sparse[0].span_start = start;
                     sparse[0].span_end = end;
                 } else {
@@ -114,10 +114,10 @@ async fn ingest_refuses_invalid_entry_spans_without_committing() {
         ..Default::default()
     };
     let before = encode_snapshot(&index.read().unwrap());
-    for kind in ["sparse term", "token vector"] {
+    for kind in ["sparse_term", "token_vector"] {
         for (start, end) in [(3, 1), (0, 1), (3, 5), (2, 3), (1, 2), (1, 6)] {
             let mut invalid = chunk.clone();
-            if kind == "sparse term" {
+            if kind == "sparse_term" {
                 invalid.sparse_terms[0].span_start = start;
                 invalid.sparse_terms[0].span_end = end;
             } else {

@@ -66,6 +66,9 @@ pub(crate) struct Loaded {
     pub(crate) device_label: crate::metrics::DeviceLabel,
     pub(crate) device_info: turbo::turbo_device_info,
     pub(crate) revision: String,
+    /// The default token budget of an embedding text row; 0 for other
+    /// tasks (`tasks::truncate_seq`).
+    pub(crate) truncate_limit: u32,
     /// The head steps the bundle provides (`progressive::heads::available`).
     pub(crate) head_steps: Vec<String>,
     /// Stored vocabulary artifacts bound to this bundle at LoadBundle (#2013).
@@ -118,7 +121,7 @@ pub(crate) struct State {
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
 }
 
-fn not_found(name: &str) -> Failure {
+pub(crate) fn not_found(name: &str) -> Failure {
     Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("no model {name} is served here"))
 }
 
@@ -397,6 +400,7 @@ impl State {
             });
         }
         let head_steps = crate::progressive::heads::available(&c.bundle).map_err(fail("turbo_model_load", &[]))?;
+        let truncate_limit = crate::tasks::truncate_seq(&c.bundle, &info).map_err(fail("turbo_model_load", &[]))?;
         let rerank_calibration =
             crate::results::rerank_highlight::BundleCalibration::load_for_task(info.task, &c.bundle, &info);
         let placement = crate::capabilities::Placement::from_runtime(
@@ -421,6 +425,7 @@ impl State {
             device_label,
             device_info,
             revision: api::field(&info.revision),
+            truncate_limit,
             head_steps,
             vocabulary: m.vocabulary.clone(),
             pool,

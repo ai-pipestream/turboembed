@@ -247,8 +247,10 @@ message BundleCapabilities
   // request may name by output_dim, ascending.
   repeated uint32 widths = 5;
 
-  // Tokens per row; a longer row is TURBO_E_CAPACITY naming
-  // context_limit.
+  // The session's row ceiling, specials included: the longest token row
+  // a run accepts, and the largest max_tokens a text request may name.
+  // A longer row is TURBO_E_CAPACITY naming max_seq. The default
+  // embedding text-row budget can exceed this ceiling.
   uint32 context_limit = 6;
 
   // Rows per run; a larger batch is TURBO_E_CAPACITY naming
@@ -275,6 +277,20 @@ message BundleCapabilities
   // Where and how the bundle executes, read back from
   // turbo_runtime_device_info and turbo_session_get_info (#2515).
   BundleExecution execution = 11;
+
+  // TASK_EMBED only: the default token budget of one embedding text row
+  // (vectors and vector codes), specials and any prompt prefix included,
+  // used when the request names no max_tokens. It is the bundle's own
+  // length, not the session's: static_embedding.max_length for a static
+  // model, else embed.max_seq. A longer text is cut to it under
+  // TRUNCATE_MODEL, TRUNCATE_RIGHT or TRUNCATE_LEFT and is
+  // TURBO_E_CAPACITY naming max_tokens under TRUNCATE_NONE. A request's
+  // own max_tokens replaces this budget, up to context_limit. A row of
+  // this budget that is still longer than context_limit (a fixed-shape
+  // artifact, or a server started with a smaller max_seq) is
+  // TURBO_E_CAPACITY. This budget applies only to embedding text rows.
+  // It is 0 for tasks that do not serve those rows.
+  uint32 truncate_limit = 12;
 }
 
 // A stored dictionary or learned vocabulary in the server's vocabulary
@@ -601,8 +617,8 @@ message RerankScoresResult
   // type, so the name rides with the layer name.
   string source_instance = 5;
 
-  // The source layer's items, a vocabulary index per entry, in
-  // relevance order, each once.
+  // Zero-based indices into the document-local layer identified by source
+  // and source_instance. Each item appears once, in relevance order.
   repeated uint32 item = 3;
 
   // The relevance score per item: finite, descending.
@@ -804,7 +820,11 @@ message AnalyzeOptions
   // TURBO_TRUNCATE_*.
   uint32 truncate = 1;
 
-  // Tokens per row; 0 is the model's max_seq.
+  // Token budget per row or window, including specials and prompt tokens.
+  // A nonzero value must be at most context_limit. With 0, vectors and
+  // vector codes use truncate_limit, which can exceed context_limit.
+  // Sparse terms, token vectors, and multires vectors use context_limit
+  // as their default window budget.
   uint32 max_tokens = 2;
 
   // TURBO_PROMPT_*.
@@ -1244,7 +1264,14 @@ message AnalyzePipelineRequest
   // overrides profile.
   repeated string steps = 6;
 
-  // Optional served bundle name for model-backed steps.
+  // Name of a served model. Embedding-backed steps use the named model,
+  // or select a served embedding model that provides what they need when
+  // this field is empty. The turbo:gliner step requires this field to name
+  // a served converted GLiNER package. A pipeline whose steps read no model can
+  // name a ready model to use the vocabulary bound on it. Leave this
+  // empty otherwise: a served model with no bound vocabulary is refused
+  // as INVALID_ARGUMENT naming this field. A name that is not served is
+  // NOT_FOUND.
   string model = 7;
 
   // Optional pre-existing DocumentGraph bytes to seed the Document before
@@ -1445,6 +1472,13 @@ message AnalysisLayerBatch
 // Emitted when a step fails on the document, naming the step, its
 // structured AnalyzeFailure, and any downstream steps whose required
 // inputs were skipped as a consequence.
+//
+// A step named in skipped_dependents is not run. No AnalysisLayerBatch
+// and no AnalysisStepFailure of its own follows, and the receipt does
+// not list it among the executed steps. Newly stored skips appear in
+// this event's layers if the step's other inputs have settled. Otherwise
+// they can appear in a later event's graph snapshot or in the terminal
+// graph. A refused skip leaves an imported layer's status intact.
 message AnalysisStepFailure
 {
   string step_id = 1;

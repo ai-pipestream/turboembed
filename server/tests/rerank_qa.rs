@@ -104,6 +104,8 @@ async fn metadata_capabilities_and_stream_refusal_for_rerank_and_qa() {
     ] {
         assert_eq!(by_name[name].task, task);
         assert!(by_name[name].widths.is_empty());
+        // These tasks have no embedding text-row budget.
+        assert_eq!(by_name[name].truncate_limit, 0, "{name}");
     }
 
     let meta = |n: &str| ModelMetadataRequest { name: n.into(), version: String::new() };
