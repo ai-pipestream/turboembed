@@ -15,8 +15,11 @@ use turbo_sat::SatAnnotator;
 use super::super::cache::{CallScope, ScopedAnnotator};
 use super::super::normalize::NormalizedSubwordsStep;
 use super::heads::{self, HeadGroup, HeadStep};
-use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND};
+use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
 use crate::state::{Loaded, Served, State};
+
+/// `AnalyzePipelineRequest.model`, the field a refusal of the model names.
+const MODEL_FIELD: u32 = 7;
 
 /// The encoder options a progressive call over `loaded` opens its
 /// encoders with: the loaded session's device, precision and shape.
@@ -141,19 +144,36 @@ pub(super) fn add_step(
     Ok((builder, true))
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What a progressive call names for its embed model: the served models,
+/// the model and profile of the request, and what its steps ask for.
+pub(super) struct EmbedRequest<'a> {
+    pub(super) state: Option<&'a State>,
+    pub(super) model_name: &'a str,
+    pub(super) profile_name: &'a str,
+    pub(super) required_bundles: &'a [&'a str],
+    pub(super) step_names: &'a [&'a str],
+    /// Whether another model than an embed model serves the call's
+    /// subwords.
+    pub(super) other_model: bool,
+}
+
+/// What the steps of a call need of an embed model, and the name the
+/// call goes by in a refusal.
+struct Needs {
+    who: String,
+    sparse: bool,
+    heads: Vec<HeadStep>,
+    any_head: bool,
+}
+
+/// The embed model a call's steps run on, or none when no step reads one.
 pub(super) fn resolve_embed_context(
-    state: Option<&State>,
-    model_name: &str,
-    profile_name: &str,
-    required_bundles: &[&str],
-    step_names: &[&str],
-    other_model: bool,
+    request: EmbedRequest<'_>,
     scope: CallScope,
 ) -> Result<Option<EmbedContext>, Failure> {
-    let needs_sparse =
-        required_bundles.contains(&"embed.sparse") || step_names.iter().copied().any(super::step_needs_sparse);
-    let needs_embed = needs_sparse
+    let EmbedRequest { state, model_name, profile_name, required_bundles, step_names, other_model } = request;
+    let sparse = required_bundles.contains(&"embed.sparse") || step_names.iter().copied().any(super::step_needs_sparse);
+    let needs_embed = sparse
         || required_bundles.contains(&"TASK_EMBED")
         || step_names
             .iter()
@@ -161,93 +181,148 @@ pub(super) fn resolve_embed_context(
             .filter(|name| !other_model || *name != "turbo:subwords")
             .any(super::step_needs_embed);
 
+    let (who, kind) = match profile_name {
+        "" => ("pipeline".to_string(), "pipeline"),
+        name => (format!("profile '{name}'"), "profile"),
+    };
+    let model = model_name.trim();
     if !needs_embed {
-        let trimmed = model_name.trim();
-        if !trimmed.is_empty() && !other_model {
-            let has_vocab =
-                state.and_then(|st| st.ready_served(trimmed).ok()).is_some_and(|s| !s.vocabulary.is_empty());
-            if !has_vocab {
-                return Err(super::bad(format!(
-                    "unknown model bundle {:?} for built-in progressive pipeline; leave model empty",
-                    model_name
-                )));
-            }
+        if !model.is_empty() && !other_model {
+            refuse_unused_model(state, model, &who, kind)?;
         }
         return Ok(None);
     }
 
-    let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
-    let needed_heads = heads::needed(step_names, required_bundles);
-    let any_head = required_bundles.contains(&heads::ANY_HEAD);
     let Some(st) = state else {
+        return Err(not_loaded(&who, "TASK_EMBED"));
+    };
+    let heads = heads::needed(step_names, required_bundles);
+    let needs = Needs { who, sparse, heads, any_head: required_bundles.contains(&heads::ANY_HEAD) };
+    let (served, loaded) = if model.is_empty() { select_served(st, &needs)? } else { named_model(st, model, &needs)? };
+    Ok(Some(EmbedContext { served, loaded, scope }))
+}
+
+/// The refusal of a call that requires `bundle` when no served model
+/// provides it.
+fn not_loaded(who: &str, bundle: &str) -> Failure {
+    Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("{who} requires bundle '{bundle}', which is not loaded"))
+}
+
+/// Refuses the model a call names when no step of the call reads a model
+/// and the model brings no vocabulary. No step reads a model, so a named
+/// one serves only through the vocabulary bound to it. A name that is not
+/// served is not found, as everywhere else; a served model with no
+/// vocabulary is a request for a model the steps do not use.
+fn refuse_unused_model(state: Option<&State>, model: &str, who: &str, kind: &str) -> Result<(), Failure> {
+    let served = match state {
+        Some(st) => st.ready_served(model)?,
+        None => return Err(crate::state::not_found(model)),
+    };
+    if served.vocabulary.is_empty() {
+        let why = format!("model {model:?} is served but has no vocabulary for this {kind}");
+        let message = format!("{who} uses no model; leave model empty ({why})");
+        return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, MODEL_FIELD, message));
+    }
+    Ok(())
+}
+
+/// The model the call names, when it is a loaded embed model with all the
+/// call needs.
+fn named_model(st: &State, model: &str, needs: &Needs) -> Result<(Arc<Served>, Arc<Loaded>), Failure> {
+    let who = &needs.who;
+    let (served, loaded) = st
+        .ready(model, "")
+        .map_err(|f| Failure::new(f.code, f.field, format!("{} (required bundle 'TASK_EMBED')", f.message)))?;
+    if loaded.task != TURBO_TASK_EMBED {
         return Err(Failure::new(
             TURBO_E_BUNDLE_NOT_FOUND,
             0,
-            format!("{who} requires bundle 'TASK_EMBED', which is not loaded"),
+            format!("{who} requires bundle 'TASK_EMBED', which model '{model}' does not provide"),
         ));
-    };
-
-    let trimmed = model_name.trim();
-    if !trimmed.is_empty() {
-        let (served, loaded) = st
-            .ready(trimmed, "")
-            .map_err(|f| Failure::new(f.code, f.field, format!("{} (required bundle 'TASK_EMBED')", f.message)))?;
-        if loaded.task != TURBO_TASK_EMBED {
+    }
+    if needs.sparse {
+        let embed = loaded
+            .embed()
+            .map_err(|f| Failure::new(f.code, f.field, format!("{} (required bundle 'embed.sparse')", f.message)))?;
+        if embed.mlm.is_none() {
             return Err(Failure::new(
                 TURBO_E_BUNDLE_NOT_FOUND,
                 0,
-                format!("{who} requires bundle 'TASK_EMBED', which model '{trimmed}' does not provide"),
+                format!("{who} requires bundle 'embed.sparse', which model '{model}' does not provide"),
             ));
         }
-        if needs_sparse {
-            let embed = loaded.embed().map_err(|f| {
-                Failure::new(f.code, f.field, format!("{} (required bundle 'embed.sparse')", f.message))
-            })?;
-            if embed.mlm.is_none() {
-                return Err(Failure::new(
-                    TURBO_E_BUNDLE_NOT_FOUND,
-                    0,
-                    format!("{who} requires bundle 'embed.sparse', which model '{trimmed}' does not provide"),
-                ));
-            }
-        }
-        heads::check_model(&loaded, &who, trimmed, &needed_heads, any_head)?;
-        return Ok(Some(EmbedContext { served, loaded, scope }));
     }
+    heads::check_model(&loaded, who, model, &needs.heads, needs.any_head)?;
+    Ok((served, loaded))
+}
 
+/// The served embed model that has all the call needs, for a call that
+/// names none.
+fn select_served(st: &State, needs: &Needs) -> Result<(Arc<Served>, Arc<Loaded>), Failure> {
+    let who = &needs.who;
     let served_embed: Vec<(Arc<Served>, Arc<Loaded>)> = st
         .listing()
         .into_iter()
         .filter_map(|m| m.loaded.get().cloned().filter(|l| l.task == TURBO_TASK_EMBED).map(|l| (m, l)))
         .collect();
     if served_embed.is_empty() {
-        return Err(Failure::new(
-            TURBO_E_BUNDLE_NOT_FOUND,
-            0,
-            format!("{who} requires bundle 'TASK_EMBED', which is not loaded"),
-        ));
+        return Err(not_loaded(who, "TASK_EMBED"));
     }
     let embed_models: Vec<Arc<Loaded>> = served_embed.iter().map(|(_, l)| Arc::clone(l)).collect();
-    let selected = heads::select(embed_models, &who, &needed_heads, any_head)?;
-    let find_served = |target: &Arc<Loaded>| {
-        served_embed.iter().find(|(_, l)| Arc::ptr_eq(l, target)).expect("selected from served_embed").0.clone()
+    let selected = heads::select(embed_models, who, &needs.heads, needs.any_head)?;
+    let with_served = |loaded: Arc<Loaded>| {
+        let served = served_embed.iter().find(|(_, l)| Arc::ptr_eq(l, &loaded)).expect("selected from served_embed");
+        (served.0.clone(), loaded)
     };
+    if needs.sparse {
+        return selected
+            .into_iter()
+            .find(|loaded| loaded.embed().is_ok_and(|e| e.mlm.is_some()))
+            .map(with_served)
+            .ok_or_else(|| not_loaded(who, "embed.sparse"));
+    }
+    Ok(with_served(selected.into_iter().next().expect("non-empty")))
+}
 
-    if needs_sparse {
-        for loaded in selected {
-            if loaded.embed().is_ok_and(|e| e.mlm.is_some()) {
-                let served = find_served(&loaded);
-                return Ok(Some(EmbedContext { served, loaded, scope }));
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a call without served models answers for a model name, a list
+    /// of steps and whether another model serves the subwords: nothing
+    /// when no model is resolved, or the code, field and message of the
+    /// refusal.
+    fn unserved(model_name: &str, step_names: &[&str], other_model: bool) -> Option<(i32, u32, String)> {
+        let request =
+            EmbedRequest { state: None, model_name, profile_name: "", required_bundles: &[], step_names, other_model };
+        match resolve_embed_context(request, CallScope::default()) {
+            Ok(None) => None,
+            Ok(Some(_)) => panic!("a model was resolved where none is served"),
+            Err(failure) => Some((failure.code, failure.field, failure.message)),
         }
-        return Err(Failure::new(
-            TURBO_E_BUNDLE_NOT_FOUND,
-            0,
-            format!("{who} requires bundle 'embed.sparse', which is not loaded"),
-        ));
     }
 
-    let loaded = selected.into_iter().next().expect("non-empty");
-    let served = find_served(&loaded);
-    Ok(Some(EmbedContext { served, loaded, scope }))
+    /// Where no model is served, a model named for steps that read none
+    /// is not found, by its name without the spaces around it. No name,
+    /// or a name another model's step takes, is no refusal.
+    #[test]
+    fn a_model_named_where_none_is_served_is_not_found() {
+        let rules = ["turbo-sentdetect:rules"];
+        let not_found = (TURBO_E_BUNDLE_NOT_FOUND, 0, "no model tiny is served here".to_string());
+        assert_eq!(unserved(" tiny ", &rules, false), Some(not_found));
+        assert_eq!(unserved("", &rules, false), None);
+        assert_eq!(unserved("  ", &rules, false), None);
+        assert_eq!(unserved("tiny", &rules, true), None);
+    }
+
+    /// Steps that read an embed model are refused where none is served,
+    /// whether a model is named or not.
+    #[test]
+    fn steps_that_read_a_model_are_refused_where_none_is_served() {
+        let vectors = ["turbo:sentence-vectors"];
+        let message = "pipeline requires bundle 'TASK_EMBED', which is not loaded".to_string();
+        for model in ["", "tiny"] {
+            assert_eq!(unserved(model, &vectors, false), Some((TURBO_E_BUNDLE_NOT_FOUND, 0, message.clone())));
+        }
+    }
 }

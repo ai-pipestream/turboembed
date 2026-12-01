@@ -37,6 +37,33 @@ const PAIRS: &[(char, char)] = &[
     ('\'', '\''),
 ];
 
+/// Which ASCII characters open or close a pair.
+const ASCII_MARKS: [bool; 128] = {
+    let mut marks = [false; 128];
+    let mut i = 0;
+    while i < PAIRS.len() {
+        let (open, close) = PAIRS[i];
+        if open.is_ascii() {
+            marks[open as usize] = true;
+        }
+        if close.is_ascii() {
+            marks[close as usize] = true;
+        }
+        i += 1;
+    }
+    marks
+};
+
+/// Whether `c` opens or closes a pair. Nearly every character of a text
+/// is ASCII and is no mark, which the table tells without reading the
+/// pairs.
+fn is_mark(c: char) -> bool {
+    match ASCII_MARKS.get(c as usize) {
+        Some(&mark) => mark,
+        None => PAIRS.iter().any(|&(o, k)| o == c || k == c),
+    }
+}
+
 /// Whether a mark is also used inside words or alone, so that it opens
 /// only before a word and closes only after one. Brackets are never
 /// ambiguous.
@@ -68,14 +95,14 @@ pub(crate) fn protect(text: &str, units: &[Unit], stack: &mut Vec<(char, u32)>, 
     stack.clear();
     depth.clear();
     depth.resize(units.len() + 1, 0);
-    let char_at = |i: usize| units.get(i).map(|u| text[u.start as usize..].chars().next().unwrap_or(' '));
+    let char_at = |i: usize| units.get(i).map(|u| u.char_in(text).unwrap_or(' '));
     for (i, u) in units.iter().enumerate() {
         if is_para_sep(u.class) {
             stack.clear();
             continue;
         }
-        let c = char_at(i).unwrap_or(' ');
-        if !PAIRS.iter().any(|&(o, k)| o == c || k == c) {
+        let c = u.char_in(text).unwrap_or(' ');
+        if !is_mark(c) {
             continue;
         }
         let before = if i == 0 { None } else { char_at(i - 1) };
@@ -137,6 +164,20 @@ mod tests {
             out.push(cur);
         }
         out
+    }
+
+    /// A character is a mark exactly when a pair opens or closes with
+    /// it, for every character there is.
+    #[test]
+    fn a_mark_is_a_character_of_a_pair() {
+        let mut marks = 0;
+        for c in '\0'..=char::MAX {
+            let paired = PAIRS.iter().any(|&(o, k)| o == c || k == c);
+            assert_eq!(is_mark(c), paired, "{c:?}");
+            marks += usize::from(paired);
+        }
+        assert_eq!(marks, 36);
+        assert_eq!(ASCII_MARKS.iter().filter(|&&m| m).count(), 8);
     }
 
     #[test]

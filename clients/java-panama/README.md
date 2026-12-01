@@ -103,17 +103,17 @@ relation is the label and the head token is read through `dependencyHead()`,
 which is empty for the root of a sentence. PII rows carry their kind as the
 label, their normalized form as the value only when the analyzer was
 created with `Config.withPiiValues(true)` (`TURBO_ANALYZER_PII_VALUES`; by
-default `value()` is empty, #1904), and a `TurboPiiConfidence`
+default `value()` is empty), and a `TurboPiiConfidence`
 evidence classification (`FORMAT(1)`, `CHECKSUM(2)`, `LABELLED_CHECKSUM(3)`,
 `LABELLED(4)`). PII classification is not represented as a
 probability. A PII row's kind is also read as a number, with no label
 parse: `piiKindCode()`, `piiKind()` for a built-in `TurboPiiKind`, and
-`piiCustomKindIndex()` for a custom kind (#1940). Each PII row also reads
+`piiCustomKindIndex()` for a custom kind. Each PII row also reads
 its detector identity (`piiDetector()`), evidence facts (`piiEvidence()`)
 and optional score (`piiScore()`); when the analyzer was created with
 `Config.withPiiDetail(true)` (`TURBO_ANALYZER_PII_DETAIL`),
 `TurboAnalysisResult.piiCandidates()` returns the `TurboPiiCandidate` rows
-of `turbo:pii-candidates`, with no value or label text (#1941).
+of `turbo:pii-candidates`, with no value or label text.
 
 ## Bundles and explicit unknowns
 

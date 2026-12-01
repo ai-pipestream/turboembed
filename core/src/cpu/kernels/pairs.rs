@@ -179,8 +179,7 @@ impl Packed {
         } else {
             (TURBO_NOMIC_EMBEDDING_TENSORS, TURBO_NOMIC_LAYER_TENSORS)
         };
-        let mut layers = Vec::new();
-        layers.try_reserve_exact(d.layers as usize).map_err(|_| usize::MAX)?;
+        let mut layers = super::reserved_vec(d.layers as usize)?;
         for l in 0..d.layers {
             let t = |r: u32| tensors[(emb + l * per + r) as usize];
             let (qkv, out, (gate, up), ffn_out) = if modern {

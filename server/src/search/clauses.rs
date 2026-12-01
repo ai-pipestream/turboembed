@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 
-use turbo_chunker::terms::Bm25;
+use turbo_analysis::Span;
+use turbo_chunker::terms::{Bm25, Bm25PostingIndex};
 
 use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::proto::search::{
@@ -12,7 +13,7 @@ use crate::proto::search::{
     TermClause, TermMatchMode,
 };
 use crate::search::ingest::analyze_chunk_terms;
-use crate::search::registry::{CompiledDense, HybridIndex, ScoreMap, bad_arg, parse_space};
+use crate::search::registry::{CompiledDense, HybridIndex, ScoreMap, StoredChunk, bad_arg, parse_space};
 
 pub const MAX_TOP_K: usize = 10_000;
 pub const MAX_PHRASE_TERMS: usize = 64;
@@ -82,20 +83,7 @@ pub(crate) fn eval_phrase_clause(ix: &HybridIndex, c: &PhraseClause, default_k: 
     let label = terms.join(" ");
     let mut out = ScoreMap::new();
     for (row, score) in hits {
-        let ch = &ix.chunks[row as usize];
-        let mut min_start = ch.span.end;
-        let mut max_end = ch.span.start;
-        for (t, sp) in &ch.terms {
-            if terms.contains(t) {
-                min_start = min_start.min(sp.start);
-                max_end = max_end.max(sp.end);
-            }
-        }
-        let span = if min_start <= max_end {
-            SpanProto { start: min_start, end: max_end }
-        } else {
-            SpanProto { start: ch.span.start, end: ch.span.end }
-        };
+        let span = phrase_span(&ix.chunks[row as usize], &refs, c.slop);
         out.insert(
             row,
             (
@@ -110,6 +98,23 @@ pub(crate) fn eval_phrase_clause(ix: &HybridIndex, c: &PhraseClause, default_k: 
         );
     }
     Ok(out)
+}
+
+/// The span of the first match of `terms` in `ch`: from the first to the
+/// last token of that match. A phrase that repeats a word has no first
+/// match to show (its copies may share a token), so its span runs from the
+/// first to the last token of any of its words, which holds every match.
+fn phrase_span(ch: &StoredChunk, terms: &[&str], slop: u32) -> SpanProto {
+    let kept: Vec<&(String, Span)> = ch.terms.iter().filter(|(t, _)| !t.is_empty()).collect();
+    let row: Vec<&str> = kept.iter().map(|(t, _)| t.as_str()).collect();
+    let spans: Vec<Span> = match Bm25PostingIndex::first_phrase_match(&row, terms, slop) {
+        Some(matched) => matched.iter().map(|&p| kept[p as usize].1).collect(),
+        None => kept.iter().filter(|(t, _)| terms.contains(&t.as_str())).map(|(_, s)| *s).collect(),
+    };
+    match (spans.iter().map(|s| s.start).min(), spans.iter().map(|s| s.end).max()) {
+        (Some(start), Some(end)) => SpanProto { start, end },
+        _ => SpanProto { start: ch.span.start, end: ch.span.end },
+    }
 }
 
 pub(crate) fn eval_sparse_clause(ix: &HybridIndex, c: &SparseClause, default_k: usize) -> Result<ScoreMap> {

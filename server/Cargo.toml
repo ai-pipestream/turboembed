@@ -23,8 +23,6 @@ turbo-analysis-embed = { path = "../analysis/embed", features = ["turboquant"] }
 turbo-calibration = { path = "../analysis/calibration" }
 turbo-abbrev = { path = "../analysis/abbrev" }
 turbo-chunker = { path = "../analysis/chunker" }
-# Full case folding for the search text filters.
-turbo-unicode = { path = "../analysis/unicode" }
 turbo-coref = { path = "../analysis/coref" }
 turbo-encoding-layers = { path = "../analysis/encoding-layers" }
 turbo-entity-linker = { path = "../analysis/entity-linker" }
@@ -67,6 +65,7 @@ turbo-sequence = { path = "../analysis/sequence" }
 turbo-stopword = { path = "../analysis/stopword" }
 turbo-suggest = { path = "../analysis/suggest", features = ["mmap"] }
 turbo-tokenize = { path = "../analysis/tokenize" }
+turbo-unicode = { path = "../analysis/unicode" }
 turbo-wordnet = { path = "../analysis/wordnet" }
 # The model catalog: the zoo index, licence acceptances, verified fetches.
 turbo-zoo = { path = "../analysis/zoo", default-features = false }

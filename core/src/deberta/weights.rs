@@ -1,8 +1,8 @@
 use super::{Config, math::Norm};
 use crate::{
-    cpu::{Matrix, Mode},
+    cpu::{Matrix, Mode, reserved_vec, zeroed},
     safetensors::{Dtype, File},
-    status::{Result, invalid},
+    status::{Error, OUT_OF_MEMORY, Result, invalid},
 };
 
 /// One linear layer packed for the CPU kernels, and its bias.
@@ -37,11 +37,40 @@ pub(super) struct Weights {
 /// The most bytes of relative projections kept across all layers.
 pub(super) const POSITION_CACHE_BYTES: usize = 1 << 30;
 
+#[derive(Debug)]
+pub(crate) enum WeightError {
+    Invalid(Error),
+    Allocation(usize),
+}
+
+impl From<Error> for WeightError {
+    fn from(error: Error) -> Self {
+        Self::Invalid(error)
+    }
+}
+
+impl WeightError {
+    fn into_error(self) -> Error {
+        match self {
+            Self::Invalid(error) => error,
+            Self::Allocation(bytes) => allocation_error(bytes),
+        }
+    }
+}
+
+pub(super) fn allocation_error(bytes: usize) -> Error {
+    use std::fmt::Write;
+    let mut message = String::new();
+    const REASON: &str = " bytes for DeBERTa";
+    // One decimal digit per bit is an upper bound for the byte count.
+    if message.try_reserve_exact(usize::BITS as usize + REASON.len()).is_ok() {
+        let _ = write!(message, "{bytes}{REASON}");
+    }
+    Error::new(OUT_OF_MEMORY, message)
+}
+
 pub(super) fn zeros(n: usize) -> Result<Vec<f32>> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(n).map_err(|_| invalid("deberta workspace allocation failed"))?;
-    v.resize(n, 0.0);
-    Ok(v)
+    zeroed(n).map_err(allocation_error)
 }
 
 impl Weights {
@@ -57,45 +86,44 @@ impl Weights {
                 return Err(invalid(format!("deberta {name}: non-finite weight")));
             }
         }
-        Self::build(config, &|name: &str| file.tensor(name).unwrap().f32s())
+        Self::build(config, &|name: &str| file.tensor(name).unwrap().f32s()).map_err(WeightError::into_error)
     }
 
     /// The weights from the backend table's tensors, F32, in
     /// TURBO_DEBERTA_* then TURBO_BERT_* layer order: each the length its
     /// canonical shape gives, and finite.
-    pub fn from_table(config: &Config, tensors: &[&[f32]]) -> Result<Self> {
+    pub fn from_table(config: &Config, tensors: &[&[f32]]) -> std::result::Result<Self, WeightError> {
         let shapes = config.tensor_shapes()?;
         if tensors.len() != shapes.len() {
-            return Err(invalid(format!("deberta table: {} tensors, not {}", tensors.len(), shapes.len())));
+            return Err(invalid(format!("deberta table: {} tensors, not {}", tensors.len(), shapes.len())).into());
         }
         let at = |name: &str| table_index(name).map(|i| tensors[i]);
         for (name, shape) in &shapes {
             let t = at(name).ok_or_else(|| invalid(format!("deberta {name}: no place in the table")))?;
             if t.len() as u64 != shape.iter().product::<u64>() {
-                return Err(invalid(format!("deberta {name}: shape mismatch")));
+                return Err(invalid(format!("deberta {name}: shape mismatch")).into());
             }
             if t.iter().any(|x| !x.is_finite()) {
-                return Err(invalid(format!("deberta {name}: non-finite weight")));
+                return Err(invalid(format!("deberta {name}: non-finite weight")).into());
             }
         }
         Self::build(config, &|name: &str| at(name).unwrap().to_vec())
     }
 
-    fn build(config: &Config, get: &dyn Fn(&str) -> Vec<f32>) -> Result<Self> {
+    fn build(config: &Config, get: &dyn Fn(&str) -> Vec<f32>) -> std::result::Result<Self, WeightError> {
         let norm = |stem: &str| Norm { weight: get(&format!("{stem}.weight")), bias: get(&format!("{stem}.bias")) };
-        let oom = |_| invalid("deberta weight packing allocation failed");
         let h = config.hidden;
-        let dense = |stems: &[String], input: usize| -> Result<Dense> {
+        let dense = |stems: &[String], input: usize| -> std::result::Result<Dense, WeightError> {
             let ws: Vec<Vec<f32>> = stems.iter().map(|s| get(&format!("{s}.weight"))).collect();
             let parts: Vec<&[f32]> = ws.iter().map(Vec::as_slice).collect();
             let b = stems.iter().flat_map(|s| get(&format!("{s}.bias"))).collect();
-            Ok(Dense { w: Matrix::from_rows(&parts, input).map_err(oom)?, b })
+            Ok(Dense { w: Matrix::from_rows(&parts, input).map_err(WeightError::Allocation)?, b })
         };
         let mut relative = get("encoder.rel_embeddings.weight");
         norm("encoder.LayerNorm").apply(&mut relative, config.layer_norm_eps)?;
         let rows = 2 * config.position_buckets;
         let cache = config.layers.saturating_mul(rows).saturating_mul(2 * h).saturating_mul(4) <= POSITION_CACHE_BYTES;
-        let mut layers = Vec::new();
+        let mut layers = reserved_vec(config.layers).map_err(WeightError::Allocation)?;
         for i in 0..config.layers {
             let p = format!("encoder.layer.{i}");
             let stem = |s: &str| format!("{p}.{s}");
@@ -108,9 +136,9 @@ impl Weights {
                 h,
             )?;
             let pos = if cache {
-                let mut all = zeros(rows * 3 * h)?;
+                let mut all = zeroed(rows * 3 * h).map_err(WeightError::Allocation)?;
                 qkv.w.apply(&relative, h, rows, Some(&qkv.b), &mut all, 3 * h, Mode::Plain);
-                let mut pos = zeros(rows * 2 * h)?;
+                let mut pos = zeroed(rows * 2 * h).map_err(WeightError::Allocation)?;
                 for (dst, src) in pos.chunks_exact_mut(2 * h).zip(all.chunks_exact(3 * h)) {
                     dst.copy_from_slice(&src[..2 * h]);
                 }

@@ -471,12 +471,9 @@ Every pull request that touches `server/proto/` runs `buf lint` and
   release containing `v2`) before `v1` may be removed in a subsequent major
   release.
 
-#### PII and result envelope freeze (#1882)
+#### PII and result envelope freeze
 
-While the PII work (#1901 to #1909 and #1882) was in flight, and before any
-client existed, the new PII and result envelope messages could be changed
-in place. That allowance ends with #1882 part C. From
-then on `turbo.result.v1` and `turbo.audit.v1` follow the policy above with
+`turbo.result.v1` and `turbo.audit.v1` follow the policy above with
 no exceptions. `turbo.result.v1` covers the typed annotations, the analysis
 service and the redaction policy messages (`turbo_typed_annotations.proto`,
 `turbo_analysis.proto`, `turbo_pii_policy.proto`). A field is only ever
@@ -497,9 +494,9 @@ Reserved numbers and names:
 
 | Message | Reserved | Why |
 | --- | --- | --- |
-| `TypedLayer` | 4, `status_detail` | the typed `LayerError error = 11` (#1908) |
-| `ViewInfo` | 3, `status_detail` | the typed `LayerError` (#1908) |
-| `LayerInfo` | 4, `status_detail` | the typed `LayerError` (#1908) |
+| `TypedLayer` | 4, `status_detail` | the typed `LayerError error = 11` |
+| `ViewInfo` | 3, `status_detail` | the typed `LayerError` |
+| `LayerInfo` | 4, `status_detail` | the typed `LayerError` |
 | `MappingPayload` | 2, `artifact` | an immutable artifact reference, not implemented |
 | `SchemaLimits` | 2 to 4, `max_label_sets`, `max_fields`, `max_depth` | the crate's own limits |
 
@@ -510,14 +507,13 @@ Every enum the PII work added has `UNSPECIFIED = 0`, and the validators
 refuse it wherever the server reads one: in a typed result, a redaction
 policy, a request option, or an audit event before it is sent. Every field
 the PII work added has a comment that says what it holds and its unit or
-encoding. The audit of these rules, message by message, is in the body of
-#1882 part C's pull request.
+encoding.
 
 `PII_WITHHELD_REASON_NOT_ALLOWED_BY_POLICY` is produced by the per-kind
-release ceiling in the redaction policy (#1943), added after the freeze
-as new fields only: `PiiKindRule.release_ceiling` (7, `PiiReleaseCeiling`)
+release ceiling in the redaction policy, added as new fields
+only: `PiiKindRule.release_ceiling` (7, `PiiReleaseCeiling`)
 and `InspectDocumentGraphRequest.pii_policy` (8, `PiiReleasePolicy`).
-Ciphertext release (#1885, `PiiValueCiphertext`) was added the same way,
+Ciphertext release (`PiiValueCiphertext`) was added the same way,
 as new fields only.
 
 The audit event id keeps its `turbo-pii-access-v1` domain while its
