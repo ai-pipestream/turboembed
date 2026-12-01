@@ -191,8 +191,8 @@ export const ProfileCapabilitiesSchema: GenMessage<ProfileCapabilities> = /*@__P
 
 /**
  * What LoadBundle may ask for. The caps keep one request from taking
- * the server down: sessions pile up pinned buffers, and every served
- * name holds a loaded model.
+ * the server down: each session holds token input buffers, and every
+ * served name holds a loaded model.
  *
  * @generated from message turbo.result.v1.ServerLimits
  */
