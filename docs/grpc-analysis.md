@@ -50,7 +50,7 @@ stage and streams `AnalyzeProgressiveEvent` messages. Each holds one of:
 | `AnalyzeProgressiveEvent.layers_ready` | `AnalysisLayerBatch` | A step stored its layers: `completed_step`, its `stage` and its `duration_us`. |
 | `AnalyzeProgressiveEvent.step_failed` | `AnalysisStepFailure` | A step failed: its `failure`, and in `skipped_dependents` the steps skipped because of it. |
 | `AnalyzeProgressiveEvent.complete` | `DocumentGraphResponse` | The run is through: the final graph. |
-| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | The last event of every stream the server ends: after `complete`, or when a deadline cancels the run. |
+| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. If the deadline expires during pipeline execution, a cancellation receipt precedes `DEADLINE_EXCEEDED`. Other errors can end the stream without a receipt. |
 
 The final `DocumentGraphResponse.graph` is DocumentGraph bytes, which
 only a DocumentGraph reader or a second `InspectDocumentGraph` call can
