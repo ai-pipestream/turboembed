@@ -196,6 +196,10 @@ any change is committed to the target index:
    attaching `Subwords` + `Vectors<Subwords>` and `LayoutBoxes` when
    present) or segmented from `text` with `RuleSentenceDetector("en")`
    using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words).
+   Chunk spans from graph layers, including level parent spans, are
+   projected to source byte offsets before slicing. A non-empty chunk that maps to no source
+   text is refused with `INVALID_ARGUMENT`. Explicit chunk spans use
+   source byte offsets directly.
 3. Every chunk `span_start..span_end`, optional
    `parent_start..parent_end`, and `layout_boxes` span must lie within
    the document text on UTF-8 character boundaries. Page citations

@@ -7,6 +7,8 @@ pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
 #[cfg(test)]
+mod graph_projection_tests;
+#[cfg(test)]
 mod graph_text_tests;
 pub mod ingest;
 pub mod query;

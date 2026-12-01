@@ -1,7 +1,7 @@
 //! Document graph chunk extraction and sentence-budget raw text segmentation
 //! for `TurboSearchService` (`#1221`).
 
-use turbo_analysis::{Document, Ix, Layer, Span, ViewId};
+use turbo_analysis::{Document, Ix, Layer, Span, Spans, ViewId};
 use turbo_analysis_layers::{
     Chunks, LayoutBoxes, Level, Levels, PageBoundingBox, Sentences, SparseTerms, Subwords, Vectors,
 };
@@ -9,6 +9,7 @@ use turbo_chunker::ChunkCitations;
 
 use crate::api::Result;
 use crate::proto::search::{ChunkInput, PageBoundingBoxProto, SparseEntryProto, TokenVectorInput};
+use crate::search::registry::bad_arg;
 
 fn to_proto_boxes(boxes: &[PageBoundingBox]) -> Vec<PageBoundingBoxProto> {
     boxes.iter().map(|b| PageBoundingBoxProto { page: b.page, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }).collect()
@@ -88,7 +89,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         if let Some(layout) = doc.get::<LayoutBoxes>() {
             apply_layout_boxes_to_chunks(Some(doc), levels.spans.view(), layout, &mut out);
         }
-        return Ok(out);
+        return chunks_on_source(doc, &levels.spans, out, Some(&levels.parent));
     }
 
     if let Some(chunks) = doc.get::<Chunks>()
@@ -133,7 +134,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         {
             apply_layout_boxes_to_chunks(Some(doc), chunks.spans.view(), layout, &mut out);
         }
-        return Ok(out);
+        return chunks_on_source(doc, &chunks.spans, out, None);
     }
 
     if let Some(sents) = doc.get::<Sentences>()
@@ -164,7 +165,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         if let Some(layout) = doc.get::<LayoutBoxes>() {
             apply_layout_boxes_to_chunks(Some(doc), sents.spans.view(), layout, &mut out);
         }
-        return Ok(out);
+        return chunks_on_source(doc, &sents.spans, out, None);
     }
 
     let mut out = segment_raw_text(text, doc_id, budget_tokens);
@@ -172,6 +173,36 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         apply_layout_boxes_to_chunks(Some(doc), ViewId::SOURCE, layout, &mut out);
     }
     Ok(out)
+}
+
+/// Layout citations above use native layer coordinates. Indexing slices the source instead.
+fn chunks_on_source<L: Layer>(
+    doc: &Document,
+    native: &Spans<L>,
+    mut chunks: Vec<ChunkInput>,
+    level_parents: Option<&[Option<Ix<L>>]>,
+) -> Result<Vec<ChunkInput>> {
+    if native.view() == ViewId::SOURCE {
+        return Ok(chunks);
+    }
+    let source = doc
+        .project_spans(native, ViewId::SOURCE)
+        .map_err(|e| bad_arg(format!("cannot project {} spans to source: {e}", L::ID)))?;
+    for (ix, span) in source.iter() {
+        let chunk = &mut chunks[ix.get()];
+        if span.is_empty() && !native.get(ix).is_empty() {
+            return Err(bad_arg(format!("chunk {} has no text in the source view", chunk.chunk_id)));
+        }
+        chunk.span_start = span.start;
+        chunk.span_end = span.end;
+        // Only Levels names a parent row. The other branches already use the whole source.
+        if let Some(parent) = level_parents.and_then(|parents| parents[ix.get()]) {
+            let span = source.get(parent);
+            chunk.parent_start = span.start;
+            chunk.parent_end = span.end;
+        }
+    }
+    Ok(chunks)
 }
 
 fn extract_sparse_unit(sparse: &SparseTerms<Chunks>, unit: usize) -> Vec<SparseEntryProto> {
