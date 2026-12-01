@@ -74,8 +74,9 @@ impl Analyzer {
     ///    stops on at least one of them, has its ID reported in
     ///    [`StepEvent::skipped_dependents`]. One document's failure is enough
     ///    when every other document lacks a required input for a reason of
-    ///    its own: it failed, its skip traces to a failure, or it came with
-    ///    the document. A decline a healthy step stored on its own does not
+    ///    its own: it failed, it came with the document skipped, or its
+    ///    skip traces to one of the two. A decline a healthy step stored on
+    ///    a document that had all it reads does not
     ///    count, and a step that needs such a decline to be stopped on every
     ///    document is not reported: it runs on none and stores its skips
     ///    with an event of its own. A step reported this way is never run
@@ -147,7 +148,7 @@ impl Analyzer {
                     Some(_) => stored.iter().map(|s| if s.is_err() { written.clone() } else { Vec::new() }).collect(),
                     None => Vec::new(),
                 };
-                record_causes(step.as_ref(), &stored, false, docs, &run.imported, &mut run.caused);
+                run.record_causes(step.as_ref(), &stored, docs);
                 for (first, this) in status.iter_mut().zip(stored.drain(..)) {
                     if first.is_ok() {
                         *first = this;
@@ -185,8 +186,9 @@ impl Analyzer {
 
 /// The progressive run's mutable bookkeeping: which steps have run, which
 /// were reported as skipped for a failure, and, per document, which layer
-/// keys were already skipped when the document arrived and which skips and
-/// failures since trace to a failure.
+/// keys were already skipped when the document arrived (`imported`) and
+/// which failures and skips since trace to a failure or to one of those
+/// (`caused`).
 struct ProgressiveRun<'a> {
     steps: &'a [Arc<dyn Step>],
     topo_steps: Vec<usize>,
@@ -245,10 +247,12 @@ impl<'a> ProgressiveRun<'a> {
     }
 
     /// Whether a required input is unavailable to the document: it failed,
-    /// its skip traces to a failure or came with the document, or its
+    /// its skip came with the document or traces to a cause, or its
     /// producer is itself skipped for the failure or can only skip the
     /// document for one. A layer the document has stays as it is; a
-    /// decline a healthy step stored mid-run does not count.
+    /// decline a healthy step stored mid-run does not count. The scans
+    /// before a step stores and the record after it ask this one
+    /// question, so a step is stopped alike whichever completes first.
     fn lacking(&self, d: &Document, i: usize, rk: KeyId) -> bool {
         match d.status(rk) {
             Some(Status::Failed(_)) => true,
@@ -381,7 +385,8 @@ impl<'a> ProgressiveRun<'a> {
     /// them: the flag is read before each step, and the store before it may
     /// set it.
     fn settle(&mut self, cancel: &AtomicBool, docs: &mut [Document], status: &mut [Result<(), Error>]) {
-        for &dep_ix in &self.topo_steps {
+        for at in 0..self.topo_steps.len() {
+            let dep_ix = self.topo_steps[at];
             let marked = self.step_state[dep_ix] == 0 && self.deferred_skips[dep_ix];
             if !marked || cancel.load(Ordering::Relaxed) || !self.deps_ready(dep_ix) {
                 continue;
@@ -392,10 +397,33 @@ impl<'a> ProgressiveRun<'a> {
             let mut stored: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
             step.store(dep_out, docs, &mut stored);
             mark_stored(docs, &step.writes());
-            record_causes(step.as_ref(), &stored, true, docs, &self.imported, &mut self.caused);
+            self.record_causes(step.as_ref(), &stored, docs);
             for (first, this) in status.iter_mut().zip(stored) {
                 if first.is_ok() {
                     *first = this;
+                }
+            }
+        }
+    }
+
+    /// Records which of a stored step's written layers each document lost
+    /// for a cause, for the failure scans to come. A layer the store
+    /// failed is one, and so is every skip beside it when the step's store
+    /// failed on any document. A skip is one too on a document that lacks
+    /// a required input of the step: it traces to what that input was lost
+    /// to, a failure or a skip the document came with. A step named as
+    /// skipped for a failure lacks one on every document. A decline on a
+    /// document that has all the step requires is the document's alone.
+    fn record_causes(&mut self, step: &dyn Step, stored: &[Result<(), Error>], docs: &[Document]) {
+        let failed_any = stored.iter().any(Result::is_err);
+        let (reads, reqs, writes) = (step.reads(), step.required(), step.writes());
+        for (i, doc) in docs.iter().enumerate() {
+            if !failed_any && !reads.iter().zip(&reqs).any(|(&r, &req)| req && self.lacking(doc, i, r)) {
+                continue;
+            }
+            for &k in &writes {
+                if matches!(doc.status(k), Some(Status::Failed(_) | Status::Skipped(_))) {
+                    self.caused[i].insert(k);
                 }
             }
         }
@@ -415,44 +443,6 @@ fn imported_skips(docs: &[Document]) -> Vec<HashSet<KeyId>> {
                 .collect()
         })
         .collect()
-}
-
-/// Records which of a step's written layers each document lost to a
-/// failure, for the failure scans to come. A layer the store failed is one,
-/// and so is every layer a step skipped for a failure: one a failure
-/// claimed, or one its own store failed beside the skip. A healthy step's
-/// skip traces to a failure only when a required input was already lost to
-/// one; a decline on its own is the document's alone.
-fn record_causes(
-    step: &dyn Step,
-    stored: &[Result<(), Error>],
-    claimed: bool,
-    docs: &[Document],
-    imported: &[HashSet<KeyId>],
-    caused: &mut [HashSet<KeyId>],
-) {
-    let failed_any = stored.iter().any(Result::is_err);
-    let (reads, reqs) = (step.reads(), step.required());
-    for (i, doc) in docs.iter().enumerate() {
-        let skipped_here = |k: KeyId| matches!(doc.status(k), Some(Status::Skipped(_))) && !imported[i].contains(&k);
-        if !claimed && !failed_any {
-            let caused_input = reads.iter().zip(&reqs).any(|(&r, &req)| {
-                req && match doc.status(r) {
-                    Some(Status::Failed(_)) => true,
-                    Some(Status::Skipped(_)) => caused[i].contains(&r),
-                    Some(Status::Complete) | None => false,
-                }
-            });
-            if !caused_input {
-                continue;
-            }
-        }
-        for k in step.writes() {
-            if skipped_here(k) || matches!(doc.status(k), Some(Status::Failed(_))) {
-                caused[i].insert(k);
-            }
-        }
-    }
 }
 
 /// Marks what a step's store left under the keys it writes as the

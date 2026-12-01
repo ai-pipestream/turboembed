@@ -140,7 +140,7 @@ fn events(analyzer: &Analyzer, docs: &mut [Document]) -> Vec<(&'static str, bool
 }
 
 /// A document that came with its language skipped.
-fn language_skipped(text: &str) -> Document {
+pub(super) fn language_skipped(text: &str) -> Document {
     let mut doc = Document::new(text);
     doc.skip(Key::<Language>::DEFAULT.id(), "it came skipped".into(), Provenance::by("test:given")).unwrap();
     doc
