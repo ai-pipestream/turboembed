@@ -92,29 +92,20 @@ fn enclosing_fn(text: &str, pos: usize) -> Option<&str> {
     enclosing_fn_at(text, pos).map(|(_, name)| name)
 }
 
-/// `text[from..]` up to the `}` that closes the block `from` is in. String
-/// and char literals and `//` comments are skipped, so a brace or `fn ` in
-/// one does not end it.
+/// `text[from..]` up to the `}` that closes the block `from` is in, read
+/// as tokens (`rust_lex.rs`): a brace or `fn ` in a string, raw string or
+/// char literal or in a `//` or nested `/* */` comment does not end it.
 fn rest_of_block(text: &str, from: usize) -> &str {
-    let b = text.as_bytes();
-    let (mut depth, mut i) = (0usize, from);
-    while i < b.len() {
-        match b[i] {
-            b'"' => {
-                i += 1;
-                while i < b.len() && b[i] != b'"' {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
+    let mut depth = 0usize;
+    for token in crate::rust_lex::tokens(&text[from..]) {
+        if token.is('{') {
+            depth += 1;
+        } else if token.is('}') {
+            if depth == 0 {
+                return &text[from..token.text.as_ptr() as usize - text.as_ptr() as usize];
             }
-            b'\'' if b.get(i + 2) == Some(&b'\'') => i += 2,
-            b'\'' if b.get(i + 1) == Some(&b'\\') => i += text[i + 2..].find('\'').map_or(0, |e| e + 2),
-            b'/' if b.get(i + 1) == Some(&b'/') => i += text[i..].find('\n').unwrap_or(b.len() - i),
-            b'{' => depth += 1,
-            b'}' if depth == 0 => return &text[from..i],
-            b'}' => depth -= 1,
-            _ => {}
+            depth -= 1;
         }
-        i += 1;
     }
     &text[from..]
 }

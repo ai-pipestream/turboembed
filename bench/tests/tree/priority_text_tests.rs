@@ -357,6 +357,20 @@ fn a_model_infer_string_holding_fn_and_braces_stays_opt_in() {
     assert_eq!(check(&files, &t.changelog, Some(&t.grpc)), Ok(Vec::new()));
 }
 
+#[test]
+fn a_model_infer_second_path_after_a_brace_in_a_block_comment_is_an_error() {
+    let other = "/* } /* } */ } */ loaded.acquire_async(Priority::Bulk, &deadline).await";
+    let err = with_model_infer_acquire(other).expect_err("an acquisition after `}` in a block comment was not seen");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
+#[test]
+fn a_model_infer_second_path_after_a_brace_in_a_raw_string_is_an_error() {
+    let other = "let _s = r#\"\"}}}}}}}}\"#; loaded.acquire_async(Priority::Bulk, &deadline).await";
+    let err = with_model_infer_acquire(other).expect_err("an acquisition after `}` in a raw string was not seen");
+    assert!(err.contains("model_infer"), "{err}");
+}
+
 const HELPER_READ: &str = "let priority = Priority::from_metadata(req.metadata())?.unwrap_or(default_priority);";
 
 /// The sources with search/service.rs's `check_rpc_headers` text `old`
