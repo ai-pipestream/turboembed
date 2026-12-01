@@ -57,15 +57,9 @@ pub(crate) fn is_recorded_simple_throw(text: &str, corrected: &[(u32, u32)], cla
         && corrected.iter().all(|s| s.0 as usize >= first || is_break(s))
 }
 
-/// The simple tokenizer's keep-new-lines outcome for a fixture whose spans
-/// `fixture` are sound, given the port's native `corrected` spans (UTF-8
-/// bytes) and what the exact comparison gave. The halves of a character
-/// the fixture cut are joined first, as on the plain run. The difference
-/// is documented only when the text holds a line break, every span only
-/// the port gives is a line break, and every span only the fixture gives
-/// is one UTF-16 unit long and pairs with a distinct later CR or LF
-/// without a token in its run of blank space, and the fixture's spans are
-/// in text order and disjoint, so the plain tokens of both agree. The note
+/// Compare sound fixture spans with the native spans in `corrected`.
+/// Join cut characters before comparing. Plain spans must agree, and break
+/// replacements must pair within a whitespace run in source order.
 pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32, u32)], compared: Outcome) -> Outcome {
     let Outcome::Divergence(what) = compared else {
         return compared;
