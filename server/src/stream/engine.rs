@@ -420,6 +420,10 @@ impl Engine {
             }
             Err(Whole { failure: _, docs, permits }) => {
                 if dead.is_set() {
+                    drop((docs, permits));
+                    if self.config.deadline.is_expired() {
+                        self.abort_deadline(answers, dead).await;
+                    }
                     return Err(());
                 }
                 for (doc, permit) in docs.into_iter().zip(permits) {

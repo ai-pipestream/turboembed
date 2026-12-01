@@ -351,3 +351,44 @@ async fn cancellation_while_waiting_for_admission_counts_valid_work_once() {
         assert_eq!(stream_items.available_permits(), 1);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn expiry_between_batch_completion_and_retry_reports_deadline() {
+    let (shared, mut work) = read_of(&[QUEUED, QUEUED], None).await;
+    let deadline = Deadline::with_timeout(Duration::from_secs(1));
+    let mut engine = Engine::new(shared.clone(), config(deadline.clone()));
+    let dead = Dead::new();
+    let (answers, mut answered) = mpsc::channel(2);
+    let mut docs = Vec::new();
+    let mut permits = Vec::new();
+    for _ in 0..2 {
+        let Some(Envelope::Doc(doc)) = work.recv().await else { panic!("expected queued document") };
+        docs.push(doc);
+        permits.push(engine.window_sem.clone().try_acquire_owned().unwrap());
+    }
+    let outcome = Outcome {
+        model: String::new(),
+        version: String::new(),
+        dim: 0,
+        quantization: 0,
+        rows: Err(Whole {
+            failure: Failure::new(crate::api::TURBO_E_INTERNAL, 0, "batch failed"),
+            docs,
+            permits,
+        }),
+    };
+
+    // Expire after the completion check, before deliver checks whether it can retry.
+    assert!(!deadline.is_expired());
+    deadline.bind_stream_dead(dead.clone());
+    dead.wait().await;
+    assert!(engine.deliver(outcome, &answers, &dead).await.is_err());
+    drop(answers);
+
+    assert_eq!(answered.recv().await.unwrap().unwrap_err().code(), Code::DeadlineExceeded);
+    assert!(answered.recv().await.is_none());
+    let stats = shared.stats();
+    assert_eq!((stats.dispatched, stats.queued_items, stats.queued_bytes), (0, 0, 0));
+    assert_eq!(engine.window_sem.available_permits(), MAX_INFLIGHT_ITEMS_PER_STREAM);
+    assert_eq!(shared.metrics.cancelled_before_exec(), 0);
+}
