@@ -11324,14 +11324,14 @@ function watch2() {
 function renderCapabilities(c) {
   const box6 = $("server-caps");
   const bundles2 = table(
-    ["name", "task", "model", "widths", "context", "cut at", "batch", "roles", ""],
+    ["name", "task", "model", "widths", "context", "text budget", "batch", "roles", ""],
     c.bundles.map((b) => [
       b.name,
       plain2(b.task, "TASK_"),
       b.model ? `${b.model.id}@${b.model.revision}` : "",
       b.widths.join(", "),
       String(b.contextLimit),
-      String(b.truncateLimit),
+      b.truncateLimit ? String(b.truncateLimit) : "",
       String(b.batchLimit),
       b.roles.map((r) => plain2(r, "PROMPT_")).join(", "),
       unloadButton(b.name)

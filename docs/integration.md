@@ -73,8 +73,8 @@ grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
 Read `Capabilities` first: `context_limit`, `truncate_limit` and
 `batch_limit` per bundle, the stream caps under `server.stream`, and the
 result-message limits under `limits`. A request past one is refused,
-never truncated, except that a `TRUNCATE_MODEL` text is cut to
-`truncate_limit` tokens.
+never truncated, except that an embedding text is cut to its
+`max_tokens`, `truncate_limit` when the request names none.
 
 ### Offsets
 

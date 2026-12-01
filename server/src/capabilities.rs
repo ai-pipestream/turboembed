@@ -55,8 +55,8 @@ pub(crate) fn server_limits() -> ServerLimits {
 /// widths and the limits a request is refused over, from the library's
 /// own facts. The limits are the session's, what a request is held to;
 /// a server started below the model's limits lists the smaller ones.
-/// The truncation limit is the bundle's own, which a text under
-/// TRUNCATE_MODEL is cut to (#2905).
+/// The truncation limit is the bundle's own default budget for an
+/// embedding text row (#2905).
 pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<BundleCapabilities> {
     let mi = loaded.model.info()?;
     let si = loaded.slots[0].info;
@@ -113,7 +113,7 @@ pub(crate) fn gliner_capabilities(
         roles: vec!["PROMPT_NONE".into()],
         widths: Vec::new(),
         context_limit: model.context_limit() as u32,
-        truncate_limit: model.context_limit() as u32,
+        truncate_limit: 0,
         batch_limit: 1,
         schema: Some(SchemaLimits {
             max_entity_types: turbo_gliner::MAX_LABELS as u32,
@@ -150,7 +150,7 @@ pub(crate) fn relation_capabilities(
         roles: vec!["PROMPT_NONE".into()],
         widths: Vec::new(),
         context_limit: limit,
-        truncate_limit: limit,
+        truncate_limit: 0,
         batch_limit: 1,
         schema: Some(SchemaLimits {
             max_entity_types: 0,

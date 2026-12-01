@@ -276,10 +276,10 @@ export type BundleCapabilities = Message<"turbo.result.v1.BundleCapabilities"> &
   widths: number[];
 
   /**
-   * Tokens per row the session takes, specials included: the longest
-   * token row, and the longest TRUNCATE_NONE text, a run accepts. A
-   * longer row is TURBO_E_CAPACITY naming max_seq. A TRUNCATE_MODEL
-   * text is cut at truncate_limit instead, which can differ.
+   * The session's row ceiling, specials included: the longest token row
+   * a run accepts, and the largest max_tokens a text request may name.
+   * A longer row is TURBO_E_CAPACITY naming max_seq. A text request that
+   * names no max_tokens is held to truncate_limit instead.
    *
    * @generated from field: uint32 context_limit = 6;
    */
@@ -331,13 +331,19 @@ export type BundleCapabilities = Message<"turbo.result.v1.BundleCapabilities"> &
   execution?: BundleExecution | undefined;
 
   /**
-   * Tokens a text keeps under TRUNCATE_MODEL when the request names no
-   * max_tokens, specials included. For TASK_EMBED it is the bundle's own
+   * TASK_EMBED only: the default token budget of one embedding text row
+   * (vectors and vector codes), specials and any prompt prefix included,
+   * used when the request names no max_tokens. It is the bundle's own
    * length, not the session's: static_embedding.max_length for a static
-   * model, else embed.max_seq. A text cut to it that is still longer
-   * than context_limit (a fixed-shape artifact, or a server started with
-   * a smaller max_seq) is TURBO_E_CAPACITY, not cut again. For every
-   * other task it equals context_limit.
+   * model, else embed.max_seq. A longer text is cut to it under
+   * TRUNCATE_MODEL, TRUNCATE_RIGHT or TRUNCATE_LEFT and is
+   * TURBO_E_CAPACITY naming max_tokens under TRUNCATE_NONE. A request's
+   * own max_tokens replaces this budget, up to context_limit. A row of
+   * this budget that is still longer than context_limit (a fixed-shape
+   * artifact, or a server started with a smaller max_seq) is
+   * TURBO_E_CAPACITY, not cut again. Outputs that window a text (sparse
+   * terms, token vectors) are not cut by it. 0 for every other task:
+   * those take no truncation and refuse an input over context_limit.
    *
    * @generated from field: uint32 truncate_limit = 12;
    */
@@ -1457,7 +1463,8 @@ export type AnalyzeOptions = Message<"turbo.result.v1.AnalyzeOptions"> & {
   truncate: number;
 
   /**
-   * Tokens per row; 0 is the model's max_seq.
+   * Tokens per row; 0 is the bundle's truncate_limit
+   * (BundleCapabilities), at most its context_limit.
    *
    * @generated from field: uint32 max_tokens = 2;
    */

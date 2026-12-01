@@ -13,7 +13,7 @@ use common::*;
 use serde_json::Value;
 use turbo_kserve::config::{Device, ModelConfig};
 use turbo_kserve::proto::result::analyze_stream_response::Outcome;
-use turbo_kserve::proto::result::{BundleCapabilities, CapabilitiesRequest, InputTokens};
+use turbo_kserve::proto::result::{AnalyzeOptions, BundleCapabilities, CapabilitiesRequest, InputTokens};
 use turbo_kserve::{Serve, Server};
 
 fn testdata(name: &str) -> PathBuf {
@@ -89,6 +89,30 @@ async fn a_static_model_lists_the_length_its_texts_are_cut_to() {
     let over = tokens(&got["over"]);
     assert_eq!((over.kept, over.truncated), (max_length, true), "{over:?}");
     assert!(over.seen.is_some_and(|n| n > max_length), "{over:?}");
+    s.stop().await;
+}
+
+/// TRUNCATE_NONE refuses a text over truncate_limit when the request
+/// names no max_tokens; a request's own max_tokens replaces that budget
+/// up to context_limit, and one over context_limit is refused.
+#[tokio::test]
+async fn a_requests_own_max_tokens_replaces_the_default_budget_up_to_the_session() {
+    let bundle = testdata("tiny-static-bundle");
+    let (s, mut a, b) = serve_one(&bundle, "static", 0).await;
+    let over = words(b.truncate_limit as usize + 1);
+    let none = |max_tokens| AnalyzeOptions { truncate: turbo::TURBO_TRUNCATE_NONE, max_tokens, ..Default::default() };
+    let mut stream = open_stream(&mut a, 0, 0, 0).await;
+    stream.send("default", "static", &over, Some(none(0))).await;
+    stream.send("own", "static", &over, Some(none(b.context_limit))).await;
+    stream.send("past", "static", &over, Some(none(b.context_limit + 1))).await;
+    let got = by_id(stream.half_close()).await;
+    let Outcome::Failure(f) = &got["default"] else { panic!("TRUNCATE_NONE over the budget: {:?}", got["default"]) };
+    assert_eq!(f.turbo_code, 771, "TURBO_E_CAPACITY: {f:?}");
+    assert!(f.message.contains(&format!("max_tokens {}", b.truncate_limit)), "{f:?}");
+    let own = tokens(&got["own"]);
+    assert_eq!((own.kept, own.seen, own.truncated), (b.truncate_limit + 1, Some(b.truncate_limit + 1), false));
+    let Outcome::Failure(f) = &got["past"] else { panic!("max_tokens over context_limit: {:?}", got["past"]) };
+    assert_eq!(f.turbo_code, 771, "TURBO_E_CAPACITY: {f:?}");
     s.stop().await;
 }
 

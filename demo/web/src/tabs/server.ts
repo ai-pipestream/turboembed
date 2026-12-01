@@ -73,14 +73,14 @@ function watch(): void {
 function renderCapabilities(c: CapabilitiesResponse): void {
   const box = $("server-caps");
   const bundles = table(
-    ["name", "task", "model", "widths", "context", "cut at", "batch", "roles", ""],
+    ["name", "task", "model", "widths", "context", "text budget", "batch", "roles", ""],
     c.bundles.map((b) => [
       b.name,
       plain(b.task, "TASK_"),
       b.model ? `${b.model.id}@${b.model.revision}` : "",
       b.widths.join(", "),
       String(b.contextLimit),
-      String(b.truncateLimit),
+      b.truncateLimit ? String(b.truncateLimit) : "",
       String(b.batchLimit),
       b.roles.map((r) => plain(r, "PROMPT_")).join(", "),
       unloadButton(b.name),
