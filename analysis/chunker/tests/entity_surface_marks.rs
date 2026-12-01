@@ -38,3 +38,26 @@ fn latin_surfaces_key_as_before() {
         assert_eq!(normalize_surface(surface), key, "{surface}");
     }
 }
+
+#[test]
+fn a_mark_with_no_letter_before_it_is_no_part_of_the_word() {
+    for (surface, key) in [
+        ("\u{301}Paris", "paris"),
+        ("Paris.\u{301}", "paris"),
+        ("Paris \u{301}", "paris"),
+        ("\u{301}", ""),
+        ("\u{BCD}", ""),
+        ("\u{301}\u{327}", ""),
+        ("\u{2708}\u{FE0F}", ""),
+        ("#\u{FE0F}\u{20E3}", ""),
+    ] {
+        assert_eq!(normalize_surface(surface), key, "{surface:?}");
+    }
+}
+
+#[test]
+fn a_variation_selector_at_the_end_is_dropped() {
+    for (surface, plain) in [("1\u{FE0F}\u{20E3}", "1"), ("a\u{FE0F}", "a"), ("B A\u{FE0E}", "b a")] {
+        assert_eq!(normalize_surface(surface), plain, "{surface:?}");
+    }
+}
