@@ -13,7 +13,7 @@ use crate::proto::search::*;
 use crate::search::exec::run_reindex;
 use crate::search::registry::{HybridIndex, SearchRegistry};
 use crate::search::retry::{
-    ReindexCall, poll_until, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free,
+    ReindexCall, WHILE_SUMMARY, poll_until, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free,
 };
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
@@ -381,4 +381,23 @@ fn a_call_cancelled_while_it_takes_a_lock_gets_no_guard() {
     let err = out.err().expect("a guard taken as the call ended is dropped");
     assert!(err.message.contains("deadline"), "{}", err.message);
     assert!(reg.indexes.try_write().is_ok(), "the dropped guard released the index map");
+}
+
+/// The reply summary is built before the registry writers are taken, so a
+/// call that ends while it is built publishes neither the index nor the alias.
+#[tokio::test]
+async fn a_call_that_ends_while_its_summary_is_built_publishes_nothing() {
+    let (srv, mut client) = server_with_index("src").await;
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    let dst = spec("dst", 32);
+    for alias in ["live", ""] {
+        let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+        let deadline = Deadline::none();
+        WHILE_SUMMARY.with(|h| h.set(Some(Deadline::trip)));
+        let error = publish_or_retry(&srv.search_registry, built, call(&dst, alias, &deadline)).unwrap_err();
+        assert!(error.message.contains("deadline"), "{alias:?}: {error:?}");
+        assert!(srv.search_registry.resolve_index("dst").is_err(), "{alias:?}");
+        assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "src", "{alias:?}");
+    }
+    srv.stop().await;
 }
