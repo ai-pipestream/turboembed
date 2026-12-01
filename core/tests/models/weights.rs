@@ -54,7 +54,6 @@ fn a_missing_tensor_is_invalid_and_named() {
 
 #[test]
 fn a_layer_count_the_weights_cannot_hold_is_invalid() {
-    // A count past memory once aborted the process sizing the tensor list.
     for layers in [u32::MAX, 1 << 31, 1_000_000, 39] {
         let e = with("layers", |m| m["architecture"]["layers"] = json!(layers));
         assert!(
