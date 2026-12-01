@@ -122,6 +122,9 @@ accepts one. So is a snapshot whose dense, quantized or token index names
 a chunk row past its chunk table, or whose BM25 index does not hold
 exactly one row per chunk.
 
+A snapshot whose sparse term or token vector entry span fails the ingest
+check below (step 3) is refused with `DATA_LOSS`.
+
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
 a regular file (symlinks are refused) of at most 128 MiB
@@ -186,7 +189,9 @@ any change is committed to the target index:
    `DocumentGraph` bytes, at most `max_graph_bytes` = 64 MiB) must be
    non-empty. When both are sent, `text` must be the graph's source text
    byte for byte, since the graph's spans are offsets into it; otherwise
-   the request is `INVALID_ARGUMENT`. A `doc_id` is unique within an index: a document whose
+   the request is `INVALID_ARGUMENT`. The error names the document's
+   one-based position in the stream and shows its ID, truncated if long.
+   A `doc_id` is unique within an index: a document whose
    `doc_id` the index (or an earlier message of the same stream) already
    holds with the same `text`, `graph`, `chunks`, `attributes` and
    `layout_boxes` is
@@ -301,7 +306,12 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
 
 ## Aliases
 
-Aliases map logical names to concrete index names in the registry:
+Aliases map logical names to concrete index names in the registry.
+Index names and alias names share one namespace. `SetAlias` and
+`Reindex` return `ALREADY_EXISTS` if the requested alias names an
+existing index. `Reindex` also returns `ALREADY_EXISTS` if `swap_alias`
+equals the target index name. `CreateIndex` (including snapshot loads) and
+`Reindex` return `ALREADY_EXISTS` if the requested index name is already an alias.
 
 - `SetAlias` requires both `alias` and `index_name` to be non-empty and
   `index_name` to exist in `registry.indexes` (an alias cannot target

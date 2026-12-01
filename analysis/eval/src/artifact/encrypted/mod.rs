@@ -77,6 +77,5 @@ pub fn new_artifact_key() -> Result<super::ArtifactKey, Error> {
     use ring::rand::{SecureRandom, SystemRandom};
     let mut id = [0; 16];
     SystemRandom::new().fill(&mut id).map_err(|_| Error::Entropy)?;
-    let name: String = id.iter().map(|b| format!("{b:02x}")).collect();
-    super::ArtifactKey::new(name).map_err(|_| Error::InvalidArtifact)
+    super::ArtifactKey::new(turbo_sha256::to_hex(id)).map_err(|_| Error::InvalidArtifact)
 }

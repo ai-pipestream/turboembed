@@ -251,6 +251,7 @@ impl Analyzer {
             return (0..docs.len()).map(|_| Ok(())).collect();
         }
         let request_id = pool.next_request_id();
+        let arrived = self.arrived(docs);
 
         // Chain View-writing steps in canonical stage order so ViewId assignment
         // in Document::add is deterministic regardless of worker count.
@@ -334,9 +335,7 @@ impl Analyzer {
             }
         }
 
-        for doc in docs.iter_mut() {
-            doc.entries.sort_by_key(|e| self.order_map.get(&e.key).copied().map_or((0, 0), |pos| (1, pos)));
-        }
+        self.settle_order(docs, &arrived);
 
         (0..docs.len())
             .map(|doc_idx| {
@@ -365,7 +364,7 @@ impl Analyzer {
                 let taken: Vec<_> = if backedges.is_empty() {
                     Vec::new()
                 } else {
-                    docs.iter_mut().map(|d| d.take_entries(backedges)).collect()
+                    docs.iter_mut().map(|d| d.hide_entries(backedges)).collect()
                 };
                 step.store(out, docs, step_status);
                 for doc in docs.iter_mut() {
@@ -374,7 +373,7 @@ impl Analyzer {
                     }
                 }
                 for (doc, entries) in docs.iter_mut().zip(taken) {
-                    doc.restore_entries(entries);
+                    doc.unhide_entries(entries);
                 }
             }
             Err(panic) => {

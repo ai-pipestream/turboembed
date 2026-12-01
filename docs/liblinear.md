@@ -1,7 +1,7 @@
 # liblinear trainer
 
-This is documentation of the remaining classical training implementation,
-scheduled for removal in #1532. Classical archive loading is disabled by #1511.
+This is documentation of the remaining classical training implementation.
+Classical archive loading is disabled.
 
 `turbo_train::liblinear` (`analysis/train/src/liblinear/mod.rs`) implements the
 LIBLINEAR trainer (`LiblinearTrainer`, `LiblinearModel`,
@@ -108,7 +108,7 @@ twice, ids from zero, and only logistic regression models.
 liblinear-java calls `Math.exp` and `Math.log`. The active port uses
 `f64::ln` and `f64::exp`.
 
-During the historical JVM parity comparison (retired under #1511 and #1531),
+During the historical JVM parity comparison (now retired),
 HotSpot's `Math.exp` and `Math.log` were compared against fdlibm's
 logarithm, platform `f64::ln`, and a correctly rounded logarithm. On the
 historical goldens in a release build (training and checking all 285, the
@@ -122,9 +122,8 @@ median of three runs):
 
 ## Historical comparison status
 
-The JVM golden comparison test was removed under #1511. The previous solver
+The JVM golden comparison test is removed. The previous solver
 counts and timing table above describe historical runs, not current acceptance
 coverage (`analysis/train/src/liblinear/tests.rs` exercises the unit tests).
 Classical archive readers are disabled; no JVM output or downloaded model is
-required to validate this change. Removal of the remaining classical training
-stack is tracked in #1532.
+required to validate this change.
