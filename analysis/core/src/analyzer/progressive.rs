@@ -11,7 +11,7 @@ use crate::doc::{Document, Status, View};
 use crate::error::Error;
 use crate::layer::KeyId;
 
-/// Timing and output inventory for a single completed [`Step`](crate::annotate::Step) in
+/// Timing and output inventory for a single completed [`Step`] in
 /// [`Analyzer::run_progressive`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepTiming {
