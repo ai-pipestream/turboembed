@@ -50,7 +50,7 @@ stage and streams `AnalyzeProgressiveEvent` messages. Each holds one of:
 | `AnalyzeProgressiveEvent.layers_ready` | `AnalysisLayerBatch` | A step stored its layers: `completed_step`, its `stage` and its `duration_us`. |
 | `AnalyzeProgressiveEvent.step_failed` | `AnalysisStepFailure` | A step failed: its `failure`, and in `skipped_dependents` the steps skipped because of it. |
 | `AnalyzeProgressiveEvent.complete` | `DocumentGraphResponse` | The run is through: the final graph. |
-| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. If the deadline expires during pipeline execution, a cancellation receipt precedes `DEADLINE_EXCEEDED`. Other errors can end the stream without a receipt. |
+| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. A cancellation receipt precedes `DEADLINE_EXCEEDED` if the worker detects expiry after the analyzer returns. |
 
 The final `DocumentGraphResponse.graph` is DocumentGraph bytes, which
 only a DocumentGraph reader or a second `InspectDocumentGraph` call can
@@ -87,6 +87,12 @@ say) runs what it carries, and `head.any` is met by any bundle with a
 head. When the bundle has a learned sentence head, `turbo-tagger:sentences`
 replaces `turbo-sentdetect:rules` in the run. Its `layers` entry lists
 what every run writes; the rest follow the bundle's `head_steps`.
+
+`turbo-sentdetect:rules` applies the English rules to every request: the
+UAX #29 sentence breaks with the English tailoring, the English
+abbreviation list and the English list of sentence starters. No request
+field names a language for the step, so text in another language is
+split by the same rules and both lists.
 
 A profile's output set never changes within a version. When a profile or
 explicit step requires a bundle capability (`TASK_EMBED`, `embed.sparse` or
@@ -1176,10 +1182,15 @@ binds and echoes the key and keeps no state for it: rejecting a reused
 key with different input belongs to the caller, and nothing promises
 exactly-once execution.
 
-The progressive stream ends with the receipt: after `complete`, or, when
-a deadline cancels the run, as a CANCELLED receipt before the deadline
-status. A stream that ends without one (a dropped connection, an
-internal error) is incomplete whatever it delivered before, and a run
+The progressive stream sends its terminal receipt after `complete`.
+Expiry at the worker's initial check, before the initial graph export,
+returns DEADLINE_EXCEEDED without a receipt. If the worker detects
+expiry after the analyzer returns, it sends a CANCELLED receipt before
+DEADLINE_EXCEEDED. The receipt can list zero executed steps if the
+deadline expires before any step runs. Other stream errors, such as a
+graph export failure or a `typed_result` view the graph does not hold,
+carry no receipt. A stream without a terminal receipt is incomplete
+regardless of what it delivered. A run
 that panics ends it with INTERNAL, never OK;
 `turbo_kserve::results::receipt::stream::terminal_receipt` is the
 consumer check: the receipt must be whole and self-consistent, and
