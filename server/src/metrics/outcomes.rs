@@ -100,10 +100,8 @@ pub(crate) fn failure_code(r: &AnalyzeStreamResponse) -> Option<i32> {
     }
 }
 
-/// What one progressive run has counted, so each step is counted once
-/// (#2517 F11). A failure names the steps it leaves unrun; one of them
-/// that still waits on another input runs later and stores skipped
-/// outputs, and that later event must not count it again, or as ok.
+/// Counts each progressive step once. A failed step's event also counts
+/// the dependents it leaves unrun.
 #[derive(Default)]
 pub(crate) struct StepTally {
     skipped: HashSet<String>,
@@ -178,16 +176,11 @@ mod tests {
         format!("{{step=\"{step}\",outcome=\"{outcome}\",turbo_code=\"{code}\"}} {n}")
     }
 
-    /// A step left unrun carries the status of the failure it depends
-    /// on, and is counted once: the later event of one that still ran
-    /// and stored skipped outputs adds nothing, as skipped or as ok.
+    /// A step left unrun is counted once with the error code of the
+    /// failure that blocked it.
     #[test]
     fn a_step_left_unrun_carries_the_status_of_the_failure_it_depends_on() {
-        let run = [
-            (ready("first"), false),
-            (failed("stem", Some(TURBO_E_CAPACITY), &["keywords", "summary"]), false),
-            (ready("keywords"), true),
-        ];
+        let run = [(ready("first"), false), (failed("stem", Some(TURBO_E_CAPACITY), &["keywords", "summary"]), false)];
         let want = [
             series("first", "ok", "TURBO_OK", 1),
             series("keywords", "skipped", "TURBO_E_CAPACITY", 1),

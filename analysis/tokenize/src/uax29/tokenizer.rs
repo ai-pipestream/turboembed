@@ -38,33 +38,22 @@ pub(crate) fn untyped(tokenize: impl FnOnce(&mut Vec<WordType>) -> Result<Tokens
 /// and the type of each to `types`. `max_token_length` is in UTF-16 code
 /// units.
 pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
-    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, types));
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
 
 /// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
 /// `max_token_length` is in UTF-16 code units. When the limit is one,
 /// a supplementary Unicode scalar is emitted intact as its own piece.
 pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
-    for_each_segment(text, |start, end| push_word_inner(text, start, end, max_token_length, spans, None));
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, None));
 }
 
-/// Appends the segment `text[start..end]` to `spans` and its type to
-/// `types` when it is a word, cut into pieces of at most `max` UTF-16
-/// code units.
+/// Skips non-word segments. Appends the spans of each word piece and,
+/// when requested, the word type of each piece.
+/// Splits words at the UTF-16 code unit limit without splitting scalars.
+/// At a limit of one code unit, a supplementary scalar forms a whole piece.
 #[inline]
 pub(crate) fn push_word(
-    text: &str,
-    start: u32,
-    end: u32,
-    max: NonZeroU32,
-    spans: &mut Vec<Span>,
-    types: &mut Vec<WordType>,
-) {
-    push_word_inner(text, start, end, max, spans, Some(types));
-}
-
-#[inline]
-fn push_word_inner(
     text: &str,
     start: u32,
     end: u32,
@@ -87,8 +76,9 @@ fn push_word_inner(
     }
 }
 
-/// Emits `segment`, which starts at byte `base`, as pieces of at most
-/// `max` UTF-16 code units, never cutting a character.
+/// Emits `segment`, which starts at byte `base`, in pieces of up to `max`
+/// UTF-16 code units. At a limit of one code unit, a supplementary scalar
+/// forms a whole piece.
 #[cold]
 fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, mut types: Option<&mut Vec<WordType>>) {
     let bytes = segment.as_bytes();

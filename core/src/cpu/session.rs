@@ -17,7 +17,7 @@ use crate::backend::{
     TURBO_FAMILY_DEBERTA_V2, TURBO_FAMILY_STATIC, refuse, refuse_field, turbo_backend_session_desc,
     turbo_backend_tuning,
 };
-use crate::status::{INVALID_ARGUMENT, INVALID_STRUCT_SIZE, OUT_OF_MEMORY, UNSUPPORTED_OPTION, UNSUPPORTED_TASK};
+use crate::status::{INVALID_ARGUMENT, INVALID_STRUCT_SIZE, UNSUPPORTED_OPTION, UNSUPPORTED_TASK};
 use crate::{
     TURBO_DTYPE_F16, TURBO_DTYPE_F32, TURBO_DTYPE_I8, TURBO_PRECISION_FASTEST, TURBO_PRECISION_MODEL, TURBO_TASK_EMBED,
     turbo_error,
@@ -122,7 +122,7 @@ pub(super) unsafe fn open(
     let bytes = vectors.saturating_mul(hidden).saturating_mul(4);
     let output = Layout::from_size_align(bytes, ALIGN).ok().and_then(Buffer::alloc);
     let Some(output) = output else {
-        return unsafe { refuse(err, OUT_OF_MEMORY, &format!("{bytes} bytes for the session's vectors")) };
+        return unsafe { super::buffers::out_of_memory(err, format_args!("{bytes} bytes for the session's vectors")) };
     };
     let max_ranges = max_ranges as usize;
     if m.desc.family == TURBO_FAMILY_STATIC {
@@ -170,13 +170,22 @@ pub(super) unsafe fn open(
     if m.desc.family == TURBO_FAMILY_DEBERTA_V2 {
         let encoder = match m.deberta(&tensors) {
             Ok(e) => e,
-            Err(msg) => return unsafe { refuse(err, INVALID_ARGUMENT, &msg) },
+            Err(crate::deberta::WeightError::Invalid(error)) => {
+                return unsafe { refuse(err, INVALID_ARGUMENT, &error.message) };
+            }
+            Err(crate::deberta::WeightError::Allocation(bytes)) => {
+                return unsafe {
+                    super::buffers::out_of_memory(err, format_args!("{bytes} bytes for the DeBERTa weights"))
+                };
+            }
         };
         let pool = pool::Pool::new(threads);
         let rows = super::deberta::Rows::new(encoder, hidden, max_batch as usize, max_seq as usize, max_ranges, &pool);
         let work = match rows {
             Ok(r) => Work::Deberta(Box::new(r)),
-            Err(msg) => return unsafe { refuse(err, OUT_OF_MEMORY, &msg) },
+            Err((bytes, allocation)) => {
+                return unsafe { super::buffers::out_of_memory(err, format_args!("{bytes} bytes for {allocation}")) };
+            }
         };
         let s = Session { work, pool, output: Box::new(output), max_ranges, written: false };
         unsafe {
@@ -188,7 +197,9 @@ pub(super) unsafe fn open(
     let packed = match m.packed(&tensors) {
         Ok(p) => p,
         Err(bytes) => {
-            return unsafe { refuse(err, OUT_OF_MEMORY, &format!("{bytes} bytes for the model's packed weights")) };
+            return unsafe {
+                super::buffers::out_of_memory(err, format_args!("{bytes} bytes for the model's packed weights"))
+            };
         }
     };
     let pool = pool::Pool::new(threads);
@@ -197,7 +208,9 @@ pub(super) unsafe fn open(
     let encoder = match encoder::Encoder::new(&m.desc, tensors, packed, size) {
         Ok(e) => e,
         Err(bytes) => {
-            return unsafe { refuse(err, OUT_OF_MEMORY, &format!("{bytes} bytes of scratch for the session")) };
+            return unsafe {
+                super::buffers::out_of_memory(err, format_args!("{bytes} bytes of scratch for the session"))
+            };
         }
     };
     let s =
@@ -247,9 +260,9 @@ pub(super) fn static_session(
     };
     let (max_batch, max_seq, max_ranges) =
         (shape.max_batch as usize, shape.max_seq as usize, shape.max_ranges as usize);
-    table::Static::new(t, q, kernels::Isa::detect(), max_batch, max_seq, max_ranges)
-        .map(Work::Static)
-        .map_err(|bytes| unsafe { refuse(err, OUT_OF_MEMORY, &format!("{bytes} bytes for the session's rows")) })
+    table::Static::new(t, q, kernels::Isa::detect(), max_batch, max_seq, max_ranges).map(Work::Static).map_err(
+        |bytes| unsafe { super::buffers::out_of_memory(err, format_args!("{bytes} bytes for the session's rows")) },
+    )
 }
 
 /// Whether a static model's session sums the I8 table: at FASTEST, unless

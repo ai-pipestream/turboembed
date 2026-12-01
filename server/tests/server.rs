@@ -259,6 +259,7 @@ async fn texts_match_the_reference() {
                 "tokenizer_sha256",
                 "stage_count",
                 "truncated_rows",
+                "empty_rows",
                 "stage.EMBED_STAGE_TOKENIZE",
                 "stage.EMBED_STAGE_UPLOAD",
                 "stage.EMBED_STAGE_LOOKUP",

@@ -118,7 +118,7 @@ pub(crate) struct State {
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
 }
 
-fn not_found(name: &str) -> Failure {
+pub(crate) fn not_found(name: &str) -> Failure {
     Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("no model {name} is served here"))
 }
 

@@ -11,9 +11,10 @@
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
 //! function is written twice inside one crate (tree/duplicates.rs), every
-//! committed Rust file is under 500 lines (tree/line_limit.rs), and the
+//! committed Rust file is under 500 lines (tree/line_limit.rs), the
 //! `x-turbo-priority` text in CHANGELOG.md and docs/grpc.md matches the
-//! server's handlers (tree/priority_text.rs).
+//! server's handlers (tree/priority_text.rs), and the user docs cleared of
+//! issue references stay clear (tree/issue_refs.rs).
 
 mod common;
 #[path = "tree/cut_reports.rs"]
@@ -26,6 +27,8 @@ mod duplicates;
 mod eval_records;
 #[path = "tree/front_end.rs"]
 mod front_end;
+#[path = "tree/issue_refs.rs"]
+mod issue_refs;
 #[path = "tree/line_limit.rs"]
 mod line_limit;
 #[path = "tree/opennlp.rs"]

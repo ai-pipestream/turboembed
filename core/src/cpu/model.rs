@@ -9,7 +9,7 @@
 //! (kernels/): for all-MiniLM-L6-v2, 42.5 MB beside its 90.9 MB file.
 
 use std::ffi::c_void;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::backend::{
     TURBO_BERT_EMBEDDING_TENSORS, TURBO_BERT_LAYER_TENSORS, TURBO_FAMILY_BERT, TURBO_FAMILY_DEBERTA_V2,
@@ -34,7 +34,7 @@ pub(super) struct Model {
     /// The linear layers packed for this processor's matrix kernel, made
     /// by the first session and shared by every later one, like `f32`.
     pub(super) packed: OnceLock<kernels::Packed>,
-    /// Held while `packed` is made. A failed pack leaves it unset, and the
+    /// Held while packed weights or the DeBERTa encoder are built. A failed build leaves the cache unset, and the
     /// next session tries again.
     pub(super) packing: Mutex<()>,
     /// A static model's table, its weights and mapping widened, made by the
@@ -44,8 +44,8 @@ pub(super) struct Model {
     /// it cannot be.
     pub(super) quantized: OnceLock<Result<std::sync::Arc<table::Quantized>, String>>,
     /// A DeBERTa-v2 model's encoder, made from the F32 tensors by the
-    /// first session, or why it cannot be.
-    pub(super) deberta: OnceLock<Result<std::sync::Arc<crate::deberta::Encoder>, String>>,
+    /// first successful session.
+    pub(super) deberta: OnceLock<Arc<crate::deberta::Encoder>>,
 }
 
 // The tensors point into the core's weights, which it keeps unchanged
@@ -56,13 +56,20 @@ unsafe impl Sync for Model {}
 impl Model {
     /// A DeBERTa-v2 model's encoder, made once from `tensors`, the
     /// model's F32 tensors.
-    pub(super) fn deberta(&self, tensors: &[&[f32]]) -> Result<std::sync::Arc<crate::deberta::Encoder>, String> {
-        self.deberta
-            .get_or_init(|| {
-                let config = crate::deberta::Config::of_backend(&self.desc);
-                crate::deberta::Encoder::from_table(config, tensors).map(std::sync::Arc::new).map_err(|e| e.message)
-            })
-            .clone()
+    pub(super) fn deberta(
+        &self,
+        tensors: &[&[f32]],
+    ) -> Result<Arc<crate::deberta::Encoder>, crate::deberta::WeightError> {
+        if let Some(encoder) = self.deberta.get() {
+            return Ok(Arc::clone(encoder));
+        }
+        let _one = self.packing.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(encoder) = self.deberta.get() {
+            return Ok(Arc::clone(encoder));
+        }
+        let config = crate::deberta::Config::of_backend(&self.desc);
+        let encoder = crate::deberta::Encoder::from_table(config, tensors)?;
+        Ok(Arc::clone(self.deberta.get_or_init(|| Arc::new(encoder))))
     }
 
     /// Each tensor as F32 values, in TURBO_BERT_* order.
