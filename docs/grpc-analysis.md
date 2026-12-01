@@ -572,9 +572,9 @@ itself to let this package loader choose the CPU. With neither set,
 `device` is a runtime position and defaults to zero, which can identify
 an accelerator.
 
-Both accepted precision values use F32 compute: `PRECISION_MODEL` (0,
-the default) and `PRECISION_EXACT` (2). A listed accelerator or
-`PRECISION_FASTEST` (1) returns `TURBO_E_UNSUPPORTED_OPTION`
+Send a numeric value in `LoadBundleRequest.precision`. Both
+`TURBO_PRECISION_MODEL` (0, the default) and `TURBO_PRECISION_EXACT` (2)
+use F32 compute. A listed accelerator or `TURBO_PRECISION_FASTEST` (1) returns `TURBO_E_UNSUPPORTED_OPTION`
 (`UNIMPLEMENTED`). A device the runtime does not list, or a runtime
 position whose index has shifted, returns `TURBO_E_DEVICE_NOT_FOUND`
 (`FAILED_PRECONDITION`). Unknown numeric precision values return
