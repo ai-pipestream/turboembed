@@ -10,9 +10,10 @@
 #   any other tag        a model, data or bundle release. It never takes
 #                        Latest from the library.
 #
-# Any other tag that begins with "v" and a digit is refused. A library tag
-# must be on origin already (--verify-tag); another tag is created by the
-# release when it is not there.
+# Any other tag that begins like a version is refused: with a digit, or
+# with "v" or "V" and a digit. A library tag must be on origin already
+# (--verify-tag); another tag is created by the release when it is not
+# there.
 #
 # usage: publish-release.sh [--dry-run] <tag> <notes-file> [<asset>...]
 #        publish-release.sh [--dry-run] --set-latest
@@ -90,7 +91,7 @@ api() {
 # there is none. Drafts and pre-releases are not published library
 # releases, and neither is a release under any other tag.
 highest() {
-  local page body count all=""
+  local page body count rows all=""
   # A repository lists its releases a hundred to a page, to the last page
   # and one empty page after it.
   for ((page = 1; ; page++)); do
@@ -98,7 +99,8 @@ highest() {
     count="$(jq 'if type == "array" then length else error("the releases are not a list") end' <<< "$body")" ||
       return 1
     ((count > 0)) || break
-    all+="$(jq -r '.[] | select((.draft or .prerelease) | not) | "\(.tag_name) \(.id)"' <<< "$body")"$'\n'
+    rows="$(jq -r '.[] | select((.draft or .prerelease) | not) | "\(.tag_name) \(.id)"' <<< "$body")" || return 1
+    all+="$rows"$'\n'
   done
   { grep -E "${full%\$} " <<< "$all" || true; } | sort -V | tail -n 1
 }
@@ -167,7 +169,7 @@ if [[ "$tag" =~ $full ]]; then
   settle=true
 elif [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then
   kind=(--verify-tag --prerelease)
-elif [[ "$tag" =~ ^v[0-9] || -z "$tag" || "$tag" == -* ]]; then
+elif [[ "$tag" =~ ^[vV]?[0-9] || -z "$tag" || "$tag" == -* ]]; then
   echo "error: unsupported release tag '$tag'; a library tag is vX.Y.Z or vX.Y.Z-<prerelease>" >&2
   exit 1
 else

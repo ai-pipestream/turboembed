@@ -80,8 +80,10 @@ expect v0.2.0 "--verify-tag --latest=false"
 # pushed first.
 expect models-coref-litbank-2 "--latest=false"
 expect vocab-en-100 "--latest=false"
-# A tag that reads as a version and is not one is refused.
-for tag in v1.2 v1.2.3.4 v1.2.3+build v1.2.3- v01.x "" --latest; do
+# A tag that reads as a version and is not one is refused, and so is a
+# version without its "v" or with a capital one: it would be published
+# as a model release, a pre-release among them unmarked.
+for tag in v1.2 v1.2.3.4 v1.2.3+build v1.2.3- v01.x 1.0.0 1.0.0-rc.1 V1.0.0 V1.0.0-rc.1 2 "" --latest; do
   expect "$tag" refused
 done
 [[ "$(planned v1.0.0 no-such-notes lib.zip)" == refused ]] || fail "a missing notes file is not refused"
@@ -188,6 +190,15 @@ latest v1.0.0
 refuse
 EOF
 
+# So it is when what is read is a list of things that are no releases,
+# on a dry run too: the run does not end as if no library release were
+# published.
+settles "releases that are no releases" 1 "latest v1.0.0" <<< $'release v1.0.0\nlatest v1.0.0\ngarbled'
+[[ ! -s out ]] || fail "releases that are no releases: printed '$(< out)'"
+TOKEN="" settles "releases that are no releases, on a dry run" 1 "latest v1.0.0" --dry-run \
+  <<< $'release v1.0.0\nlatest v1.0.0\ngarbled'
+[[ ! -s out ]] || fail "releases that are no releases, on a dry run: printed '$(< out)'"
+
 # Releases that keep arriving end the run as a failure after five writes,
 # and not as a loop.
 settles "a higher release after every write" 1 \
@@ -280,6 +291,9 @@ done
 publishes "a library release of a repository that cannot be read" 1 \
   "error: the releases of o/r cannot be read; nothing is published" "" "latest v0.9.0" \
   v1.0.0 GH_REPO=o/r GH_TOKEN=test-token <<< $'release v0.9.0\nlatest v0.9.0\nrefuse'
+publishes "a library release of a repository whose releases are none" 1 \
+  "error: the releases of o/r cannot be read; nothing is published" "" "latest v0.9.0" \
+  v1.0.0 GH_REPO=o/r GH_TOKEN=test-token <<< $'release v0.9.0\nlatest v0.9.0\ngarbled'
 publishes "a library release with a token the repository does not take" 1 \
   "error: the releases of o/r cannot be read; nothing is published" "" $'unsigned GET\nlatest v0.9.0' \
   v1.0.0 GH_REPO=o/r GH_TOKEN=another <<< $'release v0.9.0\nlatest v0.9.0'

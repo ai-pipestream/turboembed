@@ -13,6 +13,8 @@ holds comes from a scenario file, one line for each thing:
                        Latest on, just before the next write of Latest
                        reaches the repository; one line for each write
     refuse             every read of the list is refused
+    garbled            every read of the list gives a list of things that
+                       are no releases
 
 Like a repository, it takes one token, `test-token`. A read may come
 without a token; a read with another token, and a write with another or
@@ -31,7 +33,7 @@ import urllib.parse
 
 scenario, state_path = sys.argv[1], sys.argv[2]
 releases, arrivals, events = [], [], []
-latest, refuse = "", False
+latest, refuse, garbled = "", False, False
 for line in open(scenario, encoding="utf-8").read().split("\n"):
     word, _, tag = line.partition(" ")
     if word in ("release", "prerelease", "draft"):
@@ -42,6 +44,8 @@ for line in open(scenario, encoding="utf-8").read().split("\n"):
         arrivals.append(tag)
     elif word == "refuse":
         refuse = True
+    elif word == "garbled":
+        garbled = True
     elif line:
         sys.exit(f"scenario line not understood: {line}")
 for number, release in enumerate(releases, start=1):
@@ -86,6 +90,8 @@ class Releases(http.server.BaseHTTPRequestHandler):
         if refuse:
             return self.reply(503, {"message": "Service Unavailable"})
         start = (int(query.get("page", ["1"])[0]) - 1) * 100
+        if garbled:
+            return self.reply(200, ["no release"] if start == 0 else [])
         self.reply(200, releases[start : start + 100])
 
     def do_PATCH(self):
