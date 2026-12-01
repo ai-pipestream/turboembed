@@ -107,12 +107,16 @@ fn a_failure_on_one_document_does_not_claim_a_decline_on_another() {
 }
 
 /// What a skipped step would have written is lost to the failure only on
-/// the documents where the failure stopped that step. No document has
-/// the other language. The tokenizer fails on the first, so the step
-/// that makes the language from tokens and the other language is its
-/// dependent. The step that copies the language is not: the first
-/// document came with its language, and on the second the language is
-/// missing for want of the other one, not for the failure.
+/// the documents where the failure stopped that step. No document has the
+/// other language, and the step that declines it stored that on its own:
+/// the decline stops no step for the failure. The tokenizer fails on the
+/// first document, so the step that makes the language from tokens and
+/// the other language is stopped there, but on the second it is the
+/// decline alone that stops it, and a decline does not count. It reports
+/// for itself: its store over the language the first document came with
+/// is refused, and it names no one. The step that copies the language is
+/// not stopped on either document by the failure, and reports for itself
+/// too.
 #[test]
 fn a_failure_takes_a_skipped_steps_layers_only_where_it_stopped_the_step() {
     let (copy, open) = (Key::<Language>::named("copy").id(), Arc::new(AtomicBool::new(false)));
@@ -125,8 +129,9 @@ fn a_failure_takes_a_skipped_steps_layers_only_where_it_stopped_the_step() {
         .build()
         .unwrap();
     let mut docs = vec![with_language("FAIL_TOKENS now"), Document::new("Hello world")];
-    let by_tokens = ("test:tokens", true, vec![LanguageOfTokens::ID]);
-    let all = [(NoOther::ID, false, vec![]), by_tokens, (CopyWithOther::ID, false, vec![])];
+    let by_tokens = ("test:tokens", true, vec![]);
+    let by_language = (LanguageOfTokens::ID, true, vec![]);
+    let all = [(NoOther::ID, false, vec![]), by_tokens, by_language, (CopyWithOther::ID, false, vec![])];
     assert_eq!(events(&analyzer, &mut docs, &open), all);
     assert!(docs[0].present(Key::<Language>::DEFAULT.id()));
     assert!(matches!(docs[1].status(Key::<Language>::DEFAULT.id()), Some(Status::Skipped(_))));
