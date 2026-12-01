@@ -27,6 +27,7 @@ use crate::state::{Held, Loaded, Served, State};
 use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 
 mod row_tokens;
+mod zero_rows;
 
 /// The vectors of one result, owned until the response that carries them is
 /// encoded; dropping them releases the buffer, then the result, then the
@@ -276,6 +277,9 @@ fn infer_embed(
         Failure::new(TURBO_E_INTERNAL, 0, format!("the result's dtype {} has no datatype in the protocol", info.dtype))
     })?;
     let vectors = Vectors { data, _result: result, _held: held };
+    if let Some(zero) = zero_rows::count(vectors.as_ref(), info.dtype, info.batch as usize) {
+        parameters.insert("zero_rows".into(), int(zero as u64));
+    }
     Ok(ModelInferResponse {
         model_name: served.name.clone(),
         model_version: loaded.revision.clone(),

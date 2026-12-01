@@ -1,6 +1,6 @@
 # Neural annotators on the embedder's runtime
 
-Two neural annotators were asked for in #391: zero-shot named entities
+Two neural annotators run here: zero-shot named entities
 with GLiNER, written to the `Entities` layer, and sentence boundaries with
 SaT (Segment any Text, the `wtpsplit` package), written to the
 `Sentences` layer. Both are encoders with a small head, and the
@@ -86,7 +86,7 @@ Face hub):
   "SaT supervised-mixture source audit"). Existing local parity results
   are historical measurements, not distribution approval. `sat-3l`, trained
   on mC4 without this supervised mixture, remains the permissive option,
-  gated on the limited-lookahead work in #887.
+  run with limited lookahead.
 
 ### The step
 
@@ -201,7 +201,7 @@ whole XLM-R vocabulary), the same checks pass. The bundle is sealed from
 the fixtures from the same weights. The tokenizer is
 `FacebookAI/xlm-roberta-base`'s own `tokenizer.json` at revision
 `e73636d4f797dec63c3081bb6ed5c7b0bb3f2089` (MIT), the file wtpsplit
-loads for this checkpoint, which the core reads since #1020
+loads for this checkpoint, which the core reads
 (`tokenizer.unigram.whitespace_split`). Both sides read that file, so
 this is wtpsplit as it ships, read through `PreTrainedTokenizerFast`
 (below, "Tokenizer pipeline").
@@ -286,8 +286,8 @@ What the step does differently, and why:
   Upstream's offsets there start before the space in front of a word
   where the core's start after it; wtpsplit reads a token's score at its
   end, so this does not move a probability. The core now reads
-  `xlm-roberta-base`'s file too (`tokenizer.unigram.whitespace_split`,
-  #1020), matching upstream `tokenizers`' ids on that form in
+  `xlm-roberta-base`'s file too (`tokenizer.unigram.whitespace_split`),
+  matching upstream `tokenizers`' ids on that form in
   `core/tests/tokenizer_xlmr.rs`, and the `sat-1l-sm` bundle is now
   sealed with it; the table above was measured with that bundle.
 - **The prefix piece.** Before a text's first word, when no piece
@@ -329,7 +329,7 @@ the stride is the main setting for throughput.
 With the released `sat-1l-sm` weights and the whole XLM-R vocabulary
 the same 36 documents are 11612 tokens; with the defaults (block 510,
 stride 64) a pass takes 445 ms at `model`, 26,000 tokens a second.
-That is the median of 7 passes of the interleaved speed test #884 adds
+That is the median of 7 passes of the interleaved speed test
 (`TURBO_SAT_BUNDLE=<bundle> TURBO_TEST_DEVICE=cuda TURBO_SPEED_RUNS=7
 cargo test --release -p turbo-sat --features turbo/cuda --test speed --
 --ignored --nocapture`), on the host of the RTX 4080 SUPER run, a
@@ -411,7 +411,7 @@ DeBERTa.
    transformers.
 2. The GLiNER head and step on `gliner_small-v2.1` (Apache-2.0),
    compared with the `gliner` package in a container like SaT's, flat
-   and nested (#382's spans).
+   and nested (overlapping and nested spans).
 3. `gliner_multi-v2.1` for languages other than English.
 
 ## BiLSTM-CRF part-of-speech tagger

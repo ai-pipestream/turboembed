@@ -111,7 +111,9 @@ impl Analyzer {
 
     /// Executes the pipeline DAG sequentially (one step at a time in topological
     /// stage order without spawning worker threads), useful as a deterministic
-    /// reference against parallel stage execution.
+    /// reference against parallel stage execution. Input layers keep their
+    /// order, followed by new layers in stage order, as [`Analyzer::run`]
+    /// leaves them.
     pub fn run_sequential(&self, docs: &mut [Document]) -> Vec<Result<(), Error>> {
         let mut status: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
         for stage in &self.stages {
@@ -120,7 +122,7 @@ impl Analyzer {
                 let taken: Vec<_> = if backedges.is_empty() {
                     Vec::new()
                 } else {
-                    docs.iter_mut().map(|d| d.take_entries(backedges)).collect()
+                    docs.iter_mut().map(|d| d.hide_entries(backedges)).collect()
                 };
                 let out = self.steps[i].compute(docs);
                 self.steps[i].store(out, docs, &mut status);
@@ -131,7 +133,7 @@ impl Analyzer {
                     }
                 }
                 for (doc, entries) in docs.iter_mut().zip(taken) {
-                    doc.restore_entries(entries);
+                    doc.unhide_entries(entries);
                 }
             }
         }
@@ -149,7 +151,9 @@ impl Analyzer {
     ///   `std::thread::scope`, invalidating and recomputing all transitive
     ///   downstream dependents when any upstream step's `config_hash`, `model`,
     ///   or output changes.
-    /// - Restores canonical topological layer ordering on `doc`.
+    /// - Restores canonical topological layer ordering on `doc`: a layer under
+    ///   a key the pipeline writes takes its step's place, whether this run
+    ///   stored it or the document came with it from a run before.
     pub fn analyze_incremental(&self, doc: &mut Document) -> Result<IncrementalReport, Error> {
         self.run_incremental(std::slice::from_mut(doc)).pop().expect("single document")
     }
@@ -187,9 +191,9 @@ impl Analyzer {
                     let cached = if backedges.is_empty() {
                         can_skip_step(step, doc, &recomputed_keys[d_idx])
                     } else {
-                        let taken = doc.take_entries(backedges);
+                        let taken = doc.hide_entries(backedges);
                         let res = can_skip_step(step, doc, &recomputed_keys[d_idx]);
-                        doc.restore_entries(taken);
+                        doc.unhide_entries(taken);
                         res
                     };
                     if cached.is_none() {
@@ -225,7 +229,7 @@ impl Analyzer {
                     let taken: Vec<_> = if backedges.is_empty() {
                         Vec::new()
                     } else {
-                        docs.iter_mut().map(|d| d.take_entries(&backedges)).collect()
+                        docs.iter_mut().map(|d| d.hide_entries(&backedges)).collect()
                     };
                     let outputs: Vec<Box<dyn Any + Send>> = if to_run.len() == 1 {
                         vec![self.steps[to_run[0]].compute(docs)]
@@ -256,7 +260,7 @@ impl Analyzer {
                         }
                     }
                     for (doc, entries) in docs.iter_mut().zip(taken) {
-                        doc.restore_entries(entries);
+                        doc.unhide_entries(entries);
                     }
                 }
             } else {
@@ -313,13 +317,13 @@ impl Analyzer {
                     let taken: Vec<_> = if backedges.is_empty() {
                         Vec::new()
                     } else {
-                        sub_docs.iter_mut().map(|d| d.take_entries(backedges)).collect()
+                        sub_docs.iter_mut().map(|d| d.hide_entries(backedges)).collect()
                     };
                     let mut sub_status: Vec<Result<(), Error>> =
                         b.misses.iter().map(|&d_idx| doc_status[d_idx].clone()).collect();
                     self.steps[b.step_idx].store(out, &mut sub_docs, &mut sub_status);
                     for (sub_doc, entries) in sub_docs.iter_mut().zip(taken) {
-                        sub_doc.restore_entries(entries);
+                        sub_doc.unhide_entries(entries);
                     }
                     for ((k_idx, d_idx), mut sub_doc) in b.misses.into_iter().enumerate().zip(sub_docs) {
                         for &w in &writes {
@@ -347,10 +351,10 @@ impl Analyzer {
                             stages_run[d_idx] += 1;
                             let d =
                                 writes.first().and_then(|&w| docs[d_idx].provenance_digest(w)).unwrap_or_else(|| {
-                                    let taken = docs[d_idx].take_entries(backedges);
+                                    let taken = docs[d_idx].hide_entries(backedges);
                                     let d =
                                         docs[d_idx].compute_provenance_digest(&step.expected_provenance(&docs[d_idx]));
-                                    docs[d_idx].restore_entries(taken);
+                                    docs[d_idx].unhide_entries(taken);
                                     d
                                 });
                             (StageCacheStatus::Executed, d)

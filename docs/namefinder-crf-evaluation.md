@@ -1,9 +1,9 @@
 # Full MASC CRF name-finder evaluation
 
-The full-corpus run for #923 rejects publication of all 4 CRF models.
+The full-corpus run rejects publication of all 4 CRF models.
 The CRF's micro F1 is 44.66 across person, location, organization and date,
 compared with 51.71 for maxent trained on the same MASC split. The run's
-comparisons with published 1.5 models are removed (#1509). On the 3 types supported by namefind-dl,
+comparisons with published 1.5 models are removed. On the 3 types supported by namefind-dl,
 the scores are 44.24, 53.96 and 80.12 respectively. No model or zoo entry
 is published by this change.
 
@@ -104,5 +104,5 @@ not a training crash or a unit-test failure.
 
 The `crf_namefind` and `crf_compare_dl` examples that produced these
 records are gone, and the run's published 1.5 reference inputs are not
-kept (#1509). The committed receipt contains aggregate evidence and
+kept. The committed receipt contains aggregate evidence and
 corpus-relative document identifiers only.

@@ -379,8 +379,8 @@ it must name the same instance. Without a repository or write token
 it stops and creates nothing; it does not fall back on the repository of
 the checkout or on a stored `gh` login. A full release also reads the
 repository's releases before it creates its own, and stops there when
-they cannot be read or the token is not taken. It needs `gh`, `curl` and
-`jq`.
+they cannot be read or the token is not taken. It needs `gh`, `curl` 7.55
+or later, and `jq`.
 
 Latest is decided from the releases, never from the tags, so a tag whose
 publication failed does not count. After the script has written Latest
@@ -407,10 +407,10 @@ below. It can be repeated if a publication stops before updating Latest.
 GH_REPO=<owner>/<repository> GH_TOKEN=<token> scripts/publish-release.sh --set-latest
 ```
 
-It needs `curl`, `jq`, the repository in `GH_REPO` and a `GH_TOKEN` that
-may write the repository's releases. With `--dry-run` it reads the
-releases, says where Latest would go, and needs no token for a public
-repository.
+It needs `curl` 7.55 or later, `jq`, the repository in `GH_REPO` and a
+`GH_TOKEN` that may write the repository's releases. With `--dry-run` it
+reads the releases, says where Latest would go, and needs no token for a
+public repository.
 
 ## Versions and compatibility
 

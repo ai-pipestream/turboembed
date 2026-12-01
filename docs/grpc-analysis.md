@@ -50,7 +50,7 @@ stage and streams `AnalyzeProgressiveEvent` messages. Each holds one of:
 | `AnalyzeProgressiveEvent.layers_ready` | `AnalysisLayerBatch` | A step stored its layers: `completed_step`, its `stage` and its `duration_us`. |
 | `AnalyzeProgressiveEvent.step_failed` | `AnalysisStepFailure` | A step failed: its `failure`, and in `skipped_dependents` the steps skipped because of it. |
 | `AnalyzeProgressiveEvent.complete` | `DocumentGraphResponse` | The run is through: the final graph. |
-| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. If the deadline expires during pipeline execution, a cancellation receipt precedes `DEADLINE_EXCEEDED`. Other errors can end the stream without a receipt. |
+| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. A cancellation receipt precedes `DEADLINE_EXCEEDED` if the worker detects expiry after the analyzer returns. |
 
 The final `DocumentGraphResponse.graph` is DocumentGraph bytes, which
 only a DocumentGraph reader or a second `InspectDocumentGraph` call can
@@ -87,6 +87,12 @@ say) runs what it carries, and `head.any` is met by any bundle with a
 head. When the bundle has a learned sentence head, `turbo-tagger:sentences`
 replaces `turbo-sentdetect:rules` in the run. Its `layers` entry lists
 what every run writes; the rest follow the bundle's `head_steps`.
+
+`turbo-sentdetect:rules` applies the English rules to every request: the
+UAX #29 sentence breaks with the English tailoring, the English
+abbreviation list and the English list of sentence starters. No request
+field names a language for the step, so text in another language is
+split by the same rules and both lists.
 
 A profile's output set never changes within a version. When a profile or
 explicit step requires a bundle capability (`TASK_EMBED`, `embed.sparse` or
@@ -486,15 +492,22 @@ request, per loaded bundle:
 | `task` | The task it serves, the header constant's name (`TASK_EMBED`, `TASK_RERANK`, or `TASK_EXTRACTIVE_QA`). |
 | `roles` | The prompt roles it takes: `PROMPT_QUERY` for a non-empty `prefix_query`, `PROMPT_DOCUMENT` for a non-empty `prefix_document`, `PROMPT_NONE` when it carries neither. |
 | `widths` | `dim` first, then the `output_dims` a request may name by `output_dim`, ascending. |
-| `context_limit` | Tokens per row; a longer row is `TURBO_E_CAPACITY` naming `max_seq`. |
+| `context_limit` | The session's row ceiling, specials included: the longest token row a run accepts, and the largest `max_tokens` a text request may name. A longer row is `TURBO_E_CAPACITY` naming `max_seq`. The default embedding text-row budget can exceed this ceiling. |
 | `batch_limit` | Rows per run; a larger batch is `TURBO_E_CAPACITY` naming `max_batch`. |
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
 | `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`). For session-backed bundles, the device and session report these values. GLiNER and GLiNER2 report the resolved CPU device, F32 compute, and the accepted precision setting. |
+| `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
+
+For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
+means that no separate limit is advertised for either field. Relation
+labels, prompt markers, and input text share the encoder's subword budget.
 
 The limits are the session's: what a request is actually held to, where a
-server started below the model's limits. The response's `limits` field
+server started below the model's limits. `truncate_limit` alone is the
+bundle's, so a client sizing chunks for an embedding text with no
+`max_tokens` reads the smaller of the two. The response's `limits` field
 names what one result message may carry (`max_sparse_entries`,
 `max_sparse_occurrences`, `max_token_vector_bytes`, `max_rerank_items`,
 `max_answers`, `max_record_values`, `max_mapping_edits` and the rest); a larger message is `TURBO_E_CAPACITY` (771,
@@ -1173,10 +1186,15 @@ binds and echoes the key and keeps no state for it: rejecting a reused
 key with different input belongs to the caller, and nothing promises
 exactly-once execution.
 
-The progressive stream ends with the receipt: after `complete`, or, when
-a deadline cancels the run, as a CANCELLED receipt before the deadline
-status. A stream that ends without one (a dropped connection, an
-internal error) is incomplete whatever it delivered before, and a run
+The progressive stream sends its terminal receipt after `complete`.
+Expiry at the worker's initial check, before the initial graph export,
+returns DEADLINE_EXCEEDED without a receipt. If the worker detects
+expiry after the analyzer returns, it sends a CANCELLED receipt before
+DEADLINE_EXCEEDED. The receipt can list zero executed steps if the
+deadline expires before any step runs. Other stream errors, such as a
+graph export failure or a `typed_result` view the graph does not hold,
+carry no receipt. A stream without a terminal receipt is incomplete
+regardless of what it delivered. A run
 that panics ends it with INTERNAL, never OK;
 `turbo_kserve::results::receipt::stream::terminal_receipt` is the
 consumer check: the receipt must be whole and self-consistent, and

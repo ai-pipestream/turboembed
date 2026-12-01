@@ -156,6 +156,12 @@ impl Gliner2Relations {
         &self.model
     }
 
+    /// The longest prompt, in subwords, the encoder takes: a longer one is
+    /// refused, never cut.
+    pub fn context_limit(&self) -> usize {
+        self.encoder.config().max_sequence
+    }
+
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()

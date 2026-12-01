@@ -21,7 +21,8 @@ the library differs on purpose ([Fixed in the library](#fixed-in-the-library)).
 
 A text becomes ids by these steps, with `max_tokens` (the bundle's
 `static_embedding.max_length` under `TRUNCATE_MODEL`, 512 for the
-potion models):
+potion models; `Capabilities` lists it as `truncate_limit`, beside a
+`context_limit` of `embed.max_seq`, 8192 for the potion models):
 
 1. Under `TRUNCATE_RIGHT` or `TRUNCATE_MODEL`, the text is cut to
    `max_tokens` times the vocabulary's median entry length, in
@@ -53,7 +54,12 @@ A text with no ids is the zero vector, under every pooling, and stays
 zero under `NORMALIZE_L2`: the empty text, whitespace, or only unknown
 characters. An encoder refuses such a text with `INVALID_ARGUMENT`; a
 static model returns zeros, and KServe `ModelInfer` counts those rows in
-its `empty_rows` response parameter (docs/kserve.md). Rows written with `turbo_embed_write_tokens`
+its `empty_rows` response parameter (docs/kserve.md). A text whose ids
+all have rows of zeros (a distilled table leaves the special tokens it
+does not embed so, below) is the zero vector too, though its ids are
+kept. KServe `ModelInfer` reports the number of all-zero FP32 vectors in
+`zero_rows` for both text and token requests. INT8 and packed UINT8
+responses omit this parameter. Rows written with `turbo_embed_write_tokens`
 still need one live token each.
 
 `output_dim` cuts the vector before it is normalized, as for an
@@ -349,7 +355,7 @@ that path in `model.license_file`. It does not reuse the source path,
 which could collide with a generated table, report or quality file.
 
 `stage_with` also takes learned terms, such as a corpus vocabulary the
-vocabulary service learns (#1222), as Model2Vec's `distill` takes a
+vocabulary service learns, as Model2Vec's `distill` takes a
 vocabulary of its own. Each term that is one word to the base's WordPiece
 tokenizer becomes one more vocabulary entry, after the base's ids. Its
 entry is the term's pieces joined without the `##` prefix, so it is

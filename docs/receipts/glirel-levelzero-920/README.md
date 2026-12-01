@@ -46,8 +46,8 @@ not timings, and the timing lines the test prints are not a receipt.
 
 `jackboyla/glirel-large-v0` at revision
 `40a523e12a8432d6da364cf2a195a28755ff04d3`, CC BY-NC-SA 4.0, fetched by
-`turbo-zoo fetch` into a throwaway zoo after Kristian accepted the
-licence there, and used only for this run. Its weights are not in this
+`turbo-zoo fetch` into a throwaway zoo after the licence was accepted
+there, and used only for this run. Its weights are not in this
 repository, its packages or its bundles. `pytorch_model.bin` and
 `glirel_config.json`, and the encoder's base files
 (`microsoft/deberta-v3-large` at `64a8c8ea`: `config.json`, `spm.model`),

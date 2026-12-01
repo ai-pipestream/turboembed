@@ -4,12 +4,12 @@
 `EvaluationArtifactStore` with client-side AES-256-GCM encryption. The explicit
 `SecurityContext` supplies an authenticated principal, encoding identifier,
 key provider, authorization policy, retention policy and audit sink. This
-adapter implements the security contracts of #1490. Default CLI cut exports
+adapter implements those security contracts. Default CLI cut exports
 (`turbo-eval run --dump-cuts <dir>`) still use `TemporaryFileStore` directly in
 plaintext; passing `--cuts-key-file <file>` (with optional
 `--cuts-principal <32-hex>`) opts `turbo-eval run --dump-cuts <dir>` and
 `turbo-eval cuts <a-dir> <b-dir>` into `EncryptedStore` using the caller's key
-file (`KeyFile`, #2018). No remote key service, login flow or production remote
+file (`KeyFile`). No remote key service, login flow or production remote
 provider is introduced here.
 
 Purpose, destination and encoding remain separate. This adapter supports only

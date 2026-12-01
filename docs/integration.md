@@ -52,8 +52,14 @@ model's sessions exist, which is when the Open Inference Protocol's
 load balancer asks it:
 
 ```
-grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
+grpcurl -plaintext -import-path server/proto -proto health.proto \
+    localhost:8081 grpc.health.v1.Health/Check
 ```
+
+The server has no gRPC reflection service, so grpcurl needs the proto
+file, from `server/proto` in the tree or from a release's proto archive.
+The binary asks the same question with no grpcurl and no proto file:
+`turbo-kserve health --addr 127.0.0.1:8081` ([grpc.md](grpc.md)).
 
 ### The calls an integration makes
 
@@ -70,9 +76,16 @@ grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
 | Exporting an analyzed document | `ListOutputFormats`, `FormatDocument` | [grpc-inspect.md](grpc-inspect.md) |
 | Loading or unloading a bundle at run time (`--admin`) | `LoadBundle`, `UnloadBundle` | [grpc-analysis.md](grpc-analysis.md) |
 
-Read `Capabilities` first: `context_limit` and `batch_limit` per bundle,
-the stream caps under `server.stream`, and the result-message limits
-under `limits`. A request past one is refused, never truncated.
+Read `Capabilities` first: `context_limit`, `truncate_limit` and
+`batch_limit` per bundle, the stream caps under `server.stream`, and the
+result-message limits under `limits`. For embedding vectors and vector
+codes, `max_tokens` sets the text-row budget up to `context_limit`.
+A zero `max_tokens` selects `truncate_limit`, which can exceed
+`context_limit`. `TRUNCATE_NONE` refuses text above the budget. The
+cutting modes apply the budget first, then the session refuses any row
+still above `context_limit`. For sparse terms, token vectors, and
+multires vectors, a zero `max_tokens` uses `context_limit` for the window
+budget.
 
 ### Offsets
 

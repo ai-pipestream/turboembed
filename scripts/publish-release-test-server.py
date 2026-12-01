@@ -12,28 +12,34 @@ holds comes from a scenario file, one line for each thing:
     arrive <tag>       a release that another publication makes, and puts
                        Latest on, just before the next write of Latest
                        reaches the repository; one line for each write
+    require-auth       reads require the same token as writes
     refuse             every read of the list is refused
     garbled            every read of the list gives a list of things that
                        are no releases
 
 Like a repository, it takes one token, `test-token`. A read may come
-without a token; a read with another token, and a write with another or
-none, is refused.
+without a token unless the scenario requires authentication. A request
+with the wrong token is refused, and writes always require the token.
 
-After each call it writes what happened to the state file: `write <tag>`
-for each write of Latest, `unsigned <method>` for a call it refused for
-its token, `stray <call>` for a call the script should not make, and
-`latest <tag>` last.
+Before it answers a call it writes what happened to the state file:
+`write <tag>` for each write of Latest, `unsigned <method>` for a call it
+refused for its token, `stray <call>` for a call the script should not
+make, and `latest <tag>` last. The file is whole whenever a caller has
+its answer, so the test may stop the stand-in as soon as the script
+returns: the file is put in place in one step, never cut off half
+written.
 """
 
 import http.server
 import json
+import os
 import sys
 import urllib.parse
 
 scenario, state_path = sys.argv[1], sys.argv[2]
 releases, arrivals, events = [], [], []
 latest, refuse, garbled = "", False, None
+require_auth = False
 for line in open(scenario, encoding="utf-8").read().split("\n"):
     word, _, tag = line.partition(" ")
     if word in ("release", "prerelease", "draft"):
@@ -42,6 +48,8 @@ for line in open(scenario, encoding="utf-8").read().split("\n"):
         latest = tag
     elif word == "arrive":
         arrivals.append(tag)
+    elif word == "require-auth":
+        require_auth = True
     elif word == "refuse":
         refuse = True
     elif word == "garbled":
@@ -59,19 +67,20 @@ for number, release in enumerate(releases, start=1):
 
 
 def save():
-    with open(state_path, "w", encoding="utf-8") as out:
+    with open(state_path + ".new", "w", encoding="utf-8") as out:
         out.write("".join(f"{event}\n" for event in events) + f"latest {latest}\n")
+    os.replace(state_path + ".new", state_path)
 
 
 class Releases(http.server.BaseHTTPRequestHandler):
     def reply(self, status, value):
         body = value if isinstance(value, bytes) else json.dumps(value).encode()
+        save()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        save()
 
     def unsigned(self, may_be_absent):
         """Refuses the call when its token is not the repository's."""
@@ -91,7 +100,7 @@ class Releases(http.server.BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(url.query)
         if url.path != "/repos/o/r/releases" or query.get("per_page") != ["100"]:
             return self.stray()
-        if self.unsigned(may_be_absent=True):
+        if self.unsigned(may_be_absent=not require_auth):
             return
         if refuse:
             return self.reply(503, {"message": "Service Unavailable"})
