@@ -1,8 +1,6 @@
-//! Verify that ModelInfer counts static text rows that retain no tokens,
-//! returns zero vectors for those rows under `NORMALIZE_L2`, and omits
-//! the row counts for token requests; and that it counts every row that
-//! came back as the zero vector, including a text whose only tokens have
-//! rows of zeros in the table (issue #2986), for float outputs alone.
+//! Verify that ModelInfer reports token counts for text requests and
+//! counts all-zero FP32 vectors for text and token requests. Quantized
+//! responses omit the vector count.
 
 mod common;
 
@@ -112,7 +110,7 @@ async fn model_infer_counts_the_rows_that_came_back_zero() {
 
 /// Token requests are the caller's own rows: neither token count is sent.
 #[tokio::test]
-async fn token_requests_carry_no_row_counts() {
+async fn token_requests_carry_only_the_vector_count() {
     let (s, mut k) = serve().await;
     let tensor = |name: &str, v: &[i32]| InferInputTensor {
         name: name.into(),
