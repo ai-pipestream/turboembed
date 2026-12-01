@@ -278,8 +278,8 @@ export type BundleCapabilities = Message<"turbo.result.v1.BundleCapabilities"> &
   /**
    * The session's row ceiling, specials included: the longest token row
    * a run accepts, and the largest max_tokens a text request may name.
-   * A longer row is TURBO_E_CAPACITY naming max_seq. A text request that
-   * names no max_tokens is held to truncate_limit instead.
+   * A longer row is TURBO_E_CAPACITY naming max_seq. An embedding text
+   * request that names no max_tokens is held to truncate_limit instead.
    *
    * @generated from field: uint32 context_limit = 6;
    */
