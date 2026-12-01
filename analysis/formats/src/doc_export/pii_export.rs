@@ -211,6 +211,7 @@ fn format_json_disposition(d: PiiDisposition) -> String {
             let rule_json = match rule {
                 AllowRule::Term(i) => format!("{{\"term\": {i}}}"),
                 AllowRule::Pattern(i) => format!("{{\"pattern\": {i}}}"),
+                AllowRule::Owner(i) => format!("{{\"owner\": {i}}}"),
             };
             format!("{{\"allowedByRule\": {{\"scope\": {}, \"rule\": {rule_json}}}}}", json_string(scope_str))
         }
@@ -328,6 +329,7 @@ fn format_md_disposition(d: PiiDisposition) -> String {
             let rule_str = match rule {
                 AllowRule::Term(i) => format!("term {i}"),
                 AllowRule::Pattern(i) => format!("pattern {i}"),
+                AllowRule::Owner(i) => format!("owner {i}"),
             };
             format!("allowed-by-rule ({scope_str} {rule_str})")
         }

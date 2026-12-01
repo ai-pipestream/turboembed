@@ -24,19 +24,22 @@ pub enum AllowScope {
     Kind,
     /// No list of the candidate's own: it is a person's name strictly
     /// inside a span an allow rule suppressed, so that rule suppressed it
-    /// too. Its owner is the earlier `Global` or `Kind` row of the same
-    /// layer whose span reaches furthest (the first such row), which
-    /// contains it; the rule is the owner's, resolved in the owner's scope
-    /// and kind.
+    /// too. Its rule is always [`AllowRule::Owner`], the row of this layer
+    /// that the rule suppressed.
     Enclosing,
 }
 
 /// The allow rule that matched: an exact term or a pattern, by its index
-/// in its list's registration order.
+/// in its list's registration order, or, under [`AllowScope::Enclosing`]
+/// only, the earlier row of the same candidates layer whose rule it was.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum AllowRule {
     Term(u32),
     Pattern(u32),
+    /// The index of the owner row: an earlier candidate of the same layer,
+    /// `AllowedByRule` under the `Global` or `Kind` scope, whose span
+    /// contains this one. Its own rule names the term or pattern.
+    Owner(u32),
 }
 
 /// Why a candidate was rejected by a detector rule.
@@ -163,6 +166,7 @@ impl PiiDisposition {
                 match rule {
                     AllowRule::Term(i) => h.u8(1).u32(i),
                     AllowRule::Pattern(i) => h.u8(2).u32(i),
+                    AllowRule::Owner(i) => h.u8(3).u32(i),
                 };
             }
             PiiDisposition::RejectedByRule { reason } => {
@@ -356,7 +360,35 @@ impl Layer for PiiCandidates {
                 ));
             }
             previous = Some(key);
+            if let PiiDisposition::AllowedByRule { scope, rule } = c.disposition {
+                check_owner(self, i, scope, rule)?;
+            }
         }
         Ok(())
+    }
+}
+
+/// An enclosing row names an earlier row a `Global` or `Kind` rule
+/// allowed, whose span contains its own; no other row names an owner.
+fn check_owner(layer: &PiiCandidates, i: usize, scope: AllowScope, rule: AllowRule) -> Result<(), String> {
+    match (scope, rule) {
+        (AllowScope::Enclosing, AllowRule::Owner(o)) => {
+            let me = layer.get(Ix::new(i as u32)).span;
+            let ok = (o as usize) < i
+                && {
+                    let w = layer.get(Ix::new(o));
+                    let allowed = matches!(w.disposition, PiiDisposition::AllowedByRule { scope, .. } if scope != AllowScope::Enclosing);
+                    allowed && w.span.start <= me.start && me.end <= w.span.end
+                };
+            if ok {
+                Ok(())
+            } else {
+                Err(format!("pii candidate {i} names owner {o}, not an earlier allowed row around it"))
+            }
+        }
+        (AllowScope::Enclosing, _) | (_, AllowRule::Owner(_)) => {
+            Err(format!("pii candidate {i}: only an enclosing row names an owner row, and it always does"))
+        }
+        _ => Ok(()),
     }
 }

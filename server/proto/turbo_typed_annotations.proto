@@ -1410,9 +1410,9 @@ enum PiiAllowScope
   PII_ALLOW_SCOPE_UNSPECIFIED = 0;
   PII_ALLOW_SCOPE_GLOBAL = 1;
   PII_ALLOW_SCOPE_KIND = 2;
-  // A person's name strictly inside a span an allow rule suppressed. The
-  // rule is the owner's: the earlier GLOBAL or KIND candidate of the same
-  // layer whose span reaches furthest (the first such), which contains it.
+  // A person's name strictly inside a span an allow rule suppressed. Its
+  // rule is always an owner: the earlier GLOBAL or KIND candidate of the
+  // same layer whose rule it was.
   PII_ALLOW_SCOPE_ENCLOSING = 3;
 }
 
@@ -1426,6 +1426,9 @@ message PiiAllowRuleRef
     uint32 term = 1;
     // The pattern's index in the allow list's patterns.
     uint32 pattern = 2;
+    // Only under PII_ALLOW_SCOPE_ENCLOSING: the index of the owner, the
+    // earlier candidate of the same layer whose allow rule this was.
+    uint32 owner = 3;
   }
 }
 

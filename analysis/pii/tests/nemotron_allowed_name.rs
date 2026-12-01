@@ -6,7 +6,7 @@
 //! kept, stay as they were.
 
 use turbo_analysis::{Layer, Span, ViewId};
-use turbo_analysis_layers::{AllowRule, AllowScope, CustomKinds, PiiDisposition, PiiKind};
+use turbo_analysis_layers::{AllowRule, AllowScope, CustomKinds, PiiDisposition, PiiKind, RejectReason};
 use turbo_pii::nemotron::{ModelCandidate, ModelProvenance, ModelResolution, resolve_model_with_rules};
 use turbo_pii::{AllowList, Pack, PiiDetector, nemotron_custom_kinds};
 
@@ -23,10 +23,10 @@ const TEXT: &str = "S\u{e3}o Paulo is where she grew up";
 const GLOBAL_TERM: PiiDisposition =
     PiiDisposition::AllowedByRule { scope: AllowScope::Global, rule: AllowRule::Term(0) };
 
-/// A person's name the allowed row around it suppressed, under that row's
-/// term `i`.
-const fn enclosing(i: u32) -> PiiDisposition {
-    PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Term(i) }
+/// A person's name the allowed row around it suppressed: candidate row
+/// `owner` of the same layer.
+const fn enclosing(owner: u32) -> PiiDisposition {
+    PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Owner(owner) }
 }
 
 fn span_of(text: &str, needle: &str) -> Span {
@@ -151,8 +151,8 @@ fn a_shorter_allowed_span_inside_keeps_the_outer_reach_and_rule() {
 }
 
 /// Codex's case on #2949: overlapping allowed city and county spans under
-/// kind-scoped rules. The name's rule is resolved through its owner, the
-/// earlier allowed row reaching furthest, never through the name's kind.
+/// kind-scoped rules. Each name names its owner row outright, so its rule
+/// is read from that row, never through the name's kind or its offsets.
 #[test]
 fn an_enclosing_rule_resolves_through_the_furthest_allowed_row() {
     let text = "Avery Hill Park Lane is quiet";
@@ -176,23 +176,14 @@ fn an_enclosing_rule_resolves_through_the_furthest_allowed_row() {
             row("Avery Hill", "city", kind_term(0)),
             row("Avery", "first-name", enclosing(0)),
             row("Hill Park Lane", "county", kind_term(1)),
-            row("Park", "last-name", enclosing(1)),
+            row("Park", "last-name", enclosing(2)),
         ]
     );
-    // The owner of each enclosing row, found as the layer documents it.
+    // Each owner is an earlier allowed row around the name, and holds the
+    // rule: the city's term for `Avery`, the county's for `Park`.
     let spans: Vec<Span> = rows.iter().map(|(covered, _, _)| span_of(text, covered)).collect();
-    for (i, (_, _, d)) in rows.iter().enumerate() {
-        if let PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule } = *d {
-            let owner = (0..i)
-                .filter(|&j| matches!(rows[j].2, PiiDisposition::AllowedByRule { scope, .. } if scope != AllowScope::Enclosing))
-                .fold(None::<usize>, |best, j| match best {
-                    Some(b) if spans[b].end >= spans[j].end => Some(b),
-                    _ => Some(j),
-                })
-                .unwrap();
-            assert!(spans[owner].start <= spans[i].start && spans[i].end <= spans[owner].end);
-            assert!(matches!(rows[owner].2, PiiDisposition::AllowedByRule { rule: r, .. } if r == rule));
-        }
+    for (i, owner) in [(1, 0), (3, 2)] {
+        assert!(spans[owner].start <= spans[i].start && spans[i].end <= spans[owner].end);
     }
 }
 
@@ -216,6 +207,22 @@ fn other_kinds_inside_and_names_crossing_an_allowed_span_stay() {
     let (mentions, rows) = resolve(None, Some(&allow), text, &model);
     assert_eq!(mentions, [("4111".to_owned(), "pin".to_owned()), ("Louis Smith".to_owned(), "first-name".to_owned())]);
     assert_eq!(rows[0], row("Port Louis 4111 and Louis", "city", GLOBAL_TERM));
+}
+
+/// With nested mentions kept, no name is suppressed for lying inside an
+/// allowed span. A head name inside a rule's own mention is still turned
+/// down by rule precedence before the allow lists are read, as it is
+/// without an allow list.
+#[test]
+fn kept_nesting_leaves_a_name_inside_a_rule_city_to_rule_precedence() {
+    let rules = PiiDetector::pack(Pack::Places).keeping_nested();
+    let allow = AllowList::from_terms(["Sao Paulo"]).unwrap();
+    let paulo = [("Paulo", "first-name", 0.97)];
+    let precedence = PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence };
+    for allow in [None, Some(&allow)] {
+        let (_, rows) = resolve(Some(&rules), allow, TEXT, &paulo);
+        assert_eq!(rows[1], row("Paulo", "first-name", precedence), "{allow:?}");
+    }
 }
 
 #[test]

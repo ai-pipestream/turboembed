@@ -289,8 +289,9 @@ confidence tier, the audit report and every policy decision read them.
   a `PiiDisposition`: `Kept { mention }` (its row in `turbo:pii`),
   `AllowedByRule { scope, rule }` (`AllowScope::Global` or `Kind`,
   `AllowRule::Term(i)` or `Pattern(i)` by registration index, or
-  `AllowScope::Enclosing` for a person's name inside an allowed span,
-  whose rule is the enclosing row's; see Allow and deny lists),
+  `AllowScope::Enclosing` with `AllowRule::Owner(row)` for a person's name
+  inside an allowed span, naming the row whose rule it was; see Allow and
+  deny lists),
   `NestedIn { mention }`, `RejectedByRule { reason }` (`LabelRequired`,
   `Threshold`, or `RulePrecedence` when a candidate yields to a rule
   or a bare Places city yields to an admitted person span) or
@@ -1458,12 +1459,15 @@ values or flag domain-specific terms without writing a custom byte scanner:
   dropped. A `first-name` or `last-name` candidate strictly inside a span
   an allow rule dropped is part of that allowed name (`Paulo` in an
   allowed `São Paulo`), so it is dropped too, as
-  `AllowedByRule { scope: AllowScope::Enclosing, rule }`: the rule is its
-  owner's, the earlier `Global` or `Kind` row of the candidates layer whose
-  span reaches furthest (the first such row), which contains it. A
-  candidate of any other kind inside it, or a name crossing
-  its edge, is decided on its own. When nested mentions are kept, so is
-  the name.
+  `AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Owner(row) }`:
+  `row` is the earlier candidate of the same layer, allowed under the
+  `Global` or `Kind` scope, whose rule it was, and that row's rule names
+  the term or pattern. A candidate of any other kind inside it, or a name
+  crossing its edge, is decided on its own. When nested mentions are kept
+  (`keeping_nested`), no candidate is dropped for lying inside an allowed
+  span; a model name inside a rule's own mention is still refused by rule
+  precedence (`RejectedByRule { RulePrecedence }`) before the allow lists
+  are read, as it is without one.
   - Scope is either global (`PiiDetector::with_allow_list`,
     `allow_term`, `allow_terms`, `allow_file`, `allow_pattern`,
     `allow_shape`, `allow_glob`) or scoped to a single `PiiKind`

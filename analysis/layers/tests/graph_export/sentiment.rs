@@ -161,7 +161,7 @@ fn sentiment_numeric_and_vector_layers_round_trip() {
         (6, 9, PiiDisposition::RejectedByRule { reason: RejectReason::Threshold }),
         (6, 9, PiiDisposition::RejectedByRule { reason: RejectReason::LabelRequired }),
         (6, 9, PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }),
-        (7, 8, PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Term(1) }),
+        (7, 8, PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Owner(3) }),
     ] {
         candidates.push(PiiCandidate {
             span: Span::new(start, end),
@@ -299,7 +299,7 @@ fn sentiment_numeric_and_vector_layers_round_trip() {
     // A name inside an allowed span comes back with the enclosing scope.
     assert_eq!(
         candidates.disposition[7],
-        PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Term(1) }
+        PiiDisposition::AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Owner(3) }
     );
     assert_eq!(candidates.get(Ix::new(4)).evidence, &evidence[..2]);
     assert_eq!(candidates.content_hash(), doc.get::<PiiCandidates>().unwrap().content_hash());

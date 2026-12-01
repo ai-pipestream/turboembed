@@ -70,6 +70,7 @@ pub const TURBO_PII_ALLOW_SCOPE_ENCLOSING: u32 = 3;
 
 pub const TURBO_PII_ALLOW_RULE_TERM: u32 = 1;
 pub const TURBO_PII_ALLOW_RULE_PATTERN: u32 = 2;
+pub const TURBO_PII_ALLOW_RULE_OWNER: u32 = 3;
 
 pub const TURBO_PII_REJECT_LABEL_REQUIRED: u32 = 1;
 pub const TURBO_PII_REJECT_THRESHOLD: u32 = 2;
@@ -220,6 +221,7 @@ fn disposition_fields(disposition: PiiDisposition) -> (u32, u32, u32, u32) {
             let (rule_kind, rule_index) = match rule {
                 AllowRule::Term(i) => (TURBO_PII_ALLOW_RULE_TERM, i),
                 AllowRule::Pattern(i) => (TURBO_PII_ALLOW_RULE_PATTERN, i),
+                AllowRule::Owner(i) => (TURBO_PII_ALLOW_RULE_OWNER, i),
             };
             (TURBO_PII_DISPOSITION_ALLOWED_BY_RULE, scope_id, rule_kind, rule_index)
         }

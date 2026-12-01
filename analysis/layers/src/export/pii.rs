@@ -234,6 +234,10 @@ fn put_dispositions(w: &mut Writer, dispositions: &[PiiDisposition]) -> Result<(
                         w.u8(2);
                         w.u32(i);
                     }
+                    AllowRule::Owner(i) => {
+                        w.u8(3);
+                        w.u32(i);
+                    }
                 }
             }
             PiiDisposition::RejectedByRule { reason } => w.u8(reason.id()),
@@ -263,6 +267,7 @@ fn get_dispositions(r: &mut Reader<'_>) -> Result<Vec<PiiDisposition>, ExportErr
                 let rule = match r.u8()? {
                     1 => AllowRule::Term(r.u32()?),
                     2 => AllowRule::Pattern(r.u32()?),
+                    3 => AllowRule::Owner(r.u32()?),
                     k => return Err(malformed(format!("an unknown pii allow rule kind {k}"))),
                 };
                 PiiDisposition::AllowedByRule { scope, rule }

@@ -85,6 +85,7 @@ fn wire_allow_rule(rule: AllowRule) -> PiiAllowRuleRef {
     let rule = match rule {
         AllowRule::Term(i) => pii_allow_rule_ref::Rule::Term(i),
         AllowRule::Pattern(i) => pii_allow_rule_ref::Rule::Pattern(i),
+        AllowRule::Owner(i) => pii_allow_rule_ref::Rule::Owner(i),
     };
     PiiAllowRuleRef { rule: Some(rule) }
 }
