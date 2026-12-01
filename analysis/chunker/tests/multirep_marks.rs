@@ -111,16 +111,14 @@ fn selectors_and_non_joiners_within_a_term_are_ignored_together() {
 }
 
 #[test]
-fn an_ignored_character_does_not_move_an_accent() {
-    // Alpha with iota subscript, then an acute: NFKC puts the acute on the
-    // alpha before folding turns the subscript into an iota.
+fn an_ignored_scalar_does_not_change_which_greek_vowel_carries_an_accent() {
     let plain = "\u{1fb3}\u{301}";
-    for ignored in ["\u{200c}", "\u{fe0f}", "\u{e0100}"] {
-        let decorated = format!("\u{1fb3}{ignored}\u{301}");
-        for (text, query) in [(plain, decorated.as_str()), (decorated.as_str(), plain)] {
-            let index = indexed(&[text, "\u{3b1}\u{3af}"]);
-            let hits = index.rank(&[query]).unwrap();
-            assert_eq!(hits.iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0], "{ignored:?}");
+    for mark in ['\u{200c}', '\u{fe0f}', '\u{e0100}'] {
+        let decorated = format!("\u{1fb3}{mark}\u{301}");
+        let index = indexed(&[plain, &decorated, "αί"]);
+        for query in [plain, decorated.as_str(), "άι"] {
+            assert_eq!(index.rank(&[query]).unwrap().iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0, 1]);
         }
+        assert_eq!(index.rank(&["αί"]).unwrap().iter().map(|hit| hit.rep).collect::<Vec<_>>(), [2]);
     }
 }
