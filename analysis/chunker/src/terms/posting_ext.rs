@@ -201,9 +201,45 @@ fn phrase_matches(pos_lists: &[&[u32]], slop: u32) -> u32 {
     if pos_lists.is_empty() || pos_lists.iter().any(|l| l.is_empty()) {
         return 0;
     }
-    let mut path = Vec::with_capacity(pos_lists.len());
     let mut failed = HashSet::new();
-    pos_lists[0].iter().filter(|&&p0| match_from(pos_lists, p0, slop, &mut failed, &mut path)).count() as u32
+    pos_lists[0].iter().filter(|&&p0| match_from(pos_lists, p0, slop, &mut failed, &mut ())).count() as u32
+}
+
+/// Where a match's positions go. A `Vec` keeps them for the span of a
+/// hit; `()` drops them, so counting matches for scoring costs nothing
+/// extra.
+trait MatchPath {
+    fn start(&mut self, p0: u32);
+    fn push(&mut self, p: u32);
+    fn pop(&mut self);
+    fn run(&mut self, p0: u32, len: usize);
+}
+
+impl MatchPath for Vec<u32> {
+    fn start(&mut self, p0: u32) {
+        self.clear();
+        self.push(p0);
+    }
+    fn push(&mut self, p: u32) {
+        Vec::push(self, p);
+    }
+    fn pop(&mut self) {
+        Vec::pop(self);
+    }
+    fn run(&mut self, p0: u32, len: usize) {
+        self.extend((1..len as u32).map(|i| p0 + i));
+    }
+}
+
+impl MatchPath for () {
+    #[inline(always)]
+    fn start(&mut self, _: u32) {}
+    #[inline(always)]
+    fn push(&mut self, _: u32) {}
+    #[inline(always)]
+    fn pop(&mut self) {}
+    #[inline(always)]
+    fn run(&mut self, _: u32, _: usize) {}
 }
 
 /// Whether `terms` match anywhere, leaving the positions of the first match
@@ -222,17 +258,16 @@ fn match_from(
     p0: u32,
     slop: u32,
     failed: &mut HashSet<(usize, usize, u32)>,
-    path: &mut Vec<u32>,
+    path: &mut impl MatchPath,
 ) -> bool {
-    path.clear();
-    path.push(p0);
+    path.start(p0);
     if slop == 0 {
         let ok = pos_lists[1..]
             .iter()
             .enumerate()
             .all(|(i, list)| p0.checked_add((i + 1) as u32).is_some_and(|want| list.binary_search(&want).is_ok()));
         if ok {
-            path.extend((1..pos_lists.len() as u32).map(|i| p0 + i));
+            path.run(p0, pos_lists.len());
         }
         return ok;
     }
@@ -245,7 +280,7 @@ fn match_chain(
     prev: u32,
     rem_slop: u32,
     failed: &mut HashSet<(usize, usize, u32)>,
-    path: &mut Vec<u32>,
+    path: &mut impl MatchPath,
 ) -> bool {
     let Some((&first, tail)) = rest.split_first() else {
         return true;
