@@ -57,10 +57,10 @@ impl Document {
         }
         for e in &other.entries {
             if !self.has(e.key) {
-                self.entries.push(e.clone());
+                self.adopt_merge_entry(e.clone());
             }
         }
-        self.views.extend(other.views[shared..].iter().cloned());
+        self.append_merge_views(other, shared);
         Ok(())
     }
 
@@ -184,10 +184,22 @@ impl Document {
             adopted.push(entry);
         }
 
-        if other.views.len() > self.views.len() {
-            self.views.extend(other.views[shared..].iter().cloned());
+        self.append_merge_views(other, shared);
+        for entry in adopted {
+            self.adopt_merge_entry(entry);
         }
-        self.entries.extend(adopted);
         Ok(())
+    }
+
+    fn append_merge_views(&mut self, other: &Document, shared: usize) {
+        self.views.extend(other.views[shared..].iter().cloned());
+        self.free_view_slots.extend(other.free_view_slots.iter().copied().filter(|id| id.0 as usize >= shared));
+    }
+
+    fn adopt_merge_entry(&mut self, entry: Arc<Entry>) {
+        if let Some(view) = entry.value.as_deref().and_then(|value| value.downcast_ref::<View>()) {
+            self.free_view_slots.remove(&view.id());
+        }
+        self.entries.push(entry);
     }
 }
