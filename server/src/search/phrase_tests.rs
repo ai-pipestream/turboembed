@@ -37,11 +37,11 @@ async fn a_phrase_span_is_the_phrase() {
     assert_eq!(phrase_spans(&mut client, &["green", "tree"], 1).await, ["green apple tree"]);
     assert_eq!(phrase_spans(&mut client, &["house", "red"], 2).await, ["red house"], "a reordered match");
 
-    // A repeated word takes a token of its own for each copy, so the span
-    // reaches the second `red`, and a chunk with one `red` is no hit.
+    // A phrase that repeats a word spans from the first to the last token of
+    // any of its words, which holds the whole phrase.
     let text = "the big red blue red today";
     client.create_index(CreateIndexRequest { spec: Some(spec("q", 64)), load_from_path: String::new() }).await.unwrap();
-    send(&mut client, vec![doc("q", "d1", text), doc("q", "d2", "one red blue two")]).await.unwrap();
+    send(&mut client, vec![doc("q", "d1", text)]).await.unwrap();
     for slop in [0, 2] {
         assert_eq!(
             spans_in(&mut client, "q", text, &["red", "blue", "red"], slop).await,

@@ -101,13 +101,17 @@ pub(crate) fn eval_phrase_clause(ix: &HybridIndex, c: &PhraseClause, default_k: 
 }
 
 /// The span of the first match of `terms` in `ch`: from the first to the
-/// last token of that match, not over every occurrence of a phrase word.
+/// last token of that match. A phrase that repeats a word has no first
+/// match to show (its copies may share a token), so its span runs from the
+/// first to the last token of any of its words, which holds every match.
 fn phrase_span(ch: &StoredChunk, terms: &[&str], slop: u32) -> SpanProto {
     let kept: Vec<&(String, Span)> = ch.terms.iter().filter(|(t, _)| !t.is_empty()).collect();
     let row: Vec<&str> = kept.iter().map(|(t, _)| t.as_str()).collect();
-    let matched = Bm25PostingIndex::first_phrase_match(&row, terms, slop).unwrap_or_default();
-    let spans = matched.iter().map(|&p| kept[p as usize].1);
-    match (spans.clone().map(|s| s.start).min(), spans.map(|s| s.end).max()) {
+    let spans: Vec<Span> = match Bm25PostingIndex::first_phrase_match(&row, terms, slop) {
+        Some(matched) => matched.iter().map(|&p| kept[p as usize].1).collect(),
+        None => kept.iter().filter(|(t, _)| terms.contains(&t.as_str())).map(|(_, s)| *s).collect(),
+    };
+    match (spans.iter().map(|s| s.start).min(), spans.iter().map(|s| s.end).max()) {
         (Some(start), Some(end)) => SpanProto { start, end },
         _ => SpanProto { start: ch.span.start, end: ch.span.end },
     }
