@@ -401,3 +401,43 @@ fn one_pass_keys_agree_with_the_filters() {
         assert_eq!(keys(t), (entry_key(t), word_key(&t[..t.len() - 1])), "{t:?}");
     }
 }
+
+/// The bounds of the one-token entries by first byte, moved by each
+/// addition and exclusion, are those a count of every entry gives: for a
+/// new entry before, among and after the others and one of a first byte
+/// no other has, for an entry given again under another rule, which moves
+/// none, and for an entry taken out, whether it is there or not.
+#[test]
+fn the_bounds_of_the_singles_follow_each_addition_and_exclusion() {
+    let mut inv = AbbreviationInventory::english();
+    let len = |inv: &AbbreviationInventory| inv.index().single_texts().len();
+    let bundled = len(&inv);
+    assert!(inv.index().bounds_as_counted());
+    let new = ["\u{1}a.", "Zzz.", "Mmm.", "\u{C4}rzt.", "\u{1F600}.", "~."];
+    for text in new {
+        assert_eq!(inv.index().single(text), None, "{text:?}");
+        inv = inv.with_addition(text, ContextRule::Numeric).unwrap();
+        assert!(inv.index().bounds_as_counted(), "after {text:?} is added");
+        assert_eq!(inv.index().single(text), Some(ContextRule::Numeric), "{text:?}");
+    }
+    assert_eq!(len(&inv), bundled + new.len());
+    for text in ["Zzz.", "Dr.", "\u{1}a."] {
+        inv = inv.with_addition(text, ContextRule::Trailing).unwrap();
+        assert!(inv.index().bounds_as_counted(), "after {text:?} is given again");
+        assert_eq!(inv.index().single(text), Some(ContextRule::Trailing), "{text:?}");
+    }
+    assert_eq!(len(&inv), bundled + new.len());
+    for text in ["Mmm.", "Dr.", "\u{1}a.", "~.", "Qqq."] {
+        inv = inv.with_exclusion(text);
+        assert!(inv.index().bounds_as_counted(), "after {text:?} is taken out");
+        assert_eq!(inv.index().single(text), None, "{text:?}");
+    }
+    assert_eq!(len(&inv), bundled + new.len() - 4);
+    // What is left is found, and from an inventory with nothing bundled.
+    assert_eq!(inv.index().single("Zzz."), Some(ContextRule::Trailing));
+    assert_eq!(inv.index().single("Mr."), AbbreviationInventory::english().index().single("Mr."));
+    let alone = AbbreviationInventory::EMPTY.with_addition("b.", ContextRule::Numeric).unwrap();
+    let alone = alone.with_addition("a.", ContextRule::Trailing).unwrap().with_exclusion("b.");
+    assert!(alone.index().bounds_as_counted());
+    assert_eq!((alone.index().single("a."), alone.index().single("b.")), (Some(ContextRule::Trailing), None));
+}

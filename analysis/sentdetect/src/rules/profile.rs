@@ -16,9 +16,15 @@ pub struct WordList {
 }
 
 impl WordList {
-    /// The list of `words`, which are not empty and ascend by bytes with
-    /// none twice; a list that does not is refused when it is compiled.
+    /// The most words a list holds: its bounds are 16 bits wide.
+    pub const MAX_WORDS: usize = u16::MAX as usize;
+
+    /// The list of `words`, which are not empty, ascend by bytes with
+    /// none twice, and are [`MAX_WORDS`](Self::MAX_WORDS) at most. A list
+    /// that is not so is refused: when it is compiled for a list made in
+    /// a constant, as every bundled one is, and by a panic otherwise.
     pub const fn new(words: &'static [&'static str]) -> WordList {
+        assert!(words.len() <= Self::MAX_WORDS, "the list holds more words than its bounds can count");
         let mut starts = [0u16; 257];
         let mut i = 0;
         while i < words.len() {
@@ -189,6 +195,22 @@ impl LanguageRules {
 mod tests {
     use super::*;
     use crate::rules::languages::LANGUAGES;
+
+    /// A list of as many words as its bounds can count finds every one of
+    /// them, its first and its last among them, and nothing else. A list
+    /// of one word more is refused, and says why.
+    #[test]
+    fn a_list_holds_as_many_words_as_its_bounds_count_and_no_more() {
+        let words: Vec<&'static str> = (0..=WordList::MAX_WORDS).map(|n| &*format!("{n:05}").leak()).collect();
+        let words: &'static [&'static str] = words.leak();
+        let (full, over) = (&words[..WordList::MAX_WORDS], words[WordList::MAX_WORDS]);
+        let list = WordList::new(full);
+        assert_eq!((full[0], full[full.len() - 1], over), ("00000", "65534", "65535"));
+        assert!(full.iter().all(|word| list.contains(word)));
+        assert!(![over, "0000", "000000", "99999", "7"].into_iter().any(|word| list.contains(word)));
+        let refused = std::panic::catch_unwind(|| WordList::new(words)).unwrap_err();
+        assert_eq!(refused.downcast_ref::<&str>(), Some(&"the list holds more words than its bounds can count"));
+    }
 
     #[test]
     fn lists_are_sorted_and_unique() {
