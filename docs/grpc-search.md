@@ -196,8 +196,10 @@ any change is committed to the target index:
    using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words). A
    graph layer on a derived view (a trimmed or normalized text) is mapped
    to the source text through the view's alignment, so every chunk,
-   parent and token span is a span of the source text; a span with no
-   source span refuses the request with `INVALID_ARGUMENT`.
+   parent and token span is a span of the source text. A span with no
+   source span, or a non-empty chunk or level row with no text in the
+   source (text a normalizer inserted), refuses the request with
+   `INVALID_ARGUMENT`.
 3. Every chunk `span_start..span_end`, optional
    `parent_start..parent_end`, and `layout_boxes` span must lie within
    the document text on UTF-8 character boundaries. Page citations

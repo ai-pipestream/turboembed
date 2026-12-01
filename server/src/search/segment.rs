@@ -55,7 +55,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         let mut out = Vec::new();
         for i in 0..levels.len() {
             let ix = Ix::<Levels>::new(i as u32);
-            let span = source_span(doc, levels.spans.view(), levels.spans.get(ix))?;
+            let span = row_source_span(doc, levels.spans.view(), levels.spans.get(ix))?;
             let kind_str = match levels.level(ix) {
                 Level::Chunk => "chunk",
                 Level::Section => "section",
@@ -63,7 +63,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
             };
             let (parent_start, parent_end, has_parent) = match levels.parent[i] {
                 Some(p) => {
-                    let ps = source_span(doc, levels.spans.view(), levels.spans.get(p))?;
+                    let ps = row_source_span(doc, levels.spans.view(), levels.spans.get(p))?;
                     (ps.start, ps.end, true)
                 }
                 None => (0, 0, false),
@@ -99,7 +99,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         let mut out = Vec::with_capacity(chunks.len());
         for i in 0..chunks.len() {
             let ix = Ix::<Chunks>::new(i as u32);
-            let span = source_span(doc, chunks.spans.view(), chunks.spans.get(ix))?;
+            let span = row_source_span(doc, chunks.spans.view(), chunks.spans.get(ix))?;
             let dense_vector =
                 dense_chunks.filter(|v| i < v.len() && !v.is_empty(ix)).map(|v| v.row(ix).to_vec()).unwrap_or_default();
             let sparse_terms =
@@ -143,7 +143,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         let mut out = Vec::with_capacity(sents.len());
         for i in 0..sents.len() {
             let ix = Ix::<Sentences>::new(i as u32);
-            let span = source_span(doc, sents.spans.view(), sents.spans.get(ix))?;
+            let span = row_source_span(doc, sents.spans.view(), sents.spans.get(ix))?;
             out.push(ChunkInput {
                 chunk_id: format!("{doc_id}#S{i}"),
                 level_kind: "sentence".to_owned(),
@@ -202,6 +202,19 @@ fn source_span(doc: &Document, view: ViewId, span: Span) -> Result<Span> {
     }
     doc.map_span(view, ViewId::SOURCE, span)
         .map_err(|e| bad_arg(format!("span {}..{} of view {} has no source span: {e}", span.start, span.end, view.0)))
+}
+
+/// `source_span` for a chunk or level row: a row with text in its view and
+/// none in the source (text a normalizer inserted) has nothing to index.
+fn row_source_span(doc: &Document, view: ViewId, span: Span) -> Result<Span> {
+    let s = source_span(doc, view, span)?;
+    if s.is_empty() && !span.is_empty() {
+        return Err(bad_arg(format!(
+            "span {}..{} of view {} has no text in the source view",
+            span.start, span.end, view.0
+        )));
+    }
+    Ok(s)
 }
 
 /// The token vectors of the subwords inside `span`, a source span, each with
