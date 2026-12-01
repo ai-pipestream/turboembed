@@ -322,4 +322,28 @@ done
 publishes "conflicting hosts" 1 "error: GH_HOST does not match GITHUB_API_URL" "" "latest v0.9.0" \
   v1.0.0 GH_REPO=o/r GH_TOKEN=test-token GH_HOST=other.invalid <<< $'release v0.9.0\nlatest v0.9.0'
 
+# The token is in no argument of curl, where every user of the machine
+# could read it while a call runs (#3050). A curl that looks at its own
+# arguments and then runs the real one sees it in none, on the reads and
+# on the write of Latest, and the stand-in is still given it: it takes
+# no write without it.
+real_curl="$(command -v curl)"
+mkdir watch
+cat > watch/curl << EOF
+#!/usr/bin/env bash
+echo called >> "$WORK/curl-calls"
+for argument in "\$@"; do
+  if [[ "\$argument" == *test-token* ]]; then
+    echo "\$argument" >> "$WORK/token-in-arguments"
+  fi
+done
+exec "$real_curl" "\$@"
+EOF
+chmod +x watch/curl
+PATH="$WORK/watch:$PATH" settles "the token is in no argument of curl" 0 $'write v1.0.0\nlatest v1.0.0' \
+  <<< "release v1.0.0"
+[[ "$(wc -l < curl-calls)" -ge 3 ]] || fail "the token is in no argument of curl: the curl that looks was not run"
+[[ ! -e token-in-arguments ]] ||
+  fail "the token is in no argument of curl: curl was given '$(head -n 1 token-in-arguments)'"
+
 echo "publish-release-test: ok"

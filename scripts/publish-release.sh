@@ -92,13 +92,17 @@ access() {
   releases="${api_url%/}/repos/$repo/releases"
 }
 
+# One call of the API. The token reaches curl on a file descriptor and
+# not among its arguments, which every user of the machine can read
+# while the call runs (curl 7.55 or later reads headers from a file).
 api() {
-  local auth=()
+  local plain=(--fail --silent --show-error -H "Accept: application/vnd.github+json"
+    -H "Content-Type: application/json")
   if [[ -n "$token" ]]; then
-    auth=(-H "Authorization: Bearer $token")
+    curl "${plain[@]}" -H @<(printf 'Authorization: Bearer %s\n' "$token") "$@"
+  else
+    curl "${plain[@]}" "$@"
   fi
-  curl --fail --silent --show-error "${auth[@]}" -H "Accept: application/vnd.github+json" \
-    -H "Content-Type: application/json" "$@"
 }
 
 # The highest published library release as "<tag> <id>", or nothing when
