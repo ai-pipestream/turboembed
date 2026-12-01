@@ -199,7 +199,9 @@ any change is committed to the target index:
    Chunk spans from graph layers, including level parent spans, are
    projected to source byte offsets before slicing. A non-empty chunk that maps to no source
    text is refused with `INVALID_ARGUMENT`. Explicit chunk spans use
-   source byte offsets directly.
+   source byte offsets directly. MaxSim highlights for graph subwords use
+   source byte offsets. When a winning subword has no source bytes,
+   the highlight covers its chunk.
 3. Every chunk `span_start..span_end`, optional
    `parent_start..parent_end`, and `layout_boxes` span must lie within
    the document text on UTF-8 character boundaries. Page citations

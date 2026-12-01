@@ -1,10 +1,13 @@
 //! IndexDocuments stores source-byte spans even when its annotations use a derived view.
 
-use turbo_analysis::{Document, Ix, IxRange, Key, Provenance, Span, Spans, View, ViewBuilder};
-use turbo_analysis_layers::{Block, Chunks, Cut, Levels, Sentences, Structure, Unit};
+use turbo_analysis::{Document, Ix, IxRange, Key, ModelRef, Provenance, Span, Spans, View, ViewBuilder};
+use turbo_analysis_layers::{Block, Chunks, Cut, Levels, Sentences, Structure, Subwords, Unit, Vectors};
 
-use crate::proto::search::{ChunkInput, IndexDocumentRequest};
-use crate::search::retry_tests::{doc, send, server_with_index};
+use crate::proto::search::query_node::Clause;
+use crate::proto::search::{
+    ChunkInput, IndexDocumentRequest, LateInteractionClause, QueryNode, SearchRequest, SpanProto,
+};
+use crate::search::retry_tests::{doc, send, server_with_index, spec};
 
 const SOURCE: &str = "  Go. North.";
 
@@ -15,12 +18,28 @@ enum Rows {
     Levels,
 }
 
+#[derive(Clone, Copy)]
+enum TokenView {
+    Chunk,
+    Sibling,
+    Inserted,
+}
+
 fn annotated(rows: Rows, trimmed: bool) -> Vec<u8> {
+    annotated_with_tokens(rows, trimmed, None)
+}
+
+fn annotated_with_tokens(rows: Rows, trimmed: bool, token_fixture: Option<TokenView>) -> Vec<u8> {
     let mut d = Document::new(SOURCE);
     let source = d.get::<View>().unwrap().clone();
+    let inserted = matches!(token_fixture, Some(TokenView::Inserted));
     let (view, start) = if trimmed {
         let mut b = ViewBuilder::new(source.text());
         b.replace(2, "");
+        if inserted {
+            b.keep(7);
+            b.replace(7, "-");
+        }
         let (text, alignment) = b.finish();
         let key = Key::named("trimmed");
         d.add(&key, View::derived(&source, text, alignment), Provenance::by("trim")).unwrap();
@@ -28,7 +47,7 @@ fn annotated(rows: Rows, trimmed: bool) -> Vec<u8> {
     } else {
         (source.id(), 6)
     };
-    let north = Span::new(start, start + 6);
+    let north = Span::new(start, start + 6 + u32::from(inserted));
     let mut sentence_spans = Spans::new(view);
     sentence_spans.push(north);
     let by = Provenance::by("test");
@@ -76,6 +95,32 @@ fn annotated(rows: Rows, trimmed: bool) -> Vec<u8> {
             by,
         )
         .unwrap();
+    }
+    if let Some(fixture) = token_fixture {
+        let (token_view, start) = match fixture {
+            TokenView::Sibling => {
+                let mut b = ViewBuilder::new(source.text());
+                b.keep(SOURCE.len());
+                b.replace(SOURCE.len(), " ");
+                let (text, alignment) = b.finish();
+                let key = Key::named("padded");
+                d.add(&key, View::derived(&source, text, alignment), Provenance::by("pad")).unwrap();
+                (d.get_key(&key).unwrap().id(), 6)
+            }
+            TokenView::Chunk | TokenView::Inserted => (view, start),
+        };
+        let mut spans = Spans::new(token_view);
+        spans.push(Span::new(start - 2, start - 1));
+        let winner = if inserted { Span::new(start + 1, start + 2) } else { Span::new(start, start + 5) };
+        spans.push(winner);
+        let model = ModelRef { id: "test".into(), revision: "v1".into(), sha256: "0".repeat(64) };
+        let by = Provenance::by("test");
+        d.add(&Key::DEFAULT, Subwords { spans, ids: vec![1, 2], model: model.clone(), token: None }, by.clone())
+            .unwrap();
+        let mut data = vec![0.0; 16];
+        data[1] = 1.0;
+        data[8] = 1.0;
+        d.add(&Key::DEFAULT, Vectors::<Subwords>::new(8, data, vec![], model), by).unwrap();
     }
     turbo_analysis::export::export(&d, crate::results::document::codecs()).unwrap().to_bytes().unwrap()
 }
@@ -144,4 +189,55 @@ async fn a_derived_row_with_no_source_text_is_refused() {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     assert!(error.message().contains("has no text in the source view"));
     srv.stop().await;
+}
+
+async fn check_maxsim_highlight(fixture: TokenView, end: u32) {
+    let index = "maxsim";
+    let (srv, mut client) = server_with_index(index).await;
+    let graph = annotated_with_tokens(Rows::Sentences, true, Some(fixture));
+    let req = IndexDocumentRequest { graph, ..doc(index, "item", "") };
+    send(&mut client, vec![req]).await.unwrap();
+    let mut query_token_vectors = vec![0.0; 8];
+    query_token_vectors[0] = 1.0;
+    let response = client
+        .search(SearchRequest {
+            index_name: index.into(),
+            query_ast: Some(QueryNode {
+                clause: Some(Clause::LateInteraction(LateInteractionClause {
+                    query_token_vectors,
+                    query_space: spec(index, 64).space,
+                    top_k: 1,
+                })),
+            }),
+            top_k: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.hits.len(), 1);
+    let hit = &response.hits[0];
+    assert_eq!(hit.chunk_span, Some(SpanProto { start: 6, end: 12 }));
+    assert_eq!(hit.text, "North.");
+    let matches = &hit.attribution.as_ref().unwrap().matched_spans;
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].source, "maxsim");
+    assert_eq!(matches[0].score, 1.0);
+    assert_eq!(matches[0].span, Some(SpanProto { start: 6, end }));
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn maxsim_highlights_source_bytes_when_views_match() {
+    check_maxsim_highlight(TokenView::Chunk, 11).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn maxsim_selects_subwords_across_views() {
+    check_maxsim_highlight(TokenView::Sibling, 11).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn maxsim_cites_the_chunk_for_an_inserted_subword() {
+    check_maxsim_highlight(TokenView::Inserted, 12).await;
 }

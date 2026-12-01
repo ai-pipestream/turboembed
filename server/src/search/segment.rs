@@ -78,7 +78,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent,
                 dense_vector: Vec::new(),
                 sparse_terms: Vec::new(),
-                token_vectors: extract_token_vecs_in_span(subwords, subword_vecs, span),
+                token_vectors: extract_token_vecs_in_span(doc, levels.spans.view(), subwords, subword_vecs, span)?,
                 attributes: Default::default(),
                 page_start: 0,
                 page_end: 0,
@@ -121,7 +121,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent: true,
                 dense_vector,
                 sparse_terms,
-                token_vectors: extract_token_vecs_in_span(subwords, subword_vecs, span),
+                token_vectors: extract_token_vecs_in_span(doc, chunks.spans.view(), subwords, subword_vecs, span)?,
                 attributes: Default::default(),
                 page_start,
                 page_end,
@@ -154,7 +154,7 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent: true,
                 dense_vector: Vec::new(),
                 sparse_terms: Vec::new(),
-                token_vectors: extract_token_vecs_in_span(subwords, subword_vecs, span),
+                token_vectors: extract_token_vecs_in_span(doc, sents.spans.view(), subwords, subword_vecs, span)?,
                 attributes: Default::default(),
                 page_start: 0,
                 page_end: 0,
@@ -224,26 +224,36 @@ fn extract_sparse_unit(sparse: &SparseTerms<Chunks>, unit: usize) -> Vec<SparseE
 }
 
 fn extract_token_vecs_in_span(
+    doc: &Document,
+    chunk_view: ViewId,
     subwords: Option<&Subwords>,
     vecs: Option<&Vectors<Subwords>>,
     span: Span,
-) -> Vec<TokenVectorInput> {
-    let (Some(sub), Some(v)) = (subwords, vecs) else { return Vec::new() };
+) -> Result<Vec<TokenVectorInput>> {
+    let (Some(sub), Some(v)) = (subwords, vecs) else { return Ok(Vec::new()) };
+    let subword_view = sub.spans.view();
+    let span = if chunk_view == subword_view {
+        span
+    } else {
+        doc.map_span(chunk_view, subword_view, span)
+            .map_err(|e| bad_arg(format!("cannot map chunk span to subword view: {e}")))?
+    };
     let r = sub.spans.within(span);
     let mut out = Vec::new();
     for i in r.start.get()..r.end.get() {
         let ix = Ix::<Subwords>::new(i as u32);
         if !v.is_empty(ix) {
-            let sp = sub.spans.get(ix);
+            let sp = doc.to_source(subword_view, sub.spans.get(ix));
+            // A synthetic token can still score. Without source bytes, MaxSim cites the chunk.
             out.push(TokenVectorInput {
                 values: v.row(ix).to_vec(),
                 span_start: sp.start,
                 span_end: sp.end,
-                has_span: true,
+                has_span: !sp.is_empty(),
             });
         }
     }
-    out
+    Ok(out)
 }
 
 pub fn segment_raw_text(text: &str, doc_id: &str, budget_tokens: u32) -> Vec<ChunkInput> {
