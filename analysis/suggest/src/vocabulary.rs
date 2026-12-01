@@ -62,17 +62,15 @@ pub fn each<'a>(text: &'a str, mut f: impl FnMut(Row<'a>)) -> Result<(), String>
     // Space, tab, LF and CR are all at or below a space, and most bytes
     // are above it, so eight bytes at a time are tested for one and only
     // the bytes found are read.
-    let mut words = bytes.chunks_exact(8);
-    for (w, word) in words.by_ref().enumerate() {
-        let mut word_bytes = [0; 8];
-        word_bytes.copy_from_slice(word);
-        let mut low = low_bytes(u64::from_le_bytes(word_bytes));
+    let (words, rest) = bytes.as_chunks::<8>();
+    for (w, &word) in words.iter().enumerate() {
+        let mut low = low_bytes(u64::from_le_bytes(word));
         while low != 0 {
             at.byte(bytes, w * 8 + (low.trailing_zeros() / 8) as usize, &mut lines, &mut f)?;
             low &= low - 1;
         }
     }
-    for i in bytes.len() - words.remainder().len()..bytes.len() {
+    for i in bytes.len() - rest.len()..bytes.len() {
         if bytes[i] <= b' ' {
             at.byte(bytes, i, &mut lines, &mut f)?;
         }
