@@ -9,6 +9,8 @@ mod exec_tests;
 #[cfg(test)]
 mod graph_text_tests;
 pub mod ingest;
+#[cfg(test)]
+mod phrase_tests;
 pub mod query;
 pub mod registry;
 pub(crate) mod retry;
