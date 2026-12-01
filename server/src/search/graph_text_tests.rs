@@ -38,7 +38,11 @@ async fn text_beside_a_graph_must_be_the_graphs_source() {
     let err = send(&mut client, vec![with(&long, "tiny")]).await.unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
     let cut = &long[..crate::search::ingest::SHOWN_ID_BYTES];
-    assert!(err.message().contains(&format!("document 1 (doc_id `{cut}... (20480 bytes)`): text")), "{}", err.message());
+    assert!(
+        err.message().contains(&format!("document 1 (doc_id `{cut}... (20480 bytes)`): text")),
+        "{}",
+        err.message()
+    );
     assert!(err.message().len() < 1024, "{}", err.message().len());
 
     // Explicit chunks do not lift the rule: the graph's layers still name
