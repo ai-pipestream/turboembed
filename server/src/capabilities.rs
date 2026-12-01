@@ -55,6 +55,8 @@ pub(crate) fn server_limits() -> ServerLimits {
 /// widths and the limits a request is refused over, from the library's
 /// own facts. The limits are the session's, what a request is held to;
 /// a server started below the model's limits lists the smaller ones.
+/// The truncation limit is the bundle's own default budget for an
+/// embedding text row (#2905).
 pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<BundleCapabilities> {
     let mi = loaded.model.info()?;
     let si = loaded.slots[0].info;
@@ -84,6 +86,7 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
         roles,
         widths,
         context_limit: si.max_seq,
+        truncate_limit: loaded.truncate_limit,
         batch_limit: si.max_batch,
         schema: None,
         head_steps: loaded.head_steps.clone(),
@@ -110,6 +113,7 @@ pub(crate) fn gliner_capabilities(
         roles: vec!["PROMPT_NONE".into()],
         widths: Vec::new(),
         context_limit: model.context_limit() as u32,
+        truncate_limit: 0,
         batch_limit: 1,
         schema: Some(SchemaLimits {
             max_entity_types: turbo_gliner::MAX_LABELS as u32,
@@ -134,6 +138,7 @@ pub(crate) fn relation_capabilities(
     execution: Option<BundleExecution>,
 ) -> BundleCapabilities {
     let identity = model.model();
+    let limit = model.context_limit() as u32;
     BundleCapabilities {
         name: name.to_owned(),
         model: Some(ModelRef {
@@ -144,7 +149,8 @@ pub(crate) fn relation_capabilities(
         task: "TASK_RELATION".into(),
         roles: vec!["PROMPT_NONE".into()],
         widths: Vec::new(),
-        context_limit: 512,
+        context_limit: limit,
+        truncate_limit: 0,
         batch_limit: 1,
         schema: Some(SchemaLimits {
             max_entity_types: 0,
@@ -153,7 +159,7 @@ pub(crate) fn relation_capabilities(
             max_structures: 0,
             max_fields_per_structure: 0,
             max_text_bytes: 128,
-            max_prompt_subwords: 512,
+            max_prompt_subwords: limit,
             max_words: 512,
         }),
         head_steps: vec!["turbo:zero-shot-relations".into()],
