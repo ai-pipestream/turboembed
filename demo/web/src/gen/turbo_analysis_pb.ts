@@ -2994,10 +2994,14 @@ export type AnalyzeProgressiveEvent = Message<"turbo.result.v1.AnalyzeProgressiv
   } | {
     /**
      * The terminal event of a run that ended (issue #1908): after
-     * complete, or, when the deadline runs out while the steps run, a
-     * CANCELLED receipt before DEADLINE_EXCEEDED. A stream the server
-     * ends with any other error status carries none. A stream that
-     * ends without one is incomplete, whatever it delivered before.
+     * complete, or a CANCELLED receipt before DEADLINE_EXCEEDED when
+     * the deadline runs out once the run has begun, whether or not a
+     * step had started by then. A deadline that had run out before the
+     * run began ends the stream with DEADLINE_EXCEEDED alone, and a
+     * stream the server ends with any other error status carries no
+     * receipt. Tell the two by the receipt, not by the status: a stream
+     * that ends without one is incomplete, whatever it delivered
+     * before.
      *
      * @generated from field: turbo.result.v1.ProcessingReceipt receipt = 6;
      */
