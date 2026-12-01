@@ -23,7 +23,7 @@ trap 'stop; rm -rf "$WORK"' EXIT
 export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
 # Nothing comes from the machine's own settings: each run below is given
 # its repository and token, or none.
-unset GH_REPO GH_TOKEN GITHUB_TOKEN GITHUB_REPOSITORY
+unset GH_REPO GH_TOKEN GITHUB_TOKEN GITHUB_REPOSITORY GH_HOST GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
 cd "$WORK"
 echo "the notes" > notes
 touch "a b.tar.gz" lib.zip
@@ -32,7 +32,9 @@ touch "a b.tar.gz" lib.zip
 mkdir bin
 cat > bin/gh << 'EOF'
 #!/usr/bin/env bash
-echo "${GH_REPO:-} ${GH_TOKEN:-} $*" >> "$GH_CALLS"
+host="${EXPECT_HOST:-${GITHUB_API_URL#http://}}"
+[[ "$GH_HOST" == "$host" && "$GH_REPO" == "$host/o/r" && "$GH_ENTERPRISE_TOKEN" == "$GH_TOKEN" ]] || exit 1
+echo "${GH_REPO#*/} ${GH_TOKEN:-} $*" >> "$GH_CALLS"
 EOF
 chmod +x bin/gh
 export GH_CALLS="$WORK/gh-calls"
@@ -297,5 +299,25 @@ publishes "a library release of a repository whose releases are none" 1 \
 publishes "a library release with a token the repository does not take" 1 \
   "error: the releases of o/r cannot be read; nothing is published" "" $'unsigned GET\nlatest v0.9.0' \
   v1.0.0 GH_REPO=o/r GH_TOKEN=another <<< $'release v0.9.0\nlatest v0.9.0'
+
+# Model tags make no REST calls. Check how the CLI selects the public or
+# enterprise host even when its environment already has an enterprise token.
+for endpoint in https://api.github.com https://release.example/api/v3 https://api.example.ghe.com; do
+  case "$endpoint" in
+    https://api.github.com) host=github.com ;;
+    https://release.example/*) host=release.example ;;
+    *) host=example.ghe.com ;;
+  esac
+  GH_REPO=o/r GH_TOKEN=test-token GH_ENTERPRISE_TOKEN=unused GITHUB_API_URL="$endpoint" EXPECT_HOST="$host" \
+    PATH="$WORK/bin:$PATH" "$SCRIPT" models-m-1 notes lib.zip > out
+done
+
+for invalid in empty-entry missing-id; do
+  publishes "an invalid release object ($invalid)" 1 \
+    "error: the releases of o/r cannot be read; nothing is published" "" "latest v0.9.0" \
+    v1.0.0 GH_REPO=o/r GH_TOKEN=test-token <<< "$(printf 'release v0.9.0\nlatest v0.9.0\n%s' "$invalid")"
+done
+publishes "conflicting hosts" 1 "error: GH_HOST does not match GITHUB_API_URL" "" "latest v0.9.0" \
+  v1.0.0 GH_REPO=o/r GH_TOKEN=test-token GH_HOST=other.invalid <<< $'release v0.9.0\nlatest v0.9.0'
 
 echo "publish-release-test: ok"

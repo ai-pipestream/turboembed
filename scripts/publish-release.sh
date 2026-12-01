@@ -71,11 +71,25 @@ access() {
     echo "error: GH_TOKEN holds no token" >&2
     exit 1
   fi
-  export GH_REPO="$repo"
-  if [[ -n "$token" ]]; then
-    export GH_TOKEN="$token"
+  local api_url="${GITHUB_API_URL:-https://api.github.com}" host
+  local authority='^https?://([a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])(:[0-9]+)?(/[^?#]*)?$'
+  if [[ ! "$api_url" =~ $authority ]]; then
+    echo "error: GITHUB_API_URL must identify a GitHub API host" >&2
+    exit 1
   fi
-  releases="${GITHUB_API_URL:-https://api.github.com}/repos/$repo/releases"
+  host="$(printf '%s' "${BASH_REMATCH[1]}${BASH_REMATCH[2]}" | tr '[:upper:]' '[:lower:]')"
+  case "$host" in
+    api.github.com | api.*.ghe.com) host="${host#api.}" ;;
+  esac
+  if [[ -n "${GH_HOST:-}" && "$(printf '%s' "$GH_HOST" | tr '[:upper:]' '[:lower:]')" != "$host" ]]; then
+    echo "error: GH_HOST does not match GITHUB_API_URL" >&2
+    exit 1
+  fi
+  export GH_HOST="$host" GH_REPO="$host/$repo"
+  if [[ -n "$token" ]]; then
+    export GH_TOKEN="$token" GH_ENTERPRISE_TOKEN="$token"
+  fi
+  releases="${api_url%/}/repos/$repo/releases"
 }
 
 api() {
@@ -96,7 +110,13 @@ highest() {
   # and one empty page after it.
   for ((page = 1; ; page++)); do
     body="$(api "$releases?per_page=100&page=$page")" || return 1
-    count="$(jq 'if type == "array" then length else error("the releases are not a list") end' <<< "$body")" ||
+    count="$(jq -er '
+      def release:
+        type == "object" and (.tag_name | type == "string" and length > 0)
+        and (.id | type == "number" and . > 0 and floor == .)
+        and (.draft | type == "boolean") and (.prerelease | type == "boolean");
+      if type == "array" and all(.[]; release) then length else error("invalid release list") end
+    ' <<< "$body")" ||
       return 1
     ((count > 0)) || break
     rows="$(jq -r '.[] | select((.draft or .prerelease) | not) | "\(.tag_name) \(.id)"' <<< "$body")" || return 1

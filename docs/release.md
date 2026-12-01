@@ -373,7 +373,9 @@ as `<owner>/<repository>` (or `GITHUB_REPOSITORY`) and `GH_TOKEN` (or
 `GITHUB_TOKEN`), a token that may write the repository's releases. The
 script settles both before it creates anything and gives the same two to
 `gh` and to its own calls of the API, so a release is never made in one
-repository and its Latest looked for in another. Without either setting
+repository and its Latest looked for in another. For a GitHub Enterprise
+instance set `GITHUB_API_URL` to its REST API root. If `GH_HOST` is set,
+it must name the same instance. Without a repository or write token
 it stops and creates nothing; it does not fall back on the repository of
 the checkout or on a stored `gh` login. A full release also reads the
 repository's releases before it creates its own, and stops there when

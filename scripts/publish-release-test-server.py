@@ -33,7 +33,7 @@ import urllib.parse
 
 scenario, state_path = sys.argv[1], sys.argv[2]
 releases, arrivals, events = [], [], []
-latest, refuse, garbled = "", False, False
+latest, refuse, garbled = "", False, None
 for line in open(scenario, encoding="utf-8").read().split("\n"):
     word, _, tag = line.partition(" ")
     if word in ("release", "prerelease", "draft"):
@@ -45,7 +45,11 @@ for line in open(scenario, encoding="utf-8").read().split("\n"):
     elif word == "refuse":
         refuse = True
     elif word == "garbled":
-        garbled = True
+        garbled = ["no release"]
+    elif word == "empty-entry":
+        garbled = [{}]
+    elif word == "missing-id":
+        garbled = [{"tag_name": "v1.0.0", "draft": False, "prerelease": False}]
     elif line:
         sys.exit(f"scenario line not understood: {line}")
 for number, release in enumerate(releases, start=1):
@@ -90,8 +94,8 @@ class Releases(http.server.BaseHTTPRequestHandler):
         if refuse:
             return self.reply(503, {"message": "Service Unavailable"})
         start = (int(query.get("page", ["1"])[0]) - 1) * 100
-        if garbled:
-            return self.reply(200, ["no release"] if start == 0 else [])
+        if garbled is not None:
+            return self.reply(200, garbled if start == 0 else [])
         self.reply(200, releases[start : start + 100])
 
     def do_PATCH(self):
