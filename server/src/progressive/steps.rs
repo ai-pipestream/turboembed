@@ -410,7 +410,7 @@ fn compile_pipeline_with(
                 })
             }
             "turbo-sentdetect:rules" | "turbo:sentences" => {
-                let ann = RuleSentenceDetector::new("eng");
+                let ann = RuleSentenceDetector::new("en");
                 if let Some(nv) = cased_norm_view {
                     builder.step(NormalizedSourceStep { annotator: ann, norm_view: nv, _marker: PhantomData })
                 } else {

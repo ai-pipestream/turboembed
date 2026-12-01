@@ -732,6 +732,11 @@ In what a release holds:
 
 ### Fixed
 
+- `AnalyzeDocumentProgressive`: the rule sentence step of the built-in
+  profiles (`turbo-sentdetect:rules`) keeps an English abbreviation
+  inside its sentence. It was built for the tag `eng`, which selects no
+  abbreviation inventory, so `Dr.`, `Mr.` and `Jan.` each ended a
+  sentence, and the chunks were cut there too (#2899).
 - `AnalyzeStream`: a stream that ends with documents no session was
   given counts once in `turbo_kserve_cancelled_before_exec_total`,
   whatever ended it. Only a deadline counted: a client's cancel, input
