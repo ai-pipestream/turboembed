@@ -153,7 +153,7 @@ impl<S: EvaluationArtifactStore> EvaluationArtifactStore for EncryptedStore<S> {
             let mut keys = Vec::new();
             for physical in self.provider.list().map_err(|e| sanitize(e, None))? {
                 let Some(name) = physical.as_str().strip_prefix(&prefix) else { continue };
-                let key = ArtifactKey::new(name)?;
+                let Ok(key) = ArtifactKey::new(name) else { continue };
                 if parse(&key).is_ok() {
                     keys.push(key);
                 }

@@ -53,6 +53,17 @@ fn real_files_are_encrypted_and_isolated_by_principal_and_encoding() {
 }
 
 #[test]
+fn list_skips_malformed_logical_suffixes() {
+    let fixture = Fixture::new();
+    let store = fixture.store(1);
+    save(&store, 1, b"published");
+    let directory = fixture.root.join("objects");
+    fs::write(directory.join(format!("{}..stray", "01".repeat(16))), b"stray").unwrap();
+
+    assert_eq!(store.list().unwrap(), [key(1)]);
+}
+
+#[test]
 fn authorization_audit_retention_and_publish_rechecks_fail_closed() {
     let fixture = Fixture::new();
     let store = fixture.store(1);
