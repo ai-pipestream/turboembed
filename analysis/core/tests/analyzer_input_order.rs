@@ -47,3 +47,28 @@ fn an_input_layer_hidden_from_an_optional_read_keeps_its_position() {
     assert_eq!(graph(&pooled).to_bytes().unwrap(), stage_bytes);
     assert_eq!(graph(&progressive).to_bytes().unwrap(), stage_bytes);
 }
+
+/// The hidden layer goes back to the place it came in, not to the front:
+/// here another input layer comes before it.
+#[test]
+fn an_input_layer_hidden_behind_another_goes_back_behind_it() {
+    let a = Analyzer::builder()
+        .step(Bound::new(First).read(0, "second").write(0, "first"))
+        .step(Bound::new(Second).read(0, "first").write(0, "second"))
+        .build()
+        .unwrap();
+    let key = Key::<Language>::named("second").id();
+    let mut input = Document::new("hello");
+    input.skip(Key::<Language>::named("other").id(), "input".into(), Provenance::by("probe:input")).unwrap();
+    input.skip(key, "input".into(), Provenance::by("probe:input")).unwrap();
+    let order = |docs: &[Document]| -> Vec<String> {
+        export(&docs[0], &codecs()).unwrap().layers.iter().map(|layer| layer.instance.clone()).collect()
+    };
+    let (mut staged, mut pooled, mut progressive) = ([input.clone()], [input.clone()], [input]);
+    assert_eq!(a.run_staged(&mut staged), [Err(Error::Duplicate(key))]);
+    assert_eq!(a.run_with_workers(&mut pooled, 2), [Err(Error::Duplicate(key))]);
+    assert_eq!(a.run_progressive(&mut progressive, &AtomicBool::new(false), |_| {}), [Err(Error::Duplicate(key))]);
+    for docs in [&staged, &pooled, &progressive] {
+        assert_eq!(order(docs), ["other", "second", "first"]);
+    }
+}
