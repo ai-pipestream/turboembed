@@ -56,6 +56,19 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         None
     };
 
+    // The graph's spans, from its chunks to its layout boxes, are offsets
+    // into its own source text, so a request may send `text` beside it only
+    // when the two are the same.
+    if let Some(d) = &imported_doc
+        && !req.text.is_empty()
+        && req.text != d.source()
+    {
+        return Err(bad_arg(format!(
+            "text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
+            req.text.len(),
+            d.source().len()
+        )));
+    }
     let doc_text = if !req.text.is_empty() {
         req.text.clone()
     } else if let Some(d) = &imported_doc {
@@ -79,12 +92,14 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         if c.has_parent {
             validate_utf8_span(&doc_text, c.parent_start, c.parent_end, &format!("chunk {ci} parent_span"))?;
         }
+        validate_entry_spans(&doc_text, ci, c)?;
     }
 
     if !req.layout_boxes.is_empty() {
         let layout = build_request_layout_boxes(&doc_text, &req.layout_boxes)?;
         apply_layout_boxes_to_chunks(imported_doc.as_ref(), ViewId::SOURCE, &layout, &mut prepared_chunks);
-    } else if let Some(d) = &imported_doc
+    } else if !raw_chunks.is_empty()
+        && let Some(d) = &imported_doc
         && let Some(layout) = d.get::<LayoutBoxes>()
     {
         apply_layout_boxes_to_chunks(Some(d), ViewId::SOURCE, layout, &mut prepared_chunks);
@@ -128,7 +143,7 @@ pub(crate) fn embed_prepared_documents(
     }
     let unit = matches!(space.normalization, Normalization::Unit);
     let opts = prompt_embed_options(TURBO_PROMPT_DOCUMENT, unit, loaded.model_info.dim, space.dim);
-    let _docs = loaded.metrics.track_docs(slices.len(), Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(slices.len(), Some(loaded.device_label));
     let vectors = embed_f32_batches(state, loaded, slot, &slices, &opts, deadline)?;
     for ((di, ci), vec) in targets.into_iter().zip(vectors) {
         docs[di].prepared_chunks[ci].dense_vector = vec;
@@ -180,6 +195,9 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
             if tv.values.iter().any(|v| !v.is_finite()) {
                 return Err(bad_arg(format!("chunk {ci} token_vector {ti} contains non-finite value")));
             }
+        }
+        if let Some(si) = c.sparse_terms.iter().position(|t| !t.weight.is_finite()) {
+            return Err(bad_arg(format!("chunk {ci} sparse_term {si} has a non-finite weight")));
         }
 
         let terms = analyze_chunk_terms(chunk_slice, c.span_start);
@@ -287,6 +305,34 @@ fn validate_utf8_span(doc_text: &str, start: u32, end: u32, label: &str) -> Resu
     }
     if !doc_text.is_char_boundary(s) || !doc_text.is_char_boundary(e) {
         return Err(bad_arg(format!("{label} {start}..{end} is not on UTF-8 char boundaries")));
+    }
+    Ok(())
+}
+
+/// The spans a chunk's sparse terms and token vectors carry, when set, are
+/// spans of the document text, as the chunk span is, and lie inside the
+/// chunk: `Search` returns them for a client to slice the text with.
+fn validate_entry_spans(doc_text: &str, ci: usize, c: &ChunkInput) -> Result<()> {
+    let sparse = c
+        .sparse_terms
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.has_span)
+        .map(|(i, t)| ("sparse_term", i, t.span_start, t.span_end));
+    let tokens = c
+        .token_vectors
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.has_span)
+        .map(|(i, t)| ("token_vector", i, t.span_start, t.span_end));
+    for (kind, i, start, end) in sparse.chain(tokens) {
+        validate_utf8_span(doc_text, start, end, &format!("chunk {ci} {kind} {i} span"))?;
+        if start < c.span_start || end > c.span_end {
+            return Err(bad_arg(format!(
+                "chunk {ci} {kind} {i} span {start}..{end} lies outside the chunk span {}..{}",
+                c.span_start, c.span_end
+            )));
+        }
     }
     Ok(())
 }

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Check the named results from the workflow's direct dependencies.
+set -euo pipefail
+results=${1:?expected needs JSON}
+event=${2:?expected event name}
+required=(changes lint windows-lint)
+change_output() {
+  jq -er --arg key "$1" '.changes.outputs[$key] // ""' <<< "$results"
+}
+if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or . == "false")' <<< "$results" >/dev/null; then
+  echo "Missing or invalid backend selection" >&2
+  exit 1
+fi
+case "$event" in
+  merge_group)
+    required+=(proto bench-throughput gate-tests)
+    for os in linux macos; do
+      if [[ $(change_output "$os") == true ]]; then required+=("backends-$os"); fi
+    done
+    ;;
+  schedule) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
+                       windows-test windows-fuzz windows-core backends-linux backends-macos windows-cuda) ;;
+  pull_request)
+    # A missing or malformed plan must fail even when all dependent jobs skip.
+    plan=$(jq -ec '.changes.outputs | {
+      lanes: (.lanes | fromjson), packages: (.packages | fromjson),
+      ordinary: (.ordinary | fromjson), features: (.features | fromjson)
+    } | select((.lanes | type) == "array" and (.packages | type) == "array"
+               and (.ordinary | type) == "boolean" and (.features | type) == "boolean")' <<< "$results")
+    selected() {
+      jq -e --arg key "$1" --arg name "$2" '.[$key] | index($name) != null' <<< "$plan" >/dev/null
+    }
+    if [[ $(change_output workflow) == true ]]; then required+=(gate-tests); fi
+    if [[ $(change_output ordinary) == true ]]; then required+=(test); fi
+    if [[ $(change_output features) == true ]]; then required+=(features); fi
+    if selected packages turbo-fuzz; then required+=(fuzz); fi
+    if selected packages turbo-bench; then required+=(bench-throughput); fi
+    if selected lanes proto; then required+=(proto); fi
+    if selected lanes java; then required+=(java-jni); fi
+    if selected lanes static; then required+=(static-parity); fi
+    for os in linux macos; do
+      if selected lanes "backend-$os"; then required+=("backends-$os"); fi
+    done
+    if [[ $(change_output windows) == true ]]; then required+=(windows-cuda); fi
+    ;;
+  *) echo "Unknown CI event: $event" >&2; exit 1 ;;
+esac
+
+jq -er '
+  to_entries[] | "\(.key) \(.value.result)"
+' <<< "$results"
+if ! jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$results" >/dev/null; then
+  jq -er 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | "CI lane did not pass: \(.key) \(.value.result)"' <<< "$results" >&2
+  exit 1
+fi
+for job in "${required[@]}"; do
+  if ! jq -e --arg job "$job" '.[$job].result == "success"' <<< "$results" >/dev/null; then
+    echo "Required CI lane did not succeed: $job" >&2
+    exit 1
+  fi
+done

@@ -17,14 +17,14 @@ pub(crate) mod run;
 mod testing;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tonic::Status;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
-use crate::metrics::{DocGuard, Metrics};
+use crate::metrics::{DeviceLabel, DocGuard, Metrics};
 use crate::proto::result::{InputBinding, StreamLimits};
 use crate::status::to_status;
 use crate::stream::run::Doc;
@@ -32,13 +32,14 @@ use crate::stream::run::Doc;
 /// That the stream died: set once, by the engine as it stops, and read by
 /// the reader, whose waits for queue room end the moment it is set.
 pub(crate) struct Dead {
-    set: std::sync::atomic::AtomicBool,
+    set: AtomicBool,
+    counted_before_exec: AtomicBool,
     notify: tokio::sync::Notify,
 }
 
 impl Dead {
     pub(crate) fn new() -> Arc<Dead> {
-        Arc::new(Dead { set: false.into(), notify: tokio::sync::Notify::new() })
+        Arc::new(Dead { set: false.into(), counted_before_exec: false.into(), notify: tokio::sync::Notify::new() })
     }
 
     pub(crate) fn set(&self) {
@@ -48,6 +49,14 @@ impl Dead {
 
     pub(crate) fn is_set(&self) -> bool {
         self.set.load(Ordering::SeqCst)
+    }
+
+    /// The reader and the engine can both drop valid work on shutdown.
+    /// Whichever observes it first accounts for the entire stream.
+    pub(crate) fn record_cancelled_before_exec(&self, metrics: &Metrics) {
+        if !self.counted_before_exec.swap(true, Ordering::Relaxed) {
+            metrics.record_cancelled_before_exec();
+        }
     }
 
     /// The flag alone, for a run that checks it between rows.
@@ -254,7 +263,7 @@ pub(crate) struct Room {
 }
 
 impl Room {
-    pub(crate) fn bind_device(&mut self, device: u32) {
+    pub(crate) fn bind_device(&mut self, device: DeviceLabel) {
         self.doc_guard.bind_device(device);
     }
 }

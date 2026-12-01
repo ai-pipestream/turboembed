@@ -53,10 +53,12 @@ turbo-kserve --listen 0.0.0.0:8081 \
 
 The server answers gRPC as soon as it listens: `ServerLive` is true
 while the bundles load, and `ServerReady` turns true once every model
-and all its sessions are made. It logs `listening on ADDR:PORT`, then
-`ready`. A model that fails to load stops the server with a non-zero
-exit, naming the model, the failing call, its status, the field it names
-and the library's message.
+and all its sessions are made. It logs `listening on ADDR:PORT`, one
+`model NAME: backend=... kind=... ordinal=... precision=... dtype=... device=...`
+line per loaded model (and on each `LoadBundle`), then `ready`. A model
+that fails to load stops the server with a non-zero exit, naming the
+model, the failing call, its status, the field it names and the
+library's message.
 
 The connection is plaintext gRPC by default: pass `--tls-cert` and
 `--tls-key` for TLS, and add `--tls-client-ca` to require client
@@ -171,7 +173,7 @@ the cpu backend alone, the CPU is device 0; `turbo_runtime_device_info`
 reports each index's kind and name. An index is a position, so when a
 linked backend lists no device every later device moves up: on a CUDA
 build started without its GPU, index 0 is the CPU. An index (`device=N`,
-`LoadBundle.device`, `--bundle-dir` without `--bundle-device`) is
+`LoadBundleRequest.device`, `--bundle-dir` without `--bundle-device`) is
 therefore refused with `TURBO_E_DEVICE_NOT_FOUND` when a backend linked
 ahead of its device lists none, or when the runtime lists no device at
 that index; name the device instead. A backend that
@@ -356,9 +358,9 @@ interface. It exposes these metrics:
 | `turbo_kserve_queued_documents` | gauge | none | Stream documents admitted and awaiting completion. |
 | `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
 | `turbo_kserve_batch_size` | histogram | none | Inference batch size distribution. |
-| `turbo_kserve_device_queue_depth` | gauge | `device` | Documents queued or executing per runtime device. |
-| `turbo_kserve_device_active_sessions` | gauge | `device` | Held sessions currently executing per runtime device. |
-| `turbo_kserve_device_idle_sessions` | gauge | `device` | Idle sessions available per runtime device. |
+| `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
+| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. |
+| `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
 | `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
 | `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
 | `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles. |
@@ -387,8 +389,9 @@ state-mutating admin RPCs, while admin tokens authorize both.
 succeeds without embedding credentials.
 
 Per-call `x-turbo-priority` metadata (`interactive` or `bulk`) routes
-`ModelInfer`, `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`,
-`IndexDocuments`, and `Reindex` through a bounded two-lane session queue
+`ModelInfer`, `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
+`AnalyzeDocumentProgressive`, `Search`, `IndexDocuments`, and `Reindex`
+through a bounded two-lane session queue
 (`MAX_QUEUE_DEPTH`) in front of each model's session pool. `interactive`
 preempts queued `bulk` work while yielding one slot every
 `MAX_INTERACTIVE_BURST` grants so bulk ingest never starves; excess queued
@@ -468,12 +471,9 @@ Every pull request that touches `server/proto/` runs `buf lint` and
   release containing `v2`) before `v1` may be removed in a subsequent major
   release.
 
-#### PII and result envelope freeze (#1882)
+#### PII and result envelope freeze
 
-While the PII work (#1901 to #1909 and #1882) was in flight, and before any
-client existed, the new PII and result envelope messages could be changed
-in place. That allowance ends with #1882 part C. From
-then on `turbo.result.v1` and `turbo.audit.v1` follow the policy above with
+`turbo.result.v1` and `turbo.audit.v1` follow the policy above with
 no exceptions. `turbo.result.v1` covers the typed annotations, the analysis
 service and the redaction policy messages (`turbo_typed_annotations.proto`,
 `turbo_analysis.proto`, `turbo_pii_policy.proto`). A field is only ever
@@ -494,9 +494,9 @@ Reserved numbers and names:
 
 | Message | Reserved | Why |
 | --- | --- | --- |
-| `TypedLayer` | 4, `status_detail` | the typed `LayerError error = 11` (#1908) |
-| `ViewInfo` | 3, `status_detail` | the typed `LayerError` (#1908) |
-| `LayerInfo` | 4, `status_detail` | the typed `LayerError` (#1908) |
+| `TypedLayer` | 4, `status_detail` | the typed `LayerError error = 11` |
+| `ViewInfo` | 3, `status_detail` | the typed `LayerError` |
+| `LayerInfo` | 4, `status_detail` | the typed `LayerError` |
 | `MappingPayload` | 2, `artifact` | an immutable artifact reference, not implemented |
 | `SchemaLimits` | 2 to 4, `max_label_sets`, `max_fields`, `max_depth` | the crate's own limits |
 
@@ -507,14 +507,13 @@ Every enum the PII work added has `UNSPECIFIED = 0`, and the validators
 refuse it wherever the server reads one: in a typed result, a redaction
 policy, a request option, or an audit event before it is sent. Every field
 the PII work added has a comment that says what it holds and its unit or
-encoding. The audit of these rules, message by message, is in the body of
-#1882 part C's pull request.
+encoding.
 
 `PII_WITHHELD_REASON_NOT_ALLOWED_BY_POLICY` is produced by the per-kind
-release ceiling in the redaction policy (#1943), added after the freeze
-as new fields only: `PiiKindRule.release_ceiling` (7, `PiiReleaseCeiling`)
+release ceiling in the redaction policy, added as new fields
+only: `PiiKindRule.release_ceiling` (7, `PiiReleaseCeiling`)
 and `InspectDocumentGraphRequest.pii_policy` (8, `PiiReleasePolicy`).
-Ciphertext release (#1885, `PiiValueCiphertext`) was added the same way,
+Ciphertext release (`PiiValueCiphertext`) was added the same way,
 as new fields only.
 
 The audit event id keeps its `turbo-pii-access-v1` domain while its

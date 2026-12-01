@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 
 use turbo_analysis::{Ix, Layer, Span};
 use turbo_analysis_layers::{Level, Levels, Sentences, Unit};
+use turbo_unicode::category::general_category;
+use turbo_unicode::normalize::{Form, is_normalized, normalize};
+use turbo_unicode::props::variation_selector;
 
 use crate::hashes::{ChunkId, ContentHashes};
 use crate::terms::{TermStats, Vocabulary};
@@ -254,6 +257,12 @@ impl MultiRepChunkIndex {
     /// deterministic tf-idf sum over the representations
     /// themselves as the collection: score desc, then entry
     /// index asc. Representations scoring zero are omitted.
+    ///
+    /// Queries and representations use NFKC and full case folding.
+    /// Attached marks affect matching. Variation selectors and U+200C ZERO WIDTH
+    /// NON-JOINER are ignored. A digit keycap ends the term at its digit.
+    ///
+    /// Returns an error when the query contains no terms.
     pub fn rank(&self, query: &[&str]) -> Result<Vec<RepHit>, String> {
         let terms: Vec<String> = query.iter().flat_map(|q| tokens(q)).collect();
         if terms.is_empty() {
@@ -317,27 +326,70 @@ fn slice(text: &str, span: Span, unit: Ix<Levels>) -> Result<&str, String> {
         .ok_or_else(|| format!("unit {} span {}..{} does not slice the text", unit.get(), span.start, span.end))
 }
 
-/// Query and representation tokens: alphanumeric runs, folded.
-/// Deliberately the same fold on both sides of a ranking.
+/// Query and representation tokens: the text in NFKC, cut into runs of
+/// letters and numbers with attached marks, each run case folded and put in
+/// NFKC again. A mark stays in its word (a virama, a vowel sign, a tone
+/// mark), and a word matches itself in any normal form. Deliberately the
+/// same fold on both sides of a ranking.
 fn tokens(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let push_current = |current: &mut String, out: &mut Vec<String>| {
-        if !current.is_empty() {
-            let raw = std::mem::take(current);
-            let mut folded = String::new();
-            turbo_unicode::casefold::fold(&raw, &mut folded);
-            out.push(folded);
-        }
+    // These scalars can prevent accents from reordering during normalization.
+    let ascii = text.is_ascii();
+    let stripped;
+    let text = if !ascii && text.contains(ignored_in_word) {
+        stripped = text.chars().filter(|&c| !ignored_in_word(c)).collect::<String>();
+        stripped.as_str()
+    } else {
+        text
     };
-    for c in text.chars() {
-        if c.is_alphanumeric() {
-            current.push(c);
+    let nfkc;
+    let text = if ascii || is_normalized(Form::Nfkc, text) {
+        text
+    } else {
+        let mut s = String::new();
+        normalize(Form::Nfkc, text, &mut s);
+        nfkc = s;
+        nfkc.as_str()
+    };
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        let word_char = if c.is_ascii() {
+            c.is_ascii_alphanumeric()
         } else {
-            push_current(&mut current, &mut out);
+            let category = general_category(c);
+            if category.is_mark() {
+                // A digit keycap ends the run with or without a selector.
+                start.is_some() && !(c == '\u{20e3}' && text[..i].ends_with(|c: char| c.is_ascii_digit()))
+            } else {
+                category.is_letter() || category.is_number()
+            }
+        };
+        if word_char {
+            start.get_or_insert(i);
+        } else if let Some(s) = start.take() {
+            out.push(fold(&text[s..i]));
         }
     }
-    push_current(&mut current, &mut out);
+    if let Some(s) = start {
+        out.push(fold(&text[s..]));
+    }
+    out
+}
+
+fn ignored_in_word(c: char) -> bool {
+    c == '\u{200c}' || variation_selector(c)
+}
+
+/// A run of [`tokens`], case folded, and put back in NFKC when it is
+/// not ASCII: folding can leave a letter and a mark that NFKC composes.
+fn fold(run: &str) -> String {
+    let mut folded = String::new();
+    turbo_unicode::casefold::fold(run, &mut folded);
+    if folded.is_ascii() || is_normalized(Form::Nfkc, &folded) {
+        return folded;
+    }
+    let mut out = String::new();
+    normalize(Form::Nfkc, &folded, &mut out);
     out
 }
 

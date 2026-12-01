@@ -15,7 +15,7 @@ use crate::proto::search::{
 };
 use crate::search::clauses::{
     MAX_TOP_K, bounded_top_k, eval_filter_clause, eval_late_clause, eval_phrase_clause, eval_semantic_clause,
-    eval_sparse_clause, eval_term_clause,
+    eval_sparse_clause, eval_term_clause, find_folded, fold,
 };
 use crate::search::registry::{HybridIndex, ScoreMap, bad_arg, parse_space, shared_query_profile};
 
@@ -125,11 +125,10 @@ pub(crate) fn retrieve_candidates(
                 span: Some(SpanProto { start: f.span.start, end: f.span.end }),
             });
             let mut m = ScoreMap::new();
-            let needle = f.surface.to_ascii_lowercase();
+            let needle = fold(&f.surface);
             for (row, ch) in ix.chunks.iter().enumerate() {
-                if let Some(pos) = ch.text.to_ascii_lowercase().find(&needle) {
-                    let s = ch.span.start + pos as u32;
-                    let e = s + f.surface.len() as u32;
+                if let Some((start, end)) = find_folded(&ch.text, &needle) {
+                    let (s, e) = (ch.span.start + start as u32, ch.span.start + end as u32);
                     m.insert(
                         row as u32,
                         (

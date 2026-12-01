@@ -123,7 +123,7 @@ impl Cx<'_> {
     }
 
     fn punct(&self, t: usize) -> bool {
-        self.lower(t).chars().all(|c| c.is_ascii_punctuation())
+        crate::marks::is_punctuation(&self.lower(t))
     }
 
     fn base(&self, t: usize) -> &str {
@@ -322,18 +322,19 @@ fn by_connectives(cx: &Cx<'_>, sentences: &[(usize, usize)]) -> (Vec<Unit>, Vec<
             first += 1;
         }
         for c in cx.connectives.iter().filter(|c| c.start > first && c.end - 1 <= hi) {
-            let after_comma = matches!(cx.lower(c.start - 1).as_str(), "," | ";");
+            let before = cx.lower(c.start - 1);
+            let after_comma = crate::marks::is_comma(&before) || crate::marks::is_semicolon(&before);
             if c.kind == Kind::Sub || after_comma {
                 cuts.push(c.start);
             }
         }
         for t in lo..hi {
-            if cx.lower(t) == ";" {
+            if crate::marks::is_semicolon(&cx.lower(t)) {
                 cuts.push(t + 1);
             }
         }
         let fronted = cx.connectives.iter().any(|c| c.start == first && c.kind == Kind::Sub);
-        if fronted && let Some(k) = (first..hi).find(|&t| cx.lower(t) == ",") {
+        if fronted && let Some(k) = (first..hi).find(|&t| crate::marks::is_comma(&cx.lower(t))) {
             cuts.push(k + 1);
         }
         cuts.sort_unstable();
