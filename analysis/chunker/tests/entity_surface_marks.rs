@@ -1,5 +1,6 @@
-//! A combining mark at either end of an entity's surface is part of the
-//! word, not edge punctuation: the key keeps it.
+//! A combining mark after the last letter of an entity's surface is part
+//! of the word, not edge punctuation: the key keeps it. A mark with no
+//! letter before it is dropped.
 
 use turbo_chunker::entity::normalize_surface;
 
