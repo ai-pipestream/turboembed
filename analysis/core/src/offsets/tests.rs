@@ -136,3 +136,10 @@ fn checkpoint_stride_stops_at_the_input_end() {
     assert_eq!(super::next_stride_end(0xffff_ff00, 0xffff_ff01), 0xffff_ff01);
     assert_eq!(super::next_stride_end(0xffff_ff03, u32::MAX), u32::MAX);
 }
+
+#[test]
+fn checkpoint_stride_is_empty_at_or_past_the_input_end() {
+    for (at, len) in [(0, 0), (12, 12), (256, 256), (13, 12), (257, 256), (u32::MAX, 0), (u32::MAX, u32::MAX)] {
+        assert_eq!(super::next_stride_end(at, len), at, "at {at} of {len}");
+    }
+}
