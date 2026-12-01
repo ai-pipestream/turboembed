@@ -185,3 +185,21 @@ fn a_word_that_starts_with_a_space_and_ends_in_ascii_is_trimmed() {
     let (_, rows) = learn(&h, &["x \u{200d}\u{2139}A y"], &[]);
     assert!(row(&rows, "\u{200d}\u{2139}A").is_some(), "{rows:?}");
 }
+
+#[test]
+fn lemmatizer_dictionary_seeds_use_dictionary_row_boundaries() {
+    use crate::vocabulary::formats::{find, headwords};
+
+    let format = find("lemmatizer-dictionary").unwrap();
+    let h = LearnVocabularyHeader { min_term_frequency: 2, ..header() };
+    for ending in ["\n", "\r\n", "\r"] {
+        let dictionary = format!("went\tVBD\tgo{ending}saw\tVBD\tsee");
+        let seeds = headwords(format, dictionary.as_bytes(), "en", false).unwrap();
+        assert_eq!(seeds, ["went", "saw"], "line ending {ending:?}");
+        let seeds: Vec<&str> = seeds.iter().map(String::as_str).collect();
+        let (_, rows) = learn(&h, &["went saw"], &seeds);
+        for word in ["went", "saw"] {
+            assert_eq!(row(&rows, word).map(|r| r[6].as_str()), Some("1"), "seed {word} with {ending:?}");
+        }
+    }
+}
