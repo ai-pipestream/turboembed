@@ -155,8 +155,8 @@ impl Surface<'_> {
         }
         let from = (left.end - self.start) as usize;
         let gap = self.text.get(from..(right.start - self.start) as usize)?;
-        // Handle short ASCII separators (including CRLF) without decoding the gap.
-        if gap == " " || (gap.len() <= 2 && gap.bytes().all(|b| b.is_ascii_whitespace())) {
+        // Most gaps are one space; indentation can also be classified entirely as bytes.
+        if gap == " " || gap.bytes().all(|b| b.is_ascii_whitespace()) {
             return None;
         }
         let (kind, right_at) = self.split_gap(gap, from)?;
