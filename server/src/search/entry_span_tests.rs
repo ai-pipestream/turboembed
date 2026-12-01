@@ -98,12 +98,13 @@ async fn maxsim_cites_the_source_token_or_its_chunk_for_inserted_text() {
     graph.add(&Key::DEFAULT, Sentences { spans: sentences }, by.clone()).unwrap();
     let mut spans = Spans::new(graph.get_key(&key).unwrap().id());
     spans.push(Span::new(0, 1)); // "e" came from "é".
+    spans.push(Span::new(1, 1)); // A special token: an empty span cites its own point.
     spans.push(Span::new(2, 3)); // "-" has no source bytes.
     let model = ModelRef { id: "test".into(), revision: "test".into(), sha256: "test".into() };
     graph
-        .add(&Key::DEFAULT, Subwords { spans, ids: vec![1, 2], model: model.clone(), token: None }, by.clone())
+        .add(&Key::DEFAULT, Subwords { spans, ids: vec![1, 2, 3], model: model.clone(), token: None }, by.clone())
         .unwrap();
-    let values = [unit_vector(0), unit_vector(1)].concat();
+    let values = [unit_vector(0), unit_vector(5), unit_vector(1)].concat();
     graph.add(&Key::DEFAULT, Vectors::<Subwords>::new(8, values, vec![], model), by).unwrap();
     let graph = turbo_analysis::export::export(&graph, crate::results::document::codecs()).unwrap().to_bytes().unwrap();
 
@@ -169,6 +170,7 @@ async fn maxsim_cites_the_source_token_or_its_chunk_for_inserted_text() {
         (2, "explicit", (3, 3), "", source),
         (3, "nested", (0, 4), "xabz", "xabz!"),
         (4, "across-deletion", (0, 4), "xabz", "xabz!"),
+        (5, "derived", (2, 2), "", source),
     ] {
         let response = client
             .search(SearchRequest {
