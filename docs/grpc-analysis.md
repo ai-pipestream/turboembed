@@ -486,6 +486,10 @@ request, per loaded bundle:
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle` (`#2013`). |
 | `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`). For session-backed bundles, the device and session report these values. GLiNER and GLiNER2 report the resolved CPU device, F32 compute, and the accepted precision setting. |
 
+For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
+means that no separate limit is advertised for either field. Relation
+labels, prompt markers, and input text share the encoder's subword budget.
+
 The limits are the session's: what a request is actually held to, where a
 server started below the model's limits. The response's `limits` field
 names what one result message may carry (`max_sparse_entries`,
