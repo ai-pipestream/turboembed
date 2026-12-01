@@ -28,7 +28,7 @@ pub(crate) fn may_be_mark(s: &str) -> bool {
 }
 
 /// A comma of any script: ASCII, Armenian, Arabic, N'Ko, Ethiopic,
-/// Mongolian, ideographic, Lisu, Vai, Bamum, Newa, Medefaidrin,
+/// Myanmar, Mongolian, ideographic, Lisu, Vai, Bamum, Newa, Medefaidrin,
 /// SignWriting, and the reversed, small, vertical, fullwidth and
 /// halfwidth forms.
 pub(crate) fn is_comma(s: &str) -> bool {
@@ -38,6 +38,7 @@ pub(crate) fn is_comma(s: &str) -> bool {
             | "\u{060C}"
             | "\u{07F8}"
             | "\u{1363}"
+            | "\u{104A}"
             | "\u{1802}"
             | "\u{1808}"
             | "\u{2E41}"
