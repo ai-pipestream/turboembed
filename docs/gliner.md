@@ -327,23 +327,33 @@ long-document windows, and schema refusals without downloading a checkpoint.
 computes in F32. It never opens their encoder on a GPU: `Model::open_on`
 and the device sections of this page and of
 [gliner2-relations.md](gliner2-relations.md) describe the library, not the
-server. A load is refused with `TURBO_E_UNSUPPORTED_OPTION` before the
-package is read when:
+server. Name a package with `--model`, for example
+`--model bundle=/models/gliner,device=cpu,sessions=1`, or load it with
+`LoadBundle`. `--bundle-dir` does not find these packages: it serves only
+directories with a top-level `manifest.json`, which they do not have.
 
-- `device=` names a listed device that is not the CPU. `device=cpu`,
-  `device=select`, or the CPU's own runtime index loads on the CPU; an
-  index is a position, so `device=0` (also `LoadBundle`'s default and
-  `--bundle-dir` without `--bundle-device`) is refused on a build that
-  lists a GPU first. The message names the device asked for, its backend
-  and its name, and ends `GLiNER packages run only on cpu`.
-- `precision=` is anything but `PRECISION_MODEL` or `PRECISION_EXACT`
-  (both run the same F32 encoder). The message is, for example,
+These settings load on the CPU: `device=cpu` or `device=select`, and in
+`LoadBundle` a `device_name` with `DEVICE_BACKEND_CPU`, or `select_device`
+set. The CPU's own runtime index loads there too, but an index is a
+position: `device=0`, which is also `LoadBundle`'s default when neither
+`device_name` nor `select_device` is set, names the first GPU on a build
+that lists one.
+
+A load is refused with `TURBO_E_UNSUPPORTED_OPTION` before the package is
+read when:
+
+- the device is a listed device that is not the CPU. The message names the
+  device asked for, its backend and its name, and ends `GLiNER packages
+  run only on cpu`.
+- the precision is `PRECISION_FASTEST`. `PRECISION_MODEL` and
+  `PRECISION_EXACT` both run the same F32 encoder. The message is
   `precision PRECISION_FASTEST: GLiNER packages run at PRECISION_MODEL or
   PRECISION_EXACT on the cpu`.
 
-`LoadBundle` takes the same device and precision and refuses them the
-same way. A device the runtime does not list, or an index whose number has
-moved, is `TURBO_E_DEVICE_NOT_FOUND`, as for any other bundle
+As for any other bundle, a precision name `--model` does not know stops
+startup, a `LoadBundle` precision value outside the enum is
+`TURBO_E_INVALID_ENUM`, and a device the runtime does not list, or an
+index whose number has moved, is `TURBO_E_DEVICE_NOT_FOUND`
 ([grpc.md](grpc.md#device-names-and-indices)).
 
 ## Long documents
