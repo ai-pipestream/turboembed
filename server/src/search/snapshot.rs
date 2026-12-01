@@ -185,6 +185,39 @@ fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>
     Ok(chunks)
 }
 
+/// Entry citations use document-relative bytes and stay within their chunk.
+fn validate_entry_spans(
+    text: Option<&str>,
+    chunk: Span,
+    sparse: &[SparseEntryProto],
+    tokens: &[TokenVectorInput],
+    context: &str,
+) -> Result<()> {
+    let sparse = sparse
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.has_span)
+        .map(|(i, entry)| ("sparse term", i, entry.span_start, entry.span_end));
+    let tokens = tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| entry.has_span)
+        .map(|(i, entry)| ("token vector", i, entry.span_start, entry.span_end));
+    for (kind, i, start, end) in sparse.chain(tokens) {
+        let text =
+            text.ok_or_else(|| corrupt_snapshot(format!("snapshot {context} {kind} {i} has no source document")))?;
+        if start < chunk.start || end > chunk.end || text.get(start as usize..end as usize).is_none() {
+            return Err(corrupt_snapshot(format!(
+                "invalid snapshot {context} {kind} {i} span {start}..{end} for chunk {}..{} and document length {}",
+                chunk.start,
+                chunk.end,
+                text.len()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Refuses a header that is not a snapshot, or names a version this server
 /// does not read.
 fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
@@ -231,6 +264,17 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let graph = r.bytes()?.to_vec();
         let raw_chunks = finite_weights(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
         let chunks = finite_weights(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
+        for (context, chunks) in [("raw chunk", &raw_chunks), ("retained chunk", &chunks)] {
+            for chunk in chunks {
+                validate_entry_spans(
+                    Some(&text),
+                    Span { start: chunk.span_start, end: chunk.span_end },
+                    &chunk.sparse_terms,
+                    &chunk.token_vectors,
+                    context,
+                )?;
+            }
+        }
         let attributes = r.map()?;
         let layout_boxes = r.messages::<LayoutBoxInput>("layout_boxes")?;
         docs.push(RetainedDocument { doc_id, text, graph, raw_chunks, chunks, attributes, layout_boxes });
@@ -244,6 +288,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
     let mut seen_terms = BTreeSet::new();
     let mut term_df = BTreeMap::new();
 
+    let doc_texts: BTreeMap<_, _> = docs.iter().map(|d| (d.doc_id.as_str(), d.text.as_str())).collect();
     let doc_chunks: Vec<&ChunkInput> = docs.iter().flat_map(|d| d.chunks.iter()).collect();
     for (ci, _) in (0..n_chunks).enumerate() {
         let chunk_id = r.str()?;
@@ -333,6 +378,13 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
                 .push(TokenVectorInput::decode(tvb).map_err(|e| corrupt_snapshot(format!("decode TokenVec: {e}")))?);
         }
         let attributes = r.map()?;
+        validate_entry_spans(
+            doc_texts.get(doc_id.as_str()).copied(),
+            span,
+            &sparse_terms,
+            &token_vectors,
+            "stored chunk",
+        )?;
         let dc = doc_chunks.get(ci).copied();
         let page_span = dc.filter(|c| c.has_page_span).map(|c| (c.page_start, c.page_end));
         let page_boxes = dc.map(|c| c.page_boxes.clone()).unwrap_or_default();

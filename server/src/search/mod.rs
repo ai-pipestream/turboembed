@@ -18,6 +18,8 @@ pub mod segment;
 pub mod service;
 pub mod snapshot;
 mod snapshot_io;
+#[cfg(test)]
+mod snapshot_span_tests;
 
 pub use registry::SearchRegistry;
 pub use service::SearchService;

@@ -118,6 +118,9 @@ the one it reads. A snapshot whose dense vectors or sparse term weights
 hold a non-finite value is refused with `DATA_LOSS`, since no index
 accepts one.
 
+Entry spans on sparse terms and token vectors must be UTF-8 byte ranges
+inside their chunks. Invalid entry spans cause `DATA_LOSS`.
+
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
 a regular file (symlinks are refused) of at most 128 MiB
