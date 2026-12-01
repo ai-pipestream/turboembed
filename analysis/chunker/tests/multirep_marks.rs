@@ -109,3 +109,18 @@ fn selectors_and_non_joiners_within_a_term_are_ignored_together() {
     assert_eq!(index.rank(&["1"]).unwrap().len(), 1);
     assert_eq!(index.rank(&["a"]).unwrap().len(), 1);
 }
+
+#[test]
+fn an_ignored_character_does_not_move_an_accent() {
+    // Alpha with iota subscript, then an acute: NFKC puts the acute on the
+    // alpha before folding turns the subscript into an iota.
+    let plain = "\u{1fb3}\u{301}";
+    for ignored in ["\u{200c}", "\u{fe0f}", "\u{e0100}"] {
+        let decorated = format!("\u{1fb3}{ignored}\u{301}");
+        for (text, query) in [(plain, decorated.as_str()), (decorated.as_str(), plain)] {
+            let index = indexed(&[text, "\u{3b1}\u{3af}"]);
+            let hits = index.rank(&[query]).unwrap();
+            assert_eq!(hits.iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0], "{ignored:?}");
+        }
+    }
+}

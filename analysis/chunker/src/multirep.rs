@@ -381,16 +381,35 @@ fn ignored_in_word(c: char) -> bool {
 /// A run of [`tokens`], case folded, and put back in NFKC when it is
 /// not ASCII: folding can leave a letter and a mark that NFKC composes.
 fn fold(run: &str, has_ignored: bool) -> String {
+    if has_ignored {
+        return fold_bare(&bare(run));
+    }
+    fold_bare(run)
+}
+
+#[inline]
+fn fold_bare(run: &str) -> String {
     let mut folded = String::new();
     turbo_unicode::casefold::fold(run, &mut folded);
-    if has_ignored {
-        folded.retain(|c| !ignored_in_word(c));
-    }
     if folded.is_ascii() || is_normalized(Form::Nfkc, &folded) {
         return folded;
     }
     let mut out = String::new();
     normalize(Form::Nfkc, &folded, &mut out);
+    out
+}
+
+/// A run without its non-joiners and selectors, in NFKC again: one
+/// between a letter and its mark keeps NFKC from composing the two.
+#[cold]
+#[inline(never)]
+fn bare(run: &str) -> String {
+    let kept: String = run.chars().filter(|&c| !ignored_in_word(c)).collect();
+    if is_normalized(Form::Nfkc, &kept) {
+        return kept;
+    }
+    let mut out = String::new();
+    normalize(Form::Nfkc, &kept, &mut out);
     out
 }
 
