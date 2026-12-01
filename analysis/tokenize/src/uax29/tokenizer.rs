@@ -69,8 +69,9 @@ pub(crate) fn push_word(
     }
 }
 
-/// Emits `segment`, which starts at byte `base`, as pieces of at most
-/// `max` UTF-16 code units, never cutting a character.
+/// Emits `segment`, which starts at byte `base`, in pieces of up to `max`
+/// UTF-16 code units. At a limit of one code unit, a supplementary scalar
+/// forms a whole piece.
 #[cold]
 fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, mut types: Option<&mut Vec<WordType>>) {
     let bytes = segment.as_bytes();
