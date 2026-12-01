@@ -65,6 +65,24 @@ impl Bm25PostingIndex {
         top.into_sorted()
     }
 
+    /// The token positions of the first match of `terms` within `slop` in
+    /// one row's `row_terms`, one position per phrase term, in phrase order.
+    /// Positions count the non-empty terms, as `add_row_tokens` numbers
+    /// them, and a match is one `phrase` counts.
+    pub fn first_phrase_match(row_terms: &[&str], terms: &[&str], slop: u32) -> Option<Vec<u32>> {
+        let mut lists = vec![Vec::new(); terms.len()];
+        for (pos, t) in row_terms.iter().filter(|t| !t.is_empty()).enumerate() {
+            for (list, want) in lists.iter_mut().zip(terms) {
+                if t == want {
+                    list.push(pos as u32);
+                }
+            }
+        }
+        let lists: Vec<&[u32]> = lists.iter().map(Vec::as_slice).collect();
+        let mut path = Vec::with_capacity(terms.len());
+        phrase_scan(&lists, slop.min(MAX_PHRASE_SLOP), &mut path).then_some(path)
+    }
+
     /// Serializes this posting index (including collection statistics, row
     /// lengths, term frequencies, and positional postings) into a
     /// deterministic binary snapshot.
@@ -183,22 +201,42 @@ fn phrase_matches(pos_lists: &[&[u32]], slop: u32) -> u32 {
     if pos_lists.is_empty() || pos_lists.iter().any(|l| l.is_empty()) {
         return 0;
     }
-    let mut count = 0u32;
+    let mut path = Vec::with_capacity(pos_lists.len());
     let mut failed = HashSet::new();
-    for &p0 in pos_lists[0] {
-        if slop == 0 {
-            let ok = pos_lists[1..]
-                .iter()
-                .enumerate()
-                .all(|(i, list)| p0.checked_add((i + 1) as u32).is_some_and(|want| list.binary_search(&want).is_ok()));
-            if ok {
-                count += 1;
-            }
-        } else if match_chain(&pos_lists[1..], 1, p0, slop, &mut failed) {
-            count += 1;
-        }
+    pos_lists[0].iter().filter(|&&p0| match_from(pos_lists, p0, slop, &mut failed, &mut path)).count() as u32
+}
+
+/// Whether `terms` match anywhere, leaving the positions of the first match
+/// in `path`.
+fn phrase_scan(pos_lists: &[&[u32]], slop: u32, path: &mut Vec<u32>) -> bool {
+    if pos_lists.is_empty() || pos_lists.iter().any(|l| l.is_empty()) {
+        return false;
     }
-    count
+    let mut failed = HashSet::new();
+    pos_lists[0].iter().any(|&p0| match_from(pos_lists, p0, slop, &mut failed, path))
+}
+
+/// Whether a match starts at `p0`, leaving its positions in `path`.
+fn match_from(
+    pos_lists: &[&[u32]],
+    p0: u32,
+    slop: u32,
+    failed: &mut HashSet<(usize, usize, u32)>,
+    path: &mut Vec<u32>,
+) -> bool {
+    path.clear();
+    path.push(p0);
+    if slop == 0 {
+        let ok = pos_lists[1..]
+            .iter()
+            .enumerate()
+            .all(|(i, list)| p0.checked_add((i + 1) as u32).is_some_and(|want| list.binary_search(&want).is_ok()));
+        if ok {
+            path.extend((1..pos_lists.len() as u32).map(|i| p0 + i));
+        }
+        return ok;
+    }
+    match_chain(&pos_lists[1..], 1, p0, slop, failed, path)
 }
 
 fn match_chain(
@@ -207,6 +245,7 @@ fn match_chain(
     prev: u32,
     rem_slop: u32,
     failed: &mut HashSet<(usize, usize, u32)>,
+    path: &mut Vec<u32>,
 ) -> bool {
     let Some((&first, tail)) = rest.split_first() else {
         return true;
@@ -229,9 +268,11 @@ fn match_chain(
             if failed.contains(&(depth, pos_ix, next_slop)) {
                 continue;
             }
-            if match_chain(tail, depth + 1, p, next_slop, failed) {
+            path.push(p);
+            if match_chain(tail, depth + 1, p, next_slop, failed, path) {
                 return true;
             }
+            path.pop();
             failed.insert((depth, pos_ix, next_slop));
         }
     }

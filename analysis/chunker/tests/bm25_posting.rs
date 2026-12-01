@@ -432,3 +432,26 @@ fn positional_phrases_with_slop_and_snapshot_bytes_round_trip() {
     assert!(dense_ix.phrase(Bm25::LUCENE, &query_terms, 20, 5).is_empty());
     assert_eq!(dense_ix.phrase(Bm25::LUCENE, &query_terms, 45, 5).len(), 1);
 }
+
+#[test]
+fn the_first_phrase_match_is_where_the_phrase_is() {
+    let row = ["red", "apple", "", "the", "big", "red", "house", "red", "tree", "house"];
+    let first = |terms: &[&str], slop| Bm25PostingIndex::first_phrase_match(&row, terms, slop);
+    // Positions skip the empty term, as `add_row_tokens` numbers them.
+    assert_eq!(first(&["red", "house"], 0), Some(vec![4, 5]));
+    assert_eq!(first(&["red", "apple"], 0), Some(vec![0, 1]));
+    assert_eq!(first(&["apple", "house"], 0), None);
+    // With slop the first start that matches wins, and the match may
+    // reorder its terms within the slop.
+    assert_eq!(first(&["red", "tree"], 1), Some(vec![6, 7]));
+    assert_eq!(first(&["house", "red"], 2), Some(vec![5, 4]));
+    assert_eq!(first(&["missing"], 3), None);
+
+    // A row has a first match exactly when `phrase` counts the row.
+    let mut builder = Bm25PostingIndexBuilder::new();
+    builder.add_row_tokens(&row).unwrap();
+    let index = builder.build();
+    for (terms, slop) in [(vec!["red", "house"], 0), (vec!["house", "red"], 2), (vec!["apple", "house"], 0)] {
+        assert_eq!(first(&terms, slop).is_some(), !index.phrase(Bm25::LUCENE, &terms, slop, 1).is_empty(), "{terms:?}");
+    }
+}
