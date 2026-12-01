@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use turbo::deberta::package::PackageManifest;
+use turbo::deberta::package::{MAX_MANIFEST_BYTES, MAX_WEIGHT_BYTES, PackageManifest};
 use turbo_gliner::{Decode, ExtractionSchema};
 use turbo_schema_extract::model::Gliner2Extractor;
 use turbo_trainer_recipes::corpus::Sentence;
@@ -295,7 +295,12 @@ fn package_digest(package: &Path) -> Result<String> {
         "encoder/weights.safetensors",
     ] {
         let path = package.join(name);
-        let bytes = std::fs::read(&path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+        let bytes = match name {
+            "encoder/deberta.json" => turbo_gliner::package::read(&path, MAX_MANIFEST_BYTES),
+            "encoder/weights.safetensors" => turbo_gliner::package::read(&path, MAX_WEIGHT_BYTES),
+            _ => std::fs::read(&path).map_err(|e| e.to_string()),
+        }
+        .map_err(|e| Error(format!("{}: {e}", path.display())))?;
         inputs.push_str(name);
         inputs.push_str(&turbo::deberta::package::digest(&bytes));
     }

@@ -113,6 +113,23 @@ fn package_identity_covers_every_effective_input() {
 }
 
 #[test]
+fn package_digest_rejects_oversized_encoder_manifest() {
+    let _guard = DIGEST_TEST_LOCK.lock().unwrap();
+    let dir =
+        turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("gliner2-oversized-{}", std::process::id())));
+    write_reduced_package(dir.path());
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.join("encoder/deberta.json"))
+        .unwrap()
+        .set_len(MAX_MANIFEST_BYTES + 1)
+        .unwrap();
+    let error = package_digest(dir.path()).unwrap_err();
+    assert!(error.0.contains("encoder/deberta.json") || error.0.contains("encoder\\deberta.json"));
+    assert!(error.0.contains("byte limit exceeded"));
+}
+
+#[test]
 fn predict_partitioned_hashes_package_once_and_matches_single_thread() {
     let _guard = DIGEST_TEST_LOCK.lock().unwrap();
     let dir = turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("gliner2-workers-{}", std::process::id())));

@@ -57,8 +57,11 @@ impl Manifest {
                 return Err(format!("encoder bundle: {name} is not the package encoder's"));
             }
         }
-        let identity =
-            turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
+        let identity = turbo_analysis::ModelRef {
+            id: e.source_repository,
+            revision: e.source_revision,
+            sha256: digest(format!("{}:{}", digest(&meta), core.manifest_sha256).as_bytes()),
+        };
         Model::open_on(bundle, options, m.config, &heads, &tokenizer, identity)
     }
 

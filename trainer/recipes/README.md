@@ -261,16 +261,15 @@ its threshold, the full schema digest, and the evaluated `model` identity
 (`gliner:<id>@<revision>#<sha256>` or `gliner2:<id>@<revision>#<package_sha256>`).
 Pass that file to a later test run with `--thresholds <json>`; evaluation
 refuses a file whose version, `model` identity, labels, schema, or thresholds
-do not match. Existing version 1 artifacts that predate `model` remain accepted
-only when `model` is absent (for backwards compatibility); version 1 artifacts
-with a mismatched `model` are refused. Every run writes this artifact, including
+do not match. When using `--encoder-bundle`, provide the same bundle for
+calibration and evaluation. Every run writes this artifact, including
 uniform-threshold runs, and its SHA-256 is part of the peer identity.
 Calibration never reads test labels. The per-label filter runs before flat
 overlap resolution across all labels. New artifacts also carry `held_thresholds`
 and `held_schema`, fitted independently on the ordered held-out prompt schema's
 dev candidates and used only for held-out decoding. Evaluation refuses a held map
-fitted under a different held-out ordering or prompt schema. Older artifacts
-without that map use the all-label thresholds for held-out decoding. Candidate
+fitted under a different held-out ordering or prompt schema. If the artifact
+has no held-out map, held-out decoding uses the all-label thresholds. Candidate
 tensors are reused for calibrated all-label and held-out predictions; only seen
 labels are scored again.
 

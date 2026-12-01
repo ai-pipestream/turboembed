@@ -8,14 +8,12 @@ use turbo_gliner::{Candidate, Decode, ExtractionSchema};
 use crate::corpus::Sentence;
 use crate::{Error, Result};
 
-pub const LEGACY_VERSION: u32 = 1;
 pub const CURRENT_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Calibration {
     pub version: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
+    pub model: String,
     pub schema: String,
     pub default: f32,
     pub thresholds: BTreeMap<String, f32>,
@@ -29,7 +27,7 @@ impl Calibration {
     pub fn uniform(labels: &[String], schema: String, threshold: f32, model: String) -> Self {
         Self {
             version: CURRENT_VERSION,
-            model: Some(model),
+            model,
             schema,
             default: threshold,
             thresholds: labels.iter().map(|x| (x.clone(), threshold)).collect(),
@@ -51,34 +49,17 @@ impl Calibration {
         }
         let value: Self =
             serde_json::from_slice(bytes).map_err(|e| Error(format!("invalid GLiNER calibration: {e}")))?;
-        match value.version {
-            CURRENT_VERSION => {
-                let Some(found) = value.model.as_deref().filter(|s| !s.trim().is_empty()) else {
-                    return Err(Error("GLiNER calibration version 2 requires a model identity".into()));
-                };
-                if found != expected_model {
-                    return Err(Error(format!(
-                        "GLiNER calibration model mismatch: artifact is for {found}, evaluating {expected_model}"
-                    )));
-                }
-            }
-            LEGACY_VERSION => {
-                // Backwards-compatible migration: version 1 artifacts predate model binding
-                // unless an explicit model identity was attached.
-                if let Some(found) = value.model.as_deref()
-                    && (found.trim().is_empty() || found != expected_model)
-                {
-                    return Err(Error(format!(
-                        "GLiNER calibration model mismatch: artifact is for {found}, evaluating {expected_model}"
-                    )));
-                }
-            }
-            _ => {
-                return Err(Error("GLiNER calibration version, schema, or labels do not match".into()));
-            }
-        }
-        if value.schema != schema || value.thresholds.len() != labels.len() {
+        if value.version != CURRENT_VERSION || value.schema != schema || value.thresholds.len() != labels.len() {
             return Err(Error("GLiNER calibration version, schema, or labels do not match".into()));
+        }
+        if value.model.trim().is_empty() {
+            return Err(Error("GLiNER calibration requires a model identity".into()));
+        }
+        if value.model != expected_model {
+            return Err(Error(format!(
+                "GLiNER calibration model mismatch: artifact is for {}, evaluating {expected_model}",
+                value.model
+            )));
         }
         if !value.default.is_finite() || !(0.0..=1.0).contains(&value.default) {
             return Err(Error("GLiNER calibration default must be finite and in [0,1]".into()));
@@ -160,7 +141,7 @@ impl Calibration {
         let thresholds = labels.iter().cloned().zip(values).collect();
         Ok(Self {
             version: CURRENT_VERSION,
-            model: Some(model),
+            model,
             schema,
             default,
             thresholds,
@@ -265,7 +246,7 @@ mod tests {
         let model = "gliner2:fastino/gliner2-base-v1@rev#pkg-a";
         let mut fit = Calibration::fit(&sentences, &labels, &raw, 0.5, "schema-a".into(), model.into()).unwrap();
         assert_eq!(fit.version, CURRENT_VERSION);
-        assert_eq!(fit.model.as_deref(), Some(model));
+        assert_eq!(fit.model, model);
         assert_eq!(fit.thresholds["person"], 0.5);
         assert_eq!(fit.thresholds["place"], 0.5);
         assert_eq!(fit.held_values(&held).unwrap(), [0.5, 0.5]);
@@ -287,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn read_refuses_mismatched_model_and_migrates_untagged_legacy_v1() {
+    fn read_requires_matching_model() {
         let labels = vec!["person".into(), "place".into()];
         let held = vec!["place".into(), "person".into()];
         let cal = Calibration::uniform(&labels, "schema-a".into(), 0.5, "gliner2:org/m@r#pkg-a".into());
@@ -299,33 +280,23 @@ mod tests {
         let err = Calibration::read(&bytes, &labels, &held, "schema-a", "held-a", "gliner:org/m@r#pkg-a").unwrap_err();
         assert!(err.0.contains("model mismatch"), "{}", err.0);
 
-        let mut missing_model = cal.clone();
-        missing_model.model = None;
+        let mut missing_model = serde_json::to_value(&cal).unwrap();
+        missing_model.as_object_mut().unwrap().remove("model");
         let err = Calibration::read(
-            &missing_model.bytes().unwrap(),
+            &serde_json::to_vec(&missing_model).unwrap(),
             &labels,
             &held,
             "schema-a",
             "held-a",
-            "gliner2:org/m@r#pkg-a",
+            &cal.model,
         )
         .unwrap_err();
-        assert!(err.0.contains("requires a model identity"), "{}", err.0);
-
-        let mut legacy = cal;
-        legacy.version = LEGACY_VERSION;
-        legacy.model = None;
-        let migrated =
-            Calibration::read(&legacy.bytes().unwrap(), &labels, &held, "schema-a", "held-a", "gliner2:org/m@r#pkg-b")
-                .unwrap();
-        assert_eq!(migrated.version, LEGACY_VERSION);
-        assert_eq!(migrated.model, None);
-
-        legacy.model = Some("gliner:v1@rev#digest".into());
+        assert!(err.0.contains("missing field `model`"), "{}", err.0);
+        let mut blank = cal.clone();
+        blank.model = " ".into();
         let err =
-            Calibration::read(&legacy.bytes().unwrap(), &labels, &held, "schema-a", "held-a", "gliner2:org/m@r#pkg-b")
-                .unwrap_err();
-        assert!(err.0.contains("model mismatch"), "{}", err.0);
+            Calibration::read(&blank.bytes().unwrap(), &labels, &held, "schema-a", "held-a", &cal.model).unwrap_err();
+        assert!(err.0.contains("requires a model identity"), "{}", err.0);
     }
 
     #[test]
