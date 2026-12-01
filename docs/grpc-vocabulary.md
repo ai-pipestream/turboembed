@@ -146,9 +146,11 @@ compiled annotator:
 
 - `stopwords` accepts a `plain-word-list` dictionary from
   `ImportDictionary` or a `# turbo-vocabulary 1` artifact from
-  `LearnVocabulary` (each `term` row's headword, NFKC-normalized and
-  lowercased), driving `turbo:stopwords` (`turbo-stopword:filter`) and
-  `turbo:keywords` (`turbo-keywords:yake`).
+  `LearnVocabulary`, driving `turbo:stopwords` (`turbo-stopword:filter`)
+  and `turbo:keywords` (`turbo-keywords:yake`). The stopword annotator
+  trims and lowercases each learned headword and each token in the
+  analysis view. For example, fullwidth `ＡＰＰＬＥ` matches fullwidth
+  `ａｐｐｌｅ`. ASCII `apple` remains distinct in that view.
 - `glossary` accepts a `glossary-csv`, `glossary-tbx`, or
   `glossary-mapped` dictionary from `ImportDictionary`, or a
   `# turbo-vocabulary 1` artifact from `LearnVocabulary`, driving

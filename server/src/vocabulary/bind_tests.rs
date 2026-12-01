@@ -249,3 +249,19 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
     assert_eq!(terms.glossary.len(), 1);
     assert_eq!(terms.glossary.get(EntryIx(0)).term, "#hash tag");
 }
+
+#[test]
+fn learned_stopwords_match_case_but_keep_character_width() {
+    let (_dir, store) = temp_store("stopword-width");
+    let reference = put_raw_vocab(
+        &store,
+        "vocab-stopword-width",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\nＡＰＰＬＥ\tterm\t1\t1\t0.1\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let bound = resolver.resolve_stopwords("vocabulary.stopwords", &reference).unwrap();
+    let doc = tokenized_doc(&["ＡＰＰＬＥ", "ａｐｐｌｅ", "apple"]);
+    let (view, tokens) = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap());
+    let (stopwords,) = bound.stopword_annotator().annotate((view, tokens, None)).unwrap();
+    assert_eq!(stopwords.stop, [true, true, false]);
+}
