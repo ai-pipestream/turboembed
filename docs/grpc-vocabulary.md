@@ -110,16 +110,29 @@ id is derived from the bytes, so the same documents in the same order
 with the same header are one artifact.
 
 `SpellcheckQuery`, a pipeline binding and a training all read a
-vocabulary in exactly this shape, with one reader: the format
-line first, `#` lines only before the column line (after it, a term
-may start with `#`), LF or CRLF line ends with no other carriage
-return, and seven fields per row: a `term` must hold something other
-than white space (a word keeps any white space the tokenizer left in
-it, such as U+202F in `10 000`), an `ngram` must also hold a space
-between its words, and `tf` is a whole number. A vocabulary that breaks
-the shape is refused rather than loaded without the rows it cannot
-read; `SpellcheckQuery` refuses it with `INVALID_ARGUMENT` naming the
-first line that breaks it.
+vocabulary with one reader, which checks this shape:
+
+- the format line first, `#` lines only before the column line (after
+  it, a term may start with `#`), and LF or CRLF line ends with no other
+  carriage return;
+- seven tab separated fields per row; of these the reader checks
+  `term`, `kind` and `tf`, and passes over `df`, `idf`, `pmi` and
+  `seed`, which none of the three uses;
+- `kind` is `term` or `ngram`; a `term` holds something other than
+  white space in each piece between its spaces (a word keeps any white
+  space the tokenizer left in it, such as U+202F in `10 000`), and an
+  `ngram` holds two or more such words; `tf` is a whole number.
+
+A term is read without white space at its ends, which a learner before
+#2752 could leave after a word, so all three see the same terms. A
+vocabulary that breaks the shape is refused whole, never loaded with the
+rows before the line that breaks it:
+
+| reader | a vocabulary that breaks the shape | a vocabulary with no rows |
+|---|---|---|
+| `SpellcheckQuery` | `INVALID_ARGUMENT` naming the first line that breaks it | an empty spellchecker, which corrects nothing |
+| pipeline binding | `INVALID_ARGUMENT` naming the binding field: the stored artifact cannot be read | refused the same way: it binds nothing |
+| training (`vocabulary_artifact_id`) | `INVALID_ARGUMENT` at `vocabulary_artifact_id`, naming the first line that breaks it | no learned terms; the request's own terms are trained |
 
 ## Binding into an analysis pipeline (issue #2013)
 

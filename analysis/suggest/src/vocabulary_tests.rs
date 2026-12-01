@@ -131,7 +131,7 @@ fn words_keep_the_white_space_the_tokenizer_left_in_them() {
     let terms: Vec<&str> = got.iter().map(|r| r.0.as_str()).collect();
     assert_eq!(
         terms,
-        ["10\u{202f}000", " \u{ff9e}", "10\u{202f}000 d\u{e9}cisions", "a  \u{ff9e}", "united states supreme"]
+        ["10\u{202f}000", "\u{ff9e}", "10\u{202f}000 d\u{e9}cisions", "a  \u{ff9e}", "united states supreme"]
     );
 }
 
@@ -184,4 +184,11 @@ fn a_space_after_the_term_does_not_count_a_word() {
     let e = read("a\tngram\t1\t1 2\t0.5\t\t0\n").unwrap_err();
     assert_eq!(e, "line 4: \"a\" ngram is not two or more words");
     assert_eq!(read("a b\tngram\t1\t1\t0.5\t3 4\t0\n").unwrap(), [row("a b", Kind::Ngram, 1)]);
+}
+
+#[test]
+fn a_term_is_read_without_white_space_at_its_ends() {
+    let got =
+        read("bonjour\u{202f}\tterm\t1\t1\t0.1\t\t0\n\u{a0}10\u{202f}000 ans\tngram\t1\t1\t0.1\t1.0\t0\n").unwrap();
+    assert_eq!(got, [row("bonjour", Kind::Term, 1), row("10\u{202f}000 ans", Kind::Ngram, 1)]);
 }

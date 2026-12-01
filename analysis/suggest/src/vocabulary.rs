@@ -27,7 +27,9 @@ pub enum Kind {
 /// The fields of a row the spellchecker uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Row<'a> {
-    /// The term or the n-gram's words, as written.
+    /// The term or the n-gram's words, without white space at its ends
+    /// (a learner before #2752 could leave U+202F after a word); white
+    /// space inside it stays, as in `10 000`.
     pub term: &'a str,
     /// What the row counts.
     pub kind: Kind,
@@ -186,7 +188,7 @@ fn row(line: &str, cuts: Cuts) -> Result<Row<'_>, String> {
         return Err(format!("{term:?} ngram is not two or more words"));
     }
     let tf = whole(tf).ok_or_else(|| format!("tf {tf:?} is not a whole number"))?;
-    Ok(Row { term, kind, tf })
+    Ok(Row { term: term.trim(), kind, tf })
 }
 
 /// How many words `term` holds, or `None` when it holds none or a piece

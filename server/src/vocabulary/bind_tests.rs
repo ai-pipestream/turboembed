@@ -225,9 +225,12 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
         ("row before header", b"apple\tterm\t1\t1\t0.1\t\t0\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n"),
         ("wrong header", b"# turbo-vocabulary 1\nword\tkind\ttf\napple\tterm\t1\n"),
         ("header missing trailing tab", b"# turbo-vocabulary 1\nterm\tkind\napple\tterm\t1\n"),
-        ("hash comment after header without tab", b"# turbo-vocabulary 1\nterm\tkind\ttf\n# trailing comment\n"),
-        ("blank term", b"# turbo-vocabulary 1\nterm\tkind\ttf\n \tterm\t1\n"),
-        ("blank kind", b"# turbo-vocabulary 1\nterm\tkind\ttf\n#hashtag\t \t1\n"),
+        (
+            "hash comment after header",
+            b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t2\t1\t0.2\t\t0\n# trailing comment\n",
+        ),
+        ("blank term", b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n \tterm\t1\t1\t0.2\t\t0\n"),
+        ("blank kind", b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n#hashtag\t \t1\t1\t0.2\t\t0\n"),
         ("no format line", b"term\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t2\t1\t0.2\t\t0\n"),
         (
             "short row after good ones",
@@ -257,8 +260,8 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
 }
 
 /// A learner before #2752 could leave U+202F at a word's end (`Bonjour !`
-/// in French). The binding trims it, so the glossary still matches the
-/// word, and keeps the U+202F inside `10 000`.
+/// in French). The shared reader leaves it out of the term, so the
+/// glossary still matches the word, and keeps the U+202F inside `10 000`.
 #[test]
 fn a_term_written_with_white_space_at_its_end_still_matches() {
     let (_dir, store) = temp_store("trailing-space");
@@ -276,4 +279,19 @@ fn a_term_written_with_white_space_at_its_end_still_matches() {
     let mut got: Vec<&str> = (0..terms.glossary.len()).map(|i| terms.glossary.get(EntryIx(i as u32)).term).collect();
     got.sort_unstable();
     assert_eq!(got, ["10\u{202f}000", "bonjour"]);
+}
+
+/// A row that breaks the format after good ones refuses the whole
+/// artifact: the glossary is not bound with the rows before it.
+#[test]
+fn a_bad_row_after_good_ones_binds_nothing() {
+    let (_dir, store) = temp_store("bad-after-good");
+    let r = put_raw_vocab(
+        &store,
+        "vocab-bad-after-good",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n\
+         apple\tterm\t2\t1\t0.2\t\t0\npear\tterm\tx\t1\t0.2\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    assert!(resolver.resolve_glossary("vocabulary.glossary", &r).is_err());
 }

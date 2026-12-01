@@ -81,15 +81,15 @@ fn sorted_stopwords(words: impl IntoIterator<Item = String>) -> Result<Arc<[Box<
 }
 
 /// The `(term, kind)` rows of a `# turbo-vocabulary 1` artifact, read by
-/// the same reader as the spellchecker's, so an artifact one refuses the
-/// other refuses too. An artifact with no rows binds nothing and is refused.
-/// A term is bound without white space at its ends, which a learner before
-/// #2752 could write (`Bonjour` and U+202F); white space inside it stays.
+/// the same reader as the spellchecker's and training's, so all three
+/// accept the same files and the same terms (white space at a term's ends
+/// is not part of it). An artifact with no rows binds nothing and is
+/// refused.
 fn parse_learned_vocabulary(bytes: &[u8]) -> Result<Vec<(&str, &str)>, ResolveError> {
     let text = std::str::from_utf8(bytes).map_err(|_| ResolveError::Unreadable)?;
     let kind = |k| if k == turbo_suggest::vocabulary::Kind::Term { "term" } else { "ngram" };
     let mut rows = Vec::new();
-    turbo_suggest::vocabulary::each(text, |r| rows.push((r.term.trim(), kind(r.kind))))
+    turbo_suggest::vocabulary::each(text, |r| rows.push((r.term, kind(r.kind))))
         .map_err(|_| ResolveError::Unreadable)?;
     if rows.is_empty() {
         return Err(ResolveError::Unreadable);

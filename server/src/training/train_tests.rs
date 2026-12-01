@@ -202,3 +202,32 @@ fn a_plan_handed_a_learned_vocabulary_takes_its_terms_in_its_order_before_the_re
     assert_eq!(planned.vocabulary, ("vocab-learned".to_owned(), "its-sha256".to_owned()));
     assert!(!job.dir.exists(), "planning starts no training");
 }
+
+/// A stored vocabulary with a row that breaks the format after good ones
+/// is refused at its field: the plan does not take the rows before it.
+#[test]
+fn a_stored_vocabulary_with_a_bad_row_after_good_ones_plans_nothing() {
+    let dir = scratch("bad-after-good");
+    let job = job(&dir);
+    let tsv = b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n\
+                apple\tterm\t2\t1\t0.2\t\t0\npear\tterm\tx\t1\t0.2\t\t0\n";
+    let descriptor = VocabularyArtifactDescriptor {
+        artifact_id: "vocab-bad-after-good".into(),
+        language: "en".into(),
+        documents: 1,
+        tokens: 2,
+        term_count: 2,
+        ngram_count: 0,
+        byte_size: tsv.len() as u64,
+        sha256: turbo_maxent::sha256(tsv).to_hex(),
+        seed_dictionary_artifact_id: String::new(),
+    };
+    job.vocabulary.as_ref().unwrap().put_vocabulary(descriptor, tsv).unwrap();
+    let named = TrainStaticModelRequest {
+        vocabulary_artifact_id: "vocab-bad-after-good".into(),
+        ..request("bad-after-good", &["zebra"])
+    };
+    let e = plan(&job, named, None).err().expect("refused");
+    assert!(e.message().contains("line 4: tf \"x\" is not a whole number"), "{e:?}");
+    assert!(!job.dir.exists(), "planning starts no training");
+}
