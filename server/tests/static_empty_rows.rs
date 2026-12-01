@@ -1,8 +1,6 @@
-//! A static model answers a text of no tokens with the zero vector, and
-//! ModelInfer counts those rows (issue #2907). The empty text and a text
-//! of only characters outside the vocabulary pool to zeros that stay zero
-//! under `NORMALIZE_L2`; nothing in the answer used to tell them from a
-//! row that kept tokens.
+//! Verify that ModelInfer counts static text rows that retain no tokens,
+//! returns zero vectors for those rows under `NORMALIZE_L2`, and omits
+//! the row counts for token requests.
 
 mod common;
 
