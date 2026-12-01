@@ -44,6 +44,7 @@ pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Spa
 /// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
 /// `max_token_length` is in UTF-16 code units. When the limit is one,
 /// a supplementary Unicode scalar is emitted intact as its own piece.
+#[inline]
 pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
     for_each_segment(text, |start, end| push_word_inner(text, start, end, max_token_length, spans, None));
 }
