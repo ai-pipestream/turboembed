@@ -2993,8 +2993,10 @@ export type AnalyzeProgressiveEvent = Message<"turbo.result.v1.AnalyzeProgressiv
     case: "complete";
   } | {
     /**
-     * The terminal event of every stream the server ends (issue #1908):
-     * after complete, or when a deadline cancels the run. A stream that
+     * The terminal event of a run that ended (issue #1908): after
+     * complete, or, when the deadline runs out while the steps run, a
+     * CANCELLED receipt before DEADLINE_EXCEEDED. A stream the server
+     * ends with any other error status carries none. A stream that
      * ends without one is incomplete, whatever it delivered before.
      *
      * @generated from field: turbo.result.v1.ProcessingReceipt receipt = 6;

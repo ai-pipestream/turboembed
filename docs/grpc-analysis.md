@@ -88,6 +88,11 @@ head. When the bundle has a learned sentence head, `turbo-tagger:sentences`
 replaces `turbo-sentdetect:rules` in the run. Its `layers` entry lists
 what every run writes; the rest follow the bundle's `head_steps`.
 
+`turbo-sentdetect:rules` applies the English rules to every request: the
+UAX #29 sentence breaks with the English tailoring and the English
+abbreviation list. No request field names a language for the step, so
+text in another language is split by the same rules.
+
 A profile's output set never changes within a version. When a profile or
 explicit step requires a bundle capability (`TASK_EMBED`, `embed.sparse` or
 a `head.*` entry) that is not loaded on the server (or does not match
@@ -1178,8 +1183,11 @@ exactly-once execution.
 
 The progressive stream ends with the receipt: after `complete`, or, when
 a deadline cancels the run, as a CANCELLED receipt before the deadline
-status. A stream that ends without one (a dropped connection, an
-internal error) is incomplete whatever it delivered before, and a run
+status. The server sends no receipt before any other error status: a
+deadline that had run out before the first step, a document or graph
+that cannot be exported, a `typed_result` view the graph does not hold.
+A stream that ends without one (those, or a dropped connection) is
+incomplete whatever it delivered before, and a run
 that panics ends it with INTERNAL, never OK;
 `turbo_kserve::results::receipt::stream::terminal_receipt` is the
 consumer check: the receipt must be whole and self-consistent, and
