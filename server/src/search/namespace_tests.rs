@@ -171,3 +171,20 @@ async fn a_publication_refuses_an_alias_that_became_an_index_name() {
     assert!(srv.search_registry.aliases.read().unwrap().is_empty());
     srv.stop().await;
 }
+
+#[tokio::test]
+async fn reindex_without_a_swap_alias_preserves_all_aliases() {
+    let (srv, mut client) = server_with_index("src").await;
+    client.set_alias(set_alias("live", "src")).await.unwrap();
+    send(&mut client, vec![doc("src", "d1", TEXT)]).await.unwrap();
+
+    let request =
+        ReindexRequest { source_index: "src".into(), target_spec: Some(spec("dst", 32)), ..Default::default() };
+    let summary = client.reindex(request).await.unwrap().into_inner().summary.unwrap();
+    assert_eq!(summary.index_name, "dst");
+    assert_eq!(summary.document_count, 1);
+    assert_eq!(index_names(&mut client).await, ["dst", "src"]);
+    let aliases = client.list_aliases(ListAliasesRequest {}).await.unwrap().into_inner().aliases;
+    assert_eq!(aliases, [AliasEntry { alias: "live".into(), index_name: "src".into() }]);
+    srv.stop().await;
+}
