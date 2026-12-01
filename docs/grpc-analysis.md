@@ -50,7 +50,7 @@ stage and streams `AnalyzeProgressiveEvent` messages. Each holds one of:
 | `AnalyzeProgressiveEvent.layers_ready` | `AnalysisLayerBatch` | A step stored its layers: `completed_step`, its `stage` and its `duration_us`. |
 | `AnalyzeProgressiveEvent.step_failed` | `AnalysisStepFailure` | A step failed: its `failure`, and in `skipped_dependents` the steps skipped because of it. |
 | `AnalyzeProgressiveEvent.complete` | `DocumentGraphResponse` | The run is through: the final graph. |
-| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. If the deadline expires once the run has begun, a cancellation receipt precedes `DEADLINE_EXCEEDED`. A deadline that had expired before then, and any other error, end the stream without a receipt. |
+| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. A cancellation receipt precedes `DEADLINE_EXCEEDED` if the worker detects expiry after the analyzer returns. |
 
 The final `DocumentGraphResponse.graph` is DocumentGraph bytes, which
 only a DocumentGraph reader or a second `InspectDocumentGraph` call can
@@ -1182,18 +1182,15 @@ binds and echoes the key and keeps no state for it: rejecting a reused
 key with different input belongs to the caller, and nothing promises
 exactly-once execution.
 
-The progressive stream ends with the receipt: after `complete`, or, when
-a deadline cancels the run, as a CANCELLED receipt before the deadline
-status. The deadline is looked at when the run begins, before the
-document is first exported, and again when the steps have returned: one
-that runs out in between gets the CANCELLED receipt, even when no step
-had started, and one that had run out before the run began ends the
-stream with `DEADLINE_EXCEEDED` alone. The server sends no receipt
-before any other error status either: a document or graph that cannot
-be exported, a `typed_result` view the graph does not hold. So a caller
-tells a cancelled run from a refused one by the receipt, not by the
-status. A stream that ends without one (those, or a dropped connection)
-is incomplete whatever it delivered before, and a run
+The progressive stream sends its terminal receipt after `complete`.
+Expiry at the worker's initial check, before the initial graph export,
+returns DEADLINE_EXCEEDED without a receipt. If the worker detects
+expiry after the analyzer returns, it sends a CANCELLED receipt before
+DEADLINE_EXCEEDED. The receipt can list zero executed steps if the
+deadline expires before any step runs. Other stream errors, such as a
+graph export failure or a `typed_result` view the graph does not hold,
+carry no receipt. A stream without a terminal receipt is incomplete
+regardless of what it delivered. A run
 that panics ends it with INTERNAL, never OK;
 `turbo_kserve::results::receipt::stream::terminal_receipt` is the
 consumer check: the receipt must be whole and self-consistent, and

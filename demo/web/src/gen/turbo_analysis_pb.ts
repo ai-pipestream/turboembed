@@ -2993,15 +2993,12 @@ export type AnalyzeProgressiveEvent = Message<"turbo.result.v1.AnalyzeProgressiv
     case: "complete";
   } | {
     /**
-     * The terminal event of a run that ended (issue #1908): after
-     * complete, or a CANCELLED receipt before DEADLINE_EXCEEDED when
-     * the deadline runs out once the run has begun, whether or not a
-     * step had started by then. A deadline that had run out before the
-     * run began ends the stream with DEADLINE_EXCEEDED alone, and a
-     * stream the server ends with any other error status carries no
-     * receipt. Tell the two by the receipt, not by the status: a stream
-     * that ends without one is incomplete, whatever it delivered
-     * before.
+     * Sent after complete, or as a CANCELLED receipt before
+     * DEADLINE_EXCEEDED if the worker detects expiry after the analyzer
+     * returns. The cancellation receipt may list zero executed steps.
+     * Expiry at the worker's initial check, before graph export, and
+     * other stream errors carry no receipt. A stream without a terminal
+     * receipt is incomplete.
      *
      * @generated from field: turbo.result.v1.ProcessingReceipt receipt = 6;
      */
