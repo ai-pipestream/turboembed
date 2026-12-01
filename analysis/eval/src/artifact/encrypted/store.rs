@@ -42,7 +42,7 @@ impl<S: EvaluationArtifactStore> EncryptedStore<S> {
 
     fn physical(&self, key: &ArtifactKey) -> Result<ArtifactKey, StorageError> {
         parse(key)?;
-        ArtifactKey::new(format!("{}.{}", hex(&self.context.principal.0), key.as_str()))
+        ArtifactKey::new(format!("{}.{}", turbo_sha256::to_hex(self.context.principal.0), key.as_str()))
     }
 
     fn binding(&self, key: &ArtifactKey) -> Binding {
@@ -55,21 +55,9 @@ impl<S: EvaluationArtifactStore> EncryptedStore<S> {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
+/// An artifact key is 32 lowercase hex digits: its 16 bytes.
 fn parse(key: &ArtifactKey) -> Result<[u8; 16], StorageError> {
-    let bytes = key.as_str().as_bytes();
-    if bytes.len() != 32 || !bytes.iter().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b)) {
-        return Err(StorageError::InvalidKey);
-    }
-    let mut id = [0; 16];
-    for (i, pair) in bytes.as_chunks::<2>().0.iter().enumerate() {
-        let digit = |b: u8| if b.is_ascii_digit() { b - b'0' } else { b - b'a' + 10 };
-        id[i] = digit(pair[0]) * 16 + digit(pair[1]);
-    }
-    Ok(id)
+    turbo_sha256::parse_hex(key.as_str()).ok_or(StorageError::InvalidKey)
 }
 
 fn check(context: &SecurityContext, request: &Request) -> Result<(), StorageError> {
@@ -149,7 +137,7 @@ impl<S: EvaluationArtifactStore> EvaluationArtifactStore for EncryptedStore<S> {
         let request = self.request(None, Operation::List)?;
         check(&self.context, &request)?;
         let value = (|| {
-            let prefix = format!("{}.", hex(&self.context.principal.0));
+            let prefix = format!("{}.", turbo_sha256::to_hex(self.context.principal.0));
             let mut keys = Vec::new();
             for physical in self.provider.list().map_err(|e| sanitize(e, None))? {
                 let Some(name) = physical.as_str().strip_prefix(&prefix) else { continue };
