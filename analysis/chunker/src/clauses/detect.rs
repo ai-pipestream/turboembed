@@ -80,10 +80,12 @@ fn is_unicode_closing_or_sep(s: &str) -> bool {
     }
 }
 
-/// A single-character hard clause mark beyond ASCII `;`/`:`:
-/// the Arabic and fullwidth semicolons and colons.
-fn is_unicode_hard_clause(s: &str) -> bool {
-    matches!(s, "\u{061B}" | "\u{FF1B}" | "\u{FF1A}")
+/// A hard clause mark: a semicolon or a colon of any script, or a dash
+/// standing between clauses, the em dash, the en dash or the horizontal
+/// bar, or `--`, the typewriter form of the em dash.
+fn is_hard_clause_mark(s: &str) -> bool {
+    crate::marks::is_semicolon(s)
+        || matches!(s, ":" | "\u{FE13}" | "\u{FE55}" | "\u{FF1A}" | "--" | "\u{2013}" | "\u{2014}" | "\u{2015}")
 }
 
 fn is_closing_or_sep_punct(
@@ -112,11 +114,11 @@ fn is_closing_or_sep_punct(
 fn is_hard_clause_punct(tok_ix: usize, span: Span, pos: Option<&PosTags>, view: Option<&View>) -> bool {
     let txt = token_text(view, span);
     let p = pos_label(pos, tok_ix);
-    matches!(txt, Some(";" | ":" | "--")) || txt.is_some_and(is_unicode_hard_clause) || matches!(p, Some(":"))
+    txt.is_some_and(is_hard_clause_mark) || matches!(p, Some(":"))
 }
 
 fn is_comma(tok_ix: usize, span: Span, pos: Option<&PosTags>, view: Option<&View>) -> bool {
-    matches!(token_text(view, span), Some(",")) || matches!(pos_label(pos, tok_ix), Some(","))
+    token_text(view, span).is_some_and(crate::marks::is_comma) || matches!(pos_label(pos, tok_ix), Some(","))
 }
 
 fn is_coordinator_or_subordinator(

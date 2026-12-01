@@ -1,6 +1,7 @@
 //! Unicode clause punctuation with text only (#877): curly and
-//! guillemet quotes close, fullwidth and Arabic semicolons are
-//! hard clause marks.
+//! guillemet quotes close; the semicolons and colons of every script,
+//! and the dashes `--` stands for, are hard clause marks; and the
+//! commas of every script are commas.
 
 use turbo_analysis::{Document, Span, Spans, View, ViewId};
 use turbo_analysis_layers::{Sentences, Tokens};
@@ -62,4 +63,33 @@ fn fullwidth_and_arabic_semicolons_are_hard_clause_marks() {
     assert_eq!(kinds(&cuts("yes but \u{FF1B} no more")), ascii);
     assert_eq!(kinds(&cuts("yes but \u{061B} no more")), ascii);
     assert!(ascii.contains(&"clause"), "semicolon is a clause cut: {ascii:?}");
+}
+
+#[test]
+fn commas_of_other_scripts_are_commas() {
+    let ascii = kinds(&cuts("one two , three four"));
+    assert!(ascii.contains(&"phrase"), "{ascii:?}");
+    let and = kinds(&cuts("one two , and four"));
+    assert!(and.contains(&"clause"), "{and:?}");
+    for comma in ["\u{060C}", "\u{FF0C}", "\u{3001}", "\u{055D}", "\u{1363}", "\u{FF64}"] {
+        assert_eq!(kinds(&cuts(&format!("one two {comma} three four"))), ascii, "{comma}");
+        assert_eq!(kinds(&cuts(&format!("one two {comma} and four"))), and, "{comma}");
+    }
+}
+
+#[test]
+fn a_dash_between_clauses_is_the_double_hyphen() {
+    let typed = kinds(&cuts("one two -- three four"));
+    assert!(typed.contains(&"clause"), "{typed:?}");
+    for dash in ["\u{2014}", "\u{2013}", "\u{2015}"] {
+        assert_eq!(kinds(&cuts(&format!("one two {dash} three four"))), typed, "{dash}");
+    }
+}
+
+#[test]
+fn semicolons_and_colons_of_other_scripts_are_hard_clause_marks() {
+    let ascii = kinds(&cuts("yes but ; no more"));
+    for mark in ["\u{037E}", "\u{0387}", "\u{1364}", "\u{FE54}", ":", "\u{FF1A}", "\u{FE55}"] {
+        assert_eq!(kinds(&cuts(&format!("yes but {mark} no more"))), ascii, "{mark}");
+    }
 }
