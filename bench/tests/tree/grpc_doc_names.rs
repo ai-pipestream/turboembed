@@ -474,6 +474,8 @@ fn a_run_of_backticks_that_nothing_closes_is_text() {
     // block: there it is text, and the name is read.
     assert_eq!(found("``Outer\n\n`Gone` x``\n"), gone(3));
     assert_eq!(found("`` a\n```\n`Outer.gone`\n```\n`Gone` ``\n"), gone(5));
+    // A page that does not end in a line end is read to its last word.
+    assert_eq!(found("`Outer`\n`Gone`"), gone(2));
     // The run that opens is the first that something closes.
     assert_eq!(found("``` `` `Gone` `` and `Outer.gone`\n"), ["1: `Outer` has no `gone` in server/proto"]);
 }
