@@ -320,7 +320,7 @@ fn slice(text: &str, span: Span, unit: Ix<Levels>) -> Result<&str, String> {
 }
 
 /// Query and representation tokens: the text in NFKC, cut into runs of
-/// letters, digits and combining marks, each run case folded and put in
+/// letters and numbers with attached marks, each run case folded and put in
 /// NFKC again. A mark stays in its word (a virama, a vowel sign, a tone
 /// mark), and a word matches itself in any normal form. Deliberately the
 /// same fold on both sides of a ranking.
@@ -337,7 +337,7 @@ fn tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = None;
     for (i, c) in text.char_indices() {
-        if c.is_alphanumeric() || (!c.is_ascii() && is_mark(c)) {
+        if is_word_char(c, start.is_some()) {
             start.get_or_insert(i);
         } else if let Some(s) = start.take() {
             out.push(fold(&text[s..i]));
@@ -362,12 +362,13 @@ fn fold(run: &str) -> String {
     out
 }
 
-/// A combining mark. Kept out of line so the category table does not
-/// slow the letter and digit test before it.
-#[cold]
-#[inline(never)]
-fn is_mark(c: char) -> bool {
-    general_category(c).is_mark()
+/// Letters and numbers start a word; marks can only extend one.
+fn is_word_char(c: char, in_word: bool) -> bool {
+    if c.is_ascii() {
+        return c.is_ascii_alphanumeric();
+    }
+    let category = general_category(c);
+    category.is_letter() || category.is_number() || (in_word && category.is_mark())
 }
 
 /// The chunk unit a `Levels` unit names, for callers mapping

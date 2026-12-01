@@ -45,3 +45,23 @@ fn ascii_words_still_match_by_case_folding() {
     }
     assert!(index.rank(&["gammadelta"]).unwrap().is_empty());
 }
+
+#[test]
+fn emoji_and_unattached_marks_do_not_make_query_terms() {
+    let index = indexed(&["☀\u{fe0f} forecast", "❤\u{fe0f} menu"]);
+    // U+0345 is a combining mark even though char::is_alphanumeric accepts it.
+    for query in ["❤\u{fe0f}", "\u{fe0f}", "\u{0345}", "!\u{0301}"] {
+        assert_eq!(index.rank(&[query]).unwrap_err(), "a query with no terms ranks nothing", "{query:?}");
+    }
+}
+
+#[test]
+fn an_orphan_mark_does_not_hide_the_next_word_or_its_count() {
+    let index = indexed(&["☕\u{fe0f}coffee,coffee", "coffee"]);
+    for query in ["coffee", "!\u{0345}coffee"] {
+        let hits = index.rank(&[query]).unwrap();
+        let scores: Vec<_> = hits.iter().map(|hit| (hit.rep, hit.score)).collect();
+        // Both entries contain the term (idf 1), with two and one occurrences.
+        assert_eq!(scores, [(0, 2.0 / 3.0), (1, 0.5)], "{query:?}");
+    }
+}
