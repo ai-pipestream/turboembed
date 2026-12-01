@@ -5,9 +5,7 @@
 
 use turbo_analysis::{Analyzer, Annotator, Document, Key, Provenance, View};
 use turbo_analysis_layers::{Confidence, Tokens};
-use turbo_goldens::expect::{
-    JvmSpan, joined_me_spans, jvm_simple_newline_spans, jvm_token_spans, simple_newline_spans, whole_character_spans,
-};
+use turbo_goldens::expect::{JvmSpan, joined_me_spans, jvm_token_spans, simple_newline_spans, whole_character_spans};
 use turbo_goldens::{Golden, Tolerance, matches_golden};
 use turbo_tokenize::lattice::Scratch as LatticeScratch;
 use turbo_tokenize::me::{TokenizerMe, TokenizerModel};
@@ -18,7 +16,7 @@ use turbo_tokenize::{
 use turbo_unicode::utf16::byte_to_utf16;
 
 use super::sentences::no_options;
-use super::tokens_lines::{port_divergence, simple_break_set, whitespace_outcome};
+use super::tokens_lines::{is_recorded_simple_throw, port_divergence, simple_outcome, whitespace_outcome};
 use super::tokens_sound::{input_matches, sound_tokens};
 use super::{Checked, Outcome, Run, RustError, analyze, has_cut, jvm_threw, outcome, token_spans};
 use crate::resources::{Resources, Unavailable};
@@ -171,11 +169,11 @@ impl Run for Plain {
         compare_whole_characters(doc, golden)
     }
 
-    /// With `keepNewLines` the JVM keeps only CR and LF; the port keeps every line
-    /// break. `SimpleTokenizer` also throws before the first token and gives stale
-    /// spans. Port spans must equal plain spans plus a span per break; JVM spans
-    /// must equal the CR/LF-only model (`jvm_simple_newline_spans`, or plain plus
-    /// CR/LF spans) to count as documented, else they are a divergence.
+    /// With `keepNewLines` the port's spans must equal its native contract,
+    /// the plain spans plus a span per line break, else they are a
+    /// divergence. A fixture that differs is documented only as
+    /// [`whitespace_outcome`] or [`simple_outcome`] allow, from what it
+    /// records, never from a model of the Java tokenizer.
     fn check(&self, text: &str, golden: &Golden) -> Checked {
         let doc = match self.annotate(text, Some(golden)) {
             Ok(doc) => doc,
@@ -184,6 +182,9 @@ impl Run for Plain {
         if !self.options.keep_newlines {
             let outcome = jvm_threw(golden).unwrap_or_else(|| self.compare(&doc, golden));
             return Checked { doc: Some(doc), outcome };
+        }
+        if let Err(what) = input_matches(golden, text) {
+            return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
         }
         let corrected = simple_newline_spans(text, &self.plain_spans(text));
         let got = token_spans(&doc);
@@ -200,52 +201,21 @@ impl Run for Plain {
             };
             return Checked { doc: Some(doc), outcome };
         }
-        if let Err(what) = input_matches(golden, text) {
-            return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) };
-        }
-        let model = jvm_simple_newline_spans(text);
-        let outcome = match (&golden.header.error, model) {
-            (Some(e), Err(class)) if e.class.ends_with("IllegalArgumentException") && class == e.class => {
+        let outcome = match &golden.header.error {
+            Some(e) if is_recorded_simple_throw(text, &corrected, &e.class, &e.message) => {
                 Outcome::Documented(format!(
-                    "SimpleTokenizer with keepNewLines threw {}: {}, as modelled (a line break before the first token asks for a span from -1); the port gives the plain spans plus the line breaks (analysis/tokenize/tests/golden.rs, simple_newlines_unicode)",
+                    "SimpleTokenizer with keepNewLines, as the fixture records it, threw {}: {}; the port gives the plain spans and a token for each line break",
                     e.class, e.message
                 ))
             }
-            (Some(e), _) => Outcome::Divergence(format!(
-                "the JVM threw {}: {}, which the model of SimpleTokenizer with keepNewLines does not",
+            Some(e) => Outcome::Divergence(format!(
+                "the fixture records that SimpleTokenizer with keepNewLines threw {}: {}",
                 e.class, e.message
             )),
-            (None, Err(class)) => Outcome::Divergence(format!(
-                "the model of SimpleTokenizer with keepNewLines throws {class} where the JVM gave spans"
-            )),
-            (None, Ok(model)) => {
-                let jvm = match sound_tokens(golden, text) {
-                    Ok(j) => j,
-                    Err(what) => return Checked { doc: Some(doc), outcome: Outcome::Divergence(what) },
-                };
-                let jvm16: Vec<(u32, u32)> = jvm.iter().map(|s| s.utf16).collect();
-                if jvm16 != model {
-                    let i = (0..jvm16.len().max(model.len())).find(|&i| jvm16.get(i) != model.get(i)).unwrap_or(0);
-                    Outcome::Divergence(format!(
-                        "the JVM's spans with keepNewLines are not the modelled stale start spans: token {i} is {:?} on the JVM and {:?} in the model, in UTF-16 units ({} and {} tokens)",
-                        jvm16.get(i),
-                        model.get(i),
-                        jvm16.len(),
-                        model.len()
-                    ))
-                } else {
-                    match self.compare(&doc, golden) {
-                        Outcome::Match => Outcome::Match,
-                        Outcome::Divergence(what) => {
-                            let set = simple_break_set(text);
-                            Outcome::Documented(format!(
-                                "SimpleTokenizer with keepNewLines {set}gives a line break after whitespace the span starting where the last token or line break ended, as modelled; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, simple_newlines_unicode; {what})"
-                            ))
-                        }
-                        other => other,
-                    }
-                }
-            }
+            None => match sound_tokens(golden, text) {
+                Ok(fixture) => simple_outcome(text, &fixture, &corrected, self.compare(&doc, golden)),
+                Err(what) => Outcome::Divergence(what),
+            },
         };
         Checked { doc: Some(doc), outcome }
     }
@@ -267,6 +237,9 @@ fn compare_whole_characters(doc: &Document, golden: &Golden) -> Outcome {
         return outcome(matches_golden::<Tokens>(doc, golden, Tolerance::exact()));
     }
     let text = doc.source();
+    if let Err(what) = input_matches(golden, text) {
+        return Outcome::Divergence(format!("turbo:tokens: {what}"));
+    }
     let jvm = match jvm_spans(golden, text) {
         Ok(j) => j,
         Err(o) => return o,

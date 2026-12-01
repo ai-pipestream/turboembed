@@ -11,6 +11,7 @@ use std::path::Path;
 
 use turbo_analysis::View;
 use turbo_analysis_layers::{Pii, PiiMention, PiiStrategyKind};
+use turbo_unicode::chars::strip_byte_order_mark;
 
 use super::policy::RewriteState;
 use super::replace::EditOrigin;
@@ -171,7 +172,7 @@ impl MapReplacer {
     /// blank lines and lines whose first non-whitespace character is `#`.
     pub fn from_delimited(input: &str, delimiter: char, case_sensitive: bool) -> Result<MapReplacer, MapError> {
         let mut pairs = Vec::new();
-        for (idx, raw_line) in input.lines().enumerate() {
+        for (idx, raw_line) in strip_byte_order_mark(input).lines().enumerate() {
             let trimmed = raw_line.trim();
             if trimmed.is_empty() || trimmed.starts_with(COMMENT_PREFIX) {
                 continue;

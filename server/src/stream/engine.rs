@@ -2,8 +2,9 @@
 //! gathers documents waiting on the same load into batches up to the
 //! bundle's batch limit, runs them on held sessions, and answers in the
 //! header's order, input order or completion order. Every admitted
-//! document, a failure included, holds its queue room and window permit
-//! until its answer is sent, or the stream dies and drops it all.
+//! document holds queue room, including refusals produced during admission.
+//! Each dispatched document also holds an execution-window permit.
+//! Both reservations last until the scheduler sends the answer or drops the work.
 //! Waiting for a session never blocks the loop: a batch whose model's
 //! sessions are all held waits in `stalled` and retries on a timer
 //! while the loop keeps servicing completions, new work and
@@ -232,7 +233,7 @@ impl Engine {
         }
         self.drop_queued();
         if self.dropped {
-            self.shared.metrics.record_cancelled_before_exec();
+            dead.record_cancelled_before_exec(&self.shared.metrics);
         }
     }
 

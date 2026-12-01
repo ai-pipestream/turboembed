@@ -186,7 +186,30 @@ fn status_to_code(res: std::io::Result<ExitStatus>) -> ExitCode {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::process::Stdio;
+
+    use tokio::io::AsyncReadExt;
+    use tokio::net::unix::pipe;
+
     use super::*;
+
+    fn shell_with_pipes(script: &str) -> (Command, pipe::Receiver, pipe::Receiver) {
+        let (stdout_write, stdout_read) = pipe::pipe().unwrap();
+        let (stderr_write, stderr_read) = pipe::pipe().unwrap();
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command.stdout(Stdio::from(stdout_write.into_blocking_fd().unwrap()));
+        command.stderr(Stdio::from(stderr_write.into_blocking_fd().unwrap()));
+        (command, stdout_read, stderr_read)
+    }
+
+    async fn assert_pipe_closed(reader: &mut pipe::Receiver, name: &str) {
+        let mut byte = [0u8; 1];
+        match tokio::time::timeout(std::time::Duration::from_millis(200), reader.read(&mut byte)).await {
+            Ok(Ok(0)) => {}
+            result => panic!("{name} is still open: {result:?}"),
+        }
+    }
 
     #[test]
     fn populate_defaults_sets_zoo_user_and_48_hex_token_when_unset() {
@@ -217,15 +240,30 @@ mod tests {
         let code = supervise(&mut failing, &mut sleeper, std::future::pending()).await;
         assert_eq!(code, ExitCode::from(7));
 
-        let mut sleeper_a = Command::new("sh");
-        sleeper_a.args(["-c", "trap 'exit 0' TERM; sleep 30 & wait $!"]);
-        let mut sleeper_b = Command::new("sh");
-        sleeper_b.args(["-c", "trap 'exit 0' TERM; sleep 30 & wait $!"]);
+        // The mock shells must close their children's output pipes on shutdown.
+        let script = r#"trap 'kill "$!" 2>/dev/null; wait; exit 0' TERM; sh -c 'trap "kill -KILL \$! 2>/dev/null; wait; sleep 0.5; exit 0" TERM; sleep 30 & printf "\n"; wait' & wait"#;
+        let (mut sleeper_a, mut stdout_a, mut stderr_a) = shell_with_pipes(script);
+        let (mut sleeper_b, mut stdout_b, mut stderr_b) = shell_with_pipes(script);
         let stop = async {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let mut marker = [0u8; 1];
+            stdout_a.read_exact(&mut marker).await.unwrap();
+            stdout_b.read_exact(&mut marker).await.unwrap();
             "SIGTERM"
         };
-        let clean = supervise(&mut sleeper_a, &mut sleeper_b, stop).await;
+        let clean =
+            tokio::time::timeout(std::time::Duration::from_secs(5), supervise(&mut sleeper_a, &mut sleeper_b, stop))
+                .await
+                .expect("supervise did not stop after both shells were ready");
         assert_eq!(clean, ExitCode::SUCCESS);
+        drop(sleeper_a);
+        drop(sleeper_b);
+        for (name, reader) in [
+            ("first stdout", &mut stdout_a),
+            ("first stderr", &mut stderr_a),
+            ("second stdout", &mut stdout_b),
+            ("second stderr", &mut stderr_b),
+        ] {
+            assert_pipe_closed(reader, name).await;
+        }
     }
 }

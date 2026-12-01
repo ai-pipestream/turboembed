@@ -185,7 +185,7 @@ pub(crate) async fn project_chunks_served(
     tokio::task::spawn_blocking(move || {
         let opts = prompt_embed_options(TURBO_PROMPT_QUERY, space.unit, loaded.model_info.dim, space.dim);
         let q_text = req.query.as_deref().expect("checked query is Some");
-        let _docs = loaded.metrics.track_docs(1, Some(loaded.device));
+        let _docs = loaded.metrics.track_docs(1, Some(loaded.device_label));
         let mut vecs = embed_f32_batches(&state, &loaded, held.slot(), &[q_text], &opts, &deadline)?;
         drop(held);
         let embedded = (name, vecs.pop().expect("single query row"));

@@ -5,6 +5,7 @@ use turbo_analysis::{Annotator, Error, Refs, View};
 use turbo_analysis_layers::{Pii, PiiCandidates};
 
 use super::PiiDetector;
+use crate::ALLOW_COVERS_NESTED_NAMES;
 use crate::scan::Extractor;
 
 impl Annotator for PiiDetector {
@@ -77,6 +78,11 @@ impl Annotator for PiiDetector {
                 h.u32(kind.code());
                 allow.fold_hash(&mut h);
             }
+        }
+        if !(self.global_allow.is_empty() && self.kind_allow.is_empty()) {
+            // An allowed span now also suppresses the person names nested
+            // in it (#2812), so layers cached before that are redone.
+            h.str(ALLOW_COVERS_NESTED_NAMES);
         }
         if !self.deny_lists.is_empty() {
             h.u8(0xd1).usize(self.deny_lists.len());

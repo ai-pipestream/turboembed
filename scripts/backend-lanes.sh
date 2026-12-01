@@ -22,6 +22,10 @@
 # <base> and <head> are the two ends of the change: the files that differ
 # between their merge base and <head> are the ones looked at.
 set -uo pipefail
+# A path is bytes, not always UTF-8: in the C locale `.` and `[^/]` in the
+# patterns below match any byte, where a UTF-8 locale leaves a byte that is
+# no character unmatched (or fails the whole match, on macOS).
+export LC_ALL=C
 
 event="${1:?event name}"
 every='^(core/|include/|Cargo\.toml$|Cargo\.lock$|\.github/workflows/ci\.yml$|scripts/backend-lanes\.sh$)'
@@ -42,25 +46,39 @@ case "$event" in
     # is then listed under its old path too.
     base="${2:?the base of the change}"
     head="${3:?the head of the change}"
-    if paths="$(git diff --name-only --no-renames "$base...$head")"; then
+    # NUL-delimited: Git then prints every path as it is. A plain list
+    # quotes a path holding a double quote, a backslash or a control
+    # character on every Git version, and one holding a byte above 0x7f
+    # unless core.quotePath is off ("core/\303\251/k.c"); no pattern below
+    # would match the quoted form.
+    listed=""
+    trap '[ -z "$listed" ] || rm -f "$listed"' EXIT
+    if [[ $base == -* || $head == -* ]]; then
+      # Git would read such an end as an option, such as --output=<file>.
+      echo "an end of the change starts with '-' ($base, $head): every lane runs" >&2
+    elif ! listed="$(mktemp)"; then
+      echo "cannot make a file for the changed paths: every lane runs" >&2
+    elif ! git -c diff.relative=false diff --name-only -z --no-renames "$base...$head" >"$listed"; then
+      echo "cannot read the changed paths between $base and $head: every lane runs" >&2
+    else
       linux=false
       macos=false
       windows=false
-      if grep -qE "$every" <<<"$paths" || grep -qE "$analysis_build" <<<"$paths"; then
-        linux=true
-        macos=true
-        windows=true
-      elif grep -qE "$linux_and_macos" <<<"$paths"; then
-        linux=true
-        macos=true
-      elif grep -qE "$linux_only" <<<"$paths"; then
-        linux=true
-      fi
-      if grep -qE "$windows_build" <<<"$paths"; then
-        windows=true
-      fi
-    else
-      echo "cannot read the changed paths between $base and $head: every lane runs" >&2
+      while IFS= read -r -d '' path; do
+        if [[ $path =~ $every || $path =~ $analysis_build ]]; then
+          linux=true
+          macos=true
+          windows=true
+        elif [[ $path =~ $linux_and_macos ]]; then
+          linux=true
+          macos=true
+        elif [[ $path =~ $linux_only ]]; then
+          linux=true
+        fi
+        if [[ $path =~ $windows_build ]]; then
+          windows=true
+        fi
+      done <"$listed"
     fi
     ;;
 esac
