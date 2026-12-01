@@ -58,8 +58,10 @@ fn qualified_start(prefix: &[u8]) -> Option<usize> {
     }
     let owner_len = prefix[..slash].iter().rev().take_while(|&&b| is_name_byte(b)).count();
     let start = slash - owner_len;
-    // A slash before the owner marks a path or URL fragment.
-    (owner_len > 0 && (start == 0 || prefix[start - 1] != b'/')).then_some(start)
+    let before_owner = &prefix[..start];
+    // A path prefix or Markdown link destination can carry a numeric fragment.
+    (owner_len > 0 && ![b"/".as_slice(), b"](", b"](<"].iter().any(|suffix| before_owner.ends_with(suffix)))
+        .then_some(start)
 }
 
 /// Each link to an issue or pull request of this repository, such as
@@ -103,6 +105,7 @@ fn issue_refs_finds_qualified_and_five_digit_references() {
         vec!["owner/repo#7", "other-org/model.data#12345", "#12345"]
     );
     assert!(issue_refs("&#12345; a/#12345 name#12345 https://example.invalid/owner/repo#12345").is_empty());
+    assert!(issue_refs("[link](owner/repo#12345) [link](<owner/repo#12345>)").is_empty());
 }
 
 #[test]
