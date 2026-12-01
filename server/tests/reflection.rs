@@ -224,6 +224,11 @@ async fn reflection_v1_and_v1alpha_list_and_describe_mounted_services() {
         ("turbo.result.v1.PiiMention", "turbo.result.v1"),
         ("inference.ModelInferRequest", "inference"),
         ("grpc.health.v1.HealthCheckResponse", "grpc.health.v1"),
+        // A method, a field, a oneof, and an enum value, which is named beside its enum.
+        ("inference.GRPCInferenceService.ModelInfer", "inference"),
+        ("inference.ModelInferRequest.model_name", "inference"),
+        ("grpc.reflection.v1.ServerReflectionRequest.message_request", "grpc.reflection.v1"),
+        ("grpc.health.v1.HealthCheckResponse.SERVING", "grpc.health.v1"),
         ("grpc.reflection.v1.ServerReflection", "grpc.reflection.v1"),
         ("grpc.reflection.v1alpha.ServerReflection", "grpc.reflection.v1alpha"),
     ] {
@@ -272,7 +277,7 @@ async fn reflection_v1_and_v1alpha_list_and_describe_mounted_services() {
 fn assert_reflection_metrics(s: &Server) {
     let rendered = s.metrics();
     for expected in [
-        "turbo_kserve_rpc_requests_total{service=\"grpc.reflection.v1.ServerReflection\",method=\"ServerReflectionInfo\",code=\"OK\"} 9",
+        "turbo_kserve_rpc_requests_total{service=\"grpc.reflection.v1.ServerReflection\",method=\"ServerReflectionInfo\",code=\"OK\"} 13",
         "turbo_kserve_rpc_requests_total{service=\"grpc.reflection.v1.ServerReflection\",method=\"ServerReflectionInfo\",code=\"NOT_FOUND\"} 1",
         "turbo_kserve_rpc_requests_total{service=\"grpc.reflection.v1alpha.ServerReflection\",method=\"ServerReflectionInfo\",code=\"OK\"} 2",
     ] {

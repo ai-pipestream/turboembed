@@ -65,7 +65,7 @@ impl Descriptors {
             let file = enumeration.parent_file();
             index(enumeration.full_name(), &file);
             for value in enumeration.values() {
-                index(&format!("{}.{}", enumeration.full_name(), value.name()), &file);
+                index(value.full_name(), &file);
             }
         }
         for service in pool.services() {
