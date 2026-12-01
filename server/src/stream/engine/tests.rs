@@ -371,11 +371,7 @@ async fn expiry_between_batch_completion_and_retry_reports_deadline() {
         version: String::new(),
         dim: 0,
         quantization: 0,
-        rows: Err(Whole {
-            failure: Failure::new(crate::api::TURBO_E_INTERNAL, 0, "batch failed"),
-            docs,
-            permits,
-        }),
+        rows: Err(Whole { failure: Failure::new(crate::api::TURBO_E_INTERNAL, 0, "batch failed"), docs, permits }),
     };
 
     // Expire after the completion check, before deliver checks whether it can retry.
