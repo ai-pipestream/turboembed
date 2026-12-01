@@ -206,7 +206,7 @@ fn build_pipeline(
     scope: cache::CallScope,
 ) -> Result<Analyzer, Status> {
     let (step_names, profile_name, required_bundles): (Vec<&str>, &str, &[&str]) = if !req.steps.is_empty() {
-        (req.steps.iter().map(String::as_str).collect(), req.profile.as_str(), &[])
+        (req.steps.iter().map(String::as_str).collect(), "", &[]) // The profile is overridden: a refusal names none.
     } else if let Some(p) = find_profile(req.profile.as_str()) {
         (p.steps.to_vec(), p.name, p.required_bundles)
     } else {

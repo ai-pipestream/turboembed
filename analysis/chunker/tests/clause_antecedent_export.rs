@@ -88,10 +88,12 @@ fn sample() -> (ClauseCuts, ChunkAntecedents) {
     let cuts = ClauseCuts {
         sentences: vec![
             SentenceClauseCuts {
+                cut_gaps: vec![],
                 tokens: vec![Span::new(0, 4), Span::new(5, 9), Span::new(9, 10)],
                 breaks: vec![ClauseBreak::Clause(-7), ClauseBreak::Held],
             },
             SentenceClauseCuts {
+                cut_gaps: vec![],
                 tokens: vec![Span::new(11, 14), Span::new(15, 19)],
                 breaks: vec![ClauseBreak::Token(12)],
             },

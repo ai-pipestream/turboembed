@@ -335,10 +335,12 @@ impl AbbreviationInventory {
     }
 
     /// Whether `word`, of [`word_key`](super::index::word_key)
-    /// `word_key`, is never an abbreviation.
+    /// `word_key`, is never an abbreviation. A word with a full stop in it
+    /// needs no test of its own: no penultimate holds one (see the
+    /// `penultimate_tests` module), so the search below finds none.
     fn is_word(&self, word: &str, word_key: usize) -> bool {
         let Some(bundle) = self.bundle.filter(|_| !self.classes.is_empty()) else { return false };
-        if word.len() > 8 || word.contains('.') || !self.index().may_be_word(word_key) {
+        if word.len() > 8 || !self.index().may_be_word(word_key) {
             return false;
         }
         let mut buf = [0; 8];

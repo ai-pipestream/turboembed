@@ -10,8 +10,9 @@
 //! README describes its committed cut reports (tree/cut_reports.rs), the
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
-//! function is written twice inside one crate (tree/duplicates.rs), and every
-//! committed Rust file is under 500 lines (tree/line_limit.rs).
+//! function is written twice inside one crate, committed Rust files stay under
+//! 500 lines, the gRPC pages use the names from the protos, and the checked
+//! user guides contain no issue references.
 
 mod common;
 #[path = "tree/cut_reports.rs"]
@@ -24,6 +25,10 @@ mod duplicates;
 mod eval_records;
 #[path = "tree/front_end.rs"]
 mod front_end;
+#[path = "tree/grpc_doc_names.rs"]
+mod grpc_doc_names;
+#[path = "tree/issue_refs.rs"]
+mod issue_refs;
 #[path = "tree/line_limit.rs"]
 mod line_limit;
 #[path = "tree/opennlp.rs"]

@@ -90,6 +90,11 @@ async fn serve() -> (Server, AnalysisServiceClient<tonic::transport::Channel>, B
     let capabilities = loaded.capabilities.unwrap();
     assert_eq!(capabilities.task, "TASK_RELATION");
     assert_eq!(capabilities.head_steps, ["turbo:zero-shot-relations"]);
+    // The limit is the loaded encoder's max_sequence, not a constant
+    // (#2905): the fixture's encoder takes 128 subwords, and a longer
+    // prompt is refused, never cut.
+    assert_eq!((capabilities.context_limit, capabilities.truncate_limit), (128, 0));
+    assert_eq!(capabilities.schema.as_ref().unwrap().max_prompt_subwords, 128);
     let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 1);
     assert_eq!(listed.bundles[0].task, "TASK_RELATION");

@@ -88,17 +88,19 @@ pub const DEBERTA_EMBEDDING_ROLES: [TensorRole; TURBO_DEBERTA_EMBEDDING_TENSORS 
 /// TURBO_BERT_* (or TURBO_DEBERTA_*, TURBO_MODERNBERT_*, TURBO_NOMIC_*)
 /// constants give, less the one `rotary_roles::absent` names. Every role
 /// must be in tensor_names.
-pub fn bert_tensors(index: usize, art: &Artifact, a: &Architecture) -> Result<Vec<Expected>> {
-    tensors_of(index, art, a, a.layers)
+/// `room` is how many tensors the artifact's files hold: a layer count
+/// that needs more is refused before any layer's names are made.
+pub fn bert_tensors(index: usize, art: &Artifact, a: &Architecture, room: usize) -> Result<Vec<Expected>> {
+    tensors_of(index, art, a, a.layers, room)
 }
 
 /// The embedding tensors alone, for a host lookup: only their roles need
 /// be in tensor_names.
 pub fn embedding_tensors(index: usize, art: &Artifact, a: &Architecture) -> Result<Vec<Expected>> {
-    tensors_of(index, art, a, 0)
+    tensors_of(index, art, a, 0, usize::MAX)
 }
 
-fn tensors_of(index: usize, art: &Artifact, a: &Architecture, layers: u32) -> Result<Vec<Expected>> {
+fn tensors_of(index: usize, art: &Artifact, a: &Architecture, layers: u32, room: usize) -> Result<Vec<Expected>> {
     let encoder = match a.family {
         Family::DebertaV2 => "a DeBERTa-v2",
         Family::Modernbert => "a ModernBERT",
@@ -119,7 +121,21 @@ fn tensors_of(index: usize, art: &Artifact, a: &Architecture, layers: u32) -> Re
         None => (&BERT_EMBEDDING_ROLES, &BERT_LAYER_ROLES),
     };
     let absent = super::rotary::absent(a.family);
-    let mut out = Vec::with_capacity(embeddings.len() + layers as usize * layer_roles.len());
+    // Every per-layer name holds `{layer}`, so each layer needs a tensor
+    // of its own, though roles may share one: a count past the tensors
+    // the files hold cannot load, and is refused before anything is
+    // sized for it. A count over by less falls to the missing tensor.
+    let need = usize::try_from(layers)
+        .ok()
+        .filter(|l| *l <= room)
+        .and_then(|l| l.checked_mul(layer_roles.len()))
+        .and_then(|n| n.checked_add(embeddings.len()));
+    let Some(need) = need else {
+        return Err(invalid(format!(
+            "manifest.json: architecture.layers: {layers}, more layers than the {room} tensors in artifacts[{index}]"
+        )));
+    };
+    let mut out = Vec::with_capacity(need);
     for &role in embeddings {
         out.push(Expected { name: name(role)?.clone(), shape: bert_shape(role, a), what: role_name(role) });
     }
