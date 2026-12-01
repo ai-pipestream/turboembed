@@ -1,12 +1,12 @@
 # Self-hosted CI runner
 
-ci.yml's Linux lanes run on the hosted `ubuntu-24.04` runner unless the
-repository variable `TURBO_CI_LINUX` names runner labels as JSON:
+Trusted pull requests can send their selected Rust tests to self-hosted
+runners by setting the repository variable `TURBO_CI_LINUX` to their labels.
 
     gh variable set TURBO_CI_LINUX --body '["self-hosted", "turbo-ci"]'
 
-Deleting that variable sends its jobs back to the hosted runner. The Windows
-lanes are hosted regardless of its value.
+Deleting that variable sends those jobs to hosted Ubuntu. The common lint
+checks, merge queue and hourly suite use GitHub-hosted runners.
 
 ## Model training runs
 
@@ -16,9 +16,8 @@ checked by `analysis/train-recipes/tests/retired_commands.rs`. The
 `ci:models` label no longer starts training, and `TURBO_TRAIN_LINUX`
 does not select runners for any current workflow.
 
-The required check `check` comes from ci.yml (lint, the test shards,
-parity and the other fast lanes), and runs on pull requests and merge
-groups. It is not evidence of a full model-training or benchmark run.
+The required `check` in ci.yml collects the selected PR tests and the
+checks on each merge group. It is not evidence of a full model-training or benchmark run.
 Changes requiring that evidence must record the actual commands, data,
 device and results separately; do not count the retired label or a
 missing workflow as a model pass.
@@ -37,10 +36,11 @@ only changes you would run on these hosts yourself.
 Each runner also takes one job: supervise.sh asks GitHub for a
 just-in-time configuration, runs the job in a new container and removes
 it, so a job cannot leave anything for the next one. After each container,
-the supervisor deletes its registration by ID. If deletion fails, it lists
-runners with that registration name and checks every page for the ID.
-It retries the same ID every minute until deletion succeeds or a successful
-listing confirms its absence. Normal completion has a two-second restart
+the supervisor deletes its registration by ID. If DELETE returns HTTP 404,
+the supervisor checks every page of the listing for that registration name.
+Cleanup completes only if the listing succeeds and omits the exact ID.
+If cleanup is unconfirmed, the supervisor keeps the pending record and
+retries DELETE after one minute. Normal completion has a two-second restart
 delay. Docker exits 125, 126, 127 and 255 have a one-minute delay.
 
 A lost SSH connection (exit 255) leaves the remote outcome unknown.

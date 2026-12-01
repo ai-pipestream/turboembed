@@ -438,3 +438,40 @@ fn label_spans_are_held_to_the_view_text_and_candidates_to_their_pii_layer() {
     let err = doc.add(&Key::<PiiCandidates>::named("third"), cand(1), on).unwrap_err().to_string();
     assert!(err.contains("past the end of turbo:pii"), "{err}");
 }
+
+#[test]
+fn an_enclosing_row_names_an_earlier_allowed_row_around_it() {
+    use crate::pii_candidates::*;
+    let mut kinds = CustomKinds::new();
+    let name = kinds.add("first-name").unwrap();
+    let rows = |owner_rule: PiiDisposition, inner: PiiDisposition| {
+        let mut c = PiiCandidates::with_tables(ViewId::SOURCE, kinds.clone(), PiiDetectors::new());
+        let d = c.detectors.add("test", "1").unwrap();
+        for (start, end, kind, disposition) in [(0, 9, PiiKind::City, owner_rule), (4, 9, name, inner)] {
+            c.push(PiiCandidate {
+                span: Span::new(start, end),
+                kind,
+                detector: d,
+                evidence: LUHN,
+                score: None,
+                disposition,
+            });
+        }
+        c.check()
+    };
+    let allowed = |scope, rule| PiiDisposition::AllowedByRule { scope, rule };
+    let city = allowed(AllowScope::Kind, AllowRule::Term(0));
+    assert_eq!(rows(city, allowed(AllowScope::Enclosing, AllowRule::Owner(0))), Ok(()));
+    for (owner, inner, why) in [
+        (city, allowed(AllowScope::Enclosing, AllowRule::Owner(1)), "not an earlier allowed row"),
+        (city, allowed(AllowScope::Enclosing, AllowRule::Term(0)), "only an enclosing row"),
+        (city, allowed(AllowScope::Global, AllowRule::Owner(0)), "only an enclosing row"),
+        (
+            PiiDisposition::Kept { mention: Ix::new(0) },
+            allowed(AllowScope::Enclosing, AllowRule::Owner(0)),
+            "not an earlier allowed row",
+        ),
+    ] {
+        assert!(rows(owner, inner).unwrap_err().contains(why), "{why}");
+    }
+}

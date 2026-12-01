@@ -20,7 +20,7 @@ use crate::fingerprint::{BundleScoringFingerprint, BundleScoringSpec, IndexGener
 
 /// Generated protobuf client messages and service stubs matching `turbo-kserve`.
 pub mod proto {
-    #![allow(clippy::all)]
+    #![allow(clippy::all, rustdoc::invalid_html_tags)]
     tonic::include_proto!("inference");
     /// Analysis result and search projection/query/rerank RPCs.
     pub mod result {

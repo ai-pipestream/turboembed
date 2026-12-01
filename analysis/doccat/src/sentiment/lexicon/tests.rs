@@ -356,3 +356,11 @@ fn config_hash_is_deterministic_and_pinned() {
     assert_ne!(base, no_emoji);
     assert_ne!(win, no_emoji);
 }
+
+#[test]
+fn a_leading_byte_order_mark_is_not_part_of_the_first_word() {
+    let marked = VaderLexicon::from_tsv("\u{feff}good\t1.9\nbad\t-2.5\n").unwrap();
+    let plain = VaderLexicon::from_tsv("good\t1.9\nbad\t-2.5\n").unwrap();
+    assert_eq!(marked.get("good"), Some(1.9));
+    assert_eq!(marked.sha256_hex(), plain.sha256_hex());
+}

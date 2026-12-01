@@ -445,7 +445,7 @@ pub(crate) fn covered<F>(
 }
 
 /// A backend's status as an Error, with its message.
-fn failed(backend: &turbo_backend, what: &str, code: i32, err: &turbo_error) -> Error {
+pub(super) fn failed(backend: &turbo_backend, what: &str, code: i32, err: &turbo_error) -> Error {
     let mut e = Error::new(code, format!("{} backend, {what}: {}", backend.name(), cstr(&err.message)));
     e.field = err.field;
     e

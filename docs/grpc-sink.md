@@ -26,7 +26,7 @@ before the projection existed, and a reserved number is never reused, so
 the projection is field 9; 7 is reserved for the document's analysis
 time.
 
-`binding` (field 10, issue #1939) is the caller's `InputBinding` of the
+`binding` (field 10) is the caller's `InputBinding` of the
 input the item was computed from, as given: the `AnalyzeStream`
 document's `binding` for an answer, the `AnalyzePipelineRequest.binding`
 for a progressive call's graph, and the one handed to
@@ -38,7 +38,7 @@ rejects an item whose binding has a `parse_artifact_digest` and no
 `parse_artifact_id`, or whose projection or answer carries another
 binding than the item.
 
-`search_projection` (field 11, issue #2345) optionally carries the graph's
+`search_projection` (field 11) optionally carries the graph's
 one-pass `SearchDocumentProjection` (`--sink-search-projection` /
 `Serve::sink_search_projection`), giving downstream search indexers chunks,
 sentences, lexical lattices, numeric/temporal/geospatial columns, sentiment,
@@ -78,7 +78,7 @@ error, and the last summary a sink answered with. The same counts are
 the `turbo_kserve_sink_*` series of every `/metrics` scrape
 ([grpc.md](grpc.md)), and the binary prints them on one line as it
 stops, with a second line when any document is not known to have
-reached the sink (issue #2513). When the server
+reached the sink. When the server
 stops, it closes the queue and waits up to 10 seconds for what the queue
 holds to be sent and the sink's summary to arrive, then stops the drain
 and counts what the queue still holds as abandoned, so a sink that is down is not retried after the server stops; `Server::close_sink`
@@ -88,13 +88,13 @@ does that on its own and answers with the final counts, and
 ## Forwarding document graphs
 
 With `--sink-documents` as well (`SinkConfig::documents`), every
-`AnalyzeDocumentProgressive` call that ends with its `Complete` event, the
-document's whole graph, forwards that graph once the client has been
-handed the event and the reply has ended. The item's `doc_id` is the
+`AnalyzeDocumentProgressive` call forwards the document's whole graph
+once the server has handed the client its `complete` event and the reply
+has ended. The item's `doc_id` is the
 request's `doc_id`, as the call's own events carry it, empty when the
 request gives none, as an `AnalyzeStream` answer carries the id its
 document gave. A call that ends in an error, runs out of time, or whose
-client went away before the `Complete` event is not forwarded; that
+client went away before the `complete` event is not forwarded; that
 includes a call whose `typed_result` asks for a view the final graph does
 not hold, which fails after every step ran, so the sink is offered
 nothing for it. The item never carries that typed projection: it is

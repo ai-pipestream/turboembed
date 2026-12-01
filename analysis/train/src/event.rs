@@ -152,14 +152,16 @@ pub fn split_on_unicode_whitespace(line: &str) -> impl Iterator<Item = &str> {
     line.split(white_space).filter(|t| !t.is_empty())
 }
 
-/// `RealValueFileEventStream.parseContexts`: for each context whose last
-/// `=` is neither its first character nor its last, the text after it is
-/// read with `Float.parseFloat`, which trims the characters up to U+0020
-/// at both ends and reads a decimal or hexadecimal literal; when that
-/// succeeds the context is cut before the `=` and the value kept (a
-/// negative value is an error), and when it fails the context is left
-/// whole and its value is 1 (OpenNLP logs an error and goes on). Returns
-/// `None` when no context had a value, as OpenNLP returns a null array.
+/// Parses the text after the last `=` in each predicate when both sides are
+/// nonempty. Values use decimal float syntax, including scientific notation
+/// and optional `f`, `F`, `d`, or `D` suffixes. The parser also accepts
+/// `NaN` and `Infinity` with an optional sign. Characters up to U+0020 are
+/// trimmed from both ends of the value.
+///
+/// A parsed value removes the `=` and value text from the predicate. A
+/// negative value returns an error. Unreadable values, including hexadecimal
+/// literals, leave the predicate intact and default to 1.0. Returns `None`
+/// if no predicate has a parsed value.
 pub fn parse_contexts(contexts: &mut [JavaString], line_number: usize) -> Result<Option<Vec<f32>>> {
     let mut values = vec![1.0f32; contexts.len()];
     let mut has_real_value = false;
@@ -381,6 +383,14 @@ mod tests {
         let values = parse_contexts(&mut c, 1).unwrap().unwrap();
         assert_eq!(c, strs(&["a=b", "x=", "=3", "y", "z", "w=abc", "k=", "é=\0"]));
         assert_eq!(values, [2.0, 1.0, 1.0, 1.0, 100.0, 1.0, 4.0, 1.0]);
+    }
+
+    #[test]
+    fn decimal_values_are_read_and_hexadecimal_values_keep_the_predicate() {
+        let mut contexts = strs(&["plain=1.5", "hex=0x1p0"]);
+        let values = parse_contexts(&mut contexts, 1).unwrap().unwrap();
+        assert_eq!(contexts, strs(&["plain", "hex=0x1p0"]));
+        assert_eq!(values, [1.5, 1.0]);
     }
 
     #[test]
