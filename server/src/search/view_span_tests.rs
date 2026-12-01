@@ -12,7 +12,7 @@ const SOURCE: &str = "  Go. North.";
 
 /// A document of `source` with a derived view `edit` makes of it, and that
 /// view's id.
-fn derived(source: &str, edit: impl FnOnce(&mut ViewBuilder)) -> (Document, ViewId) {
+pub(super) fn derived(source: &str, edit: impl FnOnce(&mut ViewBuilder)) -> (Document, ViewId) {
     let mut d = Document::new(source);
     let src = d.get::<View>().unwrap().clone();
     let mut b = ViewBuilder::new(src.text());
@@ -25,13 +25,13 @@ fn derived(source: &str, edit: impl FnOnce(&mut ViewBuilder)) -> (Document, View
 }
 
 /// `SOURCE` with its two leading spaces trimmed: `"Go. North."`.
-fn trimmed() -> (Document, ViewId) {
+pub(super) fn trimmed() -> (Document, ViewId) {
     let (d, view) = derived(SOURCE, |b| b.replace(2, ""));
     assert_eq!(d.text(view), "Go. North.");
     (d, view)
 }
 
-fn spans<L: Layer>(view: ViewId, of: &[(u32, u32)]) -> Spans<L> {
+pub(super) fn spans<L: Layer>(view: ViewId, of: &[(u32, u32)]) -> Spans<L> {
     let mut s = Spans::new(view);
     for &(a, b) in of {
         s.push(Span::new(a, b));
@@ -39,7 +39,7 @@ fn spans<L: Layer>(view: ViewId, of: &[(u32, u32)]) -> Spans<L> {
     s
 }
 
-fn graph(d: &Document) -> Vec<u8> {
+pub(super) fn graph(d: &Document) -> Vec<u8> {
     turbo_analysis::export::export(d, crate::results::document::codecs()).unwrap().to_bytes().unwrap()
 }
 
@@ -52,8 +52,8 @@ fn trimmed_graph() -> Vec<u8> {
 
 /// The stored chunks of `doc_id` in index `index`, as (span, text, parent
 /// span, parent text, token spans).
-type Row = ((u32, u32), String, Option<(u32, u32)>, String, Vec<(u32, u32)>);
-fn stored(srv: &crate::Server, index: &str, doc_id: &str) -> Vec<Row> {
+pub(super) type Row = ((u32, u32), String, Option<(u32, u32)>, String, Vec<(u32, u32)>);
+pub(super) fn stored(srv: &crate::Server, index: &str, doc_id: &str) -> Vec<Row> {
     let (_, ix) = srv.search_registry.resolve_index(index).unwrap();
     let ix = ix.read().unwrap();
     ix.chunks

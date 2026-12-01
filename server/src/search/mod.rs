@@ -19,6 +19,8 @@ pub mod service;
 pub mod snapshot;
 mod snapshot_io;
 #[cfg(test)]
+mod view_span_entry_tests;
+#[cfg(test)]
 mod view_span_tests;
 
 pub use registry::SearchRegistry;

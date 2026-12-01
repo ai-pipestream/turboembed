@@ -1,7 +1,7 @@
 //! Document graph chunk extraction and sentence-budget raw text segmentation
 //! for `TurboSearchService` (`#1221`).
 
-use turbo_analysis::{Document, Ix, Layer, Span, ViewId};
+use turbo_analysis::{Document, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
     Chunks, LayoutBoxes, Level, Levels, PageBoundingBox, Sentences, SparseTerms, Subwords, Vectors,
 };
@@ -78,7 +78,13 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent,
                 dense_vector: Vec::new(),
                 sparse_terms: Vec::new(),
-                token_vectors: extract_token_vecs_in_span(doc, subwords, subword_vecs, span)?,
+                token_vectors: token_vecs(
+                    doc,
+                    subwords,
+                    subword_vecs,
+                    (levels.spans.view(), levels.spans.get(ix)),
+                    span,
+                )?,
                 attributes: Default::default(),
                 page_start: 0,
                 page_end: 0,
@@ -96,14 +102,20 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
         && !chunks.is_empty()
     {
         let citations = doc.get::<ChunkCitations>().filter(|c| c.len() == chunks.len());
+        let sparse_view = match sparse_chunks {
+            Some(_) => sparse_anchor_view(doc)?,
+            None => ViewId::SOURCE,
+        };
         let mut out = Vec::with_capacity(chunks.len());
         for i in 0..chunks.len() {
             let ix = Ix::<Chunks>::new(i as u32);
             let span = row_source_span(doc, chunks.spans.view(), chunks.spans.get(ix))?;
             let dense_vector =
                 dense_chunks.filter(|v| i < v.len() && !v.is_empty(ix)).map(|v| v.row(ix).to_vec()).unwrap_or_default();
-            let sparse_terms =
-                sparse_chunks.filter(|s| i < s.len()).map(|s| extract_sparse_unit(s, i)).unwrap_or_default();
+            let sparse_terms = match sparse_chunks.filter(|s| i < s.len()) {
+                Some(s) => extract_sparse_unit(doc, s, i, sparse_view, span)?,
+                None => Vec::new(),
+            };
             let (page_start, page_end, has_page_span, page_boxes) = match citations {
                 Some(cit) => match cit.page_span(ix) {
                     Some((a, b)) => (a, b, true, to_proto_boxes(cit.page_boxes(ix))),
@@ -121,7 +133,13 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent: true,
                 dense_vector,
                 sparse_terms,
-                token_vectors: extract_token_vecs_in_span(doc, subwords, subword_vecs, span)?,
+                token_vectors: token_vecs(
+                    doc,
+                    subwords,
+                    subword_vecs,
+                    (chunks.spans.view(), chunks.spans.get(ix)),
+                    span,
+                )?,
                 attributes: Default::default(),
                 page_start,
                 page_end,
@@ -154,7 +172,13 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
                 has_parent: true,
                 dense_vector: Vec::new(),
                 sparse_terms: Vec::new(),
-                token_vectors: extract_token_vecs_in_span(doc, subwords, subword_vecs, span)?,
+                token_vectors: token_vecs(
+                    doc,
+                    subwords,
+                    subword_vecs,
+                    (sents.spans.view(), sents.spans.get(ix)),
+                    span,
+                )?,
                 attributes: Default::default(),
                 page_start: 0,
                 page_end: 0,
@@ -175,22 +199,52 @@ pub(crate) fn extract_chunks_from_doc(doc: &Document, doc_id: &str, budget_token
     Ok(out)
 }
 
-fn extract_sparse_unit(sparse: &SparseTerms<Chunks>, unit: usize) -> Vec<SparseEntryProto> {
+/// The view of the `Chunks` instance `SparseTerms<Chunks>` was made on: its
+/// entry spans are offsets into that view.
+fn sparse_anchor_view(doc: &Document) -> Result<ViewId> {
+    let key = Key::<SparseTerms<Chunks>>::DEFAULT.id();
+    let anchor = doc.made_on(key).first().ok_or_else(|| bad_arg("sparse chunk terms name no chunk layer"))?;
+    let chunks = doc
+        .get_key(&Key::<Chunks>::named(anchor.name))
+        .ok_or_else(|| bad_arg(format!("sparse chunk terms name chunk layer `{}`, which is absent", anchor.name)))?;
+    Ok(chunks.spans.view())
+}
+
+/// The entries of one chunk, each span mapped from `view` to the source
+/// and kept inside `chunk`, the chunk's source span.
+fn extract_sparse_unit(
+    doc: &Document,
+    sparse: &SparseTerms<Chunks>,
+    unit: usize,
+    view: ViewId,
+    chunk: Span,
+) -> Result<Vec<SparseEntryProto>> {
     let start = sparse.row[unit] as usize;
     let end = sparse.row[unit + 1] as usize;
     (start..end)
         .map(|e| {
-            let sp = sparse.span.get(e).copied().flatten();
-            SparseEntryProto {
+            let sp = match sparse.span.get(e).copied().flatten() {
+                Some(sp) => Some(within_chunk(source_span(doc, view, sp)?, chunk)),
+                None => None,
+            };
+            Ok(SparseEntryProto {
                 term_id: sparse.term[e],
                 term_text: String::new(),
                 weight: sparse.weight[e],
                 span_start: sp.map_or(0, |s| s.start),
                 span_end: sp.map_or(0, |s| s.end),
                 has_span: sp.is_some(),
-            }
+            })
         })
         .collect()
+}
+
+/// `s` cut to `chunk`: an entry whose view collapses source bytes (two
+/// characters normalized to one) can map wider than the chunk that holds
+/// it, and an entry's span is cited within its chunk.
+fn within_chunk(s: Span, chunk: Span) -> Span {
+    let start = s.start.clamp(chunk.start, chunk.end);
+    Span::new(start, s.end.clamp(start, chunk.end))
 }
 
 /// `span` of `view`, in bytes of the document's source text: a layer on a
@@ -217,27 +271,31 @@ fn row_source_span(doc: &Document, view: ViewId, span: Span) -> Result<Span> {
     Ok(s)
 }
 
-/// The token vectors of the subwords inside `span`, a source span, each with
-/// its own source span.
-fn extract_token_vecs_in_span(
+/// The token vectors of the subwords inside one chunk row, `(view, span)`
+/// in its own view, each with its source span kept inside `chunk`, the
+/// row's source span. The row is mapped straight to the subword view: a
+/// detour through the source would widen it where an edit is cut and take
+/// in a neighbour's subwords.
+fn token_vecs(
     doc: &Document,
     subwords: Option<&Subwords>,
     vecs: Option<&Vectors<Subwords>>,
-    span: Span,
+    (view, row): (ViewId, Span),
+    chunk: Span,
 ) -> Result<Vec<TokenVectorInput>> {
     let (Some(sub), Some(v)) = (subwords, vecs) else { return Ok(Vec::new()) };
-    let view = sub.spans.view();
-    let within = if view == ViewId::SOURCE {
-        span
+    let sub_view = sub.spans.view();
+    let within = if view == sub_view {
+        row
     } else {
-        doc.map_span(ViewId::SOURCE, view, span).map_err(|e| bad_arg(format!("subword view {}: {e}", view.0)))?
+        doc.map_span(view, sub_view, row).map_err(|e| bad_arg(format!("subword view {}: {e}", sub_view.0)))?
     };
     let r = sub.spans.within(within);
     let mut out = Vec::new();
     for i in r.start.get()..r.end.get() {
         let ix = Ix::<Subwords>::new(i as u32);
         if !v.is_empty(ix) {
-            let sp = source_span(doc, view, sub.spans.get(ix))?;
+            let sp = within_chunk(source_span(doc, sub_view, sub.spans.get(ix))?, chunk);
             out.push(TokenVectorInput {
                 values: v.row(ix).to_vec(),
                 span_start: sp.start,

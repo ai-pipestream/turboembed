@@ -196,7 +196,9 @@ any change is committed to the target index:
    using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words). A
    graph layer on a derived view (a trimmed or normalized text) is mapped
    to the source text through the view's alignment, so every chunk,
-   parent and token span is a span of the source text. A span with no
+   parent, sparse-term and token span is a span of the source text. An
+   entry span that maps wider than its chunk (a view that folds several
+   characters into one) is cut to the chunk. A span with no
    source span, or a non-empty chunk or level row with no text in the
    source (text a normalizer inserted), refuses the request with
    `INVALID_ARGUMENT`.
