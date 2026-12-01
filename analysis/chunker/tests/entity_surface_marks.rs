@@ -50,6 +50,11 @@ fn a_mark_with_no_letter_before_it_is_no_part_of_the_word() {
         ("\u{301}\u{327}", ""),
         ("\u{2708}\u{FE0F}", ""),
         ("#\u{FE0F}\u{20E3}", ""),
+        ("\u{0BBF}Paris", "paris"),
+        ("Paris.\u{0BBF}", "paris"),
+        ("\"\u{0BBF}\"", ""),
+        ("\u{093E}", ""),
+        ("\u{0E35}", ""),
     ] {
         assert_eq!(normalize_surface(surface), key, "{surface:?}");
     }
