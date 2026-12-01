@@ -476,12 +476,4 @@ impl Document {
         }
         taken
     }
-
-    pub(crate) fn restore_entries(&mut self, entries: Vec<Arc<super::Entry>>) {
-        for entry in entries {
-            if !self.has(entry.key) {
-                self.entries.push(entry);
-            }
-        }
-    }
 }

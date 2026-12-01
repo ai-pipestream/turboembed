@@ -111,7 +111,7 @@ impl Analyzer {
         for stage in &self.stages {
             let whole: Vec<usize> = stage.iter().copied().filter(|&i| !self.is_local(i)).collect();
             let backedges: Vec<KeyId> = whole.iter().flat_map(|&i| self.backedge_reads[i].iter().copied()).collect();
-            let taken = doc.take_entries(&backedges);
+            let taken = doc.hide_entries(&backedges);
             let mut outputs = self.compute_steps(&whole, std::slice::from_ref(&doc)).into_iter();
             for &i in stage {
                 let id = self.steps[i].id();
@@ -140,7 +140,7 @@ impl Analyzer {
                 };
                 report.steps.push((id, how));
             }
-            doc.restore_entries(taken);
+            doc.unhide_entries(taken);
         }
         let [status] = status;
         status?;
