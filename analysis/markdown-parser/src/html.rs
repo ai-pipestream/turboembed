@@ -140,13 +140,17 @@ const BLOCK_TAGS: &[&str] = &[
 
 /// Type 7: a whole opening or closing tag, with optional attributes.
 fn complete_tag(b: &[u8]) -> bool {
+    tag_len(b).is_some_and(|end| b[end..].iter().all(|c| matches!(c, b' ' | b'\t')))
+}
+
+pub(crate) fn tag_len(b: &[u8]) -> Option<usize> {
     let mut i = 1;
     let closing = b.get(i) == Some(&b'/');
     if closing {
         i += 1;
     }
     if !b.get(i).is_some_and(u8::is_ascii_alphabetic) {
-        return false;
+        return None;
     }
     i += 1;
     while b.get(i).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-') {
@@ -160,11 +164,10 @@ fn complete_tag(b: &[u8]) -> bool {
         }
         if b.get(i) == Some(&b'>') {
             i += 1;
-            spaces(b, &mut i);
-            return i == b.len();
+            return Some(i);
         }
         if closing || i == before || !b.get(i).is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, b'_' | b':')) {
-            return false;
+            return None;
         }
         i += 1;
         while b.get(i).is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b':' | b'.' | b'-')) {
@@ -184,23 +187,26 @@ fn complete_tag(b: &[u8]) -> bool {
                 i += 1;
             }
             if b.get(i) != Some(&q) {
-                return false;
+                return None;
             }
             i += 1;
         } else {
             let from = i;
-            while b.get(i).is_some_and(|c| !matches!(c, b' ' | b'\t' | b'"' | b'\'' | b'=' | b'<' | b'>' | b'`')) {
+            while b
+                .get(i)
+                .is_some_and(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'"' | b'\'' | b'=' | b'<' | b'>' | b'`'))
+            {
                 i += 1;
             }
             if i == from {
-                return false;
+                return None;
             }
         }
     }
 }
 
 fn spaces(b: &[u8], i: &mut usize) {
-    while b.get(*i).is_some_and(|c| matches!(c, b' ' | b'\t')) {
+    while b.get(*i).is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n')) {
         *i += 1;
     }
 }

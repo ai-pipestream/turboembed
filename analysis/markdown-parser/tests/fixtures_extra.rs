@@ -1,6 +1,6 @@
 mod support;
 use support::*;
-use turbo_structure::Syntax::Plain as PLAIN;
+use turbo_markdown_parser::Syntax::Plain as PLAIN;
 
 #[test]
 fn item_indentation_counts_from_inside_the_quotes() {
