@@ -324,6 +324,10 @@ pub(crate) fn find_folded(text: &str, needle: &str) -> Option<(usize, usize)> {
     if needle.is_empty() {
         return Some((0, 0));
     }
+    if text.is_ascii() {
+        let at = text.to_ascii_lowercase().find(needle)?;
+        return Some((at, at + needle.len()));
+    }
     let at = fold(text).find(needle)?;
     let stop = at + needle.len();
     let (mut start, mut folded) = (None, 0);
