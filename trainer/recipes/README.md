@@ -256,20 +256,23 @@ encoder, and the receipt's peer name includes the full schema digest.
 passes over a fixed 0.05 threshold grid. A label changes only when its
 exact-span F1 improves in the joint flat decode without reducing overall F1.
 Ties prefer overall F1, then the value closest to `--threshold`, then the
-higher value. It writes `thresholds.json`
-containing every label, its threshold, and the full schema digest. Pass that
-file to a later test run with `--thresholds <json>`; evaluation refuses a file
-whose version, labels, schema, or thresholds do not match. Every run writes
-this artifact, including uniform-threshold runs, and its SHA-256 is part of
-the peer identity. Calibration never reads test labels. The per-label filter
-runs before flat overlap resolution across all labels. New artifacts also carry
-`held_thresholds` and `held_schema`, fitted independently on the ordered
-held-out prompt schema's dev candidates and used only for held-out decoding.
-Evaluation refuses a held map fitted under a different held-out ordering or
-prompt schema. Older artifacts without that map use the all-label thresholds
-for held-out decoding. Candidate tensors are
-reused for calibrated all-label and held-out predictions; only seen labels are
-scored again.
+higher value. It writes `thresholds.json` (version 2) containing every label,
+its threshold, the full schema digest, and the evaluated `model` identity
+(`gliner:<id>@<revision>#<sha256>` or `gliner2:<id>@<revision>#<package_sha256>`).
+Pass that file to a later test run with `--thresholds <json>`; evaluation
+refuses a file whose version, `model` identity, labels, schema, or thresholds
+do not match. Existing version 1 artifacts that predate `model` remain accepted
+only when `model` is absent (for backwards compatibility); version 1 artifacts
+with a mismatched `model` are refused. Every run writes this artifact, including
+uniform-threshold runs, and its SHA-256 is part of the peer identity.
+Calibration never reads test labels. The per-label filter runs before flat
+overlap resolution across all labels. New artifacts also carry `held_thresholds`
+and `held_schema`, fitted independently on the ordered held-out prompt schema's
+dev candidates and used only for held-out decoding. Evaluation refuses a held map
+fitted under a different held-out ordering or prompt schema. Older artifacts
+without that map use the all-label thresholds for held-out decoding. Candidate
+tensors are reused for calibrated all-label and held-out predictions; only seen
+labels are scored again.
 
 `eval-gliner2` evaluates native GLiNER2 extraction with the same corpora,
 held-out metrics, flat decoding and dev-only per-label calibration. Use
@@ -277,12 +280,19 @@ held-out metrics, flat decoding and dev-only per-label calibration. Use
 `model.safetensors`, `spm.model`, `added_tokens.json`, and `config.json`.
 `--guidelines <json>` supplies label-to-description prompts. Raw span logits
 are converted to the shared candidate format, so `--calibrate`, `--thresholds`,
-`--split dev`, and `--threads N` have the same meaning and ordered schema
-binding as in `eval-gliner`. Label batches fit each sentence's prompt and
-encoder limits while preserving global label indexes. The receipt uses the
-encoder package's source metadata and a digest over every effective package
-input. GLiNER2's count head can cap recall. Over-limit inputs fail rather than
-being windowed. The current command supports the CPU encoder.
+`--split dev`, and `--threads N` have the same meaning and ordered schema and
+model binding as in `eval-gliner`. Label batches fit each sentence's prompt and
+encoder limits (halving down to a single label when `max_prompt_subwords` or
+`encoder max_sequence` is exceeded) while preserving global label indexes.
+`--threads N` hashes the six package inputs once per evaluation and opens
+independent worker sessions without repeating package hashing. The receipt uses
+the encoder package's source metadata and that package digest. When GLiNER2's
+count head predicts zero instances for a batch, no entity span candidates are
+emitted for that batch, which caps recall before threshold calibration. Inputs
+that exceed `max_words`, `max_text_bytes` (including an over-long single
+guideline), or `max_prompt_subwords` / `encoder max_sequence` for even a single
+label fail fatally by design rather than being skipped or windowed. The current
+command supports the CPU encoder.
 
 `train-gliner` fine-tunes the two-layer markerV0 `out_project` MLP or NuNER's
 single-linear `out_project` in Rust on frozen encoder, prompt, recurrent and

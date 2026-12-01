@@ -88,6 +88,8 @@ pub(super) fn evaluate_command(
 
     let t = Instant::now();
     let (model, encoder_record) = open_model(&package)?;
+    let identity = model.model();
+    let model_identity = format!("gliner2:{}@{}#{}", identity.id, identity.revision, encoder_record.manifest_sha256);
     let (calibration, raw) = if calibrate {
         let (all, held) = std::thread::scope(|scope| {
             let all_task =
@@ -96,9 +98,19 @@ pub(super) fn evaluate_command(
             let all = all_task.join().map_err(|_| Error("a GLiNER2 calibration worker panicked".into()))??;
             Ok::<_, Error>((all, held))
         })?;
-        let mut calibration = Calibration::fit(evaluation, &all_types, &all, threshold, schema_digest.clone())?;
-        calibration.held_thresholds =
-            Some(Calibration::fit(evaluation, &hold_out, &held, threshold, held_schema_digest.clone())?.thresholds);
+        let mut calibration =
+            Calibration::fit(evaluation, &all_types, &all, threshold, schema_digest.clone(), model_identity.clone())?;
+        calibration.held_thresholds = Some(
+            Calibration::fit(
+                evaluation,
+                &hold_out,
+                &held,
+                threshold,
+                held_schema_digest.clone(),
+                model_identity.clone(),
+            )?
+            .thresholds,
+        );
         calibration.held_schema = Some(held_schema_digest.clone());
         (calibration, Some(Reuse { all, held }))
     } else if let Some(path) = calibration_path {
@@ -108,17 +120,16 @@ pub(super) fn evaluate_command(
             &hold_out,
             &schema_digest,
             &held_schema_digest,
+            &model_identity,
         )?;
         (calibration, None)
     } else {
-        (Calibration::uniform(&all_types, schema_digest.clone(), threshold), None)
+        (Calibration::uniform(&all_types, schema_digest.clone(), threshold, model_identity.clone()), None)
     };
     let calibration_bytes = calibration.bytes()?;
     let calibration_digest = turbo::bundle::sha256_hex(&calibration_bytes);
-    let identity = model.model();
     let peer_name = format!(
-        "gliner2:{}@{}#{};threshold={threshold};decode=flat;schema={schema_digest};calibration={calibration_digest}",
-        identity.id, identity.revision, encoder_record.manifest_sha256
+        "{model_identity};threshold={threshold};decode=flat;schema={schema_digest};calibration={calibration_digest}"
     );
 
     let predictions = predict_partitioned(
@@ -244,12 +255,23 @@ struct Reuse {
     held: Vec<Vec<turbo_gliner::Candidate>>,
 }
 
-fn open_model(package: &Path) -> Result<(Gliner2Extractor, EncoderRecord)> {
+#[cfg(test)]
+static PACKAGE_DIGEST_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn open_worker_model(package: &Path) -> Result<(Gliner2Extractor, PackageManifest)> {
     let (meta, encoder) = PackageManifest::load(&package.join("encoder")).map_err(|e| Error(e.message))?;
+    let model = Gliner2Extractor::load_with(encoder.into(), package, &meta.source_repository, &meta.source_revision)
+        .map_err(Error)?;
+    Ok((model, meta))
+}
+
+fn open_model(package: &Path) -> Result<(Gliner2Extractor, EncoderRecord)> {
+    let manifest_sha256 = package_digest(package)?;
+    let (model, meta) = open_worker_model(package)?;
     let record = EncoderRecord {
-        model: meta.source_repository.clone(),
-        revision: meta.source_revision.clone(),
-        manifest_sha256: package_digest(package)?,
+        model: meta.source_repository,
+        revision: meta.source_revision,
+        manifest_sha256,
         hidden: meta.config.hidden,
         layers: Some(meta.config.layers as u32),
         width: meta.config.hidden,
@@ -257,12 +279,12 @@ fn open_model(package: &Path) -> Result<(Gliner2Extractor, EncoderRecord)> {
         device: "cpu".into(),
         precision: "f32".into(),
     };
-    let model = Gliner2Extractor::load_with(encoder.into(), package, &meta.source_repository, &meta.source_revision)
-        .map_err(Error)?;
     Ok((model, record))
 }
 
 fn package_digest(package: &Path) -> Result<String> {
+    #[cfg(test)]
+    PACKAGE_DIGEST_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let mut inputs = String::new();
     for name in [
         "config.json",
@@ -331,7 +353,7 @@ fn predict_partitioned(
         let mut handles = Vec::new();
         for chunk in chunks {
             handles.push(scope.spawn(move || {
-                let worker = open_model(package)?.0;
+                let worker = open_worker_model(package)?.0;
                 predict_three(
                     &worker,
                     chunk,
@@ -377,32 +399,5 @@ fn predict_partitioned(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn package_identity_covers_every_effective_input() {
-        let dir =
-            turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("gliner2-identity-{}", std::process::id())));
-        std::fs::create_dir_all(dir.join("encoder")).unwrap();
-        let names = [
-            "config.json",
-            "model.safetensors",
-            "added_tokens.json",
-            "spm.model",
-            "encoder/deberta.json",
-            "encoder/weights.safetensors",
-        ];
-        for name in names {
-            std::fs::write(dir.join(name), name.as_bytes()).unwrap();
-        }
-        let first = package_digest(dir.path()).unwrap();
-        for name in names {
-            let path = dir.join(name);
-            let original = std::fs::read(&path).unwrap();
-            std::fs::write(&path, b"changed").unwrap();
-            assert_ne!(package_digest(dir.path()).unwrap(), first, "{name}");
-            std::fs::write(&path, original).unwrap();
-        }
-    }
-}
+#[path = "eval_gliner2_tests.rs"]
+mod tests;

@@ -40,6 +40,7 @@ cuda = ["turbo/cuda", "turbo-trainer/cuda"]
 cuda-shim = ["turbo-trainer/cuda-shim"]
 
 [dev-dependencies]
+turbo-bundle = { path = "../../bundle", default-features = false }
 turbo-scratch = { path = "../../analysis/scratch" }
 turbo-analysis-layers = { path = "../../analysis/layers" }
 turbo-pins = { path = "../../analysis/pins" }
