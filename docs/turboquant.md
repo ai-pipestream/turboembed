@@ -91,7 +91,7 @@ reports the staged and whole-index scans returning the same ids for
 The paper's own implementation remains unmeasured. The later FAISS
 comparison is recorded below.
 
-## Compact storage and exhaustive search (#977)
+## Compact storage and exhaustive search
 
 The earlier tables above are historical measurements. `to_bytes()` still
 writes the pinned turbovec `.tv` format. `to_compact_bytes()` now writes a
@@ -179,7 +179,7 @@ input/split/truth and binary hashes, model provenance, per-round timings,
 hit hashes, agreement, RSS observations and ambient load. The host was an
 AMD Ryzen 9 9950X3D; each child used one thread pinned to core 7, the least
 busy core in a one-second utilization sample. The shared CPU timing slot
-was explicitly handed over after the #1176 worker stopped measuring.
+was explicitly handed over after the previous worker stopped measuring.
 Other build/test and desktop activity remained: one-minute load average
 was 6.10 at the start and 6.01 at the end. This is a shared-host observation,
 not an isolated-machine or statistical significance claim.

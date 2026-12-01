@@ -2,7 +2,7 @@
 
 The zoo lists the models, classifier heads, lexicons, label centroid
 sets and datasets the analysis add-ons use, and fetches them according
-to the licence policy on #326. Annotators ask it for an artifact by id
+to the licence policy below. Annotators ask it for an artifact by id
 and get back local files whose size, SHA-256 and SHA-512 have been
 checked. `turbo-zoo` (`analysis/zoo/`) is the library and the command;
 docs/licences.md is the table of datasets and checkpoints the index is
@@ -42,7 +42,7 @@ asks, and a refused licence anywhere still wins over everything.
 
 ### Granite requires an explicit download decision
 
-Kristian clarified #1451: users may download
+Users may download
 `ibm-granite/granite-embedding-30m-english` at
 `9b5b096411652ec1189c68fcfb90d0a82c5b45af` after accepting the notice.
 TurboEmbed must not include the weights or generated bundles in releases
@@ -77,8 +77,8 @@ of `deepset/roberta-base-squad2` is unchanged.
 described here, and non-commercial data, described in the next section.
 Restricted but public data is data anyone can download from its
 publisher but that carries terms of its own: IMDB (no stated licence),
-Sentiment140 and the SemEval Twitter sets (Twitter's terms). The rule is
-Kristian's, from his 2026-10-12 comment on #326:
+Sentiment140 and the SemEval Twitter sets (Twitter's terms). The rule
+(2026-10-12):
 
 - The zoo requests it only at addresses on the original host, after the
   user accepts that host's terms, so the user takes on the terms. The
@@ -157,8 +157,8 @@ has no identifier for use `LicenseRef-`: `LicenseRef-Unconfirmed` is for
 terms whose sources disagree (the Leipzig corpora), refused until they
 are confirmed. A licence not in the table is an error, not a default.
 
-GPL acceptance is a policy choice: #326 says "download only" and leaves
-open whether the user must accept first. The default
+GPL acceptance is a policy choice: the policy says "download only" and
+leaves open whether the user must accept first. The default
 (`GplAcceptance::Required`) asks, as for LGPL and CC BY-SA;
 `GplAcceptance::NotRequired` fetches GPL artifacts without asking.
 
@@ -215,7 +215,7 @@ is in that form and a test keeps it there.
 | `zoo_version` | uint32 | yes | 1. Anything else is rejected. |
 | `artifacts[].id` | string | yes | Unique. Lowercase ASCII letters, digits, `.`, `_`, `-`, starting with a letter or digit, at most 128 bytes. It names the artifact's cache directory. For a published file it is the file name without its extension. |
 | `.type` | enum | no | Which schema the entry follows beside the fields every entry has ("Model types", below): `TYPE_ANALYSIS_ARTIFACT` or `TYPE_ENCODER_BUNDLE`. An entry without the field is an analysis artifact, and the canonical form leaves that default out. |
-| `.kind` | enum | yes | `KIND_MODEL`, `KIND_HEAD` (a classifier head over an encoder, #321), `KIND_LEXICON` (#320), `KIND_CENTROIDS` (a label centroid set), `KIND_DATASET`. |
+| `.kind` | enum | yes | `KIND_MODEL`, `KIND_HEAD` (a classifier head over an encoder), `KIND_LEXICON`, `KIND_CENTROIDS` (a label centroid set), `KIND_DATASET`. |
 | `.component` | enum | no | The component a model serves: `COMPONENT_LEMMATIZER`, `COMPONENT_TOKENIZER`, `COMPONENT_SENTENCE_DETECTOR`, `COMPONENT_POS`, `COMPONENT_NAME_FINDER`, `COMPONENT_CHUNKER`, `COMPONENT_PARSER`, `COMPONENT_LANGUAGE_DETECTOR`, `COMPONENT_DOCUMENT_CATEGORIZER`, `COMPONENT_ENTITY_EXTRACTOR` (GLiNER), `COMPONENT_SCHEMA_EXTRACTOR` (GLiNER2), `COMPONENT_RELATION_EXTRACTOR` (GLiREL), `COMPONENT_EXTRACTIVE_QA`, `COMPONENT_ZERO_SHOT_CATEGORIZER` (an NLI cross-encoder), `COMPONENT_DEPENDENCY_PARSER`, `COMPONENT_COREFERENCE_RESOLVER` (mentions grouped into chains by an antecedent-ranking head), `COMPONENT_DENSE_ENCODER` (one pooled vector per text, the BGE v1.5 encoders), `COMPONENT_SPARSE_ENCODER` (SPLADE term weights), `COMPONENT_LATE_INTERACTION_ENCODER` (ColBERT token vectors), `COMPONENT_PII_DETECTOR` (personally identifiable information spans, `turbo:pii`) and `COMPONENT_ASPECT_SENTIMENT` (aspect spans with a polarity each). Every listed model names one, except a tokenizer fetched beside a model by id. |
 | `.language` | string | no | A language tag: two or three lowercase letters, then optional `-` subtags of one to eight letters or digits. Absent for a multilingual artifact. |
 | `.format` | enum | yes | `FORMAT_SAFETENSORS`, `FORMAT_CONLLU`, `FORMAT_TEXT`, `FORMAT_TSV`, `FORMAT_CSV`, `FORMAT_PARQUET`, `FORMAT_ZIP`, `FORMAT_TAR_BZ2`, `FORMAT_PYTORCH` (a `torch.save` checkpoint in its zip form, read without running its pickle), `FORMAT_SENTENCEPIECE` (an `spm.model` with the model's `config.json`), `FORMAT_HEAD` (a binary classifier head over an encoder, `TEVH`, `TIVH` or `THEAD001`), `FORMAT_BUNDLE` (a sealed bundle directory, docs/bundle.md, whatever format each of its files has), or a packaged `.bin` archive. |
@@ -613,7 +613,7 @@ Step 2 runs on every call, cached files or not, so a revoked acceptance
 takes effect at once. There is no hash cache, as in the bundle loader.
 
 `Zoo::ensure` (and `Zoo::ensure_with`) wraps `Zoo::fetch_with` for
-redistributable models and heads (#1726): it enforces `Acceptances` for
+redistributable models and heads: it enforces `Acceptances` for
 `CLASS_LGPL`, `CLASS_SHARE_ALIKE`, and `CLASS_GPL` and refuses
 `CLASS_LOCAL_ONLY` with `ZooError::LocalOnly` before touching the
 transport. `Index::find(language, component)` orders matching entries
@@ -676,7 +676,7 @@ else `$USERNAME`.
 The zoo asks its transport for each file with `Transport::get_file`,
 which gets the artifact and the index's record of the file. By default
 it fetches the file's address, as before; a transport that finds files
-another way overrides it (#1613).
+another way overrides it.
 
 - `Blobs::new(root)` is a content-addressed store on disk: each file,
   unpacked, at `<root>/blobs/sha256/<hex>` of its SHA-256. The same
@@ -766,7 +766,7 @@ Google Drive folder over `gdrive://` (the `gdrive` feature), and the
 ### Holders: sources a user registers
 
 An application that lets each user bring a store keeps the user's
-sources as holders (#1744) rather than in one process-wide
+sources as holders rather than in one process-wide
 `TURBO_ZOO_SOURCE`. A holder (`turbo_zoo::Holder`) is a name the user
 picks (1 to 64 characters, no comma or control character, unique per
 user), a source address, and how it signs in (`SignIn`):

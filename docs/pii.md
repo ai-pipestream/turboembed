@@ -123,7 +123,7 @@ A C ABI PII row carries its kind as a number in `token_start` under
 `TURBO_PII_KIND_CUSTOM_BASE` (`1 << 16`, the codec's custom kind code)
 plus the custom-table index for a custom kind. The Java bindings always
 ask for it and expose it as `piiKindCode()`, `piiKind()` and
-`piiCustomKindIndex()` (#1940).
+`piiCustomKindIndex()`.
 Confidence ids are format 1, checksum 2, labelled checksum 3 and
 labelled 4 everywhere; 0 is unspecified and refused.
 
@@ -251,7 +251,7 @@ tokens (`turbo_unicode::word_break`) before `span.start` or after
 
 Every mention records why it was found, by whom, and (when a model
 scored it) how strongly, and every candidate a detector considered is
-kept with the decision taken on it (#1903). Facts are primary: the
+kept with the decision taken on it. Facts are primary: the
 confidence tier, the audit report and every policy decision read them.
 
 - **Evidence** (`PiiEvidence`, packed per mention in `EvidenceList`):
@@ -310,7 +310,7 @@ confidence tier, the audit report and every policy decision read them.
   `TURBO_ANALYZER_PII_DETAIL`) `turbo_pii_candidate` slices from
   `turbo_analysis_result` alongside `turbo_span`, and the Java bindings
   read them as `piiDetector()`, `piiEvidence()`, `piiScore()` and
-  `piiCandidates()`, with no value or label text by default (#1941).
+  `piiCandidates()`, with no value or label text by default.
 
 ## Per-document risk
 
@@ -478,13 +478,13 @@ wire name via `PiiKind::parse` first.
   held-out `dev` via `turbo-train-head calibrate`, never `test`;
   `NEMOTRON_PII_TEMPERATURE = 1.093_758`) and sets
   `calibrated: true`.
-- **Policy integration (`#1882`)**: `RedactionPolicy` rules in
+- **Policy integration**: `RedactionPolicy` rules in
   `turbo-kserve` evaluate `ScoreAtLeast` (`PiiScoreKind::Probability`,
   `min`, `calibrated`), `Detector` (`turbo-tagger:pii`), and
   `ChecksumPassed` uniformly across rule and neural mentions in the same
   `turbo:pii` layer.
 
-### Held-out evaluation and calibration (`#1888`)
+### Held-out evaluation and calibration
 
 Receipts under `trainer/recipes/records/nemotron-pii-1888/` score
 `turbo-en-nemotron-pii-modernbert-base-1` (`answerdotai/ModernBERT-base`
@@ -631,7 +631,7 @@ the source text into the rewritten text and back
   overlapping mentions, so the strategy never leaves another kind's value
   readable. Edits record `PiiStrategyKind::ZipSafeHarbor`
   (`PII_STRATEGY_ZIP_SAFE_HARBOR`); the gRPC arm is
-  `PiiZipSafeHarborStrategy` (#1884).
+  `PiiZipSafeHarborStrategy`.
 - **Age Safe Harbor (`AgeSafeHarbor`):** HIPAA Safe Harbor
   (45 CFR 164.514(b)(2)(i)(C)) for `age`: keeps an age of 89 or under as
   written and writes every older age as `90+`, the single category the
@@ -642,7 +642,7 @@ the source text into the rewritten text and back
   digits, is masked whole with the mask character
   (`*` by default), and so is a cluster of overlapping mentions. Edits
   record `PiiStrategyKind::AgeSafeHarbor` (`PII_STRATEGY_AGE_SAFE_HARBOR`);
-  the gRPC arm is `PiiAgeSafeHarborStrategy` (#1884).
+  the gRPC arm is `PiiAgeSafeHarborStrategy`.
 - **Dates (`DateRewrite`):** for `date`, the mention's text is read again
   with the temporal scanner, so the value is the one the detector saw,
   then, by `DateMode`:
@@ -696,13 +696,12 @@ the source text into the rewritten text and back
   cluster of overlapping mentions are masked whole (`*` by default). The
   gRPC arm is `PiiDateStrategy`, with `year`, `shift` (a keyed offset
   names a registered key; `max_days` 0 means 30), `relative` and
-  `safe_harbor` (each with a required `reference` as `yyyy-MM-dd`)
-  (#1884).
+  `safe_harbor` (each with a required `reference` as `yyyy-MM-dd`).
 - **Per-kind policy (`RewritePolicy`, `RewriteStrategy`):** assigns a
   `RewriteStrategy` per built-in or `PiiKind::Custom` kind with a default
   fallback strategy (`RewriteStrategy::default()`, and so
   `RewritePolicy::default()`, is a whole-value `'*'` mask, never a
-  per-document pseudonym or an unkeyed SHA-256, issue #1882; a
+  per-document pseudonym or an unkeyed SHA-256; a
   `MapReplacer` built without `with_fallback` still falls back to a
   pseudonym, and the typed redaction policy always sets that fallback), sharing per-document pseudonym counters across all
   mentions in a single `rewrite` call. When mentions overlap in a cluster,
@@ -778,9 +777,9 @@ choosing each mention's strategy with `rewrite::rewrite_chosen` and a
 `StrategyChooser`; its edits also carry the policy rule id and digest.
 Policy dictionaries (`PiiDictionaryRef`) resolve through the vocabulary
 store, pinned by content, and release audit events name each released
-mention's covering rule, revision and digest (#1882 part C). The PII wire
-messages are frozen under the proto compatibility policy from #1882 on:
-see docs/grpc.md, "PII and result envelope freeze (#1882)".
+mention's covering rule, revision and digest. The PII wire
+messages are frozen under the proto compatibility policy:
+see docs/grpc.md, "PII and result envelope freeze".
 
 `RedactedView` is the pipeline step for a `RewritePolicy`: it reads a
 `View` and the `turbo:pii` layer over it and writes the rewritten text as
@@ -851,9 +850,9 @@ mask (a `*` masked with `*`) is not an edit.
 `analysis/pii/tests/masked_view.rs` checks every offset of every pair of
 spans over multi-byte texts, and that the text equals `mask`.
 
-## Vehicles, parcels, EINs and web addresses (#1878)
+## Vehicles, parcels, EINs and web addresses
 
-Four kinds added after the kind registry (#1901) take the next ids,
+Four kinds added after the kind registry take the next ids,
 appended: `vin` 31, `tracking-number` 32, `us-ein` 33 and `url` 34. Their
 checks record the checksum ids `vin` 14, `ups-mod10` 15, `fedex-mod11` 16
 and `gs1-mod10` 17. The scanners are byte scanners with no regular
@@ -1053,7 +1052,7 @@ Both are low severity, suggested a label rewrite and masked keeping
 separators (`****-**-**`). Neither needs a label; `date`, `date of
 birth`, `dob` and `born`, and `amount`, `balance`, `salary` and
 `payment`, are their label phrases for the context window. They are the
-kinds the date rewrites of #1884 act on.
+kinds the date rewrites act on.
 
 A redaction policy over gRPC turns `Dates`, `Money` or `Places` on
 itself: an enabled rule for `date`, `currency`, `state` or `county`
@@ -1129,7 +1128,7 @@ runs `AllStructured` (`RedactionPolicy::opted_in_packs`).
     `city` and `town` only with one (`City: Phoenix`, `the city of
     Mobile`), as `the city Council` names none. When a state follows
     (after `, ` by name or USPS code, or after a space by state name or
-    by a capital USPS code before a ZIP code, #2107), the gazetteer must
+    by a capital USPS code before a ZIP code), the gazetteer must
     hold a place of that name in that state rather than falling back to
     any place of that name: across the 7,085 distinct canonical place
     names of `BundledGazetteer` and the 56 US states and territories
@@ -1145,8 +1144,7 @@ runs `AllStructured` (`RedactionPolicy::opted_in_packs`).
     start of a longer name (`City: San Foo`, `the city of Paris
     Hilton`), so it is no mention.
 
-  - bare, in running prose with neither (#2097,
-    `analysis/pii/src/scan/city_bare.rs`; `lunch in Rouen`, `the Boston
+  - bare, in running prose with neither (`analysis/pii/src/scan/city_bare.rs`; `lunch in Rouen`, `the Boston
     area`, `a Pasadena native`, `SAN FRANCISCO --`), only where it is
     unlikely to be a word, a person or part of a longer name:
     - the gazetteer holds a place of that name with at least 100,000
@@ -1177,8 +1175,7 @@ runs `AllStructured` (`RedactionPolicy::opted_in_packs`).
       as a person's name does, unless one of the sentence-start words
       above stands before it (`people in Paris said so`, `a source in
       Boston told reporters`);
-    - no person context stands around it (#2295,
-      `analysis/pii/src/scan/city_person.rs`): a verb that takes a person
+    - no person context stands around it (`analysis/pii/src/scan/city_person.rs`): a verb that takes a person
       as its object right before it (`met`, `asked`, `thanked`, `hired`,
       `invited` and a few more: `we met Madison`, `ask Columbus`), or
       after it `who` (`Salem, who`), a reflexive pronoun (`Madison
@@ -1245,7 +1242,7 @@ project-authored memo of places and near misses (`places-memos.txt`):
 The MASC documents name no county, so the county figures are only those
 of the memo written for it. The `city` gold marks every reference to a
 city, bare names in running prose included (`in Rouen`, `the Boston
-area`). Before the bare reading (#2097) the anchored settings found 9
+area`). Before the bare reading the anchored settings found 9
 and missed 27, every miss a bare name; the one miss left is `New York
 City`, which the gazetteer does not hold, so `New York` before `City` is
 part of a longer name. The bare rules were written against this set, so
@@ -1259,7 +1256,7 @@ A second project-authored memo (`places-person-names.txt`, gold in
 `labels-places-person.tsv`, scored by `places_eval.rs`) holds people who
 share a city's name with no Census-list entry (`Madison`, `Paris`,
 `Dayton`, `Salem`, `Columbus`) beside city uses of the same names. Before
-the person rules (#2295) the Places pack read 12 of the people as cities
+the person rules the Places pack read 12 of the people as cities
 (10 TP, 12 FP, 0 FN); with them it reads none (10 TP, 0 FP, 0 FN). The
 rules were written against that memo, so these are not held-out figures.
 The rules read the word before the name once for every rule that looks at
@@ -1276,11 +1273,11 @@ With rules alone, the bare reading still tags a person who shares a
 city's name when no rule above sees person context: a name alone as a
 subject before a verb that takes no pronoun one word on (`Paris won the
 race`), or after a verb the rules leave out (`we saw Madison`). With the
-trained PII token head (#1888) loaded and the Places pack as its rules
+trained PII token head loaded and the Places pack as its rules
 (`PiiTagger::with_rules`, or `resolve_model_with_rules` with the head's
 candidates), a bare city name inside a `first-name` or `last-name` span
 the head admits (at or above the score threshold) is the person's
-(#2312, `analysis/pii/src/nemotron/person_city.rs`): the person candidate
+(`analysis/pii/src/nemotron/person_city.rs`): the person candidate
 stands; the Places city retains an unscored audit row marked
 `rule-precedence` but is not a mention. A name before a state or
 after a city label (`Columbus, Ohio`, `City: Columbus`) stays a city
@@ -1298,7 +1295,7 @@ apply if the caller allowlist excludes the city, even when only the
 city's canonical spelling matches the allowlist.
 
 The head also tags cities of its own, and the person rules above decide
-those too (#2388): a `city` candidate of the head on a name with a
+those too: a `city` candidate of the head on a name with a
 person verb before it (at a sentence's start as well, `Ask Dayton`), or
 a verb of speech or a person word after it and no sentence-start word
 before it, is rejected with `rule-precedence` and keeps its row in the
@@ -1317,7 +1314,7 @@ person recall of the head settles. The run with the head itself is
 gated (`analysis/tagger/tests/pii_places_person.rs`).
 
 Three cheaper ways to settle those names were measured with the trained
-head on 2026-11-17 and turned down (#2398), so the gap stays a training
+head on 2026-11-17 and turned down, so the gap stays a training
 question:
 
 - A person reading under the head's `city` label. The share of
@@ -1346,9 +1343,9 @@ prints every scored candidate of the head on both memos. On single
 sentences the head also gave a `first-name` span to cities in subject
 position (`Paris is lovely in the spring` at `0.95`, `Milan has two
 football clubs` at `0.60`), which takes the rules' bare city away by
-the #2312 rule above.
+the person-span rule above.
 
-What was kept instead (#2398):
+What was kept instead:
 
 - Both readings. Where the head's first reading of a name is `city` and
   `first-name` or `last-name` has at least `0.05` of the probability, or
@@ -1361,7 +1358,7 @@ What was kept instead (#2398):
   mention and the other as a candidate rejected by the threshold; with
   no threshold every candidate of the head is a mention, and such a
   name carries both kinds on one span. A person candidate under a
-  likelier `city` on the same span is no person span for the #2312
+  likelier `city` on the same span is no person span for the person-span
   rule. The tagger's configuration hash holds the second reading and
   its bar, so layers cached before it are computed again.
 - A refitted head. The training mix `nemotron-pii-names` adds `6,000`
@@ -1383,7 +1380,7 @@ What was kept instead (#2398):
   | `22` single sentences on a city | `4` | `19` |
   | `20` single sentences on a person | `10` | `9` |
 
-  The refit reads cities in subject position (#2410) and some of the
+  The refit reads cities in subject position and some of the
   people standing alone on names it never saw (`Milan kept score`,
   `Kingston` on the second memo). It does not move the four people of
   the first memo, which it still reads as `city` at `0.89` to `0.99`:
@@ -1393,7 +1390,7 @@ What was kept instead (#2398):
   beside it. A first refit without the same name in both roles per
   document lost three city uses after `from` and `to` and was dropped.
 
-The real-head gate for #2410 loads both measured bundles by manifest
+The real-head gate for cities in subject position loads both measured bundles by manifest
 digest. Set `TURBO_NEMOTRON_PII_BUNDLE` to the catalog head (version 1)
 and `TURBO_NEMOTRON_PII_REFIT_BUNDLE` to the refitted candidate (version
 2), then run:
@@ -1403,8 +1400,8 @@ cargo test --locked -p turbo-tagger --test pii_shared_name_sentences -- --ignore
 ```
 
 The gate checks the head alone and the head with Places. With Places,
-the refit must keep at least seven of the eight city subjects reported in
-#2410 and beat the catalog bundle on those eight, not just on the larger
+the refit must keep at least seven of the eight city subjects in its set
+and beat the catalog bundle on those eight, not just on the larger
 22-sentence set. Neither false nor missed cities may increase on either
 of the first two person memos. The 20 standalone **person** sentences are
 a different control: the catalog head gets 10 and the refit gets 9. A
@@ -1522,7 +1519,7 @@ values or flag domain-specific terms without writing a custom byte scanner:
     after deleting up to its edit budget of characters, a longer one by
     length, so a text word is only checked against terms that share one of
     its own deletion hashes. Two words within `k` edits always share one,
-    so the index never drops a match (#1935).
+    so the index never drops a match.
     `cargo run --release -p turbo-pii --example fuzzy_deny_bench` times the
     fuzzy scan against the exact scan.
   - `DenyList::capitalised_only` (`with_capitalised_only`,
@@ -1655,8 +1652,7 @@ mixed nine-document evaluation set (`48,036` UTF-8 bytes, `131` gold
 mentions across 28 of the 38 built-in kinds in
 `analysis/pii/tests/data/human-eval/labels.tsv`; licences and SHA-256
 digests in `analysis/pii/tests/data/human-eval/README.md` and
-`docs/licences.md`). On its own, this mixed set is partial work for
-#968; the external partition below completes its licensed
+`docs/licences.md`). On its own, this mixed set is partial; the external partition below completes its licensed
 human-written-text requirement per kind. In the mixed set, only
 `phone` is evaluated on unedited third-party prose
 (`masc-*.escaped`), `btc-address`
@@ -1878,7 +1874,7 @@ What the external false positives and misses are:
   space-grouped ITINs, so both dashed occurrences are found and
   both compact occurrences are missed.
 
-#### External coverage for #968
+#### External coverage
 
 The external partition establishes positive third-party coverage for
 every built-in kind: `aba-routing`, `aws-access-key`, `btc-address`,

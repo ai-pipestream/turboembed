@@ -1,8 +1,8 @@
-# Reference implementation inventory (#392)
+# Reference implementation inventory
 
 Reference implementations at the revisions listed below, with source licence
-files inspected on 2026-10-22. The 28 entries cover the tier-1 list in
-[#392](https://github.com/ai-pipestream/turboembed/issues/392). This inventory
+files inspected on 2026-10-22. The 28 entries are the tier-1 reference
+implementations. This inventory
 does not approve redistribution of all fixtures, models or datasets in those
 repositories. Preserve copyright and licence notices for permitted material.
 

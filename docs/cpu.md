@@ -64,7 +64,7 @@ vectors are the same bits on any number of threads.
 
 `turbo_embed_options.layers` (on `turbo_embed_write_ranges`, and
 `turbo_embed_write_layer_ranges`) pools the same ranges from each of the
-last L layers in one pass (#1616): after each of those layers but the
+last L layers in one pass: after each of those layers but the
 last, its states are pooled as the final ones are into the run's next
 block of vectors, and the last block is the plain range write's, bit for
 bit. A ModernBERT's final_norm is applied to each earlier layer's states
@@ -84,7 +84,7 @@ every device, checked before whether the device reads the earlier
 layers, so a request gets the same code wherever it runs.
 
 `turbo_embed_options.layer_alone` (field 10) with `layers` K above 1
-asks for the first of those K layers alone, layer L - K + 1 (#2000): a
+asks for the first of those K layers alone, layer L - K + 1: a
 head trained on one lower layer reads no other. The run is then the
 model cut after that layer, read plainly: the BERT, RoBERTa and
 nomic-bert encoders stop after it, a ModernBERT applies its final_norm
@@ -127,7 +127,7 @@ model.
 
 ## ModernBERT and nomic-bert
 
-The rotary families (#1461, `FAMILY_MODERNBERT` and `FAMILY_NOMIC_BERT`)
+The rotary families (`FAMILY_MODERNBERT` and `FAMILY_NOMIC_BERT`)
 run on the BERT encoder's rows, packing, pooling and kernels, with their
 own layer loop (`core/src/cpu/encoder/rotary/`). At packing time each
 head's Q and K rows are reordered so that the two columns a rotation

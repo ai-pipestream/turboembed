@@ -13,17 +13,17 @@ It is the base the chunker and the analysis pipeline are built on.
 Learned components are heads on one shared encoder pass trained with our
 own Rust trainers; rule components are ours; each component is judged
 against spaCy, Stanza and other current stacks on held-out data, never
-against Java output. Two standing assumptions govern this direction
-(#1509): JVM goldens are no longer the test oracle (no new code may load
+against Java output. Two standing assumptions govern this direction:
+JVM goldens are no longer the test oracle (no new code may load
 a classical `.bin` model, reproduce Java platform behaviour or use JVM
-output as an oracle), and the #1733 audit of all 16 Universal
+output as an oracle), and the audit of all 16 Universal
 Dependencies `UD_English-*` repositories ([licences.md](licences.md))
 confirms that no English UD treebank with included text carries a
 permissive (`CC BY` or `CC0`) licence (ten are `CC BY-SA 3.0`/`4.0`,
 five are `CC BY-NC-SA 3.0`/`4.0`, and `UD_English-GUMReddit` sets
 `Includes text: no` over unhydrated Reddit text). Consequently, the
 English dependency parser and learned lemmatizer are accept-first only
-(`UD_English-EWT`, #1728), default English phrase chunks come from the
+(`UD_English-EWT`), default English phrase chunks come from the
 pattern chunker (`PatternChunker` in `analysis/phrase-chunker` over MASC
 Penn POS), and the OEWN dictionary lemmatizer (`DictionaryLemmatizer` in
 `analysis/lemmatizer` and `MorphyLemmatizer` in `analysis/wordnet`,
@@ -78,7 +78,7 @@ layers over them (`server/src/analysis.rs`, [grpc-analysis.md](grpc-analysis.md)
 | `turbo-zoo` | `analysis/zoo/` | JSON model and lexicon catalog (`analysis/zoo/index/zoo.json`, `Index`, `Artifact`, `Zoo`) with artifact byte-length, `Sha256`, and `Sha512` content-digest verification, `LicenceClass` gating (`Permissive`, `Lgpl`, `ShareAlike`, `Gpl`, `LocalOnly`, `Refused`) with `Acceptances`, and atomic cache layout ([zoo.md](zoo.md)) |
 | `turbo-entity-linker` | `analysis/entity-linker/` | Generic entity disambiguation and linking (`EntityLinker`, `LinkerConfig`, `LinkerWeights`) against pluggable `KbProvider` backends (`CatalogProvider` over `KnowledgeBase` CSV/TSV catalogs and binary snapshots with optional `VectorIndex` nearest-neighbor retrieval, `GazetteerProvider` over `turbo-geo` gazetteers, `WordNetProvider` over `turbo-wordnet` synsets, and `GlossaryProvider` over `turbo-glossary-layers` glossaries), scoring alias and popularity priors, NER entity-type compatibility, local and document context overlap, and document-level coherence with coreference cluster propagation (`Groups<Mentions>`, `Groups<Entities>`), writing `LinkedEntities` (`turbo:linked_entities`) aligned to `Entities` with explicit `NilReason` and `nil_cluster` assignments |
 | `turbo-eval` | `analysis/eval/` | The evaluation harness: the evaluation sets with their fetch by checksum and typed readers, the pipeline, the baseline chunkers, measures, significance tests, records, the gate, the four-arm SPLATE retrieval cascade study ([splate.md](splate.md)) and the `turbo-eval` binary |
-| `turbo-pins` | `analysis/pins/` | The SHA-256 pin of every model a test, evaluation or record loads (`models.txt`, keys `blobs/sha256/<hex>`), with the zoo index and the score-only reference lists counted as pins; `require` refuses a model given by path that is not pinned, and its tree test fails on an unpinned checked-in bundle, record bundle, recipe file or model-path variable (#1621) |
+| `turbo-pins` | `analysis/pins/` | The SHA-256 pin of every model a test, evaluation or record loads (`models.txt`, keys `blobs/sha256/<hex>`), with the zoo index and the score-only reference lists counted as pins; `require` refuses a model given by path that is not pinned, and its tree test fails on an unpinned checked-in bundle, record bundle, recipe file or model-path variable |
 | `turbo-unicode` | `analysis/unicode/` | Unicode 18.0 character data generated from the UCD: general category, the properties the normalizers test, scripts, case mapping and folding, the normalization forms, confusable prototypes and emoji sequences |
 | `turbo-unicode-gen` | `analysis/unicode-gen/` | Generator of the `turbo-unicode` tables from the Unicode Character Database; its output is byte-identical between runs and checked against the committed tables |
 | `turbo-encoding` | `analysis/encoding/` | Decoding bytes to text with an alignment back to the bytes, detection of the encoding of unlabelled bytes, and the single-byte code pages mojibake repair re-encodes with |
@@ -87,7 +87,7 @@ layers over them (`server/src/analysis.rs`, [grpc-analysis.md](grpc-analysis.md)
 | `turbo-tokenize-layers` | `analysis/tokenize-layers/` | The tokenizers' own layers: the UAX #29 word type of each token, and the readings, pronunciations and lemmas a MeCab dictionary tokenizer writes |
 | `turbo-stem-layers` | `analysis/stem-layers/` | The stemmers' layer, so a consumer reads stems without depending on the stemmers |
 | `turbo-stopword-layers` | `analysis/stopword-layers/` | The stopword step's layer and its list languages, so term vectors and BM25 read the flags without depending on the step |
-| `turbo-maxent` | `analysis/maxent/` | Dictionaries, archive utilities and in-memory maxent classifiers used by the classical crates; reading classical model files is disabled and returns `Error::Disabled` (#1511) |
+| `turbo-maxent` | `analysis/maxent/` | Dictionaries, archive utilities and in-memory maxent classifiers used by the classical crates; reading classical model files is disabled and returns `Error::Disabled` |
 | `turbo-sequence` | `analysis/sequence/` | Sequence tagging machinery for the POS tagger, phrase chunker and name finder: beam search (`BeamSearch`), BIO and BILOU codecs (`BioCodec`, `BilouCodec`), feature generators, and the linear-chain CRF name finder (`CrfNameFinder`) |
 | `turbo-ngram` | `analysis/ngram/` | Token and character n-gram models (`NGramModel`, `NGramCharModel`), n-gram probabilities with Laplace, prior and interpolated smoothing (`NGramUtils`), and a Stupid Backoff language model (`NGramLanguageModel`) |
 | `turbo-tagger` | `analysis/tagger/` | Token tagging with a bundle's own heads (docs/bundle.md, Heads) on one encoder pass and any backend: `PosTagger`, `EntityTagger`, `DependencyParser`, `Lemmatizer`, `CorefTagger`, `RelationTagger`, and `MultiTask` for several layers from one pass |
@@ -394,7 +394,7 @@ Held-out `bm25_weight` selection (`Hybrid::choose_bm25_weight_held_out`,
 | `arguana` | 0.30 | 703 | 0.5162 | 703 | 0.5179 | 0.4938 | 0.4474 |
 | `qasper` | 0.60 | 726 | 0.4050 | 725 | 0.3854 | 0.2706 | 0.3678 |
 
-### Chunker v1 and evidence gate (#172)
+### Chunker v1 and evidence gate
 
 Chunker v1 is `turbo-chunker --max 254 --target 200 --clauses` with
 `--retrieval hybrid`, all-MiniLM-L6-v2 (manifest `0f17adc4`). `--clauses`
@@ -469,7 +469,7 @@ CPU at `MODEL` precision (`analysis/eval/records/granite-embedding-30m-document`
 embedding table initialization and contrastive training (`0.3354` untrained on
 `scifact`).
 
-### Evaluation sets and static-to-contextual cascade records (#712)
+### Evaluation sets and static-to-contextual cascade records
 
 Evaluation datasets registered under `analysis/eval/src/sets/`:
 
@@ -483,7 +483,7 @@ Evaluation datasets registered under `analysis/eval/src/sets/`:
 | `hicbench` | no copy that can be fetched | none stated, so refused | quoted sentences | none |
 | `qasper` | gzip tar, test split | CC BY 4.0 | quoted evidence, located by paragraph or text | recorded |
 
-Static-to-contextual cascade records (`#712`) across BEIR sets and GutenQA:
+Static-to-contextual cascade records across BEIR sets and GutenQA:
 
 | Set | Arm | Recall@10 | nDCG@10 | Contextual scored/query |
 |---|---|---|---|---|
@@ -539,7 +539,7 @@ GutenQA (100 documents, 339,809 level units, 50 queries):
    - A layer is spliceable when it implements `Splice` (`empty_like`, `append` through a `SpliceCx` that maps spans and indexes) and returns `Splicer::<Self>::boxed()` from `Layer::splicer`; `Sentences`, `Structure`, `Tokens`, `PosTags`, `Lemmas`, `Dependencies` and `Entities` do. A step whose output has no splicer is re-run whole and the report says so.
    - `analysis/core/tests/splice.rs` checks, through the `DocumentGraph` export, that the spliced document is identical to a from-scratch run for a replacement inside a sentence, an insertion at a sentence boundary, a deletion across one, a merge, a split, several edits at once and composed edits, that only the dirty windows ran, that a base made by another configuration of a step, or by a step that is not cacheable, is computed again (with an edit and with the unchanged text aligned to itself) along with everything that reads it, that a partition layer from another configuration of its producer is not trusted and a partition whose payload changed with an edit elsewhere is dirty (with a stable control), and that a declaration the pipeline cannot bear is downgraded at build time.
 
-The four-set long-document follow-up (#1486), its pinned contract adapters,
+The four-set long-document follow-up, its pinned contract adapters,
 recovered structural screen and grouped uncertainty protocol are documented
 in [eval-long-documents.md](eval-long-documents.md).
 

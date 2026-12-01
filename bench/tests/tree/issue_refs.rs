@@ -1,27 +1,37 @@
-//! User docs describe the software, not the tracker: a page listed in
-//! `CLEAN` carries no issue or pull request reference, neither a bare
+//! User docs describe the software, not the tracker: `README.md`, every
+//! page directly under `docs/` and `docs/setup/`, and each client's
+//! `README.md` carry no issue or pull request reference, neither a bare
 //! `#1234` nor a link to an issue or pull request of this repository.
-//! A page joins the list once its references are gone.
+//! Pages in `docs/receipts/` and other subdirectories are not user docs.
+
+use std::path::Path;
 
 use crate::common::workspace;
 
-/// Pages that must stay free of issue references.
-const CLEAN: &[&str] = &[
-    "README.md",
-    "clients/java-panama/README.md",
-    "docs/analysis-features.md",
-    "docs/grpc-analysis.md",
-    "docs/grpc-catalog.md",
-    "docs/grpc-sink.md",
-    "docs/grpc-vocabulary.md",
-    "docs/grpc.md",
-    "docs/integration.md",
-    "docs/kserve.md",
-    "docs/licences.md",
-    "docs/release.md",
-    "docs/sentiment.md",
-    "docs/setup/bundles.md",
-];
+/// The `.md` files directly inside `dir`, relative to `root`.
+fn markdown_in(root: &Path, dir: &str) -> Vec<String> {
+    std::fs::read_dir(root.join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(".md"))
+        .map(|n| format!("{dir}/{n}"))
+        .collect()
+}
+
+/// Every page this check covers, sorted.
+fn user_pages(root: &Path) -> Vec<String> {
+    let mut pages = vec!["README.md".to_owned()];
+    pages.extend(markdown_in(root, "docs"));
+    pages.extend(markdown_in(root, "docs/setup"));
+    for client in std::fs::read_dir(root.join("clients")).unwrap() {
+        let readme = client.unwrap().path().join("README.md");
+        if readme.is_file() {
+            pages.push(readme.strip_prefix(root).unwrap().to_string_lossy().into_owned());
+        }
+    }
+    pages.sort();
+    pages
+}
 
 /// Each `#NNN` or `#NNNN` in `text` that reads as an issue reference: the
 /// `#` does not follow a letter, a digit, `&` or `/` (an HTML entity or a
@@ -99,8 +109,10 @@ fn issue_refs_finds_links_to_issues_and_pull_requests() {
 #[test]
 fn clean_docs_carry_no_issue_references() {
     let root = workspace();
+    let pages = user_pages(&root);
+    assert!(pages.len() > 90, "expected the README, the docs and the client READMEs, found {}", pages.len());
     let mut bad = Vec::new();
-    for page in CLEAN {
+    for page in &pages {
         let text = std::fs::read_to_string(root.join(page)).unwrap();
         for (n, line) in text.lines().enumerate() {
             for r in issue_refs(line) {

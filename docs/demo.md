@@ -39,7 +39,7 @@ derives on generated proto types and no hand-written JSON or base64
 mapping of messages; GET answers only the static page.
 
 The reason: once JSON is in, agents keep pushing it into the hot path,
-and that has forced several rewrites (the latest: #1271, #1370).
+and that has forced several rewrites.
 
 `bench/tests/tree.rs` (tree/front_end.rs) enforces the RPC-path part,
 where it can be exact: `demo/Cargo.toml` has no `serde` or
@@ -163,7 +163,7 @@ table above. Refused by the demo:
 | A path that is no upload | 501, `unimplemented` |
 | A frame with flags other than 0, or a body that ends inside a frame | 400, `invalid_argument` |
 | A frame over 64 MiB less 16 bytes (room for the wrapping), the server's message limit | 429, `resource_exhausted`, as soon as its length is read |
-| A `Content-Length` over 2 GiB, or a body whose frames reach the server's 2 GiB stream ceiling (#1414) | 413, `resource_exhausted`, at once or as soon as the frame crossing it is read |
+| A `Content-Length` over 2 GiB, or a body whose frames reach the server's 2 GiB stream ceiling | 413, `resource_exhausted`, at once or as soon as the frame crossing it is read |
 | GET or POST on an upload path | 405, `allow: PUT` |
 
 The 2 GiB cap counts what is forwarded (each message and its five-byte
