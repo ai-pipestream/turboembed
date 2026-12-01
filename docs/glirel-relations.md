@@ -1,6 +1,6 @@
 # GLiREL relation scorer
 
-Part of #714. `turbo_relation::GlirelRelations` runs GLiREL's zero-shot
+`turbo_relation::GlirelRelations` runs GLiREL's zero-shot
 relation classification on the native DeBERTa-v3 encoder
 (docs/deberta.md), with no Python, ONNX or external inference engine. It
 is a `RelationScorer` for `ZeroShotRelationAnnotator`, and it also
@@ -105,7 +105,6 @@ built from `bundle/recipes/glirel-large-v0-encoder.json`). Only the rows
 the heads read come back from the device, as one-token ranges of the range
 write: each word's first subword and the label markers. The heads stay on
 the host. `execution()` names where the encoder ran.
-```
 
 The bundle is made locally and is not shipped. `analysis/relation/tests/device_real.rs`
 (ignored; `GLIREL_BUNDLE`, `GLIREL_PACKAGE`, `GLIREL_SPM`,

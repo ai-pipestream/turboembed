@@ -449,8 +449,8 @@ x 128, and 1.8 times at 8 x 512.
 
 ### ModernBERT and nomic-bert
 
-A `FAMILY_MODERNBERT` or `FAMILY_NOMIC_BERT` model (docs/bundle.md,
-#1461) runs in F32 at MODEL and EXACT. At FASTEST, where the hidden and
+A `FAMILY_MODERNBERT` or `FAMILY_NOMIC_BERT` model (docs/bundle.md)
+runs in F32 at MODEL and EXACT. At FASTEST, where the hidden and
 intermediate widths are multiples of 32, its linear layers run on the
 matrix engines (the `linear_dpas` kernels) from activations narrowed to
 F16 and the layers' weights transposed to F16 once for the model, with
@@ -523,7 +523,7 @@ against 50.7 at 8 x 128, and 1137.5 against 1194.6 at 8 x 512 (medians
 
 `turbo::device::lstm::Lstm` on `Device::LevelZero(n)` is the batched
 LSTM of `turbo::cpu::lstm` on an Intel GPU, for the analysis crates'
-sequence taggers (#860). It is a Rust surface, not part of the backend
+sequence taggers. It is a Rust surface, not part of the backend
 table. core/src/levelzero/lstm.rs holds one context per listed device,
 shared by every LSTM on it, and runs the kernels `lstm_project` and `lstm_step` of
 core/levelzero/encoder.cl. The weights and a gathered run's table are
@@ -675,8 +675,8 @@ context, release its resources and the context, and create a new one only
 once the device is available again. Device removal or an ongoing driver
 problem may prevent recreation; it is not a guaranteed recovery.
 
-On the Arc Pro B70 under `xe`, the kernel log names each one seen
-(#1433, #1765): `Engine reset: engine_class=ccs, ... state=0x29`, then
+On the Arc Pro B70 under `xe`, the kernel log names each one seen:
+`Engine reset: engine_class=ccs, ... state=0x29`, then
 `Timedout job ... in <process>`. Neither line says a run was too long:
 
 - The compute runtime does not submit a kernel job per launch or per run.
@@ -698,7 +698,7 @@ On the Arc Pro B70 under `xe`, the kernel log names each one seen
   which are one group: each frame a desktop client draws is one such
   suspend.
 
-What keeps a context on the engine is a page fault (#1765). The runtime
+What keeps a context on the engine is a page fault. The runtime
 makes its address spaces ones whose page faults the kernel recovers. In
 that mode the kernel may evict a client's host-memory buffers while they
 are idle (its shrinker, under memory pressure), and the device pages them

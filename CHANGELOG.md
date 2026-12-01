@@ -564,6 +564,9 @@ In the gRPC services:
 - KServe `ModelInfer` answers to `TASK_EMBED` text requests carry
   `empty_rows`: how many rows kept no token, which a static model
   answers with the zero vector (#2907).
+- KServe `ModelInfer` answers to `TASK_EMBED` with a float output carry
+  `zero_rows`: how many rows came back as the zero vector, including a
+  static text whose tokens all have rows of zeros in the table (#2986).
 
 In the server's flags and variables (docs/grpc.md, Flags):
 

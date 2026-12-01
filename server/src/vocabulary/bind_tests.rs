@@ -259,6 +259,48 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
     assert_eq!(terms.glossary.get(EntryIx(0)).term, "#hash tag");
 }
 
+#[test]
+fn learned_stopwords_match_case_but_keep_character_width() {
+    let (_dir, store) = temp_store("stopword-width");
+    let reference = put_raw_vocab(
+        &store,
+        "vocab-stopword-width",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\nＡＰＰＬＥ\tterm\t1\t1\t0.1\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let bound = resolver.resolve_stopwords("vocabulary.stopwords", &reference).unwrap();
+    let doc = tokenized_doc(&["ＡＰＰＬＥ", "ａｐｐｌｅ", "apple"]);
+    let (view, tokens) = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap());
+    let (stopwords,) = bound.stopword_annotator().annotate((view, tokens, None)).unwrap();
+    assert_eq!(stopwords.stop, [true, true, false]);
+}
+
+#[test]
+fn learned_stopwords_preserve_composition_and_yake_uses_folded_terms() {
+    let (_dir, store) = temp_store("stopword-composition");
+    let reference = put_raw_vocab(
+        &store,
+        "vocab-stopword-composition",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\ncafé\tterm\t1\t1\t0.1\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let bound = resolver.resolve_stopwords("vocabulary.stopwords", &reference).unwrap();
+    let doc = tokenized_doc(&["café", "cafe\u{0301}"]);
+    let (view, tokens) = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap());
+    let (stopwords,) = bound.stopword_annotator().annotate((view, tokens, None)).unwrap();
+    assert_eq!(stopwords.stop, [true, false]);
+
+    let mut code = Strs::default();
+    code.push("en");
+    let language = Language { code, score: vec![1.0] };
+    let (terms,) = turbo_stem::TermAnnotator::default().annotate((view, tokens, Some(&language), None, None)).unwrap();
+    assert_eq!(terms.folded.get(0), "cafe");
+    let yake = bound.yake_annotator();
+    let entries = yake.inner.extractor().stopwords();
+    assert!(entries.contains("café"));
+    assert!(!entries.contains(terms.folded.get(0)));
+}
+
 /// Glossary binding matches a term with trailing U+202F removed and
 /// keeps U+202F inside a term.
 #[test]

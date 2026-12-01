@@ -1,6 +1,6 @@
 # Native GLiNER span extraction
 
-Part of #391, #715, and #962. `turbo-gliner` adds the entity-schema portion of
+`turbo-gliner` adds the entity-schema portion of
 GLiNER extraction using the native DeBERTa-v3 and mDeBERTa-v3 encoder. It supports the
 Apache-2.0 `urchade/gliner_small-v2.1` checkpoint at
 `4e091416cf7c3481db542c2a3d26156916f3a47f` (`urchade-gliner-small-v2.1` with
@@ -26,7 +26,7 @@ and [Progressive serving](#progressive-serving). Legacy packages without
 (and `Model::open_on` when an explicit bundle directory is supplied) takes
 the encoder as a sealed `FAMILY_DEBERTA_V2` core bundle instead, through
 the backend table, on the device `EncoderOptions` names: cpu, cuda,
-levelzero or metal (#883). One run a window, and only the rows the heads read
+levelzero or metal. One run a window, and only the rows the heads read
 come back: a one-token range at each `<<ENT>>` marker and each word's first
 subword, through the range write, unnormalized, as SaT reads its tokens. On
 CUDA, Level Zero and Metal the recurrent word-level BiLSTM runs on that GPU
@@ -539,7 +539,7 @@ checkpoint's own training data.
 This is an evaluation path, not evidence that the checkpoint passes a corpus's
 shipping gate.
 
-## Mixed-corpus and held-out evaluation (#1947, #2053)
+## Mixed-corpus and held-out evaluation
 
 All receipts below run on the combined WNUT-17 plus MultiCoNER v2 English
 corpus (`wnut17,multiconer2-en`, 39 labels: 1,880 dev sentences / 29,056 words;
@@ -550,7 +550,7 @@ recorded against commit `e7b0ad4cf`. The GLiNER2 receipts
 (`gliner2-base-v1-dev.json` and `gliner2-base-v1-test.json`) were made with
 `eval-gliner2` as this change adds it, on the tree of `e7b0ad4cf`.
 
-### Mixed-corpus evaluation (#1947)
+### Mixed-corpus evaluation
 
 Held-out schema: `location,VisualWork,Scientist,Clothing` (schema digest
 `ac5dd68f3f4a7d27` for GLiNER v2.5, `6e0319e50234c648` for GLiNER2). Receipts
@@ -570,11 +570,11 @@ Per-type held-out test F1:
 - `medium-v2.5`: `Clothing` 0.1248 (870/11702/2244), `Scientist` 0.1481 (2693/31443/4928), `VisualWork` 0.2415 (4092/14214/19678), `location` 0.0027 (93/67925/150; 0.4124 on WNUT-17 alone).
 - `gliner2-base-v1`: `Clothing` 0.1431 (1177/14204/2244), `Scientist` 0.1324 (1797/22226/4928), `VisualWork` 0.2231 (5338/28178/19678), `location` 0.0018 (103/112497/150; 0.2910 on WNUT-17 alone).
 
-Comparison (#1947):
+Comparison:
 - Earlier custom `HEAD_OPEN_SPAN` (`trainer/recipes/records/open-span-1735/`): WNUT-17 all-6 test F1 0.2708; WNUT-17 holdout-`location` test F1 0.2601 overall / 0.2829 seen / 0.0460 held-out `location`. All three GLiNER checkpoints beat `HEAD_OPEN_SPAN` on held-out `location` on WNUT-17 (0.4299, 0.4124, 0.2910 vs 0.0460).
 - GLiNER2 vs GLiNER2.5: `medium-v2.5` (0.2447 overall) and `small-v2.5` (0.2202 overall) outperform `gliner2-base-v1` (0.1482 overall) on the 39-label mixed schema.
 
-### Independent held-out schema groups (#2053)
+### Independent held-out schema groups
 
 Three independent held-out groups (`location`, `VisualWork,Scientist`, `Clothing`)
 were calibrated on `dev` (`trainer/recipes/records/open-span-2053/`):

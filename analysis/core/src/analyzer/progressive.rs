@@ -87,9 +87,8 @@ impl Analyzer {
     /// and the outputs of a step reported as skipped from being stored: the
     /// flag is read before each such step, so one set while the first of two
     /// is stored leaves the second unstored.
-    /// When all steps complete without cancellation, each document's layer
-    /// entries are placed in canonical stage order so the final [`Document`]s
-    /// match [`Analyzer::run`] identically.
+    /// When all steps complete without cancellation, each document
+    /// keeps its input layers in order, followed by new layers in stage order.
     pub fn run_progressive<F>(
         &self,
         docs: &mut [Document],
@@ -103,6 +102,7 @@ impl Analyzer {
         if self.steps.is_empty() || cancel.load(Ordering::Relaxed) {
             return status;
         }
+        let arrived = self.arrived(docs);
 
         let (tx, rx) = mpsc::channel::<StepOutcome>();
         let mut run = ProgressiveRun::new(self, docs, tx);
@@ -179,9 +179,7 @@ impl Analyzer {
 
         if !cancel.load(Ordering::Relaxed) {
             debug_assert!(run.step_state.iter().all(|&s| s == 2), "all steps must complete when not cancelled");
-            for doc in docs.iter_mut() {
-                doc.entries.sort_by_key(|e| self.order_map.get(&e.key).copied().map_or((0, 0), |pos| (1, pos)));
-            }
+            self.settle_order(docs, &arrived);
         }
 
         status

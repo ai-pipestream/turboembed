@@ -40,7 +40,7 @@ document classification.
 | Intel Core Ultra NPU (AI Boost) | `npu` | `npu` | OpenVINO IR | [intel-npu.md](setup/intel-npu.md) |
 | Apple silicon Mac (M1 and later) | `metal` | `metal` | safetensors | [apple-metal.md](setup/apple-metal.md) |
 | Raspberry Pi 5 with Hailo-10H | `hailo` | `hailo` | HEF | [hailo-10h.md](setup/hailo-10h.md) |
-| Hailo-8 / Hailo-8L board (Hailo-8L HEFs are not built, #938) | `hailo` | `hailo` | HEF | [hailo-8.md](setup/hailo-8.md) |
+| Hailo-8 / Hailo-8L board (Hailo-8L HEFs are not built) | `hailo` | `hailo` | HEF | [hailo-8.md](setup/hailo-8.md) |
 
 Backends combine in one build (`--features cuda,levelzero`), and the
 library lists every device it finds, accelerators first, then the CPU.
@@ -176,7 +176,7 @@ sentence-transformers' `quantize_embeddings` makes
   same f32 vectors (`core/src/quantize.rs`).
 - A run whose vectors hold a NaN or an infinity is refused
   `TURBO_E_INTERNAL`, naming a row and dimension that hold one, at every
-  quantization, never coded (#2517). The core checks vectors it sees on
+  quantization, never coded. The core checks vectors it sees on
   the host (host and shared results, and device results it reads back)
   and names the first; CUDA's and Level Zero's quantize kernels check
   device vectors as they code them, storing a bad value's index in a word
@@ -237,7 +237,7 @@ what is missing and, with `--install`, installs it. To run the gRPC
 server instead, see [grpc.md](grpc.md).
 
 To run the tests, run the core's apart from the rest, in a target
-directory of its own (the CI does the same; #358 explains why):
+directory of its own (the CI does the same):
 
 ```sh
 cargo test --workspace --exclude turbo

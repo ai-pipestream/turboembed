@@ -1,6 +1,6 @@
 # GLiNER2 relation scorer
 
-Part of #714. `turbo_relation::Gliner2Relations` runs the relation
+`turbo_relation::Gliner2Relations` runs the relation
 extraction of a GLiNER2 checkpoint on the native DeBERTa-v3 encoder
 (docs/deberta.md), with no Python, ONNX or external inference engine.
 It is a `RelationScorer` for `ZeroShotRelationAnnotator` and also
@@ -163,7 +163,7 @@ and ours on its own:
 | encoder | 185.2 to 185.5 ms | 36.8 to 36.9 ms | 0.20x |
 | everything else (tokenization, heads, decoding) | 11.4 to 11.8 ms | 4.1 to 4.8 ms | 0.36 to 0.41x, each round with its own reference |
 
-The native encoder, which computes only the visible positions since #391
+The native encoder, which computes only the visible positions
 (docs/deberta.md), is about nine tenths of the native time.
 
 ## Reusing head buffers

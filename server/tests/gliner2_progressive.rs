@@ -98,6 +98,11 @@ async fn serve() -> (Server, AnalysisServiceClient<tonic::transport::Channel>, B
     let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 1);
     assert_eq!(listed.bundles[0].task, "TASK_RELATION");
+    for bundle in [&capabilities, &listed.bundles[0]] {
+        let schema = bundle.schema.as_ref().expect("relation schema limits");
+        assert_eq!((schema.max_text_bytes, schema.max_words), (0, 0));
+        assert!(schema.max_prompt_subwords > 0);
+    }
     (server, client, capabilities)
 }
 
