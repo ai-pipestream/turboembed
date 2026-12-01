@@ -285,6 +285,66 @@ fn ordinary_sentence_ends_scan_no_entries() {
     assert_eq!(at(&big, "Xq7. Yq8. and more.", "Yq8."), Neutral);
 }
 
+/// A one-token entry is looked for among the entries that begin with its
+/// first byte. That finds what a search of every entry finds, in each
+/// bundled inventory and after additions and exclusions: for every entry,
+/// and for each with its first letter in the other case, without its
+/// first character, without its stop, made longer, and begun with a byte
+/// no entry begins with.
+#[test]
+fn a_single_is_found_as_a_search_of_every_entry_finds_it() {
+    let en = AbbreviationInventory::english();
+    let mut inventories: Vec<AbbreviationInventory> =
+        ["ar", "bg", "da", "de", "es", "fr", "it", "kk", "nl", "pl", "pt", "ru", "sk"]
+            .into_iter()
+            .map(AbbreviationInventories::for_language)
+            .collect();
+    for inv in &inventories {
+        assert!(!inv.is_empty());
+    }
+    let added = |text: &str| en.clone().with_addition(text, ContextRule::Numeric).unwrap();
+    inventories.extend([
+        added("Zzz."),
+        added("\u{C4}rzt."),
+        added("."),
+        added("Dr."),
+        added("Aaa.").with_exclusion("Aaa."),
+        en.clone().with_exclusion("Mr.").with_exclusion("A.").with_exclusion("v."),
+        AbbreviationInventory::with_classes(Titles).with_addition("\u{1F600}.", ContextRule::Trailing).unwrap(),
+        en.clone(),
+    ]);
+    let mut probes = vec![String::new(), "\0.".into(), "\u{10FFFF}.".into()];
+    for text in inventories.iter().flat_map(|inv| inv.index().single_texts()) {
+        let mut chars = text.chars();
+        let first = chars.next().unwrap();
+        let flipped: String =
+            if first.is_lowercase() { first.to_uppercase().collect() } else { first.to_lowercase().collect() };
+        probes.extend([
+            format!("{flipped}{}", chars.as_str()),
+            chars.as_str().to_string(),
+            text[..text.len() - 1].to_string(),
+            format!("{text}a"),
+            format!("~{text}"),
+            text,
+        ]);
+    }
+    let (mut lookups, mut found) = (0, 0);
+    for inv in &inventories {
+        for probe in &probes {
+            let all = inv.index().single_among_all(probe);
+            assert_eq!(inv.index().single(probe), all, "{probe:?}");
+            lookups += 1;
+            found += usize::from(all.is_some());
+        }
+    }
+    assert!(found > 3000 && lookups > 20 * found, "{found} found in {lookups} lookups");
+    // The entries an exclusion took out and an addition put in are seen.
+    assert_eq!(inventories[14].index().single("\u{C4}rzt."), Some(ContextRule::Numeric));
+    assert_eq!(inventories[17].index().single("Aaa."), None);
+    assert_eq!(inventories[18].index().single("Mr."), None);
+    assert_eq!(en.index().single("Mr."), Some(ContextRule::Prepositive));
+}
+
 #[test]
 fn the_index_follows_additions_and_exclusions() {
     let en = AbbreviationInventory::english();
@@ -340,4 +400,44 @@ fn one_pass_keys_agree_with_the_filters() {
     for t in ["etc.", "Etc.", "extraordinary.", "No.", "e.g.", "\u{e9}t\u{e9}.", "a.", "."] {
         assert_eq!(keys(t), (entry_key(t), word_key(&t[..t.len() - 1])), "{t:?}");
     }
+}
+
+/// The bounds of the one-token entries by first byte, moved by each
+/// addition and exclusion, are those a count of every entry gives: for a
+/// new entry before, among and after the others and one of a first byte
+/// no other has, for an entry given again under another rule, which moves
+/// none, and for an entry taken out, whether it is there or not.
+#[test]
+fn the_bounds_of_the_singles_follow_each_addition_and_exclusion() {
+    let mut inv = AbbreviationInventory::english();
+    let len = |inv: &AbbreviationInventory| inv.index().single_texts().len();
+    let bundled = len(&inv);
+    assert!(inv.index().bounds_as_counted());
+    let new = ["\u{1}a.", "Zzz.", "Mmm.", "\u{C4}rzt.", "\u{1F600}.", "~."];
+    for text in new {
+        assert_eq!(inv.index().single(text), None, "{text:?}");
+        inv = inv.with_addition(text, ContextRule::Numeric).unwrap();
+        assert!(inv.index().bounds_as_counted(), "after {text:?} is added");
+        assert_eq!(inv.index().single(text), Some(ContextRule::Numeric), "{text:?}");
+    }
+    assert_eq!(len(&inv), bundled + new.len());
+    for text in ["Zzz.", "Dr.", "\u{1}a."] {
+        inv = inv.with_addition(text, ContextRule::Trailing).unwrap();
+        assert!(inv.index().bounds_as_counted(), "after {text:?} is given again");
+        assert_eq!(inv.index().single(text), Some(ContextRule::Trailing), "{text:?}");
+    }
+    assert_eq!(len(&inv), bundled + new.len());
+    for text in ["Mmm.", "Dr.", "\u{1}a.", "~.", "Qqq."] {
+        inv = inv.with_exclusion(text);
+        assert!(inv.index().bounds_as_counted(), "after {text:?} is taken out");
+        assert_eq!(inv.index().single(text), None, "{text:?}");
+    }
+    assert_eq!(len(&inv), bundled + new.len() - 4);
+    // What is left is found, and from an inventory with nothing bundled.
+    assert_eq!(inv.index().single("Zzz."), Some(ContextRule::Trailing));
+    assert_eq!(inv.index().single("Mr."), AbbreviationInventory::english().index().single("Mr."));
+    let alone = AbbreviationInventory::EMPTY.with_addition("b.", ContextRule::Numeric).unwrap();
+    let alone = alone.with_addition("a.", ContextRule::Trailing).unwrap().with_exclusion("b.");
+    assert!(alone.index().bounds_as_counted());
+    assert_eq!((alone.index().single("a."), alone.index().single("b.")), (Some(ContextRule::Trailing), None));
 }

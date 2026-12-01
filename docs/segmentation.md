@@ -59,7 +59,7 @@ and morphological reading columns into `WordTypes` (`turbo:word-types`) and
 |---|---|---|
 | `WhitespaceTokenizer` (`whitespace_spans`) | `analysis/tokenize/src/whitespace.rs` | Splits on Unicode `White_Space` runs |
 | `SimpleTokenizer` (`simple_spans`) | `analysis/tokenize/src/simple.rs` | Splits on transitions between alphabetic, numeric, whitespace, and punctuation character classes |
-| `WordTokenizer` / `UntypedWordTokenizer` (`word_tokens`, `word_boundaries`) | `analysis/tokenize/src/uax29/mod.rs` | Unicode Standard Annex #29 word-boundary segmenter writing `Tokens` and `WordTypes` (`turbo:word-types` with `WordType`) |
+| `WordTokenizer` / `UntypedWordTokenizer` (`word_tokens`, `word_spans`, `word_boundaries`) | `analysis/tokenize/src/uax29/mod.rs` | Unicode Standard Annex #29 word-boundary segmenter writing `Tokens` and `WordTypes` (`turbo:word-types` with `WordType`), or spans alone |
 | `TokenizerMe` (`TokenizerModel`) | `analysis/tokenize/src/me/mod.rs` | Maximum-entropy boundary classifier inside whitespace-delimited units (`WhitespaceUnits`) with an `AlphaNumeric` skip optimization, writing `Tokens` and `Confidence<Tokens>` |
 | `UnigramSegmenter` (`UnigramLexicon`, `UnigramMode`) | `analysis/tokenize/src/unigram/mod.rs` | Dictionary-plus-Viterbi unigram word segmenter with out-of-vocabulary character HMM for Chinese (`cmn`, [unigram-chinese.md](unigram-chinese.md)) |
 | `LatticeTokenizer` / `LatticeAnalyzer` (`MecabDictionary`, `DictionaryFormat`) | `analysis/tokenize/src/lattice/mod.rs` | Double-array trie and connection-cost matrix Viterbi morphological segmenter for Japanese and Korean, writing `Tokens`, `PosTags`, `Lemmas`, and `Readings` (`turbo:readings`) |

@@ -56,7 +56,12 @@ is computed from `model.safetensors` and recorded as the relations'
 provenance. Only `counting_layer: count_lstm_v2` and `token_pooling:
 first` are read; any other configuration is refused by name.
 
-## On a device
+## On a device (library only)
+
+This section is the Rust library API. `turbo-kserve` loads GLiNER2
+packages on the CPU encoder at F32 and refuses any other device or
+precision at load; see
+[Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
 The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
 `EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table

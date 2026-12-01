@@ -15,6 +15,7 @@
 //!    over mid-phrase token cuts.
 
 mod detect;
+mod punctuation;
 
 use std::ops::Range;
 
@@ -102,6 +103,10 @@ pub struct SentenceClauseCuts {
     pub tokens: Vec<Span>,
     /// Break after each token (`breaks.len() == tokens.len().saturating_sub(1)`).
     pub breaks: Vec<ClauseBreak>,
+    /// For separators omitted by the tokenizer: the token index on the left
+    /// and the whitespace interval between the two chunk spans. Other gaps
+    /// use the end of the left token and the start of the right token.
+    pub cut_gaps: Vec<(usize, Span)>,
 }
 
 /// Sub-sentence clause cut candidates aligned to [`Sentences`] (`turbo:clause-cuts`).
@@ -126,6 +131,17 @@ impl turbo_analysis::Layer for ClauseCuts {
             if s.breaks.len() != s.tokens.len().saturating_sub(1) {
                 return Err(format!("sentence {i} has {} breaks for {} tokens", s.breaks.len(), s.tokens.len()));
             }
+            if !s.cut_gaps.windows(2).all(|p| p[0].0 < p[1].0)
+                || s.cut_gaps.iter().any(|&(k, gap)| {
+                    k >= s.breaks.len()
+                        || s.breaks[k] == ClauseBreak::Held
+                        || gap.start < s.tokens[k].end
+                        || gap.start > gap.end
+                        || gap.end > s.tokens[k + 1].start
+                })
+            {
+                return Err(format!("sentence {i} has invalid punctuation gap offsets"));
+            }
             if !s.tokens.windows(2).all(|w| w[0].start <= w[1].start && w[0].end <= w[1].end) {
                 return Err(format!("sentence {i} tokens are not in text order"));
             }
@@ -135,7 +151,8 @@ impl turbo_analysis::Layer for ClauseCuts {
 }
 
 /// Derives sub-sentence clause and fallback token cut candidates for every
-/// sentence in `sentences`.
+/// sentence in `sentences`. With a matching view, clause punctuation may be
+/// supplied by a token or by the source between adjacent tokens.
 #[allow(clippy::too_many_arguments)]
 pub fn clause_cuts(
     sentences: &Sentences,
@@ -147,6 +164,7 @@ pub fn clause_cuts(
     view: Option<&View>,
     costs: ClauseCosts,
 ) -> ClauseCuts {
+    let view = view.filter(|v| v.id() == sentences.spans.view() && v.id() == tokens.spans.view());
     let n = sentences.spans.len();
     let (tok_starts, tok_ends) = tokens.spans.columns();
     let mut out = Vec::with_capacity(n);
@@ -195,6 +213,7 @@ impl ClauseBoundaries {
 
 impl Annotator for ClauseBoundaries {
     const ID: &'static str = "turbo:clause-boundaries";
+    const VERSION: &'static str = "1";
     type Reads = (
         Sentences,
         Tokens,
@@ -279,11 +298,16 @@ pub(crate) fn push_clause_rows(
     let mut unit_spans: Vec<Span> = Vec::with_capacity(sc.tokens.len());
     let mut unit_breaks: Vec<ClauseBreak> = Vec::with_capacity(sc.breaks.len());
     let mut cur_start = sent_span.start;
+    let mut cut_gaps = sc.cut_gaps.iter().peekable();
     for (k, &tok) in sc.tokens.iter().enumerate() {
-        let end = if k + 1 == sc.tokens.len() { sent_span.end } else { tok.end.clamp(cur_start, sent_span.end) };
+        let mut end = if k + 1 == sc.tokens.len() { sent_span.end } else { tok.end.clamp(cur_start, sent_span.end) };
         if k + 1 < sc.tokens.len() {
             let brk = sc.breaks[k];
-            let next_start = sc.tokens[k + 1].start.clamp(end, sent_span.end);
+            let mut next_start = sc.tokens[k + 1].start.clamp(end, sent_span.end);
+            if let Some(&(_, gap)) = cut_gaps.next_if(|&&(ix, _)| ix == k) {
+                end = gap.start.clamp(end, next_start);
+                next_start = gap.end.clamp(end, next_start);
+            }
             if brk == ClauseBreak::Held
                 || sc.tokens[k + 1].start < end
                 || end <= cur_start
@@ -399,6 +423,7 @@ mod tests {
 
         let cuts = ClauseCuts {
             sentences: vec![SentenceClauseCuts {
+                cut_gaps: vec![],
                 tokens: vec![Span::new(0, 2), Span::new(3, 5), Span::new(7, 7)],
                 breaks: vec![ClauseBreak::Clause(50), ClauseBreak::Clause(50)],
             }],

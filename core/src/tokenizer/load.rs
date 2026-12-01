@@ -187,7 +187,7 @@ impl Tokenizer {
             vocab_size,
             template: t.template.iter().map(|s| if s == "$TEXT" { None } else { id_of(s) }).collect(),
             truncation: t.truncation,
-            max_seq: m.static_embedding.as_ref().map_or(e.max_seq, |st| st.max_length),
+            max_seq: m.truncate_seq(),
             prefix_query: e.prefix_query.clone(),
             prefix_document: e.prefix_document.clone(),
             pad_id: role(SpecialRole::Pad),

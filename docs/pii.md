@@ -288,7 +288,10 @@ confidence tier, the audit report and every policy decision read them.
   produced, with the same kind, detector, evidence and score columns and
   a `PiiDisposition`: `Kept { mention }` (its row in `turbo:pii`),
   `AllowedByRule { scope, rule }` (`AllowScope::Global` or `Kind`,
-  `AllowRule::Term(i)` or `Pattern(i)` by registration index),
+  `AllowRule::Term(i)` or `Pattern(i)` by registration index, or
+  `AllowScope::Enclosing` with `AllowRule::Owner(row)` for a person's name
+  inside an allowed span, naming the row whose rule it was; see Allow and
+  deny lists),
   `NestedIn { mention }`, `RejectedByRule { reason }` (`LabelRequired`,
   `Threshold`, or `RulePrecedence` when a candidate yields to a rule
   or a bare Places city yields to an admitted person span) or
@@ -1286,6 +1289,14 @@ same span. On the person-name memo the rules alone score `13` true, `5`
 false and `0` missed cities; with person spans on every person use, `13`,
 `0` and `0` (`places_eval.rs`).
 
+One exception is an eligible Places city at the start of the text with
+an attached residence clause, such as `Boston where he lived` or
+`Paris is where she grew up`. It stays a city over an exact-span person
+candidate, which retains its model score and a `rule-precedence` audit
+row. A wider person span still takes precedence. The exception does not
+apply if the caller allowlist excludes the city, even when only the
+city's canonical spelling matches the allowlist.
+
 The head also tags cities of its own, and the person rules above decide
 those too (#2388): a `city` candidate of the head on a name with a
 person verb before it (at a sentence's start as well, `Ask Dayton`), or
@@ -1445,7 +1456,18 @@ values or flag domain-specific terms without writing a custom byte scanner:
 - **Allow list (`AllowList`)**: applied after detection and nesting
   resolution. A mention whose covered text (`&text[start..end]`) or
   normalized form (`mention.normalized`) matches an active allow rule is
-  dropped.
+  dropped. A `first-name` or `last-name` candidate strictly inside a span
+  an allow rule dropped is part of that allowed name (`Paulo` in an
+  allowed `São Paulo`), so it is dropped too, as
+  `AllowedByRule { scope: AllowScope::Enclosing, rule: AllowRule::Owner(row) }`:
+  `row` is the earlier candidate of the same layer, allowed under the
+  `Global` or `Kind` scope, whose rule it was, and that row's rule names
+  the term or pattern. A candidate of any other kind inside it, or a name
+  crossing its edge, is decided on its own. When nested mentions are kept
+  (`keeping_nested`), no candidate is dropped for lying inside an allowed
+  span; a model name inside a rule's own mention is still refused by rule
+  precedence (`RejectedByRule { RulePrecedence }`) before the allow lists
+  are read, as it is without one.
   - Scope is either global (`PiiDetector::with_allow_list`,
     `allow_term`, `allow_terms`, `allow_file`, `allow_pattern`,
     `allow_shape`, `allow_glob`) or scoped to a single `PiiKind`

@@ -3,7 +3,7 @@
 //! Each tokenizer reads a `View` and, when the document has one, a
 //! `Sentences` layer, and writes `Tokens`: with sentences, each sentence
 //! is tokenized on its own and every token records its sentence
-//! ([`unit`]). Every offset is a UTF-8 byte offset into the view, on a
+//! ([`mod@unit`]). Every offset is a UTF-8 byte offset into the view, on a
 //! character boundary.
 //!
 //! - [`simple`]: `SimpleTokenizer`, runs of one character class.
@@ -32,6 +32,14 @@
 //! docs/segmentation.md describes the design and every place the ports
 //! differ from OpenNLP on purpose.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod complex;
 pub mod detok;
 pub mod lattice;
@@ -52,7 +60,7 @@ pub use detok::{Detokenizer, DetokenizerDictionary, DictionaryError, DictionaryO
 pub use lattice::{DictionaryFormat, LatticeAnalyzer, LatticeGraphAnnotator, LatticeTokenizer, MecabDictionary};
 pub use simple::{SimpleTokenizer, simple_spans};
 pub use turbo_tokenize_layers::{Readings, WordType, WordTypes};
-pub use uax29::{UntypedWordTokenizer, WordTokenizer, word_boundaries, word_tokens};
+pub use uax29::{UntypedWordTokenizer, WordTokenizer, word_boundaries, word_spans, word_tokens};
 pub use unigram::{LexiconError, UnigramLexicon, UnigramMode, UnigramSegmenter};
 pub use unit::{UnitToken, tokenize_units, tokenize_units_with};
 pub use whitespace::{WhitespaceTokenizer, whitespace_spans};
@@ -69,7 +77,7 @@ pub struct TokenizerOptions {
 
 impl TokenizerOptions {
     /// The options as a configuration hash, for provenance: 64-bit FNV-1a
-    /// over [`WHITESPACE_DEFINITION`] and one byte per option, the same on
+    /// over `WHITESPACE_DEFINITION` and one byte per option, the same on
     /// every platform.
     pub fn config_hash(self) -> u64 {
         fnv1a(&[WHITESPACE_DEFINITION, u8::from(self.keep_newlines)])

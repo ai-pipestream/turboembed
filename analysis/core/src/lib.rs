@@ -8,6 +8,14 @@
 //! turbo-analysis-layers; each add-on, the chunker first, is a crate of
 //! its own. docs/analysis.md describes the model.
 
+#![deny(
+    rustdoc::broken_intra_doc_links,
+    rustdoc::private_intra_doc_links,
+    rustdoc::bare_urls,
+    rustdoc::redundant_explicit_links,
+    rustdoc::invalid_html_tags
+)]
+
 pub mod alternatives;
 pub mod analyzer;
 pub mod annotate;

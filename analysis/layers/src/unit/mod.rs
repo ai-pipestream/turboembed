@@ -6,11 +6,11 @@
 //! which the conformance tests compare. [`Unit::write_symbol`] writes the
 //! short form a layer stores (`km/h`, `m²`, `°C`, `years old`).
 //!
-//! [`convert`] holds the shared unit symbol table ([`DEFAULT_UNITS`]),
-//! symbol lookup ([`Unit::from_symbol`]), base unit mapping
-//! ([`Unit::base_unit`]), exact conversion factors ([`Unit::conversion_factor`]),
-//! and quantity normalization ([`Unit::normalize`], including affine
-//! temperature conversion to Kelvin).
+//! Shared unit symbol lookup and conversion cover the default symbol table
+//! ([`DEFAULT_UNITS`]), symbol lookup ([`Unit::from_symbol`]), base unit
+//! mapping ([`Unit::base_unit`]), exact conversion factors
+//! ([`Unit::conversion_factor`]), and quantity normalization
+//! ([`Unit::normalize`], including affine temperature conversion to Kelvin).
 
 mod convert;
 pub mod currency;

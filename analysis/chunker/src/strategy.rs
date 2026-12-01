@@ -7,7 +7,7 @@
 //! `budget.max` for the greedy packer. Two strategies run the DP
 //! optimizer through the regular [`Chunker`] machinery, hard limits
 //! and section parents included: structure-only over freshly computed
-//! [`StructureBoundaries`] with default [`Costs`], and semantic over
+//! [`StructureBoundaries`](crate::StructureBoundaries) with default [`Costs`], and semantic over
 //! the document's own default `Boundaries` (the weighed sum a pipeline
 //! writes), which the caller must have produced first. Baselines price
 //! every cut they close as a plain sentence boundary

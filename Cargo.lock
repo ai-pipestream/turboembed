@@ -2151,6 +2151,8 @@ dependencies = [
 name = "turbo-bench"
 version = "0.1.0"
 dependencies = [
+ "prost-types",
+ "protox-parse",
  "serde",
  "serde_json",
  "turbo",
@@ -2158,6 +2160,7 @@ dependencies = [
  "turbo-analysis-layers",
  "turbo-bundle",
  "turbo-grammar",
+ "turbo-markdown-parser",
  "turbo-pins",
  "turbo-postag",
  "turbo-scratch",
@@ -2638,6 +2641,7 @@ dependencies = [
  "turbo-tokenize-layers",
  "turbo-train",
  "turbo-train-components",
+ "turbo-unicode",
  "turbo-vector-index",
  "turbo-wordnet",
  "turbo-zoo",
@@ -2693,6 +2697,15 @@ dependencies = [
  "turbo-goldens",
  "turbo-maxent",
  "turbo-sequence",
+ "turbo-unicode",
+]
+
+[[package]]
+name = "turbo-markdown-parser"
+version = "0.1.0"
+dependencies = [
+ "turbo-analysis",
+ "turbo-analysis-layers",
  "turbo-unicode",
 ]
 
@@ -3029,8 +3042,8 @@ dependencies = [
  "turbo-analysis",
  "turbo-analysis-layers",
  "turbo-chunker",
+ "turbo-markdown-parser",
  "turbo-normalize",
- "turbo-unicode",
 ]
 
 [[package]]

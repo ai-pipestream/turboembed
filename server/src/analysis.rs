@@ -89,9 +89,19 @@ impl AnalysisService for Analysis {
             if let Some(loaded) = m.loaded.get() {
                 bundles.push(bundle_capabilities(&m.name, loaded).map_err(plain)?);
             } else if let Some(model) = m.gliner.get() {
-                bundles.push(gliner_capabilities(&m.name, model, &m.vocabulary));
+                bundles.push(gliner_capabilities(
+                    &m.name,
+                    model,
+                    &m.vocabulary,
+                    m.placement.get().map(|p| p.execution.clone()),
+                ));
             } else if let Some(model) = m.relations.get() {
-                bundles.push(relation_capabilities(&m.name, model, &m.vocabulary));
+                bundles.push(relation_capabilities(
+                    &m.name,
+                    model,
+                    &m.vocabulary,
+                    m.placement.get().map(|p| p.execution.clone()),
+                ));
             }
         }
         // No runtime yet, before the first load: nothing was logged.
@@ -146,9 +156,19 @@ impl AnalysisService for Analysis {
         let capabilities = if let Some(loaded) = registered.loaded.get() {
             bundle_capabilities(&registered.name, loaded).map_err(plain)?
         } else if let Some(model) = registered.gliner.get() {
-            gliner_capabilities(&registered.name, model, &registered.vocabulary)
+            gliner_capabilities(
+                &registered.name,
+                model,
+                &registered.vocabulary,
+                registered.placement.get().map(|p| p.execution.clone()),
+            )
         } else if let Some(model) = registered.relations.get() {
-            relation_capabilities(&registered.name, model, &registered.vocabulary)
+            relation_capabilities(
+                &registered.name,
+                model,
+                &registered.vocabulary,
+                registered.placement.get().map(|p| p.execution.clone()),
+            )
         } else {
             return Err(plain(Failure::new(
                 TURBO_E_INVALID_STATE,

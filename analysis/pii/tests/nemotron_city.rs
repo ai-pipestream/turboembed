@@ -6,7 +6,7 @@
 use turbo_analysis::{Layer, Span, ViewId};
 use turbo_analysis_layers::{CustomKinds, PiiDisposition, PiiEvidence, PiiKind, RejectReason};
 use turbo_pii::nemotron::{ModelCandidate, ModelProvenance, ModelResolution, resolve_model_with_rules};
-use turbo_pii::{Pack, PiiDetector, PiiSink, Scanner, nemotron_custom_kinds};
+use turbo_pii::{AllowList, Pack, PiiDetector, PiiSink, Scanner, nemotron_custom_kinds};
 
 const PROVENANCE: ModelProvenance<'static> = ModelProvenance {
     detector_id: "turbo-tagger:pii",
@@ -32,6 +32,18 @@ fn resolve(
     kind: &str,
     probability: f32,
 ) -> (Vec<(String, String)>, Vec<(String, String, PiiDisposition)>) {
+    resolve_with_allow(rules, text, name, kind, probability, None)
+}
+
+#[allow(clippy::type_complexity)]
+fn resolve_with_allow(
+    rules: &PiiDetector,
+    text: &str,
+    name: &str,
+    kind: &str,
+    probability: f32,
+    extra_allow: Option<&AllowList>,
+) -> (Vec<(String, String)>, Vec<(String, String, PiiDisposition)>) {
     let kinds: CustomKinds = nemotron_custom_kinds();
     let kind = kinds.resolve(kind).unwrap();
     let opts = ModelResolution {
@@ -39,7 +51,7 @@ fn resolve(
         model_kinds: &kinds,
         provenance: PROVENANCE,
         min_score: Some(0.5),
-        extra_allow: None,
+        extra_allow,
     };
     let model = [ModelCandidate { span: span_of(text, name), kind, probability }];
     let (pii, candidates) = resolve_model_with_rules(text, ViewId::SOURCE, &opts, &model).unwrap();
@@ -186,4 +198,178 @@ fn adjacent_person_spans_that_together_cover_a_city_leave_it() {
     assert_eq!(mentions, [("Salt Lake City", "city")]);
     let nested = candidates.candidates().filter(|c| matches!(c.disposition, PiiDisposition::NestedIn { .. })).count();
     assert_eq!(nested, 2, "both person candidates nest in the city");
+}
+
+#[test]
+fn an_opening_residence_clause_keeps_the_same_span_city() {
+    let rules = PiiDetector::pack(Pack::Places);
+    for (text, name, kind) in
+        [("Boston where he lived", "Boston", "last-name"), ("Paris is where she grew up", "Paris", "first-name")]
+    {
+        let (mentions, rows) = resolve(&rules, text, name, kind, 0.9);
+        assert_eq!(mentions, owned(&[(name, "city")]), "{text:?}");
+        assert_eq!(rows.len(), 2, "{text:?}: {rows:?}");
+        assert!(rows.contains(&(
+            name.to_owned(),
+            kind.to_owned(),
+            PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }
+        )));
+        assert!(
+            rows.iter().any(|(covered, kind, d)| covered == name
+                && kind == "city"
+                && matches!(d, PiiDisposition::Kept { .. }))
+        );
+    }
+}
+
+#[test]
+fn the_residence_exception_cannot_crowd_out_a_person_with_an_allowed_city() {
+    let rules = PiiDetector::pack(Pack::Places);
+    let text = "São Paulo is where she grew up";
+    let name = "São Paulo";
+    // The rule has canonical "Sao Paulo"; the model person retains the accents.
+    let rule_only = rules.layer(text, ViewId::SOURCE);
+    let city = rule_only.mentions().find(|m| m.kind == PiiKind::City).unwrap();
+    assert_eq!(city.span, span_of(text, name));
+    assert_eq!(city.normalized, "Sao Paulo");
+    let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+    assert_eq!(mentions, owned(&[(name, "city")]));
+    let allow = AllowList::from_terms(["Sao Paulo"]).unwrap();
+    let (mentions, rows) = resolve_with_allow(&rules, text, name, "first-name", 0.9, Some(&allow));
+    assert_eq!(mentions, owned(&[(name, "first-name")]));
+    assert!(
+        rows.iter().any(|(covered, kind, d)| covered == name
+            && kind == "first-name"
+            && matches!(d, PiiDisposition::Kept { .. }))
+    );
+}
+
+#[test]
+fn neither_a_wider_name_nor_a_nonlocative_where_clause_loses_to_the_city() {
+    let rules = PiiDetector::pack(Pack::Places);
+    for (text, name) in [
+        ("Paris is where she grew up", "Paris is"),
+        ("They asked Paris where she grew up", "Paris"),
+        ("Paris, where she grew up", "Paris"),
+        ("Paris where she grew tomatoes", "Paris"),
+        ("Paris where she lived-in", "Paris"),
+        ("Paris where she livedé", "Paris"),
+    ] {
+        let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+        assert_eq!(mentions, owned(&[(name, "first-name")]), "{text:?}");
+    }
+}
+
+#[test]
+fn a_residence_clause_after_other_text_does_not_keep_the_city() {
+    // The rules alone admit each city here, so only the opening guard of
+    // the residence exception lets the exact-span person win.
+    let rules = PiiDetector::pack(Pack::Places);
+    for text in [
+        "They saw Paris where she grew up",
+        "We left early. Paris where she grew up had changed",
+        "\"Paris where she grew up",
+    ] {
+        let rule_only = rules.layer(text, ViewId::SOURCE);
+        let cities: Vec<Span> = rule_only.mentions().filter(|m| m.kind == PiiKind::City).map(|m| m.span).collect();
+        assert_eq!(cities, [span_of(text, "Paris")], "{text:?}: the rules admit the city");
+        let (mentions, _) = resolve(&rules, text, "Paris", "first-name", 0.9);
+        assert_eq!(mentions, owned(&[("Paris", "first-name")]), "{text:?}");
+    }
+}
+
+#[test]
+fn a_detector_allowlist_lifts_the_residence_exception() {
+    let text = "São Paulo is where she grew up";
+    let name = "São Paulo";
+    let allow = || AllowList::from_terms(["Sao Paulo"]).unwrap();
+    for rules in [
+        PiiDetector::pack(Pack::Places).with_allow_list(allow()),
+        PiiDetector::pack(Pack::Places).with_kind_allow_list(PiiKind::City, allow()).unwrap(),
+    ] {
+        assert!(rules.layer(text, ViewId::SOURCE).mentions().all(|m| m.kind != PiiKind::City));
+        let (mentions, _) = resolve(&rules, text, name, "first-name", 0.9);
+        assert_eq!(mentions, owned(&[(name, "first-name")]));
+    }
+}
+
+/// Whether the rules alone admit a city over `name` in `text`, so that a
+/// test of the residence exception is not passed by a missing rule hit.
+fn rules_admit(rules: &PiiDetector, text: &str, name: &str) -> bool {
+    rules.layer(text, ViewId::SOURCE).mentions().any(|m| m.kind == PiiKind::City && m.span == span_of(text, name))
+}
+
+#[test]
+fn a_residence_clause_is_read_case_blind_across_blank_space() {
+    // The opening clause accepts ASCII case variants, leading blank
+    // lines, and tabs between words.
+    let rules = PiiDetector::pack(Pack::Places);
+    for (text, name) in [
+        ("Paris is WHERE I grew UP", "Paris"),
+        ("Paris is WHERE she lived", "Paris"),
+        ("Paris is where she Grew Up", "Paris"),
+        ("Boston where I lived", "Boston"),
+        (" \t\r\nBoston where he lived", "Boston"),
+        ("Boston\twhere\the\tlived", "Boston"),
+    ] {
+        assert!(rules_admit(&rules, text, name), "{text:?}: the rules admit the city");
+        let (mentions, rows) = resolve(&rules, text, name, "first-name", 0.9);
+        assert_eq!(mentions, owned(&[(name, "city")]), "{text:?}");
+        assert!(
+            rows.contains(&(
+                name.to_owned(),
+                "first-name".to_owned(),
+                PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }
+            )),
+            "{text:?}: {rows:?}"
+        );
+    }
+}
+
+#[test]
+fn only_where_a_personal_pronoun_and_a_whole_verb_make_a_residence_clause() {
+    // The clause requires `where`, a supported personal pronoun, and a
+    // whole residence verb. An apostrophe continues the word.
+    let rules = PiiDetector::pack(Pack::Places);
+    for text in [
+        "Paris when she lived there",
+        "Paris is why she grew up fast",
+        "Paris where it lived",
+        "Paris where nobody lived",
+        "Paris where she lived's",
+        "Paris where she lived\u{2019}s",
+    ] {
+        assert!(rules_admit(&rules, text, "Paris"), "{text:?}: the rules admit the city");
+        let (mentions, _) = resolve(&rules, text, "Paris", "first-name", 0.9);
+        assert_eq!(mentions, owned(&[("Paris", "first-name")]), "{text:?}");
+    }
+}
+
+#[test]
+fn a_caller_allowlist_of_the_surface_spelling_lifts_the_residence_exception() {
+    // The caller allowlist matches the surface text as well as the
+    // rule's canonical spelling.
+    let rules = PiiDetector::pack(Pack::Places);
+    let text = "São Paulo is where she grew up";
+    let name = "São Paulo";
+    let allow = AllowList::from_terms(["São Paulo"]).unwrap();
+    assert!(!allow.matches("Sao Paulo", "Sao Paulo"), "only the surface spelling is allowed");
+    let (mentions, rows) = resolve_with_allow(&rules, text, name, "first-name", 0.9, Some(&allow));
+    // The allowlist covers the person's span too, so nothing is reported,
+    // and the person is allowed rather than losing to the city.
+    assert_eq!(mentions, owned(&[]));
+    // As on any exact person span over a bare city (#2312), the person
+    // wins and the allowlist then acts on the winner.
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.contains(&(
+        name.to_owned(),
+        "city".to_owned(),
+        PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence }
+    )));
+    assert!(
+        rows.iter().any(|(covered, kind, d)| covered == name
+            && kind == "first-name"
+            && matches!(d, PiiDisposition::AllowedByRule { .. })),
+        "{rows:?}"
+    );
 }
