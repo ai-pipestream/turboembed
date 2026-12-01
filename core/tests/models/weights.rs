@@ -54,8 +54,7 @@ fn a_missing_tensor_is_invalid_and_named() {
 
 #[test]
 fn a_layer_norm_epsilon_the_encoders_cannot_add_is_invalid() {
-    // 1e300 is infinite as an f32 and 1e-320 is 0: the encoders add it
-    // as one. No LayerNorm epsilon is over 1.
+    // When narrowed to f32, 1e300 becomes infinity and 1e-320 becomes zero.
     for eps in [1e300, 1e-320, 2.0, 0.0, -1e-12] {
         let e = with("eps", |m| m["architecture"]["layer_norm_eps"] = json!(eps));
         assert!(e.is(BUNDLE_INVALID, &format!("architecture.layer_norm_eps: {eps:e} is not in (0, 1]")), "{e:?}");

@@ -24,8 +24,8 @@ impl Manifest {
                     a.heads, a.hidden
                 )));
             }
-            // The encoders add it as an f32, so it must stay positive once
-            // narrowed; no LayerNorm epsilon is over 1.
+            // TurboEmbed requires epsilon in (0, 1]. It must stay positive
+            // after conversion to f32 for backends that narrow it.
             let eps = a.layer_norm_eps;
             if !(eps > 0.0 && eps <= 1.0 && eps as f32 > 0.0) {
                 return Err(invalid(format!(
