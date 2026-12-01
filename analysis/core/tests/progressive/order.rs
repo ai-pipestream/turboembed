@@ -260,3 +260,47 @@ fn a_skip_behind_a_step_named_for_a_failure_stops_a_step_alike_in_either_order()
     assert_eq!(other_first.1, named("test:tokens"));
     assert_eq!(lemmas_first.2, other_first.2);
 }
+
+struct RefuseThenDecline;
+impl Annotator for RefuseThenDecline {
+    const ID: &'static str = "test:refuse-decline";
+    type Reads = (View, Sentences);
+    type Writes = (Language,);
+    fn annotate(&self, (view, _): (&View, &Sentences)) -> Result<(Language,), Error> {
+        if view.text().contains("DECLINE") { Err(Error::Skipped("declined".into())) } else { Ok((english(),)) }
+    }
+}
+
+#[test]
+fn mixed_store_failure_and_decline_names_dependent_in_both_orders() {
+    let language = Key::<Language>::DEFAULT.id();
+    for first in [Tokenizer::ID, RefuseThenDecline::ID] {
+        let held = Arc::new(AtomicBool::new(false));
+        let gate = |id| if id == first { Arc::new(AtomicBool::new(true)) } else { held.clone() };
+        let analyzer = Analyzer::builder()
+            .add(Sentencer)
+            .add(Held(Tokenizer { fail_on_marker: true }, gate(Tokenizer::ID)))
+            .add(Held(RefuseThenDecline, gate(RefuseThenDecline::ID)))
+            .add(LemmasByLanguage)
+            .build()
+            .unwrap();
+        let mut docs = [with_language("FAIL_TOKENS now"), Document::new("DECLINE now")];
+        let mut events = Vec::new();
+        let statuses = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |event| {
+            if event.timing.step_id == first {
+                held.store(true, Ordering::SeqCst);
+            }
+            if event.timing.step_id != Sentencer::ID {
+                events.push((event.timing.step_id, event.failure.is_some(), event.skipped_dependents));
+            }
+        });
+        assert_eq!(events[0].0, first);
+        let second = if first == Tokenizer::ID { RefuseThenDecline::ID } else { Tokenizer::ID };
+        assert_eq!(events, [(first, true, vec![]), (second, true, vec![LemmasByLanguage::ID])]);
+        assert!(docs[0].present(language));
+        assert_eq!(docs[0].get::<Language>().unwrap().score, english().score);
+        assert!(matches!(docs[1].status(language), Some(Status::Skipped(_))));
+        assert!(statuses[0].is_err());
+        assert_eq!(statuses[1], Ok(()));
+    }
+}

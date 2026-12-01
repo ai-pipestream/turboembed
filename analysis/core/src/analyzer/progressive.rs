@@ -57,8 +57,6 @@ impl std::fmt::Debug for StepEvent<'_> {
     }
 }
 
-/// The outcome channel payload of one finished step: its index, its
-/// measured duration, and its computed outputs.
 type StepOutcome = (usize, u64, Box<dyn Any + Send>);
 
 impl Analyzer {
@@ -75,17 +73,12 @@ impl Analyzer {
     ///    [`StepEvent::skipped_dependents`]. One document's failure is enough
     ///    when every other document lacks a required input for a reason of
     ///    its own: it failed, it came with the document skipped, or its
-    ///    skip traces to one of the two. A decline a healthy step stored on
-    ///    a document that had all it reads does not
-    ///    count, and a step that needs such a decline to be stopped on every
-    ///    document is not reported: it runs on none and stores its skips
-    ///    with an event of its own. A step reported this way is never run
-    ///    and has no event of its own. Its outputs are marked
-    ///    `Status::Skipped` once the steps that make its other inputs have
-    ///    settled: before this event, or before the event that settles the
-    ///    last of them, so graph snapshots never name a producer's
-    ///    still-absent outputs. An output that came with the document keeps
-    ///    the status it came with.
+    ///    skip traces to one of the two. A dependent that needs a healthy
+    ///    step's independent decline to be blocked on every document
+    ///    stores its skips and emits its own event. A named dependent
+    ///    emits no event. Its outputs are marked `Status::Skipped` when
+    ///    its other producers settle, so snapshots reference layers that
+    ///    are present. Supplied outputs keep their status.
     /// 3. `on_step` is invoked with the [`StepEvent`].
     /// 4. If `cancel` is not set, any downstream steps whose `reads()` are now
     ///    satisfied are spawned immediately.
@@ -118,8 +111,6 @@ impl Analyzer {
             let mut view_step_inflight = false;
             run.spawn_ready(s, cancel, docs, &mut inflight, &mut view_step_inflight);
 
-            // What each document's store gave for the step at hand: one
-            // vector for the run, refilled for every step.
             let mut stored: Vec<Result<(), Error>> = Vec::with_capacity(docs.len());
             while inflight > 0 {
                 let (step_ix, duration_us, out) = rx.recv().expect("sender held while inflight > 0");
@@ -136,17 +127,30 @@ impl Analyzer {
                 step.store(out, docs, &mut stored);
                 mark_stored(docs, &written);
 
-                // The step's failure is the first error its store gave. A
-                // store that is refused gives one too, though it leaves the
-                // layer as it was and no failed status to read.
                 debug_assert!(!run.deferred_skips[step_ix], "a step skipped for a failure is never run");
                 let failure: Option<Error> = stored.iter().find_map(|s| s.as_ref().err().cloned());
-                // What the failure takes from each document: the layers the
-                // step writes, where its store gave an error, then those of
-                // each step it stops there.
-                let mut lost: Vec<Vec<KeyId>> = match failure {
-                    Some(_) => stored.iter().map(|s| if s.is_err() { written.clone() } else { Vec::new() }).collect(),
-                    None => Vec::new(),
+                // A failing step also takes away the outputs it declines on other documents.
+                let mut lost: Vec<Vec<KeyId>> = if failure.is_some() {
+                    docs.iter()
+                        .zip(&stored)
+                        .enumerate()
+                        .map(|(i, (doc, result))| {
+                            if result.is_err() {
+                                return written.clone();
+                            }
+                            let imported = run.imported.get(i);
+                            written
+                                .iter()
+                                .copied()
+                                .filter(|&key| {
+                                    matches!(doc.status(key), Some(Status::Skipped(_)))
+                                        && !imported.is_some_and(|keys| keys.contains(&key))
+                                })
+                                .collect()
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
                 };
                 run.record_causes(step.as_ref(), &stored, docs);
                 for (first, this) in status.iter_mut().zip(stored.drain(..)) {
@@ -379,9 +383,6 @@ impl<'a> ProgressiveRun<'a> {
                 .filter(|&(_, req)| req)
                 .map(|(k, _)| k)
                 .collect();
-            // A layer the document has stays as it is. One it has not is
-            // lacking for a cause or of its own, as recorded when layers
-            // stored.
             let all_blocked =
                 docs.iter().enumerate().all(|(i, d)| req_reads.iter().any(|&rk| self.lacking(d, i, rk, seen)));
             let stopped: Vec<bool> = docs
