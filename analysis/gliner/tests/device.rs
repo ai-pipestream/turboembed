@@ -286,3 +286,103 @@ fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
         assert!((lc - ld).abs() < BOUND, "logit {lc} vs {ld}");
     }
 }
+
+fn flip_one_tensor_and_reseal(core_bundle: &Path, tensor_name: &str) {
+    let weights_path = core_bundle.join("weights/model.safetensors");
+    let raw = std::fs::read(&weights_path).unwrap();
+    let n = u64::from_le_bytes(raw[..8].try_into().unwrap()) as usize;
+    let hdr: serde_json::Value = serde_json::from_slice(&raw[8..8 + n]).unwrap();
+    let off = hdr[tensor_name]["data_offsets"][0].as_u64().unwrap() as usize + 8 + n;
+    let mut tampered = raw;
+    tampered[off + 3] ^= 0x01;
+    std::fs::write(&weights_path, tampered).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(core_bundle.join("manifest.json")).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("files");
+    turbo_bundle::seal::seal_manifest(manifest, core_bundle).unwrap();
+}
+
+/// Builds a self-contained GLiNER package carrying `encoder-bundle/` and
+/// `encoder-seal.json`, verifies single-path `Manifest::open_package_on` across
+/// CPU (byte-identical to `Manifest::load`) and the configured device, and
+/// checks 1-tensor weight tamper refusal and missing-backend `UNSUPPORTED_OPTION`.
+#[test]
+fn manifest_open_package_on_loads_from_single_path_and_refuses_tamper_or_missing_backend() {
+    let o = options();
+    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-core-pkg-{}", std::process::id())));
+    std::fs::create_dir_all(pkg.join("encoder")).unwrap();
+    let enc_weights = std::fs::read(bundle().join("weights/model.safetensors")).unwrap();
+    let heads_bytes = heads();
+    let spm_bytes = spm();
+    let enc_cfg = EncoderConfig {
+        hidden: 32,
+        intermediate: 64,
+        heads: 4,
+        layers: 2,
+        vocabulary: 30522,
+        max_sequence: 128,
+        position_buckets: 8,
+        max_relative_positions: 512,
+        layer_norm_eps: 1e-7,
+    };
+    let source = ("turboembed/tiny-deberta", "0000000000000000000000000000000000000001", "Apache-2.0");
+    let enc_manifest = PackageManifest {
+        version: 1,
+        config: enc_cfg.clone(),
+        source_repository: source.0.into(),
+        source_revision: source.1.into(),
+        source_license: source.2.into(),
+        weights_sha256: digest(&enc_weights),
+    };
+    let enc_meta = serde_json::to_vec_pretty(&enc_manifest).unwrap();
+    std::fs::write(pkg.join("encoder/deberta.json"), &enc_meta).unwrap();
+    std::fs::write(pkg.join("encoder/weights.safetensors"), &enc_weights).unwrap();
+    std::fs::write(pkg.join("heads.safetensors"), &heads_bytes).unwrap();
+    std::fs::write(pkg.join("spm.model"), &spm_bytes).unwrap();
+    let manifest = Manifest {
+        version: 1,
+        config: config(),
+        encoder_sha256: digest(&enc_meta),
+        heads_sha256: digest(&heads_bytes),
+        tokenizer_sha256: digest(&spm_bytes),
+    };
+    std::fs::write(pkg.join("gliner.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    turbo_bundle::deberta::write_core_bundle(&enc_cfg, &enc_weights, &spm_bytes, source, &pkg).unwrap();
+
+    // CPU single-path load is byte-identical to Manifest::load.
+    let cpu_ref = Manifest::load(&pkg).unwrap();
+    let cpu_pkg = Manifest::open_package_on(&pkg, &EncoderOptions::default()).unwrap();
+    assert_eq!(cpu_pkg.execution().unwrap().backend, "cpu");
+    let schema =
+        ExtractionSchema::new(vec!["person".into(), "location".into(), "date".into()], 0.0, Decode::Flat).unwrap();
+    let words = ["Alice", "visited", "Paris", "in", "May", "."];
+    let p = cpu_ref.pack(&words, &schema).unwrap();
+    assert_eq!(cpu_pkg.states(&p, &schema).unwrap(), cpu_ref.states(&p, &schema).unwrap());
+    assert_eq!(cpu_pkg.score_packed(&p, &schema).unwrap(), cpu_ref.score_packed(&p, &schema).unwrap());
+
+    // Device single-path load works on TURBO_TEST_DEVICE.
+    let dev = Manifest::open_package_on(&pkg, &o).unwrap();
+    let exec = dev.execution().expect("backend table execution");
+    if let Some(b) = required() {
+        assert_eq!(exec.backend, b);
+    }
+
+    // Remove "cpu" from core bundle artifact backends, re-seal, and verify UNSUPPORTED_OPTION names "cpu".
+    let core_dir = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
+    let mut core_m: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(core_dir.join("manifest.json")).unwrap()).unwrap();
+    core_m["artifacts"][0]["backends"] = serde_json::json!(["cuda"]);
+    core_m.as_object_mut().unwrap().remove("files");
+    turbo_bundle::seal::seal_manifest(core_m, &core_dir).unwrap();
+    turbo::deberta::package::write_package_seal(&pkg).unwrap();
+    let missing = Manifest::open_package_on(&pkg, &EncoderOptions::default()).err().unwrap();
+    assert_eq!(missing.code, turbo::status::UNSUPPORTED_OPTION, "{missing:?}");
+    assert!(missing.message.contains("cpu"), "{missing:?}");
+
+    // Flip 1 tensor in encoder-bundle and re-seal: refused tensor-for-tensor.
+    flip_one_tensor_and_reseal(&core_dir, "encoder.layer.0.output.dense.bias");
+    turbo::deberta::package::write_package_seal(&pkg).unwrap();
+    let tampered = Manifest::open_package_on(&pkg, &o).err().unwrap();
+    assert_eq!(tampered.code, turbo::status::BUNDLE_INVALID, "{tampered:?}");
+    assert!(tampered.message.contains("encoder.layer.0.output.dense.bias"), "{tampered:?}");
+}

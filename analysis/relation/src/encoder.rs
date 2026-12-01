@@ -14,10 +14,10 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
-use turbo::deberta::package::PackageManifest;
+use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, verify_core_bundle};
 use turbo::deberta::{Config, Encoder};
 use turbo::manifest::Family;
-use turbo::safetensors::{Dtype, File};
+use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision};
@@ -63,6 +63,7 @@ pub struct Table {
     run: Mutex<Run>,
     config: Config,
     execution: turbo_analysis::Execution,
+    compute_dtype: u32,
 }
 
 struct Run {
@@ -72,14 +73,11 @@ struct Run {
 }
 
 impl DebertaEncoder {
-    /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names.
-    /// A run is one row of up to the session's max_seq tokens, and a range
-    /// is one token, so up to that many come back. The encoder's shape is
-    /// given as the CPU encoder takes it, with the session's longest
-    /// sequence.
-    pub fn open(dir: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, String> {
-        let bundle = Bundle::open(dir).map_err(|e| e.message)?;
-        shape(&bundle, None)?;
+    /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names,
+    /// returning structured status errors.
+    pub fn open_status(dir: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, Error> {
+        let bundle = Bundle::open(dir)?;
+        shape(&bundle, None).map_err(invalid)?;
         let seq = match (o.max_seq, &bundle.manifest.embed) {
             (0, Some(e)) => e.max_seq,
             (s, _) => s,
@@ -87,15 +85,36 @@ impl DebertaEncoder {
         let mut eo = o.clone();
         eo.max_batch = 1;
         eo.max_ranges = seq.max(1);
-        let encoder = turbo_analysis_embed::Encoder::open(dir, &eo).map_err(|e| e.message)?;
+        let encoder = turbo_analysis_embed::Encoder::open_package(dir, &eo)?;
         let info = encoder.info().clone();
-        let config = shape(&bundle, Some(info.max_seq))?;
+        let config = shape(&bundle, Some(info.max_seq)).map_err(invalid)?;
         if info.dim as usize != config.hidden {
-            return Err(format!("DeBERTa encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden));
+            return Err(invalid(format!("DeBERTa encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden)));
         }
         let run = Run { encoder, rows: Rows::new(info.max_seq, 0), ranges: Vec::new() };
         let execution = info.execution;
-        Ok(DebertaEncoder::Table(Box::new(Table { run: Mutex::new(run), config, execution })))
+        let compute_dtype = info.compute_dtype;
+        Ok(DebertaEncoder::Table(Box::new(Table { run: Mutex::new(run), config, execution, compute_dtype })))
+    }
+
+    /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names.
+    /// A run is one row of up to the session's max_seq tokens, and a range
+    /// is one token, so up to that many come back. The encoder's shape is
+    /// given as the CPU encoder takes it, with the session's longest
+    /// sequence.
+    pub fn open(dir: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, String> {
+        Self::open_status(dir, o).map_err(|e| e.to_string())
+    }
+
+    /// [`open_status`](Self::open_status), bound to `package` and optionally `seal`.
+    pub fn open_bound_status(
+        package: &Path,
+        dir: &Path,
+        seal: Option<&Path>,
+        o: &EncoderOptions,
+    ) -> Result<DebertaEncoder, Error> {
+        verify_core_bundle(package, dir, seal, false)?;
+        Self::open_status(dir, o)
     }
 
     /// [`open`](Self::open), bound to the DeBERTa package a checkpoint's
@@ -104,24 +123,18 @@ impl DebertaEncoder {
     /// bundle's weights must be the package's, tensor for tensor, so the
     /// heads read the encoder they were trained over.
     pub fn open_bound(package: &Path, dir: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, String> {
-        let (meta, _) = PackageManifest::load(package).map_err(|e| e.message)?;
-        let ours = std::fs::read(package.join("weights.safetensors")).map_err(|e| e.to_string())?;
-        let bundle = Bundle::open(dir).map_err(|e| e.message)?;
-        let file =
-            bundle.manifest.artifacts.first().and_then(|a| a.files.first()).ok_or("encoder bundle: no weights")?;
-        let theirs = bundle.read_verified(file).map_err(|e| e.message)?;
-        let (ours, theirs) = (
-            File::parse("DeBERTa package", &ours).map_err(|e| e.message)?,
-            File::parse("encoder bundle", &theirs).map_err(|e| e.message)?,
-        );
-        for (name, shape) in meta.config.tensor_shapes().map_err(|e| e.message)? {
-            let a = ours.get(&name, Dtype::F32, shape.len()).map_err(|e| e.message)?;
-            let b = theirs.get(&name, Dtype::F32, shape.len()).map_err(|e| e.message)?;
-            if a.shape != b.shape || a.data != b.data {
-                return Err(format!("encoder bundle: {name} is not the DeBERTa package's"));
-            }
-        }
-        Self::open(dir, o)
+        Self::open_bound_status(package, dir, None, o).map_err(|e| e.to_string())
+    }
+
+    /// Open the embedded sealed core encoder bundle (`encoder-bundle/`) inside
+    /// `package_root`, bound to `encoder/` and `encoder-seal.json`.
+    pub fn open_package_on(package_root: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, Error> {
+        Self::open_bound_status(
+            &package_root.join(ENCODER_SUBDIR),
+            &package_root.join(CORE_BUNDLE_SUBDIR),
+            Some(&package_root.join(ENCODER_SEAL_FILE)),
+            o,
+        )
     }
 
     /// The CPU encoder itself on the same bundle's safetensors weights, its
@@ -142,6 +155,14 @@ impl DebertaEncoder {
         match self {
             DebertaEncoder::Cpu(_) => None,
             DebertaEncoder::Table(t) => Some(&t.execution),
+        }
+    }
+
+    /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
+    pub fn compute_dtype(&self) -> Option<u32> {
+        match self {
+            DebertaEncoder::Cpu(_) => None,
+            DebertaEncoder::Table(t) => Some(t.compute_dtype),
         }
     }
 }

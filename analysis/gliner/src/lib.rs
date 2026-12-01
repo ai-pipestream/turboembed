@@ -88,8 +88,19 @@ impl Model {
         sentencepiece: &[u8],
         identity: ModelRef,
     ) -> Result<Self, String> {
+        Self::open_on_status(encoder, options, config, heads, sentencepiece, identity).map_err(|e| e.to_string())
+    }
+    pub(crate) fn open_on_status(
+        encoder: &Path,
+        options: &EncoderOptions,
+        config: Config,
+        heads: &[u8],
+        sentencepiece: &[u8],
+        identity: ModelRef,
+    ) -> Result<Self, turbo::status::Error> {
         let (table, ec) = device::Table::open(encoder, options)?;
         Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
+            .map_err(|m| turbo::status::Error::new(turbo::status::BUNDLE_INVALID, m))
     }
     fn with(
         encoder: Backend,
@@ -125,6 +136,13 @@ impl Model {
         match &self.encoder {
             Backend::Cpu(_) => None,
             Backend::Table(t, _) => Some(&t.execution),
+        }
+    }
+    /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
+    pub fn compute_dtype(&self) -> Option<u32> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(t.compute_dtype),
         }
     }
     /// Where the recurrent word-level BiLSTM runs.

@@ -3,6 +3,11 @@ use crate::status::{Result, invalid};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path};
 
+pub use super::seal::{
+    CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, EncoderBundleSeal, SealedArtifact, build_seal,
+    verify_core_bundle, write_package_seal,
+};
+
 /// A separate, versioned encoder package for the Rust extraction API.
 /// This is not a general libturbo session manifest.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -50,7 +55,7 @@ pub fn digest(bytes: &[u8]) -> String {
 fn hex(s: &str, n: usize) -> bool {
     s.len() == n && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
-fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
     let f = fs::File::open(path).map_err(|e| invalid(format!("deberta package read: {e}")))?;
     let n = f.metadata().map_err(|e| invalid(e.to_string()))?.len();
     if n > limit {

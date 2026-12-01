@@ -6,7 +6,9 @@
 use std::path::Path;
 use std::ptr;
 
-use turbo::status::{DEVICE_NOT_FOUND, Error, INTERNAL, INVALID_ARGUMENT, UNSUPPORTED, UNSUPPORTED_OPTION};
+use turbo::status::{
+    BUNDLE_NO_ARTIFACT, DEVICE_NOT_FOUND, Error, INTERNAL, INVALID_ARGUMENT, UNSUPPORTED, UNSUPPORTED_OPTION,
+};
 use turbo::*;
 use turbo_analysis::Execution;
 
@@ -300,6 +302,28 @@ impl Encoder {
         Ok(e)
     }
 
+    /// Open a package's sealed core bundle, translating a missing backend
+    /// artifact or unsupported backend capability into `UNSUPPORTED_OPTION`
+    /// naming the requested backend.
+    pub fn open_package(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
+        Self::open(dir, o).map_err(|err| {
+            if matches!(err.code, BUNDLE_NO_ARTIFACT | UNSUPPORTED) {
+                let backend = match &o.device {
+                    Device::Cpu => Some("cpu"),
+                    Device::Backend(b) => Some(b.as_str()),
+                    Device::Index(_) | Device::Select => None,
+                };
+                let msg = match backend {
+                    Some(b) if !err.message.contains(b) => format!("backend {b}: {}", err.message),
+                    _ => err.message,
+                };
+                Error::new(UNSUPPORTED_OPTION, msg)
+            } else {
+                err
+            }
+        })
+    }
+
     pub fn info(&self) -> &EncoderInfo {
         &self.info
     }
@@ -458,20 +482,9 @@ fn options(pooling: u32, normalize: u32) -> turbo_embed_options {
     }
 }
 
-/// Scales `v` to unit length as the core's CPU backend does after
-/// pooling: by one over the norm, summed in f64, or over 1e-12 when the
-/// norm is smaller. A zero vector stays zero.
-pub fn normalize(v: &mut [f32]) {
-    let norm = v.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt().max(1e-12);
-    let inv = (1.0 / norm) as f32;
-    for x in v {
-        *x *= inv;
-    }
-}
-
 mod rows;
 mod run;
 pub use rows::Rows;
-pub use run::forwarded_rows;
+pub use run::{forwarded_rows, normalize};
 #[cfg(test)]
 mod tests;

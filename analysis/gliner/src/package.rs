@@ -1,9 +1,10 @@
 use crate::{Config, Model};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path};
-use turbo::bundle::Bundle;
-use turbo::deberta::package::{MAX_WEIGHT_BYTES, PackageManifest, digest};
-use turbo::safetensors::{Dtype, File};
+use turbo::deberta::package::{
+    CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, verify_core_bundle,
+};
+use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
 
 /// Digests bind the head, tokenizer, encoder manifest and GLiNER configuration.
@@ -33,33 +34,32 @@ pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 type Checked = (Manifest, Vec<u8>, Vec<u8>, Vec<u8>);
 
 impl Manifest {
+    /// Load the package from a single directory, using its embedded sealed
+    /// core encoder bundle (`encoder-bundle/`) on the device `options` names.
+    pub fn open_package_on(dir: &Path, options: &EncoderOptions) -> Result<Model, Error> {
+        Self::open_on_status(dir, &dir.join(CORE_BUNDLE_SUBDIR), Some(&dir.join(ENCODER_SEAL_FILE)), options)
+    }
+
     /// The package's heads and tokenizer over its encoder as the
     /// FAMILY_DEBERTA_V2 core bundle at `bundle`, on the device `options`
     /// names, through the backend table (Model::open_on). The package is
     /// checked as `load` checks it, and the bundle's weights must be the
     /// package encoder's, tensor for tensor.
     pub fn open_on(dir: &Path, bundle: &Path, options: &EncoderOptions) -> Result<Model, String> {
-        let (m, meta, heads, tokenizer) = Self::read_checked(dir)?;
-        let e: PackageManifest =
-            serde_json::from_slice(&read(&dir.join("encoder/deberta.json"), 65536)?).map_err(|e| e.to_string())?;
-        let ours = read(&dir.join("encoder/weights.safetensors"), MAX_WEIGHT_BYTES)?;
-        let core = Bundle::open(bundle).map_err(|e| e.message)?;
-        let file = core.manifest.artifacts.first().and_then(|a| a.files.first()).ok_or("encoder bundle: no weights")?;
-        let theirs = core.read_verified(file).map_err(|e| e.message)?;
-        let (ours, theirs) = (
-            File::parse("gliner encoder", &ours).map_err(|e| e.message)?,
-            File::parse("encoder bundle", &theirs).map_err(|e| e.message)?,
-        );
-        for (name, shape) in e.config.tensor_shapes().map_err(|e| e.message)? {
-            let a = ours.get(&name, Dtype::F32, shape.len()).map_err(|e| e.message)?;
-            let b = theirs.get(&name, Dtype::F32, shape.len()).map_err(|e| e.message)?;
-            if a.shape != b.shape || a.data != b.data {
-                return Err(format!("encoder bundle: {name} is not the package encoder's"));
-            }
-        }
+        Self::open_on_status(dir, bundle, None, options).map_err(|e| e.to_string())
+    }
+
+    fn open_on_status(
+        dir: &Path,
+        bundle: &Path,
+        seal: Option<&Path>,
+        options: &EncoderOptions,
+    ) -> Result<Model, Error> {
+        let (m, meta, heads, tokenizer) = Self::read_checked(dir).map_err(invalid)?;
+        let (e, _) = verify_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal, false)?;
         let identity =
             turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
-        Model::open_on(bundle, options, m.config, &heads, &tokenizer, identity)
+        Model::open_on_status(bundle, options, m.config, &heads, &tokenizer, identity)
     }
 
     /// gliner.json, its bytes, the heads and the tokenizer, every digest
@@ -93,7 +93,14 @@ impl Manifest {
         fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
         manifest.heads_sha256 = digest(heads);
         let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-        fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())
+        fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())?;
+        if source.join(CORE_BUNDLE_SUBDIR).is_dir() {
+            copy_dir_all(&source.join(CORE_BUNDLE_SUBDIR), &dest.join(CORE_BUNDLE_SUBDIR))?;
+            if source.join(ENCODER_SEAL_FILE).is_file() {
+                fs::copy(source.join(ENCODER_SEAL_FILE), dest.join(ENCODER_SEAL_FILE)).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes a package with tuned heads and a merged LoRA encoder.
@@ -122,4 +129,19 @@ impl Manifest {
             turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
         Model::new(encoder, m.config, &heads, &tokenizer, identity)
     }
+}
+
+fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            copy_dir_all(&from, &to)?;
+        } else {
+            fs::copy(&from, &to).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }

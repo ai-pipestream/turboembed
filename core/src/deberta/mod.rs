@@ -12,6 +12,7 @@ mod math;
 pub mod package;
 mod projection_load;
 mod projections;
+mod seal;
 #[cfg(test)]
 mod tests;
 mod weights;

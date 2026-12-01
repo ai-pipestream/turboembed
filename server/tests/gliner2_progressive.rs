@@ -193,3 +193,40 @@ async fn seeded_gliner2_relations_round_trip_through_the_real_server() {
     negative_doc.get::<Evidence<Relations>>().unwrap().verify(&negative_doc).unwrap();
     server.stop().await;
 }
+
+#[tokio::test]
+#[ignore = "requires GLINER2_PACKAGE"]
+async fn real_gliner2_package_serves_and_extracts_on_device() {
+    let pkg = turbo_pins::require(std::env::var("GLINER2_PACKAGE").expect("GLINER2_PACKAGE"));
+    let server =
+        Server::start("127.0.0.1:0".parse().unwrap(), Vec::new(), MAX, Serve { admin: true, ..Serve::default() })
+            .await
+            .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr()))
+        .await
+        .unwrap()
+        .max_decoding_message_size(MAX)
+        .max_encoding_message_size(MAX);
+    let loaded = client
+        .load_bundle(LoadBundleRequest {
+            name: "relations".into(),
+            bundle: pkg.to_string_lossy().into_owned(),
+            device: 0,
+            sessions: 1,
+            precision: 0,
+            max_batch: 1,
+            max_seq: 128,
+            select_device: true,
+            device_name: None,
+            user: String::new(),
+            vocabulary: None,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(loaded.capabilities.unwrap().task, "TASK_RELATION");
+    let complete = analyze(&mut client, vec![label("founded", "PERSON", "ORG")]).await;
+    let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+    assert!(!doc.get::<Relations>().unwrap().spans.is_empty());
+    server.stop().await;
+}

@@ -24,6 +24,8 @@ pub(crate) struct Table {
     width: usize,
     /// Backend, device and precision the session runs at.
     pub(crate) execution: turbo_analysis::Execution,
+    /// Session compute dtype, `TURBO_DTYPE_*`.
+    pub(crate) compute_dtype: u32,
     /// Placement and precision for the word-level BiLSTM beside this session.
     pub(crate) lstm_target: (turbo::device::Device, turbo::device::Precision),
 }
@@ -38,12 +40,17 @@ impl Table {
     /// The bundle at `dir` on the device `o` names, one row a run of up to
     /// the bundle's max_seq tokens, and the encoder's shape as the CPU
     /// encoder takes it, its longest sequence the session's.
-    pub(crate) fn open(dir: &Path, o: &EncoderOptions) -> Result<(Table, turbo::deberta::Config), String> {
-        let bundle = Bundle::open(dir).map_err(|e| e.message)?;
-        let a = bundle.manifest.architecture.as_ref().ok_or("gliner encoder bundle: no architecture")?;
+    pub(crate) fn open(
+        dir: &Path,
+        o: &EncoderOptions,
+    ) -> Result<(Table, turbo::deberta::Config), turbo::status::Error> {
+        use turbo::status::{Error, invalid};
+        let bundle = Bundle::open(dir)?;
+        let a =
+            bundle.manifest.architecture.as_ref().ok_or_else(|| invalid("gliner encoder bundle: no architecture"))?;
         let relative = a.relative.as_ref().filter(|_| a.family == Family::DebertaV2);
         let Some(r) = relative else {
-            return Err("gliner encoder bundle: the family is not FAMILY_DEBERTA_V2".into());
+            return Err(invalid("gliner encoder bundle: the family is not FAMILY_DEBERTA_V2"));
         };
         let mut eo = o.clone();
         eo.max_batch = 1;
@@ -54,7 +61,7 @@ impl Table {
             (s, _) => s,
         };
         eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1));
-        let encoder = Encoder::open(dir, &eo).map_err(|e| e.message)?;
+        let encoder = Encoder::open_package(dir, &eo)?;
         let info = encoder.info().clone();
         let config = turbo::deberta::Config {
             hidden: a.hidden as usize,
@@ -68,13 +75,17 @@ impl Table {
             layer_norm_eps: a.layer_norm_eps,
         };
         if info.dim as usize != config.hidden {
-            return Err(format!("gliner encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden));
+            return Err(Error::new(
+                turbo::status::BUNDLE_INVALID,
+                format!("gliner encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden),
+            ));
         }
         let rows = Rows::new(info.max_seq, 0);
         let lstm_target = encoder.device_lstm_target();
         let run = Run { encoder, rows, ranges: Vec::new() };
         let execution = info.execution;
-        Ok((Table { run: Mutex::new(run), width: config.hidden, execution, lstm_target }, config))
+        let compute_dtype = info.compute_dtype;
+        Ok((Table { run: Mutex::new(run), width: config.hidden, execution, compute_dtype, lstm_target }, config))
     }
 
     /// The states of `p`'s prompts then its words into `out`, [prompts +

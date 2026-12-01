@@ -2,9 +2,11 @@
 //! package. Prefix removal is explicit, so GLiNER2 uses `encoder.` and a bare
 //! DebertaV2Model uses an empty prefix. Non-encoder heads are not copied.
 mod config;
+mod core_bundle;
 mod files;
 use crate::Result;
 pub use config::{agrees, check_profile, from_huggingface};
+pub use core_bundle::{verify_core_package, write_core_bundle};
 pub use files::convert_files;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -58,6 +60,17 @@ pub fn write_package(
     source: (&str, &str, &str),
     directory: &Path,
 ) -> Result<()> {
+    write_package_weights(config, checkpoint, prefix, source, directory).map(|_| ())
+}
+
+/// As [`write_package`], returning the converted canonical F32 weights.
+pub fn write_package_weights(
+    config: Config,
+    checkpoint: &[u8],
+    prefix: &str,
+    source: (&str, &str, &str),
+    directory: &Path,
+) -> Result<Vec<u8>> {
     let bytes = convert(&config, checkpoint, prefix)?;
     let manifest = PackageManifest {
         version: 1,
@@ -72,7 +85,7 @@ pub fn write_package(
     fs::create_dir(directory).map_err(|e| format!("deberta output directory must be new: {e}"))?;
     // A failed write leaves an incomplete directory for inspection; load
     // requires a complete manifest and a matching digest, never partial weights.
-    fs::write(directory.join("weights.safetensors"), bytes).map_err(|e| e.to_string())?;
+    fs::write(directory.join("weights.safetensors"), &bytes).map_err(|e| e.to_string())?;
     fs::write(directory.join("deberta.json"), json).map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(bytes)
 }

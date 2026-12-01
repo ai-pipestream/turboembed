@@ -248,3 +248,144 @@ fn a_glirel_package_opens_by_the_real_tests_paths() {
     assert!(worst(&x, &y, text) <= BOUND);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn flip_one_tensor_and_reseal(core_bundle: &std::path::Path, tensor_name: &str) {
+    let weights_path = core_bundle.join("weights/model.safetensors");
+    let raw = std::fs::read(&weights_path).unwrap();
+    let n = u64::from_le_bytes(raw[..8].try_into().unwrap()) as usize;
+    let hdr: serde_json::Value = serde_json::from_slice(&raw[8..8 + n]).unwrap();
+    let off = hdr[tensor_name]["data_offsets"][0].as_u64().unwrap() as usize + 8 + n;
+    let mut tampered = raw;
+    tampered[off + 3] ^= 0x01;
+    std::fs::write(&weights_path, tampered).unwrap();
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(core_bundle.join("manifest.json")).unwrap()).unwrap();
+    manifest.as_object_mut().unwrap().remove("files");
+    turbo_bundle::seal::seal_manifest(manifest, core_bundle).unwrap();
+}
+
+#[test]
+fn gliner2_and_glirel_packages_open_from_single_path_and_refuse_tamper_or_missing_backend() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-relation-core-pkg-{}", std::process::id())));
+    let weights = std::fs::read(bundle().join("weights/model.safetensors")).unwrap();
+    let spm_bytes = spm();
+    let cfg = cpu().config().clone();
+    let source = ("turboembed/tiny-deberta", "f040d8d433e742f26023553192e8a29aa066358a", "Apache-2.0");
+
+    // 1. Self-contained GLiREL package.
+    let glirel_pkg = dir.join("glirel");
+    std::fs::create_dir_all(&glirel_pkg).unwrap();
+    turbo_bundle::deberta::write_package(cfg.clone(), &weights, "", source, &glirel_pkg.join("encoder")).unwrap();
+    turbo_bundle::deberta::write_core_bundle(&cfg, &weights, &spm_bytes, source, &glirel_pkg).unwrap();
+    let rel_heads = fixture("glirel");
+    std::fs::write(glirel_pkg.join("heads.safetensors"), &rel_heads).unwrap();
+    let digest = turbo::deberta::package::digest;
+    let rel_meta = serde_json::json!({
+        "version": 1, "cls": 101, "sep": 102, "rel": 30000, "max_words": 512,
+        "repository": "turboembed/tiny-glirel", "revision": "1", "sha256": digest(&rel_heads), "license": "Apache-2.0",
+        "heads_sha256": digest(&rel_heads), "spm_sha256": digest(&spm_bytes),
+    });
+    std::fs::write(glirel_pkg.join("glirel.json"), serde_json::to_vec(&rel_meta).unwrap()).unwrap();
+
+    let rel_cpu = glirel::GlirelRelations::load(&glirel_pkg, &glirel_pkg.join("encoder-bundle/spm.model")).unwrap();
+    let rel_pkg_cpu = glirel::GlirelRelations::open_package(&glirel_pkg).unwrap();
+    let rel_pkg_dev = glirel::GlirelRelations::open_package_on(&glirel_pkg, &test_options()).unwrap();
+    assert!(rel_pkg_dev.execution().is_some());
+    let labels = ["founded", "works for"];
+    let text = TEXTS[0];
+    let (a, b, c) = (
+        rel_cpu.pass(text, &labels).unwrap(),
+        rel_pkg_cpu.pass(text, &labels).unwrap(),
+        rel_pkg_dev.pass(text, &labels).unwrap(),
+    );
+    assert_eq!(a.lstm(), b.lstm());
+    assert!(worst(a.lstm(), c.lstm(), text) <= BOUND);
+
+    // 2. Self-contained GLiNER2 package.
+    let gliner2_pkg = dir.join("gliner2");
+    std::fs::create_dir_all(&gliner2_pkg).unwrap();
+    turbo_bundle::deberta::write_package(cfg.clone(), &weights, "", source, &gliner2_pkg.join("encoder")).unwrap();
+    turbo_bundle::deberta::write_core_bundle(&cfg, &weights, &spm_bytes, source, &gliner2_pkg).unwrap();
+    std::fs::write(gliner2_pkg.join("model.safetensors"), fixture("gliner2")).unwrap();
+    std::fs::write(gliner2_pkg.join("spm.model"), &spm_bytes).unwrap();
+    std::fs::write(
+        gliner2_pkg.join("config.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "counting_layer": "count_lstm_v2",
+            "token_pooling": "first",
+            "max_width": 8,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        gliner2_pkg.join("added_tokens.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "[SEP_STRUCT]": 30000,
+            "[SEP_TEXT]": 30001,
+            "[P]": 30002,
+            "[R]": 30003,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let g2_cpu =
+        gliner2::Gliner2Relations::load(&gliner2_pkg.join("encoder"), &gliner2_pkg, source.0, source.1).unwrap();
+    let g2_pkg_cpu = gliner2::Gliner2Relations::open_package(&gliner2_pkg).unwrap();
+    let g2_pkg_dev = gliner2::Gliner2Relations::open_package_on(&gliner2_pkg, &test_options()).unwrap();
+    assert!(g2_pkg_dev.execution().is_some());
+    assert_eq!(
+        g2_cpu.pass(text, &labels).unwrap().labels[0].logits,
+        g2_pkg_cpu.pass(text, &labels).unwrap().labels[0].logits
+    );
+    assert!(
+        worst(
+            &g2_cpu.pass(text, &labels).unwrap().labels[0].logits,
+            &g2_pkg_dev.pass(text, &labels).unwrap().labels[0].logits,
+            text
+        ) <= BOUND
+    );
+
+    // 3. Missing backend artifact returns TURBO_E_UNSUPPORTED_OPTION naming the backend.
+    for pkg in [&glirel_pkg, &gliner2_pkg] {
+        let core_dir = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
+        let mut core_m: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(core_dir.join("manifest.json")).unwrap()).unwrap();
+        core_m["artifacts"][0]["backends"] = serde_json::json!(["cuda"]);
+        core_m.as_object_mut().unwrap().remove("files");
+        turbo_bundle::seal::seal_manifest(core_m, &core_dir).unwrap();
+        turbo::deberta::package::write_package_seal(pkg).unwrap();
+    }
+    let e1 = glirel::GlirelRelations::open_package_on(&glirel_pkg, &turbo_relation::encoder::EncoderOptions::default())
+        .err()
+        .unwrap();
+    assert_eq!(e1.code, turbo::status::UNSUPPORTED_OPTION, "{e1:?}");
+    assert!(e1.message.contains("cpu"), "{e1:?}");
+    let e2 =
+        gliner2::Gliner2Relations::open_package_on(&gliner2_pkg, &turbo_relation::encoder::EncoderOptions::default())
+            .err()
+            .unwrap();
+    assert_eq!(e2.code, turbo::status::UNSUPPORTED_OPTION, "{e2:?}");
+    assert!(e2.message.contains("cpu"), "{e2:?}");
+
+    // 4. 1-tensor weight tamper in core bundle is refused even after re-sealing.
+    for pkg in [&glirel_pkg, &gliner2_pkg] {
+        let core_dir = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
+        flip_one_tensor_and_reseal(&core_dir, "encoder.layer.0.output.dense.bias");
+        turbo::deberta::package::write_package_seal(pkg).unwrap();
+    }
+    let t1 = glirel::GlirelRelations::open_package_on(&glirel_pkg, &test_options()).err().unwrap();
+    assert_eq!(t1.code, turbo::status::BUNDLE_INVALID, "{t1:?}");
+    assert!(t1.message.contains("encoder.layer.0.output.dense.bias"), "{t1:?}");
+    let t2 = gliner2::Gliner2Relations::open_package_on(&gliner2_pkg, &test_options()).err().unwrap();
+    assert_eq!(t2.code, turbo::status::BUNDLE_INVALID, "{t2:?}");
+    assert!(t2.message.contains("encoder.layer.0.output.dense.bias"), "{t2:?}");
+}
+
+fn test_options() -> turbo_relation::encoder::EncoderOptions {
+    let device = match std::env::var("TURBO_TEST_DEVICE").as_deref() {
+        Err(_) | Ok("cpu") => turbo_relation::encoder::Device::Cpu,
+        Ok(d) => turbo_relation::encoder::Device::Backend(d.to_owned()),
+    };
+    turbo_relation::encoder::EncoderOptions { device, ..Default::default() }
+}
