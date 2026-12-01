@@ -255,6 +255,12 @@ async fn case_fold_projects_tokens_and_gliner_validates_its_schema() {
     let error = client.analyze_document_progressive(missing).await.unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
     assert!(error.message().contains("open_span"));
+    // The step picks no model itself: without a name it is refused.
+    let mut unnamed = request("Ann", true);
+    unnamed.model = String::new();
+    let error = client.analyze_document_progressive(unnamed).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    assert!(error.message().contains("turbo:gliner requires model to name a converted GLiNER package"));
     let mut unexpected = request("Ann", false);
     unexpected.open_span =
         Some(OpenSpanSchema { labels: vec!["person".into()], threshold: None, nested: false, prompts: Vec::new() });

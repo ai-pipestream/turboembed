@@ -2583,7 +2583,14 @@ export type AnalyzePipelineRequest = Message<"turbo.result.v1.AnalyzePipelineReq
   steps: string[];
 
   /**
-   * Optional served bundle name for model-backed steps.
+   * Name of a served model. Embedding-backed steps use the named model,
+   * or select a served embedding model that provides what they need when
+   * this field is empty. The turbo:gliner step requires this field to name
+   * a served converted GLiNER package. A pipeline whose steps read no model can
+   * name a ready model to use the vocabulary bound on it. Leave this
+   * empty otherwise: a served model with no bound vocabulary is refused
+   * as INVALID_ARGUMENT naming this field. A name that is not served is
+   * NOT_FOUND.
    *
    * @generated from field: string model = 7;
    */
