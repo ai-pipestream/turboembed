@@ -22,9 +22,9 @@ use tonic::{Status, Streaming};
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_UTF8};
 use crate::proto::result::analyze_stream_request::Kind;
-use crate::proto::result::{AnalyzeDocument, AnalyzeOutput, AnalyzeStreamRequest, InputBinding};
+use crate::proto::result::{AnalyzeDocument, AnalyzeOutput, AnalyzeStreamRequest};
 use crate::results::typed::identity::check_binding;
-use crate::state::State;
+use crate::state::{Loaded, Served, State};
 use crate::stream::handler;
 use crate::stream::input::InputFailed;
 use crate::stream::run::Doc;
@@ -32,87 +32,86 @@ use crate::stream::{
     Dead, Envelope, MAX_QUEUED_BYTES_PER_STREAM, Room, Shared, admit, admit_refusal, bound_retained_id, over_byte_cap,
     over_bytes,
 };
+use crate::vocabulary::ResolvedVocabulary;
 
-/// A document refused before it ran: its id, its binding as given, why,
-/// and the room it holds.
-type Refused = (String, Option<InputBinding>, Failure, Room);
+struct Checked {
+    model: Option<(Arc<Served>, Option<Arc<Loaded>>)>,
+    options: handler::DocOptions,
+    vocabulary: ResolvedVocabulary,
+}
 
-/// Validates one document the way the single-document call validates
-/// its model and options, and builds the work the scheduler queues.
-/// The refusal is the document's own: it crosses as a failed answer,
-/// tagged with the document's id, holding the room it was admitted
-/// with, and the stream continues.
-fn check(state: &State, d: AnalyzeDocument, mut room: Room) -> Result<Doc, Box<Refused>> {
-    let id = d.id.clone();
-    let checked: Result<_, Failure> = (|| {
-        if d.id.is_empty() {
-            return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "id is empty"));
-        }
-        check_binding(d.binding.as_ref(), "binding")?;
-        if d.model.is_empty() && d.output != AnalyzeOutput::DocumentGraph as i32 {
-            return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "model is empty"));
-        }
-        let resolved_model = if d.model.is_empty() {
-            None
-        } else if d.output == AnalyzeOutput::DocumentGraph as i32 {
-            let served = state.ready_served(&d.model)?;
-            let loaded = served.loaded.get().cloned();
-            Some((served, loaded))
-        } else {
-            let (served, loaded) = state.ready(&d.model, "")?;
+/// Checks a document before it can enter the scheduler. On cancellation
+/// the same checks distinguish valid work from refusals without taking room.
+fn validate(state: &State, d: &AnalyzeDocument, room: Option<&mut Room>) -> Result<Checked, Failure> {
+    if d.id.is_empty() {
+        return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "id is empty"));
+    }
+    check_binding(d.binding.as_ref(), "binding")?;
+    if d.model.is_empty() && d.output != AnalyzeOutput::DocumentGraph as i32 {
+        return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 0, "model is empty"));
+    }
+    let resolved_model = if d.model.is_empty() {
+        None
+    } else if d.output == AnalyzeOutput::DocumentGraph as i32 {
+        let served = state.ready_served(&d.model)?;
+        let loaded = served.loaded.get().cloned();
+        Some((served, loaded))
+    } else {
+        let (served, loaded) = state.ready(&d.model, "")?;
+        if let Some(room) = room {
             room.bind_device(loaded.device_label);
-            if loaded.task != turbo::TURBO_TASK_EMBED {
-                return Err(Failure::new(crate::api::TURBO_E_UNSUPPORTED_TASK, 0, "the model's task is not embed"));
-            }
-            Some((served, Some(loaded)))
-        };
-        let doc_opts = handler::doc_options(d.output, d.offsets, d.options.as_ref())?;
-        let default_vocab = crate::vocabulary::ResolvedVocabulary::default();
-        let base_vocab = resolved_model.as_ref().map_or(&default_vocab, |(served, _)| &served.vocabulary);
-        let vocabulary = state.vocabulary_resolver.resolve_merged(base_vocab, d.vocabulary.as_ref())?;
-        if doc_opts.output == AnalyzeOutput::DocumentGraph {
-            if std::str::from_utf8(&d.text).is_err() {
-                return Err(Failure::new(TURBO_E_INVALID_UTF8, 0, "document text is not valid UTF-8"));
-            }
-        } else if !matches!(doc_opts.output, AnalyzeOutput::Vectors | AnalyzeOutput::VectorCodes) {
-            if std::str::from_utf8(&d.text).is_err() {
-                return Err(Failure::new(TURBO_E_INVALID_UTF8, 0, "document text is not valid UTF-8"));
-            }
-            let (_, Some(loaded)) = resolved_model.as_ref().expect("model required for embed outputs") else {
-                unreachable!()
-            };
-            let embed = loaded.embed()?;
-            if doc_opts.output == AnalyzeOutput::MultiresVectors {
-                embed.validate_multires(&doc_opts.embed, &doc_opts.multires)?;
-            } else {
-                embed.validate_options(doc_opts.output, &doc_opts.embed, doc_opts.sparse_top_k)?;
-            }
         }
-        if let Some(r) = &doc_opts.int8_ranges {
-            let Some((_, Some(loaded))) = resolved_model.as_ref() else {
-                return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 8, "int8_ranges requires a loaded embedding model"));
-            };
-            // The library reads 2 x the resolved width: the table must be that long.
-            let o = &doc_opts.embed;
-            let width = if o.output_dim == 0 { loaded.model.info()?.dim } else { o.output_dim };
-            if r.len() != 2 * width as usize {
-                return Err(Failure::new(
-                    TURBO_E_INVALID_ARGUMENT,
-                    8,
-                    format!(
-                        "int8_ranges holds {} values and the vectors are {width} wide: 2 x {width} needed",
-                        r.len()
-                    ),
-                ));
-            }
+        if loaded.task != turbo::TURBO_TASK_EMBED {
+            return Err(Failure::new(crate::api::TURBO_E_UNSUPPORTED_TASK, 0, "the model's task is not embed"));
         }
-        Ok((resolved_model, doc_opts, vocabulary))
-    })();
-    let (resolved_model, doc_opts, vocabulary) = match checked {
-        Ok(v) => v,
-        Err(f) => return Err(Box::new((id, d.binding, f, room))),
+        Some((served, Some(loaded)))
     };
-    let (loaded, model, version, batch_limit) = match resolved_model {
+    let doc_opts = handler::doc_options(d.output, d.offsets, d.options.as_ref())?;
+    let default_vocab = ResolvedVocabulary::default();
+    let base_vocab = resolved_model.as_ref().map_or(&default_vocab, |(served, _)| &served.vocabulary);
+    let vocabulary = state.vocabulary_resolver.resolve_merged(base_vocab, d.vocabulary.as_ref())?;
+    if doc_opts.output == AnalyzeOutput::DocumentGraph {
+        if std::str::from_utf8(&d.text).is_err() {
+            return Err(Failure::new(TURBO_E_INVALID_UTF8, 0, "document text is not valid UTF-8"));
+        }
+    } else if !matches!(doc_opts.output, AnalyzeOutput::Vectors | AnalyzeOutput::VectorCodes) {
+        if std::str::from_utf8(&d.text).is_err() {
+            return Err(Failure::new(TURBO_E_INVALID_UTF8, 0, "document text is not valid UTF-8"));
+        }
+        let (_, Some(loaded)) = resolved_model.as_ref().expect("model required for embed outputs") else {
+            unreachable!()
+        };
+        let embed = loaded.embed()?;
+        if doc_opts.output == AnalyzeOutput::MultiresVectors {
+            embed.validate_multires(&doc_opts.embed, &doc_opts.multires)?;
+        } else {
+            embed.validate_options(doc_opts.output, &doc_opts.embed, doc_opts.sparse_top_k)?;
+        }
+    }
+    if let Some(r) = &doc_opts.int8_ranges {
+        let Some((_, Some(loaded))) = resolved_model.as_ref() else {
+            return Err(Failure::new(TURBO_E_INVALID_ARGUMENT, 8, "int8_ranges requires a loaded embedding model"));
+        };
+        // The library reads 2 x the resolved width: the table must be that long.
+        let o = &doc_opts.embed;
+        let width = if o.output_dim == 0 { loaded.model.info()?.dim } else { o.output_dim };
+        if r.len() != 2 * width as usize {
+            return Err(Failure::new(
+                TURBO_E_INVALID_ARGUMENT,
+                8,
+                format!("int8_ranges holds {} values and the vectors are {width} wide: 2 x {width} needed", r.len()),
+            ));
+        }
+    }
+    Ok(Checked { model: resolved_model, options: doc_opts, vocabulary })
+}
+
+fn envelope(state: &State, d: AnalyzeDocument, mut room: Room) -> Envelope {
+    let Checked { model, options: doc_opts, vocabulary } = match validate(state, &d, Some(&mut room)) {
+        Ok(checked) => checked,
+        Err(failure) => return Envelope::Failed { id: d.id, binding: d.binding, failure, room: Some(room) },
+    };
+    let (loaded, model, version, batch_limit) = match model {
         Some((served, Some(loaded))) => {
             let batch_limit = loaded.slots[0].info.max_batch;
             let version = loaded.revision.clone();
@@ -130,7 +129,7 @@ fn check(state: &State, d: AnalyzeDocument, mut room: Room) -> Result<Doc, Box<R
         }
         None => (None, String::new(), String::new(), crate::stream::MAX_INFLIGHT_ITEMS_PER_STREAM as u32),
     };
-    Ok(Doc {
+    Envelope::Doc(Doc {
         seq: 0,
         id: d.id,
         binding: d.binding,
@@ -275,17 +274,23 @@ impl Reader {
             return self.work.send(Envelope::Failed { id, binding, failure, room: Some(room) }).await.ok();
         }
         let mut admit = Box::pin(admit(shared.clone(), items.clone(), bytes_room.clone(), bytes));
-        let room = wait_room(&mut admit, &self.dead).await?;
-        // Every admitted message holds its room from here on, the
-        // failures included: the room frees where the answer frees.
-        let envelope = match check(&self.state, document, room) {
-            Ok(doc) => Envelope::Doc(doc),
-            Err(failed) => {
-                let (id, binding, failure, room) = *failed;
-                Envelope::Failed { id, binding, failure, room: Some(room) }
+        let Some(room) = wait_room(&mut admit, &self.dead).await else {
+            drop(admit);
+            if validate(&self.state, &document, None).is_ok() {
+                self.dead.record_cancelled_before_exec(&self.shared.metrics);
             }
+            return None;
         };
-        self.work.send(envelope).await.ok()
+        // Admitted documents and refusals hold their room through handover.
+        match self.work.send(envelope(&self.state, document, room)).await {
+            Ok(()) => Some(()),
+            Err(mpsc::error::SendError(envelope)) => {
+                if matches!(envelope, Envelope::Doc(_)) {
+                    self.dead.record_cancelled_before_exec(&self.shared.metrics);
+                }
+                None
+            }
+        }
     }
 }
 

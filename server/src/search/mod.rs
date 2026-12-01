@@ -6,6 +6,8 @@ pub mod collection;
 pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
+#[cfg(test)]
+mod graph_text_tests;
 pub mod ingest;
 pub mod query;
 pub mod registry;
@@ -18,6 +20,8 @@ pub mod segment;
 pub mod service;
 pub mod snapshot;
 mod snapshot_io;
+#[cfg(test)]
+mod snapshot_size_tests;
 
 pub use registry::SearchRegistry;
 pub use service::SearchService;

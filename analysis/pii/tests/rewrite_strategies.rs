@@ -398,3 +398,13 @@ fn rewrite_policy_composes_per_kind_strategies_and_maps_multibyte_offsets() {
         }
     }
 }
+
+#[test]
+fn map_replacer_skips_a_leading_byte_order_mark() {
+    let m = MapReplacer::from_tsv("\u{feff}Alice\tA-1\nBob\tB-2\n", true).unwrap();
+    assert_eq!(m.get("Alice"), Some("A-1"));
+    assert_eq!(m.get("\u{feff}Alice"), None);
+    // A comment on the first line stays a comment.
+    let m = MapReplacer::from_tsv("\u{feff}# names\tand codes\nBob\tB-2\n", true).unwrap();
+    assert_eq!((m.get("Bob"), m.len()), (Some("B-2"), 1));
+}

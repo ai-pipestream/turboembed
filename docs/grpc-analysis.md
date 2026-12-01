@@ -182,7 +182,8 @@ such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
 first loaded embed bundle providing every head it needs.
 
 Converted GLiNER and GLiNER2 packages add two request-driven steps outside the
-bundle-head table:
+bundle-head table. [Load these packages on the CPU](#load-gliner-packages-on-the-cpu)
+before requesting either step.
 
 | Step | Request fields | Layers written |
 |---|---|---|
@@ -509,9 +510,10 @@ Load and unload are admin calls, and the server does not serve them by
 default: start it with `--admin` (docs/grpc.md, Flags) to answer them
 (which also allows starting with zero pre-loaded models),
 and until then they refuse with `TURBO_E_UNSUPPORTED` (`UNIMPLEMENTED`).
-`LoadBundleRequest` accepts either an explicit `device` index or
-`select_device = true` (with `device = 0`) to pick a device for the
-bundle's task via `turbo_runtime_select`, and optionally `vocabulary`
+`LoadBundleRequest` accepts a `device_name` (backend and ordinal), a
+`device` index, or `select_device = true` to let the server choose. For
+session-backed bundles, the server chooses via `turbo_runtime_select`.
+The request can also carry `vocabulary`
 (`VocabularyBinding`, field 13, issue #2013; see
 [docs/grpc-vocabulary.md](grpc-vocabulary.md)) to bind stored
 `stopwords` and `glossary` artifacts (`VocabularyArtifactRef`:
@@ -555,6 +557,34 @@ number it lists. The first load creates the runtime, so both fields are
 empty before it. `Capabilities` is not an admin call, and a message can
 name a file on the server (a kernel or tuning cache path), so any caller
 that may list capabilities reads those paths.
+
+### Load GLiNER packages on the CPU
+
+Start `turbo-kserve` with `--admin`. Point `bundle` to the converted
+GLiNER or GLiNER2 package directory on the server. For example, with
+grpcurl and a local plaintext gRPC listener:
+
+```sh
+grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
+    -d '{"name":"gliner","bundle":"/models/gliner","sessions":1,
+         "deviceName":{"backend":"DEVICE_BACKEND_CPU","ordinal":0},"precision":0}' \
+    127.0.0.1:8081 turbo.result.v1.AnalysisService/LoadBundle
+```
+
+Use the returned served name as `model` for GLiNER or `relation_model`
+for GLiNER2. With `device_name` set, leave `device` at zero and
+`select_device` false. Alternatively, set `select_device = true` by
+itself to let this package loader choose the CPU. With neither set,
+`device` is a runtime position and defaults to zero, which can identify
+an accelerator.
+
+Send a numeric value in `LoadBundleRequest.precision`. Both
+`TURBO_PRECISION_MODEL` (0, the default) and `TURBO_PRECISION_EXACT` (2)
+use F32 compute. A listed accelerator or `TURBO_PRECISION_FASTEST` (1) returns `TURBO_E_UNSUPPORTED_OPTION`
+(`UNIMPLEMENTED`). A device the runtime does not list, or a runtime
+position whose index has shifted, returns `TURBO_E_DEVICE_NOT_FOUND`
+(`FAILED_PRECONDITION`). Unknown numeric precision values return
+`TURBO_E_INVALID_ENUM`.
 
 ## A client call
 
@@ -1495,10 +1525,13 @@ Documents waiting on the same load with the same output kind, offset
 mode, and options gather into one batch up to the bundle's `batch_limit`,
 running on one held session; batching never changes a document's answer,
 and the batching key is the load's identity, so an unload and a reload
-under one name never mix loads in one batch. Every admitted document, a
-validation failure included, holds its queue room and window permit
-until its answer is sent; queued work is bounded per stream and
-server-wide by `ServerLimits.stream` (`max_queued_items_per_stream`,
+under one name never mix loads in one batch. Every admitted document,
+including a refusal, holds queue room until the server sends its answer
+or drops the work. A document waiting for dispatch uses queue room only.
+At dispatch, each document also acquires an execution-window permit
+that it holds until the server sends its answer or drops the work.
+Refusals produced during admission use queue room only. Queued work is
+bounded per stream and server-wide by `ServerLimits.stream` (`max_queued_items_per_stream`,
 `max_queued_bytes_per_stream`, and the server-wide pair, the byte caps
 reserving each document's own bytes), and a document over a byte cap
 refuses at once, naming the limit. A send past the caps is held by

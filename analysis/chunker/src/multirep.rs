@@ -254,6 +254,9 @@ impl MultiRepChunkIndex {
     /// deterministic tf-idf sum over the representations
     /// themselves as the collection: score desc, then entry
     /// index asc. Representations scoring zero are omitted.
+    /// U+200C ZERO WIDTH NON-JOINER does not affect term matching.
+    ///
+    /// Returns an error when the query contains no terms.
     pub fn rank(&self, query: &[&str]) -> Result<Vec<RepHit>, String> {
         let terms: Vec<String> = query.iter().flat_map(|q| tokens(q)).collect();
         if terms.is_empty() {
@@ -333,7 +336,7 @@ fn tokens(text: &str) -> Vec<String> {
     for c in text.chars() {
         if c.is_alphanumeric() {
             current.push(c);
-        } else {
+        } else if c != '\u{200c}' {
             push_current(&mut current, &mut out);
         }
     }
