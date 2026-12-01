@@ -94,14 +94,15 @@ fn a_one_unit_span_stands_only_for_a_line_break_in_its_own_run_of_blank_space() 
 
 #[test]
 fn a_one_unit_span_stands_only_for_a_missing_cr_or_lf() {
-    // U+2028 without a token is documented on its own.
+    // U+2028 without a token is documented on its own. The golden holds
+    // UTF-8 bytes; the notes name UTF-16 units.
     let text = "a \u{2028}\nb";
-    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (3, 4), (4, 5)]));
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (5, 6), (6, 7)]));
     assert!(matches!(&out, Outcome::Documented(w) if w.contains("[(2, 3)]")), "{out}");
     // It cannot stand for a one-unit span on the space before it.
-    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (3, 4), (4, 5)]));
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (5, 6), (6, 7)]));
     assert!(matches!(&out, Outcome::Divergence(w) if w.contains("[(1, 2)], more than the line breaks")), "{out}");
     // The same span with the LF missing instead is documented.
-    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (2, 3), (4, 5)]));
+    let out = round_tripped(text, &hand_golden(text, &[(0, 1), (1, 2), (2, 5), (6, 7)]));
     assert!(matches!(&out, Outcome::Documented(w) if w.contains("[(3, 4)]") && w.contains("[(1, 2)]")), "{out}");
 }
