@@ -53,6 +53,9 @@ async fn serve_package(
     let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 1);
     assert_eq!(listed.bundles[0].task, "TASK_OPEN_SPAN");
+    // Open-span takes no truncation: a prompt over context_limit is
+    // refused, so there is no default text budget (#2905).
+    assert_eq!((capabilities.truncate_limit, listed.bundles[0].truncate_limit), (0, 0));
     (server, client, capabilities)
 }
 

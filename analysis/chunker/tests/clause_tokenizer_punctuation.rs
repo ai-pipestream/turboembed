@@ -246,3 +246,36 @@ fn operator_moves_right_when_left_attachment_exceeds_the_budget() {
     assert_eq!(chunks.model_tokens, [2, 2]);
     assert_eq!(chunks.over_budget, [false, false]);
 }
+
+/// U+000B is Unicode white space, though not ASCII white space to
+/// `u8::is_ascii_whitespace`, so a token's edges trim it like a space.
+#[test]
+fn a_vertical_tab_at_a_token_edge_is_trimmed_like_a_space() {
+    use turbo_analysis::{Tag, TagSet};
+    use turbo_analysis_layers::PosTags;
+    use turbo_chunker::{ClauseCosts, clause_cuts};
+    let tokens_of = |spans: &[(u32, u32)]| {
+        let mut t = Spans::new(ViewId::SOURCE);
+        for &(a, b) in spans {
+            t.push(Span::new(a, b));
+        }
+        Tokens { spans: t, sentence: None }
+    };
+    let run = |text: &str, spans: &[(u32, u32)], pos: Option<&PosTags>| {
+        let doc = Document::new(text);
+        let view = doc.get::<View>().unwrap();
+        let mut s = Spans::new(ViewId::SOURCE);
+        s.push(Span::new(0, text.len() as u32));
+        let sentences = Sentences { spans: s };
+        let cuts =
+            clause_cuts(&sentences, &tokens_of(spans), None, None, None, pos, Some(view), ClauseCosts::default());
+        cuts.sentences[0].breaks.clone()
+    };
+    // The comma after the vertical tab is still a comma.
+    let breaks = run("a\u{B}, b", &[(0, 1), (1, 3), (4, 5)], None);
+    assert!(matches!(breaks[1], ClauseBreak::Phrase(_)), "{breaks:?}");
+    // A POS comma whose token starts with one is read inside its own span.
+    let pos = PosTags { tagset: TagSet::new("pos", &["NN", ","]), tags: vec![Tag(0), Tag(1), Tag(0)], prob: None };
+    let breaks = run("a\u{B},\u{e9}", &[(0, 1), (1, 3), (3, 5)], Some(&pos));
+    assert!(matches!(breaks[1], ClauseBreak::Phrase(_)), "{breaks:?}");
+}

@@ -50,5 +50,8 @@ metal = ["turbo/metal"]
 hailo = ["turbo/hailo"]
 
 [dev-dependencies]
+prost-types = "0.14"
+protox-parse = "0.9"
+turbo-markdown-parser = { path = "../analysis/markdown-parser" }
 turbo-scratch = { path = "../analysis/scratch" }
 turbo-pins = { path = "../analysis/pins" }

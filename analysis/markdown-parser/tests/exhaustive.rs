@@ -7,7 +7,7 @@
 
 use turbo_analysis::{Document, Key, Provenance, ViewId};
 use turbo_analysis_layers::{Block, Structure};
-use turbo_structure::{Syntax, detect};
+use turbo_markdown_parser::{Syntax, detect};
 
 const LINES: &[&str] = &[
     "",

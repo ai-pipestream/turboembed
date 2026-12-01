@@ -10,75 +10,21 @@
 //! [`StructureProjector`] maps a `Structure` layer from a parent view into a
 //! normalized child view (`docs/structure-projection.md`).
 //!
-//! The rules are written here, with no Markdown library: one pass over
-//! the lines, every offset a UTF-8 byte offset into the view.
-//! docs/analysis.md says which parts of CommonMark and GFM are followed
-//! and where the detector differs from them.
+//! Markdown blocks and tables are parsed by [`turbo_markdown_parser`].
 
-mod columns;
-mod html;
 mod kv;
-mod line;
-mod marker;
-mod parse;
 mod project;
-mod table;
 mod table_grid;
-mod tree;
 
 pub use kv::KeyValueAnnotator;
 pub use project::{LayoutProjector, StructureProjector};
-pub use table_grid::{TableGridAnnotator, detect_tables};
+pub use table_grid::TableGridAnnotator;
+pub use turbo_markdown_parser::{Syntax, detect, detect_tables};
 
 use turbo_analysis::annotate::Step;
 use turbo_analysis::registry::{Provider, Spec};
-use turbo_analysis::{Annotator, Bound, Error, Refs, View, ViewId};
+use turbo_analysis::{Annotator, Bound, Error, Refs, View};
 use turbo_analysis_layers::Structure;
-
-/// Which conventions a text is read with.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Syntax {
-    /// CommonMark blocks and GFM pipe tables.
-    #[default]
-    Markdown,
-    /// Plain text: paragraphs between blank lines, list items (ordered
-    /// ones numbered with at most three digits), quotes marked with `>`,
-    /// and headings: a line underlined with three or more `=` or `-`, or
-    /// a short line in capitals at the top level, either on its own or
-    /// over a line with lower case letters, from which it is split off
-    /// ("INTRODUCTION", then "This report covers the year."). No `#`
-    /// headings or code. Repeated aligned columns form tables; otherwise an indented line is text, as in a
-    /// letter or a contract.
-    Plain,
-}
-
-impl Syntax {
-    /// The name a configuration uses: `markdown` or `plain`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Syntax::Markdown => "markdown",
-            Syntax::Plain => "plain",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Syntax> {
-        match name {
-            "markdown" => Some(Syntax::Markdown),
-            "plain" => Some(Syntax::Plain),
-            _ => None,
-        }
-    }
-}
-
-/// The structure of `text`, a view of `view`'s, read with `syntax`.
-///
-/// # Panics
-///
-/// When `text` is longer than `u32::MAX` bytes, since offsets are `u32`.
-pub fn detect(text: &str, syntax: Syntax, view: ViewId) -> Structure {
-    assert!(u32::try_from(text.len()).is_ok(), "a text of at most u32::MAX bytes");
-    parse::Parser::new(text, syntax).run().into_structure(view)
-}
 
 /// Writes the structure of a view.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]

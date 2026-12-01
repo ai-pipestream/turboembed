@@ -129,6 +129,16 @@ impl<'a> File<'a> {
         Ok(File { name: name.to_owned(), tensors })
     }
 
+    /// How many tensors the file holds.
+    pub fn len(&self) -> usize {
+        self.tensors.len()
+    }
+
+    /// Whether the file holds no tensor.
+    pub fn is_empty(&self) -> bool {
+        self.tensors.is_empty()
+    }
+
     /// The tensor `key`, if the file has it.
     pub fn tensor(&self, key: &str) -> Option<&Tensor<'a>> {
         self.tensors.get(key)

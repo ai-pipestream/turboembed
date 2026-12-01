@@ -42,9 +42,15 @@ request fields, limits and output semantics.
 ## Progressive document analysis and named profiles
 
 `AnalyzeDocumentProgressive` executes a document analysis pipeline stage by
-stage and streams `ProgressiveAnalysisEvent` messages (`step_started`,
-`step_finished`, `step_skipped`, `step_failed`, and final `completed` carrying
-both `DocumentGraphResponse` and `ProgressiveSummary` timings).
+stage and streams `AnalyzeProgressiveEvent` messages. Each holds one of:
+
+| Event | Message | When |
+|---|---|---|
+| `AnalyzeProgressiveEvent.started` | `AnalysisStarted` | First, once the pipeline is built: its `step_ids` and the document's views. |
+| `AnalyzeProgressiveEvent.layers_ready` | `AnalysisLayerBatch` | A step stored its layers: `completed_step`, its `stage` and its `duration_us`. |
+| `AnalyzeProgressiveEvent.step_failed` | `AnalysisStepFailure` | A step failed: its `failure`, and in `skipped_dependents` the steps skipped because of it. |
+| `AnalyzeProgressiveEvent.complete` | `DocumentGraphResponse` | The run is through: the final graph. |
+| `AnalyzeProgressiveEvent.receipt` | `ProcessingReceipt` | Follows `complete` on success. If the deadline expires during pipeline execution, a cancellation receipt precedes `DEADLINE_EXCEEDED`. Other errors can end the stream without a receipt. |
 
 The final `DocumentGraphResponse.graph` is DocumentGraph bytes, which
 only a DocumentGraph reader or a second `InspectDocumentGraph` call can
@@ -59,11 +65,11 @@ its layers, provenance and receipt come in the graph's order, not the
 order the steps wrote them. A `view` past `u16::MAX` is
 `TURBO_E_INVALID_ARGUMENT` naming field 18 before anything runs, and a
 view the graph does not hold fails the stream `TURBO_E_INVALID_ARGUMENT`
-when the projection is made, after every step ran, with no Complete
+when the projection is made, after every step ran, with no `complete`
 event. Unset, `typed` is absent.
 
 A request may specify either an explicit `steps` list or a named, versioned
-`profile` (`AnalyzeDocumentProgressiveRequest.profile`). `Capabilities` lists
+`profile` (`AnalyzePipelineRequest.profile`). `Capabilities` lists
 every served profile under `CapabilitiesResponse.profiles` (`ProfileCapabilities`:
 `name`, `version`, `steps`, `layers`, and `required_bundles`):
 
@@ -480,15 +486,18 @@ request, per loaded bundle:
 | `task` | The task it serves, the header constant's name (`TASK_EMBED`, `TASK_RERANK`, or `TASK_EXTRACTIVE_QA`). |
 | `roles` | The prompt roles it takes: `PROMPT_QUERY` for a non-empty `prefix_query`, `PROMPT_DOCUMENT` for a non-empty `prefix_document`, `PROMPT_NONE` when it carries neither. |
 | `widths` | `dim` first, then the `output_dims` a request may name by `output_dim`, ascending. |
-| `context_limit` | Tokens per row; a longer row is `TURBO_E_CAPACITY` naming `max_seq`. |
+| `context_limit` | The session's row ceiling, specials included: the longest token row a run accepts, and the largest `max_tokens` a text request may name. A longer row is `TURBO_E_CAPACITY` naming `max_seq`. The default embedding text-row budget can exceed this ceiling. |
 | `batch_limit` | Rows per run; a larger batch is `TURBO_E_CAPACITY` naming `max_batch`. |
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
 | `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`). For session-backed bundles, the device and session report these values. GLiNER and GLiNER2 report the resolved CPU device, F32 compute, and the accepted precision setting. |
+| `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 
 The limits are the session's: what a request is actually held to, where a
-server started below the model's limits. The response's `limits` field
+server started below the model's limits. `truncate_limit` alone is the
+bundle's, so a client sizing chunks for an embedding text with no
+`max_tokens` reads the smaller of the two. The response's `limits` field
 names what one result message may carry (`max_sparse_entries`,
 `max_sparse_occurrences`, `max_token_vector_bytes`, `max_rerank_items`,
 `max_answers`, `max_record_values`, `max_mapping_edits` and the rest); a larger message is `TURBO_E_CAPACITY` (771,

@@ -651,7 +651,9 @@ Status codes are the header's `TURBO_E_*`.
    same, and start at a byte offset in its file that is a multiple of its
    element size; each file's header length is a multiple of 8. Else
    `BUNDLE_INVALID` naming the tensor or the file. Tensors the model does
-   not use are not checked.
+   not use are not checked. For a raw-weight encoder, if `architecture.layers`
+   exceeds the total tensor count across the chosen artifact's files, loading
+   returns `BUNDLE_INVALID` naming `architecture.layers`.
 9. A vendor load failure is `RUNTIME` with the vendor's text.
 
 A size mismatch or a hash mismatch is `BUNDLE_INTEGRITY`, naming the
@@ -664,7 +666,7 @@ On a fixed-shape artifact, `turbo_model_info` reports the smaller
 `max_seq`. `fixed_batch` is the frame the artifact runs, handed to the
 backend in `turbo_backend_model.fixed_batch`; the backend runs as many
 frames as a batch needs, so `max_batch` stays `embed.max_batch`. `TURBO_TRUNCATE_MODEL` still cuts at
-`embed.max_seq`, so a row that fits the model but not the artifact fails
+`embed.max_seq` (`truncate_limit` in the server's `Capabilities`), so a row that fits the model but not the artifact fails
 with `CAPACITY` rather than being cut differently on one device.
 
 The artifact hash reported for a multi-file artifact is the SHA-256 of
