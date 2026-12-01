@@ -260,3 +260,15 @@ fn worst_case_dense_repeated_row_stays_polynomial() {
     assert_eq!(!adv_hits.is_empty(), adv_first.is_some());
     assert!(adv_elapsed.as_millis() < 250, "adversarial 200-tok took {adv_elapsed:?}");
 }
+
+#[test]
+fn sloppy_phrase_frequency_counts_non_overlapping_spans() {
+    let terms = ["a", "b"];
+    let overlapping = ["a", "a", "b", "b"];
+    let single = ["a", "b", "x", "x"];
+    let disjoint = ["a", "b", "a", "b"];
+    assert_eq!(Bm25PostingIndex::first_phrase_match(&overlapping, &terms, 1), Some(vec![0, 2]));
+    let score = |row: &[&str]| phrase_hits(row, &terms, 1)[0].1;
+    assert_eq!(score(&overlapping), score(&single));
+    assert!(score(&disjoint) > score(&single));
+}

@@ -11,9 +11,9 @@
 //! phrase index `i` matches a distinct token in `[L + i, L + i + slop]`.
 //! Within a single unique term `t`, those intervals are translates of
 //! `[0, slop]` with strictly increasing left and right endpoints, so greedy
-//! assignment of the smallest unused position in increasing phrase-index order
-//! is exact. Sweeping `L` upward and marking matched positions consumed counts
-//! non-overlapping, token-disjoint phrase occurrences without overcounting.
+//! assignment of the smallest available position in increasing phrase-index order
+//! is exact. After counting a match, the next match must start after its
+//! rightmost token.
 
 /// Precomputed grouping of phrase terms for matching and counting.
 pub(super) struct PhrasePlan {
@@ -21,8 +21,6 @@ pub(super) struct PhrasePlan {
     groups: Vec<(usize, Vec<usize>)>,
     /// For each phrase position `0..len`: its index into `groups`.
     group_of: Vec<usize>,
-    /// Whether any term appears more than once in the phrase.
-    has_repeats: bool,
 }
 
 enum Step {
@@ -36,19 +34,17 @@ impl PhrasePlan {
     pub(super) fn new(terms: &[&str]) -> Self {
         let mut groups: Vec<(usize, Vec<usize>)> = Vec::with_capacity(terms.len());
         let mut group_of = Vec::with_capacity(terms.len());
-        let mut has_repeats = false;
         for (i, &t) in terms.iter().enumerate() {
             if let Some(g) = groups.iter().position(|&(first, _)| terms[first] == t) {
                 groups[g].1.push(i);
                 group_of.push(g);
-                has_repeats = true;
             } else {
                 let g = groups.len();
                 groups.push((i, vec![i]));
                 group_of.push(g);
             }
         }
-        Self { groups, group_of, has_repeats }
+        Self { groups, group_of }
     }
 
     /// The first query index of each unique term in `terms`.
@@ -135,7 +131,6 @@ impl PhrasePlan {
     }
 
     fn scan_sloppy(&self, group_pos: &[&[u32]], slop: u32, first_out: &mut Option<Vec<u32>>) -> u32 {
-        let first_only = first_out.is_some();
         let num_groups = self.groups.len();
         let anchor_g = (0..num_groups).min_by_key(|&g| group_pos[g].len()).unwrap_or(0);
         let anchor_pos = group_pos[anchor_g];
@@ -144,15 +139,6 @@ impl PhrasePlan {
 
         let mut cursors = vec![0usize; num_groups];
         let mut tentative = vec![0usize; self.len()];
-        let mut used: Vec<Vec<bool>> = if !first_only && self.has_repeats {
-            self.groups
-                .iter()
-                .enumerate()
-                .map(|(g, (_, ix))| if ix.len() > 1 { vec![false; group_pos[g].len()] } else { Vec::new() })
-                .collect()
-        } else {
-            vec![Vec::new(); num_groups]
-        };
 
         let mut count = 0u32;
         let mut next_l = i64::MIN;
@@ -161,14 +147,23 @@ impl PhrasePlan {
             let hi = i64::from(q) - anchor_i0;
             let mut l = lo.max(next_l);
             while l <= hi {
-                match self.try_window(group_pos, l, s, &mut cursors, &used, &mut tentative) {
+                match self.try_window(group_pos, l, s, &mut cursors, &mut tentative) {
                     Step::Match => {
                         if let Some(out) = first_out.as_mut() {
                             self.write_match(group_pos, &tentative, out);
                             return 1;
                         }
                         count += 1;
-                        self.commit_match(group_pos, &tentative, &mut cursors, &mut used);
+                        let rightmost = self
+                            .groups
+                            .iter()
+                            .zip(group_pos)
+                            .map(|((_, indices), positions)| positions[tentative[indices[indices.len() - 1]]])
+                            .max()
+                            .expect("a match has at least one term");
+                        for (positions, cursor) in group_pos.iter().zip(&mut cursors) {
+                            *cursor += positions[*cursor..].partition_point(|&p| p <= rightmost);
+                        }
                     }
                     Step::Jump(target) => l = target.max(l + 1),
                     Step::Done => break 'outer,
@@ -185,12 +180,10 @@ impl PhrasePlan {
         l: i64,
         slop: i64,
         cursors: &mut [usize],
-        used: &[Vec<bool>],
         tentative: &mut [usize],
     ) -> Step {
         for (g, (_, indices)) in self.groups.iter().enumerate() {
             let pos = group_pos[g];
-            let used_g = &used[g];
             let mut ix = cursors[g];
             let mut prev_p = 0i64;
             for (k, &phrase_ix) in indices.iter().enumerate() {
@@ -198,11 +191,6 @@ impl PhrasePlan {
                 let need = if k == 0 { l + off } else { (l + off).max(prev_p + 1) };
                 if ix < pos.len() && i64::from(pos[ix]) < need {
                     ix += pos[ix..].partition_point(|&p| i64::from(p) < need);
-                }
-                if !used_g.is_empty() {
-                    while ix < pos.len() && used_g[ix] {
-                        ix += 1;
-                    }
                 }
                 if k == 0 {
                     cursors[g] = ix;
@@ -220,23 +208,6 @@ impl PhrasePlan {
             }
         }
         Step::Match
-    }
-
-    fn commit_match(&self, group_pos: &[&[u32]], tentative: &[usize], cursors: &mut [usize], used: &mut [Vec<bool>]) {
-        for (g, (_, indices)) in self.groups.iter().enumerate() {
-            if indices.len() == 1 {
-                cursors[g] = tentative[indices[0]] + 1;
-            } else {
-                let used_g = &mut used[g];
-                for &phrase_ix in indices {
-                    used_g[tentative[phrase_ix]] = true;
-                }
-                let limit = group_pos[g].len();
-                while cursors[g] < limit && used_g[cursors[g]] {
-                    cursors[g] += 1;
-                }
-            }
-        }
     }
 
     fn write_match(&self, group_pos: &[&[u32]], tentative: &[usize], out: &mut Vec<u32>) {
