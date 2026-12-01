@@ -3,7 +3,7 @@
 //! `#1234` nor a link to an issue or pull request of this repository.
 //! A page joins the list once its references are gone.
 
-use std::{collections::HashMap, ops::Range};
+use std::ops::Range;
 
 use crate::common::workspace;
 
@@ -109,49 +109,6 @@ fn markdown_destination(text: &str, start: usize) -> Option<Range<usize>> {
     Some(start..text.len())
 }
 
-/// Code spans pair equal backtick runs within a paragraph. A different run
-/// length inside a matched span is literal text.
-fn code_spans(text: &str) -> Vec<Range<usize>> {
-    let mut runs = Vec::new();
-    let mut paragraph = 0;
-    let mut offset = 0;
-    for line in text.split_inclusive('\n') {
-        if line.trim_ascii().is_empty() {
-            paragraph += 1;
-        }
-        let mut at = offset;
-        for chunk in line.as_bytes().chunk_by(|a, b| (*a == b'`') == (*b == b'`')) {
-            let end = at + chunk.len();
-            if chunk[0] == b'`' {
-                let escapes = text.as_bytes()[offset..at].iter().rev().take_while(|&&b| b == b'\\').count();
-                runs.push((paragraph, at..end, escapes % 2));
-            }
-            at = end;
-        }
-        offset += line.len();
-    }
-
-    // Index the nearest possible closer so unmatched runs need no rescanning.
-    let mut next_run = HashMap::new();
-    let mut closers = vec![None; runs.len()];
-    for (index, (paragraph, run, escaped)) in runs.iter().enumerate().rev() {
-        closers[index] = next_run.get(&(*paragraph, run.len() - escaped)).copied();
-        next_run.insert((*paragraph, run.len()), index);
-    }
-
-    let mut spans = Vec::new();
-    let mut index = 0;
-    while index < runs.len() {
-        if let Some(close) = closers[index] {
-            spans.push(runs[index].1.end..runs[close].1.start);
-            index = close + 1;
-        } else {
-            index += 1;
-        }
-    }
-    spans
-}
-
 fn markdown_destinations(text: &str) -> Vec<Range<usize>> {
     let mut starts: Vec<_> = text.match_indices("](").map(|(at, _)| at + 2).collect();
     let mut offset = 0;
@@ -170,7 +127,10 @@ fn markdown_destinations(text: &str) -> Vec<Range<usize>> {
     }
 
     starts.sort_unstable();
-    let mut code = code_spans(text).into_iter().peekable();
+    let mut code_spans = Vec::new();
+    turbo_markdown_parser::for_each_code_span(text, |span| code_spans.push(span.source));
+    code_spans.sort_unstable_by_key(|span| span.start);
+    let mut code = code_spans.into_iter().peekable();
     let mut spans: Vec<_> = starts
         .into_iter()
         .filter(|start| {
