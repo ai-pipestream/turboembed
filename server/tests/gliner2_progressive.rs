@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use fixture::package;
 use tokio_stream::StreamExt as _;
+use turbo::sentencepiece::SentencePiece;
 use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, Evidence, IxRange, Key, Layer, Provenance, Span, Spans, TagSet, ViewId};
 use turbo_analysis_layers::{Entities, Sentences, Tokens};
@@ -15,6 +16,7 @@ use turbo_kserve::proto::result::*;
 use turbo_kserve::results::document::codecs;
 use turbo_kserve::{Serve, Server};
 use turbo_relation::Relations;
+use turbo_relation::gliner2::prompt;
 
 const TEXT: &str = "Jobs founded Apple in Cupertino. Cook works for Apple.";
 
@@ -209,13 +211,12 @@ async fn seeded_gliner2_relations_round_trip_through_the_real_server() {
 }
 
 /// One sentence of a PERSON, an ORG and `fill` more words.
-fn padded_graph(fill: usize) -> Vec<u8> {
-    let text = format!("Jobs founded Apple{}.", " and".repeat(fill));
+fn padded_graph(text: &str, fill: usize) -> Vec<u8> {
     let end = text.len() as u32;
     let mut tokens = vec![(0, 4), (5, 12), (13, 18)];
     tokens.extend((0..fill as u32).map(|i| (19 + 4 * i, 22 + 4 * i)));
     tokens.push((end - 1, end));
-    graph(&text, &[(0, end)], &tokens, &[(0, 4, "PERSON"), (13, 18, "ORG")])
+    graph(text, &[(0, end)], &tokens, &[(0, 4, "PERSON"), (13, 18, "ORG")])
 }
 
 #[tokio::test]
@@ -228,24 +229,27 @@ async fn a_prompt_is_refused_only_when_it_is_longer_than_the_limit_listed() {
         assert_eq!((bundle.context_limit, bundle.schema.as_ref().unwrap().max_prompt_subwords), (128, 128));
     }
     let limit = listed.context_limit as usize;
-    let labels = || vec![label("founded", "PERSON", "ORG")];
+    let relation = "founded";
+    let labels = || vec![label(relation, "PERSON", "ORG")];
+    let tokenizer = SentencePiece::parse(&std::fs::read(package().join("spm.model")).unwrap()).unwrap();
+    let specials = fixture::SPECIALS;
+    let prompt_len = |text: &str| prompt::build(&tokenizer, &specials, text, &[relation]).ids.len();
+    let text = |fill| format!("Jobs founded Apple{}.", " and".repeat(fill));
+    // Each padding word contributes one subword in this fixture.
+    let overhead = prompt_len(&text(0));
+    let graph_at = |length: usize| {
+        let fill = length.checked_sub(overhead).expect("prompt length covers schema and unpadded text");
+        let text = text(fill);
+        assert_eq!(prompt_len(&text), length);
+        padded_graph(&text, fill)
+    };
 
-    // A refusal says how long its prompt was. From one far past the limit,
-    // where each more word is one more subword, comes the document whose
-    // prompt is one subword too long.
-    let (failures, _) = run(&mut client, padded_graph(2 * limit), labels()).await;
-    let message = &failures[0].failure.as_ref().unwrap().message;
-    let (_, got) = message.rsplit_once(", got ").unwrap_or_else(|| panic!("{message}"));
-    let first = 2 * limit - (got.parse::<usize>().unwrap() - (limit + 1));
-
-    // A prompt of exactly the limit is taken, and the two longer ones are
-    // capacity refusals that name the limit listed and their own length.
-    let (failures, complete) = run(&mut client, padded_graph(first - 1), labels()).await;
+    let (failures, complete) = run(&mut client, graph_at(limit), labels()).await;
     assert!(failures.is_empty(), "{failures:?}");
     let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
     assert!(doc.get::<Relations>().is_some(), "{complete:?}");
-    for (fill, got) in [(first, limit + 1), (first + 1, limit + 2)] {
-        let (failures, _) = run(&mut client, padded_graph(fill), labels()).await;
+    for got in [limit + 1, limit + 2] {
+        let (failures, _) = run(&mut client, graph_at(got), labels()).await;
         let [failure] = &failures[..] else { panic!("one failed step: {failures:?}") };
         let wire = failure.failure.as_ref().unwrap();
         assert_eq!(wire.turbo_code, turbo_kserve::api::TURBO_E_CAPACITY, "{wire:?}");
