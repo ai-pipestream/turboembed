@@ -1,6 +1,6 @@
 # Case-preserving lemma recipes
 
-Issue #954 changes newly trained lemma models to retain annotated case. Published
+Newly trained lemma models retain annotated case. Published
 lowercase models still use their original decoder. The lowercase factory
 selects that format explicitly for reproduction and baseline comparisons; `new` selects
 `turbo.lemmatizer.CaseSensitiveV1`. A runtime without that factory refuses the native
@@ -28,7 +28,7 @@ The baseline is the code at `62dce738e7e4e81bc77d66c883cd3d562229591b`.
 The published references are the UD 1.3 baseline models.
 
 These measurements deliberately retain 4 partitions on both sides to isolate
-the class-format change. The separate UD 1.3 reproduction fix in #953 uses
+the class-format change. The separate UD 1.3 reproduction uses
 12 partitions for that protocol; the native-v1 comparison and the existing
 UD 2.16 release recipes retain their recorded four-partition settings.
 No held-out examples were added to training and no gate thresholds changed.
@@ -106,7 +106,7 @@ model.
 
 The measurements in this document were recorded using the historical
 `ud_native_lemmas` and `ud_case_eval` evaluation harnesses prior to the
-classical model retirement in `#1511` (`#1557`). Those harnesses ran GIS
+classical model retirement. Those harnesses ran GIS
 (300 iterations, cutoff 5, four fixed partitions) with the native
 case-preserving factory over `turbo-es-ud-ancora-2.16-lemmas-1` and
 `turbo-it-ud-markit-2.16-lemmas-1`, writing `lemmas-native-v1-local` output
@@ -199,7 +199,7 @@ Local native id: `turbo-it-ud-markit-2.16-lemmas-native-v1-local`.
 - Test: `9048ed0064e3989e2c37377755a28c25c7e462b1ad916e5808dc0a7ce95fc3fc`
 - Native model: `41f4ad8d45199e8e515050b72d15964c036d03200c436576eea8dfc400d67983`
 - Lowercase baseline model: `5ba6ea4a0310397f68e92ef3a86dbd03ebad3f0dbb096f4737122c5c0a68c69a`
-- Reference model: `it-ud-vit-lemmas-1.3`, a retired 2.5 artifact no longer fetched or pinned (#1509)
+- Reference model: `it-ud-vit-lemmas-1.3`, a retired 2.5 artifact no longer fetched or pinned
 
 Dataset releases and terms: [Spanish AnCora](https://github.com/UniversalDependencies/UD_Spanish-AnCora/tree/r2.16),
 [Catalan AnCora](https://github.com/UniversalDependencies/UD_Catalan-AnCora/tree/r2.16),

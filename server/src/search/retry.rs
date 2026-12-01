@@ -15,7 +15,8 @@ use crate::deadline::Deadline;
 use crate::proto::search::{IndexSpec, IndexSummary};
 use crate::search::ingest::StagedDocument;
 use crate::search::registry::{
-    HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state, not_found,
+    ALREADY_EXISTS_FIELD, HybridIndex, RetainedDocument, SearchRegistry, alias_is_available, already_exists, bad_arg,
+    bad_state, name_is_free, not_found,
 };
 
 /// The `Reindex` request that built an index and the state it left: the
@@ -186,8 +187,9 @@ pub(crate) fn resolve_until(
 
 enum Check {
     Retry(IndexSummary),
-    /// No index has the target's name.
-    Absent,
+    /// No index has the target's name: whether the name and swap alias are
+    /// free of every other index and alias.
+    Absent(Result<()>),
     /// An index has the target's name and this call is not its retry.
     Other,
 }
@@ -202,7 +204,11 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check>
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
     let indexes = available(registry.indexes.try_read())?;
     let aliases = available(registry.aliases.try_read())?;
-    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Some(Check::Absent) };
+    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else {
+        let name = &spec.index_name;
+        let free = name_is_free(&indexes, &aliases, name).and_then(|()| alias_is_available(&indexes, name, swap_alias));
+        return Some(Check::Absent(free));
+    };
     let ix = available(target.try_read())?;
     let Some(origin) = ix.origin.as_ref() else { return Some(Check::Other) };
     let same_request =
@@ -252,13 +258,14 @@ pub(crate) fn retry_answer(registry: &SearchRegistry, call: ReindexCall<'_>) -> 
 }
 
 /// Before a `Reindex` stages its target: `None` when no index has the
-/// target's name, the retry's answer when an identical `Reindex` built it,
-/// and `ALREADY_EXISTS` otherwise. All three are told apart in one view of
+/// target's name or alias, the retry's answer when an identical `Reindex`
+/// built it, and `ALREADY_EXISTS` otherwise. Publication checks both names
+/// again under the writers. All three are told apart in one view of
 /// the registry, so a target deleted or published while the check waits is
 /// seen as it is when the check answers.
 pub(crate) fn target_free(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
     match settled(registry, call)? {
-        Check::Absent => Ok(None),
+        Check::Absent(free) => free.map(|()| None),
         Check::Retry(summary) => {
             call.deadline.check_alive()?;
             Ok(Some(summary))
@@ -278,23 +285,22 @@ pub(crate) fn publish_or_retry(
 ) -> Result<IndexSummary> {
     let name = dst.spec.index_name.clone();
     let summary = publication_summary(&dst, registry, call.deadline);
-    let writers = poll_until(call.deadline, || {
+    // Never wait for the alias writer while holding the index writer:
+    // a pass that finds either held lets both go and tries again.
+    let (mut indexes, mut aliases) = poll_until(call.deadline, || {
         let indexes = available(registry.indexes.try_write())?;
-        if indexes.contains_key(&name) {
-            return Some(None);
-        }
-        // Never wait for the alias writer while holding the index writer.
-        // Retry both locks and recheck the target name on the next pass.
-        let aliases = if call.swap_alias.is_empty() { None } else { Some(available(registry.aliases.try_write())?) };
-        Some(Some((indexes, aliases)))
+        let aliases = available(registry.aliases.try_write())?;
+        Some((indexes, aliases))
     })?;
-    let Some((mut indexes, aliases)) = writers else {
-        return retry_answer(registry, call)?
-            .ok_or_else(|| already_exists(format!("search index `{name}` already exists")));
-    };
+    let free =
+        name_is_free(&indexes, &aliases, &name).and_then(|()| alias_is_available(&indexes, &name, call.swap_alias));
+    if let Err(f) = free {
+        drop((indexes, aliases));
+        return if f.field == ALREADY_EXISTS_FIELD { retry_answer(registry, call)?.ok_or(f) } else { Err(f) };
+    }
     call.deadline.check_alive()?;
     indexes.insert(name.clone(), Arc::new(RwLock::new(dst)));
-    if let Some(mut aliases) = aliases {
+    if !call.swap_alias.is_empty() {
         aliases.insert(call.swap_alias.to_owned(), name);
     }
     Ok(summary)

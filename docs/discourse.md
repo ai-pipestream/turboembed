@@ -1,6 +1,6 @@
 # Discourse units and claim links
 
-Two annotators build a document's argument graph (#1205): one splits
+Two annotators build a document's argument graph: one splits
 sentences into elementary discourse units (EDUs) and links them with
 rhetorical relations; the other links chunks (or sentences) whose
 claims entail, contradict or repeat each other, scored by any NLI model.
@@ -100,7 +100,7 @@ one direction is `Entails`; either direction's contradiction at
 with no `entailment` outcome is refused.
 
 The entity signal reads the sentence-level `Entities` layer only. A
-document-level entity layer (#1200) can be added as a further signal
+document-level entity layer can be added as a further signal
 once it lands; nothing here depends on it.
 
 ### Pruning eval

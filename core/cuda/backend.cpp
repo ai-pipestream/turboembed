@@ -3761,98 +3761,104 @@ int32_t gemm_check(uint32_t ordinal, int32_t m, int32_t n, int32_t k, int32_t ep
         for (float v : a) a16.push_back(__half_as_ushort(__float2half_rn(v)));
         for (float v : w) w16.push_back(__half_as_ushort(__float2half_rn(v)));
     }
-    char *dev = nullptr;
+    // Keep the host copy destinations alive through CUDA resource cleanup.
+    std::vector<char> got, again;
+    std::vector<float> ref;
+    struct GemmCheckResources {
+        char *dev = nullptr;
+        cudaStream_t stream = nullptr;
+        cublasHandle_t blas = nullptr;
+
+        ~GemmCheckResources() {
+            if (!dev) return;
+            std::lock_guard<std::mutex> guard(turbo_cuda::capture_lock());
+#ifdef TURBO_CUDA_CUBLAS
+            if (blas) cublasDestroy(blas);
+#endif
+            if (stream) cudaStreamDestroy(stream);
+            cudaFree(dev);
+        }
+    } resources;
     const size_t sa = round_up(a.size() * in, DEVICE_ALIGN), sw = round_up(w.size() * in, DEVICE_ALIGN);
     const size_t sb = round_up((size_t)n * 4, DEVICE_ALIGN), so = round_up(out_n * outb, DEVICE_ALIGN);
     const size_t sr = round_up((size_t)m * n * 4, DEVICE_ALIGN), si = round_up(sizeof(Info), DEVICE_ALIGN);
     const size_t sws = round_up(ws_floats * 4, DEVICE_ALIGN), sf = round_up((size_t)grid * 4 + 4, DEVICE_ALIGN);
     const size_t total = sa + sw + sb + so + sr + si + sws + sf;
-    TRY_CUDA(cudaMalloc(reinterpret_cast<void **>(&dev), total), "cudaMalloc");
-    cudaStream_t st = nullptr;
-    cublasHandle_t blas = nullptr;
-    const int32_t rc = [&]() -> int32_t {
-        TRY_CUDA(cudaStreamCreate(&st), "cudaStreamCreate");
+    TRY_CUDA(cudaMalloc(reinterpret_cast<void **>(&resources.dev), total), "cudaMalloc");
+    TRY_CUDA(cudaStreamCreate(&resources.stream), "cudaStreamCreate");
 #ifdef TURBO_CUDA_CUBLAS
-        TRY_CUBLAS(cublasCreate(&blas), "cublasCreate");
-        TRY_CUBLAS(cublasSetStream(blas, st), "cublasSetStream");
-        TRY_CUBLAS(cublasSetMathMode(blas, CUBLAS_DEFAULT_MATH), "cublasSetMathMode");
+    TRY_CUBLAS(cublasCreate(&resources.blas), "cublasCreate");
+    TRY_CUBLAS(cublasSetStream(resources.blas, resources.stream), "cublasSetStream");
+    TRY_CUBLAS(cublasSetMathMode(resources.blas, CUBLAS_DEFAULT_MATH), "cublasSetMathMode");
 #endif
-        char *pa = dev, *pw = pa + sa, *pb = pw + sw, *po = pb + sb, *pr = po + so, *pi = pr + sr;
-        char *pws = pi + si, *pf = pws + sws;
-        TRY_CUDA(cudaMemset(dev, 0, total), "cudaMemset");
-        TRY_CUDA(cudaMemcpy(pa, h16 ? (const void *)a16.data() : (const void *)a.data(), a.size() * in,
-                            cudaMemcpyHostToDevice),
-                 "cudaMemcpy");
-        TRY_CUDA(cudaMemcpy(pw, h16 ? (const void *)w16.data() : (const void *)w.data(), w.size() * in,
-                            cudaMemcpyHostToDevice),
-                 "cudaMemcpy");
-        TRY_CUDA(cudaMemcpy(pb, bias.data(), (size_t)n * 4, cudaMemcpyHostToDevice), "cudaMemcpy");
-        Info info{};
-        info.tokens = m;
-        TRY_CUDA(cudaMemcpy(pi, &info, sizeof info, cudaMemcpyHostToDevice), "cudaMemcpy");
-        g.a = pa;
-        g.w = pw;
-        g.bias = reinterpret_cast<const float *>(pb);
-        g.out = po;
-        g.info = reinterpret_cast<const Info *>(pi);
-        g.ws = reinterpret_cast<float *>(pws);
-        g.flags = reinterpret_cast<int *>(pf);
-        g.fault = g.flags + grid;
-        std::vector<char> got(out_n * outb), again(out_n * outb);
-        // Twice: the second launch must find the flags the first cleared
-        // and repeat its bits.
-        TRY_CUDA(gemm(st, epi, h16, tc, tile, g, grid), "the GEMM");
-        TRY_CUDA(cudaMemcpyAsync(again.data(), po, again.size(), cudaMemcpyDeviceToHost, st), "cudaMemcpy");
-        TRY_CUDA(cudaMemsetAsync(po, 0, again.size(), st), "cudaMemset");
-        TRY_CUDA(gemm(st, epi, h16, tc, tile, g, grid), "the GEMM");
-        TRY_CUBLAS(linear(blas, h16, pa, m, k, pw, n, reinterpret_cast<float *>(pr)), "cuBLAS");
-        TRY_CUDA(cudaStreamSynchronize(st), "the GEMMs");
-        std::vector<float> ref((size_t)m * n);
-        TRY_CUDA(cudaMemcpy(ref.data(), pr, ref.size() * 4, cudaMemcpyDeviceToHost), "cudaMemcpy");
-        TRY_CUDA(cudaMemcpy(got.data(), po, got.size(), cudaMemcpyDeviceToHost), "cudaMemcpy");
-        int fault = 0;
-        TRY_CUDA(cudaMemcpy(&fault, g.fault, 4, cudaMemcpyDeviceToHost), "cudaMemcpy");
-        if (fault) return refuse(err, TURBO_E_INTERNAL, "a block of the GEMM gave up waiting");
-        if (got != again)
-            return refuse(err, TURBO_E_INTERNAL, "the GEMM gave other bits when launched again");
-        auto value = [&](size_t i) -> float {
-            if (outb == 4) return reinterpret_cast<const float *>(got.data())[i];
-            return __half2float(__ushort_as_half(reinterpret_cast<const uint16_t *>(got.data())[i]));
-        };
-        double worst = 0, largest = 0;
-        for (int t = 0; t < m; t++)
-            for (int c = 0; c < n; c++) {
-                float want = ref[(size_t)t * n + c], have = 0;
-                if (epi == EPI_PLAIN || epi == EPI_BIAS) {
-                    if (epi == EPI_BIAS) want += bias[c];
-                    have = value((size_t)t * n + c);
-                } else if (epi == EPI_GELU || epi == EPI_GELU_ERF || epi == EPI_GELU_TANH) {
-                    const float v = want + bias[c];
-                    want = 0.5f * v * (1.0f + erff(v * 0.70710678118654752440f));
-                    have = value((size_t)t * n + c);
-                } else {
-                    want += bias[c];
-                    const int which = c / hidden, hc = c % hidden, head = hc / g.head_dim, dd = hc % g.head_dim;
-                    have = value((((size_t)(which * heads + head)) * m + t) * g.head_dim + dd);
-                }
-                if (outb == 2) want = __half2float(__float2half_rn(want));
-                const double diff = fabs((double)have - (double)want);
-                worst = diff > worst ? diff : worst;
-                largest = fabs(want) > largest ? fabs(want) : largest;
+    const cudaStream_t st = resources.stream;
+    char *pa = resources.dev, *pw = pa + sa, *pb = pw + sw, *po = pb + sb, *pr = po + so, *pi = pr + sr;
+    char *pws = pi + si, *pf = pws + sws;
+    TRY_CUDA(cudaMemset(resources.dev, 0, total), "cudaMemset");
+    TRY_CUDA(cudaMemcpy(pa, h16 ? (const void *)a16.data() : (const void *)a.data(), a.size() * in,
+                        cudaMemcpyHostToDevice),
+             "cudaMemcpy");
+    TRY_CUDA(cudaMemcpy(pw, h16 ? (const void *)w16.data() : (const void *)w.data(), w.size() * in,
+                        cudaMemcpyHostToDevice),
+             "cudaMemcpy");
+    TRY_CUDA(cudaMemcpy(pb, bias.data(), (size_t)n * 4, cudaMemcpyHostToDevice), "cudaMemcpy");
+    Info info{};
+    info.tokens = m;
+    TRY_CUDA(cudaMemcpy(pi, &info, sizeof info, cudaMemcpyHostToDevice), "cudaMemcpy");
+    g.a = pa;
+    g.w = pw;
+    g.bias = reinterpret_cast<const float *>(pb);
+    g.out = po;
+    g.info = reinterpret_cast<const Info *>(pi);
+    g.ws = reinterpret_cast<float *>(pws);
+    g.flags = reinterpret_cast<int *>(pf);
+    g.fault = g.flags + grid;
+    got.resize(out_n * outb);
+    again.resize(out_n * outb);
+    // Twice: the second launch must find the flags the first cleared
+    // and repeat its bits.
+    TRY_CUDA(gemm(st, epi, h16, tc, tile, g, grid), "the GEMM");
+    TRY_CUDA(cudaMemcpyAsync(again.data(), po, again.size(), cudaMemcpyDeviceToHost, st), "cudaMemcpy");
+    TRY_CUDA(cudaMemsetAsync(po, 0, again.size(), st), "cudaMemset");
+    TRY_CUDA(gemm(st, epi, h16, tc, tile, g, grid), "the GEMM");
+    TRY_CUBLAS(linear(resources.blas, h16, pa, m, k, pw, n, reinterpret_cast<float *>(pr)), "cuBLAS");
+    TRY_CUDA(cudaStreamSynchronize(st), "the GEMMs");
+    ref.resize(out_n);
+    TRY_CUDA(cudaMemcpy(ref.data(), pr, ref.size() * 4, cudaMemcpyDeviceToHost), "cudaMemcpy");
+    TRY_CUDA(cudaMemcpy(got.data(), po, got.size(), cudaMemcpyDeviceToHost), "cudaMemcpy");
+    int fault = 0;
+    TRY_CUDA(cudaMemcpy(&fault, g.fault, 4, cudaMemcpyDeviceToHost), "cudaMemcpy");
+    if (fault) return refuse(err, TURBO_E_INTERNAL, "a block of the GEMM gave up waiting");
+    if (got != again)
+        return refuse(err, TURBO_E_INTERNAL, "the GEMM gave other bits when launched again");
+    auto value = [&](size_t i) -> float {
+        if (outb == 4) return reinterpret_cast<const float *>(got.data())[i];
+        return __half2float(__ushort_as_half(reinterpret_cast<const uint16_t *>(got.data())[i]));
+    };
+    double worst = 0, largest = 0;
+    for (int t = 0; t < m; t++)
+        for (int c = 0; c < n; c++) {
+            float want = ref[(size_t)t * n + c], have = 0;
+            if (epi == EPI_PLAIN || epi == EPI_BIAS) {
+                if (epi == EPI_BIAS) want += bias[c];
+                have = value((size_t)t * n + c);
+            } else if (epi == EPI_GELU || epi == EPI_GELU_ERF || epi == EPI_GELU_TANH) {
+                const float v = want + bias[c];
+                want = 0.5f * v * (1.0f + erff(v * 0.70710678118654752440f));
+                have = value((size_t)t * n + c);
+            } else {
+                want += bias[c];
+                const int which = c / hidden, hc = c % hidden, head = hc / g.head_dim, dd = hc % g.head_dim;
+                have = value((((size_t)(which * heads + head)) * m + t) * g.head_dim + dd);
             }
-        *max_diff = worst;
-        *max_ref = largest;
-        return TURBO_OK;
-    }();
-    {
-        std::lock_guard<std::mutex> g(turbo_cuda::capture_lock());
-#ifdef TURBO_CUDA_CUBLAS
-        if (blas) cublasDestroy(blas);
-#endif
-        if (st) cudaStreamDestroy(st);
-        cudaFree(dev);
-    }
-    return rc;
+            if (outb == 2) want = __half2float(__float2half_rn(want));
+            const double diff = fabs((double)have - (double)want);
+            worst = diff > worst ? diff : worst;
+            largest = fabs(want) > largest ? fabs(want) : largest;
+        }
+    *max_diff = worst;
+    *max_ref = largest;
+    return TURBO_OK;
 }
 
 } // namespace

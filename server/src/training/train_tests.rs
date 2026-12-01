@@ -69,7 +69,7 @@ fn a_learned_term_that_starts_with_a_hash_is_one_of_the_vocabulary_s_terms() {
     let text = std::str::from_utf8(&tsv).unwrap();
     assert!(text.starts_with("# turbo-vocabulary 1\n# language=en\t"), "{text}");
     assert!(text.contains("\n#hashtag\tterm\t") && text.contains("\nsky blue\tngram\t"), "{text}");
-    assert_eq!(vocabulary_terms(&tsv).unwrap(), LEARNED);
+    assert_eq!(vocabulary_terms(&tsv, LEARNED.len() as u64).unwrap(), LEARNED);
 }
 
 /// The `#` lines between the format line and the column header are the
@@ -81,13 +81,26 @@ fn only_the_hash_lines_before_the_column_header_are_skipped() {
     let rows = "#x\tterm\t1\t1\t0.1\t\t0\n#y z\tngram\t1\t1\t0.1\t1.0\t0\nz\tterm\t1\t1\t0.1\t\t0\n";
     for meta in ["", "# a\n", "# a\n# b\n", "#\n#\n#\n"] {
         let tsv = format!("# turbo-vocabulary 1\n{meta}{head}{rows}");
-        assert_eq!(vocabulary_terms(tsv.as_bytes()).unwrap(), ["#x", "z"], "{meta:?}");
+        assert_eq!(vocabulary_terms(tsv.as_bytes(), 2).unwrap(), ["#x", "z"], "{meta:?}");
     }
     // A file that ends its lines with a carriage return and a line feed.
     let crlf = format!("# turbo-vocabulary 1\n{head}{rows}").replace('\n', "\r\n");
-    assert_eq!(vocabulary_terms(crlf.as_bytes()).unwrap(), ["#x", "z"]);
+    assert_eq!(vocabulary_terms(crlf.as_bytes(), 2).unwrap(), ["#x", "z"]);
     // A header and no rows is a vocabulary of no terms.
-    assert_eq!(vocabulary_terms(format!("# turbo-vocabulary 1\n{head}").as_bytes()).unwrap(), [""; 0]);
+    assert_eq!(vocabulary_terms(format!("# turbo-vocabulary 1\n{head}").as_bytes(), 0).unwrap(), [""; 0]);
+}
+
+#[test]
+fn vocabulary_reservation_uses_the_term_count_as_a_hint() {
+    let text = format!(
+        "# turbo-vocabulary 1\n#{}\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\na\tterm\t1\t1\t0.1\t\t0\n",
+        "x".repeat(16 << 20)
+    );
+    let terms = vocabulary_terms(text.as_bytes(), 1).unwrap();
+    assert_eq!(terms, ["a"]);
+    assert_eq!(terms.capacity(), 1);
+    assert_eq!(vocabulary_terms(text.as_bytes(), 0).unwrap(), ["a"]);
+    assert!(vocabulary_terms(text.as_bytes(), u64::MAX).unwrap().capacity() <= super::MAX_TERMS);
 }
 
 /// A file is refused, not read for fewer terms, when it breaks the format
@@ -108,7 +121,7 @@ fn a_vocabulary_that_breaks_the_format_is_refused() {
         [head.as_bytes(), b"\xff\xfe\tterm\t1\t1\t0.1\t\t0\n"].concat(),
     ];
     for tsv in &refused {
-        assert!(vocabulary_terms(tsv).is_err(), "{:?}", String::from_utf8_lossy(tsv));
+        assert!(vocabulary_terms(tsv, 0).is_err(), "{:?}", String::from_utf8_lossy(tsv));
     }
 }
 
@@ -195,8 +208,9 @@ fn a_plan_handed_a_learned_vocabulary_takes_its_terms_in_its_order_before_the_re
     assert_eq!(planned.terms, ["zebra", "#mine"]);
     assert_eq!(planned.vocabulary, (String::new(), String::new()));
 
-    let count =
-        planned.learned("vocab-learned".into(), "its-sha256".into(), &learned(), 2).unwrap_or_else(|s| panic!("{s:?}"));
+    let count = planned
+        .learned("vocab-learned".into(), "its-sha256".into(), &learned(), LEARNED.len() as u64, 2)
+        .unwrap_or_else(|s| panic!("{s:?}"));
     assert_eq!(count, LEARNED.len());
     assert_eq!(planned.terms, [&LEARNED[..], &["zebra", "#mine"]].concat());
     assert_eq!(planned.vocabulary, ("vocab-learned".to_owned(), "its-sha256".to_owned()));

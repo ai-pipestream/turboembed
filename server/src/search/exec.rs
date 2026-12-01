@@ -61,8 +61,8 @@ async fn stage_documents_async(
     let spec_prep = spec.clone();
     let mut prepared = tokio::task::spawn_blocking(move || {
         let mut out = Vec::with_capacity(items.len());
-        for doc_req in items {
-            out.push(prepare_document(&spec_prep, sealed, doc_req)?);
+        for (index, doc_req) in items.into_iter().enumerate() {
+            out.push(prepare_document(&spec_prep, sealed, doc_req, index + 1)?);
         }
         Ok::<_, Failure>(out)
     })

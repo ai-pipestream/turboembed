@@ -12,7 +12,8 @@
 //! every committed Rust file is built by something (tree/orphans.rs), no
 //! function is written twice inside one crate, committed Rust files stay under
 //! 500 lines, the gRPC pages use the names from the protos, and the checked
-//! user guides contain no issue references.
+//! user guides contain no issue references. The `x-turbo-priority` text in
+//! CHANGELOG.md and docs/grpc.md matches the server's handlers.
 
 mod common;
 #[path = "tree/cut_reports.rs"]
@@ -35,6 +36,8 @@ mod line_limit;
 mod opennlp;
 #[path = "tree/orphans.rs"]
 mod orphans;
+#[path = "tree/priority_text.rs"]
+mod priority_text;
 #[path = "tree/retired_opennlp.rs"]
 mod retired_opennlp;
 #[path = "tree/rust_lex.rs"]

@@ -89,10 +89,10 @@ pub struct HybridIndex {
     pub generation: u64,
 }
 
-type IndexMap = BTreeMap<String, Arc<RwLock<HybridIndex>>>;
+type Indexes = BTreeMap<String, Arc<RwLock<HybridIndex>>>;
 
 pub struct SearchRegistry {
-    pub indexes: RwLock<IndexMap>,
+    pub indexes: RwLock<Indexes>,
     pub aliases: RwLock<BTreeMap<String, String>>,
     pub collections: RwLock<BTreeMap<String, CollectionState>>,
     pub events: broadcast::Sender<CollectionEvent>,
@@ -133,47 +133,56 @@ impl SearchRegistry {
         if name_or_alias.is_empty() {
             return Err(bad_arg("index_name must not be empty"));
         }
-        let target = {
-            let aliases = self.aliases.read().unwrap_or_else(|e| e.into_inner());
-            aliases.get(name_or_alias).cloned().unwrap_or_else(|| name_or_alias.to_owned())
-        };
+        // Read the binding and its target together, in the same lock order as deletion.
         let indexes = self.indexes.read().unwrap_or_else(|e| e.into_inner());
+        let aliases = self.aliases.read().unwrap_or_else(|e| e.into_inner());
+        let target = aliases.get(name_or_alias).map_or(name_or_alias, String::as_str);
         let ix = indexes
-            .get(&target)
+            .get(target)
             .cloned()
             .ok_or_else(|| not_found(format!("no search index or alias `{name_or_alias}` exists")))?;
-        Ok((target, ix))
+        Ok((target.to_owned(), ix))
     }
 
     pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
-        let index = HybridIndex::empty(state, spec)?;
-        let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
-        if indexes.contains_key(&index.spec.index_name) {
-            return Err(already_exists(format!("search index `{}` already exists", index.spec.index_name)));
-        }
-        Ok(index.register(&mut indexes))
+        self.publish_if(HybridIndex::empty(state, spec)?, "", || Ok(()))
     }
 
-    /// Registers an index under a name that no index and no alias has,
-    /// once `commit` succeeds. The registry's index and alias writers
-    /// wait from the checks to the registration, so the name is free
-    /// when `commit` runs, and after it nothing can fail.
+    /// Holds the index writer from the name check through `commit` and insertion.
+    /// An alias cannot claim the name in that interval because binding needs an index reader.
     pub(crate) fn publish_after(
         &self,
         index: HybridIndex,
         commit: impl FnOnce() -> Result<()>,
     ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
+        let summary = index.summary();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
-        let aliases = self.aliases.read().unwrap_or_else(|e| e.into_inner());
-        if indexes.contains_key(&name) {
-            return Err(already_exists(format!("search index `{name}` already exists")));
-        }
-        if let Some(target) = aliases.get(&name) {
-            return Err(already_exists(format!("`{name}` is an alias of search index `{target}`")));
-        }
+        name_is_free(&indexes, &self.aliases.read().unwrap_or_else(|e| e.into_inner()), &name)?;
         commit()?;
-        Ok(index.register(&mut indexes))
+        indexes.insert(name, Arc::new(RwLock::new(index)));
+        Ok(summary)
+    }
+
+    /// Checks the deadline and publishes the index and any alias under both writers.
+    pub(crate) fn publish_if(
+        &self,
+        index: HybridIndex,
+        alias: &str,
+        ready: impl FnOnce() -> Result<()>,
+    ) -> Result<IndexSummary> {
+        let name = index.spec.index_name.clone();
+        let summary = index.summary();
+        let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
+        let mut aliases = self.aliases.write().unwrap_or_else(|e| e.into_inner());
+        name_is_free(&indexes, &aliases, &name)?;
+        alias_is_available(&indexes, &name, alias)?;
+        ready()?;
+        indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
+        if !alias.is_empty() {
+            aliases.insert(alias.to_owned(), name);
+        }
+        Ok(summary)
     }
 
     pub fn record_collection_update(
@@ -240,6 +249,24 @@ impl SearchRegistry {
     }
 }
 
+/// Index and alias names share one namespace: `name` is free when neither map holds it.
+pub(crate) fn name_is_free(indexes: &Indexes, aliases: &BTreeMap<String, String>, name: &str) -> Result<()> {
+    if indexes.contains_key(name) {
+        return Err(already_exists(format!("search index `{name}` already exists")));
+    }
+    match aliases.get(name) {
+        Some(target) => Err(already_exists(format!("`{name}` is an alias of search index `{target}`"))),
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn alias_is_available(indexes: &Indexes, name: &str, alias: &str) -> Result<()> {
+    if !alias.is_empty() && (alias == name || indexes.contains_key(alias)) {
+        return Err(already_exists(format!("alias `{alias}` conflicts with a search index name")));
+    }
+    Ok(())
+}
+
 /// A spec's storage, and its quantizer when the rows are TurboQuant codes of `dim` values.
 pub(crate) fn parse_storage(spec: &IndexSpec, dim: u32) -> Result<(VectorStorageKind, Option<TurboQuant>)> {
     let storage = VectorStorageKind::try_from(spec.storage)
@@ -259,13 +286,6 @@ pub(crate) fn parse_storage(spec: &IndexSpec, dim: u32) -> Result<(VectorStorage
 }
 
 impl HybridIndex {
-    /// Installs an index whose name the caller has checked under the writer.
-    pub(super) fn register(self, indexes: &mut IndexMap) -> IndexSummary {
-        let summary = self.summary();
-        indexes.insert(self.spec.index_name.clone(), Arc::new(RwLock::new(self)));
-        summary
-    }
-
     /// The index a spec describes, with nothing in it and in no registry.
     pub(crate) fn empty(state: &State, spec: IndexSpec) -> Result<HybridIndex> {
         if spec.index_name.is_empty() {

@@ -42,7 +42,7 @@ the count. The digest must match, and no trailing bytes are allowed. Missing
 footers, record-boundary truncation and invalid lengths are errors. The digest
 provides accidental-corruption detection, not authentication or encryption.
 The codec rejects version 1 and asks for regeneration with `--dump-cuts`.
-This includes the older artifacts cited by #1484: they cannot be silently
+This includes older recorded artifacts: they cannot be silently
 upgraded into evidence of verified completion.
 
 Readers and writers reject more than 100,000 documents, 64 MiB per serialized
@@ -55,7 +55,7 @@ comparison; memory is not constant and decoded graphs can exceed wire size.
 Graphs retain source text and non-vector document layers. Mode 0600 and an
 unkeyed digest do not make that content encrypted or anonymous. An opt-in
 adapter provides [encrypted artifacts](encrypted-artifacts.md)
-with explicit key and policy contracts (#1490, #2018). `Writer::create_at` and
+with explicit key and policy contracts. `Writer::create_at` and
 `Dump::read_at` let a caller export and compare cuts under opaque keys while
 validating the expected set; the protected application metadata owns that mapping.
 Default CLI exports still use plaintext storage, while `--cuts-key-file <file>`

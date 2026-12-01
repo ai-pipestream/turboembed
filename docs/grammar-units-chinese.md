@@ -67,4 +67,4 @@ preservation, currency/place refusals, person classifiers and Latin identifiers.
 The CJK boundary hook leaves the existing word-boundary policy unchanged for
 other grammars. Existing core and shared-layer invariants still validate output.
 
-This is one language slice of #929; its other language reviews remain separate.
+This covers Chinese; other languages are reviewed separately.
