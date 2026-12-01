@@ -123,7 +123,7 @@ impl At {
             }
             b'\t' => {
                 if let Some(t) = cuts.tabs.get_mut(cuts.count) {
-                    *t = i;
+                    *t = i - self.start;
                 }
                 cuts.count += 1;
             }
@@ -142,7 +142,7 @@ impl At {
 }
 
 /// Where a line's fields part, found as its bytes are read: the first
-/// tabs, how many tabs, the spaces in the first field, and whether each
+/// tabs (as offsets in the line), how many tabs, the spaces in the first field, and whether each
 /// of those spaces comes before a visible ASCII character.
 #[derive(Clone, Copy)]
 struct Cuts {
@@ -180,15 +180,12 @@ struct Lines<'a> {
 
 impl<'a> Lines<'a> {
     /// Reads the line from `start` to `end`, cut at `cuts`.
-    fn take(&mut self, start: usize, end: usize, mut cuts: Cuts, f: &mut impl FnMut(Row<'a>)) -> Result<(), String> {
+    fn take(&mut self, start: usize, end: usize, cuts: Cuts, f: &mut impl FnMut(Row<'a>)) -> Result<(), String> {
         self.n += 1;
         let (n, line) = (self.n, &self.text[start..end]);
         match self.head {
             Head::Rows if line.is_empty() => {}
             Head::Rows => {
-                for (k, t) in cuts.tabs.iter_mut().enumerate() {
-                    *t = if k < cuts.count { *t - start } else { line.len() };
-                }
                 f(row(line, cuts).map_err(|e| format!("line {n}: {e}"))?);
             }
             Head::Format if line == FORMAT_LINE => self.head = Head::Metadata,
@@ -277,12 +274,15 @@ fn whole(field: &[u8]) -> Option<u64> {
     if field.len() > 19 {
         return field.iter().try_fold(0u64, |n, &b| n.checked_mul(10)?.checked_add(digit(b)?));
     }
-    // Nineteen digits always fit a u64: no step can overflow.
-    let mut n = 0;
+    // Nineteen digits always fit a u64: no step can overflow. The digits
+    // are checked together after the loop rather than one by one.
+    let (mut n, mut bad) = (0u64, false);
     for &b in field {
-        n = n * 10 + digit(b)?;
+        let d = b.wrapping_sub(b'0');
+        bad |= d > 9;
+        n = n.wrapping_mul(10).wrapping_add(u64::from(d));
     }
-    Some(n)
+    (!bad).then_some(n)
 }
 
 #[cfg(test)]
