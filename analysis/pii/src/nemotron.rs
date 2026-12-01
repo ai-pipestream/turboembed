@@ -301,7 +301,25 @@ pub fn resolve_model_with_rules(
     // (#2312): the city stops blocking the person candidate, but
     // remains in the audit layer with its original rule provenance.
     if let Some(city) = city_detector {
-        let dropped = person_city::bare_cities_in_persons(text, &hits, city, model_candidates, model_kinds, threshold);
+        // The residence exception is only for an eligible rule mention.
+        // A caller allowlist can suppress its canonical spelling alone:
+        // such a rule must not crowd out a person it does not allow.
+        let still_admitted_city = |span: Span| {
+            admitted_rules.iter().any(|(rule_span, kind, normalized)| {
+                *rule_span == span
+                    && *kind == PiiKind::City
+                    && extra_allow.is_none_or(|allow| !allow.matches(&text[span.range()], normalized))
+            })
+        };
+        let dropped = person_city::bare_cities_in_persons(
+            text,
+            &hits,
+            city,
+            model_candidates,
+            model_kinds,
+            threshold,
+            still_admitted_city,
+        );
         if !dropped.is_empty() {
             hits.reject_spans(city, &dropped, RejectReason::RulePrecedence);
             admitted_rules.retain(|(span, kind, _)| !(*kind == PiiKind::City && dropped.contains(span)));
