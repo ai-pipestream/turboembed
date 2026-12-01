@@ -86,7 +86,8 @@ pub type LayerStatus = Status;
 pub struct Document {
     pub(super) views: Vec<Arc<View>>,
     // Only permanent removal frees a slot. A masked entry still owns its ViewId.
-    free_view_slots: BTreeSet<ViewId>,
+    #[expect(clippy::box_collection, reason = "keep the set header out of documents that never free a view slot")]
+    free_view_slots: Option<Box<BTreeSet<ViewId>>>,
     pub(crate) entries: Vec<Arc<Entry>>,
     /// None when the document was made from text: its bytes are then the
     /// UTF-8 of view 0 itself.
@@ -115,7 +116,7 @@ impl Document {
             from_pipeline: false,
             status: Status::Complete,
         };
-        Document { views: vec![source], free_view_slots: BTreeSet::new(), entries: vec![Arc::new(entry)], bytes: None }
+        Document { views: vec![source], free_view_slots: None, entries: vec![Arc::new(entry)], bytes: None }
     }
 
     /// A document decoded from `bytes`: `text` is view 0 and `alignment`
@@ -407,7 +408,7 @@ impl Document {
                 view: parent,
                 detail,
             })?;
-            let slot = self.free_view_slots.pop_first();
+            let slot = self.free_view_slots.as_deref_mut().and_then(BTreeSet::pop_first);
             view.id = match slot {
                 Some(id) => id,
                 None if self.views.len() < ViewId::PENDING.0 as usize => ViewId(self.views.len() as u16),

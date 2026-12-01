@@ -435,8 +435,9 @@ impl Document {
                 }
             }
             self.entries.retain(|e| !removed_keys.contains(&e.key));
-            self.free_view_slots.extend(removed_views);
-            while self.free_view_slots.remove(&ViewId((self.views.len() - 1) as u16)) {
+            let free = self.free_view_slots.get_or_insert_default();
+            free.extend(removed_views);
+            while free.remove(&ViewId((self.views.len() - 1) as u16)) {
                 self.views.pop();
             }
             return true;
