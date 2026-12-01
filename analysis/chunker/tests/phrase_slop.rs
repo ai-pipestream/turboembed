@@ -283,3 +283,27 @@ fn exact_repeated_phrase_counts_only_non_overlapping_occurrences() {
         assert_eq!(phrase_hits(row, &["a", "a"], 0), [(0, expected)], "row {row:?}");
     }
 }
+
+#[test]
+fn single_assignment_slop_uses_relative_offsets_in_query_order() {
+    let terms = ["red", "blue", "green"];
+    for prefix in [0, 7] {
+        let mut row = vec!["filler"; prefix];
+        row.extend(["green", "blue", "red"]);
+        let first = |slop| Bm25PostingIndex::first_phrase_match(&row, &terms, slop);
+        let index = build_single_row(&row);
+        let hits = |slop| index.phrase(Bm25::LUCENE, &terms, slop, 1);
+        let start = prefix as u32;
+        let exact = index.phrase(Bm25::LUCENE, &["green", "blue", "red"], 0, 1);
+        assert_eq!(first(3), None);
+        assert!(hits(3).is_empty());
+        assert_eq!(first(4), Some(vec![start + 2, start + 1, start]));
+        assert_eq!(hits(4), exact);
+        assert_eq!(hits(64), exact);
+    }
+
+    // The first green is out of range, but its second position completes the match.
+    let row = ["green", "red", "x", "blue", "green"];
+    assert_eq!(Bm25PostingIndex::first_phrase_match(&row, &terms, 1), Some(vec![1, 3, 4]));
+    assert_eq!(phrase_hits(&row, &terms, 1).len(), 1);
+}

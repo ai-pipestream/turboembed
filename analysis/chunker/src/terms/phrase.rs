@@ -131,6 +131,25 @@ impl PhrasePlan {
     }
 
     fn scan_sloppy(&self, group_pos: &[&[u32]], slop: u32, first_out: &mut Option<Vec<u32>>) -> u32 {
+        // Both callers checked multiplicity. With one position per group, every
+        // term is distinct and the lists are already in query order.
+        if group_pos.iter().all(|positions| positions.len() == 1) {
+            let first = i64::from(group_pos[0][0]);
+            let (mut min, mut max) = (first, first);
+            for (i, positions) in group_pos.iter().enumerate().skip(1) {
+                let offset = i64::from(positions[0]) - i as i64;
+                min = min.min(offset);
+                max = max.max(offset);
+            }
+            if max - min > i64::from(slop) {
+                return 0;
+            }
+            if let Some(out) = first_out {
+                out.extend(group_pos.iter().map(|positions| positions[0]));
+            }
+            return 1;
+        }
+
         let num_groups = self.groups.len();
         let anchor_g = (0..num_groups).min_by_key(|&g| group_pos[g].len()).unwrap_or(0);
         let anchor_pos = group_pos[anchor_g];
