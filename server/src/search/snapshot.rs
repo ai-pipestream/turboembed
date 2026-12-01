@@ -356,6 +356,13 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
 
     let bm25_bytes = r.bytes()?;
     let bm25 = Bm25PostingIndex::from_bytes(bm25_bytes).map_err(corrupt_snapshot)?;
+    if bm25.rows() != chunks.len() {
+        return Err(corrupt_snapshot(format!(
+            "snapshot BM25 index has {} rows for the snapshot's {} chunks",
+            bm25.rows(),
+            chunks.len()
+        )));
+    }
 
     let dense = match r.u8()? {
         0 => CompiledDense::Empty,

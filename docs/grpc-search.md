@@ -117,7 +117,8 @@ and refuses any other with `DATA_LOSS`, naming the version it found and
 the one it reads. A snapshot whose dense vectors or sparse term weights
 hold a non-finite value is refused with `DATA_LOSS`, since no index
 accepts one. So is a snapshot whose dense, quantized or token index names
-a chunk row past its chunk table.
+a chunk row past its chunk table, or whose BM25 index does not hold
+exactly one row per chunk.
 
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
