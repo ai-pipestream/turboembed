@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tonic::Status;
 
+use crate::deadline::{Deadline, deadline_status};
 use crate::stream::Dead;
 
 /// The reply channel of a stream: its answers, or the status it ends with.
@@ -59,30 +60,90 @@ pub(crate) fn watch<T: Send + 'static>(worker: JoinHandle<()>, what: &'static st
     });
 }
 
+/// Reports the lost reader once the reply has room, or yields an expired deadline
+/// to the scheduler so it can cancel outstanding work and send the terminal status.
+pub(super) async fn report_reader_loss<T>(reply: &Reply<T>, deadline: &Deadline) -> Result<(), Status> {
+    let room = reply.reserve();
+    let slot = match deadline.stop_at() {
+        Some(at) => tokio::time::timeout_at(at, room).await.map_err(|_| deadline_status())?,
+        None => room.await,
+    };
+    if let Ok(slot) = slot {
+        deadline.check()?;
+        let lost = "the stream's reader stopped before the input closed: documents it had not handed over are lost";
+        slot.send(Err(Status::internal(lost)));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use std::future::poll_fn;
+    use std::task::Poll;
     use std::time::Duration;
 
     use tonic::Code;
 
     use super::*;
-    use crate::deadline::Deadline;
     use crate::metrics::Metrics;
     use crate::proto::result::{AnalyzeOrder, AnalyzeStreamResponse};
-    use crate::stream::engine::{self, Config};
+    use crate::stream::engine::{self, Config, Engine};
     use crate::stream::{Envelope, Shared};
 
+    fn config(deadline: Deadline) -> Config {
+        Config { order: AnalyzeOrder::Input, window: 4, linger: Duration::from_millis(1), deadline }
+    }
+
     fn engine() -> (mpsc::Sender<Envelope>, mpsc::Receiver<std::result::Result<AnalyzeStreamResponse, Status>>) {
-        let config = Config {
-            order: AnalyzeOrder::Input,
-            window: 4,
-            linger: Duration::from_millis(1),
-            deadline: Deadline::none(),
-        };
         let (work, work_rx) = mpsc::channel(4);
         let (answers, answers_rx) = mpsc::channel(4);
-        engine::start(Shared::with_metrics(Metrics::new()), config, work_rx, answers, Dead::new());
+        engine::start(Shared::with_metrics(Metrics::new()), config(Deadline::none()), work_rx, answers, Dead::new());
         (work, answers_rx)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deadline_expires_before_reader_loss_can_send_its_status() {
+        let shared = Shared::with_metrics(Metrics::new());
+        let budget = Duration::from_secs(1);
+        let deadline = Deadline::with_timeout(budget);
+        let engine = Engine::new(shared, config(deadline.clone()));
+        let (work, queued) = mpsc::channel(1);
+        let (answers, mut answered) = mpsc::channel(1);
+        let slot = answers.clone().reserve_owned().await.unwrap();
+
+        // The reader has exited. Let the scheduler handle that while the deadline is
+        // live, but hold the only reply slot so it cannot yet publish its status.
+        drop(work);
+        let mut run = std::pin::pin!(engine.run(queued, answers, Dead::new()));
+        poll_fn(|cx| {
+            assert!(run.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        assert!(!deadline.is_expired());
+        tokio::time::advance(budget).await;
+        drop(slot);
+        tokio::time::timeout(budget, run).await.expect("scheduler must finish after reply capacity returns");
+
+        let status = answered.recv().await.expect("reader exit must send a terminal status").unwrap_err();
+        assert_eq!(status.code(), Code::DeadlineExceeded);
+        assert!(answered.recv().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_reader_lost_on_a_stream_already_dead_still_ends_internal() {
+        let shared = Shared::with_metrics(Metrics::new());
+        let engine = Engine::new(shared, config(Deadline::none()));
+        let (work, queued) = mpsc::channel::<Envelope>(1);
+        let (answers, mut answered) = mpsc::channel(2);
+        let dead = Dead::new();
+        dead.set();
+
+        drop(work);
+        engine.run(queued, answers, dead).await;
+        let status = answered.recv().await.expect("reader exit must send a terminal status").unwrap_err();
+        assert_eq!(status.code(), Code::Internal);
+        assert!(answered.recv().await.is_none());
     }
 
     /// A reader that died dropped its sender without closing the input.

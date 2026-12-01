@@ -1509,9 +1509,9 @@ failure lands on its document alone.
 Failure of a batch task, the scheduler, or the input reader ends the
 stream with INTERNAL, naming the worker without exposing panic text.
 If the reader stops without an end marker and the RPC deadline has
-expired when the scheduler handles the exit, the stream ends with
-DEADLINE_EXCEEDED. A terminal RPC error can leave submitted document
-IDs without responses. A stream that ends OK has answered every
+expired by the time the scheduler has room to send the terminal status,
+the stream ends with DEADLINE_EXCEEDED. A terminal RPC error can leave
+submitted document IDs without responses. A stream that ends OK has answered every
 document it was sent before the half-close. Input that fails ends the
 stream with the input's own status: a message over
 `max_message_bytes` or the stream's byte ceiling is RESOURCE_EXHAUSTED
