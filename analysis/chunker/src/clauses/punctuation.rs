@@ -133,8 +133,9 @@ impl Surface<'_> {
         if by_pos.is_none() && raw.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric) {
             return None;
         }
-        // Token layers rarely keep whitespace: skip the trim when neither end has any.
-        let bare = |b: Option<&u8>| b.is_some_and(|b| b.is_ascii() && !b.is_ascii_whitespace());
+        // Token layers rarely keep white space: skip the trim when both ends
+        // are visible ASCII. Not `!is_ascii_whitespace`, which passes U+000B.
+        let bare = |b: Option<&u8>| b.is_some_and(u8::is_ascii_graphic);
         let s = if bare(raw.as_bytes().first()) && bare(raw.as_bytes().last()) { raw } else { raw.trim() };
         let kind = mark(s).max(by_pos)?;
         // POS may describe a token even when the caller supplied no text.
