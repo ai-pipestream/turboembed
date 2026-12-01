@@ -19,6 +19,14 @@ fn wide_punctuation(c: char) -> bool {
     general_category(c).is_punctuation()
 }
 
+/// Whether `s` may be one of the marks below: at most four bytes, and
+/// either one of the ASCII marks' first bytes or not ASCII. A word of
+/// ASCII letters or digits is turned away on its first byte.
+#[inline]
+pub(crate) fn may_be_mark(s: &str) -> bool {
+    s.len() <= 4 && matches!(s.as_bytes().first(), Some(b',' | b';' | b':' | b'-' | 0x80..))
+}
+
 /// A comma of any script: ASCII, Armenian, Arabic, N'Ko, Ethiopic,
 /// Mongolian, ideographic, Lisu, Vai, Bamum, Newa, Medefaidrin,
 /// SignWriting, and the reversed, small, vertical, fullwidth and
@@ -74,4 +82,12 @@ pub(crate) fn is_semicolon(s: &str) -> bool {
 /// SignWriting, and the vertical, small and fullwidth forms.
 pub(crate) fn is_colon(s: &str) -> bool {
     matches!(s, ":" | "\u{1365}" | "\u{1804}" | "\u{A6F4}" | "\u{FE13}" | "\u{FE55}" | "\u{FF1A}" | "\u{1DA8A}")
+}
+
+/// An en dash standing alone between two numbers, as in `10 \u{2013} 20`:
+/// a range, not a dash between clauses.
+pub(crate) fn is_number_range_dash(before: Option<&str>, dash: Option<&str>, after: Option<&str>) -> bool {
+    dash == Some("\u{2013}")
+        && before.and_then(|b| b.chars().next_back()).is_some_and(char::is_numeric)
+        && after.and_then(|a| a.chars().next()).is_some_and(char::is_numeric)
 }

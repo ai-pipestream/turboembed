@@ -84,9 +84,10 @@ fn is_unicode_closing_or_sep(s: &str) -> bool {
 /// standing between clauses, the em dash, the en dash or the horizontal
 /// bar, or `--`, the typewriter form of the em dash.
 fn is_hard_clause_mark(s: &str) -> bool {
-    crate::marks::is_semicolon(s)
-        || crate::marks::is_colon(s)
-        || matches!(s, "--" | "\u{2013}" | "\u{2014}" | "\u{2015}")
+    crate::marks::may_be_mark(s)
+        && (crate::marks::is_semicolon(s)
+            || crate::marks::is_colon(s)
+            || matches!(s, "--" | "\u{2013}" | "\u{2014}" | "\u{2015}"))
 }
 
 fn is_closing_or_sep_punct(
@@ -112,14 +113,13 @@ fn is_closing_or_sep_punct(
     matches!(dep_label(deps, tok_ix).map(base_rel), Some("punct"))
 }
 
-fn is_hard_clause_punct(tok_ix: usize, span: Span, pos: Option<&PosTags>, view: Option<&View>) -> bool {
-    let txt = token_text(view, span);
-    let p = pos_label(pos, tok_ix);
-    txt.is_some_and(is_hard_clause_mark) || matches!(p, Some(":"))
+fn is_hard_clause_punct(tok_ix: usize, txt: Option<&str>, pos: Option<&PosTags>) -> bool {
+    txt.is_some_and(is_hard_clause_mark) || matches!(pos_label(pos, tok_ix), Some(":"))
 }
 
-fn is_comma(tok_ix: usize, span: Span, pos: Option<&PosTags>, view: Option<&View>) -> bool {
-    token_text(view, span).is_some_and(crate::marks::is_comma) || matches!(pos_label(pos, tok_ix), Some(","))
+fn is_comma(tok_ix: usize, txt: Option<&str>, pos: Option<&PosTags>) -> bool {
+    txt.is_some_and(|t| crate::marks::may_be_mark(t) && crate::marks::is_comma(t))
+        || matches!(pos_label(pos, tok_ix), Some(","))
 }
 
 fn is_coordinator_or_subordinator(
@@ -469,11 +469,14 @@ pub(super) fn build_sentence_cuts(
 
     for k in 0..m - 1 {
         let t = tok_range.start + k;
-        if is_hard_clause_punct(t, tok_spans[k], pos, view) {
+        let text = |j: usize| tok_spans.get(j).and_then(|&span| token_text(view, span));
+        let txt = text(k);
+        let range = || k > 0 && crate::marks::is_number_range_dash(text(k - 1), txt, text(k + 1));
+        if is_hard_clause_punct(t, txt, pos) && !range() {
             if let Some(g) = adjust_cut(k + 1, tok_range.clone(), &tok_spans, &breaks, deps, pos, view) {
                 breaks[g].upgrade(ClauseBreak::Clause(costs.clause));
             }
-        } else if is_comma(t, tok_spans[k], pos, view) {
+        } else if is_comma(t, txt, pos) {
             let next_coord = is_coordinator_or_subordinator(t + 1, tok_spans[k + 1], deps, pos, view);
             let brk =
                 if next_coord { ClauseBreak::Clause(costs.subordinate) } else { ClauseBreak::Phrase(costs.phrase) };

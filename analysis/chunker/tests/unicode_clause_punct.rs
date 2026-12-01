@@ -118,3 +118,16 @@ fn semicolons_and_colons_of_other_scripts_are_hard_clause_marks() {
         assert_eq!(kinds(&cuts(&format!("yes but {mark} no more"))), ascii, "{mark}");
     }
 }
+
+#[test]
+fn an_en_dash_between_numbers_is_a_range_not_a_clause_mark() {
+    let hyphen = kinds(&cuts("from 10 - 20 people came"));
+    assert!(!hyphen.contains(&"clause"), "{hyphen:?}");
+    for range in ["from 10 \u{2013} 20 people came", "pages 3 \u{2013} 7 and more"] {
+        assert!(!kinds(&cuts(range)).contains(&"clause"), "{range}");
+    }
+    // Between words the en dash still cuts, as the em dash does.
+    let em = kinds(&cuts("yes but \u{2014} no more"));
+    assert_eq!(kinds(&cuts("yes but \u{2013} no more")), em);
+    assert!(em.contains(&"clause"), "{em:?}");
+}
