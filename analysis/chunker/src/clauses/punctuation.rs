@@ -156,11 +156,14 @@ impl Surface<'_> {
         let from = (left.end - self.start) as usize;
         let gap = self.text.get(from..(right.start - self.start) as usize)?;
         // Common word-token boundaries need no Unicode scan or saved offsets.
-        if gap.bytes().all(|b| b.is_ascii_whitespace()) || gap.trim_start().is_empty() {
+        if gap.bytes().all(|b| b.is_ascii_whitespace()) {
             return None;
         }
         let (kind, right_at) = match self.marked_gap(gap, from) {
             Some((kind, right_at)) => (Some(kind), right_at),
+            // Only a gap with no mark can be all white space, so a gap with
+            // a mark never pays for this scan.
+            None if gap.trim_start().is_empty() => return None,
             None => (None, self.fallback_split(gap, from)),
         };
         let left_at = gap[..right_at].trim_end().len();

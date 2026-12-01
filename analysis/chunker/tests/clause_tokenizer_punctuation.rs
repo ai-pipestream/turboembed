@@ -279,3 +279,16 @@ fn a_vertical_tab_at_a_token_edge_is_trimmed_like_a_space() {
     let breaks = run("a\u{B},\u{e9}", &[(0, 1), (1, 3), (3, 5)], Some(&pos));
     assert!(matches!(breaks[1], ClauseBreak::Phrase(_)), "{breaks:?}");
 }
+
+#[test]
+fn a_gap_of_unicode_white_space_alone_is_no_cut_gap() {
+    for space in ["\u{a0}", "\u{2003}", "\u{3000}", " \u{a0} "] {
+        let text = format!("alpha{space}beta gamma");
+        for simple in [false, true] {
+            let row = cuts(&text, simple);
+            assert_eq!(row.tokens.len(), 3, "{text:?}, simple={simple}");
+            assert!(row.cut_gaps.is_empty(), "{text:?}, simple={simple}: {:?}", row.cut_gaps);
+            assert!(row.alternate_gaps.is_empty(), "{text:?}, simple={simple}");
+        }
+    }
+}
