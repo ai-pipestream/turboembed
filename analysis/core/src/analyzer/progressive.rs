@@ -190,11 +190,11 @@ impl Analyzer {
 /// its answers while the required-input predictions hold.
 type Seen = Vec<Option<bool>>;
 
-/// The progressive run's mutable bookkeeping: which steps have run, which
-/// were reported as skipped for a failure, and, per document, which layer
-/// keys were already skipped when the document arrived (`imported`) and
-/// which failures and skips since trace to a failure or to one of those
-/// (`caused`).
+/// The progressive run's mutable bookkeeping: which steps have run, which were reported as
+/// skipped for a failure, and, per document, which layer keys were already skipped when the
+/// document arrived (`imported`) and which failures and skips since trace to a failure or to one
+/// of those (`caused`), each left empty until it has an entry. While `clean`, no document came
+/// with a skipped or failed layer and no store has failed, so no input can lack for a cause.
 struct ProgressiveRun<'a> {
     steps: &'a [Arc<dyn Step>],
     topo_steps: Vec<usize>,
@@ -204,8 +204,10 @@ struct ProgressiveRun<'a> {
     tx: mpsc::Sender<StepOutcome>,
     step_state: Vec<u8>,
     deferred_skips: Vec<bool>,
+    docs: usize,
     caused: Vec<HashSet<KeyId>>,
     imported: Vec<HashSet<KeyId>>,
+    clean: bool,
 }
 
 impl<'a> ProgressiveRun<'a> {
@@ -230,6 +232,7 @@ impl<'a> ProgressiveRun<'a> {
         // sequentially by insertion order.
         let view_ty = TypeId::of::<View>();
         let writes_view = analyzer.steps.iter().map(|st| st.writes().iter().any(|k| k.ty == view_ty)).collect();
+        let clean = docs.iter().all(|d| d.entries.iter().all(|e| matches!(e.status, Status::Complete)));
         ProgressiveRun {
             steps: &analyzer.steps,
             topo_steps,
@@ -239,8 +242,10 @@ impl<'a> ProgressiveRun<'a> {
             tx,
             step_state: vec![0u8; n],
             deferred_skips: vec![false; n],
-            caused: docs.iter().map(|_| HashSet::new()).collect(),
-            imported: imported_skips(docs),
+            docs: docs.len(),
+            caused: Vec::new(),
+            imported: if clean { Vec::new() } else { imported_skips(docs) },
+            clean,
         }
     }
 
@@ -263,7 +268,9 @@ impl<'a> ProgressiveRun<'a> {
     fn lacking(&self, d: &Document, i: usize, rk: KeyId, seen: &mut Seen) -> bool {
         match d.status(rk) {
             Some(Status::Failed(_)) => true,
-            Some(Status::Skipped(_)) => self.imported[i].contains(&rk) || self.caused[i].contains(&rk),
+            Some(Status::Skipped(_)) => {
+                [&self.imported, &self.caused].iter().any(|v| v.get(i).is_some_and(|s| s.contains(&rk)))
+            }
             Some(Status::Complete) => false,
             None => self.producer_of.get(&rk).is_some_and(|&p| self.deferred_skips[p] || self.will_skip(d, i, p, seen)),
         }
@@ -280,7 +287,7 @@ impl<'a> ProgressiveRun<'a> {
     /// `seen`, so a step that many paths lead to is worked out once.
     fn will_skip(&self, d: &Document, i: usize, p: usize, seen: &mut Seen) -> bool {
         if seen.is_empty() {
-            seen.resize(self.caused.len() * self.steps.len(), None);
+            seen.resize(self.docs * self.steps.len(), None);
         }
         let at = i * self.steps.len() + p;
         if let Some(known) = seen[at] {
@@ -445,6 +452,10 @@ impl<'a> ProgressiveRun<'a> {
     /// is the document's alone.
     fn record_causes(&mut self, step: &dyn Step, stored: &[Result<(), Error>], docs: &[Document]) {
         let failed_any = stored.iter().any(Result::is_err);
+        self.clean &= !failed_any;
+        if self.clean {
+            return;
+        }
         let (reads, reqs, writes) = (step.reads(), step.required(), step.writes());
         let seen = &mut Seen::new();
         for (i, doc) in docs.iter().enumerate() {
@@ -453,6 +464,7 @@ impl<'a> ProgressiveRun<'a> {
             }
             for &k in &writes {
                 if matches!(doc.status(k), Some(Status::Skipped(_))) {
+                    self.caused.resize_with(self.docs, HashSet::new);
                     self.caused[i].insert(k);
                 }
             }
