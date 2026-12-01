@@ -131,3 +131,18 @@ fn an_en_dash_between_numbers_is_a_range_not_a_clause_mark() {
     assert_eq!(kinds(&cuts("yes but \u{2013} no more")), em);
     assert!(em.contains(&"clause"), "{em:?}");
 }
+
+#[test]
+fn a_mark_of_any_script_beside_another_cuts_like_its_ascii_form() {
+    for (ascii, other) in [
+        ("one two , -- three four", "one two , \u{2014} three four"),
+        ("one two ; -- three four", "one two ; \u{2014} three four"),
+        ("one two -- , three four", "one two \u{2014} \u{055D} three four"),
+        ("one two -- -- three four", "one two \u{2014} \u{2014} three four"),
+        ("one two , -- three four", "one two \u{A6F5} \u{2015} three four"),
+        ("one two ; -- three four", "one two \u{1364} \u{2013} three four"),
+        ("one two : , three four", "one two \u{1365} \u{FF0C} three four"),
+    ] {
+        assert_eq!(kinds(&cuts(other)), kinds(&cuts(ascii)), "{other}");
+    }
+}

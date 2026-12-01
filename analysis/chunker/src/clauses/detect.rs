@@ -41,10 +41,11 @@ fn is_opening_punct(text: Option<&str>, pos: Option<&str>) -> bool {
 }
 
 /// A single-character token that closes a quote or bracket, or
-/// separates clauses: Pe/Pf by category (the closing guillemet
-/// is Pf in some conventions, Pi/Pf pairs), plus the Po clause
-/// and sentence marks beyond ASCII (fullwidth and CJK marks,
-/// Arabic semicolon, inverted marks, ellipsis, danda).
+/// ends a sentence: Pe/Pf by category (the closing guillemet is Pf
+/// in some conventions, Pi/Pf pairs), plus the Po sentence marks
+/// beyond ASCII (fullwidth and CJK marks, ellipsis, danda). The
+/// commas, semicolons, colons and dashes of every script are
+/// [`is_mark`].
 fn is_unicode_closing_or_sep(s: &str) -> bool {
     use turbo_unicode::category::{GeneralCategory, general_category};
     let mut chars = s.chars();
@@ -54,25 +55,17 @@ fn is_unicode_closing_or_sep(s: &str) -> bool {
         GeneralCategory::Pf => true,
         GeneralCategory::Po => matches!(
             c,
-            '\u{060C}'
-                | '\u{061B}'
-                | '\u{061F}'
+            '\u{061F}'
                 | '\u{06D4}'
                 | '\u{0964}'
                 | '\u{0965}'
                 | '\u{104A}'
                 | '\u{104B}'
-                | '\u{1802}'
-                | '\u{1808}'
                 | '\u{201D}'
                 | '\u{2019}'
                 | '\u{2026}'
-                | '\u{3001}'
                 | '\u{3002}'
                 | '\u{FF01}'
-                | '\u{FF0C}'
-                | '\u{FF1A}'
-                | '\u{FF1B}'
                 | '\u{FF1F}'
                 | '\u{FF0E}'
         ),
@@ -90,6 +83,11 @@ fn is_hard_clause_mark(s: &str) -> bool {
             || matches!(s, "--" | "\u{2013}" | "\u{2014}" | "\u{2015}"))
 }
 
+/// A comma, a semicolon or a colon of any script, or a clause dash.
+fn is_mark(s: &str) -> bool {
+    is_hard_clause_mark(s) || (crate::marks::may_be_mark(s) && crate::marks::is_comma(s))
+}
+
 fn is_closing_or_sep_punct(
     tok_ix: usize,
     span: Span,
@@ -102,8 +100,8 @@ fn is_closing_or_sep_punct(
     if is_opening_punct(txt, p) {
         return false;
     }
-    if matches!(txt, Some("," | ";" | ":" | "." | "!" | "?" | ")" | "]" | "}" | "--" | "-"))
-        || txt.is_some_and(is_unicode_closing_or_sep)
+    if matches!(txt, Some("." | "!" | "?" | ")" | "]" | "}" | "-"))
+        || txt.is_some_and(|t| is_mark(t) || is_unicode_closing_or_sep(t))
     {
         return true;
     }
