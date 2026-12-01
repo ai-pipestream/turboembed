@@ -162,7 +162,7 @@ deterministic rules in `turbo-numeric` and `turbo-grammar`, projected by
   Disjoint `"date"` spans predicted only by the learned head (such as named
   holidays not in `Temporals`) are retained as fallback entities.
 
-### Measured against MASC gold and peers (#1731)
+### Measured against MASC gold and peers
 
 On the 39 MASC 3.0.0 held-out documents with named entities, the rule
 `"date"` spans score exact-span F1 0.2394 against MASC's date gold, below

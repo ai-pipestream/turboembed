@@ -179,7 +179,7 @@ frameworks and libc++, which every macOS has.
   scores one key per lane of a SIMD group, the block's 32 queries shared
   out over as many SIMD groups as the threadgroup memory holds rows of
   the longest row's scores (up to 32; one at a time ran long enough at
-  large shapes for macOS to stop the command buffer, #1406). The run waits for the pass to
+  large shapes for macOS to stop the command buffer). The run waits for the pass to
   complete before it returns, and leaves the vectors in the session's
   `SHARED` buffer, which `turbo_result_buffer` hands out and
   `turbo_result_read` copies from.
@@ -291,7 +291,7 @@ frameworks and libc++, which every macOS has.
 
 ## DeBERTa-v2
 
-A model of `FAMILY_DEBERTA_V2` (docs/bundle.md; GLiNER's encoder, #883)
+A model of `FAMILY_DEBERTA_V2` (docs/bundle.md; GLiNER's encoder)
 loads and runs at MODEL and EXACT, in F32; FASTEST is refused with
 `TURBO_E_UNSUPPORTED_OPTION` naming field 3, and never runs in F32 in its
 place. The linear layers, the LayerNorms after them and the pooling are
@@ -323,8 +323,8 @@ fails it (3.3e-4 on the tiny model).
 
 ## ModernBERT and nomic-bert
 
-A model of `FAMILY_MODERNBERT` or `FAMILY_NOMIC_BERT` (docs/bundle.md,
-#1461) loads and runs at every precision: in F32 at MODEL and EXACT, and
+A model of `FAMILY_MODERNBERT` or `FAMILY_NOMIC_BERT` (docs/bundle.md)
+loads and runs at every precision: in F32 at MODEL and EXACT, and
 at FASTEST with F16 linear layers and attention (below). model_load checks the description as the CPU's does (the struct
 reaches `global_every`, the family's tensors, MLP, activation and norm, a
 head twice `rope_pairs` wide) and copies the core's cos/sin table once;
@@ -344,7 +344,7 @@ type:
   on a sliding-window layer); V as is.
 - `EPILOGUE_GATED_GELU`, `EPILOGUE_GATED_SILU`: act(gate) * up into
   column c / 2 of the intermediate-wide buffer, GELU by erf or SiLU,
-  clamped to `[-65504, 65504]` when the output is F16 (#1602).
+  clamped to `[-65504, 65504]` when the output is F16.
 - `EPILOGUE_RESIDUAL`: the product added to the residual stream.
 
 Attention is BERT's with a window: on a sliding-window layer (layer l
@@ -368,7 +368,7 @@ for `attention_h`, which takes the same window and gives a query with no
 live key in it a context of 0; the gated MLP's middle is F16, with
 products past F16's finite range (`65504`) clamped in `store_pair`
 before rounding to F16 so large gate-times-up activations saturate
-instead of overflowing to infinity (#1602). The
+instead of overflowing to infinity. The
 residual stream, the norms and the residual adds stay F32.
 
 `core/tests/metal_gated.rs` holds the device to the CPU at MODEL and
@@ -390,7 +390,7 @@ and nomic-embed-text-v1.5 1 - 5.9e-7 (3.0e-3).
 
 `turbo::device::lstm::Lstm` on `Device::Metal(n)` (`metal` or `metal:N`)
 is the batched LSTM of `turbo::cpu::lstm` on an Apple GPU, for the
-analysis crates' sequence taggers (#860), as core/cuda/lstm.cu runs it on
+analysis crates' sequence taggers, as core/cuda/lstm.cu runs it on
 CUDA. It is a Rust surface (core/src/device/metal_lstm.rs), not part of
 the backend table; its host side is in backend.mm and its kernels,
 `lstm_project` and `lstm_step`, in kernels.metal, compiled with the
@@ -690,7 +690,7 @@ MLX's three, put the h = 768 rows at 1.9x to 2.1x; interleaved, the same
 shapes are 1.20x to 1.24x, so that gap was the GPU's state late in a
 long sweep, not the tile. At 4096 and 16384 tokens the 32 x 32 tile is
 the fastest by median in every row, 3% to 6% under `auto`'s 64 x 64,
-which `auto` picks past 1024 tokens (#849's per-bin tuning).
+which `auto` picks past 1024 tokens (the per-bin tuning).
 
 On an idle M2 at main `89e6a6ae0150` (`docs/receipts/metal-812-idle/`:
 desktop apps closed, GPU 0% busy before all but one of 400 runs, 1-minute
@@ -698,7 +698,7 @@ load 1.8 to 3.1), the ratios hold: MLX leads at 16384 tokens by 23% to
 31%. At 4096 and 16384 tokens the aligned 32 x 32 tile `h32n32a` is about
 10% under `auto`'s 64 x 64, and still about 14% over MLX. The same
 receipt repeats the end-to-end rounds of all-minilm-l6-v2 at FASTEST
-against MLX float16 over five rounds. They agree with #1598's within 1.5%,
+against MLX float16 over five rounds. They agree with the earlier idle-M2 rounds within 1.5%,
 except at 1 x 32 (0.49 now). The x 512 sizes and bge-base were not
 run: the bundle has no 512-token reference case, and `mlx_bench.py` pools
 only by the mean.
@@ -892,7 +892,7 @@ layer, so the reads saved do not show, and the larger register file a
 lane needs costs more than they save. `core/tests/metal_ranges.rs`
 keeps a test at widths around 1024 for any later try.
 
-### On an idle M2 (#1598)
+### On an idle M2
 
 all-minilm-l6-v2 (manifest `3c305237`) dense rows at `75b4af00`, on the
 M2 with the desktop's apps closed: the GPU read 0 to 1% busy before each
@@ -918,8 +918,8 @@ same record:
 | MODEL | 1 x 128 | 3.19 / 3.45 / 3.29 / 4.02 | 2.80 / 2.95 / 2.86 / 3.72 | 1.150 |
 
 FASTEST leads MLX float16 at 32 x 256 and from 1 to 8 rows of 128, and
-trails it by 0.8% at 32 x 128 and 4.9% at 16 x 128, where #812 is still
-open. Every round, each record's command and the load before and after
+trails it by 0.8% at 32 x 128 and 4.9% at 16 x 128, where the F16 GEMM tile
+still trails MLX's. Every round, each record's command and the load before and after
 it are in `benchmarks/logs/1598-metal/` (`summary.tsv`, one log per
 record); the round-one records at 32 x 256 are in `benchmarks/records/`.
 The first FASTEST 1 x 128 round (p50 2.98) ran right after the 8 x 128

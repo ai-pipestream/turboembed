@@ -313,7 +313,7 @@ impl Corpus {
         let mut undo = Undo { corpus: self, staging, model: None };
 
         let (v, tsv) = vocabulary::finish(&self.store, plan.seed.as_ref(), learner, &plan.header)?;
-        let terms = plan.model.learned(v.artifact_id.clone(), v.sha256.clone(), &tsv, 2)?;
+        let terms = plan.model.learned(v.artifact_id.clone(), v.sha256.clone(), &tsv, v.term_count, 2)?;
         send(progress(StreamingStage::LearningVocabulary, terms as u64, 0));
         gone()?;
 

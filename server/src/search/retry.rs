@@ -15,7 +15,8 @@ use crate::deadline::Deadline;
 use crate::proto::search::{IndexSpec, IndexSummary};
 use crate::search::ingest::StagedDocument;
 use crate::search::registry::{
-    ALREADY_EXISTS_FIELD, HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state, not_found,
+    ALREADY_EXISTS_FIELD, HybridIndex, RetainedDocument, SearchRegistry, alias_is_available, already_exists, bad_arg,
+    bad_state, name_is_free, not_found,
 };
 
 /// The `Reindex` request that built an index and the state it left: the
@@ -186,8 +187,9 @@ pub(crate) fn resolve_until(
 
 enum Check {
     Retry(IndexSummary),
-    /// No index has the target's name.
-    Absent,
+    /// No index has the target's name: whether the name and swap alias are
+    /// free of every other index and alias.
+    Absent(Result<()>),
     /// An index has the target's name and this call is not its retry.
     Other,
 }
@@ -202,7 +204,11 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check>
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
     let indexes = read_now(&registry.indexes)?;
     let aliases = read_now(&registry.aliases)?;
-    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else { return Some(Check::Absent) };
+    let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else {
+        let name = &spec.index_name;
+        let free = name_is_free(&indexes, &aliases, name).and_then(|()| alias_is_available(&indexes, name, swap_alias));
+        return Some(Check::Absent(free));
+    };
     let ix = read_now(&target)?;
     let Some(origin) = ix.origin.as_ref() else { return Some(Check::Other) };
     let same_request =
@@ -253,13 +259,14 @@ pub(crate) fn retry_answer(registry: &SearchRegistry, call: ReindexCall<'_>) -> 
 }
 
 /// Before a `Reindex` stages its target: `None` when no index has the
-/// target's name, the retry's answer when an identical `Reindex` built it,
-/// and `ALREADY_EXISTS` otherwise. All three are told apart in one view of
+/// target's name or alias, the retry's answer when an identical `Reindex`
+/// built it, and `ALREADY_EXISTS` otherwise. Publication checks both names
+/// again under the writers. All three are told apart in one view of
 /// the registry, so a target deleted or published while the check waits is
 /// seen as it is when the check answers.
 pub(crate) fn target_free(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
     match settled(registry, call)? {
-        Check::Absent => Ok(None),
+        Check::Absent(free) => free.map(|()| None),
         Check::Retry(summary) => {
             call.deadline.check_alive()?;
             Ok(Some(summary))

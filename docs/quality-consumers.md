@@ -1,11 +1,7 @@
 # Quality consumers
 
-The quality consumers depend on TextQuality/SpanQuality (#1272, issue #1208)
-and the corrected span joins in #1251. Their temporary prerequisites branch
-combines those two exact heads; it contains no consumer implementation. The
-consumer PR targets that branch so its diff remains focused. Retarget it to
-main after both prerequisite PRs land. This does not claim completion of the
-remaining #1198 projection work.
+The quality consumers depend on the TextQuality and SpanQuality layers and
+on the span joins in `turbo-analysis`.
 
 ## Conditional steps and execution reports
 

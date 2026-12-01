@@ -665,8 +665,8 @@ differences; they do not count the disabled fixtures as full conformance.
 New real-text tests cover English, Spanish and Dutch aligned zone suffixes,
 invalid offsets, regional CST/IST, Madrid summer/winter dates, transition
 boundaries, missing/repeated hours, missing reference dates and provenance.
-Issue #927 stays open for full server/layer representation of standalone
-zones and upstream span/alternative parity. Contextual `tussen 9-6 PT`
+`Times` has no kind for a standalone zone, and it keeps one preferred
+reading rather than upstream's alternatives. Contextual `tussen 9-6 PT`
 ranges are covered; a bare `9-6 pt` has insufficient clock context. The
 generic-zone standard-time policy is intentional.
 

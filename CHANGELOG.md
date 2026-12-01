@@ -564,6 +564,9 @@ In the gRPC services:
 - KServe `ModelInfer` answers to `TASK_EMBED` text requests carry
   `empty_rows`: how many rows kept no token, which a static model
   answers with the zero vector (#2907).
+- KServe `ModelInfer` answers to `TASK_EMBED` with a float output carry
+  `zero_rows`: how many rows came back as the zero vector, including a
+  static text whose tokens all have rows of zeros in the table (#2986).
 
 In the server's flags and variables (docs/grpc.md, Flags):
 
@@ -587,13 +590,14 @@ In the server's flags and variables (docs/grpc.md, Flags):
   `--addr`, `--service` and `--timeout-ms` (#1327), and a TLS or mTLS
   client with `--tls-ca`, `--tls-cert`, `--tls-key` and `--tls-name`
   (`TURBO_KSERVE_HEALTH_TLS_CA`, `_CERT`, `_KEY`, `_NAME`) (#1692).
-- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`): a call
-  that sends it waits in a bounded two-lane queue in front of the
-  model's session pool, within its `grpc-timeout`, before an excess
-  caller is refused with `UNAVAILABLE` (`TURBO_E_BUSY`) (#2370). For
-  `ModelInfer` the queue is opt-in: without the header a call with every
-  session held is still refused at once with `UNAVAILABLE`, as in
-  v0.1.0. `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
+- Per-call `x-turbo-priority` metadata (`interactive` or `bulk`):
+  supported calls that need a model session may wait within their
+  `grpc-timeout` in a bounded two-lane queue. If the queue is full,
+  excess callers receive `UNAVAILABLE` (`TURBO_E_BUSY`) immediately (#2370). For
+  `ModelInfer` the queue is opt-in: without the header a call never
+  waits, and is refused at once with `UNAVAILABLE` when every session
+  is held or when either priority lane has waiters.
+  `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`,
   `AnalyzeDocumentProgressive`, `Search`, `IndexDocuments` and
   `Reindex` use the queue whenever they need a model session (a
   `ProjectChunks` call without a query, for example, takes none), with
@@ -601,9 +605,12 @@ In the server's flags and variables (docs/grpc.md, Flags):
   `AnalyzeQuery` and `RerankAndHighlight` (#2370), `Search` and
   `ProjectChunks` (#2614) and `AnalyzeDocumentProgressive` (#2615),
   `bulk` for `IndexDocuments` and `Reindex` (#2614). `AnalyzeStream`
-  ignores the header: its batches take a free session as `bulk` work,
-  yield to queued `interactive` calls, and otherwise wait in the
-  stream's own backlog (#2370).
+  ignores the header. Its document-graph batches take no session. Its
+  model-backed batches take a free session as `bulk` work: while
+  `interactive` calls are queued, a batch yields until they have had
+  `MAX_INTERACTIVE_BURST` (8) grants in a row and then takes the free
+  session anyway; a batch that gets no session waits in the stream's
+  own backlog (#2370).
 - The catalog and the zoo: `--catalog-dir` and `--catalog-index`
   (#1254), `--catalog-store` (#1676), `--zoo` (#1680),
   `--catalog-prefetch` (#1691) and `--catalog-data` (#2217), each with

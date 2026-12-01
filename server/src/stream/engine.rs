@@ -214,6 +214,10 @@ impl Engine {
                 && self.buffer.is_empty()
                 && self.stalled.is_empty()
             {
+                // The half-close can win the select as the deadline expires, or the drain can outlast it.
+                if self.config.deadline.is_expired() {
+                    self.abort_deadline(&answers, &dead).await;
+                }
                 break;
             }
         }

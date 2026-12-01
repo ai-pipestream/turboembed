@@ -84,7 +84,7 @@ fn in_process_lexical_nlp_and_local_bundle_preserve_bidirectional_offsets() {
         tokenizer: TokenizerKind::Uax29,
         stemmer: StemmerKind::Porter,
         term_source: TermSourceKind::Stems,
-        sentence_language: "eng".into(),
+        sentence_language: "en".into(),
         emit_lattice: true,
     };
     let expected_afp = field_cfg.fingerprint();
@@ -305,7 +305,7 @@ fn accent_folded_decomposed_marks_keep_full_grapheme_source_spans() {
         normalizers: vec![NormalizerKind::StripInvisible, NormalizerKind::AccentFold, NormalizerKind::FullCaseFold],
         stemmer: StemmerKind::None,
         term_source: TermSourceKind::Tokens,
-        sentence_language: "eng".into(),
+        sentence_language: "en".into(),
         emit_lattice: true,
     };
     let client = TurboClient::builder().with_default_field(cfg).build().unwrap();

@@ -14,6 +14,7 @@ use crate::deadline::Deadline;
 use crate::proto::search::{ChunkInput, IndexDocumentRequest, IndexSpec, LayoutBoxInput, VectorStorageKind};
 use crate::results::document::codecs;
 use crate::results::{MAX_GRAPH_BYTES, over};
+use crate::search::entry_spans::validate_entry_spans;
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, bad_state, verify_embed_bundle_matches_space,
 };
@@ -38,7 +39,24 @@ pub(crate) struct StagedDocument {
     pub chunk_terms: Vec<Vec<String>>,
 }
 
-pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumentRequest) -> Result<PreparedDocument> {
+/// Bytes of a `doc_id` an error message quotes. An id may be as long as a
+/// request allows, but a status message travels in a response header, which
+/// clients cap (16 KiB by default), so a longer id is cut and marked.
+pub(crate) const SHOWN_ID_BYTES: usize = 256;
+
+fn shown_id(id: &str) -> std::borrow::Cow<'_, str> {
+    if id.len() <= SHOWN_ID_BYTES {
+        return id.into();
+    }
+    format!("{}... ({} bytes)", &id[..id.floor_char_boundary(SHOWN_ID_BYTES)], id.len()).into()
+}
+
+pub(crate) fn prepare_document(
+    spec: &IndexSpec,
+    sealed: bool,
+    req: IndexDocumentRequest,
+    document_position: usize,
+) -> Result<PreparedDocument> {
     if sealed {
         return Err(bad_state(format!("search index `{}` is sealed and accepts no writes", spec.index_name)));
     }
@@ -64,7 +82,8 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         && req.text != d.source()
     {
         return Err(bad_arg(format!(
-            "text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
+            "document {document_position} (doc_id `{}`): text ({} bytes) is not the source text of graph ({} bytes). Send one, or send matching text.",
+            shown_id(&req.doc_id),
             req.text.len(),
             d.source().len()
         )));
@@ -92,7 +111,15 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         if c.has_parent {
             validate_utf8_span(&doc_text, c.parent_start, c.parent_end, &format!("chunk {ci} parent_span"))?;
         }
-        validate_entry_spans(&doc_text, ci, c)?;
+        let chunk = Span::new(c.span_start, c.span_end);
+        validate_entry_spans(
+            Some(&doc_text),
+            &format!("chunk {ci}"),
+            chunk,
+            &c.sparse_terms,
+            &c.token_vectors,
+            bad_arg,
+        )?;
     }
 
     if !req.layout_boxes.is_empty() {
@@ -243,7 +270,7 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
 }
 
 pub(crate) fn stage_document(ix: &HybridIndex, state: &State, req: IndexDocumentRequest) -> Result<StagedDocument> {
-    let mut docs = [prepare_document(&ix.spec, ix.sealed, req)?];
+    let mut docs = [prepare_document(&ix.spec, ix.sealed, req, 1)?];
     if !ix.spec.embed_bundle.is_empty() && !docs[0].prepared_chunks.is_empty() {
         let loaded = verify_embed_bundle_matches_space(state, &ix.spec.embed_bundle, &ix.space)?;
         if docs[0].prepared_chunks.iter().any(|c| c.dense_vector.is_empty()) {
@@ -305,34 +332,6 @@ fn validate_utf8_span(doc_text: &str, start: u32, end: u32, label: &str) -> Resu
     }
     if !doc_text.is_char_boundary(s) || !doc_text.is_char_boundary(e) {
         return Err(bad_arg(format!("{label} {start}..{end} is not on UTF-8 char boundaries")));
-    }
-    Ok(())
-}
-
-/// The spans a chunk's sparse terms and token vectors carry, when set, are
-/// spans of the document text, as the chunk span is, and lie inside the
-/// chunk: `Search` returns them for a client to slice the text with.
-fn validate_entry_spans(doc_text: &str, ci: usize, c: &ChunkInput) -> Result<()> {
-    let sparse = c
-        .sparse_terms
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.has_span)
-        .map(|(i, t)| ("sparse_term", i, t.span_start, t.span_end));
-    let tokens = c
-        .token_vectors
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| t.has_span)
-        .map(|(i, t)| ("token_vector", i, t.span_start, t.span_end));
-    for (kind, i, start, end) in sparse.chain(tokens) {
-        validate_utf8_span(doc_text, start, end, &format!("chunk {ci} {kind} {i} span"))?;
-        if start < c.span_start || end > c.span_end {
-            return Err(bad_arg(format!(
-                "chunk {ci} {kind} {i} span {start}..{end} lies outside the chunk span {}..{}",
-                c.span_start, c.span_end
-            )));
-        }
     }
     Ok(())
 }

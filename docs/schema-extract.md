@@ -1,6 +1,6 @@
 # Schema-driven extraction
 
-Part of #715. `turbo_schema_extract` fills one extraction schema with one
+`turbo_schema_extract` fills one extraction schema with one
 GLiNER2 encoder pass on the native DeBERTa-v3 encoder (docs/deberta.md):
 entity types, document classification tasks, and record types with
 fields. It uses no Python, ONNX or external inference engine. The
@@ -166,8 +166,8 @@ untrusted:
 ## On a device
 
 The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
-`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table
-(#920): open it with `turbo_relation::encoder::DebertaEncoder::open` and
+`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table:
+open it with `turbo_relation::encoder::DebertaEncoder::open` and
 pass it to `Gliner2Extractor::load_with`. Only the rows the heads read come back from the
 device, as one-token ranges of the range write: each word's first
 subword and the label markers. The heads stay on the host. `execution()`

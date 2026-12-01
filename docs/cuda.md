@@ -322,7 +322,7 @@ by the decision of 2026-09-26 that made `ctk` the default, F16 sums
 within a chunk (the `acc16-` tiles, the `f16k` and `ctk` tiles, whose
 chunk is a block's whole k, and the `mma128` attention's scores and
 output), and F32 FMAs for a model past F16's range.
-TF32 is in no precision's set: by the decision of 2026-10-25 (#975) it
+TF32 is in no precision's set: by the decision of 2026-10-25 it
 stays out of MODEL. On an RTX 4080 SUPER it ran MODEL's GEMMs 9 to 17%
 faster on all-MiniLM-L6-v2 and bge-small, -base and -large, and kept
 MODEL's cosine bound, but it broke MODEL's largest absolute difference
@@ -352,7 +352,7 @@ precision's classes allow: at FASTEST on tensor cores `ctk`, `8w`,
 MODEL, `128x64/tf32` and `128x128/tf32` too. The other tiles, and the
 `f16k` tiles, are forced only. A GEMM whose tile a switch forces is not
 timed. Stream-K, attention, the LayerNorm and the pooling keep their
-defaults. Measured on an RTX 4080 SUPER (2026-10-25, #975), one knob at
+defaults. Measured on an RTX 4080 SUPER (2026-10-25), one knob at
 a time against the default at 32 x 256 dense rows (`le16k`) and 32
 short rows (`le1k`) on the same four models, no attention, LayerNorm
 or pooling choice beat the default by more than the noise at FASTEST.
@@ -447,10 +447,9 @@ cargo build -p turbo --release --features cuda
 The runtime is linked in as on Linux, so `turbo.dll` needs the driver
 alone (`dumpbin /dependents` lists no CUDA DLL). With `cuda-cublas`,
 cuBLAS's DLL is found through PATH. The host code's few gcc extensions
-are spelled for both compilers in `core/cuda/portable.h` (#2453). CI's
+are spelled for both compilers in `core/cuda/portable.h`. CI's
 `windows-cuda` lane builds this on a hosted runner without a GPU; the
-GPU tests run on a Windows machine with an NVIDIA card, by the runbook
-in #2454.
+GPU tests run on a Windows machine with an NVIDIA card.
 
 ## What it does
 
@@ -869,7 +868,7 @@ as fast as with the general at 32 x 128, and 2.9 times at 8 x 512.
 
 ### ModernBERT and nomic-bert
 
-A `FAMILY_MODERNBERT` or `FAMILY_NOMIC_BERT` model (docs/bundle.md, #1461)
+A `FAMILY_MODERNBERT` or `FAMILY_NOMIC_BERT` model (docs/bundle.md)
 runs at MODEL in F32 FMAs and at FASTEST in F16 operands with F32 sums
 on the tensor cores, with the CPU encoder (`core/src/cpu/encoder/rotary/`)
 as the reference. Its weights must be F32. `core/cuda/rotary.h` has the plan;
@@ -897,7 +896,7 @@ product past F16's finite range saturates rather than rounding to
 infinity (`NaN` stays `NaN`), as Metal and Level Zero do, and the second
 feed-forward GEMM sums in F32 (`f32_sums_of` in `canonical_tile`) and
 writes the F32 product (`EPI_PLAIN`), since summing `intermediate` terms
-of up to `65504` overflows F16 sums and an F16 product (#1602, #1632).
+of up to `65504` overflows F16 sums and an F16 product.
 The epilogues are in the FMA
 kernels, the transposed FMA kernel and the tensor-core kernel; a session
 that names a swizzled or CUTLASS tile (`TURBO_CUDA_TILE`, or the tuner's
@@ -935,14 +934,12 @@ generated ModernBERT of head width 64 and window 128 over rows of up to
 `fma-tiled` and `mma128-acc32`, and the 32/64-wide `overflow_modernbert`
 and `overflow_nomic` bundles (whose layer 0 gated middle product passes
 `65504` while every weight stays in `[-30, 30]`) finite and near the CPU
-by cosine at FASTEST across every kernel choice and row shape (#1602,
-#1632).
+by cosine at FASTEST across every kernel choice and row shape.
 
 ## The LSTM for the taggers
 
 `turbo::device::lstm::Lstm` (core/src/device/) is the batched LSTM of
-`turbo::cpu::lstm` on a GPU, for the analysis crates' sequence taggers
-(#860). It is a Rust surface, not a part of the backend table: the taggers
+`turbo::cpu::lstm` on a GPU, for the analysis crates' sequence taggers. It is a Rust surface, not a part of the backend table: the taggers
 never load a model through `turbo_model_load`. core/cuda/lstm.cu holds its
 kernels. The weights and a gathered run's table are copied to the device
 once; a run copies its rows (or its table row ids) in, makes every row's
@@ -967,7 +964,7 @@ CPU is refused with UNSUPPORTED.
 
 `turbo::device::mlm::MlmHead` (`core/src/device/mlm.rs`) runs SPLADE's
 masked language model head and `relu` peak pooling (`turbo::mlm::MlmHead`)
-on an NVIDIA GPU (`#2612`), backing `SparseAnnotator` in `analysis/embed`
+on an NVIDIA GPU, backing `SparseAnnotator` in `analysis/embed`
 and `ANALYZE_OUTPUT_SPARSE_TERMS` and `AnalyzeQuery.splade_targets` in
 `server`. `core/cuda/mlm.cu` holds its kernels. Transform and vocabulary
 decoder weights stay in device memory; a run checks active hidden states
@@ -1035,7 +1032,7 @@ run everywhere the feature builds.
 
 ## The trainer's kernels
 
-The encoder trainer (`trainer/`, stage R2 of #1519) has CUDA kernels of
+The encoder trainer (`trainer/`) has CUDA kernels of
 its own in `trainer/cuda/train.cu`, with the C API in `train.h`: the
 forward and backward ops of the CPU encoder (`trainer/src/encoder`) one
 for one, launched by `trainer/src/encoder/cuda` in the CPU's order. They

@@ -8,9 +8,10 @@ quantile and optional abstention reason. Reasons are `EmptySet`, `SetTooLarge`
 and `BelowThreshold`, in that precedence order. Consumers must inspect this
 sidecar before accepting a category; raw output presence is not acceptance.
 
-Archive-bound maxent and namefinder adapters cannot construct models after
-#1511. Their earlier tables below are historical. Native entity document
-annotation and calibration integration remain separate work in #1540.
+Archive-bound maxent and namefinder adapters cannot construct models, as
+classical archive loading is disabled. Their earlier tables below are
+historical. Calibration of native entity document annotation is not covered
+here.
 
 ## Fit, bind, and evaluate
 
@@ -88,7 +89,7 @@ The finite-sample conformal quantile follows
 ## Validation receipts
 
 The tables below retain historical GIS, SVM and NameFinderME receipts.
-Archive-bound producers were removed from acceptance coverage under #1511.
+Archive-bound producers are removed from acceptance coverage.
 Current categorizer tests use the real native SVM evaluator, not a mock. The synthetic domains use
 independent seeds for fitting, conformal calibration, and evaluation; they
 are reproducible API/numerical checks, not corpus quality claims.
@@ -125,7 +126,7 @@ The old archive-bound ECE values are not expected values for that native produce
 
 ### Historical MASC 3.0.0 evaluation
 
-The MASC calibration example was removed with archive loading under #1511.
+The MASC calibration example was removed with archive loading.
 The following tables retain its historical Temperature, Platt and Isotonic
 results at requested coverage 0.90 on MASC 3.0.0 (SHA-256
 `445449f535cac62e74b2712ad975d7b727e72b8276720dd27492266565ae0afd`, CC BY 3.0
@@ -203,7 +204,7 @@ decision policy `Policy { coverage: 0.90, max_set_size: 1, min_confidence: 0.50 
 
 These archive-based receipts are retained for provenance, not current CI
 claims. The NameFinderME/CRF and maxent passage integration tests were removed
-under #1511. Native SVM calibration tests cover the retained producer and all
+since classical archive loading is disabled. Native SVM calibration tests cover the retained producer and all
 three transforms on independent synthetic splits without a corpus-accuracy
 claim. Native entity document calibration still needs replacement coverage.
 
