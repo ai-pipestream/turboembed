@@ -337,6 +337,10 @@ fn gap_shift_micro(signals: &[SentenceSignal], g: usize, cfg: SentimentShift) ->
 /// Like [`drift`](fn@crate::drift), returns a [`Boundaries`] layer aligned to `sents`
 /// (`cost.len() == sents.spans.len()`), where entry `g` (`0 <= g < n - 1`) is the cost of
 /// cutting after sentence `g`, and the final entry after the last sentence is `(0, Cut::Sentence)`.
+///
+/// For boundary scoring, aspect labels compare equal after NFKC normalization,
+/// locale-independent full Unicode case folding, and a final NFKC pass
+/// (for example, `Straße` and `STRASSE`).
 pub fn sentiment_shift(
     sents: &Sentences,
     view: Option<&View>,
