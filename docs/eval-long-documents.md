@@ -1,4 +1,4 @@
-# Long-document evidence gate (#1486)
+# Long-document evidence gate
 
 The four sets were selected for document structure before retrieval scores:
 Qasper test, GutenQA, CUAD v1 test and ContractNLI test. Selection is frozen;
@@ -76,7 +76,7 @@ BM25 weight 0.35, k1 1.2, b 0.75 and folded terms. Every quality record must
 come from one clean pushed source commit, one device and one precision tier.
 The record stores all resolved parameters and raw per-query scores.
 
-The policy from #172 comment 6466746203, implemented by #1608, is unchanged:
+The gate policy is unchanged:
 on eligible evidence sets, the 95% paired interval lower bounds for recall@10
 and contained@10 must exceed zero, and fewer judged spans must be split.
 Eligibility uses the smaller share of judged documents with at most two
