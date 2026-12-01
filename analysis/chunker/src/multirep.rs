@@ -332,8 +332,17 @@ fn slice(text: &str, span: Span, unit: Ix<Levels>) -> Result<&str, String> {
 /// mark), and a word matches itself in any normal form. Deliberately the
 /// same fold on both sides of a ranking.
 fn tokens(text: &str) -> Vec<String> {
+    // These scalars can prevent accents from reordering during normalization.
+    let ascii = text.is_ascii();
+    let stripped;
+    let text = if !ascii && text.contains(ignored_in_word) {
+        stripped = text.chars().filter(|&c| !ignored_in_word(c)).collect::<String>();
+        stripped.as_str()
+    } else {
+        text
+    };
     let nfkc;
-    let text = if text.is_ascii() || is_normalized(Form::Nfkc, text) {
+    let text = if ascii || is_normalized(Form::Nfkc, text) {
         text
     } else {
         let mut s = String::new();
@@ -343,20 +352,14 @@ fn tokens(text: &str) -> Vec<String> {
     };
     let mut out = Vec::new();
     let mut start = None;
-    let mut has_ignored = false;
     for (i, c) in text.char_indices() {
         let word_char = if c.is_ascii() {
             c.is_ascii_alphanumeric()
-        } else if ignored_in_word(c) {
-            has_ignored |= start.is_some();
-            continue;
         } else {
             let category = general_category(c);
             if category.is_mark() {
                 // A digit keycap ends the run with or without a selector.
-                start.is_some()
-                    && !(c == '\u{20e3}'
-                        && text[..i].trim_end_matches(ignored_in_word).ends_with(|c: char| c.is_ascii_digit()))
+                start.is_some() && !(c == '\u{20e3}' && text[..i].ends_with(|c: char| c.is_ascii_digit()))
             } else {
                 category.is_letter() || category.is_number()
             }
@@ -364,12 +367,11 @@ fn tokens(text: &str) -> Vec<String> {
         if word_char {
             start.get_or_insert(i);
         } else if let Some(s) = start.take() {
-            out.push(fold(&text[s..i], has_ignored));
-            has_ignored = false;
+            out.push(fold(&text[s..i]));
         }
     }
     if let Some(s) = start {
-        out.push(fold(&text[s..], has_ignored));
+        out.push(fold(&text[s..]));
     }
     out
 }
@@ -380,12 +382,9 @@ fn ignored_in_word(c: char) -> bool {
 
 /// A run of [`tokens`], case folded, and put back in NFKC when it is
 /// not ASCII: folding can leave a letter and a mark that NFKC composes.
-fn fold(run: &str, has_ignored: bool) -> String {
+fn fold(run: &str) -> String {
     let mut folded = String::new();
     turbo_unicode::casefold::fold(run, &mut folded);
-    if has_ignored {
-        folded.retain(|c| !ignored_in_word(c));
-    }
     if folded.is_ascii() || is_normalized(Form::Nfkc, &folded) {
         return folded;
     }

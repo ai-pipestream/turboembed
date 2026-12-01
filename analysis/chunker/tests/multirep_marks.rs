@@ -109,3 +109,16 @@ fn selectors_and_non_joiners_within_a_term_are_ignored_together() {
     assert_eq!(index.rank(&["1"]).unwrap().len(), 1);
     assert_eq!(index.rank(&["a"]).unwrap().len(), 1);
 }
+
+#[test]
+fn an_ignored_scalar_does_not_change_which_greek_vowel_carries_an_accent() {
+    let plain = "\u{1fb3}\u{301}";
+    for mark in ['\u{200c}', '\u{fe0f}', '\u{e0100}'] {
+        let decorated = format!("\u{1fb3}{mark}\u{301}");
+        let index = indexed(&[plain, &decorated, "αί"]);
+        for query in [plain, decorated.as_str(), "άι"] {
+            assert_eq!(index.rank(&[query]).unwrap().iter().map(|hit| hit.rep).collect::<Vec<_>>(), [0, 1]);
+        }
+        assert_eq!(index.rank(&["αί"]).unwrap().iter().map(|hit| hit.rep).collect::<Vec<_>>(), [2]);
+    }
+}
