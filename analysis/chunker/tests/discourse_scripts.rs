@@ -1,0 +1,61 @@
+//! `DiscourseAnnotator` gives the same units and edges whichever script's
+//! punctuation a sentence uses: any token of punctuation alone is
+//! punctuation, and the comma and semicolon tests take every script's.
+
+mod discourse_support;
+
+use discourse_support::{doc, run};
+
+/// Eight tokens, unparsed.
+const UNPARSED: &str = "0:x 0:x 0:x 0:x 0:x 0:x 0:x 0:x";
+
+#[test]
+fn an_opening_mark_of_any_script_stays_with_the_fronted_clause() {
+    for open in ["\"", "(", "\u{201C}", "\u{AB}", "\u{BF}", "\u{2026}", "\u{2014}", "\u{300C}"] {
+        let t = format!("{open} Although sales fell , profits rose .");
+        let (units, edges) = run(&doc(&[(t.as_str(), UNPARSED)], false));
+        assert_eq!(units, [format!("{open} Although sales fell ,"), "profits rose .".into()], "{open}");
+        assert_eq!(edges.len(), 1, "{open}");
+    }
+}
+
+#[test]
+fn a_fronted_clause_ends_at_a_comma_of_any_script() {
+    for comma in [",", "\u{FF0C}", "\u{3001}", "\u{060C}", "\u{055D}"] {
+        let t = format!("Although sales fell {comma} profits rose .");
+        let (units, edges) = run(&doc(&[(t.as_str(), &UNPARSED[..27])], false));
+        assert_eq!(units, [format!("Although sales fell {comma}"), "profits rose .".into()], "{comma}");
+        assert_eq!(edges.len(), 1, "{comma}");
+    }
+}
+
+#[test]
+fn a_semicolon_of_any_script_cuts_like_the_ascii_one() {
+    for sep in [";", "\u{FF1B}", "\u{037E}", "\u{061B}", "\u{0387}"] {
+        let t = format!("Sales rose {sep} however , margins fell .");
+        let (units, edges) = run(&doc(&[(t.as_str(), UNPARSED)], false));
+        assert_eq!(units, [format!("Sales rose {sep}"), "however , margins fell .".into()], "{sep}");
+        assert_eq!(edges.len(), 1, "{sep}");
+    }
+}
+
+#[test]
+fn a_connective_after_a_comma_of_any_script_starts_a_unit() {
+    let (ascii, _) = run(&doc(&[("Sales rose , however margins fell .", &UNPARSED[..27])], false));
+    assert_eq!(ascii.len(), 2);
+    for comma in ["\u{FF0C}", "\u{3001}", "\u{060C}"] {
+        let t = format!("Sales rose {comma} however margins fell .");
+        let (units, _) = run(&doc(&[(t.as_str(), &UNPARSED[..27])], false));
+        assert_eq!(units, [format!("Sales rose {comma}"), "however margins fell .".into()], "{comma}");
+    }
+}
+
+#[test]
+fn a_parsed_separator_of_any_script_closes_the_unit_before_it() {
+    let conll = "2:nsubj 0:root 2:obj 7:punct 7:mark 7:nsubj 2:advcl 2:punct";
+    for sep in [",", "-", "\u{2014}", "\u{2026}", "\u{FF0C}", "\u{201D}", "\u{BB}"] {
+        let t = format!("Acme raised prices {sep} because costs rose .");
+        let (units, _) = run(&doc(&[(t.as_str(), conll)], true));
+        assert_eq!(units, [format!("Acme raised prices {sep}"), "because costs rose .".into()], "{sep}");
+    }
+}

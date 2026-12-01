@@ -1,0 +1,54 @@
+//! Punctuation tokens in any script: a comma, a semicolon, or a token of
+//! punctuation alone, as the ASCII marks are and as the other scripts'
+//! marks are too.
+
+use turbo_unicode::category::general_category;
+
+/// Every character of `s` is punctuation: ASCII punctuation (which
+/// counts `$`, `+` and the other ASCII symbols) or a Unicode P category.
+pub(crate) fn is_punctuation(s: &str) -> bool {
+    s.chars().all(|c| if c.is_ascii() { c.is_ascii_punctuation() } else { general_category(c).is_punctuation() })
+}
+
+/// A comma of any script: ASCII, Armenian, Arabic, N'Ko, Ethiopic,
+/// Mongolian, ideographic, Lisu, Vai, and the reversed, small,
+/// vertical, fullwidth and halfwidth forms.
+pub(crate) fn is_comma(s: &str) -> bool {
+    matches!(
+        s,
+        "," | "\u{055D}"
+            | "\u{060C}"
+            | "\u{07F8}"
+            | "\u{1363}"
+            | "\u{1802}"
+            | "\u{1808}"
+            | "\u{2E41}"
+            | "\u{3001}"
+            | "\u{A4FE}"
+            | "\u{A60D}"
+            | "\u{FE10}"
+            | "\u{FE11}"
+            | "\u{FE50}"
+            | "\u{FE51}"
+            | "\u{FF0C}"
+            | "\u{FF64}"
+    )
+}
+
+/// A semicolon of any script: ASCII, the Greek question mark (which is
+/// canonically `;`), the Greek ano teleia, Arabic, Ethiopic, and the
+/// reversed, turned, vertical, small and fullwidth forms.
+pub(crate) fn is_semicolon(s: &str) -> bool {
+    matches!(
+        s,
+        ";" | "\u{037E}"
+            | "\u{0387}"
+            | "\u{061B}"
+            | "\u{1364}"
+            | "\u{204F}"
+            | "\u{2E35}"
+            | "\u{FE14}"
+            | "\u{FE54}"
+            | "\u{FF1B}"
+    )
+}
