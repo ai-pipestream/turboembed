@@ -408,3 +408,40 @@ async fn a_call_that_ends_while_its_summary_is_built_publishes_nothing() {
     }
     srv.stop().await;
 }
+
+#[tokio::test]
+async fn publication_refuses_a_target_name_claimed_by_an_alias() {
+    let (srv, mut client) = server_with_index("src").await;
+    let dst = spec("dst", 32);
+    let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+    client.set_alias(SetAliasRequest { alias: "dst".into(), index_name: "src".into() }).await.unwrap();
+
+    let registry = &srv.search_registry;
+    let error = publish_or_retry(registry, built, call(&dst, "", &Deadline::none())).unwrap_err();
+    assert_eq!(error.field, crate::search::registry::ALREADY_EXISTS_FIELD, "{error:?}");
+    assert_eq!(error.message, "`dst` is an alias of search index `src`");
+    assert!(registry.indexes.read().unwrap().keys().eq(["src"]));
+    assert_eq!(*registry.aliases.read().unwrap(), [("dst".into(), "src".into())].into());
+
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn publication_refuses_a_swap_alias_claimed_by_an_index() {
+    let (srv, mut client) = server_with_index("src").await;
+    let dst = spec("dst", 32);
+    let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+    client
+        .create_index(CreateIndexRequest { spec: Some(spec("live", 32)), load_from_path: String::new() })
+        .await
+        .unwrap();
+
+    let registry = &srv.search_registry;
+    let error = publish_or_retry(registry, built, call(&dst, "live", &Deadline::none())).unwrap_err();
+    assert_eq!(error.field, crate::search::registry::ALREADY_EXISTS_FIELD, "{error:?}");
+    assert_eq!(error.message, "alias `live` conflicts with a search index name");
+    assert!(registry.indexes.read().unwrap().keys().eq(["live", "src"]));
+    assert!(registry.aliases.read().unwrap().is_empty());
+
+    srv.stop().await;
+}
