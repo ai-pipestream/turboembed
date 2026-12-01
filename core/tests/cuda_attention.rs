@@ -297,6 +297,7 @@ fn gemm_check_rejects_invalid_head_layouts_before_device_selection() {
         (Epilogue::Qkv, 24, 0),
         (Epilogue::Qkv, 24, -1),
         (Epilogue::Qkv, 0, 1),
+        (Epilogue::Qkv, -24, 1),
         (Epilogue::Qkv, 25, 2),
         (Epilogue::Qkv, 24, 3),
         (Epilogue::Qkv, 24, 9),
