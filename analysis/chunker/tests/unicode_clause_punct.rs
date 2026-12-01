@@ -8,10 +8,11 @@ use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_chunker::{ClauseBreak, ClauseCosts, clause_cuts};
 
 /// Every comma, semicolon and colon the clause cuts take, but ASCII.
-const COMMAS: [&str; 20] = [
+const COMMAS: [&str; 21] = [
     "\u{055D}",
     "\u{060C}",
     "\u{07F8}",
+    "\u{104A}",
     "\u{1363}",
     "\u{1802}",
     "\u{1808}",
