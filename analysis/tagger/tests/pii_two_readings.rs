@@ -124,6 +124,20 @@ fn rule_combined_layers_cached_before_bare_city_audit_are_computed_again() {
     assert_cached_layers_recomputed(tagger, before);
 }
 
+#[test]
+fn rule_combined_layers_cached_before_residence_precedence_are_computed_again() {
+    let (tagger, _) = candidates("pii-residence-cache", 4.0);
+    let tagger = tagger.with_rules(PiiDetector::pack(Pack::Places));
+    let base = second_reading_config_hash(tagger.single_reading_config_hash(), SECOND_READING_MIN);
+    let mut revisions = turbo_analysis::Fnv1a::new();
+    revisions.u64(base).str("turbo-tagger:pii/bare-city-audit/1");
+    let audit_only = revisions.finish();
+    let current = revisions.str("turbo-tagger:pii/residence-precedence/2").finish();
+
+    assert_eq!(tagger.config_hash(), current);
+    assert_cached_layers_recomputed(tagger, audit_only);
+}
+
 fn assert_cached_layers_recomputed(tagger: PiiTagger, before: u64) {
     let current = tagger.config_hash();
     let analyzer = Analyzer::builder().add(SimpleTokenizer::default()).add(tagger).build().unwrap();
