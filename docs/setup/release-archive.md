@@ -28,8 +28,10 @@ image lacks). Running the library or the server needs neither.
 
 ## A first run
 
-On a machine that has never built the tree, with the archive unpacked
-as above and the release's proto archive beside it:
+On a machine that has never built the tree. Start in the directory that
+holds the unpacked `turboembed-v<version>-linux-x86_64/` and the
+release's `turboembed-proto-v<version>.tar.gz`, which is the parent of
+the directory the block above ends in (`cd ..` from there):
 
 ```
 curl -fLO https://github.com/ai-pipestream/turboembed/archive/refs/tags/v<version>.tar.gz
