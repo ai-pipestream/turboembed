@@ -1035,8 +1035,8 @@ export type RerankScoresResult = Message<"turbo.result.v1.RerankScoresResult"> &
   sourceInstance: string;
 
   /**
-   * The source layer's items, a vocabulary index per entry, in
-   * relevance order, each once.
+   * Zero-based indices into the document-local layer identified by source
+   * and source_instance. Each item appears once, in relevance order.
    *
    * @generated from field: repeated uint32 item = 3;
    */
@@ -2583,7 +2583,14 @@ export type AnalyzePipelineRequest = Message<"turbo.result.v1.AnalyzePipelineReq
   steps: string[];
 
   /**
-   * Optional served bundle name for model-backed steps.
+   * Name of a served model. Embedding-backed steps use the named model,
+   * or select a served embedding model that provides what they need when
+   * this field is empty. The turbo:gliner step requires this field to name
+   * a served converted GLiNER package. A pipeline whose steps read no model can
+   * name a ready model to use the vocabulary bound on it. Leave this
+   * empty otherwise: a served model with no bound vocabulary is refused
+   * as INVALID_ARGUMENT naming this field. A name that is not served is
+   * NOT_FOUND.
    *
    * @generated from field: string model = 7;
    */
@@ -3062,6 +3069,13 @@ export const AnalysisLayerBatchSchema: GenMessage<AnalysisLayerBatch> = /*@__PUR
  * Emitted when a step fails on the document, naming the step, its
  * structured AnalyzeFailure, and any downstream steps whose required
  * inputs were skipped as a consequence.
+ *
+ * A step named in skipped_dependents is not run. No AnalysisLayerBatch
+ * and no AnalysisStepFailure of its own follows, and the receipt does
+ * not list it among the executed steps. Newly stored skips appear in
+ * this event's layers if the step's other inputs have settled. Otherwise
+ * they can appear in a later event's graph snapshot or in the terminal
+ * graph. A refused skip leaves an imported layer's status intact.
  *
  * @generated from message turbo.result.v1.AnalysisStepFailure
  */

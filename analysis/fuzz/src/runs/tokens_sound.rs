@@ -49,7 +49,7 @@ pub(crate) fn tokens_shape(golden: &Golden) -> Result<(), String> {
 /// The UTF-8 span and cut flag that the exact UTF-16 span `(a16, b16)`
 /// stands for: an end between the two halves of a pair widens to the whole
 /// character and sets the flag. `None` for a span out of order or past the end.
-pub(crate) fn utf8_of(offsets: &Utf16Offsets, (a16, b16): (u32, u32)) -> Option<((u32, u32), bool)> {
+pub(crate) fn utf8_of(offsets: &Utf16Offsets<'_>, (a16, b16): (u32, u32)) -> Option<((u32, u32), bool)> {
     if a16 > b16 || b16 > offsets.utf16_len() {
         return None;
     }

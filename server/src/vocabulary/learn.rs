@@ -114,6 +114,11 @@ struct Row<'a> {
     seed: bool,
 }
 
+/// Each row's position by its term, so a seed finds its row in constant time.
+fn row_index<'a>(rows: &[Row<'a>]) -> HashMap<&'a str, usize> {
+    rows.iter().enumerate().map(|(i, r)| (r.term, i)).collect()
+}
+
 fn merge(into: &mut HashMap<String, Count>, local: HashMap<String, u64>) {
     for (k, n) in local {
         let c = into.entry(k).or_default();
@@ -233,14 +238,20 @@ impl Learner {
         }
         let folded: Vec<String> =
             seeds.iter().map(|s| if o.lowercase { s.to_lowercase() } else { s.clone() }).collect();
+        // Only a call with seeds pays for the two maps.
+        let (mut term_at, mut gram_at) =
+            if folded.is_empty() { Default::default() } else { (row_index(&terms), row_index(&grams)) };
         for s in &folded {
-            let (rows, counts) = if s.contains(' ') { (&mut grams, &self.ngrams) } else { (&mut terms, &self.terms) };
-            if let Some(row) = rows.iter_mut().find(|r| r.term == s.as_str()) {
-                row.seed = true;
+            let gram = s.contains(' ');
+            let (rows, at, counts) =
+                if gram { (&mut grams, &mut gram_at, &self.ngrams) } else { (&mut terms, &mut term_at, &self.terms) };
+            if let Some(&i) = at.get(s.as_str()) {
+                rows[i].seed = true;
                 continue;
             }
             let count = counts.get(s.as_str()).copied().unwrap_or_default();
-            let pmi = if s.contains(' ') { self.pmi(s, count) } else { None };
+            let pmi = if gram { self.pmi(s, count) } else { None };
+            at.insert(s, rows.len());
             rows.push(Row { term: s, count, pmi, seed: true });
         }
         terms.sort_unstable_by(order);
