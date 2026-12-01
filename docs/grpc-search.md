@@ -122,6 +122,9 @@ accepts one. So is a snapshot whose dense, quantized or token index names
 a chunk row past its chunk table, or whose BM25 index does not hold
 exactly one row per chunk.
 
+A snapshot whose sparse term or token vector entry span fails the ingest
+check below (step 3) is refused with `DATA_LOSS`.
+
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
 a regular file (symlinks are refused) of at most 128 MiB
