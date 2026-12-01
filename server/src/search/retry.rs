@@ -14,7 +14,8 @@ use crate::deadline::Deadline;
 use crate::proto::search::{IndexSpec, IndexSummary};
 use crate::search::ingest::StagedDocument;
 use crate::search::registry::{
-    ALREADY_EXISTS_FIELD, HybridIndex, RetainedDocument, SearchRegistry, already_exists, bad_arg, bad_state,
+    ALREADY_EXISTS_FIELD, HybridIndex, RetainedDocument, SearchRegistry, alias_is_available, already_exists, bad_arg,
+    bad_state, name_is_free,
 };
 
 /// The `Reindex` request that built an index and the state it left: the
@@ -200,14 +201,18 @@ pub(crate) fn retry_answer(registry: &SearchRegistry, call: ReindexCall<'_>) -> 
     Ok(Some(summary))
 }
 
-/// Before a `Reindex` stages its target: `None` when no index has the
-/// target's name, the retry's answer when an identical `Reindex` built it,
-/// and `ALREADY_EXISTS` otherwise. The name is looked up first, so a target
-/// published by an identical call between the two checks still answers.
+/// Rejects known name conflicts before staging, or returns an identical
+/// Reindex's result. Publication rechecks both names under the writers.
 pub(crate) fn target_free(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Option<IndexSummary>> {
     let name = &call.spec.index_name;
-    if !registry.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(name) {
-        return Ok(None);
+    {
+        let indexes = registry.indexes.read().unwrap_or_else(|e| e.into_inner());
+        if !indexes.contains_key(name) {
+            let aliases = registry.aliases.read().unwrap_or_else(|e| e.into_inner());
+            name_is_free(&indexes, &aliases, name)?;
+            alias_is_available(&indexes, name, call.swap_alias)?;
+            return Ok(None);
+        }
     }
     match retry_answer(registry, call)? {
         Some(summary) => Ok(Some(summary)),

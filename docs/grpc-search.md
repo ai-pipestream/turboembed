@@ -274,11 +274,11 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
 ## Aliases
 
 Aliases map logical names to concrete index names in the registry.
-Index names and alias names are one namespace, so a name always reaches
-the index it was given to: `SetAlias` and a `Reindex` `swap_alias`
-refuse an alias that names an index, and `CreateIndex` (with or without
-`load_from_path`) and a `Reindex` target refuse an index name that is an
-alias, each with `ALREADY_EXISTS`.
+Index names and alias names share one namespace. `SetAlias` and
+`Reindex` return `ALREADY_EXISTS` if the requested alias names an
+existing index. `Reindex` also returns `ALREADY_EXISTS` if `swap_alias`
+equals the target index name. `CreateIndex` (including snapshot loads) and
+`Reindex` return `ALREADY_EXISTS` if the requested index name is already an alias.
 
 - `SetAlias` requires both `alias` and `index_name` to be non-empty and
   `index_name` to exist in `registry.indexes` (an alias cannot target

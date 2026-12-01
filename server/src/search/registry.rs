@@ -89,8 +89,10 @@ pub struct HybridIndex {
     pub generation: u64,
 }
 
+type Indexes = BTreeMap<String, Arc<RwLock<HybridIndex>>>;
+
 pub struct SearchRegistry {
-    pub indexes: RwLock<BTreeMap<String, Arc<RwLock<HybridIndex>>>>,
+    pub indexes: RwLock<Indexes>,
     pub aliases: RwLock<BTreeMap<String, String>>,
     pub collections: RwLock<BTreeMap<String, CollectionState>>,
     pub events: broadcast::Sender<CollectionEvent>,
@@ -147,27 +149,23 @@ impl SearchRegistry {
         self.publish_if(HybridIndex::empty(state, spec)?, "", || Ok(()))
     }
 
-    /// Registers an index under a name that no index and no alias has,
-    /// once `commit` succeeds. The registry's index and alias writers
-    /// wait from the checks to the registration, so the name is free
-    /// when `commit` runs, and after it nothing can fail.
+    /// Holds the index writer from the name check through `commit` and insertion.
+    /// An alias cannot claim the name in that interval because binding needs an index reader.
     pub(crate) fn publish_after(
         &self,
         index: HybridIndex,
         commit: impl FnOnce() -> Result<()>,
     ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
+        let summary = index.summary();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
         name_is_free(&indexes, &self.aliases.read().unwrap_or_else(|e| e.into_inner()), &name)?;
         commit()?;
-        let summary = index.summary();
         indexes.insert(name, Arc::new(RwLock::new(index)));
         Ok(summary)
     }
 
-    /// Registers an index under a name no index and no alias has, once
-    /// `ready` (a live deadline) passes under the writers, and binds `alias`
-    /// to it, when set and not the name of an index, before they are let go.
+    /// Checks the deadline and publishes the index and any alias under both writers.
     pub(crate) fn publish_if(
         &self,
         index: HybridIndex,
@@ -175,14 +173,12 @@ impl SearchRegistry {
         ready: impl FnOnce() -> Result<()>,
     ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
+        let summary = index.summary();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
         let mut aliases = self.aliases.write().unwrap_or_else(|e| e.into_inner());
         name_is_free(&indexes, &aliases, &name)?;
-        if !alias.is_empty() && (alias == name || indexes.contains_key(alias)) {
-            return Err(already_exists(format!("alias `{alias}` is the name of a search index")));
-        }
+        alias_is_available(&indexes, &name, alias)?;
         ready()?;
-        let summary = index.summary();
         indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
         if !alias.is_empty() {
             aliases.insert(alias.to_owned(), name);
@@ -252,6 +248,24 @@ impl SearchRegistry {
         }
         Some(report)
     }
+}
+
+/// Index and alias names share one namespace: `name` is free when neither map holds it.
+pub(crate) fn name_is_free(indexes: &Indexes, aliases: &BTreeMap<String, String>, name: &str) -> Result<()> {
+    if indexes.contains_key(name) {
+        return Err(already_exists(format!("search index `{name}` already exists")));
+    }
+    match aliases.get(name) {
+        Some(target) => Err(already_exists(format!("`{name}` is an alias of search index `{target}`"))),
+        None => Ok(()),
+    }
+}
+
+pub(crate) fn alias_is_available(indexes: &Indexes, name: &str, alias: &str) -> Result<()> {
+    if !alias.is_empty() && (alias == name || indexes.contains_key(alias)) {
+        return Err(already_exists(format!("alias `{alias}` conflicts with a search index name")));
+    }
+    Ok(())
 }
 
 /// A spec's storage, and its quantizer when the rows are TurboQuant codes of `dim` values.
@@ -482,18 +496,3 @@ pub fn not_admin(what: &str) -> Failure {
 }
 
 pub type ScoreMap = HashMap<u32, (f64, Vec<crate::proto::search::MatchedSpan>)>;
-
-/// Index and alias names share one namespace: `name` is free when neither map holds it.
-pub(crate) fn name_is_free(
-    indexes: &BTreeMap<String, Arc<RwLock<HybridIndex>>>,
-    aliases: &BTreeMap<String, String>,
-    name: &str,
-) -> Result<()> {
-    if indexes.contains_key(name) {
-        return Err(already_exists(format!("search index `{name}` already exists")));
-    }
-    match aliases.get(name) {
-        Some(target) => Err(already_exists(format!("`{name}` is an alias of search index `{target}`"))),
-        None => Ok(()),
-    }
-}

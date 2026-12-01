@@ -2,10 +2,14 @@
 //! name of an index, or an index the name of an alias, so a name always
 //! reaches the index it was given to.
 
+use std::time::Duration;
+
 use tonic::Code;
 use turbo_scratch::Scratch;
 
 use crate::config::DEFAULT_MAX_MESSAGE_BYTES as MAX;
+use crate::proto::result::CapabilitiesRequest;
+use crate::proto::result::analysis_service_client::AnalysisServiceClient;
 use crate::proto::search::turbo_search_service_client::TurboSearchServiceClient;
 use crate::proto::search::*;
 use crate::search::exec_tests::tiny_embed;
@@ -96,5 +100,55 @@ async fn a_loaded_snapshot_cannot_take_the_name_of_an_alias() {
     let err = client.create_index(load).await.unwrap_err();
     assert_eq!(err.code(), Code::AlreadyExists, "{err:?}");
     assert_eq!(index_names(&mut client).await, ["b"]);
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reindex_name_collisions_do_not_wait_for_an_embedding_session() {
+    let (srv, mut client) = server_with_index("source").await;
+    srv.load().await.unwrap();
+    send(&mut client, vec![doc("source", "d1", TEXT)]).await.unwrap();
+    client.set_alias(set_alias("live", "source")).await.unwrap();
+
+    let mut analysis = AnalysisServiceClient::connect(format!("http://{}", srv.local_addr())).await.unwrap();
+    let caps = analysis.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    let bundle = caps.bundles.iter().find(|bundle| bundle.name == "tiny-embed").unwrap();
+    let model = bundle.model.as_ref().unwrap();
+    let mut target_spec = spec("target", 32);
+    let space = target_spec.space.as_mut().unwrap();
+    space.dim = bundle.widths[0];
+    space.model =
+        Some(ModelIdentity { id: model.id.clone(), revision: model.revision.clone(), sha256: model.sha256.clone() });
+    target_spec.embed_bundle = "tiny-embed".into();
+
+    let held = srv.hold("tiny-embed").unwrap();
+    for (target, alias) in [("live", ""), ("target", "source"), ("target", "target")] {
+        target_spec.index_name = target.into();
+        let request = ReindexRequest {
+            source_index: "source".into(),
+            target_spec: Some(target_spec.clone()),
+            swap_alias: alias.into(),
+        };
+        let err = tokio::time::timeout(Duration::from_secs(2), client.reindex(request))
+            .await
+            .expect("a known collision must answer while the only embedding session is held")
+            .unwrap_err();
+        assert_eq!(err.code(), Code::AlreadyExists, "target={target}, alias={alias}: {err:?}");
+    }
+    drop(held);
+    assert_eq!(index_names(&mut client).await, ["source"]);
+    let aliases = client.list_aliases(ListAliasesRequest {}).await.unwrap().into_inner().aliases;
+    assert_eq!(aliases, [AliasEntry { alias: "live".into(), index_name: "source".into() }]);
+    let rebuilt = client
+        .reindex(ReindexRequest {
+            source_index: "source".into(),
+            target_spec: Some(target_spec),
+            swap_alias: "live".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(rebuilt.summary.unwrap().document_count, 1);
+    assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "target");
     srv.stop().await;
 }
