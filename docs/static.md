@@ -52,7 +52,8 @@ Then, by `pooling`:
 A text with no ids is the zero vector, under every pooling, and stays
 zero under `NORMALIZE_L2`: the empty text, whitespace, or only unknown
 characters. An encoder refuses such a text with `INVALID_ARGUMENT`; a
-static model returns zeros. Rows written with `turbo_embed_write_tokens`
+static model returns zeros, and KServe `ModelInfer` counts those rows in
+its `empty_rows` response parameter (docs/kserve.md). Rows written with `turbo_embed_write_tokens`
 still need one live token each.
 
 `output_dim` cuts the vector before it is normalized, as for an

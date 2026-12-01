@@ -4,7 +4,7 @@ use std::ffi::c_void;
 
 use crate::backend::{TURBO_FAMILY_STATIC, turbo_backend_embed_rows, turbo_backend_model, turbo_backend_run};
 use crate::backend::{turbo_backend_session_desc, turbo_backend_tensor};
-use crate::status::{INVALID_ARGUMENT, UNSUPPORTED_OPTION};
+use crate::status::{INVALID_ARGUMENT, OUT_OF_MEMORY, UNSUPPORTED_OPTION};
 use crate::{
     TURBO_DTYPE_F32, TURBO_NORMALIZE_NONE, TURBO_PLACE_HOST, TURBO_POOLING_MEAN, TURBO_PRECISION_EXACT,
     TURBO_PRECISION_FASTEST, TURBO_TASK_EMBED, turbo_buffer_desc, turbo_error,
@@ -181,4 +181,20 @@ fn a_buffer_of_no_bytes_is_rejected() {
     assert_eq!(rc, 0, "{}", message(&err));
     assert_eq!(host as usize % 64, 0);
     unsafe { (BACKEND.buffer_release.unwrap())(out) };
+}
+
+/// A buffer the host allocator cannot give is out of memory, named by
+/// its bytes. 2^62 bytes is a layout the allocator may be asked for, and
+/// more than any address space gives.
+#[test]
+fn a_buffer_the_host_cannot_give_is_out_of_memory() {
+    let mut desc: turbo_buffer_desc = unsafe { std::mem::zeroed() };
+    desc.placement = TURBO_PLACE_HOST;
+    desc.bytes = 1 << 62;
+    let mut err = crate::ffi::new_error();
+    let (mut out, mut host) = (std::ptr::null_mut(), std::ptr::null_mut());
+    let rc = unsafe { (BACKEND.buffer_alloc.unwrap())(std::ptr::null_mut(), &desc, &mut out, &mut host, &mut err) };
+    assert_eq!(rc, OUT_OF_MEMORY, "{}", message(&err));
+    assert_eq!(message(&err), format!("{} bytes of host memory", 1u64 << 62));
+    assert!(out.is_null() && host.is_null());
 }

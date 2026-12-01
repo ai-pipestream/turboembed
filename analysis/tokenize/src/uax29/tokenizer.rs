@@ -29,16 +29,11 @@ pub(crate) fn typed(
     Ok((tokens, WordTypes { kind }))
 }
 
-/// The tokens `tokenize` makes, without their word types.
-pub(crate) fn untyped(tokenize: impl FnOnce(&mut Vec<WordType>) -> Result<Tokens, Error>) -> Result<(Tokens,), Error> {
-    Ok((tokenize(&mut Vec::new())?,))
-}
-
 /// Appends the word tokens of `text` to `spans`, as byte spans of `text`,
 /// and the type of each to `types`. `max_token_length` is in UTF-16 code
 /// units.
 pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
-    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, types));
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
 
 /// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
@@ -46,26 +41,15 @@ pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Spa
 /// a supplementary Unicode scalar is emitted intact as its own piece.
 #[inline]
 pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
-    for_each_segment(text, |start, end| push_word_inner(text, start, end, max_token_length, spans, None));
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, None));
 }
 
-/// Appends the segment `text[start..end]` to `spans` and its type to
-/// `types` when it is a word, cut into pieces of at most `max` UTF-16
-/// code units.
+/// Skips non-word segments. Appends the spans of each word piece and,
+/// when requested, the word type of each piece.
+/// Splits words at the UTF-16 code unit limit without splitting scalars.
+/// At a limit of one code unit, a supplementary scalar forms a whole piece.
 #[inline]
 pub(crate) fn push_word(
-    text: &str,
-    start: u32,
-    end: u32,
-    max: NonZeroU32,
-    spans: &mut Vec<Span>,
-    types: &mut Vec<WordType>,
-) {
-    push_word_inner(text, start, end, max, spans, Some(types));
-}
-
-#[inline]
-fn push_word_inner(
     text: &str,
     start: u32,
     end: u32,
@@ -88,8 +72,9 @@ fn push_word_inner(
     }
 }
 
-/// Emits `segment`, which starts at byte `base`, as pieces of at most
-/// `max` UTF-16 code units, never cutting a character.
+/// Emits `segment`, which starts at byte `base`, in pieces of up to `max`
+/// UTF-16 code units. At a limit of one code unit, a supplementary scalar
+/// forms a whole piece.
 #[cold]
 fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, mut types: Option<&mut Vec<WordType>>) {
     let bytes = segment.as_bytes();
@@ -215,15 +200,14 @@ mod tests {
     use WordType::*;
 
     #[test]
-    fn typed_keeps_the_types_the_tokenizer_wrote_and_untyped_drops_them() {
+    fn typed_keeps_the_types_the_tokenizer_wrote() {
         let make = |kind: &mut Vec<WordType>| {
             kind.extend([Numeric, Emoji]);
             Ok(Tokens { spans: turbo_analysis::Spans::new(turbo_analysis::ViewId::SOURCE), sentence: None })
         };
         let (_, types) = typed(make).unwrap();
         assert_eq!(types.kind, [Numeric, Emoji]);
-        assert!(untyped(make).is_ok());
-        let failed = untyped(|_| Err(Error::Annotator { annotator: "t", detail: "x".into() }));
+        let failed = typed(|_| Err(Error::Annotator { annotator: "t", detail: "x".into() }));
         assert!(failed.is_err());
     }
 

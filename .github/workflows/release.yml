@@ -25,6 +25,9 @@ on:
       - "server/tests/image_ports.sh"
       - "server/proto/**"
       - "clients/**"
+      # The Rust client crate runs its source and integration tests in PR CI.
+      - "!clients/rust/src/**/*.rs"
+      - "!clients/rust/tests/**/*.rs"
       - "examples/docling/**"
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"

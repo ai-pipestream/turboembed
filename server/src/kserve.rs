@@ -209,7 +209,7 @@ fn infer_embed(
         Rows::Texts(texts, _) => texts.len(),
         Rows::Typed { batch, .. } | Rows::Raw { batch, .. } => *batch as usize,
     };
-    let _docs = loaded.metrics.track_docs(batch_len.max(1), Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(batch_len.max(1), Some(loaded.device_label));
     check_before_exec(deadline, &loaded.metrics)?;
     let slot = held.slot();
     let mut opts: turbo_embed_options = plan.opts;
@@ -243,12 +243,13 @@ fn infer_embed(
     }
     // Rows cut at the token limit: a text request answers how many, so
     // no vector of a text's first tokens passes for the whole text's
-    // (#2511). Read before the run, which holds the session's result.
-    // Token requests are the caller's own rows.
-    let truncated_rows = match &plan.rows {
+    // (#2511); and rows that kept no token, which a static model answers
+    // with the zero vector. Read before the run, which holds the session's
+    // result. Token requests are the caller's own rows.
+    let row_counts = match &plan.rows {
         Rows::Texts(texts, _) => {
             let rows = slot.session.row_tokens(texts.len())?;
-            Some(row_tokens::truncated_rows(&rows, texts.len())?)
+            Some(row_tokens::row_counts(&rows, texts.len())?)
         }
         _ => None,
     };
@@ -267,8 +268,9 @@ fn infer_embed(
     };
     let info = result.info()?;
     let mut parameters = result_parameters(&info);
-    if let Some(cut) = truncated_rows {
-        parameters.insert("truncated_rows".into(), int(cut as u64));
+    if let Some(counts) = row_counts {
+        parameters.insert("truncated_rows".into(), int(counts.truncated as u64));
+        parameters.insert("empty_rows".into(), int(counts.empty as u64));
     }
     let datatype = datatype(info.dtype).ok_or_else(|| {
         Failure::new(TURBO_E_INTERNAL, 0, format!("the result's dtype {} has no datatype in the protocol", info.dtype))

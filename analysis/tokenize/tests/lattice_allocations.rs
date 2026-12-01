@@ -10,7 +10,8 @@ use turbo_analysis::{Annotator, Document, Span, Spans, View, ViewId};
 use turbo_analysis_layers::Sentences;
 use turbo_goldens::data_dir;
 use turbo_tokenize::complex::{
-    ComplexScript, Lstm, LstmScratch, bundled, bundled_dictionaries, bundled_lstm, bundled_lstms,
+    ComplexScript, DictionaryWordTokenizer, Lstm, LstmScratch, UntypedDictionaryWordTokenizer, bundled,
+    bundled_dictionaries, bundled_lstm, bundled_lstms,
 };
 use turbo_tokenize::lattice::{PrebuiltImage, Scratch};
 use turbo_tokenize::{LatticeTokenizer, MecabDictionary, UntypedWordTokenizer, WordTokenizer};
@@ -130,6 +131,43 @@ fn untyped_word_tokenizer_omits_type_allocations() {
     assert_eq!(
         actual.spans.iter().map(|(_, span)| span).collect::<Vec<_>>(),
         [Span::new(5, 7), Span::new(7, 12), Span::new(12, 13), Span::new(14, 17), Span::new(17, 20)]
+    );
+    assert!(actual.spans.iter().eq(expected.spans.iter()));
+    assert_eq!(actual.sentence, expected.sentence);
+    assert!(untyped_allocations < typed_allocations, "untyped={untyped_allocations}, typed={typed_allocations}");
+}
+
+#[test]
+fn untyped_dictionary_word_tokenizer_omits_type_allocations() {
+    let first = "skip ";
+    let thai = "ภาษาไทย";
+    let latin = " abcdef";
+    let doc = Document::new(format!("{first}{thai}{latin}"));
+    let view = doc.get::<View>().unwrap();
+    let mut spans = Spans::new(view.id());
+    let start = first.len() as u32;
+    let split = start + thai.len() as u32;
+    spans.push(Span::new(start, split));
+    spans.push(Span::new(split, view.text().len() as u32));
+    let sentences = Sentences { spans };
+    let typed = DictionaryWordTokenizer::with_max_token_length(std::num::NonZeroU32::new(4).unwrap());
+    let untyped = UntypedDictionaryWordTokenizer(typed);
+    let inputs = (view, Some(&sentences));
+
+    // Initialize the bundled segmenter and warm its scratch before counting.
+    typed.annotate(inputs).unwrap();
+
+    let before = COUNT.with(Cell::get);
+    let (expected, _) = typed.annotate(inputs).unwrap();
+    let typed_allocations = COUNT.with(Cell::get) - before;
+    let before = COUNT.with(Cell::get);
+    let (actual,) = untyped.annotate(inputs).unwrap();
+    let untyped_allocations = COUNT.with(Cell::get) - before;
+
+    assert_eq!(actual.spans.view(), view.id());
+    assert_eq!(
+        actual.spans.iter().map(|(_, span)| &view.text()[span.range()]).collect::<Vec<_>>(),
+        ["ภาษา", "ไทย", "abcd", "ef"]
     );
     assert!(actual.spans.iter().eq(expected.spans.iter()));
     assert_eq!(actual.sentence, expected.sentence);

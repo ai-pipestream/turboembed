@@ -14,7 +14,7 @@ use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_tokenize_layers::{WordType, WordTypes};
 
 use super::bundled;
-use crate::uax29::tokenizer::{push_word, typed, untyped};
+use crate::uax29::tokenizer::{push_word, typed};
 use crate::unit::tokenize_units;
 
 /// Appends the word tokens of `text` to `spans`, as byte spans of `text`,
@@ -26,7 +26,7 @@ pub fn dictionary_word_tokens(
     spans: &mut Vec<Span>,
     types: &mut Vec<WordType>,
 ) {
-    bundled().for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, types));
+    bundled().for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
 
 /// The dictionary word tokenizer as an annotator: writes the tokens and
@@ -95,7 +95,11 @@ impl Annotator for UntypedDictionaryWordTokenizer {
     type Writes = (Tokens,);
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens,), Error> {
-        untyped(|kind| self.0.tokenize(view, sentences, kind))
+        let max = self.0.max_token_length();
+        let tokens = tokenize_units(DictionaryWordTokenizer::ID, view, sentences, |text, _, out| {
+            bundled().for_each_segment(text, |start, end| push_word(text, start, end, max, out, None));
+        })?;
+        Ok((tokens,))
     }
 
     fn config_hash(&self) -> u64 {

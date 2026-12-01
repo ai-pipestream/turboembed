@@ -4,7 +4,7 @@
 //! half of the day may be open (`at 5`), durations, ranges and sets.
 //!
 //! Every type is `Copy` and small, so a chart node carries one. Resolution
-//! ([`super::resolve`]) turns a [`TimeValue`] into dates and times.
+//! ([`fn@super::resolve`]) turns a [`TimeValue`] into dates and times.
 
 use turbo_analysis_layers::{Modifier, TimeGrain};
 

@@ -483,6 +483,8 @@ request, per loaded bundle:
 | `batch_limit` | Rows per run; a larger batch is `TURBO_E_CAPACITY` naming `max_batch`. |
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
+| `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle` (`#2013`). |
+| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`). For session-backed bundles, the device and session report these values. GLiNER and GLiNER2 report the resolved CPU device, F32 compute, and the accepted precision setting. |
 
 The limits are the session's: what a request is actually held to, where a
 server started below the model's limits. The response's `limits` field
@@ -1487,10 +1489,13 @@ Documents waiting on the same load with the same output kind, offset
 mode, and options gather into one batch up to the bundle's `batch_limit`,
 running on one held session; batching never changes a document's answer,
 and the batching key is the load's identity, so an unload and a reload
-under one name never mix loads in one batch. Every admitted document, a
-validation failure included, holds its queue room and window permit
-until its answer is sent; queued work is bounded per stream and
-server-wide by `ServerLimits.stream` (`max_queued_items_per_stream`,
+under one name never mix loads in one batch. Every admitted document,
+including a refusal, holds queue room until the server sends its answer
+or drops the work. A document waiting for dispatch uses queue room only.
+At dispatch, each document also acquires an execution-window permit
+that it holds until the server sends its answer or drops the work.
+Refusals produced during admission use queue room only. Queued work is
+bounded per stream and server-wide by `ServerLimits.stream` (`max_queued_items_per_stream`,
 `max_queued_bytes_per_stream`, and the server-wide pair, the byte caps
 reserving each document's own bytes), and a document over a byte cap
 refuses at once, naming the limit. A send past the caps is held by

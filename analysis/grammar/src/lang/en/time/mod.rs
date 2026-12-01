@@ -4,7 +4,7 @@
 //!
 //! A time node's value is a [`TimeValue`] kept in the parse's
 //! [`crate::engine::Interned`] table; resolution against a reference date
-//! happens after selection ([`crate::time::resolve`]).
+//! happens after selection ([`fn@crate::time::resolve`]).
 //!
 //! The categories go from words (`MONTH`, `WEEKDAY`) through pieces that
 //! are no mention on their own (`MDAY`, `BARE`) to the readings the

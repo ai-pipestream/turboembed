@@ -271,6 +271,10 @@ message BundleCapabilities
   // The stored vocabulary artifacts bound to this bundle at LoadBundle
   // (#2013); absent when none were bound.
   optional VocabularyBinding vocabulary = 10;
+
+  // Where and how the bundle executes, read back from
+  // turbo_runtime_device_info and turbo_session_get_info (#2515).
+  BundleExecution execution = 11;
 }
 
 // A stored dictionary or learned vocabulary in the server's vocabulary
@@ -367,8 +371,9 @@ message LoadBundleRequest
   uint32 max_batch = 6;
   uint32 max_seq = 7;
 
-  // Select a device with turbo_runtime_select for the bundle's task
-  // instead of indexing `device` (must leave `device` at 0).
+  // Select a device for the bundle's task with turbo_runtime_select for session-backed
+  // bundles, or select the CPU at ordinal 0 for GLiNER and GLiNER2 packages.
+  // Leave `device` at 0 and omit `device_name` when this is true.
   bool select_device = 11;
 
   // The device by its backend and its ordinal there, instead of `device`
@@ -400,6 +405,55 @@ enum DeviceBackend
   DEVICE_BACKEND_METAL = 4;
   DEVICE_BACKEND_HAILO = 5;
   DEVICE_BACKEND_NPU = 6;
+}
+
+// A device's kind, as turbo_device_info.kind reports it (TURBO_DEVICE_*).
+enum DeviceKind
+{
+  DEVICE_KIND_UNSPECIFIED = 0;
+  DEVICE_KIND_CPU = 1;
+  DEVICE_KIND_GPU = 2;
+  DEVICE_KIND_IGPU = 3;
+  DEVICE_KIND_NPU = 4;
+}
+
+// A compute or storage data type, as turbo_session_info.compute_dtype
+// reports it (TURBO_DTYPE_*).
+enum Dtype
+{
+  DTYPE_UNSPECIFIED = 0;
+  DTYPE_I8 = 1;
+  DTYPE_U8 = 2;
+  DTYPE_I32 = 3;
+  DTYPE_I64 = 4;
+  DTYPE_F16 = 5;
+  DTYPE_BF16 = 6;
+  DTYPE_F32 = 7;
+  DTYPE_F64 = 8;
+}
+
+// How a session computes, as turbo_session_info.precision reports it
+// (TURBO_PRECISION_*).
+enum Precision
+{
+  PRECISION_UNSPECIFIED = 0;
+  PRECISION_MODEL = 1;
+  PRECISION_FASTEST = 2;
+  PRECISION_EXACT = 3;
+}
+
+// Where and how a loaded bundle executes, read back from
+// turbo_runtime_device_info and turbo_session_get_info (#2515).
+message BundleExecution
+{
+  DeviceBackend backend = 1;
+  DeviceKind kind = 2;
+  // What the driver calls the device (turbo_device_info.name).
+  string device_name = 3;
+  // The device's index within its backend (turbo_device_info.ordinal).
+  uint32 ordinal = 4;
+  Dtype compute_dtype = 5;
+  Precision precision = 6;
 }
 
 // One device: its backend and its ordinal within that backend (the CPU
