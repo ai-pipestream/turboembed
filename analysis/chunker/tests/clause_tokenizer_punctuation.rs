@@ -222,15 +222,13 @@ fn omitted_marks_use_document_offsets_and_stop_at_sentence_edges() {
     assert!(matches!(cuts.sentences[1].breaks[1], ClauseBreak::Clause(_)));
 }
 
-#[test]
-fn operator_moves_right_when_left_attachment_exceeds_the_budget() {
-    let text = "ab + c";
+fn check_operator_chunks(text: &str, max: u32, expected: &[&str], counts: &[u32]) {
     let (view, sentences, tokens) = inputs(text, false);
     let (cuts,) =
         ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
     let mut spans = Spans::new(ViewId::SOURCE);
-    for (start, end) in [(0, 1), (1, 2), (3, 4), (5, 6)] {
-        spans.push(Span::new(start, end));
+    for (start, c) in text.char_indices().filter(|(_, c)| !c.is_whitespace()) {
+        spans.push(Span::new(start as u32, (start + c.len_utf8()) as u32));
     }
     let subwords = Subwords {
         ids: vec![1; spans.len()],
@@ -239,12 +237,32 @@ fn operator_moves_right_when_left_attachment_exceeds_the_budget() {
         model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
     };
     let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
-    let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+    let (chunks,) = Chunker { budget: Budget { max, target: max, size_weight: 100, overhead: 0 } }
         .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
         .unwrap();
-    assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), ["ab", "+ c"]);
-    assert_eq!(chunks.model_tokens, [2, 2]);
-    assert_eq!(chunks.over_budget, [false, false]);
+    assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), expected);
+    assert_eq!(chunks.model_tokens, counts);
+    assert_eq!(chunks.over_budget, vec![false; expected.len()]);
+}
+
+#[test]
+fn operator_moves_right_when_left_attachment_exceeds_the_budget() {
+    check_operator_chunks("ab + c", 2, &["ab", "+ c"], &[2, 2]);
+}
+
+#[test]
+fn an_operator_attached_to_the_next_word_stays_with_it() {
+    check_operator_chunks("abc +de", 3, &["abc", "+de"], &[3, 3]);
+}
+
+#[test]
+fn only_the_operator_that_would_overflow_moves_right() {
+    check_operator_chunks("abc + d ef × g", 3, &["abc", "+ d", "ef ×", "g"], &[3, 2, 3, 1]);
+}
+
+#[test]
+fn an_operator_attached_to_the_previous_word_has_no_alternate_cut() {
+    assert!(cuts("abc+ de", false).alternate_gaps.is_empty());
 }
 
 /// U+000B is Unicode white space, though not ASCII white space to
