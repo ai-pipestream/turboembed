@@ -122,7 +122,7 @@ pub(super) unsafe fn open(
     let bytes = vectors.saturating_mul(hidden).saturating_mul(4);
     let output = Layout::from_size_align(bytes, ALIGN).ok().and_then(Buffer::alloc);
     let Some(output) = output else {
-        return unsafe { refuse(err, OUT_OF_MEMORY, &format!("{bytes} bytes for the session's vectors")) };
+        return unsafe { super::buffers::out_of_memory(err, format_args!("{bytes} bytes for the session's vectors")) };
     };
     let max_ranges = max_ranges as usize;
     if m.desc.family == TURBO_FAMILY_STATIC {

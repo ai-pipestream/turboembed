@@ -75,7 +75,7 @@ pub unsafe extern "C" fn turbo_buffer_alloc(
     err: *mut turbo_error,
 ) -> i32 {
     unsafe {
-        call(err, || {
+        ffi::call_with_backend(err, |failure| {
             let ctx = context(ctx)?;
             let out = out_ptr(out, "out")?;
             let desc = buffer_desc(desc)?;
@@ -83,8 +83,8 @@ pub unsafe extern "C" fn turbo_buffer_alloc(
             let alloc = backend::offered!(b, buffer_alloc)?;
             let release = backend::offered!(b, buffer_release)?;
             let (mut raw, mut host) = (std::ptr::null_mut(), std::ptr::null_mut());
-            backend::check(b, "buffer_alloc", |err| alloc(ctx.inner.raw, &desc, &mut raw, &mut host, err))?;
-            new_buffer(ctx, desc, raw, host, release, out)
+            failure.check(b, "buffer_alloc", |err| alloc(ctx.inner.raw, &desc, &mut raw, &mut host, err))?;
+            Ok(new_buffer(ctx, desc, raw, host, release, out)?)
         })
     }
 }
