@@ -348,13 +348,16 @@ async fn search_resolves_an_alias_while_its_target_is_repointed() {
             reader.search(SearchRequest { index_name: "live".into(), ..Default::default() }).await
         });
         // The alias writer parks Search before it can read the binding.
+        // Each probe lets go of the index writer before it waits: held
+        // through the wait, it keeps Search out of the very lock the
+        // probe waits to see it in.
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let held = loop {
-            match registry.indexes.try_write() {
+            match registry.indexes.try_write().map(drop) {
                 Err(std::sync::TryLockError::WouldBlock) => break true,
                 Err(e) => panic!("index registry lock failed: {e}"),
-                Ok(_) if std::time::Instant::now() >= deadline => break false,
-                Ok(_) => std::thread::sleep(Duration::from_millis(1)),
+                Ok(()) if std::time::Instant::now() >= deadline => break false,
+                Ok(()) => std::thread::sleep(Duration::from_millis(1)),
             }
         };
         aliases.insert("live".into(), "dst".into());
