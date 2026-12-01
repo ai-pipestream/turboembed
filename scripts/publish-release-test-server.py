@@ -20,14 +20,18 @@ Like a repository, it takes one token, `test-token`. A read may come
 without a token; a read with another token, and a write with another or
 none, is refused.
 
-After each call it writes what happened to the state file: `write <tag>`
-for each write of Latest, `unsigned <method>` for a call it refused for
-its token, `stray <call>` for a call the script should not make, and
-`latest <tag>` last.
+Before it answers a call it writes what happened to the state file:
+`write <tag>` for each write of Latest, `unsigned <method>` for a call it
+refused for its token, `stray <call>` for a call the script should not
+make, and `latest <tag>` last. The file is whole whenever a caller has
+its answer, so the test may stop the stand-in as soon as the script
+returns: the file is put in place in one step, never cut off half
+written.
 """
 
 import http.server
 import json
+import os
 import sys
 import urllib.parse
 
@@ -59,19 +63,20 @@ for number, release in enumerate(releases, start=1):
 
 
 def save():
-    with open(state_path, "w", encoding="utf-8") as out:
+    with open(state_path + ".new", "w", encoding="utf-8") as out:
         out.write("".join(f"{event}\n" for event in events) + f"latest {latest}\n")
+    os.replace(state_path + ".new", state_path)
 
 
 class Releases(http.server.BaseHTTPRequestHandler):
     def reply(self, status, value):
         body = value if isinstance(value, bytes) else json.dumps(value).encode()
+        save()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-        save()
 
     def unsigned(self, may_be_absent):
         """Refuses the call when its token is not the repository's."""
