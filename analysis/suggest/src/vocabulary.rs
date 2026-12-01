@@ -66,13 +66,14 @@ pub fn each<'a>(text: &'a str, mut f: impl FnMut(Row<'a>)) -> Result<(), String>
     for (w, &word) in words.iter().enumerate() {
         let mut low = low_bytes(u64::from_le_bytes(word));
         while low != 0 {
-            at.byte(text, w * 8 + (low.trailing_zeros() / 8) as usize, &mut lines, &mut f)?;
+            at.byte(bytes, w * 8 + (low.trailing_zeros() / 8) as usize, &mut lines, &mut f)?;
             low &= low - 1;
         }
     }
-    let done = bytes.len() - rest.len();
-    for (j, _) in rest.iter().enumerate().filter(|(_, b)| **b <= b' ') {
-        at.byte(text, done + j, &mut lines, &mut f)?;
+    for i in bytes.len() - rest.len()..bytes.len() {
+        if bytes[i] <= b' ' {
+            at.byte(bytes, i, &mut lines, &mut f)?;
+        }
     }
     if at.start < bytes.len() {
         lines.take(at.start, bytes.len(), at.cuts, &mut f)?;
@@ -106,12 +107,11 @@ impl At {
     #[inline(always)]
     fn byte<'a>(
         &mut self,
-        text: &'a str,
+        bytes: &[u8],
         i: usize,
         lines: &mut Lines<'a>,
         f: &mut impl FnMut(Row<'a>),
     ) -> Result<(), String> {
-        let bytes = text.as_bytes();
         let cuts = &mut self.cuts;
         match bytes[i] {
             // The LF of a CRLF already read.
@@ -119,7 +119,7 @@ impl At {
             // A space in the first field, where a term's words part.
             b' ' if cuts.count == 0 => {
                 cuts.spaces += 1;
-                cuts.plain &= starts_word(text, i + 1);
+                cuts.plain &= bytes.get(i + 1).is_some_and(|b| visible(*b));
             }
             b'\t' => {
                 if let Some(t) = cuts.tabs.get_mut(cuts.count) {
@@ -142,9 +142,8 @@ impl At {
 }
 
 /// Where a line's fields part, found as its bytes are read: the first
-/// tabs (as offsets in the line), how many tabs, the spaces in the first
-/// field, and whether each of those spaces comes before the start of a
-/// word.
+/// tabs (as offsets in the line), how many tabs, the spaces in the first field, and whether each
+/// of those spaces comes before a visible ASCII character.
 #[derive(Clone, Copy)]
 struct Cuts {
     tabs: [usize; 3],
@@ -176,11 +175,20 @@ fn starts_word(text: &str, i: usize) -> bool {
 }
 
 /// Whether the character at `i`, one beyond ASCII, is no white space.
-/// Kept out of line, so the loop over a file's bytes stays as small as
-/// it is for ASCII terms.
+/// Kept out of line: the loop over a file's bytes never asks it, and a
+/// row of ASCII terms pays nothing for it.
 #[inline(never)]
 fn beyond_ascii_word(text: &str, i: usize) -> bool {
     text[i..].chars().next().is_some_and(|c| !c.is_whitespace())
+}
+
+/// Whether each space of `term` comes before the start of a word. Out of
+/// line as well: only a term the loop over the bytes did not pass is
+/// asked.
+#[inline(never)]
+fn pieces_start_words(term: &str) -> bool {
+    let spaces = term.bytes().enumerate().filter(|(_, b)| *b == b' ');
+    spaces.into_iter().all(|(at, _)| starts_word(term, at + 1))
 }
 
 /// Which line an artifact's reader looks for next.
@@ -237,8 +245,11 @@ fn row(line: &str, cuts: Cuts) -> Result<Row<'_>, String> {
         _ => return Err(format!("kind {:?}, expected \"term\" or \"ngram\"", field(0))),
     };
     // A term that starts with the start of a word, each of whose spaces
-    // comes before one too, holds a word more than it has spaces.
-    let plain = plain && starts_word(term, 0);
+    // comes before one too, holds a word more than it has spaces. The
+    // loop over the file's bytes passes a space only before a visible
+    // ASCII character, so a term it did not pass is asked again here,
+    // where a piece may start beyond ASCII as well.
+    let plain = (plain || pieces_start_words(term)) && starts_word(term, 0);
     // White space at either end is rare: such a term has none to trim at
     // its start, and none at its end if it ends on a visible ASCII
     // character.
