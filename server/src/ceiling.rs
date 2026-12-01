@@ -12,11 +12,8 @@ use tonic::body::Body;
 use tonic::codegen::{Bytes, http};
 use tonic::{Code, Status};
 
-/// tonic refuses a request message over the decoding limit with
-/// OUT_OF_RANGE, read from the frame's length prefix before the message.
-/// The services' own refusals all carry turbo-code, so an OUT_OF_RANGE
-/// without it is that one, and is answered RESOURCE_EXHAUSTED as other gRPC
-/// servers answer it: OUT_OF_RANGE is TURBO_E_CAPACITY's (docs/kserve.md).
+/// Normalize tonic's decoding-limit error to RESOURCE_EXHAUSTED. Application
+/// capacity errors carry `turbo-code` and keep their OUT_OF_RANGE status.
 pub(crate) fn too_large<B>(mut r: http::Response<B>) -> http::Response<B> {
     too_large_status(r.headers_mut());
     r

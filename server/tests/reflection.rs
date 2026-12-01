@@ -373,3 +373,72 @@ async fn reflection_honors_mtls_and_bearer_authentication() {
 
     s.stop().await;
 }
+
+macro_rules! reflection_limits_test {
+    ($test:ident, $client:ident, $request:ident, $query:ident, $response:ident, $cumulative:expr) => {
+        #[tokio::test]
+        async fn $test() {
+            let list = |host| $request { host, message_request: Some($query::ListServices(String::new())) };
+            let first = list(String::new());
+            let at = list("x".repeat(60));
+            let over = list("x".repeat(61));
+            assert_eq!(over.encoded_len(), at.encoded_len() + 1);
+            // Two gRPC frame prefixes count toward the cumulative limit.
+            let stream_limit = (first.encoded_len() + at.encoded_len() + 10) as u64;
+            let (message_limit, max_stream_bytes) =
+                if $cumulative { (MAX, Some(stream_limit)) } else { (at.encoded_len(), None) };
+
+            let s = Server::start(
+                "127.0.0.1:0".parse().unwrap(),
+                vec![model_cfg()],
+                message_limit,
+                Serve { max_stream_bytes, ..Serve::default() },
+            )
+            .await
+            .unwrap();
+            let channel = Endpoint::from_shared(format!("http://{}", s.local_addr())).unwrap().connect().await.unwrap();
+            let mut client = $client::new(channel);
+            for (last, exceeds_limit) in [(at.clone(), false), (over, true), (at, false)] {
+                let (send, requests) = tokio::sync::mpsc::channel(1);
+                send.send(first.clone()).await.unwrap();
+                let mut stream = client
+                    .server_reflection_info(tokio_stream::wrappers::ReceiverStream::new(requests))
+                    .await
+                    .unwrap()
+                    .into_inner();
+                let reply = stream.message().await.unwrap().unwrap();
+                assert!(matches!(reply.message_response, Some($response::ListServicesResponse(_))));
+                // Wait for the first response so the second request crosses the wire separately.
+                send.send(last).await.unwrap();
+                drop(send);
+                if exceeds_limit {
+                    assert_eq!(stream.message().await.unwrap_err().code(), Code::ResourceExhausted);
+                } else {
+                    let reply = stream.message().await.unwrap().unwrap();
+                    assert!(matches!(reply.message_response, Some($response::ListServicesResponse(_))));
+                    assert!(stream.message().await.unwrap().is_none());
+                }
+            }
+            s.stop().await;
+        }
+    };
+}
+
+reflection_limits_test!(v1_request_limits_per_message, V1Client, V1Request, V1Req, V1Resp, false);
+reflection_limits_test!(v1_request_limits_cumulative, V1Client, V1Request, V1Req, V1Resp, true);
+reflection_limits_test!(
+    v1alpha_request_limits_per_message,
+    V1AlphaClient,
+    V1AlphaRequest,
+    V1AlphaReq,
+    V1AlphaResp,
+    false
+);
+reflection_limits_test!(
+    v1alpha_request_limits_cumulative,
+    V1AlphaClient,
+    V1AlphaRequest,
+    V1AlphaReq,
+    V1AlphaResp,
+    true
+);

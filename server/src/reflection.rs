@@ -1,7 +1,14 @@
 //! gRPC Server Reflection (`v1` and `v1alpha`) over the compiled server
 //! descriptors, advertising only the services actually mounted on the listener.
 
-use tonic_reflection::server::{Builder, v1, v1alpha};
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use prost_reflect::DescriptorPool;
+use tokio_stream::{Stream, StreamExt};
+use tonic::{Request, Response, Status, Streaming};
+use tonic_reflection::pb::{v1, v1alpha};
 
 use crate::proto;
 
@@ -27,40 +34,135 @@ fn advertised_services(include_sink: bool) -> Vec<&'static str> {
     services
 }
 
-fn configured_builder(include_sink: bool) -> Builder<'static> {
-    let mut builder = Builder::configure()
-        .register_encoded_file_descriptor_set(proto::FILE_DESCRIPTOR_SET)
-        .register_encoded_file_descriptor_set(tonic_reflection::pb::v1::FILE_DESCRIPTOR_SET)
-        .register_encoded_file_descriptor_set(tonic_reflection::pb::v1alpha::FILE_DESCRIPTOR_SET)
-        .include_reflection_service(false);
-    for name in advertised_services(include_sink) {
-        builder = builder.with_service_name(name);
-    }
-    builder
+struct Descriptors {
+    services: Vec<&'static str>,
+    files: HashMap<String, Arc<[u8]>>,
+    symbols: HashMap<String, Arc<[u8]>>,
 }
 
-/// Builds the `v1` and `v1alpha` reflection services bounded by the server's
-/// message decoding and encoding limits.
+impl Descriptors {
+    fn new(include_sink: bool) -> Result<Self, prost_reflect::DescriptorError> {
+        let mut pool = DescriptorPool::decode(proto::FILE_DESCRIPTOR_SET)?;
+        pool.decode_file_descriptor_set(v1::FILE_DESCRIPTOR_SET)?;
+        pool.decode_file_descriptor_set(v1alpha::FILE_DESCRIPTOR_SET)?;
+        let files: HashMap<String, Arc<[u8]>> =
+            pool.files().map(|file| (file.name().to_owned(), file.encode_to_vec().into())).collect();
+        let mut symbols = HashMap::new();
+        let mut index = |name: &str, file: &prost_reflect::FileDescriptor| {
+            symbols.insert(name.to_owned(), Arc::clone(&files[file.name()]));
+        };
+        for message in pool.all_messages() {
+            let file = message.parent_file();
+            index(message.full_name(), &file);
+            for field in message.fields() {
+                index(field.full_name(), &file);
+            }
+            for oneof in message.oneofs() {
+                index(oneof.full_name(), &file);
+            }
+        }
+        for enumeration in pool.all_enums() {
+            let file = enumeration.parent_file();
+            index(enumeration.full_name(), &file);
+            for value in enumeration.values() {
+                index(&format!("{}.{}", enumeration.full_name(), value.name()), &file);
+            }
+        }
+        for service in pool.services() {
+            let file = service.parent_file();
+            index(service.full_name(), &file);
+            for method in service.methods() {
+                index(method.full_name(), &file);
+            }
+        }
+        Ok(Self { services: advertised_services(include_sink), files, symbols })
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Reflection(Arc<Descriptors>);
+
+// Both protocols have the same operations and distinct generated protobuf types.
+macro_rules! serve_reflection {
+    ($protocol:ident) => {
+        #[tonic::async_trait]
+        impl $protocol::server_reflection_server::ServerReflection for Reflection {
+            type ServerReflectionInfoStream =
+                Pin<Box<dyn Stream<Item = Result<$protocol::ServerReflectionResponse, Status>> + Send>>;
+
+            async fn server_reflection_info(
+                &self,
+                request: Request<Streaming<$protocol::ServerReflectionRequest>>,
+            ) -> Result<Response<Self::ServerReflectionInfoStream>, Status> {
+                use $protocol::server_reflection_request::MessageRequest;
+                use $protocol::server_reflection_response::MessageResponse;
+
+                let descriptors = Arc::clone(&self.0);
+                let replies = request.into_inner().map(move |request| {
+                    // A decoding or body-limit error must reach the response trailers.
+                    let request = request?;
+                    let file_response = |bytes: &Arc<[u8]>| {
+                        MessageResponse::FileDescriptorResponse($protocol::FileDescriptorResponse {
+                            file_descriptor_proto: vec![bytes.to_vec()],
+                        })
+                    };
+                    let reply = match request.message_request.as_ref() {
+                        Some(MessageRequest::FileByFilename(name)) => descriptors
+                            .files
+                            .get(name)
+                            .map(file_response)
+                            .ok_or_else(|| Status::not_found(format!("file '{name}' not found")))?,
+                        Some(MessageRequest::FileContainingSymbol(name)) => descriptors
+                            .symbols
+                            .get(name)
+                            .map(file_response)
+                            .ok_or_else(|| Status::not_found(format!("symbol '{name}' not found")))?,
+                        Some(MessageRequest::ListServices(_)) => {
+                            MessageResponse::ListServicesResponse($protocol::ListServiceResponse {
+                                service: descriptors
+                                    .services
+                                    .iter()
+                                    .map(|&name| $protocol::ServiceResponse { name: name.to_owned() })
+                                    .collect(),
+                            })
+                        }
+                        Some(MessageRequest::AllExtensionNumbersOfType(_)) => {
+                            MessageResponse::AllExtensionNumbersResponse($protocol::ExtensionNumberResponse::default())
+                        }
+                        Some(MessageRequest::FileContainingExtension(_)) => {
+                            return Err(Status::not_found("extensions are not supported"));
+                        }
+                        None => return Err(Status::invalid_argument("invalid MessageRequest")),
+                    };
+                    Ok($protocol::ServerReflectionResponse {
+                        valid_host: request.host.clone(),
+                        original_request: Some(request),
+                        message_response: Some(reply),
+                    })
+                });
+                Ok(Response::new(Box::pin(replies)))
+            }
+        }
+    };
+}
+
+serve_reflection!(v1);
+serve_reflection!(v1alpha);
+
+type V1 = v1::server_reflection_server::ServerReflectionServer<Reflection>;
+type V1Alpha = v1alpha::server_reflection_server::ServerReflectionServer<Reflection>;
+
+/// Builds both reflection services over one descriptor index.
 pub(crate) fn services(
     max_message_bytes: usize,
     max_reply_bytes: usize,
     include_sink: bool,
-) -> Result<
-    (
-        v1::ServerReflectionServer<impl v1::ServerReflection>,
-        v1alpha::ServerReflectionServer<impl v1alpha::ServerReflection>,
-    ),
-    String,
-> {
-    let refl_v1 = configured_builder(include_sink)
-        .build_v1()
-        .map_err(|e| format!("reflection v1 setup: {e}"))?
-        .max_decoding_message_size(max_message_bytes)
-        .max_encoding_message_size(max_reply_bytes);
-    let refl_v1alpha = configured_builder(include_sink)
-        .build_v1alpha()
-        .map_err(|e| format!("reflection v1alpha setup: {e}"))?
-        .max_decoding_message_size(max_message_bytes)
-        .max_encoding_message_size(max_reply_bytes);
-    Ok((refl_v1, refl_v1alpha))
+) -> Result<(V1, V1Alpha), String> {
+    let service = Reflection(Arc::new(Descriptors::new(include_sink).map_err(|e| format!("reflection setup: {e}"))?));
+    Ok((
+        V1::new(service.clone())
+            .max_decoding_message_size(max_message_bytes)
+            .max_encoding_message_size(max_reply_bytes),
+        V1Alpha::new(service).max_decoding_message_size(max_message_bytes).max_encoding_message_size(max_reply_bytes),
+    ))
 }
