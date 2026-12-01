@@ -356,17 +356,23 @@ surface adds a new top heading to `CHANGELOG.md`, `## v<next> (not yet
 tagged)`, above the tagged one, and the tagged heading gets its date.
 
 A tag with a pre-release suffix, such as `v0.2.0-alpha.1`, is published
-as a GitHub pre-release. A full `v<version>` release is marked Latest
-when no higher full version is tagged on the repository; a fix tagged on
-an older line is published and leaves Latest where it is. The workflow's
-last job decides this from the tag with `scripts/publish-release.sh`,
-which refuses a tag that begins like a version and is neither form. With
-`--dry-run` the script prints the `gh release create` command it would
-run and runs nothing:
+as a GitHub pre-release. A full `v<version>` release is published without
+Latest, and Latest is then put on the highest full release that is
+published: the new one, or the one that has it when the new release is a
+fix on an older line. The workflow's last job does both with
+`scripts/publish-release.sh`, which refuses a tag that begins like a
+version and is neither form. With `--dry-run` the script prints the
+commands it would run and changes nothing:
 
 ```
 scripts/publish-release.sh --dry-run v0.2.0-alpha.1 <notes file> <asset>...
 ```
+
+Latest is decided from the releases, never from the tags, so a tag whose
+publication failed does not count. After the script has written Latest
+it reads the releases again and writes once more when a higher release
+was published meanwhile: two releases published at the same time end
+with Latest on the higher one, in whichever order their jobs finish.
 
 ## Model, data and bundle releases
 
@@ -380,9 +386,17 @@ scripts/publish-release.sh models-<name>-<n> <notes file> <asset>...
 ```
 
 `gh release create` without `--latest=false` gives Latest to the release
-made last, whatever its tag. When that has happened,
-`gh release edit v<version> --latest` puts it back on the newest library
-release.
+made last, whatever its tag. When that has happened, or when a library
+release was published and its job stopped before Latest was written,
+this puts Latest back on the highest published library release, and can
+be run any number of times:
+
+```
+GH_REPO=<owner>/<repository> scripts/publish-release.sh --set-latest
+```
+
+It needs `curl`, `jq` and a `GH_TOKEN` that may write the repository's
+releases.
 
 ## Versions and compatibility
 

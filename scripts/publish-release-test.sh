@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
-# What publish-release.sh would run for each kind of tag (issue #2904),
-# read from its dry run inside a checkout whose origin holds real tags.
+# What publish-release.sh would run for each kind of tag, read from its dry
+# run, and where it puts Latest, run for real against a loopback stand-in
+# for the repository's releases (publish-release-test-server.py, issue
+# #2904). Needs curl, jq and python3; nothing leaves the machine.
 set -euo pipefail
 
-SCRIPT="$(cd "$(dirname "$0")" && pwd)/publish-release.sh"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT="$HERE/publish-release.sh"
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
-
-# Nothing of the machine's or the user's Git configuration is read.
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-git init --quiet --bare "$WORK/origin.git"
-git clone --quiet "$WORK/origin.git" "$WORK/checkout" 2>/dev/null
-cd "$WORK/checkout"
-git -c user.name=test -c user.email=test@example.invalid commit --quiet --allow-empty -m "a release"
-# Full releases, among them one whose minor has two digits, and tags that
-# are not full library releases, each of a higher number than those.
-for tag in v0.1.0 v0.2.0 v0.9.0 v0.10.0 v0.11.0-rc.1 v9.9.9-alpha.1 models-coref-litbank-1 vocab-en-99; do
-  git tag "$tag"
-done
-git push --quiet origin --tags
-mkdir dist
-cd dist
+server=""
+stop() {
+  if [[ -n "$server" ]]; then
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+    server=""
+  fi
+}
+trap 'stop; rm -rf "$WORK"' EXIT
+# The loopback address is reached directly, whatever proxy the machine has.
+export NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+export GH_REPO=o/r
+unset GH_TOKEN GITHUB_TOKEN GITHUB_REPOSITORY
+cd "$WORK"
 echo "the notes" > notes
 touch "a b.tar.gz" lib.zip
 
@@ -29,11 +30,11 @@ fail() {
   exit 1
 }
 
-# The command for a tag, or "refused" when the script exits non-zero and
-# prints no command.
+# The commands for a tag, or "refused" when the script exits non-zero and
+# prints nothing. No stand-in runs here: a dry run for a tag reads nothing.
 planned() {
   local out
-  if out="$("$SCRIPT" --dry-run "$@" 2>/dev/null)"; then
+  if out="$(GITHUB_API_URL=http://127.0.0.1:1 "$SCRIPT" --dry-run "$@" 2>/dev/null)"; then
     printf '%s\n' "$out"
   elif [[ -z "$out" ]]; then
     echo refused
@@ -47,6 +48,10 @@ expect() {
   got="$(planned "$tag" notes "a b.tar.gz" lib.zip)"
   if [[ "$want" != refused ]]; then
     want="gh release create $tag $want --title $tag --notes-file notes a\\ b.tar.gz lib.zip "
+    # A library release then puts Latest where it belongs.
+    if [[ "$tag" != *-* ]] && [[ "$tag" == v[0-9]* ]]; then
+      want+=$'\npublish-release.sh --set-latest'
+    fi
   fi
   [[ "$got" == "$want" ]] || fail "$tag: expected '$want', got '$got'"
 }
@@ -54,14 +59,9 @@ expect() {
 # A pre-release is marked as one, and nothing says Latest.
 expect v0.11.0-alpha.1 "--verify-tag --prerelease"
 expect v0.10.0-rc.1 "--verify-tag --prerelease"
-# The newest full release is Latest: a new one above every full tag, and
-# the highest one that is there. v0.10.0 is above v0.9.0, and neither
-# pre-release above it counts.
-expect v0.10.1 "--verify-tag --latest"
-expect v1.0.0 "--verify-tag --latest"
-expect v0.10.0 "--verify-tag --latest"
-# A fix on an older line leaves Latest where it is.
-expect v0.9.1 "--verify-tag --latest=false"
+# A library release is created without Latest, whatever its version.
+expect v0.10.1 "--verify-tag --latest=false"
+expect v1.0.0 "--verify-tag --latest=false"
 expect v0.2.0 "--verify-tag --latest=false"
 # A model or data release never takes Latest, and its tag need not be
 # pushed first.
@@ -71,13 +71,119 @@ expect vocab-en-100 "--latest=false"
 for tag in v1.2 v1.2.3.4 v1.2.3+build v1.2.3- v01.x "" --latest; do
   expect "$tag" refused
 done
-
-# With no notes file, or without an origin to read the tags from, nothing
-# is planned: a full release is not called Latest on a guess.
 [[ "$(planned v1.0.0 no-such-notes lib.zip)" == refused ]] || fail "a missing notes file is not refused"
-git remote remove origin
-[[ "$(planned v1.0.0 notes lib.zip)" == refused ]] || fail "a checkout without an origin is not refused"
 [[ "$(planned v1.0.0-rc.1 notes)" == "gh release create v1.0.0-rc.1 --verify-tag --prerelease --title v1.0.0-rc.1 --notes-file notes " ]] ||
   fail "a pre-release without assets"
+[[ "$(planned --set-latest notes)" == refused ]] || fail "--set-latest with more arguments is not refused"
+
+# Runs --set-latest (after any other options given) against a stand-in
+# holding the scenario read from standard input, and checks the script's
+# exit status and what the stand-in saw: every write of Latest in order,
+# then the release Latest is on.
+settles() {
+  local name=$1 status=$2 want=$3 got=0
+  shift 3
+  cat > scenario
+  rm -f port state
+  python3 "$HERE/publish-release-test-server.py" scenario state > port &
+  server=$!
+  for _ in $(seq 100); do
+    [[ -s port ]] && break
+    sleep 0.1
+  done
+  [[ -s port ]] || fail "$name: the stand-in did not start"
+  GITHUB_API_URL="http://127.0.0.1:$(< port)" "$SCRIPT" "$@" --set-latest > out 2> err || got=$?
+  stop
+  [[ "$got" == "$status" ]] || fail "$name: exit status $got, expected $status: $(cat out err)"
+  [[ "$(< state)" == "$want" ]] || fail "$name: expected '$want', the stand-in saw '$(< state)'"
+}
+
+# Latest goes to the highest published library release. v0.10.0 is above
+# v0.9.0; a pre-release by its tag or by its mark alone, a draft, a model
+# release and a tag that is no version do not count, whatever their
+# numbers.
+settles "the highest library release" 0 $'write v0.10.0\nlatest v0.10.0' << 'EOF'
+release v0.2.0
+release v0.10.0
+release v0.9.0
+prerelease v0.11.0-rc.1
+prerelease v0.12.0
+draft v9.9.9
+release models-coref-litbank-9
+release v77
+latest models-coref-litbank-9
+EOF
+[[ "$(< out)" == "Latest is v0.10.0" ]] || fail "the highest library release: printed '$(< out)'"
+
+# A tag whose publication failed has no release, and counts for nothing:
+# the release below it that was published is Latest.
+settles "a version that was tagged and never published" 0 $'write v2.0.0\nlatest v2.0.0' << 'EOF'
+release v1.1.0
+draft v3.0.0
+release v2.0.0
+latest v1.1.0
+EOF
+
+# Two publications overlap: v4.1.0 is published, and made Latest, between
+# this run's reading of the releases and its write for v4.0.0. The write
+# moves Latest back; reading again finds v4.1.0 and puts it there.
+settles "a higher release published meanwhile" 0 $'write v4.0.0\nwrite v4.1.0\nlatest v4.1.0' << 'EOF'
+release v3.9.0
+release v4.0.0
+latest v3.9.0
+arrive v4.1.0
+EOF
+
+# The releases are read to the last page.
+settles "more releases than one page" 0 $'write v2.0.0\nlatest v2.0.0' << EOF
+$(for n in $(seq 120); do echo "release v1.0.$n"; done)
+release v2.0.0
+$(for n in $(seq 100); do echo "release models-m-$n"; done)
+latest models-m-100
+EOF
+
+# With no library release published, Latest stays where it is.
+settles "no library release" 0 "latest models-coref-litbank-1" << 'EOF'
+release models-coref-litbank-1
+prerelease v0.1.0-rc.1
+latest models-coref-litbank-1
+EOF
+[[ "$(< out)" == "no library release is published; Latest is left as it is" ]] || fail "no library release: printed '$(< out)'"
+
+# A dry run reads the releases and writes nothing.
+settles "a dry run" 0 "latest models-coref-litbank-1" --dry-run << 'EOF'
+release v0.1.0
+release models-coref-litbank-1
+latest models-coref-litbank-1
+EOF
+[[ "$(< out)" == "would set Latest to v0.1.0" ]] || fail "a dry run: printed '$(< out)'"
+
+# When the releases cannot be read, nothing is written and the run fails.
+settles "releases that cannot be read" 1 "latest v1.0.0" << 'EOF'
+release v1.0.0
+release v2.0.0
+latest v1.0.0
+refuse
+EOF
+
+# Releases that keep arriving end the run as a failure after five writes,
+# and not as a loop.
+settles "a higher release after every write" 1 \
+  $'write v1.0.0\nwrite v1.0.1\nwrite v1.0.2\nwrite v1.0.3\nwrite v1.0.4\nlatest v1.0.4' << 'EOF'
+release v1.0.0
+latest v1.0.0
+arrive v1.0.1
+arrive v1.0.2
+arrive v1.0.3
+arrive v1.0.4
+arrive v1.0.5
+EOF
+
+# Without a repository to ask, nothing is read.
+unset GH_REPO
+if GITHUB_API_URL=http://127.0.0.1:1 "$SCRIPT" --set-latest > out 2> err; then
+  fail "--set-latest ran without a repository"
+fi
+[[ "$(< err)" == "error: GH_REPO names no repository" ]] || fail "without a repository: printed '$(< err)'"
 
 echo "publish-release-test: ok"
