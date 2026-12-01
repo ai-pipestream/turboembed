@@ -166,8 +166,12 @@ pub(crate) fn headwords(
             (0..m.entries()).filter_map(|i| m.term(turbo_glossary::EntryIx(i as u32)).map(str::to_owned)).collect()
         }
         "plain-word-list" => return Ok(normalized_headwords(lines(utf8(bytes)?).map(|(_, l)| l))),
-        "headword-definition-tsv" | "lemmatizer-dictionary" => {
+        "headword-definition-tsv" => {
             return Ok(normalized_headwords(lines(utf8(bytes)?).filter_map(|(_, l)| l.split('\t').next())));
+        }
+        "lemmatizer-dictionary" => {
+            let rows = turbo_unicode::java::lines(utf8(bytes)?);
+            return Ok(normalized_headwords(rows.filter_map(|row| row.split('\t').next())));
         }
         "opennlp-dictionary-xml" => {
             let d = turbo_maxent::Dictionary::read(bytes).map_err(|e| e.to_string())?;

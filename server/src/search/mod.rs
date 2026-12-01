@@ -6,7 +6,11 @@ pub mod collection;
 pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
+#[cfg(test)]
+mod graph_text_tests;
 pub mod ingest;
+#[cfg(test)]
+mod phrase_tests;
 pub mod query;
 pub mod registry;
 pub(crate) mod retry;
@@ -20,6 +24,12 @@ pub mod snapshot;
 mod snapshot_io;
 #[cfg(test)]
 mod snapshot_rows_tests;
+#[cfg(test)]
+mod snapshot_size_tests;
+#[cfg(test)]
+mod view_span_entry_tests;
+#[cfg(test)]
+mod view_span_tests;
 
 pub use registry::SearchRegistry;
 pub use service::SearchService;

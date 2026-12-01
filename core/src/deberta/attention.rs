@@ -9,13 +9,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{
-    Config,
-    math::bucket,
-    weights::{Layer, zeros},
-};
+use super::{Config, math::bucket, weights::Layer};
 use crate::{
-    cpu::{Matrix, Mode, pool::Pool, softmax},
+    cpu::{Matrix, Mode, pool::Pool, reserved_vec, softmax, zeroed},
     status::{Result, invalid},
 };
 
@@ -84,8 +80,9 @@ unsafe impl Sync for Heads<'_> {}
 impl Run {
     /// `mask` has at least one visible position. Heads run on up to
     /// `threads` threads.
-    pub(super) fn new(c: &Config, mask: &[bool], cached: bool, threads: usize) -> Result<Run> {
-        let at: Vec<usize> = mask.iter().enumerate().filter_map(|(i, &m)| m.then_some(i)).collect();
+    pub(super) fn new(c: &Config, mask: &[bool], cached: bool, threads: usize) -> std::result::Result<Run, usize> {
+        let mut at = reserved_vec(mask.iter().filter(|&&visible| visible).count())?;
+        at.extend(mask.iter().enumerate().filter_map(|(i, &m)| m.then_some(i)));
         let nv = at.len();
         let pad = nv < mask.len();
         let rows = nv + usize::from(pad);
@@ -93,14 +90,15 @@ impl Run {
         let b = |d: isize| bucket(d, c.position_buckets, c.max_relative_positions);
         let r0 = b(-(span as isize));
         let rr = b(span as isize) + 1 - r0;
-        let rt = (0..=2 * span).map(|i| (b(i as isize - span as isize) - r0) as u32).collect();
+        let mut rt = reserved_vec(2 * span + 1)?;
+        rt.extend((0..=2 * span).map(|i| (b(i as isize - span as isize) - r0) as u32));
         let (h, qb) = (c.hidden, nv.min(QUERY_BLOCK));
-        let mut heads = Vec::with_capacity(threads.max(1));
+        let mut heads = reserved_vec(threads.max(1))?;
         for _ in 0..threads.max(1) {
             heads.push(Head {
-                s: zeros(qb * nv)?,
-                c2p: zeros(qb * rr)?,
-                p2c: zeros(nv * rr)?,
+                s: zeroed(qb * nv)?,
+                c2p: zeroed(qb * rr)?,
+                p2c: zeroed(nv * rr)?,
                 mk: Matrix::empty(),
                 mv: Matrix::empty(),
                 mpk: Matrix::empty(),
@@ -115,12 +113,12 @@ impl Run {
             r0,
             rr,
             rt,
-            x: zeros(rows * h)?,
-            a: zeros(rows * h)?,
-            ctx: zeros(rows * h)?,
-            qkv: zeros(rows * 3 * h)?,
-            mid: zeros(rows * c.intermediate)?,
-            pos: if cached { Vec::new() } else { zeros(rr * 3 * h)? },
+            x: zeroed(rows * h)?,
+            a: zeroed(rows * h)?,
+            ctx: zeroed(rows * h)?,
+            qkv: zeroed(rows * 3 * h)?,
+            mid: zeroed(rows * c.intermediate)?,
+            pos: if cached { Vec::new() } else { zeroed(rr * 3 * h)? },
             heads,
         })
     }
@@ -167,16 +165,15 @@ impl Run {
 
     /// Grow each head's packed matrices to this run's sizes now, so that
     /// a later run of no more positions packs them without allocating.
-    pub(super) fn presize(&mut self, c: &Config) -> Result<()> {
+    pub(super) fn presize(&mut self, c: &Config) -> std::result::Result<(), usize> {
         let (h, d, nv, rr) = (c.hidden, c.hidden / c.heads, self.at.len(), self.rr);
         let w3 = 3 * h;
-        let rel = zeros(rr * w3)?;
-        let full = |_| invalid("deberta attention workspace allocation failed");
+        let rel = zeroed(rr * w3)?;
         for w in &mut self.heads {
-            w.mk.pack_rows(&self.qkv, w3, nv, d).map_err(full)?;
-            w.mv.pack_cols(&self.qkv, w3, d, nv).map_err(full)?;
-            w.mpk.pack_rows(&rel, w3, rr, d).map_err(full)?;
-            w.mpq.pack_rows(&rel, w3, rr, d).map_err(full)?;
+            w.mk.pack_rows(&self.qkv, w3, nv, d)?;
+            w.mv.pack_cols(&self.qkv, w3, d, nv)?;
+            w.mpk.pack_rows(&rel, w3, rr, d)?;
+            w.mpq.pack_rows(&rel, w3, rr, d)?;
         }
         Ok(())
     }

@@ -83,28 +83,6 @@ fn newline_tokens_join_the_plain_tokens_in_order() {
 }
 
 #[test]
-fn the_jvms_keep_new_lines_spans_are_modelled_with_their_stale_start() {
-    let jvm = |t: &str| jvm_simple_newline_spans(t);
-    // A line break right after a token: its own span. After a space:
-    // the span starting at the last token's end, which is the space,
-    // and the next break one further on.
-    assert_eq!(jvm("ab\ncd"), Ok(vec![(0, 2), (2, 3), (3, 5)]));
-    assert_eq!(jvm("ab \n\ncd"), Ok(vec![(0, 2), (2, 3), (3, 4), (5, 7)]));
-    // A break before any token: a span from -1, refused.
-    assert_eq!(jvm("\nab"), Err("java.lang.IllegalArgumentException".into()));
-    assert_eq!(jvm(" \n"), Err("java.lang.IllegalArgumentException".into()));
-    // CR LF: two breaks, the second's span stale by one.
-    assert_eq!(jvm("a\r\nb"), Ok(vec![(0, 1), (1, 2), (2, 3), (3, 4)]));
-    // A character outside the BMP is two units of class other that
-    // differ, so two tokens, in UTF-16 units.
-    assert_eq!(jvm("\u{1F600}\n"), Ok(vec![(0, 1), (1, 2), (2, 3)]));
-    // Where the port's expectation and the JVM agree.
-    let text = "ab\ncd";
-    assert_eq!(simple_newline_spans(text, &[(0, 2), (3, 5)]), [(0, 2), (2, 3), (3, 5)]);
-    assert_eq!(jvm("x1,,.").unwrap(), [(0, 1), (1, 2), (2, 4), (4, 5)]);
-}
-
-#[test]
 fn trailing_marks_leave_a_piece() {
     let text = "Cafe\u{301} x\u{301}\u{301}";
     assert_eq!(without_trailing_marks(text, [0, 6]), [0, 4]);

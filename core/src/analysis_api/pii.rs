@@ -66,9 +66,11 @@ pub const TURBO_PII_DISPOSITION_REPEATS: u32 = 5;
 
 pub const TURBO_PII_ALLOW_SCOPE_GLOBAL: u32 = 1;
 pub const TURBO_PII_ALLOW_SCOPE_KIND: u32 = 2;
+pub const TURBO_PII_ALLOW_SCOPE_ENCLOSING: u32 = 3;
 
 pub const TURBO_PII_ALLOW_RULE_TERM: u32 = 1;
 pub const TURBO_PII_ALLOW_RULE_PATTERN: u32 = 2;
+pub const TURBO_PII_ALLOW_RULE_OWNER: u32 = 3;
 
 pub const TURBO_PII_REJECT_LABEL_REQUIRED: u32 = 1;
 pub const TURBO_PII_REJECT_THRESHOLD: u32 = 2;
@@ -211,14 +213,15 @@ fn disposition_fields(disposition: PiiDisposition) -> (u32, u32, u32, u32) {
     match disposition {
         PiiDisposition::Kept { mention } => (TURBO_PII_DISPOSITION_KEPT, mention.get() as u32, 0, 0),
         PiiDisposition::AllowedByRule { scope, rule } => {
-            let scope_id = if matches!(scope, AllowScope::Global) {
-                TURBO_PII_ALLOW_SCOPE_GLOBAL
-            } else {
-                TURBO_PII_ALLOW_SCOPE_KIND
+            let scope_id = match scope {
+                AllowScope::Global => TURBO_PII_ALLOW_SCOPE_GLOBAL,
+                AllowScope::Kind => TURBO_PII_ALLOW_SCOPE_KIND,
+                AllowScope::Enclosing => TURBO_PII_ALLOW_SCOPE_ENCLOSING,
             };
             let (rule_kind, rule_index) = match rule {
                 AllowRule::Term(i) => (TURBO_PII_ALLOW_RULE_TERM, i),
                 AllowRule::Pattern(i) => (TURBO_PII_ALLOW_RULE_PATTERN, i),
+                AllowRule::Owner(i) => (TURBO_PII_ALLOW_RULE_OWNER, i),
             };
             (TURBO_PII_DISPOSITION_ALLOWED_BY_RULE, scope_id, rule_kind, rule_index)
         }

@@ -1,7 +1,10 @@
 use super::*;
 
 /// A BERT of hidden width 32, whose linear layers run on the matrix
-/// engines at FASTEST, with LayerNorm epsilon `eps`.
+/// engines at FASTEST, with LayerNorm epsilon `eps`. Its encoder weights
+/// are scaled to 0.03, so the inputs of its LayerNorms are small enough
+/// that an epsilon of 1 moves its vectors: on the CPU, the lowest row
+/// cosine between epsilon 1e-12 and epsilon 1 is about 0.957.
 fn wide_enough(name: &str, eps: f64, seed: u32) -> Fixture {
     let mut m = model_manifest();
     m["architecture"]["hidden"] = json!(32);
@@ -9,7 +12,7 @@ fn wide_enough(name: &str, eps: f64, seed: u32) -> Fixture {
     m["architecture"]["layer_norm_eps"] = json!(eps);
     m["embed"]["dim"] = json!(32);
     let mut f = Fixture::new(name, m);
-    f.weights("weights/model.safetensors", &bert_weights(2, 32, 64, seed, 1.0));
+    f.weights("weights/model.safetensors", &bert_weights(2, 32, 64, seed, 0.03));
     f
 }
 
@@ -21,7 +24,7 @@ fn wide_enough(name: &str, eps: f64, seed: u32) -> Fixture {
 fn models_of_one_width_and_different_epsilon_share_a_context() {
     let _t = turn();
     let Some(_) = gpu_device("models_of_one_width_and_different_epsilon_share_a_context") else { return };
-    let (fa, fb) = (wide_enough("levelzero-eps-a", 1e-12, 3), wide_enough("levelzero-eps-b", 100.0, 3));
+    let (fa, fb) = (wide_enough("levelzero-eps-a", 1e-12, 3), wide_enough("levelzero-eps-b", 1.0, 3));
     let a = fa.load_on(gpu).unwrap();
     fb.write();
     let mut mb = ptr::null_mut();
@@ -41,7 +44,7 @@ fn models_of_one_width_and_different_epsilon_share_a_context() {
     let (want_a, want_b) = (embed(ca.m, TURBO_PRECISION_EXACT).0, embed(cb.m, TURBO_PRECISION_EXACT).0);
     let apart = want_a.iter().zip(&want_b).map(|(x, y)| cosine(x, y)).fold(1f64, f64::min);
     assert!(apart < 0.99, "the two epsilons give vectors this test tells apart: cosine {apart}");
-    for (name, m, want) in [("1e-12", a.m, &want_a), ("100", b.m, &want_b), ("1e-12", a.m, &want_a)] {
+    for (name, m, want) in [("1e-12", a.m, &want_a), ("1", b.m, &want_b), ("1e-12", a.m, &want_a)] {
         let (got, dtype) = embed(m, TURBO_PRECISION_FASTEST);
         assert_eq!(dtype, TURBO_DTYPE_F16);
         for (r, (g, w)) in got.iter().zip(want).enumerate() {

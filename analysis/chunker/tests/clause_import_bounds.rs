@@ -42,7 +42,9 @@ fn document(cuts: SentenceClauseCuts, default_parent: bool) -> Document {
     doc.add(&Key::DEFAULT, Boundaries { cost: vec![0, 0], reason: vec![Cut::Sentence; 2] }, on_sentences()).unwrap();
     doc.add(
         &CUTS,
-        ClauseCuts { sentences: vec![cuts, SentenceClauseCuts { tokens: vec![Span::new(8, 12)], breaks: vec![] }] },
+        ClauseCuts {
+            sentences: vec![cuts, SentenceClauseCuts { tokens: vec![Span::new(8, 12)], ..Default::default() }],
+        },
         on_sentences(),
     )
     .unwrap();
@@ -50,7 +52,11 @@ fn document(cuts: SentenceClauseCuts, default_parent: bool) -> Document {
 }
 
 fn valid_cuts() -> SentenceClauseCuts {
-    SentenceClauseCuts { tokens: vec![Span::new(0, 2), Span::new(3, 7)], breaks: vec![ClauseBreak::Clause(-7)] }
+    SentenceClauseCuts {
+        tokens: vec![Span::new(0, 2), Span::new(3, 7)],
+        breaks: vec![ClauseBreak::Clause(-7)],
+        ..Default::default()
+    }
 }
 
 fn from_bytes(graph: &DocumentGraph) -> Result<Document, ExportError> {
@@ -92,8 +98,31 @@ fn byte_mutations_outside_the_sentence_or_utf8_boundaries_are_refused() {
 }
 
 #[test]
+fn restored_punctuation_offsets_must_skip_only_whitespace_within_the_token_gap() {
+    let original = export(&document(valid_cuts(), true), &codecs()).unwrap();
+    for gap in [Span::new(1, 1), Span::new(3, 4), Span::new(6, 6)] {
+        let mut w = Writer::new();
+        w.usize(2).unwrap();
+        w.usize(2).unwrap();
+        w.span(Span::new(0, 2));
+        w.span(Span::new(5, 7));
+        w.usize(1).unwrap();
+        w.u8(0x80);
+        w.u32(7);
+        w.span(gap);
+        w.usize(1).unwrap();
+        w.span(Span::new(8, 12));
+        w.usize(0).unwrap();
+        let mut graph = original.clone();
+        graph.layers.iter_mut().find(|r| r.layer == ClauseCuts::NAME.to_string()).unwrap().body = Some(w.finish());
+        assert!(from_bytes(&graph).is_err(), "{gap:?}");
+    }
+}
+
+#[test]
 fn named_parents_multibyte_and_empty_boundaries_preserve_all_break_tags() {
     let first = SentenceClauseCuts {
+        cut_gaps: vec![],
         tokens: vec![Span::new(0, 0), Span::new(0, 2), Span::new(3, 4), Span::new(4, 5), Span::new(7, 7)],
         breaks: vec![
             ClauseBreak::Held,
