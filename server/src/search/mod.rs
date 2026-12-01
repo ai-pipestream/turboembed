@@ -3,6 +3,7 @@
 
 pub mod clauses;
 pub mod collection;
+mod entry_spans;
 pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;

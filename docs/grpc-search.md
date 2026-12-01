@@ -118,8 +118,7 @@ the one it reads. A snapshot whose dense vectors or sparse term weights
 hold a non-finite value is refused with `DATA_LOSS`, since no index
 accepts one.
 
-Entry spans on sparse terms and token vectors must be UTF-8 byte ranges
-inside their chunks. Invalid entry spans cause `DATA_LOSS`.
+Invalid sparse term or token vector entry spans cause `DATA_LOSS`.
 
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
@@ -203,6 +202,11 @@ any change is committed to the target index:
    (`has_page_span`, `page_start..=page_end`, and `page_boxes`) must use
    1-based pages, finite coordinates with `x0 <= x1` and `y0 <= y1`, and
    strictly ascending page numbers matching `page_start` and `page_end`.
+   For sparse terms and token vectors with `has_span` set,
+   `span_start..span_end` is a half-open byte range relative to the
+   document text. Both endpoints must be on UTF-8 character boundaries
+   within the chunk. Invalid entry spans return `INVALID_ARGUMENT`.
+   When `has_span` is false, the entry offsets are ignored.
 4. If the index has an `embed_bundle`, any chunk with an empty
    `dense_vector` is embedded on the bundle's session pool with
    `TURBO_PROMPT_DOCUMENT` and the index space's normalization and width.

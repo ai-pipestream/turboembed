@@ -13,6 +13,7 @@ use crate::api::Result;
 use crate::proto::search::{
     ChunkInput, IndexSpec, LayoutBoxInput, SparseEntryProto, TokenVectorInput, VectorStorageKind,
 };
+use crate::search::entry_spans::validate_entry_spans;
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, corrupt_snapshot, io_err, not_found,
     parse_metric, parse_quant_bits, parse_space,
@@ -185,39 +186,6 @@ fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>
     Ok(chunks)
 }
 
-/// Entry citations use document-relative bytes and stay within their chunk.
-fn validate_entry_spans(
-    text: Option<&str>,
-    chunk: Span,
-    sparse: &[SparseEntryProto],
-    tokens: &[TokenVectorInput],
-    context: &str,
-) -> Result<()> {
-    let sparse = sparse
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| entry.has_span)
-        .map(|(i, entry)| ("sparse term", i, entry.span_start, entry.span_end));
-    let tokens = tokens
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| entry.has_span)
-        .map(|(i, entry)| ("token vector", i, entry.span_start, entry.span_end));
-    for (kind, i, start, end) in sparse.chain(tokens) {
-        let text =
-            text.ok_or_else(|| corrupt_snapshot(format!("snapshot {context} {kind} {i} has no source document")))?;
-        if start < chunk.start || end > chunk.end || text.get(start as usize..end as usize).is_none() {
-            return Err(corrupt_snapshot(format!(
-                "invalid snapshot {context} {kind} {i} span {start}..{end} for chunk {}..{} and document length {}",
-                chunk.start,
-                chunk.end,
-                text.len()
-            )));
-        }
-    }
-    Ok(())
-}
-
 /// Refuses a header that is not a snapshot, or names a version this server
 /// does not read.
 fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
@@ -271,7 +239,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
                     Span { start: chunk.span_start, end: chunk.span_end },
                     &chunk.sparse_terms,
                     &chunk.token_vectors,
-                    context,
+                    |message| corrupt_snapshot(format!("snapshot {context}: {message}")),
                 )?;
             }
         }
@@ -383,7 +351,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
             span,
             &sparse_terms,
             &token_vectors,
-            "stored chunk",
+            |message| corrupt_snapshot(format!("snapshot stored chunk: {message}")),
         )?;
         let dc = doc_chunks.get(ci).copied();
         let page_span = dc.filter(|c| c.has_page_span).map(|c| (c.page_start, c.page_end));

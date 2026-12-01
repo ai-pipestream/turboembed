@@ -14,6 +14,7 @@ use crate::deadline::Deadline;
 use crate::proto::search::{ChunkInput, IndexDocumentRequest, IndexSpec, LayoutBoxInput, VectorStorageKind};
 use crate::results::document::codecs;
 use crate::results::{MAX_GRAPH_BYTES, over};
+use crate::search::entry_spans::validate_entry_spans;
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, bad_state, verify_embed_bundle_matches_space,
 };
@@ -76,6 +77,13 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
 
     for (ci, c) in prepared_chunks.iter().enumerate() {
         validate_utf8_span(&doc_text, c.span_start, c.span_end, &format!("chunk {ci} span"))?;
+        validate_entry_spans(
+            Some(&doc_text),
+            Span::new(c.span_start, c.span_end),
+            &c.sparse_terms,
+            &c.token_vectors,
+            |message| bad_arg(format!("chunk {ci}: {message}")),
+        )?;
         if c.has_parent {
             validate_utf8_span(&doc_text, c.parent_start, c.parent_end, &format!("chunk {ci} parent_span"))?;
         }
