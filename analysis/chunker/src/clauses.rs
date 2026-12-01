@@ -419,19 +419,25 @@ pub(crate) fn push_clause_rows(
         return Ok(false);
     }
 
-    let primary = final_pieces.into_iter().map(|(range, count, cost)| {
-        (Span::new(unit_spans[range.start].start, unit_spans[range.end - 1].end), count, cost)
-    });
-    let keep_primary = repaired.is_empty();
-    let rows = repaired.into_iter().chain(primary.filter(move |_| keep_primary));
-    for (idx, (piece_span, tok_count, seg_cost)) in rows.enumerate() {
+    let mut push_row = |idx, span, tok_count, seg_cost| -> Result<(), Error> {
         let tokens = u32::try_from(tok_count).map_err(|_| Error::Annotator {
             annotator: id,
             detail: format!("a chunk of {tok_count} tokens, more than a u32 holds"),
         })?;
         let cut = if idx == 0 { opening } else { Cut::Clause };
-        let row = Row { span: piece_span, level: 0, parent, cut, cost: saturate(seg_cost), tokens };
+        let row = Row { span, level: 0, parent, cut, cost: saturate(seg_cost), tokens };
         row.push(chunks, sent_ix..sent_ix + 1, tok_count > u64::from(budget.max));
+        Ok(())
+    };
+    if repaired.is_empty() {
+        for (idx, (range, count, cost)) in final_pieces.into_iter().enumerate() {
+            let span = Span::new(unit_spans[range.start].start, unit_spans[range.end - 1].end);
+            push_row(idx, span, count, cost)?;
+        }
+    } else {
+        for (idx, (span, count, cost)) in repaired.into_iter().enumerate() {
+            push_row(idx, span, count, cost)?;
+        }
     }
     Ok(true)
 }
