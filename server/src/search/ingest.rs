@@ -50,7 +50,12 @@ fn shown_id(id: &str) -> std::borrow::Cow<'_, str> {
     format!("{}... ({} bytes)", &id[..id.floor_char_boundary(SHOWN_ID_BYTES)], id.len()).into()
 }
 
-pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumentRequest) -> Result<PreparedDocument> {
+pub(crate) fn prepare_document(
+    spec: &IndexSpec,
+    sealed: bool,
+    req: IndexDocumentRequest,
+    document_position: usize,
+) -> Result<PreparedDocument> {
     if sealed {
         return Err(bad_state(format!("search index `{}` is sealed and accepts no writes", spec.index_name)));
     }
@@ -76,7 +81,7 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         && req.text != d.source()
     {
         return Err(bad_arg(format!(
-            "document `{}`: text ({} bytes) is not the source text of graph ({} bytes): send one, or the same text in both",
+            "document {document_position} (doc_id `{}`): text ({} bytes) is not the source text of graph ({} bytes). Send one, or send matching text.",
             shown_id(&req.doc_id),
             req.text.len(),
             d.source().len()
@@ -254,7 +259,7 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
 }
 
 pub(crate) fn stage_document(ix: &HybridIndex, state: &State, req: IndexDocumentRequest) -> Result<StagedDocument> {
-    let mut docs = [prepare_document(&ix.spec, ix.sealed, req)?];
+    let mut docs = [prepare_document(&ix.spec, ix.sealed, req, 1)?];
     if !ix.spec.embed_bundle.is_empty() && !docs[0].prepared_chunks.is_empty() {
         let loaded = verify_embed_bundle_matches_space(state, &ix.spec.embed_bundle, &ix.space)?;
         if docs[0].prepared_chunks.iter().any(|c| c.dense_vector.is_empty()) {

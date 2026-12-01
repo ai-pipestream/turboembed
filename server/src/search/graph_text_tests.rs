@@ -29,7 +29,7 @@ async fn text_beside_a_graph_must_be_the_graphs_source() {
     ] {
         let err = send(&mut client, vec![with(id, text)]).await.unwrap_err();
         assert_eq!(err.code(), Code::InvalidArgument, "{id}: {err:?}");
-        assert!(err.message().contains(&format!("document `{id}`: text")), "{id}: {}", err.message());
+        assert!(err.message().contains(&format!("document 1 (doc_id `{id}`): text")), "{id}: {}", err.message());
         assert!(err.message().contains("not the source text of graph"), "{id}: {}", err.message());
     }
     // An id longer than a response header may hold is cut in the message,
@@ -38,7 +38,7 @@ async fn text_beside_a_graph_must_be_the_graphs_source() {
     let err = send(&mut client, vec![with(&long, "tiny")]).await.unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
     let cut = &long[..crate::search::ingest::SHOWN_ID_BYTES];
-    assert!(err.message().contains(&format!("document `{cut}... (20480 bytes)`: text")), "{}", err.message());
+    assert!(err.message().contains(&format!("document 1 (doc_id `{cut}... (20480 bytes)`): text")), "{}", err.message());
     assert!(err.message().len() < 1024, "{}", err.message().len());
 
     // Explicit chunks do not lift the rule: the graph's layers still name
@@ -63,6 +63,26 @@ async fn text_beside_a_graph_must_be_the_graphs_source() {
     assert_eq!(ids, ["alone", "same"]);
     for text in covered {
         assert_eq!(text.split_whitespace().collect::<Vec<_>>(), SOURCE.split_whitespace().collect::<Vec<_>>());
+    }
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn graph_mismatch_with_a_long_id_names_its_stream_position_and_writes_nothing() {
+    let (srv, mut client) = server_with_index("z").await;
+    let long_id = "long-id-".repeat(2_560);
+    let mismatch = IndexDocumentRequest { graph: graph_of(SOURCE), ..doc("z", &long_id, "tiny") };
+    let err = send(&mut client, vec![doc("z", "valid", SOURCE), mismatch]).await.unwrap_err();
+
+    assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
+    assert!(err.message().contains("document 2 (doc_id `long-id-"), "{err:?}");
+    assert!(err.message().contains("not the source text of graph"), "{err:?}");
+    assert!(err.message().len() < 1024, "{err:?}");
+    {
+        let (_, ix) = srv.search_registry.resolve_index("z").unwrap();
+        let ix = ix.read().unwrap();
+        assert!(ix.docs.is_empty());
+        assert!(ix.chunks.is_empty());
     }
     srv.stop().await;
 }
