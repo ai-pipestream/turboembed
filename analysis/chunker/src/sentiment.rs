@@ -198,7 +198,7 @@ fn extract_sentence_signals(
             let Some(s_idx) = resolve_aspect_sentence(a_ix, asp, sents, toks) else {
                 continue;
             };
-            let key = resolve_aspect_label(a_ix, asp, toks, view).to_ascii_lowercase();
+            let key = aspect_key(&resolve_aspect_label(a_ix, asp, toks, view));
             let pol = item.polarity.label();
             out[s_idx].aspects.push((key, pol));
             let c_micro = (item.polarity.compound().clamp(-1.0, 1.0) * (MICRO as f64)).round() as i64;
@@ -431,4 +431,19 @@ impl Annotator for SentimentBoundaries {
         })
         .finish()
     }
+}
+
+/// The key two mentions of one aspect share: NFKC, full Unicode case
+/// folding and NFKC again, so `Café` and `CAFÉ`, or `Straße` and
+/// `STRASSE`, are one aspect, as `Service` and `SERVICE` are.
+fn aspect_key(label: &str) -> String {
+    use turbo_unicode::casefold;
+    use turbo_unicode::normalize::{Form, normalize};
+    let mut nfkc = String::new();
+    normalize(Form::Nfkc, label, &mut nfkc);
+    let mut folded = String::new();
+    casefold::fold(&nfkc, &mut folded);
+    nfkc.clear();
+    normalize(Form::Nfkc, &folded, &mut nfkc);
+    nfkc
 }
