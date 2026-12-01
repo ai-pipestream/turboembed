@@ -118,6 +118,30 @@ class PullRequestTests(unittest.TestCase):
         self.assertEqual(plan["packages"], ["shared", "turbo"])
         self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
 
+    def test_core_test_fixture_requires_both_pr_backends(self):
+        self.write("testdata/quantize/sentence-transformers-145ef47d.txt")
+        plan = self.plan()
+        paths = subprocess.check_output(
+            [SELECTOR.with_name("backend-lanes.sh"), "pull_request", self.base, "HEAD"],
+            cwd=self.repo, text=True,
+        )
+        outputs = dict(line.split("=", 1) for line in paths.splitlines())
+        outputs.update((key, json.dumps(value)) for key, value in plan.items())
+        jobs = ("changes lint windows-lint backends-linux backends-macos test features "
+                "fuzz bench-throughput proto java-jni static-parity").split()
+        results = {name: {"result": "success"} for name in jobs}
+        results["changes"]["outputs"] = outputs
+        checker = SELECTOR.with_name("check-ci-lanes.sh")
+        subprocess.run([checker, json.dumps(results), "pull_request"], capture_output=True, check=True)
+        for os_name in ("linux", "macos"):
+            with self.subTest(os=os_name):
+                self.assertIn(f"backend-{os_name}", plan["lanes"])
+                job = f"backends-{os_name}"
+                missing = results | {job: {"result": "skipped"}}
+                skipped = subprocess.run([checker, json.dumps(missing), "pull_request"], capture_output=True, text=True)
+                self.assertNotEqual(skipped.returncode, 0)
+                self.assertIn(f"Required CI lane did not succeed: {job}", skipped.stderr)
+
     def test_reverse_dependencies_propagate_transitively(self):
         self.write("analysis/deep/src/lib.rs")
         plan = self.plan()

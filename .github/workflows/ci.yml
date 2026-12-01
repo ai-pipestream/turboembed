@@ -498,17 +498,11 @@ jobs:
   # builds against the toolkit the release pins (its nvcc, runtime headers
   # and static runtime), for the default architecture alone; Level Zero
   # compiles its OpenCL C kernels with clang 20; Metal builds on macOS.
-  # Hailo is left out: HailoRT's headers are not published as a package
-  # this runner can install. Each lane runs only when the commits under
-  # test change the core, analysis/, the headers, the root Cargo.toml,
-  # the lock file or this file, and in the hourly run; the Windows CUDA
-  # lane, the slowest job of a run, runs for a manifest or a build script
-  # under analysis/ and not for the sources there. Its server build also
-  # watches the crate manifests and build scripts in server/, bundle/ and trainer/
-  # (scripts/backend-lanes.sh says why). `changes` decides
-  # that on a Linux runner. PRs also check core Cargo dependencies before
-  # requesting Linux or macOS. A lane with nothing to do asks
-  # for no runner: a macOS runner that is never assigned fails the run.
+  # Hailo builds require HailoRT headers unavailable on these runners.
+  # PRs use the package and fixture plan for Linux and macOS. The path
+  # selector controls merge-group backends and Windows CUDA on PRs.
+  # Windows CUDA watches crate manifests and build scripts under analysis/,
+  # server/, bundle/ and trainer/. The hourly build runs all three lanes.
   changes:
     runs-on: ubuntu-24.04
     outputs:
@@ -562,7 +556,9 @@ jobs:
 
   backends-linux:
     needs: changes
-    if: needs.changes.outputs.linux == 'true' && (github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux'))
+    if: >-
+      (github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux')) ||
+      (github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true')
     runs-on: ubuntu-24.04
     env:
       CUDA_VERSION: "12.8"
@@ -606,7 +602,9 @@ jobs:
 
   backends-macos:
     needs: changes
-    if: needs.changes.outputs.macos == 'true' && (github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-macos'))
+    if: >-
+      (github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-macos')) ||
+      (github.event_name != 'pull_request' && needs.changes.outputs.macos == 'true')
     runs-on: macos-15
     env:
       CARGO_TARGET_DIR: target/core

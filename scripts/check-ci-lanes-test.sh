@@ -56,8 +56,7 @@ for os in macos linux; do
   for flag in true false; do
     check pull_request "$lane" skipped pass "$(jq -cn --arg os "$os" --arg flag "$flag" '{($os):$flag}')"
     outputs=$(jq -cn --arg os "$os" --arg flag "$flag" '{($os):$flag,lanes:(["backend-"+$os]|tojson)}')
-    if [[ $flag == true ]]; then expected=fail; else expected=pass; fi
-    check pull_request "$lane" skipped "$expected" "$outputs"
+    check pull_request "$lane" skipped fail "$outputs"
   done
 done
 for event in merge_group pull_request schedule; do

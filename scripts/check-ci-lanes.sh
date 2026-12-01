@@ -12,7 +12,12 @@ if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or 
   exit 1
 fi
 case "$event" in
-  merge_group) required+=(proto bench-throughput gate-tests) ;;
+  merge_group)
+    required+=(proto bench-throughput gate-tests)
+    for os in linux macos; do
+      if [[ $(change_output "$os") == true ]]; then required+=("backends-$os"); fi
+    done
+    ;;
   schedule) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
                        windows-test windows-fuzz windows-core backends-linux backends-macos windows-cuda) ;;
   pull_request)
@@ -33,19 +38,13 @@ case "$event" in
     if selected lanes proto; then required+=(proto); fi
     if selected lanes java; then required+=(java-jni); fi
     if selected lanes static; then required+=(static-parity); fi
+    for os in linux macos; do
+      if selected lanes "backend-$os"; then required+=("backends-$os"); fi
+    done
+    if [[ $(change_output windows) == true ]]; then required+=(windows-cuda); fi
     ;;
   *) echo "Unknown CI event: $event" >&2; exit 1 ;;
 esac
-if [[ $event != schedule ]]; then
-  for os in linux macos; do
-    if [[ $(change_output "$os") == true ]] && { [[ $event == merge_group ]] || selected lanes "backend-$os"; }; then
-      required+=("backends-$os")
-    fi
-  done
-  if [[ $event == pull_request && $(change_output windows) == true ]]; then
-    required+=(windows-cuda)
-  fi
-fi
 
 jq -er '
   to_entries[] | "\(.key) \(.value.result)"
