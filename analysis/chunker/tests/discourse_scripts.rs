@@ -65,3 +65,28 @@ fn a_parsed_separator_of_any_script_closes_the_unit_before_it() {
         assert_eq!(units, [format!("Acme raised prices {sep}"), "because costs rose .".into()], "{sep}");
     }
 }
+
+/// A word of another script is a word, not punctuation: before a fronted
+/// clause it is read as an ASCII word there is.
+#[test]
+fn a_word_of_another_script_is_no_punctuation() {
+    let (ascii, _) = run(&doc(&[("Yes Although sales fell , profits rose .", UNPARSED)], false));
+    for word in ["\u{414}\u{430}", "\u{65E5}\u{672C}", "\u{645}\u{631}\u{62D}\u{628}\u{627}", "\u{E9}t\u{E9}"] {
+        let t = format!("{word} Although sales fell , profits rose .");
+        let (units, _) = run(&doc(&[(t.as_str(), UNPARSED)], false));
+        let want: Vec<String> = ascii.iter().map(|u| u.replacen("Yes", word, 1)).collect();
+        assert_eq!(units, want, "{word}");
+    }
+}
+
+/// A semicolon of any script cuts where no connective follows it.
+#[test]
+fn a_semicolon_of_any_script_cuts_with_no_connective_after_it() {
+    let (ascii, _) = run(&doc(&[("Sales rose ; margins fell .", &UNPARSED[..23])], false));
+    assert_eq!(ascii, ["Sales rose ;", "margins fell ."]);
+    for sep in ["\u{FF1B}", "\u{037E}", "\u{061B}", "\u{0387}", "\u{A6F6}", "\u{1DA89}"] {
+        let t = format!("Sales rose {sep} margins fell .");
+        let (units, _) = run(&doc(&[(t.as_str(), &UNPARSED[..23])], false));
+        assert_eq!(units, [format!("Sales rose {sep}"), "margins fell .".into()], "{sep}");
+    }
+}
