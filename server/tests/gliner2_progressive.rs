@@ -27,33 +27,28 @@ fn spans<L>(ranges: &[(u32, u32)]) -> Spans<L> {
 }
 
 fn initial_graph() -> Vec<u8> {
-    let mut doc = Document::new(TEXT);
-    let sentences = Sentences { spans: spans(&[(0, 32), (33, 54)]) };
-    let tokens = Tokens {
-        spans: spans(&[
-            (0, 4),
-            (5, 12),
-            (13, 18),
-            (19, 21),
-            (22, 31),
-            (31, 32),
-            (33, 37),
-            (38, 43),
-            (44, 47),
-            (48, 53),
-            (53, 54),
-        ]),
-        sentence: None,
-    };
+    let tokens =
+        [(0, 4), (5, 12), (13, 18), (19, 21), (22, 31), (31, 32), (33, 37), (38, 43), (44, 47), (48, 53), (53, 54)];
+    let mentions = [(0, 4, "PERSON"), (13, 18, "ORG"), (22, 31, "LOC"), (33, 37, "PERSON"), (48, 53, "ORG")];
+    graph(TEXT, &[(0, 32), (33, 54)], &tokens, &mentions)
+}
+
+/// A seeded document: `text` with its sentences, its tokens, and the
+/// entities at `mentions`, each of which is one of the tokens.
+fn graph(text: &str, sentences: &[(u32, u32)], tokens: &[(u32, u32)], mentions: &[(u32, u32, &str)]) -> Vec<u8> {
+    let mut doc = Document::new(text);
+    let sentences = Sentences { spans: spans(sentences) };
     let kinds = TagSet::new("entity-kinds", &["PERSON", "ORG", "LOC"]);
-    let ranges = [(0, 4, "PERSON"), (13, 18, "ORG"), (22, 31, "LOC"), (33, 37, "PERSON"), (48, 53, "ORG")];
+    let token_of = |start: u32, end: u32| tokens.iter().position(|t| *t == (start, end)).unwrap() as u32;
+    let ranges: Vec<(u32, u32)> = mentions.iter().map(|m| (m.0, m.1)).collect();
     let entities = Entities {
-        spans: spans(&ranges.map(|(start, end, _)| (start, end))),
-        tokens: [0, 2, 4, 6, 9].map(|i| IxRange::new(i, i + 1)).into_iter().collect(),
-        kind: ranges.map(|(_, _, kind)| kinds.tag(kind).unwrap()).into_iter().collect(),
+        spans: spans(&ranges),
+        tokens: ranges.iter().map(|&(start, end)| token_of(start, end)).map(|i| IxRange::new(i, i + 1)).collect(),
+        kind: mentions.iter().map(|m| kinds.tag(m.2).unwrap()).collect(),
         kinds: Arc::clone(&kinds),
-        score: vec![1.0; 5],
+        score: vec![1.0; mentions.len()],
     };
+    let tokens = Tokens { spans: spans(tokens), sentence: None };
     doc.add(&Key::<Sentences>::DEFAULT, sentences, Provenance::by("test:sentences")).unwrap();
     doc.add(&Key::<Tokens>::DEFAULT, tokens, Provenance::by("test:tokens")).unwrap();
     doc.add(&Key::<Entities>::DEFAULT, entities, Provenance::by("test:entities")).unwrap();
@@ -110,10 +105,22 @@ async fn analyze(
     client: &mut AnalysisServiceClient<tonic::transport::Channel>,
     labels: Vec<OpenRelationLabel>,
 ) -> DocumentGraphResponse {
+    let (failures, complete) = run(client, initial_graph(), labels).await;
+    assert!(failures.is_empty(), "{failures:?}");
+    complete
+}
+
+/// The relation step over a seeded document: the steps that failed, and
+/// the complete graph.
+async fn run(
+    client: &mut AnalysisServiceClient<tonic::transport::Channel>,
+    initial_graph: Vec<u8>,
+    labels: Vec<OpenRelationLabel>,
+) -> (Vec<AnalysisStepFailure>, DocumentGraphResponse) {
     let mut stream = client
         .analyze_document_progressive(AnalyzePipelineRequest {
             doc_id: "seeded-relations".into(),
-            initial_graph: initial_graph(),
+            initial_graph,
             relation_model: "relations".into(),
             steps: vec!["turbo:zero-shot-relations".into()],
             relations: Some(OpenRelationSchema { labels, threshold: Some(0.0), within_sentence: true }),
@@ -122,13 +129,15 @@ async fn analyze(
         .await
         .unwrap()
         .into_inner();
-    let mut complete = None;
+    let (mut failures, mut complete) = (Vec::new(), None);
     while let Some(event) = stream.next().await {
-        if let Some(Event::Complete(done)) = event.unwrap().event {
-            complete = Some(done);
+        match event.unwrap().event {
+            Some(Event::StepFailed(failure)) => failures.push(failure),
+            Some(Event::Complete(done)) => complete = Some(done),
+            _ => {}
         }
     }
-    complete.expect("a complete relation graph")
+    (failures, complete.expect("a complete relation graph"))
 }
 
 fn label(name: &str, domain: &str, range: &str) -> OpenRelationLabel {
@@ -196,5 +205,52 @@ async fn seeded_gliner2_relations_round_trip_through_the_real_server() {
     assert_eq!(negative_doc.get::<Relations>().unwrap().len(), 0);
     assert!(negative_doc.get::<turbo_analysis::Edges<Entities, Entities>>().unwrap().from.is_empty());
     negative_doc.get::<Evidence<Relations>>().unwrap().verify(&negative_doc).unwrap();
+    server.stop().await;
+}
+
+/// One sentence of a PERSON, an ORG and `fill` more words.
+fn padded_graph(fill: usize) -> Vec<u8> {
+    let text = format!("Jobs founded Apple{}.", " and".repeat(fill));
+    let end = text.len() as u32;
+    let mut tokens = vec![(0, 4), (5, 12), (13, 18)];
+    tokens.extend((0..fill as u32).map(|i| (19 + 4 * i, 22 + 4 * i)));
+    tokens.push((end - 1, end));
+    graph(&text, &[(0, end)], &tokens, &[(0, 4, "PERSON"), (13, 18, "ORG")])
+}
+
+#[tokio::test]
+async fn a_prompt_is_refused_only_when_it_is_longer_than_the_limit_listed() {
+    let (server, mut client, loaded) = serve().await;
+    // `Capabilities` lists what `LoadBundle` answered: the encoder's 128
+    // subwords in both fields (#2984).
+    let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner().bundles.remove(0);
+    for bundle in [&loaded, &listed] {
+        assert_eq!((bundle.context_limit, bundle.schema.as_ref().unwrap().max_prompt_subwords), (128, 128));
+    }
+    let limit = listed.context_limit as usize;
+    let labels = || vec![label("founded", "PERSON", "ORG")];
+
+    // A refusal says how long its prompt was. From one far past the limit,
+    // where each more word is one more subword, comes the document whose
+    // prompt is one subword too long.
+    let (failures, _) = run(&mut client, padded_graph(2 * limit), labels()).await;
+    let message = &failures[0].failure.as_ref().unwrap().message;
+    let (_, got) = message.rsplit_once(", got ").unwrap_or_else(|| panic!("{message}"));
+    let first = 2 * limit - (got.parse::<usize>().unwrap() - (limit + 1));
+
+    // A prompt of exactly the limit is taken, and the two longer ones are
+    // capacity refusals that name the limit listed and their own length.
+    let (failures, complete) = run(&mut client, padded_graph(first - 1), labels()).await;
+    assert!(failures.is_empty(), "{failures:?}");
+    let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+    assert!(doc.get::<Relations>().is_some(), "{complete:?}");
+    for (fill, got) in [(first, limit + 1), (first + 1, limit + 2)] {
+        let (failures, _) = run(&mut client, padded_graph(fill), labels()).await;
+        let [failure] = &failures[..] else { panic!("one failed step: {failures:?}") };
+        let wire = failure.failure.as_ref().unwrap();
+        assert_eq!(wire.turbo_code, turbo_kserve::api::TURBO_E_CAPACITY, "{wire:?}");
+        let said = format!("over its encoder max_sequence {limit}, got {got}");
+        assert!(wire.message.ends_with(&said), "{}", wire.message);
+    }
     server.stop().await;
 }
