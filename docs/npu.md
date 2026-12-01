@@ -662,7 +662,7 @@ driver clears that bit whenever its compiler loads (Models, above),
 so it did not mean `NATIVE` was refused. `model_load` no longer reads
 it; `NATIVE` is chosen wherever the extension exports the blob.
 
-PR #1444 at `e72057c1` was run on the same machine with
+The `NATIVE` path at `e72057c1` was run on the same machine with
 `core/tests/npu_native.rs`. The `NATIVE` graph's rows matched the
 `NGRAPH_LITE` graph's exactly (max gap 0), the first `NATIVE` load
 was `compiled` and the second `cache`. In that debug build the loads

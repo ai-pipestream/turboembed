@@ -225,4 +225,4 @@ snapshot suites in both `LatinUs` and `LatinEu` notations.
 Measured beside spaCy `en_core_web_trf` and Stanza on the reviewed set
 (`"money"` F1 1.0000 for the rules, 0.2353 and 0.3750 for the peers, whose
 OntoNotes spans leave out the currency symbol):
-`analysis/eval/records/rule-entities-1731/README.md` (#1731).
+`analysis/eval/records/rule-entities-1731/README.md`.

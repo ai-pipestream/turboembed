@@ -560,7 +560,7 @@ longer time says the profiled requests did not run as the timed ones
 did.
 
 Measure end-to-end without a profiler. The first version of this
-(#1399) timed end-to-end in the same server it profiled, and
+timed end-to-end in the same server it profiled, and
 `nsys launch` tracing CUDA slowed every request. On an RTX 4080 SUPER
 host, bge-small at [32, 512], the same commit, TEI's end-to-end p50 was
 169.3 ms under the profiler and 35.2 ms without it. Its kernel p50 of
@@ -1184,7 +1184,7 @@ the BiLSTM-CRF part-of-speech tagger, a device and a precision, on the
 syntactic words of a CoNLL-U corpus. `--model` takes the bundle form
 `turbo_bundle::postag::export` writes (`analysis/postag/README.md`,
 "Bundle form"), verified before it is read. Archive-file inputs are
-rejected under #1511. The CPU tiers are `exact` (the `JvmParity` f64 numerics, on the
+rejected. The CPU tiers are `exact` (the `JvmParity` f64 numerics, on the
 bundle's F32 weights), `model` (the `Packed` numerics on
 the same weights) and `fastest` (`Packed` on the bundle's F16 copy, so a
 bundle is needed). Another device is refused: no tier of the tagger runs

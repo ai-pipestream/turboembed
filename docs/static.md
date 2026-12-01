@@ -350,7 +350,7 @@ that path in `model.license_file`. It does not reuse the source path,
 which could collide with a generated table, report or quality file.
 
 `stage_with` also takes learned terms, such as a corpus vocabulary the
-vocabulary service learns (#1222), as Model2Vec's `distill` takes a
+vocabulary service learns, as Model2Vec's `distill` takes a
 vocabulary of its own. Each term that is one word to the base's WordPiece
 tokenizer becomes one more vocabulary entry, after the base's ids. Its
 entry is the term's pieces joined without the `##` prefix, so it is

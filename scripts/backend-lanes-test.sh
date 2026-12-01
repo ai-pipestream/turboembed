@@ -14,7 +14,12 @@ case "$caller_config" in
   "" | /*) ;;
   *) caller_config="$PWD/$caller_config" ;;
 esac
-unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+unset GIT_CONFIG GIT_CONFIG_PARAMETERS
+
+# Keep Git's metadata, index and object storage inside the scratch repository.
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE
+unset GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.quotePath GIT_CONFIG_VALUE_0=true
 
