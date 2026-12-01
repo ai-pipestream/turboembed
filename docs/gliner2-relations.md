@@ -1,6 +1,6 @@
 # GLiNER2 relation scorer
 
-Part of #714. `turbo_relation::Gliner2Relations` runs the relation
+`turbo_relation::Gliner2Relations` runs the relation
 extraction of a GLiNER2 checkpoint on the native DeBERTa-v3 encoder
 (docs/deberta.md), with no Python, ONNX or external inference engine.
 It is a `RelationScorer` for `ZeroShotRelationAnnotator` and also
@@ -56,11 +56,16 @@ is computed from `model.safetensors` and recorded as the relations'
 provenance. Only `counting_layer: count_lstm_v2` and `token_pooling:
 first` are read; any other configuration is refused by name.
 
-## On a device
+## On a device (library only)
+
+This section is the Rust library API. `turbo-kserve` loads GLiNER2
+packages on the CPU encoder at F32 and refuses any other device or
+precision at load; see
+[Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
 The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
-`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table
-(#920): open it with `turbo_relation::encoder::DebertaEncoder::open` and
+`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table:
+open it with `turbo_relation::encoder::DebertaEncoder::open` and
 pass it to `Gliner2Relations::load_with`. Only the rows the heads read come back from the
 device, as one-token ranges of the range write: each word's first
 subword and the label markers. The heads stay on the host. `execution()`
@@ -160,7 +165,7 @@ and ours on its own:
 | encoder | 185.2 to 185.5 ms | 36.8 to 36.9 ms | 0.20x |
 | everything else (tokenization, heads, decoding) | 11.4 to 11.8 ms | 4.1 to 4.8 ms | 0.36 to 0.41x, each round with its own reference |
 
-The native encoder, which computes only the visible positions since #391
+The native encoder, which computes only the visible positions
 (docs/deberta.md), is about nine tenths of the native time.
 
 ## Reusing head buffers

@@ -1,14 +1,20 @@
 //! The `Reindex` retry checks taken before staging and at publish, where
 //! another identical call may have published first (#2634).
 
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use tonic::Code;
 
 use crate::deadline::Deadline;
+use crate::priority::Priority;
 use crate::proto::search::*;
-use crate::search::registry::HybridIndex;
-use crate::search::retry::{ReindexCall, publish_or_retry, target_free};
+use crate::search::exec::run_reindex;
+use crate::search::registry::{HybridIndex, SearchRegistry};
+use crate::search::retry::{
+    ReindexCall, poll_until, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free,
+};
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
 fn req(alias: &str) -> ReindexRequest {
@@ -99,4 +105,225 @@ async fn a_sealed_target_and_an_all_skipped_source_write() {
     client.seal_index(SealIndexRequest { index_name: "dst".into() }).await.unwrap();
     assert_eq!(client.reindex(req("live")).await.unwrap_err().code(), Code::AlreadyExists, "the target was sealed");
     srv.stop().await;
+}
+
+/// [`rebuilt_target`] on another thread; its answer arrives on the channel.
+fn check_on_a_thread(reg: &Arc<SearchRegistry>) -> mpsc::Receiver<Option<IndexSummary>> {
+    let (tx, rx) = mpsc::channel();
+    let checker = Arc::clone(reg);
+    std::thread::spawn(move || {
+        let (dst, none) = (spec("dst", 32), Deadline::none());
+        let _ = tx.send(rebuilt_target(&checker, call(&dst, "live", &none)).unwrap());
+    });
+    rx
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retry_check_waits_out_a_write_that_changes_nothing_without_holding_the_registry() {
+    let (srv, mut client) = server_with_index("src").await;
+    let first = reindexed(&mut client).await;
+    let reg = Arc::clone(&srv.search_registry);
+    for name in ["src", "dst"] {
+        let (_, ix) = reg.resolve_index(name).unwrap();
+        // A write that changes nothing, such as an identical replay, holds the lock.
+        let write = ix.write().unwrap();
+        let answer = check_on_a_thread(&reg);
+        assert!(answer.recv_timeout(Duration::from_millis(200)).is_err(), "`{name}` busy: no answer yet");
+        // While the check waits, other calls still reach the registry.
+        let give_up = std::time::Instant::now() + Duration::from_secs(5);
+        while reg.aliases.try_write().is_err() || reg.indexes.try_write().is_err() {
+            assert!(std::time::Instant::now() < give_up, "the check held the registry while it waited on `{name}`");
+            std::thread::yield_now();
+        }
+        assert!(reg.resolve_index("src").is_ok());
+        drop(write);
+        let answer = answer.recv_timeout(Duration::from_secs(5)).expect("the check answers once the write ends");
+        assert_eq!(answer, Some(first.clone()), "the write changed nothing, so the retry answers");
+    }
+    srv.stop().await;
+}
+
+/// A lock a write holds while a `Reindex` waits: the source, as a commit
+/// into it would, or one of the registry's maps, as a publish would.
+#[derive(Clone, Copy, Debug)]
+enum Held {
+    Source,
+    Indexes,
+    Aliases,
+}
+
+/// Runs a `Reindex` while another thread holds `held` for 2 s. It must end
+/// within 1.5 s of the start, at a 300 ms deadline or, when `cancel`, at a
+/// client cancellation 300 ms in, with other tasks on the RPC worker still
+/// running meanwhile.
+async fn reindex_behind(srv: &crate::Server, held: Held, cancel: bool) {
+    let reg = Arc::clone(&srv.search_registry);
+    let (_, src) = reg.resolve_index("src").unwrap();
+    let (taken, release) = (mpsc::channel(), mpsc::channel::<()>());
+    let holder = {
+        let reg = Arc::clone(&reg);
+        std::thread::spawn(move || {
+            let hold = || {
+                taken.0.send(()).unwrap();
+                let _ = release.1.recv_timeout(Duration::from_secs(2));
+            };
+            match held {
+                Held::Source => drop((src.write().unwrap(), hold())),
+                Held::Indexes => drop((reg.indexes.write().unwrap(), hold())),
+                Held::Aliases => drop((reg.aliases.write().unwrap(), hold())),
+            }
+        })
+    };
+    taken.1.recv().unwrap();
+    let beats = Arc::new(AtomicUsize::new(0));
+    let beat = Arc::clone(&beats);
+    let heart = tokio::spawn(async move {
+        loop {
+            beat.fetch_add(1, Ordering::Relaxed);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    let deadline = if cancel { Deadline::none() } else { Deadline::with_timeout(Duration::from_millis(300)) };
+    let client_drop = deadline.clone();
+    let canceller = cancel.then(|| {
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            client_drop.trip();
+        })
+    });
+    let started = Instant::now();
+    let out = run_reindex(reg, Arc::clone(&srv.state), req("live"), Priority::Bulk, deadline).await;
+    let waited = started.elapsed();
+    let _ = release.0.send(());
+    holder.join().unwrap();
+    heart.abort();
+    if let Some(c) = canceller {
+        c.abort();
+    }
+    let err = out.expect_err(&format!("{held:?} stayed held past the end of the call"));
+    assert!(err.message.contains("deadline"), "{held:?}: {}", err.message);
+    assert!(waited < Duration::from_millis(1500), "{held:?}, cancel {cancel}: waited {waited:?}");
+    assert!(beats.load(Ordering::Relaxed) >= 10, "{held:?}: the RPC worker stopped while the call waited");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_reindex_behind_a_held_lock_leaves_the_rpc_worker_free_and_ends_at_its_deadline_or_cancel() {
+    let (srv, mut client) = server_with_index("src").await;
+    // Before the first build, the source is resolved and read.
+    for held in [Held::Indexes, Held::Aliases, Held::Source] {
+        reindex_behind(&srv, held, false).await;
+        reindex_behind(&srv, held, true).await;
+    }
+    // A retry also checks the target it built.
+    reindexed(&mut client).await;
+    for held in [Held::Indexes, Held::Aliases, Held::Source] {
+        reindex_behind(&srv, held, false).await;
+        reindex_behind(&srv, held, true).await;
+    }
+    srv.stop().await;
+}
+
+#[test]
+fn the_retry_checks_never_wait_on_a_held_registry_past_the_deadline() {
+    let reg = Arc::new(SearchRegistry::new());
+    for (what, map) in [("rebuilt_target", "indexes"), ("rebuilt_target", "aliases"), ("target_free", "indexes")] {
+        let _indexes = (map == "indexes").then(|| reg.indexes.write().unwrap());
+        let _aliases = (map == "aliases").then(|| reg.aliases.write().unwrap());
+        let (tx, rx) = mpsc::channel();
+        let reg = Arc::clone(&reg);
+        let check = std::thread::spawn(move || {
+            let spec = spec("dst", 32);
+            let deadline = Deadline::with_timeout(Duration::from_millis(200));
+            let call = call(&spec, "", &deadline);
+            let out = if what == "target_free" { target_free(&reg, call) } else { rebuilt_target(&reg, call) };
+            let _ = tx.send(out.map(|_| ()));
+        });
+        let out = rx.recv_timeout(Duration::from_millis(1500));
+        let err = out.unwrap_or_else(|_| panic!("{what} waited on the held {map} map past its deadline"));
+        let err = err.expect_err(what);
+        assert!(err.message.contains("deadline"), "{what} behind {map}: {}", err.message);
+        drop((_indexes, _aliases));
+        check.join().unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_target_deleted_while_the_check_waits_is_free() {
+    let (srv, mut client) = server_with_index("src").await;
+    reindexed(&mut client).await;
+    let reg = Arc::clone(&srv.search_registry);
+    // The held alias map keeps the check from looking up `dst`.
+    let held = reg.aliases.write().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let check = {
+        let reg = Arc::clone(&reg);
+        std::thread::spawn(move || {
+            let spec = spec("dst", 32);
+            let deadline = Deadline::with_timeout(Duration::from_secs(5));
+            let _ = tx.send(target_free(&reg, call(&spec, "live", &deadline)).map_err(|e| e.message));
+        })
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    // `dst` is deleted before the check can look again.
+    reg.indexes.write().unwrap().remove("dst");
+    drop(held);
+    let out = rx.recv_timeout(Duration::from_secs(5)).expect("the check answers once the alias map is free");
+    check.join().unwrap();
+    assert_eq!(out, Ok(None), "a deleted target is free, not ALREADY_EXISTS");
+    srv.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reindex_from_an_empty_source_name_is_an_invalid_argument() {
+    let (srv, mut client) = server_with_index("src").await;
+    let req = ReindexRequest { source_index: String::new(), target_spec: Some(spec("dst", 32)), ..Default::default() };
+    let err = client.reindex(req).await.unwrap_err();
+    assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
+    srv.stop().await;
+}
+
+#[test]
+fn a_lock_freed_after_the_call_ended_is_never_taken() {
+    let reg = Arc::new(SearchRegistry::new());
+    let spec = spec("dst", 32);
+    for what in ["read_until", "resolve_until", "target_free"] {
+        let held = reg.indexes.write().unwrap();
+        let deadline = Deadline::none();
+        let (tx, rx) = mpsc::channel();
+        let waiter = {
+            let (reg, deadline, spec) = (Arc::clone(&reg), deadline.clone(), spec.clone());
+            std::thread::spawn(move || {
+                let out = match what {
+                    "read_until" => read_until(&reg.indexes, &deadline).map(|_| ()),
+                    "resolve_until" => resolve_until(&reg, "src", &deadline).map(|_| ()),
+                    _ => target_free(&reg, call(&spec, "", &deadline)).map(|_| ()),
+                };
+                let _ = tx.send(out.map_err(|e| e.message));
+            })
+        };
+        // The waiter is polling the held map. The client goes away, and only
+        // then does the writer let go, both between two of its polls.
+        std::thread::sleep(Duration::from_millis(100));
+        deadline.trip();
+        drop(held);
+        let out = rx.recv_timeout(Duration::from_secs(5)).expect("the waiter ends");
+        waiter.join().unwrap();
+        let err = out.expect_err(&format!("{what} took a lock freed after its call ended"));
+        assert!(err.contains("deadline"), "{what}: {err}");
+    }
+}
+
+#[test]
+fn a_call_cancelled_while_it_takes_a_lock_gets_no_guard() {
+    let reg = SearchRegistry::new();
+    let deadline = Deadline::none();
+    // The client goes away at the moment the lock is taken.
+    let out = poll_until(&deadline, || {
+        let guard = reg.indexes.try_read().expect("the lock is free");
+        deadline.trip();
+        Some(guard)
+    });
+    let err = out.err().expect("a guard taken as the call ended is dropped");
+    assert!(err.message.contains("deadline"), "{}", err.message);
+    assert!(reg.indexes.try_write().is_ok(), "the dropped guard released the index map");
 }

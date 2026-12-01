@@ -24,7 +24,7 @@ These rules apply to the whole repository. Follow the pull request template and 
 ## Review and merge
 
 - Any agent may push a fix commit directly to an open pull request branch.
-- A merge requires two independent `PASS` verdicts naming the same exact 40-character head SHA and a green hosted `check` gate. That `check` is the fast merge-queue gate in `.github/workflows/ci.yml`. The full test shards, fuzz, feature tests, java-jni, parity, static-parity, and windows-cuda run on pull requests and on the hourly schedule on main. A failure on that hourly run opens or comments on a tracked issue; treat it as a real break.
+- A merge requires two independent `PASS` verdicts naming the same exact 40-character head SHA and a green hosted `check` gate. That `check` is the fast merge-queue gate in `.github/workflows/ci.yml`. Pull requests run common lint and tree checks plus the affected crate and integration tests. The hourly run on main covers the full Linux, macOS and Windows suite. A failure on that hourly run opens or comments on a tracked issue; treat it as a real break.
 - A reviewer cannot approve a head containing that reviewer's own commit. Pushing a fix voids the pusher's own verdict and requires fresh independent review.
 - Exception: a `krick-1` `PASS` counts as one of the two even on a head carrying `krick-1`'s own commits. The other `PASS` must then come from a different agent that has no commit on that head.
 - Do not merge with an unresolved `BLOCK`, and do not treat skipped hardware evidence as a passing hardware result.

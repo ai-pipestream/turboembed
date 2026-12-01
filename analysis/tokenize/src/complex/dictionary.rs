@@ -1,7 +1,7 @@
 //! The word dictionaries and ICU4X's dictionary segmenter.
 //!
 //! A dictionary is a set of words over an alphabet of at most 128
-//! characters. The words are stored in a [`zerotrie`](super::zerotrie)
+//! characters. The words are stored in a `zerotrie`
 //! trie whose bytes are the positions of the characters in the alphabet,
 //! as ICU4X's `DictionaryBreakData::ZeroTrie` stores them. A character
 //! outside the alphabet ends every word that reaches it.

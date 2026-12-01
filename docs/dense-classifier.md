@@ -1,6 +1,6 @@
 # Dense classifiers and document feature selection
 
-Issue #747 adds training to the existing fixed-weight classifier heads.
+The fixed-weight classifier heads can also be trained.
 `analysis/embed/src/dense/mod.rs` exposes `DenseClassifierModel`,
 `DenseClassifierTrainer` and `DenseClassifierAnnotator<L>`.
 
@@ -59,7 +59,7 @@ out-of-range thresholds, and trailing bytes. Annotation provenance hashes the
 complete classifier bytes, so training, temperature, and threshold changes
 invalidate cached output.
 
-## Multi-label threshold calibration and evaluation (#980)
+## Multi-label threshold calibration and evaluation
 
 `DenseClassifierModel` re-exports `ThresholdCalibrator`, `MultiLabelReport`,
 `Prf`, and `evaluate_multilabel_sets` from `turbo_doccat::multilabel` and

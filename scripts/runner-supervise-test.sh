@@ -17,12 +17,16 @@ endpoint="repos/$RUNNER_REPO/actions/runners"
 case "$1 $2 $3 $4" in
   "api -X POST $endpoint/generate-jitconfig")
     echo post >> "$log"
-    if [[ -f "$state/name" ]]; then exit 1; fi
+    # Refuse any repeat POST; bad-reply-two-cycles is allowed exactly two.
+    if [[ -f "$state/name" &&
+          ($scenario != bad-reply-two-cycles || $(grep -cx post "$log") -gt 2) ]]; then
+      exit 1
+    fi
     for arg in "$@"; do
       if [[ $arg == name=* ]]; then echo "$arg" > "$state/name"; fi
     done
     case "$scenario" in
-      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial|bad-reply-lagging-empty)
+      bad-reply|bad-reply-unknown|bad-reply-loop|bad-reply-no-runner|bad-reply-multiple|bad-reply-nonnumeric|bad-reply-partial|bad-reply-lagging-empty|bad-reply-ambiguous-empty|bad-reply-two-cycles)
         echo 'null null'; exit 0
         ;;
       bad-reply-space) echo '4242'; exit 0 ;;
@@ -34,28 +38,63 @@ case "$1 $2 $3 $4" in
     esac
     echo '4242 ZW5jb2RlZA=='
     ;;
-  "api -X DELETE $endpoint/4242")
+  "api -i -X DELETE")
+    [[ "$5" == "$endpoint/4242" ]]
     echo 'delete 4242' >> "$log"
-    if [[ $scenario == absent* || $scenario == persistent ]]; then exit 1; fi
-    if [[ $scenario == retry && ! -f "$state/recovered" ]]; then exit 1; fi
+    case "$scenario" in
+      absent-reasonless)
+        printf 'HTTP/1.1 404\r\nContent-Length: 0\r\n\r\n'
+        exit 1
+        ;;
+      absent|absent-other-id|lagging-404|persistent-404)
+        echo 'HTTP/2.0 404 Not Found'
+        exit 1
+        ;;
+      lagging-absent|not-found-prefix|not-http-status)
+        if [[ ! -f "$state/delete-retried" ]]; then
+          touch "$state/delete-retried"
+          case "$scenario" in
+            lagging-absent) printf 'HTTP/1.1 502 Upstream:404\r\n\r\n' ;;
+            not-http-status) echo 'error 404 upstream' ;;
+            *) echo 'HTTP/2.0 4040 Not A Status' ;;
+          esac
+          exit 1
+        fi
+        ;;
+      persistent) exit 1 ;;
+      retry)
+        if [[ $(grep -cx 'delete 4242' "$log") -lt 4 ]]; then exit 1; fi
+        ;;
+    esac
     ;;
   "api -X GET $endpoint")
     [[ " $* " == *" -f $(cat "$state/name") "* && " $* " == *' --paginate --jq .runners[].id '* ]]
     echo lookup >> "$log"
-    if [[ $scenario == absent || $scenario == bad-reply-no-runner ]]; then exit 0; fi
+    if [[ $scenario == lagging-404 ]]; then
+      case "$(grep -cx lookup "$log")" in
+        1) echo 4242; exit 0 ;;
+        *) exit 0 ;;
+      esac
+    fi
+    if [[ $scenario == lagging-absent ]]; then exit 0; fi
+    if [[ $scenario == absent || $scenario == absent-reasonless || $scenario == bad-reply-no-runner || $scenario == bad-reply-two-cycles ]]; then exit 0; fi
     if [[ $scenario == bad-reply-lagging-empty ]]; then
       if [[ $(grep -cx lookup "$log") -gt 1 ]]; then echo 4242; fi
+      exit 0
+    fi
+    if [[ $scenario == bad-reply-ambiguous-empty ]]; then
+      case "$(grep -cx lookup "$log")" in
+        2) echo 4242; echo 4243 ;;
+      esac
       exit 0
     fi
     if [[ $scenario == absent-other-id ]]; then echo 14242; exit 0; fi
     if [[ $scenario == bad-reply-multiple ]]; then echo 4242; echo 4243; exit 0; fi
     if [[ $scenario == bad-reply-nonnumeric ]]; then echo null; exit 0; fi
     if [[ $scenario == bad-reply-partial ]]; then echo 4242; exit 1; fi
-    if [[ $scenario == persistent || $scenario == bad-reply-unknown ]]; then exit 1; fi
+    if [[ $scenario == persistent* || $scenario == bad-reply-unknown ]]; then exit 1; fi
     case "$(grep -cx lookup "$log")" in
-      1) echo 4242 ;;          # DELETE failed and the runner still exists.
-      2) echo 14242; exit 1 ;;  # Failed lookup cannot confirm absence.
-      3) touch "$state/recovered"; echo 4242 ;;
+      1) echo 4242 ;;
       *) exit 1 ;;
     esac
     ;;
@@ -141,11 +180,14 @@ for fd in /proc/$$/fd/*; do
   if [[ $fd -ef "$state/journal/runner-1.lock" ]]; then echo lock-inherited >> "$log"; fi
 done
 echo "sleep $1" >> "$log"
-# Failed second POST ends each case. Bound retries so a broken supervisor
-# reports its trace instead of hanging the test job.
-if [[ $scenario == bad-reply-loop && $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then exit 0; fi
+# Let the two loop cases finish their first 30-second retry sleep.
+# Send TERM on their second retry sleep or when the trace exceeds the limit.
+if [[ ($scenario == bad-reply-loop || $scenario == bad-reply-two-cycles) &&
+      $1 == 30 && $(grep -cx 'sleep 30' "$log") -eq 1 ]]; then
+  exit 0
+fi
 if [[ $1 == 30 || $(wc -l < "$log") -gt 32 ||
-      ($scenario == persistent && $(grep -cx 'sleep 60' "$log") == 3) ||
+      ($scenario == persistent* && $(grep -cx 'sleep 60' "$log") == 3) ||
       ($scenario == disconnect-stop && $1 == 60) ||
       ($scenario == live-volume && $(grep -cx 'sleep 60' "$log") == 2) ||
       ($scenario == conflict-running && $1 == 60) ||
@@ -182,10 +224,16 @@ run_case runner-failed 1 'delete 4242|sleep 2'
 run_case completed 0 'delete 4242|sleep 2'
 run_case absent 0 'delete 4242|lookup|sleep 2'
 run_case absent-other-id 0 'delete 4242|lookup|sleep 2'
-run_case retry 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|sleep 60'
+run_case absent-reasonless 0 'delete 4242|lookup|sleep 2'
+run_case lagging-absent 0 'delete 4242|sleep 60|delete 4242|sleep 2'
+run_case not-found-prefix 0 'delete 4242|sleep 60|delete 4242|sleep 2'
+run_case not-http-status 0 'delete 4242|sleep 60|delete 4242|sleep 2'
+run_case lagging-404 0 'delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 2'
+run_case retry 125 'inspect|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60'
 run_case disconnect 255 'inspect|sleep 60|inspect|sleep 60|inspect|delete 4242|sleep 60'
 
-run_case persistent 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|inspect|delete 4242|lookup' ''
+run_case persistent 125 'inspect|delete 4242|sleep 60|delete 4242|sleep 60|delete 4242|sleep 60|inspect|delete 4242' ''
+run_case persistent-404 125 'inspect|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|delete 4242|lookup|sleep 60|inspect|delete 4242|lookup' ''
 run_case disconnect-stop 255 'inspect|sleep 60|inspect' ''
 
 
@@ -227,7 +275,13 @@ run_trace_case bad-reply-empty-jit 0 docker 'post|delete 4242|sleep 30'
 run_trace_case bad-reply-whitespace 0 docker 'post|delete 4242|sleep 30'
 run_trace_case bad-reply-loop 0 docker 'post|lookup|delete 4242|sleep 30|post|sleep 30'
 run_trace_case bad-reply-no-runner 0 docker 'post|lookup|sleep 60|lookup|sleep 30'
+run_trace_case bad-reply-two-cycles 0 docker 'post|lookup|sleep 60|lookup|sleep 30|post|lookup|sleep 60|lookup|sleep 30'
+if [[ $(grep -cx post "$work/bad-reply-two-cycles/trace") -ne 2 ]]; then
+  echo "FAIL bad-reply-two-cycles: expected exactly 2 POSTs" >&2
+  failures=$((failures + 1))
+fi
 run_trace_case bad-reply-lagging-empty 0 docker 'post|lookup|sleep 60|lookup|delete 4242|sleep 30'
+run_trace_case bad-reply-ambiguous-empty 0 docker 'post|lookup|sleep 60|lookup|sleep 60|lookup|sleep 60|lookup|sleep 30'
 run_trace_case bad-reply-unknown 0 docker 'post|lookup|sleep 60'
 run_trace_case bad-reply-multiple 0 docker 'post|lookup|sleep 60'
 run_trace_case bad-reply-nonnumeric 0 docker 'post|lookup|sleep 60'

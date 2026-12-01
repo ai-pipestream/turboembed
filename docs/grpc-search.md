@@ -109,12 +109,25 @@ encoded `IndexSpec`, seal state, retained documents (with the
 postings, compiled dense or quantized index, and token index) into the
 server's snapshot directory (`Server::set_search_snapshot_dir`,
 defaulting to a process-scoped temporary directory). The file is written
-to `<path>.tmp_snapshot` and renamed into place.
+to `<path>.tmp_snapshot` and renamed into place. A snapshot over 128 MiB
+(`MAX_SNAPSHOT_BYTES`), which `CreateIndex` would not load back, is
+refused with `OUT_OF_RANGE` before anything is written.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
 and refuses any other with `DATA_LOSS`, naming the version it found and
-the one it reads.
+the one it reads. A snapshot is refused with `DATA_LOSS` when it holds
+a non-finite float anywhere ingest would refuse one: a dense vector
+value, token vector value or sparse term weight in a stored chunk; any
+of those or a page box coordinate in the chunks a retained document was
+sent with or the chunks prepared from them; or a coordinate of a
+retained document's layout box.
+So is a snapshot whose dense, quantized or token index names a chunk row
+past its chunk table, or whose BM25 index does not hold exactly one row
+per chunk.
+
+A snapshot whose sparse term or token vector entry span fails the ingest
+check below (step 3) is refused with `DATA_LOSS`.
 
 `CreateIndex` with a non-empty `load_from_path` (admin-only) reads a
 snapshot file from the server's snapshot directory, validates that it is
@@ -157,8 +170,10 @@ every retained document into the destination index:
   write and is not sealed; and `swap_alias`, when set, still names the
   target), the call is a retry: it answers that index's current
   `IndexSummary` and builds nothing; past its deadline it fails
-  `DEADLINE_EXCEEDED`. A published target and its `swap_alias` become
-  visible together. A source deleted and
+  `DEADLINE_EXCEEDED`. Until it starts building, a `Reindex` that finds
+  the registry, the source or the target being written waits for that
+  write and checks again, until its deadline or the client cancels. A
+  published target and its `swap_alias` become visible together. A source deleted and
   created again under the same name is another source. Any other
   existing index of that name is refused with
   `ALREADY_EXISTS`. An index loaded from a snapshot does not record the
@@ -178,7 +193,11 @@ any change is committed to the target index:
 
 1. `doc_id` must be non-empty, and either `text` or `graph` (serialized
    `DocumentGraph` bytes, at most `max_graph_bytes` = 64 MiB) must be
-   non-empty. A `doc_id` is unique within an index: a document whose
+   non-empty. When both are sent, `text` must be the graph's source text
+   byte for byte, since the graph's spans are offsets into it; otherwise
+   the request is `INVALID_ARGUMENT`. The error names the document's
+   one-based position in the stream and shows its ID, truncated if long.
+   A `doc_id` is unique within an index: a document whose
    `doc_id` the index (or an earlier message of the same stream) already
    holds with the same `text`, `graph`, `chunks`, `attributes` and
    `layout_boxes` is
@@ -189,12 +208,27 @@ any change is committed to the target index:
 2. When `chunks` is empty, chunks are extracted from `graph` (preferring
    `Levels`, then `Chunks` with `Vectors<Chunks>`,
    `SparseTerms<Chunks>`, and `ChunkCitations`, then `Sentences`, and
-   attaching `Subwords` + `Vectors<Subwords>` and `LayoutBoxes` when
-   present) or segmented from `text` with `RuleSentenceDetector("en")`
-   using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words).
+   attaching token vectors and layout boxes when present) or segmented from
+   `text` with `RuleSentenceDetector("en")` using `IndexSpec.chunk_budget_tokens` (0 defaults to 64 words). A
+   chunk feature layer selects the `Chunks` instance it names. Chunk features
+   that name different instances cause `INVALID_ARGUMENT`. Token vectors use
+   the `Subwords` instance they name. Layout boxes are selected using the
+   row in its own view. The alignment of a derived view, such as trimmed or
+   normalized text, maps its graph layer to the source text. Every chunk,
+   parent, sparse-term and token span is a span of the source text. An
+   entry span that maps wider than its chunk (a view that folds several
+   characters into one) is cut to the chunk. A span with no
+   source span, or a non-empty chunk or level row with no text in the
+   source (text a normalizer inserted), refuses the request with
+   `INVALID_ARGUMENT`.
 3. Every chunk `span_start..span_end`, optional
    `parent_start..parent_end`, and `layout_boxes` span must lie within
-   the document text on UTF-8 character boundaries. Page citations
+   the document text on UTF-8 character boundaries. For explicit
+   `sparse_terms` and `token_vectors` entries with `has_span` set, use
+   half-open UTF-8 byte ranges relative to the document text. Both
+   endpoints must lie on character boundaries inside the containing
+   chunk. Empty ranges are valid. An invalid range causes
+   `INVALID_ARGUMENT`. Page citations
    (`has_page_span`, `page_start..=page_end`, and `page_boxes`) must use
    1-based pages, finite coordinates with `x0 <= x1` and `y0 <= y1`, and
    strictly ascending page numbers matching `page_start` and `page_end`.
@@ -202,7 +236,8 @@ any change is committed to the target index:
    `dense_vector` is embedded on the bundle's session pool with
    `TURBO_PROMPT_DOCUMENT` and the index space's normalization and width.
 5. Every non-empty `dense_vector` and `token_vectors` entry must have
-   length `space.dim` and contain only finite `f32` values.
+   length `space.dim` and contain only finite `f32` values. Every
+   `sparse_terms` weight must be finite.
 6. Each chunk's text is tokenized with `WordTokenizer`, lowercased, and
    stemmed with the English Snowball stemmer for BM25 indexing. After
    all documents in the stream stage cleanly, the BM25, dense, and token
@@ -235,7 +270,10 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   - `TermClause`: BM25 term search with `TERM_MATCH_MODE_ANY` (0) or
     `TERM_MATCH_MODE_ALL` (1).
   - `PhraseClause`: positional BM25 phrase match with `slop` and at most
-    64 terms (`MAX_PHRASE_TERMS`).
+    64 terms (`MAX_PHRASE_TERMS`). A hit's `phrase` span covers the first
+    match in the chunk, from its first token to its last. For a phrase
+    that repeats a word, the span runs from the first to the last token of
+    any of the phrase's words.
   - `SparseClause`: dot-product scoring over matching `term_id` (when
     non-zero) or `term_text` entries.
   - `LateInteractionClause`: ColBERT MaxSim scoring over flattened
@@ -244,7 +282,11 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   - `FilterClause`: matches `doc_id`, `level_kind`, all `attributes`
     key-value pairs, and case-insensitive `contains_text`. When `query_ast`
     is a top-level `FilterClause` alongside `natural_query` or
-    `query_vector`, it acts as a narrowing filter.
+    `query_vector`, it acts as a narrowing filter. `contains_text`, like
+    the filters extracted from `natural_query`, compares the full Unicode
+    case folding of both sides (`münchen` matches `MÜNCHEN`, `strasse`
+    matches `Straße`). Each filter reports its first match as a half-open
+    UTF-8 byte range in the original document, widened to whole characters.
   - `BoostClause`: multiplies a child `QueryNode`'s scores and span
     attributions by a finite `boost >= 0.0`.
   - `JoinClause`: combines child `QueryNode`s with `JOIN_OPERATOR_OR` (0)
@@ -270,7 +312,12 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
 
 ## Aliases
 
-Aliases map logical names to concrete index names in the registry:
+Aliases map logical names to concrete index names in the registry.
+Index names and alias names share one namespace. `SetAlias` and
+`Reindex` return `ALREADY_EXISTS` if the requested alias names an
+existing index. `Reindex` also returns `ALREADY_EXISTS` if `swap_alias`
+equals the target index name. `CreateIndex` (including snapshot loads) and
+`Reindex` return `ALREADY_EXISTS` if the requested index name is already an alias.
 
 - `SetAlias` requires both `alias` and `index_name` to be non-empty and
   `index_name` to exist in `registry.indexes` (an alias cannot target
@@ -345,7 +392,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `CreateIndex` | Filesystem I/O failure reading snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `DeleteIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `DeleteIndex` | No concrete index named `index_name` exists | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `IndexDocuments` | Empty stream, more than 4,096 documents, stream frames with differing `index_name`, empty `index_name` or `doc_id`, a `doc_id` sent twice in the stream with different content, neither `text` nor `graph` set, invalid `DocumentGraph`, out-of-bounds or mid-codepoint spans, invalid `layout_boxes` or `page_boxes`/`page_span`, vector dimension mismatch, or non-finite vector values | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
+| `IndexDocuments` | Empty stream, more than 4,096 documents, stream frames with differing `index_name`, empty `index_name` or `doc_id`, a `doc_id` sent twice in the stream with different content, neither `text` nor `graph` set, invalid `DocumentGraph`, out-of-bounds or mid-codepoint spans, invalid `layout_boxes` or `page_boxes`/`page_span`, vector dimension mismatch, non-finite vector values, or a non-finite `sparse_terms` weight | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `IndexDocuments` | Target index/alias does not exist, or the index's `embed_bundle` is not loaded | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `IndexDocuments` | Target index is sealed (`SealIndex`) | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
 | `IndexDocuments` | A `doc_id` the index already holds with different content | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`) |
@@ -360,6 +407,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `PersistIndex` | Server was started without `--admin` | `UNIMPLEMENTED` | `512` (`TURBO_E_UNSUPPORTED`) |
 | `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `PersistIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
+| `PersistIndex` | The snapshot is over 128 MiB (`MAX_SNAPSHOT_BYTES`), the most `CreateIndex` loads | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
 | `PersistIndex` | Filesystem I/O failure writing or renaming the snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `SealIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |

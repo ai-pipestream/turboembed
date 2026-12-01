@@ -19,14 +19,15 @@
 //!   the diff's granularity; two edit lists that change the same stretches
 //!   into the same text are equivalent (`view_edits_equivalent`).
 
+mod offsets;
 #[cfg(test)]
 mod tests;
 
+pub use offsets::Utf16Offsets;
+
 use turbo_unicode::GeneralCategory;
 use turbo_unicode::category::general_category;
-use turbo_unicode::java::code_point::{is_alphabetic, is_digit};
-use turbo_unicode::utf16::{byte_to_utf16, utf16_to_byte};
-use turbo_unicode::whitespace::{is_line_break, is_whitespace};
+use turbo_unicode::whitespace::is_line_break;
 
 use crate::format::Golden;
 
@@ -93,7 +94,8 @@ pub fn jvm_spans(golden: &Golden, text: &str, id: &str) -> Result<Vec<JvmSpan>, 
         }
         None => None,
     };
-    let unit = |b: u32| byte_to_utf16(text, b as usize).map(|u| u as u32).ok_or(format!("{b} cuts a character"));
+    let offsets = units.is_none().then(|| Utf16Offsets::new(text));
+    let unit = |b: u32| offsets.as_ref().and_then(|o| o.unit(b)).ok_or(format!("{b} cuts a character"));
     (0..n)
         .map(|i| {
             let (utf16, cut) = match units {
@@ -123,7 +125,8 @@ pub fn jvm_token_spans(golden: &Golden, text: &str) -> Result<Vec<JvmSpan>, Stri
 /// goes on multiplying the token's decisions. Gives (UTF-8 start, UTF-8
 /// end, probability). Fails on spans that do not pair up.
 pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f64)>, String> {
-    let byte = |unit: u32| utf16_to_byte(text, unit as usize).map(|b| b as u32);
+    let offsets = Utf16Offsets::new(text);
+    let byte = |unit: u32| offsets.byte(unit);
     let mut out = Vec::new();
     let mut open: Option<(u32, f64)> = None;
     for s in spans {
@@ -159,6 +162,8 @@ pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f
 /// outside the BMP become one span covering the character, with the first
 /// row's type. Every other span is kept as it is.
 pub fn whole_character_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<JvmSpan>, String> {
+    let offsets = spans.iter().any(|s| s.cut).then(|| Utf16Offsets::new(text));
+    let byte = |u: u32| offsets.as_ref().and_then(|o| o.byte(u));
     let mut out = Vec::new();
     let mut it = spans.iter();
     while let Some(span) = it.next() {
@@ -172,8 +177,8 @@ pub fn whole_character_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<JvmSpa
         if !(mid == mid2 && mid == high + 1 && low == mid + 1) {
             return Err(format!("{:?} and {:?} are not the halves of one character", span.utf16, other.utf16));
         }
-        let start = utf16_to_byte(text, high as usize).ok_or("the pair starts a character")? as u32;
-        let end = utf16_to_byte(text, low as usize).ok_or("the pair ends a character")? as u32;
+        let start = byte(high).ok_or("the pair starts a character")?;
+        let end = byte(low).ok_or("the pair ends a character")?;
         if text[start as usize..end as usize].chars().count() != 1 {
             return Err(format!("{start}..{end} is not one character"));
         }
@@ -194,9 +199,8 @@ pub fn whole_character_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<JvmSpa
 /// What a tokenizer with `keepNewLines` should return, worked out from
 /// the plain tokens of the same text (a line break is whitespace, so
 /// never inside a token): those spans plus a span at every line break,
-/// in text order. The Java has defects in this mode, which
-/// [`jvm_simple_newline_spans`] models for the simple tokenizer; where
-/// the Java output equals this expectation, the two agree.
+/// in text order. This is the native contract the port is held to; a
+/// fixture that differs from it is described as observed, never modelled.
 pub fn simple_newline_spans(text: &str, plain: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut out: Vec<(u32, u32)> = plain.to_vec();
     for (i, c) in text.char_indices() {
@@ -206,69 +210,6 @@ pub fn simple_newline_spans(text: &str, plain: &[(u32, u32)]) -> Vec<(u32, u32)>
     }
     out.sort_unstable();
     out
-}
-
-/// What `SimpleTokenizer.tokenizePos` with `keepNewLines` returns, as
-/// UTF-16 unit spans, defects included. The Java walks the UTF-16 units
-/// (each half of a surrogate pair is "other" and differs from the other
-/// half, so a character outside the BMP is two tokens), keeps a token
-/// start `start` that begins at -1 and moves only when a token starts or
-/// ends, and at every line feed and carriage return adds the span
-/// `start..start + 1` and then adds one to `start`. So a line break right
-/// after a token gets its own span; a line break after whitespace gets
-/// the span that starts where the last token or line break ended, which
-/// is not the line break's; and a line break before the first token asks
-/// for a span from -1, which `Span` refuses: the result is
-/// `Err("java.lang.IllegalArgumentException")`. Whitespace is Unicode
-/// `White_Space`.
-pub fn jvm_simple_newline_spans(text: &str) -> Result<Vec<(u32, u32)>, String> {
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Class {
-        Whitespace,
-        Alphabetic,
-        Numeric,
-        Other,
-    }
-    let mut tokens = Vec::new();
-    let mut class = Class::Whitespace;
-    let mut state = class;
-    let mut start: i64 = -1;
-    let mut pc: u16 = 0;
-    let mut length = 0u32;
-    for (ci, c) in text.encode_utf16().enumerate() {
-        let (ci, cp) = (ci as u32, u32::from(c));
-        length = ci + 1;
-        class = if is_whitespace(cp) {
-            Class::Whitespace
-        } else if is_alphabetic(cp) {
-            Class::Alphabetic
-        } else if is_digit(cp) {
-            Class::Numeric
-        } else {
-            Class::Other
-        };
-        if state == Class::Whitespace {
-            if class != Class::Whitespace {
-                start = i64::from(ci);
-            }
-        } else if class != state || (class == Class::Other && c != pc) {
-            tokens.push((start as u32, ci));
-            start = i64::from(ci);
-        }
-        if c == 0x000A || c == 0x000D {
-            if start < 0 {
-                return Err("java.lang.IllegalArgumentException".into());
-            }
-            tokens.push((start as u32, start as u32 + 1));
-            start += 1;
-        }
-        state = class;
-        pc = c;
-    }
-    if class != Class::Whitespace {
-        tokens.push((start as u32, length));
-    }
-    Ok(tokens)
 }
 
 /// `span` with the nonspacing marks at its end left out, and with them

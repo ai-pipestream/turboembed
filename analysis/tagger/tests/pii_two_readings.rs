@@ -124,6 +124,20 @@ fn rule_combined_layers_cached_before_bare_city_audit_are_computed_again() {
     assert_cached_layers_recomputed(tagger, before);
 }
 
+#[test]
+fn rule_combined_layers_cached_before_residence_precedence_are_computed_again() {
+    let (tagger, _) = candidates("pii-residence-cache", 4.0);
+    let tagger = tagger.with_rules(PiiDetector::pack(Pack::Places));
+    let base = second_reading_config_hash(tagger.single_reading_config_hash(), SECOND_READING_MIN);
+    let mut revisions = turbo_analysis::Fnv1a::new();
+    revisions.u64(base).str("turbo-tagger:pii/bare-city-audit/1");
+    let audit_only = revisions.finish();
+    let current = revisions.str("turbo-tagger:pii/residence-precedence/2").finish();
+
+    assert_eq!(tagger.config_hash(), current);
+    assert_cached_layers_recomputed(tagger, audit_only);
+}
+
 fn assert_cached_layers_recomputed(tagger: PiiTagger, before: u64) {
     let current = tagger.config_hash();
     let analyzer = Analyzer::builder().add(SimpleTokenizer::default()).add(tagger).build().unwrap();
@@ -194,4 +208,17 @@ fn with_no_bar_both_readings_are_mentions() {
     let on_denton: Vec<PiiKind> = pii.iter().filter(|m| m.0 == denton).map(|m| m.1).collect();
     assert_eq!(on_denton.len(), 2, "{on_denton:?}");
     assert!(on_denton.contains(&PiiKind::City));
+}
+
+/// #2812: an allowed span also suppresses the person names nested in it,
+/// so layers a tagger with an allow list cached before are redone.
+#[test]
+fn layers_cached_before_allowed_spans_covered_nested_names_are_computed_again() {
+    let (tagger, _) = candidates("pii-allow-nested-cache", 4.0);
+    let tagger = tagger.with_allow_list(turbo_pii::AllowList::from_terms(["Sao Paulo"]).unwrap());
+    // The hash this configuration had before #2812, when an allowed span
+    // still let the person names nested in it through.
+    let before = 0x8817_312c_1380_09ec;
+    assert_ne!(tagger.config_hash(), before);
+    assert_cached_layers_recomputed(tagger, before);
 }

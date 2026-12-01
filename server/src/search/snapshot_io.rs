@@ -75,6 +75,27 @@ impl<'a> SnapReader<'a> {
         Ok(out)
     }
 
+    /// A count, then that many chunk row numbers, each refused unless it
+    /// names one of the snapshot's `n_chunks` chunks, since a search looks
+    /// every row up in the chunk table.
+    pub(super) fn chunk_rows(&mut self, what: &str, n_chunks: usize) -> Result<Vec<u32>> {
+        let n = self.u32()? as usize;
+        if n > self.0.len() / 4 {
+            return Err(corrupt_snapshot(format!("snapshot {what} count exceeds remaining bytes")));
+        }
+        let mut rows = Vec::with_capacity(n);
+        for _ in 0..n {
+            let row = self.u32()?;
+            if row as usize >= n_chunks {
+                return Err(corrupt_snapshot(format!(
+                    "snapshot {what} row {row} is past the snapshot's {n_chunks} chunks"
+                )));
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
     /// A count, then that many length-prefixed protobuf messages.
     pub(super) fn messages<M: Message + Default>(&mut self, what: &str) -> Result<Vec<M>> {
         let n = self.u32()? as usize;

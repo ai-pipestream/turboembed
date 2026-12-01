@@ -126,13 +126,12 @@ accept` ([zoo.md](docs/zoo.md), [licences.md](docs/licences.md)).
 
 `turbo-pins` (`analysis/pins`) pins every model a test, evaluation or
 record loads by the SHA-256 of its bytes (`analysis/pins/models.txt`,
-keys `blobs/sha256/<hex>` as the model store names them, #1613), and
+keys `blobs/sha256/<hex>` as the model store names them), and
 counts the zoo index and the score-only reference lists as pins too. A
 test that loads a model from a path it is given passes it through
 `turbo_pins::require`, which refuses a model that is not pinned; its
 tree test fails when a checked-in bundle, a bundle a record names, a
-recipe's upstream file or a test that reads a model path lacks a pin
-(#1621).
+recipe's upstream file or a test that reads a model path lacks a pin.
 
 ## Document analysis
 
@@ -312,12 +311,19 @@ target/release/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
 
+Without building: a release archive carries `libturbo`, `turbo-kserve`
+and the headers, and the same example and server run from it on a
+machine that has never built the tree. The example's source, the test
+bundle and the proto files are not in the archive;
+[setup/release-archive.md](docs/setup/release-archive.md) has the steps
+from unpacking to a first `ModelInfer` call and a first chunking call.
+
 `scripts/setup/check.sh` reports what a machine is missing for each
 backend, and each backend script installs it with `--install`
 ([setup/README.md](docs/setup/README.md)).
 
 Run the tests the way CI does, with the core in its own target
-directory (#358):
+directory:
 
 ```sh
 cargo test --workspace --exclude turbo
@@ -382,8 +388,8 @@ Clients in other languages are generated from `server/proto`
 | `core/` | `libturbo` (crate `turbo`): runtime, bundle loader, tokenizers, sessions, heads, CPU and NPU backends in `core/src`, and the CUDA, Level Zero, Metal and Hailo backends in their own directories |
 | `include/turbo/` | the C header and the backend interface |
 | `bundle/` | `turbo-bundle`, recipes, and the conversion containers |
-| `trainer/` | `turbo-trainer`: training of bundle heads in Rust (#1518) |
-| `trainer/recipes` | `turbo-trainer-recipes`: pinned corpora (MASC Penn POS, MultiCoNER v2 English), the majority baseline, receipts, and the `turbo-train-head` command (#1518) |
+| `trainer/` | `turbo-trainer`: training of bundle heads in Rust |
+| `trainer/recipes` | `turbo-trainer-recipes`: pinned corpora (MASC Penn POS, MultiCoNER v2 English), the majority baseline, receipts, and the `turbo-train-head` command |
 | `bench/` | `turbo-bench`, reference and peer programs, and the repository hygiene tests |
 | `benchmarks/records/` | committed benchmark records |
 | `server/` | `turbo-kserve` and its protos |
@@ -414,21 +420,15 @@ The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
 external NLP dependencies, every Rust file under 500 lines, model
 settings in the bundle rather than in code, and no result called working
-until it has run on the real device. CI runs formatting, clippy, an
-aarch64 check, four test shards, fuzzing, feature builds and their
-tests, proto lint and breaking-change checks with the generated client
-stubs, the Java JNI binding, and reference conformance checks. The
-feature tests run with a temporary directory of their own, and the run
-fails when a test leaves anything there (`scripts/test-in-scratch.sh`;
-tests hold such files in `turbo_scratch::Scratch`). The CUDA and Level
-Zero clippy lane and the Metal clippy lane run for a pull request or
-the merge queue only when the change touches a path they build from
-(`scripts/backend-lanes.sh`), and in the daily run; the Windows CUDA
-build lane likewise, but under `analysis/` only for a crate's manifest
-or build script, not for its sources. It also runs for changes to the
-crate manifests and build scripts in `server/`, `bundle/` and `trainer/`
-because it links the server. The Windows lint, test, fuzz and
-core lanes run on pushes to main.
+until it has run on the real device. Pull requests run formatting, Clippy, tree
+checks and Windows lint. CI tests the crates that own the changed files
+and their affected consumers, including eligible doctests. It also runs
+the relevant feature, client and backend tests. Shared fixtures, workspace configuration and unclassified
+paths select the full set of Rust packages. The merge queue runs the
+hosted checks on the combined commit. At minute 17 of each hour, CI
+requests the full suite on main, including the Linux and Windows test
+shards, fuzz, features, Java and Python clients, parity and backend checks.
+A failed hourly run opens or updates a tracking issue.
 
 ## Documentation
 

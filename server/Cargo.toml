@@ -65,6 +65,7 @@ turbo-sequence = { path = "../analysis/sequence" }
 turbo-stopword = { path = "../analysis/stopword" }
 turbo-suggest = { path = "../analysis/suggest", features = ["mmap"] }
 turbo-tokenize = { path = "../analysis/tokenize" }
+turbo-unicode = { path = "../analysis/unicode" }
 turbo-wordnet = { path = "../analysis/wordnet" }
 # The model catalog: the zoo index, licence acceptances, verified fetches.
 turbo-zoo = { path = "../analysis/zoo", default-features = false }

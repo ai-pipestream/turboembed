@@ -7,10 +7,10 @@ best paths and span marginals. See `analysis/sequence/README.md` for the
 schema, ownership, resource limits and calibration identity requirements.
 
 Archive-based `CrfNameFinder` and document annotator construction cannot load
-models after #1511. The former MASC fixture example was removed. A custom CRF
+models, as classical archive loading is disabled. The former MASC fixture example was removed. A custom CRF
 payload inside a classical model archive does not bypass this restriction.
-Native document annotation is separate work in #1540; replacement heads are
-tracked in #1524. Numerical decoding support does not imply that this model
+Named entities in documents come from the encoder heads in
+`turbo-namefind-dl` and `turbo-gliner` instead. Numerical decoding support does not imply that this model
 integration or its calibration has been delivered.
 
 `analysis/sequence/tests` checks constrained decoding by enumerating complete

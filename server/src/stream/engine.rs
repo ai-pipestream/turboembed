@@ -2,8 +2,9 @@
 //! gathers documents waiting on the same load into batches up to the
 //! bundle's batch limit, runs them on held sessions, and answers in the
 //! header's order, input order or completion order. Every admitted
-//! document, a failure included, holds its queue room and window permit
-//! until its answer is sent, or the stream dies and drops it all.
+//! document holds queue room, including refusals produced during admission.
+//! Each dispatched document also holds an execution-window permit.
+//! Both reservations last until the scheduler sends the answer or drops the work.
 //! Waiting for a session never blocks the loop: a batch whose model's
 //! sessions are all held waits in `stalled` and retries on a timer
 //! while the loop keeps servicing completions, new work and
@@ -149,7 +150,15 @@ impl Engine {
                     }
                     Some(Envelope::End) => input_ended = true,
                     None => {
-                        guard::reader_lost(&answers, &dead).await;
+                        // The reader ends with the stream, so a deadline
+                        // that has run out can close the queue before
+                        // its own branch above is taken: the stream
+                        // ends by its deadline all the same.
+                        if self.config.deadline.is_expired() {
+                            self.abort_deadline(&answers, &dead).await;
+                        } else {
+                            guard::reader_lost(&answers, &dead).await;
+                        }
                         break;
                     }
                 },
@@ -205,19 +214,26 @@ impl Engine {
                 && self.buffer.is_empty()
                 && self.stalled.is_empty()
             {
+                // The half-close can win the select as the deadline expires, or the drain can outlast it.
+                if self.config.deadline.is_expired() {
+                    self.abort_deadline(&answers, &dead).await;
+                }
                 break;
             }
         }
         dead.set();
         // What the reader handed over and the loop never took is
-        // dropped with the queue, and counts with it.
+        // dropped with the queue, and counts with it. The reader takes
+        // its place in the queue before it puts a document there, and
+        // a closed queue ends only when every place taken is used or
+        // given up: reading to that end misses no document on its way.
         work.close();
-        while let Ok(envelope) = work.try_recv() {
+        while let Some(envelope) = work.recv().await {
             self.dropped |= matches!(envelope, Envelope::Doc(_));
         }
         self.drop_queued();
         if self.dropped {
-            self.shared.metrics.record_cancelled_before_exec();
+            dead.record_cancelled_before_exec(&self.shared.metrics);
         }
     }
 

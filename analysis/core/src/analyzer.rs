@@ -4,6 +4,7 @@
 pub mod dag;
 mod incremental;
 mod locality;
+mod order;
 pub mod pool;
 mod progressive;
 mod splice;
@@ -85,7 +86,7 @@ impl Analyzer {
     /// by an error or a panic, fails only its own layers there: the steps
     /// that need them are skipped and say why, the others still run, and
     /// no other document is touched. Each document's result is its first
-    /// failure.
+    /// failure. Input layers keep their order, followed by new layers in stage order.
     ///
     /// A pipeline built with [`Builder::worker_pool`] or [`Builder::workers`]
     /// runs on that pool without stage barriers. Any other pipeline runs
@@ -107,7 +108,7 @@ impl Analyzer {
             Vec::new()
         } else {
             let backedges: Vec<KeyId> = steps.iter().flat_map(|&i| self.backedge_reads[i].iter().copied()).collect();
-            docs.iter_mut().map(|d| d.take_entries(&backedges)).collect()
+            docs.iter_mut().map(|d| d.hide_entries(&backedges)).collect()
         };
         for (&i, out) in steps.iter().zip(self.compute_steps(steps, docs)) {
             self.steps[i].store(out, docs, status);
@@ -119,7 +120,7 @@ impl Analyzer {
             }
         }
         for (doc, entries) in docs.iter_mut().zip(taken) {
-            doc.restore_entries(entries);
+            doc.unhide_entries(entries);
         }
     }
 

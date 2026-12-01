@@ -139,7 +139,12 @@ async fn a_view_the_graph_lacks_fails_the_stream_at_complete() {
     let mut failed = None;
     while let Some(item) = stream.next().await {
         match item {
-            Ok(ev) => assert!(!matches!(ev.event, Some(Event::Complete(_))), "a complete event despite the view"),
+            // A view the graph lacks ends the stream with its error
+            // alone: no complete event and no receipt comes before it.
+            Ok(ev) => assert!(
+                !matches!(ev.event, Some(Event::Complete(_) | Event::Receipt(_))),
+                "a complete event or a receipt despite the view"
+            ),
             Err(e) => failed = Some(e),
         }
     }

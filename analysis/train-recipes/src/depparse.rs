@@ -4,8 +4,8 @@
 //! (issue #922), and their UAS and LAS gates on the held-out `test` split.
 //!
 //! Non-projective trees are retained in training via pseudo-projective
-//! encoding ([`DependencyGraph::projectivize`]) and decoded at inference
-//! time ([`DependencyGraph::deprojectivize`]). Each candidate model is
+//! encoding ([`turbo_depparse::DependencyGraph::projectivize`]) and decoded at inference
+//! time ([`turbo_depparse::DependencyGraph::deprojectivize`]). Each candidate model is
 //! evaluated on the treebank's `test` split for both Unlabeled Attachment
 //! Score (UAS, [`DependencyAttachment::Unlabeled`]) and Labeled Attachment
 //! Score (LAS, [`DependencyAttachment::Labeled`]) and gated against its

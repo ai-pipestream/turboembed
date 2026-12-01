@@ -145,7 +145,7 @@ pub(crate) fn markers(
     found.clear();
     index.clear();
     out.clear();
-    let char_at = |i: usize| units.get(i).map(|u| text[u.start as usize..].chars().next().unwrap_or(' '));
+    let char_at = |i: usize| units.get(i).map(|u| u.char_in(text).unwrap_or(' '));
     let mut paragraph = 0;
     let mut line_start = true;
     let mut i = 0;
@@ -231,7 +231,7 @@ pub(crate) fn markers(
 /// has a full stop after it, as `K` in `J. K. Rowling` or `A` in `x. A`:
 /// the letter before it is then an initial, not a list marker.
 fn initial_follows(text: &str, units: &[Unit], i: usize) -> bool {
-    let char_at = |j: usize| units.get(j).map(|u| text[u.start as usize..].chars().next().unwrap_or(' '));
+    let char_at = |j: usize| units.get(j).map(|u| u.char_in(text).unwrap_or(' '));
     char_at(i).is_some_and(|c| c.is_alphabetic())
         && match char_at(i + 1) {
             None => true,
@@ -250,7 +250,7 @@ fn after_sentence_end(text: &str, units: &[Unit], i: usize) -> bool {
 /// Parses a marker starting at unit `i`. Returns it (its `start` and
 /// `paragraph` are filled in by the caller) and the unit after it.
 fn parse(text: &str, units: &[Unit], i: usize, line_start: bool) -> Option<(Marker, usize)> {
-    let char_at = |j: usize| units.get(j).map(|u| text[u.start as usize..].chars().next().unwrap_or(' '));
+    let char_at = |j: usize| units.get(j).map(|u| u.char_in(text).unwrap_or(' '));
     let is_space = |j: usize| units.get(j).is_some_and(|u| u.class == Sp);
     let marker = |kind, value, end: usize| {
         // The item's text starts after the spaces.

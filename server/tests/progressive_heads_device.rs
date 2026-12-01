@@ -63,7 +63,7 @@ fn adapted(dir_name: &str) -> turbo_scratch::Scratch {
 
 fn annotate(group: &Arc<HeadGroup>) -> Document {
     let analyzer = Analyzer::builder()
-        .add(RuleSentenceDetector::new("eng"))
+        .add(RuleSentenceDetector::new("en"))
         .add(UntypedWordTokenizer::default())
         .add(GroupStep::<PosTags>::new(group.clone()))
         .add(GroupStep::<Entities>::new(group.clone()))

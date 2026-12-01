@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
@@ -114,13 +114,7 @@ impl TurboSearchService for SearchService {
                 let override_name = r.spec.as_ref().map(|s| s.index_name.as_str()).filter(|s| !s.is_empty());
                 let snap_dir = registry.snapshot_dir();
                 let loaded = load_index_from_dir(&snap_dir, &r.load_from_path, override_name)?;
-                let name = loaded.spec.index_name.clone();
-                let summary = loaded.summary();
-                let mut indexes = registry.indexes.write().unwrap_or_else(|e| e.into_inner());
-                if indexes.contains_key(&name) {
-                    return Err(already_exists(format!("search index `{name}` already exists")));
-                }
-                indexes.insert(name, Arc::new(RwLock::new(loaded)));
+                let summary = registry.publish_after(loaded, || Ok(()))?;
                 return Ok(CreateIndexResponse { summary: Some(summary) });
             }
             let spec = r.spec.ok_or_else(|| bad_arg("CreateIndexRequest.spec is required"))?;
@@ -251,7 +245,10 @@ impl TurboSearchService for SearchService {
         if !indexes.contains_key(&r.index_name) {
             return reply(Err(not_found(format!("target index `{}` does not exist", r.index_name))));
         }
-        drop(indexes);
+        if indexes.contains_key(&r.alias) {
+            return reply(Err(already_exists(format!("alias `{}` is the name of a search index", r.alias))));
+        }
+        // Keep target validation and alias insertion in the same lock order as DeleteIndex.
         let mut aliases = self.registry.aliases.write().unwrap_or_else(|e| e.into_inner());
         aliases.insert(r.alias, r.index_name);
         Ok(Response::new(SetAliasResponse {}))
@@ -398,5 +395,54 @@ impl TurboSearchService for SearchService {
             }
         });
         Ok(Response::new(Box::pin(ReceiverStream::new(out_rx))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::TryLockError;
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use crate::search::retry_tests::server_with_index;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+    async fn delete_index_prunes_an_in_flight_alias_binding() {
+        let (srv, mut client) = server_with_index("src").await;
+        let registry = &srv.search_registry;
+        let (bind, delete, validation_held) = {
+            // Park SetAlias at the alias write and observe its index read guard.
+            let _alias_writer = registry.aliases.write().unwrap();
+            let mut binder = client.clone();
+            let bind = tokio::spawn(async move {
+                binder.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await
+            });
+            let timeout = Instant::now() + Duration::from_secs(2);
+            let validation_held = loop {
+                if matches!(registry.indexes.try_write(), Err(TryLockError::WouldBlock)) {
+                    break true;
+                }
+                if Instant::now() >= timeout {
+                    break false;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            let mut deleter = client.clone();
+            let delete =
+                tokio::spawn(
+                    async move { deleter.delete_index(DeleteIndexRequest { index_name: "src".into() }).await },
+                );
+            (bind, delete, validation_held)
+        };
+        let binding = bind.await.unwrap();
+        delete.await.unwrap().unwrap();
+        let aliases = client.list_aliases(ListAliasesRequest {}).await.unwrap().into_inner().aliases;
+        let missing = client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await;
+        srv.stop().await;
+
+        assert!(validation_held, "SetAlias releases target validation while waiting to bind the alias");
+        binding.unwrap();
+        assert!(aliases.is_empty(), "DeleteIndex must prune the concurrent binding");
+        assert_eq!(missing.unwrap_err().code(), Code::NotFound);
     }
 }

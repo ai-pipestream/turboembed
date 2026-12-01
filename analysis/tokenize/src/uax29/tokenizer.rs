@@ -29,21 +29,25 @@ pub(crate) fn typed(
     Ok((tokens, WordTypes { kind }))
 }
 
-/// The tokens `tokenize` makes, without their word types.
-pub(crate) fn untyped(tokenize: impl FnOnce(&mut Vec<WordType>) -> Result<Tokens, Error>) -> Result<(Tokens,), Error> {
-    Ok((tokenize(&mut Vec::new())?,))
-}
-
 /// Appends the word tokens of `text` to `spans`, as byte spans of `text`,
 /// and the type of each to `types`. `max_token_length` is in UTF-16 code
 /// units.
 pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
-    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, types));
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
 
-/// Appends the segment `text[start..end]` to `spans` and its type to
-/// `types` when it is a word, cut into pieces of at most `max` UTF-16
-/// code units.
+/// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
+/// `max_token_length` is in UTF-16 code units. When the limit is one,
+/// a supplementary Unicode scalar is emitted intact as its own piece.
+#[inline]
+pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
+    for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, None));
+}
+
+/// Skips non-word segments. Appends the spans of each word piece and,
+/// when requested, the word type of each piece.
+/// Splits words at the UTF-16 code unit limit without splitting scalars.
+/// At a limit of one code unit, a supplementary scalar forms a whole piece.
 #[inline]
 pub(crate) fn push_word(
     text: &str,
@@ -51,7 +55,7 @@ pub(crate) fn push_word(
     end: u32,
     max: NonZeroU32,
     spans: &mut Vec<Span>,
-    types: &mut Vec<WordType>,
+    types: Option<&mut Vec<WordType>>,
 ) {
     let max = max.get();
     let segment = &text[start as usize..end as usize];
@@ -60,16 +64,19 @@ pub(crate) fn push_word(
     // no longer than the maximum in bytes needs no cut.
     if end - start <= max {
         spans.push(Span { start, end });
-        types.push(ty);
+        if let Some(types) = types {
+            types.push(ty);
+        }
     } else {
         cut(segment, start, max, ty, spans, types);
     }
 }
 
-/// Emits `segment`, which starts at byte `base`, as pieces of at most
-/// `max` UTF-16 code units, never cutting a character.
+/// Emits `segment`, which starts at byte `base`, in pieces of up to `max`
+/// UTF-16 code units. At a limit of one code unit, a supplementary scalar
+/// forms a whole piece.
 #[cold]
-fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
+fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, mut types: Option<&mut Vec<WordType>>) {
     let bytes = segment.as_bytes();
     let mut from = 0;
     while from < bytes.len() {
@@ -88,7 +95,9 @@ fn cut(segment: &str, base: u32, max: u32, ty: WordType, spans: &mut Vec<Span>, 
             at += decode(bytes, from).1;
         }
         spans.push(Span { start: base + from as u32, end: base + at as u32 });
-        types.push(ty);
+        if let Some(types) = &mut types {
+            types.push(ty);
+        }
         from = at;
     }
 }
@@ -164,7 +173,8 @@ impl Annotator for UntypedWordTokenizer {
     type Writes = (Tokens,);
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens,), Error> {
-        untyped(|kind| self.0.tokenize(view, sentences, kind))
+        let max = self.0.max_token_length();
+        Ok((tokenize_units(WordTokenizer::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
     }
 
     fn config_hash(&self) -> u64 {
@@ -190,15 +200,14 @@ mod tests {
     use WordType::*;
 
     #[test]
-    fn typed_keeps_the_types_the_tokenizer_wrote_and_untyped_drops_them() {
+    fn typed_keeps_the_types_the_tokenizer_wrote() {
         let make = |kind: &mut Vec<WordType>| {
             kind.extend([Numeric, Emoji]);
             Ok(Tokens { spans: turbo_analysis::Spans::new(turbo_analysis::ViewId::SOURCE), sentence: None })
         };
         let (_, types) = typed(make).unwrap();
         assert_eq!(types.kind, [Numeric, Emoji]);
-        assert!(untyped(make).is_ok());
-        let failed = untyped(|_| Err(Error::Annotator { annotator: "t", detail: "x".into() }));
+        let failed = typed(|_| Err(Error::Annotator { annotator: "t", detail: "x".into() }));
         assert!(failed.is_err());
     }
 
@@ -233,6 +242,37 @@ mod tests {
         // Every piece carries the type of the whole word.
         // Hangul syllables are ALetter, so "ab" and U+D55C are one Hangul word.
         assert_eq!(tokens("ab\u{d55c}", 2), [("ab", Hangul), ("\u{d55c}", Hangul)]);
+    }
+
+    #[test]
+    fn span_only_tokens_match_typed_tokens() {
+        for text in ["Hello, world! 3.14", "ab\u{10400}c"] {
+            for max in [1, 3, 255] {
+                let max = NonZeroU32::new(max).unwrap();
+                let (mut expected, mut types) = (Vec::new(), Vec::new());
+                word_tokens(text, max, &mut expected, &mut types);
+                let mut actual = Vec::new();
+                word_spans(text, max, &mut actual);
+                assert_eq!(actual, expected, "{text:?} at {max}");
+            }
+        }
+    }
+
+    #[test]
+    fn untyped_word_tokenizer_propagates_sentence_errors() {
+        use turbo_analysis::{Document, Spans, ViewId};
+
+        let doc = Document::new("aé");
+        let view = doc.get::<View>().unwrap();
+        let typed = WordTokenizer::new();
+        let untyped = UntypedWordTokenizer(typed);
+        let mut invalid_boundary = Spans::new(ViewId::SOURCE);
+        invalid_boundary.push(Span::new(0, 2));
+        for spans in [Spans::new(ViewId(3)), invalid_boundary] {
+            let sentences = Sentences { spans };
+            let expected = typed.annotate((view, Some(&sentences))).err().unwrap();
+            assert_eq!(untyped.annotate((view, Some(&sentences))).err(), Some(expected));
+        }
     }
 
     #[test]

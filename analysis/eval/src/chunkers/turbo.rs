@@ -373,6 +373,31 @@ mod tests {
     }
 
     #[test]
+    fn a_clause_split_keeps_its_separator_in_the_returned_source_span() {
+        let mut embedder = Stub::new(&["part"]);
+        let mut chunker = plain(4, 4);
+        chunker.clauses = true;
+        for mark in [";", "\u{2014}", "\u{FF1A}"] {
+            let first = format!("first part{mark}");
+            let text = format!("{first} next part");
+            let doc = analyzed(&text, &embedder, None);
+            assert_eq!(texts(&text, &chunker.chunk(&doc, &mut embedder).unwrap()), [first.as_str(), "next part"]);
+        }
+        for (text, expected) in [
+            ("first part; $10 remains", ["first part;", "$10 remains"]),
+            ("il gèle; −5 degrés", ["il gèle;", "−5 degrés"]),
+            ("first part; ±5 remains", ["first part;", "±5 remains"]),
+            ("first part; -$10 remains", ["first part;", "-$10 remains"]),
+            ("first part; -.5 remains", ["first part;", "-.5 remains"]),
+            ("first part; €,5 remains", ["first part;", "€,5 remains"]),
+            (r#"one two, "and more""#, ["one two,", r#""and more""#]),
+        ] {
+            let doc = analyzed(text, &embedder, None);
+            assert_eq!(texts(text, &chunker.chunk(&doc, &mut embedder).unwrap()), expected);
+        }
+    }
+
+    #[test]
     fn clauses_split_a_sentence_over_the_budget() {
         // One "sentence" of 30 words, no punctuation, as an unpunctuated
         // stretch of a book reads: over a budget of 12 tokens.

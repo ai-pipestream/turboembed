@@ -212,7 +212,7 @@ fn stored_learned_artifact_preserves_hash_as_first_or_only_row_in_both_bindings(
 
 #[test]
 fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
-    let valid = b"\n# turbo-vocabulary 1\r\n# language=en\tdocuments=2\r\n#\n\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\r\n\
+    let valid = b"# turbo-vocabulary 1\r\n# language=en\tdocuments=2\r\n#\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\r\n\
                   #1\tterm\t4\t2\t0.100000\t\t0\r\n\napple\tterm\t2\t1\t0.200000\t\t0\n#a b\tngram\t1\t1\t0.3\t1.0\t1\n\n";
     let got = parse_learned_vocabulary(valid).unwrap();
     assert_eq!(got, [("#1", "term"), ("apple", "term"), ("#a b", "ngram")]);
@@ -225,9 +225,18 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
         ("row before header", b"apple\tterm\t1\t1\t0.1\t\t0\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n"),
         ("wrong header", b"# turbo-vocabulary 1\nword\tkind\ttf\napple\tterm\t1\n"),
         ("header missing trailing tab", b"# turbo-vocabulary 1\nterm\tkind\napple\tterm\t1\n"),
-        ("hash comment after header without tab", b"# turbo-vocabulary 1\nterm\tkind\ttf\n# trailing comment\n"),
-        ("blank term", b"# turbo-vocabulary 1\nterm\tkind\ttf\n \tterm\t1\n"),
-        ("blank kind", b"# turbo-vocabulary 1\nterm\tkind\ttf\n#hashtag\t \t1\n"),
+        (
+            "hash comment after header",
+            b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t2\t1\t0.2\t\t0\n# trailing comment\n",
+        ),
+        ("blank term", b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n \tterm\t1\t1\t0.2\t\t0\n"),
+        ("blank kind", b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n#hashtag\t \t1\t1\t0.2\t\t0\n"),
+        ("no format line", b"term\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t2\t1\t0.2\t\t0\n"),
+        (
+            "short row after good ones",
+            b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t2\t1\t0.2\t\t0\npear\tterm\n",
+        ),
+        ("unknown kind", b"# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tword\t2\t1\t0.2\t\t0\n"),
     ];
     for &(label, input) in bad {
         assert_eq!(parse_learned_vocabulary(input), Err(ResolveError::Unreadable), "{label}");
@@ -248,4 +257,84 @@ fn parser_accepts_metadata_before_header_and_rejects_malformed_inputs() {
     let (terms,) = gloss.annotator().annotate((view, toks, None)).unwrap();
     assert_eq!(terms.glossary.len(), 1);
     assert_eq!(terms.glossary.get(EntryIx(0)).term, "#hash tag");
+}
+
+#[test]
+fn learned_stopwords_match_case_but_keep_character_width() {
+    let (_dir, store) = temp_store("stopword-width");
+    let reference = put_raw_vocab(
+        &store,
+        "vocab-stopword-width",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\nＡＰＰＬＥ\tterm\t1\t1\t0.1\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let bound = resolver.resolve_stopwords("vocabulary.stopwords", &reference).unwrap();
+    let doc = tokenized_doc(&["ＡＰＰＬＥ", "ａｐｐｌｅ", "apple"]);
+    let (view, tokens) = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap());
+    let (stopwords,) = bound.stopword_annotator().annotate((view, tokens, None)).unwrap();
+    assert_eq!(stopwords.stop, [true, true, false]);
+}
+
+#[test]
+fn learned_stopwords_preserve_composition_and_yake_uses_folded_terms() {
+    let (_dir, store) = temp_store("stopword-composition");
+    let reference = put_raw_vocab(
+        &store,
+        "vocab-stopword-composition",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\ncafé\tterm\t1\t1\t0.1\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let bound = resolver.resolve_stopwords("vocabulary.stopwords", &reference).unwrap();
+    let doc = tokenized_doc(&["café", "cafe\u{0301}"]);
+    let (view, tokens) = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap());
+    let (stopwords,) = bound.stopword_annotator().annotate((view, tokens, None)).unwrap();
+    assert_eq!(stopwords.stop, [true, false]);
+
+    let mut code = Strs::default();
+    code.push("en");
+    let language = Language { code, score: vec![1.0] };
+    let (terms,) = turbo_stem::TermAnnotator::default().annotate((view, tokens, Some(&language), None, None)).unwrap();
+    assert_eq!(terms.folded.get(0), "cafe");
+    let yake = bound.yake_annotator();
+    let entries = yake.inner.extractor().stopwords();
+    assert!(entries.contains("café"));
+    assert!(!entries.contains(terms.folded.get(0)));
+}
+
+/// Glossary binding matches a term with trailing U+202F removed and
+/// keeps U+202F inside a term.
+#[test]
+fn a_term_written_with_white_space_at_its_end_still_matches() {
+    let (_dir, store) = temp_store("trailing-space");
+    let r = put_raw_vocab(
+        &store,
+        "vocab-trailing-space",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n\
+         bonjour\u{202f}\tterm\t1\t1\t0.1\t\t0\n10\u{202f}000\tterm\t1\t1\t0.1\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let gloss = resolver.resolve_glossary("vocabulary.glossary", &r).expect("glossary resolves");
+    let doc = tokenized_doc(&["bonjour", "10\u{202f}000"]);
+    let (view, toks) = (doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap());
+    let (terms,) = gloss.annotator().annotate((view, toks, None)).unwrap();
+    let mut got: Vec<&str> = (0..terms.glossary.len()).map(|i| terms.glossary.get(EntryIx(i as u32)).term).collect();
+    got.sort_unstable();
+    assert_eq!(got, ["10\u{202f}000", "bonjour"]);
+}
+
+/// A row that breaks the format after good ones refuses the whole
+/// artifact: the glossary is not bound with the rows before it.
+#[test]
+fn a_bad_row_after_good_ones_binds_nothing() {
+    let (_dir, store) = temp_store("bad-after-good");
+    let r = put_raw_vocab(
+        &store,
+        "vocab-bad-after-good",
+        "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\n\
+         apple\tterm\t2\t1\t0.2\t\t0\npear\tterm\tx\t1\t0.2\t\t0\n",
+    );
+    let resolver = VocabularyResolver::new(Some(store));
+    let e = resolver.resolve_glossary("vocabulary.glossary", &r).expect_err("refused");
+    assert_eq!(e.code, TURBO_E_INVALID_ARGUMENT, "{e:?}");
+    assert_eq!(e.message, "vocabulary.glossary \"vocab-bad-after-good\": the stored dictionary cannot be read");
 }

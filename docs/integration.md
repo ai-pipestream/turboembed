@@ -52,8 +52,14 @@ model's sessions exist, which is when the Open Inference Protocol's
 load balancer asks it:
 
 ```
-grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
+grpcurl -plaintext -import-path server/proto -proto health.proto \
+    localhost:8081 grpc.health.v1.Health/Check
 ```
+
+The server has no gRPC reflection service, so grpcurl needs the proto
+file, from `server/proto` in the tree or from a release's proto archive.
+The binary asks the same question with no grpcurl and no proto file:
+`turbo-kserve health --addr 127.0.0.1:8081` ([grpc.md](grpc.md)).
 
 ### The calls an integration makes
 
@@ -70,9 +76,16 @@ grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
 | Exporting an analyzed document | `ListOutputFormats`, `FormatDocument` | [grpc-inspect.md](grpc-inspect.md) |
 | Loading or unloading a bundle at run time (`--admin`) | `LoadBundle`, `UnloadBundle` | [grpc-analysis.md](grpc-analysis.md) |
 
-Read `Capabilities` first: `context_limit` and `batch_limit` per bundle,
-the stream caps under `server.stream`, and the result-message limits
-under `limits`. A request past one is refused, never truncated.
+Read `Capabilities` first: `context_limit`, `truncate_limit` and
+`batch_limit` per bundle, the stream caps under `server.stream`, and the
+result-message limits under `limits`. For embedding vectors and vector
+codes, `max_tokens` sets the text-row budget up to `context_limit`.
+A zero `max_tokens` selects `truncate_limit`, which can exceed
+`context_limit`. `TRUNCATE_NONE` refuses text above the budget. The
+cutting modes apply the budget first, then the session refuses any row
+still above `context_limit`. For sparse terms, token vectors, and
+multires vectors, a zero `max_tokens` uses `context_limit` for the window
+budget.
 
 ### Offsets
 
@@ -128,7 +141,7 @@ analysed document handed downstream.
 2. **Analyse.** `AnalyzeDocumentProgressive` with `text`, `profile`,
    `model` (the bundle) and `doc_id` streams an event per finished step
    and ends with `complete`, which carries the document graph, then a
-   terminal `receipt` (issue #1908). A stream that ends without the
+   terminal `receipt`. A stream that ends without the
    receipt is incomplete. A step that fails is a `step_failed` event
    naming it; a bundle the profile needs and the server lacks refuses
    the call before it streams.
@@ -167,14 +180,14 @@ Both run in CI on every change, against a server with the test bundle,
 compiled or installed from the packaged stubs only
 (`scripts/package-proto-stubs.sh`, the `proto` job). The Java client then
 runs the Rust to generated Java to Rust conformance cases (`Conformance`
-in the same file, issue #1910): a typed result with its envelope, receipt
+in the same file): a typed result with its envelope, receipt
 and a PII layer on a source and a masked view, parsed, re-encoded and read
 back through `RoundTripTypedDocument`; presence of absent against zero and
 absent against empty; scoped references across messages of one result;
 offsets above 2^31 read with `Integer.toUnsignedLong`; unknown fields and
 enum numbers, which generated Java keeps and the Rust consumer drops or
 refuses; where a planted value appears in the bytes; and a Java port of the
-server's stepwise `map_span` held to Rust on the #1907 chained-view cases in
+server's stepwise `map_span` held to Rust on the chained-view cases in
 `clients/java/src/test/resources/mapping-cases.txt`, which
 `server/tests/typed_java_cases.rs` writes with `TURBO_UPDATE_FIXTURE=1` and
 checks otherwise; the server's projection of every layer of those cases

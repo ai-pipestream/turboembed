@@ -13,6 +13,8 @@ use crate::api::Result;
 use crate::proto::search::{
     ChunkInput, IndexSpec, LayoutBoxInput, SparseEntryProto, TokenVectorInput, VectorStorageKind,
 };
+use crate::results::over;
+use crate::search::entry_spans::validate_entry_spans;
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, corrupt_snapshot, io_err, not_found,
     parse_metric, parse_quant_bits, parse_space,
@@ -41,9 +43,17 @@ pub fn resolve_snapshot_path(base_dir: &Path, file_name: &str) -> Result<PathBuf
     }
 }
 
+/// Writes `ix` as `file_name` in `base_dir`, or refuses with
+/// `TURBO_E_CAPACITY` a snapshot over `MAX_SNAPSHOT_BYTES`, which
+/// `load_index_from_dir` would not take back, before anything is written.
+/// A field of 4 GiB or more, whose `u32` length prefix would not hold it,
+/// makes the snapshot over the limit too, so no truncated prefix is kept.
 pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) -> Result<u64> {
     let path = resolve_snapshot_path(base_dir, file_name)?;
     let bytes = encode_snapshot(ix);
+    if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
+        return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
+    }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
     let mut tmp_os = path.as_os_str().to_os_string();
     tmp_os.push(".tmp_snapshot");
@@ -177,6 +187,23 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
     out
 }
 
+/// Whether every float `chunk` carries is one ingest accepts.
+fn chunk_is_finite(chunk: &ChunkInput) -> bool {
+    let boxes = chunk.page_boxes.iter().flat_map(|b| [b.x0, b.y0, b.x1, b.y1]);
+    let tokens = chunk.token_vectors.iter().flat_map(|t| t.values.iter().copied());
+    let weights = chunk.sparse_terms.iter().map(|t| t.weight);
+    chunk.dense_vector.iter().copied().chain(tokens).chain(weights).chain(boxes).all(f32::is_finite)
+}
+
+/// `chunks`, refused when one carries a value no index accepts: a
+/// `Reindex` stages a document's chunks through ingest again.
+fn finite_chunks(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
+    if !chunks.iter().all(chunk_is_finite) {
+        return Err(corrupt_snapshot(format!("non-finite value in snapshot {what}")));
+    }
+    Ok(chunks)
+}
+
 /// Refuses a header that is not a snapshot, or names a version this server
 /// does not read.
 fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
@@ -221,10 +248,27 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let doc_id = r.str()?;
         let text = r.str()?;
         let graph = r.bytes()?.to_vec();
-        let raw_chunks = r.messages::<ChunkInput>("raw_chunks")?;
-        let chunks = r.messages::<ChunkInput>("doc chunks")?;
+        let raw_chunks = finite_chunks(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
+        let chunks = finite_chunks(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
+        for (context, chunks) in [("raw chunk", &raw_chunks), ("retained chunk", &chunks)] {
+            for chunk in chunks {
+                let span = Span { start: chunk.span_start, end: chunk.span_end };
+                let label = format!("snapshot {context}");
+                validate_entry_spans(
+                    Some(&text),
+                    &label,
+                    span,
+                    &chunk.sparse_terms,
+                    &chunk.token_vectors,
+                    corrupt_snapshot,
+                )?;
+            }
+        }
         let attributes = r.map()?;
         let layout_boxes = r.messages::<LayoutBoxInput>("layout_boxes")?;
+        if !layout_boxes.iter().flat_map(|b| [b.x0, b.y0, b.x1, b.y1]).all(f32::is_finite) {
+            return Err(corrupt_snapshot("non-finite value in snapshot layout_boxes"));
+        }
         docs.push(RetainedDocument { doc_id, text, graph, raw_chunks, chunks, attributes, layout_boxes });
     }
 
@@ -236,6 +280,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
     let mut seen_terms = BTreeSet::new();
     let mut term_df = BTreeMap::new();
 
+    let doc_texts: BTreeMap<_, _> = docs.iter().map(|d| (d.doc_id.as_str(), d.text.as_str())).collect();
     let doc_chunks: Vec<&ChunkInput> = docs.iter().flat_map(|d| d.chunks.iter()).collect();
     for (ci, _) in (0..n_chunks).enumerate() {
         let chunk_id = r.str()?;
@@ -307,8 +352,12 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let mut sparse_terms = Vec::with_capacity(n_sparse);
         for _ in 0..n_sparse {
             let sb = r.bytes()?;
-            sparse_terms
-                .push(SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?);
+            let term =
+                SparseEntryProto::decode(sb).map_err(|e| corrupt_snapshot(format!("decode SparseEntry: {e}")))?;
+            if !term.weight.is_finite() {
+                return Err(corrupt_snapshot("non-finite weight in snapshot sparse term"));
+            }
+            sparse_terms.push(term);
         }
         let n_tv = r.u32()? as usize;
         if n_tv > r.0.len() / 4 {
@@ -317,10 +366,21 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let mut token_vectors = Vec::with_capacity(n_tv);
         for _ in 0..n_tv {
             let tvb = r.bytes()?;
-            token_vectors
-                .push(TokenVectorInput::decode(tvb).map_err(|e| corrupt_snapshot(format!("decode TokenVec: {e}")))?);
+            let tv = TokenVectorInput::decode(tvb).map_err(|e| corrupt_snapshot(format!("decode TokenVec: {e}")))?;
+            if !tv.values.iter().all(|v| v.is_finite()) {
+                return Err(corrupt_snapshot("non-finite value in snapshot token vector"));
+            }
+            token_vectors.push(tv);
         }
         let attributes = r.map()?;
+        validate_entry_spans(
+            doc_texts.get(doc_id.as_str()).copied(),
+            "snapshot stored chunk",
+            span,
+            &sparse_terms,
+            &token_vectors,
+            corrupt_snapshot,
+        )?;
         let dc = doc_chunks.get(ci).copied();
         let page_span = dc.filter(|c| c.has_page_span).map(|c| (c.page_start, c.page_end));
         let page_boxes = dc.map(|c| c.page_boxes.clone()).unwrap_or_default();
@@ -344,31 +404,24 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
 
     let bm25_bytes = r.bytes()?;
     let bm25 = Bm25PostingIndex::from_bytes(bm25_bytes).map_err(corrupt_snapshot)?;
+    if bm25.rows() != chunks.len() {
+        return Err(corrupt_snapshot(format!(
+            "snapshot BM25 index has {} rows for the snapshot's {} chunks",
+            bm25.rows(),
+            chunks.len()
+        )));
+    }
 
     let dense = match r.u8()? {
         0 => CompiledDense::Empty,
         1 => {
-            let n = r.u32()? as usize;
-            if n > r.0.len() / 4 {
-                return Err(corrupt_snapshot("snapshot dense meta count exceeds remaining bytes"));
-            }
-            let mut meta = Vec::with_capacity(n);
-            for _ in 0..n {
-                meta.push(r.u32()?);
-            }
+            let meta = r.chunk_rows("dense meta", chunks.len())?;
             let vb = r.bytes()?;
             CompiledDense::Flat(VectorIndex::from_bytes(vb, meta).map_err(|e| corrupt_snapshot(e.to_string()))?)
         }
         2 => {
             let scale = r.f64()?;
-            let n = r.u32()? as usize;
-            if n > r.0.len() / 4 {
-                return Err(corrupt_snapshot("snapshot quantized meta count exceeds remaining bytes"));
-            }
-            let mut meta = Vec::with_capacity(n);
-            for _ in 0..n {
-                meta.push(r.u32()?);
-            }
+            let meta = r.chunk_rows("quantized meta", chunks.len())?;
             let qb = r.bytes()?;
             let q_cfg = quant.ok_or_else(|| corrupt_snapshot("missing TurboQuant config"))?;
             let q_ix = QuantizedIndex::from_bytes(space.clone(), metric, q_cfg, scale, qb, meta)
@@ -381,14 +434,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
     let (token_index, token_candidates) = match r.u8()? {
         0 => (None, Vec::new()),
         1 => {
-            let n = r.u32()? as usize;
-            if n > r.0.len() / 4 {
-                return Err(corrupt_snapshot("snapshot token candidate count exceeds remaining bytes"));
-            }
-            let mut cands = Vec::with_capacity(n);
-            for _ in 0..n {
-                cands.push(r.u32()?);
-            }
+            let cands = r.chunk_rows("token candidate", chunks.len())?;
             let tb = r.bytes()?;
             let t_ix = TokenIndex::from_bytes(tb, cands.clone()).map_err(|e| corrupt_snapshot(e.to_string()))?;
             (Some(t_ix), cands)

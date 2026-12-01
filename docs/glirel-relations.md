@@ -1,6 +1,6 @@
 # GLiREL relation scorer
 
-Part of #714. `turbo_relation::GlirelRelations` runs GLiREL's zero-shot
+`turbo_relation::GlirelRelations` runs GLiREL's zero-shot
 relation classification on the native DeBERTa-v3 encoder
 (docs/deberta.md), with no Python, ONNX or external inference engine. It
 is a `RelationScorer` for `ZeroShotRelationAnnotator`, and it also
@@ -78,11 +78,14 @@ starts and end where a word ends. The text is limited to GLiREL's
 `max_len` (512 words) and to the encoder's `max_sequence` (512 subwords),
 and fails with the limit named.
 
-## On a device
+## On a device (library only)
+
+This section is the Rust library API. `turbo-kserve` does not load GLiREL
+packages, on any device; GLiREL runs in process through the library.
 
 The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
-`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table
-(#920): open it with `turbo_relation::encoder::DebertaEncoder::open` and
+`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table:
+open it with `turbo_relation::encoder::DebertaEncoder::open` and
 pass it to `GlirelRelations::load_with`. Only the rows the heads read come back from the
 device, as one-token ranges of the range write: each word's first
 subword and the label markers. The heads stay on the host. `execution()`

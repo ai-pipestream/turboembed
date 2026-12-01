@@ -64,6 +64,7 @@ async fn int8_and_ubinary_are_the_codes_of_the_f32_vectors() {
             let p = |k: &str| res.parameters[k].parameter_choice.clone();
             assert_eq!(p("dim"), Some(int(dim as i64)), "dim counts dimensions");
             assert_eq!(p("bytes"), Some(int(want.len() as i64)));
+            assert!(!res.parameters.contains_key("zero_rows"), "{name} raw {raw}");
         }
     }
     // QUANTIZE_NONE is the f32 vectors.

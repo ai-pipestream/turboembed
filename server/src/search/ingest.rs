@@ -14,6 +14,7 @@ use crate::deadline::Deadline;
 use crate::proto::search::{ChunkInput, IndexDocumentRequest, IndexSpec, LayoutBoxInput, VectorStorageKind};
 use crate::results::document::codecs;
 use crate::results::{MAX_GRAPH_BYTES, over};
+use crate::search::entry_spans::validate_entry_spans;
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, bad_state, verify_embed_bundle_matches_space,
 };
@@ -38,7 +39,24 @@ pub(crate) struct StagedDocument {
     pub chunk_terms: Vec<Vec<String>>,
 }
 
-pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumentRequest) -> Result<PreparedDocument> {
+/// Bytes of a `doc_id` an error message quotes. An id may be as long as a
+/// request allows, but a status message travels in a response header, which
+/// clients cap (16 KiB by default), so a longer id is cut and marked.
+pub(crate) const SHOWN_ID_BYTES: usize = 256;
+
+fn shown_id(id: &str) -> std::borrow::Cow<'_, str> {
+    if id.len() <= SHOWN_ID_BYTES {
+        return id.into();
+    }
+    format!("{}... ({} bytes)", &id[..id.floor_char_boundary(SHOWN_ID_BYTES)], id.len()).into()
+}
+
+pub(crate) fn prepare_document(
+    spec: &IndexSpec,
+    sealed: bool,
+    req: IndexDocumentRequest,
+    document_position: usize,
+) -> Result<PreparedDocument> {
     if sealed {
         return Err(bad_state(format!("search index `{}` is sealed and accepts no writes", spec.index_name)));
     }
@@ -56,6 +74,20 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         None
     };
 
+    // The graph's spans, from its chunks to its layout boxes, are offsets
+    // into its own source text, so a request may send `text` beside it only
+    // when the two are the same.
+    if let Some(d) = &imported_doc
+        && !req.text.is_empty()
+        && req.text != d.source()
+    {
+        return Err(bad_arg(format!(
+            "document {document_position} (doc_id `{}`): text ({} bytes) is not the source text of graph ({} bytes). Send one, or send matching text.",
+            shown_id(&req.doc_id),
+            req.text.len(),
+            d.source().len()
+        )));
+    }
     let doc_text = if !req.text.is_empty() {
         req.text.clone()
     } else if let Some(d) = &imported_doc {
@@ -79,12 +111,22 @@ pub(crate) fn prepare_document(spec: &IndexSpec, sealed: bool, req: IndexDocumen
         if c.has_parent {
             validate_utf8_span(&doc_text, c.parent_start, c.parent_end, &format!("chunk {ci} parent_span"))?;
         }
+        let chunk = Span::new(c.span_start, c.span_end);
+        validate_entry_spans(
+            Some(&doc_text),
+            &format!("chunk {ci}"),
+            chunk,
+            &c.sparse_terms,
+            &c.token_vectors,
+            bad_arg,
+        )?;
     }
 
     if !req.layout_boxes.is_empty() {
         let layout = build_request_layout_boxes(&doc_text, &req.layout_boxes)?;
         apply_layout_boxes_to_chunks(imported_doc.as_ref(), ViewId::SOURCE, &layout, &mut prepared_chunks);
-    } else if let Some(d) = &imported_doc
+    } else if !raw_chunks.is_empty()
+        && let Some(d) = &imported_doc
         && let Some(layout) = d.get::<LayoutBoxes>()
     {
         apply_layout_boxes_to_chunks(Some(d), ViewId::SOURCE, layout, &mut prepared_chunks);
@@ -128,7 +170,7 @@ pub(crate) fn embed_prepared_documents(
     }
     let unit = matches!(space.normalization, Normalization::Unit);
     let opts = prompt_embed_options(TURBO_PROMPT_DOCUMENT, unit, loaded.model_info.dim, space.dim);
-    let _docs = loaded.metrics.track_docs(slices.len(), Some(loaded.device));
+    let _docs = loaded.metrics.track_docs(slices.len(), Some(loaded.device_label));
     let vectors = embed_f32_batches(state, loaded, slot, &slices, &opts, deadline)?;
     for ((di, ci), vec) in targets.into_iter().zip(vectors) {
         docs[di].prepared_chunks[ci].dense_vector = vec;
@@ -181,6 +223,9 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
                 return Err(bad_arg(format!("chunk {ci} token_vector {ti} contains non-finite value")));
             }
         }
+        if let Some(si) = c.sparse_terms.iter().position(|t| !t.weight.is_finite()) {
+            return Err(bad_arg(format!("chunk {ci} sparse_term {si} has a non-finite weight")));
+        }
 
         let terms = analyze_chunk_terms(chunk_slice, c.span_start);
         chunk_terms.push(terms.iter().map(|(t, _)| t.clone()).collect());
@@ -225,7 +270,7 @@ pub(crate) fn finalize_prepared_document(space: &Space, doc: PreparedDocument) -
 }
 
 pub(crate) fn stage_document(ix: &HybridIndex, state: &State, req: IndexDocumentRequest) -> Result<StagedDocument> {
-    let mut docs = [prepare_document(&ix.spec, ix.sealed, req)?];
+    let mut docs = [prepare_document(&ix.spec, ix.sealed, req, 1)?];
     if !ix.spec.embed_bundle.is_empty() && !docs[0].prepared_chunks.is_empty() {
         let loaded = verify_embed_bundle_matches_space(state, &ix.spec.embed_bundle, &ix.space)?;
         if docs[0].prepared_chunks.iter().any(|c| c.dense_vector.is_empty()) {

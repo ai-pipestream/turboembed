@@ -18,18 +18,20 @@ needs access to `/dev/accel/accel0` (usually the `render` group);
 [setup/intel-npu.md](setup/intel-npu.md) has both. Without the loader
 the archive still runs on cpu.
 
-On Linux a machine with the loader and no `/dev/accel/accel*` node is
-read as one with no NPU: the backend lists no device and logs no
-warning, even if the loader's driver did not initialize. That is also
-what a machine with an NPU sees when the kernel's `intel_vpu` module did
-not bind, or inside a container that was not given the node; give the
-container `/dev/accel/accel0`, or check `intel_vpu`, before reading an
-empty list as no hardware. With a node present, a driver that does not
-initialize is logged as a warning about access to the node. If the
-Level Zero loader itself cannot open, the backend warns with the system
-loader error only when sysfs identifies a visible character device under
-`/dev/accel` as bound to `intel_vpu`. A different driver, missing or
-unreadable sysfs metadata, or no visible node leaves this probe quiet.
+On Linux, when the Level Zero loader cannot open or the initial
+`zeInitDrivers` call returns `ZE_RESULT_ERROR_UNINITIALIZED`, the backend
+uses sysfs to check whether a character device under `/dev/accel` is bound
+to `intel_vpu`. Without such a node (a different driver, missing or
+unreadable sysfs metadata, or no visible node at all) a machine is read
+as one with no NPU: the backend lists no device and logs no warning,
+whether the Level Zero loader itself cannot open or `zeInitDrivers`
+returns `ZE_RESULT_ERROR_UNINITIALIZED`. That is also what a machine
+with an NPU sees when the kernel's `intel_vpu` module did not bind, or
+inside a container that was not given the node; give the container
+`/dev/accel/accel0`, or check `intel_vpu`, before reading an empty list
+as no hardware. With a visible `intel_vpu` node, a driver that does not
+initialize is logged as a warning about access to the node, and a
+loader that cannot open is logged with the system loader error.
 
 It is not the `levelzero` backend. That one is the Intel GPU path: its
 own kernels, compiled from OpenCL C to SPIR-V, on the loader's GPU
@@ -660,7 +662,7 @@ driver clears that bit whenever its compiler loads (Models, above),
 so it did not mean `NATIVE` was refused. `model_load` no longer reads
 it; `NATIVE` is chosen wherever the extension exports the blob.
 
-PR #1444 at `e72057c1` was run on the same machine with
+The `NATIVE` path at `e72057c1` was run on the same machine with
 `core/tests/npu_native.rs`. The `NATIVE` graph's rows matched the
 `NGRAPH_LITE` graph's exactly (max gap 0), the first `NATIVE` load
 was `compiled` and the second `cache`. In that debug build the loads
