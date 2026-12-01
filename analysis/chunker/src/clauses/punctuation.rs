@@ -10,6 +10,7 @@ pub(super) enum Mark {
     Hard,
 }
 
+#[inline]
 pub(super) fn mark(s: &str) -> Option<Mark> {
     if !marks::may_be_mark(s) {
         return None;
@@ -120,14 +121,23 @@ pub(super) struct Surface<'a> {
 }
 
 impl Surface<'_> {
+    #[inline]
     pub(super) fn token_mark(&self, span: Span, pos: Option<&str>) -> Option<Mark> {
-        let raw = self.text.get((span.start - self.start) as usize..(span.end - self.start) as usize).unwrap_or("");
-        let s = raw.trim();
-        let kind = mark(s).max(match pos {
+        let by_pos = match pos {
             Some(":") => Some(Mark::Hard),
             Some(",") => Some(Mark::Comma),
             _ => None,
-        })?;
+        };
+        let raw = self.text.get((span.start - self.start) as usize..(span.end - self.start) as usize).unwrap_or("");
+        // A word of ASCII letters or digits is turned away on its first byte.
+        if by_pos.is_none() && raw.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric) {
+            return None;
+        }
+        // Token layers rarely keep white space: skip the trim when both ends
+        // are visible ASCII. Not `!is_ascii_whitespace`, which passes U+000B.
+        let bare = |b: Option<&u8>| b.is_some_and(u8::is_ascii_graphic);
+        let s = if bare(raw.as_bytes().first()) && bare(raw.as_bytes().last()) { raw } else { raw.trim() };
+        let kind = mark(s).max(by_pos)?;
         // POS may describe a token even when the caller supplied no text.
         if s.is_empty() {
             return Some(kind);
@@ -138,9 +148,17 @@ impl Surface<'_> {
 
     /// A mark absent from the token layer. Keep the surrounding punctuation
     /// in the chunk spans: only the whitespace between them may be omitted.
+    #[inline]
     pub(super) fn gap_mark(&self, left: Span, right: Span) -> Option<(Mark, Span)> {
+        if right.start <= left.end {
+            return None;
+        }
         let from = (left.end - self.start) as usize;
         let gap = self.text.get(from..(right.start - self.start) as usize)?;
+        // Most gaps are a single space.
+        if gap.bytes().all(|b| b.is_ascii_whitespace()) {
+            return None;
+        }
         let mut strongest = None;
         let mut last = 0;
         let mut chars = gap.char_indices().peekable();
