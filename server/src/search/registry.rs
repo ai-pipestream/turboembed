@@ -158,22 +158,16 @@ impl SearchRegistry {
     ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
-        let aliases = self.aliases.read().unwrap_or_else(|e| e.into_inner());
-        if indexes.contains_key(&name) {
-            return Err(already_exists(format!("search index `{name}` already exists")));
-        }
-        if let Some(target) = aliases.get(&name) {
-            return Err(already_exists(format!("`{name}` is an alias of search index `{target}`")));
-        }
+        name_is_free(&indexes, &self.aliases.read().unwrap_or_else(|e| e.into_inner()), &name)?;
         commit()?;
         let summary = index.summary();
         indexes.insert(name, Arc::new(RwLock::new(index)));
         Ok(summary)
     }
 
-    /// Registers an index under a name no index has, once `ready` (a live
-    /// deadline) passes under the writer, and binds `alias` to it, when set,
-    /// before the writer is let go.
+    /// Registers an index under a name no index and no alias has, once
+    /// `ready` (a live deadline) passes under the writers, and binds `alias`
+    /// to it, when set and not the name of an index, before they are let go.
     pub(crate) fn publish_if(
         &self,
         index: HybridIndex,
@@ -182,14 +176,16 @@ impl SearchRegistry {
     ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
-        if indexes.contains_key(&name) {
-            return Err(already_exists(format!("search index `{name}` already exists")));
+        let mut aliases = self.aliases.write().unwrap_or_else(|e| e.into_inner());
+        name_is_free(&indexes, &aliases, &name)?;
+        if !alias.is_empty() && (alias == name || indexes.contains_key(alias)) {
+            return Err(already_exists(format!("alias `{alias}` is the name of a search index")));
         }
         ready()?;
         let summary = index.summary();
         indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
         if !alias.is_empty() {
-            self.aliases.write().unwrap_or_else(|e| e.into_inner()).insert(alias.to_owned(), name);
+            aliases.insert(alias.to_owned(), name);
         }
         Ok(summary)
     }
@@ -486,3 +482,18 @@ pub fn not_admin(what: &str) -> Failure {
 }
 
 pub type ScoreMap = HashMap<u32, (f64, Vec<crate::proto::search::MatchedSpan>)>;
+
+/// Index and alias names share one namespace: `name` is free when neither map holds it.
+pub(crate) fn name_is_free(
+    indexes: &BTreeMap<String, Arc<RwLock<HybridIndex>>>,
+    aliases: &BTreeMap<String, String>,
+    name: &str,
+) -> Result<()> {
+    if indexes.contains_key(name) {
+        return Err(already_exists(format!("search index `{name}` already exists")));
+    }
+    match aliases.get(name) {
+        Some(target) => Err(already_exists(format!("`{name}` is an alias of search index `{target}`"))),
+        None => Ok(()),
+    }
+}

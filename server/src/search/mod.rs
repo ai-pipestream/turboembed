@@ -7,6 +7,8 @@ pub(crate) mod exec;
 #[cfg(test)]
 mod exec_tests;
 pub mod ingest;
+#[cfg(test)]
+mod namespace_tests;
 pub mod query;
 pub mod registry;
 pub(crate) mod retry;
