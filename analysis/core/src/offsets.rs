@@ -17,9 +17,13 @@ use crate::span::Span;
 /// (plus the rest of one character) past the checkpoint it starts from.
 pub const STRIDE: u32 = 256;
 
+/// Where the stride that holds `at` ends in a text of `len` bytes: at the
+/// next multiple of `STRIDE`, or at `len` if the text ends first. At or
+/// past the end of the text there is nothing left to walk, and the
+/// answer is `at` itself.
 fn next_stride_end(at: u32, len: u32) -> u32 {
     let step = STRIDE - at % STRIDE;
-    at + step.min(len - at)
+    at + step.min(len.saturating_sub(at))
 }
 
 /// An offset in UTF-16 code units, as Java's `String` indexes text. A
