@@ -60,13 +60,14 @@ async fn a_stream_ended_by_its_deadline_lets_go_of_a_request_the_client_keeps_op
         assert_eq!(response.status(), 200, "stream {n}");
         let (parts, mut answers) = response.into_parts();
         let initial_status = parts.headers.get("grpc-status");
-        let initial_end_stream = answers.is_end_stream();
+        let body_already_ended = answers.is_end_stream();
         let trailers = common::within("the stream's end", WAIT, answers.trailers()).await.unwrap();
         let trailing_status = trailers.as_ref().and_then(|headers| headers.get("grpc-status"));
         assert!(
             trailing_status.is_some_and(|status| status == "4"),
             "stream {n}: expected grpc-status 4 in trailers; initial grpc-status={initial_status:?}, \
-             initial END_STREAM={initial_end_stream}, trailers present={}, trailing grpc-status={trailing_status:?}",
+             body already ended before reading trailers={body_already_ended}, trailers present={}, \
+             trailing grpc-status={trailing_status:?}",
             trailers.is_some(),
         );
 
