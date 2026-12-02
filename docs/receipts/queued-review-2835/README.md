@@ -40,7 +40,7 @@ handler is tracked in #3088.
 is the scratch subject: it is enqueued, then receives a trusted exact-head
 BLOCK while queued. Results follow.
 
-### Result: handler ran, dequeue refused by token permission
+### Result: GitHub refused the dequeue request
 
 - #3090 merged at `3e82806a` (16:02 UTC). #3105 entered the queue at
   16:19:27 UTC at head `9d08a10de32d5562f87d21149711245b87b169c0`.
@@ -52,5 +52,6 @@ BLOCK while queued. Results follow.
   `api_fallback=False`), then `gh: Resource not accessible by integration`
   on the `dequeuePullRequest` mutation, so the job failed and nothing was
   dequeued. #3105 merged at 16:32:44 UTC.
-- The #3088 trigger fix is therefore confirmed live. The job token needs
-  `contents: write` in addition to `pull-requests: write`.
+- The proposed workflow adds `contents: write` alongside
+  `pull-requests: write`. The offline test checks those declarations.
+  Hosted authorization with the proposed token remains unverified.

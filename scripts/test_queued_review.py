@@ -394,11 +394,9 @@ else:
                     self.assertIn("Dequeued #5", run.stdout)
                     self.assertEqual((root / "writes").read_text().splitlines(), ['{"id": "pr"}'])
 
-
-    def test_guard_job_token_can_remove_a_queue_entry(self):
-        # Live run 46926148884 (#3105): every check passed, then the
-        # dequeuePullRequest mutation was refused with "Resource not
-        # accessible by integration" under pull-requests: write alone.
+    def test_guard_job_declares_write_permissions(self):
+        # This checks the workflow declaration. GitHub enforces authorization
+        # when the job token calls dequeuePullRequest.
         workflow = Path(guard.__file__).resolve().parents[1] / ".github/workflows/queued-review.yml"
         lines = workflow.read_text().splitlines()
         start = lines.index("    permissions:")
@@ -410,6 +408,7 @@ else:
             granted[key] = value.strip()
         self.assertEqual(granted.get("contents"), "write")
         self.assertEqual(granted.get("pull-requests"), "write")
+
 
 if __name__ == "__main__":
     unittest.main()
