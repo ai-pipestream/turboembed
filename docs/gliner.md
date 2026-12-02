@@ -359,8 +359,11 @@ GLiNER head-only tuning keeps the encoder unchanged and copies an existing
 embedded bundle and seal. LoRA tuning merges the adapters into the weights
 in `encoder/` and omits `encoder-bundle/` and `encoder-seal.json`. The
 resulting package serves on CPU. To serve it on a named accelerator, rebuild
-the embedded bundle from the merged encoder with an artifact for that backend
-and seal it against the tuned encoder.
+the embedded bundle from the merged encoder using
+`turbo_bundle::deberta::write_core_bundle` (which also seals it via
+`turbo::deberta::package::write_package_seal`, implemented in
+`core/src/deberta/seal.rs`), or re-run `turbo_bundle::gliner::convert_files` /
+`gliner-convert`.
 
 `PRECISION_MODEL` and `PRECISION_EXACT` both compute on the encoder's
 F32 (CPU) or selected device dtype. `PRECISION_FASTEST` is refused with

@@ -48,16 +48,22 @@ pub struct EncoderBundleSeal {
     pub artifacts: Vec<SealedArtifact>,
 }
 
-fn read_encoder(encoder_dir: &Path) -> Result<(PackageManifest, Vec<u8>, Vec<u8>)> {
+fn read_encoder_manifest(encoder_dir: &Path) -> Result<(PackageManifest, Vec<u8>)> {
     let meta_bytes = read_limited(&encoder_dir.join("deberta.json"), 65536)?;
     let meta: PackageManifest =
         serde_json::from_slice(&meta_bytes).map_err(|e| invalid(format!("deberta manifest: {e}")))?;
     meta.check()?;
+    Ok((meta, meta_bytes))
+}
+
+fn read_encoder_weights(encoder_dir: &Path, expected_sha256: Option<&str>) -> Result<Vec<u8>> {
     let weights_bytes = read_limited(&encoder_dir.join("weights.safetensors"), MAX_WEIGHT_BYTES)?;
-    if digest(&weights_bytes) != meta.weights_sha256 {
+    if let Some(want) = expected_sha256
+        && digest(&weights_bytes) != want
+    {
         return Err(invalid("deberta weights SHA-256 mismatch"));
     }
-    Ok((meta, meta_bytes, weights_bytes))
+    Ok(weights_bytes)
 }
 
 fn sealed_artifacts(bundle: &Bundle) -> Vec<SealedArtifact> {
@@ -79,7 +85,8 @@ fn sealed_artifacts(bundle: &Bundle) -> Vec<SealedArtifact> {
 
 /// Build an [`EncoderBundleSeal`] binding `bundle_dir` to `encoder_dir`.
 pub fn build_seal(encoder_dir: &Path, bundle_dir: &Path) -> Result<EncoderBundleSeal> {
-    let (meta, meta_bytes, _) = read_encoder(encoder_dir)?;
+    let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
+    let _ = read_encoder_weights(encoder_dir, Some(&meta.weights_sha256))?;
     let bundle = Bundle::open(bundle_dir)?;
     deberta_architecture(&bundle)?;
     Ok(EncoderBundleSeal {
@@ -140,18 +147,10 @@ fn check_seal_file(seal_path: &Path, enc_meta_bytes: &[u8], meta: &PackageManife
     Ok(())
 }
 
-fn check_safetensors_weights(
-    meta: &PackageManifest,
-    ours_bytes: &[u8],
-    bundle: &Bundle,
-    require_one: bool,
-) -> Result<()> {
+fn check_safetensors_weights(meta: &PackageManifest, ours_bytes: &[u8], bundle: &Bundle) -> Result<()> {
     let safetensors_artifacts: Vec<_> =
         bundle.manifest.artifacts.iter().filter(|a| a.format == Format::Safetensors).collect();
     if safetensors_artifacts.is_empty() {
-        if require_one {
-            return Err(invalid("encoder bundle: no weights"));
-        }
         return Ok(());
     }
     let ours = File::parse("package encoder", ours_bytes)?;
@@ -180,7 +179,7 @@ pub fn verify_core_bundle(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
 ) -> Result<(PackageManifest, Bundle)> {
-    let (meta, meta_bytes, weights_bytes) = read_encoder(encoder_dir)?;
+    let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
     let bundle = Bundle::open(bundle_dir)?;
     check_encoder_config(&meta, &bundle)?;
     if let Some(path) = seal_path {
@@ -192,7 +191,16 @@ pub fn verify_core_bundle(
         }
         check_seal_file(path, &meta_bytes, &meta, &bundle)?;
     }
-    check_safetensors_weights(&meta, &weights_bytes, &bundle, seal_path.is_none())?;
+    let has_safetensors = bundle.manifest.artifacts.iter().any(|a| a.format == Format::Safetensors);
+    if seal_path.is_none() && !has_safetensors {
+        return Err(invalid("encoder bundle: no weights"));
+    }
+    // Hash encoder weights only when verifying a seal file or when no safetensors
+    // tensor-for-tensor comparison runs; otherwise every tensor is checked directly
+    // against the bundle's already-verified weights.
+    let expected_sha256 = (seal_path.is_some() || !has_safetensors).then_some(meta.weights_sha256.as_str());
+    let weights_bytes = read_encoder_weights(encoder_dir, expected_sha256)?;
+    check_safetensors_weights(&meta, &weights_bytes, &bundle)?;
     Ok((meta, bundle))
 }
 
@@ -203,4 +211,113 @@ pub fn write_package_seal(package_dir: &Path) -> Result<EncoderBundleSeal> {
     fs::write(package_dir.join(ENCODER_SEAL_FILE), bytes)
         .map_err(|e| invalid(format!("write {ENCODER_SEAL_FILE}: {e}")))?;
     Ok(seal)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use turbo_scratch::Scratch;
+
+    fn tiny_deberta_bundle() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../testdata/tiny-deberta-bundle")
+    }
+
+    fn setup_package(tag: &str) -> (Scratch, PathBuf, PathBuf, PathBuf) {
+        let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-seal-{tag}-{}", std::process::id())));
+        let enc_dir = dir.join(ENCODER_SUBDIR);
+        fs::create_dir_all(&enc_dir).unwrap();
+        let bundle_dir = tiny_deberta_bundle();
+        let weights = fs::read(bundle_dir.join("weights/model.safetensors")).unwrap();
+        let meta = PackageManifest {
+            version: 1,
+            config: Config {
+                hidden: 32,
+                intermediate: 64,
+                heads: 4,
+                layers: 2,
+                vocabulary: 30522,
+                max_sequence: 128,
+                position_buckets: 8,
+                max_relative_positions: 512,
+                layer_norm_eps: 1e-7,
+            },
+            source_repository: "turboembed/tiny-deberta".into(),
+            source_revision: "1".repeat(40),
+            source_license: "Apache-2.0".into(),
+            weights_sha256: digest(&weights),
+        };
+        fs::write(enc_dir.join("deberta.json"), serde_json::to_vec_pretty(&meta).unwrap()).unwrap();
+        fs::write(enc_dir.join("weights.safetensors"), &weights).unwrap();
+        let seal = build_seal(&enc_dir, &bundle_dir).unwrap();
+        let seal_path = dir.join(ENCODER_SEAL_FILE);
+        fs::write(&seal_path, serde_json::to_vec_pretty(&seal).unwrap()).unwrap();
+        (dir, enc_dir, bundle_dir, seal_path)
+    }
+
+    fn flip_hex_char(value: &mut serde_json::Value) {
+        let s = value.as_str().unwrap();
+        let first = if s.starts_with('0') { '1' } else { '0' };
+        *value = serde_json::Value::String(format!("{first}{}", &s[1..]));
+    }
+
+    #[test]
+    fn check_seal_file_refuses_every_tampered_field_with_exact_error() {
+        let (_dir, enc_dir, bundle_dir, seal_path) = setup_package("seal-fields");
+        verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).unwrap();
+        let original = fs::read(&seal_path).unwrap();
+
+        let check_edited = |edit: fn(&mut serde_json::Value), expected_msg: &str| {
+            let mut seal: serde_json::Value = serde_json::from_slice(&original).unwrap();
+            edit(&mut seal);
+            fs::write(&seal_path, serde_json::to_vec_pretty(&seal).unwrap()).unwrap();
+            let err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
+            assert_eq!(err.message, expected_msg);
+        };
+
+        check_edited(|s| s["version"] = serde_json::json!(2), "encoder-seal.json: unsupported version");
+        check_edited(|s| flip_hex_char(&mut s["encoder_sha256"]), "encoder-seal.json: package encoder digest mismatch");
+        check_edited(|s| flip_hex_char(&mut s["weights_sha256"]), "encoder-seal.json: package encoder digest mismatch");
+        check_edited(
+            |s| flip_hex_char(&mut s["bundle_manifest_sha256"]),
+            "encoder-seal.json: core bundle manifest digest mismatch",
+        );
+        check_edited(
+            |s| flip_hex_char(&mut s["artifacts"][0]["sha256"]),
+            "encoder-seal.json: core bundle artifacts do not match the seal",
+        );
+        check_edited(
+            |s| s["artifacts"][0]["backends"] = serde_json::json!(["cpu"]),
+            "encoder-seal.json: core bundle artifacts do not match the seal",
+        );
+    }
+
+    #[test]
+    fn unsealed_verification_checks_manifest_and_compares_weights_tensor_for_tensor() {
+        let (_dir, enc_dir, bundle_dir, seal_path) = setup_package("unsealed");
+        verify_core_bundle(&enc_dir, &bundle_dir, None).unwrap();
+
+        // Corrupt deberta.json must still be refused when seal_path is None.
+        let meta_path = enc_dir.join("deberta.json");
+        let orig_meta = fs::read(&meta_path).unwrap();
+        let mut bad_meta: serde_json::Value = serde_json::from_slice(&orig_meta).unwrap();
+        bad_meta["version"] = serde_json::json!(2);
+        fs::write(&meta_path, serde_json::to_vec_pretty(&bad_meta).unwrap()).unwrap();
+        let err = verify_core_bundle(&enc_dir, &bundle_dir, None).err().unwrap();
+        assert_eq!(err.message, "deberta package version/source/digest invalid");
+        fs::write(&meta_path, &orig_meta).unwrap();
+
+        // Tamper one tensor byte in encoder/weights.safetensors without updating deberta.json.
+        let weights_path = enc_dir.join("weights.safetensors");
+        let mut tampered = fs::read(&weights_path).unwrap();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        fs::write(&weights_path, &tampered).unwrap();
+
+        // Optional-seal path catches the mismatch tensor-for-tensor; sealed path catches weights SHA-256.
+        let unsealed_err = verify_core_bundle(&enc_dir, &bundle_dir, None).err().unwrap();
+        assert!(unsealed_err.message.contains("is not the package encoder's"), "{unsealed_err:?}");
+        let sealed_err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
+        assert_eq!(sealed_err.message, "deberta weights SHA-256 mismatch");
+    }
 }
