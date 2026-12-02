@@ -307,3 +307,31 @@ fn single_assignment_slop_uses_relative_offsets_in_query_order() {
     assert_eq!(Bm25PostingIndex::first_phrase_match(&row, &terms, 1), Some(vec![1, 3, 4]));
     assert_eq!(phrase_hits(&row, &terms, 1).len(), 1);
 }
+
+/// A phrase of more than sixteen distinct words keeps its cursors in the
+/// scratch that outlives a row: each row starts them again at its first
+/// positions.
+#[test]
+fn a_long_distinct_phrase_counts_each_row_from_its_start() {
+    let words: Vec<String> = (0..20).map(|i| format!("w{i}")).collect();
+    let phrase: Vec<&str> = words.iter().map(String::as_str).collect();
+    let mut swapped = phrase.clone();
+    swapped.swap(7, 8);
+    let twice: Vec<&str> = phrase.iter().chain(&phrase).copied().collect();
+    let once_then_more: Vec<&str> = swapped.iter().copied().chain(["w0"]).collect();
+    let reversed: Vec<&str> = phrase.iter().rev().copied().chain(["w0"]).collect();
+    let rows = [twice, once_then_more, reversed];
+
+    let mut builder = Bm25PostingIndexBuilder::new();
+    for row in &rows {
+        builder.add_row_tokens(row).unwrap();
+    }
+    let index = builder.build();
+    let mut hits: Vec<u32> = index.phrase(Bm25::LUCENE, &phrase, 2, 10).into_iter().map(|(row, _)| row).collect();
+    hits.sort_unstable();
+    assert_eq!(hits, [0, 1]);
+    for (row, tokens) in rows.iter().enumerate() {
+        let first = Bm25PostingIndex::first_phrase_match(tokens, &phrase, 2);
+        assert_eq!(first.is_some(), hits.contains(&(row as u32)), "row {row}");
+    }
+}
