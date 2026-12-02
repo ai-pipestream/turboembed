@@ -280,7 +280,6 @@ fn collect_term_positions(row_terms: &[&str], wanted: &[&str]) -> Vec<Vec<u32>> 
         for (list, &want) in lists.iter_mut().zip(wanted) {
             if t == want {
                 list.push(pos as u32);
-                break;
             }
         }
     }
