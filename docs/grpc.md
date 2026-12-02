@@ -299,15 +299,16 @@ model's `session_info.max_batch`.
 
 ### Texts longer than the model takes
 
-A served model has two lengths, both in its metadata: the bundle's
-`model_info.max_seq`, the length the model was evaluated at, and the
-sessions' `session_info.max_seq`, what this device runs. They differ
+Model metadata reports the bundle's evaluation length in
+`model_info.max_seq` and the session's capacity on this device in
+`session_info.max_seq`. They differ
 where the artifact is compiled for a fixed shape (an NPU IR or a Hailo
 HEF at 128 tokens, say, for a bundle evaluated at 256 or 512), or where
 `max_seq` is configured below the model's.
 
-With no options, a text is cut as the bundle says (`TRUNCATE_MODEL`, at
-`model_info.max_seq`), and a row that then does not fit the session is
+With no options, an embedding text is cut at `tokenizer_info.max_seq`
+(`TRUNCATE_MODEL`). For static embeddings this is `static_embedding.max_length`.
+A row that then does not fit the session is
 refused with `OUT_OF_RANGE` (`TURBO_E_CAPACITY`, `turbo-code` 771) and a
 message naming the row and the limit:
 
