@@ -273,6 +273,11 @@ has no held-out map, held-out decoding uses the all-label thresholds. Candidate
 tensors are reused for calibrated all-label and held-out predictions; only seen
 labels are scored again.
 
+Both evaluators require v2 for `--thresholds`. The [published v1 migration
+recipe](records/gliner-1947/README.md#using-the-v1-thresholds) converts the two
+files whose dev receipts establish the full model identity. Other v1 files
+require a fresh dev fit unless their producer can be independently established.
+
 `eval-gliner2` evaluates native GLiNER2 extraction with the same corpora,
 held-out metrics, flat decoding and dev-only per-label calibration. Use
 `--package <GLiNER2 checkpoint>` with the checkpoint's `encoder/` package,

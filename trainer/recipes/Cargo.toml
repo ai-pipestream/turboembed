@@ -12,6 +12,10 @@ name = "turbo_trainer_recipes"
 name = "turbo-train-head"
 path = "src/main.rs"
 
+[[example]]
+name = "migrate_gliner_calibration"
+test = true
+
 [dependencies]
 turbo = { path = "../../core" }
 turbo-trainer = { path = ".." }
