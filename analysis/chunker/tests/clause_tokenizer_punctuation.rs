@@ -180,6 +180,13 @@ fn a_token_window_retains_an_ordinary_word_omitted_by_the_clause_tokenizer() {
     assert_eq!(chunks.model_tokens, [2, 1]);
 }
 
+fn round_trip(doc: &Document) -> Document {
+    let mut codecs = turbo_analysis_layers::export::codecs();
+    turbo_chunker::export::register_codecs(&mut codecs);
+    let bytes = export(doc, &codecs).unwrap().to_bytes().unwrap();
+    import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap()
+}
+
 fn check_chunk_graph(text: &str, simple: bool, expected: [&str; 2]) {
     let (view, sentences, tokens) = inputs(text, simple);
     let (cuts,) =
@@ -188,10 +195,7 @@ fn check_chunk_graph(text: &str, simple: bool, expected: [&str; 2]) {
     doc.add(&Key::DEFAULT, sentences, Provenance::by("test")).unwrap();
     let on_sentences = Provenance { reads: vec![Key::<Sentences>::DEFAULT.id()], ..Provenance::by("test") };
     doc.add(&Key::DEFAULT, cuts.clone(), on_sentences).unwrap();
-    let mut codecs = turbo_analysis_layers::export::codecs();
-    turbo_chunker::export::register_codecs(&mut codecs);
-    let bytes = export(&doc, &codecs).unwrap().to_bytes().unwrap();
-    let restored = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap();
+    let restored = round_trip(&doc);
     let restored_cuts = restored.get::<ClauseCuts>().unwrap();
     assert_eq!(restored_cuts, &cuts);
     let mut spans = Spans::new(ViewId::SOURCE);
@@ -251,20 +255,24 @@ fn omitted_marks_use_document_offsets_and_stop_at_sentence_edges() {
     assert!(matches!(cuts.sentences[1].breaks[1], ClauseBreak::Clause(_)));
 }
 
-fn check_operator_chunks(text: &str, max: u32, expected: &[&str], counts: &[u32]) {
-    let (view, sentences, tokens) = inputs(text, false);
-    let (cuts,) =
-        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+fn character_subwords(text: &str) -> Subwords {
     let mut spans = Spans::new(ViewId::SOURCE);
     for (start, c) in text.char_indices().filter(|(_, c)| !c.is_whitespace()) {
         spans.push(Span::new(start as u32, (start + c.len_utf8()) as u32));
     }
-    let subwords = Subwords {
+    Subwords {
         ids: vec![1; spans.len()],
         spans,
         token: None,
         model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
-    };
+    }
+}
+
+fn check_operator_chunks(text: &str, max: u32, expected: &[&str], counts: &[u32]) {
+    let (view, sentences, tokens) = inputs(text, false);
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let subwords = character_subwords(text);
     let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
     let (chunks,) = Chunker { budget: Budget { max, target: max, size_weight: 100, overhead: 0 } }
         .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
@@ -277,6 +285,41 @@ fn check_operator_chunks(text: &str, max: u32, expected: &[&str], counts: &[u32]
 #[test]
 fn operator_moves_right_when_left_attachment_exceeds_the_budget() {
     check_operator_chunks("ab + c", 2, &["ab", "+ c"], &[2, 2]);
+}
+
+#[test]
+fn a_budget_repair_uses_the_same_alternate_cut_after_graph_round_trip() {
+    let text = "ab + c";
+    let (view, sentences, tokens) = inputs(text, false);
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let mut doc = Document::new(text);
+    let by = Provenance::by("test");
+    doc.add(&Key::DEFAULT, sentences, by.clone()).unwrap();
+    doc.add(&Key::DEFAULT, character_subwords(text), by.clone()).unwrap();
+    doc.add(&Key::DEFAULT, Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] }, by.clone()).unwrap();
+    doc.add(&Key::DEFAULT, cuts, by).unwrap();
+
+    let check = |doc: &Document| {
+        let cuts = doc.get::<ClauseCuts>().unwrap();
+        assert_eq!(cuts.sentences[0].cut_gaps, [(0, Span::new(4, 5))]);
+        assert_eq!(cuts.sentences[0].alternate_gaps, [(0, Span::new(2, 3))]);
+        let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+            .annotate((
+                doc.get::<Sentences>().unwrap(),
+                doc.get::<Subwords>().unwrap(),
+                doc.get::<Boundaries>().unwrap(),
+                None,
+                Some(cuts),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(chunks.spans.iter().map(|(_, span)| span).collect::<Vec<_>>(), [Span::new(0, 2), Span::new(3, 6)]);
+        assert_eq!(chunks.model_tokens, [2, 2]);
+        assert_eq!(chunks.over_budget, [false, false]);
+    };
+    check(&doc);
+    check(&round_trip(&doc));
 }
 
 #[test]
