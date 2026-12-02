@@ -155,11 +155,11 @@ impl Surface<'_> {
         }
         let from = (left.end - self.start) as usize;
         let gap = self.text.get(from..(right.start - self.start) as usize)?;
-        // Most gaps are one space; indentation can also be classified entirely as bytes.
-        if gap == " " || gap.bytes().all(|b| b.is_ascii_whitespace()) {
+        // Most gaps are one space; indentation and Unicode whitespace can also return early.
+        if gap == " " || gap.bytes().all(|b| b.is_ascii_whitespace()) || gap.trim_start().is_empty() {
             return None;
         }
-        let (kind, right_at) = self.split_gap(gap, from)?;
+        let (kind, right_at) = self.split_gap(gap, from);
         let left_at = gap[..right_at].trim_end().len();
         let preferred = Span::new(left.end + left_at as u32, left.end + right_at as u32);
         let alternate = (kind.is_none() && right_at == gap.len()).then(|| operator_alternate(gap, left.end)).flatten();
@@ -182,8 +182,7 @@ impl Surface<'_> {
         gap.len()
     }
 
-    fn split_gap(&self, gap: &str, from: usize) -> Option<(Option<Mark>, usize)> {
-        let mut has_content = false;
+    fn split_gap(&self, gap: &str, from: usize) -> (Option<Mark>, usize) {
         let mut strongest = None;
         let mut last = 0;
         let mut chars = gap.char_indices().peekable();
@@ -191,7 +190,6 @@ impl Surface<'_> {
             if c.is_whitespace() {
                 continue;
             }
-            has_content = true;
             if !c.is_ascii_punctuation() {
                 let category = general_category(c);
                 if !category.is_punctuation()
@@ -199,7 +197,7 @@ impl Surface<'_> {
                     && !category.is_mark()
                     && category != GeneralCategory::Cf
                 {
-                    return Some((None, self.fallback_split(gap, from)));
+                    return (None, self.fallback_split(gap, from));
                 }
             }
             let mut end = offset + c.len_utf8();
@@ -215,7 +213,7 @@ impl Surface<'_> {
             }
         }
         let Some(strongest) = strongest else {
-            return has_content.then(|| (None, self.fallback_split(gap, from)));
+            return (None, self.fallback_split(gap, from));
         };
         // Leave closing punctuation on the left and start the next span at
         // its first prefix, including currency, signed numbers and quotes.
@@ -228,7 +226,7 @@ impl Surface<'_> {
                 (!c.is_whitespace() && (!closing(s) || opening(s, &self.text[from + end..]))).then_some(i)
             })
             .unwrap_or(gap.len());
-        Some((Some(strongest), right_at))
+        (Some(strongest), right_at)
     }
 }
 
