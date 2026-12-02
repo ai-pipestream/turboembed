@@ -109,8 +109,8 @@ impl Annotator for Partial {
     const ID: &'static str = "test:partial";
     type Reads = (Option<Language>,);
     type Writes = (Language, Language, Language);
-    fn annotate(&self, _: (Option<&Language>,)) -> Result<Self::Writes, Error> {
-        Ok((language("es"), language("fr"), language("nl")))
+    fn annotate(&self, (input,): (Option<&Language>,)) -> Result<Self::Writes, Error> {
+        Ok((language(if input.is_some() { "de" } else { "es" }), language("fr"), language("nl")))
     }
 }
 
@@ -118,11 +118,13 @@ impl Annotator for Partial {
 fn a_collision_in_a_tuple_preserves_earlier_outputs_and_marks_remaining_ones_failed() {
     let step = Bound::new(Partial).read(0, "x").write(0, "before").write(1, "x").write(2, "after");
     let a = Analyzer::builder().step(step).build().unwrap();
-    for mode in ["staged", "pooled", "progressive"] {
+    let mut expected = None;
+    for mode in ["sequential", "staged", "pooled", "progressive"] {
         let mut docs = [input(true, false)];
         let original = export(&docs[0], &codecs()).unwrap();
         let collision = Error::Duplicate(Key::<Language>::named("x").id());
         let results = match mode {
+            "sequential" => a.run_sequential(&mut docs),
             "staged" => a.run_staged(&mut docs),
             "pooled" => a.run_with_workers(&mut docs, 2),
             _ => a.run_progressive(&mut docs, &AtomicBool::new(false), |_| {}),
@@ -130,11 +132,13 @@ fn a_collision_in_a_tuple_preserves_earlier_outputs_and_marks_remaining_ones_fai
         assert_eq!(results, [Err(collision.clone())], "{mode}");
         let result = export(&docs[0], &codecs()).unwrap();
         assert_eq!(result.layers[..original.layers.len()], original.layers, "{mode}");
-        assert_eq!(docs[0].get_key(&Key::named("before")).map(Language::best), Some(Some(("es", 1.0))));
+        assert_eq!(docs[0].get_key(&Key::named("before")).map(Language::best), Some(Some(("es", 1.0))), "{mode}");
         assert_eq!(
             docs[0].status(Key::<Language>::named("after").id()),
             Some(&turbo_analysis::Status::Failed(collision))
         );
+        let actual = bytes(&docs[0]);
+        assert_eq!(&actual, expected.get_or_insert_with(|| actual.clone()), "{mode}");
     }
 }
 

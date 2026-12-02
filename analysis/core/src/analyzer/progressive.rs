@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
+use super::order::{compute_with_mask, store_with_mask};
 use super::{Analyzer, WorkerPool};
 use crate::annotate::Step;
 use crate::doc::{Document, Status, View};
@@ -126,8 +127,7 @@ impl Analyzer {
                 let written = step.writes();
                 stored.clear();
                 stored.resize_with(docs.len(), || Ok(()));
-                step.store(out, docs, &mut stored);
-                mark_stored(docs, &written);
+                store_with_mask(step.as_ref(), out, docs, &mut stored, &written, &run.backedge_reads[step_ix]);
 
                 debug_assert!(!run.deferred_skips[step_ix], "a step skipped for a failure is never run");
                 let failure: Option<Error> = stored.iter().find_map(|s| s.as_ref().err().cloned());
@@ -201,6 +201,7 @@ type Seen = Vec<Option<bool>>;
 /// with a skipped or failed layer and no store has failed, so no input can lack for a cause.
 struct ProgressiveRun<'a> {
     steps: &'a [Arc<dyn Step>],
+    backedge_reads: &'a [Vec<KeyId>],
     topo_steps: Vec<usize>,
     stage_of: Vec<usize>,
     producer_of: HashMap<KeyId, usize>,
@@ -239,6 +240,7 @@ impl<'a> ProgressiveRun<'a> {
         let clean = docs.iter().all(|d| d.entries.iter().all(|e| matches!(e.status, Status::Complete)));
         ProgressiveRun {
             steps: &analyzer.steps,
+            backedge_reads: &analyzer.backedge_reads,
             topo_steps,
             stage_of,
             producer_of,
@@ -308,14 +310,16 @@ impl<'a> ProgressiveRun<'a> {
     /// Spawns every step whose reads are all made, in topological order,
     /// unless the run was cancelled. View-writing steps run one at a time,
     /// after every earlier view writer.
-    fn spawn_ready<'sc, 'env>(
+    fn spawn_ready<'sc, 'env: 'sc>(
         &mut self,
         scope: &'sc std::thread::Scope<'sc, 'env>,
         cancel: &AtomicBool,
         docs: &[Document],
         inflight: &mut usize,
         view_inflight: &mut bool,
-    ) {
+    ) where
+        'a: 'env,
+    {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
@@ -353,11 +357,12 @@ impl<'a> ProgressiveRun<'a> {
             *inflight += 1;
             let tx = self.tx.clone();
             let snap = Arc::clone(&snapshot);
+            let mask = &self.backedge_reads[i];
             let step = Arc::clone(&self.steps[i]);
             scope.spawn(move || {
                 WorkerPool::inherit_worker_thread(pooled);
                 let start = Instant::now();
-                let out = step.compute(&snap);
+                let out = compute_with_mask(step.as_ref(), &snap, mask);
                 let duration_us = start.elapsed().as_micros() as u64;
                 let _ = tx.send((i, duration_us, out));
             });
@@ -430,10 +435,10 @@ impl<'a> ProgressiveRun<'a> {
             }
             self.step_state[dep_ix] = 2;
             let step = Arc::clone(&self.steps[dep_ix]);
-            let dep_out = step.compute(docs);
+            let mask = &self.backedge_reads[dep_ix];
+            let dep_out = compute_with_mask(step.as_ref(), docs, mask);
             let mut stored: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
-            step.store(dep_out, docs, &mut stored);
-            mark_stored(docs, &step.writes());
+            store_with_mask(step.as_ref(), dep_out, docs, &mut stored, &step.writes(), mask);
             self.record_causes(step.as_ref(), &stored, docs);
             for (first, this) in status.iter_mut().zip(stored) {
                 if first.is_ok() {
@@ -486,14 +491,4 @@ fn imported_skips(docs: &[Document]) -> Vec<HashSet<KeyId>> {
                 .collect()
         })
         .collect()
-}
-
-/// Marks what a step's store left under the keys it writes as the
-/// pipeline's own, on every document.
-fn mark_stored(docs: &mut [Document], written: &[KeyId]) {
-    for doc in docs.iter_mut() {
-        for &w in written {
-            doc.mark_pipeline_stored(w);
-        }
-    }
 }

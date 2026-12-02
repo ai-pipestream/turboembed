@@ -6,10 +6,13 @@
 //! came, then what the steps stored, in step order. That is the order a
 //! run that stores stage by stage leaves without sorting.
 
+use std::any::Any;
 use std::sync::{Arc, Weak};
 
 use super::Analyzer;
-use crate::doc::Document;
+use crate::annotate::Step;
+use crate::doc::{Document, Entry};
+use crate::error::Error;
 use crate::layer::KeyId;
 
 /// For each document of a run, the keys that came with it among those
@@ -92,5 +95,48 @@ impl Analyzer {
             }
         }
         run
+    }
+}
+
+pub(super) fn compute_with_mask(step: &dyn Step, docs: &[Document], mask: &[KeyId]) -> Box<dyn Any + Send> {
+    if mask.is_empty() {
+        return step.compute(docs);
+    }
+    let mut snapshot = docs.to_vec();
+    for doc in &mut snapshot {
+        doc.take_entries(mask);
+    }
+    step.compute(&snapshot)
+}
+
+pub(super) fn store_with_mask(
+    step: &dyn Step,
+    output: Box<dyn Any + Send>,
+    docs: &mut [Document],
+    status: &mut [Result<(), Error>],
+    written: &[KeyId],
+    mask: &[KeyId],
+) {
+    let hidden: Vec<_> =
+        if mask.is_empty() { Vec::new() } else { docs.iter_mut().map(|doc| doc.hide_entries(mask)).collect() };
+    let masked = MaskedStore { docs, hidden };
+    step.store(output, masked.docs, status);
+    for doc in masked.docs.iter_mut() {
+        for &key in written {
+            doc.mark_pipeline_stored(key);
+        }
+    }
+}
+
+struct MaskedStore<'a> {
+    docs: &'a mut [Document],
+    hidden: Vec<Vec<(usize, Arc<Entry>)>>,
+}
+
+impl Drop for MaskedStore<'_> {
+    fn drop(&mut self) {
+        for (doc, entries) in self.docs.iter_mut().zip(self.hidden.drain(..)) {
+            doc.unhide_entries(entries);
+        }
     }
 }
