@@ -42,7 +42,7 @@ of GitHub's list-reviews endpoint.
 The queued-review workflow runs after the completed review signal and
 checks the review author's current push access. It rereads the verdict,
 PR head and queue entry before requesting removal from the default-branch
-workflow with the job's pull-request write token. Only a submitted review
+workflow with the job's token (`contents: write` and `pull-requests: write`). Only a submitted review
 can signal. Issue comments and edited reviews are ignored. A PR that
 changes the signal workflow can suppress its own signal. Automatic removal requires the review timestamp to be strictly
 later than the enqueue timestamp. If the timestamps are equal, the guard
