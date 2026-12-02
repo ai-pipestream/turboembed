@@ -81,6 +81,7 @@ pub(crate) fn push_clause_rows(
         end: unit_spans.iter().map(|s| (sw_lo + sent_sw_starts.partition_point(|&x| x < s.end)) as u32).collect(),
     };
 
+    // Keep in sync with `select_clause_pieces` and `emit_rows` below (kept inline here on the hot path).
     let mut clause_ranges: Vec<Range<usize>> = Vec::new();
     let mut clause_costs: Vec<i32> = Vec::new();
     let mut c_start = 0usize;
@@ -187,6 +188,7 @@ fn collect_alternate_units(
     (unit_spans, unit_breaks, alternatives)
 }
 
+// Keep in sync with the plain-text loop in `push_clause_rows` above.
 fn select_clause_pieces(
     unit_spans: &[Span],
     unit_breaks: &[ClauseBreak],

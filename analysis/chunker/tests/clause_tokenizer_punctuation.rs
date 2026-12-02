@@ -382,3 +382,45 @@ fn a_gap_of_unicode_white_space_alone_is_no_cut_gap() {
         }
     }
 }
+
+#[test]
+fn multi_sentence_clause_splitting_offsets_windowed_subwords() {
+    let s1 = "alpha beta gamma; delta epsilon.";
+    let s2 = "one two three; four five.";
+    let text = format!("{s1} {s2}");
+    let s1_end = s1.len() as u32;
+    let s2_start = s1_end + 1;
+
+    let doc = Document::new(text.as_str());
+    let view = doc.get::<View>().unwrap();
+    let mut sent_spans = Spans::new(ViewId::SOURCE);
+    sent_spans.push(Span::new(0, s1_end));
+    sent_spans.push(Span::new(s2_start, text.len() as u32));
+    let sentences = Sentences { spans: sent_spans };
+
+    let (tokens,) = UntypedWordTokenizer::default().annotate((view, Some(&sentences))).unwrap();
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(view))).unwrap();
+    assert!(cuts.sentences.iter().all(|s| s.alternate_gaps.is_empty()));
+
+    let mut sw_spans = Spans::new(ViewId::SOURCE);
+    for (_, sp) in tokens.spans.iter() {
+        sw_spans.push(sp);
+    }
+    let subwords = Subwords {
+        ids: vec![1; sw_spans.len()],
+        spans: sw_spans,
+        token: None,
+        model: ModelRef { id: "t".into(), revision: "0".into(), sha256: "0".repeat(64) },
+    };
+    let bounds = Boundaries { cost: vec![10, 0], reason: vec![Cut::Sentence, Cut::Sentence] };
+    let (chunks,) = Chunker { budget: Budget { max: 3, target: 3, size_weight: 100, overhead: 0 } }
+        .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
+        .unwrap();
+
+    let got: Vec<&str> = chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+    assert_eq!(got, ["alpha beta gamma;", "delta epsilon.", "one two three;", "four five."]);
+    assert_eq!(chunks.model_tokens, [3, 2, 3, 2]);
+    assert_eq!(chunks.over_budget, [false, false, false, false]);
+    assert_eq!(chunks.cut, [Cut::DocumentStart, Cut::Clause, Cut::Sentence, Cut::Clause]);
+}
