@@ -247,7 +247,12 @@ async fn a_prompt_is_refused_only_when_it_is_longer_than_the_limit_listed() {
     let (failures, complete) = run(&mut client, graph_at(limit), labels()).await;
     assert!(failures.is_empty(), "{failures:?}");
     let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
-    assert!(doc.get::<Relations>().is_some(), "{complete:?}");
+    // The encoder ran on it: the one pair the label admits is scored.
+    let relations = doc.get::<Relations>().unwrap_or_else(|| panic!("relations layer: {complete:?}"));
+    assert_eq!(relations.spans.len(), 1, "{complete:?}");
+    let (subject, object, kind, score) = relations.mention(turbo_analysis::Ix::new(0));
+    assert_eq!((subject.get(), object.get(), kind), (0, 1, relation));
+    assert!((0.0..=1.0).contains(&score), "{score}");
     for got in [limit + 1, limit + 2] {
         let (failures, _) = run(&mut client, graph_at(got), labels()).await;
         let [failure] = &failures[..] else { panic!("one failed step: {failures:?}") };
