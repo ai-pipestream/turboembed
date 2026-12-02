@@ -26,9 +26,9 @@ Results are recorded below and on #2835.
   `review 3087 PRR_kwDOUZQW6s8AAAABbefeEg b8e081ad27b8843a371dd05d20f1d207dcb89337`.
 - "Check queued review" run 46731254334 on main at `5867c2af` completed
   `skipped`: the `check-review` job condition was false and no step ran.
-- A second exact-head BLOCK review at 20:00:55 UTC gave the same result:
+- A second exact-head BLOCK review at 20:00:49 UTC gave the same result:
   signal run 46732864901, handler run 46732879111 `skipped`.
-- #3087 stayed in the queue and merged at 20:05 UTC.
+- #3087 stayed in the queue and merged at 20:04:56 UTC.
 
 The guard was reverted in the same PR that records this result. The skipped
 handler is tracked in #3088.
