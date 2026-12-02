@@ -126,9 +126,14 @@ inline float get(const Stream &s, const uint8_t *frame, size_t i) {
 
 } // namespace
 
-Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::unique_ptr<Model> &out) {
+Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
+                    const std::shared_ptr<std::recursive_mutex> &runs, bool direct, std::unique_ptr<Model> &out) {
+    if (!runs) return fail(TURBO_E_INTERNAL, "missing vdevice run lock");
+    std::lock_guard<std::recursive_mutex> g(*runs);
     std::unique_ptr<Model> m(new Model());
     m->desc_ = desc;
+    m->runs_ = runs;
+    m->direct_ = direct;
     auto infer = vdevice.create_infer_model(hailort::MemoryView::create_const(desc.hef, desc.hef_bytes));
     if (!infer) return hailort_failed(infer.status(), "create_infer_model");
     m->infer_ = infer.release();
@@ -165,8 +170,8 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::uniqu
     if (!o) return hailort_failed(o.status(), "output " + outputs[0]);
     Failure e = describe(*o, outputs[0], rows, m->hidden_);
     if (e) return e;
-    m->burst_ = BURST;
-    m->infer_->set_batch_size(BURST);
+    m->burst_ = direct ? 1 : BURST;
+    m->infer_->set_batch_size(m->burst_);
     auto configured = m->infer_->configure();
     if (!configured) return hailort_failed(configured.status(), "configure");
     m->configured_.reset(new hailort::ConfiguredInferModel(configured.release()));
@@ -194,6 +199,8 @@ void Model::reap() {
 }
 
 Model::~Model() {
+    std::unique_lock<std::recursive_mutex> g;
+    if (runs_) g = std::unique_lock<std::recursive_mutex>(*runs_);
     reap();
     for (auto &s : retired_) {
         // Its job was waited on, so its destructor does not wait again;
@@ -218,6 +225,7 @@ bool Frame::resize(size_t bytes) {
 
 Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
                         std::unique_ptr<Session> &out) {
+    std::lock_guard<std::recursive_mutex> g(model.runs());
     if (max_seq > model.desc().seq)
         return fail(TURBO_E_UNSUPPORTED_OPTION,
                     "max_seq " + std::to_string(max_seq) + " is over the hef's " + std::to_string(model.desc().seq),
@@ -402,6 +410,7 @@ void Session::put_vector(float *dst) {
 }
 
 Session::~Session() {
+    std::lock_guard<std::recursive_mutex> g(model_->runs());
     // Once a frame has not come back, in a run or here, the device is
     // taken as gone and the rest are not waited for.
     std::chrono::milliseconds timeout = broken_.empty() ? frame_timeout_ : std::chrono::milliseconds{0};
@@ -417,12 +426,16 @@ Session::~Session() {
 }
 
 Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
+    std::lock_guard<std::recursive_mutex> g(model_->runs());
     if (!broken_.empty()) return fail(TURBO_E_INVALID_STATE, broken_);
     if (!written_) return fail(TURBO_E_INVALID_STATE, "the hailo session has no rows written since its last run");
     written_ = false;
     h2d = d2h = 0;
-    std::lock_guard<std::mutex> g(model_->runs());
     auto &cm = model_->configured();
+    if (model_->direct()) {
+        const hailo_status st = cm.activate();
+        if (st != HAILO_SUCCESS) return hailort_failed(st, "activate");
+    }
     // Up to slots_.size() frames in flight: each slot is filled again as
     // soon as its frame comes back.
     Failure failed;
@@ -468,6 +481,10 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
     // docs/hailo.md).
     for (auto &s : slots_)
         if (!failed) finish(*s);
+    if (model_->direct()) {
+        const hailo_status st = cm.deactivate();
+        if (st != HAILO_SUCCESS) fault(hailort_failed(st, "deactivate"));
+    }
     return failed;
 }
 
