@@ -127,12 +127,10 @@ inline float get(const Stream &s, const uint8_t *frame, size_t i) {
 } // namespace
 
 Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                    const std::shared_ptr<std::recursive_mutex> &runs, bool direct, std::unique_ptr<Model> &out) {
-    if (!runs) return fail(TURBO_E_INTERNAL, "missing vdevice run lock");
-    std::lock_guard<std::recursive_mutex> g(*runs);
-    std::unique_ptr<Model> m(new Model());
+                    std::recursive_mutex &runs, bool direct, std::unique_ptr<Model> &out) {
+    std::lock_guard<std::recursive_mutex> g(runs);
+    std::unique_ptr<Model> m(new Model(runs));
     m->desc_ = desc;
-    m->runs_ = runs;
     m->direct_ = direct;
     auto infer = vdevice.create_infer_model(hailort::MemoryView::create_const(desc.hef, desc.hef_bytes));
     if (!infer) return hailort_failed(infer.status(), "create_infer_model");
@@ -199,8 +197,7 @@ void Model::reap() {
 }
 
 Model::~Model() {
-    std::unique_lock<std::recursive_mutex> g;
-    if (runs_) g = std::unique_lock<std::recursive_mutex>(*runs_);
+    std::lock_guard<std::recursive_mutex> g(runs_);
     reap();
     for (auto &s : retired_) {
         // Its job was waited on, so its destructor does not wait again;
@@ -209,6 +206,8 @@ Model::~Model() {
         s->job.detach();
         (void)s.release();
     }
+    configured_.reset();
+    infer_.reset();
 }
 
 // The alignment HailoRT asks of a frame it reads or writes in place.
@@ -422,6 +421,7 @@ Session::~Session() {
         // until its job finishes.
         model_->retire(std::move(s));
     }
+    slots_.clear();
     model_->reap();
 }
 

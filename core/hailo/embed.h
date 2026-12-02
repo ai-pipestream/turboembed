@@ -90,7 +90,7 @@ class Model {
      * runs across every model sharing the vdevice; direct activates and
      * deactivates the configured model per run (Hailo-10H). */
     static Failure load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                        const std::shared_ptr<std::recursive_mutex> &runs, bool direct, std::unique_ptr<Model> &out);
+                        std::recursive_mutex &runs, bool direct, std::unique_ptr<Model> &out);
 
     const ModelDesc &desc() const { return desc_; }
     const Stream &rows() const { return rows_; }
@@ -100,7 +100,7 @@ class Model {
     /* Model and session lifecycle operations and runs on one vdevice take
      * turns from whichever caller holds this shared lock. It is recursive
      * so a refused create can release its partial object on the same thread. */
-    std::recursive_mutex &runs() { return *runs_; }
+    std::recursive_mutex &runs() { return runs_; }
     hailort::ConfiguredInferModel &configured() { return *configured_; }
     bool direct() const { return direct_; }
 
@@ -126,12 +126,14 @@ class Model {
     ~Model();
 
   private:
+    explicit Model(std::recursive_mutex &runs) : runs_(runs) {}
+
     ModelDesc desc_;
     std::shared_ptr<hailort::InferModel> infer_;
     std::unique_ptr<hailort::ConfiguredInferModel> configured_;
     Stream rows_, bias_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
-    std::shared_ptr<std::recursive_mutex> runs_;
+    std::recursive_mutex &runs_;
     bool direct_ = false;
     std::mutex retired_mu_;
     std::vector<std::unique_ptr<Slot>> retired_;
@@ -176,10 +178,9 @@ class Session {
 
     /* Waits for each frame still in flight, the frame timeout at most, as
      * a run does; once one has not come back, here or in a run, the rest
-     * are not waited for, so a device that stopped answering costs the
-     * release one frame timeout at most. A frame set whose frame did not
-     * come back goes to the model (Model::retire), which frees it once
-     * its job finishes. */
+     * are not waited for. This wait starts after acquiring the device lock.
+     * A frame set whose frame did not come back goes to the model
+     * (Model::retire), which frees it once its job finishes. */
     ~Session();
 
     uint32_t normalize() const { return rows_.normalize; }
