@@ -20,8 +20,8 @@ with `eval-gliner2` as this change adds it, on the tree of `e7b0ad4cf`.
 Both evaluators now require a model-bound v2 file for `--thresholds`. From the
 repository root, these offline commands write `thresholds.json` to fresh
 directories. The converter checks the original file's full SHA-256 and uses
-the model identity from its published dev receipt. It accepts only the exact
-bytes of these two files, including line endings.
+the model identity from its published dev receipt. In this directory, only the exact
+bytes of these two files qualify, including line endings.
 
 ```sh
 records=trainer/recipes/records/gliner-1947
