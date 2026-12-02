@@ -285,6 +285,20 @@ fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
     for (lc, ld) in dec_c.logits.iter().zip(&dec_d.logits) {
         assert!((lc - ld).abs() < BOUND, "logit {lc} vs {ld}");
     }
+
+    // Keep both files' tensors identical while changing the declared native digest.
+    let mut enc_manifest = enc_manifest;
+    enc_manifest.weights_sha256 = "0".repeat(64);
+    let enc_meta = serde_json::to_vec_pretty(&enc_manifest).unwrap();
+    std::fs::write(pkg.join("encoder/deberta.json"), &enc_meta).unwrap();
+    let manifest = Manifest { encoder_sha256: digest(&enc_meta), ..manifest };
+    std::fs::write(pkg.join("gliner.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+
+    let native_err = Manifest::load(&pkg).err().expect("native loader must check the weights digest");
+    assert!(native_err.contains("deberta weights SHA-256 mismatch"), "{native_err}");
+    let external_err =
+        Manifest::open_on(&pkg, &bundle(), &o).err().expect("external loader must check the native weights digest");
+    assert!(external_err.contains("deberta weights SHA-256 mismatch"), "{external_err}");
 }
 
 fn flip_one_tensor_and_reseal(core_bundle: &Path, tensor_name: &str) {
