@@ -206,8 +206,9 @@ class Session {
     /* How long a run, and the release, wait for a frame (frame_timeout,
      * embed.cpp). */
     std::chrono::milliseconds frame_timeout_{0};
-    /* Set when a frame failed or timed out: the device may still own a
-     * slot's memory, so the session runs nothing more. */
+    /* A failed inference may leave a slot owned by the device, even if
+     * constructing its diagnostic throws. */
+    bool unusable_ = false;
     std::string broken_;
 };
 
