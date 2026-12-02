@@ -6,7 +6,9 @@ use turbo_analysis::TopK;
 
 use super::super::bm25::{Bm25, Collection};
 use super::super::collection::CollectionStatistics;
-use super::super::phrase::PhrasePlan;
+use super::super::phrase::{
+    PhrasePlan, PhraseScratch, distinct_count_matches, distinct_first_match, has_repeated_term,
+};
 use super::Bm25PostingIndex;
 use super::Posting;
 
@@ -60,40 +62,55 @@ impl Bm25PostingIndex {
             return top.into_sorted();
         }
 
+        let mut top = TopK::new(k);
+        let mut pos_lists: Vec<&[u32]> = Vec::new();
+        let mut scratch = PhraseScratch::default();
+
+        if !has_repeated_term(terms) {
+            let Some(postings) = terms.iter().map(|&t| self.posting(t)).collect::<Option<Vec<&Posting>>>() else {
+                return Vec::new();
+            };
+            pos_lists.reserve(postings.len());
+            let anchor = shortest_posting_index(&postings);
+            for &(row, _) in &postings[anchor].rows {
+                let all_rows = postings
+                    .iter()
+                    .enumerate()
+                    .all(|(idx, p)| idx == anchor || p.rows.binary_search_by_key(&row, |&(r, _)| r).is_ok());
+                if !all_rows || !collect_row_positions(&postings, row, &mut pos_lists) {
+                    continue;
+                }
+                let freq = distinct_count_matches(&pos_lists, slop, &mut scratch);
+                if freq > 0 {
+                    top.offer(row, idf_sum * model.weight(freq, self.length[row as usize], mean));
+                }
+            }
+            return top.into_sorted();
+        }
+
         let plan = PhrasePlan::new(terms);
         let Some(postings) =
             plan.unique_query_indices().map(|i| self.posting(terms[i])).collect::<Option<Vec<&Posting>>>()
         else {
             return Vec::new();
         };
-        let mut top = TopK::new(k);
-        let mut group_pos: Vec<&[u32]> = Vec::with_capacity(postings.len());
-        let first_min_tf = plan.group_count(0) as u32;
-        for &(row, first_tf) in &postings[0].rows {
-            if first_tf < first_min_tf {
+        pos_lists.reserve(postings.len());
+        let anchor = shortest_posting_index(&postings);
+        let anchor_min_tf = plan.group_count(anchor) as u32;
+        for &(row, anchor_tf) in &postings[anchor].rows {
+            if anchor_tf < anchor_min_tf {
                 continue;
             }
-            let enough_tf = postings[1..].iter().enumerate().all(|(idx, p)| {
-                p.rows
-                    .binary_search_by_key(&row, |&(r, _)| r)
-                    .is_ok_and(|pos| p.rows[pos].1 >= plan.group_count(idx + 1) as u32)
+            let enough_tf = postings.iter().enumerate().all(|(idx, p)| {
+                idx == anchor
+                    || p.rows
+                        .binary_search_by_key(&row, |&(r, _)| r)
+                        .is_ok_and(|pos| p.rows[pos].1 >= plan.group_count(idx) as u32)
             });
-            if !enough_tf {
+            if !enough_tf || !collect_row_positions(&postings, row, &mut pos_lists) {
                 continue;
             }
-            group_pos.clear();
-            let mut missing_positions = false;
-            for p in &postings {
-                let Ok(ix) = p.positions.binary_search_by_key(&row, |&(r, _)| r) else {
-                    missing_positions = true;
-                    break;
-                };
-                group_pos.push(p.positions[ix].1.as_slice());
-            }
-            if missing_positions {
-                continue;
-            }
-            let freq = plan.count_matches(&group_pos, slop);
+            let freq = plan.count_matches(&pos_lists, slop, &mut scratch);
             if freq > 0 {
                 top.offer(row, idf_sum * model.weight(freq, self.length[row as usize], mean));
             }
@@ -113,18 +130,19 @@ impl Bm25PostingIndex {
         if terms.len() == 1 {
             return row_terms.iter().filter(|t| !t.is_empty()).position(|&t| t == terms[0]).map(|pos| vec![pos as u32]);
         }
+        let slop = slop.min(MAX_PHRASE_SLOP);
+        if !has_repeated_term(terms) {
+            let lists = collect_term_positions(row_terms, terms);
+            if lists.iter().any(Vec::is_empty) {
+                return None;
+            }
+            return distinct_first_match(&lists, slop);
+        }
         let plan = PhrasePlan::new(terms);
         let unique_terms: Vec<&str> = plan.unique_query_indices().map(|i| terms[i]).collect();
-        let mut lists = vec![Vec::new(); unique_terms.len()];
-        for (pos, &t) in row_terms.iter().filter(|t| !t.is_empty()).enumerate() {
-            for (list, &want) in lists.iter_mut().zip(&unique_terms) {
-                if t == want {
-                    list.push(pos as u32);
-                }
-            }
-        }
+        let lists = collect_term_positions(row_terms, &unique_terms);
         let slices: Vec<&[u32]> = lists.iter().map(Vec::as_slice).collect();
-        plan.first_match(&slices, slop.min(MAX_PHRASE_SLOP))
+        plan.first_match(&slices, slop)
     }
 
     /// Serializes this posting index (including collection statistics, row
@@ -239,6 +257,34 @@ impl Bm25PostingIndex {
         }
         Ok(Bm25PostingIndex { terms, length, statistics })
     }
+}
+
+fn shortest_posting_index(postings: &[&Posting]) -> usize {
+    postings.iter().enumerate().min_by_key(|(_, p)| p.rows.len()).map_or(0, |(i, _)| i)
+}
+
+fn collect_row_positions<'a>(postings: &[&'a Posting], row: u32, out: &mut Vec<&'a [u32]>) -> bool {
+    out.clear();
+    for p in postings {
+        let Ok(ix) = p.positions.binary_search_by_key(&row, |&(r, _)| r) else {
+            return false;
+        };
+        out.push(p.positions[ix].1.as_slice());
+    }
+    true
+}
+
+fn collect_term_positions(row_terms: &[&str], wanted: &[&str]) -> Vec<Vec<u32>> {
+    let mut lists = vec![Vec::new(); wanted.len()];
+    for (pos, &t) in row_terms.iter().filter(|t| !t.is_empty()).enumerate() {
+        for (list, &want) in lists.iter_mut().zip(wanted) {
+            if t == want {
+                list.push(pos as u32);
+                break;
+            }
+        }
+    }
+    lists
 }
 
 struct ByteReader<'a>(&'a [u8]);
