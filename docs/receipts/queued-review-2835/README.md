@@ -32,3 +32,10 @@ Results are recorded below and on #2835.
 
 The guard was reverted in the same PR that records this result. The skipped
 handler is tracked in #3088.
+
+## Second live check (#3090, 2026-12-02)
+
+#3090 re-landed the guard with the handler triggered on `workflow_run`
+`completed` and without the `display_title` job condition (#3088). This PR
+is the scratch subject: it is enqueued, then receives a trusted exact-head
+BLOCK while queued. Results follow.
