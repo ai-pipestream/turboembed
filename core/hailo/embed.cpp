@@ -432,9 +432,18 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
     written_ = false;
     h2d = d2h = 0;
     auto &cm = model_->configured();
+    auto cleanup = [](hailort::ConfiguredInferModel *active) noexcept {
+        try {
+            (void)active->deactivate();
+        } catch (...) {
+            // Preserve the primary failure if deactivation also throws.
+        }
+    };
+    std::unique_ptr<hailort::ConfiguredInferModel, decltype(cleanup)> activation(nullptr, cleanup);
     if (model_->direct()) {
         const hailo_status st = cm.activate();
         if (st != HAILO_SUCCESS) return hailort_failed(st, "activate");
+        activation.reset(&cm);
     }
     // Up to slots_.size() frames in flight: each slot is filled again as
     // soon as its frame comes back.
@@ -481,8 +490,8 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
     // docs/hailo.md).
     for (auto &s : slots_)
         if (!failed) finish(*s);
-    if (model_->direct()) {
-        const hailo_status st = cm.deactivate();
+    if (activation && !failed) {
+        const hailo_status st = activation.release()->deactivate();
         if (st != HAILO_SUCCESS) fault(hailort_failed(st, "deactivate"));
     }
     return failed;
