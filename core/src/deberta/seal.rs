@@ -56,14 +56,15 @@ fn read_encoder_manifest(encoder_dir: &Path) -> Result<(PackageManifest, Vec<u8>
     Ok((meta, meta_bytes))
 }
 
-fn read_encoder_weights(encoder_dir: &Path, expected_sha256: Option<&str>) -> Result<Vec<u8>> {
-    let weights_bytes = read_limited(&encoder_dir.join("weights.safetensors"), MAX_WEIGHT_BYTES)?;
-    if let Some(want) = expected_sha256
-        && digest(&weights_bytes) != want
-    {
+fn check_weights_digest(weights: &[u8], meta: &PackageManifest) -> Result<()> {
+    if digest(weights) != meta.weights_sha256 {
         return Err(invalid("deberta weights SHA-256 mismatch"));
     }
-    Ok(weights_bytes)
+    Ok(())
+}
+
+fn read_encoder_weights(encoder_dir: &Path) -> Result<Vec<u8>> {
+    read_limited(&encoder_dir.join("weights.safetensors"), MAX_WEIGHT_BYTES)
 }
 
 fn sealed_artifacts(bundle: &Bundle) -> Vec<SealedArtifact> {
@@ -86,7 +87,7 @@ fn sealed_artifacts(bundle: &Bundle) -> Vec<SealedArtifact> {
 /// Build an [`EncoderBundleSeal`] binding `bundle_dir` to `encoder_dir`.
 pub fn build_seal(encoder_dir: &Path, bundle_dir: &Path) -> Result<EncoderBundleSeal> {
     let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
-    let _ = read_encoder_weights(encoder_dir, Some(&meta.weights_sha256))?;
+    check_weights_digest(&read_encoder_weights(encoder_dir)?, &meta)?;
     let bundle = Bundle::open(bundle_dir)?;
     deberta_architecture(&bundle)?;
     Ok(EncoderBundleSeal {
@@ -147,25 +148,42 @@ fn check_seal_file(seal_path: &Path, enc_meta_bytes: &[u8], meta: &PackageManife
     Ok(())
 }
 
-fn check_safetensors_weights(meta: &PackageManifest, ours_bytes: &[u8], bundle: &Bundle) -> Result<()> {
-    let safetensors_artifacts: Vec<_> =
-        bundle.manifest.artifacts.iter().filter(|a| a.format == Format::Safetensors).collect();
-    if safetensors_artifacts.is_empty() {
-        return Ok(());
+fn check_weights(meta: &PackageManifest, encoder_dir: &Path, bundle: &Bundle, sealed: bool) -> Result<()> {
+    let mut safetensors_artifacts =
+        bundle.manifest.artifacts.iter().filter(|a| a.format == Format::Safetensors).peekable();
+    let has_safetensors = safetensors_artifacts.peek().is_some();
+    if !sealed && !has_safetensors {
+        return Err(invalid("encoder bundle: no weights"));
     }
-    let ours = File::parse("package encoder", ours_bytes)?;
+    let ours_bytes = read_encoder_weights(encoder_dir)?;
+    if sealed {
+        check_weights_digest(&ours_bytes, meta)?;
+        if !has_safetensors {
+            return Ok(());
+        }
+    }
+    let ours = File::parse("package encoder", &ours_bytes)?;
     let shapes = meta.config.tensor_shapes()?;
+    let mut digest_verified = sealed;
     for art in safetensors_artifacts {
         let file = art.files.first().ok_or_else(|| invalid("encoder bundle: no weights"))?;
         let theirs_bytes = bundle.read_verified(file)?;
+        // read_verified hashed these exact bytes. If the entire serialization matches,
+        // that digest covers the native file and the tensor payloads are already equal.
+        let identical =
+            !digest_verified && bundle.manifest.file(file).sha256 == meta.weights_sha256 && theirs_bytes == ours_bytes;
+        digest_verified |= identical;
         let theirs = File::parse("encoder bundle", &theirs_bytes)?;
         for (name, shape) in &shapes {
             let a = ours.get(name, Dtype::F32, shape.len())?;
             let b = theirs.get(name, Dtype::F32, shape.len())?;
-            if a.shape != b.shape || a.data != b.data {
+            if a.shape != b.shape || (!identical && a.data != b.data) {
                 return Err(invalid(format!("encoder bundle: {name} is not the package encoder's")));
             }
         }
+    }
+    if !digest_verified {
+        check_weights_digest(&ours_bytes, meta)?;
     }
     Ok(())
 }
@@ -191,16 +209,7 @@ pub fn verify_core_bundle(
         }
         check_seal_file(path, &meta_bytes, &meta, &bundle)?;
     }
-    let has_safetensors = bundle.manifest.artifacts.iter().any(|a| a.format == Format::Safetensors);
-    if seal_path.is_none() && !has_safetensors {
-        return Err(invalid("encoder bundle: no weights"));
-    }
-    // Hash encoder weights only when verifying a seal file or when no safetensors
-    // tensor-for-tensor comparison runs; otherwise every tensor is checked directly
-    // against the bundle's already-verified weights.
-    let expected_sha256 = (seal_path.is_some() || !has_safetensors).then_some(meta.weights_sha256.as_str());
-    let weights_bytes = read_encoder_weights(encoder_dir, expected_sha256)?;
-    check_safetensors_weights(&meta, &weights_bytes, &bundle)?;
+    check_weights(&meta, encoder_dir, &bundle, seal_path.is_some())?;
     Ok((meta, bundle))
 }
 

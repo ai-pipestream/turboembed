@@ -230,6 +230,10 @@ fn a_glirel_package_opens_by_the_real_tests_paths() {
     std::fs::write(package.join("heads.safetensors"), &heads).unwrap();
     std::fs::write(&spm_path, spm()).unwrap();
     let digest = turbo::deberta::package::digest;
+    // The converter and the external bundle serialize the same tensors differently.
+    let native: turbo::deberta::package::PackageManifest =
+        serde_json::from_slice(&std::fs::read(package.join("encoder/deberta.json")).unwrap()).unwrap();
+    assert_ne!(native.weights_sha256, digest(&weights));
     let meta = serde_json::json!({
         "version": 1, "cls": 101, "sep": 102, "rel": 30000, "max_words": 512,
         "repository": "turboembed/tiny-glirel", "revision": "1", "sha256": digest(&heads), "license": "Apache-2.0",
