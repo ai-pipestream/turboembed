@@ -96,16 +96,27 @@ device.
   `TURBO_E_RUNTIME`
   and HailoRT's status, and the session then refuses every write and run
   with `TURBO_E_INVALID_STATE`: the device may still own the frame's
-  memory. Session release first waits for the shared VDevice lock. It then
-  waits up to the frame timeout for each outstanding frame and stops
-  waiting as soon as one frame fails to come back. The model keeps those
-  outstanding frame sets, since
-  the device may still write into them, and freed as soon as their jobs
-  finish, checked each time a session on the model is made or released.
-  When the model goes, those still running are detached from HailoRT and
-  their memory is left allocated. Model release runs HailoRT's shutdown of the configured
-  model, which waits for its transfers on a timeout of its own (10 s in
-  HailoRT 4.23) that this backend does not set.
+  memory. Session release takes the shared VDevice lock and detaches the
+  jobs without waiting for their frames. Each submission reserves its three
+  aligned host buffers until HailoRT delivers its successful completion
+  callback. A late completion releases the reservation even after the session
+  and model close. A missing or unsuccessful callback leaves the buffers
+  charged across device reopen. The Linux image containing the Hailo callback
+  stays mapped until process exit once a Hailo session initializes. This
+  also keeps the callback's C++ destructor callable after logical runtime
+  release. If the loader cannot identify and retain the image, session
+  creation fails before inference.
+
+  All devices using that image share 128 reservations and 96 MiB of aligned
+  submitted frame storage. Session creation initializes the table. For the
+  largest shipped S128 recipe, BGE-base, two 128 × 768 streams and a
+  128 × 12 × 128 attention bias use at most 768 KiB per frame at 16 bits.
+  Two 32-frame bursts therefore need at most 48 MiB. The budget admits a
+  second such window while one remains outstanding. Direct Hailo-10H
+  MiniLM uses at most two 576 KiB frames. These limits cover submitted
+  buffers only; idle sessions and SDK allocations use additional memory.
+  A submission that would exceed either limit fails with `TURBO_E_CAPACITY`
+  before dispatch. Model release can still spend time in HailoRT shutdown.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
   frame timeout to a whole number of ms from 0 to 600000 instead of 10 s;
   any other value refuses the session with `TURBO_E_INVALID_ARGUMENT`.
@@ -404,6 +415,10 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test --release -p turbo --features hailo --test hailo -- --include-ignored --nocapture
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
+
+# Host-only session lifecycle and ownership checks using the HailoRT headers
+# under TURBO_HAILORT_ROOT/include. No linked HailoRT or device required.
+cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
 # A session released after its frames missed their timeout (in a binary of
 # its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):

@@ -5,7 +5,7 @@
 //! return at once instead of waiting for them, and the device must run a
 //! new session afterwards.
 //!
-//! The frames such a release leaves with the device are kept by the model
+//! The frames such a release leaves with the device are kept until completion
 //! and freed once they come back, so timeouts and recoveries repeated do
 //! not keep memory; and with the model released at once after such a
 //! session, the last release returns as soon as the device answers.
@@ -26,8 +26,7 @@ use turbo::status::{INVALID_ARGUMENT, INVALID_STATE, RUNTIME};
 use turbo::*;
 
 unsafe extern "C" {
-    /// Frame sets released sessions left with the device and their models
-    /// have not freed yet (core/hailo/backend.cpp).
+    /// Frame sets still charged after session release (core/hailo/backend.cpp).
     fn turbo_hailo_retired_frames() -> u32;
 }
 
@@ -100,7 +99,7 @@ fn a_session_whose_frames_did_not_come_back_is_released_at_once() {
     drop(fresh);
 
     // Timeouts and recoveries repeated: the frames kept come back and are
-    // freed when a session is made or released, so none build up.
+    // freed by their completion callbacks, so none build up.
     for _ in 0..5 {
         drop(timed_out(&l, &texts));
         let fresh = Session::create(l.m, Some(&session_desc(batch, 0, TURBO_PRECISION_MODEL))).unwrap();
@@ -108,7 +107,6 @@ fn a_session_whose_frames_did_not_come_back_is_released_at_once() {
     }
     let deadline = Instant::now() + Duration::from_secs(2);
     while retired() > before && Instant::now() < deadline {
-        drop(Session::create(l.m, Some(&session_desc(batch, 0, TURBO_PRECISION_MODEL))).unwrap());
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(retired(), before, "frame sets kept after their frames came back");
