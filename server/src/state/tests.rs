@@ -76,3 +76,13 @@ fn load_error_preserves_status() {
     assert_eq!(status.metadata().get("turbo-field").unwrap(), "2");
     assert!(status.message().contains("field 2 (max_seq)"), "{}", status.message());
 }
+
+#[test]
+fn token_inputs_use_host_memory_on_npu_and_hailo() {
+    for backend in ["npu", "hailo"] {
+        assert_eq!(token_input_placement(backend), TURBO_PLACE_HOST, "{backend}");
+    }
+    for backend in ["cpu", "cuda", "levelzero", "metal"] {
+        assert_eq!(token_input_placement(backend), TURBO_PLACE_PINNED, "{backend}");
+    }
+}
