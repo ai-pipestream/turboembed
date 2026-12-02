@@ -14,6 +14,7 @@ use crate::proto::search::{
     ChunkInput, IndexSpec, LayoutBoxInput, SparseEntryProto, TokenVectorInput, VectorStorageKind,
 };
 use crate::results::over;
+use crate::search::entry_spans::validate_entry_spans;
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, corrupt_snapshot, io_err, not_found,
     parse_metric, parse_quant_bits, parse_space,
@@ -186,10 +187,19 @@ pub fn encode_snapshot(ix: &HybridIndex) -> Vec<u8> {
     out
 }
 
-/// `chunks`, refused when a sparse term holds a weight no index accepts.
-fn finite_weights(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
-    if chunks.iter().flat_map(|c| &c.sparse_terms).any(|t| !t.weight.is_finite()) {
-        return Err(corrupt_snapshot(format!("non-finite weight in snapshot {what} sparse term")));
+/// Whether every float `chunk` carries is one ingest accepts.
+fn chunk_is_finite(chunk: &ChunkInput) -> bool {
+    let boxes = chunk.page_boxes.iter().flat_map(|b| [b.x0, b.y0, b.x1, b.y1]);
+    let tokens = chunk.token_vectors.iter().flat_map(|t| t.values.iter().copied());
+    let weights = chunk.sparse_terms.iter().map(|t| t.weight);
+    chunk.dense_vector.iter().copied().chain(tokens).chain(weights).chain(boxes).all(f32::is_finite)
+}
+
+/// `chunks`, refused when one carries a value no index accepts: a
+/// `Reindex` stages a document's chunks through ingest again.
+fn finite_chunks(chunks: Vec<ChunkInput>, what: &str) -> Result<Vec<ChunkInput>> {
+    if !chunks.iter().all(chunk_is_finite) {
+        return Err(corrupt_snapshot(format!("non-finite value in snapshot {what}")));
     }
     Ok(chunks)
 }
@@ -238,10 +248,27 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let doc_id = r.str()?;
         let text = r.str()?;
         let graph = r.bytes()?.to_vec();
-        let raw_chunks = finite_weights(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
-        let chunks = finite_weights(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
+        let raw_chunks = finite_chunks(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
+        let chunks = finite_chunks(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
+        for (context, chunks) in [("raw chunk", &raw_chunks), ("retained chunk", &chunks)] {
+            for chunk in chunks {
+                let span = Span { start: chunk.span_start, end: chunk.span_end };
+                let label = format!("snapshot {context}");
+                validate_entry_spans(
+                    Some(&text),
+                    &label,
+                    span,
+                    &chunk.sparse_terms,
+                    &chunk.token_vectors,
+                    corrupt_snapshot,
+                )?;
+            }
+        }
         let attributes = r.map()?;
         let layout_boxes = r.messages::<LayoutBoxInput>("layout_boxes")?;
+        if !layout_boxes.iter().flat_map(|b| [b.x0, b.y0, b.x1, b.y1]).all(f32::is_finite) {
+            return Err(corrupt_snapshot("non-finite value in snapshot layout_boxes"));
+        }
         docs.push(RetainedDocument { doc_id, text, graph, raw_chunks, chunks, attributes, layout_boxes });
     }
 
@@ -253,6 +280,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
     let mut seen_terms = BTreeSet::new();
     let mut term_df = BTreeMap::new();
 
+    let doc_texts: BTreeMap<_, _> = docs.iter().map(|d| (d.doc_id.as_str(), d.text.as_str())).collect();
     let doc_chunks: Vec<&ChunkInput> = docs.iter().flat_map(|d| d.chunks.iter()).collect();
     for (ci, _) in (0..n_chunks).enumerate() {
         let chunk_id = r.str()?;
@@ -338,10 +366,21 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let mut token_vectors = Vec::with_capacity(n_tv);
         for _ in 0..n_tv {
             let tvb = r.bytes()?;
-            token_vectors
-                .push(TokenVectorInput::decode(tvb).map_err(|e| corrupt_snapshot(format!("decode TokenVec: {e}")))?);
+            let tv = TokenVectorInput::decode(tvb).map_err(|e| corrupt_snapshot(format!("decode TokenVec: {e}")))?;
+            if !tv.values.iter().all(|v| v.is_finite()) {
+                return Err(corrupt_snapshot("non-finite value in snapshot token vector"));
+            }
+            token_vectors.push(tv);
         }
         let attributes = r.map()?;
+        validate_entry_spans(
+            doc_texts.get(doc_id.as_str()).copied(),
+            "snapshot stored chunk",
+            span,
+            &sparse_terms,
+            &token_vectors,
+            corrupt_snapshot,
+        )?;
         let dc = doc_chunks.get(ci).copied();
         let page_span = dc.filter(|c| c.has_page_span).map(|c| (c.page_start, c.page_end));
         let page_boxes = dc.map(|c| c.page_boxes.clone()).unwrap_or_default();

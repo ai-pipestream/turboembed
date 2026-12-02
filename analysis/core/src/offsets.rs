@@ -17,6 +17,15 @@ use crate::span::Span;
 /// (plus the rest of one character) past the checkpoint it starts from.
 pub const STRIDE: u32 = 256;
 
+/// Where the stride that holds `at` ends in a text of `len` bytes: at the
+/// next multiple of `STRIDE`, or at `len` if the text ends first. At or
+/// past the end of the text there is nothing left to walk, and the
+/// answer is `at` itself.
+fn next_stride_end(at: u32, len: u32) -> u32 {
+    let step = STRIDE - at % STRIDE;
+    at + step.min(len.saturating_sub(at))
+}
+
 /// An offset in UTF-16 code units, as Java's `String` indexes text. A
 /// distinct type, so it cannot be passed where a byte offset is expected.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -188,8 +197,7 @@ impl OffsetTable {
             byte.push(at);
             utf16.push(u);
             code_point.push(c);
-            let next = (at / STRIDE + 1) * STRIDE;
-            let mut end = next.min(len);
+            let mut end = next_stride_end(at, len);
             while (end as usize) < bytes.len() && !text.is_char_boundary(end as usize) {
                 end += 1;
             }

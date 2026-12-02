@@ -207,8 +207,8 @@ message ProfileCapabilities
 }
 
 // What LoadBundle may ask for. The caps keep one request from taking
-// the server down: sessions pile up pinned buffers, and every served
-// name holds a loaded model.
+// the server down: each session holds token input buffers, and every
+// served name holds a loaded model.
 message ServerLimits
 {
   // Sessions per model; a larger request is TURBO_E_CAPACITY naming
@@ -1442,9 +1442,12 @@ message AnalyzeProgressiveEvent
     AnalysisLayerBatch layers_ready = 3;
     AnalysisStepFailure step_failed = 4;
     DocumentGraphResponse complete = 5;
-    // The terminal event of every stream the server ends (issue #1908):
-    // after complete, or when a deadline cancels the run. A stream that
-    // ends without one is incomplete, whatever it delivered before.
+    // Sent after complete, or as a CANCELLED receipt before
+    // DEADLINE_EXCEEDED if the worker detects expiry after the analyzer
+    // returns. The cancellation receipt may list zero executed steps.
+    // Expiry at the worker's initial check, before graph export, and
+    // other stream errors carry no receipt. A stream without a terminal
+    // receipt is incomplete.
     ProcessingReceipt receipt = 6;
   }
 }

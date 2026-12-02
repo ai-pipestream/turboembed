@@ -51,6 +51,6 @@ a pattern; input text and dependency columns remain borrowed.
 The source and output checks against the pinned spaCy container, original
 UD EWT annotations, published rules, licensing and reproducible commands
 are in [the oracle guide](../analysis/matcher/tests/data/README.md).
-This matcher completes #949's dependency-pattern slice alongside the
-previously landed JSON token/phrase reader. It does not implement spaCy
+This matcher covers dependency patterns alongside the JSON token and
+phrase reader. It does not implement spaCy
 callbacks or add regular-expression support.

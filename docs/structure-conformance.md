@@ -1,6 +1,6 @@
 # Markdown structure conformance
 
-Issue #948 adds raw HTML blocks, footnote definitions, list tightness and
+`turbo-structure` reads raw HTML blocks, footnote definitions, list tightness and
 aligned-column plain-text tables. No runtime dependency was added.
 `StructureAnnotator::VERSION` is 1. New `LooseList` and `Html` block tags
 are appended after the 14 existing tags in both graph and server codecs;
@@ -122,8 +122,7 @@ setext-heading syntax. Front matter remains an intentional Markdown
 extension; the test retains the CommonMark expectation and records the
 difference.
 
-The documentation option for #948 is complete with these limitations
-stated. This is **577/652 block-tree agreement**, not complete CommonMark
+These limitations are stated on purpose. This is **577/652 block-tree agreement**, not complete CommonMark
 conformance. No example has been removed, reclassified as a passing test,
 or assigned an altered upstream expectation.
 
@@ -149,7 +148,7 @@ This includes the 75 documented block differences: disagreement with
 CommonMark does not waive offset correctness. Existing tests separately
 cover whitespace collapse, Unicode, tables, HTML and footnotes.
 
-| #948 acceptance | Evidence and limit |
+| Acceptance | Evidence and limit |
 | --- | --- |
 | Pinned spec test and documented count | 652 unchanged upstream examples, 577 matches, exact 75-case difference ledger |
 | Exact offsets and `StructureProjector` | Full-spec CRLF projection test plus existing normalization, Unicode and extension tests |
@@ -230,4 +229,4 @@ paired process order, load, input/build/output hashes, unsuccessful
 candidates, diagnostic attribution, and native guard-page checks. The
 implementation is normally synchronized with main and rebuilt artifacts
 remain byte-identical to those measured. The 652-example expectations,
-feature scope and #948 acceptance criteria are unchanged.
+feature scope and acceptance criteria are unchanged.

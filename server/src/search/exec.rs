@@ -2,7 +2,7 @@
 //! `TurboSearchService` (`Search`, `IndexDocuments`, and `Reindex`, `#2609`).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use turbo::{TURBO_PROMPT_QUERY, TURBO_TASK_RERANK, turbo_rerank_options};
 use turbo_vector_index::{Normalization, Space};
@@ -11,8 +11,8 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 use crate::deadline::Deadline;
 use crate::priority::Priority;
 use crate::proto::search::{
-    ChunkInput, IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, MatchedSpan, ReindexRequest, ReindexResponse,
-    SearchRequest, SearchResponse, SpanProto,
+    ChunkInput, IndexDocumentRequest, IndexDocumentsResponse, IndexSpec, IndexSummary, MatchedSpan, ReindexRequest,
+    ReindexResponse, SearchRequest, SearchResponse, SpanProto,
 };
 use crate::search::ingest::{
     StagedDocument, commit_staged_documents, embed_prepared_documents, finalize_prepared_document, prepare_document,
@@ -24,7 +24,9 @@ use crate::search::query::{
 use crate::search::registry::{
     HybridIndex, RetainedDocument, SearchRegistry, bad_arg, bad_state, parse_space, verify_embed_bundle_matches_space,
 };
-use crate::search::retry::{ReindexCall, ReindexOrigin, publish_or_retry, target_free, unique_source_documents};
+use crate::search::retry::{
+    ReindexCall, ReindexOrigin, publish_or_retry, read_until, resolve_until, target_free, unique_source_documents,
+};
 use crate::state::State;
 use crate::tasks::embed::exec::{embed_f32_batches, prompt_embed_options};
 use crate::tasks::score_rerank_batches;
@@ -59,8 +61,8 @@ async fn stage_documents_async(
     let spec_prep = spec.clone();
     let mut prepared = tokio::task::spawn_blocking(move || {
         let mut out = Vec::with_capacity(items.len());
-        for doc_req in items {
-            out.push(prepare_document(&spec_prep, sealed, doc_req)?);
+        for (index, doc_req) in items.into_iter().enumerate() {
+            out.push(prepare_document(&spec_prep, sealed, doc_req, index + 1)?);
         }
         Ok::<_, Failure>(out)
     })
@@ -179,6 +181,46 @@ fn reindex_requests(
     (reqs, sent)
 }
 
+/// What a `Reindex` reads from its source before it builds.
+struct SourceRead {
+    lock: Arc<RwLock<HybridIndex>>,
+    space: Space,
+    budget: u32,
+    had_vectors: bool,
+    docs: Vec<RetainedDocument>,
+    generation: u64,
+}
+
+/// Resolves the source, answers a retry ([`target_free`]), and reads the
+/// source, on a blocking thread. Every registry and index lock is waited
+/// for by polling until the deadline, so a write holding one neither ties
+/// up the RPC worker nor keeps the call past its deadline or cancellation.
+/// A source named by the alias the first call moved onto this target
+/// resolves to the target, so the retry check runs after resolving and
+/// before the source's documents are read.
+async fn read_source_off_worker(
+    registry: &Arc<SearchRegistry>,
+    call: ReindexCall<'_>,
+) -> Result<std::result::Result<SourceRead, IndexSummary>> {
+    let (registry, deadline) = (Arc::clone(registry), call.deadline.clone());
+    let (source_index, spec, alias) = (call.source_index.to_owned(), call.spec.clone(), call.swap_alias.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let lock = resolve_until(&registry, &source_index, &deadline)?;
+        let call = ReindexCall { source_index: &source_index, spec: &spec, swap_alias: &alias, deadline: &deadline };
+        if let Some(summary) = target_free(&registry, call)? {
+            return Ok(Err(summary));
+        }
+        let src = read_until(&lock, &deadline)?;
+        let had_vectors = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
+        let docs = unique_source_documents(&src.spec.index_name, &src.docs)?;
+        let (space, budget, generation) = (src.space.clone(), src.spec.chunk_budget_tokens, src.generation);
+        drop(src);
+        Ok(Ok(SourceRead { lock, space, budget, had_vectors, docs, generation }))
+    })
+    .await
+    .map_err(|e| task_failed("reindex source read", e))?
+}
+
 pub(crate) async fn run_reindex(
     registry: Arc<SearchRegistry>,
     state: Arc<State>,
@@ -190,25 +232,24 @@ pub(crate) async fn run_reindex(
     let target_space = parse_space(target_spec.space.as_ref())?;
     let target_name = target_spec.index_name.clone();
     let swap_alias = req.swap_alias;
-    // A source named by the alias the first call moved onto this target
-    // resolves to the target, so the retry check runs after resolving and
-    // before the source's documents are read.
-    let (_, src_lock) = registry.resolve_index(&req.source_index)?;
     let call = ReindexCall {
         source_index: &req.source_index,
         spec: &target_spec,
         swap_alias: &swap_alias,
         deadline: &deadline,
     };
-    if let Some(summary) = target_free(&registry, call)? {
-        return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias });
-    }
-    let (src_space, src_budget, src_had_vectors, retained_docs, src_generation) = {
-        let src = src_lock.read().unwrap_or_else(|e| e.into_inner());
-        let had_vecs = src.chunks.iter().any(|c| c.dense_vector.is_some() || !c.token_vectors.is_empty());
-        let docs = unique_source_documents(&src.spec.index_name, &src.docs)?;
-        (src.space.clone(), src.spec.chunk_budget_tokens, had_vecs, docs, src.generation)
+    let src = match read_source_off_worker(&registry, call).await? {
+        Ok(src) => src,
+        Err(summary) => return Ok(ReindexResponse { summary: Some(summary), swapped_alias: swap_alias }),
     };
+    let SourceRead {
+        lock: src_lock,
+        space: src_space,
+        budget: src_budget,
+        had_vectors: src_had_vectors,
+        docs: retained_docs,
+        generation: src_generation,
+    } = src;
     let space_changed = target_space != src_space;
     let budget_changed = target_spec.chunk_budget_tokens != src_budget;
     if space_changed && src_had_vectors && target_spec.embed_bundle.is_empty() {

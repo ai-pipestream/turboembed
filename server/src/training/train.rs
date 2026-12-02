@@ -95,8 +95,15 @@ impl Plan {
     /// Puts a learned vocabulary's terms before the request's own, as a
     /// request naming the vocabulary would have them.
     /// Too many terms is refused at `field`. The count of the vocabulary's.
-    pub(super) fn learned(&mut self, id: String, sha256: String, tsv: &[u8], field: u32) -> Result<usize, Status> {
-        let mut terms = vocabulary_terms(tsv).map_err(|e| runtime(format!("vocabulary {id}: {e}")))?;
+    pub(super) fn learned(
+        &mut self,
+        id: String,
+        sha256: String,
+        tsv: &[u8],
+        term_count: u64,
+        field: u32,
+    ) -> Result<usize, Status> {
+        let mut terms = vocabulary_terms(tsv, term_count).map_err(|e| runtime(format!("vocabulary {id}: {e}")))?;
         let learned = terms.len();
         terms.append(&mut self.terms);
         check_terms(&terms, field)?;
@@ -174,9 +181,11 @@ fn step(p: Progress) -> TrainStaticModelProgress {
 /// order: the rows whose kind is `term`. The artifact is read by the same
 /// reader as the spellchecker's, so a file one refuses the other refuses
 /// too, and after the column header a term may start with `#`.
-fn vocabulary_terms(tsv: &[u8]) -> Result<Vec<String>, String> {
+fn vocabulary_terms(tsv: &[u8], term_count: u64) -> Result<Vec<String>, String> {
     let text = std::str::from_utf8(tsv).map_err(|e| format!("the vocabulary is not UTF-8: {e}"))?;
-    let mut terms = Vec::new();
+    // A term row needs at least 12 bytes for the term, kind, count and six tabs.
+    let max_hint = MAX_TERMS.min(text.len() / 12);
+    let mut terms = Vec::with_capacity(term_count.min(max_hint as u64) as usize);
     turbo_suggest::vocabulary::each(text, |r| {
         if r.kind == turbo_suggest::vocabulary::Kind::Term {
             terms.push(r.term.into());
@@ -245,7 +254,7 @@ pub(super) fn plan(job: &Job, r: TrainStaticModelRequest, at: Option<u32>) -> Re
         })?;
         let not_found = || failed(TURBO_E_BUNDLE_NOT_FOUND, 7, format!("no learned vocabulary {id:?} in the store"));
         let Some(Stored::Vocabulary(d, bytes)) = store.read(id).map_err(runtime)? else { return Err(not_found()) };
-        terms = vocabulary_terms(&bytes).map_err(|e| invalid(7, format!("vocabulary {id}: {e}")))?;
+        terms = vocabulary_terms(&bytes, d.term_count).map_err(|e| invalid(7, format!("vocabulary {id}: {e}")))?;
         vocabulary = (d.artifact_id, d.sha256);
     }
     terms.extend(r.terms);

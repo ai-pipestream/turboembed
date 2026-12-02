@@ -52,8 +52,14 @@ model's sessions exist, which is when the Open Inference Protocol's
 load balancer asks it:
 
 ```
-grpcurl -plaintext localhost:8081 grpc.health.v1.Health/Check
+grpcurl -plaintext -import-path server/proto -proto health.proto \
+    localhost:8081 grpc.health.v1.Health/Check
 ```
+
+The server has no gRPC reflection service, so grpcurl needs the proto
+file, from `server/proto` in the tree or from a release's proto archive.
+The binary asks the same question with no grpcurl and no proto file:
+`turbo-kserve health --addr 127.0.0.1:8081` ([grpc.md](grpc.md)).
 
 ### The calls an integration makes
 
