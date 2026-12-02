@@ -103,22 +103,13 @@ impl Analyzer {
     /// their outputs in order. Layers a step reads from a later stage
     /// (`backedge_reads`) are taken off the documents meanwhile.
     pub(super) fn run_steps(&self, steps: &[usize], docs: &mut [Document], status: &mut [Result<(), Error>]) {
-        let has_backedges = steps.iter().any(|&i| !self.backedge_reads[i].is_empty());
-        let taken: Vec<_> = if !has_backedges {
-            Vec::new()
-        } else {
-            let backedges: Vec<KeyId> = steps.iter().flat_map(|&i| self.backedge_reads[i].iter().copied()).collect();
-            docs.iter_mut().map(|d| d.hide_entries(&backedges)).collect()
-        };
-        for (&i, out) in steps.iter().zip(self.compute_steps(steps, docs)) {
-            self.steps[i].store(out, docs, status);
-            let writes = self.steps[i].writes();
-            for doc in docs.iter_mut() {
-                for &w in &writes {
-                    doc.mark_pipeline_stored(w);
-                }
-            }
+        if !steps.iter().any(|&i| order::mask_present(docs, &self.backedge_reads[i])) {
+            self.compute_and_store(steps, docs, status);
+            return;
         }
+        let backedges: Vec<KeyId> = steps.iter().flat_map(|&i| self.backedge_reads[i].iter().copied()).collect();
+        let taken: Vec<_> = docs.iter_mut().map(|d| d.hide_entries(&backedges)).collect();
+        self.compute_and_store(steps, docs, status);
         for (doc, entries) in docs.iter_mut().zip(taken) {
             doc.unhide_entries(entries);
         }

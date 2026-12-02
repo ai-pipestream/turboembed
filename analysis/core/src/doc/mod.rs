@@ -84,12 +84,10 @@ pub type LayerStatus = Status;
 /// the bytes of the original file (`to_source_bytes`).
 #[derive(Clone)]
 pub struct Document {
-    pub(crate) masked_outputs: std::sync::Weak<Vec<KeyId>>,
     pub(super) views: Vec<Arc<View>>,
     pub(crate) entries: Vec<Arc<Entry>>,
-    /// None when the document was made from text: its bytes are then the
-    /// UTF-8 of view 0 itself.
-    bytes: Option<Arc<SourceBytes>>,
+    /// Optional decoded source or a temporary ordinary-run storage context.
+    context: Option<Arc<supplied::DocumentContext>>,
 }
 
 impl Document {
@@ -114,12 +112,7 @@ impl Document {
             from_pipeline: false,
             status: Status::Complete,
         };
-        Document {
-            views: vec![source],
-            entries: vec![Arc::new(entry)],
-            bytes: None,
-            masked_outputs: Default::default(),
-        }
+        Document { views: vec![source], entries: vec![Arc::new(entry)], context: None }
     }
 
     /// A document decoded from `bytes`: `text` is view 0 and `alignment`
@@ -135,7 +128,7 @@ impl Document {
         let text = text.into();
         let source = SourceBytes::new(bytes.into(), &text, alignment).map_err(Error::Source)?;
         let mut doc = Document::new(text);
-        doc.bytes = Some(Arc::new(source));
+        doc.context = Some(Arc::new(supplied::DocumentContext::Decoded(source)));
         Ok(doc)
     }
 

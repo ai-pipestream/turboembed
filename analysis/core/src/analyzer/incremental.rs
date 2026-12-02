@@ -121,7 +121,7 @@ impl Analyzer {
         for stage in &self.stages {
             for &i in stage {
                 let backedges = &self.backedge_reads[i];
-                let taken: Vec<_> = if backedges.is_empty() {
+                let taken: Vec<_> = if !super::order::mask_present(docs, backedges) {
                     Vec::new()
                 } else {
                     docs.iter_mut().map(|d| d.hide_entries(backedges)).collect()

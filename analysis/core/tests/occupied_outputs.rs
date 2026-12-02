@@ -161,3 +161,29 @@ fn a_conditional_branch_cannot_overwrite_a_masked_input_via_its_working_copy() {
     let a = Analyzer::builder().step(branch).build().unwrap();
     check_modes(&a, &[input(false, false), input(true, false)]);
 }
+
+#[test]
+fn a_retained_progressive_document_keeps_decoded_bytes_and_releases_the_reservation() {
+    use turbo_analysis::{Alignment, Edit, Span, ViewId};
+
+    let alignment = Alignment::from_edits(vec![Edit { parent: Span::new(0, 1), child: Span::new(0, 2) }]).unwrap();
+    let mut doc = Document::decoded(vec![0xe9, b'!'], "é!", alignment).unwrap();
+    let key = Key::<Language>::named("x");
+    doc.add(&key, language("de"), Provenance::by("input")).unwrap();
+    let before = bytes(&doc);
+    let a = Analyzer::builder().step(own()).build().unwrap();
+    let mut saved = None;
+    let result = a.run_progressive(std::slice::from_mut(&mut doc), &AtomicBool::new(false), |event| {
+        let output = &event.docs[0];
+        assert_eq!(output.bytes(), [0xe9, b'!']);
+        assert_eq!(output.to_source_bytes(ViewId::SOURCE, Span::new(0, 2)), Span::new(0, 1));
+        assert_eq!(bytes(output), before);
+        saved = Some(output.clone());
+    });
+    assert_eq!(result, [Err(Error::Duplicate(key.id()))]);
+    let mut saved = saved.unwrap();
+    assert!(saved.remove(key.id()));
+    saved.add(&key, language("fr"), Provenance::by("later")).unwrap();
+    assert_eq!(saved.bytes(), doc.bytes());
+    assert_eq!(bytes(&doc), before);
+}

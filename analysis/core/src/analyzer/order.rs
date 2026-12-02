@@ -7,7 +7,7 @@
 //! run that stores stage by stage leaves without sorting.
 
 use std::any::Any;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use super::Analyzer;
 use crate::annotate::Step;
@@ -65,14 +65,13 @@ pub(super) struct OrdinaryRun<'a> {
 struct Reservation {
     index: usize,
     /// Owns the keys until the run ends, including stores that operate on document clones.
-    _keys: Arc<Vec<KeyId>>,
-    outer: Weak<Vec<KeyId>>,
+    keys: Arc<Vec<KeyId>>,
 }
 
 impl Drop for OrdinaryRun<'_> {
     fn drop(&mut self) {
         for reservation in self.reserved.drain(..) {
-            self.docs[reservation.index].masked_outputs = reservation.outer;
+            self.docs[reservation.index].release_outputs(&reservation.keys);
         }
     }
 }
@@ -82,15 +81,14 @@ impl Analyzer {
         let mut run = OrdinaryRun { docs, reserved: Vec::new() };
         if !self.masked_keys.is_empty() {
             for (index, doc) in run.docs.iter_mut().enumerate() {
-                let mut keys: Vec<_> =
-                    doc.entries.iter().map(|e| e.key).filter(|k| self.masked_keys.contains(k)).collect();
+                if doc.entries.len() == 1 {
+                    continue; // Only the source, which cannot be a backedge.
+                }
+                let keys: Vec<_> = doc.entries.iter().map(|e| e.key).filter(|k| self.masked_keys.contains(k)).collect();
                 if !keys.is_empty() {
-                    if let Some(outer) = doc.masked_outputs.upgrade() {
-                        keys.extend_from_slice(&outer);
-                    }
                     let keys = Arc::new(keys);
-                    let outer = std::mem::replace(&mut doc.masked_outputs, Arc::downgrade(&keys));
-                    run.reserved.push(Reservation { index, _keys: keys, outer });
+                    doc.reserve_outputs(&keys);
+                    run.reserved.push(Reservation { index, keys });
                 }
             }
         }
@@ -98,8 +96,14 @@ impl Analyzer {
     }
 }
 
+/// The source is always present and never produced by a step. An empty mask, or
+/// a fresh document containing only its source, needs no scan or working copy.
+pub(super) fn mask_present(docs: &[Document], mask: &[KeyId]) -> bool {
+    !mask.is_empty() && docs.iter().any(|doc| doc.entries.len() > 1 && mask.iter().any(|key| doc.has(*key)))
+}
+
 pub(super) fn compute_with_mask(step: &dyn Step, docs: &[Document], mask: &[KeyId]) -> Box<dyn Any + Send> {
-    if mask.is_empty() {
+    if !mask_present(docs, mask) {
         return step.compute(docs);
     }
     let mut snapshot = docs.to_vec();
@@ -117,8 +121,11 @@ pub(super) fn store_with_mask(
     written: &[KeyId],
     mask: &[KeyId],
 ) {
-    let hidden: Vec<_> =
-        if mask.is_empty() { Vec::new() } else { docs.iter_mut().map(|doc| doc.hide_entries(mask)).collect() };
+    let hidden: Vec<_> = if !mask_present(docs, mask) {
+        Vec::new()
+    } else {
+        docs.iter_mut().map(|doc| doc.hide_entries(mask)).collect()
+    };
     let masked = MaskedStore { docs, hidden };
     step.store(output, masked.docs, status);
     for doc in masked.docs.iter_mut() {
