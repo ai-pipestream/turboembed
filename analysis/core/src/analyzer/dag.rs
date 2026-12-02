@@ -252,6 +252,8 @@ impl Analyzer {
         }
         let request_id = pool.next_request_id();
         let arrived = self.arrived(docs);
+        let run_inputs = self.ordinary_run(docs);
+        let docs = &mut *run_inputs.docs;
 
         // Chain View-writing steps in canonical stage order so ViewId assignment
         // in Document::add is deterministic regardless of worker count.
@@ -403,6 +405,8 @@ impl Analyzer {
     /// schedule, with threads of its own for each stage of several steps.
     /// This is what [`Analyzer::run`] does when no pool is bound.
     pub fn run_staged(&self, docs: &mut [Document]) -> Vec<Result<(), Error>> {
+        let run_inputs = self.ordinary_run(docs);
+        let docs = &mut *run_inputs.docs;
         let mut status: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
         for stage in &self.stages {
             self.run_steps(stage, docs, &mut status);

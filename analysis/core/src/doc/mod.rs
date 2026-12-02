@@ -5,6 +5,7 @@ pub(crate) mod digest;
 mod merge;
 mod project;
 mod source;
+mod supplied;
 mod view;
 
 pub use config_digest::PROCESSING_CONFIG_DIGEST_RULE;
@@ -83,6 +84,7 @@ pub type LayerStatus = Status;
 /// the bytes of the original file (`to_source_bytes`).
 #[derive(Clone)]
 pub struct Document {
+    pub(crate) masked_outputs: std::sync::Weak<Vec<KeyId>>,
     pub(super) views: Vec<Arc<View>>,
     pub(crate) entries: Vec<Arc<Entry>>,
     /// None when the document was made from text: its bytes are then the
@@ -112,7 +114,12 @@ impl Document {
             from_pipeline: false,
             status: Status::Complete,
         };
-        Document { views: vec![source], entries: vec![Arc::new(entry)], bytes: None }
+        Document {
+            views: vec![source],
+            entries: vec![Arc::new(entry)],
+            bytes: None,
+            masked_outputs: Default::default(),
+        }
     }
 
     /// A document decoded from `bytes`: `text` is view 0 and `alignment`
@@ -191,7 +198,7 @@ impl Document {
     }
 
     fn record(&mut self, key: KeyId, status: Status, provenance: Provenance) -> Result<(), Error> {
-        if self.has(key) {
+        if self.output_occupied(key) {
             return Err(Error::Duplicate(key));
         }
         if self.clashes(key) {
@@ -211,15 +218,6 @@ impl Document {
         };
         self.entries.push(Arc::new(entry));
         Ok(())
-    }
-
-    pub(crate) fn mark_pipeline_stored(&mut self, key: KeyId) {
-        if let Some(pos) = self.entries.iter().rposition(|e| e.key == key)
-            && matches!(self.entries[pos].status, Status::Complete)
-            && !self.entries[pos].from_pipeline
-        {
-            Arc::make_mut(&mut self.entries[pos]).from_pipeline = true;
-        }
     }
 
     pub(crate) fn restore_imported_snapshot(
@@ -322,7 +320,7 @@ impl Document {
     /// when a tagger read those), else the default one.
     pub fn add<L: Layer>(&mut self, key: &Key<L>, mut layer: L, provenance: Provenance) -> Result<(), Error> {
         let id = key.id();
-        if self.has(id) {
+        if self.output_occupied(id) {
             return Err(Error::Duplicate(id));
         }
         if self.clashes(id) {

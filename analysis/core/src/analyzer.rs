@@ -27,11 +27,9 @@ use crate::layer::{Key, KeyId, Layer, LayerName};
 mod report;
 pub use report::{ExecutionReport, LayerExecution, StepExecution};
 
-/// A pipeline. Steps are ordered by what they read and write, not by the
-/// order they were added; steps that do not depend on each other form one
-/// stage and compute side by side. A stage runs over the whole batch
-/// before the next starts, so every step sees all of the batch's documents
-/// at once.
+/// A pipeline. Read and write dependencies order its steps. Independent steps
+/// form a stage and compute side by side over the whole batch before the next
+/// stage starts, so every step sees all of the batch's documents at once.
 pub struct Analyzer {
     given: Vec<KeyId>,
     steps: Vec<Arc<dyn Step>>,
@@ -42,6 +40,7 @@ pub struct Analyzer {
     pub(super) pool: Option<WorkerPool>,
     pub(super) dag_error: Option<Error>,
     pub(super) backedge_reads: Vec<Vec<KeyId>>,
+    masked_keys: HashSet<KeyId>,
     pub(super) order_map: HashMap<KeyId, usize>,
     /// Each step's effective locality, as the pipeline bears it out.
     localities: Vec<Locality>,
@@ -86,7 +85,8 @@ impl Analyzer {
     /// by an error or a panic, fails only its own layers there: the steps
     /// that need them are skipped and say why, the others still run, and
     /// no other document is touched. Each document's result is its first
-    /// failure. Input layers keep their order, followed by new layers in stage order.
+    /// failure. Supplied output keys refuse a store with [`Error::Duplicate`], even when
+    /// hidden from an optional read. Input layers keep their order, followed by new layers in stage order.
     ///
     /// A pipeline built with [`Builder::worker_pool`] or [`Builder::workers`]
     /// runs on that pool without stage barriers. Any other pipeline runs
@@ -214,6 +214,7 @@ impl Builder {
             writes_view,
             pool: self.pool,
             dag_error,
+            masked_keys: backedge_reads.iter().flatten().copied().collect(),
             backedge_reads,
             order_map,
             localities,
@@ -238,6 +239,7 @@ impl Builder {
             writes_view,
             pool: self.pool,
             dag_error: None,
+            masked_keys: backedge_reads.iter().flatten().copied().collect(),
             backedge_reads,
             order_map,
             localities,

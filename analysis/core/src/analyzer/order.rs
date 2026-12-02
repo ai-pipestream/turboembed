@@ -6,6 +6,8 @@
 //! came, then what the steps stored, in step order. That is the order a
 //! run that stores stage by stage leaves without sorting.
 
+use std::sync::{Arc, Weak};
+
 use super::Analyzer;
 use crate::doc::Document;
 use crate::layer::KeyId;
@@ -46,5 +48,49 @@ impl Analyzer {
                 }
             }
         }
+    }
+}
+
+/// Keep an incoming key occupied during stores even when the scheduler hides
+/// its optional read. Conditional steps store into clones, so the reservation
+/// follows clones and expires for all of them when the run returns.
+pub(super) struct OrdinaryRun<'a> {
+    pub(super) docs: &'a mut [Document],
+    reserved: Vec<Reservation>,
+}
+
+struct Reservation {
+    index: usize,
+    /// Owns the keys until the run ends, including stores that operate on document clones.
+    _keys: Arc<Vec<KeyId>>,
+    outer: Weak<Vec<KeyId>>,
+}
+
+impl Drop for OrdinaryRun<'_> {
+    fn drop(&mut self) {
+        for reservation in self.reserved.drain(..) {
+            self.docs[reservation.index].masked_outputs = reservation.outer;
+        }
+    }
+}
+
+impl Analyzer {
+    pub(super) fn ordinary_run<'a>(&self, docs: &'a mut [Document]) -> OrdinaryRun<'a> {
+        let mut run = OrdinaryRun { docs, reserved: Vec::new() };
+        if !self.masked_keys.is_empty() {
+            for (index, doc) in run.docs.iter_mut().enumerate() {
+                let mut keys: Vec<_> =
+                    doc.entries.iter().map(|e| e.key).filter(|k| self.masked_keys.contains(k)).collect();
+                if !keys.is_empty() {
+                    if let Some(outer) = doc.masked_outputs.upgrade() {
+                        keys.extend_from_slice(&outer);
+                    }
+                    let keys = Arc::new(keys);
+                    let outer = std::mem::replace(&mut doc.masked_outputs, Arc::downgrade(&keys));
+                    run.reserved.push(Reservation { index, _keys: keys, outer });
+                }
+            }
+        }
+        run
     }
 }

@@ -115,6 +115,8 @@ impl Analyzer {
     /// order, followed by new layers in stage order, as [`Analyzer::run`]
     /// leaves them.
     pub fn run_sequential(&self, docs: &mut [Document]) -> Vec<Result<(), Error>> {
+        let run_inputs = self.ordinary_run(docs);
+        let docs = &mut *run_inputs.docs;
         let mut status: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
         for stage in &self.stages {
             for &i in stage {
@@ -147,6 +149,7 @@ impl Analyzer {
     ///   `produces()` keys are already present on `doc` with matching 256-bit
     ///   chained provenance digests and upstream content snapshots.
     /// - Skips matching steps in $O(1)$ without re-running `Annotator::annotate`.
+    ///   Unlike ordinary runs, a cache miss removes the previous output so the step can replace it.
     /// - Executes remaining steps in the same topological level concurrently via
     ///   `std::thread::scope`, invalidating and recomputing all transitive
     ///   downstream dependents when any upstream step's `config_hash`, `model`,

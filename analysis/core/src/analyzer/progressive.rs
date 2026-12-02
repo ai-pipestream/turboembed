@@ -103,6 +103,8 @@ impl Analyzer {
             return status;
         }
         let arrived = self.arrived(docs);
+        let run_inputs = self.ordinary_run(docs);
+        let docs = &mut *run_inputs.docs;
 
         let (tx, rx) = mpsc::channel::<StepOutcome>();
         let mut run = ProgressiveRun::new(self, docs, tx);
