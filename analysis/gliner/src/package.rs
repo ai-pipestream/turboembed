@@ -56,7 +56,7 @@ impl Manifest {
         options: &EncoderOptions,
     ) -> Result<Model, Error> {
         let (m, meta, heads, tokenizer) = Self::read_checked(dir).map_err(invalid)?;
-        let (e, _) = verify_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal)?;
+        let (e, _) = verify_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal, seal.is_some())?;
         let identity =
             turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
         Model::open_on_status(bundle, options, m.config, &heads, &tokenizer, identity)

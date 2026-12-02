@@ -211,6 +211,37 @@ fn a_bundle_is_bound_to_the_package_its_heads_were_converted_with() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn open_bound_refuses_repacked_native_weights_with_mismatched_sha256() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-relation-repacked-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let pkg = dir.join("pkg");
+    let orig = std::fs::read(bundle().join("weights/model.safetensors")).unwrap();
+    let header_len = u64::from_le_bytes(orig[..8].try_into().unwrap()) as usize;
+    let mut repacked = Vec::with_capacity(orig.len() + 8);
+    repacked.extend_from_slice(&((header_len + 8) as u64).to_le_bytes());
+    repacked.extend_from_slice(&orig[8..8 + header_len]);
+    repacked.extend_from_slice(b"        ");
+    repacked.extend_from_slice(&orig[8 + header_len..]);
+    let source = ("turboembed/tiny-deberta", "f040d8d433e742f26023553192e8a29aa066358a", "Apache-2.0");
+    turbo_bundle::deberta::write_package(cpu().config().clone(), &repacked, "", source, &pkg).unwrap();
+
+    let o = turbo_relation::encoder::EncoderOptions::default();
+    assert!(DebertaEncoder::open_bound(&pkg, &bundle(), &o).is_ok());
+
+    let meta_path = pkg.join("deberta.json");
+    let mut meta: serde_json::Value = serde_json::from_slice(&std::fs::read(&meta_path).unwrap()).unwrap();
+    let cur = meta["weights_sha256"].as_str().unwrap().to_owned();
+    let bad = format!("{}{}", if cur.starts_with('0') { '1' } else { '0' }, &cur[1..]);
+    meta["weights_sha256"] = serde_json::Value::String(bad);
+    std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta).unwrap()).unwrap();
+
+    let err = DebertaEncoder::open_bound(&pkg, &bundle(), &o).err().expect("mismatched weights_sha256");
+    assert!(err.contains("deberta weights SHA-256 mismatch"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A GLiREL package laid out as `turbo-bundle glirel-convert` writes one,
 /// from the tiny fixtures: glirel.json, the reduced heads, and encoder/ the
 /// DeBERTa package of the tiny bundle's own weights. The real device test's
