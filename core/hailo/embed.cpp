@@ -77,7 +77,8 @@ Failure frame_timeout(std::chrono::milliseconds &out) {
     return {};
 }
 
-// Two maximum scheduled windows of S128 BGE-base frame storage (docs/hailo.md).
+// Each scheduled window can hold 64 S128 BGE-base frames at 768 KiB each.
+// Leave room for another full window if the first remains outstanding.
 FrameReservations &submissions() {
     static auto *const frames = new FrameReservations(128, size_t{96} << 20);
     return *frames;
@@ -468,7 +469,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         s.ticket = submissions().reserve(
             buffers, {buffers->rows.allocated, buffers->bias.allocated, buffers->hidden.allocated});
         if (!s.ticket) {
-            fault(fail(TURBO_E_CAPACITY, "the Hailo in-flight frame budget is full"));
+            fault(fail(TURBO_E_RUNTIME, "the Hailo in-flight frame budget is full; release the session"));
             break;
         }
         // Shutdown may drop a callback or deliver a transport error. Only the
@@ -484,9 +485,8 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         s.busy = true;
         h2d += s.buffers->rows.size() + s.buffers->bias.size();
     }
-    // Every frame still in flight is waited for, until one fails: then the
-    // rest stay busy, the run returns after one FRAME_TIMEOUT at most, and
-    // releasing the session does not wait for them again (docs/hailo.md).
+    // Stop waiting after the first failure. Session release detaches the
+    // remaining jobs while their buffers stay reserved for completion.
     for (auto &s : slots_)
         if (!failed) finish(*s);
     if (activation && !failed) {

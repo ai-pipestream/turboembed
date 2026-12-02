@@ -115,8 +115,11 @@ device.
   second such window while one remains outstanding. Direct Hailo-10H
   MiniLM uses at most two 576 KiB frames. These limits cover submitted
   buffers only; idle sessions and SDK allocations use additional memory.
-  A submission that would exceed either limit fails with `TURBO_E_CAPACITY`
-  before dispatch. Model release can still spend time in HailoRT shutdown.
+  A submission that would exceed either limit fails with `TURBO_E_RUNTIME`
+  before dispatch. Release the failed session and create a fresh one once
+  successful callbacks free enough space. If callbacks never confirm
+  enough completions, restart the process to clear the retained reservations.
+  Model release can still spend time in HailoRT shutdown.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
   frame timeout to a whole number of ms from 0 to 600000 instead of 10 s;
   any other value refuses the session with `TURBO_E_INVALID_ARGUMENT`.

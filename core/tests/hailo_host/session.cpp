@@ -11,7 +11,8 @@
 using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
 static Callback outstanding;
 static bool finish_in_run;
-static unsigned activates, deactivates;
+static unsigned activates, deactivates, dispatches;
+static hailo_status next_completion = HAILO_SUCCESS;
 static void finish_job() {
     assert(outstanding);
     std::exchange(outstanding, {})(hailort::AsyncInferCompletionInfo(HAILO_SUCCESS));
@@ -35,7 +36,8 @@ hailo_status ConfiguredInferModel::activate() { ++activates; return HAILO_SUCCES
 hailo_status ConfiguredInferModel::deactivate() { ++deactivates; return HAILO_SUCCESS; }
 hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) { return HAILO_SUCCESS; }
 Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &, Callback callback) {
-    if (finish_in_run) callback(AsyncInferCompletionInfo(HAILO_SUCCESS));
+    ++dispatches;
+    if (finish_in_run) callback(AsyncInferCompletionInfo(next_completion));
     else {
         assert(!outstanding);
         outstanding = std::move(callback);
@@ -48,7 +50,7 @@ AsyncInferJob &AsyncInferJob::operator=(AsyncInferJob &&) = default;
 void AsyncInferJob::detach() { m_should_wait_in_dtor = false; }
 hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
     assert(timeout.count() == 0);
-    return finish_in_run ? HAILO_SUCCESS : HAILO_TIMEOUT;
+    return finish_in_run ? next_completion : HAILO_TIMEOUT;
 }
 } // namespace hailort
 
@@ -76,7 +78,7 @@ static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown) {
     return model;
 }
 
-static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate) {
+static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const char *expected_error = nullptr) {
     finish_in_run = immediate;
     std::unique_ptr<Session> session;
     assert(!Session::create(model, 1, 1, 0, session));
@@ -92,8 +94,12 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate) {
     float out = -1;
     uint64_t h2d = 0, d2h = 0;
     auto status = session->run(&out, h2d, d2h);
-    if (immediate) assert(!status && out == 7 && h2d == 2 && d2h == 1);
-    else assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
+    if (immediate && next_completion == HAILO_SUCCESS && !expected_error) {
+        assert(!status && out == 7 && h2d == 2 && d2h == 1);
+    } else {
+        assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
+        if (expected_error) assert(status.message.find(expected_error) != std::string::npos);
+    }
     return lifetime;
 }
 
@@ -114,4 +120,21 @@ int main() {
     finish_job();
     assert(after_reopen.expired() && retired_frames() == 0);
     assert(activates == 3 && deactivates == 3);
+
+    auto late = run_row(*reopened, false);
+    next_completion = HAILO_STREAM_ABORT;
+    const auto before = dispatches;
+    for (unsigned i = 0; i < 127; ++i) {
+        auto aborted = run_row(*reopened, true);
+        assert(!aborted.expired() && retired_frames() == i + 2);
+    }
+    assert(dispatches == before + 127);
+
+    next_completion = HAILO_SUCCESS;
+    auto refused = run_row(*reopened, true, "Hailo in-flight frame budget is full");
+    assert(refused.expired() && dispatches == before + 127 && retired_frames() == 128);
+    finish_job();
+    assert(late.expired() && retired_frames() == 127);
+    assert(run_row(*reopened, true).expired());
+    assert(dispatches == before + 128 && retired_frames() == 127);
 }
