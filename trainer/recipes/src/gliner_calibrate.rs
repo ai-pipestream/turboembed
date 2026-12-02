@@ -297,6 +297,14 @@ mod tests {
         let err =
             Calibration::read(&blank.bytes().unwrap(), &labels, &held, "schema-a", "held-a", &cal.model).unwrap_err();
         assert!(err.0.contains("requires a model identity"), "{}", err.0);
+        // Another format version is refused though every other field matches.
+        for version in [1, CURRENT_VERSION + 1] {
+            let mut other = cal.clone();
+            other.version = version;
+            let bytes = other.bytes().unwrap();
+            let err = Calibration::read(&bytes, &labels, &held, "schema-a", "held-a", &cal.model).unwrap_err();
+            assert!(err.0.contains("version, schema, or labels do not match"), "{version}: {}", err.0);
+        }
     }
 
     #[test]
