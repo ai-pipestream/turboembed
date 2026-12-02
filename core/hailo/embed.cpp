@@ -269,7 +269,8 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
 }
 
 Failure Session::write(const Rows &r) {
-    if (!broken_.empty()) return fail(TURBO_E_INVALID_STATE, broken_);
+    if (unusable_)
+        return fail(TURBO_E_INVALID_STATE, broken_.empty() ? "a Hailo run failed; release the session" : broken_);
     written_ = false;
     by_ranges_ = false;
     ranges_.clear();
@@ -412,7 +413,7 @@ Session::~Session() {
     std::lock_guard<std::recursive_mutex> g(model_->runs());
     // Once a frame has not come back, in a run or here, the device is
     // taken as gone and the rest are not waited for.
-    std::chrono::milliseconds timeout = broken_.empty() ? frame_timeout_ : std::chrono::milliseconds{0};
+    std::chrono::milliseconds timeout = unusable_ ? std::chrono::milliseconds{0} : frame_timeout_;
     for (auto &s : slots_) {
         if (!s || !s->busy) continue;
         if (s->job.wait(timeout) == HAILO_SUCCESS) continue;
@@ -427,7 +428,8 @@ Session::~Session() {
 
 Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
     std::lock_guard<std::recursive_mutex> g(model_->runs());
-    if (!broken_.empty()) return fail(TURBO_E_INVALID_STATE, broken_);
+    if (unusable_)
+        return fail(TURBO_E_INVALID_STATE, broken_.empty() ? "a Hailo run failed; release the session" : broken_);
     if (!written_) return fail(TURBO_E_INVALID_STATE, "the hailo session has no rows written since its last run");
     written_ = false;
     h2d = d2h = 0;
@@ -445,6 +447,9 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         if (st != HAILO_SUCCESS) return hailort_failed(st, "activate");
         activation.reset(&cm);
     }
+    // Arm before submitting work so an exception cannot leave a live slot
+    // in a session that accepts another run.
+    unusable_ = true;
     // Up to slots_.size() frames in flight: each slot is filled again as
     // soon as its frame comes back.
     Failure failed;
@@ -494,6 +499,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         const hailo_status st = activation.release()->deactivate();
         if (st != HAILO_SUCCESS) fault(hailort_failed(st, "deactivate"));
     }
+    if (!failed) unusable_ = false;
     return failed;
 }
 
