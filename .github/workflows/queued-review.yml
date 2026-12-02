@@ -16,7 +16,7 @@ jobs:
     concurrency: queued-review-${{ github.event.workflow_run.id }}
     permissions:
       actions: read
-      contents: read
+      contents: write
       pull-requests: write
     steps:
       # workflow_run's SHA belongs to the default branch. Never consume

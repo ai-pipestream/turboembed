@@ -39,3 +39,18 @@ handler is tracked in #3088.
 `completed` and without the `display_title` job condition (#3088). This PR
 is the scratch subject: it is enqueued, then receives a trusted exact-head
 BLOCK while queued. Results follow.
+
+### Result: handler ran, dequeue refused by token permission
+
+- #3090 merged at `3e82806a` (16:02 UTC). #3105 entered the queue at
+  16:19:27 UTC at head `9d08a10de32d5562f87d21149711245b87b169c0`.
+- Exact-head BLOCK review `PRR_kwDOUZQW6s8AAAABbtpcJA` at 16:20:26 UTC.
+- "Review submitted" run 46925502898 was created at 16:26:02 UTC (about six
+  minutes after the review) and succeeded.
+- "Check queued review" run 46926148884 on main started at 16:30:49 UTC. Its
+  log shows every check passing (`event_title_matched=True`,
+  `api_fallback=False`), then `gh: Resource not accessible by integration`
+  on the `dequeuePullRequest` mutation, so the job failed and nothing was
+  dequeued. #3105 merged at 16:32:44 UTC.
+- The #3088 trigger fix is therefore confirmed live. The job token needs
+  `contents: write` in addition to `pull-requests: write`.

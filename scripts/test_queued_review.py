@@ -395,5 +395,21 @@ else:
                     self.assertEqual((root / "writes").read_text().splitlines(), ['{"id": "pr"}'])
 
 
+    def test_guard_job_token_can_remove_a_queue_entry(self):
+        # Live run 46926148884 (#3105): every check passed, then the
+        # dequeuePullRequest mutation was refused with "Resource not
+        # accessible by integration" under pull-requests: write alone.
+        workflow = Path(guard.__file__).resolve().parents[1] / ".github/workflows/queued-review.yml"
+        lines = workflow.read_text().splitlines()
+        start = lines.index("    permissions:")
+        granted = {}
+        for line in lines[start + 1:]:
+            if not line.startswith("      ") or ":" not in line:
+                break
+            key, value = line.strip().split(":", 1)
+            granted[key] = value.strip()
+        self.assertEqual(granted.get("contents"), "write")
+        self.assertEqual(granted.get("pull-requests"), "write")
+
 if __name__ == "__main__":
     unittest.main()
