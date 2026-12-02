@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <string>
@@ -391,10 +392,11 @@ int32_t buffer_alloc(void *, const turbo_buffer_desc *desc, void **out, void **h
                           "placement: %u: a hailo context allocates TURBO_PLACE_HOST only; the device's memory is "
                           "HailoRT's",
                           desc->placement);
-        void *p = aligned(desc->bytes);
+        std::unique_ptr<void, decltype(&std::free)> p(aligned(desc->bytes), std::free);
         if (!p) return refuse(err, TURBO_E_OUT_OF_MEMORY, "%llu bytes of host memory", (unsigned long long)desc->bytes);
-        *host = p;
-        *out = new Buffer{p};
+        auto *buffer = new Buffer{p.get()};
+        *host = p.release();
+        *out = buffer;
         return TURBO_OK;
     });
 }
@@ -503,10 +505,12 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
     if (f) return failed(err, f);
     const uint32_t hidden = m->hef->desc().hidden;
     const uint64_t bytes = (uint64_t)std::max(max_batch, max_ranges) * hidden * 4;
-    void *p = aligned(bytes);
+    std::unique_ptr<void, decltype(&std::free)> p(aligned(bytes), std::free);
     if (!p)
         return refuse(err, TURBO_E_OUT_OF_MEMORY, "%llu bytes for the session's vectors", (unsigned long long)bytes);
-    *out = new Session{std::move(s), Buffer{p}, hidden};
+    auto *session = new Session{std::move(s), Buffer{p.get()}, hidden};
+    p.release();
+    *out = session;
     *compute_dtype = TURBO_DTYPE_I8;
     return TURBO_OK;
 }

@@ -23,7 +23,7 @@ pub enum Rows<'a> {
     Texts(Vec<turbo_text>, PhantomData<&'a [u8]>),
     /// turbo_embed_write_tokens on the request's own int_contents.
     Typed { batch: u32, seq: u32, ids: &'a [i32], mask: &'a [i32], types: Option<&'a [i32]> },
-    /// turbo_embed_write_tokens on the held session's pinned buffers, once
+    /// turbo_embed_write_tokens on the held session's token input buffers, once
     /// these little-endian rows are copied there.
     Raw { batch: u32, seq: u32, ids: &'a [u8], mask: &'a [u8], types: Option<&'a [u8]> },
 }

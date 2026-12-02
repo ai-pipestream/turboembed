@@ -161,6 +161,36 @@ fn visible(b: u8) -> bool {
     b > b' ' && b < 0x7f
 }
 
+/// Whether a word starts at `i`, where a character starts or the text
+/// ends: with a visible ASCII character, or with one beyond ASCII that
+/// is no white space. An ASCII control starts none here, so a piece
+/// that begins with one is read character by character.
+#[inline(always)]
+fn starts_word(text: &str, i: usize) -> bool {
+    match text.as_bytes().get(i) {
+        Some(b) if b.is_ascii() => visible(*b),
+        Some(_) => beyond_ascii_word(text, i),
+        None => false,
+    }
+}
+
+/// Whether the character at `i`, one beyond ASCII, is no white space.
+/// Kept out of line: the loop over a file's bytes never asks it, and a
+/// row of ASCII terms pays nothing for it.
+#[inline(never)]
+fn beyond_ascii_word(text: &str, i: usize) -> bool {
+    text[i..].chars().next().is_some_and(|c| !c.is_whitespace())
+}
+
+/// Whether each space of `term` comes before the start of a word. Out of
+/// line as well: only a term the loop over the bytes did not pass is
+/// asked.
+#[inline(never)]
+fn pieces_start_words(term: &str) -> bool {
+    let spaces = term.bytes().enumerate().filter(|(_, b)| *b == b' ');
+    spaces.into_iter().all(|(at, _)| starts_word(term, at + 1))
+}
+
 /// Which line an artifact's reader looks for next.
 enum Head {
     /// The format line, first.
@@ -214,12 +244,15 @@ fn row(line: &str, cuts: Cuts) -> Result<Row<'_>, String> {
         b"ngram" => Kind::Ngram,
         _ => return Err(format!("kind {:?}, expected \"term\" or \"ngram\"", field(0))),
     };
-    // A term that starts with a visible ASCII character, each of whose
-    // spaces does too, holds a word more than it has spaces.
-    let plain = plain && term.bytes().next().is_some_and(visible);
-    // White space at either end is rare: a term that starts on a visible
-    // ASCII character has none to trim there, and none at its end if it
-    // ends on one too.
+    // A term that starts with the start of a word, each of whose spaces
+    // comes before one too, holds a word more than it has spaces. The
+    // loop over the file's bytes passes a space only before a visible
+    // ASCII character, so a term it did not pass is asked again here,
+    // where a piece may start beyond ASCII as well.
+    let plain = (plain || pieces_start_words(term)) && starts_word(term, 0);
+    // White space at either end is rare: such a term has none to trim at
+    // its start, and none at its end if it ends on a visible ASCII
+    // character.
     let trimmed = match term.bytes().next_back() {
         Some(b) if plain && visible(b) => term,
         _ if plain => term.trim_end(),
@@ -288,3 +321,7 @@ fn whole(field: &[u8]) -> Option<u64> {
 #[cfg(test)]
 #[path = "vocabulary_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "vocabulary_place_tests.rs"]
+mod place_tests;
