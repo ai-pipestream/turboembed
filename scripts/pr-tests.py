@@ -15,6 +15,7 @@ import sys
 #   server/proto/           compiled by the clients/rust and zoo-remote
 #                           build scripts, parsed by demo/tests/methods.rs
 #   docs/analysis.md        embedded by the Markdown parser and structure tests
+#   docs/grpc-quickstart.md replayed by server/tests/grpc_quickstart_doc.rs
 #   docs/pii.md             checked by analysis/pii/tests/docs_paths.rs
 #   docs/licences.md        embedded by analysis/normalize/tests/extracted_pdf.rs
 #   docs/splate.md          embedded by analysis/eval/tests/splate_record.rs
@@ -34,6 +35,7 @@ CROSS_CRATE_INPUTS = (
     ("docs/analysis.md", ("turbo-markdown-parser", "turbo-structure", "turbo-bpe-trainer")),
     ("docs/normalizers.md", ("turbo-normalize",)),
     ("docs/grpc.md", ("turbo-kserve",)),
+    ("docs/grpc-quickstart.md", ("turbo-kserve",)),
     ("docs/pii.md", ("turbo-pii",)),
     ("docs/licences.md", ("turbo-normalize",)),
     ("docs/splate.md", ("turbo-eval",)),
