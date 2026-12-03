@@ -40,6 +40,7 @@ for lane in "${lanes[@]}"; do check schedule "$lane" skipped fail; done
 for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
+check pull_request test failure fail
 check pull_request gate-tests skipped fail '{"workflow":"true"}'
 check pull_request test skipped fail '{"ordinary":"true"}'
 check pull_request features skipped fail '{"features":"true"}'
