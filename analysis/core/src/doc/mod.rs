@@ -18,6 +18,7 @@ pub use project::{ProjectedFragment, ProjectedSpan, SpanOutcome};
 pub use view::View;
 
 use std::any::{Any, TypeId};
+use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use crate::bytes::SourceBytes;
@@ -85,6 +86,9 @@ pub type LayerStatus = Status;
 #[derive(Clone)]
 pub struct Document {
     pub(super) views: Vec<Arc<View>>,
+    // Only permanent removal frees a slot. A masked entry still owns its ViewId.
+    #[expect(clippy::box_collection, reason = "keep the set header out of documents that never free a view slot")]
+    free_view_slots: Option<Box<BTreeSet<ViewId>>>,
     pub(crate) entries: Vec<Arc<Entry>>,
     /// Optional decoded source or a temporary ordinary-run storage context.
     context: Option<Arc<supplied::DocumentContext>>,
@@ -112,7 +116,7 @@ impl Document {
             from_pipeline: false,
             status: Status::Complete,
         };
-        Document { views: vec![source], entries: vec![Arc::new(entry)], context: None }
+        Document { views: vec![source], free_view_slots: None, entries: vec![Arc::new(entry)], context: None }
     }
 
     /// A document decoded from `bytes`: `text` is view 0 and `alignment`
@@ -382,7 +386,7 @@ impl Document {
         }
         layer.check_document(self, &on).map_err(|detail| Error::Invalid { layer: id, detail })?;
         let len = layer.len();
-        // A view gets the next id and joins the view table.
+        // A view takes a free slot or joins the end of the view table.
         if TypeId::of::<L>() == TypeId::of::<View>() {
             let view = as_any_mut(&mut layer).downcast_mut::<View>().expect("a View");
             let parent =
@@ -395,11 +399,15 @@ impl Document {
                 view: parent,
                 detail,
             })?;
-            let reuse_slot = (1..self.views.len()).find(|&idx| !self.is_live_view(ViewId(idx as u16)));
-            view.id = ViewId(reuse_slot.unwrap_or(self.views.len()) as u16);
+            let slot = self.free_view_slots.as_deref_mut().and_then(BTreeSet::pop_first);
+            view.id = match slot {
+                Some(id) => id,
+                None if self.views.len() < ViewId::PENDING.0 as usize => ViewId(self.views.len() as u16),
+                None => return Err(Error::Invalid { layer: id, detail: "too many views".into() }),
+            };
             let shared = Arc::new(view.clone());
-            match reuse_slot {
-                Some(idx) => self.views[idx] = shared.clone(),
+            match slot {
+                Some(id) => self.views[id.0 as usize] = shared.clone(),
                 None => self.views.push(shared.clone()),
             }
             let entry = Entry {

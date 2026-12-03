@@ -146,19 +146,43 @@ impl Surface<'_> {
         (!internal_separator(&self.text[..at], s, &self.text[at + s.len()..])).then_some(kind)
     }
 
-    /// A mark absent from the token layer. Keep the surrounding punctuation
-    /// in the chunk spans: only the whitespace between them may be omitted.
+    /// Only whitespace between the returned chunks may be omitted. An
+    /// ordinary token-window cut must also retain un-tokenized source text.
     #[inline]
-    pub(super) fn gap_mark(&self, left: Span, right: Span) -> Option<(Mark, Span)> {
+    pub(super) fn gap(&self, left: Span, right: Span) -> Option<(Option<Mark>, Span, Option<Span>)> {
         if right.start <= left.end {
             return None;
         }
         let from = (left.end - self.start) as usize;
         let gap = self.text.get(from..(right.start - self.start) as usize)?;
-        // Most gaps are a single space.
-        if gap.bytes().all(|b| b.is_ascii_whitespace()) {
+        // Most gaps are one space; indentation and Unicode whitespace can also return early.
+        if gap == " " || gap.bytes().all(|b| b.is_ascii_whitespace()) || gap.trim_start().is_empty() {
             return None;
         }
+        let (kind, right_at) = self.split_gap(gap, from);
+        let left_at = gap[..right_at].trim_end().len();
+        let preferred = Span::new(left.end + left_at as u32, left.end + right_at as u32);
+        let alternate = (kind.is_none() && right_at == gap.len()).then(|| operator_alternate(gap, left.end)).flatten();
+        Some((kind, preferred, alternate))
+    }
+
+    /// Split at the last whitespace so an isolated operator stays on the
+    /// left and an attached prefix stays on the right. Without whitespace,
+    /// use the first opening quote, bracket or numeric prefix, if present.
+    fn fallback_split(&self, gap: &str, from: usize) -> usize {
+        if let Some((at, c)) = gap.char_indices().rfind(|(_, c)| c.is_whitespace()) {
+            return at + c.len_utf8();
+        }
+        for (at, c) in gap.char_indices() {
+            let end = at + c.len_utf8();
+            if opening(&gap[at..end], &self.text[from + end..]) {
+                return at;
+            }
+        }
+        gap.len()
+    }
+
+    fn split_gap(&self, gap: &str, from: usize) -> (Option<Mark>, usize) {
         let mut strongest = None;
         let mut last = 0;
         let mut chars = gap.char_indices().peekable();
@@ -173,7 +197,7 @@ impl Surface<'_> {
                     && !category.is_mark()
                     && category != GeneralCategory::Cf
                 {
-                    return None;
+                    return (None, self.fallback_split(gap, from));
                 }
             }
             let mut end = offset + c.len_utf8();
@@ -188,7 +212,9 @@ impl Surface<'_> {
                 last = end;
             }
         }
-        let strongest = strongest?;
+        let Some(strongest) = strongest else {
+            return (None, self.fallback_split(gap, from));
+        };
         // Leave closing punctuation on the left and start the next span at
         // its first prefix, including currency, signed numbers and quotes.
         let right_at = gap[last..]
@@ -200,7 +226,19 @@ impl Surface<'_> {
                 (!c.is_whitespace() && (!closing(s) || opening(s, &self.text[from + end..]))).then_some(i)
             })
             .unwrap_or(gap.len());
-        let left_at = gap[..right_at].trim_end().len();
-        Some((strongest, Span::new(left.end + left_at as u32, left.end + right_at as u32)))
+        (Some(strongest), right_at)
     }
+}
+
+/// An isolated operator can attach to either side without moving a word.
+fn operator_alternate(gap: &str, start: u32) -> Option<Span> {
+    let operator = gap.trim();
+    let mut chars = operator.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else { return None };
+    let before = gap.len() - gap.trim_start().len();
+    if before == 0 || before + operator.len() == gap.len() {
+        return None;
+    }
+    (sign(c) || matches!(c, '/' | '*' | '%' | '^') || general_category(c) == GeneralCategory::Sm)
+        .then(|| Span::new(start, start + before as u32))
 }

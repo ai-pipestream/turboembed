@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use tokio::sync::watch;
 use turbo::{
-    TURBO_DTYPE_I32, TURBO_PLACE_PINNED, TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK,
-    turbo_model_info, turbo_session_desc, turbo_session_info,
+    TURBO_DTYPE_I32, TURBO_PLACE_HOST, TURBO_PLACE_PINNED, TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA,
+    TURBO_TASK_RERANK, turbo_model_info, turbo_session_desc, turbo_session_info,
 };
 
 use crate::api::{self, *};
@@ -25,9 +25,10 @@ use crate::status::SESSION_DESC;
 use crate::stream;
 pub(crate) use error::LoadError;
 
-/// One session of a model, with its three pinned I32 buffers for raw token
-/// rows, each [max_batch, max_seq]. Fields are dropped in order, children
-/// first: the MLM workspace and buffers, then the session.
+/// One session of a model, with its three I32 buffers for raw token rows,
+/// each [max_batch, max_seq], placed by token_input_placement. Fields are
+/// dropped in order, children first: the MLM workspace and buffers, then
+/// the session.
 pub(crate) struct Slot {
     pub(crate) mlm_work: Mutex<turbo::device::mlm::Work>,
     /// ids, mask and types, and their host pointers.
@@ -140,7 +141,7 @@ impl Served {
     }
 }
 
-/// The most a server serves: sessions pile up pinned buffers, and every
+/// The most a server serves: sessions pile up input buffers, and every
 /// served name holds a loaded model. LoadBundle refuses past these with
 /// TURBO_E_CAPACITY naming the limit; the capability listing shows them.
 pub(crate) const MAX_SESSIONS_PER_MODEL: u32 = 32;
@@ -303,7 +304,7 @@ impl State {
         Ok(())
     }
 
-    /// One model's load: its context, model, sessions and pinned buffers,
+    /// One model's load: its context, model, sessions and input buffers,
     /// published on its entry. The loading mutex is held by the caller, so
     /// this entry cannot load twice.
     fn load_model(&self, m: &Arc<Served>) -> std::result::Result<(), LoadError> {
@@ -377,6 +378,7 @@ impl State {
             cpu_threads: 0,
             max_ranges,
         };
+        let input_placement = token_input_placement(&api::field(&device_info.backend));
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
             let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
@@ -384,7 +386,7 @@ impl State {
             let slot_ranges = if desc.max_ranges == 0 { si.max_batch } else { desc.max_ranges };
             let alloc = || {
                 let b = ctx
-                    .alloc(TURBO_PLACE_PINNED, TURBO_DTYPE_I32, si.max_batch, si.max_seq)
+                    .alloc(input_placement, TURBO_DTYPE_I32, si.max_batch, si.max_seq)
                     .map_err(fail("turbo_buffer_alloc", &[]))?;
                 Ok::<_, LoadError>((b.host_ptr().map_err(fail("turbo_buffer_host_ptr", &[]))?, b))
             };
@@ -438,6 +440,13 @@ impl State {
         self.notify_health();
         Ok(())
     }
+}
+
+/// The placement of a session's raw token buffers. The Intel NPU and
+/// Hailo allocators take TURBO_PLACE_HOST only; every other backend gets
+/// pinned host memory.
+fn token_input_placement(backend: &str) -> u32 {
+    if matches!(backend, "npu" | "hailo") { TURBO_PLACE_HOST } else { TURBO_PLACE_PINNED }
 }
 
 #[cfg(test)]

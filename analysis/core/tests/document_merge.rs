@@ -332,3 +332,143 @@ fn decoded_and_plain_identity_merge_preserves_donor_provenance_and_immutability(
         }
     }
 }
+
+fn add_test_view(doc: &mut Document, key: &Key<View>, trim: bool) -> ViewId {
+    let source = doc.get::<View>().unwrap();
+    let mut builder = ViewBuilder::new(source.text());
+    if trim {
+        builder.replace(2, "");
+    }
+    let (text, alignment) = builder.finish();
+    doc.add(key, View::derived(source, text, alignment), Provenance::by("t:view")).unwrap();
+    doc.get_key(key).unwrap().id()
+}
+
+fn assert_test_view(doc: &Document, key: &Key<View>, text: &str, span: Span) {
+    let view = doc.get_key(key).unwrap();
+    assert_eq!(view.text(), text);
+    assert_eq!(doc.text(view.id()), text);
+    assert_eq!(doc.to_source(view.id(), span), Span::new(2, 7));
+    assert_eq!(doc.from_source(view.id(), Span::new(2, 7)), span);
+}
+
+fn check_adopted_slot(independent: bool) {
+    let original = Key::named("original");
+    let retained = Key::named("retained");
+    let sibling = Key::named("sibling");
+    let make = || {
+        let mut doc = Document::new("  hello");
+        add_test_view(&mut doc, &original, false);
+        add_test_view(&mut doc, &retained, false);
+        doc
+    };
+    let mut doc = make();
+    let other = if independent { make() } else { doc.clone() };
+    let original_id = doc.get_key(&original).unwrap().id();
+    assert!(doc.remove(original.id()));
+    if independent {
+        doc.merge_with(&other, DuplicateLayerPolicy::Refuse).unwrap();
+    } else {
+        doc.merge(&other).unwrap();
+    }
+    assert_ne!(add_test_view(&mut doc, &sibling, true), original_id);
+    assert_eq!(doc.get_key(&original).unwrap().id(), original_id);
+    assert_test_view(&doc, &original, "  hello", Span::new(2, 7));
+    assert_test_view(&doc, &sibling, "hello", Span::new(0, 5));
+}
+
+#[test]
+fn branch_merge_reserves_an_adopted_slot() {
+    check_adopted_slot(false);
+}
+
+#[test]
+fn independent_merge_reserves_an_adopted_slot() {
+    check_adopted_slot(true);
+}
+
+#[test]
+fn merges_reuse_free_slots_in_an_appended_suffix() {
+    let removed = Key::named("removed");
+    let retained = Key::named("retained");
+    let sibling = Key::named("sibling");
+    let source = Document::new("  hello");
+    let mut other = source.clone();
+    let removed_id = add_test_view(&mut other, &removed, false);
+    let retained_id = add_test_view(&mut other, &retained, false);
+    assert!(other.remove(removed.id()));
+
+    let mut branch = source;
+    branch.merge(&other).unwrap();
+    let mut independent = Document::new("  hello");
+    independent.merge_with(&other, DuplicateLayerPolicy::Refuse).unwrap();
+    for mut doc in [branch, independent] {
+        assert_eq!(add_test_view(&mut doc, &sibling, true), removed_id);
+        assert_eq!(doc.get_key(&retained).unwrap().id(), retained_id);
+        assert_test_view(&doc, &retained, "  hello", Span::new(2, 7));
+        assert_test_view(&doc, &sibling, "hello", Span::new(0, 5));
+    }
+}
+
+/// A slot the other document freed stays taken here while this document's
+/// own view lives in it: a view added after the merge takes a new slot, and
+/// the view that was there is intact.
+fn check_slot_freed_by_other(independent: bool) {
+    let original = Key::named("original");
+    let retained = Key::named("retained");
+    let sibling = Key::named("sibling");
+    let make = || {
+        let mut doc = Document::new("  hello");
+        add_test_view(&mut doc, &original, false);
+        add_test_view(&mut doc, &retained, false);
+        doc
+    };
+    let mut doc = make();
+    let mut other = if independent { make() } else { doc.clone() };
+    let original_id = doc.get_key(&original).unwrap().id();
+    assert!(other.remove(original.id()));
+    if independent {
+        doc.merge_with(&other, DuplicateLayerPolicy::Refuse).unwrap();
+    } else {
+        doc.merge(&other).unwrap();
+    }
+    assert_ne!(add_test_view(&mut doc, &sibling, true), original_id);
+    assert_eq!(doc.get_key(&original).unwrap().id(), original_id);
+    assert_test_view(&doc, &original, "  hello", Span::new(2, 7));
+    assert_test_view(&doc, &sibling, "hello", Span::new(0, 5));
+}
+
+#[test]
+fn branch_merge_keeps_a_slot_the_other_freed_taken() {
+    check_slot_freed_by_other(false);
+}
+
+#[test]
+fn independent_merge_keeps_a_slot_the_other_freed_taken() {
+    check_slot_freed_by_other(true);
+}
+
+#[test]
+fn merge_adopted_view_keeps_slot_when_sibling_replaces_text() {
+    let mut doc = Document::new("abc");
+    let a = Key::named("a");
+    let b = Key::named("b");
+    let c = Key::named("c");
+    let src = doc.get::<View>().unwrap();
+    doc.add(&a, View::derived(src, "abc".to_owned(), Alignment::identity()), Provenance::by("t:view")).unwrap();
+    let src = doc.get::<View>().unwrap();
+    doc.add(&b, View::derived(src, "abc".to_owned(), Alignment::identity()), Provenance::by("t:view")).unwrap();
+    let branch = doc.clone();
+    assert!(doc.remove(a.id()));
+    doc.merge(&branch).unwrap();
+    let a_id = doc.get_key(&a).unwrap().id();
+    let src = doc.get::<View>().unwrap();
+    let mut vb = ViewBuilder::new(src.text());
+    vb.replace(3, "xyz");
+    let (text, alignment) = vb.finish();
+    doc.add(&c, View::derived(src, text, alignment), Provenance::by("t:view")).unwrap();
+    let c_id = doc.get_key(&c).unwrap().id();
+    assert_ne!(a_id, c_id);
+    assert_eq!(doc.text(a_id), "abc");
+    assert_eq!(doc.text(c_id), "xyz");
+}

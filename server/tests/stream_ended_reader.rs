@@ -58,9 +58,18 @@ async fn a_stream_ended_by_its_deadline_lets_go_of_a_request_the_client_keeps_op
     for (n, (response, mut request)) in streams.into_iter().enumerate() {
         let response = common::within("the response", WAIT, response).await.unwrap();
         assert_eq!(response.status(), 200, "stream {n}");
-        let mut answers = response.into_body();
-        let trailers = common::within("the stream's end", WAIT, answers.trailers()).await.unwrap().expect("trailers");
-        assert_eq!(trailers.get("grpc-status").unwrap(), "4", "stream {n}");
+        let (parts, mut answers) = response.into_parts();
+        let initial_status = parts.headers.get("grpc-status");
+        let body_already_ended = answers.is_end_stream();
+        let trailers = common::within("the stream's end", WAIT, answers.trailers()).await.unwrap();
+        let trailing_status = trailers.as_ref().and_then(|headers| headers.get("grpc-status"));
+        assert!(
+            trailing_status.is_some_and(|status| status == "4"),
+            "stream {n}: expected grpc-status 4 in trailers; initial grpc-status={initial_status:?}, \
+             body already ended before reading trailers={body_already_ended}, trailers present={}, \
+             trailing grpc-status={trailing_status:?}",
+            trailers.is_some(),
+        );
 
         // The stream is over and the client has not moved. The server asks
         // it to stop sending: a reset that is no error.

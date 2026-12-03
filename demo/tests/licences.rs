@@ -121,7 +121,8 @@ async fn without_a_user_the_page_is_read_only() {
 #[tokio::test]
 async fn a_message_that_is_not_protobuf_is_refused_before_the_server() {
     let options = Options { user: Some("alice".into()), ..Options::default() };
-    let d = demo_with(nowhere().await, options).await;
+    let upstream = unavailable_upstream();
+    let d = demo_with(upstream.local_addr().unwrap(), options).await;
     let r = http(&d, "POST", LIST, &[("Content-Type", "application/proto")], &[0x0a, 9, b'a']).await;
     let status = r.status;
     let body = String::from_utf8_lossy(&r.all().await).into_owned();

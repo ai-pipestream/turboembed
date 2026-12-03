@@ -13,10 +13,14 @@ fn sparse(start: u32, end: u32) -> SparseEntryProto {
     SparseEntryProto { term_id: 7, weight: 1.0, span_start: start, span_end: end, has_span: true, ..Default::default() }
 }
 
-fn token(start: u32, end: u32) -> TokenVectorInput {
+fn unit_vector(axis: usize) -> Vec<f32> {
     let mut values = vec![0.0; 8];
-    values[0] = 1.0;
-    TokenVectorInput { values, span_start: start, span_end: end, has_span: true }
+    values[axis] = 1.0;
+    values
+}
+
+fn token(start: u32, end: u32) -> TokenVectorInput {
+    TokenVectorInput { values: unit_vector(0), span_start: start, span_end: end, has_span: true }
 }
 
 /// A document of `TEXT` with one chunk over `chunk`, carrying the entries.
@@ -74,53 +78,129 @@ async fn an_entry_span_outside_the_text_or_its_chunk_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn maxsim_cites_the_source_span_of_a_token_in_a_derived_view() {
+async fn maxsim_cites_the_source_token_or_its_chunk_for_inserted_text() {
     use turbo_analysis::{Document, Key, ModelRef, Provenance, Span, Spans, View, ViewBuilder, ViewId};
     use turbo_analysis_layers::{Sentences, Subwords, Vectors};
 
-    let source = "éx";
+    let source = "éxy";
     let mut graph = Document::new(source);
     let parent = graph.get::<View>().unwrap().clone();
     let mut builder = ViewBuilder::new(source);
     builder.replace(2, "e");
+    builder.keep(3);
+    builder.replace(3, "-"); // The derived view reads "ex-y".
     let (text, alignment) = builder.finish();
     let key = Key::<View>::named("normalized");
     let by = Provenance::by("test");
     graph.add(&key, View::derived(&parent, text, alignment), by.clone()).unwrap();
     let mut sentences = Spans::new(ViewId::SOURCE);
-    sentences.push(Span::new(0, 3));
+    sentences.push(Span::new(0, 4));
     graph.add(&Key::DEFAULT, Sentences { spans: sentences }, by.clone()).unwrap();
     let mut spans = Spans::new(graph.get_key(&key).unwrap().id());
-    spans.push(Span::new(0, 1));
+    spans.push(Span::new(0, 1)); // "e" came from "é".
+    spans.push(Span::new(1, 1)); // A special token: an empty span cites its own point.
+    spans.push(Span::new(2, 3)); // "-" has no source bytes.
     let model = ModelRef { id: "test".into(), revision: "test".into(), sha256: "test".into() };
-    graph.add(&Key::DEFAULT, Subwords { spans, ids: vec![1], model: model.clone(), token: None }, by.clone()).unwrap();
-    let values = token(0, 1).values;
-    graph.add(&Key::DEFAULT, Vectors::<Subwords>::new(8, values.clone(), vec![], model), by).unwrap();
+    graph
+        .add(&Key::DEFAULT, Subwords { spans, ids: vec![1, 2, 3], model: model.clone(), token: None }, by.clone())
+        .unwrap();
+    let values = [unit_vector(0), unit_vector(5), unit_vector(1)].concat();
+    graph.add(&Key::DEFAULT, Vectors::<Subwords>::new(8, values, vec![], model), by).unwrap();
     let graph = turbo_analysis::export::export(&graph, crate::results::document::codecs()).unwrap().to_bytes().unwrap();
 
     let (srv, mut client) = server_with_index("s").await;
-    send(&mut client, vec![IndexDocumentRequest { graph, ..doc("s", "derived", "") }]).await.unwrap();
-    let response = client
-        .search(SearchRequest {
-            index_name: "s".into(),
-            query_ast: Some(QueryNode {
-                clause: Some(query_node::Clause::LateInteraction(LateInteractionClause {
-                    query_space: super::retry_tests::spec("s", 64).space,
-                    query_token_vectors: values,
-                    top_k: 1,
-                })),
-            }),
-            top_k: 1,
+    let derived = IndexDocumentRequest { graph, ..doc("s", "derived", "") };
+    let explicit = IndexDocumentRequest {
+        chunks: vec![ChunkInput {
+            span_end: 4,
+            token_vectors: vec![TokenVectorInput { values: unit_vector(2), ..token(3, 3) }],
             ..Default::default()
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    assert_eq!(response.hits.len(), 1);
-    let matched = &response.hits[0].attribution.as_ref().unwrap().matched_spans[0];
-    assert_eq!(matched.source, "maxsim");
-    let span = matched.span.as_ref().unwrap();
-    assert_eq!((span.start, span.end), (0, 2));
-    assert_eq!(&source[span.start as usize..span.end as usize], "é");
+        }],
+        ..doc("s", "explicit", source)
+    };
+    let edited_graph = |nested: bool, axis| {
+        let mut graph = Document::new("xabz!");
+        let mut builder = ViewBuilder::new(graph.source());
+        builder.keep(1);
+        if nested {
+            builder.replace(3, "XYZ");
+        } else {
+            builder.replace(1, "-");
+            builder.replace(3, "");
+            builder.replace(3, "-");
+        }
+        let (text, alignment) = builder.finish();
+        let by = Provenance::by("test");
+        let key = Key::<View>::named("edited");
+        graph.add(&key, View::derived(graph.get::<View>().unwrap(), text, alignment), by.clone()).unwrap();
+        let mut view = graph.get_key(&key).unwrap();
+        let token_span = if nested {
+            let mut builder = ViewBuilder::new(view.text());
+            builder.keep(2);
+            builder.replace(2, "-");
+            let (text, alignment) = builder.finish();
+            let leaf = Key::<View>::named("inserted");
+            graph.add(&leaf, View::derived(view, text, alignment), by.clone()).unwrap();
+            view = graph.get_key(&leaf).unwrap();
+            Span::new(2, 3)
+        } else {
+            Span::new(1, 3)
+        };
+        let mut spans = Spans::new(view.id());
+        spans.push(token_span);
+        let mut sentences = Spans::new(ViewId::SOURCE);
+        sentences.push(Span::new(0, 4));
+        graph.add(&Key::DEFAULT, Sentences { spans: sentences }, by.clone()).unwrap();
+        let model = ModelRef { id: "test".into(), revision: "test".into(), sha256: "test".into() };
+        graph
+            .add(&Key::DEFAULT, Subwords { spans, ids: vec![1], model: model.clone(), token: None }, by.clone())
+            .unwrap();
+        graph.add(&Key::DEFAULT, Vectors::<Subwords>::new(8, unit_vector(axis), vec![], model), by).unwrap();
+        turbo_analysis::export::export(&graph, crate::results::document::codecs()).unwrap().to_bytes().unwrap()
+    };
+    let nested = IndexDocumentRequest { graph: edited_graph(true, 3), ..doc("s", "nested", "") };
+    let across_deletion = IndexDocumentRequest { graph: edited_graph(false, 4), ..doc("s", "across-deletion", "") };
+    send(&mut client, vec![derived, explicit, nested, across_deletion]).await.unwrap();
+
+    // Each query has exactly one winning token with score 1.
+    let mut wrong_citations = Vec::new();
+    for (axis, id, expected, citation, source) in [
+        (0, "derived", (0, 2), "é", source),
+        (1, "derived", (0, 4), source, source),
+        (2, "explicit", (3, 3), "", source),
+        (3, "nested", (0, 4), "xabz", "xabz!"),
+        (4, "across-deletion", (0, 4), "xabz", "xabz!"),
+        (5, "derived", (2, 2), "", source),
+    ] {
+        let response = client
+            .search(SearchRequest {
+                index_name: "s".into(),
+                query_ast: Some(QueryNode {
+                    clause: Some(query_node::Clause::LateInteraction(LateInteractionClause {
+                        query_space: super::retry_tests::spec("s", 64).space,
+                        query_token_vectors: unit_vector(axis),
+                        top_k: 1,
+                    })),
+                }),
+                top_k: 1,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(response.hits.len(), 1);
+        let hit = &response.hits[0];
+        assert_eq!(hit.doc_id, id);
+        assert_eq!(hit.chunk_span, Some(SpanProto { start: 0, end: 4 }));
+        let matches = &hit.attribution.as_ref().unwrap().matched_spans;
+        assert_eq!(matches.len(), 1);
+        assert_eq!((matches[0].source.as_str(), matches[0].score), ("maxsim", 1.0));
+        let span = matches[0].span.as_ref().unwrap();
+        let actual = (span.start, span.end);
+        if actual != expected || source.get(span.start as usize..span.end as usize) != Some(citation) {
+            wrong_citations.push((id, axis, actual, expected));
+        }
+    }
     srv.stop().await;
+    assert!(wrong_citations.is_empty(), "wrong citations: {wrong_citations:?}");
 }

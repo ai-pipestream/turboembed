@@ -270,7 +270,10 @@ The six RPCs served, and what each answers, are in kserve.md:
 Every other method of the Open Inference Protocol is `UNIMPLEMENTED`.
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 reporting `SERVING` when `ServerReady` is true and `NOT_SERVING` before
-load and during drain.
+load and during drain, and gRPC Server Reflection
+(`grpc.reflection.v1.ServerReflection` and
+`grpc.reflection.v1alpha.ServerReflection`) for all mounted services on
+the same listener, honoring TLS/mTLS and bearer token authentication.
 `turbo-kserve health [--addr ADDR:PORT] [--service NAME] [--timeout-ms N]`
 makes one `Check` against a running server (the address
 `TURBO_KSERVE_LISTEN`, on loopback when it is `0.0.0.0` or `::`, when
@@ -299,15 +302,16 @@ model's `session_info.max_batch`.
 
 ### Texts longer than the model takes
 
-A served model has two lengths, both in its metadata: the bundle's
-`model_info.max_seq`, the length the model was evaluated at, and the
-sessions' `session_info.max_seq`, what this device runs. They differ
+Model metadata reports the bundle's evaluation length in
+`model_info.max_seq` and the session's capacity on this device in
+`session_info.max_seq`. They differ
 where the artifact is compiled for a fixed shape (an NPU IR or a Hailo
 HEF at 128 tokens, say, for a bundle evaluated at 256 or 512), or where
 `max_seq` is configured below the model's.
 
-With no options, a text is cut as the bundle says (`TRUNCATE_MODEL`, at
-`model_info.max_seq`), and a row that then does not fit the session is
+With no options, an embedding text is cut at `tokenizer_info.max_seq`
+(`TRUNCATE_MODEL`). For static embeddings this is `static_embedding.max_length`.
+A row that then does not fit the session is
 refused with `OUT_OF_RANGE` (`TURBO_E_CAPACITY`, `turbo-code` 771) and a
 message naming the row and the limit:
 
@@ -545,18 +549,20 @@ those duplicates around the deploy.
 ## A client call
 
 With [grpcurl](https://github.com/fullstorydev/grpcurl), against a
-server started as above with `testdata/tiny-bert-bundle`:
+server started as above with `testdata/tiny-bert-bundle` (server
+reflection is on by default, so `-import-path` and `-proto` are
+optional):
 
 ```
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    localhost:8081 inference.GRPCInferenceService/ServerReady
+grpcurl -plaintext localhost:8081 list
+grpcurl -plaintext localhost:8081 describe turbo.result.v1.AnalysisService
 
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    -d '{"name": "tiny-bert-bundle"}' \
+grpcurl -plaintext localhost:8081 inference.GRPCInferenceService/ServerReady
+
+grpcurl -plaintext -d '{"name": "tiny-bert-bundle"}' \
     localhost:8081 inference.GRPCInferenceService/ModelMetadata
 
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    -d '{"model_name": "tiny-bert-bundle",
+grpcurl -plaintext -d '{"model_name": "tiny-bert-bundle",
          "parameters": {"prompt_role": {"string_param": "PROMPT_QUERY"}},
          "inputs": [{"name": "texts", "datatype": "BYTES", "shape": [2],
                      "contents": {"bytes_contents": ["aGVsbG8=", "d29ybGQ="]}}]}' \

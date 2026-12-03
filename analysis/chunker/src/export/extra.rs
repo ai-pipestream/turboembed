@@ -14,10 +14,12 @@ impl LayerCodec for ClauseCuts {
             }
             w.usize(s.breaks.len())?;
             let mut gaps = s.cut_gaps.iter().peekable();
+            let mut alternates = s.alternate_gaps.iter().peekable();
             for (i, b) in s.breaks.iter().enumerate() {
                 let gap = gaps.next_if(|&&(k, _)| k == i);
-                // The high bit adds the source interval to skip between chunks.
-                let flag = if gap.is_some() { 0x80 } else { 0 };
+                let alternate = alternates.next_if(|&&(k, _)| k == i);
+                // The two high bits indicate which whitespace intervals follow the cost.
+                let flag = (if gap.is_some() { 0x80 } else { 0 }) | (if alternate.is_some() { 0x40 } else { 0 });
                 match b {
                     ClauseBreak::Clause(c) => {
                         w.u8(flag);
@@ -36,6 +38,9 @@ impl LayerCodec for ClauseCuts {
                 if let Some(&(_, span)) = gap {
                     w.span(span);
                 }
+                if let Some(&(_, span)) = alternate {
+                    w.span(span);
+                }
             }
         }
         Ok(w.finish())
@@ -51,9 +56,10 @@ impl LayerCodec for ClauseCuts {
             }
             let mut breaks = Vec::new();
             let mut cut_gaps = Vec::new();
+            let mut alternate_gaps = Vec::new();
             for i in 0..r.usize()? {
                 let tag = r.u8()?;
-                breaks.push(match tag & 0x7f {
+                breaks.push(match tag & 0x3f {
                     0 => ClauseBreak::Clause(r.u32()? as i32),
                     1 => ClauseBreak::Phrase(r.u32()? as i32),
                     2 => ClauseBreak::Token(r.u32()? as i32),
@@ -63,8 +69,11 @@ impl LayerCodec for ClauseCuts {
                 if tag & 0x80 != 0 {
                     cut_gaps.push((i, r.span()?));
                 }
+                if tag & 0x40 != 0 {
+                    alternate_gaps.push((i, r.span()?));
+                }
             }
-            sentences.push(SentenceClauseCuts { tokens, breaks, cut_gaps });
+            sentences.push(SentenceClauseCuts { tokens, breaks, cut_gaps, alternate_gaps });
         }
         done(&r, "clause cuts")?;
         let want = aligned_len::<Sentences>(cx)?;
@@ -82,6 +91,7 @@ impl LayerCodec for ClauseCuts {
             if row
                 .cut_gaps
                 .iter()
+                .chain(&row.alternate_gaps)
                 .any(|&(_, gap)| !text.get(gap.range()).is_some_and(|s| s.chars().all(char::is_whitespace)))
             {
                 return Err(malformed(format!("clause cut in sentence {i} does not skip a UTF-8 whitespace interval")));

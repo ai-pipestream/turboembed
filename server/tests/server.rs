@@ -122,6 +122,7 @@ async fn model_metadata() {
                 "output_dims",
             ][..],
         ),
+        ("tokenizer_info", &["max_seq"][..]),
         ("session_info", &["max_batch", "max_seq", "precision", "compute_dtype"][..]),
         (
             "device_info",

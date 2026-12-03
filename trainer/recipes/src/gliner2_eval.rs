@@ -105,6 +105,7 @@ pub fn candidates(
     if labels.is_empty() {
         return Err(Error("GLiNER2 evaluation needs at least one entity label".into()));
     }
+    let max_batch = model.limits().max_entity_types.clamp(1, turbo_gliner::MAX_LABELS);
     let mut out = Vec::with_capacity(sentences.len());
     for sentence in sentences {
         let mut found = Vec::new();
@@ -115,7 +116,7 @@ pub fn candidates(
         let text = sentence.words.join(" ");
         let mut start = 0;
         while start < labels.len() {
-            let mut end = (start + turbo_gliner::MAX_LABELS).min(labels.len());
+            let mut end = (start + max_batch).min(labels.len());
             loop {
                 match score_batch(model, &text, sentence, &labels[start..end], start, guidelines) {
                     Ok(part) => {
@@ -123,7 +124,9 @@ pub fn candidates(
                         start = end;
                         break;
                     }
-                    Err(turbo_schema_extract::model::ExtractError::OverLimit { .. }) if end - start > 1 => {
+                    Err(turbo_schema_extract::model::ExtractError::OverLimit { limit, .. })
+                        if limit != "max_words" && end - start > 1 =>
+                    {
                         end = start + (end - start) / 2;
                     }
                     Err(e) => return Err(Error(e.to_string())),

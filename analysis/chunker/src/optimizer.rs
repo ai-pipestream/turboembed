@@ -86,3 +86,95 @@ pub(crate) fn solve<const TRACE: bool>(
     }
     out
 }
+
+type ClauseRow = (turbo_analysis::Span, u64, i128);
+
+/// Search both sides of flexible cuts when the preferred partition overflows.
+/// A boundary choice is shared by the chunks on either side of that cut.
+pub(crate) fn fit_alternate_cuts(
+    units: &[turbo_analysis::Span],
+    breaks: &[crate::ClauseBreak],
+    alternatives: &[(usize, turbo_analysis::Span)],
+    sw_starts: &[u32],
+    sw_ends: &[u32],
+    budget: Budget,
+    preferred_overflows: usize,
+) -> Vec<ClauseRow> {
+    use turbo_analysis::Span;
+
+    let n = units.len();
+    let mut cuts = Vec::with_capacity(n + 1);
+    cuts.push([Some(Span::new(units[0].start, units[0].start)), None]);
+    cuts.extend(units.windows(2).map(|w| [Some(Span::new(w[0].end, w[1].start)), None]));
+    cuts.push([Some(Span::new(units[n - 1].end, units[n - 1].end)), None]);
+    for &(i, gap) in alternatives {
+        cuts[i][1] = Some(gap);
+    }
+    let counts: Vec<_> = cuts
+        .iter()
+        .map(|opts| {
+            opts.map(|gap| {
+                gap.map(|g| (sw_starts.partition_point(|&x| x < g.start), sw_ends.partition_point(|&x| x <= g.end)))
+            })
+        })
+        .collect();
+
+    // Minimize overflowing chunks first, then departures from the preferred
+    // operator attachment, then the usual chunk cost.
+    type Score = (usize, usize, i128);
+    struct Step {
+        score: Score,
+        next: (usize, usize),
+        row: ClauseRow,
+    }
+    let mut best: Vec<[Option<Step>; 2]> = (0..=n).map(|_| [None, None]).collect();
+    best[n][0] = Some(Step { score: (0, 0, 0), next: (n, 0), row: (Span::new(0, 0), 0, 0) });
+    for i in (0..n).rev() {
+        for (side, start) in cuts[i].iter().enumerate() {
+            let Some(start) = start else { continue };
+            let Some((_, first)) = counts[i][side] else { continue };
+            for j in i + 1..=n {
+                let mut fits = false;
+                for (end_side, end) in cuts[j].iter().enumerate() {
+                    let Some(end) = end else { continue };
+                    let Some((last, _)) = counts[j][end_side] else { continue };
+                    let size = last.saturating_sub(first) as u64 + u64::from(budget.overhead);
+                    let overflow = size > u64::from(budget.max);
+                    fits |= !overflow;
+                    if start.end >= end.start || (overflow && j > i + 1) {
+                        continue;
+                    }
+                    let Some(suffix) = &best[j][end_side] else { continue };
+                    let closing = breaks.get(j - 1).and_then(|b| b.fallback_cost()).unwrap_or(0);
+                    let cost = chunk_cost(closing, size, budget, 0);
+                    let score = (
+                        suffix.score.0 + usize::from(overflow),
+                        suffix.score.1 + end_side,
+                        cost.saturating_add(suffix.score.2),
+                    );
+                    if best[i][side].as_ref().is_none_or(|step| score < step.score) {
+                        best[i][side] = Some(Step {
+                            score,
+                            next: (j, end_side),
+                            row: (Span::new(start.end, end.start), size, cost),
+                        });
+                    }
+                }
+                // Subsequent boundaries are farther right for both attachments.
+                if !fits {
+                    break;
+                }
+            }
+        }
+    }
+    let mut rows = Vec::new();
+    let mut at = (0, 0);
+    if best[0][0].as_ref().is_some_and(|step| step.score.0 < preferred_overflows) {
+        while at.0 < n {
+            let step = best[at.0][at.1].as_ref().expect("selected cut has a complete suffix");
+            rows.push(step.row);
+            at = step.next;
+        }
+    }
+    rows
+}
