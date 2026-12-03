@@ -55,3 +55,19 @@ BLOCK while queued. Results follow.
 - The proposed workflow adds `contents: write` alongside
   `pull-requests: write`. The offline test checks those declarations.
   Hosted authorization with the proposed token remains unverified.
+
+## Third attempt: token permission probe before re-landing
+
+Before re-landing with `contents: write`, a push-triggered scratch
+workflow (never merged) on branch `claude/project-thread-yuuq5j`, commit
+`c458ef51`, ran run 47027796704 on 2026-12-03 at 03:27 UTC. Two jobs sent
+the same `dequeuePullRequest` mutation for merged PR #3106 (so nothing
+real could be removed), each with `pull-requests: write`:
+
+- `contents: read`: `FORBIDDEN`, "Resource not accessible by integration",
+  the same refusal as run 46926148884.
+- `contents: write`: `UNPROCESSABLE`, "Failed to remove PR #3106", meaning
+  GitHub authorized the call and only refused because #3106 is not queued.
+
+So the hosted token needs `contents: write` for this mutation, which this
+re-land declares. The live check on a scratch queued PR follows below.
