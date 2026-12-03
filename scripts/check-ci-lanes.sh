@@ -7,6 +7,14 @@ required=(changes lint windows-lint)
 change_output() {
   jq -er --arg key "$1" '.changes.outputs[$key] // ""' <<< "$results"
 }
+# backends-macos was cancelled before any hosted runner took it, so it was
+# run once more (#3104): the lane's result is the second attempt's. A
+# first attempt that ran keeps its own result.
+if jq -e '.["backends-macos"].result == "cancelled"
+          and .["backends-macos-abandoned"].result == "success"
+          and .["backends-macos-abandoned"].outputs.abandoned == "true"' <<< "$results" >/dev/null; then
+  results=$(jq '.["backends-macos"].result = .["backends-macos-retry"].result' <<< "$results")
+fi
 if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or . == "false")' <<< "$results" >/dev/null; then
   echo "Missing or invalid backend selection" >&2
   exit 1

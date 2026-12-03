@@ -541,7 +541,8 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh; then
+          if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh \
+              scripts/ci-runner-abandoned.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: the lane decision gives the right answer on known changes
@@ -617,8 +618,54 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      # The key backends-macos has by its own name: both attempts of the
+      # lane read one cache.
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: backends-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: clippy (metal)
+        run: cargo clippy --locked -p turbo --features metal --all-targets -- -D warnings
+
+  # A hosted macOS job can wait for a runner that never comes and be
+  # cancelled after 15 minutes with no step run (#2399, #3104). Then, and
+  # only then, the lane runs once more, and check takes the second
+  # attempt's result. A first attempt that got a runner keeps its result.
+  backends-macos-abandoned:
+    needs: backends-macos
+    if: "!cancelled() && needs.backends-macos.result == 'cancelled'"
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      abandoned: ${{ steps.probe.outputs.abandoned }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: whether backends-macos ever got a runner
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-runner-abandoned.sh backends-macos | tee -a "$GITHUB_OUTPUT"
+
+  # The steps are backends-macos's, line for line
+  # (scripts/check-ci-lanes-test.sh compares them).
+  backends-macos-retry:
+    needs: backends-macos-abandoned
+    if: "!cancelled() && needs.backends-macos-abandoned.outputs.abandoned == 'true'"
+    runs-on: macos-15
+    env:
+      CARGO_TARGET_DIR: target/core
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      # The key backends-macos has by its own name: both attempts of the
+      # lane read one cache.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: backends-macos
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: clippy (metal)
         run: cargo clippy --locked -p turbo --features metal --all-targets -- -D warnings
@@ -780,7 +827,7 @@ jobs:
 
   check:
     if: always()
-    needs: [lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
+    needs: [lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Hosted: it takes seconds, and on the self-hosted runners it would
     # wait behind the queue of test jobs.
     runs-on: ubuntu-24.04
