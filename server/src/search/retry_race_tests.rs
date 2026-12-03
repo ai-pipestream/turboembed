@@ -13,7 +13,7 @@ use crate::proto::search::*;
 use crate::search::exec::run_reindex;
 use crate::search::registry::{HybridIndex, SearchRegistry};
 use crate::search::retry::{
-    ReindexCall, poll_until, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free,
+    ReindexCall, WHILE_SUMMARY, poll_until, publish_or_retry, read_until, rebuilt_target, resolve_until, target_free,
 };
 use crate::search::retry_tests::{Client, TEXT, doc, send, server_with_index, spec};
 
@@ -282,6 +282,61 @@ async fn a_reindex_from_an_empty_source_name_is_an_invalid_argument() {
     srv.stop().await;
 }
 
+#[tokio::test]
+async fn a_fresh_publish_stops_waiting_for_either_publication_writer() {
+    let (srv, mut client) = server_with_index("src").await;
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    for (hold_alias, cancel) in [(true, false), (true, true), (false, false), (false, true)] {
+        let reg = Arc::clone(&srv.search_registry);
+        let dst = spec("dst", 32);
+        let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+        let deadline = if cancel { Deadline::none() } else { Deadline::with_timeout(Duration::from_millis(150)) };
+        let cancel_token = deadline.clone();
+        let indexes = (!hold_alias).then(|| reg.indexes.write().unwrap());
+        let aliases = hold_alias.then(|| reg.aliases.write().unwrap());
+        let worker_reg = Arc::clone(&reg);
+        let (started, entered) = mpsc::channel();
+        let (send, done) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            started.send(()).unwrap();
+            let result = publish_or_retry(&worker_reg, built, call(&dst, "live", &deadline));
+            send.send(result).unwrap();
+        });
+        entered.recv_timeout(Duration::from_secs(3)).unwrap();
+        if cancel {
+            assert!(matches!(done.recv_timeout(Duration::from_millis(50)), Err(mpsc::RecvTimeoutError::Timeout)));
+            cancel_token.trip();
+        }
+        let outcome = done.recv_timeout(Duration::from_secs(2));
+        drop((aliases, indexes));
+        worker.join().unwrap();
+        let error = outcome.expect("publication worker must exit while the writer is held").unwrap_err();
+        assert!(error.message.contains("deadline"), "{error:?}");
+        assert!(reg.resolve_index("dst").is_err());
+        assert_eq!(reg.resolve_index("live").unwrap().0, "src");
+    }
+    let first = reindexed(&mut client).await;
+    assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "dst");
+    assert_eq!(client.reindex(req("live")).await.unwrap().into_inner().summary.unwrap(), first);
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn an_already_expired_fresh_publish_with_free_writers_changes_nothing() {
+    let (srv, mut client) = server_with_index("src").await;
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    let dst = spec("dst", 32);
+    let deadline = expired().await;
+    for alias in ["live", ""] {
+        let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+        let error = publish_or_retry(&srv.search_registry, built, call(&dst, alias, &deadline)).unwrap_err();
+        assert!(error.message.contains("deadline"), "{error:?}");
+        assert!(srv.search_registry.resolve_index("dst").is_err());
+        assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "src");
+    }
+    srv.stop().await;
+}
+
 #[test]
 fn a_lock_freed_after_the_call_ended_is_never_taken() {
     let reg = Arc::new(SearchRegistry::new());
@@ -326,4 +381,67 @@ fn a_call_cancelled_while_it_takes_a_lock_gets_no_guard() {
     let err = out.err().expect("a guard taken as the call ended is dropped");
     assert!(err.message.contains("deadline"), "{}", err.message);
     assert!(reg.indexes.try_write().is_ok(), "the dropped guard released the index map");
+}
+
+/// The reply summary is built before the registry writers are taken, so a
+/// call that ends while it is built publishes neither the index nor the alias.
+#[tokio::test]
+async fn a_call_that_ends_while_its_summary_is_built_publishes_nothing() {
+    let (srv, mut client) = server_with_index("src").await;
+    client.set_alias(SetAliasRequest { alias: "live".into(), index_name: "src".into() }).await.unwrap();
+    let dst = spec("dst", 32);
+    for alias in ["live", ""] {
+        let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+        let deadline = Deadline::none();
+        WHILE_SUMMARY.with(|h| {
+            h.set(Some(|registry, deadline| {
+                let indexes = registry.indexes.try_write().expect("index writer is free during summary preparation");
+                let aliases = registry.aliases.try_write().expect("alias writer is free during summary preparation");
+                drop((aliases, indexes));
+                deadline.trip();
+            }));
+        });
+        let error = publish_or_retry(&srv.search_registry, built, call(&dst, alias, &deadline)).unwrap_err();
+        assert!(error.message.contains("deadline"), "{alias:?}: {error:?}");
+        assert!(srv.search_registry.resolve_index("dst").is_err(), "{alias:?}");
+        assert_eq!(srv.search_registry.resolve_index("live").unwrap().0, "src", "{alias:?}");
+    }
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn publication_refuses_a_target_name_claimed_by_an_alias() {
+    let (srv, mut client) = server_with_index("src").await;
+    let dst = spec("dst", 32);
+    let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+    client.set_alias(SetAliasRequest { alias: "dst".into(), index_name: "src".into() }).await.unwrap();
+
+    let registry = &srv.search_registry;
+    let error = publish_or_retry(registry, built, call(&dst, "", &Deadline::none())).unwrap_err();
+    assert_eq!(error.field, crate::search::registry::ALREADY_EXISTS_FIELD, "{error:?}");
+    assert_eq!(error.message, "`dst` is an alias of search index `src`");
+    assert!(registry.indexes.read().unwrap().keys().eq(["src"]));
+    assert_eq!(*registry.aliases.read().unwrap(), [("dst".into(), "src".into())].into());
+
+    srv.stop().await;
+}
+
+#[tokio::test]
+async fn publication_refuses_a_swap_alias_claimed_by_an_index() {
+    let (srv, mut client) = server_with_index("src").await;
+    let dst = spec("dst", 32);
+    let built = HybridIndex::empty(&srv.state, dst.clone()).unwrap();
+    client
+        .create_index(CreateIndexRequest { spec: Some(spec("live", 32)), load_from_path: String::new() })
+        .await
+        .unwrap();
+
+    let registry = &srv.search_registry;
+    let error = publish_or_retry(registry, built, call(&dst, "live", &Deadline::none())).unwrap_err();
+    assert_eq!(error.field, crate::search::registry::ALREADY_EXISTS_FIELD, "{error:?}");
+    assert_eq!(error.message, "alias `live` conflicts with a search index name");
+    assert!(registry.indexes.read().unwrap().keys().eq(["live", "src"]));
+    assert!(registry.aliases.read().unwrap().is_empty());
+
+    srv.stop().await;
 }
