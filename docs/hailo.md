@@ -98,10 +98,14 @@ device.
   with `TURBO_E_INVALID_STATE`: the device may still own the frame's
   memory. Session release takes the shared VDevice lock and detaches the
   jobs without waiting for their frames. Each submission reserves its three
-  aligned host buffers until HailoRT delivers its successful completion
-  callback. A late completion releases the reservation even after the session
-  and model close. A missing or unsuccessful callback leaves the buffers
-  charged across device reopen. The Linux image containing the Hailo callback
+  aligned host buffers until HailoRT's completion callback says it no longer
+  uses them: on success, on `HAILO_STREAM_ABORT` (the frame was canceled
+  after its channels stopped, as when a timed-out frame's model is
+  deactivated) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
+  before launch). The run still fails on such a frame. A late completion
+  releases the reservation even after the session and model close. A missing
+  callback, or one with any other status, leaves the buffers charged across
+  device reopen. The Linux image containing the Hailo callback
   stays mapped until process exit once a Hailo session initializes. This
   also keeps the callback's C++ destructor callable after logical runtime
   release. If the loader cannot identify and retain the image, session
@@ -117,8 +121,8 @@ device.
   buffers only; idle sessions and SDK allocations use additional memory.
   A submission that would exceed either limit fails with `TURBO_E_RUNTIME`
   before dispatch. Release the failed session and create a fresh one once
-  successful callbacks free enough space. If callbacks never confirm
-  enough completions, restart the process to clear the retained reservations.
+  completions free enough space. If callbacks never confirm enough
+  completions, restart the process to clear the retained reservations.
   Model release can still spend time in HailoRT shutdown.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
   frame timeout to a whole number of ms from 0 to 600000 instead of 10 s;

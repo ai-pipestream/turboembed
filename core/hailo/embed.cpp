@@ -51,6 +51,17 @@ Failure hailort_failed(hailo_status s, const std::string &what) {
     return fail(TURBO_E_RUNTIME, what + ": " + (m ? m : "unknown status") + " (" + std::to_string((int)s) + ")");
 }
 
+/* Whether a completion with this status means HailoRT no longer touches the
+ * frame's buffers. HAILO_STREAM_ABORT is delivered only after the frame's vDMA
+ * channels were disabled and its pending transfers canceled; on Hailo-10H the
+ * server has read the inputs before it runs the frame and sends outputs only
+ * on success. HAILO_STREAM_NOT_ACTIVATED is a transfer refused before launch.
+ * Other failures, such as HAILO_COMMUNICATION_CLOSED from a lost connection,
+ * can come while a transfer is still queued. */
+bool frame_released(hailo_status s) {
+    return s == HAILO_SUCCESS || s == HAILO_STREAM_ABORT || s == HAILO_STREAM_NOT_ACTIVATED;
+}
+
 /* The longest frame timeout TURBO_HAILO_FRAME_TIMEOUT_MS may set: ten
  * minutes, far inside what a deadline on the steady clock can hold. */
 constexpr unsigned long MAX_FRAME_TIMEOUT_MS = 600000;
@@ -472,10 +483,13 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
             fault(fail(TURBO_E_RUNTIME, "the Hailo in-flight frame budget is full; release the session"));
             break;
         }
-        // Shutdown may drop a callback or deliver a transport error. Only the
-        // per-job success callback gives its buffers back to the process budget.
+        // The callback gives the frame's buffers back to the process budget
+        // when HailoRT is done with them: on success, and on a frame canceled
+        // after its channels stopped (HAILO_STREAM_ABORT) or refused before
+        // transfer (HAILO_STREAM_NOT_ACTIVATED). Any other status, or no
+        // callback, may leave a transfer live, so the buffers stay charged.
         auto job = cm.run_async(*s.bindings, [ticket = s.ticket](const hailort::AsyncInferCompletionInfo &info) {
-            if (info.status == HAILO_SUCCESS) submissions().complete(ticket);
+            if (frame_released(info.status)) submissions().complete(ticket);
         });
         if (!job) {
             fault(hailort_failed(job.status(), "run_async"));

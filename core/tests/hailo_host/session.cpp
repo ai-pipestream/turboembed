@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0
  * A one-row host fixture for the real Session::create/write/run/release path.
- * The SDK job's success callback is delivered at a point chosen by the test. */
+ * The SDK job's callback is delivered at a point chosen by the test. */
 #include "embed.h"
 
 #include <cassert>
@@ -121,8 +121,16 @@ int main() {
     assert(after_reopen.expired() && retired_frames() == 0);
     assert(activates == 3 && deactivates == 3);
 
+    // A frame canceled after its channels stopped, or refused before launch,
+    // fails the run but gives its buffers back.
+    for (auto released : {HAILO_STREAM_ABORT, HAILO_STREAM_NOT_ACTIVATED}) {
+        next_completion = released;
+        assert(run_row(*reopened, true).expired() && retired_frames() == 0);
+    }
+
     auto late = run_row(*reopened, false);
-    next_completion = HAILO_STREAM_ABORT;
+    // A lost connection may leave a transfer queued: the buffers stay charged.
+    next_completion = HAILO_COMMUNICATION_CLOSED;
     const auto before = dispatches;
     for (unsigned i = 0; i < 127; ++i) {
         auto aborted = run_row(*reopened, true);
