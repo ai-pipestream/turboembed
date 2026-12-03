@@ -21,8 +21,8 @@ use turbo_kserve::proto::result::AnalyzeStreamRequest;
 
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The streams one connection carries at once.
-const STREAMS: usize = 48;
+/// Concurrent requests that send a gRPC header message.
+const STREAMS_WITH_HEADER: usize = 48;
 
 /// One message as gRPC frames it: a zero flag, the length, the message.
 fn framed(message: &AnalyzeStreamRequest) -> bytes::Bytes {
@@ -40,7 +40,7 @@ async fn a_stream_ended_by_its_deadline_lets_go_of_a_request_the_client_keeps_op
     let (mut sender, connection) = h2::client::handshake(socket).await.unwrap();
     let connection = tokio::spawn(connection);
     let mut streams = Vec::new();
-    for _ in 0..STREAMS {
+    for n in 0..=STREAMS_WITH_HEADER {
         sender = sender.ready().await.unwrap();
         let request = http::Request::builder()
             .method("POST")
@@ -50,11 +50,15 @@ async fn a_stream_ended_by_its_deadline_lets_go_of_a_request_the_client_keeps_op
             .header("grpc-timeout", "200m")
             .body(())
             .unwrap();
-        // The header is all the client ever sends: the request stays open.
+        // Keep every request open. On the first stream, withhold the gRPC
+        // message so its deadline expires before the reader starts.
         let (response, mut request) = sender.send_request(request, false).unwrap();
-        request.send_data(framed(&common::stream_header(0, 0, 0)), false).unwrap();
+        if n != 0 {
+            request.send_data(framed(&common::stream_header(0, 0, 0)), false).unwrap();
+        }
         streams.push((response, request));
     }
+    let mut established_streams = 0;
     for (n, (response, mut request)) in streams.into_iter().enumerate() {
         let response = common::within("the response", WAIT, response).await.unwrap();
         assert_eq!(response.status(), 200, "stream {n}");
@@ -63,13 +67,18 @@ async fn a_stream_ended_by_its_deadline_lets_go_of_a_request_the_client_keeps_op
         let body_already_ended = answers.is_end_stream();
         let trailers = common::within("the stream's end", WAIT, answers.trailers()).await.unwrap();
         let trailing_status = trailers.as_ref().and_then(|headers| headers.get("grpc-status"));
+        let trailers_only =
+            initial_status.is_some_and(|status| status == "4") && body_already_ended && trailers.is_none();
+        let separate_trailers = initial_status.is_none() && trailing_status.is_some_and(|status| status == "4");
         assert!(
-            trailing_status.is_some_and(|status| status == "4"),
-            "stream {n}: expected grpc-status 4 in trailers; initial grpc-status={initial_status:?}, \
+            trailers_only || (n != 0 && separate_trailers),
+            "stream {n}: expected terminal grpc-status 4; initial grpc-status={initial_status:?}, \
              body already ended before reading trailers={body_already_ended}, trailers present={}, \
              trailing grpc-status={trailing_status:?}",
             trailers.is_some(),
         );
+
+        established_streams += usize::from(separate_trailers);
 
         // The stream is over and the client has not moved. The server asks
         // it to stop sending: a reset that is no error.
@@ -77,6 +86,7 @@ async fn a_stream_ended_by_its_deadline_lets_go_of_a_request_the_client_keeps_op
         assert_eq!(reset.unwrap(), h2::Reason::NO_ERROR, "stream {n}");
     }
 
+    assert!(established_streams > 0, "no stream reached the reader before its deadline");
     drop(sender);
     connection.abort();
     s.stop().await;
