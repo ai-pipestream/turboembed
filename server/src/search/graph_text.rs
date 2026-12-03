@@ -26,9 +26,16 @@ pub(super) fn import_graph(bytes: &[u8], failure: impl Fn(String) -> Failure) ->
     if bytes.is_empty() {
         return Ok(None);
     }
-    let g = DocumentGraph::from_bytes(bytes).map_err(|e| failure(format!("invalid DocumentGraph: {e}")))?;
-    let doc = import(&g, codecs()).map_err(|e| failure(format!("DocumentGraph import failed: {e}")))?;
-    Ok(Some(doc))
+    let graph = parse_graph(bytes, &failure)?;
+    import_parsed_graph(&graph, failure).map(Some)
+}
+
+fn parse_graph(bytes: &[u8], failure: impl Fn(String) -> Failure) -> Result<DocumentGraph> {
+    DocumentGraph::from_bytes(bytes).map_err(|e| failure(format!("invalid DocumentGraph: {e}")))
+}
+
+fn import_parsed_graph(graph: &DocumentGraph, failure: impl Fn(String) -> Failure) -> Result<Document> {
+    import(graph, codecs()).map_err(|e| failure(format!("DocumentGraph import failed: {e}")))
 }
 
 /// Checks that `text` equals the `DocumentGraph`'s own source text byte-for-byte.
@@ -36,26 +43,25 @@ pub(super) fn check_graph_source_text(
     doc_id: &str,
     position: usize,
     text: &str,
-    graph_doc: &Document,
+    source: &str,
     context: &str,
     suffix: &str,
     failure: impl Fn(String) -> Failure,
 ) -> Result<()> {
-    if text != graph_doc.source() {
+    if text != source {
         return Err(failure(format!(
             "{context} {position} (doc_id `{}`): text ({} bytes) is not the source text of graph ({} bytes){suffix}",
             shown_id(doc_id),
             text.len(),
-            graph_doc.source().len()
+            source.len()
         )));
     }
     Ok(())
 }
 
 /// Validates a persisted document's stored text against its stored graph bytes
-/// during snapshot restore. Unlike ingest, where empty `text` derives its
-/// body from the graph, every retained document with a graph must carry the
-/// exact source text matching that graph.
+/// during snapshot restore. Compare the source before importing layers,
+/// since import interns instance names for the lifetime of the process.
 pub(super) fn validate_snapshot_graph(doc_id: &str, position: usize, text: &str, graph: &[u8]) -> Result<()> {
     if graph.len() as u64 > MAX_GRAPH_BYTES {
         return Err(corrupt_snapshot(format!(
@@ -64,8 +70,11 @@ pub(super) fn validate_snapshot_graph(doc_id: &str, position: usize, text: &str,
             graph.len()
         )));
     }
-    let Some(doc) = import_graph(graph, corrupt_snapshot)? else {
+    if graph.is_empty() {
         return Ok(());
-    };
-    check_graph_source_text(doc_id, position, text, &doc, "snapshot document", "", corrupt_snapshot)
+    }
+    let graph = parse_graph(graph, corrupt_snapshot)?;
+    check_graph_source_text(doc_id, position, text, &graph.source.text, "snapshot document", "", corrupt_snapshot)?;
+    import_parsed_graph(&graph, corrupt_snapshot)?;
+    Ok(())
 }

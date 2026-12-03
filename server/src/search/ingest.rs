@@ -66,7 +66,7 @@ pub(crate) fn prepare_document(
             &req.doc_id,
             document_position,
             &req.text,
-            d,
+            d.source(),
             "document",
             ". Send one, or send matching text.",
             bad_arg,

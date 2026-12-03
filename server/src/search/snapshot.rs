@@ -245,11 +245,12 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         return Err(corrupt_snapshot("snapshot document count exceeds remaining bytes"));
     }
     let mut docs = Vec::with_capacity(n_docs);
-    for (di, _) in (0..n_docs).enumerate() {
+    for position in 1..=n_docs {
         let doc_id = r.str()?;
         let text = r.str()?;
-        let graph = r.bytes()?.to_vec();
-        validate_snapshot_graph(&doc_id, di + 1, &text, &graph)?;
+        let graph = r.bytes()?;
+        validate_snapshot_graph(&doc_id, position, &text, graph)?;
+        let graph = graph.to_vec();
         let raw_chunks = finite_chunks(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
         let chunks = finite_chunks(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
         for (context, chunks) in [("raw chunk", &raw_chunks), ("retained chunk", &chunks)] {

@@ -4,6 +4,7 @@
 
 use tonic::Code;
 use turbo_analysis::Document;
+use turbo_analysis::export::{DocumentGraph, LayerRecord, StatusRecord};
 
 use crate::api::TURBO_E_BUNDLE_INTEGRITY;
 use crate::proto::search::IndexDocumentRequest;
@@ -154,4 +155,30 @@ async fn snapshot_graph_mismatch_bounds_long_doc_id_and_reports_position() {
     assert!(err.message.len() < 1024, "{}", err.message.len());
 
     srv.stop().await;
+}
+
+#[test]
+fn snapshot_checks_source_text_before_importing_graph() {
+    use crate::search::graph_text::validate_snapshot_graph;
+
+    let mut graph = DocumentGraph::from_bytes(&graph_of(SOURCE)).unwrap();
+    graph.layers.push(LayerRecord {
+        layer: "unknown-test-layer".into(),
+        instance: String::new(),
+        schema: 0,
+        len: 0,
+        status: StatusRecord::Complete,
+        provenance: graph.views[0].provenance.clone(),
+        body: Some(Vec::new()),
+    });
+    let bytes = graph.to_bytes().unwrap();
+
+    let mismatch = validate_snapshot_graph("doc-1", 1, "Different body.", &bytes).unwrap_err();
+    assert_eq!(mismatch.code, TURBO_E_BUNDLE_INTEGRITY);
+    assert!(mismatch.message.contains("not the source text of graph"), "{}", mismatch.message);
+
+    let invalid = validate_snapshot_graph("doc-1", 1, SOURCE, &bytes).unwrap_err();
+    assert_eq!(invalid.code, TURBO_E_BUNDLE_INTEGRITY);
+    assert!(invalid.message.contains("DocumentGraph import failed"), "{}", invalid.message);
+    assert!(invalid.message.contains("unknown-test-layer"), "{}", invalid.message);
 }
