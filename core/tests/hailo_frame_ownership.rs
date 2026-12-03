@@ -30,16 +30,18 @@ fn submitted_frames_survive_the_session_within_the_shared_budget() {
 fn session_release_and_reopen_follow_job_completion() {
     let core = Path::new(env!("CARGO_MANIFEST_DIR"));
     let sdk = std::path::PathBuf::from(std::env::var_os("TURBO_HAILORT_ROOT").expect("set TURBO_HAILORT_ROOT"));
+    let include = sdk.join("include").canonicalize().expect("HailoRT SDK include directory");
+    assert!(include.join("hailo/hailort.hpp").is_file(), "HailoRT C++ headers not found in {}", include.display());
     let temp = Scratch::at(std::env::temp_dir().join(format!("turbo-hailo-session-{}", std::process::id())));
     std::fs::create_dir_all(&temp).unwrap();
     let compile = |source: &str, object: &str, fixture: bool| {
         let mut cxx = Command::new("c++");
-        cxx.args(["-std=c++17", "-Wall", "-Wextra", "-Werror", "-ffunction-sections", "-fdata-sections", "-isystem"])
-            .arg(sdk.join("include"))
-            .arg("-I")
-            .arg(core.join("../include"))
-            .arg("-I")
-            .arg(core.join("hailo"));
+        cxx.args(["-std=c++17", "-Wall", "-Wextra", "-Werror", "-ffunction-sections", "-fdata-sections"]);
+        // GCC needs its default /usr/include order for libstdc++ include_next.
+        if include != Path::new("/usr/include") {
+            cxx.arg("-isystem").arg(&include);
+        }
+        cxx.arg("-I").arg(core.join("../include")).arg("-I").arg(core.join("hailo"));
         if fixture {
             cxx.arg("-fno-access-control");
         }
