@@ -129,12 +129,17 @@ impl Manifest {
 
     /// Writes a package with the original encoder and tokenizer and tuned heads.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
-        let Checked { mut manifest, .. } = Self::read_checked(source)?;
+        Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
+    }
+
+    fn write_tuned_checked(source: &Path, dest: &Path, heads: &[u8], checked: Checked) -> Result<(), String> {
+        let Checked { mut manifest, encoder_metadata, tokenizer, .. } = checked;
         fs::create_dir(dest).map_err(|e| e.to_string())?;
         fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
-        for file in ["encoder/deberta.json", "encoder/weights.safetensors", "spm.model"] {
-            fs::copy(source.join(file), dest.join(file)).map_err(|e| e.to_string())?;
-        }
+        fs::write(dest.join("encoder/deberta.json"), encoder_metadata).map_err(|e| e.to_string())?;
+        let weights = "encoder/weights.safetensors";
+        fs::copy(source.join(weights), dest.join(weights)).map_err(|e| e.to_string())?;
+        fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
         fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
         manifest.heads_sha256 = digest(heads);
         let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
@@ -150,13 +155,17 @@ impl Manifest {
 
     /// Writes a package with tuned heads and a merged LoRA encoder.
     pub fn write_tuned_encoder(source: &Path, dest: &Path, heads: &[u8], encoder: &[u8]) -> Result<(), String> {
-        let Checked { mut manifest, encoder_metadata: encoder_meta, .. } = Self::read_checked(source)?;
+        Self::write_tuned_encoder_checked(dest, heads, encoder, Self::read_checked(source)?)
+    }
+
+    fn write_tuned_encoder_checked(dest: &Path, heads: &[u8], encoder: &[u8], checked: Checked) -> Result<(), String> {
+        let Checked { mut manifest, encoder_metadata: encoder_meta, tokenizer, .. } = checked;
         let mut encoder_manifest: PackageManifest = serde_json::from_slice(&encoder_meta).map_err(|e| e.to_string())?;
         encoder_manifest.weights_sha256 = digest(encoder);
         let encoder_meta = serde_json::to_vec_pretty(&encoder_manifest).map_err(|e| e.to_string())?;
         fs::create_dir(dest).map_err(|e| e.to_string())?;
         fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
-        fs::copy(source.join("spm.model"), dest.join("spm.model")).map_err(|e| e.to_string())?;
+        fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
         fs::write(dest.join("encoder/deberta.json"), &encoder_meta).map_err(|e| e.to_string())?;
         fs::write(dest.join("encoder/weights.safetensors"), encoder).map_err(|e| e.to_string())?;
         fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
@@ -201,11 +210,10 @@ mod tests {
     use crate::{Decode, ExtractionSchema};
     use turbo_scratch::Scratch;
 
-    #[test]
-    fn checked_package_keeps_manifest_for_identity_and_model() {
+    fn fixture(tag: &str) -> Scratch {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let source = root.join("testdata/tiny-deberta-bundle");
-        let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-snapshot-{}", std::process::id())));
+        let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-{tag}-{}", std::process::id())));
         fs::create_dir_all(&pkg).unwrap();
         let weights = fs::read(source.join("weights/model.safetensors")).unwrap();
         let heads = include_bytes!("../tests/fixtures/heads.safetensors");
@@ -247,7 +255,47 @@ mod tests {
         fs::write(pkg.join("gliner.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
         fs::write(pkg.join("heads.safetensors"), heads).unwrap();
         fs::write(pkg.join("spm.model"), spm).unwrap();
+        pkg
+    }
 
+    #[test]
+    fn heads_export_uses_checked_encoder_manifest_and_tokenizer() {
+        let source = fixture("heads-export");
+        let dest = source.join("export");
+        let checked = Manifest::read_checked(&source).unwrap();
+        let native = checked.encoder_metadata.clone();
+        let tokenizer = checked.tokenizer.clone();
+        let heads = checked.heads.clone();
+        fs::write(source.join("encoder/deberta.json"), b"changed manifest").unwrap();
+        fs::write(source.join("spm.model"), b"changed tokenizer").unwrap();
+
+        Manifest::write_tuned_checked(&source, &dest, &heads, checked).unwrap();
+
+        assert_eq!(fs::read(dest.join("encoder/deberta.json")).unwrap(), native);
+        assert_eq!(fs::read(dest.join("spm.model")).unwrap(), tokenizer);
+        Manifest::load(&dest).unwrap();
+        Manifest::open_package_on(&dest, &EncoderOptions::default()).unwrap();
+    }
+
+    #[test]
+    fn merged_encoder_export_uses_checked_tokenizer() {
+        let source = fixture("merged-export");
+        let dest = source.join("export");
+        let checked = Manifest::read_checked(&source).unwrap();
+        let tokenizer = checked.tokenizer.clone();
+        let heads = checked.heads.clone();
+        let weights = fs::read(source.join("encoder/weights.safetensors")).unwrap();
+        fs::write(source.join("spm.model"), b"changed tokenizer").unwrap();
+
+        Manifest::write_tuned_encoder_checked(&dest, &heads, &weights, checked).unwrap();
+
+        assert_eq!(fs::read(dest.join("spm.model")).unwrap(), tokenizer);
+        Manifest::load(&dest).unwrap();
+    }
+
+    #[test]
+    fn checked_package_keeps_manifest_for_identity_and_model() {
+        let pkg = fixture("snapshot");
         let options = EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() };
         let reference = Manifest::open_package_on(&pkg, &options).unwrap();
         let native_reference = Manifest::load(&pkg).unwrap();
