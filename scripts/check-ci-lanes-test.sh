@@ -154,3 +154,5 @@ expect false "$(listing cancelled "" 0 0 twice)"
 expect false '{"jobs":[]}'
 expect true "$(listing cancelled "" 0 0 | jq -c '.jobs[0].runner_name = null | .jobs[0].steps = null')"
 echo "$probes runner probe cases passed"
+
+"$(dirname "$0")/ci-runner-abandoned-api-test.sh"
