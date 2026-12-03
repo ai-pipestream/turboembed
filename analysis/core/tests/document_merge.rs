@@ -447,3 +447,28 @@ fn branch_merge_keeps_a_slot_the_other_freed_taken() {
 fn independent_merge_keeps_a_slot_the_other_freed_taken() {
     check_slot_freed_by_other(true);
 }
+
+#[test]
+fn merge_adopted_view_keeps_slot_when_sibling_replaces_text() {
+    let mut doc = Document::new("abc");
+    let a = Key::named("a");
+    let b = Key::named("b");
+    let c = Key::named("c");
+    let src = doc.get::<View>().unwrap();
+    doc.add(&a, View::derived(src, "abc".to_owned(), Alignment::identity()), Provenance::by("t:view")).unwrap();
+    let src = doc.get::<View>().unwrap();
+    doc.add(&b, View::derived(src, "abc".to_owned(), Alignment::identity()), Provenance::by("t:view")).unwrap();
+    let branch = doc.clone();
+    assert!(doc.remove(a.id()));
+    doc.merge(&branch).unwrap();
+    let a_id = doc.get_key(&a).unwrap().id();
+    let src = doc.get::<View>().unwrap();
+    let mut vb = ViewBuilder::new(src.text());
+    vb.replace(3, "xyz");
+    let (text, alignment) = vb.finish();
+    doc.add(&c, View::derived(src, text, alignment), Provenance::by("t:view")).unwrap();
+    let c_id = doc.get_key(&c).unwrap().id();
+    assert_ne!(a_id, c_id);
+    assert_eq!(doc.text(a_id), "abc");
+    assert_eq!(doc.text(c_id), "xyz");
+}
