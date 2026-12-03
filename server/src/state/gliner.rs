@@ -157,8 +157,10 @@ fn load_on_device(
         ));
     };
     let read_back = match &loaded {
-        LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model),
-        LoadedPackage::Gliner2(model) => Placement::from_relation(rt, model.session_placement()),
+        LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model, served.config.precision),
+        LoadedPackage::Gliner2(model) => {
+            Placement::from_relation(rt, model.session_placement(), served.config.precision)
+        }
     };
     let placement = read_back.map_err(|f| LoadError {
         model: served.name.clone(),

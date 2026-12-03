@@ -168,6 +168,14 @@ impl DebertaEncoder {
         }
     }
 
+    /// Whether the core encoder session is held. A native CPU encoder has no core session.
+    pub fn session_busy(&self) -> Option<bool> {
+        match self {
+            Self::Cpu(_) => None,
+            Self::Table(t) => Some(matches!(t.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))),
+        }
+    }
+
     /// Full runtime and session placement read back after opening the encoder.
     pub fn session_placement(&self) -> Option<&SessionPlacement> {
         match self {

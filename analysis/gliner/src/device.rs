@@ -39,6 +39,10 @@ struct Run {
 }
 
 impl Table {
+    pub(crate) fn session_busy(&self) -> bool {
+        matches!(self.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    }
+
     /// The bundle at `dir` on the device `o` names, one row a run of up to
     /// the bundle's max_seq tokens, and the encoder's shape as the CPU
     /// encoder takes it, its longest sequence the session's.

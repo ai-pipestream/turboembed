@@ -120,11 +120,12 @@ impl Encoder {
         model_info: turbo_model_info,
         session_info: turbo_session_info,
         device: turbo_device_info,
+        device_index: u32,
         o: &EncoderOptions,
     ) -> Result<Encoder, Error> {
         let (max_ranges, desc) = session_desc_for(&model_info, o)?;
         let mut e = Self::blank(o.layers, Some(pool));
-        e.info = build_encoder_info(&model_info, &session_info, device.ordinal, &device, max_ranges, o.precision);
+        e.info = build_encoder_info(&model_info, &session_info, device_index, &device, max_ranges, o.precision);
         e.device = device;
         e.model_info = model_info;
         e.desc = desc;

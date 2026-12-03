@@ -152,6 +152,14 @@ impl Model {
             Backend::Table(t, _) => Some(&t.placement),
         }
     }
+    /// Whether the core encoder session is held. A native CPU model has no core session.
+    pub fn encoder_session_busy(&self) -> Option<bool> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(t.session_busy()),
+        }
+    }
+
     /// Where the recurrent word-level BiLSTM runs.
     pub fn lstm_device(&self) -> turbo::device::Device {
         self.heads.lstm_device()

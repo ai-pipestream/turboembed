@@ -40,3 +40,24 @@ fn a_backend_without_the_range_write_is_named() {
 fn zero_stride_rows_are_refused() {
     assert!(std::panic::catch_unwind(|| Rows::new(0, 0)).is_err());
 }
+
+#[test]
+fn pooled_placement_keeps_runtime_index_distinct_from_backend_ordinal() {
+    struct UnusedPool;
+    impl SessionSource for UnusedPool {
+        fn acquire(&self, _: u32) -> Result<Box<dyn PooledSession + '_>, Error> {
+            panic!("constructing a pooled encoder must not take a session")
+        }
+    }
+
+    let mut model: turbo_model_info = unsafe { std::mem::zeroed() };
+    model.task = TURBO_TASK_EMBED;
+    model.max_batch = 1;
+    model.max_seq = 32;
+    let session = unsafe { std::mem::zeroed() };
+    let device = unsafe { std::mem::zeroed() };
+    let encoder =
+        Encoder::from_pool(std::sync::Arc::new(UnusedPool), model, session, device, 3, &Default::default()).unwrap();
+    assert_eq!(encoder.info().placement.device_index, 3);
+    assert_eq!(encoder.info().placement.ordinal, 0);
+}

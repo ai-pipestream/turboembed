@@ -154,21 +154,29 @@ impl Placement {
     /// Probes the runtime's CPU device info for packages running on the
     /// pure-Rust CPU fallback (`Backend::Cpu` / `DebertaEncoder::Cpu`) where no
     /// core session exists.
-    pub(crate) fn from_cpu_fallback(rt: &crate::api::Runtime, parts: ExecutionParts) -> api::Result<Self> {
+    pub(crate) fn from_cpu_fallback(
+        rt: &crate::api::Runtime,
+        precision: u32,
+        parts: ExecutionParts,
+    ) -> api::Result<Self> {
         let index = crate::device::resolve(
             rt,
             crate::config::Device::Named(crate::device::Named { backend: "cpu", ordinal: 0 }),
             0,
         )?;
         let info = rt.device_info(index)?;
-        let mut p = Self::from_runtime(index, &info, TURBO_PRECISION_MODEL, TURBO_DTYPE_F32)?;
+        let mut p = Self::from_runtime(index, &info, precision, TURBO_DTYPE_F32)?;
         p.execution.parts = Some(parts);
         Ok(p)
     }
 
     /// Reads back placement for a loaded GLiNER package from its opened session
     /// and BiLSTM placement (`model.session_placement()`, `model.lstm_device()`).
-    pub(crate) fn from_gliner(rt: &crate::api::Runtime, model: &turbo_gliner::Model) -> api::Result<Self> {
+    pub(crate) fn from_gliner(
+        rt: &crate::api::Runtime,
+        model: &turbo_gliner::Model,
+        cpu_precision: u32,
+    ) -> api::Result<Self> {
         let recurrent = Some(device_name_from_device(model.lstm_device()));
         match model.session_placement() {
             Some(sp) => {
@@ -180,7 +188,7 @@ impl Placement {
             None => {
                 let parts =
                     ExecutionParts { encoder: Some(cpu_device_name()), recurrent, heads: Some(cpu_device_name()) };
-                Self::from_cpu_fallback(rt, parts)
+                Self::from_cpu_fallback(rt, cpu_precision, parts)
             }
         }
     }
@@ -191,6 +199,7 @@ impl Placement {
     pub(crate) fn from_relation(
         rt: &crate::api::Runtime,
         sp: Option<&turbo_analysis_embed::SessionPlacement>,
+        cpu_precision: u32,
     ) -> api::Result<Self> {
         let recurrent = Some(cpu_device_name());
         let heads = Some(cpu_device_name());
@@ -200,7 +209,11 @@ impl Placement {
                 let encoder = Some(DeviceName { backend: backend_proto as i32, ordinal: sp.ordinal });
                 Self::from_session_placement(sp, ExecutionParts { encoder, recurrent, heads })
             }
-            None => Self::from_cpu_fallback(rt, ExecutionParts { encoder: Some(cpu_device_name()), recurrent, heads }),
+            None => Self::from_cpu_fallback(
+                rt,
+                cpu_precision,
+                ExecutionParts { encoder: Some(cpu_device_name()), recurrent, heads },
+            ),
         }
     }
 
@@ -346,7 +359,7 @@ mod tests {
             compute_dtype: TURBO_DTYPE_F32,
             max_seq: 256,
         };
-        let p = Placement::from_relation(&rt, Some(&sp)).unwrap();
+        let p = Placement::from_relation(&rt, Some(&sp), TURBO_PRECISION_MODEL).unwrap();
         assert_eq!(p.label, DeviceLabel { device: 2, backend: "cuda", kind: "gpu" });
         assert_eq!(p.execution.device_name, "NVIDIA Probed Device");
         assert_eq!(p.execution.precision, Precision::Exact as i32);

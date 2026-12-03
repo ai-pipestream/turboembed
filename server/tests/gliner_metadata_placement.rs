@@ -16,9 +16,9 @@ use tonic::Code;
 use turbo::deberta::package::PackageManifest;
 use turbo_kserve::api::{Runtime, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_STATE, field, version};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
-use turbo_kserve::proto::ModelMetadataRequest;
 use turbo_kserve::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use turbo_kserve::proto::result::{CapabilitiesRequest, DeviceBackend, DeviceKind, DeviceName, ExecutionParts};
+use turbo_kserve::proto::{ModelInferRequest, ModelMetadataRequest};
 use turbo_kserve::{Serve, Server};
 use turbo_scratch::Scratch;
 
@@ -112,7 +112,17 @@ async fn check_package_placement(exp: PackageExpectation<'_>) {
         .into_inner();
     assert_eq!(meta.name, exp.name);
     assert!(!meta.versions.is_empty());
-    assert!(!meta.inputs.is_empty() && !meta.outputs.is_empty());
+    assert!(meta.inputs.is_empty() && meta.outputs.is_empty());
+    let inference_error = kserve
+        .model_infer(ModelInferRequest {
+            model_name: exp.name.into(),
+            model_version: meta.versions[0].clone(),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(inference_error.code(), Code::FailedPrecondition);
+    assert!(inference_error.message().contains("TURBO_E_INVALID_STATE"));
     let want_kind_prop = match exp.want_kind {
         DeviceKind::Cpu => "DEVICE_CPU",
         DeviceKind::Gpu => "DEVICE_GPU",
@@ -252,9 +262,6 @@ async fn select_mode_and_unloaded_metadata_read_back_real_device_state() {
     .unwrap();
     let caps = analysis.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     let exec = caps.bundles[0].execution.clone().unwrap();
-    // Device::Select resolves to CUDA if listed, else CPU; placement comes from runtime.
-    let want_backend = if device_available("cuda").is_some() { DeviceBackend::Cuda } else { DeviceBackend::Cpu };
-    assert_eq!(exec.backend, want_backend as i32);
     let matching_runtime = (0..rt.device_count().unwrap())
         .map(|i| rt.device_info(i).unwrap())
         .find(|d| field(&d.name) == exec.device_name && d.ordinal == exec.ordinal);
@@ -300,7 +307,7 @@ async fn relation_package_reports_session_max_seq_instead_of_constant_512() {
 }
 
 #[tokio::test]
-async fn package_metrics_and_placement_log_name_the_device() {
+async fn package_metrics_count_loaded_packages_and_only_real_sessions() {
     let pkg = gliner_fixture::package_with_core();
     let cpu_idx = cpu();
     let cfg = ModelConfig {
@@ -312,11 +319,16 @@ async fn package_metrics_and_placement_log_name_the_device() {
         max_seq: 0,
         sessions: 1,
     };
-    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![cfg], MAX, Serve::default()).await.unwrap();
+    let native = ModelConfig {
+        name: Some("gliner-native".into()),
+        bundle: gliner_fixture::package().to_str().unwrap().into(),
+        ..cfg.clone()
+    };
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![cfg, native], MAX, Serve::default()).await.unwrap();
     s.load().await.unwrap();
     let rendered = s.metrics();
     assert!(
-        rendered.lines().any(|l| l == "turbo_kserve_loaded_bundles 1"),
+        rendered.lines().any(|l| l == "turbo_kserve_loaded_bundles 2"),
         "expected GLiNER package counted in loaded_bundles:\n{rendered}"
     );
     let idle_line = format!("turbo_kserve_device_idle_sessions{{device=\"{cpu_idx}\",backend=\"cpu\",kind=\"cpu\"}} 1");

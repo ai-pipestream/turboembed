@@ -355,7 +355,7 @@ impl GrpcInferenceService for Inference {
         let req = req.into_inner();
         let (served, maybe_loaded) = self.state.peek(&req.name).map_err(plain)?;
         if maybe_loaded.is_none() {
-            return Ok(Response::new(package_metadata::for_served(&self.state, &served, &req.version).map_err(plain)?));
+            return Ok(Response::new(package_metadata::for_served(&served, &req.version).map_err(plain)?));
         }
         let (served, loaded) = self.state.ready(&req.name, &req.version).map_err(plain)?;
         let properties = properties(&self.state, &loaded).map_err(plain)?;

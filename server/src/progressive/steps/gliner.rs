@@ -8,13 +8,13 @@ use turbo_gliner::{Decisions, ExtractionSchema, GlinerAnnotator, Model};
 
 use super::super::normalize::check_required_inputs;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
-use crate::metrics::{DeviceLabel, Metrics};
+use crate::metrics::DeviceQueue;
 use crate::state::State;
 
 #[derive(Clone)]
 pub(crate) struct GlinerTarget {
     pub(crate) model: Arc<Model>,
-    telemetry: Option<(Arc<Metrics>, Option<DeviceLabel>)>,
+    telemetry: Option<DeviceQueue>,
 }
 
 impl GlinerTarget {
@@ -39,36 +39,12 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<GlinerTarget, Fa
     let model = served.gliner.get().cloned().ok_or_else(|| {
         Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("model {name} is not a converted GLiNER package"))
     })?;
-    Ok(GlinerTarget { model, telemetry: Some((Arc::clone(&state.metrics), served.placement.get().map(|p| p.label))) })
-}
-
-struct DeviceQueueGuard {
-    telemetry: Option<(Arc<Metrics>, DeviceLabel, usize)>,
-}
-
-impl DeviceQueueGuard {
-    fn enter(telemetry: &Option<(Arc<Metrics>, Option<DeviceLabel>)>, count: usize) -> Self {
-        let telemetry = telemetry.as_ref().and_then(|(metrics, label)| {
-            label.map(|d| {
-                metrics.add_device_queue(d, count);
-                (Arc::clone(metrics), d, count)
-            })
-        });
-        Self { telemetry }
-    }
-}
-
-impl Drop for DeviceQueueGuard {
-    fn drop(&mut self) {
-        if let Some((metrics, d, count)) = &self.telemetry {
-            metrics.sub_device_queue(*d, *count);
-        }
-    }
+    Ok(GlinerTarget { model, telemetry: DeviceQueue::for_package(state, &served) })
 }
 
 pub(super) struct GlinerStep {
     annotator: GlinerAnnotator,
-    telemetry: Option<(Arc<Metrics>, Option<DeviceLabel>)>,
+    telemetry: Option<DeviceQueue>,
 }
 
 impl GlinerStep {
@@ -120,7 +96,7 @@ impl Step for GlinerStep {
     }
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {
-        let _queue = DeviceQueueGuard::enter(&self.telemetry, docs.len());
+        let _queue = self.telemetry.as_ref().map(|queue| queue.enter(docs.len()));
         let req_keys = [Key::<View>::DEFAULT.id(), Key::<Tokens>::DEFAULT.id()];
         let out: Vec<Option<Result<(Entities, Decisions), Error>>> = docs
             .iter()

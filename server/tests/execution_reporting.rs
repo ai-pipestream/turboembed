@@ -127,12 +127,29 @@ async fn cpu_capabilities_and_load_bundle_report_typed_execution_including_gline
                 device_name: cpu_dev_name.clone(),
                 ordinal: 0,
                 compute_dtype: Dtype::F32 as i32,
-                precision: Precision::Model as i32,
+                precision: if prec == turbo::TURBO_PRECISION_EXACT { Precision::Exact } else { Precision::Model }
+                    as i32,
                 parts: Some(ExecutionParts { encoder: cpu_part, recurrent: cpu_part, heads: cpu_part }),
             },
             "{pkg_name}"
         );
     }
+
+    let mut kserve = turbo_kserve::proto::grpc_inference_service_client::GrpcInferenceServiceClient::connect(format!(
+        "http://{}",
+        s.local_addr()
+    ))
+    .await
+    .unwrap();
+    let metadata = kserve
+        .model_metadata(turbo_kserve::proto::ModelMetadataRequest {
+            name: "gliner2-cpu".into(),
+            version: String::new(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(metadata.properties["execution.precision"], "PRECISION_EXACT");
 
     let listed = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 4);

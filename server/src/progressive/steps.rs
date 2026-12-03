@@ -270,7 +270,7 @@ fn compile_pipeline_with(
     step_names: &[&str],
     embed_cx: Option<EmbedContext>,
     gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
-    relation: Option<(std::sync::Arc<turbo_relation::Gliner2Relations>, ZeroShotRelationConfig)>,
+    relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
     profile_name: &str,
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,

@@ -3,13 +3,10 @@ use std::collections::HashMap;
 use turbo_analysis::ModelRef;
 
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_STATE};
-use crate::capabilities::{Placement, backend_str, format_device_name};
+use crate::capabilities::{backend_str, format_device_name};
 use crate::proto::ModelMetadataResponse;
-use crate::proto::model_metadata_response::TensorMetadata;
 use crate::proto::result::{BundleExecution, DeviceBackend, DeviceKind, Dtype, Precision};
-use crate::state::{Served, State};
-
-use super::tensor;
+use crate::state::Served;
 
 fn check_version(model_name: &str, requested: &str, actual: &str) -> crate::api::Result<()> {
     if !requested.is_empty() && requested != actual {
@@ -32,8 +29,12 @@ fn device_kind_property(kind: i32) -> &'static str {
     }
 }
 
-fn runtime_ref(state: &State) -> crate::api::Result<&crate::api::Runtime> {
-    state.runtime.get().ok_or_else(|| Failure::new(TURBO_E_INVALID_STATE, 0, "no runtime"))
+fn execution(served: &Served) -> crate::api::Result<&BundleExecution> {
+    served
+        .placement
+        .get()
+        .map(|p| &p.execution)
+        .ok_or_else(|| Failure::new(TURBO_E_INVALID_STATE, 0, format!("model {} has no placement", served.name)))
 }
 
 fn insert_execution_properties(props: &mut HashMap<String, String>, execution: &BundleExecution) {
@@ -74,8 +75,6 @@ fn build_response(
     task: &str,
     identity: &ModelRef,
     context_limit: usize,
-    inputs: Vec<TensorMetadata>,
-    outputs: Vec<TensorMetadata>,
     execution: &BundleExecution,
 ) -> ModelMetadataResponse {
     let mut properties = HashMap::from([
@@ -92,58 +91,40 @@ fn build_response(
         name: model_name.to_owned(),
         versions: vec![identity.revision.clone()],
         platform: String::new(),
-        inputs,
-        outputs,
+        inputs: Vec::new(),
+        outputs: Vec::new(),
         properties,
     }
 }
 
 pub(super) fn gliner(
-    state: &State,
     served: &Served,
     model: &turbo_gliner::Model,
     version: &str,
 ) -> crate::api::Result<ModelMetadataResponse> {
     let identity = model.identity();
     check_version(&served.name, version, &identity.revision)?;
-    let placement = Placement::from_gliner(runtime_ref(state)?, model)?;
-    Ok(build_response(
-        &served.name,
-        "TASK_OPEN_SPAN",
-        identity,
-        model.context_limit(),
-        vec![tensor("text", "BYTES", &[1]), tensor("labels", "BYTES", &[-1])],
-        vec![tensor("spans", "INT32", &[-1, 2]), tensor("labels", "BYTES", &[-1]), tensor("scores", "FP32", &[-1])],
-        &placement.execution,
-    ))
+    let execution = execution(served)?;
+    Ok(build_response(&served.name, "TASK_OPEN_SPAN", identity, model.context_limit(), execution))
 }
 
 pub(super) fn relations(
-    state: &State,
     served: &Served,
     model: &turbo_relation::Gliner2Relations,
     version: &str,
 ) -> crate::api::Result<ModelMetadataResponse> {
     let identity = model.model();
     check_version(&served.name, version, &identity.revision)?;
-    let placement = Placement::from_relation(runtime_ref(state)?, model.session_placement())?;
-    Ok(build_response(
-        &served.name,
-        "TASK_RELATION",
-        identity,
-        model.context_limit(),
-        vec![tensor("text", "BYTES", &[1]), tensor("labels", "BYTES", &[-1])],
-        vec![tensor("relations", "BYTES", &[-1]), tensor("scores", "FP32", &[-1])],
-        &placement.execution,
-    ))
+    let execution = execution(served)?;
+    Ok(build_response(&served.name, "TASK_RELATION", identity, model.context_limit(), execution))
 }
 
-pub(super) fn for_served(state: &State, served: &Served, version: &str) -> crate::api::Result<ModelMetadataResponse> {
+pub(super) fn for_served(served: &Served, version: &str) -> crate::api::Result<ModelMetadataResponse> {
     if let Some(model) = served.gliner.get() {
-        return gliner(state, served, model, version);
+        return gliner(served, model, version);
     }
     if let Some(model) = served.relations.get() {
-        return relations(state, served, model, version);
+        return relations(served, model, version);
     }
     Err(Failure::new(TURBO_E_INVALID_STATE, 0, format!("model {} is not loaded yet", served.name)))
 }
@@ -167,15 +148,7 @@ mod tests {
             parts: Some(ExecutionParts { encoder: cuda_enc, recurrent: cuda_enc, heads: cpu_part }),
         };
         let identity = ModelRef { id: "gliner-test".into(), revision: "rev-1".into(), sha256: "deadbeef".into() };
-        let resp = build_response(
-            "gliner",
-            "TASK_OPEN_SPAN",
-            &identity,
-            256,
-            vec![tensor("text", "BYTES", &[1])],
-            vec![tensor("spans", "INT32", &[-1, 2])],
-            &exec,
-        );
+        let resp = build_response("gliner", "TASK_OPEN_SPAN", &identity, 256, &exec);
         assert_eq!(resp.versions, vec!["rev-1"]);
         assert_eq!(resp.properties.get("device_info.kind").map(String::as_str), Some("DEVICE_GPU"));
         assert_eq!(resp.properties.get("device_info.backend").map(String::as_str), Some("cuda"));

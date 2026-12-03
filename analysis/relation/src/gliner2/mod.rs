@@ -186,6 +186,11 @@ impl Gliner2Relations {
         self.encoder.compute_dtype()
     }
 
+    /// Whether the core encoder session is held. A native CPU model has no core session.
+    pub fn encoder_session_busy(&self) -> Option<bool> {
+        self.encoder.session_busy()
+    }
+
     /// Full runtime and session placement read back after opening the encoder.
     pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
         self.encoder.session_placement()
