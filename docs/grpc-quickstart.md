@@ -1,20 +1,26 @@
 # gRPC document analysis quick start
 
-This guide runs `AnalyzeDocumentProgressive` and `AnalyzeStream` against `turbo-kserve` using the release binaries, proto tarball, Python stub wheel, and the `potion-base-8M` bundle from the README quick start. Put `turbo-kserve` and `grpcurl` on your PATH. For the Python example, use Python 3.10 or newer with pip.
+Start at the root of the checkout containing this guide. Follow the [README quick start](../README.md#quick-start) to build the CPU server and the `potion-base-8M` bundle. Put this checkout's `target/release` directory and `grpcurl` on your PATH. For the Python example, use Python 3.10 or newer with pip.
 
 ## 1. Start `turbo-kserve`
 
-Start the server with the `potion-base-8M` bundle:
+If the README server is already running, continue in a second shell. Otherwise start it from the checkout root:
 
 ```sh
 turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
 
-In a second shell, set `proto` to the extracted proto directory for your release. This example uses v0.1.0 and assumes you extracted the tarball in the current directory. In a source checkout, you can use `server/proto`.
+In a second shell at the checkout root, select the proto files that match the server:
 
 ```sh
-proto="$PWD/turboembed-proto-v0.1.0/proto"
+proto="$PWD/server/proto"
+```
+
+If a release supplies a server, a matching proto tarball and a Python wheel, you can use those assets together. The published v0.1.0 release lacks the proto tarball and wheel. For a release that includes them, run the following assignment **instead**, from inside the extracted proto archive's top-level directory:
+
+```sh
+proto="$PWD/proto"
 ```
 
 ## 2. `AnalyzeDocumentProgressive` with `grpcurl`
@@ -68,7 +74,11 @@ EOF
 
 ## 4. Python with `turboembed-proto`
 
-In a virtual environment, install the downloaded wheel with `python -m pip install turboembed_proto-*.whl`. Save the following example as `quickstart.py` and run `python quickstart.py` while the server is running. It calls both RPCs and also runs the `turbo-pii:pii` step.
+In a fresh Python virtual environment at the checkout root, install the generator with `python -m pip install grpcio-tools==1.85.0 protobuf==7.36.2`. Build and install the matching wheel with `python -m pip install "$(python clients/python/build_wheel.py --proto-dir server/proto --out-dir target/quickstart-wheel)"`.
+
+If your release includes the matching wheel, install it directly in a fresh virtual environment with `python -m pip install turboembed_proto-*.whl` from its download directory.
+
+Save the following example as `quickstart.py` and run `python quickstart.py` while the server is running. It calls both RPCs and also runs the `turbo-pii:pii` step.
 
 ```python
 #!/usr/bin/env python3

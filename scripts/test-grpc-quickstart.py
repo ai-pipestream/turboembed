@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the quick start shell snippets using the CLI and the packaged protos."""
+"""Run the quick start shell snippets using the CLI with both checkout and packaged protos."""
 
 import json
 from pathlib import Path
@@ -31,10 +31,9 @@ def progressive(path):
     return events[-2]["complete"]
 
 
-def main():
-    archive, bundle = (Path(arg).resolve() for arg in sys.argv[1:])
+def replay(bundle, archive=None):
     guide = (ROOT / "docs/grpc-quickstart.md").read_text()
-    startup, setup, minimal, default, stream, pii = re.findall(
+    startup, source_setup, release_setup, minimal, default, stream, pii = re.findall(
         r"^```sh\n(.*?)^```$", guide, re.M | re.S
     )
     assert re.findall(r"^```python\n(.*?)^```$", guide, re.M | re.S) == [
@@ -43,8 +42,14 @@ def main():
 
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        with tarfile.open(archive) as tar:
-            tar.extractall(work, filter="data")
+        if archive is None:
+            (work / "server").symlink_to(ROOT / "server", target_is_directory=True)
+            setup = source_setup
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(work, filter="data")
+            work /= archive.name.removesuffix(".tar.gz")
+            setup = release_setup
         (work / "bundles").mkdir()
         (work / "bundles/potion-base-8M").symlink_to(bundle, target_is_directory=True)
         with (work / "server.log").open("w") as log:
@@ -111,8 +116,10 @@ exit 1
             for ann in layer.get("annotations", []) if "pii" in ann
         ]
         assert findings and all(ann["spans"] and "withheld" in ann["pii"]["value"] for ann in findings)
-    print("All four grpcurl quick start calls passed")
+    print("All four grpcurl quick start calls passed with", "checkout protos" if archive is None else "packaged protos")
 
 
 if __name__ == "__main__":
-    main()
+    archive, bundle = (Path(arg).resolve() for arg in sys.argv[1:])
+    replay(bundle)
+    replay(bundle, archive)
