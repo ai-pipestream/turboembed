@@ -199,12 +199,12 @@ pub fn quantize(
 /// operands on CUDA device `ordinal`, against cuBLAS's product with the
 /// epilogue done on the host: the largest absolute difference and the
 /// largest reference value. `half` takes F16 operands; `tensor_cores`
-/// computes on the tensor cores (F16, or F32 operands as TF32), else with
-/// FMAs; `tile` is the GEMM's tile;
-/// `blocks` the launch's blocks, which share the work (0 for as many as
-/// the device holds at once, and never more); `heads` the QKV epilogue's,
-/// n being three times the hidden width. The GEMM runs twice and must
-/// repeat its bits. Built only with `internals`.
+/// computes on tensor cores (F16 or TF32), else with FMAs. `tile` selects
+/// the GEMM tile. A positive `blocks` caps the automatic launch count.
+/// Zero uses the automatic count. Pass positive `heads` (use 1 outside QKV).
+/// QKV requires positive `n` equal to three times a hidden width divisible
+/// by `heads`. Invalid layouts return `INVALID_ARGUMENT`. The GEMM runs twice
+/// and must repeat its bits. Built only with `internals`.
 #[cfg(feature = "internals")]
 #[allow(clippy::too_many_arguments)]
 pub fn gemm_check(
