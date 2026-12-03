@@ -7,7 +7,7 @@ use super::Config;
 use super::package::{MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
 use crate::bundle::{Bundle, VerifiedWeights};
 use crate::manifest::{Architecture, Family, Format, Relative};
-use crate::model::artifact_sha256;
+use crate::model::{artifact_sha256, bert_tensors};
 use crate::safetensors::{Dtype, File};
 use crate::status::{Error, Result, invalid};
 
@@ -156,7 +156,7 @@ fn check_weights(
     retain: bool,
 ) -> Result<Option<VerifiedWeights>> {
     let mut safetensors_artifacts =
-        bundle.manifest.artifacts.iter().filter(|a| a.format == Format::Safetensors).peekable();
+        bundle.manifest.artifacts.iter().enumerate().filter(|(_, a)| a.format == Format::Safetensors).peekable();
     let has_safetensors = safetensors_artifacts.peek().is_some();
     if !sealed && !has_safetensors {
         return Err(invalid("encoder bundle: no weights"));
@@ -172,7 +172,8 @@ fn check_weights(
     let shapes = meta.config.tensor_shapes()?;
     let mut digest_verified = sealed;
     let mut verified = None;
-    for art in safetensors_artifacts {
+    let (arch, _) = deberta_architecture(bundle)?;
+    for (index, art) in safetensors_artifacts {
         let file = art.files.first().ok_or_else(|| invalid("encoder bundle: no weights"))?;
         // A single raw artifact and file leaves no selection ambiguity. Other
         // layouts verify each artifact in turn and use the normal device loader.
@@ -189,11 +190,17 @@ fn check_weights(
             !digest_verified && bundle.manifest.file(file).sha256 == meta.weights_sha256 && theirs_bytes == ours_bytes;
         digest_verified |= identical;
         let theirs = File::parse("encoder bundle", theirs_bytes)?;
+        let roles = bert_tensors(index, art, arch, theirs.len())?;
         for (name, shape) in &shapes {
             let a = ours.get(name, Dtype::F32, shape.len())?;
-            let b = theirs.get(name, Dtype::F32, shape.len())?;
-            if a.shape != b.shape || (!identical && a.data != b.data) {
-                return Err(invalid(format!("encoder bundle: {name} is not the package encoder's")));
+            // Both encoders use the same backend tensor slots.
+            let slot = super::weights::table_index(name).expect("canonical DeBERTa tensor has a backend slot");
+            let role = &roles[slot];
+            let b = theirs
+                .get(&role.name, Dtype::F32, shape.len())
+                .map_err(|err| invalid(format!("encoder bundle: {} ({name}): {}", role.what, err.message)))?;
+            if a.shape != b.shape || ((!identical || role.name != *name) && a.data != b.data) {
+                return Err(invalid(format!("encoder bundle: {} ({name}) is not the package encoder's", role.what)));
             }
         }
     }

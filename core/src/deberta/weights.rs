@@ -167,7 +167,7 @@ impl Weights {
 
 /// Where the canonical tensor `name` sits in the backend table
 /// (turbo_backend.h, TURBO_DEBERTA_* and TURBO_BERT_*).
-fn table_index(name: &str) -> Option<usize> {
+pub(super) fn table_index(name: &str) -> Option<usize> {
     const EMBEDDINGS: [&str; 6] = [
         "embeddings.word_embeddings.weight",
         "embeddings.LayerNorm.weight",

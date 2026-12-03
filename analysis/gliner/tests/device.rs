@@ -281,6 +281,31 @@ fn manifest_open_on_identity_tracks_the_encoder_bundle_manifest() {
     assert_eq!(open(8), original);
 }
 
+#[test]
+fn package_load_refuses_swapped_encoder_roles() {
+    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-role-binding-{}", std::process::id())));
+    let (native, _) = write_fixture_package(&pkg);
+    let weights = std::fs::read(pkg.join("encoder/weights.safetensors")).unwrap();
+    let source = (&*native.source_repository, &*native.source_revision, &*native.source_license);
+    turbo_bundle::deberta::write_core_bundle(&native.config, &weights, &spm(), source, &pkg).unwrap();
+    let options = EncoderOptions { device: Device::Cpu, ..Default::default() };
+    Manifest::open_package_on(&pkg, &options).unwrap();
+
+    let core = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
+    let path = core.join("manifest.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let names = manifest["artifacts"][0]["tensor_names"].as_object_mut().unwrap();
+    let query = names["q_weight"].clone();
+    let key = names.insert("k_weight".into(), query).unwrap();
+    names.insert("q_weight".into(), key);
+    std::fs::write(path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    turbo::deberta::package::write_package_seal(&pkg).unwrap();
+
+    let err = Manifest::open_package_on(&pkg, &options).err().expect("swapped roles must fail");
+    assert_eq!(err.code, turbo::status::BUNDLE_INVALID);
+    assert!(err.message.contains("q_weight") || err.message.contains("k_weight"), "{err}");
+}
+
 /// Builds a checked GLiNER package directory from in-tree fixtures matching
 /// `testdata/tiny-deberta-bundle` and verifies `Manifest::open_on` runs both
 /// the DeBERTa-v2 encoder and the recurrent BiLSTM on the session's device.
