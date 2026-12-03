@@ -430,7 +430,7 @@ crate table.
 
 The rules every change follows are in [AGENTS.md](AGENTS.md). Among
 them: no regex crate (pattern work goes through `turbo-matcher`), no
-external NLP dependencies, every Rust file under 500 lines, model
+external NLP dependencies, every Rust file under 600 lines, model
 settings in the bundle rather than in code, and no result called working
 until it has run on the real device. Pull requests run formatting, Clippy, tree
 checks and Windows lint. CI tests the crates that own the changed files
