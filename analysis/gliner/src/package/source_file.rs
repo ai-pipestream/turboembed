@@ -26,6 +26,19 @@ impl SourceFile {
     }
 
     #[cfg(unix)]
+    pub(super) fn require_owner_read(&self, name: &str) -> Result<(), String> {
+        if self.access_mode & 0o400 == 0 {
+            return Err(format!("cannot export {name}: source mode must grant owner read permission"));
+        }
+        Ok(())
+    }
+
+    #[cfg(all(test, unix))]
+    pub(super) fn set_test_access_mode(&mut self, mode: u32) {
+        self.access_mode = mode;
+    }
+
+    #[cfg(unix)]
     pub(super) fn write_copy(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};

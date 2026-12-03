@@ -122,12 +122,21 @@ impl Manifest {
     }
 
     /// Writes a package with the original encoder and tokenizer and tuned heads.
+    ///
+    /// On Unix, the exported tokenizer and encoder manifest keep their source access bits.
+    /// If either mode lacks owner read permission, the export fails before creating the
+    /// destination. Each copied file is owned by the exporting user.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
         Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
     }
 
     fn write_tuned_checked(source: &Path, dest: &Path, heads: &[u8], checked: Checked) -> Result<(), String> {
         let Checked { mut manifest, encoder_metadata, tokenizer, .. } = checked;
+        #[cfg(unix)]
+        {
+            encoder_metadata.require_owner_read("encoder/deberta.json")?;
+            tokenizer.require_owner_read("spm.model")?;
+        }
         fs::create_dir(dest).map_err(|e| e.to_string())?;
         fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
         encoder_metadata.write_copy(&dest.join("encoder/deberta.json")).map_err(|e| e.to_string())?;
@@ -148,12 +157,18 @@ impl Manifest {
     }
 
     /// Writes a package with tuned heads and a merged LoRA encoder.
+    ///
+    /// On Unix, the exported tokenizer keeps its source access bits. Its mode must grant
+    /// owner read permission or the export fails before creating the destination. The
+    /// encoder manifest is generated with the process's normal file creation permissions.
     pub fn write_tuned_encoder(source: &Path, dest: &Path, heads: &[u8], encoder: &[u8]) -> Result<(), String> {
         Self::write_tuned_encoder_checked(dest, heads, encoder, Self::read_checked(source)?)
     }
 
     fn write_tuned_encoder_checked(dest: &Path, heads: &[u8], encoder: &[u8], checked: Checked) -> Result<(), String> {
         let Checked { mut manifest, encoder_metadata: encoder_meta, tokenizer, .. } = checked;
+        #[cfg(unix)]
+        tokenizer.require_owner_read("spm.model")?;
         let mut encoder_manifest: PackageManifest =
             serde_json::from_slice(&encoder_meta.bytes).map_err(|e| e.to_string())?;
         encoder_manifest.weights_sha256 = digest(encoder);
@@ -286,6 +301,34 @@ mod tests {
 
         assert_eq!(fs::read(dest.join("spm.model")).unwrap(), tokenizer);
         Manifest::load(&dest).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tuned_exports_reject_modes_without_owner_read() {
+        let source = fixture("export-owner-read");
+        let dest = source.join("export");
+        let mut checked = Manifest::read_checked(&source).unwrap();
+        let heads = checked.heads.clone();
+        let weights = fs::read(source.join("encoder/weights.safetensors")).unwrap();
+
+        // Model a readable source owned by another user without requiring a second UID.
+        checked.tokenizer.set_test_access_mode(0o040);
+        let error = Manifest::write_tuned_checked(&source, &dest, &heads, checked).unwrap_err();
+        assert!(error.contains("spm.model"), "{error}");
+        assert!(!dest.exists());
+
+        let mut checked = Manifest::read_checked(&source).unwrap();
+        checked.tokenizer.set_test_access_mode(0o040);
+        let error = Manifest::write_tuned_encoder_checked(&dest, &heads, &weights, checked).unwrap_err();
+        assert!(error.contains("spm.model"), "{error}");
+        assert!(!dest.exists());
+
+        let mut checked = Manifest::read_checked(&source).unwrap();
+        checked.encoder_metadata.set_test_access_mode(0o040);
+        let error = Manifest::write_tuned_checked(&source, &dest, &heads, checked).unwrap_err();
+        assert!(error.contains("encoder/deberta.json"), "{error}");
+        assert!(!dest.exists());
     }
 
     #[cfg(unix)]
