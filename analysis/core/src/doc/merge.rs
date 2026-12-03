@@ -81,7 +81,7 @@ impl Document {
         if self.source() != other.source() {
             return Err(Error::Pipeline("merge_with needs two documents of one text: the source texts differ".into()));
         }
-        match (&self.bytes, &other.bytes) {
+        match (self.source_bytes(), other.source_bytes()) {
             (Some(a), Some(b)) if a.bytes() != b.bytes() || a.alignment() != b.alignment() => {
                 return Err(Error::Pipeline("the documents were decoded from different bytes or alignments".into()));
             }

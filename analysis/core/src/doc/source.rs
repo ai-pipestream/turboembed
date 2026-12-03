@@ -1,6 +1,5 @@
 //! Source byte accessors and bi-directional view/source offset conversions for [`Document`].
 
-use crate::bytes::SourceBytes;
 use crate::offsets::OffsetTable;
 use crate::span::Span;
 use crate::text::{Side, ViewId};
@@ -12,16 +11,10 @@ impl Document {
         &self.views[0].text
     }
 
-    /// The bytes the document was decoded from, with their alignment to
-    /// view 0; None for a document made from text.
-    pub fn source_bytes(&self) -> Option<&SourceBytes> {
-        self.bytes.as_deref()
-    }
-
     /// The bytes of the original file: the decoded bytes, or for a
     /// document made from text, that text's UTF-8.
     pub fn bytes(&self) -> &[u8] {
-        match &self.bytes {
+        match self.source_bytes() {
             Some(b) => b.bytes(),
             None => self.source().as_bytes(),
         }
@@ -32,7 +25,7 @@ impl Document {
     /// character's bytes are cut.
     pub fn to_source_bytes(&self, v: ViewId, s: Span) -> Span {
         let s = self.to_source(v, s);
-        match &self.bytes {
+        match self.source_bytes() {
             Some(b) => b.alignment().span_to_parent(s),
             None => s,
         }
@@ -41,7 +34,7 @@ impl Document {
     /// A span of the original file's bytes in a view: through the
     /// decoder's alignment to view 0, then down the chain.
     pub fn from_source_bytes(&self, v: ViewId, s: Span) -> Span {
-        let s = match &self.bytes {
+        let s = match self.source_bytes() {
             Some(b) => b.alignment().span_to_child(s),
             None => s,
         };
@@ -52,7 +45,7 @@ impl Document {
     /// a span.
     pub fn offset_to_source_bytes(&self, v: ViewId, x: u32, side: Side) -> u32 {
         let x = self.offset_to_source(v, x, side);
-        match &self.bytes {
+        match self.source_bytes() {
             Some(b) => b.alignment().to_parent(x, side),
             None => x,
         }
@@ -61,7 +54,7 @@ impl Document {
     /// An offset of the original file's bytes in a view, for one side of a
     /// span.
     pub fn offset_from_source_bytes(&self, v: ViewId, x: u32, side: Side) -> u32 {
-        let x = match &self.bytes {
+        let x = match self.source_bytes() {
             Some(b) => b.alignment().to_child(x, side),
             None => x,
         };

@@ -5,6 +5,7 @@ pub(crate) mod digest;
 mod merge;
 mod project;
 mod source;
+mod supplied;
 mod view;
 
 pub use config_digest::PROCESSING_CONFIG_DIGEST_RULE;
@@ -89,9 +90,8 @@ pub struct Document {
     #[expect(clippy::box_collection, reason = "keep the set header out of documents that never free a view slot")]
     free_view_slots: Option<Box<BTreeSet<ViewId>>>,
     pub(crate) entries: Vec<Arc<Entry>>,
-    /// None when the document was made from text: its bytes are then the
-    /// UTF-8 of view 0 itself.
-    bytes: Option<Arc<SourceBytes>>,
+    /// Optional decoded source or a temporary ordinary-run storage context.
+    context: Option<Arc<supplied::DocumentContext>>,
 }
 
 impl Document {
@@ -116,7 +116,7 @@ impl Document {
             from_pipeline: false,
             status: Status::Complete,
         };
-        Document { views: vec![source], free_view_slots: None, entries: vec![Arc::new(entry)], bytes: None }
+        Document { views: vec![source], free_view_slots: None, entries: vec![Arc::new(entry)], context: None }
     }
 
     /// A document decoded from `bytes`: `text` is view 0 and `alignment`
@@ -132,7 +132,7 @@ impl Document {
         let text = text.into();
         let source = SourceBytes::new(bytes.into(), &text, alignment).map_err(Error::Source)?;
         let mut doc = Document::new(text);
-        doc.bytes = Some(Arc::new(source));
+        doc.context = Some(Arc::new(supplied::DocumentContext::Decoded(source)));
         Ok(doc)
     }
 
@@ -195,7 +195,7 @@ impl Document {
     }
 
     fn record(&mut self, key: KeyId, status: Status, provenance: Provenance) -> Result<(), Error> {
-        if self.has(key) {
+        if self.output_occupied(key) {
             return Err(Error::Duplicate(key));
         }
         if self.clashes(key) {
@@ -215,15 +215,6 @@ impl Document {
         };
         self.entries.push(Arc::new(entry));
         Ok(())
-    }
-
-    pub(crate) fn mark_pipeline_stored(&mut self, key: KeyId) {
-        if let Some(pos) = self.entries.iter().rposition(|e| e.key == key)
-            && matches!(self.entries[pos].status, Status::Complete)
-            && !self.entries[pos].from_pipeline
-        {
-            Arc::make_mut(&mut self.entries[pos]).from_pipeline = true;
-        }
     }
 
     pub(crate) fn restore_imported_snapshot(
@@ -326,7 +317,7 @@ impl Document {
     /// when a tagger read those), else the default one.
     pub fn add<L: Layer>(&mut self, key: &Key<L>, mut layer: L, provenance: Provenance) -> Result<(), Error> {
         let id = key.id();
-        if self.has(id) {
+        if self.output_occupied(id) {
             return Err(Error::Duplicate(id));
         }
         if self.clashes(id) {
