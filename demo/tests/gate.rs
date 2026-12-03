@@ -31,7 +31,10 @@ async fn code(d: &Demo, path: &str, streaming: bool, headers: &[(&str, &str)]) -
 
 #[tokio::test]
 async fn by_default_no_write_and_no_unknown_method_reaches_the_server() {
-    let d = demo_with(nowhere().await, Options::default()).await;
+    let upstream = unavailable_upstream();
+    let addr = upstream.local_addr().unwrap();
+    assert!(std::net::TcpListener::bind(addr).is_err(), "another server could bind the gate test upstream");
+    let d = demo_with(addr, Options::default()).await;
     assert!(!Allow::default().writes());
     for m in METHODS {
         // An upload is a PUT; as a Connect POST it is unimplemented.
@@ -73,7 +76,8 @@ async fn with_a_token_set_a_call_without_it_is_unauthenticated() {
 
 #[tokio::test]
 async fn a_write_off_loopback_needs_a_token() {
-    let to = format!("http://{}", nowhere().await);
+    let upstream = unavailable_upstream();
+    let to = format!("http://{}", upstream.local_addr().unwrap());
     let any = "0.0.0.0:0".parse().unwrap();
     let allow = Allow::with(&["/turbo.search.v1.TurboSearchService/DeleteIndex".to_string()]).unwrap();
     let writes = Options { allow: allow.clone(), ..Options::default() };

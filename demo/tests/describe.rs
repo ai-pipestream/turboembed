@@ -34,7 +34,8 @@ async fn describe(d: &turbo_kserve_demo::Demo) -> DescribeResponse {
 #[tokio::test]
 async fn with_no_allow_and_no_user_nothing_is_listed_and_no_server_is_called() {
     // Nothing listens at the server's address: the demo answers alone.
-    let d = demo_at(nowhere().await, &[]).await;
+    let upstream = unavailable_upstream();
+    let d = demo_at(upstream.local_addr().unwrap(), &[]).await;
     assert_eq!(describe(&d).await, DescribeResponse::default());
 }
 
@@ -45,7 +46,8 @@ async fn the_allowed_writes_and_the_user_are_reported() {
         user: Some("alice".into()),
         ..Options::default()
     };
-    let d = demo_with(nowhere().await, options).await;
+    let upstream = unavailable_upstream();
+    let d = demo_with(upstream.local_addr().unwrap(), options).await;
     let r = describe(&d).await;
     assert_eq!(r.forwarded_writes, [CREATE, INDEX]);
     assert!(r.has_user);
@@ -54,7 +56,8 @@ async fn the_allowed_writes_and_the_user_are_reported() {
 #[tokio::test]
 async fn it_is_a_unary_binary_post_behind_the_token() {
     let options = Options { token: Some("s3cret".into()), ..Options::default() };
-    let d = demo_with(nowhere().await, options).await;
+    let upstream = unavailable_upstream();
+    let d = demo_with(upstream.local_addr().unwrap(), options).await;
     let r = http(&d, "POST", DESCRIBE, &[("Content-Type", UNARY)], b"").await;
     assert_eq!(r.status, 401);
     let r = http(&d, "POST", DESCRIBE, &[("Content-Type", UNARY), ("Authorization", "Bearer s3cret")], b"").await;
