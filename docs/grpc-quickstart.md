@@ -1,20 +1,20 @@
 # gRPC document analysis quick start
 
-This guide runs `AnalyzeDocumentProgressive` and `AnalyzeStream` against `turbo-kserve` using only the binaries, proto tarball, Python stub wheel, and the `potion-base-8M` bundle from the README quick start.
+This guide runs `AnalyzeDocumentProgressive` and `AnalyzeStream` against `turbo-kserve` using the release binaries, proto tarball, Python stub wheel, and the `potion-base-8M` bundle from the README quick start. Put `turbo-kserve` and `grpcurl` on your PATH. For the Python example, use Python 3.10 or newer with pip.
 
 ## 1. Start `turbo-kserve`
 
-Start the server with the `potion-base-8M` bundle (or any `TASK_EMBED` bundle built earlier):
+Start the server with the `potion-base-8M` bundle:
 
 ```sh
 turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
 
-In a second shell, point `proto` at the extracted `turboembed-proto-v<version>/proto` directory (or `server/proto` in a source checkout):
+In a second shell, set `proto` to the extracted proto directory for your release. This example uses v0.1.0 and assumes you extracted the tarball in the current directory. In a source checkout, you can use `server/proto`.
 
 ```sh
-proto=/path/to/turboembed-proto-v<version>/proto
+proto="$PWD/turboembed-proto-v0.1.0/proto"
 ```
 
 ## 2. `AnalyzeDocumentProgressive` with `grpcurl`
@@ -29,7 +29,7 @@ grpcurl -plaintext -import-path "$proto" -proto turbo_analysis.proto \
     127.0.0.1:8081 turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive
 ```
 
-Next run `default-v1` with `model` set to `"potion-base-8M"` and `typed_result` enabled (`OffsetMode.OFFSET_MODE_CODE_POINT`) so the terminal `complete` event carries `TypedDocumentResult` directly with sentences, tokens, entities, chunks, and chunk vectors:
+Next run `default-v1` with `model` set to `"potion-base-8M"` and `typed_result` enabled (`OffsetMode.OFFSET_MODE_CODE_POINT`) so the `complete` event carries `TypedDocumentResult` directly with sentences, tokens, entities, chunks, and chunk vectors:
 
 ```sh
 grpcurl -plaintext -import-path "$proto" -proto turbo_analysis.proto \
@@ -46,8 +46,9 @@ Each `AnalyzeProgressiveEvent` on the server stream holds one of:
 
 - `AnalyzeProgressiveEvent.started`: arrives first once the DAG is built, listing planned `step_ids` and document views.
 - `AnalyzeProgressiveEvent.layers_ready`: emitted as each stage completes with `completed_step`, stage number, and `duration_us`.
+- `AnalyzeProgressiveEvent.step_failed`: reports the failed step and any dependent steps skipped because of the failure.
 - `AnalyzeProgressiveEvent.complete`: delivers `DocumentGraphResponse` (`DocumentGraph` bytes in `graph`, plus `DocumentGraphResponse.typed` as `TypedDocumentResult` when `typed_result` is set).
-- `AnalyzeProgressiveEvent.receipt`: terminal `ProcessingReceipt` carrying input identity and provenance digests.
+- `AnalyzeProgressiveEvent.receipt`: follows `complete` on success and carries input identity and provenance digests.
 
 ## 3. `AnalyzeStream` with `grpcurl`
 
@@ -67,7 +68,7 @@ EOF
 
 ## 4. Python with `turboembed-proto`
 
-Install the generated wheel from the release (`pip install turboembed_proto-*.whl`) and run the two calls together, plus a `turbo-pii:pii` step call:
+In a virtual environment, install the downloaded wheel with `python -m pip install turboembed_proto-*.whl`. Save the following example as `quickstart.py` and run `python quickstart.py` while the server is running. It calls both RPCs and also runs the `turbo-pii:pii` step.
 
 ```python
 #!/usr/bin/env python3
@@ -185,8 +186,10 @@ def run_stream(stub, model: str) -> None:
             )
         ),
     ]
-    by_id = {resp.id: resp for resp in stub.AnalyzeStream(iter(reqs), timeout=60.0)}
-    assert set(by_id) == {"s1", "s2", "s3"}, f"unexpected ids: {set(by_id)}"
+    responses = list(stub.AnalyzeStream(iter(reqs), timeout=60.0))
+    ids = [resp.id for resp in responses]
+    assert ids == ["s1", "s2", "s3"], f"unexpected response IDs: {ids}"
+    by_id = {resp.id: resp for resp in responses}
     assert by_id["s1"].WhichOneof("outcome") == "vectors"
     assert not by_id["s1"].vectors.tokens.truncated
     assert by_id["s2"].WhichOneof("outcome") == "vectors"

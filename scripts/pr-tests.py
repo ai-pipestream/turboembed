@@ -15,7 +15,6 @@ import sys
 #   server/proto/           compiled by the clients/rust and zoo-remote
 #                           build scripts, parsed by demo/tests/methods.rs
 #   docs/analysis.md        embedded by the Markdown parser and structure tests
-#   docs/grpc-quickstart.md replayed by server/tests/grpc_quickstart_doc.rs
 #   docs/pii.md             checked by analysis/pii/tests/docs_paths.rs
 #   docs/licences.md        embedded by analysis/normalize/tests/extracted_pdf.rs
 #   docs/splate.md          embedded by analysis/eval/tests/splate_record.rs
@@ -35,7 +34,6 @@ CROSS_CRATE_INPUTS = (
     ("docs/analysis.md", ("turbo-markdown-parser", "turbo-structure", "turbo-bpe-trainer")),
     ("docs/normalizers.md", ("turbo-normalize",)),
     ("docs/grpc.md", ("turbo-kserve",)),
-    ("docs/grpc-quickstart.md", ("turbo-kserve",)),
     ("docs/pii.md", ("turbo-pii",)),
     ("docs/licences.md", ("turbo-normalize",)),
     ("docs/splate.md", ("turbo-eval",)),
@@ -95,8 +93,8 @@ def select(paths, packages, root):
         selected.update(extra)
         if path in {"LICENSE", "NOTICE"} or path.startswith((
                 "examples/docling/clients/", "examples/docling/data/",
-                "server/", "demo/", "clients/python/", ".github/actions/setup-buf/",
-                "scripts/package-proto-stubs.", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
+                "server/", "demo/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
+                "scripts/package-proto-stubs.", "scripts/test-grpc-quickstart.py", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
             lanes.add("proto")
         elif path.startswith(("clients/java", "clients/pom.xml", "scripts/maven-ci")):
             lanes.update(("java", "proto"))

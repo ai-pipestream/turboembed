@@ -113,8 +113,10 @@ def run_stream(stub, model: str) -> None:
             )
         ),
     ]
-    by_id = {resp.id: resp for resp in stub.AnalyzeStream(iter(reqs), timeout=60.0)}
-    assert set(by_id) == {"s1", "s2", "s3"}, f"unexpected ids: {set(by_id)}"
+    responses = list(stub.AnalyzeStream(iter(reqs), timeout=60.0))
+    ids = [resp.id for resp in responses]
+    assert ids == ["s1", "s2", "s3"], f"unexpected response IDs: {ids}"
+    by_id = {resp.id: resp for resp in responses}
     assert by_id["s1"].WhichOneof("outcome") == "vectors"
     assert not by_id["s1"].vectors.tokens.truncated
     assert by_id["s2"].WhichOneof("outcome") == "vectors"
