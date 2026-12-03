@@ -97,3 +97,10 @@ The one part not exercised before merge is the `workflow_run` trigger
 itself, which GitHub only runs from main; the second live check already
 showed that trigger firing and reaching the mutation (run 46926148884). The
 live check after this merges covers the whole path again.
+
+## Third live check, after #3114
+
+#3114 merged the guard with `contents: write` on 2026-12-03 at 07:38 UTC.
+This PR is the scratch subject: it is enqueued, then receives a trusted
+exact-head BLOCK while queued, and the handler on main must remove it from
+the queue. Results follow.
