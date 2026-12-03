@@ -37,7 +37,7 @@ async fn text_beside_a_graph_must_be_the_graphs_source() {
     let long = "\u{e9}".repeat(10 * 1024);
     let err = send(&mut client, vec![with(&long, "tiny")]).await.unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument, "{err:?}");
-    let cut = &long[..crate::search::ingest::SHOWN_ID_BYTES];
+    let cut = &long[..crate::search::graph_text::SHOWN_ID_BYTES];
     assert!(
         err.message().contains(&format!("document 1 (doc_id `{cut}... (20480 bytes)`): text")),
         "{}",
