@@ -114,8 +114,9 @@ the queue. Results follow.
   succeeded.
 - "Check queued review" run 47060840632 on main, created by `workflow_run`
   at 07:47:27 UTC, logged `event_title_matched=True`, `api_fallback=False`,
-  then `Dequeued #3121 at 1689f2d1...`. GitHub sent `pull_request.dequeued`
-  by `github-actions[bot]` at 07:47:43 UTC, 29 seconds after the review.
+  then `Dequeued #3121 at 1689f2d1...`. The PR timeline shows
+  `removed_from_merge_queue` by `github-actions[bot]` at 07:47:39 UTC, 25
+  seconds after the review.
 - An earlier exact-head PASS that quoted the word BLOCK (review
   `PRR_kwDOUZQW6s8AAAABb38CKQ`, before enqueue) also signalled: handler run
   47060656807 logged `No current queued BLOCK.` and removed nothing.
