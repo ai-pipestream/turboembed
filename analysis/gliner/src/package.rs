@@ -61,6 +61,25 @@ impl PreparedPackage {
     }
 }
 
+/// Claims a new export directory and removes partial output if writing fails.
+fn write_export(dest: &Path, write: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    fs::create_dir(dest).map_err(|e| e.to_string())?;
+    let mut incomplete = IncompleteExport(Some(dest));
+    write()?;
+    incomplete.0 = None;
+    Ok(())
+}
+
+struct IncompleteExport<'a>(Option<&'a Path>);
+
+impl Drop for IncompleteExport<'_> {
+    fn drop(&mut self) {
+        if let Some(dest) = self.0 {
+            let _ = fs::remove_dir_all(dest);
+        }
+    }
+}
+
 impl Manifest {
     /// Load the package from a single directory, using its embedded sealed
     /// core encoder bundle (`encoder-bundle/`) on the device `options` names.
@@ -128,32 +147,36 @@ impl Manifest {
     }
 
     /// Writes a package with the original encoder and tokenizer and tuned heads.
+    /// The destination must be new. A failed write removes partial output.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
         Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
     }
 
     fn write_tuned_checked(source: &Path, dest: &Path, heads: &[u8], checked: Checked) -> Result<(), String> {
         let Checked { mut manifest, encoder_metadata, tokenizer, .. } = checked;
-        fs::create_dir(dest).map_err(|e| e.to_string())?;
-        fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
-        fs::write(dest.join("encoder/deberta.json"), encoder_metadata).map_err(|e| e.to_string())?;
-        let weights = "encoder/weights.safetensors";
-        fs::copy(source.join(weights), dest.join(weights)).map_err(|e| e.to_string())?;
-        fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
-        fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
-        manifest.heads_sha256 = digest(heads);
-        let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-        fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())?;
-        if source.join(CORE_BUNDLE_SUBDIR).is_dir() {
-            copy_dir_all(&source.join(CORE_BUNDLE_SUBDIR), &dest.join(CORE_BUNDLE_SUBDIR))?;
-            if source.join(ENCODER_SEAL_FILE).is_file() {
-                fs::copy(source.join(ENCODER_SEAL_FILE), dest.join(ENCODER_SEAL_FILE)).map_err(|e| e.to_string())?;
+        write_export(dest, || {
+            fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
+            fs::write(dest.join("encoder/deberta.json"), encoder_metadata).map_err(|e| e.to_string())?;
+            let weights = "encoder/weights.safetensors";
+            fs::copy(source.join(weights), dest.join(weights)).map_err(|e| e.to_string())?;
+            fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
+            fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
+            manifest.heads_sha256 = digest(heads);
+            let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+            fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())?;
+            if source.join(CORE_BUNDLE_SUBDIR).is_dir() {
+                copy_dir_all(&source.join(CORE_BUNDLE_SUBDIR), &dest.join(CORE_BUNDLE_SUBDIR))?;
+                if source.join(ENCODER_SEAL_FILE).is_file() {
+                    fs::copy(source.join(ENCODER_SEAL_FILE), dest.join(ENCODER_SEAL_FILE))
+                        .map_err(|e| e.to_string())?;
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Writes a package with tuned heads and a merged LoRA encoder.
+    /// The destination must be new. A failed write removes partial output.
     pub fn write_tuned_encoder(source: &Path, dest: &Path, heads: &[u8], encoder: &[u8]) -> Result<(), String> {
         Self::write_tuned_encoder_checked(dest, heads, encoder, Self::read_checked(source)?)
     }
@@ -163,16 +186,17 @@ impl Manifest {
         let mut encoder_manifest: PackageManifest = serde_json::from_slice(&encoder_meta).map_err(|e| e.to_string())?;
         encoder_manifest.weights_sha256 = digest(encoder);
         let encoder_meta = serde_json::to_vec_pretty(&encoder_manifest).map_err(|e| e.to_string())?;
-        fs::create_dir(dest).map_err(|e| e.to_string())?;
-        fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
-        fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
-        fs::write(dest.join("encoder/deberta.json"), &encoder_meta).map_err(|e| e.to_string())?;
-        fs::write(dest.join("encoder/weights.safetensors"), encoder).map_err(|e| e.to_string())?;
-        fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
-        manifest.heads_sha256 = digest(heads);
-        manifest.encoder_sha256 = digest(&encoder_meta);
-        let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-        fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())
+        write_export(dest, || {
+            fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
+            fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
+            fs::write(dest.join("encoder/deberta.json"), &encoder_meta).map_err(|e| e.to_string())?;
+            fs::write(dest.join("encoder/weights.safetensors"), encoder).map_err(|e| e.to_string())?;
+            fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
+            manifest.heads_sha256 = digest(heads);
+            manifest.encoder_sha256 = digest(&encoder_meta);
+            let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+            fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())
+        })
     }
 
     pub fn load(dir: &Path) -> Result<Model, String> {
@@ -256,6 +280,46 @@ mod tests {
         fs::write(pkg.join("heads.safetensors"), heads).unwrap();
         fs::write(pkg.join("spm.model"), spm).unwrap();
         pkg
+    }
+
+    #[test]
+    fn heads_export_can_retry_after_copy_error() {
+        let source = fixture("retry-export");
+        let dest = source.join("export");
+        let weights = source.join("encoder/weights.safetensors");
+        let backup = weights.with_extension("backup");
+        let heads = fs::read(source.join("heads.safetensors")).unwrap();
+        fs::rename(&weights, &backup).unwrap();
+
+        assert!(Manifest::write_tuned(&source, &dest, &heads).is_err());
+        assert!(!dest.exists());
+
+        fs::rename(backup, weights).unwrap();
+        Manifest::write_tuned(&source, &dest, &heads).unwrap();
+        let marker = dest.join("keep");
+        fs::write(&marker, b"existing").unwrap();
+        assert!(Manifest::write_tuned(&source, &dest, &heads).is_err());
+        assert_eq!(fs::read(marker).unwrap(), b"existing");
+        Manifest::load(&dest).unwrap();
+    }
+
+    #[test]
+    fn merged_export_can_retry_after_write_error() {
+        let source = fixture("retry-merged-export");
+        let dest = source.join("export");
+        let heads = fs::read(source.join("heads.safetensors")).unwrap();
+        let weights = fs::read(source.join("encoder/weights.safetensors")).unwrap();
+        let error = write_export(&dest, || {
+            fs::create_dir(dest.join("encoder")).unwrap();
+            fs::write(dest.join("spm.model"), b"partial").unwrap();
+            fs::write(dest.join("missing-parent/weights.safetensors"), &weights).map_err(|e| e.to_string())
+        });
+        assert!(error.is_err());
+        assert!(!dest.exists());
+
+        Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).unwrap();
+        assert!(Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).is_err());
+        Manifest::load(&dest).unwrap();
     }
 
     #[test]
