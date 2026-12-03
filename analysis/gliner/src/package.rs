@@ -60,7 +60,7 @@ impl Manifest {
         let identity = turbo_analysis::ModelRef {
             id: e.source_repository,
             revision: e.source_revision,
-            sha256: digest(format!("{}:{}", digest(&meta), core.manifest_sha256).as_bytes()),
+            sha256: digest(format!("{}:{}", digest(&meta), core.bundle().manifest_sha256).as_bytes()),
         };
         Model::open_on_status(bundle, options, m.config, &heads, &tokenizer, identity, verified)
     }

@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use turbo::bundle::{Bundle, VerifiedWeights};
+use turbo::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, prepare_core_bundle};
 use turbo::deberta::{Config, Encoder};
 use turbo::manifest::Family;
@@ -76,15 +76,15 @@ impl DebertaEncoder {
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names,
     /// returning structured status errors.
     pub fn open_status(dir: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, Error> {
-        Self::open_bundle(dir, &Bundle::open(dir)?, None, o)
+        Self::open_bundle(&BundleSnapshot::open(dir)?, None, o)
     }
 
     fn open_bundle(
-        dir: &Path,
-        bundle: &Bundle,
+        snapshot: &BundleSnapshot,
         verified: Option<VerifiedWeights>,
         o: &EncoderOptions,
     ) -> Result<DebertaEncoder, Error> {
+        let bundle = snapshot.bundle();
         shape(bundle, None).map_err(invalid)?;
         let seq = match (o.max_seq, &bundle.manifest.embed) {
             (0, Some(e)) => e.max_seq,
@@ -93,7 +93,7 @@ impl DebertaEncoder {
         let mut eo = o.clone();
         eo.max_batch = 1;
         eo.max_ranges = seq.max(1);
-        let encoder = turbo_analysis_embed::Encoder::open_package_from_bundle(dir, &eo, bundle, verified)?;
+        let encoder = turbo_analysis_embed::Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let config = shape(bundle, Some(info.max_seq)).map_err(invalid)?;
         if info.dim as usize != config.hidden {
@@ -122,7 +122,7 @@ impl DebertaEncoder {
         o: &EncoderOptions,
     ) -> Result<DebertaEncoder, Error> {
         let (_, bundle, verified) = prepare_core_bundle(package, dir, seal)?;
-        Self::open_bundle(dir, &bundle, verified, o)
+        Self::open_bundle(&bundle, verified, o)
     }
 
     /// [`open`](Self::open), bound to the DeBERTa package a checkpoint's
@@ -263,7 +263,7 @@ mod tests {
         assert!(verified.is_some());
         std::fs::remove_file(dir.join("manifest.json")).unwrap();
         std::fs::remove_file(dir.join("weights/model.safetensors")).unwrap();
-        let loaded = DebertaEncoder::open_bundle(&dir, &bundle, verified, &options).unwrap();
+        let loaded = DebertaEncoder::open_bundle(&bundle, verified, &options).unwrap();
         let (mut expected, mut actual) = (Vec::new(), Vec::new());
         reference.states(&[1, 2], &[0, 1], &mut expected).unwrap();
         loaded.states(&[1, 2], &[0, 1], &mut actual).unwrap();

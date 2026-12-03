@@ -51,7 +51,7 @@ pub(super) unsafe fn model_handle<'a>(m: *mut turbo_model) -> Result<&'a turbo_m
     }
 }
 
-/// docs/bundle.md's loader rules, in order, for the context's device.
+/// Load a validated bundle on the context's device.
 fn load_model(
     ctx: &turbo_context,
     bundle: &bundle::Bundle,
@@ -180,31 +180,40 @@ pub unsafe extern "C" fn turbo_model_load(
     out: *mut *mut turbo_model,
     err: *mut turbo_error,
 ) -> i32 {
-    unsafe { model_load_with_verified(ctx, bundle_path, out, err, None, None) }
+    unsafe { model_load_with_verified(ctx, ModelSource::Path(bundle_path), out, err, None) }
 }
 
-/// Open a model with an optional checked bundle and verified weight snapshot.
+/// The source of the model's bundle manifest and directory.
+pub enum ModelSource<'a> {
+    /// A UTF-8 directory path, read on load.
+    Path(turbo_text),
+    /// A validated manifest and its directory, captured before the load.
+    Snapshot(&'a bundle::BundleSnapshot),
+}
+
+/// Open a model with optional retained weights. Other files are verified
+/// against the selected manifest when they are read.
 /// Device selection and validation follow the normal model loader.
 ///
 /// # Safety
-/// The pointer requirements are the same as for `turbo_model_load`.
+/// The pointer requirements are the same as for `turbo_model_load`, including
+/// the path bytes when `source` is `ModelSource::Path`.
 pub unsafe fn model_load_with_verified(
     ctx: *mut turbo_context,
-    bundle_path: turbo_text,
+    source: ModelSource<'_>,
     out: *mut *mut turbo_model,
     err: *mut turbo_error,
     verified: Option<bundle::VerifiedWeights>,
-    checked_bundle: Option<&bundle::Bundle>,
 ) -> i32 {
     unsafe {
         call(err, || {
             let ctx = context(ctx)?;
             let out = out_ptr(out, "out")?;
             let opened;
-            let bundle = match checked_bundle {
-                Some(bundle) => bundle,
-                None => {
-                    let path = text(bundle_path, "bundle_path")?;
+            let bundle = match source {
+                ModelSource::Snapshot(snapshot) => snapshot.bundle(),
+                ModelSource::Path(path) => {
+                    let path = text(path, "bundle_path")?;
                     opened = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
                     &opened
                 }

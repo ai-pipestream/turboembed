@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Config;
 use super::package::{MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
-use crate::bundle::{Bundle, VerifiedWeights};
+use crate::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
 use crate::manifest::{Architecture, Family, Format, Relative};
 use crate::model::{artifact_sha256, bert_tensors};
 use crate::safetensors::{Dtype, File};
@@ -220,7 +220,7 @@ pub fn verify_core_bundle(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
 ) -> Result<(PackageManifest, Bundle)> {
-    verify_for_load(encoder_dir, bundle_dir, seal_path, false).map(|(meta, bundle, _)| (meta, bundle))
+    verify_for_load(encoder_dir, bundle_dir, seal_path, false).map(|(meta, bundle, _)| (meta, bundle.into_bundle()))
 }
 
 /// Verify the native encoder and all declared safetensors as in
@@ -229,7 +229,7 @@ pub fn prepare_core_bundle(
     encoder_dir: &Path,
     bundle_dir: &Path,
     seal_path: Option<&Path>,
-) -> Result<(PackageManifest, Bundle, Option<VerifiedWeights>)> {
+) -> Result<(PackageManifest, BundleSnapshot, Option<VerifiedWeights>)> {
     verify_for_load(encoder_dir, bundle_dir, seal_path, true)
 }
 
@@ -238,10 +238,11 @@ fn verify_for_load(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
     retain: bool,
-) -> Result<(PackageManifest, Bundle, Option<VerifiedWeights>)> {
+) -> Result<(PackageManifest, BundleSnapshot, Option<VerifiedWeights>)> {
     let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
-    let bundle = Bundle::open(bundle_dir)?;
-    check_encoder_config(&meta, &bundle)?;
+    let snapshot = BundleSnapshot::open(bundle_dir)?;
+    let bundle = snapshot.bundle();
+    check_encoder_config(&meta, bundle)?;
     if let Some(path) = seal_path {
         if !path.is_file() {
             return Err(Error::new(
@@ -249,10 +250,10 @@ fn verify_for_load(
                 format!("{}: missing encoder-seal.json", path.display()),
             ));
         }
-        check_seal_file(path, &meta_bytes, &meta, &bundle)?;
+        check_seal_file(path, &meta_bytes, &meta, bundle)?;
     }
-    let verified = check_weights(&meta, encoder_dir, &bundle, seal_path.is_some(), retain)?;
-    Ok((meta, bundle, verified))
+    let verified = check_weights(&meta, encoder_dir, bundle, seal_path.is_some(), retain)?;
+    Ok((meta, snapshot, verified))
 }
 
 /// Write `encoder-seal.json` for `package_dir` binding `encoder/` and `encoder-bundle/`.
@@ -319,9 +320,9 @@ mod tests {
         let addr = snapshot.bytes().as_ptr();
         // A second path read cannot satisfy this load.
         fs::rename(path.join("weights/model.safetensors"), path.join("checked.safetensors")).unwrap();
-        let reread = crate::model::Weights::load(&bundle, 0).err().unwrap();
+        let reread = crate::model::Weights::load(bundle.bundle(), 0).err().unwrap();
         assert_eq!(reread.code, crate::status::BUNDLE_NOT_FOUND);
-        let weights = crate::model::Weights::load_with_verified(&bundle, 0, Some(snapshot)).unwrap();
+        let weights = crate::model::Weights::load_with_verified(bundle.bundle(), 0, Some(snapshot)).unwrap();
         assert_eq!(weights.files()[0].as_ptr(), addr);
     }
 
