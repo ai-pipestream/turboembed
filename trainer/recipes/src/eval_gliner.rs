@@ -93,6 +93,8 @@ pub(super) fn evaluate_command(
     let t = Instant::now();
     let options = EncoderOptions { device, precision, ..EncoderOptions::default() };
     let model = open_model(&package, encoder_bundle.as_deref(), &options)?;
+    let identity = model.identity();
+    let model_identity = format!("gliner:{}@{}#{}", identity.id, identity.revision, identity.sha256);
     let (calibration, raw) = if calibrate {
         let (all, held) = std::thread::scope(|scope| {
             let all_task =
@@ -101,9 +103,19 @@ pub(super) fn evaluate_command(
             let all = all_task.join().map_err(|_| Error("a GLiNER calibration worker panicked".into()))??;
             Ok::<_, Error>((all, held))
         })?;
-        let mut calibration = Calibration::fit(evaluation, &all_types, &all, threshold, schema_digest.clone())?;
-        calibration.held_thresholds =
-            Some(Calibration::fit(evaluation, &hold_out, &held, threshold, held_schema_digest.clone())?.thresholds);
+        let mut calibration =
+            Calibration::fit(evaluation, &all_types, &all, threshold, schema_digest.clone(), model_identity.clone())?;
+        calibration.held_thresholds = Some(
+            Calibration::fit(
+                evaluation,
+                &hold_out,
+                &held,
+                threshold,
+                held_schema_digest.clone(),
+                model_identity.clone(),
+            )?
+            .thresholds,
+        );
         calibration.held_schema = Some(held_schema_digest.clone());
         (calibration, Some(Reuse { all, held }))
     } else if let Some(path) = calibration_path {
@@ -113,17 +125,16 @@ pub(super) fn evaluate_command(
             &hold_out,
             &schema_digest,
             &held_schema_digest,
+            &model_identity,
         )?;
         (calibration, None)
     } else {
-        (Calibration::uniform(&all_types, schema_digest.clone(), threshold), None)
+        (Calibration::uniform(&all_types, schema_digest.clone(), threshold, model_identity.clone()), None)
     };
     let calibration_bytes = calibration.bytes()?;
     let calibration_digest = turbo::bundle::sha256_hex(&calibration_bytes);
-    let identity = model.identity();
     let peer_name = format!(
-        "gliner:{}@{}#{};threshold={threshold};decode=flat;label_batch=32;schema={schema_digest};calibration={calibration_digest}",
-        identity.id, identity.revision, identity.sha256
+        "{model_identity};threshold={threshold};decode=flat;label_batch=32;schema={schema_digest};calibration={calibration_digest}"
     );
 
     let predictions = predict_partitioned(

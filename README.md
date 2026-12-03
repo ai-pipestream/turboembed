@@ -312,6 +312,18 @@ target/release/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=bundles/potion-base-8M,device=cpu,sessions=2
 ```
 
+In a second terminal, query the served bundle with
+[grpcurl](https://github.com/fullstorydev/grpcurl) (gRPC server
+reflection is enabled, so no `-proto` flag is needed):
+
+```sh
+grpcurl -plaintext 127.0.0.1:8081 list
+grpcurl -plaintext -d '{"model_name": "potion-base-8M",
+     "inputs": [{"name": "texts", "datatype": "BYTES", "shape": [2],
+                 "contents": {"bytes_contents": ["aGVsbG8=", "d29ybGQ="]}}]}' \
+    127.0.0.1:8081 inference.GRPCInferenceService/ModelInfer
+```
+
 For `AnalyzeDocumentProgressive`, `AnalyzeStream`, and Python client calls against that running server, follow [docs/grpc-quickstart.md](docs/grpc-quickstart.md).
 
 Without building: a release archive carries `libturbo`, `turbo-kserve`

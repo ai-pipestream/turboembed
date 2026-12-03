@@ -31,7 +31,7 @@ impl PackageManifest {
         Ok(())
     }
     pub fn load(directory: &Path) -> Result<(Self, Encoder)> {
-        let manifest = read_limited(&directory.join("deberta.json"), 65536)?;
+        let manifest = read_limited(&directory.join("deberta.json"), MAX_MANIFEST_BYTES)?;
         let meta: Self = serde_json::from_slice(&manifest).map_err(|e| invalid(format!("deberta manifest: {e}")))?;
         meta.check()?;
         let weights = read_limited(&directory.join("weights.safetensors"), MAX_WEIGHT_BYTES)?;
@@ -43,6 +43,7 @@ impl PackageManifest {
     }
 }
 
+pub const MAX_MANIFEST_BYTES: u64 = 65536;
 pub const MAX_WEIGHT_BYTES: u64 = 2_147_483_648;
 pub fn digest(bytes: &[u8]) -> String {
     turbo_sha256::sha256(bytes).to_hex()

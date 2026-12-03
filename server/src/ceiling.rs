@@ -8,9 +8,26 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use http_body::{Body as HttpBody, Frame, SizeHint};
-use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::{Bytes, http};
+use tonic::{Code, Status};
+
+/// Normalize tonic's decoding-limit error to RESOURCE_EXHAUSTED. Application
+/// capacity errors carry `turbo-code` and keep their OUT_OF_RANGE status.
+pub(crate) fn too_large<B>(mut r: http::Response<B>) -> http::Response<B> {
+    too_large_status(r.headers_mut());
+    r
+}
+
+/// [`too_large`] on one header block: a response's headers, or the
+/// trailers a streaming reply ends with, where a refusal of a message
+/// read mid-stream arrives (#2517).
+pub(crate) fn too_large_status(h: &mut http::HeaderMap) {
+    let out_of_range = (Code::OutOfRange as i32).to_string();
+    if h.get("grpc-status").is_some_and(|v| v.as_bytes() == out_of_range.as_bytes()) && !h.contains_key("turbo-code") {
+        h.insert("grpc-status", (Code::ResourceExhausted as i32).into());
+    }
+}
 
 /// A request body counted against `ceiling`.
 pub(crate) struct Capped {

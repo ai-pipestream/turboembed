@@ -211,13 +211,7 @@ fn a_bert_bundle_is_not_a_gliner_encoder() {
     assert!(e.contains("not FAMILY_DEBERTA_V2"), "{e}");
 }
 
-/// Builds a checked GLiNER package directory from in-tree fixtures matching
-/// `testdata/tiny-deberta-bundle` and verifies `Manifest::open_on` runs both
-/// the DeBERTa-v2 encoder and the recurrent BiLSTM on the session's device.
-#[test]
-fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
-    let o = options();
-    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-pkg-{}", std::process::id())));
+fn write_fixture_package(pkg: &Path) {
     std::fs::create_dir_all(pkg.join("encoder")).unwrap();
     let enc_weights = std::fs::read(bundle().join("weights/model.safetensors")).unwrap();
     let heads_bytes = heads();
@@ -253,7 +247,47 @@ fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
         tokenizer_sha256: digest(&spm_bytes),
     };
     std::fs::write(pkg.join("gliner.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+}
 
+#[test]
+fn manifest_open_on_identity_tracks_the_encoder_bundle_manifest() {
+    let scratch =
+        Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-bundle-identity-{}", std::process::id())));
+    let pkg = scratch.join("package");
+    let encoder = scratch.join("bundle");
+    write_fixture_package(&pkg);
+    let mut manifest = turbo::bundle::Bundle::open(&bundle()).unwrap().manifest;
+    for file in &manifest.files {
+        let dest = encoder.join(&file.path);
+        std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        std::fs::copy(bundle().join(&file.path), dest).unwrap();
+    }
+
+    // The same encoder files and GLiNER package, at the same paths. Only
+    // the bundle's declared batch limit changes between the two loads.
+    let options = EncoderOptions { device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+    let mut open = |max_batch| {
+        manifest.embed.as_mut().unwrap().max_batch = max_batch;
+        std::fs::write(encoder.join("manifest.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let model = Manifest::open_on(&pkg, &encoder, &options).unwrap();
+        model.identity().clone()
+    };
+    let original = open(8);
+    let smaller_batch = open(4);
+    assert_eq!(original.id, smaller_batch.id);
+    assert_eq!(original.revision, smaller_batch.revision);
+    assert_ne!(original.sha256, smaller_batch.sha256);
+    assert_eq!(open(8), original);
+}
+
+/// Builds a checked GLiNER package directory from in-tree fixtures matching
+/// `testdata/tiny-deberta-bundle` and verifies `Manifest::open_on` runs both
+/// the DeBERTa-v2 encoder and the recurrent BiLSTM on the session's device.
+#[test]
+fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
+    let o = options();
+    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-pkg-{}", std::process::id())));
+    write_fixture_package(&pkg);
     let cpu = Manifest::load(&pkg).unwrap();
     let dev = Manifest::open_on(&pkg, &bundle(), &o).unwrap();
     let exec = dev.execution().expect("backend table execution").clone();

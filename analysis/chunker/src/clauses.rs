@@ -16,14 +16,13 @@
 
 mod detect;
 mod punctuation;
+mod rows;
 
-use std::ops::Range;
+use turbo_analysis::{Anchor, Annotator, Bound, Error, Fnv1a, Layer, Refs, Span, View};
+use turbo_analysis_layers::{Dependencies, PhraseChunks, Phrases, PosTags, Sentences, Tokens};
 
-use turbo_analysis::{Anchor, Annotator, Bound, Error, Fnv1a, Ix, Layer, Refs, Span, View};
-use turbo_analysis_layers::{Chunks, Cut, Dependencies, PhraseChunks, Phrases, PosTags, Sentences, Tokens};
-
-use crate::{Budget, Lengths, Row, RunCx, no_term, saturate, segment};
 use detect::build_sentence_cuts;
+pub(crate) use rows::push_clause_rows;
 
 /// Boundary costs in `Boundaries::UNIT`s for sub-sentence cuts inside an
 /// over-budget sentence.
@@ -103,10 +102,12 @@ pub struct SentenceClauseCuts {
     pub tokens: Vec<Span>,
     /// Break after each token (`breaks.len() == tokens.len().saturating_sub(1)`).
     pub breaks: Vec<ClauseBreak>,
-    /// For separators omitted by the tokenizer: the token index on the left
+    /// For non-whitespace text omitted by the tokenizer: the token index on the left
     /// and the whitespace interval between the two chunk spans. Other gaps
     /// use the end of the left token and the start of the right token.
     pub cut_gaps: Vec<(usize, Span)>,
+    /// Optional whitespace cuts before isolated operators whose preferred cut is after them.
+    pub alternate_gaps: Vec<(usize, Span)>,
 }
 
 /// Sub-sentence clause cut candidates aligned to [`Sentences`] (`turbo:clause-cuts`).
@@ -142,6 +143,15 @@ impl turbo_analysis::Layer for ClauseCuts {
             {
                 return Err(format!("sentence {i} has invalid punctuation gap offsets"));
             }
+            if !s.alternate_gaps.windows(2).all(|p| p[0].0 < p[1].0)
+                || s.alternate_gaps.iter().any(|&(k, gap)| {
+                    s.cut_gaps.binary_search_by_key(&k, |&(k, _)| k).map_or(true, |i| {
+                        gap.start < s.tokens[k].end || gap.start >= gap.end || gap.end >= s.cut_gaps[i].1.start
+                    })
+                })
+            {
+                return Err(format!("sentence {i} has invalid alternate gap offsets"));
+            }
             if !s.tokens.windows(2).all(|w| w[0].start <= w[1].start && w[0].end <= w[1].end) {
                 return Err(format!("sentence {i} tokens are not in text order"));
             }
@@ -151,8 +161,9 @@ impl turbo_analysis::Layer for ClauseCuts {
 }
 
 /// Derives sub-sentence clause and fallback token cut candidates for every
-/// sentence in `sentences`. With a matching view, clause punctuation may be
-/// supplied by a token or by the source between adjacent tokens.
+/// sentence in `sentences`. With a matching view, chunk spans retain source
+/// text between tokens, including operators at ordinary token cuts. Clause
+/// punctuation may be supplied by a token or by the source between tokens.
 #[allow(clippy::too_many_arguments)]
 pub fn clause_cuts(
     sentences: &Sentences,
@@ -195,7 +206,7 @@ pub fn clause_cuts(
 /// Annotator that writes [`ClauseCuts`] (`turbo:clause-cuts`) from syntax and
 /// token layers so [`Chunker`](crate::Chunker) and
 /// [`CohesiveChunker`](crate::CohesiveChunker) split over-budget sentences at
-/// syntactic [`Cut::Clause`] boundaries before falling back to token windows.
+/// syntactic [`Cut::Clause`](turbo_analysis_layers::Cut::Clause) boundaries before falling back to token windows.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClauseBoundaries {
     pub costs: ClauseCosts,
@@ -213,7 +224,7 @@ impl ClauseBoundaries {
 
 impl Annotator for ClauseBoundaries {
     const ID: &'static str = "turbo:clause-boundaries";
-    const VERSION: &'static str = "1";
+    const VERSION: &'static str = "3";
     type Reads = (
         Sentences,
         Tokens,
@@ -269,133 +280,6 @@ impl Annotator for ClauseBoundaries {
     }
 }
 
-/// Splits an over-budget sentence `sent_ix` into sub-sentence rows using
-/// syntactic `ClauseBreak::Clause` boundaries first, falling back to token
-/// windows for any single clause that still exceeds `budget.max`.
-///
-/// Returns `Ok(true)` if the sentence was split into 2 or more rows and pushed
-/// to `chunks`, or `Ok(false)` if the sentence has at most one atomic token
-/// unit and cannot be split.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn push_clause_rows(
-    id: &'static str,
-    cx: &RunCx<'_>,
-    sent_ix: usize,
-    opening: Cut,
-    parent: Option<Ix<Chunks>>,
-    budget: Budget,
-    clauses: &ClauseCuts,
-    chunks: &mut Chunks,
-) -> Result<bool, Error> {
-    let Some(sc) = clauses.sentences.get(sent_ix) else {
-        return Ok(false);
-    };
-    if sc.tokens.len() <= 1 {
-        return Ok(false);
-    }
-    let sent_span = cx.sentences.spans.get(Ix::new(sent_ix as u32));
-
-    let mut unit_spans: Vec<Span> = Vec::with_capacity(sc.tokens.len());
-    let mut unit_breaks: Vec<ClauseBreak> = Vec::with_capacity(sc.breaks.len());
-    let mut cur_start = sent_span.start;
-    let mut cut_gaps = sc.cut_gaps.iter().peekable();
-    for (k, &tok) in sc.tokens.iter().enumerate() {
-        let mut end = if k + 1 == sc.tokens.len() { sent_span.end } else { tok.end.clamp(cur_start, sent_span.end) };
-        if k + 1 < sc.tokens.len() {
-            let brk = sc.breaks[k];
-            let mut next_start = sc.tokens[k + 1].start.clamp(end, sent_span.end);
-            if let Some(&(_, gap)) = cut_gaps.next_if(|&&(ix, _)| ix == k) {
-                end = gap.start.clamp(end, next_start);
-                next_start = gap.end.clamp(end, next_start);
-            }
-            if brk == ClauseBreak::Held
-                || sc.tokens[k + 1].start < end
-                || end <= cur_start
-                || next_start >= sent_span.end
-            {
-                continue;
-            }
-            unit_spans.push(Span::new(cur_start, end));
-            unit_breaks.push(brk);
-            cur_start = next_start;
-        } else if end > cur_start {
-            unit_spans.push(Span::new(cur_start, end));
-        } else if let Some(last) = unit_spans.last_mut() {
-            last.end = last.end.max(sent_span.end);
-            unit_breaks.pop();
-        }
-    }
-    let u_len = unit_spans.len();
-    if u_len <= 1 || unit_breaks.len() + 1 != u_len {
-        return Ok(false);
-    }
-
-    let (sw_starts, sw_ends) = cx.subwords.spans.columns();
-    let tok_lengths = Lengths {
-        start: unit_spans.iter().map(|s| sw_ends.partition_point(|&e| e <= s.start) as u32).collect(),
-        end: unit_spans.iter().map(|s| sw_starts.partition_point(|&x| x < s.end) as u32).collect(),
-    };
-
-    let mut clause_ranges: Vec<Range<usize>> = Vec::new();
-    let mut clause_costs: Vec<i32> = Vec::new();
-    let mut c_start = 0usize;
-    for (u_idx, &brk) in unit_breaks.iter().enumerate() {
-        if let ClauseBreak::Clause(cost) = brk {
-            clause_ranges.push(c_start..u_idx + 1);
-            clause_costs.push(cost);
-            c_start = u_idx + 1;
-        }
-    }
-    clause_ranges.push(c_start..u_len);
-    clause_costs.push(0);
-
-    let clause_segs = segment(
-        &clause_costs,
-        |i, j| tok_lengths.run(clause_ranges[i].start, clause_ranges[j - 1].end),
-        budget,
-        no_term,
-    );
-
-    let mut final_pieces: Vec<(Range<usize>, u64, i128)> = Vec::new();
-    for seg in clause_segs {
-        let u_range = clause_ranges[seg.start].start..clause_ranges[seg.end - 1].end;
-        if seg.tokens > u64::from(budget.max) && u_range.len() > 1 {
-            let mut sub_costs: Vec<i32> = unit_breaks[u_range.start..u_range.end - 1]
-                .iter()
-                .map(|b| b.fallback_cost().unwrap_or(i32::MAX / 4))
-                .collect();
-            sub_costs.push(0);
-            for t_seg in
-                segment(&sub_costs, |i, j| tok_lengths.run(u_range.start + i, u_range.start + j), budget, no_term)
-            {
-                final_pieces.push((
-                    (u_range.start + t_seg.start)..(u_range.start + t_seg.end),
-                    t_seg.tokens,
-                    t_seg.cost,
-                ));
-            }
-        } else {
-            final_pieces.push((u_range, seg.tokens, seg.cost));
-        }
-    }
-
-    if final_pieces.len() <= 1 {
-        return Ok(false);
-    }
-
-    for (idx, (u_range, tok_count, seg_cost)) in final_pieces.into_iter().enumerate() {
-        let piece_span = Span::new(unit_spans[u_range.start].start, unit_spans[u_range.end - 1].end);
-        let tokens = u32::try_from(tok_count).map_err(|_| Error::Annotator {
-            annotator: id,
-            detail: format!("a chunk of {tok_count} tokens, more than a u32 holds"),
-        })?;
-        let cut = if idx == 0 { opening } else { Cut::Clause };
-        let row = Row { span: piece_span, level: 0, parent, cut, cost: saturate(seg_cost), tokens };
-        row.push(chunks, sent_ix..sent_ix + 1, tok_count > u64::from(budget.max));
-    }
-    Ok(true)
-}
-
 #[cfg(test)]
 mod tests {
     use turbo_analysis::{Annotator, Ix, ModelRef, Span, Spans, ViewId};
@@ -424,6 +308,7 @@ mod tests {
         let cuts = ClauseCuts {
             sentences: vec![SentenceClauseCuts {
                 cut_gaps: vec![],
+                alternate_gaps: vec![],
                 tokens: vec![Span::new(0, 2), Span::new(3, 5), Span::new(7, 7)],
                 breaks: vec![ClauseBreak::Clause(50), ClauseBreak::Clause(50)],
             }],

@@ -23,6 +23,7 @@ pub mod pii_policy;
 pub mod priority;
 pub mod probe;
 pub mod progressive;
+mod reflection;
 pub mod release;
 pub mod results;
 pub mod runtime_log;
@@ -51,8 +52,6 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
-use tonic::Code;
-use tonic::codegen::http;
 use tonic::transport::server::TcpIncoming;
 
 use crate::config::ModelConfig;
@@ -69,26 +68,6 @@ use crate::state::State;
 
 /// How long [`Server::stop`] waits for calls in flight before cutting them.
 pub const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// tonic refuses a request message over the decoding limit with
-/// OUT_OF_RANGE, read from the frame's length prefix before the message.
-/// The services' own refusals all carry turbo-code, so an OUT_OF_RANGE
-/// without it is that one, and is answered RESOURCE_EXHAUSTED as other gRPC
-/// servers answer it: OUT_OF_RANGE is TURBO_E_CAPACITY's (docs/kserve.md).
-pub(crate) fn too_large<B>(mut r: http::Response<B>) -> http::Response<B> {
-    too_large_status(r.headers_mut());
-    r
-}
-
-/// [`too_large`] on one header block: a response's headers, or the
-/// trailers a streaming reply ends with, where a refusal of a message
-/// read mid-stream arrives (#2517).
-pub(crate) fn too_large_status(h: &mut http::HeaderMap) {
-    let out_of_range = (Code::OutOfRange as i32).to_string();
-    if h.get("grpc-status").is_some_and(|v| v.as_bytes() == out_of_range.as_bytes()) && !h.contains_key("turbo-code") {
-        h.insert("grpc-status", (Code::ResourceExhausted as i32).into());
-    }
-}
 
 /// A server answering gRPC on its listener: the Open Inference Protocol
 /// and the analysis result layer on one port. Models are loaded by
@@ -296,6 +275,7 @@ impl Server {
         ))
         .max_decoding_message_size(max_message_bytes)
         .max_encoding_message_size(max_reply_bytes);
+        let (refl_v1, refl_v1alpha) = reflection::services(max_message_bytes, max_reply_bytes, receiver.is_some())?;
         let (stop, stopped) = oneshot::channel::<()>();
         // TCP_NODELAY on every accepted socket. The builder's tcp_nodelay
         // does not reach a listener served with serve_with_incoming, and
@@ -314,6 +294,8 @@ impl Server {
                 .add_service(vocabulary)
                 .add_service(catalog)
                 .add_service(training)
+                .add_service(refl_v1)
+                .add_service(refl_v1alpha)
                 .add_optional_service(receiver)
                 .serve_with_incoming_shutdown(incoming, async {
                     let _ = stopped.await;

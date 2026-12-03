@@ -23,8 +23,9 @@ use crate::scan::city_bare::{person_context, residence_clause};
 /// same span. With no person span, no city is looked at. A person
 /// candidate under a likelier `city` candidate of the head on the same
 /// span is the head's second reading and counts as no person span.
-/// An admitted city in an opening residence clause survives exact-span
-/// person competition if the caller allowlist permits the city.
+/// An admitted city in an opening residence clause takes precedence over a
+/// person candidate on the same span. A caller allowlist match suppresses
+/// the city and removes that precedence over the person candidate.
 pub(super) fn bare_cities_in_persons(
     text: &str,
     hits: &Hits,
