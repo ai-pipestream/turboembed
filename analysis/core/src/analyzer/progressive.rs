@@ -87,6 +87,8 @@ impl Analyzer {
     /// is stored leaves the second unstored.
     /// When all steps complete without cancellation, each document
     /// keeps its input layers in order, followed by new layers in stage order.
+    /// Each document's result is its first failure in stage order, as
+    /// [`Analyzer::run`] gives it, whichever step completes first.
     pub fn run_progressive<F>(
         &self,
         docs: &mut [Document],
@@ -153,11 +155,7 @@ impl Analyzer {
                     Vec::new()
                 };
                 run.record_causes(step.as_ref(), &stored, docs);
-                for (first, this) in status.iter_mut().zip(stored.drain(..)) {
-                    if first.is_ok() {
-                        *first = this;
-                    }
-                }
+                run.keep_first_failure(step_ix, &mut status, stored.drain(..));
 
                 let skipped_dependents = match failure {
                     Some(_) if !docs.is_empty() => run.stopped_dependents(docs, &mut lost),

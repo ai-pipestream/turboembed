@@ -35,6 +35,10 @@ pub(super) struct ProgressiveRun<'a> {
     pub(super) step_state: Vec<u8>,
     pub(super) deferred_skips: Vec<bool>,
     docs: usize,
+    /// Each step's place in stage order, and per document the place of the
+    /// step whose failure its result holds (`usize::MAX` while it holds none).
+    rank: Vec<usize>,
+    failed_at: Vec<usize>,
     caused: Vec<HashSet<KeyId>>,
     pub(super) imported: Vec<HashSet<KeyId>>,
     clean: bool,
@@ -63,6 +67,10 @@ impl<'a> ProgressiveRun<'a> {
         let view_ty = TypeId::of::<View>();
         let writes_view = analyzer.steps.iter().map(|st| st.writes().iter().any(|k| k.ty == view_ty)).collect();
         let clean = docs.iter().all(|d| d.entries.iter().all(|e| matches!(e.status, Status::Complete)));
+        let mut rank = vec![0; n];
+        for (at, &i) in topo_steps.iter().enumerate() {
+            rank[i] = at;
+        }
         ProgressiveRun {
             steps: &analyzer.steps,
             backedge_reads: &analyzer.backedge_reads,
@@ -74,6 +82,8 @@ impl<'a> ProgressiveRun<'a> {
             step_state: vec![0u8; n],
             deferred_skips: vec![false; n],
             docs: docs.len(),
+            rank,
+            failed_at: vec![usize::MAX; docs.len()],
             caused: Vec::new(),
             imported: if clean { Vec::new() } else { imported_skips(docs) },
             clean,
@@ -289,10 +299,23 @@ impl<'a> ProgressiveRun<'a> {
             self.store_step(dep_ix, None, docs, &mut stored);
             mark_stored(docs, &step.writes());
             self.record_causes(step.as_ref(), &stored, docs);
-            for (first, this) in status.iter_mut().zip(stored) {
-                if first.is_ok() {
-                    *first = this;
-                }
+            self.keep_first_failure(dep_ix, status, stored);
+        }
+    }
+
+    /// Keeps each document's first failure in stage order, the one the
+    /// staged and pooled runs give, whichever step completes first.
+    pub(super) fn keep_first_failure(
+        &mut self,
+        step: usize,
+        status: &mut [Result<(), Error>],
+        stored: impl IntoIterator<Item = Result<(), Error>>,
+    ) {
+        let rank = self.rank[step];
+        for ((first, at), this) in status.iter_mut().zip(&mut self.failed_at).zip(stored) {
+            if this.is_err() && rank < *at {
+                *first = this;
+                *at = rank;
             }
         }
     }
