@@ -102,6 +102,9 @@ pub struct EncoderInfo {
     /// Values per vector.
     pub dim: u32,
     pub max_batch: u32,
+    /// Model/bundle declared `turbo_model_info.max_seq`.
+    pub model_max_seq: u32,
+    /// Session `turbo_session_info.max_seq`.
     pub max_seq: u32,
     pub max_ranges: u32,
     /// The bundle's pooling, `TURBO_POOLING_*`.
@@ -165,6 +168,7 @@ pub(super) fn build_encoder_info(
     EncoderInfo {
         dim: m.dim,
         max_batch: s.max_batch,
+        model_max_seq: m.max_seq,
         max_seq: s.max_seq,
         max_ranges,
         pooling: m.pooling,

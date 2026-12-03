@@ -85,6 +85,7 @@ impl Encoder {
             info: EncoderInfo {
                 dim: 0,
                 max_batch: 0,
+                model_max_seq: 0,
                 max_seq: 0,
                 max_ranges: 0,
                 pooling: 0,

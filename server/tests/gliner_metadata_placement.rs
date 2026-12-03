@@ -301,6 +301,7 @@ async fn relation_package_reports_session_max_seq_instead_of_constant_512() {
             .await
             .unwrap()
             .into_inner();
+        assert_eq!(meta.properties.get("model_info.max_seq").map(String::as_str), Some("512"), "{name}");
         assert_eq!(meta.properties.get("session_info.max_seq").map(String::as_str), Some(want.to_string().as_str()));
     }
     s.stop().await;

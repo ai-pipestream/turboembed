@@ -22,6 +22,8 @@ use crate::{
 pub(crate) struct Table {
     run: Mutex<Run>,
     width: usize,
+    /// Model/package declared max sequence length before session overrides.
+    pub(crate) model_max_seq: usize,
     /// Backend, device and precision the session runs at.
     pub(crate) execution: turbo_analysis::Execution,
     /// Runtime and session placement read back from the open session.
@@ -92,8 +94,17 @@ impl Table {
         let execution = info.execution;
         let placement = info.placement;
         let compute_dtype = info.compute_dtype;
+        let model_max_seq = info.model_max_seq.min(a.max_positions) as usize;
         Ok((
-            Table { run: Mutex::new(run), width: config.hidden, execution, placement, compute_dtype, lstm_target },
+            Table {
+                run: Mutex::new(run),
+                width: config.hidden,
+                model_max_seq,
+                execution,
+                placement,
+                compute_dtype,
+                lstm_target,
+            },
             config,
         ))
     }

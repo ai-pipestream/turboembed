@@ -130,6 +130,13 @@ impl Model {
     pub fn context_limit(&self) -> usize {
         self.encoder_config().max_sequence
     }
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        match &self.encoder {
+            Backend::Cpu(e) => e.config().max_sequence,
+            Backend::Table(t, _) => t.model_max_seq,
+        }
+    }
     /// Where the encoder runs: None for the CPU encoder itself, else the
     /// backend, device and precision of its session on the backend table.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {

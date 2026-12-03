@@ -175,6 +175,12 @@ decimal.
 | `capability.<field>` | `turbo_runtime_capability` for the model's device, `turbo_model_info.task` and the sessions' `precision`: `status`, `dtype`, `options_honored`, `cosine_floor`, `speed_ratio`, `benchmark`, `reason`. |
 | `execution.<field>`, `execution.parts.<stage>` | GLiNER and GLiNER2 packages: `backend`, `kind`, `ordinal`, `device_name`, `precision`, `compute_dtype`, and per-stage `encoder`, `recurrent`, and `heads` placement (`<backend>:<ordinal>`). |
 
+For GLiNER and GLiNER2 packages, `model_info.max_seq` reports the
+package's own limit, `session_info.max_seq` reports the opened session's
+sequence limit, and `model_info.manifest_sha256` carries the package
+identity digest (for an external core bundle, the combined SHA-256 of the
+package manifest and the core bundle manifest).
+
 `options_honored` is the bit mask as a decimal integer: bit (i-1) is
 field i of `turbo_embed_options` (Parameters). `memory_free` is left
 out; it is a reading of the moment, not a fact about the model. The

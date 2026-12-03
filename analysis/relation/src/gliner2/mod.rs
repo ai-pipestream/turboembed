@@ -176,6 +176,11 @@ impl Gliner2Relations {
         self.encoder.config().max_sequence
     }
 
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        self.encoder.model_max_seq()
+    }
+
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()

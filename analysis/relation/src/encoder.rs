@@ -62,6 +62,7 @@ impl From<Encoder> for DebertaEncoder {
 pub struct Table {
     run: Mutex<Run>,
     config: Config,
+    model_max_seq: usize,
     execution: turbo_analysis::Execution,
     placement: SessionPlacement,
     compute_dtype: u32,
@@ -92,11 +93,19 @@ impl DebertaEncoder {
         if info.dim as usize != config.hidden {
             return Err(invalid(format!("DeBERTa encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden)));
         }
+        let model_max_seq = shape(&bundle, None).map_err(invalid)?.max_sequence;
         let run = Run { encoder, rows: Rows::new(info.max_seq, 0), ranges: Vec::new() };
         let execution = info.execution;
         let placement = info.placement;
         let compute_dtype = info.compute_dtype;
-        Ok(DebertaEncoder::Table(Box::new(Table { run: Mutex::new(run), config, execution, placement, compute_dtype })))
+        Ok(DebertaEncoder::Table(Box::new(Table {
+            run: Mutex::new(run),
+            config,
+            model_max_seq,
+            execution,
+            placement,
+            compute_dtype,
+        })))
     }
 
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names.
@@ -173,6 +182,14 @@ impl DebertaEncoder {
         match self {
             Self::Cpu(_) => None,
             Self::Table(t) => Some(matches!(t.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))),
+        }
+    }
+
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        match self {
+            DebertaEncoder::Cpu(e) => e.config().max_sequence,
+            DebertaEncoder::Table(t) => t.model_max_seq,
         }
     }
 
