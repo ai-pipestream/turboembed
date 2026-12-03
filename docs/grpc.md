@@ -270,7 +270,10 @@ The six RPCs served, and what each answers, are in kserve.md:
 Every other method of the Open Inference Protocol is `UNIMPLEMENTED`.
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 reporting `SERVING` when `ServerReady` is true and `NOT_SERVING` before
-load and during drain.
+load and during drain, and gRPC Server Reflection
+(`grpc.reflection.v1.ServerReflection` and
+`grpc.reflection.v1alpha.ServerReflection`) for all mounted services on
+the same listener, honoring TLS/mTLS and bearer token authentication.
 `turbo-kserve health [--addr ADDR:PORT] [--service NAME] [--timeout-ms N]`
 makes one `Check` against a running server (the address
 `TURBO_KSERVE_LISTEN`, on loopback when it is `0.0.0.0` or `::`, when
@@ -545,18 +548,20 @@ those duplicates around the deploy.
 ## A client call
 
 With [grpcurl](https://github.com/fullstorydev/grpcurl), against a
-server started as above with `testdata/tiny-bert-bundle`:
+server started as above with `testdata/tiny-bert-bundle` (server
+reflection is on by default, so `-import-path` and `-proto` are
+optional):
 
 ```
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    localhost:8081 inference.GRPCInferenceService/ServerReady
+grpcurl -plaintext localhost:8081 list
+grpcurl -plaintext localhost:8081 describe turbo.result.v1.AnalysisService
 
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    -d '{"name": "tiny-bert-bundle"}' \
+grpcurl -plaintext localhost:8081 inference.GRPCInferenceService/ServerReady
+
+grpcurl -plaintext -d '{"name": "tiny-bert-bundle"}' \
     localhost:8081 inference.GRPCInferenceService/ModelMetadata
 
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    -d '{"model_name": "tiny-bert-bundle",
+grpcurl -plaintext -d '{"model_name": "tiny-bert-bundle",
          "parameters": {"prompt_role": {"string_param": "PROMPT_QUERY"}},
          "inputs": [{"name": "texts", "datatype": "BYTES", "shape": [2],
                      "contents": {"bytes_contents": ["aGVsbG8=", "d29ybGQ="]}}]}' \
