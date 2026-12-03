@@ -153,11 +153,8 @@ impl Manifest {
         Ok(Checked { manifest: m, metadata: meta, encoder_metadata: enc_meta, heads, tokenizer })
     }
 
-    /// Writes a package with the original encoder and tokenizer and tuned heads.
-    /// The destination must be new. The copied weights must match their manifest.
-    /// If either the embedded bundle or its seal is present, both are required and verified.
-    /// On failure, the exporter attempts to remove the partial export and reports any cleanup error.
-    /// Retry once the destination is absent.
+    /// Before publishing tuned heads in a new directory, verifies copied weights and any embedded bundle/seal pair.
+    /// Both are required if either is present. On failure, attempts cleanup and reports removal errors.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
         Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
     }
