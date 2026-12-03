@@ -27,7 +27,7 @@ check() {
   fi
   cases=$((cases + 1))
 }
-for event in pull_request merge_group schedule; do
+for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" lint success pass
   for lane in changes lint windows-lint; do check "$event" "$lane" skipped fail; done
   check "$event" gate-tests cancelled fail
@@ -36,7 +36,9 @@ for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skip
 for lane in test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
   check merge_group "$lane" skipped pass
 done
-for lane in "${lanes[@]}"; do check schedule "$lane" skipped fail; done
+for event in schedule workflow_dispatch; do
+  for lane in "${lanes[@]}"; do check "$event" "$lane" skipped fail; done
+done
 for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
@@ -60,7 +62,7 @@ for os in macos linux; do
     check pull_request "$lane" skipped fail "$outputs"
   done
 done
-for event in merge_group pull_request schedule; do
+for event in merge_group pull_request schedule workflow_dispatch; do
   for os in linux macos windows; do
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):null}')"
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):"invalid"}')"

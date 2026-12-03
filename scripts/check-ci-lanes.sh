@@ -18,7 +18,7 @@ case "$event" in
       if [[ $(change_output "$os") == true ]]; then required+=("backends-$os"); fi
     done
     ;;
-  schedule) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
+  schedule | workflow_dispatch) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
                        windows-test windows-fuzz windows-core backends-linux backends-macos windows-cuda) ;;
   pull_request)
     # A missing or malformed plan must fail even when all dependent jobs skip.
