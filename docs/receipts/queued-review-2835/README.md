@@ -97,3 +97,28 @@ The one part not exercised before merge is the `workflow_run` trigger
 itself, which GitHub only runs from main; the second live check already
 showed that trigger firing and reaching the mutation (run 46926148884). The
 live check after this merges covers the whole path again.
+
+## Third live check, after #3114
+
+#3114 merged the guard with `contents: write` on 2026-12-03 at 07:38 UTC.
+This PR is the scratch subject: it is enqueued, then receives a trusted
+exact-head BLOCK while queued, and the handler on main must remove it from
+the queue. Results follow.
+
+### Result: the guard dequeued the PR on its own
+
+- #3121 entered the queue at 07:46:48 UTC at head
+  `1689f2d14fd5ba91992ef9fe66d69abd64771edd`.
+- Exact-head BLOCK review `PRR_kwDOUZQW6s8AAAABb388sg` at 07:47:14 UTC.
+- "Review submitted" run 47060817427 was created at 07:47:17 UTC and
+  succeeded.
+- "Check queued review" run 47060840632 on main, created by `workflow_run`
+  at 07:47:27 UTC, logged `event_title_matched=True`, `api_fallback=False`,
+  then `Dequeued #3121 at 1689f2d1...`. The PR timeline shows
+  `removed_from_merge_queue` by `github-actions[bot]` at 07:47:39 UTC, 25
+  seconds after the review.
+- An earlier exact-head PASS that quoted the word BLOCK (review
+  `PRR_kwDOUZQW6s8AAAABb38CKQ`, before enqueue) also signalled: handler run
+  47060656807 logged `No current queued BLOCK.` and removed nothing.
+
+The guard works end to end on main. #2835 can close.
