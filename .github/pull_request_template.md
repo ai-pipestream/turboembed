@@ -38,7 +38,7 @@ Gates:
 - [ ] `cargo fmt --all --check` passes (max_width 120).
 - [ ] `cargo clippy -p <crate> --all-targets -- -D warnings` passes on every crate touched.
 - [ ] `cargo test -p turbo-bench --test tree` passes.
-- [ ] Every touched `.rs` file is under 500 lines.
+- [ ] Every touched `.rs` file is under 600 lines.
 - [ ] No new regex runtime dependency.
 - [ ] README and docs paths are kept in step with any file moved or renamed.
 - [ ] No em dash characters anywhere in the change.

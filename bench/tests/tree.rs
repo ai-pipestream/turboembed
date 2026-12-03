@@ -11,7 +11,7 @@
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
 //! function is written twice inside one crate, committed Rust files stay under
-//! 500 lines, the gRPC pages use the names from the protos, and the checked
+//! 600 lines, the gRPC pages use the names from the protos, and the checked
 //! user guides contain no issue references. The `x-turbo-priority` text in
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers.
 

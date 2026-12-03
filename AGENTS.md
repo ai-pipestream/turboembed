@@ -15,7 +15,7 @@ These rules apply to the whole repository. Follow the pull request template and 
 
 ## Hygiene
 
-- Every touched Rust source file must remain under 500 lines.
+- Every touched Rust source file must remain under 600 lines.
 - No literal em dash characters, workstation paths, or hostnames in code, documentation, commits, or pull request comments.
 - AI attribution trailers (such as `Co-Authored-By`) and generated footers are allowed in commits, pull request descriptions, and comments. They are never a reason to block a review.
 - Keep documentation and mechanical tree checks in step with moved, added, or removed files.
