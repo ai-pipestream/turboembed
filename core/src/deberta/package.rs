@@ -5,7 +5,7 @@ use std::{fs, io::Read, path::Path};
 
 pub use super::seal::{
     CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, EncoderBundleSeal, SealedArtifact, build_seal,
-    verify_core_bundle, write_package_seal,
+    prepare_core_bundle, verify_core_bundle, write_package_seal,
 };
 
 /// A separate, versioned encoder package for the Rust extraction API.

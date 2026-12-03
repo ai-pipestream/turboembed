@@ -17,7 +17,47 @@ pub struct Bundle {
     pub manifest_sha256: String,
 }
 
+/// An owned, aligned snapshot read and hashed against a bundle manifest.
+/// Only the verified reader can construct it.
+pub struct VerifiedWeights {
+    dir: PathBuf,
+    manifest_sha256: String,
+    file: String,
+    bytes: AlignedBytes,
+}
+
+impl VerifiedWeights {
+    #[cfg(feature = "cpu")]
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) fn check_bundle(&self, bundle: &Bundle) -> Result<()> {
+        if self.dir != bundle.dir || self.manifest_sha256 != bundle.manifest_sha256 {
+            return Err(Error::new(BUNDLE_INTEGRITY, "bundle changed after package verification"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn into_bytes(self, file: &str) -> Result<AlignedBytes> {
+        if self.file != file {
+            return Err(Error::new(BUNDLE_INTEGRITY, "verified weights do not match the selected bundle artifact"));
+        }
+        Ok(self.bytes)
+    }
+}
+
 impl Bundle {
+    #[cfg(feature = "cpu")]
+    pub(crate) fn verified_weights(&self, file: &str) -> Result<VerifiedWeights> {
+        Ok(VerifiedWeights {
+            bytes: self.read_verified_aligned(file)?,
+            dir: self.dir.clone(),
+            manifest_sha256: self.manifest_sha256.clone(),
+            file: file.to_owned(),
+        })
+    }
+
     pub fn open(path: &Path) -> Result<Bundle> {
         let not_found = |what: String| Error::new(BUNDLE_NOT_FOUND, what);
         let dir = match fs::canonicalize(path) {

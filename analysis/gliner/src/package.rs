@@ -2,7 +2,7 @@ use crate::{Config, Model};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path};
 use turbo::deberta::package::{
-    CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, verify_core_bundle,
+    CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle,
 };
 use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
@@ -56,13 +56,13 @@ impl Manifest {
         options: &EncoderOptions,
     ) -> Result<Model, Error> {
         let (m, meta, heads, tokenizer) = Self::read_checked(dir).map_err(invalid)?;
-        let (e, core) = verify_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal)?;
+        let (e, core, verified) = prepare_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal)?;
         let identity = turbo_analysis::ModelRef {
             id: e.source_repository,
             revision: e.source_revision,
             sha256: digest(format!("{}:{}", digest(&meta), core.manifest_sha256).as_bytes()),
         };
-        Model::open_on_status(bundle, options, m.config, &heads, &tokenizer, identity)
+        Model::open_on_status(bundle, options, m.config, &heads, &tokenizer, identity, verified)
     }
 
     /// gliner.json, its bytes, the heads and the tokenizer, every digest
