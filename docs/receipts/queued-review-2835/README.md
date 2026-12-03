@@ -55,8 +55,3 @@ BLOCK while queued. Results follow.
 - The proposed workflow adds `contents: write` alongside
   `pull-requests: write`. The offline test checks those declarations.
   Hosted authorization with the proposed token remains unverified.
-
-#3090 was reverted at the agreed one-hour deadline after this check. The
-`contents: write` change, its declaration test and this record are kept in
-the history of #3106 for the next re-land, which needs a hosted run showing
-GitHub accepts `dequeuePullRequest` with that token.
