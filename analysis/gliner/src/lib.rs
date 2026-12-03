@@ -130,6 +130,13 @@ impl Model {
     pub fn context_limit(&self) -> usize {
         self.encoder_config().max_sequence
     }
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        match &self.encoder {
+            Backend::Cpu(e) => e.config().max_sequence,
+            Backend::Table(t, _) => t.model_max_seq,
+        }
+    }
     /// Where the encoder runs: None for the CPU encoder itself, else the
     /// backend, device and precision of its session on the backend table.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
@@ -145,6 +152,21 @@ impl Model {
             Backend::Table(t, _) => Some(t.compute_dtype),
         }
     }
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(&t.placement),
+        }
+    }
+    /// Whether the core encoder session is held. A native CPU model has no core session.
+    pub fn encoder_session_busy(&self) -> Option<bool> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(t.session_busy()),
+        }
+    }
+
     /// Where the recurrent word-level BiLSTM runs.
     pub fn lstm_device(&self) -> turbo::device::Device {
         self.heads.lstm_device()

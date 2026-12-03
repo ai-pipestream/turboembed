@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use turbo::bundle::Bundle;
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::{Encoder, EncoderOptions, Rows};
+use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
     PackedInput,
@@ -22,8 +22,12 @@ use crate::{
 pub(crate) struct Table {
     run: Mutex<Run>,
     width: usize,
+    /// Model/package declared max sequence length before session overrides.
+    pub(crate) model_max_seq: usize,
     /// Backend, device and precision the session runs at.
     pub(crate) execution: turbo_analysis::Execution,
+    /// Runtime and session placement read back from the open session.
+    pub(crate) placement: SessionPlacement,
     /// Session compute dtype, `TURBO_DTYPE_*`.
     pub(crate) compute_dtype: u32,
     /// Placement and precision for the word-level BiLSTM beside this session.
@@ -37,6 +41,10 @@ struct Run {
 }
 
 impl Table {
+    pub(crate) fn session_busy(&self) -> bool {
+        matches!(self.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    }
+
     /// The bundle at `dir` on the device `o` names, one row a run of up to
     /// the bundle's max_seq tokens, and the encoder's shape as the CPU
     /// encoder takes it, its longest sequence the session's.
@@ -84,8 +92,21 @@ impl Table {
         let lstm_target = encoder.device_lstm_target();
         let run = Run { encoder, rows, ranges: Vec::new() };
         let execution = info.execution;
+        let placement = info.placement;
         let compute_dtype = info.compute_dtype;
-        Ok((Table { run: Mutex::new(run), width: config.hidden, execution, compute_dtype, lstm_target }, config))
+        let model_max_seq = info.model_max_seq.min(a.max_positions) as usize;
+        Ok((
+            Table {
+                run: Mutex::new(run),
+                width: config.hidden,
+                model_max_seq,
+                execution,
+                placement,
+                compute_dtype,
+                lstm_target,
+            },
+            config,
+        ))
     }
 
     /// The states of `p`'s prompts then its words into `out`, [prompts +

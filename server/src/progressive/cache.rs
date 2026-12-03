@@ -165,7 +165,7 @@ impl turbo_analysis_embed::SessionSource for PoolSessionSource {
 
 fn pool_encoder(loaded: &Arc<Loaded>, eo: &EncoderOptions) -> Result<Encoder, CoreError> {
     let source = Arc::new(PoolSessionSource { loaded: Arc::clone(loaded) });
-    Encoder::from_pool(source, loaded.model_info, loaded.slots[0].info, loaded.device_info.clone(), eo)
+    Encoder::from_pool(source, loaded.model_info, loaded.slots[0].info, loaded.device_info.clone(), loaded.device, eo)
 }
 
 #[derive(Default)]

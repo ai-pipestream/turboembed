@@ -20,7 +20,7 @@ use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
-pub use turbo_analysis_embed::{Device, EncoderOptions, Precision};
+pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 /// An encoder the heads read: its shape, and its output at positions.
 pub trait EncoderStates {
@@ -62,7 +62,9 @@ impl From<Encoder> for DebertaEncoder {
 pub struct Table {
     run: Mutex<Run>,
     config: Config,
+    model_max_seq: usize,
     execution: turbo_analysis::Execution,
+    placement: SessionPlacement,
     compute_dtype: u32,
 }
 
@@ -91,10 +93,19 @@ impl DebertaEncoder {
         if info.dim as usize != config.hidden {
             return Err(invalid(format!("DeBERTa encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden)));
         }
+        let model_max_seq = shape(&bundle, None).map_err(invalid)?.max_sequence;
         let run = Run { encoder, rows: Rows::new(info.max_seq, 0), ranges: Vec::new() };
         let execution = info.execution;
+        let placement = info.placement;
         let compute_dtype = info.compute_dtype;
-        Ok(DebertaEncoder::Table(Box::new(Table { run: Mutex::new(run), config, execution, compute_dtype })))
+        Ok(DebertaEncoder::Table(Box::new(Table {
+            run: Mutex::new(run),
+            config,
+            model_max_seq,
+            execution,
+            placement,
+            compute_dtype,
+        })))
     }
 
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names.
@@ -163,6 +174,30 @@ impl DebertaEncoder {
         match self {
             DebertaEncoder::Cpu(_) => None,
             DebertaEncoder::Table(t) => Some(t.compute_dtype),
+        }
+    }
+
+    /// Whether the core encoder session is held. A native CPU encoder has no core session.
+    pub fn session_busy(&self) -> Option<bool> {
+        match self {
+            Self::Cpu(_) => None,
+            Self::Table(t) => Some(matches!(t.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))),
+        }
+    }
+
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        match self {
+            DebertaEncoder::Cpu(e) => e.config().max_sequence,
+            DebertaEncoder::Table(t) => t.model_max_seq,
+        }
+    }
+
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&SessionPlacement> {
+        match self {
+            DebertaEncoder::Cpu(_) => None,
+            DebertaEncoder::Table(t) => Some(&t.placement),
         }
     }
 }
