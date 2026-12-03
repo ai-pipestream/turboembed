@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use common::*;
 use serde_json::Value;
 use turbo_kserve::config::{Device, ModelConfig};
+use turbo_kserve::proto::ModelMetadataRequest;
 use turbo_kserve::proto::result::analyze_stream_response::Outcome;
 use turbo_kserve::proto::result::{AnalyzeOptions, BundleCapabilities, CapabilitiesRequest, InputTokens};
 use turbo_kserve::{Serve, Server};
@@ -77,6 +78,13 @@ async fn a_static_model_lists_the_length_its_texts_are_cut_to() {
     assert!(max_length < max_seq, "the fixture's two lengths differ: {max_length} {max_seq}");
     let (s, mut a, b) = serve_one(&bundle, "static", 0).await;
     assert_eq!((b.context_limit, b.truncate_limit), (max_seq, max_length), "{b:?}");
+    let metadata = kserve(&s)
+        .await
+        .model_metadata(ModelMetadataRequest { name: "static".into(), version: String::new() })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(metadata.properties.get("tokenizer_info.max_seq"), Some(&max_length.to_string()));
 
     // A text one token over truncate_limit is cut to it, though it is far
     // under context_limit.
