@@ -32,6 +32,8 @@ on:
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
       - "scripts/maven-ci.sh"
+      - "scripts/ci-runner-abandoned*.sh"
+      - "scripts/check-release-macos*.sh"
 
 permissions:
   contents: write
@@ -152,7 +154,7 @@ jobs:
 
   macos-arm64:
     runs-on: macos-15
-    steps:
+    steps: &macos-arm64-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98
       - name: the Xcode command line tools and the macOS SDK
@@ -221,6 +223,41 @@ jobs:
             ${{ steps.package.outputs.name }}.tar.gz.sha256
             ${{ steps.package.outputs.name }}.BUILD
           if-no-files-found: error
+
+  macos-arm64-abandoned:
+    needs: macos-arm64
+    if: "${{ !cancelled() && needs.macos-arm64.result == 'cancelled' }}"
+    runs-on: ubuntu-24.04
+    outputs:
+      abandoned: ${{ steps.probe.outputs.abandoned }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: check macOS runner assignment
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-runner-abandoned.sh macos-arm64 >> "$GITHUB_OUTPUT"
+
+  macos-arm64-retry:
+    needs: macos-arm64-abandoned
+    if: "${{ !cancelled() && needs.macos-arm64-abandoned.result == 'success' && needs.macos-arm64-abandoned.outputs.abandoned == 'true' }}"
+    runs-on: macos-15
+    steps: *macos-arm64-steps
+
+  macos-arm64-check:
+    needs: [macos-arm64, macos-arm64-abandoned, macos-arm64-retry]
+    if: "${{ !cancelled() }}"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: test the macOS release gate and runner probe
+        run: |
+          scripts/check-release-macos-test.sh
+          scripts/ci-runner-abandoned-api-test.sh
+      - name: require a successful macOS build and upload
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/check-release-macos.sh "$RESULTS"
 
   # The cpu backend alone, on a runner of the archive's own architecture.
   linux-aarch64:
@@ -599,8 +636,12 @@ jobs:
         run: scripts/maven-ci.sh clean-cache
 
   publish:
-    if: github.event_name == 'push'
-    needs: [linux-x86_64, macos-arm64, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+        !contains(needs.*.result, 'failure') &&
+        !contains(needs.*.result, 'cancelled') &&
+        !contains(needs.*.result, 'skipped') }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
     runs-on: ubuntu-24.04
     steps:
       # The script that publishes.
@@ -622,6 +663,10 @@ jobs:
         run: |
           cd dist
           ls -l
+          macos="turboembed-${GITHUB_REF_NAME//\//-}-macos-arm64"
+          test -s "$macos.tar.gz"
+          test -s "$macos.tar.gz.sha256"
+          test -s "$macos.BUILD"
           for b in *.BUILD; do cat "$b"; echo; done > notes
           ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
             *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256
