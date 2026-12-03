@@ -44,12 +44,23 @@ impl PackageManifest {
     /// Validate the manifest and the weights digest before constructing the encoder.
     pub fn load_from_manifest(directory: &Path, manifest: &[u8]) -> Result<(Self, Encoder)> {
         let meta = Self::parse(manifest)?;
-        let weights = read_limited(&directory.join("weights.safetensors"), MAX_WEIGHT_BYTES)?;
-        if digest(&weights) != meta.weights_sha256 {
-            return Err(invalid("deberta weights SHA-256 mismatch"));
-        }
+        let weights = meta.read_verified_weights(directory)?;
         let encoder = Encoder::from_safetensors(meta.config.clone(), &weights)?;
         Ok((meta, encoder))
+    }
+
+    /// Verify the native weights against the manifest in the same directory.
+    pub fn verify_weights(directory: &Path) -> Result<()> {
+        let manifest = read_limited(&directory.join("deberta.json"), MAX_MANIFEST_BYTES)?;
+        Self::parse(&manifest)?.read_verified_weights(directory).map(drop)
+    }
+
+    fn read_verified_weights(&self, directory: &Path) -> Result<Vec<u8>> {
+        let weights = read_limited(&directory.join("weights.safetensors"), MAX_WEIGHT_BYTES)?;
+        if digest(&weights) != self.weights_sha256 {
+            return Err(invalid("deberta weights SHA-256 mismatch"));
+        }
+        Ok(weights)
     }
 
     pub(super) fn parse(bytes: &[u8]) -> Result<Self> {
