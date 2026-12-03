@@ -113,7 +113,7 @@ impl DebertaEncoder {
         seal: Option<&Path>,
         o: &EncoderOptions,
     ) -> Result<DebertaEncoder, Error> {
-        verify_core_bundle(package, dir, seal)?;
+        verify_core_bundle(package, dir, seal, true)?;
         Self::open_status(dir, o)
     }
 

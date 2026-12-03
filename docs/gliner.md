@@ -60,10 +60,12 @@ step, along with `encoder-seal.json`:
   or Hailo HEF per target alongside the portable safetensors artifact.
 
 `package::Manifest::open_package_on` opens the embedded core bundle from
-`encoder-bundle/` (and `package::Manifest::open_on` accepts an external
-core bundle directory), checking `encoder-seal.json` and verifying that
-every tensor in the core bundle matches `weights.safetensors` in `encoder/`
-byte for byte. Any mismatch, even in a single tensor, is refused as invalid. A
+`encoder-bundle/`, checking `encoder-seal.json` and verifying that every
+tensor in the core bundle matches `weights.safetensors` in `encoder/` byte
+for byte. `package::Manifest::open_on` accepts an external core bundle
+directory with no seal: it makes the same tensor comparison and does not
+hash `weights.safetensors` against `weights_sha256`, so the load costs what
+the comparison costs. Any mismatch, even in a single tensor, is refused as invalid. A
 package lacking an artifact for the requested backend is refused with
 `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
 

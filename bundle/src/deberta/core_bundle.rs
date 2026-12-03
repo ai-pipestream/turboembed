@@ -236,7 +236,7 @@ pub fn write_core_bundle(
 pub fn verify_core_package(package_dir: &Path) -> Result<()> {
     let bundle_dir = package_dir.join(CORE_BUNDLE_SUBDIR);
     crate::seal::verify(&bundle_dir)?;
-    verify_core_bundle(&package_dir.join(ENCODER_SUBDIR), &bundle_dir, Some(&package_dir.join(ENCODER_SEAL_FILE)))
+    verify_core_bundle(&package_dir.join(ENCODER_SUBDIR), &bundle_dir, Some(&package_dir.join(ENCODER_SEAL_FILE)), true)
         .map(|_| ())
         .map_err(|e| e.message)
 }
