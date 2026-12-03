@@ -31,7 +31,7 @@ impl SourceFile {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
         // Publish the source access bits only after the checked bytes are written.
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0).open(path)?;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o000).open(path)?;
         file.write_all(&self.bytes)?;
         file.set_permissions(fs::Permissions::from_mode(self.access_mode))
     }
