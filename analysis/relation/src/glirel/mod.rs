@@ -172,6 +172,11 @@ impl GlirelRelations {
         &self.model
     }
 
+    /// The longest prompt, in subwords, the encoder takes.
+    pub fn context_limit(&self) -> usize {
+        self.encoder.config().max_sequence
+    }
+
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()
@@ -180,6 +185,11 @@ impl GlirelRelations {
     /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
     pub fn compute_dtype(&self) -> Option<u32> {
         self.encoder.compute_dtype()
+    }
+
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
+        self.encoder.session_placement()
     }
 
     /// The input for `labels` over `text`, without running the model.

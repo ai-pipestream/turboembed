@@ -22,7 +22,7 @@ use turbo_kserve::proto::result::analyze_stream_request::Kind;
 use turbo_kserve::proto::result::analyze_stream_response::Outcome;
 use turbo_kserve::proto::result::{
     AnalyzeDocument, AnalyzeOutput, AnalyzeStreamRequest, BundleExecution, CapabilitiesRequest, DeviceBackend,
-    DeviceKind, DeviceName, Dtype, LoadBundleRequest, Precision,
+    DeviceKind, DeviceName, Dtype, ExecutionParts, LoadBundleRequest, Precision,
 };
 use turbo_kserve::{Serve, Server};
 
@@ -77,6 +77,7 @@ fn expected_execution(rt: &Runtime, device: u32, bundle: &std::path::Path, preci
         ordinal: di.ordinal,
         compute_dtype: dtype as i32,
         precision: prec as i32,
+        parts: None,
     }
 }
 
@@ -108,9 +109,10 @@ async fn cpu_capabilities_and_load_bundle_report_typed_execution_including_gline
     assert_eq!(exact_exec.precision, Precision::Exact as i32);
     assert_eq!(exact_exec.compute_dtype, Dtype::F32 as i32);
 
-    for (pkg_name, pkg_path, prec, want_prec) in [
-        ("gliner-cpu", gliner::package(), turbo::TURBO_PRECISION_MODEL, Precision::Model),
-        ("gliner2-cpu", gliner2::package(), turbo::TURBO_PRECISION_EXACT, Precision::Exact),
+    let cpu_part = Some(DeviceName { backend: DeviceBackend::Cpu as i32, ordinal: 0 });
+    for (pkg_name, pkg_path, prec) in [
+        ("gliner-cpu", gliner::package(), turbo::TURBO_PRECISION_MODEL),
+        ("gliner2-cpu", gliner2::package(), turbo::TURBO_PRECISION_EXACT),
     ] {
         let mut req = load_req(pkg_name, pkg_path.to_str().unwrap(), 1, prec);
         req.device_name = None;
@@ -125,7 +127,8 @@ async fn cpu_capabilities_and_load_bundle_report_typed_execution_including_gline
                 device_name: cpu_dev_name.clone(),
                 ordinal: 0,
                 compute_dtype: Dtype::F32 as i32,
-                precision: want_prec as i32,
+                precision: Precision::Model as i32,
+                parts: Some(ExecutionParts { encoder: cpu_part, recurrent: cpu_part, heads: cpu_part }),
             },
             "{pkg_name}"
         );

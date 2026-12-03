@@ -145,6 +145,13 @@ impl Model {
             Backend::Table(t, _) => Some(t.compute_dtype),
         }
     }
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(&t.placement),
+        }
+    }
     /// Where the recurrent word-level BiLSTM runs.
     pub fn lstm_device(&self) -> turbo::device::Device {
         self.heads.lstm_device()

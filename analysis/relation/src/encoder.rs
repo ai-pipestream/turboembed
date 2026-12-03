@@ -20,7 +20,7 @@ use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
-pub use turbo_analysis_embed::{Device, EncoderOptions, Precision};
+pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 /// An encoder the heads read: its shape, and its output at positions.
 pub trait EncoderStates {
@@ -63,6 +63,7 @@ pub struct Table {
     run: Mutex<Run>,
     config: Config,
     execution: turbo_analysis::Execution,
+    placement: SessionPlacement,
     compute_dtype: u32,
 }
 
@@ -93,8 +94,9 @@ impl DebertaEncoder {
         }
         let run = Run { encoder, rows: Rows::new(info.max_seq, 0), ranges: Vec::new() };
         let execution = info.execution;
+        let placement = info.placement;
         let compute_dtype = info.compute_dtype;
-        Ok(DebertaEncoder::Table(Box::new(Table { run: Mutex::new(run), config, execution, compute_dtype })))
+        Ok(DebertaEncoder::Table(Box::new(Table { run: Mutex::new(run), config, execution, placement, compute_dtype })))
     }
 
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names.
@@ -163,6 +165,14 @@ impl DebertaEncoder {
         match self {
             DebertaEncoder::Cpu(_) => None,
             DebertaEncoder::Table(t) => Some(t.compute_dtype),
+        }
+    }
+
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&SessionPlacement> {
+        match self {
+            DebertaEncoder::Cpu(_) => None,
+            DebertaEncoder::Table(t) => Some(&t.placement),
         }
     }
 }

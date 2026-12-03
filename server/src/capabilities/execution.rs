@@ -12,7 +12,7 @@ use turbo::{
 
 use crate::api::{self, Failure, TURBO_E_INTERNAL};
 use crate::metrics::DeviceLabel;
-use crate::proto::result::{BundleExecution, DeviceBackend, DeviceKind, Dtype, Precision};
+use crate::proto::result::{BundleExecution, DeviceBackend, DeviceKind, DeviceName, Dtype, ExecutionParts, Precision};
 
 /// Validated placement facts read back from the runtime and session at load.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +70,35 @@ fn sanitize(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
+pub(crate) fn backend_str(backend: i32) -> &'static str {
+    match DeviceBackend::try_from(backend) {
+        Ok(DeviceBackend::Cpu) => "cpu",
+        Ok(DeviceBackend::Cuda) => "cuda",
+        Ok(DeviceBackend::Levelzero) => "levelzero",
+        Ok(DeviceBackend::Metal) => "metal",
+        Ok(DeviceBackend::Hailo) => "hailo",
+        Ok(DeviceBackend::Npu) => "npu",
+        Ok(DeviceBackend::Unspecified) | Err(_) => "unspecified",
+    }
+}
+
+pub(crate) fn format_device_name(d: &DeviceName) -> String {
+    format!("{}:{}", backend_str(d.backend), d.ordinal)
+}
+
+pub(crate) fn cpu_device_name() -> DeviceName {
+    DeviceName { backend: DeviceBackend::Cpu as i32, ordinal: 0 }
+}
+
+pub(crate) fn device_name_from_device(device: turbo::device::Device) -> DeviceName {
+    match device {
+        turbo::device::Device::Cpu => cpu_device_name(),
+        turbo::device::Device::Cuda(ordinal) => DeviceName { backend: DeviceBackend::Cuda as i32, ordinal },
+        turbo::device::Device::LevelZero(ordinal) => DeviceName { backend: DeviceBackend::Levelzero as i32, ordinal },
+        turbo::device::Device::Metal(ordinal) => DeviceName { backend: DeviceBackend::Metal as i32, ordinal },
+    }
+}
+
 impl Placement {
     /// Builds [`Placement`] from `turbo_runtime_device_info` and
     /// `turbo_session_get_info` values.
@@ -93,15 +122,93 @@ impl Placement {
                 ordinal: di.ordinal,
                 compute_dtype: dtype_proto as i32,
                 precision: precision_proto as i32,
+                parts: None,
             },
         })
+    }
+
+    /// Builds [`Placement`] directly from runtime- and session-probed
+    /// [`turbo_analysis_embed::SessionPlacement`]. Never reads requested config.
+    pub(crate) fn from_session_placement(
+        sp: &turbo_analysis_embed::SessionPlacement,
+        parts: ExecutionParts,
+    ) -> api::Result<Self> {
+        let (backend_proto, backend) = backend_from_name(&sp.backend)?;
+        let (kind_proto, kind) = kind_from_c(sp.kind)?;
+        let dtype_proto = dtype_from_c(sp.compute_dtype)?;
+        let precision_proto = precision_from_c(sp.precision)?;
+        Ok(Self {
+            label: DeviceLabel { device: sp.device_index, backend, kind },
+            execution: BundleExecution {
+                backend: backend_proto as i32,
+                kind: kind_proto as i32,
+                device_name: sp.device_name.clone(),
+                ordinal: sp.ordinal,
+                compute_dtype: dtype_proto as i32,
+                precision: precision_proto as i32,
+                parts: Some(parts),
+            },
+        })
+    }
+
+    /// Probes the runtime's CPU device info for packages running on the
+    /// pure-Rust CPU fallback (`Backend::Cpu` / `DebertaEncoder::Cpu`) where no
+    /// core session exists.
+    pub(crate) fn from_cpu_fallback(rt: &crate::api::Runtime, parts: ExecutionParts) -> api::Result<Self> {
+        let index = crate::device::resolve(
+            rt,
+            crate::config::Device::Named(crate::device::Named { backend: "cpu", ordinal: 0 }),
+            0,
+        )?;
+        let info = rt.device_info(index)?;
+        let mut p = Self::from_runtime(index, &info, TURBO_PRECISION_MODEL, TURBO_DTYPE_F32)?;
+        p.execution.parts = Some(parts);
+        Ok(p)
+    }
+
+    /// Reads back placement for a loaded GLiNER package from its opened session
+    /// and BiLSTM placement (`model.session_placement()`, `model.lstm_device()`).
+    pub(crate) fn from_gliner(rt: &crate::api::Runtime, model: &turbo_gliner::Model) -> api::Result<Self> {
+        let recurrent = Some(device_name_from_device(model.lstm_device()));
+        match model.session_placement() {
+            Some(sp) => {
+                let (backend_proto, _) = backend_from_name(&sp.backend)?;
+                let encoder = Some(DeviceName { backend: backend_proto as i32, ordinal: sp.ordinal });
+                let parts = ExecutionParts { encoder, recurrent, heads: Some(cpu_device_name()) };
+                Self::from_session_placement(sp, parts)
+            }
+            None => {
+                let parts =
+                    ExecutionParts { encoder: Some(cpu_device_name()), recurrent, heads: Some(cpu_device_name()) };
+                Self::from_cpu_fallback(rt, parts)
+            }
+        }
+    }
+
+    /// Reads back placement for a loaded GLiNER2 or GLiREL relation package
+    /// from its encoder session (`model.session_placement()`). Its recurrent
+    /// layer and scoring heads execute on the host CPU.
+    pub(crate) fn from_relation(
+        rt: &crate::api::Runtime,
+        sp: Option<&turbo_analysis_embed::SessionPlacement>,
+    ) -> api::Result<Self> {
+        let recurrent = Some(cpu_device_name());
+        let heads = Some(cpu_device_name());
+        match sp {
+            Some(sp) => {
+                let (backend_proto, _) = backend_from_name(&sp.backend)?;
+                let encoder = Some(DeviceName { backend: backend_proto as i32, ordinal: sp.ordinal });
+                Self::from_session_placement(sp, ExecutionParts { encoder, recurrent, heads })
+            }
+            None => Self::from_cpu_fallback(rt, ExecutionParts { encoder: Some(cpu_device_name()), recurrent, heads }),
+        }
     }
 
     /// Formats the one-line placement summary logged when `model_name` loads.
     pub(crate) fn format_log(&self, model_name: &str) -> String {
         let precision = Precision::try_from(self.execution.precision).unwrap_or(Precision::Unspecified).as_str_name();
         let dtype = Dtype::try_from(self.execution.compute_dtype).unwrap_or(Dtype::Unspecified).as_str_name();
-        format!(
+        let mut line = format!(
             "turbo-kserve: model {}: backend={} kind={} ordinal={} precision={} dtype={} device={}",
             sanitize(model_name),
             self.label.backend,
@@ -110,7 +217,19 @@ impl Placement {
             precision,
             dtype,
             sanitize(&self.execution.device_name),
-        )
+        );
+        if let Some(parts) = &self.execution.parts {
+            if let Some(enc) = &parts.encoder {
+                line.push_str(&format!(" encoder={}", format_device_name(enc)));
+            }
+            if let Some(rec) = &parts.recurrent {
+                line.push_str(&format!(" recurrent={}", format_device_name(rec)));
+            }
+            if let Some(heads) = &parts.heads {
+                line.push_str(&format!(" heads={}", format_device_name(heads)));
+            }
+        }
+        line
     }
 
     /// Writes [`Self::format_log`] to stderr without panicking if stderr is closed.
@@ -211,6 +330,33 @@ mod tests {
         assert_eq!(
             p.format_log("my\nmodel"),
             "turbo-kserve: model my model: backend=cuda kind=gpu ordinal=1 precision=PRECISION_MODEL dtype=DTYPE_F32 device=GPU With Controls"
+        );
+    }
+
+    #[test]
+    fn relation_placement_and_log_read_from_session_placement_with_parts() {
+        let rt = crate::api::Runtime::create().unwrap();
+        let sp = turbo_analysis_embed::SessionPlacement {
+            device_index: 2,
+            backend: "cuda".into(),
+            kind: TURBO_DEVICE_GPU,
+            ordinal: 0,
+            device_name: "NVIDIA Probed Device".into(),
+            precision: TURBO_PRECISION_EXACT,
+            compute_dtype: TURBO_DTYPE_F32,
+            max_seq: 256,
+        };
+        let p = Placement::from_relation(&rt, Some(&sp)).unwrap();
+        assert_eq!(p.label, DeviceLabel { device: 2, backend: "cuda", kind: "gpu" });
+        assert_eq!(p.execution.device_name, "NVIDIA Probed Device");
+        assert_eq!(p.execution.precision, Precision::Exact as i32);
+        let parts = p.execution.parts.as_ref().unwrap();
+        assert_eq!(parts.encoder.as_ref().unwrap().backend, DeviceBackend::Cuda as i32);
+        assert_eq!(parts.recurrent.as_ref().unwrap().backend, DeviceBackend::Cpu as i32);
+        assert_eq!(parts.heads.as_ref().unwrap().backend, DeviceBackend::Cpu as i32);
+        assert_eq!(
+            p.format_log("rel-test"),
+            "turbo-kserve: model rel-test: backend=cuda kind=gpu ordinal=0 precision=PRECISION_EXACT dtype=DTYPE_F32 device=NVIDIA Probed Device encoder=cuda:0 recurrent=cpu:0 heads=cpu:0"
         );
     }
 }

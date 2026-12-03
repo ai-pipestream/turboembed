@@ -186,6 +186,11 @@ impl Gliner2Relations {
         self.encoder.compute_dtype()
     }
 
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
+        self.encoder.session_placement()
+    }
+
     /// The input for `labels` over `text`, without running the model.
     pub fn prompt<'a>(&self, text: &'a str, labels: &[&str]) -> Prompt<'a> {
         prompt::build(&self.tokenizer, &self.specials, text, labels)

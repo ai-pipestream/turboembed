@@ -45,5 +45,6 @@ pub fn compile_analyzer_with_models(
         }
     }
     let vocabulary = ResolvedVocabulary::default();
-    compile_pipeline_with(initial_doc, step_names, None, models.gliner, models.relations, "", None, &vocabulary)
+    let gliner = models.gliner.map(|(model, schema)| (super::gliner::GlinerTarget::untracked(model), schema));
+    compile_pipeline_with(initial_doc, step_names, None, gliner, models.relations, "", None, &vocabulary)
 }

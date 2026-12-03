@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use turbo::bundle::Bundle;
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::{Encoder, EncoderOptions, Rows};
+use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
     PackedInput,
@@ -24,6 +24,8 @@ pub(crate) struct Table {
     width: usize,
     /// Backend, device and precision the session runs at.
     pub(crate) execution: turbo_analysis::Execution,
+    /// Runtime and session placement read back from the open session.
+    pub(crate) placement: SessionPlacement,
     /// Session compute dtype, `TURBO_DTYPE_*`.
     pub(crate) compute_dtype: u32,
     /// Placement and precision for the word-level BiLSTM beside this session.
@@ -84,8 +86,12 @@ impl Table {
         let lstm_target = encoder.device_lstm_target();
         let run = Run { encoder, rows, ranges: Vec::new() };
         let execution = info.execution;
+        let placement = info.placement;
         let compute_dtype = info.compute_dtype;
-        Ok((Table { run: Mutex::new(run), width: config.hidden, execution, compute_dtype, lstm_target }, config))
+        Ok((
+            Table { run: Mutex::new(run), width: config.hidden, execution, placement, compute_dtype, lstm_target },
+            config,
+        ))
     }
 
     /// The states of `p`'s prompts then its words into `out`, [prompts +

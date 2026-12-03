@@ -293,6 +293,12 @@ impl Metrics {
                 let entry = device_stats.entry(loaded.device_label).or_insert((0, 0, 0));
                 entry.1 += active;
                 entry.2 += idle;
+            } else if crate::state::gliner::is_loaded(&served) {
+                loaded_count += 1;
+                if let Some(p) = served.placement.get() {
+                    let entry = device_stats.entry(p.label).or_insert((0, 0, 0));
+                    entry.2 += 1;
+                }
             }
         }
 

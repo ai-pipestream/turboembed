@@ -26,6 +26,7 @@ use crate::proto::*;
 use crate::state::{Held, Loaded, Served, State};
 use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 
+mod package_metadata;
 mod row_tokens;
 mod zero_rows;
 
@@ -352,6 +353,10 @@ impl GrpcInferenceService for Inference {
 
     async fn model_metadata(&self, req: Request<ModelMetadataRequest>) -> Reply<ModelMetadataResponse> {
         let req = req.into_inner();
+        let (served, maybe_loaded) = self.state.peek(&req.name).map_err(plain)?;
+        if maybe_loaded.is_none() {
+            return Ok(Response::new(package_metadata::for_served(&self.state, &served, &req.version).map_err(plain)?));
+        }
         let (served, loaded) = self.state.ready(&req.name, &req.version).map_err(plain)?;
         let properties = properties(&self.state, &loaded).map_err(plain)?;
         let (inputs, outputs) = match loaded.task {
