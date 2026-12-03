@@ -62,13 +62,19 @@ impl PreparedPackage {
     }
 }
 
-/// Claims a new export directory and removes partial output if writing fails.
+/// Claims a new export directory and reports any failure to remove partial output.
 fn write_export(dest: &Path, write: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     fs::create_dir(dest).map_err(|e| e.to_string())?;
     let mut incomplete = IncompleteExport(Some(dest));
-    write()?;
+    let result = write();
     incomplete.0 = None;
-    Ok(())
+    result.map_err(|write_error| match fs::remove_dir_all(dest) {
+        Ok(()) => write_error,
+        Err(cleanup_error) if cleanup_error.kind() == std::io::ErrorKind::NotFound => write_error,
+        Err(cleanup_error) => {
+            format!("{write_error}. Export cleanup failed for {}: {cleanup_error}", dest.display())
+        }
+    })
 }
 
 struct IncompleteExport<'a>(Option<&'a Path>);
@@ -149,8 +155,9 @@ impl Manifest {
 
     /// Writes a package with the original encoder and tokenizer and tuned heads.
     /// The destination must be new. The copied weights must match their manifest.
-    /// If either embedded bundle or seal is present, both are required and verified.
-    /// An error removes partial output.
+    /// If either the embedded bundle or its seal is present, both are required and verified.
+    /// On failure, the exporter attempts to remove the partial export and reports any cleanup error.
+    /// Retry once the destination is absent.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
         Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
     }
@@ -183,7 +190,9 @@ impl Manifest {
     }
 
     /// Writes a package with tuned heads and a merged LoRA encoder.
-    /// The destination must be new. A failed write removes partial output.
+    /// The destination must be new. On write failure, this attempts to remove
+    /// the partial export and reports any cleanup error. Retry once the
+    /// destination is absent.
     pub fn write_tuned_encoder(source: &Path, dest: &Path, heads: &[u8], encoder: &[u8]) -> Result<(), String> {
         Self::write_tuned_encoder_checked(dest, heads, encoder, Self::read_checked(source)?)
     }
@@ -196,6 +205,8 @@ impl Manifest {
         write_export(dest, || {
             fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
             fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
+            #[cfg(test)]
+            tests::inject_merged_write_failure(dest);
             fs::write(dest.join("encoder/deberta.json"), &encoder_meta).map_err(|e| e.to_string())?;
             fs::write(dest.join("encoder/weights.safetensors"), encoder).map_err(|e| e.to_string())?;
             fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
@@ -310,22 +321,48 @@ mod tests {
         Manifest::load(&dest).unwrap();
     }
 
+    std::thread_local! {
+        static FAIL_MERGED_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pub(super) fn inject_merged_write_failure(dest: &Path) {
+        if FAIL_MERGED_WRITE.replace(false) {
+            assert!(dest.join("spm.model").is_file());
+            fs::remove_dir(dest.join("encoder")).unwrap();
+        }
+    }
+
+    #[test]
+    fn write_error_reports_failed_cleanup() {
+        let source = fixture("cleanup-error");
+        let dest = source.join("export");
+        let error = write_export(&dest, || {
+            fs::remove_dir(&dest).unwrap();
+            fs::write(&dest, b"replacement").unwrap();
+            Err("injected write failure".into())
+        })
+        .unwrap_err();
+
+        assert!(error.contains("injected write failure"), "{error}");
+        assert!(error.contains("cleanup failed"), "{error}");
+        assert!(error.contains(&dest.display().to_string()), "{error}");
+    }
+
     #[test]
     fn merged_export_can_retry_after_write_error() {
         let source = fixture("retry-merged-export");
         let dest = source.join("export");
         let heads = fs::read(source.join("heads.safetensors")).unwrap();
         let weights = fs::read(source.join("encoder/weights.safetensors")).unwrap();
-        let error = write_export(&dest, || {
-            fs::create_dir(dest.join("encoder")).unwrap();
-            fs::write(dest.join("spm.model"), b"partial").unwrap();
-            fs::write(dest.join("missing-parent/weights.safetensors"), &weights).map_err(|e| e.to_string())
-        });
-        assert!(error.is_err());
+        FAIL_MERGED_WRITE.set(true);
+        assert!(Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).is_err());
         assert!(!dest.exists());
 
         Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).unwrap();
+        let marker = dest.join("keep");
+        fs::write(&marker, b"existing").unwrap();
         assert!(Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).is_err());
+        assert_eq!(fs::read(marker).unwrap(), b"existing");
         Manifest::load(&dest).unwrap();
     }
 
