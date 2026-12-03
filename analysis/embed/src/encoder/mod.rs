@@ -273,13 +273,14 @@ impl Encoder {
 
     /// The bundle at `dir` on the device `o` names, and a session on it.
     pub fn open(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
-        Self::open_with_verified(dir, o, None)
+        Self::open_with_verified(dir, o, None, None)
     }
 
     fn open_with_verified(
         dir: &Path,
         o: &EncoderOptions,
         verified: Option<bundle::VerifiedWeights>,
+        checked_bundle: Option<&bundle::Bundle>,
     ) -> Result<Encoder, Error> {
         let path =
             dir.to_str().ok_or_else(|| Error::new(INVALID_ARGUMENT, format!("{}: not a UTF-8 path", dir.display())))?;
@@ -290,7 +291,10 @@ impl Encoder {
         let device = e.device_info_at(index)?;
         check(unsafe { turbo_context_create(e.rt, index, &mut e.ctx, &mut err) }, &err)?;
         let text = turbo_text { ptr: path.as_ptr().cast(), len: path.len() as u64 };
-        check(unsafe { model_load_with_verified(e.ctx, text, &mut e.model, &mut err, verified) }, &err)?;
+        check(
+            unsafe { model_load_with_verified(e.ctx, text, &mut e.model, &mut err, verified, checked_bundle) },
+            &err,
+        )?;
 
         let mut m: turbo_model_info = unsafe { std::mem::zeroed() };
         m.struct_size = size_of::<turbo_model_info>() as u32;

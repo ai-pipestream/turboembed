@@ -52,12 +52,15 @@ pub(super) unsafe fn model_handle<'a>(m: *mut turbo_model) -> Result<&'a turbo_m
 }
 
 /// docs/bundle.md's loader rules, in order, for the context's device.
-pub(super) fn load_model(ctx: &turbo_context, path: &str, verified: Option<bundle::VerifiedWeights>) -> Result<Model> {
+fn load_model(
+    ctx: &turbo_context,
+    bundle: &bundle::Bundle,
+    verified: Option<bundle::VerifiedWeights>,
+) -> Result<Model> {
     let c = &ctx.inner;
     let b = c.backend;
     let load = backend::offered!(b, model_load)?;
     let release = backend::offered!(b, model_release)?;
-    let bundle = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
     if bundle.manifest.rerank.is_some() && !b.runs_rerank() {
         return Err(Error::new(
             status::UNSUPPORTED_TASK,
@@ -70,14 +73,14 @@ pub(super) fn load_model(ctx: &turbo_context, path: &str, verified: Option<bundl
             format!("extractive QA needs range writes, which the {} backend does not offer", b.name()),
         ));
     }
-    let tokenizer = Tokenizer::load(&bundle)?; // rule 5
+    let tokenizer = Tokenizer::load(bundle)?; // rule 5
     let m = &bundle.manifest;
     let arch = cstr(&c.runtime.devices[c.device as usize].info.arch);
     // Rule 6 skips an artifact whose backend has no encoder for the family
     // or no attention for the band, so nothing is hashed for a model the
     // device cannot run.
     let index = model::choose(m, b.name(), b.formats(), &arch)?; // rule 6
-    let weights = model::Weights::load_with_verified(&bundle, index, verified)?; // rules 7 and 8
+    let weights = model::Weights::load_with_verified(bundle, index, verified)?; // rules 7 and 8
     let art = &m.artifacts[index];
 
     let e = m.encoder();
@@ -132,11 +135,10 @@ pub(super) fn load_model(ctx: &turbo_context, path: &str, verified: Option<bundl
             manifest::PairTemplate::Roberta => TURBO_PAIR_ROBERTA,
         };
     }
-    let rerank_head = m.rerank.as_ref().map(|_| head::Head::load_artifact(&bundle, index)).transpose()?;
+    let rerank_head = m.rerank.as_ref().map(|_| head::Head::load_artifact(bundle, index)).transpose()?;
     // A backend that applies token heads is given the span head, in F32,
     // and pools QA ranges into logits (turbo_backend.h, token_head).
-    let span_head =
-        (m.qa.is_some() && b.token_head()).then(|| head::Head::load_artifact(&bundle, index)).transpose()?;
+    let span_head = (m.qa.is_some() && b.token_head()).then(|| head::Head::load_artifact(bundle, index)).transpose()?;
     let tensors = weights.tensors();
     let mut desc = weights.desc(&tensors);
     let head_tensors = span_head.as_ref().map(|h| head_tensors(&h.classifier));
@@ -178,10 +180,10 @@ pub unsafe extern "C" fn turbo_model_load(
     out: *mut *mut turbo_model,
     err: *mut turbo_error,
 ) -> i32 {
-    unsafe { model_load_with_verified(ctx, bundle_path, out, err, None) }
+    unsafe { model_load_with_verified(ctx, bundle_path, out, err, None, None) }
 }
 
-/// Open a model with an optional verified weight snapshot from package verification.
+/// Open a model with an optional checked bundle and verified weight snapshot.
 /// Device selection and validation follow the normal model loader.
 ///
 /// # Safety
@@ -192,13 +194,22 @@ pub unsafe fn model_load_with_verified(
     out: *mut *mut turbo_model,
     err: *mut turbo_error,
     verified: Option<bundle::VerifiedWeights>,
+    checked_bundle: Option<&bundle::Bundle>,
 ) -> i32 {
     unsafe {
         call(err, || {
             let ctx = context(ctx)?;
             let out = out_ptr(out, "out")?;
-            let path = text(bundle_path, "bundle_path")?;
-            let inner = load_model(ctx, path, verified)?;
+            let opened;
+            let bundle = match checked_bundle {
+                Some(bundle) => bundle,
+                None => {
+                    let path = text(bundle_path, "bundle_path")?;
+                    opened = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
+                    &opened
+                }
+            };
+            let inner = load_model(ctx, bundle, verified)?;
             *out = Box::into_raw(Box::new(turbo_model { magic: MODEL_MAGIC, inner: Arc::new(inner) }));
             Ok(())
         })

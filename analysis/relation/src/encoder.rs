@@ -13,8 +13,8 @@
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use turbo::bundle::Bundle;
-use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, verify_core_bundle};
+use turbo::bundle::{Bundle, VerifiedWeights};
+use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, prepare_core_bundle};
 use turbo::deberta::{Config, Encoder};
 use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
@@ -76,8 +76,16 @@ impl DebertaEncoder {
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names,
     /// returning structured status errors.
     pub fn open_status(dir: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, Error> {
-        let bundle = Bundle::open(dir)?;
-        shape(&bundle, None).map_err(invalid)?;
+        Self::open_bundle(dir, &Bundle::open(dir)?, None, o)
+    }
+
+    fn open_bundle(
+        dir: &Path,
+        bundle: &Bundle,
+        verified: Option<VerifiedWeights>,
+        o: &EncoderOptions,
+    ) -> Result<DebertaEncoder, Error> {
+        shape(bundle, None).map_err(invalid)?;
         let seq = match (o.max_seq, &bundle.manifest.embed) {
             (0, Some(e)) => e.max_seq,
             (s, _) => s,
@@ -85,9 +93,9 @@ impl DebertaEncoder {
         let mut eo = o.clone();
         eo.max_batch = 1;
         eo.max_ranges = seq.max(1);
-        let encoder = turbo_analysis_embed::Encoder::open_package(dir, &eo)?;
+        let encoder = turbo_analysis_embed::Encoder::open_package_from_bundle(dir, &eo, bundle, verified)?;
         let info = encoder.info().clone();
-        let config = shape(&bundle, Some(info.max_seq)).map_err(invalid)?;
+        let config = shape(bundle, Some(info.max_seq)).map_err(invalid)?;
         if info.dim as usize != config.hidden {
             return Err(invalid(format!("DeBERTa encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden)));
         }
@@ -113,8 +121,8 @@ impl DebertaEncoder {
         seal: Option<&Path>,
         o: &EncoderOptions,
     ) -> Result<DebertaEncoder, Error> {
-        verify_core_bundle(package, dir, seal)?;
-        Self::open_status(dir, o)
+        let (_, bundle, verified) = prepare_core_bundle(package, dir, seal)?;
+        Self::open_bundle(dir, &bundle, verified, o)
     }
 
     /// [`open`](Self::open), bound to the DeBERTa package a checkpoint's
@@ -217,5 +225,49 @@ impl EncoderStates for DebertaEncoder {
             return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use turbo_scratch::Scratch;
+
+    #[test]
+    fn checked_relation_encoder_uses_verified_snapshot() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+        let scratch = Scratch::at(std::env::temp_dir().join(format!("turbo-relation-snapshot-{}", std::process::id())));
+        let dir = scratch.join("bundle");
+        let fixture = Bundle::open(&source).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in &fixture.manifest.files {
+            let destination = dir.join(&file.path);
+            std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
+            std::fs::copy(source.join(&file.path), destination).unwrap();
+        }
+        std::fs::copy(source.join("manifest.json"), dir.join("manifest.json")).unwrap();
+        let options = EncoderOptions { device: Device::Cpu, ..Default::default() };
+        let reference = DebertaEncoder::open_status(&dir, &options).unwrap();
+        let native = scratch.join("encoder");
+        let weights = std::fs::read(dir.join("weights/model.safetensors")).unwrap();
+        let provenance = ("turboembed/tiny-deberta", "1".repeat(40), "Apache-2.0");
+        turbo_bundle::deberta::write_package(
+            reference.config().clone(),
+            &weights,
+            "",
+            (provenance.0, &provenance.1, provenance.2),
+            &native,
+        )
+        .unwrap();
+        let (_, bundle, verified) = prepare_core_bundle(&native, &dir, None).unwrap();
+        assert!(verified.is_some());
+        std::fs::remove_file(dir.join("manifest.json")).unwrap();
+        std::fs::remove_file(dir.join("weights/model.safetensors")).unwrap();
+        let loaded = DebertaEncoder::open_bundle(&dir, &bundle, verified, &options).unwrap();
+        let (mut expected, mut actual) = (Vec::new(), Vec::new());
+        reference.states(&[1, 2], &[0, 1], &mut expected).unwrap();
+        loaded.states(&[1, 2], &[0, 1], &mut actual).unwrap();
+        assert!(!expected.is_empty());
+        assert_eq!(actual, expected);
     }
 }

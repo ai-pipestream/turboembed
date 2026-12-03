@@ -14,7 +14,26 @@ impl Encoder {
         o: &EncoderOptions,
         verified: Option<bundle::VerifiedWeights>,
     ) -> Result<Encoder, Error> {
-        Self::open_with_verified(dir, o, verified).map_err(|err| {
+        Self::open_package_inner(dir, o, verified, None)
+    }
+
+    /// Open a package using the checked bundle manifest and any retained weights.
+    pub fn open_package_from_bundle(
+        dir: &Path,
+        o: &EncoderOptions,
+        bundle: &bundle::Bundle,
+        verified: Option<bundle::VerifiedWeights>,
+    ) -> Result<Encoder, Error> {
+        Self::open_package_inner(dir, o, verified, Some(bundle))
+    }
+
+    fn open_package_inner(
+        dir: &Path,
+        o: &EncoderOptions,
+        verified: Option<bundle::VerifiedWeights>,
+        checked_bundle: Option<&bundle::Bundle>,
+    ) -> Result<Encoder, Error> {
+        Self::open_with_verified(dir, o, verified, checked_bundle).map_err(|err| {
             if matches!(err.code, BUNDLE_NO_ARTIFACT | UNSUPPORTED) {
                 let backend = match &o.device {
                     Device::Cpu => Some("cpu"),
