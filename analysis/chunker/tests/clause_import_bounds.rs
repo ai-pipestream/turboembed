@@ -1,6 +1,6 @@
 //! Clause token offsets are checked in the restored sentence instance and view.
 use turbo_analysis::export::{DocumentGraph, ExportError, Writer, export, import};
-use turbo_analysis::{Annotator, Document, Key, Layer, ModelRef, Provenance, Span, Spans, ViewId};
+use turbo_analysis::{Annotator, Document, Error, Key, Layer, ModelRef, Provenance, Span, Spans, ViewId};
 use turbo_analysis_layers::{Boundaries, Chunks, Cut, Sentences, Subwords};
 use turbo_chunker::{Budget, Chunker, ClauseBreak, ClauseCuts, SentenceClauseCuts};
 
@@ -123,6 +123,7 @@ fn restored_punctuation_offsets_must_skip_only_whitespace_within_the_token_gap()
 fn named_parents_multibyte_and_empty_boundaries_preserve_all_break_tags() {
     let first = SentenceClauseCuts {
         cut_gaps: vec![],
+        alternate_gaps: vec![],
         tokens: vec![Span::new(0, 0), Span::new(0, 2), Span::new(3, 4), Span::new(4, 5), Span::new(7, 7)],
         breaks: vec![
             ClauseBreak::Held,
@@ -159,5 +160,42 @@ fn valid_restored_multibyte_cuts_still_feed_the_real_chunker() {
         assert!(chunks.spans.len() >= 2);
         let provenance = Provenance { reads: vec![SENTENCES.id()], ..Provenance::by("test") };
         back.add(&Key::<Chunks>::named("restored-output"), chunks, provenance).unwrap();
+    }
+}
+
+fn add_operator_cuts(cut_gaps: Vec<(usize, Span)>, alternate_gaps: Vec<(usize, Span)>) -> Result<(), Error> {
+    let mut doc = Document::new("ab + cd");
+    doc.add(&Key::DEFAULT, Sentences { spans: spans(&[(0, 7)]) }, Provenance::by("test")).unwrap();
+    doc.add(
+        &Key::DEFAULT,
+        ClauseCuts {
+            sentences: vec![SentenceClauseCuts {
+                tokens: vec![Span::new(0, 2), Span::new(5, 7)],
+                breaks: vec![ClauseBreak::Token(120)],
+                cut_gaps,
+                alternate_gaps,
+            }],
+        },
+        Provenance::by("test"),
+    )
+}
+
+#[test]
+fn clause_cuts_check_validates_alternate_gap_invariants() {
+    let valid_cut_gaps = || vec![(0, Span::new(4, 5))];
+    add_operator_cuts(valid_cut_gaps(), vec![(0, Span::new(2, 3))]).unwrap();
+
+    let invalid = [
+        ("duplicate token index", valid_cut_gaps(), vec![(0, Span::new(2, 3)), (0, Span::new(2, 3))]),
+        ("missing matching cut_gap", vec![], vec![(0, Span::new(2, 3))]),
+        ("starts before left token ends", valid_cut_gaps(), vec![(0, Span::new(1, 3))]),
+        ("empty gap", valid_cut_gaps(), vec![(0, Span::new(3, 3))]),
+        ("inverted gap", valid_cut_gaps(), vec![(0, Span { start: 4, end: 3 })]),
+        ("touches cut_gap start", valid_cut_gaps(), vec![(0, Span::new(2, 4))]),
+        ("crosses cut_gap start", valid_cut_gaps(), vec![(0, Span::new(2, 5))]),
+    ];
+    for (label, cut_gaps, alternate_gaps) in invalid {
+        let err = add_operator_cuts(cut_gaps, alternate_gaps).expect_err(label);
+        assert!(err.to_string().contains("invalid alternate gap offsets"), "{label}: {err}");
     }
 }

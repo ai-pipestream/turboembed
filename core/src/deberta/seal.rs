@@ -148,7 +148,13 @@ fn check_seal_file(seal_path: &Path, enc_meta_bytes: &[u8], meta: &PackageManife
     Ok(())
 }
 
-fn check_weights(meta: &PackageManifest, encoder_dir: &Path, bundle: &Bundle, sealed: bool) -> Result<()> {
+fn check_weights(
+    meta: &PackageManifest,
+    encoder_dir: &Path,
+    bundle: &Bundle,
+    sealed: bool,
+    check_native_digest: bool,
+) -> Result<()> {
     let mut safetensors_artifacts =
         bundle.manifest.artifacts.iter().filter(|a| a.format == Format::Safetensors).peekable();
     let has_safetensors = safetensors_artifacts.peek().is_some();
@@ -182,21 +188,25 @@ fn check_weights(meta: &PackageManifest, encoder_dir: &Path, bundle: &Bundle, se
             }
         }
     }
-    if !digest_verified {
+    if check_native_digest && !digest_verified {
         check_weights_digest(&ours_bytes, meta)?;
     }
     Ok(())
 }
 
 /// Verify that `bundle_dir` is a `FAMILY_DEBERTA_V2` core bundle matching
-/// `encoder_dir` tensor-for-tensor (for any safetensors artifact) and
-/// matching `deberta.json`'s native `weights_sha256` (reusing the bundle's
-/// verified digest when byte-identical, or hashing the native file otherwise),
-/// and when `seal_path` is supplied, requiring and checking `encoder-seal.json`.
+/// `encoder_dir` tensor-for-tensor (for any safetensors artifact) and, when
+/// a seal path is supplied, requiring and checking `encoder-seal.json`.
+///
+/// When `seal_path` is `Some`, the native encoder `weights_sha256` digest is
+/// always checked. When `seal_path` is `None`, the native digest is checked
+/// only when `check_weights_digest` is `true`; a byte-identical bundle file
+/// covers it without hashing the native file again.
 pub fn verify_core_bundle(
     encoder_dir: &Path,
     bundle_dir: &Path,
     seal_path: Option<&Path>,
+    check_weights_digest: bool,
 ) -> Result<(PackageManifest, Bundle)> {
     let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
     let bundle = Bundle::open(bundle_dir)?;
@@ -210,7 +220,7 @@ pub fn verify_core_bundle(
         }
         check_seal_file(path, &meta_bytes, &meta, &bundle)?;
     }
-    check_weights(&meta, encoder_dir, &bundle, seal_path.is_some())?;
+    check_weights(&meta, encoder_dir, &bundle, seal_path.is_some(), check_weights_digest)?;
     Ok((meta, bundle))
 }
 
@@ -274,14 +284,14 @@ mod tests {
     #[test]
     fn check_seal_file_refuses_every_tampered_field_with_exact_error() {
         let (_dir, enc_dir, bundle_dir, seal_path) = setup_package("seal-fields");
-        verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).unwrap();
+        verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path), true).unwrap();
         let original = fs::read(&seal_path).unwrap();
 
         let check_edited = |edit: fn(&mut serde_json::Value), expected_msg: &str| {
             let mut seal: serde_json::Value = serde_json::from_slice(&original).unwrap();
             edit(&mut seal);
             fs::write(&seal_path, serde_json::to_vec_pretty(&seal).unwrap()).unwrap();
-            let err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
+            let err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path), true).err().unwrap();
             assert_eq!(err.message, expected_msg);
         };
 
@@ -305,7 +315,7 @@ mod tests {
     #[test]
     fn unsealed_verification_checks_manifest_and_compares_weights_tensor_for_tensor() {
         let (_dir, enc_dir, bundle_dir, seal_path) = setup_package("unsealed");
-        verify_core_bundle(&enc_dir, &bundle_dir, None).unwrap();
+        verify_core_bundle(&enc_dir, &bundle_dir, None, true).unwrap();
 
         // Corrupt deberta.json must still be refused when seal_path is None.
         let meta_path = enc_dir.join("deberta.json");
@@ -313,7 +323,7 @@ mod tests {
         let mut bad_meta: serde_json::Value = serde_json::from_slice(&orig_meta).unwrap();
         bad_meta["version"] = serde_json::json!(2);
         fs::write(&meta_path, serde_json::to_vec_pretty(&bad_meta).unwrap()).unwrap();
-        let err = verify_core_bundle(&enc_dir, &bundle_dir, None).err().unwrap();
+        let err = verify_core_bundle(&enc_dir, &bundle_dir, None, true).err().unwrap();
         assert_eq!(err.message, "deberta package version/source/digest invalid");
         fs::write(&meta_path, &orig_meta).unwrap();
 
@@ -325,14 +335,14 @@ mod tests {
         fs::write(&weights_path, &tampered).unwrap();
 
         // Optional-seal path catches the mismatch tensor-for-tensor; sealed path catches weights SHA-256.
-        let unsealed_err = verify_core_bundle(&enc_dir, &bundle_dir, None).err().unwrap();
+        let unsealed_err = verify_core_bundle(&enc_dir, &bundle_dir, None, true).err().unwrap();
         assert!(unsealed_err.message.contains("is not the package encoder's"), "{unsealed_err:?}");
-        let sealed_err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
+        let sealed_err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path), true).err().unwrap();
         assert_eq!(sealed_err.message, "deberta weights SHA-256 mismatch");
     }
 
     #[test]
-    fn unsealed_repacked_weights_checks_native_digest() {
+    fn unsealed_repacked_weights_checks_digest_only_when_requested() {
         let (_dir, enc_dir, bundle_dir, _) = setup_package("repacked");
         let orig_weights = fs::read(enc_dir.join("weights.safetensors")).unwrap();
         let header_len = u64::from_le_bytes(orig_weights[..8].try_into().unwrap()) as usize;
@@ -349,12 +359,14 @@ mod tests {
         meta_val["weights_sha256"] = serde_json::Value::String(digest(&repacked));
         fs::write(&meta_path, serde_json::to_vec_pretty(&meta_val).unwrap()).unwrap();
 
-        verify_core_bundle(&enc_dir, &bundle_dir, None).unwrap();
+        verify_core_bundle(&enc_dir, &bundle_dir, None, true).unwrap();
+        verify_core_bundle(&enc_dir, &bundle_dir, None, false).unwrap();
 
         flip_hex_char(&mut meta_val["weights_sha256"]);
         fs::write(&meta_path, serde_json::to_vec_pretty(&meta_val).unwrap()).unwrap();
 
-        let err = verify_core_bundle(&enc_dir, &bundle_dir, None).err().unwrap();
+        let err = verify_core_bundle(&enc_dir, &bundle_dir, None, true).err().unwrap();
         assert_eq!(err.message, "deberta weights SHA-256 mismatch");
+        verify_core_bundle(&enc_dir, &bundle_dir, None, false).unwrap();
     }
 }

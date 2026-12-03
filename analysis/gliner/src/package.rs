@@ -42,9 +42,11 @@ impl Manifest {
 
     /// The package's heads and tokenizer over its encoder as the
     /// FAMILY_DEBERTA_V2 core bundle at `bundle`, on the device `options`
-    /// names, through the backend table (Model::open_on). The package is
-    /// checked as `load` checks it, and the bundle's weights must be the
-    /// package encoder's, tensor for tensor.
+    /// names, through the backend table (Model::open_on). The package's
+    /// manifests are checked as `load` checks them, and the bundle's weights
+    /// must be the package encoder's, tensor for tensor. The comparison
+    /// stands in for the native file's `weights_sha256`, which is not hashed
+    /// here.
     pub fn open_on(dir: &Path, bundle: &Path, options: &EncoderOptions) -> Result<Model, String> {
         Self::open_on_status(dir, bundle, None, options).map_err(|e| e.to_string())
     }
@@ -56,9 +58,14 @@ impl Manifest {
         options: &EncoderOptions,
     ) -> Result<Model, Error> {
         let (m, meta, heads, tokenizer) = Self::read_checked(dir).map_err(invalid)?;
-        let (e, _) = verify_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal)?;
-        let identity =
-            turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
+        // A sealed package checks the native digest through its seal. Without
+        // one, the tensor comparison covers the weights the bundle runs.
+        let (e, core) = verify_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal, false)?;
+        let identity = turbo_analysis::ModelRef {
+            id: e.source_repository,
+            revision: e.source_revision,
+            sha256: digest(format!("{}:{}", digest(&meta), core.manifest_sha256).as_bytes()),
+        };
         Model::open_on_status(bundle, options, m.config, &heads, &tokenizer, identity)
     }
 

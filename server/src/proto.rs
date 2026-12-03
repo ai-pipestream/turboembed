@@ -58,3 +58,6 @@ pub mod training {
     }
     pub use v1::*;
 }
+
+/// Encoded `FileDescriptorSet` of all compiled server protos for gRPC reflection.
+pub(crate) const FILE_DESCRIPTOR_SET: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/file_descriptor_set.bin"));

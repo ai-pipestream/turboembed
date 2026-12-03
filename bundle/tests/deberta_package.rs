@@ -198,7 +198,8 @@ fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamp
         serde_json::from_slice(&fs::read(core_dir.join("manifest.json")).unwrap()).unwrap();
     core_m.as_object_mut().unwrap().remove("files");
     turbo_bundle::seal::seal_manifest(core_m, &core_dir).unwrap();
-    let err =
-        verify_core_bundle(&pkg.join(ENCODER_SUBDIR), &core_dir, Some(&pkg.join(ENCODER_SEAL_FILE))).err().unwrap();
+    let err = verify_core_bundle(&pkg.join(ENCODER_SUBDIR), &core_dir, Some(&pkg.join(ENCODER_SEAL_FILE)), true)
+        .err()
+        .unwrap();
     assert!(err.message.contains("encoder-seal.json"), "{err:?}");
 }

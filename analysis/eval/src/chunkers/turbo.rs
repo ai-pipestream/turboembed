@@ -398,6 +398,21 @@ mod tests {
     }
 
     #[test]
+    fn token_window_fallback_keeps_operators_in_the_returned_source_spans() {
+        let mut embedder = Stub::new(&["part"]);
+        let mut chunker = plain(4, 4);
+        chunker.clauses = true;
+        for operator in ["+", "/", "×"] {
+            let text = format!("first part {operator} next part");
+            let doc = analyzed(&text, &embedder, None);
+            let spans = chunker.chunk(&doc, &mut embedder).unwrap();
+            let chunks = texts(&text, &spans);
+            assert_eq!(chunks.join(" "), text);
+            assert!(chunks.iter().all(|s| embedder.count(s, Role::Document) <= u64::from(chunker.budget.max)));
+        }
+    }
+
+    #[test]
     fn clauses_split_a_sentence_over_the_budget() {
         // One "sentence" of 30 words, no punctuation, as an unpunctuated
         // stretch of a book reads: over a budget of 12 tokens.

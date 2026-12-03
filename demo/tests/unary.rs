@@ -124,11 +124,8 @@ async fn a_unary_refusal_is_the_connect_error_with_the_servers_turbo_metadata() 
 
 #[tokio::test]
 async fn a_server_that_is_not_there_is_unavailable() {
-    // A port nothing listens on, held for the test so no other server
-    // can be given it.
-    let reserved = tokio::net::TcpSocket::new_v4().unwrap();
-    reserved.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-    let d = demo_at(reserved.local_addr().unwrap(), &[]).await;
+    let upstream = unavailable_upstream();
+    let d = demo_at(upstream.local_addr().unwrap(), &[]).await;
     let (r, body) = unary(&d, INFER, &texts(&["a"], &[])).await;
     assert_eq!(r.status, 503);
     assert!(String::from_utf8(body).unwrap().starts_with(r#"{"code":"unavailable""#));
