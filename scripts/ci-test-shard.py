@@ -8,7 +8,7 @@ import subprocess
 def main():
     metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"])
     selected = set(json.loads(os.environ["SELECTED"]))
-    hourly = os.environ["EVENT"] == "schedule"
+    hourly = os.environ["EVENT"] in ("schedule", "workflow_dispatch")
     ordinary = sorted(
         (p for p in json.loads(metadata)["packages"]
          if p["name"] not in {"turbo", "turbo-fuzz"} and (hourly or p["name"] in selected)),
