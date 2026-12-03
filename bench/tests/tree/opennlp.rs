@@ -5,8 +5,8 @@ use std::path::Path;
 
 /// Single allowlist of exact `docs/` and `README.md` file paths permitted to
 /// mention `opennlp`, paired with the reason for each entry. Directory prefixes
-/// are not permitted so newly added files under `docs/receipts/` or
-/// `docs/beyond-opennlp/` are still checked.
+/// are not permitted so newly added files under `docs/receipts/` are still
+/// checked.
 pub const ALLOWLIST: &[(&str, &str)] = &[
     (
         "docs/receipts/long-document-1486/chunk-gate.txt",
@@ -19,8 +19,6 @@ pub const ALLOWLIST: &[(&str, &str)] = &[
     ("docs/licences.md", "Upstream Apache-2.0 and corpus licence attributions"),
     ("docs/reference-inventory.md", "Pinned reference inventory table"),
     ("docs/analysis-features.md", "Feature checklist mapping table (#1536)"),
-    ("docs/beyond-opennlp/other-languages.md", "External library survey notes"),
-    ("docs/beyond-opennlp/rust-crates.md", "External Rust crate survey notes"),
     ("docs/receipts/crf-726/README.md", "Historical CRF #726 benchmark receipt"),
     ("docs/receipts/progressive-snapshot-adoption-1249.md", "Historical progressive snapshot #1249 receipt"),
     ("docs/receipts/unigram-984/README.md", "Historical unigram #984 benchmark receipt"),

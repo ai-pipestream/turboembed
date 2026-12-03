@@ -6,11 +6,6 @@ implementations. This inventory
 does not approve redistribution of all fixtures, models or datasets in those
 repositories. Preserve copyright and licence notices for permitted material.
 
-The [other-language survey](beyond-opennlp/other-languages.md) describes the
-roles of these references. The [Rust survey](beyond-opennlp/rust-crates.md)
-links source-copy candidates, comparison oracles and exclusions to the
-repository issues that name them.
-
 ## Checked entries
 
 The licence links pin the files inspected at each recorded revision.

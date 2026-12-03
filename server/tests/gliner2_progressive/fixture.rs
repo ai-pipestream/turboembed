@@ -4,6 +4,9 @@ use std::sync::OnceLock;
 use turbo_scratch::Scratch;
 
 use turbo::deberta::package::{PackageManifest, digest};
+use turbo_relation::gliner2::prompt::Specials;
+
+pub const SPECIALS: Specials = Specials { sep_struct: 12, sep_text: 13, p: 14, r: 15 };
 
 pub fn package() -> PathBuf {
     static PACKAGE: OnceLock<PathBuf> = OnceLock::new();
@@ -47,10 +50,10 @@ pub fn package() -> PathBuf {
             });
             fs::write(dir.join("config.json"), serde_json::to_vec(&config).unwrap()).unwrap();
             let added = serde_json::json!({
-                "[SEP_STRUCT]": 12,
-                "[SEP_TEXT]": 13,
-                "[P]": 14,
-                "[R]": 15,
+                "[SEP_STRUCT]": SPECIALS.sep_struct,
+                "[SEP_TEXT]": SPECIALS.sep_text,
+                "[P]": SPECIALS.p,
+                "[R]": SPECIALS.r,
             });
             fs::write(dir.join("added_tokens.json"), serde_json::to_vec(&added).unwrap()).unwrap();
             dir.until_exit()
