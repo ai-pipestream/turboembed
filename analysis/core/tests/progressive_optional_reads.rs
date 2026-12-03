@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicBool;
 use turbo_analysis::{
-    Alignment, Analyzer, Annotator, Bound, Document, Error, Key, Provenance, Span, View, ViewBuilder,
+    Alignment, Analyzer, Annotator, Bound, Document, Error, Key, Provenance, Span, Status, View, ViewBuilder,
 };
 use turbo_analysis_layers::{Language, Strs};
 
@@ -117,4 +117,59 @@ fn check_hidden_view_slot(run: impl FnOnce(&Analyzer, &mut [Document]) -> Vec<Re
 #[test]
 fn progressive_preserves_hidden_view_slot() {
     check_hidden_view_slot(|analyzer, docs| analyzer.run_progressive(docs, &AtomicBool::new(false), |_| {}));
+}
+
+struct FailX;
+impl Annotator for FailX {
+    const ID: &'static str = "probe:fail-x";
+    type Reads = (View,);
+    type Writes = (Language,);
+    fn annotate(&self, _: (&View,)) -> Result<(Language,), Error> {
+        Err(Error::Annotator { annotator: Self::ID, detail: "x failed".into() })
+    }
+}
+
+struct AfterX;
+impl Annotator for AfterX {
+    const ID: &'static str = "probe:after-x";
+    type Reads = (Language, Option<Language>);
+    type Writes = (Language,);
+    fn annotate(&self, _: (&Language, Option<&Language>)) -> Result<(Language,), Error> {
+        Ok((Language { code: Strs::default(), score: vec![] },))
+    }
+}
+
+/// A step the failure names is stored when it settles, not when it runs,
+/// and that store hides its optional read from a later stage too: the skip
+/// it records names only what it read in every run.
+#[test]
+fn a_step_named_for_a_failure_settles_with_its_optional_later_read_hidden() {
+    let a = Analyzer::builder()
+        .step(Bound::new(FailX).write(0, "x"))
+        .step(Bound::new(AfterX).read(0, "x").read(1, "y").write(0, "z"))
+        .step(Bound::new(Second).read(0, "z").write(0, "y"))
+        .build()
+        .unwrap();
+    let (x, y, z) = (Key::<Language>::named("x"), Key::<Language>::named("y"), Key::<Language>::named("z"));
+    let mut input = Document::new("hello");
+    let mut code = Strs::default();
+    code.push("de");
+    input.add(&y, Language { code, score: vec![1.0] }, Provenance::by("probe:input")).unwrap();
+    let mut staged = [input.clone()];
+    let mut pooled = [input.clone()];
+    let mut progressive = [input];
+    let failed = [Err(Error::Annotator { annotator: FailX::ID, detail: "x failed".into() })];
+    assert_eq!(a.run_staged(&mut staged), failed);
+    assert_eq!(a.run_with_workers(&mut pooled, 2), failed);
+    let mut named = Vec::new();
+    let status = a.run_progressive(&mut progressive, &AtomicBool::new(false), |ev| {
+        named.push((ev.timing.step_id, ev.skipped_dependents.clone()));
+    });
+    assert_eq!(status, failed);
+    assert_eq!(named, [(FailX::ID, vec![AfterX::ID, Second::ID])]);
+    for docs in [&staged, &pooled, &progressive] {
+        assert!(matches!(docs[0].status(z.id()), Some(Status::Skipped(_))));
+        assert_eq!(docs[0].provenance(z.id()).unwrap().reads, [x.id()]);
+        assert_eq!(docs[0].get_key(&y).unwrap().best(), Some(("de", 1.0)));
+    }
 }
