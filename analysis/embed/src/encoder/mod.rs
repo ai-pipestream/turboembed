@@ -279,7 +279,7 @@ impl Encoder {
     fn open_with_verified(
         dir: &Path,
         o: &EncoderOptions,
-        verified: Option<bundle::VerifiedWeights>,
+        verified: Option<bundle::VerifiedBundle>,
     ) -> Result<Encoder, Error> {
         let path =
             dir.to_str().ok_or_else(|| Error::new(INVALID_ARGUMENT, format!("{}: not a UTF-8 path", dir.display())))?;

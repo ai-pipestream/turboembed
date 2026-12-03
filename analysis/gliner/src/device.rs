@@ -43,7 +43,7 @@ impl Table {
     pub(crate) fn open(
         dir: &Path,
         o: &EncoderOptions,
-        verified: Option<turbo::bundle::VerifiedWeights>,
+        verified: Option<turbo::bundle::VerifiedBundle>,
     ) -> Result<(Table, turbo::deberta::Config), turbo::status::Error> {
         use turbo::status::{Error, invalid};
         let bundle = Bundle::open(dir)?;

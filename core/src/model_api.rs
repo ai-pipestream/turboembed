@@ -52,12 +52,15 @@ pub(super) unsafe fn model_handle<'a>(m: *mut turbo_model) -> Result<&'a turbo_m
 }
 
 /// docs/bundle.md's loader rules, in order, for the context's device.
-pub(super) fn load_model(ctx: &turbo_context, path: &str, verified: Option<bundle::VerifiedWeights>) -> Result<Model> {
+pub(super) fn load_model(ctx: &turbo_context, path: &str, verified: Option<bundle::VerifiedBundle>) -> Result<Model> {
     let c = &ctx.inner;
     let b = c.backend;
     let load = backend::offered!(b, model_load)?;
     let release = backend::offered!(b, model_release)?;
     let bundle = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
+    if let Some(binding) = &verified {
+        binding.check_bundle(&bundle)?;
+    }
     if bundle.manifest.rerank.is_some() && !b.runs_rerank() {
         return Err(Error::new(
             status::UNSUPPORTED_TASK,
@@ -181,7 +184,7 @@ pub unsafe extern "C" fn turbo_model_load(
     unsafe { model_load_with_verified(ctx, bundle_path, out, err, None) }
 }
 
-/// Open a model with an optional verified weight snapshot from package verification.
+/// Open a model with an optional bundle binding from package verification.
 /// Device selection and validation follow the normal model loader.
 ///
 /// # Safety
@@ -191,7 +194,7 @@ pub unsafe fn model_load_with_verified(
     bundle_path: turbo_text,
     out: *mut *mut turbo_model,
     err: *mut turbo_error,
-    verified: Option<bundle::VerifiedWeights>,
+    verified: Option<bundle::VerifiedBundle>,
 ) -> i32 {
     unsafe {
         call(err, || {

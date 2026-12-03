@@ -17,19 +17,18 @@ pub struct Bundle {
     pub manifest_sha256: String,
 }
 
-/// An owned, aligned snapshot read and hashed against a bundle manifest.
-/// Only the verified reader can construct it.
-pub struct VerifiedWeights {
+/// The bundle identity checked by package verification, with an optional
+/// aligned snapshot of its sole raw weight file.
+pub struct VerifiedBundle {
     dir: PathBuf,
     manifest_sha256: String,
-    file: String,
-    bytes: AlignedBytes,
+    snapshot: Option<(String, AlignedBytes)>,
 }
 
-impl VerifiedWeights {
-    #[cfg(feature = "cpu")]
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.bytes
+impl VerifiedBundle {
+    #[cfg(all(test, feature = "cpu"))]
+    pub(crate) fn bytes(&self) -> Option<&[u8]> {
+        self.snapshot.as_ref().map(|(_, bytes)| &bytes[..])
     }
 
     pub(crate) fn check_bundle(&self, bundle: &Bundle) -> Result<()> {
@@ -39,23 +38,21 @@ impl VerifiedWeights {
         Ok(())
     }
 
-    pub(crate) fn into_bytes(self, file: &str) -> Result<AlignedBytes> {
-        if self.file != file {
+    pub(crate) fn take_weights(&mut self, file: &str) -> Result<Option<AlignedBytes>> {
+        let Some((path, bytes)) = self.snapshot.take() else {
+            return Ok(None);
+        };
+        if path != file {
             return Err(Error::new(BUNDLE_INTEGRITY, "verified weights do not match the selected bundle artifact"));
         }
-        Ok(self.bytes)
+        Ok(Some(bytes))
     }
 }
 
 impl Bundle {
     #[cfg(feature = "cpu")]
-    pub(crate) fn verified_weights(&self, file: &str) -> Result<VerifiedWeights> {
-        Ok(VerifiedWeights {
-            bytes: self.read_verified_aligned(file)?,
-            dir: self.dir.clone(),
-            manifest_sha256: self.manifest_sha256.clone(),
-            file: file.to_owned(),
-        })
+    pub(crate) fn verified_binding(&self, snapshot: Option<(String, AlignedBytes)>) -> VerifiedBundle {
+        VerifiedBundle { dir: self.dir.clone(), manifest_sha256: self.manifest_sha256.clone(), snapshot }
     }
 
     pub fn open(path: &Path) -> Result<Bundle> {

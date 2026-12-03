@@ -97,7 +97,7 @@ impl Model {
         heads: &[u8],
         sentencepiece: &[u8],
         identity: ModelRef,
-        verified: Option<turbo::bundle::VerifiedWeights>,
+        verified: Option<turbo::bundle::VerifiedBundle>,
     ) -> Result<Self, turbo::status::Error> {
         let (table, ec) = device::Table::open(encoder, options, verified)?;
         Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)

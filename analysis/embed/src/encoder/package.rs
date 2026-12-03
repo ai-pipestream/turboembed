@@ -8,11 +8,11 @@ impl Encoder {
         Self::open_package_with_verified(dir, o, None)
     }
 
-    /// Open a package, consuming its already verified raw weights when supplied.
+    /// Open a package using its verified bundle identity and available weight snapshot.
     pub fn open_package_with_verified(
         dir: &Path,
         o: &EncoderOptions,
-        verified: Option<bundle::VerifiedWeights>,
+        verified: Option<bundle::VerifiedBundle>,
     ) -> Result<Encoder, Error> {
         Self::open_with_verified(dir, o, verified).map_err(|err| {
             if matches!(err.code, BUNDLE_NO_ARTIFACT | UNSUPPORTED) {
