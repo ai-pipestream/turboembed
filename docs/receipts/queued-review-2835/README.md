@@ -70,4 +70,30 @@ real could be removed), each with `pull-requests: write`:
   GitHub authorized the call and only refused because #3106 is not queued.
 
 So the hosted token needs `contents: write` for this mutation, which this
-re-land declares. The live check on a scratch queued PR follows below.
+re-land declares.
+
+### Result: a real queued entry removed by the guard script
+
+Codex asked for a hosted run that removes a live queue entry. With Kristian's
+approval, scratch PR #3115 (branch `claude/project-thread-yuuq5j-probe`, head
+`c8c5f2f1c7679c5a7b6d09e063640d644aba1892`, this PR's tree plus one scratch
+workflow; closed and deleted afterwards) was used:
+
+- #3115 entered the queue at 06:13:06 UTC on 2026-12-03, entry
+  `MQE_lQDOUZQW6s8AAAABTwjZks4ABO7ZzgSINd8`.
+- Exact-head BLOCK review `PRR_kwDOUZQW6s8AAAABb2_2nA` at 06:13:36 UTC.
+- "Review submitted" run 47048423512 succeeded with title
+  `review 3115 PRR_kwDOUZQW6s8AAAABb2_2nA c8c5f2f1...`.
+- Scratch run 47048423585 (`pull_request_review`, token `actions: read`,
+  `contents: write`, `pull-requests: write`, the same as the handler job) fed
+  that run, shaped as the `workflow_run` `completed` event, to the real
+  `scripts/queued_review.py`. Log: `event_title_matched=True`,
+  `api_fallback=False`, then `Dequeued #3115 at c8c5f2f1...`. The script only
+  prints that after the mutation returns the observed entry ID. The queue
+  entry read straight after was `null`, and GitHub sent
+  `pull_request.dequeued` by `github-actions[bot]` at 06:14:01 UTC.
+
+The one part not exercised before merge is the `workflow_run` trigger
+itself, which GitHub only runs from main; the second live check already
+showed that trigger firing and reaching the mutation (run 46926148884). The
+live check after this merges covers the whole path again.
