@@ -13,6 +13,7 @@ use super::{Document, View, check_spans};
 
 mod monotonic;
 mod outcome;
+mod source_coverage;
 
 pub use outcome::{ProjectedFragment, ProjectedSpan, SpanOutcome};
 

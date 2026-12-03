@@ -27,8 +27,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rerun-if-changed={proto}");
     }
     let fds = protox::compile(PROTOS, ["proto"])?;
-    // Every gRPC path the protos define, so metrics label only those and a
-    // client's junk paths cannot grow the label set (#1300).
+    let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+    // Persist the compiled descriptor set for gRPC Server Reflection before
+    // tonic_prost_build consumes `fds`.
+    let fds_bytes = protox::prost::Message::encode_to_vec(&fds);
+    std::fs::write(out_dir.join("file_descriptor_set.bin"), fds_bytes)?;
+    // Every gRPC path the protos define (plus the mounted reflection RPCs),
+    // so metrics label only those and a client's junk paths cannot grow the
+    // label set (#1300).
     let mut methods: Vec<String> = Vec::new();
     for file in &fds.file {
         let package = file.package.as_deref().unwrap_or_default();
@@ -40,10 +46,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    methods.push("/grpc.reflection.v1.ServerReflection/ServerReflectionInfo".to_owned());
+    methods.push("/grpc.reflection.v1alpha.ServerReflection/ServerReflectionInfo".to_owned());
     methods.sort();
     let list: String = methods.iter().map(|m| format!("    {m:?},\n")).collect();
-    let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?).join("grpc_methods.rs");
-    std::fs::write(out, format!("pub(crate) const GRPC_METHODS: [&str; {}] = [\n{list}];\n", methods.len()))?;
+    std::fs::write(
+        out_dir.join("grpc_methods.rs"),
+        format!("pub(crate) const GRPC_METHODS: [&str; {}] = [\n{list}];\n", methods.len()),
+    )?;
     tonic_prost_build::configure()
         .build_client(true)
         .build_server(true)

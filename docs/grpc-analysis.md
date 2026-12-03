@@ -1521,11 +1521,14 @@ value, missing MLM head, and an over-limit document all answer this way,
 and a batch whose write fails is retried one document at a time so the
 failure lands on its document alone.
 
-What does end the stream is never reported as OK: a batch task, the
-scheduler, or the input reader that dies ends it with INTERNAL, naming
-the worker and not the panic's text. A stream that ends OK
-has answered every document it was sent before the half-close. Input
-that fails ends the stream with the input's own status: a message over
+Failure of a batch task, the scheduler, or the input reader ends the
+stream with INTERNAL, naming the worker without exposing panic text.
+If the reader stops without an end marker and the RPC deadline has
+expired by the time the scheduler has room to send the terminal status,
+the stream ends with DEADLINE_EXCEEDED. A terminal RPC error can leave
+submitted document IDs without responses. A stream that ends OK has answered every
+document it was sent before the half-close. Input that fails ends the
+stream with the input's own status: a message over
 `max_message_bytes` or the stream's byte ceiling is RESOURCE_EXHAUSTED
 naming that limit, with no `turbo-code`, as docs/grpc.md says, a
 message that does not decode is reported as such, and only the client's

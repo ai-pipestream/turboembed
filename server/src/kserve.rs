@@ -58,7 +58,7 @@ impl AsRef<[u8]> for Vectors {
     }
 }
 
-/// Copies little-endian int32 rows into a session's pinned buffer.
+/// Copies little-endian int32 rows into a session's token buffer.
 fn copy_rows(src: &[u8], dst: *mut u8) {
     if cfg!(target_endian = "little") {
         unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
@@ -148,7 +148,7 @@ pub(crate) fn result_parameters(i: &turbo_result_info) -> HashMap<String, InferP
     p
 }
 
-/// Raw token rows fit a session's pinned buffers, or TURBO_E_CAPACITY: what
+/// Raw token rows fit a session's token buffers, or TURBO_E_CAPACITY: what
 /// turbo_embed_write_tokens gives that shape, refused before the copy.
 fn fits(si: &turbo_session_info, batch: u32, seq: u32) -> Result<()> {
     if batch > si.max_batch || seq > si.max_seq {

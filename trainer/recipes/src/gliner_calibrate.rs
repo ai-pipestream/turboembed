@@ -8,9 +8,12 @@ use turbo_gliner::{Candidate, Decode, ExtractionSchema};
 use crate::corpus::Sentence;
 use crate::{Error, Result};
 
+pub const CURRENT_VERSION: u32 = 2;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Calibration {
     pub version: u32,
+    pub model: String,
     pub schema: String,
     pub default: f32,
     pub thresholds: BTreeMap<String, f32>,
@@ -21,9 +24,10 @@ pub struct Calibration {
 }
 
 impl Calibration {
-    pub fn uniform(labels: &[String], schema: String, threshold: f32) -> Self {
+    pub fn uniform(labels: &[String], schema: String, threshold: f32, model: String) -> Self {
         Self {
-            version: 1,
+            version: CURRENT_VERSION,
+            model,
             schema,
             default: threshold,
             thresholds: labels.iter().map(|x| (x.clone(), threshold)).collect(),
@@ -32,11 +36,30 @@ impl Calibration {
         }
     }
 
-    pub fn read(bytes: &[u8], labels: &[String], held: &[String], schema: &str, held_schema: &str) -> Result<Self> {
+    pub fn read(
+        bytes: &[u8],
+        labels: &[String],
+        held: &[String],
+        schema: &str,
+        held_schema: &str,
+        expected_model: &str,
+    ) -> Result<Self> {
+        if expected_model.trim().is_empty() {
+            return Err(Error("GLiNER evaluation model identity cannot be empty".into()));
+        }
         let value: Self =
             serde_json::from_slice(bytes).map_err(|e| Error(format!("invalid GLiNER calibration: {e}")))?;
-        if value.version != 1 || value.schema != schema || value.thresholds.len() != labels.len() {
+        if value.version != CURRENT_VERSION || value.schema != schema || value.thresholds.len() != labels.len() {
             return Err(Error("GLiNER calibration version, schema, or labels do not match".into()));
+        }
+        if value.model.trim().is_empty() {
+            return Err(Error("GLiNER calibration requires a model identity".into()));
+        }
+        if value.model != expected_model {
+            return Err(Error(format!(
+                "GLiNER calibration model mismatch: artifact is for {}, evaluating {expected_model}",
+                value.model
+            )));
         }
         if !value.default.is_finite() || !(0.0..=1.0).contains(&value.default) {
             return Err(Error("GLiNER calibration default must be finite and in [0,1]".into()));
@@ -71,7 +94,11 @@ impl Calibration {
         candidates: &[Vec<Candidate>],
         default: f32,
         schema: String,
+        model: String,
     ) -> Result<Self> {
+        if model.trim().is_empty() {
+            return Err(Error("GLiNER calibration model identity cannot be empty".into()));
+        }
         if sentences.len() != candidates.len() || labels.is_empty() {
             return Err(Error("GLiNER calibration predictions do not match dev sentences and labels".into()));
         }
@@ -112,7 +139,15 @@ impl Calibration {
             }
         }
         let thresholds = labels.iter().cloned().zip(values).collect();
-        Ok(Self { version: 1, schema, default, thresholds, held_thresholds: None, held_schema: None })
+        Ok(Self {
+            version: CURRENT_VERSION,
+            model,
+            schema,
+            default,
+            thresholds,
+            held_thresholds: None,
+            held_schema: None,
+        })
     }
 
     pub fn bytes(&self) -> Result<Vec<u8>> {
@@ -208,21 +243,68 @@ mod tests {
         ]];
         let labels = vec!["person".into(), "place".into()];
         let held = vec!["place".into(), "person".into()];
-        let mut fit = Calibration::fit(&sentences, &labels, &raw, 0.5, "schema-a".into()).unwrap();
+        let model = "gliner2:fastino/gliner2-base-v1@rev#pkg-a";
+        let mut fit = Calibration::fit(&sentences, &labels, &raw, 0.5, "schema-a".into(), model.into()).unwrap();
+        assert_eq!(fit.version, CURRENT_VERSION);
+        assert_eq!(fit.model, model);
         assert_eq!(fit.thresholds["person"], 0.5);
         assert_eq!(fit.thresholds["place"], 0.5);
         assert_eq!(fit.held_values(&held).unwrap(), [0.5, 0.5]);
         fit.held_thresholds = Some(BTreeMap::from([("person".into(), 0.6), ("place".into(), 0.7)]));
         fit.held_schema = Some("held-place-person".into());
         let bytes = fit.bytes().unwrap();
-        let loaded = Calibration::read(&bytes, &labels, &held, "schema-a", "held-place-person").unwrap();
+        let loaded = Calibration::read(&bytes, &labels, &held, "schema-a", "held-place-person", model).unwrap();
         assert_eq!(loaded.held_values(&held).unwrap(), [0.7, 0.6]);
-        assert!(Calibration::read(&bytes, &labels, &["person".into()], "schema-a", "held-place-person").is_err());
-        assert!(Calibration::read(&bytes, &labels, &held, "schema-b", "held-place-person").is_err());
+        assert!(
+            Calibration::read(&bytes, &labels, &["person".into()], "schema-a", "held-place-person", model).is_err()
+        );
+        assert!(Calibration::read(&bytes, &labels, &held, "schema-b", "held-place-person", model).is_err());
         let reversed = vec!["person".into(), "place".into()];
-        assert!(Calibration::read(&bytes, &labels, &reversed, "schema-a", "held-person-place").is_err());
+        assert!(Calibration::read(&bytes, &labels, &reversed, "schema-a", "held-person-place", model).is_err());
         fit.held_schema = None;
-        assert!(Calibration::read(&fit.bytes().unwrap(), &labels, &held, "schema-a", "held-place-person").is_err());
+        assert!(
+            Calibration::read(&fit.bytes().unwrap(), &labels, &held, "schema-a", "held-place-person", model).is_err()
+        );
+    }
+
+    #[test]
+    fn read_requires_matching_model() {
+        let labels = vec!["person".into(), "place".into()];
+        let held = vec!["place".into(), "person".into()];
+        let cal = Calibration::uniform(&labels, "schema-a".into(), 0.5, "gliner2:org/m@r#pkg-a".into());
+        let bytes = cal.bytes().unwrap();
+
+        let err = Calibration::read(&bytes, &labels, &held, "schema-a", "held-a", "gliner2:org/m@r#pkg-b").unwrap_err();
+        assert!(err.0.contains("model mismatch"), "{}", err.0);
+
+        let err = Calibration::read(&bytes, &labels, &held, "schema-a", "held-a", "gliner:org/m@r#pkg-a").unwrap_err();
+        assert!(err.0.contains("model mismatch"), "{}", err.0);
+
+        let mut missing_model = serde_json::to_value(&cal).unwrap();
+        missing_model.as_object_mut().unwrap().remove("model");
+        let err = Calibration::read(
+            &serde_json::to_vec(&missing_model).unwrap(),
+            &labels,
+            &held,
+            "schema-a",
+            "held-a",
+            &cal.model,
+        )
+        .unwrap_err();
+        assert!(err.0.contains("missing field `model`"), "{}", err.0);
+        let mut blank = cal.clone();
+        blank.model = " ".into();
+        let err =
+            Calibration::read(&blank.bytes().unwrap(), &labels, &held, "schema-a", "held-a", &cal.model).unwrap_err();
+        assert!(err.0.contains("requires a model identity"), "{}", err.0);
+        // Another format version is refused though every other field matches.
+        for version in [1, CURRENT_VERSION + 1] {
+            let mut other = cal.clone();
+            other.version = version;
+            let bytes = other.bytes().unwrap();
+            let err = Calibration::read(&bytes, &labels, &held, "schema-a", "held-a", &cal.model).unwrap_err();
+            assert!(err.0.contains("version, schema, or labels do not match"), "{version}: {}", err.0);
+        }
     }
 
     #[test]
@@ -232,7 +314,9 @@ mod tests {
             Candidate { start: 0, end: 1, label: 0, logit: 1.0, score: 0.75 },
             Candidate { start: 0, end: 1, label: 1, logit: 2.0, score: 0.8 },
         ]];
-        let fit = Calibration::fit(&sentences, &["person".into(), "place".into()], &raw, 0.8, "schema".into()).unwrap();
+        let fit =
+            Calibration::fit(&sentences, &["person".into(), "place".into()], &raw, 0.8, "schema".into(), "m".into())
+                .unwrap();
         assert_eq!(fit.thresholds["person"], 0.7);
         assert_eq!(fit.thresholds["place"], 0.8);
     }

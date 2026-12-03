@@ -400,14 +400,18 @@ pub(super) fn build_sentence_cuts(
     let surface =
         Surface { text: view.and_then(|v| v.text().get(sent_span.range())).unwrap_or(""), start: sent_span.start };
     let mut cut_gaps = Vec::new();
+    let mut alternate_gaps = Vec::new();
     for k in 0..m - 1 {
         let t = tok_range.start + k;
         let mut kind = surface.token_mark(tok_spans[k], pos_label(pos, t));
         if breaks[k] != ClauseBreak::Held
-            && let Some((gap_kind, retained)) = surface.gap_mark(tok_spans[k], tok_spans[k + 1])
+            && let Some((gap_kind, retained, alternate)) = surface.gap(tok_spans[k], tok_spans[k + 1])
         {
-            kind = kind.max(Some(gap_kind));
+            kind = kind.max(gap_kind);
             cut_gaps.push((k, retained));
+            if let Some(gap) = alternate {
+                alternate_gaps.push((k, gap));
+            }
         }
         let Some(kind) = kind else { continue };
         if let Some(g) = adjust_cut(k + 1, tok_range.clone(), &tok_spans, &breaks, deps, pos, view) {
@@ -430,7 +434,7 @@ pub(super) fn build_sentence_cuts(
             breaks[g].upgrade(brk);
         }
     }
-    SentenceClauseCuts { tokens: tok_spans, breaks, cut_gaps }
+    SentenceClauseCuts { tokens: tok_spans, breaks, cut_gaps, alternate_gaps }
 }
 
 #[cfg(test)]
