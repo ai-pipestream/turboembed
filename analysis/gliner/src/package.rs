@@ -4,7 +4,7 @@ use std::{fs, io::Read, path::Path};
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{
     CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle_from_manifest,
-    verify_core_bundle,
+    verify_sealed_core_bundle_files,
 };
 use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
@@ -148,7 +148,9 @@ impl Manifest {
     }
 
     /// Writes a package with the original encoder and tokenizer and tuned heads.
-    /// The destination must be new. A failed write removes partial output.
+    /// The destination must be new. The copied weights must match their manifest.
+    /// If either embedded bundle or seal is present, both are required and verified.
+    /// An error removes partial output.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
         Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
     }
@@ -171,7 +173,7 @@ impl Manifest {
                 let dest_seal = dest.join(ENCODER_SEAL_FILE);
                 copy_dir_all(&bundle, &dest_bundle)?;
                 fs::copy(seal, &dest_seal).map_err(|e| e.to_string())?;
-                verify_core_bundle(&encoder, &dest_bundle, Some(&dest_seal)).map_err(|e| e.message)?;
+                verify_sealed_core_bundle_files(&encoder, &dest_bundle, &dest_seal).map_err(|e| e.message)?;
             } else {
                 PackageManifest::verify_weights(&encoder).map_err(|e| e.message)?;
             }
@@ -355,6 +357,26 @@ mod tests {
 
         let error = Manifest::write_tuned(&source, &source.join("bad-seal"), &heads).unwrap_err();
         assert!(error.contains("encoder-seal.json"), "{error}");
+    }
+
+    #[test]
+    fn heads_export_rejects_corrupt_embedded_tokenizer_and_can_retry() {
+        let source = fixture("corrupt-bundle-tokenizer");
+        let dest = source.join("export");
+        let tokenizer = source.join(CORE_BUNDLE_SUBDIR).join("spm.model");
+        let original = fs::read(&tokenizer).unwrap();
+        let mut corrupt = original.clone();
+        corrupt[0] ^= 1;
+        fs::write(&tokenizer, corrupt).unwrap();
+        let heads = fs::read(source.join("heads.safetensors")).unwrap();
+
+        let error = Manifest::write_tuned(&source, &dest, &heads).unwrap_err();
+        assert!(error.contains("spm.model: SHA-256"), "{error}");
+        assert!(!dest.exists());
+
+        fs::write(tokenizer, original).unwrap();
+        Manifest::write_tuned(&source, &dest, &heads).unwrap();
+        turbo_bundle::gliner::verify_package(&dest).unwrap();
     }
 
     #[test]
