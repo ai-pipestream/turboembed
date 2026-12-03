@@ -1,0 +1,46 @@
+name: Guard probe (scratch PR only, never merged)
+# Runs the real scripts/queued_review.py with the re-land's token
+# permissions on a queued scratch PR, before the workflow_run handler can
+# run from main (#2835, #3114). It feeds the script the real "Review
+# submitted" run, shaped as the workflow_run event the handler receives.
+on:
+  pull_request_review:
+    types: [submitted]
+permissions: {}
+jobs:
+  probe:
+    if: contains(github.event.review.body, 'BLOCK')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Wait for the signal run and run the guard script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          REVIEW: ${{ github.event.review.node_id }}
+        run: |
+          title="review $PR $REVIEW"
+          for i in $(seq 1 120); do
+            run=$(gh api "repos/$REPO/actions/workflows/review-submitted.yml/runs?event=pull_request_review&per_page=20" \
+              --jq "[.workflow_runs[] | select(.display_title | startswith(\"$title \"))][0] // empty")
+            if [ -n "$run" ] && [ "$(echo "$run" | jq -r .status)" = completed ]; then break; fi
+            sleep 10
+          done
+          echo "$run" | jq '{id, display_title, conclusion, created_at, updated_at}'
+          echo "queue entry before:"
+          gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){mergeQueueEntry{id enqueuedAt}}}}' \
+            -f o="${REPO%/*}" -f r="${REPO#*/}" -F n="$PR"
+          echo "$run" | jq --arg repo "$REPO" '{action: "completed", workflow_run: ., workflow: {path: ".github/workflows/review-submitted.yml"}, repository: {full_name: $repo}}' > "$RUNNER_TEMP/event.json"
+          GITHUB_EVENT_PATH="$RUNNER_TEMP/event.json" python3 -I scripts/queued_review.py
+          echo "queue entry after:"
+          gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){mergeQueueEntry{id enqueuedAt}}}}' \
+            -f o="${REPO%/*}" -f r="${REPO#*/}" -F n="$PR"
