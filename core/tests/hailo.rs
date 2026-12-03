@@ -132,23 +132,29 @@ fn the_table_is_whole_and_loads_hef_alone() {
 #[test]
 fn host_buffer_rejects_a_size_that_cannot_be_aligned() {
     let backend = turbo::hailo::backend();
-    let desc = turbo_buffer_desc {
-        struct_size: size_of::<turbo_buffer_desc>() as u32,
-        placement: TURBO_PLACE_HOST,
-        dtype: TURBO_DTYPE_F16,
-        ndim: 1,
-        shape: [u64::MAX / 2, 0],
-        bytes: u64::MAX - 1,
-    };
-    let (mut out, mut host) = (ptr::null_mut(), ptr::null_mut());
-    let mut err = new_error();
-    let rc = unsafe { (backend.buffer_alloc.unwrap())(ptr::null_mut(), &desc, &mut out, &mut host, &mut err) };
-    if rc == 0 {
-        unsafe { (backend.buffer_release.unwrap())(out) };
+    // `u64::MAX - 62` is the smallest size whose rounding up to 64 bytes wraps
+    // to zero, so it holds the bound itself; `u64::MAX - 1` is well past it.
+    for (dtype, elements, bytes) in
+        [(TURBO_DTYPE_F16, u64::MAX / 2, u64::MAX - 1), (TURBO_DTYPE_I8, u64::MAX - 62, u64::MAX - 62)]
+    {
+        let desc = turbo_buffer_desc {
+            struct_size: size_of::<turbo_buffer_desc>() as u32,
+            placement: TURBO_PLACE_HOST,
+            dtype,
+            ndim: 1,
+            shape: [elements, 0],
+            bytes,
+        };
+        let (mut out, mut host) = (ptr::null_mut(), ptr::null_mut());
+        let mut err = new_error();
+        let rc = unsafe { (backend.buffer_alloc.unwrap())(ptr::null_mut(), &desc, &mut out, &mut host, &mut err) };
+        if rc == 0 {
+            unsafe { (backend.buffer_release.unwrap())(out) };
+        }
+        assert_eq!(rc, OUT_OF_MEMORY, "{bytes} bytes");
+        assert_eq!(err.code, OUT_OF_MEMORY, "{bytes} bytes");
+        assert!(out.is_null() && host.is_null(), "{bytes} bytes");
     }
-    assert_eq!(rc, OUT_OF_MEMORY);
-    assert_eq!(err.code, OUT_OF_MEMORY);
-    assert!(out.is_null() && host.is_null());
 }
 
 // ---- Devices ---------------------------------------------------------------------
