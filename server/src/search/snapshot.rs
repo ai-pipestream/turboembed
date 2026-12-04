@@ -27,6 +27,8 @@ use crate::search::snapshot_io::{SnapReader, write_bytes, write_map, write_messa
 
 const SNAPSHOT_MAGIC: &[u8; 8] = b"TSRCHIX\x02";
 const MAX_SNAPSHOT_BYTES: u64 = 128 << 20;
+// A DOS 8.3 name avoids a separate short-name alias on Windows.
+const STAGING_ROOT: &str = "turbo.tmp";
 
 /// Validates that `file_name` is a single relative file name with no path
 /// separators, parent traversal, or root prefix, and resolves it inside
@@ -37,6 +39,9 @@ pub fn resolve_snapshot_path(base_dir: &Path, file_name: &str) -> Result<PathBuf
     }
     if file_name.contains('/') || file_name.contains('\\') || file_name.contains(':') || file_name.contains('\0') {
         return Err(bad_arg("snapshot file name must be a plain file name without path separators"));
+    }
+    if file_name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(STAGING_ROOT) {
+        return Err(bad_arg("snapshot file name is reserved for staging"));
     }
     let rel = Path::new(file_name);
     let mut comps = rel.components();
@@ -58,7 +63,7 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
-    let staging_dir = snapshot_staging_dir(base_dir, &path)?;
+    let staging_dir = snapshot_staging_dir(base_dir)?;
     let staged = staging_dir.join("snapshot");
     let result =
         std::fs::write(&staged, &bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}"))).and_then(|()| {
@@ -73,7 +78,7 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
 }
 
 /// Creates a directory owned by this write on the destination filesystem.
-fn snapshot_staging_dir(base_dir: &Path, destination: &Path) -> Result<PathBuf> {
+fn snapshot_staging_dir(base_dir: &Path) -> Result<PathBuf> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
@@ -83,12 +88,22 @@ fn snapshot_staging_dir(base_dir: &Path, destination: &Path) -> Result<PathBuf> 
         builder.mode(0o700);
         builder
     };
+    // Keep the root in place so a writer can always create its child after checking it.
+    let root = base_dir.join(STAGING_ROOT);
+    match builder.create(&root) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            let meta =
+                std::fs::symlink_metadata(&root).map_err(|e| io_err(format!("stat snapshot staging root: {e}")))?;
+            if !meta.is_dir() {
+                return Err(io_err("snapshot staging root is not a directory"));
+            }
+        }
+        Err(e) => return Err(io_err(format!("create snapshot staging root: {e}"))),
+    }
     loop {
         let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = base_dir.join(format!(".turbo-snapshot-{}-{sequence}", std::process::id()));
-        if dir == destination {
-            continue;
-        }
+        let dir = root.join(format!("{}-{sequence}", std::process::id()));
         match builder.create(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}

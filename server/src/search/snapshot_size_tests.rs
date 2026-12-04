@@ -50,7 +50,8 @@ fn a_failed_snapshot_publish_leaves_no_staging_files() {
 
     let err = persist_index_to_dir(&index_with_text(64), &dir, "occupied.snap").unwrap_err();
     assert!(err.message.contains("atomic rename snapshot file"), "{err:?}");
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(dir.join("turbo.tmp")).unwrap().count(), 0);
     assert!(dir.join("occupied.snap").is_dir());
 }
 
@@ -82,5 +83,25 @@ fn concurrent_snapshot_writes_publish_complete_inputs() {
             writer.join().unwrap();
         }
     });
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(dir.join("turbo.tmp")).unwrap().count(), 0);
+}
+
+#[test]
+fn staging_names_are_reserved_while_another_write_is_active() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-reserved-{}", std::process::id())));
+    let active = dir.join("turbo.tmp").join("active");
+    std::fs::create_dir_all(&active).unwrap();
+    std::fs::write(active.join("snapshot"), b"in progress").unwrap();
+
+    for name in ["turbo.tmp", "TURBO.TMP", "turbo.tmp. "] {
+        let err = persist_index_to_dir(&index_with_text(64), &dir, name).unwrap_err();
+        assert_eq!(err.code, crate::api::TURBO_E_INVALID_ARGUMENT, "{err:?}");
+        let err = load_index_from_dir(&dir, name, None).err().unwrap();
+        assert_eq!(err.code, crate::api::TURBO_E_INVALID_ARGUMENT, "{err:?}");
+    }
+    persist_index_to_dir(&index_with_text(64), &dir, "ordinary.snap").unwrap();
+    assert_eq!(load_index_from_dir(&dir, "ordinary.snap", None).unwrap().docs[0].text, "a".repeat(64));
+    assert_eq!(std::fs::read(active.join("snapshot")).unwrap(), b"in progress");
+    assert_eq!(std::fs::read_dir(dir.join("turbo.tmp")).unwrap().count(), 1);
 }
