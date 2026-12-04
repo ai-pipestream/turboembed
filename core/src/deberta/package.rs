@@ -96,3 +96,25 @@ pub(super) fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
     }
     Ok(data)
 }
+
+/// Whether `a` and `b` name the same file, as a hard link does. A sealed
+/// package may keep one weights file for both `encoder/` and its bundle, and
+/// loaders then read it once.
+pub fn same_file(a: &Path, b: &Path) -> std::io::Result<bool> {
+    Ok(one_file(&fs::metadata(a)?, &fs::metadata(b)?))
+}
+
+/// Whether two metadata records describe one file. Always false where the
+/// platform cannot tell.
+pub(super) fn one_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        a.dev() == b.dev() && a.ino() == b.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (a, b);
+        false
+    }
+}

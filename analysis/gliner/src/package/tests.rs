@@ -23,7 +23,9 @@ fn fixture(tag: &str) -> Scratch {
     };
     let provenance = ("turboembed/tiny-deberta", "0000000000000000000000000000000000000001", "Apache-2.0");
     turbo_bundle::deberta::write_package(config.clone(), &weights, "", provenance, &pkg.join(ENCODER_SUBDIR)).unwrap();
-    turbo_bundle::deberta::write_core_bundle(&config, &weights, &spm, provenance, &pkg).unwrap();
+    // As the converters do: the bundle gets the native file's bytes, so it shares that file.
+    let native = fs::read(pkg.join(ENCODER_SUBDIR).join("weights.safetensors")).unwrap();
+    turbo_bundle::deberta::write_core_bundle(&config, &native, &spm, provenance, &pkg).unwrap();
     let manifest = Manifest {
         version: 1,
         config: Config {
@@ -338,4 +340,43 @@ fn checked_package_keeps_manifest_for_identity_and_model() {
     assert_eq!(sealed.states(&packed, &schema).unwrap(), expected);
     assert_eq!(external.states(&packed, &schema).unwrap(), expected);
     assert_eq!(native.states(&packed, &schema).unwrap(), native_reference.states(&packed, &schema).unwrap());
+}
+
+/// Whether `dir` can hold hard links. A filesystem that refuses them says so
+/// with `Unsupported` or `PermissionDenied`; any other error fails the test.
+fn hard_links_in(dir: &Path) -> bool {
+    let (a, b) = (dir.join("link-probe-a"), dir.join("link-probe-b"));
+    fs::write(&a, b"probe").unwrap();
+    let made = fs::hard_link(&a, &b);
+    let _ = fs::remove_file(&b);
+    fs::remove_file(&a).unwrap();
+    match made {
+        Ok(()) => true,
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied) => false,
+        Err(e) => panic!("hard link probe in {}: {e}", dir.display()),
+    }
+}
+
+/// Where the filesystem has hard links, the export keeps the source's one
+/// weights file; where it has none, both are separate copies that still load.
+#[test]
+fn heads_export_keeps_one_weights_file_for_the_encoder_and_its_bundle() {
+    let source = fixture("shared-weights");
+    let links = hard_links_in(&source);
+    let pair = |dir: &Path| {
+        let native = dir.join(ENCODER_SUBDIR).join("weights.safetensors");
+        let bundled = dir.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");
+        assert_eq!(fs::read(&native).unwrap(), fs::read(&bundled).unwrap());
+        turbo::deberta::package::same_file(&native, &bundled).unwrap()
+    };
+    let shared = cfg!(unix) && links;
+    assert_eq!(pair(&source), shared);
+    let dest = source.join("export");
+    Manifest::write_tuned(&source, &dest, &fs::read(source.join("heads.safetensors")).unwrap()).unwrap();
+    assert_eq!(pair(&dest), shared);
+    Manifest::open_package_on(
+        &dest,
+        &EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() },
+    )
+    .unwrap();
 }

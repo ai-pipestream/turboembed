@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{
     CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle_from_manifest,
-    verify_sealed_core_bundle_files,
+    same_file, verify_sealed_core_bundle_files,
 };
 use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
@@ -148,7 +148,8 @@ impl Manifest {
     }
 
     /// Before publishing tuned heads in a new directory, verifies copied weights and any embedded bundle/seal pair.
-    /// Both are required if either is present. On failure, attempts cleanup and reports removal errors.
+    /// Both are required if either is present. Shared source weights stay shared when hard links
+    /// are available. On failure, attempts cleanup and reports removal errors.
     /// On Unix, the copied tokenizer and encoder manifest keep their source access bits. A source mode without
     /// owner read permission is refused before the destination is created.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
@@ -176,7 +177,12 @@ impl Manifest {
             if bundle.try_exists().map_err(|e| e.to_string())? || seal.try_exists().map_err(|e| e.to_string())? {
                 let dest_bundle = dest.join(CORE_BUNDLE_SUBDIR);
                 let dest_seal = dest.join(ENCODER_SEAL_FILE);
-                copy_dir_all(&bundle, &dest_bundle)?;
+                let bundle_weights = bundle.join("weights/model.safetensors");
+                let native_weights = dest.join(weights);
+                let shared_weights = same_file(&source.join(weights), &bundle_weights)
+                    .unwrap_or(false)
+                    .then_some((bundle_weights.as_path(), native_weights.as_path()));
+                copy_dir_all(&bundle, &dest_bundle, shared_weights)?;
                 fs::copy(seal, &dest_seal).map_err(|e| e.to_string())?;
                 verify_sealed_core_bundle_files(&encoder, &dest_bundle, &dest_seal).map_err(|e| e.message)?;
             } else {
@@ -232,15 +238,17 @@ impl Manifest {
     }
 }
 
-fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
+fn copy_dir_all(src: &Path, dst: &Path, shared_weights: Option<(&Path, &Path)>) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| e.to_string())?;
     for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let from = entry.path();
         let to = dst.join(entry.file_name());
         if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
-            copy_dir_all(&from, &to)?;
-        } else {
+            copy_dir_all(&from, &to, shared_weights)?;
+        } else if !shared_weights.is_some_and(|(bundle_weights, native_weights)| {
+            from == bundle_weights && fs::hard_link(native_weights, &to).is_ok()
+        }) {
             fs::copy(&from, &to).map_err(|e| e.to_string())?;
         }
     }

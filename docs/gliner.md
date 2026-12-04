@@ -59,6 +59,10 @@ step, along with `encoder-seal.json`:
   device-specific encoder artifacts such as OpenVINO IR at fixed shapes
   or Hailo HEF per target alongside the portable safetensors artifact.
 
+On filesystems that support hard links, the native and bundle weights can
+share one file. In-place edits through either path affect both. Preserve hard
+links when copying the package to retain the disk savings.
+
 `package::Manifest::open_package_on` opens the embedded core bundle from
 `encoder-bundle/` (and `package::Manifest::open_on` accepts an external
 core bundle directory), checking `encoder-seal.json` and verifying that
