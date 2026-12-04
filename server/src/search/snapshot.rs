@@ -60,9 +60,10 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
     let staging_dir = snapshot_staging_dir(base_dir, &path)?;
     let staged = staging_dir.join("snapshot");
-    let result = std::fs::write(&staged, &bytes)
-        .map_err(|e| io_err(format!("write snapshot temp file: {e}")))
-        .and_then(|()| std::fs::rename(&staged, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}"))));
+    let result =
+        std::fs::write(&staged, &bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}"))).and_then(|()| {
+            std::fs::rename(&staged, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))
+        });
     if result.is_err() {
         let _ = std::fs::remove_file(&staged);
     }
@@ -74,12 +75,14 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
 /// Creates a directory owned by this write on the destination filesystem.
 fn snapshot_staging_dir(base_dir: &Path, destination: &Path) -> Result<PathBuf> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut builder = std::fs::DirBuilder::new();
+    let builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
+        let mut builder = builder;
         builder.mode(0o700);
-    }
+        builder
+    };
     loop {
         let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir = base_dir.join(format!(".turbo-snapshot-{}-{sequence}", std::process::id()));
