@@ -1,12 +1,13 @@
-use std::fs;
 use std::path::Path;
+use std::{collections::BTreeSet, fs};
 
 use serde::{Deserialize, Serialize};
 
 use super::Config;
 use super::package::{MAX_MANIFEST_BYTES, MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
+use super::sole_copy::sole_copy;
 use crate::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
-use crate::manifest::{Architecture, Family, Format, Relative};
+use crate::manifest::{Architecture, Artifact, Family, Format, Relative};
 use crate::model::{artifact_sha256, bert_tensors};
 use crate::safetensors::{Dtype, File};
 use crate::status::{Error, Result, invalid};
@@ -52,7 +53,7 @@ fn read_encoder_manifest(encoder_dir: &Path) -> Result<Vec<u8>> {
     read_limited(&encoder_dir.join("deberta.json"), MAX_MANIFEST_BYTES)
 }
 
-fn check_weights_digest(weights: &[u8], meta: &PackageManifest) -> Result<()> {
+pub(super) fn check_weights_digest(weights: &[u8], meta: &PackageManifest) -> Result<()> {
     if digest(weights) != meta.weights_sha256 {
         return Err(invalid("deberta weights SHA-256 mismatch"));
     }
@@ -96,7 +97,7 @@ pub fn build_seal(encoder_dir: &Path, bundle_dir: &Path) -> Result<EncoderBundle
     })
 }
 
-fn deberta_architecture(bundle: &Bundle) -> Result<(&Architecture, Relative)> {
+pub(super) fn deberta_architecture(bundle: &Bundle) -> Result<(&Architecture, Relative)> {
     let a = bundle.manifest.architecture.as_ref().ok_or_else(|| invalid("encoder bundle: no architecture"))?;
     let relative = a
         .relative
@@ -145,6 +146,10 @@ fn check_seal_file(seal_path: &Path, enc_meta_bytes: &[u8], meta: &PackageManife
     Ok(())
 }
 
+fn safetensors_artifacts(bundle: &Bundle) -> impl Iterator<Item = (usize, &Artifact)> {
+    bundle.manifest.artifacts.iter().enumerate().filter(|(_, a)| a.format == Format::Safetensors)
+}
+
 fn check_weights(
     meta: &PackageManifest,
     encoder_dir: &Path,
@@ -152,11 +157,13 @@ fn check_weights(
     sealed: bool,
     retain: bool,
 ) -> Result<Option<VerifiedWeights>> {
-    let mut safetensors_artifacts =
-        bundle.manifest.artifacts.iter().enumerate().filter(|(_, a)| a.format == Format::Safetensors).peekable();
+    let mut safetensors_artifacts = safetensors_artifacts(bundle).peekable();
     let has_safetensors = safetensors_artifacts.peek().is_some();
     if !sealed && !has_safetensors {
         return Err(invalid("encoder bundle: no weights"));
+    }
+    if retain && let Some(copy) = sole_copy(meta, encoder_dir, bundle)? {
+        return Ok(Some(copy));
     }
     let ours_bytes = read_encoder_weights(encoder_dir)?;
     if sealed {
@@ -220,6 +227,20 @@ pub fn verify_core_bundle(
     let manifest = read_encoder_manifest(encoder_dir)?;
     verify_for_load(encoder_dir, &manifest, bundle_dir, seal_path, false)
         .map(|(meta, bundle, _)| (meta, bundle.into_bundle()))
+}
+
+/// Verify the sealed encoder binding and the size and digest of every listed bundle file.
+pub fn verify_sealed_core_bundle_files(encoder_dir: &Path, bundle_dir: &Path, seal_path: &Path) -> Result<()> {
+    let (_, bundle) = verify_core_bundle(encoder_dir, bundle_dir, Some(seal_path))?;
+    // The tensor comparison verifies the first file of each safetensors artifact.
+    let checked: BTreeSet<&str> =
+        safetensors_artifacts(&bundle).filter_map(|(_, art)| art.files.first().map(String::as_str)).collect();
+    for file in &bundle.manifest.files {
+        if !checked.contains(file.path.as_str()) {
+            bundle.read_verified(&file.path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Verify the native encoder and all declared safetensors as in
@@ -403,6 +424,38 @@ mod tests {
         assert!(unsealed_err.message.contains("is not the package encoder's"), "{unsealed_err:?}");
         let sealed_err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
         assert_eq!(sealed_err.message, "deberta weights SHA-256 mismatch");
+    }
+
+    #[test]
+    fn sealed_identical_weights_load_from_one_hashed_read_of_the_native_file() {
+        let (_dir, enc_dir, bundle_dir, seal_path) = setup_package("sole-copy");
+        let native = enc_dir.join("weights.safetensors");
+        let (_, _, kept) = prepare_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).unwrap();
+        assert_eq!(kept.expect("sole raw weights file").bytes(), &fs::read(&native).unwrap()[..]);
+        let mut tampered = fs::read(&native).unwrap();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        fs::write(&native, &tampered).unwrap();
+        let err = prepare_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
+        assert_eq!(err.message, "deberta weights SHA-256 mismatch");
+    }
+
+    #[test]
+    fn a_damaged_bundle_copy_of_identical_weights_is_refused() {
+        let (dir, encoder, source, _) = setup_package("sole-copy-bundle");
+        let path = dir.join("external");
+        fs::create_dir_all(path.join("weights")).unwrap();
+        for file in ["manifest.json", "weights/model.safetensors"] {
+            fs::copy(source.join(file), path.join(file)).unwrap();
+        }
+        prepare_core_bundle(&encoder, &path, None).unwrap();
+        let copy = path.join("weights/model.safetensors");
+        let mut damaged = fs::read(&copy).unwrap();
+        let last = damaged.len() - 1;
+        damaged[last] ^= 1;
+        fs::write(&copy, &damaged).unwrap();
+        let err = prepare_core_bundle(&encoder, &path, None).err().unwrap();
+        assert_eq!(err.code, crate::status::BUNDLE_INTEGRITY, "{err:?}");
     }
 
     #[test]
