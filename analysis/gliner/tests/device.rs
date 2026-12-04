@@ -331,9 +331,9 @@ fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
 
     let native_err = Manifest::load(&pkg).err().expect("native loader must check the weights digest");
     assert!(native_err.contains("deberta weights SHA-256 mismatch"), "{native_err}");
-    // The external loader compares tensors instead of hashing the native
-    // file, so equal tensors load whatever digest the package declares.
-    Manifest::open_on(&pkg, &bundle(), &o).expect("external loader compares tensors, not the native digest");
+    let external_err =
+        Manifest::open_on(&pkg, &bundle(), &o).err().expect("external loader must check the native weights digest");
+    assert!(external_err.contains("deberta weights SHA-256 mismatch"), "{external_err}");
 }
 
 fn flip_one_tensor_and_reseal(core_bundle: &Path, tensor_name: &str) {
