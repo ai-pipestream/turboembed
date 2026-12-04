@@ -1,6 +1,7 @@
 use crate::{Config, Model};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path};
+use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{
     CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle,
 };
@@ -33,6 +34,29 @@ pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
 /// the tokenizer.
 type Checked = (Manifest, Vec<u8>, Vec<u8>, Vec<u8>);
 
+struct PreparedPackage {
+    config: Config,
+    heads: Vec<u8>,
+    tokenizer: Vec<u8>,
+    identity: turbo_analysis::ModelRef,
+    core: BundleSnapshot,
+    verified: Option<VerifiedWeights>,
+}
+
+impl PreparedPackage {
+    fn open(self, options: &EncoderOptions) -> Result<Model, Error> {
+        Model::open_from_snapshot(
+            &self.core,
+            options,
+            self.config,
+            &self.heads,
+            &self.tokenizer,
+            self.identity,
+            self.verified,
+        )
+    }
+}
+
 impl Manifest {
     /// Load the package from a single directory, using its embedded sealed
     /// core encoder bundle (`encoder-bundle/`) on the device `options` names.
@@ -55,6 +79,10 @@ impl Manifest {
         seal: Option<&Path>,
         options: &EncoderOptions,
     ) -> Result<Model, Error> {
+        Self::prepare(dir, bundle, seal)?.open(options)
+    }
+
+    fn prepare(dir: &Path, bundle: &Path, seal: Option<&Path>) -> Result<PreparedPackage, Error> {
         let (m, meta, heads, tokenizer) = Self::read_checked(dir).map_err(invalid)?;
         let (e, core, verified) = prepare_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal)?;
         let identity = turbo_analysis::ModelRef {
@@ -62,7 +90,7 @@ impl Manifest {
             revision: e.source_revision,
             sha256: digest(format!("{}:{}", digest(&meta), core.bundle().manifest_sha256).as_bytes()),
         };
-        Model::open_on_status(bundle, options, m.config, &heads, &tokenizer, identity, verified)
+        Ok(PreparedPackage { config: m.config, heads, tokenizer, identity, core, verified })
     }
 
     /// gliner.json, its bytes, the heads and the tokenizer, every digest
@@ -147,4 +175,76 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Decode, ExtractionSchema};
+    use turbo_scratch::Scratch;
+
+    #[test]
+    fn checked_package_keeps_manifest_for_identity_and_model() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = root.join("testdata/tiny-deberta-bundle");
+        let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-snapshot-{}", std::process::id())));
+        fs::create_dir_all(&pkg).unwrap();
+        let weights = fs::read(source.join("weights/model.safetensors")).unwrap();
+        let heads = include_bytes!("../tests/fixtures/heads.safetensors");
+        let spm = fs::read(root.join("testdata/sentencepiece/unigram-identity.model")).unwrap();
+        let config = turbo::deberta::Config {
+            hidden: 32,
+            intermediate: 64,
+            heads: 4,
+            layers: 2,
+            vocabulary: 30522,
+            max_sequence: 128,
+            position_buckets: 8,
+            max_relative_positions: 512,
+            layer_norm_eps: 1e-7,
+        };
+        let provenance = ("turboembed/tiny-deberta", "0000000000000000000000000000000000000001", "Apache-2.0");
+        turbo_bundle::deberta::write_package(config.clone(), &weights, "", provenance, &pkg.join(ENCODER_SUBDIR))
+            .unwrap();
+        turbo_bundle::deberta::write_core_bundle(&config, &weights, &spm, provenance, &pkg).unwrap();
+        let manifest = Manifest {
+            version: 1,
+            config: Config {
+                hidden: 16,
+                projection_factor: 4,
+                prompt_factor: 4,
+                out_project_mlp: true,
+                token_level: false,
+                prompt_projection: true,
+                max_width: 3,
+                entity_token: 30000,
+                separator_token: 30001,
+                cls_token: 101,
+                eos_token: 102,
+            },
+            encoder_sha256: digest(&fs::read(pkg.join(ENCODER_SUBDIR).join("deberta.json")).unwrap()),
+            heads_sha256: digest(heads),
+            tokenizer_sha256: digest(&spm),
+        };
+        fs::write(pkg.join("gliner.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        fs::write(pkg.join("heads.safetensors"), heads).unwrap();
+        fs::write(pkg.join("spm.model"), spm).unwrap();
+
+        let options = EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() };
+        let reference = Manifest::open_package_on(&pkg, &options).unwrap();
+        let core = pkg.join(CORE_BUNDLE_SUBDIR);
+        let prepared = Manifest::prepare(&pkg, &core, Some(&pkg.join(ENCODER_SEAL_FILE))).unwrap();
+        let path = core.join("manifest.json");
+        let mut replacement: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        replacement["artifacts"][0]["backends"] = serde_json::json!(["cuda"]);
+        fs::write(path, serde_json::to_vec(&replacement).unwrap()).unwrap();
+        let loaded = prepared.open(&options).unwrap();
+        assert_eq!(loaded.identity(), reference.identity());
+
+        let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.0, Decode::Flat).unwrap();
+        let packed = reference.pack(&["Alice", "visited", "Paris"], &schema).unwrap();
+        let expected = reference.states(&packed, &schema).unwrap();
+        assert!(!expected.is_empty());
+        assert_eq!(loaded.states(&packed, &schema).unwrap(), expected);
+    }
 }

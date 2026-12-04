@@ -24,16 +24,7 @@ impl Encoder {
     /// artifact or unsupported backend capability into `UNSUPPORTED_OPTION`
     /// naming the requested backend.
     pub fn open_package(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
-        Self::open_package_with_verified(dir, o, None)
-    }
-
-    /// Open a package, consuming its already verified raw weights when supplied.
-    pub fn open_package_with_verified(
-        dir: &Path,
-        o: &EncoderOptions,
-        verified: Option<bundle::VerifiedWeights>,
-    ) -> Result<Encoder, Error> {
-        Self::open_package_inner(Source::Path(dir), o, verified)
+        Self::open_package_inner(Source::Path(dir), o, None)
     }
 
     /// Open a package on the device selected in `o` using the captured
