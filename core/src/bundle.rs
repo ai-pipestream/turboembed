@@ -82,6 +82,24 @@ impl Bundle {
         })
     }
 
+    /// The listed file `rel` as `bytes`, read from a copy outside the
+    /// bundle and already hashed by the caller to `sha256`: the manifest
+    /// must name that digest and size for `rel`, so the loader takes the
+    /// bytes the manifest names.
+    #[cfg(feature = "cpu")]
+    pub(crate) fn verified_copy(&self, rel: &str, bytes: AlignedBytes, sha256: &str) -> Result<VerifiedWeights> {
+        let entry = self.manifest.file(rel);
+        if entry.sha256 != sha256 || entry.size != bytes.len() as u64 {
+            return Err(Error::new(BUNDLE_INTEGRITY, format!("{rel}: the copy is not the file the manifest names")));
+        }
+        Ok(VerifiedWeights {
+            bytes,
+            dir: self.dir.clone(),
+            manifest_sha256: self.manifest_sha256.clone(),
+            file: rel.to_owned(),
+        })
+    }
+
     pub fn open(path: &Path) -> Result<Bundle> {
         let not_found = |what: String| Error::new(BUNDLE_NOT_FOUND, what);
         let dir = match fs::canonicalize(path) {
@@ -146,7 +164,7 @@ impl Bundle {
 
     /// The file `rel` names, open, once it is known to resolve inside the
     /// bundle, to be a regular file and to have the size the manifest says.
-    fn open_listed(&self, rel: &str) -> Result<(fs::File, u64)> {
+    pub(crate) fn open_listed(&self, rel: &str) -> Result<(fs::File, u64)> {
         let entry = self.manifest.file(rel);
         let joined = self.dir.join(rel);
         let real = match fs::canonicalize(&joined) {
