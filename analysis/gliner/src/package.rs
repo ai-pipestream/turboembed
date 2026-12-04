@@ -1,9 +1,13 @@
+mod source_file;
+
 use crate::{Config, Model};
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Read, path::Path};
+use source_file::SourceFile;
+use std::{fs, path::Path};
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{
     CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle_from_manifest,
+    verify_sealed_core_bundle_files,
 };
 use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
@@ -19,23 +23,14 @@ pub struct Manifest {
     pub tokenizer_sha256: String,
 }
 pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let f = fs::File::open(path).map_err(|e| e.to_string())?;
-    if f.metadata().map_err(|e| e.to_string())?.len() > limit {
-        return Err("gliner package byte limit exceeded".into());
-    }
-    let mut b = Vec::new();
-    f.take(limit.saturating_add(1)).read_to_end(&mut b).map_err(|e| e.to_string())?;
-    if b.len() as u64 > limit {
-        return Err("gliner package byte limit exceeded".into());
-    }
-    Ok(b)
+    Ok(SourceFile::read(path, limit)?.bytes)
 }
 struct Checked {
     manifest: Manifest,
     metadata: Vec<u8>,
-    encoder_metadata: Vec<u8>,
+    encoder_metadata: SourceFile,
     heads: Vec<u8>,
-    tokenizer: Vec<u8>,
+    tokenizer: SourceFile,
 }
 
 struct PreparedPackage {
@@ -58,6 +53,31 @@ impl PreparedPackage {
             self.identity,
             self.verified,
         )
+    }
+}
+
+/// Claims a new export directory and reports any failure to remove partial output.
+fn write_export(dest: &Path, write: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    fs::create_dir(dest).map_err(|e| e.to_string())?;
+    let mut incomplete = IncompleteExport(Some(dest));
+    let result = write();
+    incomplete.0 = None;
+    result.map_err(|write_error| match fs::remove_dir_all(dest) {
+        Ok(()) => write_error,
+        Err(cleanup_error) if cleanup_error.kind() == std::io::ErrorKind::NotFound => write_error,
+        Err(cleanup_error) => {
+            format!("{write_error}. Export cleanup failed for {}: {cleanup_error}", dest.display())
+        }
+    })
+}
+
+struct IncompleteExport<'a>(Option<&'a Path>);
+
+impl Drop for IncompleteExport<'_> {
+    fn drop(&mut self) {
+        if let Some(dest) = self.0 {
+            let _ = fs::remove_dir_all(dest);
+        }
     }
 }
 
@@ -99,13 +119,13 @@ impl Manifest {
     ) -> Result<PreparedPackage, Error> {
         let Checked { manifest: m, metadata: meta, encoder_metadata, heads, tokenizer } = checked;
         let (e, core, verified) =
-            prepare_core_bundle_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata, bundle, seal)?;
+            prepare_core_bundle_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata.bytes, bundle, seal)?;
         let identity = turbo_analysis::ModelRef {
             id: e.source_repository,
             revision: e.source_revision,
             sha256: digest(format!("{}:{}", digest(&meta), core.bundle().manifest_sha256).as_bytes()),
         };
-        Ok(PreparedPackage { config: m.config, heads, tokenizer, identity, core, verified })
+        Ok(PreparedPackage { config: m.config, heads, tokenizer: tokenizer.bytes, identity, core, verified })
     }
 
     /// Read the package metadata, heads and tokenizer and check their digests.
@@ -115,55 +135,87 @@ impl Manifest {
         if m.version != 1 {
             return Err("gliner unsupported package version".into());
         }
-        let enc_meta = read(&dir.join("encoder/deberta.json"), 65536)?;
+        let enc_meta = SourceFile::read(&dir.join("encoder/deberta.json"), 65536)?;
         let heads = read(&dir.join("heads.safetensors"), 256 << 20)?;
-        let tokenizer = read(&dir.join("spm.model"), 16 << 20)?;
-        if digest(&enc_meta) != m.encoder_sha256
+        let tokenizer = SourceFile::read(&dir.join("spm.model"), 16 << 20)?;
+        if digest(&enc_meta.bytes) != m.encoder_sha256
             || digest(&heads) != m.heads_sha256
-            || digest(&tokenizer) != m.tokenizer_sha256
+            || digest(&tokenizer.bytes) != m.tokenizer_sha256
         {
             return Err("gliner package SHA-256 mismatch".into());
         }
         Ok(Checked { manifest: m, metadata: meta, encoder_metadata: enc_meta, heads, tokenizer })
     }
 
-    /// Writes a package with the original encoder and tokenizer and tuned heads.
+    /// Before publishing tuned heads in a new directory, verifies copied weights and any embedded bundle/seal pair.
+    /// Both are required if either is present. On failure, attempts cleanup and reports removal errors.
+    /// On Unix, the copied tokenizer and encoder manifest keep their source access bits. A source mode without
+    /// owner read permission is refused before the destination is created.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
-        let Checked { mut manifest, .. } = Self::read_checked(source)?;
-        fs::create_dir(dest).map_err(|e| e.to_string())?;
-        fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
-        for file in ["encoder/deberta.json", "encoder/weights.safetensors", "spm.model"] {
-            fs::copy(source.join(file), dest.join(file)).map_err(|e| e.to_string())?;
+        Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
+    }
+
+    fn write_tuned_checked(source: &Path, dest: &Path, heads: &[u8], checked: Checked) -> Result<(), String> {
+        let Checked { mut manifest, encoder_metadata, tokenizer, .. } = checked;
+        #[cfg(unix)]
+        {
+            encoder_metadata.require_owner_read("encoder/deberta.json")?;
+            tokenizer.require_owner_read("spm.model")?;
         }
-        fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
-        manifest.heads_sha256 = digest(heads);
-        let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-        fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())?;
-        if source.join(CORE_BUNDLE_SUBDIR).is_dir() {
-            copy_dir_all(&source.join(CORE_BUNDLE_SUBDIR), &dest.join(CORE_BUNDLE_SUBDIR))?;
-            if source.join(ENCODER_SEAL_FILE).is_file() {
-                fs::copy(source.join(ENCODER_SEAL_FILE), dest.join(ENCODER_SEAL_FILE)).map_err(|e| e.to_string())?;
+        write_export(dest, || {
+            fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
+            encoder_metadata.write_copy(&dest.join("encoder/deberta.json")).map_err(|e| e.to_string())?;
+            let weights = "encoder/weights.safetensors";
+            fs::copy(source.join(weights), dest.join(weights)).map_err(|e| e.to_string())?;
+            tokenizer.write_copy(&dest.join("spm.model")).map_err(|e| e.to_string())?;
+            fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
+            manifest.heads_sha256 = digest(heads);
+            let encoder = dest.join(ENCODER_SUBDIR);
+            let bundle = source.join(CORE_BUNDLE_SUBDIR);
+            let seal = source.join(ENCODER_SEAL_FILE);
+            if bundle.try_exists().map_err(|e| e.to_string())? || seal.try_exists().map_err(|e| e.to_string())? {
+                let dest_bundle = dest.join(CORE_BUNDLE_SUBDIR);
+                let dest_seal = dest.join(ENCODER_SEAL_FILE);
+                copy_dir_all(&bundle, &dest_bundle)?;
+                fs::copy(seal, &dest_seal).map_err(|e| e.to_string())?;
+                verify_sealed_core_bundle_files(&encoder, &dest_bundle, &dest_seal).map_err(|e| e.message)?;
+            } else {
+                PackageManifest::verify_weights(&encoder).map_err(|e| e.message)?;
             }
-        }
-        Ok(())
+            let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+            fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())
+        })
     }
 
     /// Writes a package with tuned heads and a merged LoRA encoder.
+    /// The destination must be new. On write failure, this attempts to remove
+    /// the partial export and reports any cleanup error. Retry once the
+    /// destination is absent. On Unix, the tokenizer keeps its source access bits
+    /// and must grant owner read permission; the generated encoder manifest uses
+    /// the process's normal file creation permissions.
     pub fn write_tuned_encoder(source: &Path, dest: &Path, heads: &[u8], encoder: &[u8]) -> Result<(), String> {
-        let Checked { mut manifest, encoder_metadata: encoder_meta, .. } = Self::read_checked(source)?;
-        let mut encoder_manifest: PackageManifest = serde_json::from_slice(&encoder_meta).map_err(|e| e.to_string())?;
+        Self::write_tuned_encoder_checked(dest, heads, encoder, Self::read_checked(source)?)
+    }
+
+    fn write_tuned_encoder_checked(dest: &Path, heads: &[u8], encoder: &[u8], checked: Checked) -> Result<(), String> {
+        let Checked { mut manifest, encoder_metadata: encoder_meta, tokenizer, .. } = checked;
+        #[cfg(unix)]
+        tokenizer.require_owner_read("spm.model")?;
+        let mut encoder_manifest: PackageManifest =
+            serde_json::from_slice(&encoder_meta.bytes).map_err(|e| e.to_string())?;
         encoder_manifest.weights_sha256 = digest(encoder);
         let encoder_meta = serde_json::to_vec_pretty(&encoder_manifest).map_err(|e| e.to_string())?;
-        fs::create_dir(dest).map_err(|e| e.to_string())?;
-        fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
-        fs::copy(source.join("spm.model"), dest.join("spm.model")).map_err(|e| e.to_string())?;
-        fs::write(dest.join("encoder/deberta.json"), &encoder_meta).map_err(|e| e.to_string())?;
-        fs::write(dest.join("encoder/weights.safetensors"), encoder).map_err(|e| e.to_string())?;
-        fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
-        manifest.heads_sha256 = digest(heads);
-        manifest.encoder_sha256 = digest(&encoder_meta);
-        let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-        fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())
+        write_export(dest, || {
+            fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
+            tokenizer.write_copy(&dest.join("spm.model")).map_err(|e| e.to_string())?;
+            fs::write(dest.join("encoder/deberta.json"), &encoder_meta).map_err(|e| e.to_string())?;
+            fs::write(dest.join("encoder/weights.safetensors"), encoder).map_err(|e| e.to_string())?;
+            fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
+            manifest.heads_sha256 = digest(heads);
+            manifest.encoder_sha256 = digest(&encoder_meta);
+            let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+            fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())
+        })
     }
 
     pub fn load(dir: &Path) -> Result<Model, String> {
@@ -172,11 +224,11 @@ impl Manifest {
 
     fn load_checked(dir: &Path, checked: Checked) -> Result<Model, String> {
         let Checked { manifest: m, metadata: meta, encoder_metadata, heads, tokenizer } = checked;
-        let (e, encoder) =
-            PackageManifest::load_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata).map_err(|e| e.message)?;
+        let (e, encoder) = PackageManifest::load_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata.bytes)
+            .map_err(|e| e.message)?;
         let identity =
             turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
-        Model::new(encoder, m.config, &heads, &tokenizer, identity)
+        Model::new(encoder, m.config, &heads, &tokenizer.bytes, identity)
     }
 }
 
@@ -196,101 +248,4 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Decode, ExtractionSchema};
-    use turbo_scratch::Scratch;
-
-    #[test]
-    fn checked_package_keeps_manifest_for_identity_and_model() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let source = root.join("testdata/tiny-deberta-bundle");
-        let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-snapshot-{}", std::process::id())));
-        fs::create_dir_all(&pkg).unwrap();
-        let weights = fs::read(source.join("weights/model.safetensors")).unwrap();
-        let heads = include_bytes!("../tests/fixtures/heads.safetensors");
-        let spm = fs::read(root.join("testdata/sentencepiece/unigram-identity.model")).unwrap();
-        let config = turbo::deberta::Config {
-            hidden: 32,
-            intermediate: 64,
-            heads: 4,
-            layers: 2,
-            vocabulary: 30522,
-            max_sequence: 128,
-            position_buckets: 8,
-            max_relative_positions: 512,
-            layer_norm_eps: 1e-7,
-        };
-        let provenance = ("turboembed/tiny-deberta", "0000000000000000000000000000000000000001", "Apache-2.0");
-        turbo_bundle::deberta::write_package(config.clone(), &weights, "", provenance, &pkg.join(ENCODER_SUBDIR))
-            .unwrap();
-        turbo_bundle::deberta::write_core_bundle(&config, &weights, &spm, provenance, &pkg).unwrap();
-        let manifest = Manifest {
-            version: 1,
-            config: Config {
-                hidden: 16,
-                projection_factor: 4,
-                prompt_factor: 4,
-                out_project_mlp: true,
-                token_level: false,
-                prompt_projection: true,
-                max_width: 3,
-                entity_token: 30000,
-                separator_token: 30001,
-                cls_token: 101,
-                eos_token: 102,
-            },
-            encoder_sha256: digest(&fs::read(pkg.join(ENCODER_SUBDIR).join("deberta.json")).unwrap()),
-            heads_sha256: digest(heads),
-            tokenizer_sha256: digest(&spm),
-        };
-        fs::write(pkg.join("gliner.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
-        fs::write(pkg.join("heads.safetensors"), heads).unwrap();
-        fs::write(pkg.join("spm.model"), spm).unwrap();
-
-        let options = EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() };
-        let reference = Manifest::open_package_on(&pkg, &options).unwrap();
-        let native_reference = Manifest::load(&pkg).unwrap();
-        let native_checked = Manifest::read_checked(&pkg).unwrap();
-        let sealed_checked = Manifest::read_checked(&pkg).unwrap();
-        let external_checked = Manifest::read_checked(&pkg).unwrap();
-        let native_path = pkg.join(ENCODER_SUBDIR).join("deberta.json");
-        let native_bytes = fs::read(&native_path).unwrap();
-        let mut native: PackageManifest = serde_json::from_slice(&native_bytes).unwrap();
-        native.source_revision = "2".repeat(40);
-        fs::write(&native_path, serde_json::to_vec(&native).unwrap()).unwrap();
-
-        let native = Manifest::load_checked(&pkg, native_checked).unwrap();
-        assert_eq!(native.identity(), native_reference.identity());
-        let core = pkg.join(CORE_BUNDLE_SUBDIR);
-        let seal = pkg.join(ENCODER_SEAL_FILE);
-        let sealed = Manifest::prepare_checked(&pkg, &core, Some(&seal), sealed_checked)
-            .and_then(|package| package.open(&options))
-            .unwrap();
-        let external = Manifest::prepare_checked(&pkg, &core, None, external_checked)
-            .and_then(|package| package.open(&options))
-            .unwrap();
-        assert_eq!(sealed.identity(), reference.identity());
-        assert_eq!(external.identity(), reference.identity());
-        assert!(Manifest::load(&pkg).is_err());
-        assert!(Manifest::open_package_on(&pkg, &options).is_err());
-        fs::write(&native_path, native_bytes).unwrap();
-        let core = pkg.join(CORE_BUNDLE_SUBDIR);
-        let prepared = Manifest::prepare(&pkg, &core, Some(&pkg.join(ENCODER_SEAL_FILE))).unwrap();
-        let path = core.join("manifest.json");
-        let mut replacement: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-        replacement["artifacts"][0]["backends"] = serde_json::json!(["cuda"]);
-        fs::write(path, serde_json::to_vec(&replacement).unwrap()).unwrap();
-        let loaded = prepared.open(&options).unwrap();
-        assert_eq!(loaded.identity(), reference.identity());
-
-        let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.0, Decode::Flat).unwrap();
-        let packed = reference.pack(&["Alice", "visited", "Paris"], &schema).unwrap();
-        let expected = reference.states(&packed, &schema).unwrap();
-        assert!(!expected.is_empty());
-        assert_eq!(loaded.states(&packed, &schema).unwrap(), expected);
-        assert_eq!(sealed.states(&packed, &schema).unwrap(), expected);
-        assert_eq!(external.states(&packed, &schema).unwrap(), expected);
-        assert_eq!(native.states(&packed, &schema).unwrap(), native_reference.states(&packed, &schema).unwrap());
-    }
-}
+mod tests;

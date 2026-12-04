@@ -13,6 +13,7 @@ pub mod package;
 mod projection_load;
 mod projections;
 mod seal;
+mod sole_copy;
 #[cfg(test)]
 mod tests;
 mod weights;

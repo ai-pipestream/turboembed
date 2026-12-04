@@ -356,9 +356,13 @@ to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
 refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 
 GLiNER head-only tuning keeps the encoder unchanged and copies an existing
-embedded bundle and seal. LoRA tuning merges the adapters into the weights
-in `encoder/` and omits `encoder-bundle/` and `encoder-seal.json`. The
-resulting package serves on CPU. To serve it on a named accelerator, rebuild
+embedded bundle and seal. The export checks the copied native weights and,
+for a sealed package, the seal and every file listed in the embedded bundle
+manifest. Missing or mismatched files fail the export and remove its partial
+output.
+
+LoRA tuning merges the adapters into the weights in `encoder/` and omits
+`encoder-bundle/` and `encoder-seal.json`. The resulting package serves on CPU. To serve it on a named accelerator, rebuild
 the embedded bundle from the merged encoder using
 `turbo_bundle::deberta::write_core_bundle` (which also seals it via
 `turbo::deberta::package::write_package_seal`, implemented in
