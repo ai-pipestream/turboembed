@@ -30,6 +30,8 @@ on:
       - "!clients/rust/tests/**/*.rs"
       - "examples/docling/**"
       - "bundle/recipes/potion/potion-base-8M.json"
+      - "docs/setup/embed.c"
+      - "testdata/tiny-bert-bundle/**"
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
       - "scripts/maven-ci.sh"
@@ -400,7 +402,7 @@ jobs:
           sha256sum "$name.zip" > "$name.zip.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-      - name: enumerate devices from the archive on the driverless Windows runner
+      - name: enumerate devices and embed two texts from the archive on the driverless Windows runner
         shell: pwsh
         env:
           ARCHIVE: ${{ steps.package.outputs.name }}
@@ -419,7 +421,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
           & "$pkg/bin/release-devices.exe" "npu cpu"
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # The probe above requires device 0 to be the sole CPU device.
+          cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+          $rc = $LASTEXITCODE
+          $output
+          if ($rc -ne 0) { exit $rc }
+          if (!($output -cmatch '^2 vectors of 32 values;')) { throw "unexpected tiny BERT output shape" }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

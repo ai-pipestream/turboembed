@@ -208,6 +208,22 @@ the npu and cpu backends in `turbo_version()`, and that the server
 starts and parses its arguments, including on a runner with no Intel
 driver.
 
+To run the C example, open an x64 Developer PowerShell in the matching
+source checkout. Set `$pkg` to the extracted archive directory containing
+`bin`, `lib` and `include`. On a machine where the CPU is the only
+enumerated device, its index is 0. Placing the executable beside
+`turbo.dll` lets Windows load the packaged library.
+
+```powershell
+cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
+if ($LASTEXITCODE -ne 0) { throw "compiling embed.c failed ($LASTEXITCODE)" }
+& "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+if ($LASTEXITCODE -ne 0) { throw "embedding failed ($LASTEXITCODE)" }
+```
+
+The example prints `2 vectors of 32 values;` followed by sample values
+and their dot product.
+
 ## Images
 
 ```
