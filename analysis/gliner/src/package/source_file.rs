@@ -27,15 +27,10 @@ impl SourceFile {
 
     #[cfg(unix)]
     pub(super) fn require_owner_read(&self, name: &str) -> Result<(), String> {
-        if self.access_mode & 0o400 == 0 {
+        if !owner_can_read(self.access_mode) {
             return Err(format!("cannot export {name}: source mode must grant owner read permission"));
         }
         Ok(())
-    }
-
-    #[cfg(all(test, unix))]
-    pub(super) fn set_test_access_mode(&mut self, mode: u32) {
-        self.access_mode = mode;
     }
 
     #[cfg(unix)]
@@ -53,4 +48,11 @@ impl SourceFile {
     pub(super) fn write_copy(&self, path: &Path) -> std::io::Result<()> {
         fs::write(path, &self.bytes)
     }
+}
+
+/// The exporting user owns each copy and gets the source's access bits, so
+/// a mode without owner read would leave a copy its owner cannot read.
+#[cfg(unix)]
+pub(super) fn owner_can_read(mode: u32) -> bool {
+    mode & 0o400 != 0
 }
