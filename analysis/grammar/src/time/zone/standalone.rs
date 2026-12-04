@@ -2,7 +2,7 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use super::{NAMES, Region, Zone, at, offset_for, resolution::suffix};
+use super::{NAMES, Region, Zone, at, numeric, offset_for, resolution::suffix};
 use crate::engine::{Kind, Lexed};
 use turbo_analysis::{Ix, Span};
 use turbo_analysis_layers::{DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
@@ -15,6 +15,31 @@ static START_WORDS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
         .chain(["utc", "gmt", "cst", "ist", "pt"])
         .collect()
 });
+
+// Reserve signed offset bytes before the chart can use them as clock
+// digits. The zone prefix remains eligible as a suffix of a real clock.
+pub(crate) fn signed_offsets(text: &str, lex: &Lexed) -> Vec<Span> {
+    lex.lexemes
+        .iter()
+        .filter_map(|token| {
+            let start = token.start as usize;
+            let prefix_end = token.end as usize;
+            let prefix = &text[start..prefix_end];
+            if !(prefix.eq_ignore_ascii_case("utc") || prefix.eq_ignore_ascii_case("gmt"))
+                || joins_word(text[..start].chars().next_back())
+            {
+                return None;
+            }
+            let (_, len) = numeric(&text[prefix_end..])?;
+            let end = prefix_end + len;
+            (len != 0 && !joins_word(text[end..].chars().next())).then(|| Span::new(token.end, end as u32))
+        })
+        .collect()
+}
+
+fn joins_word(c: Option<char>) -> bool {
+    c.is_some_and(|c| c.is_alphanumeric() || c == '_')
+}
 
 pub(crate) fn add_standalone(
     text: &str,
@@ -34,7 +59,7 @@ pub(crate) fn add_standalone(
             continue;
         }
         let start = token.start as usize;
-        if text[..start].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+        if joins_word(text[..start].chars().next_back()) {
             continue;
         }
         let first = lex.word(i);
@@ -42,35 +67,25 @@ pub(crate) fn add_standalone(
             continue;
         }
         let Some(z) = at(text, start, region) else { continue };
-        if text[z.end..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+        if joins_word(text[z.end..].chars().next()) {
             continue;
         }
         while before < ends.len() && ends[before] <= token.start {
             before += 1;
         }
-        // Keep the existing treatment of non-clock suffixes and numeric units.
+        // A non-clock suffix or numeric unit does not form a separate zone.
         if before > copied && text[ends[before - 1] as usize..start].trim().is_empty()
-            || i > 0 && lex.lexemes[i - 1].kind == Kind::Numeral
+            || i > 0 && lex.lexemes[i - 1].kind == Kind::Numeral && lex.lexemes[i - 1].start >= covered
         {
             continue;
         }
-        // A numeric UTC/GMT offset can itself look like a clock (05:30).
-        // The signed offset owns its digits, but never displaces a clock
-        // whose expression extends outside the zone.
-        let mut after = before;
-        while starts.get(after).is_some_and(|&s| (s as usize) < z.end) {
-            after += 1;
-        }
-        if before < after
-            && !(matches!(first, "utc" | "gmt") && starts[before] > token.end && ends[after - 1] as usize <= z.end)
-        {
+        if starts.get(before).is_some_and(|&s| (s as usize) < z.end) {
             continue;
         }
         for j in copied..before {
             out.push(times.get(Ix::new(j as u32)));
         }
-        copied = after;
-        before = after;
+        copied = before;
         offset.clear();
         if let Some(minutes) = offset_for(z.zone, reference) {
             suffix(&mut offset, minutes).expect("writing into a String");

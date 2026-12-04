@@ -75,11 +75,18 @@ impl TimeAnnotator {
         parser.parse(text);
         let mut mentions = Vec::new();
         if let Some(region) = self.zones {
+            let offsets = crate::time::zone::signed_offsets(text, parser.lexed());
             parser.select_time_suffix(text, &mut mentions, |values, value, start, end| {
-                values
-                    .get(value)
-                    .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
-                    .map_or(end, |z| z.end as u32)
+                let next = offsets.partition_point(|offset| offset.end <= start);
+                if offsets.get(next).is_some_and(|offset| offset.start < end) {
+                    return None;
+                }
+                Some(
+                    values
+                        .get(value)
+                        .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
+                        .map_or(end, |z| z.end as u32),
+                )
             });
         } else {
             parser.select(text, Output::Time, &mut mentions);

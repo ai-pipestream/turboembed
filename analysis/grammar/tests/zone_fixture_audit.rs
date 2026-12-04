@@ -118,3 +118,26 @@ fn independent_zones_and_attached_clocks_keep_distinct_source_spans() {
         ]
     );
 }
+
+#[test]
+fn signed_zone_offsets_do_not_supply_clock_digits() {
+    let a = TimeAnnotator::english().with_time_zones(Region::Unspecified);
+    for (text, expected) in [
+        ("UTC+02:30 on Monday", &[("UTC+02:30", "timezone", "+02:30"), ("Monday", "date", "")][..]),
+        ("UTC+05:30 UTC", &[("UTC+05:30", "timezone", "+05:30"), ("UTC", "timezone", "Z")][..]),
+        ("3pm UTC+05:30", &[("3pm UTC+05:30", "time", "T15+05:30")][..]),
+        ("GMT-02:30 to 06:00", &[("GMT-02:30", "timezone", "-02:30"), ("06:00", "time", "T06:00")][..]),
+    ] {
+        let times = a.find(text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        let rows: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let mention = times.get(i);
+                (&text[span.range()], mention.kind.name(), mention.timex)
+            })
+            .collect();
+        assert_eq!(rows, expected, "{text}");
+    }
+}
