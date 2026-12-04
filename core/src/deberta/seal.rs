@@ -332,7 +332,7 @@ mod tests {
         let write_shard = |manifest: &mut serde_json::Value, idx: usize, tamper: bool| {
             let mut header = serde_json::Map::new();
             let mut data = Vec::new();
-            for (name, tensor) in tensors.iter().filter(|(name, _)| (*name == selected) == (idx == 1)) {
+            for (name, tensor) in tensors.iter().filter(|(name, _)| idx == 2 || (*name == selected) == (idx == 1)) {
                 let start = data.len();
                 data.extend_from_slice(tensor.data);
                 header.insert(
@@ -350,7 +350,7 @@ mod tests {
             let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
             bytes.extend(header);
             bytes.extend(data);
-            let path = paths[idx];
+            let path = paths[idx % 2];
             fs::write(dir.join(path), &bytes).unwrap();
             let files = manifest["files"].as_array_mut().unwrap();
             files.retain(|file| file["path"] != path);
@@ -375,6 +375,11 @@ mod tests {
         // A shard replaced after verification no longer matches the captured manifest.
         let stale = crate::model::Weights::load_with_verified(snapshot.bundle(), 0, None).err().unwrap();
         assert_eq!(stale.code, crate::status::BUNDLE_INTEGRITY, "{stale}");
+        // Index 2 writes every tensor into the first shard: the query is in both.
+        write_shard(&mut manifest, 1, false);
+        write_shard(&mut manifest, 2, false);
+        let err = verify_core_bundle(&native, &dir, None).err().unwrap();
+        assert!(err.message.contains("duplicate tensor"), "{err}");
     }
 
     #[test]
