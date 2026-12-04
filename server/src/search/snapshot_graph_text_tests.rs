@@ -47,7 +47,7 @@ async fn snapshot_retains_valid_graph_and_text_pairings() {
     let dir = std::env::temp_dir().join(format!("turboembed-graph-text-valid-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let outcome = persist_index_to_dir(&ix.read().unwrap(), &dir, "valid.snap")
-        .and_then(|_| load_index_from_dir(&dir, "valid.snap", None));
+        .and_then(|_| load_index_from_dir(&dir, "valid.snap", None, true));
     std::fs::remove_dir_all(&dir).unwrap();
     let reloaded = outcome.unwrap();
     assert_eq!(reloaded.docs.len(), 3);
@@ -85,7 +85,7 @@ async fn snapshot_refuses_mismatched_retained_text_and_graph() {
         let dir = std::env::temp_dir().join(format!("turboembed-graph-text-{label}-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("tampered.snap"), &bytes).unwrap();
-        let disk_err = load_index_from_dir(&dir, "tampered.snap", None)
+        let disk_err = load_index_from_dir(&dir, "tampered.snap", None, true)
             .err()
             .unwrap_or_else(|| panic!("{label}: disk load of tampered snapshot must be refused"));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -173,11 +173,11 @@ fn snapshot_checks_source_text_before_importing_graph() {
     });
     let bytes = graph.to_bytes().unwrap();
 
-    let mismatch = validate_snapshot_graph("doc-1", 1, "Different body.", &bytes).unwrap_err();
+    let mismatch = validate_snapshot_graph("doc-1", 1, "Different body.", &bytes, true).unwrap_err();
     assert_eq!(mismatch.code, TURBO_E_BUNDLE_INTEGRITY);
     assert!(mismatch.message.contains("not the source text of graph"), "{}", mismatch.message);
 
-    let invalid = validate_snapshot_graph("doc-1", 1, SOURCE, &bytes).unwrap_err();
+    let invalid = validate_snapshot_graph("doc-1", 1, SOURCE, &bytes, true).unwrap_err();
     assert_eq!(invalid.code, TURBO_E_BUNDLE_INTEGRITY);
     assert!(invalid.message.contains("DocumentGraph import failed"), "{}", invalid.message);
     assert!(invalid.message.contains("unknown-test-layer"), "{}", invalid.message);

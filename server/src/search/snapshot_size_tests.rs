@@ -39,6 +39,6 @@ fn a_snapshot_over_the_load_limit_is_refused_and_nothing_is_written() {
     // Whatever is persisted loads back.
     let written = persist_index_to_dir(&index_with_text(LIMIT - 4096), dir.path(), "fits.snap").unwrap();
     assert!(written <= LIMIT as u64, "{written}");
-    let loaded = load_index_from_dir(dir.path(), "fits.snap", None).unwrap();
+    let loaded = load_index_from_dir(dir.path(), "fits.snap", None, true).unwrap();
     assert_eq!(loaded.docs[0].text.len(), LIMIT - 4096);
 }

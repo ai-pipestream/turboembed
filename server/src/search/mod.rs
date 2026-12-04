@@ -32,6 +32,8 @@ pub mod snapshot;
 #[cfg(test)]
 mod snapshot_finite_tests;
 #[cfg(test)]
+mod snapshot_graph_check_tests;
+#[cfg(test)]
 mod snapshot_graph_text_tests;
 mod snapshot_io;
 #[cfg(test)]

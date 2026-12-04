@@ -138,7 +138,11 @@ if no index with that name exists.
 
 A retained document graph must be readable, fit within 64 MiB, and have
 decoded source text that matches the retained text byte for byte. A
-snapshot that fails any of these checks returns `DATA_LOSS`.
+snapshot that fails any of these checks returns `DATA_LOSS`. This graph
+check is on by default; `Server::set_search_snapshot_graph_check(false)`
+turns it off for snapshots whose source is trusted, and then a restore
+checks only the 64 MiB cap and keeps each stored graph as it is, without
+parsing it.
 
 Both calls confine `path` / `load_from_path` to a single normal file
 name: empty names, path separators (`/` or `\`), colons (`:`), NUL
