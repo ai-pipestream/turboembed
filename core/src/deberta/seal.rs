@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Config;
 use super::package::{MAX_MANIFEST_BYTES, MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
+use super::sole_copy::sole_copy;
 use crate::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
 use crate::manifest::{Architecture, Artifact, Family, Format, Relative};
 use crate::model::{artifact_sha256, bert_tensors};
@@ -52,7 +53,7 @@ fn read_encoder_manifest(encoder_dir: &Path) -> Result<Vec<u8>> {
     read_limited(&encoder_dir.join("deberta.json"), MAX_MANIFEST_BYTES)
 }
 
-fn check_weights_digest(weights: &[u8], meta: &PackageManifest) -> Result<()> {
+pub(super) fn check_weights_digest(weights: &[u8], meta: &PackageManifest) -> Result<()> {
     if digest(weights) != meta.weights_sha256 {
         return Err(invalid("deberta weights SHA-256 mismatch"));
     }
@@ -96,7 +97,7 @@ pub fn build_seal(encoder_dir: &Path, bundle_dir: &Path) -> Result<EncoderBundle
     })
 }
 
-fn deberta_architecture(bundle: &Bundle) -> Result<(&Architecture, Relative)> {
+pub(super) fn deberta_architecture(bundle: &Bundle) -> Result<(&Architecture, Relative)> {
     let a = bundle.manifest.architecture.as_ref().ok_or_else(|| invalid("encoder bundle: no architecture"))?;
     let relative = a
         .relative
@@ -160,6 +161,9 @@ fn check_weights(
     let has_safetensors = safetensors_artifacts.peek().is_some();
     if !sealed && !has_safetensors {
         return Err(invalid("encoder bundle: no weights"));
+    }
+    if retain && let Some(copy) = sole_copy(meta, encoder_dir, bundle)? {
+        return Ok(Some(copy));
     }
     let ours_bytes = read_encoder_weights(encoder_dir)?;
     if sealed {
@@ -420,6 +424,20 @@ mod tests {
         assert!(unsealed_err.message.contains("is not the package encoder's"), "{unsealed_err:?}");
         let sealed_err = verify_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
         assert_eq!(sealed_err.message, "deberta weights SHA-256 mismatch");
+    }
+
+    #[test]
+    fn sealed_identical_weights_load_from_one_hashed_read_of_the_native_file() {
+        let (_dir, enc_dir, bundle_dir, seal_path) = setup_package("sole-copy");
+        let native = enc_dir.join("weights.safetensors");
+        let (_, _, kept) = prepare_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).unwrap();
+        assert_eq!(kept.expect("sole raw weights file").bytes(), &fs::read(&native).unwrap()[..]);
+        let mut tampered = fs::read(&native).unwrap();
+        let last = tampered.len() - 1;
+        tampered[last] ^= 1;
+        fs::write(&native, &tampered).unwrap();
+        let err = prepare_core_bundle(&enc_dir, &bundle_dir, Some(&seal_path)).err().unwrap();
+        assert_eq!(err.message, "deberta weights SHA-256 mismatch");
     }
 
     #[test]
