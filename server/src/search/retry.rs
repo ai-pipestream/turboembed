@@ -241,7 +241,7 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check>
 }
 
 /// Recover poisoned guards as on the blocking path. Only contention needs a retry.
-fn available<T>(guard: TryLockResult<T>) -> Option<T> {
+pub(super) fn available<T>(guard: TryLockResult<T>) -> Option<T> {
     match guard {
         Ok(guard) => Some(guard),
         Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),

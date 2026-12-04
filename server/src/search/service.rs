@@ -18,7 +18,7 @@ use crate::proto::search::*;
 use crate::search::exec::{run_index_documents, run_reindex, run_search};
 use crate::search::ingest::analyze_chunk_terms;
 use crate::search::registry::{
-    ALREADY_EXISTS_FIELD, CollectionState, SearchRegistry, already_exists, bad_arg, not_admin, not_found,
+    ALREADY_EXISTS_FIELD, CollectionState, HybridIndex, SearchRegistry, already_exists, bad_arg, not_admin, not_found,
     providers_list,
 };
 use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir};
@@ -49,7 +49,7 @@ fn reply<T>(r: crate::api::Result<T>) -> std::result::Result<Response<T>, Status
     })
 }
 
-/// The answer of a write (`IndexDocuments`, `Reindex`): a failure after
+/// The answer of a write (`CreateIndex`, `IndexDocuments`, `Reindex`): a failure after
 /// the deadline passed is `DEADLINE_EXCEEDED`, but a write that committed
 /// answers with its result while the call is still open, never with
 /// `DEADLINE_EXCEEDED` for a write that happened.
@@ -103,27 +103,29 @@ impl TurboSearchService for SearchService {
         &self,
         req: Request<CreateIndexRequest>,
     ) -> std::result::Result<Response<CreateIndexResponse>, Status> {
-        let r = req.into_inner();
-        if !r.load_from_path.is_empty() && !self.admin {
+        if !req.get_ref().load_from_path.is_empty() && !self.admin {
             return reply(Err(not_admin("CreateIndex.load_from_path")));
         }
+        let deadline = Deadline::from_request(&req)?;
+        let worker_deadline = deadline.clone();
+        let r = req.into_inner();
         let state = self.state.clone();
         let registry = self.registry.clone();
         let res = tokio::task::spawn_blocking(move || -> crate::api::Result<CreateIndexResponse> {
-            if !r.load_from_path.is_empty() {
+            worker_deadline.check_alive()?;
+            let index = if r.load_from_path.is_empty() {
+                let spec = r.spec.ok_or_else(|| bad_arg("CreateIndexRequest.spec is required"))?;
+                HybridIndex::empty(&state, spec)?
+            } else {
                 let override_name = r.spec.as_ref().map(|s| s.index_name.as_str()).filter(|s| !s.is_empty());
-                let snap_dir = registry.snapshot_dir();
-                let loaded = load_index_from_dir(&snap_dir, &r.load_from_path, override_name)?;
-                let summary = registry.publish_after(loaded, || Ok(()))?;
-                return Ok(CreateIndexResponse { summary: Some(summary) });
-            }
-            let spec = r.spec.ok_or_else(|| bad_arg("CreateIndexRequest.spec is required"))?;
-            let summary = registry.create_index(&state, spec)?;
+                load_index_from_dir(&registry.snapshot_dir(), &r.load_from_path, override_name)?
+            };
+            let summary = registry.publish_new(index, &worker_deadline)?;
             Ok(CreateIndexResponse { summary: Some(summary) })
         })
         .await
         .map_err(|e| Status::internal(e.to_string()))?;
-        reply(res)
+        write_reply(res, &deadline)
     }
 
     async fn delete_index(

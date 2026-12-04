@@ -15,7 +15,8 @@ use crate::state::State;
 fn fixture() -> (Arc<SearchRegistry>, Arc<State>) {
     let registry = Arc::new(SearchRegistry::new());
     let state = Arc::new(State::new(vec![], vec![]));
-    registry.create_index(&state, spec("s", 64)).unwrap();
+    let index = crate::search::registry::HybridIndex::empty(&state, spec("s", 64)).unwrap();
+    registry.publish_new(index, &Deadline::none()).unwrap();
     (registry, state)
 }
 

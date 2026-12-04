@@ -16,11 +16,13 @@ use crate::api::{
     Failure, Result, TURBO_E_BUNDLE_INTEGRITY, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT,
     TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED, field,
 };
+use crate::deadline::Deadline;
 use crate::proto::search::{
     ChunkInput, CollectionEvent, DistanceMetric, IndexSpec, IndexSummary, LayoutBoxInput, ModelIdentity,
     NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput,
     VectorStorageKind, VocabularyDriftReport,
 };
+use crate::search::retry::{available, poll_until};
 use crate::state::{Loaded, State};
 
 pub use crate::search::collection::{CollectionState, top_df_entries};
@@ -144,10 +146,6 @@ impl SearchRegistry {
         Ok((target.to_owned(), ix))
     }
 
-    pub(crate) fn create_index(&self, state: &State, spec: IndexSpec) -> Result<IndexSummary> {
-        self.publish_if(HybridIndex::empty(state, spec)?, "", || Ok(()))
-    }
-
     /// Holds the index writer from the name check through `commit` and insertion.
     /// An alias cannot claim the name in that interval because binding needs an index reader.
     pub(crate) fn publish_after(
@@ -164,24 +162,19 @@ impl SearchRegistry {
         Ok(summary)
     }
 
-    /// Checks the deadline and publishes the index and any alias under both writers.
-    pub(crate) fn publish_if(
-        &self,
-        index: HybridIndex,
-        alias: &str,
-        ready: impl FnOnce() -> Result<()>,
-    ) -> Result<IndexSummary> {
+    /// CreateIndex publishes only while the call is alive. A busy alias map
+    /// releases the index writer before retrying, in the usual namespace lock order.
+    pub(crate) fn publish_new(&self, index: HybridIndex, deadline: &Deadline) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let summary = index.summary();
-        let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
-        let mut aliases = self.aliases.write().unwrap_or_else(|e| e.into_inner());
+        let (mut indexes, aliases) = poll_until(deadline, || {
+            let indexes = available(self.indexes.try_write())?;
+            let aliases = available(self.aliases.try_read())?;
+            Some((indexes, aliases))
+        })?;
         name_is_free(&indexes, &aliases, &name)?;
-        alias_is_available(&indexes, &name, alias)?;
-        ready()?;
-        indexes.insert(name.clone(), Arc::new(RwLock::new(index)));
-        if !alias.is_empty() {
-            aliases.insert(alias.to_owned(), name);
-        }
+        deadline.check_alive()?;
+        indexes.insert(name, Arc::new(RwLock::new(index)));
         Ok(summary)
     }
 
