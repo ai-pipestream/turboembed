@@ -88,10 +88,13 @@ impl Model {
         sentencepiece: &[u8],
         identity: ModelRef,
     ) -> Result<Self, String> {
-        Self::open_on_status(encoder, options, config, heads, sentencepiece, identity, None).map_err(|e| e.to_string())
+        let snapshot = turbo::bundle::BundleSnapshot::open(encoder).map_err(|e| e.to_string())?;
+        Self::open_from_snapshot(&snapshot, options, config, heads, sentencepiece, identity, None)
+            .map_err(|e| e.to_string())
     }
-    pub(crate) fn open_on_status(
-        encoder: &Path,
+
+    fn open_from_snapshot(
+        snapshot: &turbo::bundle::BundleSnapshot,
         options: &EncoderOptions,
         config: Config,
         heads: &[u8],
@@ -99,7 +102,7 @@ impl Model {
         identity: ModelRef,
         verified: Option<turbo::bundle::VerifiedWeights>,
     ) -> Result<Self, turbo::status::Error> {
-        let (table, ec) = device::Table::open(encoder, options, verified)?;
+        let (table, ec) = device::Table::open(snapshot, options, verified)?;
         Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
             .map_err(|m| turbo::status::Error::new(turbo::status::BUNDLE_INVALID, m))
     }

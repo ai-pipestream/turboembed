@@ -17,6 +17,30 @@ pub struct Bundle {
     pub manifest_sha256: String,
 }
 
+/// A bundle directory and its validated, read-only manifest.
+pub struct BundleSnapshot(Bundle);
+
+impl BundleSnapshot {
+    /// Read and validate the manifest at `dir`, retaining it for subsequent file reads.
+    pub fn open(dir: &Path) -> Result<Self> {
+        Bundle::open(dir).map(Self)
+    }
+
+    /// The validated bundle. Its manifest and digest remain tied to the same read.
+    ///
+    /// ```compile_fail
+    /// let snapshot = turbo::bundle::BundleSnapshot::open(std::path::Path::new("bundle")).unwrap();
+    /// snapshot.bundle().manifest.files.clear();
+    /// ```
+    pub fn bundle(&self) -> &Bundle {
+        &self.0
+    }
+
+    pub(crate) fn into_bundle(self) -> Bundle {
+        self.0
+    }
+}
+
 /// An owned, aligned snapshot read and hashed against a bundle manifest.
 /// Only the verified reader can construct it.
 pub struct VerifiedWeights {
