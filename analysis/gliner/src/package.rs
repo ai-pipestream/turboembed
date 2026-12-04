@@ -329,19 +329,44 @@ mod tests {
         assert!(error.contains(&dest.display().to_string()), "{error}");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn merged_export_can_retry_after_write_error() {
+        const SOURCE: &str = "TURBO_TEST_GLINER_LIMITED_EXPORT_SOURCE";
+        if let Some(source) = std::env::var_os(SOURCE) {
+            let source = Path::new(&source);
+            let heads = fs::read(source.join("heads.safetensors")).unwrap();
+            let weights = fs::read(source.join("encoder/weights.safetensors")).unwrap();
+            let error = Manifest::write_tuned_encoder(source, &source.join("export"), &heads, &weights).unwrap_err();
+            let too_large = std::io::Error::from_raw_os_error(27); // Linux EFBIG.
+            assert_eq!(error, too_large.to_string());
+            return;
+        }
+
         let source = fixture("retry-merged-export");
         let dest = source.join("export");
         let heads = fs::read(source.join("heads.safetensors")).unwrap();
         let weights = fs::read(source.join("encoder/weights.safetensors")).unwrap();
-        let error = write_export(&dest, || {
-            fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
-            fs::write(dest.join("spm.model"), b"partial").map_err(|e| e.to_string())?;
-            fs::write(dest.join("missing/deberta.json"), b"{}").map_err(|e| e.to_string())
-        })
-        .unwrap_err();
-        assert!(!error.contains("cleanup failed"), "{error}");
+        // Cap file sizes only in the child. The tokenizer and manifest fit, but the weights do not.
+        let limit = 64 * 1024;
+        for small_file in ["spm.model", "encoder/deberta.json"] {
+            assert!(fs::metadata(source.join(small_file)).unwrap().len() < limit);
+        }
+        assert!(weights.len() as u64 > limit);
+        let child = std::process::Command::new("/bin/sh")
+            .args(["-c", r#"trap '' XFSZ && ulimit -f 128 && exec "$@""#, "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "package::tests::merged_export_can_retry_after_write_error"])
+            .env(SOURCE, source.path())
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
         assert!(!dest.exists());
 
         Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).unwrap();
