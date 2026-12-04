@@ -130,7 +130,7 @@ tensor cores.
 
 ```
 lib/libturbo.dylib         the library: the metal and cpu backends, arm64
-bin/turbo-kserve           the gRPC server (docs/grpc.md), the same backends linked in
+bin/turbo-kserve           the gRPC server with Metal and CPU backends
 include/turbo/turbo.h      the C interface; the design
 include/turbo/turbo_backend.h
 licenses/LICENSE           Apache-2.0
@@ -150,9 +150,21 @@ reason, and the cpu backend runs as usual. An Intel Mac builds from the
 tree (below).
 
 The server runs directly from the extracted archive without setting a
-loader path. Supply a model bundle separately. The release job checks
-the extracted binary on loopback with a CPU model; that check does not
-qualify Metal inference.
+loader path. From the extracted archive directory, start the server with
+a local model bundle. Replace `/path/to/model-bundle` with the path to
+your bundle directory.
+
+```sh
+./bin/turbo-kserve --listen 127.0.0.1:18089 \
+  --model "name=example,bundle=/path/to/model-bundle,device=cpu,sessions=1"
+```
+
+From a second terminal in the archive directory, check the named model.
+The command prints `SERVING` and exits successfully when the model is ready.
+
+```sh
+./bin/turbo-kserve health --addr 127.0.0.1:18089 --service example
+```
 
 ## What the Linux aarch64 archive holds
 

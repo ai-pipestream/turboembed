@@ -234,15 +234,17 @@ jobs:
           model="$PWD/testdata/tiny-bert-bundle"
           cd "$smoke"
           server="./$ARCHIVE/bin/turbo-kserve"
-          addr=127.0.0.1:18089
-          "$server" --listen "$addr" --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
+          "$server" --listen 127.0.0.1:0 --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
           for _ in {1..60}; do
-            if "$server" health --addr "$addr" --service tiny-bert-bundle; then
+            kill -0 "$pid" 2>/dev/null || break
+            # Probe the loopback port assigned to this process.
+            addr=$(sed -nE 's/^turbo-kserve: listening on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
+            if [ -n "$addr" ] && "$server" health --addr "$addr" --service tiny-bert-bundle; then
+              kill -0 "$pid" 2>/dev/null || break
               exit 0
             fi
-            kill -0 "$pid" 2>/dev/null || break
             sleep 1
           done
           cat server.log >&2
