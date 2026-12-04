@@ -62,7 +62,15 @@ pub(super) fn check_graph_source_text(
 /// Validates a persisted document's stored text against its stored graph bytes
 /// during snapshot restore. Compare the source before importing layers,
 /// since import interns instance names for the lifetime of the process.
-pub(super) fn validate_snapshot_graph(doc_id: &str, position: usize, text: &str, graph: &[u8]) -> Result<()> {
+/// With `check_graph` false only the size cap is enforced: the graph is
+/// neither parsed, compared nor imported.
+pub(super) fn validate_snapshot_graph(
+    doc_id: &str,
+    position: usize,
+    text: &str,
+    graph: &[u8],
+    check_graph: bool,
+) -> Result<()> {
     if graph.len() as u64 > MAX_GRAPH_BYTES {
         return Err(corrupt_snapshot(format!(
             "snapshot document {position} (doc_id `{}`): graph ({} bytes) exceeds max_graph_bytes ({MAX_GRAPH_BYTES})",
@@ -70,7 +78,7 @@ pub(super) fn validate_snapshot_graph(doc_id: &str, position: usize, text: &str,
             graph.len()
         )));
     }
-    if graph.is_empty() {
+    if graph.is_empty() || !check_graph {
         return Ok(());
     }
     let graph = parse_graph(graph, corrupt_snapshot)?;

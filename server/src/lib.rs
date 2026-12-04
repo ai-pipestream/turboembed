@@ -320,6 +320,14 @@ impl Server {
         self.search_registry.set_snapshot_dir(dir.into());
     }
 
+    /// Sets whether `CreateIndex.load_from_path` checks every retained
+    /// document graph in a snapshot: parses it, compares its source text with
+    /// the retained text, and imports its layers. On by default; turned off,
+    /// only the graph size cap is checked, which restores faster.
+    pub fn set_search_snapshot_graph_check(&self, check: bool) {
+        self.search_registry.snapshot_graph_check.store(check, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn local_addr(&self) -> SocketAddr {
         self.addr
     }
