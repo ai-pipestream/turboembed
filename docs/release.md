@@ -130,6 +130,7 @@ tensor cores.
 
 ```
 lib/libturbo.dylib         the library: the metal and cpu backends, arm64
+bin/turbo-kserve           the gRPC server (docs/grpc.md), the same backends linked in
 include/turbo/turbo.h      the C interface; the design
 include/turbo/turbo_backend.h
 licenses/LICENSE           Apache-2.0
@@ -147,6 +148,11 @@ The metal backend runs on macOS 14 or later; on an earlier macOS its
 devices are listed with their capability cell UNSUPPORTED and the
 reason, and the cpu backend runs as usual. An Intel Mac builds from the
 tree (below).
+
+The server runs directly from the extracted archive without setting a
+loader path. Supply a model bundle separately. The release job checks
+the extracted binary on loopback with a CPU model; that check does not
+qualify Metal inference.
 
 ## What the Linux aarch64 archive holds
 
