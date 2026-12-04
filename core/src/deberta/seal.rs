@@ -171,32 +171,40 @@ fn check_weights(
     let mut verified = None;
     let (arch, _) = deberta_architecture(bundle)?;
     for (index, art) in safetensors_artifacts {
-        let file = art.files.first().ok_or_else(|| invalid("encoder bundle: no weights"))?;
-        // A single raw artifact and file leaves no selection ambiguity. Other
-        // layouts verify each artifact in turn and use the normal device loader.
+        // A sole raw file can be passed directly to the selected loader.
         let ordinary;
-        let theirs_bytes: &[u8] = if retain && bundle.manifest.artifacts.len() == 1 && art.files.len() == 1 {
-            verified.insert(bundle.verified_weights(file)?).bytes()
+        let shards: Vec<&[u8]> = if retain && bundle.manifest.artifacts.len() == 1 && art.files.len() == 1 {
+            vec![verified.insert(bundle.verified_weights(&art.files[0])?).bytes()]
         } else {
-            ordinary = bundle.read_verified(file)?;
-            &ordinary
+            ordinary = art.files.iter().map(|file| bundle.read_verified(file)).collect::<Result<Vec<_>>>()?;
+            ordinary.iter().map(Vec::as_slice).collect()
         };
-        // The bundle reader hashed these exact bytes. If the entire serialization matches,
-        // that digest covers the native file and the tensor payloads are already equal.
-        let identical =
-            !digest_verified && bundle.manifest.file(file).sha256 == meta.weights_sha256 && theirs_bytes == ours_bytes;
+        // With one shard, the verified digest also covers the native file if
+        // both serializations agree.
+        let identical = !digest_verified
+            && shards.len() == 1
+            && bundle.manifest.file(&art.files[0]).sha256 == meta.weights_sha256
+            && shards[0] == ours_bytes;
         digest_verified |= identical;
-        let theirs = File::parse("encoder bundle", theirs_bytes)?;
-        let roles = bert_tensors(index, art, arch, theirs.len())?;
+        let parsed =
+            art.files.iter().zip(shards).map(|(file, bytes)| File::parse(file, bytes)).collect::<Result<Vec<_>>>()?;
+        let roles = bert_tensors(index, art, arch, parsed.iter().map(File::len).sum())?;
         for (name, shape) in &shapes {
             let a = ours.get(name, Dtype::F32, shape.len())?;
             // Both encoders use the same backend tensor slots.
             let slot = super::weights::table_index(name).expect("canonical DeBERTa tensor has a backend slot");
             let role = &roles[slot];
-            let b = theirs
-                .get(&role.name, Dtype::F32, shape.len())
-                .map_err(|err| invalid(format!("encoder bundle: {} ({name}): {}", role.what, err.message)))?;
-            if a.shape != b.shape || ((!identical || role.name != *name) && a.data != b.data) {
+            let mut matches = parsed.iter().filter_map(|file| file.tensor(&role.name));
+            let b = matches.next().ok_or_else(|| {
+                invalid(format!("encoder bundle: {} ({name}): missing tensor {:?}", role.what, role.name))
+            })?;
+            if matches.next().is_some() {
+                return Err(invalid(format!(
+                    "encoder bundle: {} ({name}): duplicate tensor {:?}",
+                    role.what, role.name
+                )));
+            }
+            if b.dtype != Dtype::F32 || a.shape != b.shape || ((!identical || role.name != *name) && a.data != b.data) {
                 return Err(invalid(format!("encoder bundle: {} ({name}) is not the package encoder's", role.what)));
             }
         }
@@ -318,6 +326,73 @@ mod tests {
         let seal_path = dir.join(ENCODER_SEAL_FILE);
         fs::write(&seal_path, serde_json::to_vec_pretty(&seal).unwrap()).unwrap();
         (dir, enc_dir, bundle_dir, seal_path)
+    }
+
+    #[test]
+    fn split_encoder_verifies_every_shard() {
+        let (scratch, native, source, _) = setup_package("split");
+        let dir = scratch.join("bundle");
+        fs::create_dir_all(dir.join("weights")).unwrap();
+        fs::copy(source.join("tokenizer.json"), dir.join("tokenizer.json")).unwrap();
+        let raw = fs::read(native.join("weights.safetensors")).unwrap();
+        let tensors = File::parse("fixture", &raw).unwrap();
+        let selected = "encoder.layer.0.attention.self.query_proj.weight";
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(source.join("manifest.json")).unwrap()).unwrap();
+        let paths = ["weights/first.safetensors", "weights/second.safetensors"];
+        manifest["artifacts"][0]["files"] = serde_json::json!(paths);
+        manifest["files"].as_array_mut().unwrap().retain(|file| file["path"] != "weights/model.safetensors");
+        let write_shard = |manifest: &mut serde_json::Value, idx: usize, tamper: bool| {
+            let mut header = serde_json::Map::new();
+            let mut data = Vec::new();
+            for (name, tensor) in tensors.iter().filter(|(name, _)| idx == 2 || (*name == selected) == (idx == 1)) {
+                let start = data.len();
+                data.extend_from_slice(tensor.data);
+                header.insert(
+                    name.to_owned(),
+                    serde_json::json!({
+                        "shape": tensor.shape, "dtype": "F32", "data_offsets": [start, data.len()]
+                    }),
+                );
+            }
+            if tamper {
+                data[0] ^= 1;
+            }
+            let mut header = serde_json::to_vec(&header).unwrap();
+            header.resize(header.len().next_multiple_of(8), b' ');
+            let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+            bytes.extend(header);
+            bytes.extend(data);
+            let path = paths[idx % 2];
+            fs::write(dir.join(path), &bytes).unwrap();
+            let files = manifest["files"].as_array_mut().unwrap();
+            files.retain(|file| file["path"] != path);
+            files.push(serde_json::json!({ "path": path, "size": bytes.len(), "sha256": digest(&bytes) }));
+            fs::write(dir.join("manifest.json"), serde_json::to_vec(manifest).unwrap()).unwrap();
+        };
+        write_shard(&mut manifest, 0, false);
+        write_shard(&mut manifest, 1, false);
+        let (_, bundle) = verify_core_bundle(&native, &dir, None).unwrap();
+        crate::model::Weights::load(&bundle, 0).unwrap();
+
+        // A split bundle retains no bytes: the loader reads each shard
+        // against the manifest captured during verification.
+        let (_, snapshot, verified) = prepare_core_bundle(&native, &dir, None).unwrap();
+        assert!(verified.is_none());
+        crate::model::Weights::load_with_verified(snapshot.bundle(), 0, verified).unwrap();
+
+        write_shard(&mut manifest, 1, true);
+        let err = verify_core_bundle(&native, &dir, None).err().unwrap();
+        assert_eq!(err.code, crate::status::BUNDLE_INVALID);
+        assert!(err.message.contains("q_weight of layer 0"), "{err}");
+        // A shard replaced after verification no longer matches the captured manifest.
+        let stale = crate::model::Weights::load_with_verified(snapshot.bundle(), 0, None).err().unwrap();
+        assert_eq!(stale.code, crate::status::BUNDLE_INTEGRITY, "{stale}");
+        // Index 2 writes every tensor into the first shard: the query is in both.
+        write_shard(&mut manifest, 1, false);
+        write_shard(&mut manifest, 2, false);
+        let err = verify_core_bundle(&native, &dir, None).err().unwrap();
+        assert!(err.message.contains("duplicate tensor"), "{err}");
     }
 
     #[test]
