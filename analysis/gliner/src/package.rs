@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::{fs, io::Read, path::Path};
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{
-    CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle,
+    CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle_from_manifest,
 };
 use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
@@ -30,9 +30,13 @@ pub fn read(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
     }
     Ok(b)
 }
-/// What `read_checked` returns: the manifest, its bytes, the heads and
-/// the tokenizer.
-type Checked = (Manifest, Vec<u8>, Vec<u8>, Vec<u8>);
+struct Checked {
+    manifest: Manifest,
+    metadata: Vec<u8>,
+    encoder_metadata: Vec<u8>,
+    heads: Vec<u8>,
+    tokenizer: Vec<u8>,
+}
 
 struct PreparedPackage {
     config: Config,
@@ -83,8 +87,19 @@ impl Manifest {
     }
 
     fn prepare(dir: &Path, bundle: &Path, seal: Option<&Path>) -> Result<PreparedPackage, Error> {
-        let (m, meta, heads, tokenizer) = Self::read_checked(dir).map_err(invalid)?;
-        let (e, core, verified) = prepare_core_bundle(&dir.join(ENCODER_SUBDIR), bundle, seal)?;
+        let checked = Self::read_checked(dir).map_err(invalid)?;
+        Self::prepare_checked(dir, bundle, seal, checked)
+    }
+
+    fn prepare_checked(
+        dir: &Path,
+        bundle: &Path,
+        seal: Option<&Path>,
+        checked: Checked,
+    ) -> Result<PreparedPackage, Error> {
+        let Checked { manifest: m, metadata: meta, encoder_metadata, heads, tokenizer } = checked;
+        let (e, core, verified) =
+            prepare_core_bundle_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata, bundle, seal)?;
         let identity = turbo_analysis::ModelRef {
             id: e.source_repository,
             revision: e.source_revision,
@@ -93,8 +108,7 @@ impl Manifest {
         Ok(PreparedPackage { config: m.config, heads, tokenizer, identity, core, verified })
     }
 
-    /// gliner.json, its bytes, the heads and the tokenizer, every digest
-    /// checked.
+    /// Read the package metadata, heads and tokenizer and check their digests.
     fn read_checked(dir: &Path) -> Result<Checked, String> {
         let meta = read(&dir.join("gliner.json"), 65536)?;
         let m: Self = serde_json::from_slice(&meta).map_err(|e| e.to_string())?;
@@ -110,12 +124,12 @@ impl Manifest {
         {
             return Err("gliner package SHA-256 mismatch".into());
         }
-        Ok((m, meta, heads, tokenizer))
+        Ok(Checked { manifest: m, metadata: meta, encoder_metadata: enc_meta, heads, tokenizer })
     }
 
     /// Writes a package with the original encoder and tokenizer and tuned heads.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
-        let (mut manifest, _, _, _) = Self::read_checked(source)?;
+        let Checked { mut manifest, .. } = Self::read_checked(source)?;
         fs::create_dir(dest).map_err(|e| e.to_string())?;
         fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
         for file in ["encoder/deberta.json", "encoder/weights.safetensors", "spm.model"] {
@@ -136,8 +150,7 @@ impl Manifest {
 
     /// Writes a package with tuned heads and a merged LoRA encoder.
     pub fn write_tuned_encoder(source: &Path, dest: &Path, heads: &[u8], encoder: &[u8]) -> Result<(), String> {
-        let (mut manifest, _, _, _) = Self::read_checked(source)?;
-        let encoder_meta = read(&source.join("encoder/deberta.json"), 65536)?;
+        let Checked { mut manifest, encoder_metadata: encoder_meta, .. } = Self::read_checked(source)?;
         let mut encoder_manifest: PackageManifest = serde_json::from_slice(&encoder_meta).map_err(|e| e.to_string())?;
         encoder_manifest.weights_sha256 = digest(encoder);
         let encoder_meta = serde_json::to_vec_pretty(&encoder_manifest).map_err(|e| e.to_string())?;
@@ -154,8 +167,13 @@ impl Manifest {
     }
 
     pub fn load(dir: &Path) -> Result<Model, String> {
-        let (m, meta, heads, tokenizer) = Self::read_checked(dir)?;
-        let (e, encoder) = PackageManifest::load(&dir.join("encoder")).map_err(|e| e.message)?;
+        Self::load_checked(dir, Self::read_checked(dir)?)
+    }
+
+    fn load_checked(dir: &Path, checked: Checked) -> Result<Model, String> {
+        let Checked { manifest: m, metadata: meta, encoder_metadata, heads, tokenizer } = checked;
+        let (e, encoder) =
+            PackageManifest::load_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata).map_err(|e| e.message)?;
         let identity =
             turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
         Model::new(encoder, m.config, &heads, &tokenizer, identity)
@@ -232,6 +250,31 @@ mod tests {
 
         let options = EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() };
         let reference = Manifest::open_package_on(&pkg, &options).unwrap();
+        let native_reference = Manifest::load(&pkg).unwrap();
+        let native_checked = Manifest::read_checked(&pkg).unwrap();
+        let sealed_checked = Manifest::read_checked(&pkg).unwrap();
+        let external_checked = Manifest::read_checked(&pkg).unwrap();
+        let native_path = pkg.join(ENCODER_SUBDIR).join("deberta.json");
+        let native_bytes = fs::read(&native_path).unwrap();
+        let mut native: PackageManifest = serde_json::from_slice(&native_bytes).unwrap();
+        native.source_revision = "2".repeat(40);
+        fs::write(&native_path, serde_json::to_vec(&native).unwrap()).unwrap();
+
+        let native = Manifest::load_checked(&pkg, native_checked).unwrap();
+        assert_eq!(native.identity(), native_reference.identity());
+        let core = pkg.join(CORE_BUNDLE_SUBDIR);
+        let seal = pkg.join(ENCODER_SEAL_FILE);
+        let sealed = Manifest::prepare_checked(&pkg, &core, Some(&seal), sealed_checked)
+            .and_then(|package| package.open(&options))
+            .unwrap();
+        let external = Manifest::prepare_checked(&pkg, &core, None, external_checked)
+            .and_then(|package| package.open(&options))
+            .unwrap();
+        assert_eq!(sealed.identity(), reference.identity());
+        assert_eq!(external.identity(), reference.identity());
+        assert!(Manifest::load(&pkg).is_err());
+        assert!(Manifest::open_package_on(&pkg, &options).is_err());
+        fs::write(&native_path, native_bytes).unwrap();
         let core = pkg.join(CORE_BUNDLE_SUBDIR);
         let prepared = Manifest::prepare(&pkg, &core, Some(&pkg.join(ENCODER_SEAL_FILE))).unwrap();
         let path = core.join("manifest.json");
@@ -246,5 +289,8 @@ mod tests {
         let expected = reference.states(&packed, &schema).unwrap();
         assert!(!expected.is_empty());
         assert_eq!(loaded.states(&packed, &schema).unwrap(), expected);
+        assert_eq!(sealed.states(&packed, &schema).unwrap(), expected);
+        assert_eq!(external.states(&packed, &schema).unwrap(), expected);
+        assert_eq!(native.states(&packed, &schema).unwrap(), native_reference.states(&packed, &schema).unwrap());
     }
 }

@@ -4,7 +4,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::Config;
-use super::package::{MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
+use super::package::{MAX_MANIFEST_BYTES, MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
 use crate::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
 use crate::manifest::{Architecture, Family, Format, Relative};
 use crate::model::{artifact_sha256, bert_tensors};
@@ -48,12 +48,8 @@ pub struct EncoderBundleSeal {
     pub artifacts: Vec<SealedArtifact>,
 }
 
-fn read_encoder_manifest(encoder_dir: &Path) -> Result<(PackageManifest, Vec<u8>)> {
-    let meta_bytes = read_limited(&encoder_dir.join("deberta.json"), 65536)?;
-    let meta: PackageManifest =
-        serde_json::from_slice(&meta_bytes).map_err(|e| invalid(format!("deberta manifest: {e}")))?;
-    meta.check()?;
-    Ok((meta, meta_bytes))
+fn read_encoder_manifest(encoder_dir: &Path) -> Result<Vec<u8>> {
+    read_limited(&encoder_dir.join("deberta.json"), MAX_MANIFEST_BYTES)
 }
 
 fn check_weights_digest(weights: &[u8], meta: &PackageManifest) -> Result<()> {
@@ -86,7 +82,8 @@ fn sealed_artifacts(bundle: &Bundle) -> Vec<SealedArtifact> {
 
 /// Build an [`EncoderBundleSeal`] binding `bundle_dir` to `encoder_dir`.
 pub fn build_seal(encoder_dir: &Path, bundle_dir: &Path) -> Result<EncoderBundleSeal> {
-    let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
+    let meta_bytes = read_encoder_manifest(encoder_dir)?;
+    let meta = PackageManifest::parse(&meta_bytes)?;
     check_weights_digest(&read_encoder_weights(encoder_dir)?, &meta)?;
     let bundle = Bundle::open(bundle_dir)?;
     deberta_architecture(&bundle)?;
@@ -220,7 +217,9 @@ pub fn verify_core_bundle(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
 ) -> Result<(PackageManifest, Bundle)> {
-    verify_for_load(encoder_dir, bundle_dir, seal_path, false).map(|(meta, bundle, _)| (meta, bundle.into_bundle()))
+    let manifest = read_encoder_manifest(encoder_dir)?;
+    verify_for_load(encoder_dir, &manifest, bundle_dir, seal_path, false)
+        .map(|(meta, bundle, _)| (meta, bundle.into_bundle()))
 }
 
 /// Verify the native encoder and all declared safetensors as in
@@ -230,16 +229,30 @@ pub fn prepare_core_bundle(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
 ) -> Result<(PackageManifest, BundleSnapshot, Option<VerifiedWeights>)> {
-    verify_for_load(encoder_dir, bundle_dir, seal_path, true)
+    let manifest = read_encoder_manifest(encoder_dir)?;
+    prepare_core_bundle_from_manifest(encoder_dir, &manifest, bundle_dir, seal_path)
+}
+
+/// Prepare the bundle using the supplied native DeBERTa manifest bytes.
+/// The native weights come from `encoder_dir`. When present, the seal must
+/// bind the supplied bytes and the captured core bundle manifest.
+pub fn prepare_core_bundle_from_manifest(
+    encoder_dir: &Path,
+    manifest: &[u8],
+    bundle_dir: &Path,
+    seal_path: Option<&Path>,
+) -> Result<(PackageManifest, BundleSnapshot, Option<VerifiedWeights>)> {
+    verify_for_load(encoder_dir, manifest, bundle_dir, seal_path, true)
 }
 
 fn verify_for_load(
     encoder_dir: &Path,
+    manifest: &[u8],
     bundle_dir: &Path,
     seal_path: Option<&Path>,
     retain: bool,
 ) -> Result<(PackageManifest, BundleSnapshot, Option<VerifiedWeights>)> {
-    let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
+    let meta = PackageManifest::parse(manifest)?;
     let snapshot = BundleSnapshot::open(bundle_dir)?;
     let bundle = snapshot.bundle();
     check_encoder_config(&meta, bundle)?;
@@ -250,7 +263,7 @@ fn verify_for_load(
                 format!("{}: missing encoder-seal.json", path.display()),
             ));
         }
-        check_seal_file(path, &meta_bytes, &meta, bundle)?;
+        check_seal_file(path, manifest, &meta, bundle)?;
     }
     let verified = check_weights(&meta, encoder_dir, bundle, seal_path.is_some(), retain)?;
     Ok((meta, snapshot, verified))
