@@ -15,7 +15,8 @@
 //! open range (`after 2016`) has one of the two. A mention that names a
 //! date relative to a reference (`tomorrow`, `next week`) found no
 //! reference when it has neither and an empty timex: the kind and grain
-//! say what it is. A set (`every Monday`) and a duration have neither.
+//! say what it is. A set (`every Monday`), a duration and a standalone time
+//! zone have neither. A resolved zone stores its UTC offset in `timex`.
 
 use std::fmt;
 
@@ -42,12 +43,15 @@ pub enum TimeKind {
     Duration,
     /// A recurrence: `every Monday`, `weekly`.
     Set,
+    /// A standalone time zone. Its preferred UTC offset has minute precision;
+    /// it names no instant or interval.
+    TimeZone,
 }
 
 impl TimeKind {
     /// The Recognizers-Text type name, after `datetimeV2.`: `date`,
     /// `time`, `datetime`, `daterange`, `timerange`, `datetimerange`,
-    /// `duration` or `set`.
+    /// `duration`, `set` or `timezone`.
     pub fn name(self) -> &'static str {
         match self {
             TimeKind::Date => "date",
@@ -58,6 +62,7 @@ impl TimeKind {
             TimeKind::DateTimeRange => "datetimerange",
             TimeKind::Duration => "duration",
             TimeKind::Set => "set",
+            TimeKind::TimeZone => "timezone",
         }
     }
 
@@ -278,8 +283,12 @@ impl Times {
         {
             return Err(format!("time mention {i} ends at {e}, before its start {s}"));
         }
-        if matches!(kind, TimeKind::Set | TimeKind::Duration) && (start.is_some() || end.is_some()) {
+        if matches!(kind, TimeKind::Set | TimeKind::Duration | TimeKind::TimeZone) && (start.is_some() || end.is_some())
+        {
             return Err(format!("time mention {i} is a {} with a start or an end", kind.name()));
+        }
+        if kind == TimeKind::TimeZone && self.duration_ms[i].is_some() {
+            return Err(format!("time mention {i} is a timezone with a duration"));
         }
         if self.duration_ms[i].is_some_and(|d| d < 0) {
             return Err(format!("time mention {i} has a negative duration"));

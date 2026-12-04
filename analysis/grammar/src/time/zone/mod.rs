@@ -2,9 +2,11 @@
 //! abbreviations require caller context; city names use dated EU rules.
 mod context;
 mod resolution;
+mod standalone;
 use crate::engine::{Lexed, NumeralStyle};
 pub(crate) use context::for_clock;
 pub use resolution::{Offsets, offset_for, write_timex};
+pub(crate) use standalone::add_standalone;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Region {

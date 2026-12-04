@@ -100,6 +100,10 @@ impl TimeAnnotator {
             let end = zone.map_or(m.end, |z| z.end as u32);
             push(&mut times, Span::new(m.start, end), &r, unresolved, offsets, &mut timex);
         }
+        let times = match self.zones {
+            Some(region) => crate::time::zone::add_standalone(text, parser.lexed(), times, region, reference),
+            None => times,
+        };
         if let Ok(mut pool) = self.pool.lock() {
             pool.push(parser);
         }
@@ -153,7 +157,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "5";
+    const VERSION: &'static str = "6";
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);

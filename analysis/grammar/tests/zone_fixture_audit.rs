@@ -66,7 +66,7 @@ fn mountain_fixture_summer_offsets_are_intentional_policy_divergences() {
 }
 
 #[test]
-fn standalone_fixture_zones_are_readable_but_not_times_mentions() {
+fn standalone_fixture_zones_have_typed_spans_and_offsets() {
     for (lang, a, index, start) in [
         ("English", TimeAnnotator::english(), 516, 11),
         ("Spanish", TimeAnnotator::spanish(), 556, 12),
@@ -75,9 +75,46 @@ fn standalone_fixture_zones_are_readable_but_not_times_mentions() {
         let cases = cases(lang);
         let case = &cases[index];
         let text = case["Input"].as_str().unwrap();
+        // These upstream cases disable zones for .NET. Run the original inputs
+        // with native zone recognition enabled, outside the zone-free pass list.
+        assert!(case["NotSupported"].as_str().unwrap().contains("dotnet"));
         let z = zone::at(text, start, Region::NorthAmerica).unwrap();
         assert_eq!((z.start, z.end, z.zone), (start, text.len(), Zone::Fixed(-480)));
         assert_eq!(case["Results"][0]["Resolution"]["values"][0]["utcOffsetMins"], "-480");
-        assert!(a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None).is_empty());
+        assert!(a.find(text, ViewId::SOURCE, None).is_empty(), "zones are opt-in");
+        let t = a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None);
+        assert_eq!(t.check(), Ok(()));
+        assert_eq!(t.len(), 1, "{lang} {index}");
+        let m = t.get(t.spans.iter().next().unwrap().0);
+        assert_eq!(m.span.range(), start..text.len());
+        assert_eq!(&text[m.span.range()], case["Results"][0]["Text"]);
+        assert_eq!(case["Results"][0]["TypeName"], "datetimeV2.timezone");
+        assert_eq!((m.kind.name(), m.timex), ("timezone", "-08:00"));
+        assert_eq!((m.start, m.end, m.duration_ms, m.ambiguous), (None, None, None, false));
     }
+}
+
+#[test]
+fn independent_zones_and_attached_clocks_keep_distinct_source_spans() {
+    let text = "😀 Pacific timezone; at 3pm PST; cst, UTC+05:30 and London time";
+    let t = TimeAnnotator::english().with_time_zones(Region::Unspecified).find(text, ViewId::SOURCE, None);
+    assert_eq!(t.check(), Ok(()));
+    let got: Vec<_> = t
+        .spans
+        .iter()
+        .map(|(i, s)| {
+            let m = t.get(i);
+            (&text[s.range()], m.kind.name(), m.timex, m.ambiguous)
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Pacific timezone", "timezone", "-08:00", false),
+            ("3pm PST", "time", "T15-08:00", false),
+            ("cst", "timezone", "", true),
+            ("UTC+05:30", "timezone", "+05:30", false),
+            ("London time", "timezone", "", false),
+        ]
+    );
 }
