@@ -36,22 +36,27 @@ fn cancelled_create_from_spec_releases_the_worker_before_the_index_writer() {
     let deadline = Deadline::none();
     let mut request = Request::new(create("new", ""));
     request.extensions_mut().insert(deadline.clone());
+    let (writer_busy, contention) = tokio::sync::oneshot::channel();
+    *service.registry.create_index_writer_busy.lock().unwrap() = Some(writer_busy);
     let held = service.registry.indexes.write().unwrap();
     let result = runtime.block_on(async {
-        let call = service.create_index(request);
-        tokio::pin!(call);
-        // Poll the handler through submission to the blocking pool before signalling
-        // the same request token the transport trips on client disconnect.
-        tokio::select! {
-            biased;
-            r = &mut call => panic!("published while the index writer was held: {r:?}"),
-            () = std::future::ready(()) => {}
-        }
-        deadline.trip();
-        tokio::time::timeout(Duration::from_secs(2), call).await
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let call = service.create_index(request);
+            tokio::pin!(call);
+            tokio::select! {
+                r = &mut call => panic!("CreateIndex finished before observing writer contention: {r:?}"),
+                signal = contention => signal.expect("worker must report writer contention"),
+            }
+            deadline.trip();
+            call.await
+        })
+        .await
     });
     drop(held);
-    assert_eq!(result.expect("worker must return before unlock").unwrap_err().code(), Code::DeadlineExceeded);
+    assert_eq!(
+        result.expect("worker must report contention and return before unlock").unwrap_err().code(),
+        Code::DeadlineExceeded
+    );
     assert!(service.registry.resolve_index("new").is_err());
     let reply = runtime.block_on(service.create_index(Request::new(create("new", "")))).unwrap();
     assert_eq!(reply.into_inner().summary.unwrap().index_name, "new");

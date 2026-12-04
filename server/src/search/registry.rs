@@ -95,6 +95,8 @@ type Indexes = BTreeMap<String, Arc<RwLock<HybridIndex>>>;
 
 pub struct SearchRegistry {
     pub indexes: RwLock<Indexes>,
+    #[cfg(test)]
+    pub(super) create_index_writer_busy: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub aliases: RwLock<BTreeMap<String, String>>,
     pub collections: RwLock<BTreeMap<String, CollectionState>>,
     pub events: broadcast::Sender<CollectionEvent>,
@@ -115,6 +117,8 @@ impl SearchRegistry {
         let default_snap = std::env::temp_dir().join(format!("turboembed-snapshots-{}", std::process::id()));
         Self {
             indexes: RwLock::new(BTreeMap::new()),
+            #[cfg(test)]
+            create_index_writer_busy: std::sync::Mutex::default(),
             aliases: RwLock::new(BTreeMap::new()),
             collections: RwLock::new(BTreeMap::new()),
             events,
@@ -168,7 +172,14 @@ impl SearchRegistry {
         let name = index.spec.index_name.clone();
         let summary = index.summary();
         let (mut indexes, aliases) = poll_until(deadline, || {
-            let indexes = available(self.indexes.try_write())?;
+            let indexes = available(self.indexes.try_write());
+            #[cfg(test)]
+            if indexes.is_none()
+                && let Some(sender) = self.create_index_writer_busy.lock().unwrap().take()
+            {
+                let _ = sender.send(());
+            }
+            let indexes = indexes?;
             let aliases = available(self.aliases.try_read())?;
             Some((indexes, aliases))
         })?;

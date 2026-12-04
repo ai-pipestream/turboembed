@@ -49,10 +49,9 @@ fn reply<T>(r: crate::api::Result<T>) -> std::result::Result<Response<T>, Status
     })
 }
 
-/// The answer of a write (`CreateIndex`, `IndexDocuments`, `Reindex`): a failure after
-/// the deadline passed is `DEADLINE_EXCEEDED`, but a write that committed
-/// answers with its result while the call is still open, never with
-/// `DEADLINE_EXCEEDED` for a write that happened.
+/// Maps worker failures after expiry to `DEADLINE_EXCEEDED` and preserves
+/// committed results when the handler gets to reply. The transport can reach
+/// its deadline before the handler receives the worker result.
 pub(crate) fn write_reply<T>(
     res: crate::api::Result<T>,
     deadline: &Deadline,
