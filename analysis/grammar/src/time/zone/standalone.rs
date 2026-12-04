@@ -1,5 +1,5 @@
 //! Merge explicit zone names into the gaps between selected time expressions.
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use super::{NAMES, Region, Zone, at, numeric, offset_for, resolution::suffix};
@@ -8,14 +8,33 @@ use turbo_analysis::{Ix, Span};
 use turbo_analysis_layers::{DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
 use turbo_unicode::whitespace::{is_line_break, is_whitespace};
 
-// Run the complete zone reader only at a word that can begin a name.
-static START_WORDS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
-    NAMES
-        .iter()
-        .filter_map(|(name, _)| name.split_whitespace().next())
-        .chain(["utc", "gmt", "cst", "ist", "pt"])
-        .collect()
-});
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StartWord {
+    AbbreviationOnly,
+    NameOrOffset,
+}
+
+static START_WORDS: LazyLock<HashMap<&str, StartWord>> = LazyLock::new(|| start_words(NAMES));
+
+fn start_words(names: &[(&'static str, Zone)]) -> HashMap<&'static str, StartWord> {
+    use StartWord::{AbbreviationOnly, NameOrOffset};
+    let mut starts = HashMap::from([
+        ("cst", AbbreviationOnly),
+        ("ist", AbbreviationOnly),
+        ("pt", AbbreviationOnly),
+        ("utc", NameOrOffset),
+        ("gmt", NameOrOffset),
+    ]);
+    for &(name, _) in names {
+        if let Some((first, _)) = name.split_once(' ') {
+            // A longer name can stand alone even if its first word is also an abbreviation.
+            starts.insert(first, NameOrOffset);
+        } else {
+            starts.entry(name).or_insert(AbbreviationOnly);
+        }
+    }
+    starts
+}
 
 // Reserve signed offset bytes before the chart can use them as clock
 // digits. The zone prefix remains eligible as a suffix of a real clock.
@@ -86,15 +105,20 @@ pub(crate) fn add_standalone(
             continue;
         }
         let first = lex.word(i);
-        if !START_WORDS.contains(first) {
+        let Some(&start_word) = START_WORDS.get(first) else { continue };
+        if start_word == StartWord::AbbreviationOnly && !has_zone_designation(text, lex, i) {
             continue;
         }
         let Some(z) = at(text, start, region) else { continue };
         if joins_word(text[z.end..].chars().next()) {
             continue;
         }
-        // The inventory's single-word regional names are abbreviations.
-        if z.end == token.end as usize && !matches!(first, "utc" | "gmt") && !has_zone_designation(text, lex, i) {
+        // A prefix of a longer name may still resolve to a bare abbreviation.
+        if start_word == StartWord::NameOrOffset
+            && z.end == token.end as usize
+            && !matches!(first, "utc" | "gmt")
+            && !has_zone_designation(text, lex, i)
+        {
             continue;
         }
         while before < ends.len() && ends[before] <= token.start {
@@ -137,4 +161,34 @@ pub(crate) fn add_standalone(
         out.push(times.get(Ix::new(i as u32)));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn designation_precheck_covers_only_abbreviation_only_starts() {
+        let mut words: Vec<_> = START_WORDS
+            .iter()
+            .filter_map(|(&word, &kind)| (kind == StartWord::AbbreviationOnly).then_some(word))
+            .collect();
+        words.sort_unstable();
+        assert_eq!(
+            words,
+            ["cdt", "cest", "cet", "cst", "edt", "eest", "eet", "est", "ist", "mdt", "mst", "pdt", "pst", "pt"]
+        );
+        for word in ["utc", "gmt", "pacific", "zona", "tijd"] {
+            assert_eq!(START_WORDS.get(word), Some(&StartWord::NameOrOffset));
+        }
+    }
+
+    #[test]
+    fn longer_name_prefixes_bypass_the_precheck_in_either_inventory_order() {
+        let names = ["est", "est longer", "pst longer", "pst", "pt longer"].map(|name| (name, Zone::Fixed(0)));
+        let starts = start_words(&names);
+        for word in ["est", "pst", "pt"] {
+            assert_eq!(starts.get(word), Some(&StartWord::NameOrOffset));
+        }
+    }
 }
