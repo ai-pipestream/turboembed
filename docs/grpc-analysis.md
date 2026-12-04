@@ -585,19 +585,31 @@ grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
 ```
 
 Use the returned served name as `model` for GLiNER or `relation_model`
-for GLiNER2. With `device_name` set, leave `device` at zero and
-`select_device` false. Alternatively, set `select_device = true` by
-itself to let this package loader choose the CPU. With neither set,
-`device` is a runtime position and defaults to zero, which can identify
+for GLiNER2. GLiREL is available only through the
+[Rust library](glirel-relations.md#on-a-device-library-only).
+
+With `device_name` set, leave `device` at zero and `select_device` false.
+To select automatically, set only `select_device = true` among the device
+fields. For a sealed package, the server tries eligible accelerators in
+rank order and opens the first with a compatible encoder artifact. If none
+can serve the package, it tries the CPU. A seal or integrity error stops
+the load. Legacy packages without an embedded bundle or seal run only on
+CPU, and automatic selection chooses CPU for them. With neither selector
+set, `device` is a runtime position and defaults to zero, which can identify
 an accelerator.
 
-Send a numeric value in `LoadBundleRequest.precision`. Both
-`TURBO_PRECISION_MODEL` (0, the default) and `TURBO_PRECISION_EXACT` (2)
-use F32 compute. A listed accelerator or `TURBO_PRECISION_FASTEST` (1) returns `TURBO_E_UNSUPPORTED_OPTION`
-(`UNIMPLEMENTED`). A device the runtime does not list, or a runtime
-position whose index has shifted, returns `TURBO_E_DEVICE_NOT_FOUND`
-(`FAILED_PRECONDITION`). Unknown numeric precision values return
-`TURBO_E_INVALID_ENUM`.
+An explicit device request must load on that device. A missing named
+device or an out-of-range or detectably shifted runtime position returns
+`TURBO_E_DEVICE_NOT_FOUND` (`FAILED_PRECONDITION`). A listed backend
+without a compatible encoder artifact returns `TURBO_E_UNSUPPORTED_OPTION`
+(`UNIMPLEMENTED`).
+
+Send `TURBO_PRECISION_MODEL` (0, the default) or `TURBO_PRECISION_EXACT` (2)
+as the numeric `precision`. The legacy CPU encoder computes in F32. For
+a sealed package, the compute dtype depends on the selected encoder session.
+`TURBO_PRECISION_FASTEST` (1) returns `TURBO_E_UNSUPPORTED_OPTION`
+(`UNIMPLEMENTED`). Unknown values return `TURBO_E_INVALID_ENUM`. See
+[Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
 ## A client call
 
