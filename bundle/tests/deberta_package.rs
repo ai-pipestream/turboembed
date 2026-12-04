@@ -118,6 +118,8 @@ fn gliner2_convert_and_verify_emit_sealed_core_bundle() {
     let mut weights = fs::read(&weights_path).unwrap();
     let last = weights.len() - 1;
     weights[last] ^= 1;
+    // A new file: the native weights the bundle shares stay as they were.
+    fs::remove_file(&weights_path).unwrap();
     fs::write(&weights_path, weights).unwrap();
     let mut core_m: serde_json::Value =
         serde_json::from_slice(&fs::read(pkg.join(CORE_BUNDLE_SUBDIR).join("manifest.json")).unwrap()).unwrap();
@@ -143,6 +145,15 @@ fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamp
         turbo_bundle::deberta::write_package_weights(cfg.clone(), &weights, "", source, &pkg.join(ENCODER_SUBDIR))
             .unwrap();
     turbo_bundle::deberta::write_core_bundle(&cfg, &enc_weights, &spm, source, &pkg).unwrap();
+    #[cfg(unix)]
+    assert!(
+        turbo::deberta::package::same_file(
+            &pkg.join(ENCODER_SUBDIR).join("weights.safetensors"),
+            &pkg.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors"),
+        )
+        .unwrap(),
+        "identical bundle weights share the native file"
+    );
 
     // Add a second backend-scoped artifact in a subdirectory inside encoder-bundle/
     // and verify multi-artifact selection, sealing, and tamper detection.

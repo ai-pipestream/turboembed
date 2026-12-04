@@ -23,7 +23,9 @@ fn fixture(tag: &str) -> Scratch {
     };
     let provenance = ("turboembed/tiny-deberta", "0000000000000000000000000000000000000001", "Apache-2.0");
     turbo_bundle::deberta::write_package(config.clone(), &weights, "", provenance, &pkg.join(ENCODER_SUBDIR)).unwrap();
-    turbo_bundle::deberta::write_core_bundle(&config, &weights, &spm, provenance, &pkg).unwrap();
+    // As the converters do: the bundle gets the native file's bytes, so it shares that file.
+    let native = fs::read(pkg.join(ENCODER_SUBDIR).join("weights.safetensors")).unwrap();
+    turbo_bundle::deberta::write_core_bundle(&config, &native, &spm, provenance, &pkg).unwrap();
     let manifest = Manifest {
         version: 1,
         config: Config {
@@ -338,4 +340,24 @@ fn checked_package_keeps_manifest_for_identity_and_model() {
     assert_eq!(sealed.states(&packed, &schema).unwrap(), expected);
     assert_eq!(external.states(&packed, &schema).unwrap(), expected);
     assert_eq!(native.states(&packed, &schema).unwrap(), native_reference.states(&packed, &schema).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn heads_export_keeps_one_weights_file_for_the_encoder_and_its_bundle() {
+    let source = fixture("shared-weights");
+    let pair = |dir: &Path| {
+        let native = dir.join(ENCODER_SUBDIR).join("weights.safetensors");
+        turbo::deberta::package::same_file(&native, &dir.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors"))
+            .unwrap()
+    };
+    assert!(pair(&source));
+    let dest = source.join("export");
+    Manifest::write_tuned(&source, &dest, &fs::read(source.join("heads.safetensors")).unwrap()).unwrap();
+    assert!(pair(&dest));
+    Manifest::open_package_on(
+        &dest,
+        &EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() },
+    )
+    .unwrap();
 }

@@ -280,6 +280,32 @@ fn identical_copies_altered_together_are_refused_by_the_native_hash() {
     }
 }
 
+/// A bundle whose weights are a hard link to the native file is one file:
+/// it is read once, hashed against `deberta.json`, and refused when altered.
+#[test]
+fn one_weights_file_for_both_paths_is_hashed_and_handed_over() {
+    let (dir, encoder, source, _) = setup_package("sole-copy-linked");
+    let path = dir.join("linked");
+    fs::create_dir_all(path.join("weights")).unwrap();
+    fs::copy(source.join("manifest.json"), path.join("manifest.json")).unwrap();
+    let native = encoder.join("weights.safetensors");
+    fs::hard_link(&native, path.join("weights/model.safetensors")).unwrap();
+    let seal_path = dir.join("linked-seal.json");
+    fs::write(&seal_path, serde_json::to_vec_pretty(&build_seal(&encoder, &path).unwrap()).unwrap()).unwrap();
+    for seal in [None, Some(seal_path.as_path())] {
+        let kept = prepare_core_bundle(&encoder, &path, seal).unwrap().2.expect("sole raw weights file");
+        assert_eq!(kept.bytes(), &fs::read(&native).unwrap()[..]);
+    }
+    let mut altered = fs::read(&native).unwrap();
+    let last = altered.len() - 1;
+    altered[last] ^= 1;
+    fs::write(&native, &altered).unwrap();
+    for seal in [None, Some(seal_path.as_path())] {
+        let err = prepare_core_bundle(&encoder, &path, seal).err().unwrap();
+        assert_eq!(err.message, "deberta weights SHA-256 mismatch");
+    }
+}
+
 #[test]
 fn unsealed_repacked_weights_checks_native_digest() {
     let (_dir, enc_dir, bundle_dir, _) = setup_package("repacked");

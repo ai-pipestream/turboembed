@@ -7,7 +7,7 @@ use std::{fs, path::Path};
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{
     CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle_from_manifest,
-    verify_sealed_core_bundle_files,
+    same_file, verify_sealed_core_bundle_files,
 };
 use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
@@ -177,6 +177,7 @@ impl Manifest {
                 let dest_bundle = dest.join(CORE_BUNDLE_SUBDIR);
                 let dest_seal = dest.join(ENCODER_SEAL_FILE);
                 copy_dir_all(&bundle, &dest_bundle)?;
+                share_weights(source, dest)?;
                 fs::copy(seal, &dest_seal).map_err(|e| e.to_string())?;
                 verify_sealed_core_bundle_files(&encoder, &dest_bundle, &dest_seal).map_err(|e| e.message)?;
             } else {
@@ -230,6 +231,21 @@ impl Manifest {
             turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
         Model::new(encoder, m.config, &heads, &tokenizer.bytes, identity)
     }
+}
+
+/// Keep one weights file for `encoder/` and the bundle in the export when the
+/// source package does, so the export loads as fast as its source.
+fn share_weights(source: &Path, dest: &Path) -> Result<(), String> {
+    let native = Path::new(ENCODER_SUBDIR).join("weights.safetensors");
+    let linked = Path::new(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");
+    if !source.join(&linked).is_file() || !same_file(&source.join(&native), &source.join(&linked)).unwrap_or(false) {
+        return Ok(());
+    }
+    let to = dest.join(&linked);
+    fs::remove_file(&to).map_err(|e| e.to_string())?;
+    fs::hard_link(dest.join(&native), &to)
+        .or_else(|_| fs::copy(dest.join(&native), &to).map(drop))
+        .map_err(|e| e.to_string())
 }
 
 fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {

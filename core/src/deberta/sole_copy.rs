@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use super::package::{MAX_WEIGHT_BYTES, PackageManifest};
+use super::package::{MAX_WEIGHT_BYTES, PackageManifest, one_file};
 use super::seal::deberta_architecture;
 use crate::bundle::{AlignedBytes, Bundle, VerifiedWeights};
 use crate::manifest::Format;
@@ -30,6 +30,9 @@ fn read_both(encoder_dir: &Path, bundle: &Bundle, rel: &str, meta: &PackageManif
     let (mut theirs, size) = bundle.open_listed(rel)?;
     if size != n {
         return Ok(None);
+    }
+    if one_file(&native.metadata().map_err(read_err)?, &theirs.metadata().map_err(read_err)?) {
+        return read_once(native, n, rel, meta).map(Some);
     }
     let mut bytes = AlignedBytes::zeroed(n as usize).ok_or_else(|| invalid("deberta weights: no host memory"))?;
     let mut ours = vec![0u8; PIECE.min(n as usize)];
@@ -57,12 +60,33 @@ fn read_both(encoder_dir: &Path, bundle: &Bundle, rel: &str, meta: &PackageManif
     Ok(Some(bytes))
 }
 
+/// The weights when the native file and the bundle's file are one file:
+/// read once and hashed against `deberta.json`. The bytes read are both
+/// copies, so the byte comparison of `read_both` has nothing left to check.
+fn read_once(mut file: fs::File, n: u64, rel: &str, meta: &PackageManifest) -> Result<AlignedBytes> {
+    let changed = || Error::new(BUNDLE_INTEGRITY, format!("{rel}: changed size while it was read"));
+    let mut bytes = AlignedBytes::zeroed(n as usize).ok_or_else(|| invalid("deberta weights: no host memory"))?;
+    let mut hash = turbo_sha256::Sha256::default();
+    for piece in bytes.chunks_mut(PIECE) {
+        file.read_exact(piece).map_err(|_| changed())?;
+        hash.update(piece);
+    }
+    if file.read(&mut [0u8; 1]).map_err(|e| invalid(format!("deberta package read: {e}")))? != 0 {
+        return Err(changed());
+    }
+    if hash.finish().to_hex() != meta.weights_sha256 {
+        return Err(invalid("deberta weights SHA-256 mismatch"));
+    }
+    Ok(bytes)
+}
+
 /// A sole raw weights file that the bundle declares with the native file's
 /// own digest and size, and whose tensor names are the native ones. Both
 /// files are read whole: the native one is hashed against `deberta.json`
 /// and the bundle's must match it byte for byte, which also proves the
 /// bundle manifest's digest for it. The loader takes the bundle's bytes,
-/// and no tensor-by-tensor comparison is needed. None for any other layout
+/// and no tensor-by-tensor comparison is needed. When the two paths are one
+/// file, it is read once. None for any other layout
 /// or when the files differ; the caller then checks them the full way.
 pub(super) fn sole_copy(
     meta: &PackageManifest,
