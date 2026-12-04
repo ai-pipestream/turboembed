@@ -218,7 +218,7 @@ impl Weights {
     pub(crate) fn load_with_verified(
         bundle: &Bundle,
         index: usize,
-        mut verified: Option<crate::bundle::VerifiedBundle>,
+        mut verified: Option<crate::bundle::VerifiedWeights>,
     ) -> Result<Weights> {
         if let Some(weights) = &verified {
             weights.check_bundle(bundle)?;
@@ -274,13 +274,9 @@ impl Weights {
                 let files = ta
                     .files
                     .iter()
-                    .map(|f| {
-                        if let Some(binding) = &mut verified
-                            && let Some(bytes) = binding.take_weights(f)?
-                        {
-                            return Ok(bytes);
-                        }
-                        bundle.read_verified_aligned(f)
+                    .map(|f| match verified.take() {
+                        Some(weights) => weights.into_bytes(f),
+                        None => bundle.read_verified_aligned(f),
                     })
                     .collect::<Result<Vec<_>>>()?;
                 let parsed = place::parse(ta, &files)?;

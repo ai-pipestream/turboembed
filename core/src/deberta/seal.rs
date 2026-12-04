@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Config;
 use super::package::{MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
-use crate::bundle::{Bundle, VerifiedBundle};
+use crate::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
 use crate::manifest::{Architecture, Family, Format, Relative};
 use crate::model::{artifact_sha256, bert_tensors};
 use crate::safetensors::{Dtype, File};
@@ -154,7 +154,7 @@ fn check_weights(
     bundle: &Bundle,
     sealed: bool,
     retain: bool,
-) -> Result<Option<VerifiedBundle>> {
+) -> Result<Option<VerifiedWeights>> {
     let mut safetensors_artifacts =
         bundle.manifest.artifacts.iter().enumerate().filter(|(_, a)| a.format == Format::Safetensors).peekable();
     let has_safetensors = safetensors_artifacts.peek().is_some();
@@ -165,20 +165,19 @@ fn check_weights(
     if sealed {
         check_weights_digest(&ours_bytes, meta)?;
         if !has_safetensors {
-            return Ok(retain.then(|| bundle.verified_binding(None)));
+            return Ok(None);
         }
     }
     let ours = File::parse("package encoder", &ours_bytes)?;
     let shapes = meta.config.tensor_shapes()?;
     let mut digest_verified = sealed;
-    let mut snapshot = None;
+    let mut verified = None;
     let (arch, _) = deberta_architecture(bundle)?;
     for (index, art) in safetensors_artifacts {
         // A sole raw file can be passed directly to the selected loader.
         let ordinary;
         let shards: Vec<&[u8]> = if retain && bundle.manifest.artifacts.len() == 1 && art.files.len() == 1 {
-            let file = &art.files[0];
-            vec![&snapshot.insert((file.clone(), bundle.read_verified_aligned(file)?)).1[..]]
+            vec![verified.insert(bundle.verified_weights(&art.files[0])?).bytes()]
         } else {
             ordinary = art.files.iter().map(|file| bundle.read_verified(file)).collect::<Result<Vec<_>>>()?;
             ordinary.iter().map(Vec::as_slice).collect()
@@ -216,7 +215,7 @@ fn check_weights(
     if !digest_verified {
         check_weights_digest(&ours_bytes, meta)?;
     }
-    Ok(retain.then(|| bundle.verified_binding(snapshot)))
+    Ok(verified)
 }
 
 /// Verify that `bundle_dir` is a `FAMILY_DEBERTA_V2` core bundle matching
@@ -229,16 +228,16 @@ pub fn verify_core_bundle(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
 ) -> Result<(PackageManifest, Bundle)> {
-    verify_for_load(encoder_dir, bundle_dir, seal_path, false).map(|(meta, bundle, _)| (meta, bundle))
+    verify_for_load(encoder_dir, bundle_dir, seal_path, false).map(|(meta, bundle, _)| (meta, bundle.into_bundle()))
 }
 
-/// Verify the package and bind the loader to the same bundle directory and
-/// manifest. Retain the aligned bytes when the bundle has one raw weight file.
+/// Verify the native encoder and all declared safetensors as in
+/// `verify_core_bundle`, retaining the sole raw file for the selected loader.
 pub fn prepare_core_bundle(
     encoder_dir: &Path,
     bundle_dir: &Path,
     seal_path: Option<&Path>,
-) -> Result<(PackageManifest, Bundle, Option<VerifiedBundle>)> {
+) -> Result<(PackageManifest, BundleSnapshot, Option<VerifiedWeights>)> {
     verify_for_load(encoder_dir, bundle_dir, seal_path, true)
 }
 
@@ -247,10 +246,11 @@ fn verify_for_load(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
     retain: bool,
-) -> Result<(PackageManifest, Bundle, Option<VerifiedBundle>)> {
+) -> Result<(PackageManifest, BundleSnapshot, Option<VerifiedWeights>)> {
     let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
-    let bundle = Bundle::open(bundle_dir)?;
-    check_encoder_config(&meta, &bundle)?;
+    let snapshot = BundleSnapshot::open(bundle_dir)?;
+    let bundle = snapshot.bundle();
+    check_encoder_config(&meta, bundle)?;
     if let Some(path) = seal_path {
         if !path.is_file() {
             return Err(Error::new(
@@ -258,10 +258,10 @@ fn verify_for_load(
                 format!("{}: missing encoder-seal.json", path.display()),
             ));
         }
-        check_seal_file(path, &meta_bytes, &meta, &bundle)?;
+        check_seal_file(path, &meta_bytes, &meta, bundle)?;
     }
-    let verified = check_weights(&meta, encoder_dir, &bundle, seal_path.is_some(), retain)?;
-    Ok((meta, bundle, verified))
+    let verified = check_weights(&meta, encoder_dir, bundle, seal_path.is_some(), retain)?;
+    Ok((meta, snapshot, verified))
 }
 
 /// Write `encoder-seal.json` for `package_dir` binding `encoder/` and `encoder-bundle/`.
@@ -362,23 +362,19 @@ mod tests {
         let (_, bundle) = verify_core_bundle(&native, &dir, None).unwrap();
         crate::model::Weights::load(&bundle, 0).unwrap();
 
-        let (_, _, verified) = prepare_core_bundle(&native, &dir, None).unwrap();
-        crate::model::Weights::load_with_verified(&Bundle::open(&dir).unwrap(), 0, verified).unwrap();
-        let (_, _, verified) = prepare_core_bundle(&native, &dir, None).unwrap();
-        let manifest_path = dir.join("manifest.json");
-        let mut refreshed = fs::read(&manifest_path).unwrap();
-        refreshed.push(b'\n');
-        fs::write(&manifest_path, refreshed).unwrap();
-        let reopened = Bundle::open(&dir).unwrap();
-        let err = crate::model::Weights::load_with_verified(&reopened, 0, verified)
-            .err()
-            .expect("a refreshed manifest must invalidate the handoff");
-        assert_eq!(err.code, crate::status::BUNDLE_INTEGRITY);
+        // A split bundle retains no bytes: the loader reads each shard
+        // against the manifest captured during verification.
+        let (_, snapshot, verified) = prepare_core_bundle(&native, &dir, None).unwrap();
+        assert!(verified.is_none());
+        crate::model::Weights::load_with_verified(snapshot.bundle(), 0, verified).unwrap();
 
         write_shard(&mut manifest, 1, true);
         let err = verify_core_bundle(&native, &dir, None).err().unwrap();
         assert_eq!(err.code, crate::status::BUNDLE_INVALID);
         assert!(err.message.contains("q_weight of layer 0"), "{err}");
+        // A shard replaced after verification no longer matches the captured manifest.
+        let stale = crate::model::Weights::load_with_verified(snapshot.bundle(), 0, None).err().unwrap();
+        assert_eq!(stale.code, crate::status::BUNDLE_INTEGRITY, "{stale}");
     }
 
     #[test]
@@ -391,12 +387,12 @@ mod tests {
         }
         let (_, bundle, snapshot) = prepare_core_bundle(&encoder, &path, None).unwrap();
         let snapshot = snapshot.expect("sole safetensors artifact");
-        let addr = snapshot.bytes().unwrap().as_ptr();
+        let addr = snapshot.bytes().as_ptr();
         // A second path read cannot satisfy this load.
         fs::rename(path.join("weights/model.safetensors"), path.join("checked.safetensors")).unwrap();
-        let reread = crate::model::Weights::load(&bundle, 0).err().unwrap();
+        let reread = crate::model::Weights::load(bundle.bundle(), 0).err().unwrap();
         assert_eq!(reread.code, crate::status::BUNDLE_NOT_FOUND);
-        let weights = crate::model::Weights::load_with_verified(&bundle, 0, Some(snapshot)).unwrap();
+        let weights = crate::model::Weights::load_with_verified(bundle.bundle(), 0, Some(snapshot)).unwrap();
         assert_eq!(weights.files()[0].as_ptr(), addr);
     }
 
