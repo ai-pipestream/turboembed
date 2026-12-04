@@ -108,10 +108,15 @@ encoded `IndexSpec`, seal state, retained documents (with the
 `chunks`, `attributes` and `layout_boxes` each was sent with), chunks, BM25
 postings, compiled dense or quantized index, and token index) into the
 server's snapshot directory (`Server::set_search_snapshot_dir`,
-defaulting to a process-scoped temporary directory). The file is written
-to `<path>.tmp_snapshot` and renamed into place. A snapshot over 128 MiB
-(`MAX_SNAPSHOT_BYTES`), which `CreateIndex` would not load back, is
-refused with `OUT_OF_RANGE` before anything is written.
+defaulting to a process-scoped temporary directory). Each write stages
+its snapshot on the destination filesystem and renames the complete file
+into place. Concurrent successful writes to the same name leave the last
+published complete snapshot. The server reserves the `turbo.tmp` directory
+for staging. Snapshot names that match it after ignoring ASCII case and
+trailing spaces or periods return `INVALID_ARGUMENT` when saving or loading.
+A snapshot over 128 MiB (`MAX_SNAPSHOT_BYTES`) is refused with
+`OUT_OF_RANGE` before anything is written. The same limit applies when
+`CreateIndex` loads a snapshot.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
@@ -411,7 +416,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `Search` | Session priority queue of `embed_bundle` or `rerank_bundle` reached `MAX_QUEUE_DEPTH` | `UNAVAILABLE` | `770` (`TURBO_E_BUSY`) |
 | `Search` | `grpc-timeout` expired before or while acquiring or executing `embed_bundle` or `rerank_bundle` | `DEADLINE_EXCEEDED` | (none) |
 | `PersistIndex` | Server was started without `--admin` | `UNIMPLEMENTED` | `512` (`TURBO_E_UNSUPPORTED`) |
-| `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
+| `PersistIndex` | `index_name` is empty, or `path` is empty, reserved for staging, or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `PersistIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `PersistIndex` | The snapshot is over 128 MiB (`MAX_SNAPSHOT_BYTES`), the most `CreateIndex` loads | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
 | `PersistIndex` | Filesystem I/O failure writing or renaming the snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
