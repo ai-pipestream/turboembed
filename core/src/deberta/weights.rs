@@ -107,7 +107,14 @@ impl Weights {
                 return Err(invalid(format!("deberta {name}: non-finite weight")).into());
             }
         }
-        Self::build(config, &|name: &str| at(name).unwrap().to_vec())
+        // An element-wise copy: measured faster here than a bulk to_vec of
+        // these sizes before the packing in build reads the copies.
+        Self::build(config, &|name: &str| {
+            let t = at(name).unwrap();
+            let mut copy = Vec::with_capacity(t.len());
+            copy.extend(t.iter().copied());
+            copy
+        })
     }
 
     fn build(config: &Config, get: &dyn Fn(&str) -> Vec<f32>) -> std::result::Result<Self, WeightError> {
@@ -167,7 +174,7 @@ impl Weights {
 
 /// Where the canonical tensor `name` sits in the backend table
 /// (turbo_backend.h, TURBO_DEBERTA_* and TURBO_BERT_*).
-fn table_index(name: &str) -> Option<usize> {
+pub(super) fn table_index(name: &str) -> Option<usize> {
     const EMBEDDINGS: [&str; 6] = [
         "embeddings.word_embeddings.weight",
         "embeddings.LayerNorm.weight",

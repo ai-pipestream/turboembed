@@ -46,62 +46,60 @@ span's scores. A mention that is not a run of whole words no longer than
 the checkpoint's `max_width` (8) scores 0. The input is limited to the
 encoder's `max_sequence` (512 subwords) and fails with that limit named.
 
-## Loading
+## Conversion, packaging and loading
 
-`Gliner2Relations::load(encoder_package, checkpoint, id, revision)`
-takes the encoder as `turbo-bundle deberta-convert` packages it
-(`encoder.` prefix) and the checkpoint's directory for the heads,
-`spm.model`, `added_tokens.json` and `config.json`; the model's SHA-256
-is computed from `model.safetensors` and recorded as the relations'
-provenance. Only `counting_layer: count_lstm_v2` and `token_pooling:
-first` are read; any other configuration is refused by name.
+`turbo-bundle gliner2-convert <encoder-config.json> <gliner2_config.json>
+<model.safetensors> <added_tokens.json> <spm.model> <repo> <revision>
+<license> <new-dir>` converts a GLiNER2 checkpoint in pure Rust into a
+self-contained package carrying:
 
-## On a device (library only)
+- `encoder/`: the native DeBERTa-v3 encoder (`deberta.json`,
+  `weights.safetensors`).
+- `encoder-bundle/`: the sealed `FAMILY_DEBERTA_V2` core encoder bundle
+  carrying the exact same weights, SentencePiece tokenizer (`spm.model`)
+  with GLiNER2's special tokens, and pure-Rust reference output.
+- `encoder-seal.json`: binds `encoder/` and `encoder-bundle/` artifacts by
+  SHA-256 and provides structured room for device-specific encoder
+  artifacts (such as OpenVINO IR at fixed shapes or Hailo HEF per target).
+- `model.safetensors`, `spm.model`, `added_tokens.json` and `config.json`.
 
-This section is the Rust library API. `turbo-kserve` loads GLiNER2
-packages on the CPU encoder at F32 and refuses any other device or
-precision at load; see
+`turbo-bundle gliner2-verify <directory>` validates all digests, head
+tensors and the embedded `encoder-bundle/` and `encoder-seal.json`
+against `encoder/`.
+
+`Gliner2Relations::open_package_on(package, options)` (and
+`open_package(package)` for `EncoderOptions::default()`) loads both heads
+and the embedded core encoder bundle from the single package directory.
+`Gliner2Relations::load(encoder_package, checkpoint, id, revision)` also
+remains available for legacy two-directory checkpoints. Only
+`counting_layer: count_lstm_v2` and `token_pooling: first` are read; any
+other configuration is refused by name.
+
+## On a device and in the server
+
+`turbo-kserve` serves GLiNER2 packages from a single `--model bundle=` path
+across CPU, CUDA and Level Zero when `encoder-bundle/` is present; legacy
+packages without `encoder-bundle/` run on the CPU encoder at F32 and refuse
+other devices. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
-The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
-`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table:
-open it with `turbo_relation::encoder::DebertaEncoder::open` and
-pass it to `Gliner2Relations::load_with`. Only the rows the heads read come back from the
-device, as one-token ranges of the range write: each word's first
-subword and the label markers. The heads stay on the host. `execution()`
-names where the encoder ran. `analysis/relation/tests/device.rs` holds a device to the CPU encoder
-over `testdata/tiny-deberta-bundle`, with every count equal and every
-logit within 1e-4. On Metal (Apple M2) these tests and the real
-checkpoint's pass at `model` and `exact`; the figures are in
+In the Rust library API, `Gliner2Relations::open_package_on` opens the
+embedded `FAMILY_DEBERTA_V2` core bundle on the device `EncoderOptions`
+names (cpu, cuda, levelzero, metal), checking `encoder-seal.json` and
+requiring tensor-for-tensor equality with `encoder/`. A missing backend
+artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
+weight mismatch is refused as invalid. Only the rows the heads read come
+back from the device, as one-token ranges of the range write: each word's
+first subword and the label markers. The heads stay on the host.
+`execution()` names where the encoder ran.
+`DebertaEncoder::open_bound` and `Gliner2Relations::load_with` remain
+available when passing an external conformance bundle built from
+`bundle/recipes/gliner2-base-v1-encoder.json`.
+`analysis/relation/tests/device.rs` holds a device to the CPU encoder over
+`testdata/tiny-deberta-bundle`, with every count equal and every logit
+within 1e-4. On Metal (Apple M2) these tests and the real checkpoint's
+pass at `model` and `exact`; the figures are in
 docs/receipts/gliner2-metal-920.
-
-The real checkpoint's encoder is sealed as that core bundle by
-`bundle/recipes/gliner2-base-v1-encoder.json`. The shared
-`bundle/reference/gliner_encoder.py`, in the pinned reference container,
-writes its upstream directory from the zoo's `fastino-gliner2-base-v1`
-files: the `encoder.` tensors as a `DebertaV2Model` of the checkpoint's
-encoder config, with 128011 rows, and `spm.model` converted
-to `tokenizer.json`, with the eleven tokens of `added_tokens.json` as
-pieces at their ids. With `Z` the zoo home's `artifacts` directory and
-`W` an empty one:
-
-```
-docker run --rm --network none --user $(id -u):$(id -g) -e HOME=/tmp \
-    -v $PWD/bundle/reference:/scripts:ro -v $Z/fastino-gliner2-base-v1:/ckpt:ro -v $W:/w --entrypoint python \
-    turbo-reference@sha256:3fe2d4ad441927475b97a400364ebcb7fca3f324dae1a0463720eff7fc0a53f4 \
-    /scripts/gliner_encoder.py /ckpt/encoder_config/config.json /ckpt/spm.model /ckpt/model.safetensors /w/out \
-    encoder. /ckpt/added_tokens.json
-cargo run --release -p turbo-bundle -- reference bundle/recipes/gliner2-base-v1-encoder.json $W/out $W/bundle
-```
-
-`DebertaEncoder::open_bound` takes the bundle with the DeBERTa package
-that `turbo-bundle deberta-convert` writes from the same checkpoint. The
-bundle's weights must be the package's, tensor for tensor.
-`analysis/relation/tests/device_real.rs` and
-`analysis/schema-extract/tests/device_real.rs` (ignored; `GLINER2_BUNDLE`,
-`GLINER2_PACKAGE`, `GLINER2_CHECKPOINT`, `TURBO_TEST_DEVICE`) hold the
-device to the package's CPU encoder on the texts of each `real.json`
-fixture and time the passes on both, interleaved.
 
 ## Parity
 

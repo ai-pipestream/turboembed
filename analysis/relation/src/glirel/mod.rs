@@ -25,12 +25,13 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use turbo::deberta::package::{PackageManifest, digest};
+use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SUBDIR, PackageManifest, digest};
 use turbo::safetensors::File;
 use turbo::sentencepiece::SentencePiece;
+use turbo::status::{Error, invalid};
 use turbo_analysis::{ModelRef, Span};
 
-use crate::encoder::{DebertaEncoder, EncoderStates};
+use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates};
 use crate::zeroshot::{Mention, RelationError, RelationScorer};
 use heads::Heads;
 use prompt::{Prompt, Specials};
@@ -85,10 +86,27 @@ fn bad(what: impl std::fmt::Display) -> RelationError {
 }
 
 impl GlirelRelations {
+    /// Load a GLiREL package from a single directory (`encoder/`,
+    /// `encoder-bundle/`, `encoder-seal.json`) on `options`.
+    pub fn open_package_on(package: &Path, options: &EncoderOptions) -> Result<Self, Error> {
+        let spm = if package.join("spm.model").is_file() {
+            package.join("spm.model")
+        } else {
+            package.join(CORE_BUNDLE_SUBDIR).join("spm.model")
+        };
+        let encoder = DebertaEncoder::open_package_on(package, options)?;
+        Self::load_with(encoder, package, &spm).map_err(invalid)
+    }
+
+    /// Load a GLiREL package from a single directory on CPU through its core bundle.
+    pub fn open_package(package: &Path) -> Result<Self, String> {
+        Self::open_package_on(package, &EncoderOptions::default()).map_err(|e| e.to_string())
+    }
+
     /// The model from a package `turbo-bundle glirel-convert` wrote and the
     /// tokenizer it was written with.
     pub fn load(package: &Path, spm: &Path) -> Result<Self, String> {
-        let (_, encoder) = PackageManifest::load(&package.join("encoder")).map_err(|e| e.message)?;
+        let (_, encoder) = PackageManifest::load(&package.join(ENCODER_SUBDIR)).map_err(|e| e.message)?;
         Self::load_with(encoder.into(), package, spm)
     }
 
@@ -157,6 +175,11 @@ impl GlirelRelations {
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()
+    }
+
+    /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
+    pub fn compute_dtype(&self) -> Option<u32> {
+        self.encoder.compute_dtype()
     }
 
     /// The input for `labels` over `text`, without running the model.

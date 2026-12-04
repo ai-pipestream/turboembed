@@ -60,3 +60,39 @@ pub fn package() -> PathBuf {
         })
         .clone()
 }
+
+#[allow(dead_code)]
+pub fn package_with_core() -> PathBuf {
+    static PACKAGE: OnceLock<PathBuf> = OnceLock::new();
+    PACKAGE
+        .get_or_init(|| {
+            let dir =
+                Scratch::at(std::env::temp_dir().join(format!("turbo-kserve-gliner2-core-pkg-{}", std::process::id())));
+            let src = package();
+            fs::create_dir_all(dir.join("encoder")).unwrap();
+            for name in [
+                "config.json",
+                "added_tokens.json",
+                "model.safetensors",
+                "spm.model",
+                "encoder/deberta.json",
+                "encoder/weights.safetensors",
+            ] {
+                fs::copy(src.join(name), dir.join(name)).unwrap();
+            }
+            let enc: PackageManifest =
+                serde_json::from_slice(&fs::read(dir.join("encoder/deberta.json")).unwrap()).unwrap();
+            let weights = fs::read(dir.join("encoder/weights.safetensors")).unwrap();
+            let spm = fs::read(dir.join("spm.model")).unwrap();
+            turbo_bundle::deberta::write_core_bundle(
+                &enc.config,
+                &weights,
+                &spm,
+                (&enc.source_repository, &enc.source_revision, &enc.source_license),
+                &dir,
+            )
+            .unwrap();
+            dir.until_exit()
+        })
+        .clone()
+}

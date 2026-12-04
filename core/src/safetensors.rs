@@ -144,6 +144,11 @@ impl<'a> File<'a> {
         self.tensors.get(key)
     }
 
+    /// Iterate over all tensors `(key, tensor)` in header order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &Tensor<'a>)> {
+        self.tensors.iter().map(|(k, v)| (k.as_str(), v))
+    }
+
     /// The tensor `key`, which must have `dtype` and `ndim` dimensions.
     pub fn get(&self, key: &str, dtype: Dtype, ndim: usize) -> Result<&Tensor<'a>> {
         let t = self.tensors.get(key).ok_or_else(|| invalid(format!("{}: no tensor {key:?}", self.name)))?;

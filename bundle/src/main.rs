@@ -20,14 +20,20 @@ usage:
   turbo-bundle gliner-convert <encoder-config.json> <gliner_config.json> <checkpoint.safetensors> <spm.model> <repo> <revision> <license> <new-dir>
       convert a supported native GLiNER markerV0 span model
   turbo-bundle gliner-verify <directory>
-      verify all native GLiNER package digests and tensors
+      verify all native GLiNER package digests, tensors and core bundle
+  turbo-bundle gliner2-convert <encoder-config.json> <gliner2_config.json> <model.safetensors> <added_tokens.json> <spm.model> <repo> <revision> <license> <new-dir>
+      convert a GLiNER2 checkpoint into a package with sealed core bundle
+  turbo-bundle gliner2-verify <directory>
+      verify a native GLiNER2 package and its sealed core bundle
   turbo-bundle deberta-convert <config.json> <checkpoint.safetensors> <prefix-or-dash> <repo> <revision> <license> <new-dir>
       create a native DeBERTa-v3 encoder package for the Rust API
   turbo-bundle deberta-verify <directory>
       check encoder configuration, tensor shapes and weight digest
   turbo-bundle glirel-convert <pytorch_model.bin> <base-config.json> <spm.model> <repo> <revision> <license> <new-dir>
       write a GLiREL checkpoint as the native scorer's package: the encoder,
-      the heads and glirel.json
+      the core bundle, the heads and glirel.json
+  turbo-bundle glirel-verify <directory>
+      verify a native GLiREL package and its sealed core bundle
   turbo-bundle postag-verify <directory>
       check a native part-of-speech bundle's provenance and digests
       (archive conversion is retired; native exporters use postag::export)
@@ -91,7 +97,20 @@ fn run(args: &[&str]) -> Result<()> {
         ["postag-verify", _, ..] => {
             Err("postag-verify archive comparison is retired under #1511; pass only a native bundle directory".into())
         }
-        ["gliner-verify", dir] => turbo_gliner::package::Manifest::load(Path::new(dir)).map(|_| ()),
+        ["gliner-verify", dir] => turbo_bundle::gliner::verify_package(Path::new(dir)),
+        ["gliner2-convert", ec, gc, weights, added, spm, repo, revision, license, out] => {
+            turbo_bundle::gliner2::convert_files(
+                Path::new(ec),
+                Path::new(gc),
+                Path::new(weights),
+                Path::new(added),
+                Path::new(spm),
+                (repo, revision, license),
+                Path::new(out),
+            )
+        }
+        ["gliner2-verify", dir] => turbo_bundle::gliner2::verify_package(Path::new(dir)),
+        ["glirel-verify", dir] => turbo_bundle::glirel::verify_package(Path::new(dir)),
         ["deberta-convert", config, weights, prefix, repo, revision, license, out] => {
             turbo_bundle::deberta::convert_files(
                 Path::new(config),

@@ -17,7 +17,89 @@ pub struct Bundle {
     pub manifest_sha256: String,
 }
 
+/// A bundle directory and its validated, read-only manifest.
+pub struct BundleSnapshot(Bundle);
+
+impl BundleSnapshot {
+    /// Read and validate the manifest at `dir`, retaining it for subsequent file reads.
+    pub fn open(dir: &Path) -> Result<Self> {
+        Bundle::open(dir).map(Self)
+    }
+
+    /// The validated bundle. Its manifest and digest remain tied to the same read.
+    ///
+    /// ```compile_fail
+    /// let snapshot = turbo::bundle::BundleSnapshot::open(std::path::Path::new("bundle")).unwrap();
+    /// snapshot.bundle().manifest.files.clear();
+    /// ```
+    pub fn bundle(&self) -> &Bundle {
+        &self.0
+    }
+
+    pub(crate) fn into_bundle(self) -> Bundle {
+        self.0
+    }
+}
+
+/// An owned, aligned snapshot read and hashed against a bundle manifest.
+/// Only the verified reader can construct it.
+pub struct VerifiedWeights {
+    dir: PathBuf,
+    manifest_sha256: String,
+    file: String,
+    bytes: AlignedBytes,
+}
+
+impl VerifiedWeights {
+    #[cfg(feature = "cpu")]
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) fn check_bundle(&self, bundle: &Bundle) -> Result<()> {
+        if self.dir != bundle.dir || self.manifest_sha256 != bundle.manifest_sha256 {
+            return Err(Error::new(BUNDLE_INTEGRITY, "bundle changed after package verification"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn into_bytes(self, file: &str) -> Result<AlignedBytes> {
+        if self.file != file {
+            return Err(Error::new(BUNDLE_INTEGRITY, "verified weights do not match the selected bundle artifact"));
+        }
+        Ok(self.bytes)
+    }
+}
+
 impl Bundle {
+    #[cfg(feature = "cpu")]
+    pub(crate) fn verified_weights(&self, file: &str) -> Result<VerifiedWeights> {
+        Ok(VerifiedWeights {
+            bytes: self.read_verified_aligned(file)?,
+            dir: self.dir.clone(),
+            manifest_sha256: self.manifest_sha256.clone(),
+            file: file.to_owned(),
+        })
+    }
+
+    /// The listed file `rel` as `bytes`, read from a copy outside the
+    /// bundle and already hashed by the caller to `sha256`: the manifest
+    /// must name that digest and size for `rel`, so the loader takes the
+    /// bytes the manifest names.
+    #[cfg(feature = "cpu")]
+    pub(crate) fn verified_copy(&self, rel: &str, bytes: AlignedBytes, sha256: &str) -> Result<VerifiedWeights> {
+        let entry = self.manifest.file(rel);
+        if entry.sha256 != sha256 || entry.size != bytes.len() as u64 {
+            return Err(Error::new(BUNDLE_INTEGRITY, format!("{rel}: the copy is not the file the manifest names")));
+        }
+        Ok(VerifiedWeights {
+            bytes,
+            dir: self.dir.clone(),
+            manifest_sha256: self.manifest_sha256.clone(),
+            file: rel.to_owned(),
+        })
+    }
+
     pub fn open(path: &Path) -> Result<Bundle> {
         let not_found = |what: String| Error::new(BUNDLE_NOT_FOUND, what);
         let dir = match fs::canonicalize(path) {
@@ -82,7 +164,7 @@ impl Bundle {
 
     /// The file `rel` names, open, once it is known to resolve inside the
     /// bundle, to be a regular file and to have the size the manifest says.
-    fn open_listed(&self, rel: &str) -> Result<(fs::File, u64)> {
+    pub(crate) fn open_listed(&self, rel: &str) -> Result<(fs::File, u64)> {
         let entry = self.manifest.file(rel);
         let joined = self.dir.join(rel);
         let real = match fs::canonicalize(&joined) {

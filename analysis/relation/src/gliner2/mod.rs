@@ -32,12 +32,13 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use turbo::deberta::package::{PackageManifest, digest};
+use turbo::deberta::package::{ENCODER_SUBDIR, PackageManifest, digest};
 use turbo::safetensors::File;
 use turbo::sentencepiece::SentencePiece;
+use turbo::status::{Error, invalid};
 use turbo_analysis::{ModelRef, Span};
 
-use crate::encoder::{DebertaEncoder, EncoderStates};
+use crate::encoder::{DebertaEncoder, EncoderOptions, EncoderStates};
 use crate::zeroshot::{Mention, RelationError, RelationScorer};
 use heads::{Heads, sigmoid};
 use prompt::{Prompt, Specials};
@@ -92,6 +93,19 @@ fn read_json(path: &Path) -> Result<Value, String> {
 }
 
 impl Gliner2Relations {
+    /// Load a self-contained GLiNER2 package (`encoder/`, `encoder-bundle/`,
+    /// `encoder-seal.json`) on `options` from a single directory path.
+    pub fn open_package_on(package: &Path, options: &EncoderOptions) -> Result<Self, Error> {
+        let (meta, _) = PackageManifest::load(&package.join(ENCODER_SUBDIR))?;
+        let encoder = DebertaEncoder::open_package_on(package, options)?;
+        Self::load_with(encoder, package, &meta.source_repository, &meta.source_revision).map_err(invalid)
+    }
+
+    /// Load a self-contained GLiNER2 package on CPU through its core bundle.
+    pub fn open_package(package: &Path) -> Result<Self, String> {
+        Self::open_package_on(package, &EncoderOptions::default()).map_err(|e| e.to_string())
+    }
+
     /// The model from a converted encoder package and the checkpoint's
     /// directory (`model.safetensors`, `config.json`, `added_tokens.json`,
     /// `spm.model`). `id` and `revision` name the checkpoint; its SHA-256
@@ -165,6 +179,11 @@ impl Gliner2Relations {
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()
+    }
+
+    /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
+    pub fn compute_dtype(&self) -> Option<u32> {
+        self.encoder.compute_dtype()
     }
 
     /// The input for `labels` over `text`, without running the model.

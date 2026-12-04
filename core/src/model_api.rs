@@ -51,13 +51,16 @@ pub(super) unsafe fn model_handle<'a>(m: *mut turbo_model) -> Result<&'a turbo_m
     }
 }
 
-/// docs/bundle.md's loader rules, in order, for the context's device.
-pub(super) fn load_model(ctx: &turbo_context, path: &str) -> Result<Model> {
+/// Load a validated bundle on the context's device.
+fn load_model(
+    ctx: &turbo_context,
+    bundle: &bundle::Bundle,
+    verified: Option<bundle::VerifiedWeights>,
+) -> Result<Model> {
     let c = &ctx.inner;
     let b = c.backend;
     let load = backend::offered!(b, model_load)?;
     let release = backend::offered!(b, model_release)?;
-    let bundle = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
     if bundle.manifest.rerank.is_some() && !b.runs_rerank() {
         return Err(Error::new(
             status::UNSUPPORTED_TASK,
@@ -70,14 +73,14 @@ pub(super) fn load_model(ctx: &turbo_context, path: &str) -> Result<Model> {
             format!("extractive QA needs range writes, which the {} backend does not offer", b.name()),
         ));
     }
-    let tokenizer = Tokenizer::load(&bundle)?; // rule 5
+    let tokenizer = Tokenizer::load(bundle)?; // rule 5
     let m = &bundle.manifest;
     let arch = cstr(&c.runtime.devices[c.device as usize].info.arch);
     // Rule 6 skips an artifact whose backend has no encoder for the family
     // or no attention for the band, so nothing is hashed for a model the
     // device cannot run.
     let index = model::choose(m, b.name(), b.formats(), &arch)?; // rule 6
-    let weights = model::Weights::load(&bundle, index)?; // rules 7 and 8
+    let weights = model::Weights::load_with_verified(bundle, index, verified)?; // rules 7 and 8
     let art = &m.artifacts[index];
 
     let e = m.encoder();
@@ -132,11 +135,10 @@ pub(super) fn load_model(ctx: &turbo_context, path: &str) -> Result<Model> {
             manifest::PairTemplate::Roberta => TURBO_PAIR_ROBERTA,
         };
     }
-    let rerank_head = m.rerank.as_ref().map(|_| head::Head::load_artifact(&bundle, index)).transpose()?;
+    let rerank_head = m.rerank.as_ref().map(|_| head::Head::load_artifact(bundle, index)).transpose()?;
     // A backend that applies token heads is given the span head, in F32,
     // and pools QA ranges into logits (turbo_backend.h, token_head).
-    let span_head =
-        (m.qa.is_some() && b.token_head()).then(|| head::Head::load_artifact(&bundle, index)).transpose()?;
+    let span_head = (m.qa.is_some() && b.token_head()).then(|| head::Head::load_artifact(bundle, index)).transpose()?;
     let tensors = weights.tensors();
     let mut desc = weights.desc(&tensors);
     let head_tensors = span_head.as_ref().map(|h| head_tensors(&h.classifier));
@@ -178,12 +180,45 @@ pub unsafe extern "C" fn turbo_model_load(
     out: *mut *mut turbo_model,
     err: *mut turbo_error,
 ) -> i32 {
+    unsafe { model_load_with_verified(ctx, ModelSource::Path(bundle_path), out, err, None) }
+}
+
+/// The source of the model's bundle manifest and directory.
+pub enum ModelSource<'a> {
+    /// A UTF-8 directory path, read on load.
+    Path(turbo_text),
+    /// A validated manifest and its directory, captured before the load.
+    Snapshot(&'a bundle::BundleSnapshot),
+}
+
+/// Open a model with optional retained weights. Other files are verified
+/// against the selected manifest when they are read.
+/// Device selection and validation follow the normal model loader.
+///
+/// # Safety
+/// The pointer requirements are the same as for `turbo_model_load`, including
+/// the path bytes when `source` is `ModelSource::Path`.
+pub unsafe fn model_load_with_verified(
+    ctx: *mut turbo_context,
+    source: ModelSource<'_>,
+    out: *mut *mut turbo_model,
+    err: *mut turbo_error,
+    verified: Option<bundle::VerifiedWeights>,
+) -> i32 {
     unsafe {
         call(err, || {
             let ctx = context(ctx)?;
             let out = out_ptr(out, "out")?;
-            let path = text(bundle_path, "bundle_path")?;
-            let inner = load_model(ctx, path)?;
+            let opened;
+            let bundle = match source {
+                ModelSource::Snapshot(snapshot) => snapshot.bundle(),
+                ModelSource::Path(path) => {
+                    let path = text(path, "bundle_path")?;
+                    opened = bundle::Bundle::open(Path::new(path))?; // rules 1 to 4
+                    &opened
+                }
+            };
+            let inner = load_model(ctx, bundle, verified)?;
             *out = Box::into_raw(Box::new(turbo_model { magic: MODEL_MAGIC, inner: Arc::new(inner) }));
             Ok(())
         })
