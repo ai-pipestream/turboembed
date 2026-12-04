@@ -4,12 +4,15 @@ use std::fs;
 use std::path::Path;
 
 use super::package::{MAX_WEIGHT_BYTES, PackageManifest};
-use super::seal::{check_weights_digest, deberta_architecture};
+use super::seal::deberta_architecture;
 use crate::bundle::{AlignedBytes, Bundle, VerifiedWeights};
 use crate::manifest::Format;
 use crate::model::bert_tensors;
 use crate::safetensors::{Dtype, File};
 use crate::status::{Result, invalid};
+
+/// Read and hash in pieces this size.
+const PIECE: usize = 1 << 20;
 
 /// The native weights in aligned memory, hashed against `deberta.json`.
 fn read_encoder_weights_aligned(encoder_dir: &Path, meta: &PackageManifest) -> Result<AlignedBytes> {
@@ -21,8 +24,16 @@ fn read_encoder_weights_aligned(encoder_dir: &Path, meta: &PackageManifest) -> R
         return Err(invalid("deberta package byte limit exceeded"));
     }
     let mut bytes = AlignedBytes::zeroed(n as usize).ok_or_else(|| invalid("deberta weights: no host memory"))?;
-    f.read_exact(&mut bytes).map_err(read_err)?;
-    check_weights_digest(&bytes, meta)?;
+    // Hash each piece as it is read, while it is still in cache, rather than
+    // streaming the whole file through memory a second time.
+    let mut hash = turbo_sha256::Sha256::default();
+    for piece in bytes.chunks_mut(PIECE) {
+        f.read_exact(piece).map_err(read_err)?;
+        hash.update(piece);
+    }
+    if hash.finish().to_hex() != meta.weights_sha256 {
+        return Err(invalid("deberta weights SHA-256 mismatch"));
+    }
     Ok(bytes)
 }
 

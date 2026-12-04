@@ -107,7 +107,14 @@ impl Weights {
                 return Err(invalid(format!("deberta {name}: non-finite weight")).into());
             }
         }
-        Self::build(config, &|name: &str| at(name).unwrap().to_vec())
+        // An element-wise copy: measured faster here than a bulk to_vec of
+        // these sizes before the packing in build reads the copies.
+        Self::build(config, &|name: &str| {
+            let t = at(name).unwrap();
+            let mut copy = Vec::with_capacity(t.len());
+            copy.extend(t.iter().copied());
+            copy
+        })
     }
 
     fn build(config: &Config, get: &dyn Fn(&str) -> Vec<f32>) -> std::result::Result<Self, WeightError> {
