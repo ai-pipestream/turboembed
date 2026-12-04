@@ -618,8 +618,10 @@ export type LoadBundleRequest = Message<"turbo.result.v1.LoadBundleRequest"> & {
   maxSeq: number;
 
   /**
-   * Select a device for the bundle's task with turbo_runtime_select for session-backed
-   * bundles, or select the CPU at ordinal 0 for GLiNER and GLiNER2 packages.
+   * Session-backed bundles use turbo_runtime_select for the bundle's task.
+   * For sealed GLiNER and GLiNER2 packages, try eligible accelerators in rank order,
+   * then try CPU if none supports the package. Integrity errors stop the load.
+   * Legacy GLiNER and GLiNER2 packages without an embedded bundle or seal select CPU.
    * Leave `device` at 0 and omit `device_name` when this is true.
    *
    * @generated from field: bool select_device = 11;
