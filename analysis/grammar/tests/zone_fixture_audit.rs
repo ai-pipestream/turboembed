@@ -96,7 +96,7 @@ fn standalone_fixture_zones_have_typed_spans_and_offsets() {
 
 #[test]
 fn independent_zones_and_attached_clocks_keep_distinct_source_spans() {
-    let text = "😀 Pacific timezone; at 3pm PST; cst time, UTC+05:30 and London time";
+    let text = "😀 Pacific timezone; at 3pm PST; cst time zone, UTC+05:30 and London time";
     let t = TimeAnnotator::english().with_time_zones(Region::Unspecified).find(text, ViewId::SOURCE, None);
     assert_eq!(t.check(), Ok(()));
     let got: Vec<_> = t
@@ -125,6 +125,10 @@ fn regional_abbreviations_in_prose_leave_the_zone_free_reading_unchanged() {
     let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
     for text in [
         "est. 1990",
+        "Est time remaining: 5 min",
+        "est time 3 hours",
+        "We have PT time on Fridays",
+        "pt time",
         "Founded est 1990 in Ohio",
         "Part 1, pt 2 and pt 3",
         "see pt. 4",
@@ -136,6 +140,10 @@ fn regional_abbreviations_in_prose_leave_the_zone_free_reading_unchanged() {
         "At 3pm, the PT department closes",
         "Check the timezone. The CST exam starts soon.",
         "Timezone https://example.org/ PT department",
+        "time zone\n\nPT department",
+        "time zone:\r\n \t\r\nPT department",
+        "PT\u{2029}timezone",
+        "PT time\n\nzone",
     ] {
         let expected = plain.find(text, ViewId::SOURCE, None);
         let actual = zoned.find(text, ViewId::SOURCE, None);
@@ -153,10 +161,14 @@ fn designated_abbreviations_universal_zones_and_attached_clocks_keep_their_spans
     let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
     for (text, surface, kind, timex) in [
         ("Time zone: CST", "CST", TimeKind::TimeZone, "-06:00"),
-        ("Set the timezone to local; use PDT time.", "PDT", TimeKind::TimeZone, "-07:00"),
+        ("Set the timezone to local; use PDT time zone.", "PDT", TimeKind::TimeZone, "-07:00"),
+        ("Time\nzone: CST", "CST", TimeKind::TimeZone, "-06:00"),
+        ("PDT time\r\nzone", "PDT", TimeKind::TimeZone, "-07:00"),
+        ("timezone: PT", "PT", TimeKind::TimeZone, "-08:00"),
         ("PT timezone", "PT", TimeKind::TimeZone, "-08:00"),
         ("Use UTC", "UTC", TimeKind::TimeZone, "Z"),
         ("Use GMT", "GMT", TimeKind::TimeZone, "Z"),
+        ("Use Pacific time", "Pacific time", TimeKind::TimeZone, "-08:00"),
         ("Use Eastern Standard Time", "Eastern Standard Time", TimeKind::TimeZone, "-05:00"),
         ("Meet at 3pm PDT", "3pm PDT", TimeKind::Time, "T15-07:00"),
     ] {
@@ -169,7 +181,12 @@ fn designated_abbreviations_universal_zones_and_attached_clocks_keep_their_spans
             assert!(plain.find(text, ViewId::SOURCE, None).is_empty(), "zones are opt-in: {text}");
         }
     }
-    for (a, text) in [(TimeAnnotator::spanish(), "Zona horaria: CST"), (TimeAnnotator::dutch(), "Tijdzone: CST")] {
+    for (a, text) in [
+        (TimeAnnotator::spanish(), "Zona horaria: CST"),
+        (TimeAnnotator::spanish(), "CST zona horaria"),
+        (TimeAnnotator::dutch(), "Tijdzone: CST"),
+        (TimeAnnotator::dutch(), "CST tijdzone"),
+    ] {
         let actual = a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None);
         assert_eq!(actual.len(), 1, "{text}");
         let m = actual.get(actual.spans.iter().next().unwrap().0);

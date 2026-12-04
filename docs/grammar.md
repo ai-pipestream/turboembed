@@ -585,7 +585,9 @@ local TIMEX3 value and source span: `this morning CST` keeps `this morning`
 and its resolved range rather than consuming the unresolved abbreviation.
 
 Outside a clock, a regional abbreviation needs an adjacent time-zone designation,
-as in `CST time`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.
+as in `CST time zone`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.
+The label can wrap across a line within the same paragraph. A bare word
+`time` after the abbreviation is insufficient.
 The zone span covers the abbreviation. Full zone names, UTC, GMT and their
 signed offsets can stand on their own.
 

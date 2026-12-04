@@ -6,6 +6,7 @@ use super::{NAMES, Region, Zone, at, numeric, offset_for, resolution::suffix};
 use crate::engine::{Kind, Lexed};
 use turbo_analysis::{Ix, Span};
 use turbo_analysis_layers::{DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
+use turbo_unicode::whitespace::{is_line_break, is_whitespace};
 
 // Run the complete zone reader only at a word that can begin a name.
 static START_WORDS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
@@ -44,9 +45,15 @@ fn joins_word(c: Option<char>) -> bool {
 // Only an adjacent designation gives a standalone abbreviation its zone reading.
 // Inspect the source gaps too: the lexer may have skipped a web address.
 fn has_zone_designation(text: &str, lex: &Lexed, i: usize) -> bool {
-    let adjacent =
-        |left: usize| text[lex.lexemes[left].end as usize..lex.lexemes[left + 1].start as usize].trim().is_empty();
-    if i + 1 < lex.len() && matches!(lex.word(i + 1), "time" | "timezone" | "tijdzone") && adjacent(i) {
+    let adjacent = |left: usize| {
+        let gap = &text[lex.lexemes[left].end as usize..lex.lexemes[left + 1].start as usize];
+        let wrap = gap.trim_matches(|c: char| is_whitespace(c as u32) && !is_line_break(c as u32));
+        // A label may wrap once across a line, but cannot cross a blank line or paragraph break.
+        matches!(wrap, "" | "\n" | "\r" | "\r\n" | "\u{b}" | "\u{85}" | "\u{2028}")
+    };
+    let single = |j| matches!(lex.word(j), "timezone" | "tijdzone");
+    let pair = |j| matches!((lex.word(j), lex.word(j + 1)), ("time", "zone") | ("zona", "horaria")) && adjacent(j);
+    if i + 1 < lex.len() && adjacent(i) && (single(i + 1) || i + 2 < lex.len() && pair(i + 1)) {
         return true;
     }
     let Some(mut label) = i.checked_sub(1).filter(|&j| adjacent(j)) else { return false };
@@ -54,10 +61,7 @@ fn has_zone_designation(text: &str, lex: &Lexed, i: usize) -> bool {
         let Some(prev) = label.checked_sub(1).filter(|&j| adjacent(j)) else { return false };
         label = prev;
     }
-    matches!(lex.word(label), "timezone" | "tijdzone")
-        || label > 0
-            && matches!((lex.word(label - 1), lex.word(label)), ("time", "zone") | ("zona", "horaria"))
-            && adjacent(label - 1)
+    single(label) || label > 0 && pair(label - 1)
 }
 
 pub(crate) fn add_standalone(
