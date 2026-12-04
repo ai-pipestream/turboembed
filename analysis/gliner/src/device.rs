@@ -43,6 +43,7 @@ impl Table {
     pub(crate) fn open(
         dir: &Path,
         o: &EncoderOptions,
+        verified: Option<turbo::bundle::VerifiedWeights>,
     ) -> Result<(Table, turbo::deberta::Config), turbo::status::Error> {
         use turbo::status::{Error, invalid};
         let bundle = Bundle::open(dir)?;
@@ -61,7 +62,7 @@ impl Table {
             (s, _) => s,
         };
         eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1));
-        let encoder = Encoder::open_package(dir, &eo)?;
+        let encoder = Encoder::open_package_with_verified(dir, &eo, verified)?;
         let info = encoder.info().clone();
         let config = turbo::deberta::Config {
             hidden: a.hidden as usize,

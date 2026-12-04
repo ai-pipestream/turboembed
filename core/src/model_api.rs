@@ -52,7 +52,7 @@ pub(super) unsafe fn model_handle<'a>(m: *mut turbo_model) -> Result<&'a turbo_m
 }
 
 /// docs/bundle.md's loader rules, in order, for the context's device.
-pub(super) fn load_model(ctx: &turbo_context, path: &str) -> Result<Model> {
+pub(super) fn load_model(ctx: &turbo_context, path: &str, verified: Option<bundle::VerifiedWeights>) -> Result<Model> {
     let c = &ctx.inner;
     let b = c.backend;
     let load = backend::offered!(b, model_load)?;
@@ -77,7 +77,7 @@ pub(super) fn load_model(ctx: &turbo_context, path: &str) -> Result<Model> {
     // or no attention for the band, so nothing is hashed for a model the
     // device cannot run.
     let index = model::choose(m, b.name(), b.formats(), &arch)?; // rule 6
-    let weights = model::Weights::load(&bundle, index)?; // rules 7 and 8
+    let weights = model::Weights::load_with_verified(&bundle, index, verified)?; // rules 7 and 8
     let art = &m.artifacts[index];
 
     let e = m.encoder();
@@ -178,12 +178,27 @@ pub unsafe extern "C" fn turbo_model_load(
     out: *mut *mut turbo_model,
     err: *mut turbo_error,
 ) -> i32 {
+    unsafe { model_load_with_verified(ctx, bundle_path, out, err, None) }
+}
+
+/// Open a model with an optional verified weight snapshot from package verification.
+/// Device selection and validation follow the normal model loader.
+///
+/// # Safety
+/// The pointer requirements are the same as for `turbo_model_load`.
+pub unsafe fn model_load_with_verified(
+    ctx: *mut turbo_context,
+    bundle_path: turbo_text,
+    out: *mut *mut turbo_model,
+    err: *mut turbo_error,
+    verified: Option<bundle::VerifiedWeights>,
+) -> i32 {
     unsafe {
         call(err, || {
             let ctx = context(ctx)?;
             let out = out_ptr(out, "out")?;
             let path = text(bundle_path, "bundle_path")?;
-            let inner = load_model(ctx, path)?;
+            let inner = load_model(ctx, path, verified)?;
             *out = Box::into_raw(Box::new(turbo_model { magic: MODEL_MAGIC, inner: Arc::new(inner) }));
             Ok(())
         })

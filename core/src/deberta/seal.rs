@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Config;
 use super::package::{MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
-use crate::bundle::Bundle;
+use crate::bundle::{Bundle, VerifiedWeights};
 use crate::manifest::{Architecture, Family, Format, Relative};
 use crate::model::artifact_sha256;
 use crate::safetensors::{Dtype, File};
@@ -148,7 +148,13 @@ fn check_seal_file(seal_path: &Path, enc_meta_bytes: &[u8], meta: &PackageManife
     Ok(())
 }
 
-fn check_weights(meta: &PackageManifest, encoder_dir: &Path, bundle: &Bundle, sealed: bool) -> Result<()> {
+fn check_weights(
+    meta: &PackageManifest,
+    encoder_dir: &Path,
+    bundle: &Bundle,
+    sealed: bool,
+    retain: bool,
+) -> Result<Option<VerifiedWeights>> {
     let mut safetensors_artifacts =
         bundle.manifest.artifacts.iter().filter(|a| a.format == Format::Safetensors).peekable();
     let has_safetensors = safetensors_artifacts.peek().is_some();
@@ -159,21 +165,30 @@ fn check_weights(meta: &PackageManifest, encoder_dir: &Path, bundle: &Bundle, se
     if sealed {
         check_weights_digest(&ours_bytes, meta)?;
         if !has_safetensors {
-            return Ok(());
+            return Ok(None);
         }
     }
     let ours = File::parse("package encoder", &ours_bytes)?;
     let shapes = meta.config.tensor_shapes()?;
     let mut digest_verified = sealed;
+    let mut verified = None;
     for art in safetensors_artifacts {
         let file = art.files.first().ok_or_else(|| invalid("encoder bundle: no weights"))?;
-        let theirs_bytes = bundle.read_verified(file)?;
-        // read_verified hashed these exact bytes. If the entire serialization matches,
+        // A single raw artifact and file leaves no selection ambiguity. Other
+        // layouts verify each artifact in turn and use the normal device loader.
+        let ordinary;
+        let theirs_bytes: &[u8] = if retain && bundle.manifest.artifacts.len() == 1 && art.files.len() == 1 {
+            verified.insert(bundle.verified_weights(file)?).bytes()
+        } else {
+            ordinary = bundle.read_verified(file)?;
+            &ordinary
+        };
+        // The bundle reader hashed these exact bytes. If the entire serialization matches,
         // that digest covers the native file and the tensor payloads are already equal.
         let identical =
             !digest_verified && bundle.manifest.file(file).sha256 == meta.weights_sha256 && theirs_bytes == ours_bytes;
         digest_verified |= identical;
-        let theirs = File::parse("encoder bundle", &theirs_bytes)?;
+        let theirs = File::parse("encoder bundle", theirs_bytes)?;
         for (name, shape) in &shapes {
             let a = ours.get(name, Dtype::F32, shape.len())?;
             let b = theirs.get(name, Dtype::F32, shape.len())?;
@@ -185,7 +200,7 @@ fn check_weights(meta: &PackageManifest, encoder_dir: &Path, bundle: &Bundle, se
     if !digest_verified {
         check_weights_digest(&ours_bytes, meta)?;
     }
-    Ok(())
+    Ok(verified)
 }
 
 /// Verify that `bundle_dir` is a `FAMILY_DEBERTA_V2` core bundle matching
@@ -198,6 +213,25 @@ pub fn verify_core_bundle(
     bundle_dir: &Path,
     seal_path: Option<&Path>,
 ) -> Result<(PackageManifest, Bundle)> {
+    verify_for_load(encoder_dir, bundle_dir, seal_path, false).map(|(meta, bundle, _)| (meta, bundle))
+}
+
+/// Verify the native encoder and all declared safetensors as in
+/// `verify_core_bundle`, retaining the sole raw file for the selected loader.
+pub fn prepare_core_bundle(
+    encoder_dir: &Path,
+    bundle_dir: &Path,
+    seal_path: Option<&Path>,
+) -> Result<(PackageManifest, Bundle, Option<VerifiedWeights>)> {
+    verify_for_load(encoder_dir, bundle_dir, seal_path, true)
+}
+
+fn verify_for_load(
+    encoder_dir: &Path,
+    bundle_dir: &Path,
+    seal_path: Option<&Path>,
+    retain: bool,
+) -> Result<(PackageManifest, Bundle, Option<VerifiedWeights>)> {
     let (meta, meta_bytes) = read_encoder_manifest(encoder_dir)?;
     let bundle = Bundle::open(bundle_dir)?;
     check_encoder_config(&meta, &bundle)?;
@@ -210,8 +244,8 @@ pub fn verify_core_bundle(
         }
         check_seal_file(path, &meta_bytes, &meta, &bundle)?;
     }
-    check_weights(&meta, encoder_dir, &bundle, seal_path.is_some())?;
-    Ok((meta, bundle))
+    let verified = check_weights(&meta, encoder_dir, &bundle, seal_path.is_some(), retain)?;
+    Ok((meta, bundle, verified))
 }
 
 /// Write `encoder-seal.json` for `package_dir` binding `encoder/` and `encoder-bundle/`.
@@ -263,6 +297,25 @@ mod tests {
         let seal_path = dir.join(ENCODER_SEAL_FILE);
         fs::write(&seal_path, serde_json::to_vec_pretty(&seal).unwrap()).unwrap();
         (dir, enc_dir, bundle_dir, seal_path)
+    }
+
+    #[test]
+    fn selected_model_takes_the_allocation_checked_by_package_verification() {
+        let (dir, encoder, source, _) = setup_package("model-handoff");
+        let path = dir.join("external");
+        fs::create_dir_all(path.join("weights")).unwrap();
+        for file in ["manifest.json", "weights/model.safetensors"] {
+            fs::copy(source.join(file), path.join(file)).unwrap();
+        }
+        let (_, bundle, snapshot) = prepare_core_bundle(&encoder, &path, None).unwrap();
+        let snapshot = snapshot.expect("sole safetensors artifact");
+        let addr = snapshot.bytes().as_ptr();
+        // A second path read cannot satisfy this load.
+        fs::rename(path.join("weights/model.safetensors"), path.join("checked.safetensors")).unwrap();
+        let reread = crate::model::Weights::load(&bundle, 0).err().unwrap();
+        assert_eq!(reread.code, crate::status::BUNDLE_NOT_FOUND);
+        let weights = crate::model::Weights::load_with_verified(&bundle, 0, Some(snapshot)).unwrap();
+        assert_eq!(weights.files()[0].as_ptr(), addr);
     }
 
     fn flip_hex_char(value: &mut serde_json::Value) {
@@ -350,11 +403,14 @@ mod tests {
         fs::write(&meta_path, serde_json::to_vec_pretty(&meta_val).unwrap()).unwrap();
 
         verify_core_bundle(&enc_dir, &bundle_dir, None).unwrap();
+        assert!(prepare_core_bundle(&enc_dir, &bundle_dir, None).unwrap().2.is_some());
 
         flip_hex_char(&mut meta_val["weights_sha256"]);
         fs::write(&meta_path, serde_json::to_vec_pretty(&meta_val).unwrap()).unwrap();
 
         let err = verify_core_bundle(&enc_dir, &bundle_dir, None).err().unwrap();
         assert_eq!(err.message, "deberta weights SHA-256 mismatch");
+        let prepared_error = prepare_core_bundle(&enc_dir, &bundle_dir, None).err().unwrap();
+        assert_eq!((prepared_error.code, prepared_error.message), (err.code, err.message));
     }
 }

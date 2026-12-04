@@ -88,7 +88,7 @@ impl Model {
         sentencepiece: &[u8],
         identity: ModelRef,
     ) -> Result<Self, String> {
-        Self::open_on_status(encoder, options, config, heads, sentencepiece, identity).map_err(|e| e.to_string())
+        Self::open_on_status(encoder, options, config, heads, sentencepiece, identity, None).map_err(|e| e.to_string())
     }
     pub(crate) fn open_on_status(
         encoder: &Path,
@@ -97,8 +97,9 @@ impl Model {
         heads: &[u8],
         sentencepiece: &[u8],
         identity: ModelRef,
+        verified: Option<turbo::bundle::VerifiedWeights>,
     ) -> Result<Self, turbo::status::Error> {
-        let (table, ec) = device::Table::open(encoder, options)?;
+        let (table, ec) = device::Table::open(encoder, options, verified)?;
         Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
             .map_err(|m| turbo::status::Error::new(turbo::status::BUNDLE_INVALID, m))
     }
