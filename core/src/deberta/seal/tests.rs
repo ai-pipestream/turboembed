@@ -249,6 +249,37 @@ fn a_damaged_bundle_copy_of_identical_weights_is_refused() {
     assert_eq!(err.code, crate::status::BUNDLE_INTEGRITY, "{err:?}");
 }
 
+/// Identical copies that are both altered in the same way still match each
+/// other and their declared digests, so only the hash of the bytes read can
+/// refuse them, with or without a seal.
+#[test]
+fn identical_copies_altered_together_are_refused_by_the_native_hash() {
+    let (dir, encoder, source, _) = setup_package("sole-copy-both");
+    let path = dir.join("external");
+    fs::create_dir_all(path.join("weights")).unwrap();
+    for file in ["manifest.json", "weights/model.safetensors"] {
+        fs::copy(source.join(file), path.join(file)).unwrap();
+    }
+    let seal_path = dir.join("external-seal.json");
+    let seal = build_seal(&encoder, &path).unwrap();
+    fs::write(&seal_path, serde_json::to_vec_pretty(&seal).unwrap()).unwrap();
+    for seal in [None, Some(seal_path.as_path())] {
+        assert!(prepare_core_bundle(&encoder, &path, seal).unwrap().2.is_some());
+    }
+    let copies = [encoder.join("weights.safetensors"), path.join("weights/model.safetensors")];
+    for copy in &copies {
+        let mut altered = fs::read(copy).unwrap();
+        let last = altered.len() - 1;
+        altered[last] ^= 1;
+        fs::write(copy, &altered).unwrap();
+    }
+    assert_eq!(fs::read(&copies[0]).unwrap(), fs::read(&copies[1]).unwrap());
+    for seal in [None, Some(seal_path.as_path())] {
+        let err = prepare_core_bundle(&encoder, &path, seal).err().unwrap();
+        assert_eq!(err.message, "deberta weights SHA-256 mismatch");
+    }
+}
+
 #[test]
 fn unsealed_repacked_weights_checks_native_digest() {
     let (_dir, enc_dir, bundle_dir, _) = setup_package("repacked");
