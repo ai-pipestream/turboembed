@@ -4,6 +4,7 @@ use std::{fs, io::Read, path::Path};
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{
     CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, PackageManifest, digest, prepare_core_bundle_from_manifest,
+    verify_sealed_core_bundle_files,
 };
 use turbo::status::{Error, invalid};
 use turbo_analysis_embed::EncoderOptions;
@@ -152,10 +153,8 @@ impl Manifest {
         Ok(Checked { manifest: m, metadata: meta, encoder_metadata: enc_meta, heads, tokenizer })
     }
 
-    /// Writes a package with the original encoder and tokenizer and tuned heads.
-    /// The destination must be new. On write failure, this attempts to remove
-    /// the partial export and reports any cleanup error. Retry once the
-    /// destination is absent.
+    /// Before publishing tuned heads in a new directory, verifies copied weights and any embedded bundle/seal pair.
+    /// Both are required if either is present. On failure, attempts cleanup and reports removal errors.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
         Self::write_tuned_checked(source, dest, heads, Self::read_checked(source)?)
     }
@@ -170,16 +169,20 @@ impl Manifest {
             fs::write(dest.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
             fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
             manifest.heads_sha256 = digest(heads);
-            let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
-            fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())?;
-            if source.join(CORE_BUNDLE_SUBDIR).is_dir() {
-                copy_dir_all(&source.join(CORE_BUNDLE_SUBDIR), &dest.join(CORE_BUNDLE_SUBDIR))?;
-                if source.join(ENCODER_SEAL_FILE).is_file() {
-                    fs::copy(source.join(ENCODER_SEAL_FILE), dest.join(ENCODER_SEAL_FILE))
-                        .map_err(|e| e.to_string())?;
-                }
+            let encoder = dest.join(ENCODER_SUBDIR);
+            let bundle = source.join(CORE_BUNDLE_SUBDIR);
+            let seal = source.join(ENCODER_SEAL_FILE);
+            if bundle.try_exists().map_err(|e| e.to_string())? || seal.try_exists().map_err(|e| e.to_string())? {
+                let dest_bundle = dest.join(CORE_BUNDLE_SUBDIR);
+                let dest_seal = dest.join(ENCODER_SEAL_FILE);
+                copy_dir_all(&bundle, &dest_bundle)?;
+                fs::copy(seal, &dest_seal).map_err(|e| e.to_string())?;
+                verify_sealed_core_bundle_files(&encoder, &dest_bundle, &dest_seal).map_err(|e| e.message)?;
+            } else {
+                PackageManifest::verify_weights(&encoder).map_err(|e| e.message)?;
             }
-            Ok(())
+            let meta = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+            fs::write(dest.join("gliner.json"), meta).map_err(|e| e.to_string())
         })
     }
 
@@ -375,6 +378,56 @@ mod tests {
         assert!(Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).is_err());
         assert_eq!(fs::read(marker).unwrap(), b"existing");
         Manifest::load(&dest).unwrap();
+    }
+
+    #[test]
+    fn heads_export_rejects_altered_encoder_files() {
+        let source = fixture("altered-encoder");
+        let weights = source.join("encoder/weights.safetensors");
+        let original = fs::read(&weights).unwrap();
+        let heads = fs::read(source.join("heads.safetensors")).unwrap();
+        fs::write(&weights, b"altered weights").unwrap();
+
+        let dest = source.join("bad-weights");
+        let error = Manifest::write_tuned(&source, &dest, &heads).unwrap_err();
+        assert!(!dest.exists());
+        assert!(error.contains("weights SHA-256 mismatch"), "{error}");
+
+        fs::remove_dir_all(source.join(CORE_BUNDLE_SUBDIR)).unwrap();
+        let seal = source.join(ENCODER_SEAL_FILE);
+        fs::remove_file(&seal).unwrap();
+        let error = Manifest::write_tuned(&source, &source.join("bad-native"), &heads).unwrap_err();
+        assert!(error.contains("weights SHA-256 mismatch"), "{error}");
+
+        fs::write(weights, original).unwrap();
+        Manifest::write_tuned(&source, &source.join("native"), &heads).unwrap();
+        Manifest::load(&source.join("native")).unwrap();
+
+        let source = fixture("altered-seal");
+        fs::write(source.join(ENCODER_SEAL_FILE), b"invalid seal").unwrap();
+
+        let error = Manifest::write_tuned(&source, &source.join("bad-seal"), &heads).unwrap_err();
+        assert!(error.contains("encoder-seal.json"), "{error}");
+    }
+
+    #[test]
+    fn heads_export_rejects_corrupt_embedded_tokenizer_and_can_retry() {
+        let source = fixture("corrupt-bundle-tokenizer");
+        let dest = source.join("export");
+        let tokenizer = source.join(CORE_BUNDLE_SUBDIR).join("spm.model");
+        let original = fs::read(&tokenizer).unwrap();
+        let mut corrupt = original.clone();
+        corrupt[0] ^= 1;
+        fs::write(&tokenizer, corrupt).unwrap();
+        let heads = fs::read(source.join("heads.safetensors")).unwrap();
+
+        let error = Manifest::write_tuned(&source, &dest, &heads).unwrap_err();
+        assert!(error.contains("spm.model: SHA-256"), "{error}");
+        assert!(!dest.exists());
+
+        fs::write(tokenizer, original).unwrap();
+        Manifest::write_tuned(&source, &dest, &heads).unwrap();
+        turbo_bundle::gliner::verify_package(&dest).unwrap();
     }
 
     #[test]

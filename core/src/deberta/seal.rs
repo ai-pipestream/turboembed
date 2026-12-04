@@ -1,12 +1,12 @@
-use std::fs;
 use std::path::Path;
+use std::{collections::BTreeSet, fs};
 
 use serde::{Deserialize, Serialize};
 
 use super::Config;
 use super::package::{MAX_MANIFEST_BYTES, MAX_WEIGHT_BYTES, PackageManifest, digest, read_limited};
 use crate::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
-use crate::manifest::{Architecture, Family, Format, Relative};
+use crate::manifest::{Architecture, Artifact, Family, Format, Relative};
 use crate::model::{artifact_sha256, bert_tensors};
 use crate::safetensors::{Dtype, File};
 use crate::status::{Error, Result, invalid};
@@ -145,6 +145,10 @@ fn check_seal_file(seal_path: &Path, enc_meta_bytes: &[u8], meta: &PackageManife
     Ok(())
 }
 
+fn safetensors_artifacts(bundle: &Bundle) -> impl Iterator<Item = (usize, &Artifact)> {
+    bundle.manifest.artifacts.iter().enumerate().filter(|(_, a)| a.format == Format::Safetensors)
+}
+
 fn check_weights(
     meta: &PackageManifest,
     encoder_dir: &Path,
@@ -152,8 +156,7 @@ fn check_weights(
     sealed: bool,
     retain: bool,
 ) -> Result<Option<VerifiedWeights>> {
-    let mut safetensors_artifacts =
-        bundle.manifest.artifacts.iter().enumerate().filter(|(_, a)| a.format == Format::Safetensors).peekable();
+    let mut safetensors_artifacts = safetensors_artifacts(bundle).peekable();
     let has_safetensors = safetensors_artifacts.peek().is_some();
     if !sealed && !has_safetensors {
         return Err(invalid("encoder bundle: no weights"));
@@ -220,6 +223,20 @@ pub fn verify_core_bundle(
     let manifest = read_encoder_manifest(encoder_dir)?;
     verify_for_load(encoder_dir, &manifest, bundle_dir, seal_path, false)
         .map(|(meta, bundle, _)| (meta, bundle.into_bundle()))
+}
+
+/// Verify the sealed encoder binding and the size and digest of every listed bundle file.
+pub fn verify_sealed_core_bundle_files(encoder_dir: &Path, bundle_dir: &Path, seal_path: &Path) -> Result<()> {
+    let (_, bundle) = verify_core_bundle(encoder_dir, bundle_dir, Some(seal_path))?;
+    // The tensor comparison verifies the first file of each safetensors artifact.
+    let checked: BTreeSet<&str> =
+        safetensors_artifacts(&bundle).filter_map(|(_, art)| art.files.first().map(String::as_str)).collect();
+    for file in &bundle.manifest.files {
+        if !checked.contains(file.path.as_str()) {
+            bundle.read_verified(&file.path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Verify the native encoder and all declared safetensors as in
