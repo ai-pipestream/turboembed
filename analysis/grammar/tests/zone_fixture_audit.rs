@@ -96,7 +96,7 @@ fn standalone_fixture_zones_have_typed_spans_and_offsets() {
 
 #[test]
 fn independent_zones_and_attached_clocks_keep_distinct_source_spans() {
-    let text = "😀 Pacific timezone; at 3pm PST; cst, UTC+05:30 and London time";
+    let text = "😀 Pacific timezone; at 3pm PST; cst time, UTC+05:30 and London time";
     let t = TimeAnnotator::english().with_time_zones(Region::Unspecified).find(text, ViewId::SOURCE, None);
     assert_eq!(t.check(), Ok(()));
     let got: Vec<_> = t
@@ -117,6 +117,64 @@ fn independent_zones_and_attached_clocks_keep_distinct_source_spans() {
             ("London time", "timezone", "", false),
         ]
     );
+}
+
+#[test]
+fn regional_abbreviations_in_prose_leave_the_zone_free_reading_unchanged() {
+    let plain = TimeAnnotator::english();
+    let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    for text in [
+        "est. 1990",
+        "Founded est 1990 in Ohio",
+        "Part 1, pt 2 and pt 3",
+        "see pt. 4",
+        "Score: 3 pts, pt total",
+        "She works in the PT department",
+        "The CST exam is in May",
+        "The MST tree",
+        "the CST-100 Starliner",
+        "At 3pm, the PT department closes",
+        "Check the timezone. The CST exam starts soon.",
+        "Timezone https://example.org/ PT department",
+    ] {
+        let expected = plain.find(text, ViewId::SOURCE, None);
+        let actual = zoned.find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.check(), Ok(()));
+        assert_eq!(actual.len(), expected.len(), "{text}");
+        for (i, _) in expected.spans.iter() {
+            assert_eq!(actual.get(i), expected.get(i), "{text}");
+        }
+    }
+}
+
+#[test]
+fn designated_abbreviations_universal_zones_and_attached_clocks_keep_their_spans() {
+    let plain = TimeAnnotator::english();
+    let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    for (text, surface, kind, timex) in [
+        ("Time zone: CST", "CST", TimeKind::TimeZone, "-06:00"),
+        ("Set the timezone to local; use PDT time.", "PDT", TimeKind::TimeZone, "-07:00"),
+        ("PT timezone", "PT", TimeKind::TimeZone, "-08:00"),
+        ("Use UTC", "UTC", TimeKind::TimeZone, "Z"),
+        ("Use GMT", "GMT", TimeKind::TimeZone, "Z"),
+        ("Use Eastern Standard Time", "Eastern Standard Time", TimeKind::TimeZone, "-05:00"),
+        ("Meet at 3pm PDT", "3pm PDT", TimeKind::Time, "T15-07:00"),
+    ] {
+        let actual = zoned.find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.check(), Ok(()));
+        assert_eq!(actual.len(), 1, "{text}");
+        let m = actual.get(actual.spans.iter().next().unwrap().0);
+        assert_eq!((&text[m.span.range()], m.kind, m.timex), (surface, kind, timex), "{text}");
+        if kind == TimeKind::TimeZone {
+            assert!(plain.find(text, ViewId::SOURCE, None).is_empty(), "zones are opt-in: {text}");
+        }
+    }
+    for (a, text) in [(TimeAnnotator::spanish(), "Zona horaria: CST"), (TimeAnnotator::dutch(), "Tijdzone: CST")] {
+        let actual = a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.len(), 1, "{text}");
+        let m = actual.get(actual.spans.iter().next().unwrap().0);
+        assert_eq!((&text[m.span.range()], m.kind, m.timex), ("CST", TimeKind::TimeZone, "-06:00"), "{text}");
+    }
 }
 
 #[test]

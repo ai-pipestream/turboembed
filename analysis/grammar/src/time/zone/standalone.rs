@@ -41,6 +41,25 @@ fn joins_word(c: Option<char>) -> bool {
     c.is_some_and(|c| c.is_alphanumeric() || c == '_')
 }
 
+// Only an adjacent designation gives a standalone abbreviation its zone reading.
+// Inspect the source gaps too: the lexer may have skipped a web address.
+fn has_zone_designation(text: &str, lex: &Lexed, i: usize) -> bool {
+    let adjacent =
+        |left: usize| text[lex.lexemes[left].end as usize..lex.lexemes[left + 1].start as usize].trim().is_empty();
+    if i + 1 < lex.len() && matches!(lex.word(i + 1), "time" | "timezone" | "tijdzone") && adjacent(i) {
+        return true;
+    }
+    let Some(mut label) = i.checked_sub(1).filter(|&j| adjacent(j)) else { return false };
+    if lex.word(label) == ":" {
+        let Some(prev) = label.checked_sub(1).filter(|&j| adjacent(j)) else { return false };
+        label = prev;
+    }
+    matches!(lex.word(label), "timezone" | "tijdzone")
+        || label > 0
+            && matches!((lex.word(label - 1), lex.word(label)), ("time", "zone") | ("zona", "horaria"))
+            && adjacent(label - 1)
+}
+
 pub(crate) fn add_standalone(
     text: &str,
     lex: &Lexed,
@@ -68,6 +87,10 @@ pub(crate) fn add_standalone(
         }
         let Some(z) = at(text, start, region) else { continue };
         if joins_word(text[z.end..].chars().next()) {
+            continue;
+        }
+        // The inventory's single-word regional names are abbreviations.
+        if z.end == token.end as usize && !matches!(first, "utc" | "gmt") && !has_zone_designation(text, lex, i) {
             continue;
         }
         while before < ends.len() && ends[before] <= token.start {

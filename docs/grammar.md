@@ -584,6 +584,11 @@ selection and when writing the result. Part-of-day expressions keep their
 local TIMEX3 value and source span: `this morning CST` keeps `this morning`
 and its resolved range rather than consuming the unresolved abbreviation.
 
+Outside a clock, a regional abbreviation needs an adjacent time-zone designation,
+as in `CST time`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.
+The zone span covers the abbreviation. Full zone names, UTC, GMT and their
+signed offsets can stand on their own.
+
 UTC/GMT accept signed hours, HHMM or HH:MM, within -14:00..+14:00.
 Malformed offsets are refused as a whole. Standard/daylight abbreviations
 have fixed offsets: EST/EDT, PST/PDT, MST/MDT, CET/CEST, EET/EEST and CDT.
