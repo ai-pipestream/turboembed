@@ -208,8 +208,6 @@ impl Manifest {
         write_export(dest, || {
             fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
             tokenizer.write_copy(&dest.join("spm.model")).map_err(|e| e.to_string())?;
-            #[cfg(test)]
-            tests::inject_merged_write_failure(dest);
             fs::write(dest.join("encoder/deberta.json"), &encoder_meta).map_err(|e| e.to_string())?;
             fs::write(dest.join("encoder/weights.safetensors"), encoder).map_err(|e| e.to_string())?;
             fs::write(dest.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;

@@ -70,17 +70,6 @@ fn heads_export_can_retry_after_copy_error() {
     Manifest::load(&dest).unwrap();
 }
 
-std::thread_local! {
-    static FAIL_MERGED_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-pub(super) fn inject_merged_write_failure(dest: &Path) {
-    if FAIL_MERGED_WRITE.replace(false) {
-        assert!(dest.join("spm.model").is_file());
-        fs::remove_dir(dest.join("encoder")).unwrap();
-    }
-}
-
 #[test]
 fn write_error_reports_failed_cleanup() {
     let source = fixture("cleanup-error");
@@ -103,8 +92,13 @@ fn merged_export_can_retry_after_write_error() {
     let dest = source.join("export");
     let heads = fs::read(source.join("heads.safetensors")).unwrap();
     let weights = fs::read(source.join("encoder/weights.safetensors")).unwrap();
-    FAIL_MERGED_WRITE.set(true);
-    assert!(Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).is_err());
+    let error = write_export(&dest, || {
+        fs::create_dir(dest.join("encoder")).map_err(|e| e.to_string())?;
+        fs::write(dest.join("spm.model"), b"partial").map_err(|e| e.to_string())?;
+        fs::write(dest.join("missing/deberta.json"), b"{}").map_err(|e| e.to_string())
+    })
+    .unwrap_err();
+    assert!(!error.contains("cleanup failed"), "{error}");
     assert!(!dest.exists());
 
     Manifest::write_tuned_encoder(&source, &dest, &heads, &weights).unwrap();
