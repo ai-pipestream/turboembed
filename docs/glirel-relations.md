@@ -40,6 +40,10 @@ writes a package:
   digests of the heads and of the `spm.model` the package was written
   with; and the ids of `[CLS]`, `[SEP]` and `[REL]`.
 
+On filesystems that support hard links, the native and bundle weights can
+share one file. In-place edits through either path affect both. Preserve hard
+links when copying the package to retain the disk savings.
+
 `turbo-bundle glirel-verify <directory>` validates all digests, head
 tensors and the embedded `encoder-bundle/` and `encoder-seal.json`
 against `encoder/`.

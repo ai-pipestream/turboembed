@@ -129,9 +129,11 @@ fn gliner2_convert_and_verify_emit_sealed_core_bundle() {
     assert!(err.contains("encoder-seal.json") || err.contains("is not the package encoder"), "{err}");
 }
 
-#[test]
-fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamper() {
-    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-bundle-device-slot-{}", std::process::id())));
+const DEBERTA_SOURCE: (&str, &str, &str) =
+    ("fixture/deberta", "2222222222222222222222222222222222222222", "Apache-2.0");
+
+fn native_package(tag: &str) -> (Scratch, PathBuf, turbo::deberta::Config, Vec<u8>, Vec<u8>) {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-bundle-{tag}-{}", std::process::id())));
     let pkg = dir.join("pkg");
     fs::create_dir_all(&pkg).unwrap();
     let cfg_json: serde_json::Value =
@@ -139,12 +141,36 @@ fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamp
     let cfg = turbo_bundle::deberta::from_huggingface(&cfg_json).unwrap();
     let weights = fs::read(root().join("core/tests/fixtures/deberta/weights.safetensors")).unwrap();
     let spm = synthetic_spm();
-    let rev = "2".repeat(40);
-    let source = ("fixture/deberta", rev.as_str(), "Apache-2.0");
-    let enc_weights =
-        turbo_bundle::deberta::write_package_weights(cfg.clone(), &weights, "", source, &pkg.join(ENCODER_SUBDIR))
-            .unwrap();
-    turbo_bundle::deberta::write_core_bundle(&cfg, &enc_weights, &spm, source, &pkg).unwrap();
+    let enc_weights = turbo_bundle::deberta::write_package_weights(
+        cfg.clone(),
+        &weights,
+        "",
+        DEBERTA_SOURCE,
+        &pkg.join(ENCODER_SUBDIR),
+    )
+    .unwrap();
+    (dir, pkg, cfg, enc_weights, spm)
+}
+
+#[cfg(unix)]
+#[test]
+fn core_bundle_copies_weights_from_a_relative_native_symlink() {
+    let (_dir, pkg, cfg, weights, spm) = native_package("native-symlink");
+    let native = pkg.join(ENCODER_SUBDIR).join("weights.safetensors");
+    fs::rename(&native, native.with_file_name("payload.safetensors")).unwrap();
+    std::os::unix::fs::symlink("payload.safetensors", &native).unwrap();
+
+    turbo_bundle::deberta::write_core_bundle(&cfg, &weights, &spm, DEBERTA_SOURCE, &pkg).unwrap();
+    let bundled = pkg.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");
+    assert!(fs::symlink_metadata(&bundled).unwrap().is_file());
+    assert_eq!(fs::read(bundled).unwrap(), weights);
+    turbo_bundle::deberta::verify_core_package(&pkg).unwrap();
+}
+
+#[test]
+fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamper() {
+    let (_dir, pkg, cfg, enc_weights, spm) = native_package("device-slot");
+    turbo_bundle::deberta::write_core_bundle(&cfg, &enc_weights, &spm, DEBERTA_SOURCE, &pkg).unwrap();
     #[cfg(unix)]
     assert!(
         turbo::deberta::package::same_file(

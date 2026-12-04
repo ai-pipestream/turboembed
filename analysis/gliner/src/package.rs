@@ -148,7 +148,8 @@ impl Manifest {
     }
 
     /// Before publishing tuned heads in a new directory, verifies copied weights and any embedded bundle/seal pair.
-    /// Both are required if either is present. On failure, attempts cleanup and reports removal errors.
+    /// Both are required if either is present. Shared source weights stay shared when hard links
+    /// are available. On failure, attempts cleanup and reports removal errors.
     /// On Unix, the copied tokenizer and encoder manifest keep their source access bits. A source mode without
     /// owner read permission is refused before the destination is created.
     pub fn write_tuned(source: &Path, dest: &Path, heads: &[u8]) -> Result<(), String> {
@@ -176,8 +177,12 @@ impl Manifest {
             if bundle.try_exists().map_err(|e| e.to_string())? || seal.try_exists().map_err(|e| e.to_string())? {
                 let dest_bundle = dest.join(CORE_BUNDLE_SUBDIR);
                 let dest_seal = dest.join(ENCODER_SEAL_FILE);
-                copy_dir_all(&bundle, &dest_bundle)?;
-                share_weights(source, dest)?;
+                let bundle_weights = bundle.join("weights/model.safetensors");
+                let native_weights = dest.join(weights);
+                let shared_weights = same_file(&source.join(weights), &bundle_weights)
+                    .unwrap_or(false)
+                    .then_some((bundle_weights.as_path(), native_weights.as_path()));
+                copy_dir_all(&bundle, &dest_bundle, shared_weights)?;
                 fs::copy(seal, &dest_seal).map_err(|e| e.to_string())?;
                 verify_sealed_core_bundle_files(&encoder, &dest_bundle, &dest_seal).map_err(|e| e.message)?;
             } else {
@@ -233,30 +238,17 @@ impl Manifest {
     }
 }
 
-/// Keep one weights file for `encoder/` and the bundle in the export when the
-/// source package does, so the export loads as fast as its source.
-fn share_weights(source: &Path, dest: &Path) -> Result<(), String> {
-    let native = Path::new(ENCODER_SUBDIR).join("weights.safetensors");
-    let linked = Path::new(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");
-    if !source.join(&linked).is_file() || !same_file(&source.join(&native), &source.join(&linked)).unwrap_or(false) {
-        return Ok(());
-    }
-    let to = dest.join(&linked);
-    fs::remove_file(&to).map_err(|e| e.to_string())?;
-    fs::hard_link(dest.join(&native), &to)
-        .or_else(|_| fs::copy(dest.join(&native), &to).map(drop))
-        .map_err(|e| e.to_string())
-}
-
-fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
+fn copy_dir_all(src: &Path, dst: &Path, shared_weights: Option<(&Path, &Path)>) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| e.to_string())?;
     for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let from = entry.path();
         let to = dst.join(entry.file_name());
         if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
-            copy_dir_all(&from, &to)?;
-        } else {
+            copy_dir_all(&from, &to, shared_weights)?;
+        } else if !shared_weights.is_some_and(|(bundle_weights, native_weights)| {
+            from == bundle_weights && fs::hard_link(native_weights, &to).is_ok()
+        }) {
             fs::copy(&from, &to).map_err(|e| e.to_string())?;
         }
     }

@@ -187,7 +187,7 @@ fn compute_reference(config: &Config, weights: &[u8], tok: &Tokenizer, cases: &[
 /// file. A filesystem without hard links gets a copy.
 fn write_weights(native: &Path, bundle_dir: &Path, bytes: &[u8]) -> Result<()> {
     let dest = bundle_dir.join("weights/model.safetensors");
-    let same = fs::metadata(native).is_ok_and(|m| m.len() == bytes.len() as u64)
+    let same = fs::symlink_metadata(native).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
         && fs::read(native).map_err(|e| format!("{}: {e}", native.display()))? == bytes;
     if same {
         fs::create_dir_all(bundle_dir.join("weights")).map_err(|e| format!("{}: {e}", bundle_dir.display()))?;
@@ -200,6 +200,8 @@ fn write_weights(native: &Path, bundle_dir: &Path, bytes: &[u8]) -> Result<()> {
 
 /// Write and seal the `FAMILY_DEBERTA_V2` core encoder bundle in
 /// `package_dir/encoder-bundle` and write `package_dir/encoder-seal.json`.
+/// Matching native weights in a regular file share storage via a hard link
+/// when the filesystem supports it. In-place edits then affect both paths.
 pub fn write_core_bundle(
     config: &Config,
     weights_bytes: &[u8],
