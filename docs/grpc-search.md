@@ -144,9 +144,12 @@ turns it off for snapshots whose source is trusted. A restore then
 checks only the 64 MiB cap and keeps each stored graph as it is, without
 parsing it; every other snapshot check above still applies. With the
 check off, `CreateIndex` can register an index whose retained graph is
-unreadable or does not match its retained text. Such a graph is not
-caught until a later `Reindex` of that index, which sends each retained
-graph through the ingest checks and returns `INVALID_ARGUMENT` for it.
+unreadable or does not match its retained text. A later `Reindex` of
+that index sends each retained document through the ingest checks: it
+returns `INVALID_ARGUMENT` for an unreadable graph or for non-empty
+retained text that differs from the graph's source text, and, as ingest
+does, indexes a document with empty retained text under the graph's own
+source text.
 
 Both calls confine `path` / `load_from_path` to a single normal file
 name: empty names, path separators (`/` or `\`), colons (`:`), NUL
@@ -425,7 +428,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `PersistIndex` | Filesystem I/O failure writing or renaming the snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `SealIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle`, or a retained document graph of the source index (restored with the snapshot graph check off) is invalid or differs from its retained text | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
+| `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle`, or a retained document graph of the source index (restored with the snapshot graph check off) is invalid or has a source text that differs from non-empty retained text | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Reindex` | `source_index` or `target_spec.embed_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `target_spec.index_name` already exists and the call is not a retry of the `Reindex` that built it (see Reindexing) | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
 | `Reindex` | The source holds one `doc_id` twice with different content | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |
