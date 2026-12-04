@@ -124,6 +124,33 @@ fn selected_model_takes_the_allocation_checked_by_package_verification() {
     assert_eq!(weights.files()[0].as_ptr(), addr);
 }
 
+/// The snapshot verification kept is only for the bundle it was read
+/// from: a bundle opened again from another directory, or after its
+/// manifest changed, is refused and never handed those bytes.
+#[test]
+fn verified_weights_are_refused_for_another_bundle() {
+    let (dir, encoder, source, _) = setup_package("handoff-other");
+    for name in ["first", "second"] {
+        fs::create_dir_all(dir.join(name).join("weights")).unwrap();
+        for file in ["manifest.json", "weights/model.safetensors"] {
+            fs::copy(source.join(file), dir.join(name).join(file)).unwrap();
+        }
+    }
+    let other = Bundle::open(&dir.join("second")).unwrap();
+    let (_, _, snapshot) = prepare_core_bundle(&encoder, &dir.join("first"), None).unwrap();
+    let err = crate::model::Weights::load_with_verified(&other, 0, snapshot).err().unwrap();
+    assert_eq!(err.code, crate::status::BUNDLE_INTEGRITY, "{err:?}");
+
+    let (_, _, snapshot) = prepare_core_bundle(&encoder, &dir.join("first"), None).unwrap();
+    let manifest = dir.join("first/manifest.json");
+    let mut value: serde_json::Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    value["model"]["revision"] = serde_json::json!("2");
+    fs::write(&manifest, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+    let reopened = Bundle::open(&dir.join("first")).unwrap();
+    let err = crate::model::Weights::load_with_verified(&reopened, 0, snapshot).err().unwrap();
+    assert_eq!(err.code, crate::status::BUNDLE_INTEGRITY, "{err:?}");
+}
+
 fn flip_hex_char(value: &mut serde_json::Value) {
     let s = value.as_str().unwrap();
     let first = if s.starts_with('0') { '1' } else { '0' };
