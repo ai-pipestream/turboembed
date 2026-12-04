@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use turbo::bundle::Bundle;
-use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, prepare_core_bundle};
+use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, verify_core_bundle};
 use turbo::deberta::{Config, Encoder};
 use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
@@ -76,16 +76,6 @@ impl DebertaEncoder {
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names,
     /// returning structured status errors.
     pub fn open_status(dir: &Path, o: &EncoderOptions) -> Result<DebertaEncoder, Error> {
-        Self::open_verified(dir, o, None)
-    }
-
-    /// [`open_status`](Self::open_status), handing the session the weights
-    /// the package check already read and hashed, when it kept them.
-    fn open_verified(
-        dir: &Path,
-        o: &EncoderOptions,
-        verified: Option<turbo::bundle::VerifiedWeights>,
-    ) -> Result<DebertaEncoder, Error> {
         let bundle = Bundle::open(dir)?;
         shape(&bundle, None).map_err(invalid)?;
         let seq = match (o.max_seq, &bundle.manifest.embed) {
@@ -95,7 +85,7 @@ impl DebertaEncoder {
         let mut eo = o.clone();
         eo.max_batch = 1;
         eo.max_ranges = seq.max(1);
-        let encoder = turbo_analysis_embed::Encoder::open_package_with_verified(dir, &eo, verified)?;
+        let encoder = turbo_analysis_embed::Encoder::open_package(dir, &eo)?;
         let info = encoder.info().clone();
         let config = shape(&bundle, Some(info.max_seq)).map_err(invalid)?;
         if info.dim as usize != config.hidden {
@@ -123,8 +113,8 @@ impl DebertaEncoder {
         seal: Option<&Path>,
         o: &EncoderOptions,
     ) -> Result<DebertaEncoder, Error> {
-        let (_, _, verified) = prepare_core_bundle(package, dir, seal)?;
-        Self::open_verified(dir, o, verified)
+        verify_core_bundle(package, dir, seal)?;
+        Self::open_status(dir, o)
     }
 
     /// [`open`](Self::open), bound to the DeBERTa package a checkpoint's
