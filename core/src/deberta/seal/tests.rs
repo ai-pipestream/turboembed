@@ -280,8 +280,25 @@ fn identical_copies_altered_together_are_refused_by_the_native_hash() {
     }
 }
 
+/// Whether `dir` can hold hard links. A filesystem that refuses them says so
+/// with `Unsupported` or `PermissionDenied`; any other error fails the test.
+fn hard_links_in(dir: &Path) -> bool {
+    let (a, b) = (dir.join("link-probe-a"), dir.join("link-probe-b"));
+    fs::write(&a, b"probe").unwrap();
+    let made = fs::hard_link(&a, &b);
+    let _ = fs::remove_file(&b);
+    fs::remove_file(&a).unwrap();
+    match made {
+        Ok(()) => true,
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied) => false,
+        Err(e) => panic!("hard link probe in {}: {e}", dir.display()),
+    }
+}
+
 /// A bundle whose weights are a hard link to the native file is one file:
 /// it is read once, hashed against `deberta.json`, and refused when altered.
+/// Without hard links the bundle holds a copy, which must be handed over the
+/// same way and refused when both copies are altered.
 #[test]
 fn one_weights_file_for_both_paths_is_hashed_and_handed_over() {
     let (dir, encoder, source, _) = setup_package("sole-copy-linked");
@@ -289,10 +306,12 @@ fn one_weights_file_for_both_paths_is_hashed_and_handed_over() {
     fs::create_dir_all(path.join("weights")).unwrap();
     fs::copy(source.join("manifest.json"), path.join("manifest.json")).unwrap();
     let native = encoder.join("weights.safetensors");
-    if let Err(e) = fs::hard_link(&native, path.join("weights/model.safetensors")) {
-        // No hard links here, so no package can hold one file for both paths.
-        eprintln!("hard links unavailable in the temp dir ({e}); nothing to check");
-        return;
+    let bundled = path.join("weights/model.safetensors");
+    let linked = hard_links_in(&dir);
+    if linked {
+        fs::hard_link(&native, &bundled).unwrap();
+    } else {
+        fs::copy(&native, &bundled).unwrap();
     }
     let seal_path = dir.join("linked-seal.json");
     fs::write(&seal_path, serde_json::to_vec_pretty(&build_seal(&encoder, &path).unwrap()).unwrap()).unwrap();
@@ -304,6 +323,9 @@ fn one_weights_file_for_both_paths_is_hashed_and_handed_over() {
     let last = altered.len() - 1;
     altered[last] ^= 1;
     fs::write(&native, &altered).unwrap();
+    if !linked {
+        fs::write(&bundled, &altered).unwrap();
+    }
     for seal in [None, Some(seal_path.as_path())] {
         let err = prepare_core_bundle(&encoder, &path, seal).err().unwrap();
         assert_eq!(err.message, "deberta weights SHA-256 mismatch");

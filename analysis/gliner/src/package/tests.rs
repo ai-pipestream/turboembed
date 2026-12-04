@@ -342,14 +342,27 @@ fn checked_package_keeps_manifest_for_identity_and_model() {
     assert_eq!(native.states(&packed, &schema).unwrap(), native_reference.states(&packed, &schema).unwrap());
 }
 
+/// Whether `dir` can hold hard links. A filesystem that refuses them says so
+/// with `Unsupported` or `PermissionDenied`; any other error fails the test.
+fn hard_links_in(dir: &Path) -> bool {
+    let (a, b) = (dir.join("link-probe-a"), dir.join("link-probe-b"));
+    fs::write(&a, b"probe").unwrap();
+    let made = fs::hard_link(&a, &b);
+    let _ = fs::remove_file(&b);
+    fs::remove_file(&a).unwrap();
+    match made {
+        Ok(()) => true,
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied) => false,
+        Err(e) => panic!("hard link probe in {}: {e}", dir.display()),
+    }
+}
+
 /// Where the filesystem has hard links, the export keeps the source's one
 /// weights file; where it has none, both are separate copies that still load.
 #[test]
 fn heads_export_keeps_one_weights_file_for_the_encoder_and_its_bundle() {
     let source = fixture("shared-weights");
-    let probe = source.join("hard-link-probe");
-    let links = fs::hard_link(source.join("heads.safetensors"), &probe).is_ok();
-    let _ = fs::remove_file(&probe);
+    let links = hard_links_in(&source);
     let pair = |dir: &Path| {
         let native = dir.join(ENCODER_SUBDIR).join("weights.safetensors");
         let bundled = dir.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");

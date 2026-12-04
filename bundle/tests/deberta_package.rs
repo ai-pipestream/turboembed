@@ -45,6 +45,21 @@ fn synthetic_spm() -> Vec<u8> {
     panic!("normalizer missing");
 }
 
+/// Whether `dir` can hold hard links. A filesystem that refuses them says so
+/// with `Unsupported` or `PermissionDenied`; any other error fails the test.
+fn hard_links_in(dir: &Path) -> bool {
+    let (a, b) = (dir.join("link-probe-a"), dir.join("link-probe-b"));
+    fs::write(&a, b"probe").unwrap();
+    let made = fs::hard_link(&a, &b);
+    let _ = fs::remove_file(&b);
+    fs::remove_file(&a).unwrap();
+    match made {
+        Ok(()) => true,
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::PermissionDenied) => false,
+        Err(e) => panic!("hard link probe in {}: {e}", dir.display()),
+    }
+}
+
 #[test]
 fn gliner2_convert_and_verify_emit_sealed_core_bundle() {
     let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-bundle-gliner2-{}", std::process::id())));
@@ -171,14 +186,13 @@ fn core_bundle_copies_weights_from_a_relative_native_symlink() {
 fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamper() {
     let (_dir, pkg, cfg, enc_weights, spm) = native_package("device-slot");
     turbo_bundle::deberta::write_core_bundle(&cfg, &enc_weights, &spm, DEBERTA_SOURCE, &pkg).unwrap();
-    #[cfg(unix)]
-    assert!(
-        turbo::deberta::package::same_file(
-            &pkg.join(ENCODER_SUBDIR).join("weights.safetensors"),
-            &pkg.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors"),
-        )
-        .unwrap(),
-        "identical bundle weights share the native file"
+    let native = pkg.join(ENCODER_SUBDIR).join("weights.safetensors");
+    let bundled = pkg.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");
+    assert_eq!(fs::read(&native).unwrap(), fs::read(&bundled).unwrap());
+    assert_eq!(
+        turbo::deberta::package::same_file(&native, &bundled).unwrap(),
+        cfg!(unix) && hard_links_in(&pkg),
+        "identical bundle weights share the native file where hard links exist"
     );
 
     // Add a second backend-scoped artifact in a subdirectory inside encoder-bundle/
