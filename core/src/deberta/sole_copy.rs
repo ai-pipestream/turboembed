@@ -1,6 +1,7 @@
 //! The sealed-package fast path of `seal::check_weights`.
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use super::package::{MAX_WEIGHT_BYTES, PackageManifest};
@@ -9,38 +10,60 @@ use crate::bundle::{AlignedBytes, Bundle, VerifiedWeights};
 use crate::manifest::Format;
 use crate::model::bert_tensors;
 use crate::safetensors::{Dtype, File};
-use crate::status::{Result, invalid};
+use crate::status::{BUNDLE_INTEGRITY, Error, Result, invalid};
 
-/// Read and hash in pieces this size.
+/// Read, hash and compare in pieces this size.
 const PIECE: usize = 1 << 20;
 
-/// The native weights in aligned memory, hashed against `deberta.json`.
-fn read_encoder_weights_aligned(encoder_dir: &Path, meta: &PackageManifest) -> Result<AlignedBytes> {
-    use std::io::Read;
+/// The bundle's weights file `rel`, read in step with the native weights:
+/// each native piece is hashed while it is in cache and the bundle's piece
+/// must equal it byte for byte, so both files are read whole and checked,
+/// with one hash. None when the two files differ anywhere; the caller then
+/// compares them tensor by tensor.
+fn read_both(encoder_dir: &Path, bundle: &Bundle, rel: &str, meta: &PackageManifest) -> Result<Option<AlignedBytes>> {
     let read_err = |e: std::io::Error| invalid(format!("deberta package read: {e}"));
-    let mut f = fs::File::open(encoder_dir.join("weights.safetensors")).map_err(read_err)?;
-    let n = f.metadata().map_err(read_err)?.len();
+    let mut native = fs::File::open(encoder_dir.join("weights.safetensors")).map_err(read_err)?;
+    let n = native.metadata().map_err(read_err)?.len();
     if n > MAX_WEIGHT_BYTES {
         return Err(invalid("deberta package byte limit exceeded"));
     }
+    let (mut theirs, size) = bundle.open_listed(rel)?;
+    if size != n {
+        return Ok(None);
+    }
     let mut bytes = AlignedBytes::zeroed(n as usize).ok_or_else(|| invalid("deberta weights: no host memory"))?;
-    // Hash each piece as it is read, while it is still in cache, rather than
-    // streaming the whole file through memory a second time.
+    let mut ours = vec![0u8; PIECE.min(n as usize)];
     let mut hash = turbo_sha256::Sha256::default();
+    let changed = || Error::new(BUNDLE_INTEGRITY, format!("{rel}: changed size while it was read"));
     for piece in bytes.chunks_mut(PIECE) {
-        f.read_exact(piece).map_err(read_err)?;
-        hash.update(piece);
+        let ours = &mut ours[..piece.len()];
+        native.read_exact(ours).map_err(read_err)?;
+        hash.update(ours);
+        theirs.read_exact(piece).map_err(|_| changed())?;
+        if piece != &ours[..] {
+            return Ok(None);
+        }
+    }
+    let mut more = [0u8; 1];
+    if theirs.read(&mut more).map_err(read_err)? != 0 {
+        return Err(changed());
+    }
+    if native.read(&mut more).map_err(read_err)? != 0 {
+        return Err(invalid("deberta package read: weights.safetensors changed size while it was read"));
     }
     if hash.finish().to_hex() != meta.weights_sha256 {
         return Err(invalid("deberta weights SHA-256 mismatch"));
     }
-    Ok(bytes)
+    Ok(Some(bytes))
 }
 
 /// A sole raw weights file that the bundle declares with the native file's
-/// own digest and size, and whose tensor names are the native ones: one read
-/// and hash of the native file verifies the bytes both manifests declare, and
-/// the loader takes exactly those bytes. None for any other layout.
+/// own digest and size, and whose tensor names are the native ones. Both
+/// files are read whole: the native one is hashed against `deberta.json`
+/// and the bundle's must match it byte for byte, which also proves the
+/// bundle manifest's digest for it. The loader takes the bundle's bytes,
+/// and no tensor-by-tensor comparison is needed. None for any other layout
+/// or when the files differ; the caller then checks them the full way.
 pub(super) fn sole_copy(
     meta: &PackageManifest,
     encoder_dir: &Path,
@@ -51,7 +74,7 @@ pub(super) fn sole_copy(
     if bundle.manifest.file(file).sha256 != meta.weights_sha256 {
         return Ok(None);
     }
-    let bytes = read_encoder_weights_aligned(encoder_dir, meta)?;
+    let Some(bytes) = read_both(encoder_dir, bundle, file, meta)? else { return Ok(None) };
     let ours = File::parse("package encoder", &bytes)?;
     let (arch, _) = deberta_architecture(bundle)?;
     let roles = bert_tensors(0, art, arch, ours.len())?;

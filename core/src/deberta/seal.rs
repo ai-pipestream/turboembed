@@ -441,6 +441,24 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_bundle_copy_of_identical_weights_is_refused() {
+        let (dir, encoder, source, _) = setup_package("sole-copy-bundle");
+        let path = dir.join("external");
+        fs::create_dir_all(path.join("weights")).unwrap();
+        for file in ["manifest.json", "weights/model.safetensors"] {
+            fs::copy(source.join(file), path.join(file)).unwrap();
+        }
+        prepare_core_bundle(&encoder, &path, None).unwrap();
+        let copy = path.join("weights/model.safetensors");
+        let mut damaged = fs::read(&copy).unwrap();
+        let last = damaged.len() - 1;
+        damaged[last] ^= 1;
+        fs::write(&copy, &damaged).unwrap();
+        let err = prepare_core_bundle(&encoder, &path, None).err().unwrap();
+        assert_eq!(err.code, crate::status::BUNDLE_INTEGRITY, "{err:?}");
+    }
+
+    #[test]
     fn unsealed_repacked_weights_checks_native_digest() {
         let (_dir, enc_dir, bundle_dir, _) = setup_package("repacked");
         let orig_weights = fs::read(enc_dir.join("weights.safetensors")).unwrap();

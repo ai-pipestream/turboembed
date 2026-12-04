@@ -164,7 +164,7 @@ impl Bundle {
 
     /// The file `rel` names, open, once it is known to resolve inside the
     /// bundle, to be a regular file and to have the size the manifest says.
-    fn open_listed(&self, rel: &str) -> Result<(fs::File, u64)> {
+    pub(crate) fn open_listed(&self, rel: &str) -> Result<(fs::File, u64)> {
         let entry = self.manifest.file(rel);
         let joined = self.dir.join(rel);
         let real = match fs::canonicalize(&joined) {
