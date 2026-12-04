@@ -342,19 +342,25 @@ fn checked_package_keeps_manifest_for_identity_and_model() {
     assert_eq!(native.states(&packed, &schema).unwrap(), native_reference.states(&packed, &schema).unwrap());
 }
 
-#[cfg(unix)]
+/// Where the filesystem has hard links, the export keeps the source's one
+/// weights file; where it has none, both are separate copies that still load.
 #[test]
 fn heads_export_keeps_one_weights_file_for_the_encoder_and_its_bundle() {
     let source = fixture("shared-weights");
+    let probe = source.join("hard-link-probe");
+    let links = fs::hard_link(source.join("heads.safetensors"), &probe).is_ok();
+    let _ = fs::remove_file(&probe);
     let pair = |dir: &Path| {
         let native = dir.join(ENCODER_SUBDIR).join("weights.safetensors");
-        turbo::deberta::package::same_file(&native, &dir.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors"))
-            .unwrap()
+        let bundled = dir.join(CORE_BUNDLE_SUBDIR).join("weights/model.safetensors");
+        assert_eq!(fs::read(&native).unwrap(), fs::read(&bundled).unwrap());
+        turbo::deberta::package::same_file(&native, &bundled).unwrap()
     };
-    assert!(pair(&source));
+    let shared = cfg!(unix) && links;
+    assert_eq!(pair(&source), shared);
     let dest = source.join("export");
     Manifest::write_tuned(&source, &dest, &fs::read(source.join("heads.safetensors")).unwrap()).unwrap();
-    assert!(pair(&dest));
+    assert_eq!(pair(&dest), shared);
     Manifest::open_package_on(
         &dest,
         &EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() },

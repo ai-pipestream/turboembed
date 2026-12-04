@@ -15,6 +15,16 @@ use crate::status::{BUNDLE_INTEGRITY, Error, Result, invalid};
 /// Read, hash and compare in pieces this size.
 const PIECE: usize = 1 << 20;
 
+/// A short read of the bundle's file `rel` means it shrank while it was read;
+/// any other failure is reported as the I/O error it is.
+fn bundle_read_err(rel: &str, e: std::io::Error) -> Error {
+    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+        Error::new(BUNDLE_INTEGRITY, format!("{rel}: changed size while it was read"))
+    } else {
+        invalid(format!("deberta package read: {e}"))
+    }
+}
+
 /// The bundle's weights file `rel`, read in step with the native weights:
 /// each native piece is hashed while it is in cache and the bundle's piece
 /// must equal it byte for byte, so both files are read whole and checked,
@@ -42,7 +52,7 @@ fn read_both(encoder_dir: &Path, bundle: &Bundle, rel: &str, meta: &PackageManif
         let ours = &mut ours[..piece.len()];
         native.read_exact(ours).map_err(read_err)?;
         hash.update(ours);
-        theirs.read_exact(piece).map_err(|_| changed())?;
+        theirs.read_exact(piece).map_err(|e| bundle_read_err(rel, e))?;
         if piece != &ours[..] {
             return Ok(None);
         }
@@ -68,7 +78,7 @@ fn read_once(mut file: fs::File, n: u64, rel: &str, meta: &PackageManifest) -> R
     let mut bytes = AlignedBytes::zeroed(n as usize).ok_or_else(|| invalid("deberta weights: no host memory"))?;
     let mut hash = turbo_sha256::Sha256::default();
     for piece in bytes.chunks_mut(PIECE) {
-        file.read_exact(piece).map_err(|_| changed())?;
+        file.read_exact(piece).map_err(|e| bundle_read_err(rel, e))?;
         hash.update(piece);
     }
     if file.read(&mut [0u8; 1]).map_err(|e| invalid(format!("deberta package read: {e}")))? != 0 {
