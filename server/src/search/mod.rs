@@ -13,6 +13,7 @@ pub(crate) mod exec;
 mod exec_tests;
 #[cfg(test)]
 mod fold_tests;
+mod graph_text;
 #[cfg(test)]
 mod graph_text_tests;
 pub mod ingest;
@@ -32,6 +33,10 @@ pub mod service;
 pub mod snapshot;
 #[cfg(test)]
 mod snapshot_finite_tests;
+#[cfg(test)]
+mod snapshot_graph_check_tests;
+#[cfg(test)]
+mod snapshot_graph_text_tests;
 mod snapshot_io;
 #[cfg(test)]
 mod snapshot_rows_tests;

@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
@@ -117,7 +118,9 @@ impl TurboSearchService for SearchService {
                 HybridIndex::empty(&state, spec)?
             } else {
                 let override_name = r.spec.as_ref().map(|s| s.index_name.as_str()).filter(|s| !s.is_empty());
-                load_index_from_dir(&registry.snapshot_dir(), &r.load_from_path, override_name)?
+                let snap_dir = registry.snapshot_dir();
+                let check_graphs = registry.snapshot_graph_check.load(Ordering::Relaxed);
+                load_index_from_dir(&snap_dir, &r.load_from_path, override_name, check_graphs)?
             };
             let summary = registry.publish_new(index, &worker_deadline)?;
             Ok(CreateIndexResponse { summary: Some(summary) })

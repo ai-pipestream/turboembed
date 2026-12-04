@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, OnceLock, RwLock, atomic::AtomicBool};
 
 use tokio::sync::{broadcast, watch};
 use turbo::TURBO_TASK_EMBED;
@@ -103,6 +103,7 @@ pub struct SearchRegistry {
     /// Turns true once the server is stopping: every open watch ends.
     pub stopping: watch::Sender<bool>,
     pub snapshot_dir: RwLock<PathBuf>,
+    pub snapshot_graph_check: AtomicBool,
 }
 
 impl Default for SearchRegistry {
@@ -124,6 +125,7 @@ impl SearchRegistry {
             events,
             stopping: watch::channel(false).0,
             snapshot_dir: RwLock::new(default_snap),
+            snapshot_graph_check: AtomicBool::new(true),
         }
     }
 
