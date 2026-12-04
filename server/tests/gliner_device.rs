@@ -1,7 +1,7 @@
-//! A GLiNER package runs its encoder on the CPU in the server today, so
-//! a load that names any other device, an index whose number has moved
-//! (#2508), or a precision the CPU encoder does not run at, is refused
-//! instead of quietly loading on the CPU or reporting ready.
+//! Device selection for unsealed GLiNER and GLiNER2 packages.
+//! Explicit CPU and automatic selection load the fixtures on CPU.
+//! Explicit accelerator requests fail without registering a serving model.
+//! Index and precision checks cover invalid choices and shifted device indices.
 
 mod common;
 #[path = "gliner_progressive/fixture.rs"]
