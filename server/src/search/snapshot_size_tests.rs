@@ -42,3 +42,45 @@ fn a_snapshot_over_the_load_limit_is_refused_and_nothing_is_written() {
     let loaded = load_index_from_dir(dir.path(), "fits.snap", None).unwrap();
     assert_eq!(loaded.docs[0].text.len(), LIMIT - 4096);
 }
+
+#[test]
+fn a_failed_snapshot_publish_leaves_no_staging_files() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-failed-{}", std::process::id())));
+    std::fs::create_dir_all(dir.join("occupied.snap")).unwrap();
+
+    let err = persist_index_to_dir(&index_with_text(64), &dir, "occupied.snap").unwrap_err();
+    assert!(err.message.contains("atomic rename snapshot file"), "{err:?}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(dir.join("occupied.snap").is_dir());
+}
+
+#[test]
+fn concurrent_snapshot_writes_publish_complete_inputs() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-concurrent-{}", std::process::id())));
+    let sizes = [1 << 20, 2 << 20, 3 << 20, 4 << 20];
+    let indexes = sizes.map(|size| {
+        let mut index = index_with_text(0);
+        index.docs[0].text = char::from(b'a' + (size >> 20) as u8).to_string().repeat(size);
+        index
+    });
+    let barrier = std::sync::Barrier::new(indexes.len());
+    std::thread::scope(|scope| {
+        let writers: Vec<_> = indexes
+            .iter()
+            .map(|index| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    persist_index_to_dir(index, &dir, "shared.snap").unwrap();
+                    let loaded = load_index_from_dir(&dir, "shared.snap", None).unwrap();
+                    let text = &loaded.docs[0].text;
+                    let expected = indexes.iter().find(|index| index.docs[0].text.len() == text.len()).unwrap();
+                    assert!(text == &expected.docs[0].text, "published snapshot contains mixed data");
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+    });
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+}

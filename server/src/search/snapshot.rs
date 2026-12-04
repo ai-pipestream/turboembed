@@ -2,7 +2,9 @@
 //! `HybridIndex` (`#1221`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use prost::Message;
 use turbo_analysis::Span;
@@ -56,12 +58,40 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp_snapshot");
-    let tmp = PathBuf::from(tmp_os);
-    std::fs::write(&tmp, &bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}")))?;
-    std::fs::rename(&tmp, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))?;
+    let staging_dir = snapshot_staging_dir(base_dir, &path)?;
+    let staged = staging_dir.join("snapshot");
+    let result = std::fs::write(&staged, &bytes)
+        .map_err(|e| io_err(format!("write snapshot temp file: {e}")))
+        .and_then(|()| std::fs::rename(&staged, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}"))));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&staged);
+    }
+    let _ = std::fs::remove_dir(&staging_dir);
+    result?;
     Ok(bytes.len() as u64)
+}
+
+/// Creates a directory owned by this write on the destination filesystem.
+fn snapshot_staging_dir(base_dir: &Path, destination: &Path) -> Result<PathBuf> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    loop {
+        let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = base_dir.join(format!(".turbo-snapshot-{}-{sequence}", std::process::id()));
+        if dir == destination {
+            continue;
+        }
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io_err(format!("create snapshot staging directory: {e}"))),
+        }
+    }
 }
 
 pub fn load_index_from_dir(base_dir: &Path, file_name: &str, override_name: Option<&str>) -> Result<HybridIndex> {
