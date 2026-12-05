@@ -89,20 +89,21 @@ device.
   fills on the host while the other runs, and each frame's hidden states
   are dequantized, pooled (mean over the mask, the first token, or the
   last live one), cut to `output_dim`, and normalized on the host as the
-  frame comes back. Runs on one model take turns. A frame that fails or
-  times out on the device (10 s) fails the run with `TURBO_E_RUNTIME`
+  frame comes back. Model configuration and release, session creation and
+  release, and runs on every configured model of one vdevice take turns
+  (with direct activation and deactivation per run on Hailo-10H).
+  A frame that fails or times out on the device (10 s) fails the run with
+  `TURBO_E_RUNTIME`
   and HailoRT's status, and the session then refuses every write and run
   with `TURBO_E_INVALID_STATE`: the device may still own the frame's
-  memory. Releasing the session waits for each frame still in flight
-  for 10 s at most; once one has not come back, there or in a run, the
-  rest are not waited for, so on a device that stopped answering the
-  session's release returns after 10 s at most instead of hanging. The
-  frame sets whose frames did not come back are kept by the model, since
+  memory. Session release first waits for the shared VDevice lock. It then
+  waits up to the frame timeout for each outstanding frame and stops
+  waiting as soon as one frame fails to come back. The model keeps those
+  outstanding frame sets, since
   the device may still write into them, and freed as soon as their jobs
   finish, checked each time a session on the model is made or released.
   When the model goes, those still running are detached from HailoRT and
-  their memory is left allocated. That bound is for the session: the
-  model's own last release runs HailoRT's shutdown of the configured
+  their memory is left allocated. Model release runs HailoRT's shutdown of the configured
   model, which waits for its transfers on a timeout of its own (10 s in
   HailoRT 4.23) that this backend does not set.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
