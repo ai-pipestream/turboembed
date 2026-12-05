@@ -135,16 +135,22 @@ impl Encoder {
 
     /// The bundle at `dir` on the device `o` names, and a session on it.
     pub fn open(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
-        let path =
-            dir.to_str().ok_or_else(|| Error::new(INVALID_ARGUMENT, format!("{}: not a UTF-8 path", dir.display())))?;
+        Self::open_with_verified(package::Source::Path(dir), o, None)
+    }
+
+    fn open_with_verified(
+        source: package::Source<'_>,
+        o: &EncoderOptions,
+        verified: Option<bundle::VerifiedWeights>,
+    ) -> Result<Encoder, Error> {
+        let source = source.to_model_source()?;
         let mut err = turbo_error::empty();
         let mut e = Self::blank(o.layers, None);
         check(unsafe { turbo_runtime_create(ptr::null(), &mut e.rt, &mut err) }, &err)?;
         let index = e.device_index(&o.device)?;
         let device = e.device_info_at(index)?;
         check(unsafe { turbo_context_create(e.rt, index, &mut e.ctx, &mut err) }, &err)?;
-        let text = turbo_text { ptr: path.as_ptr().cast(), len: path.len() as u64 };
-        check(unsafe { turbo_model_load(e.ctx, text, &mut e.model, &mut err) }, &err)?;
+        check(unsafe { model_load_with_verified(e.ctx, source, &mut e.model, &mut err, verified) }, &err)?;
 
         let mut m: turbo_model_info = unsafe { std::mem::zeroed() };
         m.struct_size = size_of::<turbo_model_info>() as u32;
@@ -162,28 +168,6 @@ impl Encoder {
         e.device = device;
         e.model_info = m;
         Ok(e)
-    }
-
-    /// Open a package's sealed core bundle, translating a missing backend
-    /// artifact or unsupported backend capability into `UNSUPPORTED_OPTION`
-    /// naming the requested backend.
-    pub fn open_package(dir: &Path, o: &EncoderOptions) -> Result<Encoder, Error> {
-        Self::open(dir, o).map_err(|err| {
-            if matches!(err.code, BUNDLE_NO_ARTIFACT | UNSUPPORTED) {
-                let backend = match &o.device {
-                    Device::Cpu => Some("cpu"),
-                    Device::Backend(b) => Some(b.as_str()),
-                    Device::Index(_) | Device::Select => None,
-                };
-                let msg = match backend {
-                    Some(b) if !err.message.contains(b) => format!("backend {b}: {}", err.message),
-                    _ => err.message,
-                };
-                Error::new(UNSUPPORTED_OPTION, msg)
-            } else {
-                err
-            }
-        })
     }
 
     pub fn info(&self) -> &EncoderInfo {
@@ -344,6 +328,7 @@ fn options(pooling: u32, normalize: u32) -> turbo_embed_options {
     }
 }
 
+mod package;
 mod rows;
 mod run;
 pub use rows::Rows;

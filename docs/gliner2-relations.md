@@ -63,6 +63,10 @@ self-contained package carrying:
   artifacts (such as OpenVINO IR at fixed shapes or Hailo HEF per target).
 - `model.safetensors`, `spm.model`, `added_tokens.json` and `config.json`.
 
+On filesystems that support hard links, the native and bundle weights can
+share one file. In-place edits through either path affect both. Preserve hard
+links when copying the package to retain the disk savings.
+
 `turbo-bundle gliner2-verify <directory>` validates all digests, head
 tensors and the embedded `encoder-bundle/` and `encoder-seal.json`
 against `encoder/`.

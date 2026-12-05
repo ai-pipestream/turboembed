@@ -5,10 +5,9 @@
 //! write, as SaT reads its tokens. A range of one token is that token's
 //! state, unnormalized.
 
-use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use turbo::bundle::Bundle;
+use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
@@ -45,15 +44,16 @@ impl Table {
         matches!(self.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))
     }
 
-    /// The bundle at `dir` on the device `o` names, one row a run of up to
+    /// The captured bundle on the device `o` names, one row a run of up to
     /// the bundle's max_seq tokens, and the encoder's shape as the CPU
     /// encoder takes it, its longest sequence the session's.
     pub(crate) fn open(
-        dir: &Path,
+        snapshot: &BundleSnapshot,
         o: &EncoderOptions,
+        verified: Option<VerifiedWeights>,
     ) -> Result<(Table, turbo::deberta::Config), turbo::status::Error> {
         use turbo::status::{Error, invalid};
-        let bundle = Bundle::open(dir)?;
+        let bundle = snapshot.bundle();
         let a =
             bundle.manifest.architecture.as_ref().ok_or_else(|| invalid("gliner encoder bundle: no architecture"))?;
         let relative = a.relative.as_ref().filter(|_| a.family == Family::DebertaV2);
@@ -69,7 +69,7 @@ impl Table {
             (s, _) => s,
         };
         eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1));
-        let encoder = Encoder::open_package(dir, &eo)?;
+        let encoder = Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let config = turbo::deberta::Config {
             hidden: a.hidden as usize,

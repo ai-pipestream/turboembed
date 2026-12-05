@@ -101,9 +101,8 @@ pub(crate) fn eval_phrase_clause(ix: &HybridIndex, c: &PhraseClause, default_k: 
 }
 
 /// The span of the first match of `terms` in `ch`: from the first to the
-/// last token of that match. A phrase that repeats a word has no first
-/// match to show (its copies may share a token), so its span runs from the
-/// first to the last token of any of its words, which holds every match.
+/// last token of that match. Uses the same distinct-token relative-offset rule
+/// as `Bm25PostingIndex::phrase`, so every hit has a first match.
 fn phrase_span(ch: &StoredChunk, terms: &[&str], slop: u32) -> SpanProto {
     let kept: Vec<&(String, Span)> = ch.terms.iter().filter(|(t, _)| !t.is_empty()).collect();
     let row: Vec<&str> = kept.iter().map(|(t, _)| t.as_str()).collect();

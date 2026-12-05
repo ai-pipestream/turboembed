@@ -182,8 +182,26 @@ fn compute_reference(config: &Config, weights: &[u8], tok: &Tokenizer, cases: &[
     Ok(out)
 }
 
+/// Write the bundle's weights. When the package's native weights hold the
+/// same bytes, the bundle's file is a hard link to them, so a load reads one
+/// file. A filesystem without hard links gets a copy.
+fn write_weights(native: &Path, bundle_dir: &Path, bytes: &[u8]) -> Result<()> {
+    let dest = bundle_dir.join("weights/model.safetensors");
+    let same = fs::symlink_metadata(native).is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+        && fs::read(native).map_err(|e| format!("{}: {e}", native.display()))? == bytes;
+    if same {
+        fs::create_dir_all(bundle_dir.join("weights")).map_err(|e| format!("{}: {e}", bundle_dir.display()))?;
+        if fs::hard_link(native, &dest).is_ok() {
+            return Ok(());
+        }
+    }
+    crate::fetch::write_atomic(&dest, bytes)
+}
+
 /// Write and seal the `FAMILY_DEBERTA_V2` core encoder bundle in
 /// `package_dir/encoder-bundle` and write `package_dir/encoder-seal.json`.
+/// Matching native weights in a regular file share storage via a hard link
+/// when the filesystem supports it. In-place edits then affect both paths.
 pub fn write_core_bundle(
     config: &Config,
     weights_bytes: &[u8],
@@ -195,7 +213,7 @@ pub fn write_core_bundle(
     let bundle_dir = package_dir.join(CORE_BUNDLE_SUBDIR);
     fs::create_dir(&bundle_dir).map_err(|e| format!("core bundle directory must be new: {e}"))?;
     crate::fetch::write_atomic(&bundle_dir.join("spm.model"), spm_bytes)?;
-    crate::fetch::write_atomic(&bundle_dir.join("weights/model.safetensors"), weights_bytes)?;
+    write_weights(&package_dir.join(ENCODER_SUBDIR).join("weights.safetensors"), &bundle_dir, weights_bytes)?;
 
     let produced_by = json!({
         "tool": "turbo-bundle",
@@ -236,7 +254,7 @@ pub fn write_core_bundle(
 pub fn verify_core_package(package_dir: &Path) -> Result<()> {
     let bundle_dir = package_dir.join(CORE_BUNDLE_SUBDIR);
     crate::seal::verify(&bundle_dir)?;
-    verify_core_bundle(&package_dir.join(ENCODER_SUBDIR), &bundle_dir, Some(&package_dir.join(ENCODER_SEAL_FILE)), true)
+    verify_core_bundle(&package_dir.join(ENCODER_SUBDIR), &bundle_dir, Some(&package_dir.join(ENCODER_SEAL_FILE)))
         .map(|_| ())
         .map_err(|e| e.message)
 }

@@ -292,6 +292,8 @@ fn flip_one_tensor_and_reseal(core_bundle: &std::path::Path, tensor_name: &str) 
     let off = hdr[tensor_name]["data_offsets"][0].as_u64().unwrap() as usize + 8 + n;
     let mut tampered = raw;
     tampered[off + 3] ^= 0x01;
+    // A new file: the native weights the bundle may share stay as they were.
+    std::fs::remove_file(&weights_path).unwrap();
     std::fs::write(&weights_path, tampered).unwrap();
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(core_bundle.join("manifest.json")).unwrap()).unwrap();

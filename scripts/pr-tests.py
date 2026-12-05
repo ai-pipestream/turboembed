@@ -93,8 +93,8 @@ def select(paths, packages, root):
         selected.update(extra)
         if path in {"LICENSE", "NOTICE"} or path.startswith((
                 "examples/docling/clients/", "examples/docling/data/",
-                "server/", "demo/", "clients/python/", ".github/actions/setup-buf/",
-                "scripts/package-proto-stubs.", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
+                "server/", "demo/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
+                "scripts/package-proto-stubs.", "scripts/test-grpc-quickstart.py", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
             lanes.add("proto")
         elif path.startswith(("clients/java", "clients/pom.xml", "scripts/maven-ci")):
             lanes.update(("java", "proto"))

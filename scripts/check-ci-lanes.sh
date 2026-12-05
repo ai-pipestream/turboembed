@@ -7,6 +7,15 @@ required=(changes lint windows-lint)
 change_output() {
   jq -er --arg key "$1" '.changes.outputs[$key] // ""' <<< "$results"
 }
+# Accept the retry only when the probe confirmed the first attempt never got
+# a runner and the retry passed. The same job can be cancelled in the Jobs
+# API and abandoned in needs.
+if jq -e '( .["backends-macos"].result | . == "cancelled" or . == "abandoned" )
+          and .["backends-macos-abandoned"].result == "success"
+          and .["backends-macos-abandoned"].outputs.abandoned == "true"
+          and .["backends-macos-retry"].result == "success"' <<< "$results" >/dev/null; then
+  results=$(jq '.["backends-macos"].result = .["backends-macos-retry"].result' <<< "$results")
+fi
 if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or . == "false")' <<< "$results" >/dev/null; then
   echo "Missing or invalid backend selection" >&2
   exit 1
@@ -18,7 +27,7 @@ case "$event" in
       if [[ $(change_output "$os") == true ]]; then required+=("backends-$os"); fi
     done
     ;;
-  schedule) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
+  schedule | workflow_dispatch) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
                        windows-test windows-fuzz windows-core backends-linux backends-macos windows-cuda) ;;
   pull_request)
     # A missing or malformed plan must fail even when all dependent jobs skip.

@@ -369,7 +369,8 @@ impl<A: Annotator> Annotator for Held<A> {
 /// language and the tokens both came with the document, skipped, so two
 /// steps' stores are refused. The stemmer reads the tokens and not the
 /// language: it is the tokenizer's dependent whichever of the two
-/// reports first. Each round holds one of them until the other has.
+/// reports first. Each round holds one of them until the other has. The
+/// result is the language's refusal either way, first in stage order.
 #[test]
 fn a_failed_step_names_only_the_steps_skipped_for_it() {
     let (language, tokens) = (Key::<Language>::DEFAULT.id(), Key::<Tokens>::DEFAULT.id());
@@ -390,12 +391,13 @@ fn a_failed_step_names_only_the_steps_skipped_for_it() {
             docs[0].skip(key, "it came skipped".into(), Provenance::by("test:given")).unwrap();
         }
         let mut failed = Vec::new();
-        analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
+        let status = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |ev| {
             if ev.failure.is_some() {
                 open.store(true, Ordering::SeqCst);
                 failed.push((ev.timing.step_id, ev.failure, ev.skipped_dependents));
             }
         });
+        assert_eq!(status, [Err(Error::Duplicate(language))], "{held} held");
         let first_then_held = if held == "test:lang" { [&by_tokens, &by_language] } else { [&by_language, &by_tokens] };
         assert_eq!(failed.iter().collect::<Vec<_>>(), first_then_held, "{held} held");
         assert!(matches!(docs[0].status(Key::<Stems>::DEFAULT.id()), Some(Status::Skipped(_))), "{held} held");

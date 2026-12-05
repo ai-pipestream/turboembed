@@ -281,6 +281,31 @@ fn manifest_open_on_identity_tracks_the_encoder_bundle_manifest() {
     assert_eq!(open(8), original);
 }
 
+#[test]
+fn package_load_refuses_swapped_encoder_roles() {
+    let pkg = Scratch::at(std::env::temp_dir().join(format!("turbo-gliner-role-binding-{}", std::process::id())));
+    let (native, _) = write_fixture_package(&pkg);
+    let weights = std::fs::read(pkg.join("encoder/weights.safetensors")).unwrap();
+    let source = (&*native.source_repository, &*native.source_revision, &*native.source_license);
+    turbo_bundle::deberta::write_core_bundle(&native.config, &weights, &spm(), source, &pkg).unwrap();
+    let options = EncoderOptions { device: Device::Cpu, ..Default::default() };
+    Manifest::open_package_on(&pkg, &options).unwrap();
+
+    let core = pkg.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR);
+    let path = core.join("manifest.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let names = manifest["artifacts"][0]["tensor_names"].as_object_mut().unwrap();
+    let query = names["q_weight"].clone();
+    let key = names.insert("k_weight".into(), query).unwrap();
+    names.insert("q_weight".into(), key);
+    std::fs::write(path, serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    turbo::deberta::package::write_package_seal(&pkg).unwrap();
+
+    let err = Manifest::open_package_on(&pkg, &options).err().expect("swapped roles must fail");
+    assert_eq!(err.code, turbo::status::BUNDLE_INVALID);
+    assert!(err.message.contains("q_weight") || err.message.contains("k_weight"), "{err}");
+}
+
 /// Builds a checked GLiNER package directory from in-tree fixtures matching
 /// `testdata/tiny-deberta-bundle` and verifies `Manifest::open_on` runs both
 /// the DeBERTa-v2 encoder and the recurrent BiLSTM on the session's device.
@@ -331,9 +356,9 @@ fn manifest_open_on_runs_encoder_and_recurrent_bilstm_on_device() {
 
     let native_err = Manifest::load(&pkg).err().expect("native loader must check the weights digest");
     assert!(native_err.contains("deberta weights SHA-256 mismatch"), "{native_err}");
-    // The external loader compares tensors instead of hashing the native
-    // file, so equal tensors load whatever digest the package declares.
-    Manifest::open_on(&pkg, &bundle(), &o).expect("external loader compares tensors, not the native digest");
+    let external_err =
+        Manifest::open_on(&pkg, &bundle(), &o).err().expect("external loader must check the native weights digest");
+    assert!(external_err.contains("deberta weights SHA-256 mismatch"), "{external_err}");
 }
 
 fn flip_one_tensor_and_reseal(core_bundle: &Path, tensor_name: &str) {
@@ -344,6 +369,8 @@ fn flip_one_tensor_and_reseal(core_bundle: &Path, tensor_name: &str) {
     let off = hdr[tensor_name]["data_offsets"][0].as_u64().unwrap() as usize + 8 + n;
     let mut tampered = raw;
     tampered[off + 3] ^= 0x01;
+    // A new file: the native weights the bundle may share stay as they were.
+    std::fs::remove_file(&weights_path).unwrap();
     std::fs::write(&weights_path, tampered).unwrap();
     let mut manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(core_bundle.join("manifest.json")).unwrap()).unwrap();

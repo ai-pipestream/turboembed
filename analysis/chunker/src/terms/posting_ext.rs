@@ -1,12 +1,14 @@
-//! Positional phrase matching (`phrase`, `phrase_with`) and binary snapshot
-//! persistence (`to_bytes`, `from_bytes`) for [`Bm25PostingIndex`].
-
-use std::collections::HashSet;
+//! Positional phrase matching (`phrase`, `phrase_with`, `first_phrase_match`)
+//! and binary snapshot persistence (`to_bytes`, `from_bytes`) for
+//! [`Bm25PostingIndex`].
 
 use turbo_analysis::TopK;
 
 use super::super::bm25::{Bm25, Collection};
 use super::super::collection::CollectionStatistics;
+use super::super::phrase::{
+    PhrasePlan, PhraseScratch, distinct_count_matches, distinct_first_match, has_repeated_term,
+};
 use super::Bm25PostingIndex;
 use super::Posting;
 
@@ -19,11 +21,20 @@ impl Bm25PostingIndex {
     /// Evaluates a positional phrase query (`terms` within `slop` token
     /// movements, capped at `MAX_PHRASE_SLOP`) and returns the top `k`
     /// matching `(row, score)` pairs scored by BM25 phrase frequency.
+    ///
+    /// A phrase matches when each query position `i` binds to a distinct token
+    /// position `p_i` for `terms[i]` in the row and the relative-offset span
+    /// `max_i(p_i - i) - min_i(p_i - i)` is at most `slop` (capped at
+    /// `MAX_PHRASE_SLOP`). Repeated phrase terms require distinct token
+    /// occurrences, and frequency counts non-overlapping token-disjoint matches.
     pub fn phrase(&self, model: Bm25, terms: &[&str], slop: u32, k: usize) -> Vec<(u32, f64)> {
         self.phrase_with(model, &self.statistics, terms, slop, k)
     }
 
     /// Evaluates a positional phrase query against `collection` statistics.
+    ///
+    /// Uses the same distinct-token relative-offset rule as
+    /// [`Bm25PostingIndex::phrase`] and [`Bm25PostingIndex::first_phrase_match`].
     pub fn phrase_with(
         &self,
         model: Bm25,
@@ -36,28 +47,70 @@ impl Bm25PostingIndex {
             return Vec::new();
         }
         let slop = slop.min(MAX_PHRASE_SLOP);
-        let Some(postings) = terms.iter().map(|&t| self.posting(t)).collect::<Option<Vec<&Posting>>>() else {
-            return Vec::new();
-        };
         let (units, mean) = (collection.units(), collection.mean_length());
         let idf_sum: f64 = terms.iter().map(|&t| Bm25::idf(units, collection.df(t))).sum();
+        if terms.len() == 1 {
+            let Some(p) = self.posting(terms[0]) else {
+                return Vec::new();
+            };
+            let mut top = TopK::new(k);
+            for &(row, tf) in &p.rows {
+                if tf > 0 {
+                    top.offer(row, idf_sum * model.weight(tf, self.length[row as usize], mean));
+                }
+            }
+            return top.into_sorted();
+        }
+
         let mut top = TopK::new(k);
-        for &(row, first_tf) in &postings[0].rows {
-            if !postings[1..].iter().all(|p| p.rows.binary_search_by_key(&row, |&(r, _)| r).is_ok()) {
+        let mut pos_lists: Vec<&[u32]> = Vec::new();
+        let mut scratch = PhraseScratch::default();
+
+        if !has_repeated_term(terms) {
+            let Some(postings) = terms.iter().map(|&t| self.posting(t)).collect::<Option<Vec<&Posting>>>() else {
+                return Vec::new();
+            };
+            pos_lists.reserve(postings.len());
+            let anchor = shortest_posting_index(&postings);
+            for &(row, _) in &postings[anchor].rows {
+                let all_rows = postings
+                    .iter()
+                    .enumerate()
+                    .all(|(idx, p)| idx == anchor || p.rows.binary_search_by_key(&row, |&(r, _)| r).is_ok());
+                if !all_rows || !collect_row_positions(&postings, row, &mut pos_lists) {
+                    continue;
+                }
+                let freq = distinct_count_matches(&pos_lists, slop, &mut scratch);
+                if freq > 0 {
+                    top.offer(row, idf_sum * model.weight(freq, self.length[row as usize], mean));
+                }
+            }
+            return top.into_sorted();
+        }
+
+        let plan = PhrasePlan::new(terms);
+        let Some(postings) =
+            plan.unique_query_indices().map(|i| self.posting(terms[i])).collect::<Option<Vec<&Posting>>>()
+        else {
+            return Vec::new();
+        };
+        pos_lists.reserve(postings.len());
+        let anchor = shortest_posting_index(&postings);
+        let anchor_min_tf = plan.group_count(anchor) as u32;
+        for &(row, anchor_tf) in &postings[anchor].rows {
+            if anchor_tf < anchor_min_tf {
                 continue;
             }
-            let freq = if terms.len() == 1 {
-                first_tf
-            } else {
-                let pos_lists: Option<Vec<&[u32]>> = postings
-                    .iter()
-                    .map(|p| {
-                        p.positions.binary_search_by_key(&row, |&(r, _)| r).ok().map(|i| p.positions[i].1.as_slice())
-                    })
-                    .collect();
-                let Some(pos_lists) = pos_lists else { continue };
-                phrase_matches(&pos_lists, slop)
-            };
+            let enough_tf = postings.iter().enumerate().all(|(idx, p)| {
+                idx == anchor
+                    || p.rows
+                        .binary_search_by_key(&row, |&(r, _)| r)
+                        .is_ok_and(|pos| p.rows[pos].1 >= plan.group_count(idx) as u32)
+            });
+            if !enough_tf || !collect_row_positions(&postings, row, &mut pos_lists) {
+                continue;
+            }
+            let freq = plan.count_matches(&pos_lists, slop, &mut scratch);
             if freq > 0 {
                 top.offer(row, idf_sum * model.weight(freq, self.length[row as usize], mean));
             }
@@ -68,24 +121,28 @@ impl Bm25PostingIndex {
     /// The token positions of the first match of `terms` within `slop` in
     /// one row's `row_terms`, one position per phrase term, in phrase order.
     /// Positions count the non-empty terms, as `add_row_tokens` numbers
-    /// them, and a match is one `phrase` counts. A phrase that repeats a
-    /// term gives `None`: with slop, the walk may place two copies of the
-    /// word on one token, so its positions are not a match to show.
+    /// them, and a match follows the same distinct-token relative-offset rule
+    /// as [`Bm25PostingIndex::phrase`] (`max_i(p_i - i) - min_i(p_i - i) <= slop`).
     pub fn first_phrase_match(row_terms: &[&str], terms: &[&str], slop: u32) -> Option<Vec<u32>> {
-        if terms.iter().enumerate().any(|(i, t)| terms[..i].contains(t)) {
+        if terms.is_empty() {
             return None;
         }
-        let mut lists = vec![Vec::new(); terms.len()];
-        for (pos, t) in row_terms.iter().filter(|t| !t.is_empty()).enumerate() {
-            for (list, want) in lists.iter_mut().zip(terms) {
-                if t == want {
-                    list.push(pos as u32);
-                }
-            }
+        if terms.len() == 1 {
+            return row_terms.iter().filter(|t| !t.is_empty()).position(|&t| t == terms[0]).map(|pos| vec![pos as u32]);
         }
-        let lists: Vec<&[u32]> = lists.iter().map(Vec::as_slice).collect();
-        let mut path = Vec::with_capacity(terms.len());
-        phrase_scan(&lists, slop.min(MAX_PHRASE_SLOP), &mut path).then_some(path)
+        let slop = slop.min(MAX_PHRASE_SLOP);
+        if !has_repeated_term(terms) {
+            let lists = collect_term_positions(row_terms, terms);
+            if lists.iter().any(Vec::is_empty) {
+                return None;
+            }
+            return distinct_first_match(&lists, slop);
+        }
+        let plan = PhrasePlan::new(terms);
+        let unique_terms: Vec<&str> = plan.unique_query_indices().map(|i| terms[i]).collect();
+        let lists = collect_term_positions(row_terms, &unique_terms);
+        let slices: Vec<&[u32]> = lists.iter().map(Vec::as_slice).collect();
+        plan.first_match(&slices, slop)
     }
 
     /// Serializes this posting index (including collection statistics, row
@@ -202,121 +259,31 @@ impl Bm25PostingIndex {
     }
 }
 
-fn phrase_matches(pos_lists: &[&[u32]], slop: u32) -> u32 {
-    if pos_lists.is_empty() || pos_lists.iter().any(|l| l.is_empty()) {
-        return 0;
-    }
-    let mut failed = HashSet::new();
-    pos_lists[0].iter().filter(|&&p0| match_from(pos_lists, p0, slop, &mut failed, &mut ())).count() as u32
+fn shortest_posting_index(postings: &[&Posting]) -> usize {
+    postings.iter().enumerate().min_by_key(|(_, p)| p.rows.len()).map_or(0, |(i, _)| i)
 }
 
-/// Where a match's positions go. A `Vec` keeps them for the span of a
-/// hit; `()` drops them, so counting matches for scoring costs nothing
-/// extra.
-trait MatchPath {
-    fn start(&mut self, p0: u32);
-    fn push(&mut self, p: u32);
-    fn pop(&mut self);
-    fn run(&mut self, p0: u32, len: usize);
+fn collect_row_positions<'a>(postings: &[&'a Posting], row: u32, out: &mut Vec<&'a [u32]>) -> bool {
+    out.clear();
+    for p in postings {
+        let Ok(ix) = p.positions.binary_search_by_key(&row, |&(r, _)| r) else {
+            return false;
+        };
+        out.push(p.positions[ix].1.as_slice());
+    }
+    true
 }
 
-impl MatchPath for Vec<u32> {
-    fn start(&mut self, p0: u32) {
-        self.clear();
-        self.push(p0);
-    }
-    fn push(&mut self, p: u32) {
-        Vec::push(self, p);
-    }
-    fn pop(&mut self) {
-        Vec::pop(self);
-    }
-    fn run(&mut self, p0: u32, len: usize) {
-        self.extend((1..len as u32).map(|i| p0 + i));
-    }
-}
-
-impl MatchPath for () {
-    #[inline(always)]
-    fn start(&mut self, _: u32) {}
-    #[inline(always)]
-    fn push(&mut self, _: u32) {}
-    #[inline(always)]
-    fn pop(&mut self) {}
-    #[inline(always)]
-    fn run(&mut self, _: u32, _: usize) {}
-}
-
-/// Whether `terms` match anywhere, leaving the positions of the first match
-/// in `path`.
-fn phrase_scan(pos_lists: &[&[u32]], slop: u32, path: &mut Vec<u32>) -> bool {
-    if pos_lists.is_empty() || pos_lists.iter().any(|l| l.is_empty()) {
-        return false;
-    }
-    let mut failed = HashSet::new();
-    pos_lists[0].iter().any(|&p0| match_from(pos_lists, p0, slop, &mut failed, path))
-}
-
-/// Whether a match starts at `p0`, leaving its positions in `path`.
-fn match_from(
-    pos_lists: &[&[u32]],
-    p0: u32,
-    slop: u32,
-    failed: &mut HashSet<(usize, usize, u32)>,
-    path: &mut impl MatchPath,
-) -> bool {
-    path.start(p0);
-    if slop == 0 {
-        let ok = pos_lists[1..]
-            .iter()
-            .enumerate()
-            .all(|(i, list)| p0.checked_add((i + 1) as u32).is_some_and(|want| list.binary_search(&want).is_ok()));
-        if ok {
-            path.run(p0, pos_lists.len());
-        }
-        return ok;
-    }
-    match_chain(&pos_lists[1..], 1, p0, slop, failed, path)
-}
-
-fn match_chain(
-    rest: &[&[u32]],
-    depth: usize,
-    prev: u32,
-    rem_slop: u32,
-    failed: &mut HashSet<(usize, usize, u32)>,
-    path: &mut impl MatchPath,
-) -> bool {
-    let Some((&first, tail)) = rest.split_first() else {
-        return true;
-    };
-    let min_pos = prev.saturating_sub(rem_slop);
-    let max_pos = prev.saturating_add(1).saturating_add(rem_slop);
-    let start_ix = first.partition_point(|&p| p < min_pos);
-    for (offset, &p) in first[start_ix..].iter().enumerate() {
-        if p > max_pos {
-            break;
-        }
-        if p == prev {
-            continue;
-        }
-        let step = (p as i64) - (prev as i64);
-        let cost = (step - 1).unsigned_abs() as u32;
-        if cost <= rem_slop {
-            let next_slop = rem_slop - cost;
-            let pos_ix = start_ix + offset;
-            if failed.contains(&(depth, pos_ix, next_slop)) {
-                continue;
+fn collect_term_positions(row_terms: &[&str], wanted: &[&str]) -> Vec<Vec<u32>> {
+    let mut lists = vec![Vec::new(); wanted.len()];
+    for (pos, &t) in row_terms.iter().filter(|t| !t.is_empty()).enumerate() {
+        for (list, &want) in lists.iter_mut().zip(wanted) {
+            if t == want {
+                list.push(pos as u32);
             }
-            path.push(p);
-            if match_chain(tail, depth + 1, p, next_slop, failed, path) {
-                return true;
-            }
-            path.pop();
-            failed.insert((depth, pos_ix, next_slop));
         }
     }
-    false
+    lists
 }
 
 struct ByteReader<'a>(&'a [u8]);

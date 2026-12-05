@@ -252,6 +252,8 @@ impl Analyzer {
         }
         let request_id = pool.next_request_id();
         let arrived = self.arrived(docs);
+        let run_inputs = self.ordinary_run(docs);
+        let docs = &mut *run_inputs.docs;
 
         // Chain View-writing steps in canonical stage order so ViewId assignment
         // in Document::add is deterministic regardless of worker count.
@@ -300,15 +302,7 @@ impl Analyzer {
                 in_flight += 1;
                 pool.spawn(worker_hint, priority, move || {
                     let res = catch_unwind(AssertUnwindSafe(|| {
-                        if backedges.is_empty() {
-                            step.compute(&base_snap)
-                        } else {
-                            let mut stripped: Vec<Document> = base_snap.iter().cloned().collect();
-                            for d in &mut stripped {
-                                d.take_entries(&backedges);
-                            }
-                            step.compute(&stripped)
-                        }
+                        super::order::compute_with_mask(step.as_ref(), &base_snap, &backedges)
                     }));
                     let _ = tx_step.send((step_idx, res));
                 });
@@ -361,7 +355,7 @@ impl Analyzer {
         match step_res {
             Ok(out) => {
                 let backedges = &self.backedge_reads[step_idx];
-                let taken: Vec<_> = if backedges.is_empty() {
+                let taken: Vec<_> = if !super::order::mask_present(docs, backedges) {
                     Vec::new()
                 } else {
                     docs.iter_mut().map(|d| d.hide_entries(backedges)).collect()
@@ -399,13 +393,41 @@ impl Analyzer {
         self.run_with_pool(docs, &pool)
     }
 
+    /// Execute a stage once its inputs are visible. Only parallel stages need
+    /// to collect intermediate outputs before the first store.
+    pub(super) fn compute_and_store(&self, steps: &[usize], docs: &mut [Document], status: &mut [Result<(), Error>]) {
+        let store = |i: usize, out, docs: &mut [Document], status: &mut [Result<(), Error>]| {
+            self.steps[i].store(out, docs, status);
+            let writes = self.steps[i].writes();
+            for doc in docs {
+                for &w in &writes {
+                    doc.mark_pipeline_stored(w);
+                }
+            }
+        };
+        if let &[i] = steps {
+            store(i, self.steps[i].compute(docs), docs, status);
+        } else {
+            for (&i, out) in steps.iter().zip(self.compute_steps(steps, docs)) {
+                store(i, out, docs, status);
+            }
+        }
+    }
+
     /// Executes the pipeline using the stage-barrier `std::thread::scope`
     /// schedule, with threads of its own for each stage of several steps.
     /// This is what [`Analyzer::run`] does when no pool is bound.
     pub fn run_staged(&self, docs: &mut [Document]) -> Vec<Result<(), Error>> {
         let mut status: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
-        for stage in &self.stages {
-            self.run_steps(stage, docs, &mut status);
+        if self.masked_keys.is_empty() {
+            for stage in &self.stages {
+                self.compute_and_store(stage, docs, &mut status);
+            }
+        } else {
+            let run = self.ordinary_run(docs);
+            for stage in &self.stages {
+                self.run_steps(stage, run.docs, &mut status);
+            }
         }
         status
     }

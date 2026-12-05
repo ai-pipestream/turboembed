@@ -59,13 +59,15 @@ step, along with `encoder-seal.json`:
   device-specific encoder artifacts such as OpenVINO IR at fixed shapes
   or Hailo HEF per target alongside the portable safetensors artifact.
 
+On filesystems that support hard links, the native and bundle weights can
+share one file. In-place edits through either path affect both. Preserve hard
+links when copying the package to retain the disk savings.
+
 `package::Manifest::open_package_on` opens the embedded core bundle from
-`encoder-bundle/`, checking `encoder-seal.json` and verifying that every
-tensor in the core bundle matches `weights.safetensors` in `encoder/` byte
-for byte. `package::Manifest::open_on` accepts an external core bundle
-directory with no seal: it makes the same tensor comparison and does not
-hash `weights.safetensors` against `weights_sha256`, so the load costs what
-the comparison costs. Any mismatch, even in a single tensor, is refused as invalid. A
+`encoder-bundle/` (and `package::Manifest::open_on` accepts an external
+core bundle directory), checking `encoder-seal.json` and verifying that
+every tensor in the core bundle matches `weights.safetensors` in `encoder/`
+byte for byte. Any mismatch, even in a single tensor, is refused as invalid. A
 package lacking an artifact for the requested backend is refused with
 `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
 
@@ -358,9 +360,13 @@ to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
 refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 
 GLiNER head-only tuning keeps the encoder unchanged and copies an existing
-embedded bundle and seal. LoRA tuning merges the adapters into the weights
-in `encoder/` and omits `encoder-bundle/` and `encoder-seal.json`. The
-resulting package serves on CPU. To serve it on a named accelerator, rebuild
+embedded bundle and seal. The export checks the copied native weights and,
+for a sealed package, the seal and every file listed in the embedded bundle
+manifest. Missing or mismatched files fail the export and remove its partial
+output.
+
+LoRA tuning merges the adapters into the weights in `encoder/` and omits
+`encoder-bundle/` and `encoder-seal.json`. The resulting package serves on CPU. To serve it on a named accelerator, rebuild
 the embedded bundle from the merged encoder using
 `turbo_bundle::deberta::write_core_bundle` (which also seals it via
 `turbo::deberta::package::write_package_seal`, implemented in

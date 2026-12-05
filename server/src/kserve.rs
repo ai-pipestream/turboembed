@@ -429,7 +429,7 @@ impl GrpcInferenceService for Inference {
     }
 }
 
-/// The model's properties, read from the library on each call.
+/// The loaded model's KServe metadata properties.
 pub(crate) fn properties(state: &State, loaded: &Loaded) -> api::Result<HashMap<String, String>> {
     let rt = state.runtime.get().ok_or_else(|| Failure::new(TURBO_E_INVALID_STATE, 0, "no runtime"))?;
     let mi = loaded.model.info()?;
@@ -483,6 +483,9 @@ pub(crate) fn properties(state: &State, loaded: &Loaded) -> api::Result<HashMap<
         ("capability.benchmark", api::field(&cap.benchmark)),
         ("capability.reason", api::field(&cap.reason)),
     ];
+    if loaded.truncate_limit != 0 {
+        p.push(("tokenizer_info.max_seq", loaded.truncate_limit.to_string()));
+    }
     if mi.task == TURBO_TASK_RERANK {
         p.push(("model_info.rerank_query_tokens", mi.rerank_query_tokens.to_string()));
         p.push(("model_info.rerank_pair_template", names::pair_template(mi.rerank_pair_template)));

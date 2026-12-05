@@ -32,6 +32,8 @@ on:
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
       - "scripts/maven-ci.sh"
+      - "scripts/ci-runner-abandoned*.sh"
+      - "scripts/check-release-macos*.sh"
 
 permissions:
   contents: write
@@ -152,7 +154,7 @@ jobs:
 
   macos-arm64:
     runs-on: macos-15
-    steps:
+    steps: &macos-arm64-steps
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.98
       - name: the Xcode command line tools and the macOS SDK
@@ -161,7 +163,7 @@ jobs:
           xcrun --sdk macosx --show-sdk-version
           xcrun --sdk macosx --find clang++
       - name: build
-        run: cargo build --release -p turbo --features metal
+        run: cargo build --locked --release -p turbo -p turbo-kserve --features metal
       - name: the library links only what every macOS has, and loads through @rpath
         run: |
           lib=target/release/libturbo.dylib
@@ -176,6 +178,14 @@ jobs:
           fi
           if otool -L "$lib" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/|@rpath/libturbo\.dylib)'; then
             echo "libturbo.dylib links a library outside /usr/lib and /System/Library"; exit 1
+          fi
+      - name: the server is arm64 and links only macOS system libraries
+        run: |
+          server=target/release/turbo-kserve
+          test "$(lipo -archs "$server")" = arm64
+          otool -L "$server"
+          if otool -L "$server" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/Library/)'; then
+            echo "$server links a library outside /usr/lib and /System/Library"; exit 1
           fi
       - name: the header compiles as C11 and C++17
         run: |
@@ -196,8 +206,9 @@ jobs:
           # A pull request's ref is <number>/merge; an artifact's name has no /.
           tag="${GITHUB_REF_NAME//\//-}"
           name="turboembed-${tag}-macos-arm64"
-          mkdir -p "$name/lib" "$name/include/turbo" "$name/licenses"
+          mkdir -p "$name/lib" "$name/bin" "$name/include/turbo" "$name/licenses"
           cp target/release/libturbo.dylib "$name/lib/"
+          cp target/release/turbo-kserve "$name/bin/"
           cp include/turbo/turbo.h include/turbo/turbo_backend.h "$name/include/turbo/"
           cp LICENSE "$name/licenses/LICENSE"
           cp NOTICE "$name/licenses/NOTICE"
@@ -205,7 +216,7 @@ jobs:
           cp docs/release.md "$name/README.md"
           {
             echo "turboembed ${tag}, commit ${GITHUB_SHA}"
-            echo "macos arm64, metal and cpu backends"
+            echo "macos arm64, metal and cpu backends; bin/turbo-kserve, the gRPC server, with the same"
             echo "built with rustc $(rustc --version | cut -d' ' -f2) against the macOS SDK $(xcrun --sdk macosx --show-sdk-version) ($(xcrun --sdk macosx clang --version | head -1))"
             echo "runs on Apple silicon with macOS 14 or later; the Metal kernels compile when a context is made"
           } > "$name/BUILD"
@@ -213,6 +224,31 @@ jobs:
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: serve a model from the extracted archive
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          shasum -a 256 -c "$ARCHIVE.tar.gz.sha256"
+          smoke=$(mktemp -d "$RUNNER_TEMP/turbo-macos-smoke.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
+          model="$PWD/testdata/tiny-bert-bundle"
+          cd "$smoke"
+          server="./$ARCHIVE/bin/turbo-kserve"
+          "$server" --listen 127.0.0.1:0 --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for _ in {1..60}; do
+            kill -0 "$pid" 2>/dev/null || break
+            # Probe the loopback port assigned to this process.
+            addr=$(sed -nE 's/^turbo-kserve: listening on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
+            if [ -n "$addr" ] && "$server" health --addr "$addr" --service tiny-bert-bundle; then
+              kill -0 "$pid" 2>/dev/null || break
+              exit 0
+            fi
+            sleep 1
+          done
+          cat server.log >&2
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}
@@ -221,6 +257,44 @@ jobs:
             ${{ steps.package.outputs.name }}.tar.gz.sha256
             ${{ steps.package.outputs.name }}.BUILD
           if-no-files-found: error
+
+  macos-arm64-abandoned:
+    needs: macos-arm64
+    if: "${{ !cancelled() && needs.macos-arm64.result == 'cancelled' }}"
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      abandoned: ${{ steps.probe.outputs.abandoned }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: check macOS runner assignment
+        id: probe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-runner-abandoned.sh macos-arm64 >> "$GITHUB_OUTPUT"
+
+  macos-arm64-retry:
+    needs: macos-arm64-abandoned
+    if: "${{ !cancelled() && needs.macos-arm64-abandoned.result == 'success' && needs.macos-arm64-abandoned.outputs.abandoned == 'true' }}"
+    runs-on: macos-15
+    steps: *macos-arm64-steps
+
+  macos-arm64-check:
+    needs: [macos-arm64, macos-arm64-abandoned, macos-arm64-retry]
+    if: "${{ !cancelled() }}"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: test the macOS release gate and runner probe
+        run: |
+          scripts/check-release-macos-test.sh
+          scripts/ci-runner-abandoned-api-test.sh
+      - name: require a successful macOS build and upload
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: bash scripts/check-release-macos.sh "$RESULTS"
 
   # The cpu backend alone, on a runner of the archive's own architecture.
   linux-aarch64:
@@ -599,8 +673,16 @@ jobs:
         run: scripts/maven-ci.sh clean-cache
 
   publish:
-    if: github.event_name == 'push'
-    needs: [linux-x86_64, macos-arm64, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+        needs.linux-x86_64.result == 'success' &&
+        needs.macos-arm64-check.result == 'success' &&
+        needs.linux-aarch64.result == 'success' &&
+        needs.windows-x86_64.result == 'success' &&
+        needs.android.result == 'success' &&
+        needs.proto-and-stubs.result == 'success' &&
+        needs.image-manifest.result == 'success' }}
+    needs: [linux-x86_64, macos-arm64-check, linux-aarch64, windows-x86_64, android, proto-and-stubs, image-manifest]
     runs-on: ubuntu-24.04
     steps:
       # The script that publishes.
@@ -622,6 +704,10 @@ jobs:
         run: |
           cd dist
           ls -l
+          macos="turboembed-${GITHUB_REF_NAME//\//-}-macos-arm64"
+          test -s "$macos.tar.gz"
+          test -s "$macos.tar.gz.sha256"
+          test -s "$macos.BUILD"
           for b in *.BUILD; do cat "$b"; echo; done > notes
           ../scripts/publish-release.sh "$GITHUB_REF_NAME" notes \
             *.tar.gz *.tar.gz.sha256 *.zip *.zip.sha256 *.jar *.jar.sha256 *.pom *.pom.sha256 *.whl *.whl.sha256

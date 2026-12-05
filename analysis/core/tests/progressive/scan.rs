@@ -151,6 +151,7 @@ fn a_skip_through_a_later_input_invalidates_an_earlier_prediction() {
     docs[1].add(&Key::named("source"), super::put_off::english(), Provenance::by("test:given")).unwrap();
     docs[1].skip(middle, "came skipped".into(), Provenance::by("test:given")).unwrap();
 
+    let mut staged = docs.clone();
     let mut named = None;
     let mut end_events = 0;
     let results = analyzer.run_progressive(&mut docs, &AtomicBool::new(false), |event| {
@@ -162,7 +163,10 @@ fn a_skip_through_a_later_input_invalidates_an_earlier_prediction() {
             end_events += 1;
         }
     });
-    assert!(results.iter().all(|r| matches!(r, Err(Error::Duplicate(k)) if *k == late)));
+    // Each result is the document's first failure in stage order, not the
+    // late refusal that completes first.
+    assert_eq!(results, [Err(Error::Missing(middle)), Err(Error::Duplicate(Key::<Language>::named("source").id()))]);
+    assert_eq!(analyzer.run_staged(&mut staged), results);
     assert_eq!(named, Some(vec![JoinLanguages::ID, CopyLanguage::ID]));
     assert_eq!(end_events, 0);
     assert!(docs.iter().all(|d| matches!(d.status(end), Some(Status::Skipped(_)))));

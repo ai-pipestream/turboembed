@@ -3,7 +3,7 @@
 //! a city label stays, as does one inside a span of another kind, under
 //! the score threshold, or found by another rule as well.
 
-use turbo_analysis::{Layer, Span, ViewId};
+use turbo_analysis::{Ix, Layer, Span, ViewId};
 use turbo_analysis_layers::{CustomKinds, PiiDisposition, PiiEvidence, PiiKind, RejectReason};
 use turbo_pii::nemotron::{ModelCandidate, ModelProvenance, ModelResolution, resolve_model_with_rules};
 use turbo_pii::{AllowList, Pack, PiiDetector, PiiSink, Scanner, nemotron_custom_kinds};
@@ -218,6 +218,48 @@ fn an_opening_residence_clause_keeps_the_same_span_city() {
             rows.iter().any(|(covered, kind, d)| covered == name
                 && kind == "city"
                 && matches!(d, PiiDisposition::Kept { .. }))
+        );
+    }
+}
+
+#[test]
+fn residence_synonyms_only_keep_the_city_in_a_complete_opening_clause() {
+    let places = PiiDetector::pack(Pack::Places);
+    let kinds = nemotron_custom_kinds();
+    let person = kinds.resolve("first-name").unwrap();
+    let city = PiiKind::City;
+    let model_only = ModelResolution {
+        rules: None,
+        model_kinds: &kinds,
+        provenance: PROVENANCE,
+        min_score: Some(0.5),
+        extra_allow: None,
+    };
+    let combined = ModelResolution { rules: Some(&places), ..model_only };
+
+    for (text, name, winner, loser) in [
+        ("Paris was where she grew up.", "Paris", city, person),
+        ("Boston is where they lived.", "Boston", city, person),
+        ("Madison is where we reside.", "Madison", city, person),
+        ("Paris was on stage that night.", "Paris", person, city),
+        ("Boston is where they won the race.", "Boston", person, city),
+        ("We left early. Madison is where we reside.", "Madison", person, city),
+    ] {
+        let span = span_of(text, name);
+        let model = [ModelCandidate { span, kind: person, probability: 0.9 }];
+        assert!(rules_admit(&places, text, name), "{text:?}: Places must admit the city");
+        let (alone, _) = resolve_model_with_rules(text, ViewId::SOURCE, &model_only, &model).unwrap();
+        assert_eq!(alone.mentions().map(|m| (m.span, m.kind)).collect::<Vec<_>>(), [(span, person)], "{text:?}");
+
+        let (pii, audit) = resolve_model_with_rules(text, ViewId::SOURCE, &combined, &model).unwrap();
+        audit.check_against(&pii).unwrap();
+        assert_eq!(pii.mentions().map(|m| (m.span, m.kind)).collect::<Vec<_>>(), [(span, winner)], "{text:?}");
+        let rows: Vec<_> = audit.candidates().map(|c| (c.span, c.kind, c.disposition)).collect();
+        assert_eq!(rows.len(), 2, "{text:?}: {rows:?}");
+        assert!(rows.contains(&(span, winner, PiiDisposition::Kept { mention: Ix::new(0) })), "{text:?}: {rows:?}");
+        assert!(
+            rows.contains(&(span, loser, PiiDisposition::RejectedByRule { reason: RejectReason::RulePrecedence })),
+            "{text:?}: {rows:?}"
         );
     }
 }

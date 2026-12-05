@@ -111,6 +111,7 @@ async fn metadata_capabilities_and_stream_refusal_for_rerank_and_qa() {
     let meta = |n: &str| ModelMetadataRequest { name: n.into(), version: String::new() };
     let m_bert = k.model_metadata(meta("ms-marco-minilm-l6-v2-rerank")).await.unwrap().into_inner();
     assert_eq!(m_bert.properties["model_info.task"], "TASK_RERANK");
+    assert!(!m_bert.properties.contains_key("tokenizer_info.max_seq"));
     assert_eq!(m_bert.properties["model_info.rerank_pair_template"], "PAIR_BERT");
     assert_eq!(m_bert.properties["model_info.rerank_query_tokens"], "8");
     assert_eq!(
@@ -127,6 +128,7 @@ async fn metadata_capabilities_and_stream_refusal_for_rerank_and_qa() {
 
     let m_qa = k.model_metadata(meta("qa-bert")).await.unwrap().into_inner();
     assert_eq!(m_qa.properties["model_info.task"], "TASK_EXTRACTIVE_QA");
+    assert!(!m_qa.properties.contains_key("tokenizer_info.max_seq"));
     assert_eq!(
         m_qa.inputs.iter().map(|t| (&t.name[..], &t.datatype[..], &t.shape[..])).collect::<Vec<_>>(),
         [("question", "BYTES", &[1][..]), ("context", "BYTES", &[1][..])]
