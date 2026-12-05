@@ -75,11 +75,18 @@ impl TimeAnnotator {
         parser.parse(text);
         let mut mentions = Vec::new();
         if let Some(region) = self.zones {
+            let offsets = crate::time::zone::signed_offsets(text, parser.lexed());
             parser.select_time_suffix(text, &mut mentions, |values, value, start, end| {
-                values
-                    .get(value)
-                    .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
-                    .map_or(end, |z| z.end as u32)
+                let next = offsets.partition_point(|offset| offset.end <= start);
+                if offsets.get(next).is_some_and(|offset| offset.start < end) {
+                    return None;
+                }
+                Some(
+                    values
+                        .get(value)
+                        .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
+                        .map_or(end, |z| z.end as u32),
+                )
             });
         } else {
             parser.select(text, Output::Time, &mut mentions);
@@ -100,6 +107,10 @@ impl TimeAnnotator {
             let end = zone.map_or(m.end, |z| z.end as u32);
             push(&mut times, Span::new(m.start, end), &r, unresolved, offsets, &mut timex);
         }
+        let times = match self.zones {
+            Some(region) => crate::time::zone::add_standalone(text, parser.lexed(), times, region, reference),
+            None => times,
+        };
         if let Ok(mut pool) = self.pool.lock() {
             pool.push(parser);
         }
@@ -153,7 +164,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "5";
+    const VERSION: &'static str = "6";
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);
