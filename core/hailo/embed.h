@@ -16,6 +16,7 @@
 
 #include <hailo/hailort.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -76,6 +77,9 @@ struct FrameBuffers {
 /* Bindings and job handles are released under the VDevice lock. */
 struct Slot {
     std::shared_ptr<FrameBuffers> buffers = std::make_shared<FrameBuffers>();
+    // A callback can outlive the slot. Reuse this cell only after the slot finishes successfully.
+    std::shared_ptr<std::atomic<hailo_status>> completion =
+        std::make_shared<std::atomic<hailo_status>>(HAILO_UNINITIALIZED);
     uint64_t ticket = 0;
     std::optional<hailort::ConfiguredInferModel::Bindings> bindings;
     hailort::AsyncInferJob job;

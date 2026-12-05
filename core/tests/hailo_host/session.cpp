@@ -72,7 +72,7 @@ AsyncInferJob &AsyncInferJob::operator=(AsyncInferJob &&) = default;
 void AsyncInferJob::detach() { m_should_wait_in_dtor = false; }
 hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
     assert(timeout.count() == 0);
-    return finish_in_run ? next_completion : HAILO_TIMEOUT;
+    return finish_in_run ? HAILO_SUCCESS : HAILO_TIMEOUT;
 }
 } // namespace hailort
 
@@ -145,6 +145,7 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
         assert(!status && out == 7 && h2d == 2 && d2h == 1);
     } else {
         assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
+        assert(out == -1 && d2h == 0);
         if (expected_error) assert(status.message.find(expected_error) != std::string::npos);
     }
     return lifetime;
@@ -171,8 +172,10 @@ int main() {
 
     // A frame canceled after its channels stopped, or refused before launch,
     // fails the run but gives its buffers back.
+    auto direct_reopened = open_model(true, false);
     for (auto released : {HAILO_STREAM_ABORT, HAILO_STREAM_NOT_ACTIVATED}) {
         next_completion = released;
+        assert(run_row(*direct_reopened, true).expired() && retired_frames() == 0);
         assert(run_row(*reopened, true).expired() && retired_frames() == 0);
     }
 

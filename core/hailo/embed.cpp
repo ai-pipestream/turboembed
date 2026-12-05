@@ -457,8 +457,10 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
             fault(hailort_failed(st, "frame " + std::to_string(s.row)));
             return;
         }
-        if (submissions().pending(s.ticket)) {
-            fault(fail(TURBO_E_RUNTIME, "frame completed without a successful Hailo callback"));
+        // Waiting confirms callback delivery. The callback carries the inference result.
+        const hailo_status completion = s.completion->load();
+        if (completion != HAILO_SUCCESS) {
+            fault(hailort_failed(completion, "frame " + std::to_string(s.row)));
             return;
         }
         s.ticket = 0;
@@ -488,8 +490,11 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         // after its channels stopped (HAILO_STREAM_ABORT) or refused before
         // transfer (HAILO_STREAM_NOT_ACTIVATED). Any other status, or no
         // callback, may leave a transfer live, so the buffers stay charged.
-        auto job = cm.run_async(*s.bindings, [ticket = s.ticket](const hailort::AsyncInferCompletionInfo &info) {
+        s.completion->store(HAILO_UNINITIALIZED);
+        auto job = cm.run_async(*s.bindings, [ticket = s.ticket, completion = s.completion](
+                                   const hailort::AsyncInferCompletionInfo &info) {
             if (frame_released(info.status)) submissions().complete(ticket);
+            completion->store(info.status);
         });
         if (!job) {
             fault(hailort_failed(job.status(), "run_async"));
