@@ -299,12 +299,16 @@ mod tests {
     }
 
     #[test]
-    fn select_stops_on_an_integrity_error() {
-        let result = first_supported(vec![2, 0], |index| {
-            assert_eq!(index, 2);
-            Err::<(), _>(refused(TURBO_E_BUNDLE_INVALID))
-        });
-        assert_eq!(result.unwrap_err().failure.code, TURBO_E_BUNDLE_INVALID);
+    fn select_returns_hard_errors_without_trying_another_device() {
+        use crate::api::{TURBO_E_DEVICE_UNAVAILABLE, TURBO_E_OUT_OF_MEMORY, TURBO_E_RUNTIME};
+
+        for code in [TURBO_E_BUNDLE_INVALID, TURBO_E_OUT_OF_MEMORY, TURBO_E_DEVICE_UNAVAILABLE, TURBO_E_RUNTIME] {
+            let result = first_supported(vec![2, 0], |index| {
+                assert_eq!(index, 2);
+                Err::<(), _>(refused(code))
+            });
+            assert_eq!(result.unwrap_err().failure.code, code);
+        }
     }
 
     #[test]
