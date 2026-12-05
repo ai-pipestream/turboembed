@@ -42,6 +42,7 @@
 
 pub mod complex;
 pub mod detok;
+pub mod gliner;
 pub mod lattice;
 pub mod me;
 pub mod simple;
