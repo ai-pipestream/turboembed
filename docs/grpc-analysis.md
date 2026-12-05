@@ -600,11 +600,12 @@ or seal run only on CPU, and automatic selection chooses CPU for them.
 With neither selector set, `device` is a runtime position and defaults to
 zero, which can identify an accelerator.
 
-An explicit device request must load on that device. A missing named
-device or an out-of-range or detectably shifted runtime position returns
-`TURBO_E_DEVICE_NOT_FOUND` (`FAILED_PRECONDITION`). A listed backend
-without a compatible encoder artifact returns `TURBO_E_UNSUPPORTED_OPTION`
-(`UNIMPLEMENTED`).
+An explicit device request must load on that device. With a valid selector
+and supported precision, an unlisted named device or an out-of-range or
+detectably shifted runtime position returns `TURBO_E_DEVICE_NOT_FOUND`
+(`FAILED_PRECONDITION`). A named CPU selector requires ordinal 0.
+A listed backend without a compatible encoder artifact returns
+`TURBO_E_UNSUPPORTED_OPTION` (`UNIMPLEMENTED`).
 
 Send `TURBO_PRECISION_MODEL` (0, the default) or `TURBO_PRECISION_EXACT` (2)
 as the numeric `precision`. The legacy CPU encoder computes in F32. For
