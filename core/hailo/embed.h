@@ -16,6 +16,7 @@
 
 #include <hailo/hailort.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -61,25 +62,32 @@ struct ModelDesc {
  * every frame in memory it finds unaligned, and moves it slower. */
 struct Frame {
     std::unique_ptr<uint8_t, void (*)(void *)> p{nullptr, std::free};
-    size_t n = 0;
+    size_t n = 0, allocated = 0;
     bool resize(size_t bytes);
     uint8_t *data() { return p.get(); }
     const uint8_t *data() const { return p.get(); }
     size_t size() const { return n; }
 };
 
-/* One frame set of a session: the frames the device reads and writes,
- * their bindings, and the job running them. */
-struct Slot {
+/* The storage the SDK may still access after a session is released. */
+struct FrameBuffers {
     Frame rows, bias, hidden;
+};
+
+/* Bindings and job handles are released under the VDevice lock. */
+struct Slot {
+    std::shared_ptr<FrameBuffers> buffers = std::make_shared<FrameBuffers>();
+    // A callback can outlive the slot. Reuse this cell only after the slot finishes successfully.
+    std::shared_ptr<std::atomic<hailo_status>> completion =
+        std::make_shared<std::atomic<hailo_status>>(HAILO_UNINITIALIZED);
+    uint64_t ticket = 0;
     std::optional<hailort::ConfiguredInferModel::Bindings> bindings;
     hailort::AsyncInferJob job;
     bool busy = false;
     uint32_t row = 0;
 };
 
-/* Frame sets a released session left with the device, kept by their model
- * and not yet reclaimed, over every model: for tests. */
+/* Submitted frame sets still awaiting completion after session release, over all models. */
 uint32_t retired_frames();
 
 class Model {
@@ -110,19 +118,8 @@ class Model {
     /* Frames HailoRT queues at once. */
     uint32_t queue() const { return queue_; }
 
-    /* Keeps a frame set whose frame had not come back when its session
-     * was released: the device may still write into it, so it lives as
-     * long as the model at most. */
-    void retire(std::unique_ptr<Slot> slot);
-    /* Frees each kept frame set whose job has finished, by success or by
-     * failure: HailoRT holds none of its memory then. Run when a session
-     * is made or released. */
-    void reap();
-
-    /* Reaps; a frame set whose job is still running when the model goes is
-     * detached from HailoRT and its memory is left allocated. The model's
-     * own release then waits as HailoRT's shutdown of a configured model
-     * does, which this file does not bound (docs/hailo.md). */
+    /* Releases the configured model under the VDevice lock. Outstanding
+     * frame storage has its own lifetime. */
     ~Model();
 
   private:
@@ -135,8 +132,6 @@ class Model {
     uint32_t burst_ = 0, queue_ = 0;
     std::recursive_mutex &runs_;
     bool direct_ = false;
-    std::mutex retired_mu_;
-    std::vector<std::unique_ptr<Slot>> retired_;
 };
 
 /* The rows of one run, as embed_write and embed_write_ranges pass them. */
@@ -152,7 +147,7 @@ class Session {
   public:
     /* Frames for max_batch rows of up to max_seq tokens: up to two of the
      * model's bursts in flight, the session's copy of the rows, and room
-     * for max_ranges ranges. Everything a run touches is allocated here. */
+     * for max_ranges ranges. The frame storage is allocated here. */
     static Failure create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
                           std::unique_ptr<Session> &out);
 
@@ -176,11 +171,8 @@ class Session {
      * range's index. h2d and d2h count the frames' bytes. */
     Failure run(float *out, uint64_t &h2d, uint64_t &d2h);
 
-    /* Waits for each frame still in flight, the frame timeout at most, as
-     * a run does; once one has not come back, here or in a run, the rest
-     * are not waited for. This wait starts after acquiring the device lock.
-     * A frame set whose frame did not come back goes to the model
-     * (Model::retire), which frees it once its job finishes. */
+    /* Detaches remaining jobs under the VDevice lock. Their frame buffers stay
+     * reserved until HailoRT reports completion. */
     ~Session();
 
     uint32_t normalize() const { return rows_.normalize; }

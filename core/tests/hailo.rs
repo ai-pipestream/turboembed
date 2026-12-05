@@ -322,6 +322,21 @@ fn a_session_computes_in_i8_and_exact_is_refused() {
     assert!(f.is(UNSUPPORTED_OPTION, "EXACT") && f.field == 3, "{f:?}");
 }
 
+#[test]
+#[ignore = "needs a Hailo device and TURBO_TEST_BUNDLE with a HEF for it"]
+fn a_clean_hailo_runtime_reopens_the_model_and_embeds_again() {
+    let embed = || {
+        let l = on_hailo();
+        let s = Session::create(l.m, Some(&session_desc(1, 0, TURBO_PRECISION_MODEL))).unwrap();
+        let v = s.embed(&["The quick brown fox jumps over the lazy dog."], None).unwrap().remove(0);
+        assert_eq!(v.len(), l.info().dim as usize);
+        assert!(v.iter().all(|x| x.is_finite()) && v.iter().any(|&x| x != 0.0));
+        v
+    };
+    let first = embed(); // Drop the session, model and runtime before opening another.
+    assert_eq!(first, embed());
+}
+
 /// Each row is one frame: its word rows and bias go to the device and its
 /// hidden states come back. The lookup, pooling and normalize run on the
 /// host, the encoder on the device, and the vectors stay on the host.
