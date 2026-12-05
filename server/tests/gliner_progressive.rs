@@ -181,6 +181,39 @@ async fn a_refused_skip_fails_the_outputs_it_did_not_reach() {
 }
 
 #[tokio::test]
+async fn explicit_gliner_words_keep_punctuation_and_sentence_byte_offsets() {
+    let (server, mut client, _) = serve().await;
+    let text = "Ann left. Zoë/東京 met Jean-Luc.";
+    let mut req = request(text, true);
+    req.steps[1] = "turbo-tokenize:gliner-words".into();
+    let complete = analyze(&mut client, req).await;
+    let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+    assert_eq!(doc.source(), text);
+    let tokens = doc.get::<turbo_analysis_layers::Tokens>().unwrap();
+    assert_eq!(tokens.spans.view(), turbo_analysis::ViewId::SOURCE);
+    let rows: Vec<_> = tokens.spans.iter().map(|(_, s)| (s.start, s.end, &text[s.range()])).collect();
+    assert_eq!(
+        rows,
+        [
+            (0, 3, "Ann"),
+            (4, 8, "left"),
+            (8, 9, "."),
+            (10, 14, "Zoë"),
+            (14, 15, "/"),
+            (15, 21, "東京"),
+            (22, 25, "met"),
+            (26, 34, "Jean-Luc"),
+            (34, 35, "."),
+        ]
+    );
+    let sentence: Vec<_> = tokens.sentence.as_ref().unwrap().iter().map(|ix| ix.get()).collect();
+    assert_eq!(sentence, [0, 0, 0, 1, 1, 1, 1, 1, 1]);
+    assert!(!doc.get::<Entities>().unwrap().spans.is_empty());
+    doc.get::<Evidence<Entities>>().unwrap().verify(&doc).unwrap();
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn converted_package_hot_loads_and_produces_a_deterministic_evidence_graph() {
     let (server, mut client, capabilities) = serve().await;
     let text = "Zoë met 東京 in Paris. ";
