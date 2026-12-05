@@ -591,12 +591,14 @@ for GLiNER2. GLiREL is available only through the
 With `device_name` set, leave `device` at zero and `select_device` false.
 To select automatically, set only `select_device = true` among the device
 fields. For a sealed package, the server tries eligible accelerators in
-rank order and opens the first with a compatible encoder artifact. If none
-can serve the package, it tries the CPU. A seal or integrity error stops
-the load. Legacy packages without an embedded bundle or seal run only on
-CPU, and automatic selection chooses CPU for them. With neither selector
-set, `device` is a runtime position and defaults to zero, which can identify
-an accelerator.
+rank order. It skips an accelerator only if it does not support the request
+or lacks a matching encoder artifact. If it exhausts the candidates, it
+tries CPU. Any other error, including out of memory, an unavailable device,
+a runtime error, or a seal or integrity failure, stops the load immediately
+without trying another device. Legacy packages without an embedded bundle
+or seal run only on CPU, and automatic selection chooses CPU for them.
+With neither selector set, `device` is a runtime position and defaults to
+zero, which can identify an accelerator.
 
 An explicit device request must load on that device. A missing named
 device or an out-of-range or detectably shifted runtime position returns
