@@ -9,6 +9,8 @@ use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_unicode::whitespace::is_python_space;
 
 /// Tokenizes the source with the GLiNER whitespace splitter, preserving punctuation.
+///
+/// Refuses views longer than `u32::MAX` UTF-8 bytes because token spans use 32-bit offsets.
 #[derive(Clone, Copy, Default)]
 pub struct GlinerWordTokenizer;
 
@@ -18,6 +20,7 @@ impl Annotator for GlinerWordTokenizer {
     type Writes = (Tokens,);
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        check_text_len(view.text().len())?;
         Ok((crate::tokenize_units(Self::ID, view, sentences, |text, _, out| word_spans(text, out))?,))
     }
 
@@ -26,8 +29,15 @@ impl Annotator for GlinerWordTokenizer {
     }
 }
 
-/// Appends UTF-8 byte spans relative to the unchanged text.
-pub fn word_spans(text: &str, out: &mut Vec<Span>) {
+fn check_text_len(len: usize) -> Result<(), Error> {
+    u32::try_from(len).map(|_| ()).map_err(|_| Error::Annotator {
+        annotator: GlinerWordTokenizer::ID,
+        detail: format!("view text is {len} bytes, past u32::MAX"),
+    })
+}
+
+// Appends UTF-8 byte spans relative to text whose length fits in u32.
+fn word_spans(text: &str, out: &mut Vec<Span>) {
     let mut chars = text.char_indices().peekable();
     while let Some((start, c)) = chars.next() {
         if is_python_space(c) {
@@ -50,6 +60,21 @@ pub fn word_spans(text: &str, out: &mut Vec<Span>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoint_word_offsets_require_representable_text_length() {
+        let max = u32::MAX as usize;
+        assert_eq!(check_text_len(max), Ok(()));
+        if let Some(too_long) = max.checked_add(1) {
+            assert_eq!(
+                check_text_len(too_long),
+                Err(Error::Annotator {
+                    annotator: GlinerWordTokenizer::ID,
+                    detail: format!("view text is {too_long} bytes, past u32::MAX"),
+                })
+            );
+        }
+    }
 
     #[test]
     fn checkpoint_word_and_whitespace_classes() {
