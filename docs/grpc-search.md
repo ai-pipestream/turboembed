@@ -63,6 +63,13 @@ returns the six compiled providers in fixed order:
 
 ### Creating and listing indexes
 
+Both forms of `CreateIndex` honor `grpc-timeout` and client cancellation
+while waiting to register the index. If the server observes expiry or
+cancellation before publication, the request leaves the index unregistered.
+A snapshot read already underway can finish before the worker checks for
+cancellation. A deadline response can race with a completed registration,
+so use `ListIndexes` to check for the intended index name before retrying.
+
 `CreateIndex` with an empty `load_from_path` builds a new unsealed
 `HybridIndex` from `CreateIndexRequest.spec` (`IndexSpec`):
 
