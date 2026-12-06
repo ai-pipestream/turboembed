@@ -260,7 +260,9 @@ jobs:
 
   macos-arm64-abandoned:
     needs: macos-arm64
-    if: "${{ !cancelled() && needs.macos-arm64.result == 'cancelled' }}"
+    # The Jobs API can report cancelled while needs reports abandoned.
+    if: >-
+      !cancelled() && (needs.macos-arm64.result == 'cancelled' || needs.macos-arm64.result == 'abandoned')
     runs-on: ubuntu-24.04
     permissions:
       actions: read
