@@ -20,8 +20,8 @@ Two more pages cover what every machine shares:
 - [bundles.md](bundles.md): getting a prebuilt bundle, or making one
   with `turbo-bundle` and its pinned containers
   (`scripts/setup/bundle-tool.sh`).
-- [release-archive.md](release-archive.md): using the prebuilt Linux
-  library instead of building.
+- [release-archive.md](release-archive.md): using the prebuilt Linux or
+  macOS library and server instead of building.
 
 ## The check scripts
 

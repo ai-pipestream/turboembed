@@ -252,6 +252,31 @@ jobs:
           done
           cat server.log >&2
           exit 1
+      - name: build the C example in the extracted archive and embed on the cpu
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          src="$PWD"
+          model="$src/testdata/tiny-bert-bundle"
+          work=$(mktemp -d "$RUNNER_TEMP/turbo-macos-embed.XXXXXX")
+          tar xzf "$ARCHIVE.tar.gz" -C "$work"
+          cd "$work/$ARCHIVE"
+          # The command docs/setup/release-archive.md gives for a Mac: macOS has no $ORIGIN.
+          cc -std=c11 -I include $src/docs/setup/embed.c -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
+          # An index past the last device lists every device, then fails to make a context.
+          set +e; devices=$(./embed "$model" 4294967295 model); rc=$?; set -e
+          echo "$devices"
+          [ "$rc" = 1 ]
+          # The cpu device's arch is the host's; the GPU's is its name ("m2", say).
+          cpu=$(printf '%s\n' "$devices" | sed -nE 's/^device ([0-9]+): .* \(aarch64\)$/\1/p')
+          if [ -z "$cpu" ] || [ "$(printf '%s\n' "$cpu" | wc -l)" -ne 1 ]; then
+            echo "expected one aarch64 cpu device"; exit 1
+          fi
+          out=$(./embed "$model" "$cpu" model)
+          echo "$out"
+          line=$(printf '%s\n' "$out" | grep -E '^2 vectors of 32 values;')
+          # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
+          case "$line" in *nan*|*inf*) echo "non-finite tiny BERT output: $line"; exit 1 ;; esac
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}

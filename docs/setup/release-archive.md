@@ -1,11 +1,16 @@
-# The Linux release archive
+# The Linux and macOS release archives
 
 A tag `v<version>` publishes `turboembed-v<version>-linux-x86_64.tar.gz`
-on the repository's releases page: the library built with the cpu, cuda
-and npu backends, its header and its licences, with a SHA-256 beside it
-([../release.md](../release.md)).
+and `turboembed-v<version>-macos-arm64.tar.gz` on the repository's
+releases page, each with a SHA-256 beside it
+([../release.md](../release.md)). The Linux one holds the library and
+the server built with the cpu, cuda and npu backends; the macOS one
+holds them built with the metal and cpu backends, for Apple silicon.
+Both hold the headers and the licences.
 
 ## Using it
+
+On Linux:
 
 ```
 sha256sum -c turboembed-v<version>-linux-x86_64.tar.gz.sha256
@@ -15,6 +20,29 @@ cat BUILD                                   # commit, compilers, CUDA version, a
 cc -std=c11 -I include <your program>.c -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o <your program>
 ```
 
+On a Mac:
+
+```
+shasum -a 256 -c turboembed-v<version>-macos-arm64.tar.gz.sha256
+xattr -d com.apple.quarantine turboembed-v<version>-macos-arm64.tar.gz   # after a browser download only
+tar xzf turboembed-v<version>-macos-arm64.tar.gz
+cd turboembed-v<version>-macos-arm64
+cat BUILD                                   # commit, compiler, macOS SDK
+cc -std=c11 -I include <your program>.c -L lib -lturbo -Wl,-rpath,@executable_path/lib -o <your program>
+```
+
+macOS has no `$ORIGIN`: a program finds `lib/libturbo.dylib` beside it
+through `@executable_path/lib`, and the Linux form fails to load with
+`Library not loaded: @rpath/libturbo.dylib`.
+
+A browser marks what it downloads as quarantined, and `tar` carries the
+mark to every file it extracts. The server and the library are signed
+ad hoc and not notarized, so Gatekeeper refuses a quarantined copy of
+either. `curl` and `gh release download` leave no mark, and then the
+`xattr` line is not needed (it reports `No such xattr`). A directory
+already extracted with the mark is cleared with
+`xattr -dr com.apple.quarantine turboembed-v<version>-macos-arm64`.
+
 [`embed.c`](embed.c) builds against the archive the same way it builds
 against the tree.
 
@@ -22,15 +50,16 @@ The archive holds the library, the server, the headers and the licences.
 It does not hold `embed.c`, a bundle or the proto files: the example and
 the small test bundle come from the source tree at the same tag, and the
 proto files from the release's `turboembed-proto-v<version>.tar.gz`.
-Compiling a C program needs a C compiler and the C library's headers
-(`gcc` and `libc6-dev` on Debian and Ubuntu, which a stock container
-image lacks). Running the library or the server needs neither.
+Compiling a C program needs a C compiler and the C library's headers:
+`gcc` and `libc6-dev` on Debian and Ubuntu, which a stock container
+image lacks, and the Xcode command line tools (`xcode-select --install`)
+on a Mac. Running the library or the server needs neither.
 
 ## A first run
 
-Start in the directory containing both the unpacked Linux release
-directory and the release's proto tarball. If you just ran the commands
-under "Using it", run `cd ..` first.
+Start in the directory containing both the unpacked release directory
+and the release's proto tarball. If you just ran the commands under
+"Using it", run `cd ..` first.
 
 ```
 curl -fLO https://github.com/ai-pipestream/turboembed/archive/refs/tags/v<version>.tar.gz
@@ -38,15 +67,29 @@ tar xzf v<version>.tar.gz                   # the source tree, as turboembed-<ve
 tar xzf turboembed-proto-v<version>.tar.gz  # the protos, as turboembed-proto-v<version>/proto/
 src=$PWD/turboembed-<version>
 proto=$PWD/turboembed-proto-v<version>/proto
+```
 
+On Linux:
+
+```
 cd turboembed-v<version>-linux-x86_64
 cc -std=c11 -I include $src/docs/setup/embed.c -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o embed
 ./embed $src/testdata/tiny-bert-bundle 0 model
 ```
 
+On a Mac:
+
+```
+cd turboembed-v<version>-macos-arm64
+cc -std=c11 -I include $src/docs/setup/embed.c -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
+./embed $src/testdata/tiny-bert-bundle 0 model
+```
+
 The example prints the library's version and backends, one line per
 device, the session's limits, and `2 vectors of 32 values` with their
-dot product. On a machine with no accelerator, device 0 is the CPU.
+dot product. On a machine with no accelerator, device 0 is the CPU. On
+Apple silicon device 0 is the GPU (`(m2)` on an M2, say) and device 1
+the CPU (`(aarch64)`); the test bundle runs on both.
 
 The server runs from the same directory, on the same bundle:
 
@@ -54,6 +97,8 @@ The server runs from the same directory, on the same bundle:
 bin/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=$src/testdata/tiny-bert-bundle,device=cpu,sessions=2
 ```
+
+On a Mac, `device=metal` serves it on the GPU instead.
 
 It prints `turbo-kserve: ready` once the model is loaded. From a second
 terminal, with [grpcurl](https://github.com/fullstorydev/grpcurl) (server
@@ -89,7 +134,14 @@ bin/turbo-kserve --listen 127.0.0.1:8081 \
     --model bundle=<path>/potion-base-8M,device=cpu,sessions=2
 ```
 
+A potion bundle carries a cpu artifact only, so it is served with
+`device=cpu` on a Mac as well; `device=metal` refuses it with
+`TURBO_E_BUNDLE_NO_ARTIFACT`.
+
 - The CPU backend needs nothing.
+- The Metal backend needs Apple silicon and macOS 14 or later. An
+  earlier macOS lists the GPU with its capability cell UNSUPPORTED and
+  the reason, and runs the CPU as usual.
 - The CUDA backend needs the NVIDIA driver alone: the CUDA runtime is
   linked in, and cuBLAS is not linked. The driver must support the CUDA
   version `BUILD` names (a 12.x build needs driver 525 or newer). A
@@ -100,16 +152,17 @@ bin/turbo-kserve --listen 127.0.0.1:8081 \
   `/dev/accel/accel0` (usually the `render` group); see
   [intel-npu.md](intel-npu.md). The loader is opened at run time; a
   machine without it lists no npu device and runs the CPU as usual.
-- The archive carries machine code for the architectures `BUILD` lists,
-  one per NVIDIA generation from sm_75, and PTX for the newest.
+- The Linux archive carries machine code for the architectures `BUILD`
+  lists, one per NVIDIA generation from sm_75, and PTX for the newest.
 
 `scripts/setup/cuda.sh` checks the driver and GPU side on its own; its
 toolkit checks matter only for building.
 
 ## When to build instead
 
-The archive is Linux x86_64 with cpu, cuda and npu. A Windows x86_64
-archive carries cpu and npu the same way ([../release.md](../release.md)). Every other
-setup (Jetson, Intel GPU, Metal, Hailo) builds from the tree, as its
-page says, and so does a CUDA build with `cuda-cublas` or for a single
-architecture.
+The archives are Linux x86_64 with cpu, cuda and npu, macOS arm64 with
+metal and cpu, and Linux aarch64 with cpu. A Windows x86_64 archive
+carries cpu and npu the same way ([../release.md](../release.md)).
+Every other setup (Jetson, Intel GPU, Hailo, an Intel Mac) builds from
+the tree, as its page says, and so does a CUDA build with `cuda-cublas`
+or for a single architecture.
