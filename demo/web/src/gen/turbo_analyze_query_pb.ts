@@ -394,6 +394,16 @@ export const QueryFieldPlanProtoSchema: GenMessage<QueryFieldPlanProto> = /*@__P
   messageDesc(file_turbo_analyze_query, 7);
 
 /**
+ * Temporal bounds use local seconds. Date-bearing values count from
+ * 1970-01-01T00:00:00 on the local calendar. Date-free clocks and clock ranges
+ * count from local midnight. Use the normalized value_text to identify
+ * clock-only values, such as T15 or (T23,T02,PT3H).
+ *
+ * For example, AnalyzeQuery on "3pm" returns T15 with bounds 54000 and 57600.
+ * A clock range that crosses midnight can have an end below its start.
+ * Ordinary ranges include the start and exclude the end. For relational
+ * filters, use QueryStructuredFilterProto.comparison to interpret the bound.
+ *
  * @generated from message turbo.result.v1.QueryTemporalFilterProto
  */
 export type QueryTemporalFilterProto = Message<"turbo.result.v1.QueryTemporalFilterProto"> & {
