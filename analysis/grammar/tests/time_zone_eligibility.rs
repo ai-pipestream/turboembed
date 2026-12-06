@@ -1,4 +1,4 @@
-use turbo_analysis::{Layer, ViewId};
+use turbo_analysis::{Annotator, Fnv1a, Layer, ViewId};
 use turbo_analysis_layers::DateTime;
 use turbo_grammar::time::zone::Region;
 use turbo_grammar::{DUTCH_TIMES, ENGLISH_TIMES, Grammar, SPANISH_TIMES, TimeAnnotator};
@@ -80,4 +80,38 @@ fn a_separate_date_mention_does_not_change_the_city_clock_reference() {
     );
     let got: Vec<_> = zoned.spans.iter().map(|(i, s)| (&text[s.range()], zoned.get(i).timex)).collect();
     assert_eq!(got, [("1:30am London time", "T01:30+01:00"), ("2024-10-27", "2024-10-27")]);
+}
+
+#[test]
+fn clock_zone_suffixes_stay_on_the_clock_line() {
+    let annotator = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    let january = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, expected) in [
+        ("Doors 7pm London\nTime: late", &[("7pm", "T19")][..]),
+        ("Meet at 3pm Pacific\n\nTime to go", &[("3pm", "T15")]),
+        ("5pm\n\nEST", &[("5pm", "T17")]),
+        ("5pm\nEST; 8pm PST", &[("5pm", "T17"), ("8pm PST", "T20-08:00")]),
+        ("5pm\r\nEST", &[("5pm", "T17")]),
+        ("5pm\r\n\r\nEST", &[("5pm", "T17")]),
+        ("5pm\u{2029}EST", &[("5pm", "T17")]),
+        ("7pm London\u{2028}Time", &[("7pm", "T19")]),
+        ("Doors 7pm London Time: late", &[("7pm London Time", "T19Z")]),
+        ("Meet at 3pm Pacific Time to go", &[("3pm Pacific Time", "T15-08:00")]),
+        ("5pm\tEST, then 8pm\u{a0}PST.", &[("5pm\tEST", "T17-05:00"), ("8pm\u{a0}PST", "T20-08:00")]),
+        ("5pm, EST", &[("5pm", "T17")]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, january);
+        assert_eq!(times.check(), Ok(()));
+        let rows: Vec<_> = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).timex)).collect();
+        assert_eq!(rows, expected, "{text:?}");
+    }
+}
+
+#[test]
+fn only_zoned_configurations_invalidate_previous_time_results() {
+    let previous = |zone_tag| Fnv1a::new().bytes(ENGLISH_TIMES.name().as_bytes()).i64(i64::MIN).u8(zone_tag).finish();
+    let plain = TimeAnnotator::english();
+    assert_eq!(plain.config_hash(), previous(0));
+    let region = Region::NorthAmerica;
+    assert_ne!(plain.with_time_zones(region).config_hash(), previous(region as u8 + 1));
 }
