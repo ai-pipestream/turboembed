@@ -94,6 +94,14 @@ enum class Execution { Standard, Direct10H, Scheduled10H1, Scheduled10H32 };
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst);
 uint16_t execution_burst(Execution mode);
 
+// Use the same limit for the SDK batch and the session ring.
+template <typename InferModel>
+uint16_t configure_burst(InferModel &infer, Execution mode) {
+    const auto burst = execution_burst(mode);
+    infer.set_batch_size(burst);
+    return burst;
+}
+
 class Model {
   public:
     /* The HEF configured on vdevice, checked against desc: two inputs, the

@@ -32,7 +32,7 @@ fn vector(model: &Loaded) -> Vec<f32> {
 #[test]
 #[ignore = "needs Hailo-10H and TURBO_TEST_BUNDLE with a HEF for it"]
 fn a_shared_device_rejects_mode_changes_until_released() {
-    let path = PathBuf::from(std::env::var_os("TURBO_TEST_BUNDLE").unwrap());
+    let path = turbo_pins::require(PathBuf::from(std::env::var_os("TURBO_TEST_BUNDLE").unwrap()));
     let device = |rt| first_of(rt, "hailo").expect("no Hailo device");
     let open = || Loaded::load_on(&path, device).unwrap();
     let modes = [None, Some("1"), Some("32")];

@@ -196,8 +196,7 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
     if (!o) return hailort_failed(o.status(), "output " + outputs[0]);
     Failure e = describe(*o, outputs[0], rows, m->hidden_);
     if (e) return e;
-    m->burst_ = execution_burst(mode);
-    m->infer_->set_batch_size(m->burst_);
+    m->burst_ = configure_burst(*m->infer_, mode);
     auto configured = m->infer_->configure();
     if (!configured) return hailort_failed(configured.status(), "configure");
     m->configured_.reset(new hailort::ConfiguredInferModel(configured.release()));
