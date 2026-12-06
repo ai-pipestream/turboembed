@@ -9,14 +9,15 @@
 //! and a name that is already taken, by a snapshot or by other staging,
 //! is skipped.
 
+#[cfg(unix)]
+use std::ffi::CString;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
+#[cfg(unix)]
+use std::os::unix::{ffi::OsStrExt, io::AsRawFd, io::FromRawFd};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-#[cfg(unix)]
-use rustix::fs::{self, AtFlags, Mode, OFlags};
 
 use crate::api::Result;
 use crate::search::registry::io_err;
@@ -29,9 +30,12 @@ static NEXT_TAG: AtomicU64 = AtomicU64::new(0);
 /// onto `dest`, a file name directly inside `base_dir`. The staging
 /// directory cleanup is attempted on either outcome. Errors after the rename
 /// identify the snapshot as published, even if another writer has since
-/// replaced it.
-pub(super) fn publish_staged(base_dir: &Path, dest: &Path, bytes: &[u8]) -> Result<()> {
-    publish_staged_with(base_dir, dest, bytes, &NEXT_TAG, File::sync_all)
+/// replaced it. With `sync` the staged file is synced before the rename
+/// and, on Unix, the directory after it; without, nothing is synced and a
+/// crash can lose a snapshot this call reported as written.
+pub(super) fn publish_staged(base_dir: &Path, dest: &Path, bytes: &[u8], sync: bool) -> Result<()> {
+    let sync: fn(&File) -> io::Result<()> = if sync { File::sync_all } else { |_| Ok(()) };
+    publish_staged_with(base_dir, dest, bytes, &NEXT_TAG, sync)
 }
 
 fn publish_staged_with(
@@ -135,8 +139,20 @@ type SnapshotDirectory = File;
 type SnapshotDirectory = Path;
 
 #[cfg(unix)]
+fn c_name(name: &OsStr) -> io::Result<CString> {
+    CString::new(name.as_bytes()).map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))
+}
+
+#[cfg(unix)]
+fn checked(outcome: libc::c_int) -> io::Result<libc::c_int> {
+    if outcome == -1 { Err(io::Error::last_os_error()) } else { Ok(outcome) }
+}
+
+#[cfg(unix)]
 fn mkdir_staging(directory: &File, name: &str) -> io::Result<()> {
-    Ok(fs::mkdirat(directory, name, Mode::from_raw_mode(0o777))?)
+    let name = c_name(OsStr::new(name))?;
+    // SAFETY: `directory` is an open descriptor and `name` a NUL-terminated string, both alive for the call.
+    checked(unsafe { libc::mkdirat(directory.as_raw_fd(), name.as_ptr(), 0o777) }).map(drop)
 }
 
 #[cfg(not(unix))]
@@ -146,8 +162,13 @@ fn mkdir_staging(directory: &Path, name: &str) -> io::Result<()> {
 
 #[cfg(unix)]
 fn create_staged_file(directory: &File, staged: &Path) -> io::Result<File> {
-    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-    Ok(File::from(fs::openat(directory, staged, flags, Mode::from_raw_mode(0o666))?))
+    let staged = c_name(staged.as_os_str())?;
+    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
+    let mode: libc::c_uint = 0o666;
+    // SAFETY: as in `mkdir_staging`; `mode` is the `c_uint` that `O_CREAT` reads.
+    let fd = checked(unsafe { libc::openat(directory.as_raw_fd(), staged.as_ptr(), flags, mode) })?;
+    // SAFETY: `openat` returned `fd` to this call alone, so the `File` is its only owner.
+    Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 #[cfg(not(unix))]
@@ -157,7 +178,9 @@ fn create_staged_file(directory: &Path, staged: &Path) -> io::Result<File> {
 
 #[cfg(unix)]
 fn rename_staged_file(directory: &File, staged: &Path, name: &OsStr) -> io::Result<()> {
-    Ok(fs::renameat(directory, staged, directory, name)?)
+    let (staged, name, fd) = (c_name(staged.as_os_str())?, c_name(name)?, directory.as_raw_fd());
+    // SAFETY: as in `mkdir_staging`, for both names.
+    checked(unsafe { libc::renameat(fd, staged.as_ptr(), fd, name.as_ptr()) }).map(drop)
 }
 
 #[cfg(not(unix))]
@@ -167,13 +190,16 @@ fn rename_staged_file(directory: &Path, staged: &Path, name: &OsStr) -> io::Resu
 
 #[cfg(unix)]
 fn remove_staging(directory: &File, staging: &str, staged: &Path, published: bool) -> io::Result<()> {
+    let (staging, staged, fd) = (c_name(OsStr::new(staging))?, c_name(staged.as_os_str())?, directory.as_raw_fd());
     if !published {
-        match fs::unlinkat(directory, staged, AtFlags::empty()) {
-            Ok(()) | Err(rustix::io::Errno::NOENT) => {}
-            Err(error) => return Err(error.into()),
+        // SAFETY: as in `mkdir_staging`.
+        match checked(unsafe { libc::unlinkat(fd, staged.as_ptr(), 0) }) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+            _ => {}
         }
     }
-    Ok(fs::unlinkat(directory, staging, AtFlags::REMOVEDIR)?)
+    // SAFETY: as in `mkdir_staging`.
+    checked(unsafe { libc::unlinkat(fd, staging.as_ptr(), libc::AT_REMOVEDIR) }).map(drop)
 }
 
 #[cfg(not(unix))]
@@ -258,6 +284,18 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_is_published_and_staging_removed_with_the_syncs_off() {
+        let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-unsynced-{}", std::process::id())));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("index.snap");
+        for (sync, bytes) in [(false, &b"first"[..]), (true, b"second"), (false, b"third")] {
+            publish_staged(&dir, &dest, bytes, sync).unwrap();
+            assert_eq!(std::fs::read(&dest).unwrap(), bytes);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
     fn a_new_snapshot_can_use_the_first_staging_name() {
         let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-staging-dest-{}", std::process::id())));
         let candidate = staging_name(0);
@@ -294,7 +332,7 @@ mod tests {
             }
         }
 
-        publish_staged(&dir, &dir.join("new.snap"), b"new").unwrap();
+        publish_staged(&dir, &dir.join("new.snap"), b"new", true).unwrap();
 
         assert_eq!(std::fs::read(dir.join("new.snap")).unwrap(), b"new");
         for (at, path) in taken.iter().enumerate() {

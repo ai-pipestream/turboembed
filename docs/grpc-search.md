@@ -113,7 +113,8 @@ its own staging directory in the snapshot directory (named `~t`, six
 characters of `0-9a-z`, then `.tmp`), writes the complete snapshot to a
 file in it, syncs the file, then renames it into place. The server
 attempts to remove its staging directory on either outcome. Concurrent
-successful writes to the same name leave the last published complete snapshot. No snapshot name is
+successful writes to the same name leave the last published complete
+snapshot. No snapshot name is
 reserved: a name already taken by a file is never used for staging, and
 a snapshot with such a name is saved and loaded like any other. Only
 while a write is running, its staging directory's own name is refused:
@@ -146,6 +147,14 @@ does not sync its ancestors. For crash recovery, provision the snapshot
 directory durably on persistent storage before use. On Windows the server
 syncs the file before replacement. The directory entry has no power-loss
 guarantee there.
+
+The syncs are on by default and cost milliseconds per call.
+`Server::set_search_snapshot_sync(false)` turns them off for snapshots
+that can be made again. `PersistIndex` then syncs neither the file nor
+the directory: other processes still see either the old snapshot or the
+complete new one, but after a crash or power loss the destination can
+come back empty, truncated or as the old snapshot, although the call
+returned `bytes_written`.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version

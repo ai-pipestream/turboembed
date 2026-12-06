@@ -130,3 +130,33 @@ fn legacy_turbo_tmp_snapshot_remains_readable_and_does_not_block_other_writes() 
     assert_eq!(load_index_from_dir(&dir, "turbo.tmp", None, true).unwrap().docs[0].text.len(), 16);
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn persist_index_writes_the_same_snapshot_with_the_syncs_on_or_off() {
+    use crate::proto::search::turbo_search_service_client::TurboSearchServiceClient;
+    use crate::proto::search::{CreateIndexRequest, PersistIndexRequest};
+    use crate::{Serve, Server};
+
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-sync-setting-{}", std::process::id())));
+    std::fs::create_dir_all(&dir).unwrap();
+    let serve = Serve { admin: true, ..Serve::default() };
+    let max = crate::config::DEFAULT_MAX_MESSAGE_BYTES;
+    let srv = Server::start("127.0.0.1:0".parse().unwrap(), Vec::new(), max, serve).await.unwrap();
+    srv.set_search_snapshot_dir(&dir);
+    let mut client = TurboSearchServiceClient::connect(format!("http://{}", srv.local_addr())).await.unwrap();
+    client.create_index(CreateIndexRequest { spec: Some(spec("z", 64)), load_from_path: String::new() }).await.unwrap();
+
+    let mut written = Vec::new();
+    for (sync, name) in [(true, "synced.snap"), (false, "unsynced.snap"), (true, "unsynced.snap")] {
+        srv.set_search_snapshot_sync(sync);
+        let request = PersistIndexRequest { index_name: "z".into(), path: name.into() };
+        let reply = client.persist_index(request).await.unwrap().into_inner();
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        assert_eq!(reply.bytes_written, bytes.len() as u64, "sync {sync}");
+        assert_eq!(load_index_from_dir(&dir, name, None, true).unwrap().spec.index_name, "z", "sync {sync}");
+        written.push(bytes);
+    }
+    assert!(written.iter().all(|bytes| bytes == &written[0]));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    srv.stop().await;
+}

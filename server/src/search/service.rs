@@ -22,7 +22,7 @@ use crate::search::registry::{
     ALREADY_EXISTS_FIELD, CollectionState, SearchRegistry, already_exists, bad_arg, not_admin, not_found,
     providers_list,
 };
-use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir};
+use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir_with};
 use crate::state::State;
 use crate::status::{describe, to_status};
 
@@ -206,7 +206,8 @@ impl TurboSearchService for SearchService {
             let (resolved_name, ix_lock) = registry.resolve_index(&r.index_name)?;
             let ix = ix_lock.read().unwrap_or_else(|e| e.into_inner());
             let snap_dir = registry.snapshot_dir();
-            let written = persist_index_to_dir(&ix, &snap_dir, &r.path)?;
+            let sync = registry.snapshot_sync.load(Ordering::Relaxed);
+            let written = persist_index_to_dir_with(&ix, &snap_dir, &r.path, sync)?;
             Ok(PersistIndexResponse { index_name: resolved_name, bytes_written: written })
         })
         .await

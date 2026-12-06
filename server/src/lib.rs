@@ -328,6 +328,14 @@ impl Server {
         self.search_registry.snapshot_graph_check.store(check, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// Sets whether `PersistIndex` syncs the snapshot file before it replaces
+    /// the destination and, on Unix, the snapshot directory after. On by
+    /// default; turned off, the call returns sooner and a crash or power loss
+    /// can lose or truncate a snapshot the call reported as written.
+    pub fn set_search_snapshot_sync(&self, sync: bool) {
+        self.search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn local_addr(&self) -> SocketAddr {
         self.addr
     }
