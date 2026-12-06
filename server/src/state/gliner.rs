@@ -162,13 +162,17 @@ fn load_on_device(
             Placement::from_relation(rt, model.session_placement(), served.config.precision)
         }
     };
-    let placement = read_back.map_err(|f| LoadError {
-        model: served.name.clone(),
-        call: "turbo_runtime_device_info",
-        failure: f,
-        fields: &[],
-    })?;
+    let placement = placement_result(&served.name, read_back)?;
     Ok((loaded, placement))
+}
+
+fn placement_result(model: &str, placement: crate::api::Result<Placement>) -> Result<Placement, LoadError> {
+    placement.map_err(|failure| LoadError {
+        model: model.to_owned(),
+        call: "package placement validation",
+        failure,
+        fields: &[],
+    })
 }
 
 fn ranked_accelerators(rt: &crate::api::Runtime, precision: u32) -> crate::api::Result<Vec<u32>> {
@@ -278,6 +282,28 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_core_device_kind_is_a_placement_validation_error() {
+        let rt = crate::api::Runtime::create().unwrap();
+        let session = turbo_analysis_embed::SessionPlacement {
+            device_index: 0,
+            backend: "cpu".into(),
+            kind: u32::MAX,
+            ordinal: 0,
+            device_name: "fixture".into(),
+            precision: turbo::TURBO_PRECISION_MODEL,
+            compute_dtype: turbo::TURBO_DTYPE_F32,
+            max_seq: 32,
+        };
+        let result = Placement::from_relation(&rt, Some(&session), session.precision);
+        let err = placement_result("fixture", result).unwrap_err();
+        let rpc = err.to_status();
+        assert_eq!(rpc.code(), tonic::Code::Internal);
+        assert_eq!(err.failure.code, crate::api::TURBO_E_INTERNAL);
+        assert!(rpc.message().contains("package placement validation: unknown runtime device kind"));
+        assert!(err.to_string().contains("package placement validation"));
+    }
 
     fn refused(code: i32) -> LoadError {
         LoadError {
