@@ -435,11 +435,15 @@ jobs:
           # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
           if ($vectors[0] -match 'nan|inf') { throw "non-finite tiny BERT output: $($vectors[0])" }
 
-          $PSNativeCommandUseErrorActionPreference = $false
-          $usage = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 4294967296 model 2>&1
-          $rc = $LASTEXITCODE
-          $usage
-          if ($rc -ne 2 -or !(@($usage) -cmatch '^usage: ')) { throw "overflowing device index must print usage and exit 2 (got $rc)" }
+          $stderr = New-TemporaryFile
+          try {
+            $process = Start-Process -FilePath "$pkg/bin/embed.exe" -ArgumentList 'testdata/tiny-bert-bundle', '4294967296', 'model' -NoNewWindow -Wait -PassThru -RedirectStandardError $stderr.FullName
+            $usage = @(Get-Content -LiteralPath $stderr.FullName)
+            $usage
+            if ($process.ExitCode -ne 2 -or !($usage -cmatch '^usage: ')) { throw "overflowing device index must print usage and exit 2 (got $($process.ExitCode))" }
+          } finally {
+            Remove-Item -LiteralPath $stderr.FullName
+          }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
