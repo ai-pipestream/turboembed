@@ -55,19 +55,33 @@ pub fn rows(text: &str) -> Result<Vec<Row<'_>>, String> {
 /// # Errors
 ///
 /// As [`rows`].
-pub fn each<'a>(text: &'a str, mut f: impl FnMut(Row<'a>)) -> Result<(), String> {
+pub fn each<'a>(text: &'a str, f: impl FnMut(Row<'a>)) -> Result<(), String> {
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    return scan(text, f, low_in_block, 1);
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    scan(text, f, low_in_word, 8)
+}
+
+/// Reads `text` for [`each`], `N` bytes at a time. Space, tab, LF and CR
+/// are all at or below a space, and most bytes are above it, so `low`
+/// marks such bytes in `N` at once, with a bit every `apart` bits for
+/// each byte it finds, and only the bytes found are read.
+#[inline(always)]
+fn scan<'a, const N: usize>(
+    text: &'a str,
+    mut f: impl FnMut(Row<'a>),
+    low: impl Fn(&[u8; N]) -> u64,
+    apart: u32,
+) -> Result<(), String> {
     let bytes = text.as_bytes();
     let mut lines = Lines { text, n: 0, head: Head::Format };
     let mut at = At { start: 0, cuts: Cuts::NONE };
-    // Space, tab, LF and CR are all at or below a space, and most bytes
-    // are above it, so eight bytes at a time are tested for one and only
-    // the bytes found are read.
-    let (words, rest) = bytes.as_chunks::<8>();
-    for (w, &word) in words.iter().enumerate() {
-        let mut low = low_bytes(u64::from_le_bytes(word));
-        while low != 0 {
-            at.byte(bytes, w * 8 + (low.trailing_zeros() / 8) as usize, &mut lines, &mut f)?;
-            low &= low - 1;
+    let (blocks, rest) = bytes.as_chunks::<N>();
+    for (k, block) in blocks.iter().enumerate() {
+        let mut found = low(block);
+        while found != 0 {
+            at.byte(bytes, k * N + (found.trailing_zeros() / apart) as usize, &mut lines, &mut f)?;
+            found &= found - 1;
         }
     }
     for i in bytes.len() - rest.len()..bytes.len() {
@@ -85,11 +99,38 @@ pub fn each<'a>(text: &'a str, mut f: impl FnMut(Row<'a>)) -> Result<(), String>
     }
 }
 
+/// One bit for each byte of `block`, the lowest for the first, set where
+/// the byte is at or below a space. A block of 64 leaves one loop over
+/// the bytes found where eight words leave eight, each ending at a count
+/// nothing foretells.
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[inline(always)]
+fn low_in_block(block: &[u8; 64]) -> u64 {
+    use std::arch::x86_64::{__m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_min_epu8, _mm_movemask_epi8, _mm_set1_epi8};
+    let mut bits = 0;
+    for (k, part) in block.as_chunks::<16>().0.iter().enumerate() {
+        // SAFETY: SSE2 is enabled for this target, and the unaligned load
+        // reads the 16 bytes of `part` and no other.
+        let low = unsafe {
+            let bytes = _mm_loadu_si128(part.as_ptr().cast::<__m128i>());
+            // An unsigned byte is at or below a space when the smaller of
+            // the two is the byte itself.
+            _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_min_epu8(bytes, _mm_set1_epi8(b' ' as i8)), bytes))
+        };
+        bits |= u64::from(low as u32) << (16 * k);
+    }
+    bits
+}
+
 /// The high bit of each byte of `word` that is at or below a space, and no
-/// other bit. Each byte is tested on its own, so no carry crosses bytes.
-fn low_bytes(word: u64) -> u64 {
+/// other bit: the scan of a target with no block test. Each byte is tested
+/// on its own, so no carry crosses bytes.
+#[cfg(any(test, not(all(target_arch = "x86_64", target_feature = "sse2"))))]
+#[inline(always)]
+fn low_in_word(word: &[u8; 8]) -> u64 {
     const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
     const HIGH: u64 = 0x8080_8080_8080_8080;
+    let word = u64::from_le_bytes(*word);
     // A byte below 0x80 gains its high bit when 0x5f is added exactly when
     // it is above a space (0x21 + 0x5f = 0x80); a byte at 0x80 or above
     // has it already.
@@ -119,7 +160,11 @@ impl At {
             // A space in the first field, where a term's words part.
             b' ' if cuts.count == 0 => {
                 cuts.spaces += 1;
-                cuts.plain &= bytes.get(i + 1).is_some_and(|b| visible(*b));
+                cuts.plain &= match bytes[i + 1..] {
+                    [b, ..] if b.is_ascii() => visible(b),
+                    [lead, next, ..] => !white_start(lead, next),
+                    _ => false,
+                };
             }
             b'\t' => {
                 if let Some(t) = cuts.tabs.get_mut(cuts.count) {
@@ -143,7 +188,8 @@ impl At {
 
 /// Where a line's fields part, found as its bytes are read: the first
 /// tabs (as offsets in the line), how many tabs, the spaces in the first field, and whether each
-/// of those spaces comes before a visible ASCII character.
+/// of those spaces comes before a visible ASCII character or one beyond
+/// ASCII that its first two bytes tell from white space.
 #[derive(Clone, Copy)]
 struct Cuts {
     tabs: [usize; 3],
@@ -167,16 +213,34 @@ fn visible(b: u8) -> bool {
 /// that begins with one is read character by character.
 #[inline(always)]
 fn starts_word(text: &str, i: usize) -> bool {
-    match text.as_bytes().get(i) {
-        Some(b) if b.is_ascii() => visible(*b),
-        Some(_) => beyond_ascii_word(text, i),
-        None => false,
+    match text.as_bytes()[i..] {
+        [b, ..] if b.is_ascii() => visible(b),
+        // Most characters beyond ASCII are told from white space by
+        // their first two bytes, and only the others are decoded.
+        [lead, next, ..] => !white_start(lead, next) || beyond_ascii_word(text, i),
+        _ => false,
     }
 }
 
+/// Whether a character beyond ASCII whose UTF-8 form starts with these
+/// two bytes may be white space: U+0085, U+00A0, U+1680, U+2000 to
+/// U+200A, U+2028, U+2029, U+202F, U+205F and U+3000 all do.
+fn white_start(lead: u8, next: u8) -> bool {
+    matches!((lead, next), (0xc2, 0x85 | 0xa0) | (0xe1, 0x9a) | (0xe2, 0x80 | 0x81) | (0xe3, 0x80))
+}
+
+/// Whether a character beyond ASCII whose UTF-8 form ends with these two
+/// bytes may be white space, for the same characters.
+fn white_end(before: u8, last: u8) -> bool {
+    matches!(
+        (before, last),
+        (0xc2, 0x85 | 0xa0) | (0x9a, 0x80) | (0x80, 0x80..=0x8a | 0xa8 | 0xa9 | 0xaf) | (0x81, 0x9f)
+    )
+}
+
 /// Whether the character at `i`, one beyond ASCII, is no white space.
-/// Kept out of line: the loop over a file's bytes never asks it, and a
-/// row of ASCII terms pays nothing for it.
+/// Kept out of line: the loop over a file's bytes never asks it, and
+/// neither does a term whose characters two bytes tell from white space.
 #[inline(never)]
 fn beyond_ascii_word(text: &str, i: usize) -> bool {
     text[i..].chars().next().is_some_and(|c| !c.is_whitespace())
@@ -246,15 +310,18 @@ fn row(line: &str, cuts: Cuts) -> Result<Row<'_>, String> {
     };
     // A term that starts with the start of a word, each of whose spaces
     // comes before one too, holds a word more than it has spaces. The
-    // loop over the file's bytes passes a space only before a visible
-    // ASCII character, so a term it did not pass is asked again here,
-    // where a piece may start beyond ASCII as well.
+    // loop over the file's bytes passes a space before a visible ASCII
+    // character, or before one beyond ASCII that two bytes tell from
+    // white space, so a term it did not pass is asked again here, where
+    // such a character is decoded.
     let plain = (plain || pieces_start_words(term)) && starts_word(term, 0);
     // White space at either end is rare: such a term has none to trim at
     // its start, and none at its end if it ends on a visible ASCII
-    // character.
-    let trimmed = match term.bytes().next_back() {
-        Some(b) if plain && visible(b) => term,
+    // character or on one beyond ASCII whose last two bytes end no white
+    // space.
+    let trimmed = match bytes[..tabs[0]] {
+        [.., b] if plain && visible(b) => term,
+        [.., before, last] if plain && !last.is_ascii() && !white_end(before, last) => term,
         _ if plain => term.trim_end(),
         _ => term.trim(),
     };
@@ -325,3 +392,7 @@ mod tests;
 #[cfg(test)]
 #[path = "vocabulary_place_tests.rs"]
 mod place_tests;
+
+#[cfg(test)]
+#[path = "vocabulary_scan_tests.rs"]
+mod scan_tests;
