@@ -56,6 +56,8 @@ jobs:
       # covers main.
       - name: repository tree checks
         run: cargo test --locked -p turbo-bench -p turbo-pins --test tree
+      - name: Hailo session fixture with both supported SDK headers
+        run: bash scripts/hailo-host-ci.sh
       - name: repository-wide limit and identifier checks
         run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
       - name: Maven resolution retries and cache cleanup

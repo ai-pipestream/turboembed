@@ -378,7 +378,7 @@ int32_t context_create(uint32_t ordinal, turbo_log_fn, void *, void **out, turbo
         hailo_status s = HAILO_SUCCESS;
         const auto mode = turbo_hailo::execution_mode(d.architecture == HAILO_ARCH_HAILO10H,
                                                       std::getenv("TURBO_HAILO10H_SCHEDULER_BURST"));
-        if (!mode) return refuse(err, TURBO_E_INVALID_ARGUMENT, "TURBO_HAILO10H_SCHEDULER_BURST must be 1 or 32");
+        if (!mode) return refuse(err, TURBO_E_INVALID_ARGUMENT, "TURBO_HAILO10H_SCHEDULER_BURST must be direct, 1 or 32");
         auto v = shared_vdevice(d.id, s, *mode);
         if (!v)
             return refuse(err, TURBO_E_DEVICE_UNAVAILABLE, "hailo device %s: VDevice::create: %s",
