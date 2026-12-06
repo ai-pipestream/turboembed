@@ -589,7 +589,10 @@ as in `CST time zone`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.
 The label can wrap across a line within the same paragraph. A bare word
 `time` after the abbreviation is insufficient.
 The zone span covers the abbreviation. Full zone names, UTC, GMT and their
-signed offsets can stand on their own.
+signed offsets can stand on their own. An independent zone name stays on one
+line, so `Location: London` followed by a `Time: 5pm` line names no zone.
+It replaces a time mention it contains: `Central European Summer Time` is
+one `timezone` row, where the zone-free grammar reads the season.
 
 UTC/GMT accept signed hours, HHMM or HH:MM, within -14:00..+14:00.
 Malformed offsets are refused as a whole. Standard/daylight abbreviations

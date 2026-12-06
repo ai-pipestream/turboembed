@@ -110,7 +110,8 @@ pub(crate) fn add_standalone(
             continue;
         }
         let Some(z) = at(text, start, region) else { continue };
-        if joins_word(text[z.end..].chars().next()) {
+        // A name stays on one line: `London\nTime: 5pm` holds two fields.
+        if joins_word(text[z.end..].chars().next()) || text[start..z.end].chars().any(|c| is_line_break(c as u32)) {
             continue;
         }
         // A prefix of a longer name may still resolve to a bare abbreviation.
@@ -130,13 +131,19 @@ pub(crate) fn add_standalone(
         {
             continue;
         }
-        if starts.get(before).is_some_and(|&s| (s as usize) < z.end) {
+        // The name replaces a mention it contains, such as the season in
+        // `Central European Summer Time`. A partial overlap keeps the mention.
+        let mut after = before;
+        while after < ends.len() && starts[after] >= token.start && ends[after] as usize <= z.end {
+            after += 1;
+        }
+        if starts.get(after).is_some_and(|&s| (s as usize) < z.end) {
             continue;
         }
         for j in copied..before {
             out.push(times.get(Ix::new(j as u32)));
         }
-        copied = before;
+        copied = after;
         offset.clear();
         if let Some(minutes) = offset_for(z.zone, reference) {
             suffix(&mut offset, minutes).expect("writing into a String");

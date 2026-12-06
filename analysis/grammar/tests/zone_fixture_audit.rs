@@ -195,6 +195,41 @@ fn designated_abbreviations_universal_zones_and_attached_clocks_keep_their_spans
 }
 
 #[test]
+fn a_zone_name_replaces_a_mention_inside_it_and_stays_on_one_line() {
+    let rows = |a: &TimeAnnotator, text: &str| {
+        let times = a.find(text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        times.spans.iter().map(|(i, s)| (s.range(), times.get(i).kind.name())).collect::<Vec<_>>()
+    };
+    let plain = TimeAnnotator::english();
+    let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    // The zone-free grammar reads the season; the full name is one zone.
+    let text = "Use Central European Summer Time in 2024";
+    assert_eq!(rows(&plain, text), [(21..27, "daterange"), (36..40, "daterange")]);
+    assert_eq!(rows(&zoned, text), [(4..32, "timezone"), (36..40, "daterange")]);
+    let times = zoned.find(text, ViewId::SOURCE, None);
+    assert_eq!(times.get(times.spans.iter().next().unwrap().0).timex, "+02:00");
+    // A mention that only overlaps the name keeps its reading.
+    let text = "una hora de Madrid a Toledo";
+    for a in [TimeAnnotator::spanish(), TimeAnnotator::spanish().with_time_zones(Region::NorthAmerica)] {
+        assert_eq!(rows(&a, text), [(0..8, "duration")]);
+    }
+    // A name split over lines is two fields, not a zone.
+    for text in [
+        "Location: London\nTime: 5pm",
+        "City: Madrid\n\nTime: 19:00",
+        "Blue Mountain\r\nTime: 3pm",
+        "Pacific\u{2028}time",
+        "Eastern\u{b}Standard Time",
+    ] {
+        assert_eq!(rows(&zoned, text), rows(&plain, text), "{text}");
+    }
+    for text in ["Pacific  time", "Pacific\u{a0}time", "Eastern\tStandard Time"] {
+        assert_eq!(rows(&zoned, text), [(0..text.len(), "timezone")], "{text}");
+    }
+}
+
+#[test]
 fn signed_zone_offsets_do_not_supply_clock_digits() {
     let a = TimeAnnotator::english().with_time_zones(Region::Unspecified);
     for (text, expected) in [
