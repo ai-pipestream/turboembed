@@ -90,6 +90,9 @@ struct Slot {
 /* Submitted frame sets still awaiting completion after session release, over all models. */
 uint32_t retired_frames();
 
+enum class Execution { Standard, Direct10H, Scheduled10H1, Scheduled10H32 };
+std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst);
+
 class Model {
   public:
     /* The HEF configured on vdevice, checked against desc: two inputs, the
@@ -98,7 +101,7 @@ class Model {
      * runs across every model sharing the vdevice; direct activates and
      * deactivates the configured model per run (Hailo-10H). */
     static Failure load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                        std::recursive_mutex &runs, bool direct, std::unique_ptr<Model> &out);
+                        std::recursive_mutex &runs, Execution mode, std::unique_ptr<Model> &out);
 
     const ModelDesc &desc() const { return desc_; }
     const Stream &rows() const { return rows_; }
@@ -110,7 +113,8 @@ class Model {
      * so a refused create can release its partial object on the same thread. */
     std::recursive_mutex &runs() { return runs_; }
     hailort::ConfiguredInferModel &configured() { return *configured_; }
-    bool direct() const { return direct_; }
+    bool direct() const { return mode_ == Execution::Direct10H; }
+    bool verify() const { return mode_ != Execution::Standard; }
 
     /* Frames the device runs through each context before it switches to
      * the next: the batch the model is configured with. */
@@ -131,7 +135,7 @@ class Model {
     Stream rows_, bias_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
     std::recursive_mutex &runs_;
-    bool direct_ = false;
+    Execution mode_ = Execution::Standard;
 };
 
 /* The rows of one run, as embed_write and embed_write_ranges pass them. */

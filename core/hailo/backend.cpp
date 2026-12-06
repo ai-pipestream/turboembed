@@ -310,18 +310,20 @@ int32_t failed(turbo_error *err, const turbo_hailo::Failure &f) {
 // the device's own memory is HailoRT's, reached only through the frames it
 // sends, so HOST is the one placement.
 
+using turbo_hailo::Execution;
+
 struct DeviceEntry {
-    explicit DeviceEntry(const std::string &id) : key(id) {}
+    DeviceEntry(const std::string &id, Execution mode) : key(id), mode(mode) {}
     ~DeviceEntry();
 
     std::string key;
+    const Execution mode;
     std::unique_ptr<hailort::VDevice> vdevice;
     std::recursive_mutex runs;
 };
 
 struct Context {
     std::shared_ptr<DeviceEntry> device;
-    bool direct;
 };
 
 /* Keep the entry until the VDevice finishes tearing down, so an opener
@@ -339,7 +341,7 @@ DeviceEntry::~DeviceEntry() {
     vdevices_gone.notify_all();
 }
 
-std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_status &status, bool direct) {
+std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_status &status, Execution mode) {
     std::unique_lock<std::mutex> g(vdevices_lock);
     const std::string key = counted(id.id, sizeof id.id, sizeof id.id);
     auto entry = [&] {
@@ -355,14 +357,15 @@ std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_s
     hailo_device_id_t ids[1] = {id};
     params.device_ids = ids;
     params.device_count = 1;
-    if (direct) params.scheduling_algorithm = HAILO_SCHEDULING_ALGORITHM_NONE;
+    if (mode == Execution::Direct10H) params.scheduling_algorithm = HAILO_SCHEDULING_ALGORITHM_NONE;
+    else if (mode != Execution::Standard) params.scheduling_algorithm = HAILO_SCHEDULING_ALGORITHM_ROUND_ROBIN;
     auto v = hailort::VDevice::create(params);
     if (!v) {
         status = v.status();
         return nullptr;
     }
     auto vdevice = v.release();
-    auto device = std::make_shared<DeviceEntry>(key);
+    auto device = std::make_shared<DeviceEntry>(key, mode);
     vdevices.emplace_back(key, device);
     device->vdevice = std::move(vdevice);
     return device;
@@ -373,12 +376,16 @@ int32_t context_create(uint32_t ordinal, turbo_log_fn, void *, void **out, turbo
         const Device &d = listing().devices.at(ordinal);
         if (!d.failure.empty()) return refuse(err, TURBO_E_DEVICE_UNAVAILABLE, "%s", d.failure.c_str());
         hailo_status s = HAILO_SUCCESS;
-        const bool direct = d.architecture == HAILO_ARCH_HAILO10H;
-        auto v = shared_vdevice(d.id, s, direct);
+        const auto mode = turbo_hailo::execution_mode(d.architecture == HAILO_ARCH_HAILO10H,
+                                                      std::getenv("TURBO_HAILO10H_SCHEDULER_BURST"));
+        if (!mode) return refuse(err, TURBO_E_INVALID_ARGUMENT, "TURBO_HAILO10H_SCHEDULER_BURST must be 1 or 32");
+        auto v = shared_vdevice(d.id, s, *mode);
         if (!v)
             return refuse(err, TURBO_E_DEVICE_UNAVAILABLE, "hailo device %s: VDevice::create: %s",
                           counted(d.id.id, sizeof d.id.id, sizeof d.id.id).c_str(), status_text(s).c_str());
-        *out = new Context{std::move(v), direct};
+        if (v->mode != *mode)
+            return refuse(err, TURBO_E_INVALID_STATE, "release the shared Hailo device before changing scheduler mode");
+        *out = new Context{std::move(v)};
         return TURBO_OK;
     });
 }
@@ -486,7 +493,7 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
         Context *c = static_cast<Context *>(ctx);
         m->device = c->device;
         const turbo_hailo::Failure f =
-            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, c->direct, m->hef);
+            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->mode, m->hef);
         if (f) return failed(err, f);
         *out = m.release();
         return TURBO_OK;

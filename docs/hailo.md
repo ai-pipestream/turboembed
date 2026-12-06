@@ -91,7 +91,14 @@ device.
   last live one), cut to `output_dim`, and normalized on the host as the
   frame comes back. Model configuration and release, session creation and
   release, and runs on every configured model of one vdevice take turns
-  (with direct activation and deactivation per run on Hailo-10H).
+  (Hailo-10H defaults to direct activation and deactivation per run).
+  To try the HailoRT round-robin scheduler on Hailo-10H, set
+  `TURBO_HAILO10H_SCHEDULER_BURST=32` before opening the device.
+  Use `1` to schedule single frames. Other values fail context creation.
+  All contexts sharing a device must use the same setting. Release them
+  and their models before switching modes. Other architectures ignore
+  this setting. Scheduling is experimental and keeps the device lock
+  and output verification enabled.
   Hailo-10H encodes each input twice. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
   mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
@@ -125,7 +132,8 @@ device.
   128 × 12 × 128 attention bias use at most 768 KiB per frame at 16 bits.
   Two 32-frame bursts therefore need at most 48 MiB. The budget admits a
   second such window while one remains outstanding. Direct Hailo-10H
-  MiniLM uses at most two 576 KiB frames. These limits cover submitted
+  MiniLM uses at most two 576 KiB frames. Scheduled burst 32 can use up
+  to 64 such frames. These limits cover submitted
   buffers only; idle sessions and SDK allocations use additional memory.
   A submission that would exceed either limit fails with `TURBO_E_RUNTIME`
   before dispatch. Release the failed session and create a fresh one once

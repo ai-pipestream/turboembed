@@ -142,12 +142,20 @@ inline float get(const Stream &s, const uint8_t *frame, size_t i) {
 
 } // namespace
 
+std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst) {
+    if (!hailo10h) return Execution::Standard;
+    if (!scheduler_burst) return Execution::Direct10H;
+    if (std::strcmp(scheduler_burst, "1") == 0) return Execution::Scheduled10H1;
+    if (std::strcmp(scheduler_burst, "32") == 0) return Execution::Scheduled10H32;
+    return std::nullopt;
+}
+
 Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                    std::recursive_mutex &runs, bool direct, std::unique_ptr<Model> &out) {
+                    std::recursive_mutex &runs, Execution mode, std::unique_ptr<Model> &out) {
     std::lock_guard<std::recursive_mutex> g(runs);
     std::unique_ptr<Model> m(new Model(runs));
     m->desc_ = desc;
-    m->direct_ = direct;
+    m->mode_ = mode;
     auto infer = vdevice.create_infer_model(hailort::MemoryView::create_const(desc.hef, desc.hef_bytes));
     if (!infer) return hailort_failed(infer.status(), "create_infer_model");
     m->infer_ = infer.release();
@@ -184,7 +192,7 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
     if (!o) return hailort_failed(o.status(), "output " + outputs[0]);
     Failure e = describe(*o, outputs[0], rows, m->hidden_);
     if (e) return e;
-    m->burst_ = direct ? 1 : BURST;
+    m->burst_ = (m->direct() || mode == Execution::Scheduled10H1) ? 1 : BURST;
     m->infer_->set_batch_size(m->burst_);
     auto configured = m->infer_->configure();
     if (!configured) return hailort_failed(configured.status(), "configure");
@@ -239,7 +247,7 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     s->ids_.resize((size_t)max_batch * max_seq);
     s->mask_.resize((size_t)max_batch * max_seq);
     s->sum_.resize(model.desc().hidden);
-    if (model.direct()) s->first_frame_.resize(model.hidden().frame_bytes);
+    if (model.verify()) s->first_frame_.resize(model.hidden().frame_bytes);
     // Up to two bursts, capped by the SDK queue and the session batch.
     const uint32_t slots = std::min({2 * model.burst(), model.queue(), std::max(max_batch, 2u)});
     for (uint32_t i = 0; i < std::max(slots, 1u); i++) {

@@ -117,7 +117,7 @@ using namespace turbo_hailo;
 static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown) {
     // Set up just the SDK model boundary, without a VDevice or a HEF.
     auto model = std::unique_ptr<Model>(new Model(runs));
-    model->direct_ = direct;
+    model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
     model->burst_ = model->queue_ = 1;
     model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
     model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
@@ -177,7 +177,7 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
     uint64_t h2d = 0, d2h = 0;
     auto status = session->run(&out, h2d, d2h);
     if (immediate && next_completion == HAILO_SUCCESS && !expected_error) {
-        const unsigned copies = model.direct() ? 2 : 1;
+        const unsigned copies = model.verify() ? 2 : 1;
         assert(!status && out == 7 && h2d == 2 * copies && d2h == copies);
     } else {
         assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
@@ -187,8 +187,9 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
     return lifetime;
 }
 
-static void run_pairs(std::vector<Completion> frames, const char *error = nullptr) {
+static void run_pairs(Execution mode, std::vector<Completion> frames, const char *error = nullptr) {
     auto model = open_model(true, false);
+    model->mode_ = mode;
     model->queue_ = 2;
     model->desc_.seq = 2;
     model->rows_.frame_bytes = model->hidden_.frame_bytes = 2;
@@ -245,14 +246,23 @@ int main() {
     assert(activates == 3 && deactivates == 3);
     // Six submissions through two slots leave the third pair to the final drain.
     const std::vector<Completion> good = {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
-    run_pairs(good);
     auto changed = good;
     changed.back().bytes[1]++;
-    run_pairs(changed, "output verification failed for row 2");
     auto aborted = good;
     aborted.back().status = HAILO_STREAM_ABORT;
-    run_pairs(aborted, "frame 2");
-
+    assert(execution_mode(false, "bad") == Execution::Standard);
+    assert(execution_mode(true, nullptr) == Execution::Direct10H);
+    assert(execution_mode(true, "1") == Execution::Scheduled10H1);
+    assert(execution_mode(true, "32") == Execution::Scheduled10H32);
+    for (auto invalid : {"", "0", "2", "032", "32 "}) assert(!execution_mode(true, invalid));
+    for (auto mode : {Execution::Direct10H, Execution::Scheduled10H1, Execution::Scheduled10H32}) {
+        const auto active_before = activates, inactive_before = deactivates;
+        run_pairs(mode, good);
+        run_pairs(mode, changed, "output verification failed for row 2");
+        run_pairs(mode, aborted, "frame 2");
+        const unsigned expected = mode == Execution::Direct10H ? 3 : 0;
+        assert(activates == active_before + expected && deactivates == inactive_before + expected);
+    }
 
     direct_run_unwinds();
 
