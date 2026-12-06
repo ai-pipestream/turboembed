@@ -103,11 +103,11 @@ protox = "0.9"
 tonic-prost-build = { version = "0.14", default-features = false, features = ["transport"] }
 
 [dev-dependencies]
-turbo-gliner = { path = "../analysis/gliner", features = ["_test-session-run"] }
-turbo-relation = { path = "../analysis/relation", features = ["_test-session-run"] }
 prost-types = "0.14"
 turbo-encoding = { path = "../analysis/encoding" }
 turbo-scratch = { path = "../analysis/scratch" }
+turbo-gliner = { path = "../analysis/gliner", features = ["_test-session-run"] }
+turbo-relation = { path = "../analysis/relation", features = ["_test-session-run"] }
 # Real wire deadline tests bypass tonic clients' own timeout wrapper.
 h2 = "0.4"
 # The tests read the bundle's manifest and reference.
