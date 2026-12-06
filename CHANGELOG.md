@@ -773,6 +773,12 @@ In what a release holds:
   session gauges count their core encoder sessions, and queue depth
   counts documents charged to the device during package work
   (docs/kserve.md, docs/grpc.md) (#2916).
+- `/metrics` reports `turbo_kserve_device_poisoned_package_sessions`:
+  the loaded GLiNER and GLiNER2 core encoder sessions on each device
+  whose run lock was poisoned by a run that panicked. Such a session
+  keeps serving and still counts as active or idle; it was reported as
+  idle with no sign of the panic. A scrape reads the session gauges
+  without taking the encoder run lock (docs/grpc.md) (#3180).
 - A `--model` with `sessions=0` is refused, and an empty `TURBO_KSERVE_*`
   variable counts as unset (#611).
 - `manifest.json` must end after its value, with only whitespace after
