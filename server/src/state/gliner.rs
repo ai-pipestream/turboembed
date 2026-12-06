@@ -20,8 +20,8 @@ enum PackageKind {
 }
 
 enum LoadedPackage {
-    Gliner(Arc<turbo_gliner::Model>, Option<u32>),
-    Gliner2(Arc<Gliner2Relations>, Option<u32>),
+    Gliner(Arc<turbo_gliner::Model>),
+    Gliner2(Arc<Gliner2Relations>),
 }
 
 struct Target<'a> {
@@ -83,13 +83,11 @@ fn load_core(
     match t.kind {
         PackageKind::Gliner => {
             let model = Manifest::open_package_on(t.path, options).map_err(map_err)?;
-            let dtype = model.compute_dtype();
-            Ok(LoadedPackage::Gliner(Arc::new(model), dtype))
+            Ok(LoadedPackage::Gliner(Arc::new(model)))
         }
         PackageKind::Gliner2 => {
             let model = Gliner2Relations::open_package_on(t.path, options).map_err(map_err)?;
-            let dtype = model.compute_dtype();
-            Ok(LoadedPackage::Gliner2(Arc::new(model), dtype))
+            Ok(LoadedPackage::Gliner2(Arc::new(model)))
         }
     }
 }
@@ -99,7 +97,7 @@ fn load_cpu_fallback(served: &Served, t: &Target<'_>) -> Result<LoadedPackage, L
     match t.kind {
         PackageKind::Gliner => {
             let model = Manifest::load(t.path).map_err(invalid)?;
-            Ok(LoadedPackage::Gliner(Arc::new(model), None))
+            Ok(LoadedPackage::Gliner(Arc::new(model)))
         }
         PackageKind::Gliner2 => {
             let (identity, encoder) = PackageManifest::load(&t.path.join(ENCODER_SUBDIR))
@@ -111,7 +109,7 @@ fn load_cpu_fallback(served: &Served, t: &Target<'_>) -> Result<LoadedPackage, L
                 &identity.source_revision,
             )
             .map_err(invalid)?;
-            Ok(LoadedPackage::Gliner2(Arc::new(model), None))
+            Ok(LoadedPackage::Gliner2(Arc::new(model)))
         }
     }
 }
@@ -158,16 +156,23 @@ fn load_on_device(
             ),
         ));
     };
-    let dtype = match &loaded {
-        LoadedPackage::Gliner(_, d) | LoadedPackage::Gliner2(_, d) => d.unwrap_or(turbo::TURBO_DTYPE_F32),
+    let read_back = match &loaded {
+        LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model, served.config.precision),
+        LoadedPackage::Gliner2(model) => {
+            Placement::from_relation(rt, model.session_placement(), served.config.precision)
+        }
     };
-    let placement = Placement::from_runtime(index, &info, served.config.precision, dtype).map_err(|f| LoadError {
-        model: served.name.clone(),
-        call: "turbo_runtime_device_info",
-        failure: f,
-        fields: &[],
-    })?;
+    let placement = placement_result(&served.name, read_back)?;
     Ok((loaded, placement))
+}
+
+fn placement_result(model: &str, placement: crate::api::Result<Placement>) -> Result<Placement, LoadError> {
+    placement.map_err(|failure| LoadError {
+        model: model.to_owned(),
+        call: "package placement validation",
+        failure,
+        fields: &[],
+    })
 }
 
 fn ranked_accelerators(rt: &crate::api::Runtime, precision: u32) -> crate::api::Result<Vec<u32>> {
@@ -263,10 +268,10 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
 
     let _ = served.placement.set(placement);
     match loaded {
-        LoadedPackage::Gliner(model, _) => {
+        LoadedPackage::Gliner(model) => {
             let _ = served.gliner.set(model);
         }
-        LoadedPackage::Gliner2(model, _) => {
+        LoadedPackage::Gliner2(model) => {
             let _ = served.relations.set(model);
         }
     }
@@ -277,6 +282,28 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_core_device_kind_is_a_placement_validation_error() {
+        let rt = crate::api::Runtime::create().unwrap();
+        let session = turbo_analysis_embed::SessionPlacement {
+            device_index: 0,
+            backend: "cpu".into(),
+            kind: u32::MAX,
+            ordinal: 0,
+            device_name: "fixture".into(),
+            precision: turbo::TURBO_PRECISION_MODEL,
+            compute_dtype: turbo::TURBO_DTYPE_F32,
+            max_seq: 32,
+        };
+        let result = Placement::from_relation(&rt, Some(&session), session.precision);
+        let err = placement_result("fixture", result).unwrap_err();
+        let rpc = err.to_status();
+        assert_eq!(rpc.code(), tonic::Code::Internal);
+        assert_eq!(err.failure.code, crate::api::TURBO_E_INTERNAL);
+        assert!(rpc.message().contains("package placement validation: unknown runtime device kind"));
+        assert!(err.to_string().contains("package placement validation"));
+    }
 
     fn refused(code: i32) -> LoadError {
         LoadError {

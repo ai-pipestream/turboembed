@@ -1,6 +1,7 @@
 //! Prometheus metrics collection, Tower gRPC instrumentation middleware, and
 //! HTTP `/metrics` exposition endpoint (issue `#1300`).
 
+mod device_queue;
 mod http;
 mod outcomes;
 
@@ -17,6 +18,7 @@ use tonic::Code;
 
 use crate::state::State;
 
+pub(crate) use self::device_queue::DeviceQueue;
 pub(crate) use self::http::{MetricsLayer, start_http_listener};
 pub(crate) use self::outcomes::{StepOutcome, StepTally, failure_code};
 
@@ -293,6 +295,21 @@ impl Metrics {
                 let entry = device_stats.entry(loaded.device_label).or_insert((0, 0, 0));
                 entry.1 += active;
                 entry.2 += idle;
+            } else if crate::state::gliner::is_loaded(&served) {
+                loaded_count += 1;
+                if let Some(p) = served.placement.get() {
+                    let entry = device_stats.entry(p.label).or_insert((0, 0, 0));
+                    let busy = served
+                        .gliner
+                        .get()
+                        .and_then(|model| model.encoder_session_busy())
+                        .or_else(|| served.relations.get().and_then(|model| model.encoder_session_busy()));
+                    match busy {
+                        Some(true) => entry.1 += 1,
+                        Some(false) => entry.2 += 1,
+                        None => {}
+                    }
+                }
             }
         }
 

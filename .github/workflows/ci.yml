@@ -648,7 +648,9 @@ jobs:
   # attempt's result. A first attempt that got a runner keeps its result.
   backends-macos-abandoned:
     needs: backends-macos
-    if: "!cancelled() && needs.backends-macos.result == 'cancelled'"
+    # The Jobs API can report cancelled while needs reports abandoned.
+    if: >-
+      !cancelled() && (needs.backends-macos.result == 'cancelled' || needs.backends-macos.result == 'abandoned')
     runs-on: ubuntu-24.04
     permissions:
       actions: read

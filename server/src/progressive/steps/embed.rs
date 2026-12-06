@@ -82,7 +82,7 @@ pub(super) fn add_step(
     name: &str,
     embed_cx: Option<&EmbedContext>,
     active_norm_view: Option<&'static str>,
-    gliner: Option<&(Arc<turbo_gliner::Model>, ExtractionSchema)>,
+    gliner: Option<&(super::gliner::GlinerTarget, ExtractionSchema)>,
 ) -> Result<(Builder, bool), Failure> {
     let builder = match name {
         "turbo:subwords" | "subwords" => {
@@ -94,8 +94,8 @@ pub(super) fn add_step(
                     builder.add(ann)
                 }
             } else {
-                let (model, _) = gliner.expect("GLiNER subwords resolved");
-                let ann = turbo_gliner::GlinerSubwords::new(model.clone());
+                let (target, _) = gliner.expect("GLiNER subwords resolved");
+                let ann = turbo_gliner::GlinerSubwords::new(target.model.clone());
                 if let Some(nv) = active_norm_view {
                     builder.step(NormalizedSubwordsStep { annotator: ann, norm_view: nv })
                 } else {

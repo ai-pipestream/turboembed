@@ -269,8 +269,8 @@ fn compile_pipeline_with(
     initial_doc: &Document,
     step_names: &[&str],
     embed_cx: Option<EmbedContext>,
-    gliner: Option<(std::sync::Arc<turbo_gliner::Model>, ExtractionSchema)>,
-    relation: Option<(std::sync::Arc<turbo_relation::Gliner2Relations>, ZeroShotRelationConfig)>,
+    gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
+    relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
     profile_name: &str,
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
@@ -316,8 +316,8 @@ fn compile_pipeline_with(
 
     for &name in step_names {
         if name == "turbo:gliner" {
-            let (model, schema) = gliner.as_ref().expect("GLiNER step resolved");
-            builder = builder.step(gliner::GlinerStep::new(model.clone(), schema.clone()));
+            let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
+            builder = builder.step(gliner::GlinerStep::new(target.clone(), schema.clone()));
             continue;
         }
         if name == "turbo:zero-shot-relations" {

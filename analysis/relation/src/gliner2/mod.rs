@@ -176,6 +176,11 @@ impl Gliner2Relations {
         self.encoder.config().max_sequence
     }
 
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        self.encoder.model_max_seq()
+    }
+
     /// Where the encoder runs: None for the CPU encoder itself.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
         self.encoder.execution()
@@ -184,6 +189,16 @@ impl Gliner2Relations {
     /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
     pub fn compute_dtype(&self) -> Option<u32> {
         self.encoder.compute_dtype()
+    }
+
+    /// Whether the core encoder session is held. A native CPU model has no core session.
+    pub fn encoder_session_busy(&self) -> Option<bool> {
+        self.encoder.session_busy()
+    }
+
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
+        self.encoder.session_placement()
     }
 
     /// The input for `labels` over `text`, without running the model.

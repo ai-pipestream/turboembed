@@ -91,21 +91,24 @@ abandoned() { # <probe result> <abandoned output> <retry result>
 }
 for event in merge_group schedule pull_request; do
   outputs='{"macos":"true","lanes":"[\"backend-macos\"]"}'
-  check "$event" backends-macos cancelled pass "$outputs" "$(abandoned success true success)"
-  for retry in failure cancelled skipped; do
-    check "$event" backends-macos cancelled fail "$outputs" "$(abandoned success true "$retry")"
+  for first in cancelled abandoned; do
+    check "$event" backends-macos "$first" pass "$outputs" "$(abandoned success true success)"
+    for retry in failure cancelled skipped; do
+      check "$event" backends-macos "$first" fail "$outputs" "$(abandoned success true "$retry")"
+    done
+    # It got a runner (or the probe could not tell): the cancel stands.
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned success false skipped)"
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned success false success)"
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned failure true success)"
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned skipped true success)"
+    check "$event" backends-macos "$first" fail "$outputs"
   done
-  # It got a runner (or the probe could not tell): the cancel stands.
-  check "$event" backends-macos cancelled fail "$outputs" "$(abandoned success false skipped)"
-  check "$event" backends-macos cancelled fail "$outputs" "$(abandoned success false success)"
-  check "$event" backends-macos cancelled fail "$outputs" "$(abandoned failure true success)"
-  check "$event" backends-macos cancelled fail "$outputs" "$(abandoned skipped true success)"
-  check "$event" backends-macos cancelled fail "$outputs"
   # A first attempt that failed is never replaced.
   check "$event" backends-macos failure fail "$outputs" "$(abandoned success true success)"
   check "$event" backends-macos success pass "$outputs"
 done
-echo "$cases CI lane result cases passed"
+
+bash "$(dirname "$0")/ci-runner-abandoned-condition-test.sh" "$workflow" backends-macos-abandoned backends-macos
 
 # The second attempt runs what the first does: the two jobs' steps in
 # ci.yml are the same lines.
@@ -157,5 +160,13 @@ expect false "$(listing cancelled "" 0 0 twice)"
 expect false '{"jobs":[]}'
 expect true "$(listing cancelled "" 0 0 | jq -c '.jobs[0].runner_name = null | .jobs[0].steps = null')"
 echo "$probes runner probe cases passed"
+
+# In run 47372331601 the Jobs API returned cancelled, while needs reported
+# abandoned. Feed the actual probe output into the checker for that event.
+proof=$(bash "$probe" backends-macos <(listing cancelled "" 0 0))
+check workflow_dispatch backends-macos abandoned pass '{"macos":"true"}' "$(abandoned success "${proof#abandoned=}" success)"
+# Even an optional lane that was attempted cannot turn green on an unexecuted retry.
+check merge_group backends-macos abandoned fail '{}' "$(abandoned success true skipped)"
+echo "$cases CI lane result cases passed"
 
 "$(dirname "$0")/ci-runner-abandoned-api-test.sh"
