@@ -261,8 +261,8 @@ jobs:
           work=$(mktemp -d "$RUNNER_TEMP/turbo-macos-embed.XXXXXX")
           tar xzf "$ARCHIVE.tar.gz" -C "$work"
           cd "$work/$ARCHIVE"
-          # The command docs/setup/release-archive.md gives for a Mac: macOS has no $ORIGIN.
-          cc -std=c11 -I include $src/docs/setup/embed.c -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
+          # Resolve the dylib relative to the executable in the extracted archive.
+          cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
           # An index past the last device lists every device, then fails to make a context.
           set +e; devices=$(./embed "$model" 4294967295 model); rc=$?; set -e
           echo "$devices"

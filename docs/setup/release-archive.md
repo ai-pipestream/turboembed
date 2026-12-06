@@ -73,32 +73,41 @@ On Linux:
 
 ```
 cd turboembed-v<version>-linux-x86_64
-cc -std=c11 -I include $src/docs/setup/embed.c -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o embed
-./embed $src/testdata/tiny-bert-bundle 0 model
+cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o embed
+./embed "$src/testdata/tiny-bert-bundle" 0 model
 ```
 
-On a Mac:
+On a Mac, build the example and list the devices:
 
 ```
 cd turboembed-v<version>-macos-arm64
-cc -std=c11 -I include $src/docs/setup/embed.c -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
-./embed $src/testdata/tiny-bert-bundle 0 model
+cc -std=c11 -I include "$src/docs/setup/embed.c" -L lib -lturbo -Wl,-rpath,@executable_path/lib -o embed
+./embed "$src/testdata/tiny-bert-bundle" 4294967295 model
 ```
+
+The last command prints the device list and then reports an invalid
+device index. Use the number on the line ending in `(aarch64)` to run
+on the CPU. For example, if that line starts with `device 1:`:
+
+```
+./embed "$src/testdata/tiny-bert-bundle" 1 model
+```
+
+On macOS 14 or later, you can also run the test bundle on the GPU.
+Use the index on the GPU line, such as `device 0: Apple M2 (m2)`.
 
 The example prints the library's version and backends, one line per
 device, the session's limits, and `2 vectors of 32 values` with their
-dot product. On a machine with no accelerator, device 0 is the CPU. On
-Apple silicon device 0 is the GPU (`(m2)` on an M2, say) and device 1
-the CPU (`(aarch64)`); the test bundle runs on both.
+dot product. On a machine with no accelerator, device 0 is the CPU.
 
 The server runs from the same directory, on the same bundle:
 
 ```
 bin/turbo-kserve --listen 127.0.0.1:8081 \
-    --model bundle=$src/testdata/tiny-bert-bundle,device=cpu,sessions=2
+    --model "bundle=$src/testdata/tiny-bert-bundle,device=cpu,sessions=2"
 ```
 
-On a Mac, `device=metal` serves it on the GPU instead.
+On macOS 14 or later, `device=metal` serves it on the GPU.
 
 It prints `turbo-kserve: ready` once the model is loaded. From a second
 terminal, with [grpcurl](https://github.com/fullstorydev/grpcurl) (server
@@ -131,7 +140,7 @@ quick start shows:
 
 ```
 bin/turbo-kserve --listen 127.0.0.1:8081 \
-    --model bundle=<path>/potion-base-8M,device=cpu,sessions=2
+    --model "bundle=<path>/potion-base-8M,device=cpu,sessions=2"
 ```
 
 A potion bundle carries a cpu artifact only, so it is served with
