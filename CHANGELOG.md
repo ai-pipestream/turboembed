@@ -663,6 +663,10 @@ In what a release holds:
 
 ### Changed
 
+- Hailo-10H verifies duplicate frames before pooling (#3186). Direct
+  MiniLM S128 batches of 32 took 236 ms with verification versus
+  120 ms without it.
+
 - The wire docs for `PII_REJECT_REASON_RULE_PRECEDENCE` (3) and the Java
   `TurboPiiDisposition.RejectReason.RULE_PRECEDENCE` now name all three
   uses of the reason (a scored model candidate overlapping a rule
