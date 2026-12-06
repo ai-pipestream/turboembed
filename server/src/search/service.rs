@@ -139,6 +139,7 @@ impl TurboSearchService for SearchService {
         if name.is_empty() {
             return reply(Err(bad_arg("index_name must not be empty")));
         }
+        let _admitted = self.registry.admission.enter();
         let mut indexes = self.registry.indexes.write().unwrap_or_else(|e| e.into_inner());
         if indexes.remove(&name).is_none() {
             return reply(Err(not_found(format!("no search index `{name}` exists"))));
@@ -265,6 +266,7 @@ impl TurboSearchService for SearchService {
         req: Request<DeleteAliasRequest>,
     ) -> std::result::Result<Response<DeleteAliasResponse>, Status> {
         let alias = req.into_inner().alias;
+        let _admitted = self.registry.admission.enter();
         let mut aliases = self.registry.aliases.write().unwrap_or_else(|e| e.into_inner());
         if aliases.remove(&alias).is_none() {
             return reply(Err(not_found(format!("alias `{alias}` does not exist"))));

@@ -166,6 +166,7 @@ impl SearchRegistry {
     ) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let summary = index.summary();
+        let _admitted = self.admission.enter();
         let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
         name_is_free(&indexes, &self.aliases.read().unwrap_or_else(|e| e.into_inner()), &name)?;
         commit()?;
@@ -179,7 +180,7 @@ impl SearchRegistry {
     pub(crate) fn publish_new(&self, index: HybridIndex, deadline: &Deadline) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let summary = index.summary();
-        let (mut indexes, aliases) = self.admission.publish(deadline, || {
+        let take = || {
             let indexes = available(self.indexes.try_write());
             #[cfg(test)]
             if indexes.is_none()
@@ -190,11 +191,13 @@ impl SearchRegistry {
             let indexes = indexes?;
             let aliases = available(self.aliases.try_read())?;
             Some((indexes, aliases))
-        })?;
-        name_is_free(&indexes, &aliases, &name)?;
-        deadline.check_alive()?;
-        indexes.insert(name, Arc::new(RwLock::new(index)));
-        Ok(summary)
+        };
+        self.admission.publish(deadline, take, |(mut indexes, aliases)| {
+            name_is_free(&indexes, &aliases, &name)?;
+            deadline.check_alive()?;
+            indexes.insert(name, Arc::new(RwLock::new(index)));
+            Ok(summary)
+        })
     }
 
     pub fn record_collection_update(

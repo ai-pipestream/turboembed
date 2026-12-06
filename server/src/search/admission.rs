@@ -3,112 +3,197 @@
 //! A publication takes the index writer with `try_write` so that it can leave
 //! at its deadline, and a poller has no place in the lock's queue: readers
 //! that keep arriving can hold the index map without a break and starve it.
-//! While a publication waits, readers that arrive meanwhile are held back,
-//! as they would be behind a blocked `write()`, and a reader that leaves
-//! wakes the publication, as the last reader out of a lock wakes a blocked
-//! writer. One publication waits at a time.
+//! A publication takes a turn, one at a time, and holds it until it has
+//! released the writers. It spins for the writers first; if it has to sleep
+//! for them, readers and blocking writers that arrive from then until its
+//! turn ends are held back, as they would be behind a parked `write()`. Each
+//! of them holds a pass while it holds registry guards, and a pass that ends
+//! while callers are held back wakes the publication, as the last reader out
+//! of a lock wakes a blocked writer. Wake-ups are sent only when someone
+//! sleeps.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst, fence};
+use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::api::Result;
 use crate::deadline::Deadline;
-use crate::search::retry::poll_paced;
 
-/// The longest a waiting publication sleeps between tries when no reader
-/// wakes it: a writer's release, a busy alias map, and the call's deadline
-/// or cancellation are noticed within this.
+/// The longest a publication sleeps before it checks its deadline again.
+/// Every holder of registry guards wakes it sooner by leaving.
 const MAX_WAIT: Duration = Duration::from_millis(1);
-/// Tries before a waiting publication first sleeps.
+/// Tries before a caller first sleeps: a turn and a pass usually end within
+/// a microsecond.
 const SPINS: usize = 100;
 
+/// On a cache line of its own: every registry call reads `holding`, and the
+/// registry's lock words next to it are written by every reader.
 #[derive(Debug, Default)]
+#[repr(align(64))]
 pub(crate) struct Admission {
-    /// True while a publication waits for the writers.
-    waiting: AtomicBool,
+    /// True while a publication has its turn.
+    turn_taken: AtomicBool,
+    /// True from the moment the publication with the turn first sleeps for
+    /// the writers until its turn ends: callers that arrive are held back.
+    holding: AtomicBool,
+    /// Callers sleeping, or about to sleep, on `opened`.
+    held_back: AtomicUsize,
     /// Guards the two wake-ups below.
     wake: Mutex<()>,
-    /// A reader that leaves while a publication waits wakes it here.
+    /// A pass that ends while callers are held back wakes the publication.
     left: Condvar,
-    /// The readers held back wait here until the publication stops waiting.
+    /// Callers held back, and publications waiting for the turn, sleep here
+    /// until the turn ends.
     opened: Condvar,
 }
 
-/// A reader's pass. Declared before the reader's guards, it is dropped after
-/// them and wakes a publication that waits for them.
+/// A pass. Declared before its holder's registry guards, it is dropped after
+/// them and wakes a publication that sleeps until they are released.
 pub(crate) struct Admitted<'a>(&'a Admission);
 
 impl Drop for Admitted<'_> {
     fn drop(&mut self) {
-        if self.0.waiting.load(Ordering::Acquire) {
-            let _wake = self.0.wake.lock().unwrap_or_else(|e| e.into_inner());
+        if self.0.holding.load(SeqCst) {
+            let _wake = self.0.lock_wake();
             self.0.left.notify_all();
         }
     }
 }
 
-/// A publication's turn to wait. Dropping it, on every path, lets the
-/// readers held back in.
-struct Waiting<'a>(&'a Admission);
+/// A publication's turn. Dropping it, on every path, lets the callers held
+/// back in.
+struct Turn<'a>(&'a Admission);
 
-impl Drop for Waiting<'_> {
+impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        self.0.waiting.store(false, Ordering::Release);
-        let _wake = self.0.wake.lock().unwrap_or_else(|e| e.into_inner());
-        self.0.opened.notify_all();
+        self.0.holding.store(false, SeqCst);
+        self.0.turn_taken.store(false, SeqCst);
+        if self.0.held_back.load(SeqCst) > 0 {
+            let _wake = self.0.lock_wake();
+            self.0.opened.notify_all();
+        }
+    }
+}
+
+/// Counts its holder in a count while it lives.
+struct Counted<'a>(&'a AtomicUsize);
+
+impl<'a> Counted<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, SeqCst);
+        Self(count)
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, SeqCst);
     }
 }
 
 impl Admission {
-    /// Called by a blocking reader before it takes a registry read guard:
-    /// waits while a publication waits for the writers. When none does, this
-    /// is one atomic load, and one more when the pass is dropped.
-    #[must_use = "hold the pass until the reader's guards are dropped"]
+    fn lock_wake(&self) -> MutexGuard<'_, ()> {
+        self.wake.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn try_turn(&self) -> Option<Turn<'_>> {
+        // Built only on success: dropping a `Turn` ends the turn.
+        match self.turn_taken.compare_exchange(false, true, SeqCst, SeqCst) {
+            Ok(_) => Some(Turn(self)),
+            Err(_) => None,
+        }
+    }
+
+    /// Taken by a caller that blocks for registry guards, before it takes
+    /// any: waits while a publication holds callers back. When none does,
+    /// this is one atomic load, and one more when the pass is dropped.
+    #[must_use = "hold the pass until the registry guards are dropped"]
     pub(crate) fn enter(&self) -> Admitted<'_> {
-        if self.waiting.load(Ordering::Acquire) {
-            let mut wake = self.wake.lock().unwrap_or_else(|e| e.into_inner());
-            while self.waiting.load(Ordering::Acquire) {
+        if self.holding.load(SeqCst) {
+            // The publication usually gets the writers within microseconds:
+            // spin first, as std's own `read()` does, and sleep if it lasts.
+            for _ in 0..SPINS {
+                std::hint::spin_loop();
+                if !self.holding.load(SeqCst) {
+                    return Admitted(self);
+                }
+            }
+            let mut wake = self.lock_wake();
+            // Counted before the flag is read again, so a turn that ends
+            // after that read sees the count and sends the wake-up.
+            let _held = Counted::new(&self.held_back);
+            while self.holding.load(SeqCst) {
                 wake = self.opened.wait(wake).unwrap_or_else(|e| e.into_inner());
             }
         }
         Admitted(self)
     }
 
-    /// Whether a polling reader may try for a read guard now.
-    pub(crate) fn open(&self) -> bool {
-        !self.waiting.load(Ordering::Acquire)
+    /// For a caller that polls for registry guards: a pass, or `None` while
+    /// a publication holds callers back.
+    pub(crate) fn try_enter(&self) -> Option<Admitted<'_>> {
+        if self.holding.load(SeqCst) { None } else { Some(Admitted(self)) }
     }
 
-    /// The guards `take` yields, waited for until `deadline` while readers
-    /// that arrive meanwhile are held back. The deadline is checked before
-    /// each try and again once `take` yields. The readers are let in as soon
-    /// as `take` yields, so the caller then holds only the guards.
-    pub(crate) fn publish<T>(&self, deadline: &Deadline, mut take: impl FnMut() -> Option<T>) -> Result<T> {
-        let _waiting = poll_paced(Duration::from_micros(10), MAX_WAIT, deadline, || {
-            let turn = self.waiting.compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed);
-            turn.is_ok().then(|| Waiting(self))
-        })?;
-        // Readers already in usually leave within a few hundred nanoseconds:
+    /// Takes a turn, waits until `deadline` for the guards `take` yields,
+    /// and runs `then` with them. The turn ends after `then` returns, when
+    /// it has dropped the guards, so no other publication takes a turn while
+    /// the writers are held. The deadline is checked before each try and
+    /// again once `take` yields.
+    pub(crate) fn publish<G, R>(
+        &self,
+        deadline: &Deadline,
+        mut take: impl FnMut() -> Option<G>,
+        then: impl FnOnce(G) -> Result<R>,
+    ) -> Result<R> {
+        let _turn = self.take_turn(deadline)?;
+        // Callers already in usually leave within a few hundred nanoseconds:
         // spin first, as std's own `write()` does, before sleeping.
         for _ in 0..SPINS {
             deadline.check_alive()?;
             if let Some(guards) = take() {
                 deadline.check_alive()?;
-                return Ok(guards);
+                return then(guards);
             }
             std::hint::spin_loop();
         }
-        // A reader that leaves during `take` waits for this lock to notify,
-        // so its wake-up is not lost.
-        let mut wake = self.wake.lock().unwrap_or_else(|e| e.into_inner());
+        // A pass that ends during `take` waits for this lock to notify, so
+        // its wake-up is not lost.
+        let mut wake = self.lock_wake();
+        self.holding.store(true, SeqCst);
+        // The guards are tried after this point: a pass that leaves after a
+        // failed try sees the flag. A wake-up missed all the same costs at
+        // most `MAX_WAIT`.
+        fence(SeqCst);
         loop {
             deadline.check_alive()?;
             if let Some(guards) = take() {
                 deadline.check_alive()?;
-                return Ok(guards);
+                drop(wake);
+                return then(guards);
             }
             wake = self.left.wait_timeout(wake, MAX_WAIT).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+
+    /// Waits for the turn on the wake-up that the turn's end sends. A turn
+    /// lasts about a microsecond once its publication has the writers, so
+    /// spin first.
+    fn take_turn(&self, deadline: &Deadline) -> Result<Turn<'_>> {
+        for _ in 0..SPINS {
+            if let Some(turn) = self.try_turn() {
+                return Ok(turn);
+            }
+            std::hint::spin_loop();
+        }
+        let mut wake = self.lock_wake();
+        let _held = Counted::new(&self.held_back);
+        loop {
+            deadline.check_alive()?;
+            if let Some(turn) = self.try_turn() {
+                return Ok(turn);
+            }
+            wake = self.opened.wait_timeout(wake, MAX_WAIT).unwrap_or_else(|e| e.into_inner()).0;
         }
     }
 }
