@@ -156,18 +156,19 @@ fn load_on_device(
             ),
         ));
     };
-    let read_back = match &loaded {
-        LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model, served.config.precision),
+    let (session, read_back) = match &loaded {
+        LoadedPackage::Gliner(model) => {
+            (model.session_placement(), Placement::from_gliner(rt, model, served.config.precision))
+        }
         LoadedPackage::Gliner2(model) => {
-            Placement::from_relation(rt, model.session_placement(), served.config.precision)
+            let session = model.session_placement();
+            (session, Placement::from_relation(rt, session, served.config.precision))
         }
     };
-    let placement = read_back.map_err(|f| LoadError {
-        model: served.name.clone(),
-        call: "turbo_runtime_device_info",
-        failure: f,
-        fields: &[],
-    })?;
+    // A package with a core session reads its placement from that session;
+    // one without reads the runtime's CPU device.
+    let call = if session.is_some() { "turbo_session_get_info" } else { "turbo_runtime_device_info" };
+    let placement = read_back.map_err(|f| LoadError { model: served.name.clone(), call, failure: f, fields: &[] })?;
     Ok((loaded, placement))
 }
 

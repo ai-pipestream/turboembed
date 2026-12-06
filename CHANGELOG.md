@@ -269,6 +269,9 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `BundleExecution.parts` (`ExecutionParts`) names the device of each
+  stage of a GLiNER or GLiNER2 package: `encoder`, `recurrent` and
+  `heads`. It is unset for other bundles (docs/grpc-analysis.md) (#2916).
 - The Windows x86_64 and Linux x86_64 release archives include the npu
   backend. The backend opens the Level Zero loader at run time, so a
   machine without Intel's NPU driver package lists no npu device and
@@ -761,6 +764,13 @@ In what a release holds:
 - KServe `ModelReady` reports a loaded GLiNER or GLiNER2 package ready,
   checking a requested version against the package's revision; it
   answered false (#2650).
+- KServe `ModelMetadata` answers for a loaded GLiNER or GLiNER2 package
+  with its revision, sequence limits and placement properties and empty
+  tensor lists; it answered `TURBO_E_INVALID_STATE`, "not loaded yet".
+  `Capabilities` and the load log line take a package's placement from
+  its opened encoder session, and `turbo_kserve_loaded_bundles` and the
+  per-device session and queue gauges count loaded packages
+  (docs/kserve.md) (#2916).
 - A `--model` with `sessions=0` is refused, and an empty `TURBO_KSERVE_*`
   variable counts as unset (#611).
 - `manifest.json` must end after its value, with only whitespace after
