@@ -39,36 +39,5 @@ expect failure success true success fail
 expect skipped skipped '' skipped fail
 echo "$cases macOS release gate cases passed"
 
-workflow="$(dirname "$0")/../.github/workflows/release.yml"
-# Read the folded job condition and evaluate only the supported expression
-# shape: a workflow cancellation guard and a disjunction of result checks.
-probe_condition=$(awk '
-  /^  macos-arm64-abandoned:$/ {job=1; next}
-  job && /^  [^ ]/ {exit}
-  job && /^    if: >-$/ {condition=1; next}
-  condition && /^      / {sub(/^      /, ""); printf "%s ", $0; next}
-  condition {exit}
-' "$workflow")
-probe_results=$(jq -cen --arg condition "$probe_condition" '
-  def result_check: "needs\\.macos-arm64\\.result == \u0027[a-z]+\u0027";
-  $condition
-  | capture("^!cancelled\\(\\) && \\((?<checks>" + result_check + "( \\|\\| " + result_check + ")*)\\) $")
-  | [.checks | scan("\u0027([a-z]+)\u0027") | .[0]]
-') || { echo "Unexpected macOS probe condition: $probe_condition" >&2; exit 1; }
-
-for workflow_cancelled in false true; do
-  for first in abandoned cancelled success failure skipped; do
-    expected=false
-    if [[ $workflow_cancelled == false && ( $first == abandoned || $first == cancelled ) ]]; then
-      expected=true
-    fi
-    starts_probe=$(jq -c --arg first "$first" --argjson cancelled "$workflow_cancelled" '
-      ($cancelled | not) and (index($first) != null)
-    ' <<< "$probe_results")
-    if [[ $starts_probe != "$expected" ]]; then
-      echo "macOS probe condition for result=$first and workflow cancelled=$workflow_cancelled: expected $expected, got $starts_probe" >&2
-      exit 1
-    fi
-  done
-done
-echo "10 macOS probe condition cases passed"
+bash "$(dirname "$0")/ci-runner-abandoned-condition-test.sh" "$(dirname "$0")/../.github/workflows/release.yml" \
+  macos-arm64-abandoned macos-arm64
