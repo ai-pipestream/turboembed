@@ -35,7 +35,12 @@ fn a_shared_device_rejects_mode_changes_until_released() {
     let path = turbo_pins::require(PathBuf::from(std::env::var_os("TURBO_TEST_BUNDLE").unwrap()));
     let device = |rt| first_of(rt, "hailo").expect("no Hailo device");
     let open = || Loaded::load_on(&path, device).unwrap();
-    let modes = [None, Some("1"), Some("32")];
+    select(None);
+    let default = open();
+    select(Some("32"));
+    assert_eq!(vector(&default), vector(&open()));
+    drop(default);
+    let modes = [Some("direct"), Some("1"), Some("32")];
     for from in modes {
         for to in modes {
             if from == to {

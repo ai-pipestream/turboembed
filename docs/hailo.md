@@ -91,10 +91,10 @@ device.
   last live one), cut to `output_dim`, and normalized on the host as the
   frame comes back. Model configuration and release, session creation and
   release, and runs on every configured model of one vdevice take turns
-  (Hailo-10H defaults to direct activation and deactivation per run).
-  To try the HailoRT round-robin scheduler on Hailo-10H, set
-  `TURBO_HAILO10H_SCHEDULER_BURST=32` before opening the device.
-  Use `1` to schedule single frames. Other values fail context creation.
+  on the shared lock. Hailo-10H defaults to verified round-robin
+  scheduling with a burst of 32. Before opening the device, set
+  `TURBO_HAILO10H_SCHEDULER_BURST` to `32` for the default, `1` for
+  single frames or `direct` for activation and deactivation per run. Other values fail context creation.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. Scheduling is experimental and keeps the device lock
@@ -213,8 +213,11 @@ all-MiniLM-L6-v2 is compiled in I8 from the upstream ONNX cut at the
 word-embedding gather and the attention mask (128 tokens) by the
 Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
-F32 reference vectors, over the tier's floor of 0.93. Frames run in
-bursts of 32, so a HEF's contexts are loaded once a burst. Through the
+F32 reference vectors, over the tier's floor of 0.93. The table below
+predates frame verification. The runtime excludes these historical 10H
+records from capability promotion and speed ranking until records
+distinguish verified execution modes. The Hailo-8 records still apply.
+Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
 one row the mean of 200 runs, 64 rows the mean of 20, at commit
 a74f0b5a, 2026-10-23):

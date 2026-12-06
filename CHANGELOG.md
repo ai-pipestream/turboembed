@@ -269,9 +269,10 @@ commit before them must be regenerated where a line says
 
 ### Added
 
-- Experimental Hailo-10H scheduling (#3191). Set
-  `TURBO_HAILO10H_SCHEDULER_BURST` to 1 or 32 before opening a device.
-  Direct activation remains the default. All modes verify duplicate frames.
+- Experimental Hailo-10H scheduling (#3191). The default burst is 32.
+  Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
+  a device. All modes verify duplicate frames. The runtime excludes
+  historical 10H speeds from capability promotion and device ranking.
 
 - `BundleExecution.parts` (`ExecutionParts`) names the device of each
   stage of a GLiNER or GLiNER2 package: `encoder`, `recurrent` and

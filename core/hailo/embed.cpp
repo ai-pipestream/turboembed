@@ -144,7 +144,8 @@ inline float get(const Stream &s, const uint8_t *frame, size_t i) {
 
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst) {
     if (!hailo10h) return Execution::Standard;
-    if (!scheduler_burst) return Execution::Direct10H;
+    if (!scheduler_burst) return Execution::Scheduled10H32;
+    if (std::strcmp(scheduler_burst, "direct") == 0) return Execution::Direct10H;
     if (std::strcmp(scheduler_burst, "1") == 0) return Execution::Scheduled10H1;
     if (std::strcmp(scheduler_burst, "32") == 0) return Execution::Scheduled10H32;
     return std::nullopt;

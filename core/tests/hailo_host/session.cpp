@@ -46,16 +46,31 @@ static bool observer_can_lock_runs() {
     return result.get();
 }
 
+static int bindings_left = -1;
+static bool watch_lock;
+static unsigned released_outputs;
+
 namespace hailort {
 MemoryView::MemoryView(void *data, size_t size) noexcept : m_data(data), m_size(size) {}
 ConfiguredInferModel::Bindings::Bindings(const Bindings &) = default;
 class ConfiguredInferModel::Bindings::InferStream::Impl {
 public:
+    ~Impl() {
+        if (watch_lock) {
+            assert(!observer_can_lock_runs());
+            ++released_outputs;
+        }
+    }
     uint8_t *data = nullptr;
     size_t size = 0;
 };
 ConfiguredInferModel::Bindings::InferStream::InferStream(std::shared_ptr<Impl> impl) : m_pimpl(std::move(impl)) {}
-Expected<ConfiguredInferModel::Bindings> ConfiguredInferModel::create_bindings() { return Bindings{}; }
+Expected<ConfiguredInferModel::Bindings> ConfiguredInferModel::create_bindings() {
+    if (watch_lock) assert(!observer_can_lock_runs());
+    if (bindings_left == 0) return make_unexpected(HAILO_OUT_OF_HOST_MEMORY);
+    if (bindings_left > 0) --bindings_left;
+    return Bindings{};
+}
 Expected<ConfiguredInferModel::Bindings::InferStream> ConfiguredInferModel::Bindings::input(const std::string &) {
     return InferStream(nullptr);
 }
@@ -80,6 +95,7 @@ hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::millisecond
     return throw_on_ready_error ? HAILO_TIMEOUT : HAILO_SUCCESS;
 }
 Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings, Callback callback) {
+    if (watch_lock) assert(!observer_can_lock_runs());
     ++dispatches;
     if (finish_in_run) {
         const auto &output = *bindings.m_outputs.begin()->second.m_pimpl;
@@ -121,6 +137,7 @@ static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown) {
     model->burst_ = model->queue_ = 1;
     model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
     model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
+        if (watch_lock) assert(!observer_can_lock_runs());
         if (finish_at_shutdown) {
             auto done = std::async(std::launch::async, finish_job);
             assert(done.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
@@ -239,6 +256,25 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
     assert(retired_frames() == 0);
 }
 
+static void shared_teardown() {
+    watch_lock = true;
+    auto first = open_model(true, false);
+    auto second = open_model(true, false);
+    second->queue_ = 2;
+    bindings_left = 1;
+    std::unique_ptr<Session> partial;
+    assert(Session::create(*second, 2, 1, 0, partial));
+    assert(!partial && released_outputs == 1);
+    bindings_left = -1;
+    assert(run_row(*first, true).expired());
+    assert(run_row(*second, true).expired());
+    second.reset();
+    assert(run_row(*first, true).expired());
+    first.reset();
+    watch_lock = false;
+    assert(observer_can_lock_runs());
+}
+
 int main() {
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
@@ -264,7 +300,8 @@ int main() {
     aborted.back().status = HAILO_STREAM_ABORT;
     checked_burst(Execution::Standard, 32);
     assert(execution_mode(false, "bad") == Execution::Standard);
-    assert(execution_mode(true, nullptr) == Execution::Direct10H);
+    assert(execution_mode(true, nullptr) == Execution::Scheduled10H32);
+    assert(execution_mode(true, "direct") == Execution::Direct10H);
     assert(execution_mode(true, "1") == Execution::Scheduled10H1);
     assert(execution_mode(true, "32") == Execution::Scheduled10H32);
     for (auto invalid : {"", "0", "2", "032", "32 "}) assert(!execution_mode(true, invalid));
@@ -277,6 +314,7 @@ int main() {
         assert(activates == active_before + expected && deactivates == inactive_before + expected);
     }
 
+    shared_teardown();
     direct_run_unwinds();
 
     // A frame canceled after its channels stopped, or refused before launch,
