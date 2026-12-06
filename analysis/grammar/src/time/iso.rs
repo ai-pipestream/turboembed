@@ -28,18 +28,23 @@ fn calendar_prefix(b: &[u8]) -> bool {
 }
 
 fn literal_end(text: &str) -> usize {
+    let mut signed_offset = false;
     for (at, c) in text.char_indices() {
-        if identifier(c) || matches!(c, '+' | '-') {
+        if matches!(c, '+' | '-') {
+            signed_offset = true;
             continue;
         }
-        // A sentence-ending period/colon is punctuation. A separator before
-        // digits is part of the timestamp, even in an unsupported fraction.
+        if identifier(c) {
+            continue;
+        }
+        // Keep decimal continuations in the candidate so validation can
+        // reject them. A comma can also delimit the next calendar timestamp.
         let after = &text.as_bytes()[at + 1..];
         if after.first().is_some_and(u8::is_ascii_digit) {
             if c == ':' {
                 continue;
             }
-            if matches!(c, '.' | ',') && (at == 5 || at == 8) && !calendar_prefix(after) {
+            if matches!(c, '.' | ',') && (at == 5 || at == 8 || signed_offset) && !calendar_prefix(after) {
                 continue;
             }
         }
@@ -61,10 +66,14 @@ pub(crate) fn literals<'a>(text: &'a str, lex: &Lexed, region: Option<Region>) -
             continue;
         }
         let start = at - 10;
-        if !calendar_prefix(&text.as_bytes()[start..]) || !text.as_bytes().get(at + 1).is_some_and(u8::is_ascii_digit) {
+        if !calendar_prefix(&text.as_bytes()[start..]) {
             continue;
         }
         let tail = &text[at + 1..];
+        let clock_start = tail.strip_prefix(':').unwrap_or(tail);
+        if !clock_start.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+            continue;
+        }
         let len = literal_end(tail);
         let tail = &tail[..len];
         let clock = tail.find(['Z', '+', '-']).unwrap_or(len);

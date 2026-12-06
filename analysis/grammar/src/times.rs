@@ -56,7 +56,7 @@ impl TimeAnnotator {
         self
     }
 
-    /// Enable explicit time zones. CST, IST and PT require a matching region;
+    /// Enable time zone suffixes in prose. CST, IST and PT require a matching region;
     /// other abbreviations have documented fixed offsets. City names need
     /// a reference date, except when the expression supplies one itself.
     pub fn with_time_zones(mut self, region: crate::time::zone::Region) -> Self {
@@ -66,6 +66,14 @@ impl TimeAnnotator {
 
     /// Finds the time mentions in `text`, with spans in view `view`,
     /// resolved against `reference` when there is one.
+    ///
+    /// English, Spanish and Dutch recognize extended calendar timestamps with
+    /// an uppercase `T` and a 24-hour clock at minute or second precision.
+    /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
+    /// Inline `Z` and numeric offsets (`+HH`, `+HHMM`, or `+HH:MM`, with
+    /// either sign) are enabled by default and normalized in the TIMEX.
+    /// The resolved start uses the written local clock in seconds since the
+    /// local epoch. Fractional seconds and malformed literals are omitted.
     ///
     /// # Panics
     ///

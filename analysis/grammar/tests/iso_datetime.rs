@@ -86,3 +86,27 @@ fn timestamps_and_surrounding_clocks_stay_in_source_order() {
         );
     }
 }
+
+fn assert_malformed_timestamp_is_reserved(stamp: &str) {
+    let text = format!("{stamp}; 18:35");
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        for zones in [false, true] {
+            let a = if zones { grammar().with_time_zones(Region::Unspecified) } else { grammar() };
+            let rows = a.find(&text, ViewId::SOURCE, None);
+            let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
+            assert_eq!(got, [("18:35", "T18:35")], "{text}, named zones {zones}");
+        }
+    }
+}
+
+#[test]
+fn decimal_inline_offsets_are_reserved() {
+    for offset in ["+02:00.125", "+02:00,125", "+02.5", "-0230.5"] {
+        assert_malformed_timestamp_is_reserved(&format!("2024-01-01T12:34:56{offset}"));
+    }
+}
+
+#[test]
+fn colon_after_t_is_reserved() {
+    assert_malformed_timestamp_is_reserved("2024-01-01T:12:00:00");
+}
