@@ -299,11 +299,22 @@ impl Store {
         if let Some(have) = index.dictionaries.get(&id) {
             return Ok(have.descriptor.clone());
         }
-        self.write(DICTIONARIES, &format!("{id}.data"), bytes)?;
-        if let Some(image) = image {
-            self.write(DICTIONARIES, &format!("{id}.image"), image)?;
+        let data_name = format!("{id}.data");
+        self.write(DICTIONARIES, &data_name, bytes)?;
+        let image_name = format!("{id}.image");
+        if let Some(image) = image
+            && let Err(mut error) = self.write(DICTIONARIES, &image_name, image)
+        {
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
+            return Err(error);
         }
-        self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d))?;
+        if let Err(mut error) = self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d)) {
+            if image.is_some() {
+                self.rollback_payload(DICTIONARIES, &image_name, &mut error);
+            }
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
+            return Err(error);
+        }
         let out = d.descriptor.clone();
         index.dictionaries.insert(id, d);
         Ok(out)
@@ -326,6 +337,15 @@ impl Store {
         Ok((v, true))
     }
 
+    fn rollback_payload(&self, dir: &str, name: &str, error: &mut String) {
+        let path = self.dir.join(dir).join(name);
+        if let Err(cleanup) = fs::remove_file(&path)
+            && cleanup.kind() != std::io::ErrorKind::NotFound
+        {
+            error.push_str(&format!(". Removing artifact payload failed: {}", io(&path, cleanup)));
+        }
+    }
+
     /// Installs one payload and its descriptor while the caller holds the index lock.
     fn write_single_payload(
         &self,
@@ -338,12 +358,7 @@ impl Store {
         let payload = format!("{id}.{extension}");
         self.write(dir, &payload, bytes)?;
         if let Err(mut error) = self.write(dir, &format!("{id}.meta"), metadata) {
-            let path = self.dir.join(dir).join(payload);
-            if let Err(cleanup) = fs::remove_file(&path)
-                && cleanup.kind() != std::io::ErrorKind::NotFound
-            {
-                error.push_str(&format!(". Removing artifact payload failed: {}", io(&path, cleanup)));
-            }
+            self.rollback_payload(dir, &payload, &mut error);
             return Err(error);
         }
         Ok(())

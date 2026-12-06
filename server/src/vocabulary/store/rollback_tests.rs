@@ -92,3 +92,55 @@ fn centroid_payload_rolls_back() {
         },
     );
 }
+
+#[test]
+fn dictionary_payload_rolls_back_on_image_failure() {
+    assert_dictionary_rollback("image");
+}
+
+#[test]
+fn dictionary_payload_rolls_back_on_metadata_failure() {
+    assert_dictionary_rollback("meta");
+}
+
+fn assert_dictionary_rollback(extension: &str) {
+    let root = turbo_scratch::Scratch::at(
+        std::env::temp_dir().join(format!("turbo-dictionary-rollback-{}-{extension}", std::process::id())),
+    );
+    let store = Store::open(&root).unwrap();
+    let dir = root.join(DICTIONARIES);
+    let obstruction = dir.join(format!("artifact.{extension}"));
+    fs::create_dir(&obstruction).unwrap();
+
+    let bytes = b"dictionary";
+    let image = b"compiled dictionary";
+    let put = |store: &Store| {
+        let descriptor = DictionaryArtifactDescriptor {
+            artifact_id: "artifact".into(),
+            byte_size: bytes.len() as u64,
+            sha256: turbo_maxent::sha256(bytes).to_hex(),
+            ..Default::default()
+        };
+        store.put_dictionary(Dictionary { descriptor, has_header_row: false }, bytes, Some(image))
+    };
+    assert!(put(&store).unwrap_err().contains(&format!("artifact.{extension}")));
+    assert!(store.dictionaries().is_empty());
+    assert!(obstruction.is_dir());
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "{extension}");
+
+    fs::remove_dir(obstruction).unwrap();
+    drop(store);
+    let store = Store::open(&root).unwrap();
+    assert!(store.dictionaries().is_empty());
+    let expected = put(&store).unwrap();
+    drop(store);
+
+    let store = Store::open(&root).unwrap();
+    let Some(Stored::Dictionary(descriptor, data)) = store.read("artifact").unwrap() else {
+        panic!("expected stored dictionary");
+    };
+    assert_eq!(descriptor, expected);
+    assert_eq!(data, bytes);
+    assert_eq!(fs::read(dir.join("artifact.image")).unwrap(), image);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+}
