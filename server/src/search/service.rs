@@ -90,6 +90,7 @@ impl TurboSearchService for SearchService {
         &self,
         _req: Request<ListIndexesRequest>,
     ) -> std::result::Result<Response<ListIndexesResponse>, Status> {
+        let _admitted = self.registry.admission.enter();
         let indexes = self.registry.indexes.read().unwrap_or_else(|e| e.into_inner());
         let mut out = Vec::with_capacity(indexes.len());
         for ix_lock in indexes.values() {
@@ -245,6 +246,7 @@ impl TurboSearchService for SearchService {
         if r.alias.is_empty() || r.index_name.is_empty() {
             return reply(Err(bad_arg("alias and index_name must not be empty")));
         }
+        let _admitted = self.registry.admission.enter();
         let indexes = self.registry.indexes.read().unwrap_or_else(|e| e.into_inner());
         if !indexes.contains_key(&r.index_name) {
             return reply(Err(not_found(format!("target index `{}` does not exist", r.index_name))));
@@ -274,6 +276,7 @@ impl TurboSearchService for SearchService {
         &self,
         _req: Request<ListAliasesRequest>,
     ) -> std::result::Result<Response<ListAliasesResponse>, Status> {
+        let _admitted = self.registry.admission.enter();
         let aliases = self.registry.aliases.read().unwrap_or_else(|e| e.into_inner());
         let list = aliases.iter().map(|(a, ix)| AliasEntry { alias: a.clone(), index_name: ix.clone() }).collect();
         Ok(Response::new(ListAliasesResponse { aliases: list }))

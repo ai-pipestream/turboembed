@@ -22,7 +22,8 @@ use crate::proto::search::{
     NormalizationMode, PageBoundingBoxProto, SearchProviderDescriptor, SpaceSpec, SparseEntryProto, TokenVectorInput,
     VectorStorageKind, VocabularyDriftReport,
 };
-use crate::search::retry::{available, poll_until};
+use crate::search::admission::Admission;
+use crate::search::retry::available;
 use crate::state::{Loaded, State};
 
 pub use crate::search::collection::{CollectionState, top_df_entries};
@@ -95,6 +96,8 @@ type Indexes = BTreeMap<String, Arc<RwLock<HybridIndex>>>;
 
 pub struct SearchRegistry {
     pub indexes: RwLock<Indexes>,
+    /// Holds back readers while a publication polls for the writers.
+    pub(crate) admission: Admission,
     #[cfg(test)]
     pub(super) create_index_writer_busy: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub aliases: RwLock<BTreeMap<String, String>>,
@@ -118,6 +121,7 @@ impl SearchRegistry {
         let default_snap = std::env::temp_dir().join(format!("turboembed-snapshots-{}", std::process::id()));
         Self {
             indexes: RwLock::new(BTreeMap::new()),
+            admission: Admission::default(),
             #[cfg(test)]
             create_index_writer_busy: std::sync::Mutex::default(),
             aliases: RwLock::new(BTreeMap::new()),
@@ -142,6 +146,7 @@ impl SearchRegistry {
             return Err(bad_arg("index_name must not be empty"));
         }
         // Read the binding and its target together, in the same lock order as deletion.
+        let _admitted = self.admission.enter();
         let indexes = self.indexes.read().unwrap_or_else(|e| e.into_inner());
         let aliases = self.aliases.read().unwrap_or_else(|e| e.into_inner());
         let target = aliases.get(name_or_alias).map_or(name_or_alias, String::as_str);
@@ -170,10 +175,11 @@ impl SearchRegistry {
 
     /// CreateIndex publishes only while the call is alive. A busy alias map
     /// releases the index writer before retrying, in the usual namespace lock order.
+    /// Readers that arrive while it waits queue behind it ([`Admission`]).
     pub(crate) fn publish_new(&self, index: HybridIndex, deadline: &Deadline) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let summary = index.summary();
-        let (mut indexes, aliases) = poll_until(deadline, || {
+        let (mut indexes, aliases) = self.admission.publish(deadline, || {
             let indexes = available(self.indexes.try_write());
             #[cfg(test)]
             if indexes.is_none()

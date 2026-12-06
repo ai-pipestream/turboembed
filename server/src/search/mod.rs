@@ -1,6 +1,9 @@
 //! Hybrid search, index lifecycle, aliases, snapshots, and collection drift
 //! over gRPC (`TurboSearchService`, issue `#1221`).
 
+mod admission;
+#[cfg(test)]
+mod admission_tests;
 pub mod clauses;
 pub mod collection;
 #[cfg(test)]

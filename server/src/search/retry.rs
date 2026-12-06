@@ -145,8 +145,18 @@ fn settled(registry: &SearchRegistry, call: ReindexCall<'_>) -> Result<Check> {
 /// checked before each attempt and again once `ready` yields a value.
 /// If the call has ended, the value is discarded and any guard it holds
 /// is dropped. The callback itself can do guarded work before yielding.
-pub(crate) fn poll_until<T>(deadline: &Deadline, mut ready: impl FnMut() -> Option<T>) -> Result<T> {
-    let mut pause = Duration::from_millis(1);
+pub(crate) fn poll_until<T>(deadline: &Deadline, ready: impl FnMut() -> Option<T>) -> Result<T> {
+    poll_paced(Duration::from_millis(1), Duration::from_millis(20), deadline, ready)
+}
+
+/// [`poll_until`] with pauses that start at `first` and double up to `max`.
+pub(crate) fn poll_paced<T>(
+    first: Duration,
+    max: Duration,
+    deadline: &Deadline,
+    mut ready: impl FnMut() -> Option<T>,
+) -> Result<T> {
+    let mut pause = first;
     loop {
         deadline.check_alive()?;
         if let Some(value) = ready() {
@@ -154,7 +164,7 @@ pub(crate) fn poll_until<T>(deadline: &Deadline, mut ready: impl FnMut() -> Opti
             return Ok(value);
         }
         std::thread::sleep(pause);
-        pause = (pause * 2).min(Duration::from_millis(20));
+        pause = (pause * 2).min(max);
     }
 }
 
@@ -177,6 +187,9 @@ pub(crate) fn resolve_until(
         return Err(bad_arg("index_name must not be empty"));
     }
     let ix = poll_until(deadline, || {
+        if !registry.admission.open() {
+            return None;
+        }
         let indexes = available(registry.indexes.try_read())?;
         let aliases = available(registry.aliases.try_read())?;
         let target = aliases.get(name_or_alias).map_or(name_or_alias, String::as_str);
@@ -202,6 +215,9 @@ enum Check {
 /// write holds or waits for ends the pass with `None`.
 fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check> {
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
+    if !registry.admission.open() {
+        return None;
+    }
     let indexes = available(registry.indexes.try_read())?;
     let aliases = available(registry.aliases.try_read())?;
     let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else {
@@ -286,8 +302,9 @@ pub(crate) fn publish_or_retry(
     let name = dst.spec.index_name.clone();
     let summary = publication_summary(&dst, registry, call.deadline);
     // Never wait for the alias writer while holding the index writer:
-    // a pass that finds either held lets both go and tries again.
-    let (mut indexes, mut aliases) = poll_until(call.deadline, || {
+    // a pass that finds either held lets both go and tries again. Readers
+    // that arrive meanwhile queue behind this publication.
+    let (mut indexes, mut aliases) = registry.admission.publish(call.deadline, || {
         let indexes = available(registry.indexes.try_write())?;
         let aliases = available(registry.aliases.try_write())?;
         Some((indexes, aliases))
