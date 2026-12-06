@@ -230,6 +230,25 @@ fn a_zone_name_replaces_a_mention_inside_it_and_stays_on_one_line() {
 }
 
 #[test]
+fn first_words_of_zone_names_in_prose_leave_the_zone_free_reading_unchanged() {
+    for (a, text) in [
+        (TimeAnnotator::english(), "Central Park is near Eastern Europe, by the Pacific Ocean at 3pm"),
+        (TimeAnnotator::english(), "London Bridge, Madrid airport and Mountain bikes on Monday"),
+        (TimeAnnotator::english(), "Pacific, time to go"),
+        (TimeAnnotator::spanish(), "la hora de comer en la zona norte, cada hora del lunes"),
+        (TimeAnnotator::dutch(), "de tijd in de klas is kort, Amsterdamse grachten om 3 uur"),
+    ] {
+        let expected = a.find(text, ViewId::SOURCE, None);
+        let actual = a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.check(), Ok(()));
+        assert_eq!(actual.len(), expected.len(), "{text}");
+        for (i, _) in expected.spans.iter() {
+            assert_eq!(actual.get(i), expected.get(i), "{text}");
+        }
+    }
+}
+
+#[test]
 fn signed_zone_offsets_do_not_supply_clock_digits() {
     let a = TimeAnnotator::english().with_time_zones(Region::Unspecified);
     for (text, expected) in [

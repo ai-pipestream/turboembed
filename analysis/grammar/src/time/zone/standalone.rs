@@ -8,32 +8,55 @@ use turbo_analysis::{Ix, Span};
 use turbo_analysis_layers::{DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
 use turbo_unicode::whitespace::{is_line_break, is_whitespace};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StartWord {
-    AbbreviationOnly,
-    NameOrOffset,
+// How a word can start a zone other than UTC or GMT: alone, as an
+// abbreviation that needs a designation, or as the first word of longer names.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct StartWord {
+    abbreviation: bool,
+    // The words after this one, for each longer name it starts.
+    longer: Vec<Vec<&'static str>>,
 }
 
 static START_WORDS: LazyLock<HashMap<&str, StartWord>> = LazyLock::new(|| start_words(NAMES));
 
 fn start_words(names: &[(&'static str, Zone)]) -> HashMap<&'static str, StartWord> {
-    use StartWord::{AbbreviationOnly, NameOrOffset};
-    let mut starts = HashMap::from([
-        ("cst", AbbreviationOnly),
-        ("ist", AbbreviationOnly),
-        ("pt", AbbreviationOnly),
-        ("utc", NameOrOffset),
-        ("gmt", NameOrOffset),
-    ]);
+    let mut starts: HashMap<_, StartWord> = HashMap::new();
+    for word in ["cst", "ist", "pt"] {
+        starts.entry(word).or_default().abbreviation = true;
+    }
     for &(name, _) in names {
-        if let Some((first, _)) = name.split_once(' ') {
-            // A longer name can stand alone even if its first word is also an abbreviation.
-            starts.insert(first, NameOrOffset);
-        } else {
-            starts.entry(name).or_insert(AbbreviationOnly);
+        match name.split_once(' ') {
+            Some((first, rest)) => starts.entry(first).or_default().longer.push(rest.split(' ').collect()),
+            None => starts.entry(name).or_default().abbreviation = true,
         }
     }
     starts
+}
+
+// Whether the text after token `i` may spell the rest of a longer name: each
+// word after whitespace, in any case. `at` makes the exact test; this one
+// spares prose such as `Central Park` or `la hora de comer` that parse. It reads
+// the source, since a grammar's own word forms may fold accents.
+fn longer_name_may_follow(text: &str, lex: &Lexed, i: usize, longer: &[Vec<&str>]) -> bool {
+    let after = &text[lex.lexemes[i].end as usize..];
+    longer.iter().any(|rest| {
+        rest.iter()
+            .try_fold(after, |tail, word| after_word(tail.trim_start_matches(|c: char| is_whitespace(c as u32)), word))
+            .is_some()
+    })
+}
+
+// The rest of `tail` after a prefix whose lowercase form is `word`.
+fn after_word<'a>(tail: &'a str, word: &str) -> Option<&'a str> {
+    let mut want = word.chars();
+    let mut chars = tail.char_indices();
+    while !want.as_str().is_empty() {
+        let (_, c) = chars.next()?;
+        if !c.to_lowercase().all(|l| want.next() == Some(l)) {
+            return None;
+        }
+    }
+    Some(&tail[chars.offset()..])
 }
 
 // Reserve signed offset bytes before the chart can use them as clock
@@ -105,21 +128,24 @@ pub(crate) fn add_standalone(
             continue;
         }
         let first = lex.word(i);
-        let Some(&start_word) = START_WORDS.get(first) else { continue };
-        if start_word == StartWord::AbbreviationOnly && !has_zone_designation(text, lex, i) {
-            continue;
+        let universal = matches!(first, "utc" | "gmt");
+        if !universal {
+            let Some(start_word) = START_WORDS.get(first) else { continue };
+            // Prose uses first words alone (`Central Park`, `la hora de comer`). With no
+            // longer name after it, `at` can read only an abbreviation, which needs a designation.
+            if !longer_name_may_follow(text, lex, i, &start_word.longer)
+                && !(start_word.abbreviation && has_zone_designation(text, lex, i))
+            {
+                continue;
+            }
         }
         let Some(z) = at(text, start, region) else { continue };
         // A name stays on one line: `London\nTime: 5pm` holds two fields.
         if joins_word(text[z.end..].chars().next()) || text[start..z.end].chars().any(|c| is_line_break(c as u32)) {
             continue;
         }
-        // A prefix of a longer name may still resolve to a bare abbreviation.
-        if start_word == StartWord::NameOrOffset
-            && z.end == token.end as usize
-            && !matches!(first, "utc" | "gmt")
-            && !has_zone_designation(text, lex, i)
-        {
+        // A bare abbreviation needs its designation, also when it starts a longer name.
+        if !universal && z.end == token.end as usize && !has_zone_designation(text, lex, i) {
             continue;
         }
         while before < ends.len() && ends[before] <= token.start {
@@ -173,29 +199,61 @@ pub(crate) fn add_standalone(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::NumeralStyle;
 
     #[test]
     fn designation_precheck_covers_only_abbreviation_only_starts() {
         let mut words: Vec<_> = START_WORDS
             .iter()
-            .filter_map(|(&word, &kind)| (kind == StartWord::AbbreviationOnly).then_some(word))
+            .filter_map(|(&word, start)| (start.abbreviation && start.longer.is_empty()).then_some(word))
             .collect();
         words.sort_unstable();
         assert_eq!(
             words,
             ["cdt", "cest", "cet", "cst", "edt", "eest", "eet", "est", "ist", "mdt", "mst", "pdt", "pst", "pt"]
         );
-        for word in ["utc", "gmt", "pacific", "zona", "tijd"] {
-            assert_eq!(START_WORDS.get(word), Some(&StartWord::NameOrOffset));
+        for word in ["pacific", "zona", "tijd"] {
+            assert!(!START_WORDS[word].abbreviation && !START_WORDS[word].longer.is_empty(), "{word}");
         }
+        assert!(!START_WORDS.contains_key("utc") && !START_WORDS.contains_key("gmt"));
     }
 
     #[test]
-    fn longer_name_prefixes_bypass_the_precheck_in_either_inventory_order() {
+    fn a_first_word_needs_the_rest_of_a_longer_name_after_whitespace() {
+        let style =
+            NumeralStyle { mixed_separators: false, space_groups: false, indian_groups: false, decimal_comma: false };
+        for (text, follows) in [
+            ("Pacific Standard Time", true),
+            ("pacific\u{a0}TIME", true),
+            ("Pacific\ntime", true),
+            ("hora de Madrid", true),
+            ("ZONA HORARIA DEL PACÍFICO", true),
+            ("Central European Summer Time", true),
+            ("Central Park", false),
+            ("Pacific, time", false),
+            ("Pacific", false),
+            ("hora de comer", false),
+            ("hora de", false),
+            ("zona horaria del Paci\u{301}fico", false),
+            ("tijd in de klas", false),
+            ("Madrid airport", false),
+            ("UTC", false),
+        ] {
+            let mut lex = Lexed::default();
+            lex.lex(text, &style);
+            let longer = START_WORDS.get(lex.word(0)).map_or(&[][..], |start| &start.longer);
+            assert_eq!(longer_name_may_follow(text, &lex, 0, longer), follows, "{text}");
+        }
+        assert_eq!(after_word("TIME zone", "time"), Some(" zone"));
+        assert_eq!(after_word("tim", "time"), None);
+    }
+
+    #[test]
+    fn an_abbreviation_can_also_start_a_longer_name_in_either_inventory_order() {
         let names = ["est", "est longer", "pst longer", "pst", "pt longer"].map(|name| (name, Zone::Fixed(0)));
         let starts = start_words(&names);
         for word in ["est", "pst", "pt"] {
-            assert_eq!(starts.get(word), Some(&StartWord::NameOrOffset));
+            assert_eq!(starts[word], StartWord { abbreviation: true, longer: vec![vec!["longer"]] }, "{word}");
         }
     }
 }
