@@ -84,9 +84,22 @@ fn durations_outside_a_clock_still_read() {
         // A colon after a word is a label, not a clock.
         (es, "Tiempo:30 horas", "30 horas"),
         (en, "Total:30 hours", "30 hours"),
+        (en, "Task 123:30 hours", "30 hours"),
+        (es, "Tarea 123:30 horas", "30 horas"),
+        (nl, "Taak 123:30 uren", "30 uren"),
+        (en, "Task 25:30 hours", "30 hours"),
     ] {
         for zones in [false, true] {
             expect(make, text, zones, &[(duration, TimeKind::Duration, "PT30H")]);
         }
+    }
+    for zones in [false, true] {
+        expect(en, "Task 14:60 hours", zones, &[("60 hours", TimeKind::Duration, "PT60H")]);
+        expect(
+            en,
+            "Task 14:30:60 hours",
+            zones,
+            &[("14:30", TimeKind::Time, "T14:30"), ("60 hours", TimeKind::Duration, "PT60H")],
+        );
     }
 }

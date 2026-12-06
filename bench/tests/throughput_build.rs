@@ -91,22 +91,8 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
     assert!(r.runs.iter().all(|r| r.seconds > 0.0 && r.seconds.is_finite()));
 }
 
-/// What `turbo-bench grammar` counts over the goldens number inputs:
-/// find, lex, parse, parse-units and times. The parse-units count went
-/// from 45619 to 45640 with #1234 (rates other than speed): each of the
-/// seven repeats of the text now also charts an information rate in MB
-/// per second and a rupee rate per month, as unit, quantity and rate
-/// nodes. #1233 pinned 45619 on a base from before #1234. The text is
-/// the goldens num, quantity, money and temporal inputs repeated past
-/// 100 KiB, so all of these move when an input is added: #1192's eight
-/// nightly quantity inputs took them from 106407 bytes, 100282 chars and
-/// [11081, 31073, 32529, 45640, 1344]. The times count went from 1344 to
-/// 1330 when ISO calendar timestamps became one mention: per repeat,
-/// three whole timestamps replace five clock fragments read from their
-/// seconds and offsets. It went to 1323 when no mention could start on
-/// the digits after a clock's colon: per repeat, the lowercase
-/// `12:00-00:00` no longer gives a range `00-00:00` read from its minutes
-/// and offset.
+/// Counts for find, lex, parse, parse-units and times over the goldens
+/// number, quantity, money and temporal inputs repeated past 100 KiB.
 #[cfg(feature = "grammar")]
 const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1323];
 
