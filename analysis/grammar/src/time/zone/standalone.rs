@@ -73,11 +73,30 @@ pub(crate) fn signed_offsets(text: &str, lex: &Lexed) -> Vec<Span> {
             {
                 return None;
             }
-            let (_, len) = numeric(&text[prefix_end..])?;
-            let end = prefix_end + len;
-            (len != 0 && !joins_word(text[end..].chars().next())).then(|| Span::new(token.end, end as u32))
+            let len = reserved_offset_len(&text[prefix_end..])?;
+            Some(Span::new(token.end, (prefix_end + len) as u32))
         })
         .collect()
+}
+
+fn reserved_offset_len(tail: &str) -> Option<usize> {
+    if let Some((_, len)) = numeric(tail) {
+        return (len != 0 && !joins_word(tail[len..].chars().next())).then_some(len);
+    }
+
+    // A refused offset still owns its numeric fields. Ranking must be free
+    // to select the next word or clock, even if a longer node spans both.
+    let bytes = tail.as_bytes();
+    let [b'+' | b'-', b'0'..=b'9', ..] = bytes else { return None };
+    let mut end = 2;
+    while let Some(&b) = bytes.get(end) {
+        let separator = matches!(b, b':' | b'.') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit);
+        if !b.is_ascii_digit() && !separator {
+            break;
+        }
+        end += 1;
+    }
+    Some(end)
 }
 
 fn joins_word(c: Option<char>) -> bool {
