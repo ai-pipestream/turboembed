@@ -2201,6 +2201,7 @@ dependencies = [
  "turbo",
  "turbo-gliner",
  "turbo-postag",
+ "turbo-relation",
  "turbo-scratch",
  "turbo-zoo",
  "ureq",

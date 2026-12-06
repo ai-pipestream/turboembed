@@ -20,6 +20,7 @@ ureq = { version = "3", optional = true }
 half = "2"
 
 turbo-gliner = { path = "../analysis/gliner" }
+turbo-relation = { path = "../analysis/relation" }
 # The licence classes and their rules (licence.rs).
 turbo-zoo = { path = "../analysis/zoo", default-features = false }
 # Native BiLSTM-CRF parameters exported by postag.rs.

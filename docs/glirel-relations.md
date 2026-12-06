@@ -28,11 +28,25 @@ writes a package:
 - `encoder/`: the DeBERTa-v3-large encoder as a native package. Its
   configuration is the base model's `config.json` with the vocabulary
   the checkpoint resized it to (128,005 rows).
+- `encoder-bundle/`: the sealed `FAMILY_DEBERTA_V2` core encoder bundle
+  carrying the exact same weights, SentencePiece tokenizer (`spm.model`)
+  with GLiREL's added special tokens, and pure-Rust reference output.
+- `encoder-seal.json`: binds `encoder/` and `encoder-bundle/` artifacts by
+  SHA-256 and provides structured room for device-specific encoder
+  artifacts (such as OpenVINO IR at fixed shapes or Hailo HEF per target).
 - `heads.safetensors`: every other tensor, under its checkpoint name.
 - `glirel.json`: the repository, revision and licence; the SHA-256 of
   `pytorch_model.bin`, recorded as the relations' provenance; the
   digests of the heads and of the `spm.model` the package was written
   with; and the ids of `[CLS]`, `[SEP]` and `[REL]`.
+
+On filesystems that support hard links, the native and bundle weights can
+share one file. In-place edits through either path affect both. Preserve hard
+links when copying the package to retain the disk savings.
+
+`turbo-bundle glirel-verify <directory>` validates all digests, head
+tensors and the embedded `encoder-bundle/` and `encoder-seal.json`
+against `encoder/`.
 
 The reader (`bundle/src/torch/`) takes only `torch.save`'s zip form, with
 stored entries and each entry's CRC-32 checked. It reads `data.pkl` with
@@ -83,37 +97,18 @@ and fails with the limit named.
 This section is the Rust library API. `turbo-kserve` does not load GLiREL
 packages, on any device; GLiREL runs in process through the library.
 
-The encoder can also be a `FAMILY_DEBERTA_V2` core bundle on the device
-`EncoderOptions` names (cpu, cuda, levelzero, metal), through the backend table:
-open it with `turbo_relation::encoder::DebertaEncoder::open` and
-pass it to `GlirelRelations::load_with`. Only the rows the heads read come back from the
-device, as one-token ranges of the range write: each word's first
-subword and the label markers. The heads stay on the host. `execution()`
-names where the encoder ran. `analysis/relation/tests/device.rs` holds a device to the CPU encoder
-over `testdata/tiny-deberta-bundle`, with every count equal and every
-logit within 1e-4. On Metal (Apple M2) these tests and the real
-checkpoint's pass at `model` and `exact`; the figures are in
-docs/receipts/gliner2-metal-920.
-
-The real checkpoint is CC BY-NC-SA 4.0, and the zoo fetches it only after
-that licence is accepted. Its encoder is sealed as a core bundle the same
-way GLiNER2's is (docs/gliner2-relations.md), by
-`bundle/recipes/glirel-large-v0-encoder.json` (pinned to revision
-`40a523e12a8432d6da364cf2a195a28755ff04d3`): `bundle/reference/gliner_encoder.py`
-with the default prefix and the added-tokens argument `glirel`, GLiREL's
-five added pieces (`[MASK]`, `[FLERT]`, `[REL]`, `[E]` and `[/E]` at
-128000 to 128004). With `Z` the zoo's artifacts directory and `W` an
-empty one:
-
-```
-docker run --rm --network none --user $(id -u):$(id -g) -e HOME=/tmp \
-    -v $PWD/bundle/reference:/scripts:ro -v $Z/jackboyla-glirel-large-v0:/ckpt:ro \
-    -v $Z/microsoft-deberta-v3-large-tokenizer:/base:ro -v $W:/w --entrypoint python \
-    turbo-reference@sha256:3fe2d4ad441927475b97a400364ebcb7fca3f324dae1a0463720eff7fc0a53f4 \
-    /scripts/gliner_encoder.py /base/config.json /base/spm.model /ckpt/pytorch_model.bin /w/out \
-    token_rep_layer.bert_layer.model. glirel
-cargo run --release --locked -p turbo-bundle -- reference bundle/recipes/glirel-large-v0-encoder.json $W/out $W/bundle
-```
+`GlirelRelations::open_package_on(package, options)` (and `open_package`
+for `EncoderOptions::default()`) opens the embedded `encoder-bundle/` on
+the device `EncoderOptions` names (cpu, cuda, levelzero, metal), checking
+`encoder-seal.json` and requiring tensor-for-tensor equality with
+`encoder/`. A missing backend artifact returns `TURBO_E_UNSUPPORTED_OPTION`
+naming the backend; any weight mismatch is refused as invalid.
+`DebertaEncoder::open_bound` and `GlirelRelations::load_with` also remain
+available when passing an external conformance core bundle (such as one
+built from `bundle/recipes/glirel-large-v0-encoder.json`). Only the rows
+the heads read come back from the device, as one-token ranges of the range
+write: each word's first subword and the label markers. The heads stay on
+the host. `execution()` names where the encoder ran.
 
 The bundle is made locally and is not shipped. `analysis/relation/tests/device_real.rs`
 (ignored; `GLIREL_BUNDLE`, `GLIREL_PACKAGE`, `GLIREL_SPM`,

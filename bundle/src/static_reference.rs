@@ -237,9 +237,9 @@ fn vectors(m: &Manifest, bundle: &Bundle, tok: &Tokenizer, texts: &[(&str, Promp
     Ok(out)
 }
 
-struct Rows {
-    ids: Vec<Vec<i32>>,
-    vectors: Vec<Vec<f32>>,
+pub(crate) struct Rows {
+    pub(crate) ids: Vec<Vec<i32>>,
+    pub(crate) vectors: Vec<Vec<f32>>,
 }
 
 /// Write the reference file of the static bundle staged in `bundle`, whose
@@ -364,7 +364,7 @@ pub fn check(bundle: &Path) -> Result<()> {
 
 /// `ids` `[n, width]` padded with `pad`, `lengths` `[n]`, `embeddings` `[n, dim]`
 /// as one safetensors file.
-fn safetensors_file(rows: &Rows, pad: i32, dim: usize) -> Vec<u8> {
+pub(crate) fn safetensors_file(rows: &Rows, pad: i32, dim: usize) -> Vec<u8> {
     let n = rows.ids.len();
     let width = rows.ids.iter().map(Vec::len).max().unwrap_or(0).max(1);
     let mut ids = Vec::with_capacity(n * width * 4);

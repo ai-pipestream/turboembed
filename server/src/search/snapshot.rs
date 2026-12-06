@@ -2,7 +2,7 @@
 //! `HybridIndex` (`#1221`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -27,8 +27,18 @@ use crate::search::snapshot_io::{SnapReader, write_bytes, write_map, write_messa
 
 const SNAPSHOT_MAGIC: &[u8; 8] = b"TSRCHIX\x02";
 const MAX_SNAPSHOT_BYTES: u64 = 128 << 20;
-// A DOS 8.3 name avoids a separate short-name alias on Windows.
-const STAGING_ROOT: &str = "turbo.tmp";
+// Reserved DOS 8.3 pattern (~tXXXXXX.tmp) avoids a separate short-name alias on Windows.
+const STAGING_SUFFIX: &str = ".tmp";
+const STAGING_TAG_LEN: usize = 6;
+
+fn is_staging_name(file_name: &str) -> bool {
+    let trimmed = file_name.trim_end_matches(['.', ' ']).as_bytes();
+    trimmed.len() == 2 + STAGING_TAG_LEN + STAGING_SUFFIX.len()
+        && trimmed[0] == b'~'
+        && trimmed[1].eq_ignore_ascii_case(&b't')
+        && trimmed[2..2 + STAGING_TAG_LEN].iter().all(u8::is_ascii_alphanumeric)
+        && trimmed[2 + STAGING_TAG_LEN..].eq_ignore_ascii_case(STAGING_SUFFIX.as_bytes())
+}
 
 /// Validates that `file_name` is a single relative file name with no path
 /// separators, parent traversal, or root prefix, and resolves it inside
@@ -40,7 +50,7 @@ pub fn resolve_snapshot_path(base_dir: &Path, file_name: &str) -> Result<PathBuf
     if file_name.contains('/') || file_name.contains('\\') || file_name.contains(':') || file_name.contains('\0') {
         return Err(bad_arg("snapshot file name must be a plain file name without path separators"));
     }
-    if file_name.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(STAGING_ROOT) {
+    if is_staging_name(file_name) {
         return Err(bad_arg("snapshot file name is reserved for staging"));
     }
     let rel = Path::new(file_name);
@@ -63,56 +73,61 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
-    let staging_dir = snapshot_staging_dir(base_dir)?;
-    let staged = staging_dir.join("snapshot");
-    let result =
-        std::fs::write(&staged, &bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}"))).and_then(|()| {
-            std::fs::rename(&staged, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))
-        });
+    let (staged, mut file) = create_staging_file(base_dir)?;
+    let write_res = file
+        .write_all(&bytes)
+        .and_then(|()| file.flush())
+        .map_err(|e| io_err(format!("write snapshot temp file: {e}")));
+    drop(file);
+    let result = write_res.and_then(|()| {
+        std::fs::rename(&staged, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))
+    });
     if result.is_err() {
         let _ = std::fs::remove_file(&staged);
     }
-    let _ = std::fs::remove_dir(&staging_dir);
     result?;
     Ok(bytes.len() as u64)
 }
 
-/// Creates a directory owned by this write on the destination filesystem.
-fn snapshot_staging_dir(base_dir: &Path) -> Result<PathBuf> {
+/// Creates a staging file exclusively owned by this write inside `base_dir`.
+fn create_staging_file(base_dir: &Path) -> Result<(PathBuf, std::fs::File)> {
+    const ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let builder = std::fs::DirBuilder::new();
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
-    let builder = {
-        use std::os::unix::fs::DirBuilderExt;
-        let mut builder = builder;
-        builder.mode(0o700);
-        builder
-    };
-    // Keep the root in place so a writer can always create its child after checking it.
-    let root = base_dir.join(STAGING_ROOT);
-    match builder.create(&root) {
-        Ok(()) => {}
-        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-            let meta =
-                std::fs::symlink_metadata(&root).map_err(|e| io_err(format!("stat snapshot staging root: {e}")))?;
-            if !meta.is_dir() {
-                return Err(io_err("snapshot staging root is not a directory"));
-            }
-        }
-        Err(e) => return Err(io_err(format!("create snapshot staging root: {e}"))),
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
     }
+    let pid_mix = (std::process::id() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     loop {
-        let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = root.join(format!("{}-{sequence}", std::process::id()));
-        match builder.create(&dir) {
-            Ok(()) => return Ok(dir),
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut n = pid_mix.wrapping_add(seq);
+        let mut name = String::with_capacity(2 + STAGING_TAG_LEN + STAGING_SUFFIX.len());
+        name.push_str("~t");
+        for _ in 0..STAGING_TAG_LEN {
+            name.push(ALPHABET[(n % 36) as usize] as char);
+            n /= 36;
+        }
+        name.push_str(STAGING_SUFFIX);
+        let staged = base_dir.join(name);
+        match opts.open(&staged) {
+            Ok(file) => return Ok((staged, file)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(io_err(format!("create snapshot staging directory: {e}"))),
+            Err(e) => return Err(io_err(format!("create snapshot staging file: {e}"))),
         }
     }
 }
 
-pub fn load_index_from_dir(base_dir: &Path, file_name: &str, override_name: Option<&str>) -> Result<HybridIndex> {
+/// Reads and decodes `file_name` from `base_dir`. `check_graphs` is passed
+/// to [`decode_snapshot_with`].
+pub fn load_index_from_dir(
+    base_dir: &Path,
+    file_name: &str,
+    override_name: Option<&str>,
+    check_graphs: bool,
+) -> Result<HybridIndex> {
     let path = resolve_snapshot_path(base_dir, file_name)?;
     let meta = match std::fs::symlink_metadata(&path) {
         Ok(m) => m,
@@ -128,7 +143,7 @@ pub fn load_index_from_dir(base_dir: &Path, file_name: &str, override_name: Opti
         return Err(bad_arg(format!("snapshot `{file_name}` exceeds maximum allowed size")));
     }
     let bytes = std::fs::read(&path).map_err(|e| io_err(format!("read snapshot file: {e}")))?;
-    let mut ix = decode_snapshot(&bytes)?;
+    let mut ix = decode_snapshot_with(&bytes, check_graphs)?;
     if let Some(name) = override_name
         && !name.is_empty()
     {
@@ -270,7 +285,17 @@ fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
     Err(corrupt_snapshot("not a valid TurboSearchService snapshot"))
 }
 
+/// Decodes a snapshot, checking every retained document graph against its
+/// retained text.
 pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
+    decode_snapshot_with(bytes, true)
+}
+
+/// Decodes a snapshot. With `check_graphs` true every non-empty retained
+/// document graph is parsed, its source text compared with the retained
+/// text, and its layers imported; with it false only the graph size cap is
+/// checked, for snapshots whose source is trusted.
+pub fn decode_snapshot_with(bytes: &[u8], check_graphs: bool) -> Result<HybridIndex> {
     let mut r = SnapReader(bytes);
     check_snapshot_magic(r.take(SNAPSHOT_MAGIC.len())?)?;
     let spec_bytes = r.bytes()?;
@@ -297,7 +322,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         let doc_id = r.str()?;
         let text = r.str()?;
         let graph = r.bytes()?;
-        validate_snapshot_graph(&doc_id, position, &text, graph)?;
+        validate_snapshot_graph(&doc_id, position, &text, graph, check_graphs)?;
         let graph = graph.to_vec();
         let raw_chunks = finite_chunks(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
         let chunks = finite_chunks(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;

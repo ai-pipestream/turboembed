@@ -217,3 +217,14 @@ impl Encoder {
         Ok(())
     }
 }
+
+/// Scales `v` to unit length as the core's CPU backend does after
+/// pooling: by one over the norm, summed in f64, or over 1e-12 when the
+/// norm is smaller. A zero vector stays zero.
+pub fn normalize(v: &mut [f32]) {
+    let norm = v.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt().max(1e-12);
+    let inv = (1.0 / norm) as f32;
+    for x in v {
+        *x *= inv;
+    }
+}

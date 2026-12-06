@@ -94,15 +94,37 @@ fn options() -> EncoderOptions {
 }
 
 /// The package on the CPU, and the same over the encoder bundle on the
-/// device.
+/// device (either an explicit `GLINER_ENCODER_BUNDLE` or the package's
+/// embedded `encoder-bundle/` via `Manifest::open_package_on`).
 fn models() -> (Model, Model) {
-    let (package, bundle) = (env_path("GLINER_PACKAGE"), env_path("GLINER_ENCODER_BUNDLE"));
+    let package = env_path("GLINER_PACKAGE");
     let o = options();
     if let Some(b) = required() {
         assert!(!matches!(o.device, Device::Cpu), "{b} is required but TURBO_TEST_DEVICE names no device");
     }
     let cpu = Manifest::load(&package).unwrap();
-    let device = Manifest::open_on(&package, &bundle, &o).unwrap();
+    let device = match std::env::var_os("GLINER_ENCODER_BUNDLE") {
+        Some(_) => Manifest::open_on(&package, &env_path("GLINER_ENCODER_BUNDLE"), &o).unwrap(),
+        None => {
+            let pkg_cpu =
+                Manifest::open_package_on(&package, &EncoderOptions { device: Device::Cpu, ..o.clone() }).unwrap();
+            let sample: Vec<&str> = SENTENCE.split(' ').collect();
+            let s = schema(4);
+            let p = cpu.pack(&sample, &s).unwrap();
+            let a_bits: Vec<u32> = cpu.states(&p, &s).unwrap().into_iter().map(f32::to_bits).collect();
+            let b_bits: Vec<u32> = pkg_cpu.states(&p, &s).unwrap().into_iter().map(f32::to_bits).collect();
+            assert_eq!(a_bits, b_bits);
+            let bits = |m: &Model| -> Vec<(usize, usize, usize, u32)> {
+                m.score_packed(&p, &s)
+                    .unwrap()
+                    .into_iter()
+                    .map(|c| (c.start, c.end, c.label, c.logit.to_bits()))
+                    .collect()
+            };
+            assert_eq!(bits(&cpu), bits(&pkg_cpu));
+            Manifest::open_package_on(&package, &o).unwrap()
+        }
+    };
     assert_eq!(cpu.lstm_device(), turbo::device::Device::Cpu);
     if let Some(b) = required() {
         assert_eq!(device.execution().unwrap().backend, b, "the session runs on the backend required");

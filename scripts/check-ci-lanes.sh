@@ -7,12 +7,13 @@ required=(changes lint windows-lint)
 change_output() {
   jq -er --arg key "$1" '.changes.outputs[$key] // ""' <<< "$results"
 }
-# backends-macos was cancelled before any hosted runner took it, so it was
-# run once more (#3104): the lane's result is the second attempt's. A
-# first attempt that ran keeps its own result.
-if jq -e '.["backends-macos"].result == "cancelled"
+# Accept the retry only when the probe confirmed the first attempt never got
+# a runner and the retry passed. The same job can be cancelled in the Jobs
+# API and abandoned in needs.
+if jq -e '( .["backends-macos"].result | . == "cancelled" or . == "abandoned" )
           and .["backends-macos-abandoned"].result == "success"
-          and .["backends-macos-abandoned"].outputs.abandoned == "true"' <<< "$results" >/dev/null; then
+          and .["backends-macos-abandoned"].outputs.abandoned == "true"
+          and .["backends-macos-retry"].result == "success"' <<< "$results" >/dev/null; then
   results=$(jq '.["backends-macos"].result = .["backends-macos-retry"].result' <<< "$results")
 fi
 if ! jq -e '.changes.outputs | all([.linux, .macos, .windows][]; . == "true" or . == "false")' <<< "$results" >/dev/null; then

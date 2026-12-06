@@ -1,7 +1,7 @@
-//! A GLiNER package runs its encoder on the CPU in the server today, so
-//! a load that names any other device, an index whose number has moved
-//! (#2508), or a precision the CPU encoder does not run at, is refused
-//! instead of quietly loading on the CPU or reporting ready.
+//! Device selection for unsealed GLiNER and GLiNER2 packages.
+//! Explicit CPU and automatic selection load the fixtures on CPU.
+//! Explicit accelerator requests fail without registering a serving model.
+//! Index and precision checks cover invalid choices and shifted device indices.
 
 mod common;
 #[path = "gliner_progressive/fixture.rs"]
@@ -183,7 +183,7 @@ async fn a_listed_device_that_is_not_the_cpu_is_refused() {
         return;
     };
     let e = load(index, 0).await.unwrap_err();
-    // Refused either way: as not the CPU, or as a number that moved.
+    // Refused either way: missing embedded artifact for non-cpu backend, or numbers moved.
     let m = e.message();
-    assert!(m.contains("run only on cpu") || m.contains("numbers have moved"), "{e:?}");
+    assert!(m.contains("no encoder-bundle artifact") || m.contains("numbers have moved"), "{e:?}");
 }
