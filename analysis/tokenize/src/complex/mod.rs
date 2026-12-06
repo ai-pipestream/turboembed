@@ -166,7 +166,12 @@ impl<'a> ComplexSegmenter<'a> {
     /// Calls `segment` with the start and end of every word segment of
     /// `text`, as byte offsets, in order. The segments cover the text:
     /// spaces and punctuation are segments too, as in UAX #29.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
     pub fn for_each_segment(&self, text: &str, mut segment: impl FnMut(u32, u32)) {
+        crate::assert_span_text_len(text.len());
         let bytes = text.as_bytes();
         // The grapheme cluster boundaries, walked only as far as the last
         // run needs.
@@ -276,7 +281,12 @@ impl<'a> ComplexSegmenter<'a> {
 
     /// Appends the word boundaries of `text` to `out`: 0, then the end of
     /// every segment.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
     pub fn boundaries(&self, text: &str, out: &mut Vec<u32>) {
+        crate::assert_span_text_len(text.len());
         out.push(0);
         self.for_each_segment(text, |_, end| out.push(end));
     }
