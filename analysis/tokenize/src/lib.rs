@@ -126,3 +126,53 @@ mod tests {
         assert_eq!(fnv1a(b"a"), 0xAF63_DC4C_8601_EC8C);
     }
 }
+
+#[inline]
+pub(crate) fn assert_span_text_len(len: usize) {
+    let limit = u32::MAX as usize;
+    #[cfg(test)]
+    let limit = SPAN_BYTE_LIMIT.get().min(limit);
+    assert!(len <= limit, "text is {len} bytes, past the {limit}-byte span limit");
+}
+
+#[cfg(test)]
+std::thread_local! {
+    static SPAN_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(u32::MAX as usize) };
+}
+
+#[cfg(test)]
+mod span_bound_tests {
+    use super::*;
+    use std::num::NonZeroU32;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use turbo_analysis::Span;
+
+    #[test]
+    fn direct_rule_apis_reject_before_emitting_offsets() {
+        SPAN_BYTE_LIMIT.set(1);
+        let text = "é";
+        let options = TokenizerOptions::default();
+        let max = NonZeroU32::new(8).unwrap();
+        let mut spans = vec![Span::new(5, 6)];
+        let mut types = vec![WordType::Numeric];
+        let mut boundaries = vec![5];
+        let mut segments = vec![(5, 6)];
+        let complex = complex::bundled();
+        let rejected = [
+            catch_unwind(AssertUnwindSafe(|| whitespace_spans(text, options, &mut spans))),
+            catch_unwind(AssertUnwindSafe(|| simple_spans(text, options, &mut spans))),
+            catch_unwind(AssertUnwindSafe(|| word_spans(text, max, &mut spans))),
+            catch_unwind(AssertUnwindSafe(|| word_tokens(text, max, &mut spans, &mut types))),
+            catch_unwind(AssertUnwindSafe(|| dictionary_word_tokens(text, max, &mut spans, &mut types))),
+            catch_unwind(AssertUnwindSafe(|| word_boundaries(text, &mut boundaries))),
+            catch_unwind(AssertUnwindSafe(|| complex.boundaries(text, &mut boundaries))),
+            catch_unwind(AssertUnwindSafe(|| uax29::for_each_segment(text, |s, e| segments.push((s, e))))),
+            catch_unwind(AssertUnwindSafe(|| complex.for_each_segment(text, |s, e| segments.push((s, e))))),
+        ];
+        assert!(rejected.iter().all(Result::is_err));
+        assert_eq!(spans, [Span::new(5, 6)]);
+        assert_eq!(types, [WordType::Numeric]);
+        assert_eq!(boundaries, [5]);
+        assert_eq!(segments, [(5, 6)]);
+    }
+}
