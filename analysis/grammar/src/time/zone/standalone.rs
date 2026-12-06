@@ -86,17 +86,21 @@ fn reserved_offset_len(tail: &str) -> Option<usize> {
 
     // A refused offset still owns its numeric fields. Ranking must be free
     // to select the next word or clock, even if a longer node spans both.
-    let bytes = tail.as_bytes();
-    let [b'+' | b'-', b'0'..=b'9', ..] = bytes else { return None };
-    let mut end = 2;
-    while let Some(&b) = bytes.get(end) {
-        let separator = matches!(b, b':' | b'.' | b'+' | b'-') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit);
-        if !b.is_ascii_digit() && !separator {
+    let mut end = 0;
+    loop {
+        let rest = &tail[end..];
+        let field = match rest.as_bytes().first() {
+            Some(b'+' | b'-') => rest.trim_start_matches(['+', '-']),
+            Some(b':' | b'.') if end != 0 => &rest[1..],
+            _ => break,
+        };
+        let digits = field.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
             break;
         }
-        end += 1;
+        end += rest.len() - field.len() + digits;
     }
-    Some(end)
+    (end != 0).then_some(end)
 }
 
 fn joins_word(c: Option<char>) -> bool {
