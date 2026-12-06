@@ -132,7 +132,9 @@ saying the snapshot was published and its crash durability is uncertain.
 A later writer can still replace the published snapshot.
 
 On Unix, a successful response confirms that the file contents and the
-destination name were synced. Recovery after power loss relies on the
+destination name were synced. Each write uses the directory it opens at
+the start of publication, even if the configured path is redirected
+during that write. Recovery after power loss relies on the
 filesystem and storage honoring those syncs and on the directory path
 itself being durable. The server can create a missing directory tree but
 does not sync its ancestors. For crash recovery, provision the snapshot

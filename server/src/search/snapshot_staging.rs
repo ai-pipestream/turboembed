@@ -9,10 +9,14 @@
 //! and a name that is already taken, by a snapshot or by other staging,
 //! is skipped.
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+#[cfg(unix)]
+use rustix::fs::{self, AtFlags, Mode, OFlags};
 
 use crate::api::Result;
 use crate::search::registry::io_err;
@@ -23,7 +27,7 @@ static NEXT_TAG: AtomicU64 = AtomicU64::new(0);
 
 /// Writes `bytes` to a staging file this call alone owns and renames it
 /// onto `dest`, a file name directly inside `base_dir`. The staging
-/// directory is cleaned up on either outcome. Errors after the rename
+/// directory cleanup is attempted on either outcome. Errors after the rename
 /// identify the snapshot as published, even if another writer has since
 /// replaced it.
 pub(super) fn publish_staged(base_dir: &Path, dest: &Path, bytes: &[u8]) -> Result<()> {
@@ -38,25 +42,37 @@ fn publish_staged_with(
     sync: impl Fn(&File) -> io::Result<()>,
 ) -> Result<()> {
     #[cfg(unix)]
-    let directory =
-        File::open(base_dir.join(".")).map_err(|e| io_err(format!("open snapshot directory for sync: {e}")))?;
-    let staging = create_staging_dir(base_dir, dest, sequence)?;
-    let staged = staging.join("snapshot");
+    let directory = File::open(base_dir.join(".")).map_err(|e| io_err(format!("open snapshot directory: {e}")))?;
+    #[cfg(not(unix))]
+    let directory = base_dir;
+    #[cfg(unix)]
+    let directory = &directory;
+    let name = dest.file_name().expect("snapshot destination is a file name");
+    publish_in(directory, name, bytes, sequence, sync)
+}
+
+fn publish_in(
+    directory: &SnapshotDirectory,
+    name: &OsStr,
+    bytes: &[u8],
+    sequence: &AtomicU64,
+    sync: impl Fn(&File) -> io::Result<()>,
+) -> Result<()> {
+    let staging = create_staging_dir(directory, name, sequence)?;
+    let staged = Path::new(&staging).join("snapshot");
     let renamed = (|| {
-        let mut file = File::create(&staged).map_err(|e| io_err(format!("create snapshot temp file: {e}")))?;
+        let mut file =
+            create_staged_file(directory, &staged).map_err(|e| io_err(format!("create snapshot temp file: {e}")))?;
         file.write_all(bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}")))?;
         sync(&file).map_err(|e| io_err(format!("sync staged snapshot file before publication: {e}")))?;
         drop(file);
-        std::fs::rename(&staged, dest).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))
+        rename_staged_file(directory, &staged, name).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))
     })();
-    let removed = match renamed {
-        Ok(()) => std::fs::remove_dir(&staging),
-        Err(_) => std::fs::remove_dir_all(&staging),
-    };
+    let removed = remove_staging(directory, &staging, &staged, renamed.is_ok());
     // Sync the destination name even if removing the empty staging directory failed.
     #[cfg(unix)]
     let published = renamed.and_then(|()| {
-        sync(&directory).map_err(|e| {
+        sync(directory).map_err(|e| {
             io_err(format!(
                 "the snapshot was published, but directory sync failed and crash durability is uncertain: {e}"
             ))
@@ -67,12 +83,11 @@ fn publish_staged_with(
     match (published, removed) {
         (Ok(()), Ok(())) => Ok(()),
         (Ok(()), Err(e)) => Err(io_err(format!(
-            "the snapshot was published, but its staging directory `{}` was not removed: {e}",
-            staging.display()
+            "the snapshot was published, but its staging directory `{staging}` was not removed: {e}"
         ))),
         (Err(failure), Ok(())) => Err(failure),
         (Err(mut failure), Err(e)) => {
-            failure.message.push_str(&format!("; staging directory `{}` was not removed: {e}", staging.display()));
+            failure.message.push_str(&format!("; staging directory `{staging}` was not removed: {e}"));
             Err(failure)
         }
     }
@@ -95,30 +110,123 @@ fn staging_name(seq: u64) -> String {
 
 /// Makes a directory in `base_dir` that did not exist before this call,
 /// so only this call uses it.
-fn create_staging_dir(base_dir: &Path, dest: &Path, sequence: &AtomicU64) -> Result<PathBuf> {
+fn create_staging_dir(directory: &SnapshotDirectory, dest: &OsStr, sequence: &AtomicU64) -> Result<String> {
     // An absent destination can still name the candidate on a filesystem
     // that ignores case or strips trailing periods and spaces.
-    let dest_name =
-        dest.file_name().and_then(|name| name.to_str()).map(|name| name.trim_end_matches(['.', ' ']).to_uppercase());
+    let dest_name = dest.to_str().map(|name| name.trim_end_matches(['.', ' ']).to_uppercase());
     loop {
         let name = staging_name(sequence.fetch_add(1, Ordering::Relaxed));
         if dest_name.as_deref().is_some_and(|dest| dest.eq_ignore_ascii_case(&name)) {
             continue;
         }
-        let staging = base_dir.join(name);
-        match std::fs::create_dir(&staging) {
-            Ok(()) => return Ok(staging),
+        match mkdir_staging(directory, &name) {
+            Ok(()) => return Ok(name),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             Err(e) => return Err(io_err(format!("create snapshot staging directory: {e}"))),
         }
     }
 }
 
+// Unix resolves every staging and destination name relative to the handle
+// that receives the final sync, even if the configured path is retargeted.
+#[cfg(unix)]
+type SnapshotDirectory = File;
+#[cfg(not(unix))]
+type SnapshotDirectory = Path;
+
+#[cfg(unix)]
+fn mkdir_staging(directory: &File, name: &str) -> io::Result<()> {
+    Ok(fs::mkdirat(directory, name, Mode::from_raw_mode(0o777))?)
+}
+
+#[cfg(not(unix))]
+fn mkdir_staging(directory: &Path, name: &str) -> io::Result<()> {
+    std::fs::create_dir(directory.join(name))
+}
+
+#[cfg(unix)]
+fn create_staged_file(directory: &File, staged: &Path) -> io::Result<File> {
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+    Ok(File::from(fs::openat(directory, staged, flags, Mode::from_raw_mode(0o666))?))
+}
+
+#[cfg(not(unix))]
+fn create_staged_file(directory: &Path, staged: &Path) -> io::Result<File> {
+    File::create(directory.join(staged))
+}
+
+#[cfg(unix)]
+fn rename_staged_file(directory: &File, staged: &Path, name: &OsStr) -> io::Result<()> {
+    Ok(fs::renameat(directory, staged, directory, name)?)
+}
+
+#[cfg(not(unix))]
+fn rename_staged_file(directory: &Path, staged: &Path, name: &OsStr) -> io::Result<()> {
+    std::fs::rename(directory.join(staged), directory.join(name))
+}
+
+#[cfg(unix)]
+fn remove_staging(directory: &File, staging: &str, staged: &Path, published: bool) -> io::Result<()> {
+    if !published {
+        match fs::unlinkat(directory, staged, AtFlags::empty()) {
+            Ok(()) | Err(rustix::io::Errno::NOENT) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(fs::unlinkat(directory, staging, AtFlags::REMOVEDIR)?)
+}
+
+#[cfg(not(unix))]
+fn remove_staging(directory: &Path, staging: &str, _staged: &Path, published: bool) -> io::Result<()> {
+    let path = directory.join(staging);
+    if published { std::fs::remove_dir(path) } else { std::fs::remove_dir_all(path) }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use turbo_scratch::Scratch;
 
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn snapshot_is_published_in_the_open_directory_after_path_changes() {
+        use std::os::unix::fs::{MetadataExt, symlink};
+
+        let root = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-directory-{}", std::process::id())));
+        let original = root.join("original");
+        let replacement = root.join("replacement");
+        std::fs::create_dir_all(&original).unwrap();
+        std::fs::create_dir(&replacement).unwrap();
+        let base = root.join("current");
+        let next = root.join("next");
+        symlink(&original, &base).unwrap();
+        let directory = File::open(base.join(".")).unwrap();
+        symlink(&replacement, &next).unwrap();
+        std::fs::rename(next, &base).unwrap();
+
+        let expected = std::fs::metadata(&original).unwrap();
+        let directory_synced = std::cell::Cell::new(false);
+        publish_in(&directory, OsStr::new("index.snap"), b"snapshot", &AtomicU64::new(0), |file| {
+            let meta = file.metadata()?;
+            if meta.is_dir() {
+                assert_eq!((meta.dev(), meta.ino()), (expected.dev(), expected.ino()));
+                assert_eq!(
+                    std::fs::read(original.join("index.snap"))
+                        .expect("snapshot must be published in the synced directory"),
+                    b"snapshot"
+                );
+                directory_synced.set(true);
+            }
+            file.sync_all()
+        })
+        .unwrap();
+        assert!(directory_synced.get());
+        assert_eq!(std::fs::read_dir(original).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(replacement).unwrap().count(), 0);
+    }
 
     #[test]
     fn sync_errors_report_whether_the_snapshot_was_published() {

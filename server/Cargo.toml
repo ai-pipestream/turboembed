@@ -96,6 +96,8 @@ ureq = { version = "3", optional = true, default-features = false, features = ["
 [target.'cfg(unix)'.dependencies]
 # statvfs, for the free disk check before an install.
 libc = "0.2"
+# Directory-relative snapshot staging and publication.
+rustix = { version = "1", features = ["fs"] }
 
 [build-dependencies]
 # Compiles the vendored .proto without protoc.

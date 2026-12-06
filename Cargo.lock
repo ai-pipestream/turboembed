@@ -2600,6 +2600,7 @@ dependencies = [
  "prost-reflect",
  "prost-types",
  "protox",
+ "rustix",
  "serde_json",
  "tokio",
  "tokio-rustls",
