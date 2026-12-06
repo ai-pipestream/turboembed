@@ -3,7 +3,8 @@
 
 use std::collections::HashSet;
 
-use turbo_goldens::expect::{JvmSpan, Utf16Offsets, whole_character_spans};
+use turbo_analysis::OffsetTable;
+use turbo_goldens::expect::{JvmSpan, whole_character_spans};
 use turbo_unicode::whitespace::is_line_break;
 
 use super::Outcome;
@@ -179,8 +180,9 @@ fn unpaired_spans<'a>(
 
 /// `spans` in UTF-8 bytes of `text` as UTF-16 units, the unit of the JVM's spans.
 fn utf16_spans(text: &str, spans: &[(u32, u32)]) -> Option<Vec<(u32, u32)>> {
-    let offsets = Utf16Offsets::new(text);
-    spans.iter().map(|&(a, b)| Some((offsets.unit(a)?, offsets.unit(b)?))).collect()
+    let table = OffsetTable::build(text);
+    let unit = |b: u32| text.is_char_boundary(b as usize).then(|| table.to_utf16(text, b).0);
+    spans.iter().map(|&(a, b)| Some((unit(a)?, unit(b)?))).collect()
 }
 
 /// Whether the JVM's spans `jvm`, already [`sound_tokens`], are the port's
@@ -219,10 +221,11 @@ mod tests {
     /// The JVM spans of exact UTF-16 spans `utf16`, with the UTF-8 spans and
     /// cut flags they stand for.
     fn jvm(text: &str, utf16: &[(u32, u32)]) -> Vec<JvmSpan> {
+        let table = OffsetTable::build(text);
         utf16
             .iter()
             .map(|&u| {
-                let (utf8, cut) = utf8_of(&Utf16Offsets::new(text), u).unwrap();
+                let (utf8, cut) = utf8_of(text, &table, u).unwrap();
                 JvmSpan { utf8, utf16: u, cut, prob: None, kind: None }
             })
             .collect()
