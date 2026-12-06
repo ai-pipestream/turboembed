@@ -55,10 +55,16 @@ TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 \
 
 MODEL and EXACT compute in F32. FASTEST uses F16 operands and F32 sums
 for eligible linear layers. Layer normalization and pooling stay in F32.
+DeBERTa-v2 refuses FASTEST with `TURBO_E_UNSUPPORTED_OPTION` (precision
+field 3). Use MODEL or EXACT for that family.
+
 If a finite linear weight overflows when converted to F16, its entire
 encoder layer runs in F32 on the same Metal GPU. When any layer uses F16 linear
 kernels, `turbo_session_get_info` reports F16 (10) in `compute_dtype`.
-If every encoder layer needs F32, it reports F32 (12).
+With automatic kernel selection,
+if every encoder layer needs F32, FASTEST reports F32 (12).
+Forcing an F16 linear kernel in that case returns
+`TURBO_E_UNSUPPORTED_OPTION` (precision field 3).
 
 Embedding conformance follows the reported dtype. F16 requires cosine
 similarity of at least 0.999 to the reference, with no absolute-error
@@ -72,7 +78,9 @@ running on Metal on the same Mac.
 
 ## Environment
 
-The backend reads no variable of its own.
+`TURBO_METAL_CHOICES` overrides kernel selection at session creation.
+For example, `TURBO_METAL_CHOICES=linear=h64` forces an F16 linear kernel
+for FASTEST. Leave the variable unset for automatic selection.
 
 ## Limits
 
