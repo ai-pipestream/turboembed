@@ -45,8 +45,10 @@ def exercise(address):
         raw, = response.raw_output_contents
         assert response.model_name == MODEL and output.name == "vectors"
         assert output.datatype == "FP32" and list(output.shape) == [2, 256]
-        assert all(math.isfinite(value) for value in struct.unpack("<512f", raw))
-        print("ModelInfer returned two finite FP32 vectors of 256 values")
+        values = struct.unpack("<512f", raw)
+        assert all(math.isfinite(value) for value in values)
+        assert any(values[:256]) and any(values[256:]), "ModelInfer returned an all-zero vector"
+        print("ModelInfer returned two finite, nonzero FP32 vectors of 256 values")
         run_progressive(turbo_analysis_pb2_grpc.AnalysisServiceStub(channel), MODEL)
 
 

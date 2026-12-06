@@ -203,10 +203,12 @@ C++ redistributable (2015 or later), which most already have. The npu
 backend opens `ze_loader.dll` at run time, so a machine needs Intel's
 NPU driver package (which installs the loader) to find a device
 (docs/npu.md). A machine without the loader lists no npu device and
-keeps working on cpu. The workflow checks that the DLL loads and lists
-the npu and cpu backends in `turbo_version()`, and that the server
-starts and parses its arguments, including on a runner with no Intel
-driver.
+keeps working on cpu. On a runner with no Intel driver, the workflow
+checks the zip against its SHA-256, that the DLL loads and lists the
+npu and cpu backends in `turbo_version()`, and that the C example below
+embeds two texts into finite vectors. It then starts the extracted
+server on a potion bundle and makes one `ModelInfer` call and one
+chunking call.
 
 To run the C example, open an x64 Developer PowerShell in the matching
 source checkout. Set `$pkg` to the extracted archive directory containing

@@ -430,7 +430,10 @@ jobs:
           $rc = $LASTEXITCODE
           $output
           if ($rc -ne 0) { exit $rc }
-          if (!($output -cmatch '^2 vectors of 32 values;')) { throw "unexpected tiny BERT output shape" }
+          $vectors = @(@($output) -cmatch '^2 vectors of 32 values;')
+          if ($vectors.Count -ne 1) { throw "unexpected tiny BERT output shape" }
+          # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
+          if ($vectors[0] -match 'nan|inf') { throw "non-finite tiny BERT output: $($vectors[0])" }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

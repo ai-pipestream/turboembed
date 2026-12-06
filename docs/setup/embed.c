@@ -21,29 +21,31 @@ static int check(int32_t code, const turbo_error *err, const char *call) {
     return 1;
 }
 
+/* The precision a tier name selects; 0 for an unknown name. */
+static int tier(const char *s, uint32_t *precision) {
+    if (!strcmp(s, "model")) *precision = TURBO_PRECISION_MODEL;
+    else if (!strcmp(s, "fastest")) *precision = TURBO_PRECISION_FASTEST;
+    else if (!strcmp(s, "exact")) *precision = TURBO_PRECISION_EXACT;
+    else return 0;
+    return 1;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 4) {
+    /* The device index is decimal digits only: no sign, no spaces, no wrap past 32 bits. */
+    char *end = NULL;
+    unsigned long device = argc == 4 ? strtoul(argv[2], &end, 10) : 0;
+    uint32_t precision = 0;
+    if (argc != 4 || !tier(argv[3], &precision) || argv[2][0] < '0' || argv[2][0] > '9' || *end != '\0' ||
+        device != (uint32_t)device) {
         fprintf(stderr, "usage: %s <bundle-dir> <device> <model|fastest|exact>\n", argv[0]);
         return 2;
     }
-    uint32_t device = (uint32_t)strtoul(argv[2], NULL, 10);
-    uint32_t precision = !strcmp(argv[3], "fastest") ? TURBO_PRECISION_FASTEST
-                       : !strcmp(argv[3], "exact")   ? TURBO_PRECISION_EXACT
-                                                     : TURBO_PRECISION_MODEL;
     printf("library: %s\n", turbo_version());
 
     turbo_error err = {.struct_size = sizeof err};
     turbo_runtime *rt = NULL;
     turbo_runtime_desc rd = {.struct_size = sizeof rd};
     if (check(turbo_runtime_create(&rd, &rt, &err), &err, "turbo_runtime_create")) return 1;
-
-    uint32_t count = 0;
-    turbo_runtime_device_count(rt, &count, &err);
-    for (uint32_t i = 0; i < count; i++) {
-        turbo_device_info info = {.struct_size = sizeof info};
-        if (turbo_runtime_device_info(rt, i, &info, &err) == TURBO_OK)
-            printf("device %u: %s (%s)\n", i, info.name, info.arch);
-    }
 
     turbo_context *ctx = NULL;
     turbo_model *model = NULL;
@@ -52,7 +54,15 @@ int main(int argc, char **argv) {
     float *vectors = NULL;
     int failed = 1;
 
-    if (check(turbo_context_create(rt, device, &ctx, &err), &err, "turbo_context_create")) goto done;
+    uint32_t count = 0;
+    if (check(turbo_runtime_device_count(rt, &count, &err), &err, "turbo_runtime_device_count")) goto done;
+    for (uint32_t i = 0; i < count; i++) {
+        turbo_device_info info = {.struct_size = sizeof info};
+        if (check(turbo_runtime_device_info(rt, i, &info, &err), &err, "turbo_runtime_device_info")) goto done;
+        printf("device %u: %s (%s)\n", i, info.name, info.arch);
+    }
+
+    if (check(turbo_context_create(rt, (uint32_t)device, &ctx, &err), &err, "turbo_context_create")) goto done;
     if (check(turbo_model_load(ctx, text(argv[1]), &model, &err), &err, "turbo_model_load")) goto done;
 
     /* 0 for max_batch and max_seq: the model's. */
@@ -70,6 +80,10 @@ int main(int argc, char **argv) {
     turbo_result_info ri = {.struct_size = sizeof ri};
     if (check(turbo_result_get_info(result, &ri, &err), &err, "turbo_result_get_info")) goto done;
     vectors = malloc(ri.bytes);
+    if (vectors == NULL) {
+        fprintf(stderr, "malloc: no memory for %llu result bytes\n", (unsigned long long)ri.bytes);
+        goto done;
+    }
     uint64_t written = 0;
     if (check(turbo_result_read(result, vectors, ri.bytes, &written, &err), &err, "turbo_result_read")) goto done;
 
