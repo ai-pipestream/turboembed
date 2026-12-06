@@ -19,6 +19,14 @@ fn identifier(c: char) -> bool {
     c == '_' || c.is_alphanumeric() || turbo_unicode::category::general_category(c).is_mark()
 }
 
+fn calendar_prefix(b: &[u8]) -> bool {
+    b.get(10) == Some(&b'T')
+        && b[..10].iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            _ => c.is_ascii_digit(),
+        })
+}
+
 fn literal_end(text: &str) -> usize {
     for (at, c) in text.char_indices() {
         if identifier(c) || matches!(c, '+' | '-') {
@@ -26,8 +34,14 @@ fn literal_end(text: &str) -> usize {
         }
         // A sentence-ending period/colon is punctuation. A separator before
         // digits is part of the timestamp, even in an unsupported fraction.
-        if matches!(c, ':' | '.' | ',') && text.as_bytes().get(at + 1).is_some_and(u8::is_ascii_digit) {
-            continue;
+        let after = &text.as_bytes()[at + 1..];
+        if after.first().is_some_and(u8::is_ascii_digit) {
+            if c == ':' {
+                continue;
+            }
+            if matches!(c, '.' | ',') && (at == 5 || at == 8) && !calendar_prefix(after) {
+                continue;
+            }
         }
         return at;
     }
@@ -47,10 +61,7 @@ pub(crate) fn literals<'a>(text: &'a str, lex: &Lexed, region: Option<Region>) -
             continue;
         }
         let start = at - 10;
-        let date = &text.as_bytes()[start..at];
-        if !date.iter().enumerate().all(|(i, b)| if matches!(i, 4 | 7) { *b == b'-' } else { b.is_ascii_digit() })
-            || !text.as_bytes().get(at + 1).is_some_and(u8::is_ascii_digit)
-        {
+        if !calendar_prefix(&text.as_bytes()[start..]) || !text.as_bytes().get(at + 1).is_some_and(u8::is_ascii_digit) {
             continue;
         }
         let tail = &text[at + 1..];

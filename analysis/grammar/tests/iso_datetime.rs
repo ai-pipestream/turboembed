@@ -71,7 +71,7 @@ fn invalid_or_embedded_timestamp_never_contributes_a_clock_fragment() {
 
 #[test]
 fn timestamps_and_surrounding_clocks_stay_in_source_order() {
-    let text = "À 18:35; 2024-01-01T09:15:00Z, 2024-01-02T12:30+0545. 19:45";
+    let text = "À 18:35; 2024-01-01T09:15:00Z,2024-01-02T12:30+0545. 19:45";
     for a in [TimeAnnotator::english(), TimeAnnotator::spanish(), TimeAnnotator::dutch()] {
         let rows = a.find(text, ViewId::SOURCE, None);
         let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
