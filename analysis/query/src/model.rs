@@ -25,13 +25,22 @@ pub struct FilterEvidence {
     pub annotator: String,
 }
 
-/// A temporal expression in a query resolved to an epoch-second range
-/// `[start_epoch_seconds, end_epoch_seconds)` or a duration.
+/// A temporal expression in a query with optional bounds and duration.
+///
+/// Bounds use local seconds. Date-bearing values count from
+/// `1970-01-01T00:00:00` on the local clock. Date-free clocks and clock
+/// ranges count from local midnight. A clock range that crosses midnight
+/// can end below its start.
+///
+/// With zone recognition enabled, `3pm PDT` has bounds `54_000` and
+/// `57_600` (15:00 to 16:00 local) and `value_text` is `T15-07:00`.
+/// Read the UTC offset from `value_text` and supply a date if you need an
+/// absolute timestamp.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
-    /// Inclusive UTC start timestamp in seconds since `1970-01-01T00:00:00Z`.
+    /// Inclusive start in local seconds.
     pub start_epoch_seconds: Option<i64>,
-    /// Exclusive UTC end timestamp in seconds since `1970-01-01T00:00:00Z`.
+    /// Exclusive end in local seconds.
     pub end_epoch_seconds: Option<i64>,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,
