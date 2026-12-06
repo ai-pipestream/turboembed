@@ -153,10 +153,10 @@ For snapshots that can be made again, start `turbo-kserve` with
 `--search-snapshot-sync false` or set `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC=false`.
 An explicit flag overrides the environment. Rust callers can use
 `Server::set_search_snapshot_sync(false)`. With sync off, `PersistIndex`
-syncs neither the file nor the directory: other processes still see either the old snapshot or the
-complete new one, but after a crash or power loss the destination can
-come back empty, truncated or as the old snapshot, although the call
-returned `bytes_written`.
+syncs neither the file nor the directory: other processes still see
+either the old snapshot or the complete new one, but after a crash or
+power loss the destination can come back empty, truncated or as the old
+snapshot, although the call returned `bytes_written`.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
