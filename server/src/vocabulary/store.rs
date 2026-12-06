@@ -3,11 +3,12 @@
 //! `<id>.meta` (with `<id>.image` for a compiled glossary), and
 //! `vocabularies/<id>.tsv` and `<id>.meta`.
 //!
-//! Every file is written under a temporary name, synced and renamed into
-//! place, the descriptor last, so an artifact exists exactly when its
-//! descriptor does: a write cut short leaves only temporary files, which
-//! opening the store removes. Writers are serialized by the index's lock,
-//! and only an id the index holds ever names a path.
+//! Each file is synced under a temporary name before it is renamed into
+//! place. An artifact becomes visible when its descriptor is installed.
+//! Opening the store removes temporary files and indexes descriptors.
+//! If the process stops before the descriptor rename, an installed
+//! payload stays on disk but is absent from listings and reads.
+//! The index lock serializes writers within the store.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -172,6 +173,26 @@ fn vocabulary_meta(v: &VocabularyArtifactDescriptor) -> Vec<u8> {
     ])
 }
 
+#[cfg(test)]
+#[test]
+fn reopening_ignores_vocabulary_data_without_metadata() {
+    let dir = turbo_scratch::Scratch::at(
+        std::env::temp_dir().join(format!("turbo-vocabulary-reopen-{}", std::process::id())),
+    );
+    let vocabularies = dir.join(VOCABULARIES);
+    fs::create_dir_all(&vocabularies).unwrap();
+    let data = vocabularies.join("interrupted.tsv");
+    let temp = vocabularies.join(".tmp-interrupted");
+    fs::write(&data, b"word\t2\n").unwrap();
+    fs::write(&temp, b"partial metadata").unwrap();
+
+    let reopened = Store::open(&dir).unwrap();
+    assert!(reopened.vocabularies().is_empty());
+    assert!(reopened.read("interrupted").unwrap().is_none());
+    assert_eq!(fs::read(data).unwrap(), b"word\t2\n");
+    assert!(!temp.exists());
+}
+
 fn read_vocabulary(text_: &str) -> Result<VocabularyArtifactDescriptor, String> {
     let m = parse_meta(text_);
     Ok(VocabularyArtifactDescriptor {
@@ -230,6 +251,28 @@ fn scan<T>(dir: &Path, parse: impl Fn(&str) -> Result<T, String>, id: impl Fn(&T
         out.push(t);
     }
     Ok(out)
+}
+
+#[cfg(test)]
+#[test]
+fn temporary_file_is_removed_after_write_or_sync_error() {
+    let dir = turbo_scratch::Scratch::at(
+        std::env::temp_dir().join(format!("turbo-store-write-error-{}", std::process::id())),
+    );
+    let store = Store::open(&dir).unwrap();
+    for (seq, failed_step) in ["write", "sync"].into_iter().enumerate() {
+        let error = store.write_with(VOCABULARIES, "artifact.tsv", |file| {
+            if failed_step == "sync" {
+                file.write_all(b"complete payload").unwrap();
+            } else {
+                file.write_all(b"partial").unwrap();
+            }
+            Err(std::io::Error::other(failed_step))
+        });
+        let tmp = dir.join(VOCABULARIES).join(format!("{TMP}{}-{seq}", std::process::id()));
+        assert_eq!(error, Err(io(&tmp, std::io::Error::other(failed_step))));
+        assert_eq!(fs::read_dir(dir.join(VOCABULARIES)).unwrap().count(), 0);
+    }
 }
 
 impl Store {
@@ -314,12 +357,25 @@ impl Store {
 
     /// Writes `bytes` to `dir/name` through a synced temporary file.
     fn write(&self, dir: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.write_with(dir, name, |file| file.write_all(bytes).and_then(|()| file.sync_all()))
+    }
+
+    fn write_with(
+        &self,
+        dir: &str,
+        name: &str,
+        write_and_sync: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+    ) -> Result<(), String> {
         let n = self.seq.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join(dir).join(format!("{TMP}{}-{n}", std::process::id()));
         let dest = self.dir.join(dir).join(name);
         let mut f = fs::File::create(&tmp).map_err(|e| io(&tmp, e))?;
-        f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| io(&tmp, e))?;
+        let result = write_and_sync(&mut f);
         drop(f);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&tmp);
+            return Err(io(&tmp, error));
+        }
         fs::rename(&tmp, &dest).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             io(&dest, e)
@@ -377,8 +433,17 @@ impl Store {
         if let Some(have) = index.vocabularies.get(&v.artifact_id) {
             return Ok((have.clone(), false));
         }
-        self.write(VOCABULARIES, &format!("{}.tsv", v.artifact_id), bytes)?;
-        self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v))?;
+        let data_name = format!("{}.tsv", v.artifact_id);
+        self.write(VOCABULARIES, &data_name, bytes)?;
+        if let Err(error) = self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v)) {
+            let path = self.dir.join(VOCABULARIES).join(data_name);
+            if let Err(cleanup) = fs::remove_file(&path)
+                && cleanup.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(format!("{error}. Removing the vocabulary data also failed: {}", io(&path, cleanup)));
+            }
+            return Err(error);
+        }
         index.vocabularies.insert(v.artifact_id.clone(), v.clone());
         Ok((v, true))
     }
@@ -540,5 +605,45 @@ impl Store {
             Stored::Dictionary(d, _) => Stored::Dictionary(d, bytes),
             Stored::Vocabulary(v, _) => Stored::Vocabulary(v, bytes),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_vocabulary_metadata_write_removes_tsv_and_allows_retry() {
+        let dir =
+            turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-vocab-write-{}", std::process::id())));
+        let store = Store::open(&dir).unwrap();
+        let id = "test-vocabulary";
+        let bytes = b"word\t2\n";
+        let descriptor = VocabularyArtifactDescriptor {
+            artifact_id: id.into(),
+            byte_size: bytes.len() as u64,
+            sha256: turbo_maxent::sha256(bytes).to_hex(),
+            ..Default::default()
+        };
+        let vocabularies = dir.join(VOCABULARIES);
+        let metadata = vocabularies.join(format!("{id}.meta"));
+        fs::create_dir(&metadata).unwrap();
+
+        assert!(store.put_vocabulary(descriptor.clone(), bytes).unwrap_err().contains(".meta"));
+        assert!(store.vocabularies().is_empty());
+        assert!(store.read(id).unwrap().is_none());
+        assert_eq!(fs::read_dir(&vocabularies).unwrap().count(), 1, "only the metadata obstruction should remain");
+        assert!(metadata.is_dir());
+
+        fs::remove_dir(&metadata).unwrap();
+        assert_eq!(store.put_vocabulary(descriptor.clone(), bytes).unwrap(), (descriptor.clone(), true));
+        drop(store);
+        let reopened = Store::open(&dir).unwrap();
+        assert_eq!(reopened.vocabularies(), vec![descriptor.clone()]);
+        let Some(Stored::Vocabulary(stored, data)) = reopened.read(id).unwrap() else {
+            panic!("the retried vocabulary must be readable");
+        };
+        assert_eq!(stored, descriptor);
+        assert_eq!(data, bytes);
     }
 }

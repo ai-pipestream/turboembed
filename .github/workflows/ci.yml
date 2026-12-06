@@ -29,7 +29,8 @@ env:
 
 # The lanes run in parallel. `check` at the end passes only when every
 # lane that ran passed, so one green check is still the required merge
-# queue gate.
+# queue gate. A pull request run cancelled by a newer push leaves its
+# check cancelled instead of reporting through a runner.
 #
 # merge_group is the fast hosted gate: fmt, clippy, headers, proto, the
 # throughput build tests, repository tree and workspace lib tests, windows-lint,
@@ -842,8 +843,13 @@ jobs:
       - name: verify the tests left their scratch directory empty
         run: rmdir "$TEST_SCRATCH"
 
+  # A newer push to a pull request cancels its older run (cancel-in-progress
+  # above). That run's check then ends cancelled at once, with no runner, so
+  # the newer run starts without waiting for one, and a cancelled check never
+  # passes. Every other run, and every pull request run that is not
+  # cancelled, gets a runner here whatever its lanes concluded.
   check:
-    if: always()
+    if: "!cancelled() || github.event_name != 'pull_request'"
     needs: [lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Hosted: it takes seconds, and on the self-hosted runners it would
     # wait behind the queue of test jobs.

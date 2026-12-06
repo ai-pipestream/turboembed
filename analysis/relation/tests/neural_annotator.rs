@@ -208,3 +208,20 @@ fn gliner_normalized_url_keeps_upstream_word_boundaries() {
         );
     }
 }
+
+#[test]
+fn gliner_final_period_can_supply_the_first_url_character() {
+    let model = gliner2();
+    for (text, expected) in [
+        ("HTTPſ://", vec![("httpſ://.", 0, 10)]),
+        ("http://", vec![("http://.", 0, 8)]),
+        ("HTTPſ://a", vec![("httpſ://a.", 0, 11)]),
+        ("HTTPſ://a ", vec![("httpſ://a", 0, 10), (".", 11, 12)]),
+        ("http:// ", vec![("http", 0, 4), (":", 4, 5), ("/", 5, 6), ("/", 6, 7), (".", 8, 9)]),
+        ("aHTTPſ://", vec![("ahttpſ", 0, 7), (":", 7, 8), ("/", 8, 9), ("/", 9, 10), (".", 10, 11)]),
+    ] {
+        let prompt = model.prompt(text, &["a"]);
+        let words: Vec<_> = prompt.words.iter().map(|word| (word.text.as_ref(), word.start, word.end)).collect();
+        assert_eq!(words, expected, "{text:?}");
+    }
+}

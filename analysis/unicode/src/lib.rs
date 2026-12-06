@@ -25,6 +25,10 @@
 //! unigram tokenizer. The unused ASCII lowercase and comparison wrappers
 //! are removed; use Rust's `to_ascii_lowercase` and `eq_ignore_ascii_case`.
 //!
+//! [`python`] has the word and mark classes of CPython 3.12, which carries
+//! Unicode 15.0, for the splitters that must match a Python reference's
+//! `re` patterns.
+//!
 //! The modules the segmentation ports use besides [`java`]:
 //!
 //! - [`whitespace`]: the Unicode `White_Space` property, the one
@@ -53,6 +57,7 @@ pub mod java;
 pub mod modified_utf8;
 pub mod normalize;
 pub mod props;
+pub mod python;
 pub mod script;
 pub mod sentence_break;
 pub mod utf16;

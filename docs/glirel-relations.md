@@ -72,7 +72,10 @@ inference path (`jackboyla/GLiREL` at
 
 - `words`: the text's words, as Python's `re` matches
   `\w+(?:[-_]\w+)*|\S`. A word character is a letter, a number or `_`.
-  Marks and joiners are words of their own. Case is kept.
+  Marks and joiners are words of their own. Case is kept. The classes
+  are CPython 3.12's, which carries Unicode 15.0
+  (`turbo_unicode::python`): a letter or number assigned since is a
+  word of its own, as it is for the reference.
 - `prompt`: `[CLS]`, `[REL] <label>` for each label, `[SEP]`, the words
   and `[SEP]`. Each label and each word is tokenized on its own, and
   each is read at its first subword.
@@ -135,7 +138,8 @@ fetches the base model's weights.
   input ids are identical, every ordered pair's logit for every label
   agrees within 1e-4, and the relations above 0.5 are the same, with
   scores within 1e-4. The word splitter is also checked against
-  Python's `re` on marks, joiners, numbers and joined words.
+  Python's `re` on marks, joiners, numbers and joined words, and its
+  word and whitespace classes against CPython 3.12's for every scalar.
 
 ## Speed
 
