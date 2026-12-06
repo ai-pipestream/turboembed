@@ -3,10 +3,10 @@
 //! independent clock mentions.
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
+use turbo_analysis_layers::{Date, DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
 
 use super::zone::{self, Region, Zone};
-use crate::engine::Lexed;
+use crate::engine::Parser;
 
 pub(crate) struct Literal<'a> {
     pub span: Span,
@@ -27,6 +27,37 @@ fn calendar_prefix(b: &[u8]) -> bool {
         })
 }
 
+// A bare digit run after a signed offset can be a malformed fraction. Only
+// a written date or clock supplies a separate temporal item after the comma.
+fn list_item(text: &str) -> bool {
+    let end = if text.get(..10).and_then(Date::parse).is_some() {
+        10
+    } else {
+        let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
+        let (hour, rest) = text.split_at(hour_len);
+        let Some(tail) = rest.strip_prefix(':') else {
+            return false;
+        };
+        if !hour.parse::<u8>().is_ok_and(|h| h <= 24) {
+            return false;
+        }
+        let two = |s: &[u8]| matches!(s, [b'0'..=b'5', b'0'..=b'9', ..]);
+        let tail = tail.as_bytes();
+        if !two(tail) {
+            return false;
+        }
+        let mut end = hour.len() + 3;
+        if tail.get(2) == Some(&b':') && tail.get(3).is_some_and(u8::is_ascii_digit) {
+            if !two(&tail[3..]) {
+                return false;
+            }
+            end += 3;
+        }
+        end
+    };
+    !text[end..].chars().next().is_some_and(identifier)
+}
+
 fn literal_end(text: &str) -> usize {
     let mut signed_offset = false;
     for (at, c) in text.char_indices() {
@@ -44,6 +75,9 @@ fn literal_end(text: &str) -> usize {
             if c == ':' {
                 continue;
             }
+            if c == ',' && signed_offset && list_item(&text[at + 1..]) {
+                return at;
+            }
             if matches!(c, '.' | ',') && (at == 5 || at == 8 || signed_offset) && !calendar_prefix(after) {
                 continue;
             }
@@ -53,14 +87,13 @@ fn literal_end(text: &str) -> usize {
     text.len()
 }
 
-pub(crate) fn literals<'a>(text: &'a str, lex: &Lexed, region: Option<Region>) -> Vec<Literal<'a>> {
+pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Region>) -> Vec<Literal<'a>> {
+    parser.lex(text, std::iter::empty());
     let mut out = Vec::new();
+    let mut breaks = Vec::new();
     // Use the lexer's visible T tokens so a skipped URL cannot produce a row.
-    if !text.as_bytes().contains(&b'T') {
-        return out;
-    }
     let mut consumed = 0;
-    for t in &lex.lexemes {
+    for t in &parser.lexed().lexemes {
         let at = t.start as usize;
         if at < 10 || at < consumed || text.as_bytes()[at] != b'T' || t.end != t.start + 1 {
             continue;
@@ -91,6 +124,11 @@ pub(crate) fn literals<'a>(text: &'a str, lex: &Lexed, region: Option<Region>) -
             "Z" => Some(Zone::Fixed(0)),
             signed => match zone::numeric(signed) {
                 Some((offset, n)) if n == signed.len() && signed.as_bytes().get(2).is_some_and(u8::is_ascii_digit) => {
+                    // Do not let a numeral cross this comma when the chart
+                    // reads the following clock or date (e.g. "-03:30,18:45").
+                    if value.is_some() && matches!(&text.as_bytes()[end..], [b',', b'0'..=b'9', ..]) {
+                        breaks.push(end);
+                    }
                     Some(Zone::Fixed(offset))
                 }
                 _ => {
@@ -102,6 +140,10 @@ pub(crate) fn literals<'a>(text: &'a str, lex: &Lexed, region: Option<Region>) -
         consumed = end;
         out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone });
     }
+    if !breaks.is_empty() {
+        parser.lex(text, breaks.into_iter());
+    }
+    parser.parse_lexed(text);
     out
 }
 

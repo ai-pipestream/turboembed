@@ -101,7 +101,7 @@ fn assert_malformed_timestamp_is_reserved(stamp: &str) {
 
 #[test]
 fn decimal_inline_offsets_are_reserved() {
-    for offset in ["+02:00.125", "+02:00,125", "+02.5", "-0230.5"] {
+    for offset in ["+02:00.125", "+02:00,125", "+02.5", "-0230.5", "+02:00,18", "+02:00,125:00", "+02:00,18:45:99"] {
         assert_malformed_timestamp_is_reserved(&format!("2024-01-01T12:34:56{offset}"));
     }
 }
@@ -109,4 +109,30 @@ fn decimal_inline_offsets_are_reserved() {
 #[test]
 fn colon_after_t_is_reserved() {
     assert_malformed_timestamp_is_reserved("2024-01-01T:12:00:00");
+}
+
+#[test]
+fn a_signed_timestamp_can_precede_a_comma_delimited_clock_or_date() {
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        for zones in [false, true] {
+            let a = if zones { grammar().with_time_zones(Region::Unspecified) } else { grammar() };
+            for (stamp, timex, next, next_timex) in [
+                ("2025-09-07T06:15-03:30", "2025-09-07T06:15-03:30", "18:45", "T18:45"),
+                ("2025-09-07T06:15+0545", "2025-09-07T06:15+05:45", "2025-09-08", "2025-09-08"),
+                ("2025-09-07T06:15-03:30", "2025-09-07T06:15-03:30", "2025-09-08T09:20Z", "2025-09-08T09:20Z"),
+                ("2025-09-07T06:15:00+02", "2025-09-07T06:15:00+02:00", "19:45:30", "T19:45:30"),
+            ] {
+                for separator in [",", ", "] {
+                    let text = format!("À ({stamp}{separator}{next}).");
+                    let rows = a.find(&text, ViewId::SOURCE, None);
+                    let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
+                    assert_eq!(got, [(stamp, timex), (next, next_timex)], "{text}, zones {zones}");
+                }
+            }
+            let text = "À 2025-09-07T06:15-03:30,18:45: then 2025-09-08T07:15+02,2025-09-09.";
+            let rows = a.find(text, ViewId::SOURCE, None);
+            let spans: Vec<_> = rows.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+            assert_eq!(spans, ["2025-09-07T06:15-03:30", "18:45", "2025-09-08T07:15+02", "2025-09-09"]);
+        }
+    }
 }

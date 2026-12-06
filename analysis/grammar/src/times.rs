@@ -80,11 +80,11 @@ impl TimeAnnotator {
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn find(&self, text: &str, view: ViewId, reference: Option<DateTime>) -> Times {
         let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
-        parser.parse(text);
         let mut mentions = Vec::new();
-        let literals = if self.grammar.iso_datetimes() {
-            crate::time::iso::literals(text, parser.lexed(), self.zones)
+        let literals = if self.grammar.iso_datetimes() && text.as_bytes().contains(&b'T') {
+            crate::time::iso::parse(&mut parser, text, self.zones)
         } else {
+            parser.parse(text);
             Vec::new()
         };
         if self.zones.is_some() || !literals.is_empty() {
