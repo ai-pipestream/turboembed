@@ -124,14 +124,35 @@ pub(crate) fn b_hms(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_clock(c, colon_clock(c, c.start, Shown::Second)?)
 }
 
-/// Whether the candidate starts on a minute or second of a valid colon clock.
+/// Whether the candidate starts on a minute or second of a colon clock
+/// that can stand there: `at 14:30 hours` is one clock, not `14` and a
+/// 30-hour duration. `v2:30 hours` and `3:12/25/2024` hold no clock, so
+/// their duration and date stand.
 pub(crate) fn starts_inside_clock(c: &Ctx<'_>) -> bool {
     let i = c.start;
-    if !colon_link(c, i) {
+    if !colon_link(c, i) || starts_number_run(c, i) {
         return false;
     }
-    colon_clock(c, i - 2, Shown::Minute).is_some()
-        || colon_link(c, i - 2) && colon_clock(c, i - 4, Shown::Second).is_some()
+    colon_clock(c, i - 2, Shown::Minute).is_some() && !inside_word(c, i - 2)
+        || colon_link(c, i - 2) && colon_clock(c, i - 4, Shown::Second).is_some() && !inside_word(c, i - 4)
+}
+
+/// Whether a hyphen or a slash joins lexeme `i` to another number that is
+/// not an hour of its own: `12/25/2024`, `10-11-2024`. No clock stands
+/// before such a run, so its first digits are free to start a date.
+fn starts_number_run(c: &Ctx<'_>, i: usize) -> bool {
+    i + 2 < c.lexed.len()
+        && c.lexeme(i + 1).glued
+        && matches!(c.punct(i + 1), Some('-' | '/'))
+        && c.lexeme(i + 2).glued
+        && c.lexeme(i + 2).kind == crate::engine::Kind::Numeral
+        && !(i + 3 < c.lexed.len() && c.lexeme(i + 3).glued && c.is_punct(i + 3, ':'))
+}
+
+/// Whether lexeme `i` is glued to a word or a numeral before it (`v2`,
+/// `x14`): no mention starts there, so no clock does.
+fn inside_word(c: &Ctx<'_>, i: usize) -> bool {
+    i > 0 && c.lexeme(i).glued && c.lexeme(i - 1).is_alnum()
 }
 
 fn colon_link(c: &Ctx<'_>, i: usize) -> bool {

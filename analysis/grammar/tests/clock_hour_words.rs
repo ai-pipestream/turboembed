@@ -103,3 +103,34 @@ fn durations_outside_a_clock_still_read() {
         );
     }
 }
+
+#[test]
+fn digits_after_a_colon_with_no_clock_before_them_still_read() {
+    let es: Make = TimeAnnotator::spanish;
+    let en: Make = TimeAnnotator::english;
+    let nl: Make = TimeAnnotator::dutch;
+    let dt = TimeKind::DateTime;
+    let date = TimeKind::Date;
+    let dur = TimeKind::Duration;
+    for (make, text, expected) in [
+        // `3:12` joined to `/25/2024` is no clock: the date after the
+        // colon stands.
+        (en, "Entry 3:12/25/2024 10:00 error", &[("12/25/2024 10:00", dt, "2024-12-25T10:00")][..]),
+        (en, "5:01/02/2024 invoice", &[("01/02/2024", date, "2024-01-02")][..]),
+        (es, "5:01/02/2024 factura", &[("01/02/2024", date, "2024-02-01")][..]),
+        (nl, "5:01/02/2024 factuur", &[("01/02/2024", date, "2024-02-01")][..]),
+        (en, "2:10-11-2024", &[("10-11-2024", date, "2024-10-11")][..]),
+        (es, "2:10-11-2024", &[("10-11-2024", date, "2024-11-10")][..]),
+        // An hour glued to a word (`v2`, `Q4`) is no clock: the duration
+        // after the colon stands.
+        (en, "Phase2:15 minutes", &[("15 minutes", dur, "PT15M")][..]),
+        (es, "Fase2:15 minutos", &[("15 minutos", dur, "PT15M")][..]),
+        (nl, "Fase2:15 minuten", &[("15 minuten", dur, "PT15M")][..]),
+        (en, "Q4:30 days", &[("Q4", TimeKind::DateRange, "(XXXX-10-01,XXXX-01-01,P3M)"), ("30 days", dur, "P30D")][..]),
+        (en, "v2:30 hours later", &[("30 hours later", dt, "2024-01-02T18:00:00")][..]),
+    ] {
+        for zones in [false, true] {
+            expect(make, text, zones, expected);
+        }
+    }
+}
