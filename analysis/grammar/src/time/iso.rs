@@ -117,7 +117,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         .then(|| DateTime::parse(local))
         .flatten();
         let zone = match &tail[clock..] {
-            "" => region.filter(|_| value.is_some()).and_then(|r| zone::at(text, end, r)).map(|z| {
+            "" => region.filter(|_| value.is_some()).and_then(|r| zone::on_line(text, end, r)).map(|z| {
                 end = z.end;
                 z.zone
             }),

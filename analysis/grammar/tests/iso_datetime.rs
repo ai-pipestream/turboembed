@@ -136,3 +136,24 @@ fn a_signed_timestamp_can_precede_a_comma_delimited_clock_or_date() {
         }
     }
 }
+
+#[test]
+fn a_zone_suffix_after_a_line_break_stays_off_the_timestamp() {
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        let a = grammar().with_time_zones(Region::Unspecified);
+        for (text, expected) in [
+            ("Start: 2024-01-01T12:00:00\nEST cutoff applies", ("2024-01-01T12:00:00", "2024-01-01T12:00:00")),
+            ("Start: 2024-01-01T12:00:00\n\nUTC time is used", ("2024-01-01T12:00:00", "2024-01-01T12:00:00")),
+            ("Start: 2024-01-01T12:00:00\r\nUTC", ("2024-01-01T12:00:00", "2024-01-01T12:00:00")),
+            ("Start: 2024-01-01T12:00:00\u{2028}UTC", ("2024-01-01T12:00:00", "2024-01-01T12:00:00")),
+            ("Start: 2024-07-01T12:00:00\nLondon time", ("2024-07-01T12:00:00", "2024-07-01T12:00:00")),
+            ("Start: 2024-01-01T12:00:00 UTC", ("2024-01-01T12:00:00 UTC", "2024-01-01T12:00:00Z")),
+            ("Start: 2024-01-01T12:00:00\tUTC", ("2024-01-01T12:00:00\tUTC", "2024-01-01T12:00:00Z")),
+        ] {
+            let rows = a.find(text, ViewId::SOURCE, None);
+            assert_eq!(rows.check(), Ok(()));
+            let first = rows.spans.iter().next().map(|(i, s)| (&text[s.range()], rows.get(i).timex));
+            assert_eq!(first, Some(expected), "{text:?}");
+        }
+    }
+}

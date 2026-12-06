@@ -34,6 +34,14 @@ pub struct ZoneMatch {
     pub zone: Zone,
 }
 
+/// A zone suffix at `start` on the same line: [`at`], refused when a line
+/// break comes before the suffix or inside the zone name.
+pub(crate) fn on_line(text: &str, start: usize, region: Region) -> Option<ZoneMatch> {
+    let zone = at(text, start, region)?;
+    let gap = text.get(start..zone.end)?;
+    (!gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))).then_some(zone)
+}
+
 /// A zone at `start`, allowing whitespace but no intervening words.
 /// UTC/GMT numeric forms consume the complete offset or refuse it.
 pub fn at(text: &str, start: usize, region: Region) -> Option<ZoneMatch> {
