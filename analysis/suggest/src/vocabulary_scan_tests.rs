@@ -229,3 +229,15 @@ fn white_space_beyond_ascii_starts_no_word_and_ends_none() {
     }
     assert!(white >= 19 && other > 100, "{white} white space characters, {other} others");
 }
+
+#[test]
+fn a_term_that_ends_on_an_ascii_control_loses_white_space_alone() {
+    // U+000B and U+000C are white space and no space or tab; U+001F and
+    // U+007F are neither visible nor white space.
+    let read = |term: &str| rows(&padded(0, &format!("{term}\tterm\t2\t1\t0.5\t\t0\n"))).map(|r| r[0].term.to_owned());
+    for (term, kept) in
+        [("a\u{b}", "a"), ("\u{e9}\u{c}", "\u{e9}"), ("a\u{1f}", "a\u{1f}"), ("\u{e9}\u{7f}", "\u{e9}\u{7f}")]
+    {
+        assert_eq!(read(term), Ok(kept.to_owned()), "{term:?}");
+    }
+}
