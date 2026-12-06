@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0
- * A one-row host fixture for the real Session::create/write/run/release path.
+ * A host fixture for the real Session::create/write/run/release path.
  * The SDK job's callback is delivered at a point chosen by the test. */
 #include "embed.h"
 
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <functional>
 #include <future>
@@ -11,9 +13,14 @@
 using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
 static Callback outstanding;
 static bool finish_in_run;
-static uint8_t *output_byte;
 enum class Output { good, changed, zero, untouched };
 static Output payload = Output::good;
+struct Completion {
+    std::array<uint8_t, 2> bytes;
+    hailo_status status = HAILO_SUCCESS;
+};
+static std::vector<Completion> script;
+static size_t script_index;
 static bool throw_on_ready_error;
 static std::recursive_mutex runs;
 struct StatusFormattingError {};
@@ -42,15 +49,27 @@ static bool observer_can_lock_runs() {
 namespace hailort {
 MemoryView::MemoryView(void *data, size_t size) noexcept : m_data(data), m_size(size) {}
 ConfiguredInferModel::Bindings::Bindings(const Bindings &) = default;
+class ConfiguredInferModel::Bindings::InferStream::Impl {
+public:
+    uint8_t *data = nullptr;
+    size_t size = 0;
+};
 ConfiguredInferModel::Bindings::InferStream::InferStream(std::shared_ptr<Impl> impl) : m_pimpl(std::move(impl)) {}
 Expected<ConfiguredInferModel::Bindings> ConfiguredInferModel::create_bindings() { return Bindings{}; }
 Expected<ConfiguredInferModel::Bindings::InferStream> ConfiguredInferModel::Bindings::input(const std::string &) {
     return InferStream(nullptr);
 }
-Expected<ConfiguredInferModel::Bindings::InferStream> ConfiguredInferModel::Bindings::output(const std::string &) {
-    return InferStream(nullptr);
+Expected<ConfiguredInferModel::Bindings::InferStream> ConfiguredInferModel::Bindings::output(const std::string &name) {
+    auto stream = m_outputs.emplace(name, InferStream(std::make_shared<InferStream::Impl>()));
+    return InferStream(stream.first->second.m_pimpl);
 }
-hailo_status ConfiguredInferModel::Bindings::InferStream::set_buffer(MemoryView) { return HAILO_SUCCESS; }
+hailo_status ConfiguredInferModel::Bindings::InferStream::set_buffer(MemoryView view) {
+    if (m_pimpl) {
+        m_pimpl->data = static_cast<uint8_t *>(view.m_data);
+        m_pimpl->size = view.m_size;
+    }
+    return HAILO_SUCCESS;
+}
 hailo_status ConfiguredInferModel::activate() { ++activates; return HAILO_SUCCESS; }
 hailo_status ConfiguredInferModel::deactivate() {
     ++deactivates;
@@ -60,9 +79,20 @@ hailo_status ConfiguredInferModel::deactivate() {
 hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) {
     return throw_on_ready_error ? HAILO_TIMEOUT : HAILO_SUCCESS;
 }
-Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &, Callback callback) {
+Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings, Callback callback) {
     ++dispatches;
     if (finish_in_run) {
+        const auto &output = *bindings.m_outputs.begin()->second.m_pimpl;
+        if (!script.empty()) {
+            assert(script_index < script.size());
+            const auto &result = script[script_index++];
+            assert(output.size == result.bytes.size());
+            std::copy(result.bytes.begin(), result.bytes.end(), output.data);
+            callback(AsyncInferCompletionInfo(result.status));
+            return AsyncInferJob{};
+        }
+        assert(output.size == 1);
+        auto *output_byte = output.data;
         if (payload == Output::good) *output_byte = 7;
         if (payload == Output::changed) *output_byte = 7 + dispatches % 2;
         if (payload == Output::zero) *output_byte = 0;
@@ -141,8 +171,6 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
     std::unique_ptr<Session> session;
     assert(!Session::create(model, 1, 1, 0, session));
     std::weak_ptr<FrameBuffers> lifetime = session->slots_.front()->buffers;
-    // The single mock output byte decodes to seven.
-    output_byte = session->slots_.front()->buffers->hidden.data();
     const Rows row = one_row();
     assert(!session->write(row));
     float out = -1;
@@ -157,6 +185,45 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
         if (expected_error) assert(status.message.find(expected_error) != std::string::npos);
     }
     return lifetime;
+}
+
+static void run_pairs(std::vector<Completion> frames, const char *error = nullptr) {
+    auto model = open_model(true, false);
+    model->queue_ = 2;
+    model->desc_.seq = 2;
+    model->rows_.frame_bytes = model->hidden_.frame_bytes = 2;
+    model->bias_.frame_bytes = 4;
+    std::unique_ptr<Session> session;
+    assert(!Session::create(*model, 3, 2, 0, session));
+    assert(session->slots_.size() == 2);
+
+    const int32_t tokens[] = {0, 0, 0, 0, 0, 0}, mask[] = {1, 1, 1, 1, 1, 1};
+    Rows rows = one_row();
+    rows.ids = tokens;
+    rows.mask = mask;
+    rows.batch = 3;
+    rows.seq = rows.row_stride = 2;
+    rows.pooling = TURBO_POOLING_MEAN;
+    assert(!session->write(rows));
+    finish_in_run = true;
+    script = std::move(frames);
+    script_index = 0;
+    std::array<float, 3> out = {-1, -1, -1};
+    uint64_t h2d = 0, d2h = 0;
+    const auto status = session->run(out.data(), h2d, d2h);
+    assert(script_index == 6 && h2d == 36);
+    script.clear();
+    assert(out[0] == 3 && out[1] == 7);
+    if (error) {
+        assert(status.code == TURBO_E_RUNTIME && status.message.find(error) != std::string::npos);
+        assert(out[2] == -1);
+        assert(session->write(rows).code == TURBO_E_INVALID_STATE);
+        assert(session->run(out.data(), h2d, d2h).code == TURBO_E_INVALID_STATE);
+    } else {
+        assert(!status && out[2] == 11 && d2h == 12);
+    }
+    session.reset();
+    assert(retired_frames() == 0);
 }
 
 int main() {
@@ -176,6 +243,17 @@ int main() {
     finish_job();
     assert(after_reopen.expired() && retired_frames() == 0);
     assert(activates == 3 && deactivates == 3);
+    // Six submissions through two slots leave the third pair to the final drain.
+    const std::vector<Completion> good = {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
+    run_pairs(good);
+    auto changed = good;
+    changed.back().bytes[1]++;
+    run_pairs(changed, "output verification failed for row 2");
+    auto aborted = good;
+    aborted.back().status = HAILO_STREAM_ABORT;
+    run_pairs(aborted, "frame 2");
+
+
     direct_run_unwinds();
 
     // A frame canceled after its channels stopped, or refused before launch,
