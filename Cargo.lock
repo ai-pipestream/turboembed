@@ -2627,6 +2627,7 @@ dependencies = [
  "turbo-gliner",
  "turbo-glossary",
  "turbo-glossary-layers",
+ "turbo-grammar",
  "turbo-group",
  "turbo-keywords",
  "turbo-lemmatizer",

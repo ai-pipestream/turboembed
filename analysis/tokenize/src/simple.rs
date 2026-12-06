@@ -82,7 +82,12 @@ fn classify(cp: u32) -> Class {
 const NONE: u32 = u32::MAX;
 
 /// Appends the simple tokens of `text` to `out`, as byte spans of `text`.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 pub fn simple_spans(text: &str, options: TokenizerOptions, out: &mut Vec<Span>) {
+    crate::assert_span_text_len(text.len());
     let table = &ASCII;
     let bytes = text.as_bytes();
     let mut state = Class::Whitespace;

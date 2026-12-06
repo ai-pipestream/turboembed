@@ -279,7 +279,12 @@ impl Context {
 /// Calls `segment(start, end)` for each word segment of `text`, in order,
 /// with byte offsets. The segments are contiguous and cover the text; an
 /// empty text has none.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 pub fn for_each_segment(text: &str, mut segment: impl FnMut(u32, u32)) {
+    crate::assert_span_text_len(text.len());
     let bytes = text.as_bytes();
     if bytes.is_empty() {
         return;
@@ -324,7 +329,12 @@ pub fn for_each_segment(text: &str, mut segment: impl FnMut(u32, u32)) {
 /// Appends the word boundaries of `text` to `out`, as byte offsets in
 /// ascending order: 0 (WB1), every boundary inside, and the text length
 /// (WB2). An empty text has the one boundary 0.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 pub fn word_boundaries(text: &str, out: &mut Vec<u32>) {
+    crate::assert_span_text_len(text.len());
     out.push(0);
     for_each_segment(text, |_, end| out.push(end));
 }

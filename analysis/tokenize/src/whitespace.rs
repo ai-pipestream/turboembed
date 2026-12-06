@@ -51,7 +51,12 @@ static BYTES: [u8; 256] = byte_table();
 
 /// Appends the whitespace tokens of `text` to `out`, as byte spans of
 /// `text`.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 pub fn whitespace_spans(text: &str, options: TokenizerOptions, out: &mut Vec<Span>) {
+    crate::assert_span_text_len(text.len());
     let table = &BYTES;
     let bytes = text.as_bytes();
     let n = bytes.len();

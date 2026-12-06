@@ -21,7 +21,7 @@ impl Parser {
         if output == Output::Number {
             let mut shadows = std::mem::take(&mut self.shadows);
             shadows.clear();
-            self.pick(text, Output::Ordinal, &mut shadows, std::iter::empty(), &|_, _, _, end| end);
+            self.pick(text, Output::Ordinal, &mut shadows, std::iter::empty(), &|_, _, _, end| Some(end));
             self.shadowed.resize(self.lexed.len(), NONE);
             for (i, m) in shadows.iter().enumerate() {
                 let node = &self.chart.nodes[m.node as usize];
@@ -31,18 +31,19 @@ impl Parser {
             }
             self.shadows = shadows;
         }
-        self.pick(text, output, out, std::iter::empty(), &|_, _, _, end| end);
+        self.pick(text, output, out, std::iter::empty(), &|_, _, _, end| Some(end));
     }
 
     /// Select time mentions while reserving a recognized suffix during
     /// ranking and overlap checks. Returned mentions retain the original
-    /// value span so the caller can resolve the suffix separately.
+    /// value span so the caller can resolve the suffix separately. Return
+    /// `None` from the callback to exclude a candidate before ranking.
     pub(crate) fn select_time_suffix(
         &mut self,
         text: &str,
         out: &mut Vec<Mention>,
         reserved: impl Iterator<Item = Span>,
-        suffix: impl Fn(&Interned, &Value, u32, u32) -> u32,
+        suffix: impl Fn(&Interned, &Value, u32, u32) -> Option<u32>,
     ) {
         if text.len() != self.chart.text_len {
             return;
@@ -57,7 +58,7 @@ impl Parser {
         output: Output,
         out: &mut Vec<Mention>,
         reserved: impl Iterator<Item = Span>,
-        suffix: &impl Fn(&Interned, &Value, u32, u32) -> u32,
+        suffix: &impl Fn(&Interned, &Value, u32, u32) -> Option<u32>,
     ) {
         let n = self.lexed.len();
         let lex = &self.lexed.lexemes;
@@ -111,7 +112,7 @@ impl Parser {
             if !self.grammar.keep(output, node, &ctx) {
                 continue;
             }
-            let end = suffix(&self.times, &node.value, lex[s].start, lex[e - 1].end);
+            let Some(end) = suffix(&self.times, &node.value, lex[s].start, lex[e - 1].end) else { continue };
             if end < lex[e - 1].end
                 || needs_zone && end == lex[e - 1].end
                 || end as usize > text.len()

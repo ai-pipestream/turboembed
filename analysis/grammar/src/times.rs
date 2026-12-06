@@ -88,16 +88,26 @@ impl TimeAnnotator {
             Vec::new()
         };
         if self.zones.is_some() || !literals.is_empty() {
+            let offsets = match self.zones {
+                Some(_) => crate::time::zone::signed_offsets(text, parser.lexed()),
+                None => Vec::new(),
+            };
             parser.select_time_suffix(
                 text,
                 &mut mentions,
                 literals.iter().map(|x| x.span),
                 |values, value, start, end| {
-                    let Some(region) = self.zones else { return end };
-                    values
-                        .get(value)
-                        .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
-                        .map_or(end, |z| z.end as u32)
+                    let Some(region) = self.zones else { return Some(end) };
+                    let next = offsets.partition_point(|offset| offset.end <= start);
+                    if offsets.get(next).is_some_and(|offset| offset.start < end) {
+                        return None;
+                    }
+                    Some(
+                        values
+                            .get(value)
+                            .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
+                            .map_or(end, |z| z.end as u32),
+                    )
                 },
             );
         } else {
@@ -126,6 +136,10 @@ impl TimeAnnotator {
         for literal in literals {
             literal.push(&mut times, &mut timex);
         }
+        let times = match self.zones {
+            Some(region) => crate::time::zone::add_standalone(text, parser.lexed(), times, region, reference),
+            None => times,
+        };
         if let Ok(mut pool) = self.pool.lock() {
             pool.push(parser);
         }
@@ -179,7 +193,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "6";
+    const VERSION: &'static str = "7";
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);

@@ -76,13 +76,22 @@ impl UnigramSegmenter {
 
     /// Appends the words of `text` to `out`, as byte spans of `text`, in
     /// text order. Whitespace is never part of a word.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
     pub fn segment(&self, text: &str, out: &mut Vec<Span>) {
         self.segment_with(text, &mut Scratch::new(), out);
     }
 
     /// [`segment`](Self::segment) with the caller's buffers, so that
     /// repeated calls allocate nothing once the buffers have grown.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes, before changing either buffer.
     pub fn segment_with(&self, text: &str, scratch: &mut Scratch, out: &mut Vec<Span>) {
+        crate::assert_span_text_len(text.len());
         scratch.stretches.clear();
         let options = TokenizerOptions { keep_newlines: false };
         whitespace_spans(text, options, &mut scratch.stretches);
@@ -388,6 +397,27 @@ mod tests {
             assert_eq!(reused[0], Span::new(7, 9), "appends, keeping what was there");
             assert_eq!(&reused[1..], &fresh[..], "{text}");
         }
+    }
+
+    #[test]
+    fn oversized_text_preserves_scratch_for_retry() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+
+        crate::SPAN_BYTE_LIMIT.set(3);
+        let segmenter = segmenter();
+        let mut scratch = Scratch::new();
+        let mut spans = vec![Span::new(7, 9)];
+        segmenter.segment_with("我", &mut scratch, &mut spans);
+        let stretches = scratch.stretches.clone();
+        let capacity = scratch.stretches.capacity();
+
+        assert!(catch_unwind(AssertUnwindSafe(|| segmenter.segment_with("我a", &mut scratch, &mut spans))).is_err());
+        assert_eq!(scratch.stretches, stretches);
+        assert_eq!(spans, [Span::new(7, 9), Span::new(0, 3)]);
+
+        segmenter.segment_with("我", &mut scratch, &mut spans);
+        assert_eq!(spans, [Span::new(7, 9), Span::new(0, 3), Span::new(0, 3)]);
+        assert_eq!(scratch.stretches.capacity(), capacity);
     }
 
     #[test]
