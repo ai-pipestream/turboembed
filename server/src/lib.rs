@@ -98,6 +98,8 @@ pub struct Server {
 #[derive(Debug, Clone, Default)]
 pub struct Serve {
     pub admin: bool,
+    /// Whether to sync persisted search snapshots; the registry defaults to on.
+    pub search_snapshot_sync: Option<bool>,
     /// Zoo mode, which needs a catalog: any user records their own
     /// acceptance and installs, a read fetches a permitted artifact not yet
     /// cached, and the server starts with no model (docs/grpc-catalog.md).
@@ -199,6 +201,9 @@ impl Server {
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
         let search_registry = Arc::new(search::SearchRegistry::new());
+        if let Some(sync) = serve.search_snapshot_sync {
+            search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
+        }
         let search = TurboSearchServiceServer::new(search::SearchService {
             state: state.clone(),
             registry: search_registry.clone(),

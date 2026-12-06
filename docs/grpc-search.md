@@ -149,9 +149,11 @@ syncs the file before replacement. The directory entry has no power-loss
 guarantee there.
 
 The syncs are on by default and cost milliseconds per call.
-`Server::set_search_snapshot_sync(false)` turns them off for snapshots
-that can be made again. `PersistIndex` then syncs neither the file nor
-the directory: other processes still see either the old snapshot or the
+For snapshots that can be made again, start `turbo-kserve` with
+`--search-snapshot-sync false` or set `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC=false`.
+An explicit flag overrides the environment. Rust callers can use
+`Server::set_search_snapshot_sync(false)`. With sync off, `PersistIndex`
+syncs neither the file nor the directory: other processes still see either the old snapshot or the
 complete new one, but after a crash or power loss the destination can
 come back empty, truncated or as the old snapshot, although the call
 returned `bytes_written`.
