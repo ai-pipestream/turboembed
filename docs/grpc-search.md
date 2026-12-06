@@ -125,6 +125,11 @@ writing to the directory. A snapshot over 128 MiB (`MAX_SNAPSHOT_BYTES`)
 is refused with `OUT_OF_RANGE` before anything is written. The same
 limit applies when `CreateIndex` loads a snapshot.
 
+On Unix, `PersistIndex` requires the service to have read, write, and search
+permissions on the snapshot directory. Write and search alone were sufficient
+on some filesystems before the server began syncing the directory. Mode
+`0700` is sufficient for a private directory owned by the service.
+
 A staged-file sync failure returns `INTERNAL` before this call replaces the
 destination. On Unix the server also syncs the snapshot directory after
 the rename. If that sync fails, the RPC returns `INTERNAL` with a message
