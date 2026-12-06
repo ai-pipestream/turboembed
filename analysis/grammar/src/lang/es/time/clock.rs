@@ -19,6 +19,14 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
 }
 
+fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let i = c.start;
+    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") {
+        return None;
+    }
+    b_bare_dig(v, c)
+}
+
 /// A spelled count of minutes, 1 to 59.
 fn minutes(v: &Value) -> Option<i64> {
     let n = v.num()?;
@@ -122,6 +130,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
     rr("clock_bare_h", CLOCK, &[node(BARE), glued_word("h")], en::b_same_clock),
     rr("clock_h", CLOCK, &[node(CLOCK), word("h")], |v, _| Some(v[0])),
+    // In an explicit clock context, prefer the clock over an equal-span duration.
+    r("clock_hour_word", CLOCK, 3, &[node(DIG), word("hora")], b_hour_word),
+    r("clock_hours_word", CLOCK, 3, &[node(DIG), word("horas")], b_hour_word),
     rr("clock_en_punto", CLOCK, &[node(BARE), word("en"), word("punto")], en::b_same_clock),
     rr("clock_y_media", CLOCK, &[node(BARE), word("y"), word("media")], b_half),
     rr("clock_y_cuarto", CLOCK, &[node(BARE), word("y"), word("cuarto")], b_quarter),

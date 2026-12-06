@@ -241,6 +241,8 @@ where they choose a reading:
 - A date with a dot after a full month name (`April. One`) is two
   sentences, and a slash pair after a number or before `of` (`21 1/4`,
   `3/4 of`) is a fraction.
+- In Spanish, `a las 14 horas` gives the time of day `T14`.
+  `dura 14 horas` gives the duration `PT14H`.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
