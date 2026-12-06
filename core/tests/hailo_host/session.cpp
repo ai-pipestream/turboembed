@@ -198,7 +198,8 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
     assert(!Session::create(*model, 3, 2, 0, session));
     assert(session->slots_.size() == 2);
 
-    const int32_t tokens[] = {0, 0, 0, 0, 0, 0}, mask[] = {1, 1, 1, 1, 1, 1};
+    // Reject a changed byte even in the masked token that pooling ignores.
+    const int32_t tokens[] = {0, 0, 0, 0, 0, 0}, mask[] = {1, 1, 1, 1, 1, 0};
     Rows rows = one_row();
     rows.ids = tokens;
     rows.mask = mask;
@@ -221,7 +222,7 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
         assert(session->write(rows).code == TURBO_E_INVALID_STATE);
         assert(session->run(out.data(), h2d, d2h).code == TURBO_E_INVALID_STATE);
     } else {
-        assert(!status && out[2] == 11 && d2h == 12);
+        assert(!status && out[2] == 10 && d2h == 12);
     }
     session.reset();
     assert(retired_frames() == 0);

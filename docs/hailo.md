@@ -106,6 +106,10 @@ device.
   one extra frame on the host. Transfer counters include both copies.
   This costs an additional inference and cannot detect identical errors
   in both copies. Accuracy relative to CPU depends on quantization.
+  On Raspberry Pi 5 with HailoRT 5.1.1, direct MiniLM S128 batches
+  of 32 took 236 ms with verification versus 120 ms without it.
+  Verification is required because successful callbacks have returned
+  inconsistent frames (#3182).
 
   A frame that fails or times out on the device (10 s) fails the run with
   `TURBO_E_RUNTIME`
