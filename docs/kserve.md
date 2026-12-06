@@ -153,10 +153,10 @@ listener settings. The build must enable the server's `tls` feature.
 | Field | Value |
 |---|---|
 | `name` | The model name. |
-| `versions` | One entry, `turbo_model_info.revision`. |
+| `versions` | One entry, the package revision for GLiNER and GLiNER2, or `turbo_model_info.revision` for other bundles. |
 | `platform` | Empty. The protocol's platform names are a fixed list of other frameworks' formats, and the header reports no artifact format. |
-| `inputs` | `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
-| `outputs` | `vectors` FP32 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims`. A request's `quantization` makes it INT8 or UINT8 instead (Output); metadata names one datatype per tensor, so it lists the default. |
+| `inputs` | Empty for GLiNER and GLiNER2. For embedding models, `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
+| `outputs` | Empty for GLiNER and GLiNER2. For embedding models, `vectors` FP32 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims`. A request's `quantization` makes it INT8 or UINT8 instead (Output); metadata names one datatype per tensor, so it lists the default. |
 | `properties` | Below. |
 
 The properties are the header's facts about the model on its device,
@@ -186,11 +186,13 @@ fixed when the package loads. Its `model_info.task` is `TASK_OPEN_SPAN`
 for GLiNER and `TASK_RELATION` for GLiNER2, the names `Capabilities`
 gives these tasks; the header has no constant for either.
 `model_info.max_seq` reports the package's own limit,
-`session_info.max_seq` reports the opened session's sequence limit,
-`session_info.max_batch` is 1, and `model_info.manifest_sha256` carries
-the package identity digest (for an external core bundle, the combined
-SHA-256 of the package manifest and the core bundle manifest). The enum
-values under `execution` are the `BundleExecution` names
+`session_info.max_seq` reports the core encoder session's sequence limit
+or the native CPU encoder's limit, and `session_info.max_batch` is 1.
+`model_info.manifest_sha256` carries the package identity digest.
+For GLiNER with a core bundle it combines the package manifest and core
+bundle manifest digests. For GLiNER2 it is the SHA-256 of the
+checkpoint's `model.safetensors`. The enum values under `execution`
+are the `BundleExecution` names
 (`DEVICE_BACKEND_CUDA`, `DEVICE_KIND_GPU`, `PRECISION_MODEL`,
 `DTYPE_F32`), while `device_info.backend` and `device_info.kind` keep
 the header's (`cuda`, `DEVICE_GPU`).
@@ -198,7 +200,7 @@ the header's (`cuda`, `DEVICE_GPU`).
 `options_honored` is the bit mask as a decimal integer: bit (i-1) is
 field i of `turbo_embed_options` (Parameters). `memory_free` is left
 out; it is a reading of the moment, not a fact about the model. The
-server reads these on each call, except `session_info`, which the header
+server reads these for inference bundles on each call, except `session_info`, which the header
 fixes at `turbo_session_create`: it is read once at load, so a held
 session is never asked.
 

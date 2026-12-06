@@ -767,9 +767,11 @@ In what a release holds:
 - KServe `ModelMetadata` answers for a loaded GLiNER or GLiNER2 package
   with its revision, sequence limits and placement properties and empty
   tensor lists; it answered `TURBO_E_INVALID_STATE`, "not loaded yet".
-  `Capabilities` and the load log line take a package's placement from
-  its opened encoder session, and `turbo_kserve_loaded_bundles` and the
-  per-device session and queue gauges count loaded packages
+  `Capabilities` and the load log line report placement from the core
+  encoder session or, for native CPU packages, runtime device info.
+  `turbo_kserve_loaded_bundles` includes loaded packages. The per-device
+  session gauges count their core encoder sessions, and queue depth
+  counts documents charged to the device during package work
   (docs/kserve.md, docs/grpc.md) (#2916).
 - A `--model` with `sessions=0` is refused, and an empty `TURBO_KSERVE_*`
   variable counts as unset (#611).
