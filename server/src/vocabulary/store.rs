@@ -3,11 +3,12 @@
 //! `<id>.meta` (with `<id>.image` for a compiled glossary), and
 //! `vocabularies/<id>.tsv` and `<id>.meta`.
 //!
-//! Every file is written under a temporary name, synced and renamed into
-//! place, the descriptor last, so an artifact exists exactly when its
-//! descriptor does: a write cut short leaves only temporary files, which
-//! opening the store removes. Writers are serialized by the index's lock,
-//! and only an id the index holds ever names a path.
+//! Each file is synced under a temporary name before it is renamed into
+//! place. An artifact becomes visible when its descriptor is installed.
+//! Opening the store removes temporary files and indexes descriptors.
+//! If the process stops before the descriptor rename, an installed
+//! payload stays on disk but is absent from listings and reads.
+//! The index lock serializes writers within the store.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -127,6 +128,26 @@ fn vocabulary_meta(v: &VocabularyArtifactDescriptor) -> Vec<u8> {
         ("sha256", v.sha256.clone()),
         ("seed_dictionary_artifact_id", v.seed_dictionary_artifact_id.clone()),
     ])
+}
+
+#[cfg(test)]
+#[test]
+fn reopening_ignores_vocabulary_data_without_metadata() {
+    let dir = turbo_scratch::Scratch::at(
+        std::env::temp_dir().join(format!("turbo-vocabulary-reopen-{}", std::process::id())),
+    );
+    let vocabularies = dir.join(VOCABULARIES);
+    fs::create_dir_all(&vocabularies).unwrap();
+    let data = vocabularies.join("interrupted.tsv");
+    let temp = vocabularies.join(".tmp-interrupted");
+    fs::write(&data, b"word\t2\n").unwrap();
+    fs::write(&temp, b"partial metadata").unwrap();
+
+    let reopened = Store::open(&dir).unwrap();
+    assert!(reopened.vocabularies().is_empty());
+    assert!(reopened.read("interrupted").unwrap().is_none());
+    assert_eq!(fs::read(data).unwrap(), b"word\t2\n");
+    assert!(!temp.exists());
 }
 
 fn read_vocabulary(text_: &str) -> Result<VocabularyArtifactDescriptor, String> {
