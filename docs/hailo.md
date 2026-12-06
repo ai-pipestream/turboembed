@@ -101,7 +101,7 @@ device.
   and output verification enabled.
   In 200 timed MiniLM S128 batches of 32 on a second Hailo-10H,
   median latency was 74 ms at burst 32 and 233 ms at burst 1.
-  The first HAT had intermittent CRC resets (#3182). To check mode
+  The first HAT had intermittent CRC resets. To check mode
   changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
   Hailo-10H encodes each input twice. Both callbacks must succeed.
