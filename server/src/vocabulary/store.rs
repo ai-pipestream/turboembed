@@ -189,6 +189,28 @@ fn scan<T>(dir: &Path, parse: impl Fn(&str) -> Result<T, String>, id: impl Fn(&T
     Ok(out)
 }
 
+#[cfg(test)]
+#[test]
+fn temporary_file_is_removed_after_write_or_sync_error() {
+    let dir = turbo_scratch::Scratch::at(
+        std::env::temp_dir().join(format!("turbo-store-write-error-{}", std::process::id())),
+    );
+    let store = Store::open(&dir).unwrap();
+    for (seq, failed_step) in ["write", "sync"].into_iter().enumerate() {
+        let error = store.write_with(VOCABULARIES, "artifact.tsv", |file| {
+            if failed_step == "sync" {
+                file.write_all(b"complete payload").unwrap();
+            } else {
+                file.write_all(b"partial").unwrap();
+            }
+            Err(std::io::Error::other(failed_step))
+        });
+        let tmp = dir.join(VOCABULARIES).join(format!("{TMP}{}-{seq}", std::process::id()));
+        assert_eq!(error, Err(io(&tmp, std::io::Error::other(failed_step))));
+        assert_eq!(fs::read_dir(dir.join(VOCABULARIES)).unwrap().count(), 0);
+    }
+}
+
 impl Store {
     /// The store in `dir`, made when it does not exist.
     pub(crate) fn open(dir: &Path) -> Result<Store, String> {
@@ -271,12 +293,25 @@ impl Store {
 
     /// Writes `bytes` to `dir/name` through a synced temporary file.
     fn write(&self, dir: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.write_with(dir, name, |file| file.write_all(bytes).and_then(|()| file.sync_all()))
+    }
+
+    fn write_with(
+        &self,
+        dir: &str,
+        name: &str,
+        write_and_sync: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+    ) -> Result<(), String> {
         let n = self.seq.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join(dir).join(format!("{TMP}{}-{n}", std::process::id()));
         let dest = self.dir.join(dir).join(name);
         let mut f = fs::File::create(&tmp).map_err(|e| io(&tmp, e))?;
-        f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| io(&tmp, e))?;
+        let result = write_and_sync(&mut f);
         drop(f);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&tmp);
+            return Err(io(&tmp, error));
+        }
         fs::rename(&tmp, &dest).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             io(&dest, e)
