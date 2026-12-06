@@ -37,17 +37,21 @@ pub fn lowercase(raw: &str) -> Cow<'_, str> {
 
 /// Whether an entire word uses the URL branch of the reference splitter.
 pub fn is_url(raw: &str) -> bool {
-    url(raw) == Some(raw.len())
+    url(raw, false) == Some(raw.len())
+}
+
+pub(super) fn needs_period(text: &str) -> bool {
+    !text.ends_with(['.', '!', '?'])
 }
 
 /// Apply virtual final punctuation without changing the reference's URL boundary.
 pub fn append_period(text: &str, words: &mut Vec<WordSpan<'_>>) {
-    if !text.is_empty() && text.ends_with(['.', '!', '?']) {
+    if !needs_period(text) {
         return;
     }
     if let Some(last) = words.last_mut()
         && last.end == text.len()
-        && is_url(&last.text)
+        && url(&last.text, true) == Some(last.text.len())
     {
         last.text.to_mut().push('.');
         last.end += 1;
@@ -114,10 +118,11 @@ fn url_head(s: &str) -> Option<usize> {
     after.starts_with("://").then(|| s.len() - after.len() + 3)
 }
 
-fn url(s: &str) -> Option<usize> {
+fn url(s: &str, final_period: bool) -> Option<usize> {
     let head = url_head(s)?;
     let rest = run(&s[head..], |c| !is_python_space(c));
-    (rest > 0).then_some(head + rest)
+    // A virtual period supplies the first payload character only right after the prefix.
+    (rest > 0 || (final_period && head == s.len())).then_some(head + rest)
 }
 
 /// An e-mail address at the start of `s`: `Ok` with its length, or `Err`
@@ -172,6 +177,15 @@ fn word(s: &str) -> Option<usize> {
 
 /// The words of `text`, in order.
 pub fn split(text: &str) -> Vec<WordSpan<'_>> {
+    split_words(text, false)
+}
+
+/// Account for the period in URL matching. The prompt adds it to the words.
+pub(super) fn split_for_prompt(text: &str) -> Vec<WordSpan<'_>> {
+    split_words(text, needs_period(text))
+}
+
+fn split_words(text: &str, final_period: bool) -> Vec<WordSpan<'_>> {
     let mut out = Vec::new();
     let mut at = 0;
     // No e-mail address starts before this: a failed local-part run, so the
@@ -190,7 +204,11 @@ pub fn split(text: &str) -> Vec<WordSpan<'_>> {
             }
             email(rest).map_err(|local| no_mail = at + local).ok()
         };
-        let len = url(rest).or_else(mail).or_else(|| handle(rest)).or_else(|| word(rest)).unwrap_or(c.len_utf8());
+        let len = url(rest, final_period)
+            .or_else(mail)
+            .or_else(|| handle(rest))
+            .or_else(|| word(rest))
+            .unwrap_or(c.len_utf8());
         let raw = &rest[..len];
         let text = lowercase(raw);
         out.push(WordSpan { text, start: at, end: at + len, subword_len: 0 });

@@ -18,7 +18,7 @@ use std::borrow::Cow;
 
 use turbo::sentencepiece::{Scratch, SentencePiece};
 
-use super::words::{Word, split};
+use super::words::{Word, needs_period, split_for_prompt};
 
 /// The special tokens and their ids in the checkpoint's vocabulary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,7 +47,7 @@ pub struct Prompt<'a> {
 pub fn normalize(text: &str) -> Cow<'_, str> {
     if text.is_empty() {
         Cow::Borrowed(".")
-    } else if text.ends_with(['.', '!', '?']) {
+    } else if !needs_period(text) {
         Cow::Borrowed(text)
     } else {
         Cow::Owned(format!("{text}."))
@@ -56,7 +56,7 @@ pub fn normalize(text: &str) -> Cow<'_, str> {
 
 /// Builds the input for `labels` over `text`.
 pub fn build<'a>(sp: &SentencePiece, specials: &Specials, text: &'a str, labels: &[&str]) -> Prompt<'a> {
-    build_words(sp, specials, text, labels, split(text))
+    build_words(sp, specials, text, labels, split_for_prompt(text))
 }
 
 pub fn build_words<'a>(
