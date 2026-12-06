@@ -87,6 +87,49 @@ pub(super) fn text(m: &BTreeMap<&str, &str>, k: &str) -> String {
     m.get(k).copied().unwrap_or_default().to_owned()
 }
 
+#[cfg(test)]
+#[test]
+fn metadata_failure_removes_dictionary_payloads_and_allows_retry() {
+    let dir = turbo_scratch::Scratch::at(
+        std::env::temp_dir().join(format!("turbo-dictionary-write-error-{}", std::process::id())),
+    );
+    for image in [None, Some(b"compiled image".as_slice())] {
+        let root = dir.join(if image.is_some() { "compiled" } else { "plain" });
+        let store = Store::open(&root).unwrap();
+        let bytes = b"word\n";
+        let d = Dictionary {
+            descriptor: DictionaryArtifactDescriptor {
+                artifact_id: "dictionary".into(),
+                sha256: turbo_maxent::sha256(bytes).to_hex(),
+                byte_size: bytes.len() as u64,
+                ..Default::default()
+            },
+            has_header_row: false,
+        };
+        let dictionaries = root.join(DICTIONARIES);
+        let metadata = dictionaries.join("dictionary.meta");
+        fs::create_dir(&metadata).unwrap();
+        assert!(store.put_dictionary(d.clone(), bytes, image).unwrap_err().contains(".meta"));
+        assert!(store.dictionaries().is_empty());
+        assert!(store.read("dictionary").unwrap().is_none());
+        assert_eq!(fs::read_dir(&dictionaries).unwrap().count(), 1);
+        assert!(metadata.is_dir());
+
+        fs::remove_dir(metadata).unwrap();
+        assert_eq!(store.put_dictionary(d.clone(), bytes, image).unwrap(), d.descriptor);
+        drop(store);
+        let reopened = Store::open(&root).unwrap();
+        assert_eq!(reopened.dictionaries(), vec![d.descriptor.clone()]);
+        let Some(Stored::Dictionary(descriptor, data)) = reopened.read("dictionary").unwrap() else {
+            panic!("retried dictionary must be readable");
+        };
+        assert_eq!((descriptor, data.as_slice()), (d.descriptor, bytes.as_slice()));
+        if let Some(expected) = image {
+            assert_eq!(fs::read(dictionaries.join("dictionary.image")).unwrap(), expected);
+        }
+    }
+}
+
 fn dictionary_meta(d: &Dictionary) -> Vec<u8> {
     let x = &d.descriptor;
     meta(&[
@@ -296,11 +339,28 @@ impl Store {
         if let Some(have) = index.dictionaries.get(&id) {
             return Ok(have.descriptor.clone());
         }
-        self.write(DICTIONARIES, &format!("{id}.data"), bytes)?;
-        if let Some(image) = image {
-            self.write(DICTIONARIES, &format!("{id}.image"), image)?;
+        let data_name = format!("{id}.data");
+        let image_name = format!("{id}.image");
+        self.write(DICTIONARIES, &data_name, bytes)?;
+        let mut installed_image = false;
+        let result = (|| {
+            if let Some(image) = image {
+                self.write(DICTIONARIES, &image_name, image)?;
+                installed_image = true;
+            }
+            self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d))
+        })();
+        if let Err(mut error) = result {
+            for name in [installed_image.then_some(image_name), Some(data_name)].into_iter().flatten() {
+                let path = self.dir.join(DICTIONARIES).join(name);
+                if let Err(cleanup) = fs::remove_file(&path)
+                    && cleanup.kind() != std::io::ErrorKind::NotFound
+                {
+                    error.push_str(&format!(". Removing dictionary payload failed: {}", io(&path, cleanup)));
+                }
+            }
+            return Err(error);
         }
-        self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d))?;
         let out = d.descriptor.clone();
         index.dictionaries.insert(id, d);
         Ok(out)
