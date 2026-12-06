@@ -32,15 +32,21 @@ pub struct FilterEvidence {
 /// ranges count from local midnight. A clock range that crosses midnight
 /// can end below its start.
 ///
-/// With zone recognition enabled, `3pm PDT` has bounds `54_000` and
-/// `57_600` (15:00 to 16:00 local) and `value_text` is `T15-07:00`.
-/// Read the UTC offset from `value_text` and supply a date if you need an
-/// absolute timestamp.
+/// The query profile returns bounds `54_000` and `57_600` (15:00 to 16:00
+/// local) and `value_text = "T15"` for `3pm`. For zone recognition, the
+/// separate `turbo_grammar::TimeAnnotator::with_time_zones` API produces
+/// `T15-07:00` for `3pm PDT` in the North America region. Converting
+/// date-free bounds to absolute timestamps requires a date and a known
+/// UTC offset.
+///
+/// Ordinary ranges include the start and exclude the end. For relational
+/// expressions, use the filter's `modifier` or the structured plan's
+/// comparison operator to interpret the bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
-    /// Inclusive start in local seconds.
+    /// Lower bound in local seconds.
     pub start_epoch_seconds: Option<i64>,
-    /// Exclusive end in local seconds.
+    /// Upper bound in local seconds.
     pub end_epoch_seconds: Option<i64>,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,
