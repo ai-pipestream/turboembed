@@ -75,5 +75,5 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    assert_eq!(TimeAnnotator::VERSION, "7");
+    assert_eq!(TimeAnnotator::VERSION, "8");
 }
