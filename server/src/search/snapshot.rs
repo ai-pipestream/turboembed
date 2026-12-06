@@ -22,6 +22,7 @@ use crate::search::registry::{
 };
 
 use crate::search::snapshot_io::{SnapReader, write_bytes, write_map, write_messages, write_str};
+use crate::search::snapshot_staging::publish_staged;
 
 const SNAPSHOT_MAGIC: &[u8; 8] = b"TSRCHIX\x02";
 const MAX_SNAPSHOT_BYTES: u64 = 128 << 20;
@@ -56,11 +57,7 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp_snapshot");
-    let tmp = PathBuf::from(tmp_os);
-    std::fs::write(&tmp, &bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}")))?;
-    std::fs::rename(&tmp, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))?;
+    publish_staged(base_dir, &path, &bytes)?;
     Ok(bytes.len() as u64)
 }
 

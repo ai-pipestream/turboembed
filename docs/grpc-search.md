@@ -108,10 +108,23 @@ encoded `IndexSpec`, seal state, retained documents (with the
 `chunks`, `attributes` and `layout_boxes` each was sent with), chunks, BM25
 postings, compiled dense or quantized index, and token index) into the
 server's snapshot directory (`Server::set_search_snapshot_dir`,
-defaulting to a process-scoped temporary directory). The file is written
-to `<path>.tmp_snapshot` and renamed into place. A snapshot over 128 MiB
-(`MAX_SNAPSHOT_BYTES`), which `CreateIndex` would not load back, is
-refused with `OUT_OF_RANGE` before anything is written.
+defaulting to a process-scoped temporary directory). Each write makes
+its own staging directory in the snapshot directory (named `~t`, six
+characters of `0-9a-z`, then `.tmp`), writes the complete snapshot to a
+file in it, renames that file into place and removes the staging
+directory, whether or not the write succeeded, so a finished call leaves
+only the destination file. Concurrent successful writes to the same name
+leave the last published complete snapshot. No snapshot name is
+reserved: a name already taken by a file is never used for staging, and
+a snapshot with such a name is saved and loaded like any other. Only
+while a write is running, its staging directory's own name is refused:
+`PersistIndex` to it fails with `INTERNAL` and `CreateIndex` from it
+with `INVALID_ARGUMENT`, and the staged data is not touched. A server
+that is killed during a write can leave its staging directory behind;
+nothing removes it later, and it is safe to delete once no server is
+writing to the directory. A snapshot over 128 MiB (`MAX_SNAPSHOT_BYTES`)
+is refused with `OUT_OF_RANGE` before anything is written. The same
+limit applies when `CreateIndex` loads a snapshot.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
@@ -425,7 +438,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `PersistIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `PersistIndex` | The snapshot is over 128 MiB (`MAX_SNAPSHOT_BYTES`), the most `CreateIndex` loads | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
-| `PersistIndex` | Filesystem I/O failure writing or renaming the snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
+| `PersistIndex` | Filesystem I/O failure staging, writing or renaming the snapshot file, or removing its staging directory | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `SealIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle`, or a retained document graph of the source index (restored with the snapshot graph check off) is invalid or has a source text that differs from non-empty retained text | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
