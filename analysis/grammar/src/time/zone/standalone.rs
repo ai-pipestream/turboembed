@@ -151,10 +151,16 @@ pub(crate) fn add_standalone(
         while before < ends.len() && ends[before] <= token.start {
             before += 1;
         }
-        // A non-clock suffix or numeric unit does not form a separate zone.
-        if before > copied && text[ends[before - 1] as usize..start].trim().is_empty()
-            || i > 0 && lex.lexemes[i - 1].kind == Kind::Numeral && lex.lexemes[i - 1].start >= covered
-        {
+        // A non-clock suffix or numeric unit belongs to the preceding expression only on the same line.
+        let follows_mention = before > copied
+            && text[ends[before - 1] as usize..start]
+                .chars()
+                .all(|c| is_whitespace(c as u32) && !is_line_break(c as u32));
+        let follows_number = i > 0
+            && lex.lexemes[i - 1].kind == Kind::Numeral
+            && lex.lexemes[i - 1].start >= covered
+            && !text[lex.lexemes[i - 1].end as usize..start].chars().any(|c| is_line_break(c as u32));
+        if follows_mention || follows_number {
             continue;
         }
         // The name replaces a mention it contains, such as the season in
