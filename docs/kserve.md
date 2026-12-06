@@ -181,15 +181,19 @@ does not serve it: `model_info.task`, `model_id`, `revision`,
 `manifest_sha256` and `max_seq`; the four `session_info` keys;
 `device_info.backend`, `kind`, `ordinal` and `name`; and the
 `execution` keys. It reports no `capability` or `tokenizer_info` key and
-no other `model_info` or `device_info` field. `model_info.max_seq`
-reports the package's own limit, `session_info.max_seq` reports the
-opened session's sequence limit, `session_info.max_batch` is 1, and
-`model_info.manifest_sha256` carries the package identity digest (for an
-external core bundle, the combined SHA-256 of the package manifest and
-the core bundle manifest). The enum values under `execution` are the
-`BundleExecution` names (`DEVICE_BACKEND_CUDA`, `DEVICE_KIND_GPU`,
-`PRECISION_MODEL`, `DTYPE_F32`), while `device_info.backend` and
-`device_info.kind` keep the header's (`cuda`, `DEVICE_GPU`).
+no other `model_info` or `device_info` field, and all of its keys are
+fixed when the package loads. Its `model_info.task` is `TASK_OPEN_SPAN`
+for GLiNER and `TASK_RELATION` for GLiNER2, the names `Capabilities`
+gives these tasks; the header has no constant for either.
+`model_info.max_seq` reports the package's own limit,
+`session_info.max_seq` reports the opened session's sequence limit,
+`session_info.max_batch` is 1, and `model_info.manifest_sha256` carries
+the package identity digest (for an external core bundle, the combined
+SHA-256 of the package manifest and the core bundle manifest). The enum
+values under `execution` are the `BundleExecution` names
+(`DEVICE_BACKEND_CUDA`, `DEVICE_KIND_GPU`, `PRECISION_MODEL`,
+`DTYPE_F32`), while `device_info.backend` and `device_info.kind` keep
+the header's (`cuda`, `DEVICE_GPU`).
 
 `options_honored` is the bit mask as a decimal integer: bit (i-1) is
 field i of `turbo_embed_options` (Parameters). `memory_free` is left

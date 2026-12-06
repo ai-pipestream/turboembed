@@ -363,11 +363,11 @@ interface. It exposes these metrics:
 | `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
 | `turbo_kserve_batch_size` | histogram | none | Inference batch size distribution. |
 | `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
-| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. |
+| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
 | `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
 | `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
 | `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
-| `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles. |
+| `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles, GLiNER and GLiNER2 packages included. |
 | `turbo_kserve_cancelled_before_exec_total` | counter | none | Calls cancelled or expired (`grpc-timeout`) before touching a device session. An `AnalyzeStream` call counts once when it ends with documents no session was given, whatever ended it: its deadline, the client's cancel, input that fails, the client gone, or the server's own failure (a batch task that failed, a reader that was lost). |
 | `turbo_kserve_documents_total` | counter | `method`, `outcome`, `turbo_code` | Documents answered inside an `AnalyzeStream` call: `outcome` is `ok` or `failed`, and `turbo_code` the failure's status name (`TURBO_OK` for a result). A stream whose every document failed is still one OK call in `turbo_kserve_rpc_requests_total`, so alert on this one. |
 | `turbo_kserve_steps_total` | counter | `step`, `outcome`, `turbo_code` | `AnalyzeDocumentProgressive` steps: `ok`, `failed` with its status, or `skipped`: a step it depends on failed, carrying that failure's status, or the step stored skipped outputs on its own, with `TURBO_OK`. Each step is counted once per call. |

@@ -770,7 +770,7 @@ In what a release holds:
   `Capabilities` and the load log line take a package's placement from
   its opened encoder session, and `turbo_kserve_loaded_bundles` and the
   per-device session and queue gauges count loaded packages
-  (docs/kserve.md) (#2916).
+  (docs/kserve.md, docs/grpc.md) (#2916).
 - A `--model` with `sessions=0` is refused, and an empty `TURBO_KSERVE_*`
   variable counts as unset (#611).
 - `manifest.json` must end after its value, with only whitespace after
