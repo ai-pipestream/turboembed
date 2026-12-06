@@ -2,9 +2,7 @@
 //! `HybridIndex` (`#1221`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{ErrorKind, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use prost::Message;
 use turbo_analysis::Span;
@@ -24,21 +22,10 @@ use crate::search::registry::{
 };
 
 use crate::search::snapshot_io::{SnapReader, write_bytes, write_map, write_messages, write_str};
+use crate::search::snapshot_staging::publish_staged;
 
 const SNAPSHOT_MAGIC: &[u8; 8] = b"TSRCHIX\x02";
 const MAX_SNAPSHOT_BYTES: u64 = 128 << 20;
-// Reserved DOS 8.3 pattern (~tXXXXXX.tmp) avoids a separate short-name alias on Windows.
-const STAGING_SUFFIX: &str = ".tmp";
-const STAGING_TAG_LEN: usize = 6;
-
-fn is_staging_name(file_name: &str) -> bool {
-    let trimmed = file_name.trim_end_matches(['.', ' ']).as_bytes();
-    trimmed.len() == 2 + STAGING_TAG_LEN + STAGING_SUFFIX.len()
-        && trimmed[0] == b'~'
-        && trimmed[1].eq_ignore_ascii_case(&b't')
-        && trimmed[2..2 + STAGING_TAG_LEN].iter().all(u8::is_ascii_alphanumeric)
-        && trimmed[2 + STAGING_TAG_LEN..].eq_ignore_ascii_case(STAGING_SUFFIX.as_bytes())
-}
 
 /// Validates that `file_name` is a single relative file name with no path
 /// separators, parent traversal, or root prefix, and resolves it inside
@@ -49,9 +36,6 @@ pub fn resolve_snapshot_path(base_dir: &Path, file_name: &str) -> Result<PathBuf
     }
     if file_name.contains('/') || file_name.contains('\\') || file_name.contains(':') || file_name.contains('\0') {
         return Err(bad_arg("snapshot file name must be a plain file name without path separators"));
-    }
-    if is_staging_name(file_name) {
-        return Err(bad_arg("snapshot file name is reserved for staging"));
     }
     let rel = Path::new(file_name);
     let mut comps = rel.components();
@@ -73,51 +57,8 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
-    let (staged, mut file) = create_staging_file(base_dir)?;
-    let write_res = file
-        .write_all(&bytes)
-        .and_then(|()| file.flush())
-        .map_err(|e| io_err(format!("write snapshot temp file: {e}")));
-    drop(file);
-    let result = write_res.and_then(|()| {
-        std::fs::rename(&staged, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))
-    });
-    if result.is_err() {
-        let _ = std::fs::remove_file(&staged);
-    }
-    result?;
+    publish_staged(base_dir, &path, &bytes)?;
     Ok(bytes.len() as u64)
-}
-
-/// Creates a staging file exclusively owned by this write inside `base_dir`.
-fn create_staging_file(base_dir: &Path) -> Result<(PathBuf, std::fs::File)> {
-    const ALPHABET: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
-    }
-    let pid_mix = (std::process::id() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    loop {
-        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-        let mut n = pid_mix.wrapping_add(seq);
-        let mut name = String::with_capacity(2 + STAGING_TAG_LEN + STAGING_SUFFIX.len());
-        name.push_str("~t");
-        for _ in 0..STAGING_TAG_LEN {
-            name.push(ALPHABET[(n % 36) as usize] as char);
-            n /= 36;
-        }
-        name.push_str(STAGING_SUFFIX);
-        let staged = base_dir.join(name);
-        match opts.open(&staged) {
-            Ok(file) => return Ok((staged, file)),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(io_err(format!("create snapshot staging file: {e}"))),
-        }
-    }
 }
 
 /// Reads and decodes `file_name` from `base_dir`. `check_graphs` is passed

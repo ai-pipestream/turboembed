@@ -44,14 +44,21 @@ fn a_snapshot_over_the_load_limit_is_refused_and_nothing_is_written() {
 }
 
 #[test]
-fn a_failed_snapshot_publish_leaves_no_staging_files() {
+fn a_failed_snapshot_publish_leaves_no_staging_and_keeps_the_occupant() {
+    // The destination is a directory that holds a file, which is what
+    // another write's staging looks like while that write is running.
     let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-failed-{}", std::process::id())));
+    let occupant = dir.join("occupied.snap").join("snapshot");
     std::fs::create_dir_all(dir.join("occupied.snap")).unwrap();
+    std::fs::write(&occupant, b"in progress").unwrap();
 
     let err = persist_index_to_dir(&index_with_text(64), &dir, "occupied.snap").unwrap_err();
+    assert_eq!(err.code, crate::api::TURBO_E_INTERNAL, "{err:?}");
     assert!(err.message.contains("atomic rename snapshot file"), "{err:?}");
+    let err = load_index_from_dir(&dir, "occupied.snap", None, true).err().unwrap();
+    assert_eq!(err.code, crate::api::TURBO_E_INVALID_ARGUMENT, "{err:?}");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-    assert!(dir.join("occupied.snap").is_dir());
+    assert_eq!(std::fs::read(&occupant).unwrap(), b"in progress");
 }
 
 #[test]
@@ -87,21 +94,22 @@ fn concurrent_snapshot_writes_publish_complete_inputs() {
 }
 
 #[test]
-fn staging_names_are_reserved_while_another_write_is_active() {
-    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-reserved-{}", std::process::id())));
+fn a_snapshot_named_like_staging_is_restored_and_saved_over() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-staging-name-{}", std::process::id())));
     std::fs::create_dir_all(&dir).unwrap();
-    let active = dir.join("~t000001.tmp");
-    std::fs::write(&active, b"in progress").unwrap();
-
-    for name in ["~t000001.tmp", "~T000001.TMP", "~t000001.tmp. "] {
-        let err = persist_index_to_dir(&index_with_text(64), &dir, name).unwrap_err();
-        assert_eq!(err.code, crate::api::TURBO_E_INVALID_ARGUMENT, "{err:?}");
-        let err = load_index_from_dir(&dir, name, None, true).err().unwrap();
-        assert_eq!(err.code, crate::api::TURBO_E_INVALID_ARGUMENT, "{err:?}");
+    let names = ["~tcase01.tmp", "~T000001.TMP", "~t000002.tmp"];
+    for (at, name) in names.iter().enumerate() {
+        let saved = crate::search::snapshot::encode_snapshot(&index_with_text(32 + at));
+        std::fs::write(dir.join(name), &saved).unwrap();
     }
-    persist_index_to_dir(&index_with_text(64), &dir, "ordinary.snap").unwrap();
-    assert_eq!(load_index_from_dir(&dir, "ordinary.snap", None, true).unwrap().docs[0].text, "a".repeat(64));
-    assert_eq!(std::fs::read(&active).unwrap(), b"in progress");
+    for (at, name) in names.iter().enumerate() {
+        assert_eq!(load_index_from_dir(&dir, name, None, true).unwrap().docs[0].text.len(), 32 + at);
+        persist_index_to_dir(&index_with_text(64 + at), &dir, name).unwrap();
+        assert_eq!(load_index_from_dir(&dir, name, None, true).unwrap().docs[0].text.len(), 64 + at);
+    }
+    persist_index_to_dir(&index_with_text(16), &dir, "ordinary.snap").unwrap();
+    assert_eq!(load_index_from_dir(&dir, "ordinary.snap", None, true).unwrap().docs[0].text.len(), 16);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), names.len() + 1);
 }
 
 #[test]
