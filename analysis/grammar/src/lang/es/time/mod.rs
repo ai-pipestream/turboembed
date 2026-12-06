@@ -202,6 +202,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
+    // `a las 14:30 horas` is one clock, not `14` and `30 horas`.
+    if crate::lang::en::time::starts_inside_clock(ctx) {
+        return false;
+    }
     match rule_name(rules, node) {
         _ if node.dim == BARE => after_article(ctx) && !matches!(after, Some("%" | "por")),
         // `el día 18`, `el 4.º`.

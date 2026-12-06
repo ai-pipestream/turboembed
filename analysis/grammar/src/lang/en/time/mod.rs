@@ -226,6 +226,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
+    if starts_inside_clock(ctx) {
+        return false;
+    }
     // Not money: `$12 December 27`.
     let start = ctx.lexeme(ctx.start);
     if (start.glued || start.kind == Kind::Numeral) && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(is_currency)
@@ -292,6 +295,19 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether the match starts on the minutes or seconds of a clock written
+/// with colons. Those digits belong to the clock: `at 14:30 hours` is
+/// one time of day, not `14` and a 30-hour duration.
+pub(crate) fn starts_inside_clock(ctx: &Ctx<'_>) -> bool {
+    let s = ctx.start;
+    s >= 2
+        && ctx.lexeme(s).kind == Kind::Numeral
+        && ctx.lexeme(s).glued
+        && ctx.lexeme(s - 1).glued
+        && ctx.is_punct(s - 1, ':')
+        && ctx.lexeme(s - 2).kind == Kind::Numeral
 }
 
 fn is_currency(c: char) -> bool {

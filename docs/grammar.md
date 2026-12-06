@@ -241,6 +241,10 @@ where they choose a reading:
 - A date with a dot after a full month name (`April. One`) is two
   sentences, and a slash pair after a number or before `of` (`21 1/4`,
   `3/4 of`) is a fraction.
+- The digits after a clock's colon are its minutes or seconds, so no
+  mention starts on them: `at 14:30 hours`, `a las 14:30 horas` and `om
+  14:30 uren` are one clock time each, not an hour and a 30-hour
+  duration. `TimeAnnotator` version 8 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
