@@ -188,7 +188,7 @@ such a bundle, refuses with `TURBO_E_BUNDLE_NOT_FOUND` naming the
 first loaded embed bundle providing every head it needs.
 
 Converted GLiNER and GLiNER2 packages add two request-driven steps outside the
-bundle-head table. [Load these packages on the CPU](#load-gliner-packages-on-the-cpu)
+bundle-head table. [Load these packages](#load-gliner-packages)
 before requesting either step.
 
 | Step | Request fields | Layers written |
@@ -571,7 +571,7 @@ empty before it. `Capabilities` is not an admin call, and a message can
 name a file on the server (a kernel or tuning cache path), so any caller
 that may list capabilities reads those paths.
 
-### Load GLiNER packages on the CPU
+### Load GLiNER packages
 
 Start `turbo-kserve` with `--admin`. Point `bundle` to the converted
 GLiNER or GLiNER2 package directory on the server. For example, with

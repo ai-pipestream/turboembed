@@ -160,12 +160,15 @@ old, or the device node is not there, the model is refused with
 `TURBO_E_DEVICE_NOT_FOUND` naming what the runtime does list, and the
 server exits at startup. It never loads on another device.
 `LoadBundle` takes the same choice as `device_name`, a backend
-(`DEVICE_BACKEND_*`) and an ordinal. The GLiNER and GLiNER2 relation
-package loaders run on the CPU: they load on `select`, a named `cpu` or
-the CPU's index. A device the runtime does not list, or an index whose
-number has moved, is `TURBO_E_DEVICE_NOT_FOUND`; a listed device that is
-not the CPU, or a precision other than `PRECISION_MODEL` or
-`PRECISION_EXACT`, is `TURBO_E_UNSUPPORTED_OPTION`.
+(`DEVICE_BACKEND_*`) and an ordinal. A GLiNER or GLiNER2 relation
+package with its sealed `encoder-bundle/` loads on a listed device whose
+backend has a matching encoder artifact; a legacy package, with neither
+`encoder-bundle/` nor `encoder-seal.json`, loads only on the CPU. A
+device the runtime does not list, or an index whose number has moved,
+is `TURBO_E_DEVICE_NOT_FOUND`; a listed device with no matching encoder
+artifact, or `PRECISION_FASTEST`, is `TURBO_E_UNSUPPORTED_OPTION`. What
+`select` tries for these packages is in
+[Load GLiNER packages](grpc-analysis.md#load-gliner-packages).
 
 Device indices are the runtime's: every device of each linked backend,
 in the order `turbo_version()` lists the backends, the cpu last. With
