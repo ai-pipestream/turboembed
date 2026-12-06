@@ -161,10 +161,17 @@ async fn a_publication_refuses_an_alias_that_became_an_index_name() {
     use crate::search::registry::{ALREADY_EXISTS_FIELD, HybridIndex};
 
     let (srv, mut client) = server_with_index("source").await;
-    let built = HybridIndex::empty(&srv.state, spec("target", 64)).unwrap();
+    let spec = spec("target", 64);
+    let built = HybridIndex::empty(&srv.state, spec.clone()).unwrap();
     client.create_index(create("live")).await.unwrap();
 
-    let err = srv.search_registry.publish_if(built, "live", || Ok(())).unwrap_err();
+    let call = crate::search::retry::ReindexCall {
+        source_index: "source",
+        spec: &spec,
+        swap_alias: "live",
+        deadline: &crate::deadline::Deadline::none(),
+    };
+    let err = crate::search::retry::publish_or_retry(&srv.search_registry, built, call).unwrap_err();
     assert_eq!(err.field, ALREADY_EXISTS_FIELD, "{err:?}");
     assert_eq!(err.message, "alias `live` conflicts with a search index name");
     assert_eq!(index_names(&mut client).await, ["live", "source"]);
