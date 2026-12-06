@@ -24,7 +24,12 @@ fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") {
         return None;
     }
-    b_bare_dig(v, c)
+    // In `a las 14 horas de haber ingresado`, admission anchors the duration.
+    let end = c.end;
+    if end + 1 < c.lexed.len() && c.word(end) == "de" && c.word(end + 1) == "haber" {
+        return None;
+    }
+    en::b_bare_dig(v, c)
 }
 
 /// A spelled count of minutes, 1 to 59.
