@@ -317,8 +317,17 @@ impl Store {
         if let Some(have) = index.vocabularies.get(&v.artifact_id) {
             return Ok((have.clone(), false));
         }
-        self.write(VOCABULARIES, &format!("{}.tsv", v.artifact_id), bytes)?;
-        self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v))?;
+        let data_name = format!("{}.tsv", v.artifact_id);
+        self.write(VOCABULARIES, &data_name, bytes)?;
+        if let Err(error) = self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v)) {
+            let path = self.dir.join(VOCABULARIES).join(data_name);
+            if let Err(cleanup) = fs::remove_file(&path)
+                && cleanup.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(format!("{error}. Removing the vocabulary data also failed: {}", io(&path, cleanup)));
+            }
+            return Err(error);
+        }
         index.vocabularies.insert(v.artifact_id.clone(), v.clone());
         Ok((v, true))
     }
@@ -480,5 +489,45 @@ impl Store {
             Stored::Dictionary(d, _) => Stored::Dictionary(d, bytes),
             Stored::Vocabulary(v, _) => Stored::Vocabulary(v, bytes),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_vocabulary_metadata_write_removes_tsv_and_allows_retry() {
+        let dir =
+            turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-vocab-write-{}", std::process::id())));
+        let store = Store::open(&dir).unwrap();
+        let id = "test-vocabulary";
+        let bytes = b"word\t2\n";
+        let descriptor = VocabularyArtifactDescriptor {
+            artifact_id: id.into(),
+            byte_size: bytes.len() as u64,
+            sha256: turbo_maxent::sha256(bytes).to_hex(),
+            ..Default::default()
+        };
+        let vocabularies = dir.join(VOCABULARIES);
+        let metadata = vocabularies.join(format!("{id}.meta"));
+        fs::create_dir(&metadata).unwrap();
+
+        assert!(store.put_vocabulary(descriptor.clone(), bytes).unwrap_err().contains(".meta"));
+        assert!(store.vocabularies().is_empty());
+        assert!(store.read(id).unwrap().is_none());
+        assert_eq!(fs::read_dir(&vocabularies).unwrap().count(), 1, "only the metadata obstruction should remain");
+        assert!(metadata.is_dir());
+
+        fs::remove_dir(&metadata).unwrap();
+        assert_eq!(store.put_vocabulary(descriptor.clone(), bytes).unwrap(), (descriptor.clone(), true));
+        drop(store);
+        let reopened = Store::open(&dir).unwrap();
+        assert_eq!(reopened.vocabularies(), vec![descriptor.clone()]);
+        let Some(Stored::Vocabulary(stored, data)) = reopened.read(id).unwrap() else {
+            panic!("the retried vocabulary must be readable");
+        };
+        assert_eq!(stored, descriptor);
+        assert_eq!(data, bytes);
     }
 }
