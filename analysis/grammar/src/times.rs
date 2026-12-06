@@ -196,14 +196,15 @@ impl Annotator for TimeAnnotator {
         Ok((self.find(text, view.id(), reference),))
     }
 
-    /// FNV-1a over the grammar's name and the fixed reference.
+    /// FNV-1a over the grammar, reference and optional zone policy.
     fn config_hash(&self) -> u64 {
         let fixed = self.reference.map_or(i64::MIN, DateTime::local_seconds);
-        turbo_analysis::Fnv1a::new()
-            .bytes(self.grammar.name().as_bytes())
-            .i64(fixed)
-            .u8(self.zones.map_or(0, |r| r as u8 + 1))
-            .finish()
+        let mut hash = turbo_analysis::Fnv1a::new();
+        hash.bytes(self.grammar.name().as_bytes()).i64(fixed).u8(self.zones.map_or(0, |r| r as u8 + 1));
+        if self.zones.is_some() {
+            hash.bytes(b"same-line-suffix");
+        }
+        hash.finish()
     }
 }
 

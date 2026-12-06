@@ -29,6 +29,9 @@ on:
       - "!clients/rust/src/**/*.rs"
       - "!clients/rust/tests/**/*.rs"
       - "examples/docling/**"
+      - "bundle/recipes/potion/potion-base-8M.json"
+      - "docs/setup/embed.c"
+      - "testdata/tiny-bert-bundle/**"
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
       - "scripts/maven-ci.sh"
@@ -401,12 +404,14 @@ jobs:
           sha256sum "$name.zip" > "$name.zip.sha256"
           cp "$name/BUILD" "$name.BUILD"
           echo "name=$name" >> "$GITHUB_OUTPUT"
-      - name: enumerate devices from the archive on the driverless Windows runner
+      - name: enumerate devices and embed two texts from the archive on the driverless Windows runner
         shell: pwsh
         env:
           ARCHIVE: ${{ steps.package.outputs.name }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $expected = (Get-Content -Raw "$env:ARCHIVE.zip.sha256").Split(' ')[0]
+          if ((Get-FileHash "$env:ARCHIVE.zip" -Algorithm SHA256).Hash -ne $expected) { throw "archive SHA-256 mismatch" }
           Expand-Archive "$env:ARCHIVE.zip" -DestinationPath $env:RUNNER_TEMP
           $pkg = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
           if (!(Test-Path -LiteralPath "$pkg/bin/turbo.dll" -PathType Leaf)) { throw "archive is missing bin/turbo.dll" }
@@ -418,7 +423,47 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path -LiteralPath "$pkg/bin/release-devices.exe" -PathType Leaf)) { throw "the device probe did not build" }
           & "$pkg/bin/release-devices.exe" "npu cpu"
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # The probe above requires device 0 to be the sole CPU device.
+          cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $output = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+          $rc = $LASTEXITCODE
+          $output
+          if ($rc -ne 0) { exit $rc }
+          $vectors = @(@($output) -cmatch '^2 vectors of 32 values;')
+          if ($vectors.Count -ne 1) { throw "unexpected tiny BERT output shape" }
+          # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
+          if ($vectors[0] -match 'nan|inf') { throw "non-finite tiny BERT output: $($vectors[0])" }
+
+          $stderr = New-TemporaryFile
+          try {
+            $process = Start-Process -FilePath "$pkg/bin/embed.exe" -ArgumentList 'testdata/tiny-bert-bundle', '4294967296', 'model' -NoNewWindow -Wait -PassThru -RedirectStandardError $stderr.FullName
+            $usage = @(Get-Content -LiteralPath $stderr.FullName)
+            $usage
+            if ($process.ExitCode -ne 2 -or !($usage -cmatch '^usage: ')) { throw "overflowing device index must print usage and exit 2 (got $($process.ExitCode))" }
+          } finally {
+            Remove-Item -LiteralPath $stderr.FullName
+          }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: serve the pinned Potion bundle from the extracted Windows archive
+        shell: pwsh
+        timeout-minutes: 15
+        env:
+          ARCHIVE: ${{ steps.package.outputs.name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $work = Join-Path $env:RUNNER_TEMP "potion-smoke"
+          $model = Join-Path $work "potion-base-8M"
+          cargo run --locked --release -p turbo-bundle -- make minishlab/potion-base-8M "$work/upstream" $model
+          python -m pip install grpcio==1.85.0 grpcio-tools==1.85.0 protobuf==7.36.2
+          $wheel = python clients/python/build_wheel.py --proto-dir server/proto --out-dir "$work/wheel"
+          python -m pip install --no-deps $wheel
+          python clients/python/archive_smoke.py "$env:RUNNER_TEMP/$env:ARCHIVE" $model
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}

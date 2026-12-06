@@ -557,7 +557,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh \
-              scripts/ci-runner-abandoned.sh scripts/ci-runner-abandoned-api-test.sh; then
+              scripts/ci-runner-abandoned.sh scripts/ci-runner-abandoned-api-test.sh scripts/ci-runner-abandoned-condition-test.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
       - name: the lane decision gives the right answer on known changes

@@ -571,6 +571,10 @@ an offset on each endpoint. Zone suffixes participate in chart selection,
 so `02:30 hora de Madrid` cannot be split into a bare hour and a duration.
 `time::zone::at` also reads a standalone zone at a supplied byte offset.
 
+A clock and its whole zone suffix must be on the same line. Spaces and tabs
+are allowed before the suffix and between words in a zone name. A single
+line break in either position ends attachment, as does a paragraph break.
+
 Only expressions with an explicit clock consume a zone suffix, both during
 selection and when writing the result. Part-of-day expressions keep their
 local TIMEX3 value and source span: `this morning CST` keeps `this morning`
