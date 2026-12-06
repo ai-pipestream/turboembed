@@ -110,3 +110,21 @@ fn words_with_damage() {
         }
     }
 }
+
+#[test]
+fn lao_lstm_keeps_initial_ho_but_allows_a_word_to_end_in_ho() {
+    let segmenter = bundled_lstms();
+    for (text, expected) in [("ຫນູແລ້ວ", ["ຫນູ", "ແລ້ວ"]), ("ໄຫນ້ອຍ", ["ໄຫ", "ນ້ອຍ"])]
+    {
+        let mut words = Vec::new();
+        let mut end = 0;
+        segmenter.for_each_segment(text, |start, stop| {
+            assert_eq!(start, end);
+            assert!(start < stop);
+            words.push(&text[start as usize..stop as usize]);
+            end = stop;
+        });
+        assert_eq!(end as usize, text.len());
+        assert_eq!(words, expected);
+    }
+}

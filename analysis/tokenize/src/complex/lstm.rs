@@ -28,10 +28,9 @@
 //! `components/segmenter/src/complex/lstm/mod.rs`, Unicode-3.0), with the same
 //! grapheme-cluster invariant as [`Dictionary::segment`](super::Dictionary::segment):
 //! any boundary that would fall inside an extended grapheme cluster moves to
-//! the end of that cluster. One difference: a boundary also follows a
-//! character classified `S`, which that iterator does not emit, except an
-//! `S` on a Lao ho that leads a sonorant (see `HO_LED_SONORANTS`), which is
-//! never a word of its own.
+//! the end of that cluster. Both `E` and `S` predictions end a word.
+//! Before a Lao sonorant, a ho classified `S` stays with the sonorant.
+//! A ho classified `E` also stays with it when the ho starts the word.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -370,14 +369,14 @@ impl<'a> Lstm<'a> {
 
         let mut clusters = grapheme_boundaries(text);
         let mut cluster_end = 0usize;
-        let mut emit = |end: usize| {
-            if end <= cluster_end {
+        let mut emit = |end: usize, cluster_end: &mut usize| {
+            if end <= *cluster_end {
                 return;
             }
-            while cluster_end < end {
-                cluster_end = clusters.next().unwrap_or(text.len());
+            while *cluster_end < end {
+                *cluster_end = clusters.next().unwrap_or(text.len());
             }
-            boundary(cluster_end);
+            boundary(*cluster_end);
         };
 
         for i in 0..seq_len - 1 {
@@ -389,23 +388,21 @@ impl<'a> Lstm<'a> {
                 let bw_k = dot_hunits(bw, &self.time_w[1][k]);
                 *w = (fw_k + bw_k) + self.time_b[k];
             }
-            // A boundary follows a character whose best class ends a
-            // word: E (2), or S (3), a word of that one character. The
-            // one exception is an S on a Lao ho (U+0EAB) that leads one
-            // of the sonorants in `HO_LED_SONORANTS`: the pair is one
-            // consonant cluster (as in U+0EAB U+0E99 U+0EB1 U+0E81), never
-            // a one-character word, and the model still calls the ho S
-            // there. An E on that ho keeps its boundary, since a word can
-            // end in ho before a word that starts with a sonorant.
             let ends_word = |k: usize| weights.iter().enumerate().all(|(j, &w)| j == k || weights[k] > w);
             let end = scratch.chars[i].1;
-            let leading_ho =
-                ends_word(3) && text[end..].starts_with(HO_LED_SONORANTS) && text[..end].ends_with('\u{0EAB}');
-            if ends_word(2) || (ends_word(3) && !leading_ho) {
-                emit(end);
+            let single = ends_word(3);
+            if single || ends_word(2) {
+                // Lao ho is three UTF-8 bytes. An E can end a longer word
+                // such as ໄຫ, so keep it when the word starts before the ho.
+                let leading_ho = text[..end].ends_with('\u{0EAB}')
+                    && (single || end - 3 == cluster_end)
+                    && text[end..].starts_with(HO_LED_SONORANTS);
+                if !leading_ho {
+                    emit(end, &mut cluster_end);
+                }
             }
         }
-        emit(text.len());
+        emit(text.len(), &mut cluster_end);
     }
 }
 
