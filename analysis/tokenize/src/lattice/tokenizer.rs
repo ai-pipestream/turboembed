@@ -82,12 +82,21 @@ impl LatticeTokenizer {
     /// spans of `text`. Whitespace is never part of a morpheme. Fails, with
     /// `out` holding the morphemes of the stretches before, where the
     /// dictionary offers no candidate.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
     pub fn analyze(&self, text: &str, out: &mut Vec<Morpheme>) -> Result<(), NoCandidate> {
         self.analyze_with(text, &mut Scratch::new(), out)
     }
 
     /// [`analyze`](Self::analyze) with the caller's buffers.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes, before changing either buffer.
     pub fn analyze_with(&self, text: &str, scratch: &mut Scratch, out: &mut Vec<Morpheme>) -> Result<(), NoCandidate> {
+        crate::assert_span_text_len(text.len());
         scratch.stretches.clear();
         let options = TokenizerOptions { keep_newlines: false };
         whitespace_spans(text, options, &mut scratch.stretches);
@@ -100,7 +109,12 @@ impl LatticeTokenizer {
 
     /// The spans of the morphemes of `text`, appended to `out`; fails as
     /// [`analyze`](Self::analyze) fails.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes, before changing either buffer.
     pub fn tokenize_with(&self, text: &str, scratch: &mut Scratch, out: &mut Vec<Span>) -> Result<(), NoCandidate> {
+        crate::assert_span_text_len(text.len());
         let mut morphemes = std::mem::take(&mut scratch.morphemes);
         morphemes.clear();
         let result = self.analyze_with(text, scratch, &mut morphemes);
