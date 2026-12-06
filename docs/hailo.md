@@ -92,7 +92,7 @@ device.
   frame comes back. Model configuration and release, session creation and
   release, and runs on every configured model of one vdevice take turns
   (with direct activation and deactivation per run on Hailo-10H).
-  Hailo-10H encodes each input twice (#3182). Both callbacks must succeed.
+  Hailo-10H encodes each input twice. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
   mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
   fails and the session must be released. A session allocates space for
