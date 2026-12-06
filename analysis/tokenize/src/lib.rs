@@ -22,8 +22,11 @@
 //! - [`me`]: the maxent tokenizer, `TokenizerME`, which reads an OpenNLP
 //!   tokenizer model and writes a confidence per token; the model file's
 //!   SHA-256 from turbo-maxent identifies it in the provenance.
+//! - [`gliner`]: `GlinerWordTokenizer`, the word splitter of GLiNER
+//!   checkpoints that use the Python whitespace splitter, which keeps
+//!   each punctuation character as its own token.
 //!
-//! Each rule tokenizer is also a plain function over a `&str` that appends
+//! Each rule tokenizer other than [`gliner`] is also a plain function over a `&str` that appends
 //! spans to a caller's buffer, for use outside a pipeline.
 //!
 //! [`detok`] is OpenNLP's `DictionaryDetokenizer`, which rebuilds text
@@ -42,6 +45,7 @@
 
 pub mod complex;
 pub mod detok;
+pub mod gliner;
 pub mod lattice;
 pub mod me;
 pub mod simple;

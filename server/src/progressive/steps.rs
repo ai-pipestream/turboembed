@@ -417,6 +417,14 @@ fn compile_pipeline_with(
                     builder.add(ann)
                 }
             }
+            "turbo-tokenize:gliner-words" => {
+                let ann = turbo_tokenize::gliner::GlinerWordTokenizer;
+                if head_plan.as_ref().is_some_and(|p| p.learned_sentences) {
+                    builder.step(Bound::new(ann).read(1, heads::UNREAD_SENTENCES))
+                } else {
+                    builder.add(ann)
+                }
+            }
             "turbo-tokenize:uax29-untyped" | "turbo:tokens" => {
                 let ann = UntypedWordTokenizer::default();
                 if head_plan.as_ref().is_some_and(|p| p.learned_sentences) {
