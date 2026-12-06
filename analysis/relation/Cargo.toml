@@ -8,6 +8,9 @@ publish = false
 [lib]
 name = "turbo_relation"
 
+[features]
+_test-session-run = []
+
 [dependencies]
 # The native DeBERTa-v3 encoder, SentencePiece and safetensors reader the
 # GLiNER2 relation scorer runs on.
