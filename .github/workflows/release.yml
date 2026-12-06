@@ -434,6 +434,12 @@ jobs:
           if ($vectors.Count -ne 1) { throw "unexpected tiny BERT output shape" }
           # The dot product covers every value of both vectors, so one NaN or infinity anywhere shows here.
           if ($vectors[0] -match 'nan|inf') { throw "non-finite tiny BERT output: $($vectors[0])" }
+
+          $PSNativeCommandUseErrorActionPreference = $false
+          $usage = & "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 4294967296 model 2>&1
+          $rc = $LASTEXITCODE
+          $usage
+          if ($rc -ne 2 -or !(@($usage) -cmatch '^usage: ')) { throw "overflowing device index must print usage and exit 2 (got $rc)" }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

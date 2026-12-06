@@ -7,6 +7,7 @@
  * Arguments: the bundle directory, a runtime device index (as
  * `turbo_runtime_device_info` lists them; the CPU is the last), and a
  * tier: model, fastest or exact. */
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,10 +34,11 @@ static int tier(const char *s, uint32_t *precision) {
 int main(int argc, char **argv) {
     /* The device index is decimal digits only: no sign, no spaces, no wrap past 32 bits. */
     char *end = NULL;
+    errno = 0;
     unsigned long device = argc == 4 ? strtoul(argv[2], &end, 10) : 0;
     uint32_t precision = 0;
     if (argc != 4 || !tier(argv[3], &precision) || argv[2][0] < '0' || argv[2][0] > '9' || *end != '\0' ||
-        device != (uint32_t)device) {
+        errno == ERANGE || device != (uint32_t)device) {
         fprintf(stderr, "usage: %s <bundle-dir> <device> <model|fastest|exact>\n", argv[0]);
         return 2;
     }
