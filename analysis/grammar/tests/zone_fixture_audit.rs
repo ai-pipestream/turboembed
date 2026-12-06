@@ -66,7 +66,7 @@ fn mountain_fixture_summer_offsets_are_intentional_policy_divergences() {
 }
 
 #[test]
-fn standalone_fixture_zones_are_readable_but_not_times_mentions() {
+fn standalone_fixture_zones_have_typed_spans_and_offsets() {
     for (lang, a, index, start) in [
         ("English", TimeAnnotator::english(), 516, 11),
         ("Spanish", TimeAnnotator::spanish(), 556, 12),
@@ -75,9 +75,198 @@ fn standalone_fixture_zones_are_readable_but_not_times_mentions() {
         let cases = cases(lang);
         let case = &cases[index];
         let text = case["Input"].as_str().unwrap();
+        // These upstream cases disable zones for .NET. Run the original inputs
+        // with native zone recognition enabled, outside the zone-free pass list.
+        assert!(case["NotSupported"].as_str().unwrap().contains("dotnet"));
         let z = zone::at(text, start, Region::NorthAmerica).unwrap();
         assert_eq!((z.start, z.end, z.zone), (start, text.len(), Zone::Fixed(-480)));
         assert_eq!(case["Results"][0]["Resolution"]["values"][0]["utcOffsetMins"], "-480");
-        assert!(a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None).is_empty());
+        assert!(a.find(text, ViewId::SOURCE, None).is_empty(), "zones are opt-in");
+        let t = a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None);
+        assert_eq!(t.check(), Ok(()));
+        assert_eq!(t.len(), 1, "{lang} {index}");
+        let m = t.get(t.spans.iter().next().unwrap().0);
+        assert_eq!(m.span.range(), start..text.len());
+        assert_eq!(&text[m.span.range()], case["Results"][0]["Text"]);
+        assert_eq!(case["Results"][0]["TypeName"], "datetimeV2.timezone");
+        assert_eq!((m.kind.name(), m.timex), ("timezone", "-08:00"));
+        assert_eq!((m.start, m.end, m.duration_ms, m.ambiguous), (None, None, None, false));
+    }
+}
+
+#[test]
+fn independent_zones_and_attached_clocks_keep_distinct_source_spans() {
+    let text = "😀 Pacific timezone; at 3pm PST; cst time zone, UTC+05:30 and London time";
+    let t = TimeAnnotator::english().with_time_zones(Region::Unspecified).find(text, ViewId::SOURCE, None);
+    assert_eq!(t.check(), Ok(()));
+    let got: Vec<_> = t
+        .spans
+        .iter()
+        .map(|(i, s)| {
+            let m = t.get(i);
+            (&text[s.range()], m.kind.name(), m.timex, m.ambiguous)
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Pacific timezone", "timezone", "-08:00", false),
+            ("3pm PST", "time", "T15-08:00", false),
+            ("cst", "timezone", "", true),
+            ("UTC+05:30", "timezone", "+05:30", false),
+            ("London time", "timezone", "", false),
+        ]
+    );
+}
+
+#[test]
+fn regional_abbreviations_in_prose_leave_the_zone_free_reading_unchanged() {
+    let plain = TimeAnnotator::english();
+    let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    for text in [
+        "est. 1990",
+        "Est time remaining: 5 min",
+        "est time 3 hours",
+        "We have PT time on Fridays",
+        "pt time",
+        "Founded est 1990 in Ohio",
+        "Part 1, pt 2 and pt 3",
+        "see pt. 4",
+        "Score: 3 pts, pt total",
+        "She works in the PT department",
+        "The CST exam is in May",
+        "The MST tree",
+        "the CST-100 Starliner",
+        "At 3pm, the PT department closes",
+        "Check the timezone. The CST exam starts soon.",
+        "Timezone https://example.org/ PT department",
+        "time zone\n\nPT department",
+        "time zone:\r\n \t\r\nPT department",
+        "PT\u{2029}timezone",
+        "PT time\n\nzone",
+    ] {
+        let expected = plain.find(text, ViewId::SOURCE, None);
+        let actual = zoned.find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.check(), Ok(()));
+        assert_eq!(actual.len(), expected.len(), "{text}");
+        for (i, _) in expected.spans.iter() {
+            assert_eq!(actual.get(i), expected.get(i), "{text}");
+        }
+    }
+}
+
+#[test]
+fn designated_abbreviations_universal_zones_and_attached_clocks_keep_their_spans() {
+    let plain = TimeAnnotator::english();
+    let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    for (text, surface, kind, timex) in [
+        ("Time zone: CST", "CST", TimeKind::TimeZone, "-06:00"),
+        ("Set the timezone to local; use PDT time zone.", "PDT", TimeKind::TimeZone, "-07:00"),
+        ("Time\nzone: CST", "CST", TimeKind::TimeZone, "-06:00"),
+        ("PDT time\r\nzone", "PDT", TimeKind::TimeZone, "-07:00"),
+        ("timezone: PT", "PT", TimeKind::TimeZone, "-08:00"),
+        ("PT timezone", "PT", TimeKind::TimeZone, "-08:00"),
+        ("Use UTC", "UTC", TimeKind::TimeZone, "Z"),
+        ("Use GMT", "GMT", TimeKind::TimeZone, "Z"),
+        ("Use Pacific time", "Pacific time", TimeKind::TimeZone, "-08:00"),
+        ("Use Eastern Standard Time", "Eastern Standard Time", TimeKind::TimeZone, "-05:00"),
+        ("Meet at 3pm PDT", "3pm PDT", TimeKind::Time, "T15-07:00"),
+    ] {
+        let actual = zoned.find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.check(), Ok(()));
+        assert_eq!(actual.len(), 1, "{text}");
+        let m = actual.get(actual.spans.iter().next().unwrap().0);
+        assert_eq!((&text[m.span.range()], m.kind, m.timex), (surface, kind, timex), "{text}");
+        if kind == TimeKind::TimeZone {
+            assert!(plain.find(text, ViewId::SOURCE, None).is_empty(), "zones are opt-in: {text}");
+        }
+    }
+    for (a, text) in [
+        (TimeAnnotator::spanish(), "Zona horaria: CST"),
+        (TimeAnnotator::spanish(), "CST zona horaria"),
+        (TimeAnnotator::dutch(), "Tijdzone: CST"),
+        (TimeAnnotator::dutch(), "CST tijdzone"),
+    ] {
+        let actual = a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.len(), 1, "{text}");
+        let m = actual.get(actual.spans.iter().next().unwrap().0);
+        assert_eq!((&text[m.span.range()], m.kind, m.timex), ("CST", TimeKind::TimeZone, "-06:00"), "{text}");
+    }
+}
+
+#[test]
+fn a_zone_name_replaces_a_mention_inside_it_and_stays_on_one_line() {
+    let rows = |a: &TimeAnnotator, text: &str| {
+        let times = a.find(text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        times.spans.iter().map(|(i, s)| (s.range(), times.get(i).kind.name())).collect::<Vec<_>>()
+    };
+    let plain = TimeAnnotator::english();
+    let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    // The zone-free grammar reads the season; the full name is one zone.
+    let text = "Use Central European Summer Time in 2024";
+    assert_eq!(rows(&plain, text), [(21..27, "daterange"), (36..40, "daterange")]);
+    assert_eq!(rows(&zoned, text), [(4..32, "timezone"), (36..40, "daterange")]);
+    let times = zoned.find(text, ViewId::SOURCE, None);
+    assert_eq!(times.get(times.spans.iter().next().unwrap().0).timex, "+02:00");
+    // A mention that only overlaps the name keeps its reading.
+    let text = "una hora de Madrid a Toledo";
+    for a in [TimeAnnotator::spanish(), TimeAnnotator::spanish().with_time_zones(Region::NorthAmerica)] {
+        assert_eq!(rows(&a, text), [(0..8, "duration")]);
+    }
+    // A name split over lines is two fields, not a zone.
+    for text in [
+        "Location: London\nTime: 5pm",
+        "City: Madrid\n\nTime: 19:00",
+        "Blue Mountain\r\nTime: 3pm",
+        "Pacific\u{2028}time",
+        "Eastern\u{b}Standard Time",
+    ] {
+        assert_eq!(rows(&zoned, text), rows(&plain, text), "{text}");
+    }
+    for text in ["Pacific  time", "Pacific\u{a0}time", "Eastern\tStandard Time"] {
+        assert_eq!(rows(&zoned, text), [(0..text.len(), "timezone")], "{text}");
+    }
+}
+
+#[test]
+fn first_words_of_zone_names_in_prose_leave_the_zone_free_reading_unchanged() {
+    for (a, text) in [
+        (TimeAnnotator::english(), "Central Park is near Eastern Europe, by the Pacific Ocean at 3pm"),
+        (TimeAnnotator::english(), "London Bridge, Madrid airport and Mountain bikes on Monday"),
+        (TimeAnnotator::english(), "Pacific, time to go"),
+        (TimeAnnotator::spanish(), "la hora de comer en la zona norte, cada hora del lunes"),
+        (TimeAnnotator::dutch(), "de tijd in de klas is kort, Amsterdamse grachten om 3 uur"),
+    ] {
+        let expected = a.find(text, ViewId::SOURCE, None);
+        let actual = a.with_time_zones(Region::NorthAmerica).find(text, ViewId::SOURCE, None);
+        assert_eq!(actual.check(), Ok(()));
+        assert_eq!(actual.len(), expected.len(), "{text}");
+        for (i, _) in expected.spans.iter() {
+            assert_eq!(actual.get(i), expected.get(i), "{text}");
+        }
+    }
+}
+
+#[test]
+fn signed_zone_offsets_do_not_supply_clock_digits() {
+    let a = TimeAnnotator::english().with_time_zones(Region::Unspecified);
+    for (text, expected) in [
+        ("UTC+02:30 on Monday", &[("UTC+02:30", "timezone", "+02:30"), ("Monday", "date", "")][..]),
+        ("UTC+05:30 UTC", &[("UTC+05:30", "timezone", "+05:30"), ("UTC", "timezone", "Z")][..]),
+        ("3pm UTC+05:30", &[("3pm UTC+05:30", "time", "T15+05:30")][..]),
+        ("GMT-02:30 to 06:00", &[("GMT-02:30", "timezone", "-02:30"), ("06:00", "time", "T06:00")][..]),
+    ] {
+        let times = a.find(text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        let rows: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let mention = times.get(i);
+                (&text[span.range()], mention.kind.name(), mention.timex)
+            })
+            .collect();
+        assert_eq!(rows, expected, "{text}");
     }
 }

@@ -5,7 +5,7 @@ const MULTIPLIERS: [Multiplier; 5] =
     [Multiplier::One, Multiplier::Thousand, Multiplier::Million, Multiplier::Billion, Multiplier::Trillion];
 const MARKERS: [ScaleMarker; 3] = [ScaleMarker::None, ScaleMarker::Suffix, ScaleMarker::Word];
 const BASES: [OrdinalBase; 3] = [OrdinalBase::Start, OrdinalBase::End, OrdinalBase::Current];
-const TIME_KINDS: [TimeKind; 8] = [
+const TIME_KINDS: [TimeKind; 9] = [
     TimeKind::Date,
     TimeKind::Time,
     TimeKind::DateTime,
@@ -14,6 +14,7 @@ const TIME_KINDS: [TimeKind; 8] = [
     TimeKind::DateTimeRange,
     TimeKind::Duration,
     TimeKind::Set,
+    TimeKind::TimeZone,
 ];
 const TIME_GRAINS: [TimeGrain; 14] = [
     TimeGrain::Second,
