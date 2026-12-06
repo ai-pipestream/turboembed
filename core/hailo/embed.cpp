@@ -150,6 +150,10 @@ std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_bur
     return std::nullopt;
 }
 
+uint16_t execution_burst(Execution mode) {
+    return (mode == Execution::Direct10H || mode == Execution::Scheduled10H1) ? 1 : BURST;
+}
+
 Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
                     std::recursive_mutex &runs, Execution mode, std::unique_ptr<Model> &out) {
     std::lock_guard<std::recursive_mutex> g(runs);
@@ -192,7 +196,7 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
     if (!o) return hailort_failed(o.status(), "output " + outputs[0]);
     Failure e = describe(*o, outputs[0], rows, m->hidden_);
     if (e) return e;
-    m->burst_ = (m->direct() || mode == Execution::Scheduled10H1) ? 1 : BURST;
+    m->burst_ = execution_burst(mode);
     m->infer_->set_batch_size(m->burst_);
     auto configured = m->infer_->configure();
     if (!configured) return hailort_failed(configured.status(), "configure");

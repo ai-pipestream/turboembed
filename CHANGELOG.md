@@ -269,6 +269,10 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- Experimental Hailo-10H scheduling (#3191). Set
+  `TURBO_HAILO10H_SCHEDULER_BURST` to 1 or 32 before opening a device.
+  Direct activation remains the default. All modes verify duplicate frames.
+
 - The Windows x86_64 and Linux x86_64 release archives include the npu
   backend. The backend opens the Level Zero loader at run time, so a
   machine without Intel's NPU driver package lists no npu device and

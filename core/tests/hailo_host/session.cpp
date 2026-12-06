@@ -190,6 +190,8 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
 static void run_pairs(Execution mode, std::vector<Completion> frames, const char *error = nullptr) {
     auto model = open_model(true, false);
     model->mode_ = mode;
+    model->burst_ = execution_burst(mode);
+    assert(model->burst_ == (mode == Execution::Scheduled10H32 ? 32 : 1));
     model->queue_ = 2;
     model->desc_.seq = 2;
     model->rows_.frame_bytes = model->hidden_.frame_bytes = 2;
@@ -251,6 +253,7 @@ int main() {
     changed.back().bytes[1]++;
     auto aborted = good;
     aborted.back().status = HAILO_STREAM_ABORT;
+    assert(execution_burst(Execution::Standard) == 32);
     assert(execution_mode(false, "bad") == Execution::Standard);
     assert(execution_mode(true, nullptr) == Execution::Direct10H);
     assert(execution_mode(true, "1") == Execution::Scheduled10H1);
