@@ -119,9 +119,15 @@ state it needs. Before load the revision is unknown, so `ModelReady`
 with any version is false. A client polls `ModelReady` until it is true rather
 than retrying `ModelInfer` on that status. Once ready, a model stays
 ready until it is unloaded (`UnloadBundle`, admin-gated), the server
-starts draining, or the server stops. A GLiNER or GLiNER2 package has
-no sessions to make: it is ready once the package has loaded, and its
-version is the encoder bundle's `source_revision`.
+starts draining, or the server stops. A GLiNER or GLiNER2 package is ready once loaded; its version is
+its package revision. `ModelMetadata` returns that revision, the encoder
+sequence limit, and placement matching `Capabilities`. Its tensor lists
+are empty because these packages run through `AnalyzeDocumentProgressive`.
+For GLiNER, request `turbo:gliner` with `model` and `open_span` entity
+labels to receive entity spans and extraction decisions. For GLiNER2,
+request `turbo:zero-shot-relations` with `relation_model`, `relations`
+labels, and an entity-producing step to receive labeled relation edges
+with scores.
 
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 mapping `SERVING` to the same state as `ServerReady` (or `ModelReady`
@@ -168,6 +174,13 @@ decimal.
 | `session_info.<field>` | `turbo_session_get_info` of the model's first session (all are made alike): `max_batch`, `max_seq`, `precision`, `compute_dtype`. |
 | `device_info.<field>` | `turbo_runtime_device_info` of the model's device: `kind`, `ordinal`, `unified_memory`, `memory_total`, `arch`, `name`, `vendor`, `backend`, `runtime_version`, `driver_version`. |
 | `capability.<field>` | `turbo_runtime_capability` for the model's device, `turbo_model_info.task` and the sessions' `precision`: `status`, `dtype`, `options_honored`, `cosine_floor`, `speed_ratio`, `benchmark`, `reason`. |
+| `execution.<field>`, `execution.parts.<stage>` | GLiNER and GLiNER2 packages: `backend`, `kind`, `ordinal`, `device_name`, `precision`, `compute_dtype`, and per-stage `encoder`, `recurrent`, and `heads` placement (`<backend>:<ordinal>`). |
+
+For GLiNER and GLiNER2 packages, `model_info.max_seq` reports the
+package's own limit, `session_info.max_seq` reports the opened session's
+sequence limit, and `model_info.manifest_sha256` carries the package
+identity digest (for an external core bundle, the combined SHA-256 of the
+package manifest and the core bundle manifest).
 
 `options_honored` is the bit mask as a decimal integer: bit (i-1) is
 field i of `turbo_embed_options` (Parameters). `memory_free` is left

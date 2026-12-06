@@ -51,8 +51,8 @@ pub use aspect::{BIO_ASPECT_OPINION_LABELS, LabeledAbsaDoc, LearnedAspectSentime
 pub use calibrate::{Calibration, CalibrationOptions, Dispatch, Side};
 pub use centroids::{CentroidNorm, LabelCentroids, add_categories, category_sentence_centroids, centroid};
 pub use encoder::{
-    Device, Encoder, EncoderInfo, EncoderOptions, PooledSession, Precision, Rows, SessionSource, forwarded_rows,
-    normalize,
+    Device, Encoder, EncoderInfo, EncoderOptions, PooledSession, Precision, Rows, SessionPlacement, SessionSource,
+    forwarded_rows, normalize,
 };
 pub use heads::{
     AspectSpanHead, ChunkSpanHead, ClassifierHead, DenseLayer, HeadMode, HiddenActivation, IncivilityHeadAnnotator,

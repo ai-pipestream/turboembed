@@ -20,8 +20,8 @@ enum PackageKind {
 }
 
 enum LoadedPackage {
-    Gliner(Arc<turbo_gliner::Model>, Option<u32>),
-    Gliner2(Arc<Gliner2Relations>, Option<u32>),
+    Gliner(Arc<turbo_gliner::Model>),
+    Gliner2(Arc<Gliner2Relations>),
 }
 
 struct Target<'a> {
@@ -83,13 +83,11 @@ fn load_core(
     match t.kind {
         PackageKind::Gliner => {
             let model = Manifest::open_package_on(t.path, options).map_err(map_err)?;
-            let dtype = model.compute_dtype();
-            Ok(LoadedPackage::Gliner(Arc::new(model), dtype))
+            Ok(LoadedPackage::Gliner(Arc::new(model)))
         }
         PackageKind::Gliner2 => {
             let model = Gliner2Relations::open_package_on(t.path, options).map_err(map_err)?;
-            let dtype = model.compute_dtype();
-            Ok(LoadedPackage::Gliner2(Arc::new(model), dtype))
+            Ok(LoadedPackage::Gliner2(Arc::new(model)))
         }
     }
 }
@@ -99,7 +97,7 @@ fn load_cpu_fallback(served: &Served, t: &Target<'_>) -> Result<LoadedPackage, L
     match t.kind {
         PackageKind::Gliner => {
             let model = Manifest::load(t.path).map_err(invalid)?;
-            Ok(LoadedPackage::Gliner(Arc::new(model), None))
+            Ok(LoadedPackage::Gliner(Arc::new(model)))
         }
         PackageKind::Gliner2 => {
             let (identity, encoder) = PackageManifest::load(&t.path.join(ENCODER_SUBDIR))
@@ -111,7 +109,7 @@ fn load_cpu_fallback(served: &Served, t: &Target<'_>) -> Result<LoadedPackage, L
                 &identity.source_revision,
             )
             .map_err(invalid)?;
-            Ok(LoadedPackage::Gliner2(Arc::new(model), None))
+            Ok(LoadedPackage::Gliner2(Arc::new(model)))
         }
     }
 }
@@ -158,10 +156,13 @@ fn load_on_device(
             ),
         ));
     };
-    let dtype = match &loaded {
-        LoadedPackage::Gliner(_, d) | LoadedPackage::Gliner2(_, d) => d.unwrap_or(turbo::TURBO_DTYPE_F32),
+    let read_back = match &loaded {
+        LoadedPackage::Gliner(model) => Placement::from_gliner(rt, model, served.config.precision),
+        LoadedPackage::Gliner2(model) => {
+            Placement::from_relation(rt, model.session_placement(), served.config.precision)
+        }
     };
-    let placement = Placement::from_runtime(index, &info, served.config.precision, dtype).map_err(|f| LoadError {
+    let placement = read_back.map_err(|f| LoadError {
         model: served.name.clone(),
         call: "turbo_runtime_device_info",
         failure: f,
@@ -263,10 +264,10 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
 
     let _ = served.placement.set(placement);
     match loaded {
-        LoadedPackage::Gliner(model, _) => {
+        LoadedPackage::Gliner(model) => {
             let _ = served.gliner.set(model);
         }
-        LoadedPackage::Gliner2(model, _) => {
+        LoadedPackage::Gliner2(model) => {
             let _ = served.relations.set(model);
         }
     }

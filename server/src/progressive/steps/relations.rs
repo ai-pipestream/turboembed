@@ -1,13 +1,55 @@
 use std::sync::Arc;
 
 use turbo_analysis::analyzer::Builder;
-use turbo_analysis::{EvidenceStep, Key};
-use turbo_relation::{Gliner2Relations, Relations, ZeroShotRelationAnnotator, ZeroShotRelationConfig};
+use turbo_analysis::{EvidenceStep, Key, ModelRef};
+use turbo_relation::{
+    Gliner2Relations, Mention, RelationError, RelationScorer, Relations, ZeroShotRelationAnnotator,
+    ZeroShotRelationConfig,
+};
 
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
+use crate::metrics::DeviceQueue;
 use crate::state::State;
 
-pub(super) fn open(state: Option<&State>, name: &str) -> Result<Arc<Gliner2Relations>, Failure> {
+#[derive(Clone)]
+pub(super) struct RelationTarget {
+    model: Arc<Gliner2Relations>,
+    queue: Option<DeviceQueue>,
+}
+
+impl RelationTarget {
+    pub(super) fn untracked(model: Arc<Gliner2Relations>) -> Self {
+        Self { model, queue: None }
+    }
+}
+
+impl RelationScorer for RelationTarget {
+    fn model_ref(&self) -> Option<ModelRef> {
+        self.model.model_ref()
+    }
+
+    fn max_labels(&self) -> usize {
+        self.model.max_labels()
+    }
+
+    fn max_mentions(&self) -> usize {
+        self.model.max_mentions()
+    }
+
+    fn score(
+        &self,
+        text: &str,
+        mentions: &[Mention<'_>],
+        pairs: &[(u32, u32)],
+        labels: &[&str],
+        out: &mut Vec<f32>,
+    ) -> Result<(), RelationError> {
+        let _queue = self.queue.as_ref().map(|queue| queue.enter(1));
+        self.model.score(text, mentions, pairs, labels, out)
+    }
+}
+
+pub(super) fn open(state: Option<&State>, name: &str) -> Result<RelationTarget, Failure> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Failure::new(
@@ -20,16 +62,13 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<Arc<Gliner2Relat
         Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, "turbo:zero-shot-relations requires a loaded GLiNER2 package")
     })?;
     let (served, _) = state.peek(name)?;
-    served.relations.get().cloned().ok_or_else(|| {
+    let model = served.relations.get().cloned().ok_or_else(|| {
         Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("model {name} is not a GLiNER2 relation package"))
-    })
+    })?;
+    Ok(RelationTarget { model, queue: DeviceQueue::for_package(state, &served) })
 }
 
-pub(super) fn add(
-    builder: Builder,
-    model: Arc<Gliner2Relations>,
-    config: ZeroShotRelationConfig,
-) -> Result<Builder, Failure> {
+pub(super) fn add(builder: Builder, model: RelationTarget, config: ZeroShotRelationConfig) -> Result<Builder, Failure> {
     let annotator = ZeroShotRelationAnnotator::new(config, model)
         .map_err(|error| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, error.to_string()))?;
     Ok(builder.add(annotator).step(EvidenceStep::new(Key::<Relations>::DEFAULT)))

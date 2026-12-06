@@ -5,7 +5,7 @@
 
 mod execution;
 
-pub(crate) use execution::Placement;
+pub(crate) use execution::{Placement, backend_str, format_device_name};
 
 use crate::api::{self, Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM};
 use crate::config::{Device, ModelConfig};
