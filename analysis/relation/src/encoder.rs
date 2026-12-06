@@ -11,7 +11,6 @@
 //! to the host.
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
 
 use turbo::bundle::{Bundle, BundleSnapshot, VerifiedWeights};
 use turbo::deberta::package::{CORE_BUNDLE_SUBDIR, ENCODER_SEAL_FILE, ENCODER_SUBDIR, prepare_core_bundle};
@@ -20,6 +19,7 @@ use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
+use turbo_analysis_embed::encoder::{SessionRun, SessionRunStatus};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 /// An encoder the heads read: its shape, and its output at positions.
@@ -60,7 +60,7 @@ impl From<Encoder> for DebertaEncoder {
 /// One session on a core bundle, with its row and ranges kept between
 /// calls.
 pub struct Table {
-    run: Mutex<Run>,
+    run: SessionRun<Run>,
     config: Config,
     model_max_seq: usize,
     execution: turbo_analysis::Execution,
@@ -106,7 +106,7 @@ impl DebertaEncoder {
         let placement = info.placement;
         let compute_dtype = info.compute_dtype;
         Ok(DebertaEncoder::Table(Box::new(Table {
-            run: Mutex::new(run),
+            run: SessionRun::new(run),
             config,
             model_max_seq,
             execution,
@@ -185,10 +185,10 @@ impl DebertaEncoder {
     }
 
     /// Whether the core encoder session is held. A native CPU encoder has no core session.
-    pub fn session_busy(&self) -> Option<bool> {
+    pub fn session_status(&self) -> Option<SessionRunStatus> {
         match self {
             Self::Cpu(_) => None,
-            Self::Table(t) => Some(matches!(t.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))),
+            Self::Table(t) => Some(t.run.status()),
         }
     }
 
@@ -247,18 +247,18 @@ impl EncoderStates for DebertaEncoder {
             out.clear();
             return Ok(());
         }
-        let mut guard = t.run.lock().unwrap_or_else(PoisonError::into_inner);
-        let run = &mut *guard;
-        let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
-        run.rows.clear();
-        let row = run.rows.push(&[&ids]);
-        run.ranges.clear();
-        run.ranges.extend(at.iter().map(|&p| turbo_token_range { row, start: p as u32, end: p as u32 + 1 }));
-        run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
-        if out.len() != at.len() * t.config.hidden {
-            return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
-        }
-        Ok(())
+        t.run.with_run(|run| {
+            let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
+            run.rows.clear();
+            let row = run.rows.push(&[&ids]);
+            run.ranges.clear();
+            run.ranges.extend(at.iter().map(|&p| turbo_token_range { row, start: p as u32, end: p as u32 + 1 }));
+            run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
+            if out.len() != at.len() * t.config.hidden {
+                return Err("DeBERTa encoder bundle: the run returned the wrong number of states".into());
+            }
+            Ok(())
+        })
     }
 }
 

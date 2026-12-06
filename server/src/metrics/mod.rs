@@ -304,11 +304,11 @@ impl Metrics {
             let _ = writeln!(out, "turbo_kserve_batch_size_count {}", b.count);
         }
 
-        let mut device_stats: BTreeMap<DeviceLabel, (usize, usize, usize)> = BTreeMap::new();
+        let mut device_stats: BTreeMap<DeviceLabel, DeviceStats> = BTreeMap::new();
         {
             let q = self.device_queued.lock().unwrap_or_else(|e| e.into_inner());
             for (&dev, &depth) in q.iter() {
-                device_stats.entry(dev).or_insert((0, 0, 0)).0 += depth;
+                device_stats.entry(dev).or_default().depth += depth;
             }
         }
         let mut loaded_count = 0usize;
@@ -318,63 +318,26 @@ impl Metrics {
                 let total = loaded.slots.len();
                 let idle = loaded.idle_len();
                 let active = total.saturating_sub(idle);
-                let entry = device_stats.entry(loaded.device_label).or_insert((0, 0, 0));
-                entry.1 += active;
-                entry.2 += idle;
+                let entry = device_stats.entry(loaded.device_label).or_default();
+                entry.active += active;
+                entry.idle += idle;
             } else if crate::state::gliner::is_loaded(&served) {
                 loaded_count += 1;
                 if let Some(p) = served.placement.get() {
-                    let entry = device_stats.entry(p.label).or_insert((0, 0, 0));
-                    let busy = served
+                    let entry = device_stats.entry(p.label).or_default();
+                    let status = served
                         .gliner
                         .get()
-                        .and_then(|model| model.encoder_session_busy())
-                        .or_else(|| served.relations.get().and_then(|model| model.encoder_session_busy()));
-                    match busy {
-                        Some(true) => entry.1 += 1,
-                        Some(false) => entry.2 += 1,
-                        None => {}
+                        .and_then(|model| model.encoder_session_status())
+                        .or_else(|| served.relations.get().and_then(|model| model.encoder_session_status()));
+                    if let Some(status) = status {
+                        entry.record_package_session(status);
                     }
                 }
             }
         }
 
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_device_queue_depth Number of documents queued or executing per runtime device."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_device_queue_depth gauge");
-        for (dev, &(depth, _, _)) in &device_stats {
-            let (d, b, k) = (dev.device, dev.backend, dev.kind);
-            let _ =
-                writeln!(out, "turbo_kserve_device_queue_depth{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {depth}");
-        }
-
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_device_active_sessions Number of held sessions currently executing per runtime device."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_device_active_sessions gauge");
-        for (dev, &(_, active, _)) in &device_stats {
-            let (d, b, k) = (dev.device, dev.backend, dev.kind);
-            let _ = writeln!(
-                out,
-                "turbo_kserve_device_active_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {active}"
-            );
-        }
-
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_device_idle_sessions Number of idle sessions available per runtime device."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_device_idle_sessions gauge");
-        for (dev, &(_, _, idle)) in &device_stats {
-            let (d, b, k) = (dev.device, dev.backend, dev.kind);
-            let _ = writeln!(
-                out,
-                "turbo_kserve_device_idle_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {idle}"
-            );
-        }
+        render_devices(&mut out, &device_stats);
 
         let loads_ok = self.bundle_loads_ok.load(Ordering::Relaxed);
         let loads_err = self.bundle_loads_err.load(Ordering::Relaxed);
@@ -488,4 +451,99 @@ mod device_queue_tests {
         }
         assert_eq!(depth(), 0);
     }
+}
+
+#[derive(Default)]
+struct DeviceStats {
+    depth: usize,
+    active: usize,
+    idle: usize,
+    poisoned: usize,
+}
+
+impl DeviceStats {
+    fn record_package_session(&mut self, status: turbo_analysis_embed::encoder::SessionRunStatus) {
+        self.active += usize::from(status.active);
+        self.idle += usize::from(!status.active);
+        self.poisoned += usize::from(status.poisoned);
+    }
+}
+
+fn render_devices(out: &mut String, device_stats: &BTreeMap<DeviceLabel, DeviceStats>) {
+    let _ = writeln!(
+        out,
+        "# HELP turbo_kserve_device_queue_depth Number of documents queued or executing per runtime device."
+    );
+    let _ = writeln!(out, "# TYPE turbo_kserve_device_queue_depth gauge");
+    for (dev, stats) in device_stats {
+        let depth = stats.depth;
+        let (d, b, k) = (dev.device, dev.backend, dev.kind);
+        let _ = writeln!(out, "turbo_kserve_device_queue_depth{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {depth}");
+    }
+
+    let _ = writeln!(
+        out,
+        "# HELP turbo_kserve_device_active_sessions Number of held sessions currently executing per runtime device."
+    );
+    let _ = writeln!(out, "# TYPE turbo_kserve_device_active_sessions gauge");
+    for (dev, stats) in device_stats {
+        let active = stats.active;
+        let (d, b, k) = (dev.device, dev.backend, dev.kind);
+        let _ = writeln!(
+            out,
+            "turbo_kserve_device_active_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {active}"
+        );
+    }
+
+    let _ =
+        writeln!(out, "# HELP turbo_kserve_device_idle_sessions Number of idle sessions available per runtime device.");
+    let _ = writeln!(out, "# TYPE turbo_kserve_device_idle_sessions gauge");
+    for (dev, stats) in device_stats {
+        let idle = stats.idle;
+        let (d, b, k) = (dev.device, dev.backend, dev.kind);
+        let _ =
+            writeln!(out, "turbo_kserve_device_idle_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {idle}");
+    }
+
+    let _ = writeln!(
+        out,
+        "# HELP turbo_kserve_device_poisoned_package_sessions Loaded package encoder sessions with a poisoned run mutex per runtime device."
+    );
+    let _ = writeln!(out, "# TYPE turbo_kserve_device_poisoned_package_sessions gauge");
+    for (dev, stats) in device_stats {
+        let (d, b, k) = (dev.device, dev.backend, dev.kind);
+        let _ = writeln!(
+            out,
+            "turbo_kserve_device_poisoned_package_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {}",
+            stats.poisoned
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn package_session_scrape_tracks_activity_and_poisoning() {
+    use turbo_analysis_embed::encoder::SessionRun;
+
+    let run = SessionRun::new(());
+    let scrape = |active, idle, poisoned| {
+        let mut stats = DeviceStats::default();
+        stats.record_package_session(run.status());
+        let label = DeviceLabel { device: 0, backend: "cpu", kind: "cpu" };
+        let mut out = String::new();
+        render_devices(&mut out, &BTreeMap::from([(label, stats)]));
+        for (metric, count) in
+            [("active_sessions", active), ("idle_sessions", idle), ("poisoned_package_sessions", poisoned)]
+        {
+            let expected = format!("turbo_kserve_device_{metric}{{device=\"0\",backend=\"cpu\",kind=\"cpu\"}} {count}");
+            assert!(out.lines().any(|line| line == expected), "{expected} missing from {out}");
+        }
+    };
+
+    scrape(0, 1, 0);
+    run.with_run(|()| scrape(1, 0, 0));
+    assert!(std::panic::catch_unwind(|| run.with_run(|()| panic!("run unwound"))).is_err());
+    scrape(0, 1, 1);
+    run.with_run(|()| scrape(1, 0, 1));
+    scrape(0, 1, 1);
 }

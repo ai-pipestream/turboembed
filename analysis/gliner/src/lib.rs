@@ -163,11 +163,11 @@ impl Model {
             Backend::Table(t, _) => Some(&t.placement),
         }
     }
-    /// Whether the core encoder session is held. A native CPU model has no core session.
-    pub fn encoder_session_busy(&self) -> Option<bool> {
+    /// Activity and poison state of the core encoder session, when present.
+    pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
         match &self.encoder {
             Backend::Cpu(_) => None,
-            Backend::Table(t, _) => Some(t.session_busy()),
+            Backend::Table(t, _) => Some(t.session_status()),
         }
     }
 

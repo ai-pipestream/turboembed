@@ -5,11 +5,10 @@
 //! write, as SaT reads its tokens. A range of one token is that token's
 //! state, unnormalized.
 
-use std::sync::{Mutex, PoisonError};
-
 use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
+use turbo_analysis_embed::encoder::{SessionRun, SessionRunStatus};
 use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
@@ -19,7 +18,7 @@ use crate::{
 
 /// One session on the bundle, its row and ranges kept between calls.
 pub(crate) struct Table {
-    run: Mutex<Run>,
+    run: SessionRun<Run>,
     width: usize,
     /// Model/package declared max sequence length before session overrides.
     pub(crate) model_max_seq: usize,
@@ -40,8 +39,8 @@ struct Run {
 }
 
 impl Table {
-    pub(crate) fn session_busy(&self) -> bool {
-        matches!(self.run.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    pub(crate) fn session_status(&self) -> SessionRunStatus {
+        self.run.status()
     }
 
     /// The captured bundle on the device `o` names, one row a run of up to
@@ -97,7 +96,7 @@ impl Table {
         let model_max_seq = info.model_max_seq.min(a.max_positions) as usize;
         Ok((
             Table {
-                run: Mutex::new(run),
+                run: SessionRun::new(run),
                 width: config.hidden,
                 model_max_seq,
                 execution,
@@ -112,19 +111,19 @@ impl Table {
     /// The states of `p`'s prompts then its words into `out`, [prompts +
     /// words, hidden], in that order.
     pub(crate) fn states(&self, p: &PackedInput, out: &mut Vec<f32>) -> Result<(), String> {
-        let mut guard = self.run.lock().unwrap_or_else(PoisonError::into_inner);
-        let run = &mut *guard;
-        let ids: Vec<i32> = p.ids.iter().map(|&i| i as i32).collect();
-        run.rows.clear();
-        let row = run.rows.push(&[&ids]);
-        run.ranges.clear();
-        for &at in p.prompts.iter().chain(&p.words) {
-            run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
-        }
-        run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
-        if out.len() != run.ranges.len() * self.width {
-            return Err("gliner encoder bundle: the run returned the wrong number of states".into());
-        }
-        Ok(())
+        self.run.with_run(|run| {
+            let ids: Vec<i32> = p.ids.iter().map(|&i| i as i32).collect();
+            run.rows.clear();
+            let row = run.rows.push(&[&ids]);
+            run.ranges.clear();
+            for &at in p.prompts.iter().chain(&p.words) {
+                run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
+            }
+            run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
+            if out.len() != run.ranges.len() * self.width {
+                return Err("gliner encoder bundle: the run returned the wrong number of states".into());
+            }
+            Ok(())
+        })
     }
 }
