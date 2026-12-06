@@ -9,7 +9,8 @@
 //! and a name that is already taken, by a snapshot or by other staging,
 //! is skipped.
 
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -22,25 +23,47 @@ static NEXT_TAG: AtomicU64 = AtomicU64::new(0);
 
 /// Writes `bytes` to a staging file this call alone owns and renames it
 /// onto `dest`, a file name directly inside `base_dir`. The staging
-/// directory is removed whether or not the snapshot was published. A
-/// failure to remove it is an error even after a successful rename, and
-/// the message then says that `dest` holds the new snapshot.
+/// directory is cleaned up on either outcome. Errors after the rename
+/// identify the snapshot as published, even if another writer has since
+/// replaced it.
 pub(super) fn publish_staged(base_dir: &Path, dest: &Path, bytes: &[u8]) -> Result<()> {
-    publish_staged_with_sequence(base_dir, dest, bytes, &NEXT_TAG)
+    publish_staged_with(base_dir, dest, bytes, &NEXT_TAG, File::sync_all)
 }
 
-fn publish_staged_with_sequence(base_dir: &Path, dest: &Path, bytes: &[u8], sequence: &AtomicU64) -> Result<()> {
+fn publish_staged_with(
+    base_dir: &Path,
+    dest: &Path,
+    bytes: &[u8],
+    sequence: &AtomicU64,
+    sync: impl Fn(&File) -> io::Result<()>,
+) -> Result<()> {
+    #[cfg(unix)]
+    let directory =
+        File::open(base_dir.join(".")).map_err(|e| io_err(format!("open snapshot directory for sync: {e}")))?;
     let staging = create_staging_dir(base_dir, dest, sequence)?;
     let staged = staging.join("snapshot");
-    let published = std::fs::write(&staged, bytes)
-        .map_err(|e| io_err(format!("write snapshot temp file: {e}")))
-        .and_then(|()| std::fs::rename(&staged, dest).map_err(|e| io_err(format!("atomic rename snapshot file: {e}"))));
-    // After the rename the directory is empty; after a failure the staged
-    // file may still be in it.
-    let removed = match published {
+    let renamed = (|| {
+        let mut file = File::create(&staged).map_err(|e| io_err(format!("create snapshot temp file: {e}")))?;
+        file.write_all(bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}")))?;
+        sync(&file).map_err(|e| io_err(format!("sync staged snapshot file before publication: {e}")))?;
+        drop(file);
+        std::fs::rename(&staged, dest).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))
+    })();
+    let removed = match renamed {
         Ok(()) => std::fs::remove_dir(&staging),
         Err(_) => std::fs::remove_dir_all(&staging),
     };
+    // Sync the destination name even if removing the empty staging directory failed.
+    #[cfg(unix)]
+    let published = renamed.and_then(|()| {
+        sync(&directory).map_err(|e| {
+            io_err(format!(
+                "the snapshot was published, but directory sync failed and crash durability is uncertain: {e}"
+            ))
+        })
+    });
+    #[cfg(not(unix))]
+    let published = renamed;
     match (published, removed) {
         (Ok(()), Ok(())) => Ok(()),
         (Ok(()), Err(e)) => Err(io_err(format!(
@@ -98,6 +121,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sync_errors_report_whether_the_snapshot_was_published() {
+        let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-sync-{}", std::process::id())));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dest = dir.join("index.snap");
+        let cases: &[bool] = if cfg!(unix) { &[false, true] } else { &[false] };
+        for &fail_directory in cases {
+            std::fs::write(&dest, b"old").unwrap();
+            let failure = publish_staged_with(&dir, &dest, b"replacement", &AtomicU64::new(0), |file| {
+                let meta = file.metadata()?;
+                if meta.is_file() {
+                    assert_eq!(meta.len(), b"replacement".len() as u64);
+                    assert_eq!(std::fs::read(&dest)?, b"old");
+                }
+                if meta.is_dir() == fail_directory { Err(io::Error::other("test sync error")) } else { file.sync_all() }
+            })
+            .unwrap_err();
+            assert_eq!(failure.code, crate::api::TURBO_E_INTERNAL);
+            let (message, expected) = if fail_directory {
+                ("snapshot was published", &b"replacement"[..])
+            } else {
+                ("before publication", &b"old"[..])
+            };
+            assert!(failure.message.contains(message), "{}", failure.message);
+            assert_eq!(std::fs::read(&dest).unwrap(), expected);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
     fn a_new_snapshot_can_use_the_first_staging_name() {
         let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-staging-dest-{}", std::process::id())));
         let candidate = staging_name(0);
@@ -108,7 +160,7 @@ mod tests {
             let dest = base.join(name);
             let sequence = AtomicU64::new(0);
 
-            publish_staged_with_sequence(&base, &dest, b"snapshot bytes", &sequence).unwrap();
+            publish_staged_with(&base, &dest, b"snapshot bytes", &sequence, File::sync_all).unwrap();
 
             assert_eq!(sequence.load(Ordering::Relaxed), 2, "first candidate must be skipped");
             assert_eq!(std::fs::read(dest).unwrap(), b"snapshot bytes");
