@@ -22,6 +22,7 @@ pub mod density;
 mod density_collection;
 pub mod index;
 pub mod layer;
+mod phrase;
 pub mod posting;
 pub mod retokenize;
 pub mod sparse;

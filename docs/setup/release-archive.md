@@ -56,19 +56,17 @@ bin/turbo-kserve --listen 127.0.0.1:8081 \
 ```
 
 It prints `turbo-kserve: ready` once the model is loaded. From a second
-terminal, with [grpcurl](https://github.com/fullstorydev/grpcurl) and
-`$proto` set as above, one embedding call and one call that cuts a text
-into chunks and embeds each:
+terminal, with [grpcurl](https://github.com/fullstorydev/grpcurl) (server
+reflection is enabled, so `-import-path` and `-proto` are optional), one
+embedding call and one call that cuts a text into chunks and embeds each:
 
 ```
-grpcurl -plaintext -import-path $proto -proto open_inference_grpc.proto \
-    -d '{"model_name": "tiny-bert-bundle",
+grpcurl -plaintext -d '{"model_name": "tiny-bert-bundle",
          "inputs": [{"name": "texts", "datatype": "BYTES", "shape": [2],
                      "contents": {"bytes_contents": ["aGVsbG8=", "d29ybGQ="]}}]}' \
     localhost:8081 inference.GRPCInferenceService/ModelInfer
 
-grpcurl -plaintext -import-path $proto -proto turbo_analysis.proto \
-    -d '{"text": "Grid storage grew quickly. Batteries got cheaper.",
+grpcurl -plaintext -d '{"text": "Grid storage grew quickly. Batteries got cheaper.",
          "profile": "default-v1", "model": "tiny-bert-bundle", "doc_id": "d1"}' \
     localhost:8081 turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive
 ```
@@ -77,9 +75,7 @@ The first answers an `outputs[0].shape` of `["2", "32"]` and the vectors
 in `rawOutputContents` ([../grpc.md](../grpc.md), A client call). The
 second streams one event per finished step, `turbo:chunker` and
 `turbo:chunk-vectors` among them, then `complete` and a `receipt`
-([../integration.md](../integration.md), A document, end to end). The
-server has no gRPC reflection service, so every grpcurl call names its
-proto file.
+([../integration.md](../integration.md), A document, end to end).
 
 `tiny-bert-bundle` is a test model with random weights. A published
 model needs a bundle, and `turbo-bundle`, which makes and verifies

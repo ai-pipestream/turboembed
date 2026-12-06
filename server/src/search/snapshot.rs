@@ -15,12 +15,14 @@ use crate::proto::search::{
 };
 use crate::results::over;
 use crate::search::entry_spans::validate_entry_spans;
+use crate::search::graph_text::validate_snapshot_graph;
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, corrupt_snapshot, io_err, not_found,
     parse_metric, parse_quant_bits, parse_space,
 };
 
 use crate::search::snapshot_io::{SnapReader, write_bytes, write_map, write_messages, write_str};
+use crate::search::snapshot_staging::publish_staged;
 
 const SNAPSHOT_MAGIC: &[u8; 8] = b"TSRCHIX\x02";
 const MAX_SNAPSHOT_BYTES: u64 = 128 << 20;
@@ -55,15 +57,18 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(".tmp_snapshot");
-    let tmp = PathBuf::from(tmp_os);
-    std::fs::write(&tmp, &bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}")))?;
-    std::fs::rename(&tmp, &path).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))?;
+    publish_staged(base_dir, &path, &bytes)?;
     Ok(bytes.len() as u64)
 }
 
-pub fn load_index_from_dir(base_dir: &Path, file_name: &str, override_name: Option<&str>) -> Result<HybridIndex> {
+/// Reads and decodes `file_name` from `base_dir`. `check_graphs` is passed
+/// to [`decode_snapshot_with`].
+pub fn load_index_from_dir(
+    base_dir: &Path,
+    file_name: &str,
+    override_name: Option<&str>,
+    check_graphs: bool,
+) -> Result<HybridIndex> {
     let path = resolve_snapshot_path(base_dir, file_name)?;
     let meta = match std::fs::symlink_metadata(&path) {
         Ok(m) => m,
@@ -79,7 +84,7 @@ pub fn load_index_from_dir(base_dir: &Path, file_name: &str, override_name: Opti
         return Err(bad_arg(format!("snapshot `{file_name}` exceeds maximum allowed size")));
     }
     let bytes = std::fs::read(&path).map_err(|e| io_err(format!("read snapshot file: {e}")))?;
-    let mut ix = decode_snapshot(&bytes)?;
+    let mut ix = decode_snapshot_with(&bytes, check_graphs)?;
     if let Some(name) = override_name
         && !name.is_empty()
     {
@@ -221,7 +226,17 @@ fn check_snapshot_magic(magic: &[u8]) -> Result<()> {
     Err(corrupt_snapshot("not a valid TurboSearchService snapshot"))
 }
 
+/// Decodes a snapshot, checking every retained document graph against its
+/// retained text.
 pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
+    decode_snapshot_with(bytes, true)
+}
+
+/// Decodes a snapshot. With `check_graphs` true every non-empty retained
+/// document graph is parsed, its source text compared with the retained
+/// text, and its layers imported; with it false only the graph size cap is
+/// checked, for snapshots whose source is trusted.
+pub fn decode_snapshot_with(bytes: &[u8], check_graphs: bool) -> Result<HybridIndex> {
     let mut r = SnapReader(bytes);
     check_snapshot_magic(r.take(SNAPSHOT_MAGIC.len())?)?;
     let spec_bytes = r.bytes()?;
@@ -244,10 +259,12 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<HybridIndex> {
         return Err(corrupt_snapshot("snapshot document count exceeds remaining bytes"));
     }
     let mut docs = Vec::with_capacity(n_docs);
-    for _ in 0..n_docs {
+    for position in 1..=n_docs {
         let doc_id = r.str()?;
         let text = r.str()?;
-        let graph = r.bytes()?.to_vec();
+        let graph = r.bytes()?;
+        validate_snapshot_graph(&doc_id, position, &text, graph, check_graphs)?;
+        let graph = graph.to_vec();
         let raw_chunks = finite_chunks(r.messages::<ChunkInput>("raw_chunks")?, "raw_chunks")?;
         let chunks = finite_chunks(r.messages::<ChunkInput>("doc chunks")?, "doc chunks")?;
         for (context, chunks) in [("raw chunk", &raw_chunks), ("retained chunk", &chunks)] {

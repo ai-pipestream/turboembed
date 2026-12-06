@@ -155,6 +155,10 @@ impl Grammar for EnglishTimes {
         TIME_OUTPUT.contains(&dim).then_some(Output::Time)
     }
 
+    fn iso_datetimes(&self) -> bool {
+        true
+    }
+
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }
@@ -220,6 +224,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         && joined(a, a + 1)
         && ctx.lexeme(a + 1).kind == Kind::Numeral
     {
+        return false;
+    }
+    if clock::starts_inside_clock(ctx) {
         return false;
     }
     // Not money: `$12 December 27`.

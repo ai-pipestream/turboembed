@@ -159,7 +159,13 @@ pub fn convert_files(
     // directory and an incomplete package cannot pass the digest loader.
     crate::deberta::convert(&encoder, &bytes, "token_rep_layer.bert_layer.model.")?;
     fs::create_dir(out).map_err(|e| e.to_string())?;
-    crate::deberta::write_package(encoder, &bytes, "token_rep_layer.bert_layer.model.", source, &out.join("encoder"))?;
+    let enc_weights = crate::deberta::write_package_weights(
+        encoder.clone(),
+        &bytes,
+        "token_rep_layer.bert_layer.model.",
+        source,
+        &out.join("encoder"),
+    )?;
     let m = Manifest {
         version: 1,
         config,
@@ -168,11 +174,18 @@ pub fn convert_files(
         tokenizer_sha256: digest(&tokenizer),
     };
     fs::write(out.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
-    fs::write(out.join("spm.model"), tokenizer).map_err(|e| e.to_string())?;
+    fs::write(out.join("spm.model"), &tokenizer).map_err(|e| e.to_string())?;
     fs::write(out.join("gliner.json"), serde_json::to_vec_pretty(&m).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
-    Manifest::load(out)?;
-    Ok(())
+    crate::deberta::write_core_bundle(&encoder, &enc_weights, &tokenizer, source, out)?;
+    verify_package(out)
+}
+
+/// Verify all GLiNER package digests, tensors, sealed core encoder bundle,
+/// and `encoder-seal.json`.
+pub fn verify_package(dir: &Path) -> Result<()> {
+    Manifest::load(dir)?;
+    crate::deberta::verify_core_package(dir)
 }
 
 #[cfg(test)]

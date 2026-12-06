@@ -56,7 +56,8 @@ pub fn write_package(
     let encoder = crate::torch::to_safetensors(&tensors, |k| k.strip_prefix(ENCODER).map(str::to_owned));
     let heads = crate::torch::to_safetensors(&tensors, |k| (!k.starts_with(ENCODER)).then(|| k.to_owned()));
     fs::create_dir(out).map_err(|e| format!("glirel output directory must be new: {e}"))?;
-    crate::deberta::write_package(config, &encoder, "", source, &out.join("encoder"))?;
+    let enc_weights =
+        crate::deberta::write_package_weights(config.clone(), &encoder, "", source, &out.join("encoder"))?;
     let meta = json!({
         "version": 1,
         "repository": source.0,
@@ -72,5 +73,19 @@ pub fn write_package(
     });
     fs::write(out.join("heads.safetensors"), heads).map_err(|e| e.to_string())?;
     let meta = serde_json::to_vec_pretty(&meta).map_err(|e| e.to_string())?;
-    fs::write(out.join("glirel.json"), meta).map_err(|e| e.to_string())
+    fs::write(out.join("glirel.json"), meta).map_err(|e| e.to_string())?;
+    crate::deberta::write_core_bundle(&config, &enc_weights, spm, source, out)?;
+    verify_package(out)
+}
+
+/// Verify a GLiREL package's metadata, heads, tokenizer digest, encoder,
+/// sealed core bundle, and `encoder-seal.json`.
+pub fn verify_package(dir: &Path) -> Result<()> {
+    let spm_path = if dir.join("spm.model").is_file() {
+        dir.join("spm.model")
+    } else {
+        dir.join(turbo::deberta::package::CORE_BUNDLE_SUBDIR).join("spm.model")
+    };
+    turbo_relation::GlirelRelations::load(dir, &spm_path)?;
+    crate::deberta::verify_core_package(dir)
 }

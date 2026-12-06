@@ -254,6 +254,11 @@ pub trait Grammar: Send + Sync + 'static {
     /// Which output a node of `dim` goes to, if any.
     fn output(&self, dim: Dim) -> Option<Output>;
 
+    /// Recognizes extended ISO calendar timestamps as atomic time mentions.
+    fn iso_datetimes(&self) -> bool {
+        false
+    }
+
     /// A latent clock category that becomes output only with a recognized
     /// zone suffix. Normal selection still excludes this category.
     fn time_zone_context(&self, _dim: Dim) -> bool {

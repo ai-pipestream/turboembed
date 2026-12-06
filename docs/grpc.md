@@ -270,7 +270,10 @@ The six RPCs served, and what each answers, are in kserve.md:
 Every other method of the Open Inference Protocol is `UNIMPLEMENTED`.
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 reporting `SERVING` when `ServerReady` is true and `NOT_SERVING` before
-load and during drain.
+load and during drain, and gRPC Server Reflection
+(`grpc.reflection.v1.ServerReflection` and
+`grpc.reflection.v1alpha.ServerReflection`) for all mounted services on
+the same listener, honoring TLS/mTLS and bearer token authentication.
 `turbo-kserve health [--addr ADDR:PORT] [--service NAME] [--timeout-ms N]`
 makes one `Check` against a running server (the address
 `TURBO_KSERVE_LISTEN`, on loopback when it is `0.0.0.0` or `::`, when
@@ -299,15 +302,16 @@ model's `session_info.max_batch`.
 
 ### Texts longer than the model takes
 
-A served model has two lengths, both in its metadata: the bundle's
-`model_info.max_seq`, the length the model was evaluated at, and the
-sessions' `session_info.max_seq`, what this device runs. They differ
+Model metadata reports the bundle's evaluation length in
+`model_info.max_seq` and the session's capacity on this device in
+`session_info.max_seq`. They differ
 where the artifact is compiled for a fixed shape (an NPU IR or a Hailo
 HEF at 128 tokens, say, for a bundle evaluated at 256 or 512), or where
 `max_seq` is configured below the model's.
 
-With no options, a text is cut as the bundle says (`TRUNCATE_MODEL`, at
-`model_info.max_seq`), and a row that then does not fit the session is
+With no options, an embedding text is cut at `tokenizer_info.max_seq`
+(`TRUNCATE_MODEL`). For static embeddings this is `static_embedding.max_length`.
+A row that then does not fit the session is
 refused with `OUT_OF_RANGE` (`TURBO_E_CAPACITY`, `turbo-code` 771) and a
 message naming the row and the limit:
 
@@ -359,11 +363,12 @@ interface. It exposes these metrics:
 | `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
 | `turbo_kserve_batch_size` | histogram | none | Inference batch size distribution. |
 | `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
-| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. |
+| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
 | `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
+| `turbo_kserve_device_poisoned_package_sessions` | gauge | `device`, `backend`, `kind` | Loaded GLiNER and GLiNER2 core encoder sessions whose run mutex has been poisoned. They still count as either active or idle. |
 | `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
 | `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
-| `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles. |
+| `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles, GLiNER and GLiNER2 packages included. |
 | `turbo_kserve_cancelled_before_exec_total` | counter | none | Calls cancelled or expired (`grpc-timeout`) before touching a device session. An `AnalyzeStream` call counts once when it ends with documents no session was given, whatever ended it: its deadline, the client's cancel, input that fails, the client gone, or the server's own failure (a batch task that failed, a reader that was lost). |
 | `turbo_kserve_documents_total` | counter | `method`, `outcome`, `turbo_code` | Documents answered inside an `AnalyzeStream` call: `outcome` is `ok` or `failed`, and `turbo_code` the failure's status name (`TURBO_OK` for a result). A stream whose every document failed is still one OK call in `turbo_kserve_rpc_requests_total`, so alert on this one. |
 | `turbo_kserve_steps_total` | counter | `step`, `outcome`, `turbo_code` | `AnalyzeDocumentProgressive` steps: `ok`, `failed` with its status, or `skipped`: a step it depends on failed, carrying that failure's status, or the step stored skipped outputs on its own, with `TURBO_OK`. Each step is counted once per call. |
@@ -418,7 +423,7 @@ session anyway; a batch that gets no session waits in the stream's own
 backlog.
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
-`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `Reindex`)
+`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)
 and streaming (`AnalyzeStream`, `AnalyzeDocumentProgressive`, `IndexDocuments`)
 workers.
 When a deadline expires, in-flight batches and pipeline steps stop
@@ -545,18 +550,20 @@ those duplicates around the deploy.
 ## A client call
 
 With [grpcurl](https://github.com/fullstorydev/grpcurl), against a
-server started as above with `testdata/tiny-bert-bundle`:
+server started as above with `testdata/tiny-bert-bundle` (server
+reflection is on by default, so `-import-path` and `-proto` are
+optional):
 
 ```
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    localhost:8081 inference.GRPCInferenceService/ServerReady
+grpcurl -plaintext localhost:8081 list
+grpcurl -plaintext localhost:8081 describe turbo.result.v1.AnalysisService
 
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    -d '{"name": "tiny-bert-bundle"}' \
+grpcurl -plaintext localhost:8081 inference.GRPCInferenceService/ServerReady
+
+grpcurl -plaintext -d '{"name": "tiny-bert-bundle"}' \
     localhost:8081 inference.GRPCInferenceService/ModelMetadata
 
-grpcurl -plaintext -import-path server/proto -proto open_inference_grpc.proto \
-    -d '{"model_name": "tiny-bert-bundle",
+grpcurl -plaintext -d '{"model_name": "tiny-bert-bundle",
          "parameters": {"prompt_role": {"string_param": "PROMPT_QUERY"}},
          "inputs": [{"name": "texts", "datatype": "BYTES", "shape": [2],
                      "contents": {"bytes_contents": ["aGVsbG8=", "d29ybGQ="]}}]}' \

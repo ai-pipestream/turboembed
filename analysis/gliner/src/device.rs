@@ -5,13 +5,11 @@
 //! write, as SaT reads its tokens. A range of one token is that token's
 //! state, unnormalized.
 
-use std::path::Path;
-use std::sync::{Mutex, PoisonError};
-
-use turbo::bundle::Bundle;
+use turbo::bundle::{BundleSnapshot, VerifiedWeights};
 use turbo::manifest::Family;
 use turbo::turbo_token_range;
-use turbo_analysis_embed::{Encoder, EncoderOptions, Rows};
+use turbo_analysis_embed::encoder::{SessionRun, SessionRunStatus};
+use turbo_analysis_embed::{Encoder, EncoderOptions, Rows, SessionPlacement};
 
 use crate::{
     PackedInput,
@@ -20,10 +18,16 @@ use crate::{
 
 /// One session on the bundle, its row and ranges kept between calls.
 pub(crate) struct Table {
-    run: Mutex<Run>,
+    run: SessionRun<Run>,
     width: usize,
+    /// Model/package declared max sequence length before session overrides.
+    pub(crate) model_max_seq: usize,
     /// Backend, device and precision the session runs at.
     pub(crate) execution: turbo_analysis::Execution,
+    /// Runtime and session placement read back from the open session.
+    pub(crate) placement: SessionPlacement,
+    /// Session compute dtype, `TURBO_DTYPE_*`.
+    pub(crate) compute_dtype: u32,
     /// Placement and precision for the word-level BiLSTM beside this session.
     pub(crate) lstm_target: (turbo::device::Device, turbo::device::Precision),
 }
@@ -35,15 +39,30 @@ struct Run {
 }
 
 impl Table {
-    /// The bundle at `dir` on the device `o` names, one row a run of up to
+    #[cfg(feature = "_test-session-run")]
+    pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
+        self.run.with_run(|_| execute());
+    }
+
+    pub(crate) fn session_status(&self) -> SessionRunStatus {
+        self.run.status()
+    }
+
+    /// The captured bundle on the device `o` names, one row a run of up to
     /// the bundle's max_seq tokens, and the encoder's shape as the CPU
     /// encoder takes it, its longest sequence the session's.
-    pub(crate) fn open(dir: &Path, o: &EncoderOptions) -> Result<(Table, turbo::deberta::Config), String> {
-        let bundle = Bundle::open(dir).map_err(|e| e.message)?;
-        let a = bundle.manifest.architecture.as_ref().ok_or("gliner encoder bundle: no architecture")?;
+    pub(crate) fn open(
+        snapshot: &BundleSnapshot,
+        o: &EncoderOptions,
+        verified: Option<VerifiedWeights>,
+    ) -> Result<(Table, turbo::deberta::Config), turbo::status::Error> {
+        use turbo::status::{Error, invalid};
+        let bundle = snapshot.bundle();
+        let a =
+            bundle.manifest.architecture.as_ref().ok_or_else(|| invalid("gliner encoder bundle: no architecture"))?;
         let relative = a.relative.as_ref().filter(|_| a.family == Family::DebertaV2);
         let Some(r) = relative else {
-            return Err("gliner encoder bundle: the family is not FAMILY_DEBERTA_V2".into());
+            return Err(invalid("gliner encoder bundle: the family is not FAMILY_DEBERTA_V2"));
         };
         let mut eo = o.clone();
         eo.max_batch = 1;
@@ -54,7 +73,7 @@ impl Table {
             (s, _) => s,
         };
         eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1));
-        let encoder = Encoder::open(dir, &eo).map_err(|e| e.message)?;
+        let encoder = Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
         let config = turbo::deberta::Config {
             hidden: a.hidden as usize,
@@ -68,31 +87,48 @@ impl Table {
             layer_norm_eps: a.layer_norm_eps,
         };
         if info.dim as usize != config.hidden {
-            return Err(format!("gliner encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden));
+            return Err(Error::new(
+                turbo::status::BUNDLE_INVALID,
+                format!("gliner encoder bundle: vectors of {}, hidden {}", info.dim, config.hidden),
+            ));
         }
         let rows = Rows::new(info.max_seq, 0);
         let lstm_target = encoder.device_lstm_target();
         let run = Run { encoder, rows, ranges: Vec::new() };
         let execution = info.execution;
-        Ok((Table { run: Mutex::new(run), width: config.hidden, execution, lstm_target }, config))
+        let placement = info.placement;
+        let compute_dtype = info.compute_dtype;
+        let model_max_seq = info.model_max_seq.min(a.max_positions) as usize;
+        Ok((
+            Table {
+                run: SessionRun::new(run),
+                width: config.hidden,
+                model_max_seq,
+                execution,
+                placement,
+                compute_dtype,
+                lstm_target,
+            },
+            config,
+        ))
     }
 
     /// The states of `p`'s prompts then its words into `out`, [prompts +
     /// words, hidden], in that order.
     pub(crate) fn states(&self, p: &PackedInput, out: &mut Vec<f32>) -> Result<(), String> {
-        let mut guard = self.run.lock().unwrap_or_else(PoisonError::into_inner);
-        let run = &mut *guard;
-        let ids: Vec<i32> = p.ids.iter().map(|&i| i as i32).collect();
-        run.rows.clear();
-        let row = run.rows.push(&[&ids]);
-        run.ranges.clear();
-        for &at in p.prompts.iter().chain(&p.words) {
-            run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
-        }
-        run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
-        if out.len() != run.ranges.len() * self.width {
-            return Err("gliner encoder bundle: the run returned the wrong number of states".into());
-        }
-        Ok(())
+        self.run.with_run(|run| {
+            let ids: Vec<i32> = p.ids.iter().map(|&i| i as i32).collect();
+            run.rows.clear();
+            let row = run.rows.push(&[&ids]);
+            run.ranges.clear();
+            for &at in p.prompts.iter().chain(&p.words) {
+                run.ranges.push(turbo_token_range { row, start: at as u32, end: at as u32 + 1 });
+            }
+            run.encoder.run_ranges(&run.rows, &run.ranges, out).map_err(|e| e.message)?;
+            if out.len() != run.ranges.len() * self.width {
+                return Err("gliner encoder bundle: the run returned the wrong number of states".into());
+            }
+            Ok(())
+        })
     }
 }

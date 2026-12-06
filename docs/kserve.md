@@ -119,9 +119,15 @@ state it needs. Before load the revision is unknown, so `ModelReady`
 with any version is false. A client polls `ModelReady` until it is true rather
 than retrying `ModelInfer` on that status. Once ready, a model stays
 ready until it is unloaded (`UnloadBundle`, admin-gated), the server
-starts draining, or the server stops. A GLiNER or GLiNER2 package has
-no sessions to make: it is ready once the package has loaded, and its
-version is the encoder bundle's `source_revision`.
+starts draining, or the server stops. A GLiNER or GLiNER2 package is ready once loaded; its version is
+its package revision. `ModelMetadata` returns that revision, the encoder
+sequence limit, and placement matching `Capabilities`. Its tensor lists
+are empty because these packages run through `AnalyzeDocumentProgressive`.
+For GLiNER, request `turbo:gliner` with `model` and `open_span` entity
+labels to receive entity spans and extraction decisions. For GLiNER2,
+request `turbo:zero-shot-relations` with `relation_model`, `relations`
+labels, and an entity-producing step to receive labeled relation edges
+with scores.
 
 The server also serves `grpc.health.v1.Health` (`Check` and `Watch`),
 mapping `SERVING` to the same state as `ServerReady` (or `ModelReady`
@@ -147,10 +153,10 @@ listener settings. The build must enable the server's `tls` feature.
 | Field | Value |
 |---|---|
 | `name` | The model name. |
-| `versions` | One entry, `turbo_model_info.revision`. |
+| `versions` | One entry, the package revision for GLiNER and GLiNER2, or `turbo_model_info.revision` for other bundles. |
 | `platform` | Empty. The protocol's platform names are a fixed list of other frameworks' formats, and the header reports no artifact format. |
-| `inputs` | `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
-| `outputs` | `vectors` FP32 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims`. A request's `quantization` makes it INT8 or UINT8 instead (Output); metadata names one datatype per tensor, so it lists the default. |
+| `inputs` | Empty for GLiNER and GLiNER2. For embedding models, `texts` BYTES `[-1]`; `ids` INT32 `[-1, -1]`; `mask` INT32 `[-1, -1]`; `types` INT32 `[-1, -1]`; `int8_ranges` FP32 `[2, -1]`. A request uses `texts` alone, or `ids` and `mask` with `types` optional, with `int8_ranges` beside either (Inference). |
+| `outputs` | Empty for GLiNER and GLiNER2. For embedding models, `vectors` FP32 `[-1, -1]`. The second extent is `dim`, or the request's `output_dim`: one of `model_info.output_dims`. A request's `quantization` makes it INT8 or UINT8 instead (Output); metadata names one datatype per tensor, so it lists the default. |
 | `properties` | Below. |
 
 The properties are the header's facts about the model on its device,
@@ -164,14 +170,37 @@ decimal.
 | Key | Source |
 |---|---|
 | `model_info.<field>` | `turbo_model_get_info`: `task`, `dim`, `pooling`, `normalize`, `max_seq`, `max_batch`, `dtype`, `model_id`, `revision`, `manifest_sha256`, `artifact_sha256`, `tokenizer_sha256`, `prefix_query`, `prefix_document`, `license`, `license_class`, `output_dims_count`, and `output_dims`: the first `output_dims_count` entries, ascending, in decimal separated by `,`, empty when there are none. These and `dim` are every `output_dim` a request may name. |
+| `tokenizer_info.max_seq` | Default token budget for an embedding text row, also reported by `Capabilities` as `truncate_limit`. For static embeddings this is `static_embedding.max_length`. Omitted for tasks without embedding text rows. |
 | `session_info.<field>` | `turbo_session_get_info` of the model's first session (all are made alike): `max_batch`, `max_seq`, `precision`, `compute_dtype`. |
 | `device_info.<field>` | `turbo_runtime_device_info` of the model's device: `kind`, `ordinal`, `unified_memory`, `memory_total`, `arch`, `name`, `vendor`, `backend`, `runtime_version`, `driver_version`. |
 | `capability.<field>` | `turbo_runtime_capability` for the model's device, `turbo_model_info.task` and the sessions' `precision`: `status`, `dtype`, `options_honored`, `cosine_floor`, `speed_ratio`, `benchmark`, `reason`. |
+| `execution.<field>`, `execution.parts.<stage>` | GLiNER and GLiNER2 packages: `backend`, `kind`, `ordinal`, `device_name`, `precision`, `compute_dtype`, and per-stage `encoder`, `recurrent`, and `heads` placement (`<backend>:<ordinal>`). |
+
+A GLiNER or GLiNER2 package reports fewer keys, since `ModelInfer`
+does not serve it: `model_info.task`, `model_id`, `revision`,
+`manifest_sha256` and `max_seq`; the four `session_info` keys;
+`device_info.backend`, `kind`, `ordinal` and `name`; and the
+`execution` keys. It reports no `capability` or `tokenizer_info` key and
+no other `model_info` or `device_info` field, and all of its keys are
+fixed when the package loads. Its `model_info.task` is `TASK_OPEN_SPAN`
+for GLiNER and `TASK_RELATION` for GLiNER2, the names `Capabilities`
+gives these tasks; the header has no constant for either.
+`model_info.max_seq` reports the package's own limit,
+`session_info.max_seq` reports the core encoder session's sequence limit
+or the native CPU encoder's limit, and `session_info.max_batch` is 1.
+`model_info.manifest_sha256` carries the package identity digest.
+For GLiNER with a core bundle it combines the package manifest and core
+bundle manifest digests. For GLiNER2 it is the SHA-256 of the
+checkpoint's `model.safetensors`. The enum values under `execution`
+are the `BundleExecution` names
+(`DEVICE_BACKEND_CUDA`, `DEVICE_KIND_GPU`, `PRECISION_MODEL`,
+`DTYPE_F32`), while `device_info.backend` and `device_info.kind` keep
+the header's (`cuda`, `DEVICE_GPU`).
 
 `options_honored` is the bit mask as a decimal integer: bit (i-1) is
 field i of `turbo_embed_options` (Parameters). `memory_free` is left
 out; it is a reading of the moment, not a fact about the model. The
-server reads these on each call, except `session_info`, which the header
+server reads these for inference bundles on each call, except `session_info`, which the header
 fixes at `turbo_session_create`: it is read once at load, so a held
 session is never asked.
 
@@ -326,7 +355,7 @@ says; the server has no default of its own.
 | Parameter | Field | Type | Meaning | Absent |
 |---|---|---|---|---|
 | `truncate` | 1 | `string_param`: `TRUNCATE_MODEL`, `TRUNCATE_NONE`, `TRUNCATE_RIGHT`, `TRUNCATE_LEFT` | How a text longer than the token budget is cut; `TRUNCATE_NONE`: too long is `TURBO_E_CAPACITY`. Texts only. | `TRUNCATE_MODEL`: the bundle's `tokenizer.truncation`. |
-| `max_tokens` | 2 | `int64_param`, 0 to 4294967295 | Token budget per row, specials included. Above the session's `max_seq` is `TURBO_E_CAPACITY`. For token rows it is checked, not applied: a row longer through its last mask entry of 1 is `TURBO_E_CAPACITY`. | 0: texts are cut at the bundle's `embed.max_seq`, not the session's; token rows are not checked. |
+| `max_tokens` | 2 | `int64_param`, 0 to 4294967295 | Token budget per row, specials included. Above the session's `max_seq` is `TURBO_E_CAPACITY`. For token rows it is checked, not applied: a row longer through its last mask entry of 1 is `TURBO_E_CAPACITY`. | 0: texts use the budget in `tokenizer_info.max_seq`; token rows are not checked. |
 | `prompt_role` | 3 | `string_param`: `PROMPT_NONE`, `PROMPT_QUERY`, `PROMPT_DOCUMENT` | Prepend the bundle's query or document prefix. Texts only. | `PROMPT_NONE`: no prefix. |
 | `normalize` | 4 | `string_param`: `NORMALIZE_MODEL`, `NORMALIZE_NONE`, `NORMALIZE_L2` | Normalization of each vector. | `NORMALIZE_MODEL`: the bundle's `embed.normalize`. |
 | `pooling` | 5 | `string_param`: `POOLING_MODEL`, `POOLING_MEAN`, `POOLING_CLS`, `POOLING_LAST` | How token states become one vector. | `POOLING_MODEL`: the bundle's `embed.pooling`. |
@@ -372,7 +401,7 @@ the model's `turbo_model_info` values.
 |---|---|
 | More texts, or more token rows, than `max_batch` | `TURBO_E_CAPACITY` from the write. The server does not split it. |
 | Token rows with `seq` above `max_seq` | `TURBO_E_CAPACITY` from `turbo_embed_write_tokens`. Nothing is cut. |
-| A text whose tokens exceed the budget | Cut only as `truncate` says. `TRUNCATE_MODEL` cuts as the bundle says at its `embed.max_seq`; a row that fits the model but not the session (a fixed-shape artifact's smaller `max_seq`) is `TURBO_E_CAPACITY`, never cut differently on one device (docs/bundle.md, docs/conformance.md). `TRUNCATE_NONE`: `TURBO_E_CAPACITY`. |
+| A text whose tokens exceed the budget | Cut only as `truncate` says. `TRUNCATE_MODEL` uses the bundle's truncation rule and the default budget in `tokenizer_info.max_seq` when `max_tokens` is 0; a row that fits the model but not the session (a fixed-shape artifact's smaller `max_seq`) is `TURBO_E_CAPACITY`, never cut differently on one device (docs/bundle.md, docs/conformance.md). `TRUNCATE_NONE`: `TURBO_E_CAPACITY`. |
 | A token row longer than `max_tokens` through its last mask entry of 1 | `TURBO_E_CAPACITY`. Nothing is cut. |
 | `max_tokens` above `max_seq` | `TURBO_E_CAPACITY`. |
 

@@ -88,8 +88,23 @@ impl Model {
         sentencepiece: &[u8],
         identity: ModelRef,
     ) -> Result<Self, String> {
-        let (table, ec) = device::Table::open(encoder, options)?;
+        let snapshot = turbo::bundle::BundleSnapshot::open(encoder).map_err(|e| e.to_string())?;
+        Self::open_from_snapshot(&snapshot, options, config, heads, sentencepiece, identity, None)
+            .map_err(|e| e.to_string())
+    }
+
+    fn open_from_snapshot(
+        snapshot: &turbo::bundle::BundleSnapshot,
+        options: &EncoderOptions,
+        config: Config,
+        heads: &[u8],
+        sentencepiece: &[u8],
+        identity: ModelRef,
+        verified: Option<turbo::bundle::VerifiedWeights>,
+    ) -> Result<Self, turbo::status::Error> {
+        let (table, ec) = device::Table::open(snapshot, options, verified)?;
         Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
+            .map_err(|m| turbo::status::Error::new(turbo::status::BUNDLE_INVALID, m))
     }
     fn with(
         encoder: Backend,
@@ -119,6 +134,13 @@ impl Model {
     pub fn context_limit(&self) -> usize {
         self.encoder_config().max_sequence
     }
+    /// The model/package's declared maximum sequence length before session overrides.
+    pub fn model_max_seq(&self) -> usize {
+        match &self.encoder {
+            Backend::Cpu(e) => e.config().max_sequence,
+            Backend::Table(t, _) => t.model_max_seq,
+        }
+    }
     /// Where the encoder runs: None for the CPU encoder itself, else the
     /// backend, device and precision of its session on the backend table.
     pub fn execution(&self) -> Option<&turbo_analysis::Execution> {
@@ -127,6 +149,37 @@ impl Model {
             Backend::Table(t, _) => Some(&t.execution),
         }
     }
+    /// Session compute dtype (`TURBO_DTYPE_*`), or None for the CPU encoder.
+    pub fn compute_dtype(&self) -> Option<u32> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(t.compute_dtype),
+        }
+    }
+    /// Full runtime and session placement read back after opening the encoder.
+    pub fn session_placement(&self) -> Option<&turbo_analysis_embed::SessionPlacement> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(&t.placement),
+        }
+    }
+    #[cfg(feature = "_test-session-run")]
+    #[doc(hidden)]
+    pub fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
+        match &self.encoder {
+            Backend::Table(table, _) => table.with_encoder_run_for_test(execute),
+            Backend::Cpu(_) => panic!("test requires a core encoder session"),
+        }
+    }
+
+    /// Activity and poison state of the core encoder session, when present.
+    pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
+        match &self.encoder {
+            Backend::Cpu(_) => None,
+            Backend::Table(t, _) => Some(t.session_status()),
+        }
+    }
+
     /// Where the recurrent word-level BiLSTM runs.
     pub fn lstm_device(&self) -> turbo::device::Device {
         self.heads.lstm_device()

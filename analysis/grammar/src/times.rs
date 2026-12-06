@@ -56,7 +56,7 @@ impl TimeAnnotator {
         self
     }
 
-    /// Enable explicit time zones. CST, IST and PT require a matching region;
+    /// Enable time zone suffixes in prose. CST, IST and PT require a matching region;
     /// other abbreviations have documented fixed offsets. City names need
     /// a reference date, except when the expression supplies one itself.
     pub fn with_time_zones(mut self, region: crate::time::zone::Region) -> Self {
@@ -67,27 +67,60 @@ impl TimeAnnotator {
     /// Finds the time mentions in `text`, with spans in view `view`,
     /// resolved against `reference` when there is one.
     ///
+    /// English, Spanish and Dutch recognize extended calendar timestamps with
+    /// an uppercase `T` and a 24-hour clock at minute or second precision.
+    /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
+    /// Inline `Z` and numeric offsets (`+HH`, `+HHMM`, or `+HH:MM`, with
+    /// either sign) are enabled by default and normalized in the TIMEX.
+    /// The resolved start uses the written local clock in seconds since the
+    /// local epoch. Fractional seconds and malformed literals are omitted.
+    ///
     /// # Panics
     ///
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn find(&self, text: &str, view: ViewId, reference: Option<DateTime>) -> Times {
         let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
-        parser.parse(text);
         let mut mentions = Vec::new();
-        if let Some(region) = self.zones {
-            parser.select_time_suffix(text, &mut mentions, |values, value, start, end| {
-                values
-                    .get(value)
-                    .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
-                    .map_or(end, |z| z.end as u32)
-            });
+        let literals = if self.grammar.iso_datetimes() && text.as_bytes().contains(&b'T') {
+            crate::time::iso::parse(&mut parser, text, self.zones)
+        } else {
+            parser.parse(text);
+            Vec::new()
+        };
+        if self.zones.is_some() || !literals.is_empty() {
+            let offsets = match self.zones {
+                Some(_) => crate::time::zone::signed_offsets(text, parser.lexed()),
+                None => Vec::new(),
+            };
+            parser.select_time_suffix(
+                text,
+                &mut mentions,
+                literals.iter().map(|x| x.span),
+                |values, value, start, end| {
+                    let Some(region) = self.zones else { return Some(end) };
+                    let next = offsets.partition_point(|offset| offset.end <= start);
+                    if offsets.get(next).is_some_and(|offset| offset.start < end) {
+                        return None;
+                    }
+                    Some(
+                        values
+                            .get(value)
+                            .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
+                            .map_or(end, |z| z.end as u32),
+                    )
+                },
+            );
         } else {
             parser.select(text, Output::Time, &mut mentions);
         }
         let mut times = Times::new(view);
         let mut timex = String::new();
         let now = reference.unwrap_or_else(neutral);
+        let mut literals = literals.iter().peekable();
         for m in &mentions {
+            while let Some(literal) = literals.next_if(|l| l.span.start < m.start) {
+                literal.push(&mut times, &mut timex);
+            }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let open = reference.is_none() && depends_on_reference(&value);
             let Some(r) = resolve(&value, now) else { continue };
@@ -100,6 +133,13 @@ impl TimeAnnotator {
             let end = zone.map_or(m.end, |z| z.end as u32);
             push(&mut times, Span::new(m.start, end), &r, unresolved, offsets, &mut timex);
         }
+        for literal in literals {
+            literal.push(&mut times, &mut timex);
+        }
+        let times = match self.zones {
+            Some(region) => crate::time::zone::add_standalone(text, parser.lexed(), times, region, reference),
+            None => times,
+        };
         if let Ok(mut pool) = self.pool.lock() {
             pool.push(parser);
         }
@@ -153,7 +193,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "5";
+    const VERSION: &'static str = "8";
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);
@@ -170,14 +210,15 @@ impl Annotator for TimeAnnotator {
         Ok((self.find(text, view.id(), reference),))
     }
 
-    /// FNV-1a over the grammar's name and the fixed reference.
+    /// FNV-1a over the grammar, reference and optional zone policy.
     fn config_hash(&self) -> u64 {
         let fixed = self.reference.map_or(i64::MIN, DateTime::local_seconds);
-        turbo_analysis::Fnv1a::new()
-            .bytes(self.grammar.name().as_bytes())
-            .i64(fixed)
-            .u8(self.zones.map_or(0, |r| r as u8 + 1))
-            .finish()
+        let mut hash = turbo_analysis::Fnv1a::new();
+        hash.bytes(self.grammar.name().as_bytes()).i64(fixed).u8(self.zones.map_or(0, |r| r as u8 + 1));
+        if self.zones.is_some() {
+            hash.bytes(b"same-line-suffix");
+        }
+        hash.finish()
     }
 }
 

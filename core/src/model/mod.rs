@@ -212,6 +212,17 @@ impl Weights {
     /// that starts at embeddings hands its host_weights artifact's
     /// embedding tensors, and one that starts at token ids none.
     pub fn load(bundle: &Bundle, index: usize) -> Result<Weights> {
+        Self::load_with_verified(bundle, index, None)
+    }
+
+    pub(crate) fn load_with_verified(
+        bundle: &Bundle,
+        index: usize,
+        mut verified: Option<crate::bundle::VerifiedWeights>,
+    ) -> Result<Weights> {
+        if let Some(weights) = &verified {
+            weights.check_bundle(bundle)?;
+        }
         let m = &bundle.manifest;
         let art = m.artifacts.get(index).ok_or_else(|| {
             Error::new(INVALID_ARGUMENT, format!("artifact {index}: bundle has {} artifacts", m.artifacts.len()))
@@ -260,7 +271,14 @@ impl Weights {
         let (files, tensors, dtype) = match tensor_art {
             Some(t) => {
                 let ta = &m.artifacts[t];
-                let files = ta.files.iter().map(|f| bundle.read_verified_aligned(f)).collect::<Result<Vec<_>>>()?;
+                let files = ta
+                    .files
+                    .iter()
+                    .map(|f| match verified.take() {
+                        Some(weights) => weights.into_bytes(f),
+                        None => bundle.read_verified_aligned(f),
+                    })
+                    .collect::<Result<Vec<_>>>()?;
                 let parsed = place::parse(ta, &files)?;
                 let room = parsed.iter().map(crate::safetensors::File::len).sum();
                 let mut expected =

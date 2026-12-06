@@ -63,6 +63,13 @@ returns the six compiled providers in fixed order:
 
 ### Creating and listing indexes
 
+Both forms of `CreateIndex` honor `grpc-timeout` and client cancellation
+while waiting to register the index. If the server observes expiry or
+cancellation before publication, the request leaves the index unregistered.
+A snapshot read already underway can finish before the worker checks for
+cancellation. A deadline response can race with a completed registration,
+so use `ListIndexes` to check for the intended index name before retrying.
+
 `CreateIndex` with an empty `load_from_path` builds a new unsealed
 `HybridIndex` from `CreateIndexRequest.spec` (`IndexSpec`):
 
@@ -108,10 +115,23 @@ encoded `IndexSpec`, seal state, retained documents (with the
 `chunks`, `attributes` and `layout_boxes` each was sent with), chunks, BM25
 postings, compiled dense or quantized index, and token index) into the
 server's snapshot directory (`Server::set_search_snapshot_dir`,
-defaulting to a process-scoped temporary directory). The file is written
-to `<path>.tmp_snapshot` and renamed into place. A snapshot over 128 MiB
-(`MAX_SNAPSHOT_BYTES`), which `CreateIndex` would not load back, is
-refused with `OUT_OF_RANGE` before anything is written.
+defaulting to a process-scoped temporary directory). Each write makes
+its own staging directory in the snapshot directory (named `~t`, six
+characters of `0-9a-z`, then `.tmp`), writes the complete snapshot to a
+file in it, renames that file into place and removes the staging
+directory, whether or not the write succeeded, so a finished call leaves
+only the destination file. Concurrent successful writes to the same name
+leave the last published complete snapshot. No snapshot name is
+reserved: a name already taken by a file is never used for staging, and
+a snapshot with such a name is saved and loaded like any other. Only
+while a write is running, its staging directory's own name is refused:
+`PersistIndex` to it fails with `INTERNAL` and `CreateIndex` from it
+with `INVALID_ARGUMENT`, and the staged data is not touched. A server
+that is killed during a write can leave its staging directory behind;
+nothing removes it later, and it is safe to delete once no server is
+writing to the directory. A snapshot over 128 MiB (`MAX_SNAPSHOT_BYTES`)
+is refused with `OUT_OF_RANGE` before anything is written. The same
+limit applies when `CreateIndex` loads a snapshot.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
@@ -135,6 +155,21 @@ a regular file (symlinks are refused) of at most 128 MiB
 (`MAX_SNAPSHOT_BYTES`), decodes the snapshot, optionally overrides the
 index name when `spec.index_name` is non-empty, and registers the index
 if no index with that name exists.
+
+A retained document graph must be readable, fit within 64 MiB, and have
+decoded source text that matches the retained text byte for byte. A
+snapshot that fails any of these checks returns `DATA_LOSS`. This graph
+check is on by default; `Server::set_search_snapshot_graph_check(false)`
+turns it off for snapshots whose source is trusted. A restore then
+checks only the 64 MiB cap and keeps each stored graph as it is, without
+parsing it; every other snapshot check above still applies. With the
+check off, `CreateIndex` can register an index whose retained graph is
+unreadable or does not match its retained text. A later `Reindex` of
+that index sends each retained document through the ingest checks: it
+returns `INVALID_ARGUMENT` for an unreadable graph or for non-empty
+retained text that differs from the graph's source text, and, as ingest
+does, indexes a document with empty retained text under the graph's own
+source text.
 
 Both calls confine `path` / `load_from_path` to a single normal file
 name: empty names, path separators (`/` or `\`), colons (`:`), NUL
@@ -270,15 +305,17 @@ to `top_k` hits (default 10 when 0, at most `MAX_TOP_K` = 10,000):
   - `TermClause`: BM25 term search with `TERM_MATCH_MODE_ANY` (0) or
     `TERM_MATCH_MODE_ALL` (1).
   - `PhraseClause`: positional BM25 phrase match with `slop` and at most
-    64 terms (`MAX_PHRASE_TERMS`). A hit's `phrase` span covers the first
-    match in the chunk, from its first token to its last. For a phrase
-    that repeats a word, the span runs from the first to the last token of
-    any of the phrase's words.
+    64 terms (`MAX_PHRASE_TERMS`). Each phrase term binds to a distinct
+    token position with relative-offset span `max_i(p_i - i) - min_i(p_i - i) <= slop`
+    (capped at 64). A hit's `phrase` span covers the first match in the
+    chunk, from its first token to its last.
   - `SparseClause`: dot-product scoring over matching `term_id` (when
     non-zero) or `term_text` entries.
   - `LateInteractionClause`: ColBERT MaxSim scoring over flattened
     `query_token_vectors` (`n_tokens * dim`) verified against
-    `query_space`, emitting per-query-token `maxsim` attributions.
+    `query_space`, emitting per-query-token `maxsim` attributions. If a
+    winning graph token consists entirely of text inserted by a view edit,
+    it keeps its score and its attribution cites the containing chunk.
   - `FilterClause`: matches `doc_id`, `level_kind`, all `attributes`
     key-value pairs, and case-insensitive `contains_text`. When `query_ast`
     is a top-level `FilterClause` alongside `natural_query` or
@@ -388,8 +425,9 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `CreateIndex` | `spec` is missing (when `load_from_path` is empty), `spec.index_name` is empty, `SpaceSpec` is missing or invalid (`dim == 0`, empty model `id`/`revision`, `sha256` not 64 lowercase hex digits, unknown `normalization`), unknown `metric` or `storage`, invalid `TurboQuant` bits or `dim % 8 != 0`, `embed_bundle` is not `TASK_EMBED` or disagrees with `SpaceSpec`, or `load_from_path` has path separators/traversal, is not a regular file, or exceeds 128 MiB | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `CreateIndex` | `spec.embed_bundle` is not loaded, or `load_from_path` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `CreateIndex` | An index with `index_name` (from `spec` or the loaded snapshot) already exists | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
-| `CreateIndex` | Snapshot file magic, header, counts, spans, UTF-8, floats, or trailing bytes are invalid | `DATA_LOSS` | `1282` (`TURBO_E_BUNDLE_INTEGRITY`) |
+| `CreateIndex` | Snapshot file magic, header, counts, spans, UTF-8, floats, or trailing bytes are invalid, or a retained document graph exceeds 64 MiB, or (with the snapshot graph check on, the default) is invalid or has decoded source text that differs from the retained text | `DATA_LOSS` | `1282` (`TURBO_E_BUNDLE_INTEGRITY`) |
 | `CreateIndex` | Filesystem I/O failure reading snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
+| `CreateIndex` | The deadline expired or the client cancelled. If the server detects it before publication, no index is registered. A transport timeout can race a completed registration, so check `ListIndexes` for the intended name before retrying | `DEADLINE_EXCEEDED` | (none) |
 | `DeleteIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `DeleteIndex` | No concrete index named `index_name` exists | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `IndexDocuments` | Empty stream, more than 4,096 documents, stream frames with differing `index_name`, empty `index_name` or `doc_id`, a `doc_id` sent twice in the stream with different content, neither `text` nor `graph` set, invalid `DocumentGraph`, out-of-bounds or mid-codepoint spans, invalid `layout_boxes` or `page_boxes`/`page_span`, vector dimension mismatch, non-finite vector values, or a non-finite `sparse_terms` weight | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
@@ -408,10 +446,10 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `PersistIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `PersistIndex` | The snapshot is over 128 MiB (`MAX_SNAPSHOT_BYTES`), the most `CreateIndex` loads | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
-| `PersistIndex` | Filesystem I/O failure writing or renaming the snapshot file | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
+| `PersistIndex` | Filesystem I/O failure staging, writing or renaming the snapshot file, or removing its staging directory | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `SealIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
-| `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, or `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle` | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
+| `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle`, or a retained document graph of the source index (restored with the snapshot graph check off) is invalid or has a source text that differs from non-empty retained text | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `Reindex` | `source_index` or `target_spec.embed_bundle` does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `target_spec.index_name` already exists and the call is not a retry of the `Reindex` that built it (see Reindexing) | `ALREADY_EXISTS` | `261` (`TURBO_E_INVALID_STATE`, `turbo-field` `0`) |
 | `Reindex` | The source holds one `doc_id` twice with different content | `FAILED_PRECONDITION` | `261` (`TURBO_E_INVALID_STATE`) |

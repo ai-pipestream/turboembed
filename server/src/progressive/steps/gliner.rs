@@ -8,9 +8,22 @@ use turbo_gliner::{Decisions, ExtractionSchema, GlinerAnnotator, Model};
 
 use super::super::normalize::check_required_inputs;
 use crate::api::{Failure, TURBO_E_BUNDLE_NOT_FOUND, TURBO_E_INVALID_ARGUMENT};
+use crate::metrics::DeviceQueue;
 use crate::state::State;
 
-pub(super) fn open(state: Option<&State>, name: &str) -> Result<Arc<Model>, Failure> {
+#[derive(Clone)]
+pub(crate) struct GlinerTarget {
+    pub(crate) model: Arc<Model>,
+    telemetry: Option<DeviceQueue>,
+}
+
+impl GlinerTarget {
+    pub(crate) fn untracked(model: Arc<Model>) -> Self {
+        Self { model, telemetry: None }
+    }
+}
+
+pub(super) fn open(state: Option<&State>, name: &str) -> Result<GlinerTarget, Failure> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Failure::new(
@@ -23,18 +36,20 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<Arc<Model>, Fail
         Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, "turbo:gliner requires a loaded converted GLiNER package")
     })?;
     let (served, _) = state.peek(name)?;
-    served.gliner.get().cloned().ok_or_else(|| {
+    let model = served.gliner.get().cloned().ok_or_else(|| {
         Failure::new(TURBO_E_BUNDLE_NOT_FOUND, 0, format!("model {name} is not a converted GLiNER package"))
-    })
+    })?;
+    Ok(GlinerTarget { model, telemetry: DeviceQueue::for_package(state, &served) })
 }
 
 pub(super) struct GlinerStep {
     annotator: GlinerAnnotator,
+    telemetry: Option<DeviceQueue>,
 }
 
 impl GlinerStep {
-    pub(super) fn new(model: Arc<Model>, schema: ExtractionSchema) -> Self {
-        Self { annotator: GlinerAnnotator::new(model, schema) }
+    pub(super) fn new(target: GlinerTarget, schema: ExtractionSchema) -> Self {
+        Self { annotator: GlinerAnnotator::new(target.model, schema), telemetry: target.telemetry }
     }
 
     fn keys() -> [KeyId; 3] {
@@ -81,6 +96,7 @@ impl Step for GlinerStep {
     }
 
     fn compute(&self, docs: &[Document]) -> Box<dyn Any + Send> {
+        let _queue = self.telemetry.as_ref().map(|queue| queue.enter(docs.len()));
         let req_keys = [Key::<View>::DEFAULT.id(), Key::<Tokens>::DEFAULT.id()];
         let out: Vec<Option<Result<(Entities, Decisions), Error>>> = docs
             .iter()

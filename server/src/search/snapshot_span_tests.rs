@@ -15,7 +15,8 @@ use crate::state::State;
 fn fixture() -> (Arc<SearchRegistry>, Arc<State>) {
     let registry = Arc::new(SearchRegistry::new());
     let state = Arc::new(State::new(vec![], vec![]));
-    registry.create_index(&state, spec("s", 64)).unwrap();
+    let index = crate::search::registry::HybridIndex::empty(&state, spec("s", 64)).unwrap();
+    registry.publish_new(index, &Deadline::none()).unwrap();
     (registry, state)
 }
 
@@ -139,7 +140,7 @@ async fn ingest_refuses_invalid_entry_spans_without_committing() {
     let dir = std::env::temp_dir().join(format!("turboembed-entry-span-test-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let outcome = persist_index_to_dir(&index.read().unwrap(), &dir, "entries.snap")
-        .and_then(|_| load_index_from_dir(&dir, "entries.snap", None));
+        .and_then(|_| load_index_from_dir(&dir, "entries.snap", None, true));
     std::fs::remove_dir_all(&dir).unwrap();
     let loaded = outcome.unwrap();
     assert_eq!(loaded.chunks[0].sparse_terms, chunk.sparse_terms);

@@ -273,6 +273,9 @@ commit before them must be regenerated where a line says
   `TURBO_HAILO10H_SCHEDULER_BURST` to 1 or 32 before opening a device.
   Direct activation remains the default. All modes verify duplicate frames.
 
+- `BundleExecution.parts` (`ExecutionParts`) names the device of each
+  stage of a GLiNER or GLiNER2 package: `encoder`, `recurrent` and
+  `heads`. It is unset for other bundles (docs/grpc-analysis.md) (#2916).
 - The Windows x86_64 and Linux x86_64 release archives include the npu
   backend. The backend opens the Level Zero loader at run time, so a
   machine without Intel's NPU driver package lists no npu device and
@@ -769,6 +772,21 @@ In what a release holds:
 - KServe `ModelReady` reports a loaded GLiNER or GLiNER2 package ready,
   checking a requested version against the package's revision; it
   answered false (#2650).
+- KServe `ModelMetadata` answers for a loaded GLiNER or GLiNER2 package
+  with its revision, sequence limits and placement properties and empty
+  tensor lists; it answered `TURBO_E_INVALID_STATE`, "not loaded yet".
+  `Capabilities` and the load log line report placement from the core
+  encoder session or, for native CPU packages, runtime device info.
+  `turbo_kserve_loaded_bundles` includes loaded packages. The per-device
+  session gauges count their core encoder sessions, and queue depth
+  counts documents charged to the device during package work
+  (docs/kserve.md, docs/grpc.md) (#2916).
+- `/metrics` reports `turbo_kserve_device_poisoned_package_sessions`:
+  the loaded GLiNER and GLiNER2 core encoder sessions on each device
+  whose run lock was poisoned by a run that panicked. Such a session
+  keeps serving and still counts as active or idle; it was reported as
+  idle with no sign of the panic. A scrape reads the session gauges
+  without taking the encoder run lock (docs/grpc.md) (#3180).
 - A `--model` with `sessions=0` is refused, and an empty `TURBO_KSERVE_*`
   variable counts as unset (#611).
 - `manifest.json` must end after its value, with only whitespace after

@@ -9,7 +9,7 @@ pub(crate) fn for_clock(text: &str, start: u32, end: u32, value: TimeValue, regi
     if !super::has_clock(value) {
         return None;
     }
-    let zone = super::at(text, end as usize, region)?;
+    let zone = super::on_line(text, end as usize, region)?;
     let prefix =
         text.get(..start as usize)?.trim_end_matches(|c: char| turbo_unicode::whitespace::is_whitespace(c as u32));
     if prefix

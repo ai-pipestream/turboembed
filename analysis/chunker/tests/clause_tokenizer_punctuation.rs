@@ -136,6 +136,57 @@ fn currency_and_signs_stay_with_integers_and_leading_fractions() {
     }
 }
 
+#[test]
+fn fallback_gaps_retain_source_text_without_changing_the_word_tokens_or_costs() {
+    for (text, expected) in [
+        ("first part + next part", ["first part +", "next part"]),
+        ("first part÷next part", ["first part÷", "next part"]),
+        ("first part $10 remains", ["first part", "$10 remains"]),
+        ("first part$10 remains", ["first part", "$10 remains"]),
+        ("un café\u{a0}×\u{a0}du lait", ["un café\u{a0}×", "du lait"]),
+    ] {
+        let row = cuts(text, false);
+        assert!(row.breaks.iter().all(|b| matches!(b, ClauseBreak::Token(_))));
+        check_chunk_graph(text, false, expected);
+    }
+}
+
+#[test]
+fn a_token_window_retains_an_ordinary_word_omitted_by_the_clause_tokenizer() {
+    let text = "abc xy de";
+    let (view, sentences, words) = inputs(text, false);
+    // The model counts all three words, but the clause tokenizer supplies only "abc" and "de".
+    let mut pieces = Spans::new(ViewId::SOURCE);
+    for (_, span) in words.spans.iter() {
+        pieces.push(span);
+    }
+    let subwords = Subwords {
+        ids: vec![1; pieces.len()],
+        spans: pieces,
+        token: None,
+        model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
+    };
+    let mut spans = Spans::new(ViewId::SOURCE);
+    spans.push(Span::new(0, 3));
+    spans.push(Span::new(7, 9));
+    let tokens = Tokens { spans, sentence: None };
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
+    let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+        .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
+        .unwrap();
+    assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), ["abc xy", "de"]);
+    assert_eq!(chunks.model_tokens, [2, 1]);
+}
+
+fn round_trip(doc: &Document) -> Document {
+    let mut codecs = turbo_analysis_layers::export::codecs();
+    turbo_chunker::export::register_codecs(&mut codecs);
+    let bytes = export(doc, &codecs).unwrap().to_bytes().unwrap();
+    import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap()
+}
+
 fn check_chunk_graph(text: &str, simple: bool, expected: [&str; 2]) {
     let (view, sentences, tokens) = inputs(text, simple);
     let (cuts,) =
@@ -144,10 +195,7 @@ fn check_chunk_graph(text: &str, simple: bool, expected: [&str; 2]) {
     doc.add(&Key::DEFAULT, sentences, Provenance::by("test")).unwrap();
     let on_sentences = Provenance { reads: vec![Key::<Sentences>::DEFAULT.id()], ..Provenance::by("test") };
     doc.add(&Key::DEFAULT, cuts.clone(), on_sentences).unwrap();
-    let mut codecs = turbo_analysis_layers::export::codecs();
-    turbo_chunker::export::register_codecs(&mut codecs);
-    let bytes = export(&doc, &codecs).unwrap().to_bytes().unwrap();
-    let restored = import(&DocumentGraph::from_bytes(&bytes).unwrap(), &codecs).unwrap();
+    let restored = round_trip(&doc);
     let restored_cuts = restored.get::<ClauseCuts>().unwrap();
     assert_eq!(restored_cuts, &cuts);
     let mut spans = Spans::new(ViewId::SOURCE);
@@ -207,6 +255,88 @@ fn omitted_marks_use_document_offsets_and_stop_at_sentence_edges() {
     assert!(matches!(cuts.sentences[1].breaks[1], ClauseBreak::Clause(_)));
 }
 
+fn character_subwords(text: &str) -> Subwords {
+    let mut spans = Spans::new(ViewId::SOURCE);
+    for (start, c) in text.char_indices().filter(|(_, c)| !c.is_whitespace()) {
+        spans.push(Span::new(start as u32, (start + c.len_utf8()) as u32));
+    }
+    Subwords {
+        ids: vec![1; spans.len()],
+        spans,
+        token: None,
+        model: ModelRef { id: "test".into(), revision: "1".into(), sha256: "0".repeat(64) },
+    }
+}
+
+fn check_operator_chunks(text: &str, max: u32, expected: &[&str], counts: &[u32]) {
+    let (view, sentences, tokens) = inputs(text, false);
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let subwords = character_subwords(text);
+    let bounds = Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] };
+    let (chunks,) = Chunker { budget: Budget { max, target: max, size_weight: 100, overhead: 0 } }
+        .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
+        .unwrap();
+    assert_eq!(chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), expected);
+    assert_eq!(chunks.model_tokens, counts);
+    assert_eq!(chunks.over_budget, vec![false; expected.len()]);
+}
+
+#[test]
+fn operator_moves_right_when_left_attachment_exceeds_the_budget() {
+    check_operator_chunks("ab + c", 2, &["ab", "+ c"], &[2, 2]);
+}
+
+#[test]
+fn a_budget_repair_uses_the_same_alternate_cut_after_graph_round_trip() {
+    let text = "ab + c";
+    let (view, sentences, tokens) = inputs(text, false);
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(&view))).unwrap();
+    let mut doc = Document::new(text);
+    let by = Provenance::by("test");
+    doc.add(&Key::DEFAULT, sentences, by.clone()).unwrap();
+    doc.add(&Key::DEFAULT, character_subwords(text), by.clone()).unwrap();
+    doc.add(&Key::DEFAULT, Boundaries { cost: vec![0], reason: vec![Cut::DocumentStart] }, by.clone()).unwrap();
+    doc.add(&Key::DEFAULT, cuts, by).unwrap();
+
+    let check = |doc: &Document| {
+        let cuts = doc.get::<ClauseCuts>().unwrap();
+        assert_eq!(cuts.sentences[0].cut_gaps, [(0, Span::new(4, 5))]);
+        assert_eq!(cuts.sentences[0].alternate_gaps, [(0, Span::new(2, 3))]);
+        let (chunks,) = Chunker { budget: Budget { max: 2, target: 2, size_weight: 100, overhead: 0 } }
+            .annotate((
+                doc.get::<Sentences>().unwrap(),
+                doc.get::<Subwords>().unwrap(),
+                doc.get::<Boundaries>().unwrap(),
+                None,
+                Some(cuts),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(chunks.spans.iter().map(|(_, span)| span).collect::<Vec<_>>(), [Span::new(0, 2), Span::new(3, 6)]);
+        assert_eq!(chunks.model_tokens, [2, 2]);
+        assert_eq!(chunks.over_budget, [false, false]);
+    };
+    check(&doc);
+    check(&round_trip(&doc));
+}
+
+#[test]
+fn an_operator_attached_to_the_next_word_stays_with_it() {
+    check_operator_chunks("abc +de", 3, &["abc", "+de"], &[3, 3]);
+}
+
+#[test]
+fn only_the_operator_that_would_overflow_moves_right() {
+    check_operator_chunks("abc + d ef × g", 3, &["abc", "+ d", "ef ×", "g"], &[3, 2, 3, 1]);
+}
+
+#[test]
+fn an_operator_attached_to_the_previous_word_has_no_alternate_cut() {
+    assert!(cuts("abc+ de", false).alternate_gaps.is_empty());
+}
+
 /// U+000B is Unicode white space, though not ASCII white space to
 /// `u8::is_ascii_whitespace`, so a token's edges trim it like a space.
 #[test]
@@ -238,4 +368,59 @@ fn a_vertical_tab_at_a_token_edge_is_trimmed_like_a_space() {
     let pos = PosTags { tagset: TagSet::new("pos", &["NN", ","]), tags: vec![Tag(0), Tag(1), Tag(0)], prob: None };
     let breaks = run("a\u{B},\u{e9}", &[(0, 1), (1, 3), (3, 5)], Some(&pos));
     assert!(matches!(breaks[1], ClauseBreak::Phrase(_)), "{breaks:?}");
+}
+
+#[test]
+fn a_gap_of_unicode_white_space_alone_is_no_cut_gap() {
+    for space in ["\u{a0}", "\u{2003}", "\u{3000}", " \u{a0} "] {
+        let text = format!("alpha{space}beta gamma");
+        for simple in [false, true] {
+            let row = cuts(&text, simple);
+            assert_eq!(row.tokens.len(), 3, "{text:?}, simple={simple}");
+            assert!(row.cut_gaps.is_empty(), "{text:?}, simple={simple}: {:?}", row.cut_gaps);
+            assert!(row.alternate_gaps.is_empty(), "{text:?}, simple={simple}");
+        }
+    }
+}
+
+#[test]
+fn multi_sentence_clause_splitting_offsets_windowed_subwords() {
+    let s1 = "alpha beta gamma; delta epsilon.";
+    let s2 = "one two three; four five.";
+    let text = format!("{s1} {s2}");
+    let s1_end = s1.len() as u32;
+    let s2_start = s1_end + 1;
+
+    let doc = Document::new(text.as_str());
+    let view = doc.get::<View>().unwrap();
+    let mut sent_spans = Spans::new(ViewId::SOURCE);
+    sent_spans.push(Span::new(0, s1_end));
+    sent_spans.push(Span::new(s2_start, text.len() as u32));
+    let sentences = Sentences { spans: sent_spans };
+
+    let (tokens,) = UntypedWordTokenizer::default().annotate((view, Some(&sentences))).unwrap();
+    let (cuts,) =
+        ClauseBoundaries::default().annotate((&sentences, &tokens, None, None, None, None, Some(view))).unwrap();
+    assert!(cuts.sentences.iter().all(|s| s.alternate_gaps.is_empty()));
+
+    let mut sw_spans = Spans::new(ViewId::SOURCE);
+    for (_, sp) in tokens.spans.iter() {
+        sw_spans.push(sp);
+    }
+    let subwords = Subwords {
+        ids: vec![1; sw_spans.len()],
+        spans: sw_spans,
+        token: None,
+        model: ModelRef { id: "t".into(), revision: "0".into(), sha256: "0".repeat(64) },
+    };
+    let bounds = Boundaries { cost: vec![10, 0], reason: vec![Cut::Sentence, Cut::Sentence] };
+    let (chunks,) = Chunker { budget: Budget { max: 3, target: 3, size_weight: 100, overhead: 0 } }
+        .annotate((&sentences, &subwords, &bounds, None, Some(&cuts), None))
+        .unwrap();
+
+    let got: Vec<&str> = chunks.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+    assert_eq!(got, ["alpha beta gamma;", "delta epsilon.", "one two three;", "four five."]);
+    assert_eq!(chunks.model_tokens, [3, 2, 3, 2]);
+    assert_eq!(chunks.over_budget, [false, false, false, false]);
+    assert_eq!(chunks.cut, [Cut::DocumentStart, Cut::Clause, Cut::Sentence, Cut::Clause]);
 }

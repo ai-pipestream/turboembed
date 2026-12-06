@@ -183,6 +183,7 @@ fn plan(c: &Corpus, t: CorpusTraining) -> Result<(Plan, Options), Status> {
         Err(_) => return Err(invalid(3, format!("index.storage {}: not a CorpusIndexStorage", index.storage))),
     };
     parse_storage(&spec(&index, storage, None), model.dims()).map_err(|f| plain(Failure { field: 3, ..f }))?;
+    let _admitted = c.search.admission.enter();
     let taken = c.search.indexes.read().unwrap_or_else(|e| e.into_inner()).contains_key(&index.index_name)
         || c.search.aliases.read().unwrap_or_else(|e| e.into_inner()).contains_key(&index.index_name);
     if taken {

@@ -470,6 +470,20 @@ message BundleExecution
   uint32 ordinal = 4;
   Dtype compute_dtype = 5;
   Precision precision = 6;
+  // Per-stage placement for multi-part packages (GLiNER, GLiNER2, GLiREL).
+  optional ExecutionParts parts = 7;
+}
+
+// Where each stage of a multi-part package runs, read back from the
+// loaded model.
+message ExecutionParts
+{
+  // The transformer encoder.
+  DeviceName encoder = 1;
+  // The word-level recurrent layer (GLiNER BiLSTM, GLiNER2 count GRU, GLiREL LSTM).
+  optional DeviceName recurrent = 2;
+  // Projection, span or pair scoring, and decoding heads.
+  DeviceName heads = 3;
 }
 
 // One device: its backend and its ordinal within that backend (the CPU

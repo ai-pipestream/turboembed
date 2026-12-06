@@ -20,6 +20,10 @@ use crate::unit::tokenize_units;
 /// Appends the word tokens of `text` to `spans`, as byte spans of `text`,
 /// and the type of each to `types`, with the bundled dictionaries.
 /// `max_token_length` is in UTF-16 code units.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 pub fn dictionary_word_tokens(
     text: &str,
     max_token_length: NonZeroU32,

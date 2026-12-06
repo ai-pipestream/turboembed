@@ -57,10 +57,10 @@ impl Document {
         }
         for e in &other.entries {
             if !self.has(e.key) {
-                self.entries.push(e.clone());
+                self.adopt_merge_entry(e.clone());
             }
         }
-        self.views.extend(other.views[shared..].iter().cloned());
+        self.append_merge_views(other, shared);
         Ok(())
     }
 
@@ -81,7 +81,7 @@ impl Document {
         if self.source() != other.source() {
             return Err(Error::Pipeline("merge_with needs two documents of one text: the source texts differ".into()));
         }
-        match (&self.bytes, &other.bytes) {
+        match (self.source_bytes(), other.source_bytes()) {
             (Some(a), Some(b)) if a.bytes() != b.bytes() || a.alignment() != b.alignment() => {
                 return Err(Error::Pipeline("the documents were decoded from different bytes or alignments".into()));
             }
@@ -184,10 +184,28 @@ impl Document {
             adopted.push(entry);
         }
 
-        if other.views.len() > self.views.len() {
-            self.views.extend(other.views[shared..].iter().cloned());
+        self.append_merge_views(other, shared);
+        for entry in adopted {
+            self.adopt_merge_entry(entry);
         }
-        self.entries.extend(adopted);
         Ok(())
+    }
+
+    fn append_merge_views(&mut self, other: &Document, shared: usize) {
+        self.views.extend(other.views[shared..].iter().cloned());
+        if let Some(free) = &other.free_view_slots {
+            for &id in free.iter().filter(|id| id.0 as usize >= shared) {
+                self.free_view_slots.get_or_insert_default().insert(id);
+            }
+        }
+    }
+
+    fn adopt_merge_entry(&mut self, entry: Arc<Entry>) {
+        if let Some(free) = &mut self.free_view_slots
+            && let Some(view) = entry.value.as_deref().and_then(|value| value.downcast_ref::<View>())
+        {
+            free.remove(&view.id());
+        }
+        self.entries.push(entry);
     }
 }

@@ -16,56 +16,66 @@ registered checkpoints from their publisher after the user accepts the dataset
 page's terms, and never bundles them (decision 2026-10-28). See `docs/licences.md`.
 No encoder attention or matrix-multiplication loop is changed here.
 
-`turbo-kserve` runs GLiNER packages on the CPU encoder only; see
-[Progressive serving](#progressive-serving). The device encoders below are
-the Rust library API.
+`turbo-kserve` loads GLiNER and GLiNER2 packages on CPU, CUDA and Level Zero
+from a single `bundle=` path using the package's embedded `encoder-bundle/`
+subdirectory; see [Device and precision in the server](#device-and-precision-in-the-server)
+and [Progressive serving](#progressive-serving). Legacy packages without
+`encoder-bundle/` continue to run on the CPU encoder only.
 
-`Model::new` takes the CPU encoder. `Model::open_on` takes the encoder as
-a core bundle of `FAMILY_DEBERTA_V2` instead, through the backend table, on
-the device `EncoderOptions` names: cpu, cuda, levelzero or metal. One run
-a window, and only the rows the heads read come back: a one-token range at
-each `<<ENT>>` marker and each word's first subword, through the range
-write, unnormalized, as SaT reads its tokens. On CUDA, Level Zero and Metal
-the recurrent word-level BiLSTM runs on that GPU (`turbo::device::lstm`,
-`Model::lstm_device`), while linear projections, span scoring, packing and
-decoding stay on the host; the longest sequence is the session's, and
-`Model::execution` names where the encoder ran. `analysis/gliner/tests/device.rs` holds a device to
-the CPU encoder on `testdata/tiny-deberta-bundle` (every logit within
-1e-4, and 1e-3 of its input's largest, the packed ids and decoded entities
-the same): on the Arc Pro B70, the RTX 4080 SUPER and the Apple M2 the
-largest difference is under 1e-10, at MODEL and EXACT (on the M2 8.7e-11,
-the encoder rows within 7.2e-7).
+`Model::new` takes the CPU encoder. `package::Manifest::open_package_on`
+(and `Model::open_on` when an explicit bundle directory is supplied) takes
+the encoder as a sealed `FAMILY_DEBERTA_V2` core bundle instead, through
+the backend table, on the device `EncoderOptions` names: cpu, cuda,
+levelzero or metal. One run a window, and only the rows the heads read
+come back: a one-token range at each `<<ENT>>` marker and each word's first
+subword, through the range write, unnormalized, as SaT reads its tokens. On
+CUDA, Level Zero and Metal the recurrent word-level BiLSTM runs on that GPU
+(`turbo::device::lstm`, `Model::lstm_device`), while linear projections,
+span scoring, packing and decoding stay on the host; the longest sequence is
+the session's, and `Model::execution` names where the encoder ran.
+`analysis/gliner/tests/device.rs` holds a device to the CPU encoder on
+`testdata/tiny-deberta-bundle` (every logit within 1e-4, and 1e-3 of its
+input's largest, the packed ids and decoded entities the same): on the Arc
+Pro B70, the RTX 4080 SUPER and the Apple M2 the largest difference is under
+1e-10, at MODEL and EXACT (on the M2 8.7e-11, the encoder rows within 7.2e-7).
 
-### The real checkpoint on a device
+### Embedded sealed core encoder bundle
 
-`bundle/recipes/gliner-small-v2.1-encoder.json` seals `urchade/gliner_small-v2.1`'s
-encoder as that core bundle. `bundle/reference/gliner_encoder.py`, in the
-pinned reference container, writes it from the zoo's checkpoint and
-`microsoft-deberta-v3-small-tokenizer` files (microsoft/deberta-v3-small at
-`a36c739020e01763fe789b4b85e2df55d6180012`): the checkpoint's
-`token_rep_layer.bert_layer.model` tensors as a `DebertaV2Model` of 128004
-rows (loaded with `strict=False`, then refused on any missing key but
-`position_ids` and on any unexpected one), and `spm.model` converted to `tokenizer.json` (with `[MASK]` and
-GLiNER's `[FLERT]`, `<<ENT>>` and `<<SEP>>` as pieces at the checkpoint's
-ids, its normalizer in SentencePiece's own order: the map, the collapse of
-spaces, the strip). The conversion runs only in the container; no Python
-ships. `turbo-bundle reference` then writes the reference (mean pooled, not
-normalized, at 512 tokens) and seals, checking the config against the
-recipe. With `Z` the zoo home's `artifacts` directory and `W` an empty one:
+`turbo-bundle gliner-convert` writes the package's sealed
+`FAMILY_DEBERTA_V2` core encoder bundle into the fixed `encoder-bundle/`
+subdirectory beside `encoder/`, in pure Rust with no Python or container
+step, along with `encoder-seal.json`:
 
-```
-docker run --rm --network none --user $(id -u):$(id -g) -e HOME=/tmp \
-    -v $PWD/bundle/reference:/scripts:ro -v $Z/microsoft-deberta-v3-small-tokenizer:/tok:ro \
-    -v $Z/urchade-gliner-small-v2.1:/ckpt:ro -v $W:/w --entrypoint python \
-    turbo-reference@sha256:3fe2d4ad441927475b97a400364ebcb7fca3f324dae1a0463720eff7fc0a53f4 \
-    /scripts/gliner_encoder.py /tok/config.json /tok/spm.model /ckpt/pytorch_model.bin /w/out
-cargo run --release -p turbo-bundle -- reference bundle/recipes/gliner-small-v2.1-encoder.json $W/out $W/bundle
-```
+- `encoder/`: the native DeBERTa-v3 package (`deberta.json`, `weights.safetensors`).
+- `encoder-bundle/`: the sealed `FAMILY_DEBERTA_V2` core bundle carrying
+  the exact same tensor weights (`model.safetensors` under `weights/`),
+  tokenizer (`spm.model` under `tokenizer/`), `config.json`, `manifest.json`
+  and pure-Rust reference output (`cases.json` and `output.f32` under
+  `reference/`).
+- `encoder-seal.json`: binds `deberta.json` and `weights.safetensors` in
+  `encoder/` with `manifest.json` in `encoder-bundle/` by SHA-256 and
+  records each sealed encoder artifact (`format`, `backends`, `target`,
+  `fixed_seq`, `fixed_batch`, `sha256`), leaving structured room for
+  device-specific encoder artifacts such as OpenVINO IR at fixed shapes
+  or Hailo HEF per target alongside the portable safetensors artifact.
 
-`package::Manifest::open_on` takes the converted package with that bundle:
-the package is checked as `load` checks it, and the bundle's weights must
-be the package encoder's, tensor for tensor. Core conformance holds the
-bundle to its reference (10 cases, within 1e-4) on the CPU and the devices.
+On filesystems that support hard links, the native and bundle weights can
+share one file. In-place edits through either path affect both. Preserve hard
+links when copying the package to retain the disk savings.
+
+`package::Manifest::open_package_on` opens the embedded core bundle from
+`encoder-bundle/` (and `package::Manifest::open_on` accepts an external
+core bundle directory), checking `encoder-seal.json` and verifying that
+every tensor in the core bundle matches `weights.safetensors` in `encoder/`
+byte for byte. Any mismatch, even in a single tensor, is refused as invalid. A
+package lacking an artifact for the requested backend is refused with
+`TURBO_E_UNSUPPORTED_OPTION` naming that backend.
+
+`turbo-bundle gliner-verify <directory>` validates both the package and its
+embedded `encoder-bundle/` and `encoder-seal.json` against `encoder/`.
+Reference recipes in `bundle/recipes/gliner-small-v2.1-encoder.json` still
+build standalone conformance bundles against the pinned reference container
+for core conformance testing.
 `analysis/gliner/tests/real_device.rs` (ignored; `GLINER_PACKAGE`,
 `GLINER_ENCODER_BUNDLE`, `TURBO_TEST_DEVICE`) holds the device to the
 package on the CPU (packed ids identical, every logit and row within 1e-4, decoded
@@ -177,6 +187,16 @@ classification, structured records and deterministic constraint layers
 ship in `turbo-schema-extract` (`analysis/schema-extract`); this page
 covers the entity-extraction API only. The entity schema is not a
 substitute for GLiNER2's counting and structured-field heads.
+
+## Raw input for the GLiNER whitespace splitter
+
+For a checkpoint trained with the GLiNER whitespace splitter, supply
+`turbo_tokenize::gliner::GlinerWordTokenizer` before `GlinerAnnotator` in Rust,
+or select `turbo-tokenize:gliner-words` before `turbo:gliner` in a progressive
+RPC. It splits the original source, retaining punctuation and UTF-8 byte
+offsets. Each supplied sentence bounds the scan and keeps its token ownership.
+Other steps that read the default tokens in that pipeline receive these same
+rows. To score an existing token layer, omit the tokenizer step.
 
 ## One pass and exact checkpoint heads
 
@@ -323,36 +343,50 @@ long-document windows, and schema refusals without downloading a checkpoint.
 
 ### Device and precision in the server
 
-`turbo-kserve` runs GLiNER and GLiNER2 packages on the CPU encoder, which
-computes in F32. It never opens their encoder on a GPU: `Model::open_on`
-and the device sections of this page and of
-[gliner2-relations.md](gliner2-relations.md) describe the library, not the
-server. Name a package with `--model`, for example
-`--model bundle=/models/gliner,device=cpu,sessions=1`, or load it with
+`turbo-kserve` serves GLiNER and GLiNER2 packages from a single `--model`
+`bundle=` path across CPU, CUDA and Level Zero when the package carries its
+sealed `encoder-bundle/` subdirectory. Name a package with `--model`, for
+example `--model bundle=/models/gliner,device=cuda:0,sessions=1`,
+`--model bundle=/models/gliner,device=select,sessions=1`, or load it with
 `LoadBundle`. `--bundle-dir` does not find these packages: it serves only
 directories with a top-level `manifest.json`, which they do not have.
 
-Use `device=cpu` or `device=select` with `--model`. In `LoadBundle`, set
-`device_name.backend = DEVICE_BACKEND_CPU` and `device_name.ordinal = 0`,
-leaving `device = 0` and `select_device = false`. For automatic CPU
-selection, leave `device_name` unset and set `select_device = true` with
-`device = 0`.
+When `encoder-bundle/` (or `encoder-seal.json`) is present:
 
-With neither selector set, `LoadBundle` uses `device` as a runtime index.
-Its default, 0, is the first position, which can identify the CPU or an
-accelerator. A runtime index is refused if a linked backend ahead of
-the device lists no devices.
+- `device=cpu`, `device=cuda[:N]`, `device=levelzero[:N]`, `device=metal[:N]`
+  and `device=select` open the embedded `encoder-bundle/` through the
+  backend table at `PRECISION_MODEL` or `PRECISION_EXACT`, checking
+  the required `encoder-seal.json` and matching encoder configuration and
+  weights against `encoder/`. A missing seal refuses the load.
+- `device=select` picks the best linked backend with a matching sealed
+  artifact and device, falling back to CPU only when no listed accelerator
+  has both a device and an artifact (never on weight-tamper or seal
+  integrity failures).
+- Requesting a named device whose backend has no sealed artifact in the
+  package refuses with `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
 
-A load is refused with `TURBO_E_UNSUPPORTED_OPTION` before the package is
-read when:
+Legacy packages without `encoder-bundle/` or `encoder-seal.json` continue
+to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
+refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 
-- the device is a listed device that is not the CPU. The message names the
-  device asked for, its backend and its name, and ends `GLiNER packages
-  run only on cpu`.
-- the precision is `PRECISION_FASTEST`. `PRECISION_MODEL` and
-  `PRECISION_EXACT` both run the same F32 encoder. The message is
-  `precision PRECISION_FASTEST: GLiNER packages run at PRECISION_MODEL or
-  PRECISION_EXACT on the cpu`.
+GLiNER head-only tuning keeps the encoder unchanged and copies an existing
+embedded bundle and seal. The export checks the copied native weights and,
+for a sealed package, the seal and every file listed in the embedded bundle
+manifest. Missing or mismatched files fail the export and remove its partial
+output.
+
+LoRA tuning merges the adapters into the weights in `encoder/` and omits
+`encoder-bundle/` and `encoder-seal.json`. The resulting package serves on CPU. To serve it on a named accelerator, rebuild
+the embedded bundle from the merged encoder using
+`turbo_bundle::deberta::write_core_bundle` (which also seals it via
+`turbo::deberta::package::write_package_seal`, implemented in
+`core/src/deberta/seal.rs`), or re-run `turbo_bundle::gliner::convert_files` /
+`gliner-convert`.
+
+`PRECISION_MODEL` and `PRECISION_EXACT` both compute on the encoder's
+F32 (CPU) or selected device dtype. `PRECISION_FASTEST` is refused with
+`TURBO_E_UNSUPPORTED_OPTION` (`precision PRECISION_FASTEST: GLiNER packages
+run at PRECISION_MODEL or PRECISION_EXACT on the <backend>`).
 
 As for any other bundle, a precision name `--model` does not know stops
 startup, a `LoadBundle` precision value outside the enum is
@@ -497,12 +531,16 @@ encoder, heads and tokenizer digests are those of the earlier conversion
 `8a1d791d`, whose `gliner.json` predates the projection fields the
 converter now records.
 
-The new directory contains `encoder/`, `heads.safetensors`, `spm.model` and
-`gliner.json`. Existing directories are preserved. A failed write may leave an
+The new directory contains `encoder/`, `encoder-bundle/`,
+`encoder-seal.json`, `heads.safetensors`, `spm.model` and `gliner.json`.
+Existing directories are preserved. A failed write may leave an
 incomplete directory, which fails loading. The package verifies SHA-256 for
-heads, tokenizer and the encoder manifest; the encoder verifies its weights.
-`turbo_gliner::package::Manifest::load` returns the immutable model. Its ModelRef
-digest binds the whole package via the GLiNER manifest.
+heads, tokenizer and the encoder manifest; the encoder verifies its weights,
+and `gliner-verify` validates `encoder-bundle/` and `encoder-seal.json`
+against `encoder/`. `turbo_gliner::package::Manifest::load` returns the
+immutable CPU model, and `Manifest::open_package_on` opens the embedded
+`encoder-bundle/` on any supported device from the single package path. Its
+ModelRef digest binds the whole package via the GLiNER manifest.
 
 ## Open-span recipe evaluation
 

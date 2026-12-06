@@ -39,6 +39,94 @@ fn a_snapshot_over_the_load_limit_is_refused_and_nothing_is_written() {
     // Whatever is persisted loads back.
     let written = persist_index_to_dir(&index_with_text(LIMIT - 4096), dir.path(), "fits.snap").unwrap();
     assert!(written <= LIMIT as u64, "{written}");
-    let loaded = load_index_from_dir(dir.path(), "fits.snap", None).unwrap();
+    let loaded = load_index_from_dir(dir.path(), "fits.snap", None, true).unwrap();
     assert_eq!(loaded.docs[0].text.len(), LIMIT - 4096);
+}
+
+#[test]
+fn a_failed_snapshot_publish_leaves_no_staging_and_keeps_the_occupant() {
+    // The destination is a directory that holds a file, which is what
+    // another write's staging looks like while that write is running.
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-failed-{}", std::process::id())));
+    let occupant = dir.join("occupied.snap").join("snapshot");
+    std::fs::create_dir_all(dir.join("occupied.snap")).unwrap();
+    std::fs::write(&occupant, b"in progress").unwrap();
+
+    let err = persist_index_to_dir(&index_with_text(64), &dir, "occupied.snap").unwrap_err();
+    assert_eq!(err.code, crate::api::TURBO_E_INTERNAL, "{err:?}");
+    assert!(err.message.contains("atomic rename snapshot file"), "{err:?}");
+    let err = load_index_from_dir(&dir, "occupied.snap", None, true).err().unwrap();
+    assert_eq!(err.code, crate::api::TURBO_E_INVALID_ARGUMENT, "{err:?}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(std::fs::read(&occupant).unwrap(), b"in progress");
+}
+
+#[test]
+fn concurrent_snapshot_writes_publish_complete_inputs() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-concurrent-{}", std::process::id())));
+    let sizes = [1 << 20, 2 << 20, 3 << 20, 4 << 20];
+    let indexes = sizes.map(|size| {
+        let mut index = index_with_text(0);
+        index.docs[0].text = char::from(b'a' + (size >> 20) as u8).to_string().repeat(size);
+        index
+    });
+    let barrier = std::sync::Barrier::new(indexes.len());
+    std::thread::scope(|scope| {
+        let writers: Vec<_> = indexes
+            .iter()
+            .map(|index| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    persist_index_to_dir(index, &dir, "shared.snap").unwrap();
+                    let loaded = load_index_from_dir(&dir, "shared.snap", None, true).unwrap();
+                    let text = &loaded.docs[0].text;
+                    let expected = indexes.iter().find(|index| index.docs[0].text.len() == text.len()).unwrap();
+                    assert!(text == &expected.docs[0].text, "published snapshot contains mixed data");
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+    });
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    assert!(dir.join("shared.snap").is_file());
+}
+
+#[test]
+fn a_snapshot_named_like_staging_is_restored_and_saved_over() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-staging-name-{}", std::process::id())));
+    std::fs::create_dir_all(&dir).unwrap();
+    let names = ["~tcase01.tmp", "~T000001.TMP", "~t000002.tmp"];
+    for (at, name) in names.iter().enumerate() {
+        let saved = crate::search::snapshot::encode_snapshot(&index_with_text(32 + at));
+        std::fs::write(dir.join(name), &saved).unwrap();
+    }
+    for (at, name) in names.iter().enumerate() {
+        assert_eq!(load_index_from_dir(&dir, name, None, true).unwrap().docs[0].text.len(), 32 + at);
+        persist_index_to_dir(&index_with_text(64 + at), &dir, name).unwrap();
+        assert_eq!(load_index_from_dir(&dir, name, None, true).unwrap().docs[0].text.len(), 64 + at);
+    }
+    persist_index_to_dir(&index_with_text(16), &dir, "ordinary.snap").unwrap();
+    assert_eq!(load_index_from_dir(&dir, "ordinary.snap", None, true).unwrap().docs[0].text.len(), 16);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), names.len() + 1);
+}
+
+#[test]
+fn legacy_turbo_tmp_snapshot_remains_readable_and_does_not_block_other_writes() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-legacy-tmp-{}", std::process::id())));
+    std::fs::create_dir_all(&dir).unwrap();
+    let legacy = crate::search::snapshot::encode_snapshot(&index_with_text(32));
+    std::fs::write(dir.join("turbo.tmp"), &legacy).unwrap();
+
+    let loaded = load_index_from_dir(&dir, "turbo.tmp", None, true).unwrap();
+    assert_eq!(loaded.docs[0].text.len(), 32);
+
+    persist_index_to_dir(&index_with_text(48), &dir, "other.snap").unwrap();
+    assert_eq!(load_index_from_dir(&dir, "other.snap", None, true).unwrap().docs[0].text.len(), 48);
+    assert_eq!(load_index_from_dir(&dir, "turbo.tmp", None, true).unwrap().docs[0].text.len(), 32);
+
+    persist_index_to_dir(&index_with_text(16), &dir, "turbo.tmp").unwrap();
+    assert_eq!(load_index_from_dir(&dir, "turbo.tmp", None, true).unwrap().docs[0].text.len(), 16);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
 }

@@ -1,17 +1,17 @@
-use std::any::{Any, TypeId};
-use std::collections::{HashMap, HashSet};
+#[path = "progressive/run.rs"]
+mod run;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::Instant;
 
-use super::{Analyzer, WorkerPool};
-use crate::annotate::Step;
-use crate::doc::{Document, Status, View};
+use super::Analyzer;
+use crate::doc::{Document, Status};
 use crate::error::Error;
 use crate::layer::KeyId;
+use run::{ProgressiveRun, StepOutcome, mark_stored};
 
-/// Timing and output inventory for a single completed [`Step`] in
+/// Timing and output inventory for a single completed [`Step`](crate::annotate::Step) in
 /// [`Analyzer::run_progressive`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepTiming {
@@ -57,8 +57,6 @@ impl std::fmt::Debug for StepEvent<'_> {
     }
 }
 
-type StepOutcome = (usize, u64, Box<dyn Any + Send>);
-
 impl Analyzer {
     /// Executes the pipeline DAG progressively over `docs`, spawning ready
     /// steps in parallel on `std::thread::scope` and invoking `on_step` on the
@@ -89,6 +87,8 @@ impl Analyzer {
     /// is stored leaves the second unstored.
     /// When all steps complete without cancellation, each document
     /// keeps its input layers in order, followed by new layers in stage order.
+    /// Each document's result is its first failure in stage order, as
+    /// [`Analyzer::run`] gives it, whichever step completes first.
     pub fn run_progressive<F>(
         &self,
         docs: &mut [Document],
@@ -103,6 +103,8 @@ impl Analyzer {
             return status;
         }
         let arrived = self.arrived(docs);
+        let run_inputs = self.ordinary_run(docs);
+        let docs = &mut *run_inputs.docs;
 
         let (tx, rx) = mpsc::channel::<StepOutcome>();
         let mut run = ProgressiveRun::new(self, docs, tx);
@@ -124,7 +126,7 @@ impl Analyzer {
                 let written = step.writes();
                 stored.clear();
                 stored.resize_with(docs.len(), || Ok(()));
-                step.store(out, docs, &mut stored);
+                run.store_step(step_ix, Some(out), docs, &mut stored);
                 mark_stored(docs, &written);
 
                 debug_assert!(!run.deferred_skips[step_ix], "a step skipped for a failure is never run");
@@ -153,11 +155,7 @@ impl Analyzer {
                     Vec::new()
                 };
                 run.record_causes(step.as_ref(), &stored, docs);
-                for (first, this) in status.iter_mut().zip(stored.drain(..)) {
-                    if first.is_ok() {
-                        *first = this;
-                    }
-                }
+                run.keep_first_failure(step_ix, &mut status, stored.drain(..));
 
                 let skipped_dependents = match failure {
                     Some(_) if !docs.is_empty() => run.stopped_dependents(docs, &mut lost),
@@ -183,315 +181,5 @@ impl Analyzer {
         }
 
         status
-    }
-}
-
-/// What a scan has worked out so far: for each document and step, whether
-/// the step can only skip the document. It is empty until a scan first
-/// asks, which a run where every layer is made never does. Each scan shares
-/// its answers while the required-input predictions hold.
-type Seen = Vec<Option<bool>>;
-
-/// The progressive run's mutable bookkeeping: which steps have run, which were reported as
-/// skipped for a failure, and, per document, which layer keys were already skipped when the
-/// document arrived (`imported`) and which failures and skips since trace to a failure or to one
-/// of those (`caused`), each left empty until it has an entry. While `clean`, no document came
-/// with a skipped or failed layer and no store has failed, so no input can lack for a cause.
-struct ProgressiveRun<'a> {
-    steps: &'a [Arc<dyn Step>],
-    topo_steps: Vec<usize>,
-    stage_of: Vec<usize>,
-    producer_of: HashMap<KeyId, usize>,
-    writes_view: Vec<bool>,
-    tx: mpsc::Sender<StepOutcome>,
-    step_state: Vec<u8>,
-    deferred_skips: Vec<bool>,
-    docs: usize,
-    caused: Vec<HashSet<KeyId>>,
-    imported: Vec<HashSet<KeyId>>,
-    clean: bool,
-}
-
-impl<'a> ProgressiveRun<'a> {
-    fn new(analyzer: &'a Analyzer, docs: &[Document], tx: mpsc::Sender<StepOutcome>) -> Self {
-        let n = analyzer.steps.len();
-        let mut stage_of = vec![0usize; n];
-        let mut topo_steps = Vec::with_capacity(n);
-        for (stage_idx, stage) in analyzer.stages.iter().enumerate() {
-            for &step_ix in stage {
-                stage_of[step_ix] = stage_idx;
-                topo_steps.push(step_ix);
-            }
-        }
-        let mut producer_of: HashMap<KeyId, usize> = HashMap::new();
-        for (i, step) in analyzer.steps.iter().enumerate() {
-            for w in step.writes() {
-                producer_of.insert(w, i);
-            }
-        }
-        // Steps that write a `View` must not run concurrently with other
-        // steps that read or write views: `Document::add` assigns `ViewId`s
-        // sequentially by insertion order.
-        let view_ty = TypeId::of::<View>();
-        let writes_view = analyzer.steps.iter().map(|st| st.writes().iter().any(|k| k.ty == view_ty)).collect();
-        let clean = docs.iter().all(|d| d.entries.iter().all(|e| matches!(e.status, Status::Complete)));
-        ProgressiveRun {
-            steps: &analyzer.steps,
-            topo_steps,
-            stage_of,
-            producer_of,
-            writes_view,
-            tx,
-            step_state: vec![0u8; n],
-            deferred_skips: vec![false; n],
-            docs: docs.len(),
-            caused: Vec::new(),
-            imported: if clean { Vec::new() } else { imported_skips(docs) },
-            clean,
-        }
-    }
-
-    /// Whether every producer of the step's reads has run or sits no
-    /// earlier than the step itself.
-    fn deps_ready(&self, i: usize) -> bool {
-        self.steps[i].reads().iter().all(|r| {
-            self.producer_of.get(r).is_none_or(|&p| self.stage_of[p] >= self.stage_of[i] || self.step_state[p] == 2)
-        })
-    }
-
-    /// Whether a required input is unavailable to the document: it failed,
-    /// its skip came with the document or traces to a cause, or its
-    /// producer is itself skipped for the failure or can only skip the
-    /// document for one. A layer the document has stays as it is; a
-    /// decline a healthy step stored mid-run does not count. The scans
-    /// before a step stores and the record after it ask this one
-    /// question, so a step is stopped alike whichever completes first.
-    /// `seen` is what the scan at hand has worked out.
-    fn lacking(&self, d: &Document, i: usize, rk: KeyId, seen: &mut Seen) -> bool {
-        match d.status(rk) {
-            Some(Status::Failed(_)) => true,
-            Some(Status::Skipped(_)) => {
-                [&self.imported, &self.caused].iter().any(|v| v.get(i).is_some_and(|s| s.contains(&rk)))
-            }
-            Some(Status::Complete) => false,
-            None => self.producer_of.get(&rk).is_some_and(|&p| self.deferred_skips[p] || self.will_skip(d, i, p, seen)),
-        }
-    }
-
-    fn earlier_input(&self, read: KeyId, step: usize) -> bool {
-        self.producer_of.get(&read).is_none_or(|&p| self.stage_of[p] < self.stage_of[step])
-    }
-
-    /// Whether step `p`, not yet stored, can only store a skip on the
-    /// document: a required input made at an earlier stage is unavailable
-    /// there. What it would write is then as lost as that input, though
-    /// the step still runs for other documents. The answer is kept in
-    /// `seen`, so a step that many paths lead to is worked out once.
-    fn will_skip(&self, d: &Document, i: usize, p: usize, seen: &mut Seen) -> bool {
-        if seen.is_empty() {
-            seen.resize(self.docs * self.steps.len(), None);
-        }
-        let at = i * self.steps.len() + p;
-        if let Some(known) = seen[at] {
-            return known;
-        }
-        let step = &self.steps[p];
-        let skips = self.step_state[p] != 2
-            && (step.reads().into_iter().zip(step.required()))
-                .any(|(r, req)| req && self.earlier_input(r, p) && self.lacking(d, i, r, seen));
-        seen[at] = Some(skips);
-        skips
-    }
-
-    /// Spawns every step whose reads are all made, in topological order,
-    /// unless the run was cancelled. View-writing steps run one at a time,
-    /// after every earlier view writer.
-    fn spawn_ready<'sc, 'env>(
-        &mut self,
-        scope: &'sc std::thread::Scope<'sc, 'env>,
-        cancel: &AtomicBool,
-        docs: &[Document],
-        inflight: &mut usize,
-        view_inflight: &mut bool,
-    ) {
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        let mut to_spawn = Vec::new();
-        for (pos, &i) in self.topo_steps.iter().enumerate() {
-            if self.step_state[i] != 0 {
-                continue;
-            }
-            if !self.deps_ready(i) {
-                continue;
-            }
-            if self.writes_view[i] {
-                let earlier_views_done =
-                    self.topo_steps[..pos].iter().all(|&prev| !self.writes_view[prev] || self.step_state[prev] == 2);
-                if !earlier_views_done || *inflight > 0 || !to_spawn.is_empty() {
-                    break;
-                }
-            }
-            if *view_inflight {
-                break;
-            }
-            to_spawn.push(i);
-            if self.writes_view[i] {
-                *view_inflight = true;
-                break;
-            }
-        }
-        if to_spawn.is_empty() {
-            return;
-        }
-        let snapshot: Arc<[Document]> = Arc::from(docs.to_vec());
-        let pooled = WorkerPool::in_worker_thread();
-        for i in to_spawn {
-            self.step_state[i] = 1;
-            *inflight += 1;
-            let tx = self.tx.clone();
-            let snap = Arc::clone(&snapshot);
-            let step = Arc::clone(&self.steps[i]);
-            scope.spawn(move || {
-                WorkerPool::inherit_worker_thread(pooled);
-                let start = Instant::now();
-                let out = step.compute(&snap);
-                let duration_us = start.elapsed().as_micros() as u64;
-                let _ = tx.send((i, duration_us, out));
-            });
-        }
-    }
-
-    /// Names the unstarted steps this failure stops: each that can run on no
-    /// document, lacking a required input on every one, with this failure
-    /// stopping it on at least one. The writes of each step the failure
-    /// stops on a document join `lost` there, for the steps behind it,
-    /// named or not; a named step is marked as skipped for the failure.
-    fn stopped_dependents(&mut self, docs: &[Document], lost: &mut [Vec<KeyId>]) -> Vec<&'static str> {
-        let mut named = Vec::new();
-        let seen = &mut Seen::new();
-        for &dep_ix in &self.topo_steps {
-            if self.step_state[dep_ix] != 0 || self.deferred_skips[dep_ix] {
-                continue;
-            }
-            let req_reads: Vec<KeyId> = self.steps[dep_ix]
-                .reads()
-                .into_iter()
-                .zip(self.steps[dep_ix].required())
-                .filter(|&(_, req)| req)
-                .map(|(k, _)| k)
-                .collect();
-            let all_blocked =
-                docs.iter().enumerate().all(|(i, d)| req_reads.iter().any(|&rk| self.lacking(d, i, rk, seen)));
-            let stopped: Vec<bool> = docs
-                .iter()
-                .enumerate()
-                .zip(&mut *lost)
-                .map(|((i, d), lost)| req_reads.iter().any(|&rk| lost.contains(&rk) && self.lacking(d, i, rk, seen)))
-                .collect();
-            // What the failure stops the step from writing is lost to the
-            // steps behind it, whether the step is named or still runs on
-            // other documents.
-            let dep_writes = self.steps[dep_ix].writes();
-            for (lost, _) in lost.iter_mut().zip(&stopped).filter(|&(_, &stopped)| stopped) {
-                lost.extend(dep_writes.iter().copied());
-            }
-            if all_blocked && stopped.contains(&true) {
-                self.deferred_skips[dep_ix] = true;
-                // With required inputs in stage order, all_blocked already
-                // implies will_skip on every document. An unvalidated plan
-                // can name a skip through a read that will_skip excluded.
-                if req_reads.iter().any(|&r| !self.earlier_input(r, dep_ix)) {
-                    seen.clear();
-                }
-                named.push(self.steps[dep_ix].id());
-            }
-        }
-        named
-    }
-
-    /// Stores the skips of each step named as skipped for a failure once the
-    /// steps that make its other inputs have settled, in topological order,
-    /// so what its records name is on the document: now, or with the event
-    /// that settles the last of them. Each document lacks one of its inputs
-    /// for good, so a named step runs on none and has no event of its own;
-    /// what its store gives, a skip refused by a layer that came with the
-    /// document, is the documents' alone. A cancelled run stores no more of
-    /// them: the flag is read before each step, and the store before it may
-    /// set it.
-    fn settle(&mut self, cancel: &AtomicBool, docs: &mut [Document], status: &mut [Result<(), Error>]) {
-        for at in 0..self.topo_steps.len() {
-            let dep_ix = self.topo_steps[at];
-            let marked = self.step_state[dep_ix] == 0 && self.deferred_skips[dep_ix];
-            if !marked || cancel.load(Ordering::Relaxed) || !self.deps_ready(dep_ix) {
-                continue;
-            }
-            self.step_state[dep_ix] = 2;
-            let step = Arc::clone(&self.steps[dep_ix]);
-            let dep_out = step.compute(docs);
-            let mut stored: Vec<Result<(), Error>> = (0..docs.len()).map(|_| Ok(())).collect();
-            step.store(dep_out, docs, &mut stored);
-            mark_stored(docs, &step.writes());
-            self.record_causes(step.as_ref(), &stored, docs);
-            for (first, this) in status.iter_mut().zip(stored) {
-                if first.is_ok() {
-                    *first = this;
-                }
-            }
-        }
-    }
-
-    /// Records which of the skips a step stored trace to a cause, for the
-    /// failure scans to come; a failed layer says so itself. Every skip
-    /// does when the step's store failed on any document. A skip does too
-    /// on a document that lacks a required input of the step: it traces to
-    /// what that input was lost to, a failure or a skip the document came
-    /// with. A step named as skipped for a failure lacks one on every
-    /// document. A decline on a document that has all the step requires
-    /// is the document's alone.
-    fn record_causes(&mut self, step: &dyn Step, stored: &[Result<(), Error>], docs: &[Document]) {
-        let failed_any = stored.iter().any(Result::is_err);
-        self.clean &= !failed_any;
-        if self.clean {
-            return;
-        }
-        let (reads, reqs, writes) = (step.reads(), step.required(), step.writes());
-        let seen = &mut Seen::new();
-        for (i, doc) in docs.iter().enumerate() {
-            if !failed_any && !reads.iter().zip(&reqs).any(|(&r, &req)| req && self.lacking(doc, i, r, seen)) {
-                continue;
-            }
-            for &k in &writes {
-                if matches!(doc.status(k), Some(Status::Skipped(_))) {
-                    self.caused.resize_with(self.docs, HashSet::new);
-                    self.caused[i].insert(k);
-                }
-            }
-        }
-    }
-}
-
-/// The layer keys each document carried in already skipped. An imported
-/// skip blocks a step for a reason of its own, like a failure; it is not a
-/// decline the run stored.
-fn imported_skips(docs: &[Document]) -> Vec<HashSet<KeyId>> {
-    docs.iter()
-        .map(|doc| {
-            doc.entries
-                .iter()
-                .filter(|entry| matches!(entry.status, Status::Skipped(_)))
-                .map(|entry| entry.key)
-                .collect()
-        })
-        .collect()
-}
-
-/// Marks what a step's store left under the keys it writes as the
-/// pipeline's own, on every document.
-fn mark_stored(docs: &mut [Document], written: &[KeyId]) {
-    for doc in docs.iter_mut() {
-        for &w in written {
-            doc.mark_pipeline_stored(w);
-        }
     }
 }

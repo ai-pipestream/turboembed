@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 checker="$(dirname "$0")/check-ci-lanes.sh"
-lanes=(lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda)
+lanes=(lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
+       backends-macos-retry java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda)
+# The two that run only when backends-macos never got a runner (#3104).
+second=(backends-macos-abandoned backends-macos-retry)
 # The lanes below must be exactly the check job's needs in ci.yml: a lane
 # added or renamed there without a matching case here would be untested.
 workflow="$(dirname "$0")/../.github/workflows/ci.yml"
@@ -13,21 +16,22 @@ if [[ "$needs" != "$listed" ]]; then
   exit 1
 fi
 baseline=$(printf '%s\n' "${lanes[@]}" | jq -Rn '[inputs | {key: ., value: {result:"success"}}] | from_entries')
+baseline=$(jq '.["backends-macos-abandoned"].result = "skipped" | .["backends-macos-retry"].result = "skipped"' <<< "$baseline")
 cases=0
 check() {
-  local event=$1 lane=$2 result=$3 expected=$4 outputs=${5:-'{}'} actual fixture
+  local event=$1 lane=$2 result=$3 expected=$4 outputs=${5:-'{}'} also=${6:-.} actual fixture
   fixture=$(jq --arg lane "$lane" --arg result "$result" --argjson outputs "$outputs" '
     .[$lane].result = $result |
     .changes.outputs = ({lanes:"[]", packages:"[]", ordinary:"false", features:"false", linux:"false", macos:"false", windows:"false"} + $outputs)
-  ' <<< "$baseline")
+  ' <<< "$baseline" | jq "$also")
   if bash "$checker" "$fixture" "$event" >/dev/null 2>&1; then actual=pass; else actual=fail; fi
   if [[ "$actual" != "$expected" ]]; then
-    echo "$event $lane=$result selectors=$outputs expected $expected, got $actual" >&2
+    echo "$event $lane=$result selectors=$outputs and $also expected $expected, got $actual" >&2
     exit 1
   fi
   cases=$((cases + 1))
 }
-for event in pull_request merge_group schedule; do
+for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" lint success pass
   for lane in changes lint windows-lint; do check "$event" "$lane" skipped fail; done
   check "$event" gate-tests cancelled fail
@@ -36,10 +40,15 @@ for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skip
 for lane in test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
   check merge_group "$lane" skipped pass
 done
-for lane in "${lanes[@]}"; do check schedule "$lane" skipped fail; done
+for event in schedule workflow_dispatch; do
+  for lane in "${lanes[@]}"; do
+    if [[ " ${second[*]} " == *" $lane "* ]]; then check "$event" "$lane" skipped pass; else check "$event" "$lane" skipped fail; fi
+  done
+done
 for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
+check pull_request test failure fail
 check pull_request gate-tests skipped fail '{"workflow":"true"}'
 check pull_request test skipped fail '{"ordinary":"true"}'
 check pull_request features skipped fail '{"features":"true"}'
@@ -59,7 +68,7 @@ for os in macos linux; do
     check pull_request "$lane" skipped fail "$outputs"
   done
 done
-for event in merge_group pull_request schedule; do
+for event in merge_group pull_request schedule workflow_dispatch; do
   for os in linux macos windows; do
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):null}')"
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):"invalid"}')"
@@ -72,4 +81,135 @@ for output in '{"lanes":"null"}' '{"packages":"null"}' '{"ordinary":"123"}' '{"f
   check pull_request lint success fail "$output"
 done
 check push lint success fail
+
+# backends-macos with no runner (#3104): the second attempt's result is
+# the lane's, and only when the first never got a runner.
+abandoned() { # <probe result> <abandoned output> <retry result>
+  jq -nc --arg probe "$1" --arg out "$2" --arg retry "$3" '
+    "(.[\"backends-macos-abandoned\"] = {result: \($probe | tojson), outputs: {abandoned: \($out | tojson)}})
+     | .[\"backends-macos-retry\"].result = \($retry | tojson)"' | jq -r .
+}
+for event in merge_group schedule pull_request; do
+  outputs='{"macos":"true","lanes":"[\"backend-macos\"]"}'
+  for first in cancelled abandoned; do
+    check "$event" backends-macos "$first" pass "$outputs" "$(abandoned success true success)"
+    for retry in failure cancelled skipped; do
+      check "$event" backends-macos "$first" fail "$outputs" "$(abandoned success true "$retry")"
+    done
+    # It got a runner (or the probe could not tell): the cancel stands.
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned success false skipped)"
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned success false success)"
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned failure true success)"
+    check "$event" backends-macos "$first" fail "$outputs" "$(abandoned skipped true success)"
+    check "$event" backends-macos "$first" fail "$outputs"
+  done
+  # A first attempt that failed is never replaced.
+  check "$event" backends-macos failure fail "$outputs" "$(abandoned success true success)"
+  check "$event" backends-macos success pass "$outputs"
+done
+
+bash "$(dirname "$0")/ci-runner-abandoned-condition-test.sh" "$workflow" backends-macos-abandoned backends-macos
+
+# check's own `if:`, evaluated for every event, lane outcome and workflow
+# cancellation. A run that is not cancelled reaches the checker whatever
+# its lanes concluded. A pull request run cancelled by a newer push does
+# not wait for a runner: GitHub ends its check as cancelled, which never
+# passes. Only the names and operators translated below are understood;
+# anything else in the condition fails here.
+condition=$(awk '$0 == "  check:" {f=1; next} f && /^  [^ ]/ {exit} f && /^    if: / {sub(/^    if: /, ""); print; exit}' "$workflow")
+condition=${condition#\"}
+condition=${condition%\"}
+program=$(jq -enr --arg condition "$condition" --arg q "'" '
+  {"always()": "true", "cancelled()": "$cancelled", "!cancelled()": "($cancelled | not)",
+   "success()": "$success", "!success()": "($success | not)", "failure()": "$failure",
+   "!failure()": "($failure | not)", "github.event_name": "$event",
+   "==": "==", "!=": "!=", "&&": "and", "||": "or", "(": "(", ")": ")"} as $words
+  | [$condition | scan("!?[a-z]+\\(\\)|github\\.event_name|\($q)[a-z_]+\($q)|==|!=|&&|\\|\\||[()]|[^ ()]+")]
+  | if length == 0 then error("check has no if: condition") else . end
+  | map(if test("^\($q)[a-z_]+\($q)$") then .[1:-1] | tojson
+        else $words[.] // error("unsupported token in check condition: \(.)") end)
+  | join(" ")') || { echo "Unexpected check condition in $workflow: $condition" >&2; exit 1; }
+conditions=0
+for event in pull_request merge_group schedule workflow_dispatch; do
+  for workflow_cancelled in false true; do
+    # success() and failure() as GitHub gives them to a job: no lane failed
+    # and the run goes on, or some lane failed. A lane cancelled on its own
+    # (job timeout, no macOS runner) gives neither.
+    for lanes in passed failed cancelled; do
+      success=false failure=false
+      if [[ $lanes == passed && $workflow_cancelled == false ]]; then success=true; fi
+      if [[ $lanes == failed ]]; then failure=true; fi
+      expected=true
+      if [[ $workflow_cancelled == true && $event == pull_request ]]; then expected=false; fi
+      runs=$(jq -n --arg event "$event" --argjson cancelled "$workflow_cancelled" \
+        --argjson success "$success" --argjson failure "$failure" "$program")
+      if [[ $runs != "$expected" ]]; then
+        echo "check condition for $event, lanes $lanes, workflow cancelled=$workflow_cancelled: expected $expected, got $runs" >&2
+        exit 1
+      fi
+      conditions=$((conditions + 1))
+    done
+  done
+done
+echo "$conditions check condition cases passed"
+
+# The second attempt runs what the first does: the two jobs' steps in
+# ci.yml are the same lines.
+steps_of() {
+  # A step line is indented six spaces or more; the first other line that
+  # is not blank ends the job's steps.
+  awk -v job="  $1:" '$0 == job {f=1; next} f && $0 == "    steps:" {s=1; next}
+    s && $0 == "" {next} s && $0 !~ /^      / {exit} s {print}' "$workflow"
+}
+first_steps=$(steps_of backends-macos)
+if [[ -z "$first_steps" || "$first_steps" != "$(steps_of backends-macos-retry)" ]]; then
+  echo "the steps of backends-macos and backends-macos-retry in ci.yml differ" >&2
+  diff <(echo "$first_steps") <(steps_of backends-macos-retry) >&2 || true
+  exit 1
+fi
+
+# Whether a job never got a runner, on listings shaped as the API gives
+# them: run 46749214678 (no runner), 46960068588 (passed) and 46897031685
+# (cancelled after it started).
+probe="$(dirname "$0")/ci-runner-abandoned.sh"
+listing() { # <conclusion> <runner name> <runner id> <steps> [<another job of the same name>]
+  jq -nc --arg c "$1" --arg r "$2" --argjson id "$3" --argjson n "$4" --arg twice "${5:-}" '
+    [{name: "backends-macos", status: "completed", conclusion: $c, runner_name: $r, runner_id: $id,
+      steps: [range($n) | {name: "step \(.)", conclusion: "success"}]},
+     {name: "lint", status: "completed", conclusion: "success", runner_name: "GitHub Actions 1", runner_id: 1,
+      steps: [{name: "Set up job"}]}]
+    + (if $twice == "" then [] else [{name: "backends-macos", status: "completed", conclusion: "success",
+      runner_name: "GitHub Actions 2", runner_id: 2, steps: [{name: "Set up job"}]}] end)
+    | {jobs: .}'
+}
+probes=0
+expect() { # <expected> <listing>
+  local got
+  got=$(bash "$probe" backends-macos <(echo "$2"))
+  if [[ "$got" != "abandoned=$1" ]]; then
+    echo "ci-runner-abandoned.sh on $2: expected abandoned=$1, got $got" >&2
+    exit 1
+  fi
+  probes=$((probes + 1))
+}
+expect true "$(listing cancelled "" 0 0)"
+expect false "$(listing success "GitHub Actions 1000079620" 1000079620 8)"
+expect false "$(listing cancelled "GitHub Actions 1000079404" 1000079404 8)"
+expect false "$(listing cancelled "" 0 3)"
+expect false "$(listing cancelled "GitHub Actions 7" 7 0)"
+expect false "$(listing failure "" 0 0)"
+expect false "$(listing skipped "" 0 0)"
+expect false "$(listing cancelled "" 0 0 twice)"
+expect false '{"jobs":[]}'
+expect true "$(listing cancelled "" 0 0 | jq -c '.jobs[0].runner_name = null | .jobs[0].steps = null')"
+echo "$probes runner probe cases passed"
+
+# In run 47372331601 the Jobs API returned cancelled, while needs reported
+# abandoned. Feed the actual probe output into the checker for that event.
+proof=$(bash "$probe" backends-macos <(listing cancelled "" 0 0))
+check workflow_dispatch backends-macos abandoned pass '{"macos":"true"}' "$(abandoned success "${proof#abandoned=}" success)"
+# Even an optional lane that was attempted cannot turn green on an unexecuted retry.
+check merge_group backends-macos abandoned fail '{}' "$(abandoned success true skipped)"
 echo "$cases CI lane result cases passed"
+
+"$(dirname "$0")/ci-runner-abandoned-api-test.sh"

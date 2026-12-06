@@ -95,7 +95,7 @@ pub fn device_on(dir: &Path) -> DebertaEncoder {
 /// The options of the device the test names: TURBO_TEST_DEVICE, else the
 /// CPU through the backend table, at the precision TURBO_TEST_PRECISION
 /// names (model, the default, or exact).
-fn options() -> EncoderOptions {
+pub fn options() -> EncoderOptions {
     let device = match std::env::var("TURBO_TEST_DEVICE").as_deref() {
         Err(_) | Ok("cpu") => Device::Cpu,
         Ok(d) => Device::Backend(d.to_owned()),
@@ -108,7 +108,14 @@ fn options() -> EncoderOptions {
         Ok("exact") => Precision::Exact,
         Ok(p) => panic!("TURBO_TEST_PRECISION={p}: model or exact"),
     };
-    EncoderOptions { device, precision, ..EncoderOptions::default() }
+    let env_u32 = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    EncoderOptions {
+        device,
+        precision,
+        max_batch: env_u32("TURBO_TEST_MAX_BATCH"),
+        max_seq: env_u32("TURBO_TEST_MAX_SEQ"),
+        ..EncoderOptions::default()
+    }
 }
 
 /// An encoder on the backend table, on the backend required.

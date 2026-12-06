@@ -101,3 +101,43 @@ pub fn package() -> PathBuf {
         })
         .clone()
 }
+
+#[allow(dead_code)]
+pub fn package_with_core() -> PathBuf {
+    static PACKAGE: OnceLock<PathBuf> = OnceLock::new();
+    PACKAGE
+        .get_or_init(|| {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            let dir =
+                Scratch::at(std::env::temp_dir().join(format!("turbo-kserve-gliner-core-pkg-{}", std::process::id())));
+            let src = package();
+            for name in ["gliner.json", "heads.safetensors", "spm.model"] {
+                fs::create_dir_all(&dir).unwrap();
+                fs::copy(src.join(name), dir.join(name)).unwrap();
+            }
+            fs::create_dir_all(dir.join("encoder")).unwrap();
+            for name in ["encoder/deberta.json", "encoder/weights.safetensors"] {
+                fs::copy(src.join(name), dir.join(name)).unwrap();
+            }
+            let enc: PackageManifest =
+                serde_json::from_slice(&fs::read(dir.join("encoder/deberta.json")).unwrap()).unwrap();
+            let weights = fs::read(dir.join("encoder/weights.safetensors")).unwrap();
+            let spm = fs::read(dir.join("spm.model")).unwrap();
+            let repo = enc.source_repository.clone();
+            let rev = "1".repeat(40);
+            let lic = enc.source_license.clone();
+            let source = (repo.as_str(), rev.as_str(), lic.as_str());
+            let mut fixed_enc = enc;
+            fixed_enc.source_revision = rev.clone();
+            let enc_bytes = serde_json::to_vec(&fixed_enc).unwrap();
+            fs::write(dir.join("encoder/deberta.json"), &enc_bytes).unwrap();
+            let mut gliner: turbo_gliner::package::Manifest =
+                serde_json::from_slice(&fs::read(dir.join("gliner.json")).unwrap()).unwrap();
+            gliner.encoder_sha256 = digest(&enc_bytes);
+            fs::write(dir.join("gliner.json"), serde_json::to_vec(&gliner).unwrap()).unwrap();
+            let _ = root;
+            turbo_bundle::deberta::write_core_bundle(&fixed_enc.config, &weights, &spm, source, &dir).unwrap();
+            dir.until_exit()
+        })
+        .clone()
+}

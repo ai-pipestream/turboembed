@@ -130,6 +130,7 @@ tensor cores.
 
 ```
 lib/libturbo.dylib         the library: the metal and cpu backends, arm64
+bin/turbo-kserve           the gRPC server with Metal and CPU backends
 include/turbo/turbo.h      the C interface; the design
 include/turbo/turbo_backend.h
 licenses/LICENSE           Apache-2.0
@@ -147,6 +148,23 @@ The metal backend runs on macOS 14 or later; on an earlier macOS its
 devices are listed with their capability cell UNSUPPORTED and the
 reason, and the cpu backend runs as usual. An Intel Mac builds from the
 tree (below).
+
+The server runs directly from the extracted archive without setting a
+loader path. From the extracted archive directory, start the server with
+a local model bundle. Replace `/path/to/model-bundle` with the path to
+your bundle directory.
+
+```sh
+./bin/turbo-kserve --listen 127.0.0.1:18089 \
+  --model "name=example,bundle=/path/to/model-bundle,device=cpu,sessions=1"
+```
+
+From a second terminal in the archive directory, check the named model.
+The command prints `SERVING` and exits successfully when the model is ready.
+
+```sh
+./bin/turbo-kserve health --addr 127.0.0.1:18089 --service example
+```
 
 ## What the Linux aarch64 archive holds
 
@@ -185,10 +203,28 @@ C++ redistributable (2015 or later), which most already have. The npu
 backend opens `ze_loader.dll` at run time, so a machine needs Intel's
 NPU driver package (which installs the loader) to find a device
 (docs/npu.md). A machine without the loader lists no npu device and
-keeps working on cpu. The workflow checks that the DLL loads and lists
-the npu and cpu backends in `turbo_version()`, and that the server
-starts and parses its arguments, including on a runner with no Intel
-driver.
+keeps working on cpu. On a runner with no Intel driver, the workflow
+checks the zip against its SHA-256, that the DLL loads and lists the
+npu and cpu backends in `turbo_version()`, and that the C example below
+embeds two texts into finite vectors. It then starts the extracted
+server on a potion bundle and makes one `ModelInfer` call and one
+chunking call.
+
+To run the C example, open an x64 Developer PowerShell in the matching
+source checkout. Set `$pkg` to the extracted archive directory containing
+`bin`, `lib` and `include`. On a machine where the CPU is the only
+enumerated device, its index is 0. Placing the executable beside
+`turbo.dll` lets Windows load the packaged library.
+
+```powershell
+cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
+if ($LASTEXITCODE -ne 0) { throw "compiling embed.c failed ($LASTEXITCODE)" }
+& "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+if ($LASTEXITCODE -ne 0) { throw "embedding failed ($LASTEXITCODE)" }
+```
+
+The example prints `2 vectors of 32 values;` followed by sample values
+and their dot product.
 
 ## Images
 

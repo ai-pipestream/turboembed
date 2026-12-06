@@ -26,6 +26,7 @@ use crate::proto::*;
 use crate::state::{Held, Loaded, Served, State};
 use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 
+mod package_metadata;
 mod row_tokens;
 mod zero_rows;
 
@@ -352,6 +353,10 @@ impl GrpcInferenceService for Inference {
 
     async fn model_metadata(&self, req: Request<ModelMetadataRequest>) -> Reply<ModelMetadataResponse> {
         let req = req.into_inner();
+        let (served, maybe_loaded) = self.state.peek(&req.name).map_err(plain)?;
+        if maybe_loaded.is_none() {
+            return Ok(Response::new(package_metadata::for_served(&served, &req.version).map_err(plain)?));
+        }
         let (served, loaded) = self.state.ready(&req.name, &req.version).map_err(plain)?;
         let properties = properties(&self.state, &loaded).map_err(plain)?;
         let (inputs, outputs) = match loaded.task {
@@ -424,7 +429,7 @@ impl GrpcInferenceService for Inference {
     }
 }
 
-/// The model's properties, read from the library on each call.
+/// The loaded model's KServe metadata properties.
 pub(crate) fn properties(state: &State, loaded: &Loaded) -> api::Result<HashMap<String, String>> {
     let rt = state.runtime.get().ok_or_else(|| Failure::new(TURBO_E_INVALID_STATE, 0, "no runtime"))?;
     let mi = loaded.model.info()?;
@@ -478,6 +483,9 @@ pub(crate) fn properties(state: &State, loaded: &Loaded) -> api::Result<HashMap<
         ("capability.benchmark", api::field(&cap.benchmark)),
         ("capability.reason", api::field(&cap.reason)),
     ];
+    if loaded.truncate_limit != 0 {
+        p.push(("tokenizer_info.max_seq", loaded.truncate_limit.to_string()));
+    }
     if mi.task == TURBO_TASK_RERANK {
         p.push(("model_info.rerank_query_tokens", mi.rerank_query_tokens.to_string()));
         p.push(("model_info.rerank_pair_template", names::pair_template(mi.rerank_pair_template)));

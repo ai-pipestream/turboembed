@@ -3724,6 +3724,9 @@ int32_t gemm_check(uint32_t ordinal, int32_t m, int32_t n, int32_t k, int32_t ep
                    double *max_ref) {
     turbo_error e0{};
     turbo_error *err = &e0;
+    if (heads <= 0) return refuse(err, TURBO_E_INVALID_ARGUMENT, "heads must be positive");
+    if (epilogue == EPI_QKV && (n <= 0 || n % 3 != 0 || (n / 3) % heads != 0))
+        return refuse(err, TURBO_E_INVALID_ARGUMENT, "QKV width must be three positive projections divisible by heads");
 #ifndef TURBO_CUDA_CUBLAS
     return refuse(err, TURBO_E_UNSUPPORTED, "this build has no cuBLAS to check a GEMM against (cuda-cublas)");
 #endif
@@ -3770,13 +3773,13 @@ int32_t gemm_check(uint32_t ordinal, int32_t m, int32_t n, int32_t k, int32_t ep
         cublasHandle_t blas = nullptr;
 
         ~GemmCheckResources() {
-            if (!dev) return;
+            if (!dev && !stream && !blas) return;
             std::lock_guard<std::mutex> guard(turbo_cuda::capture_lock());
 #ifdef TURBO_CUDA_CUBLAS
             if (blas) cublasDestroy(blas);
 #endif
             if (stream) cudaStreamDestroy(stream);
-            cudaFree(dev);
+            if (dev) cudaFree(dev);
         }
     } resources;
     const size_t sa = round_up(a.size() * in, DEVICE_ALIGN), sw = round_up(w.size() * in, DEVICE_ALIGN);
@@ -4015,11 +4018,9 @@ const void *turbo_cuda_narrowed(void *model) {
 int32_t turbo_cuda_gemm_check(uint32_t ordinal, int32_t m, int32_t n, int32_t k, int32_t epilogue, int32_t half,
                               int32_t tensor_cores, int32_t tile, int32_t blocks, int32_t heads, double *max_diff,
                               double *max_ref) {
-    try {
+    return guarded(nullptr, [&]() {
         return gemm_check(ordinal, m, n, k, epilogue, half, tensor_cores, tile, blocks, heads, max_diff, max_ref);
-    } catch (...) {
-        return TURBO_E_INTERNAL;
-    }
+    });
 }
 
 /* The GEMMs sessions made from now on hand to cuBLAS, as TURBO_CUDA_CUBLAS

@@ -241,6 +241,15 @@ where they choose a reading:
 - A date with a dot after a full month name (`April. One`) is two
   sentences, and a slash pair after a number or before `of` (`21 1/4`,
   `3/4 of`) is a fraction.
+- In a colon clock, the minute and second fields stay with the clock,
+  so no mention starts on them: `at 14:30 hours`, `a las 14:30 horas`
+  and `om 14:30 uren` each produce one time-of-day mention, `T14:30`,
+  not an hour and a 30-hour duration. This holds only where a clock can
+  stand: the hour is one or two digits up to 24 and not glued to a word
+  or number before it, the fields are two digits below 60, and no
+  hyphen or slash goes on to another number. `Task 123:30 hours`,
+  `v2:30 hours` and `3:12/25/2024` keep their duration or date.
+  `TimeAnnotator` version 8 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
@@ -562,19 +571,41 @@ The existing unresolved-date convention, including `Feb 30`, is unchanged.
 The default parser reads no zones and keeps the zone-free specification
 contract; `TimeAnnotator::with_time_zones` turns them on.
 
-Enable zone suffixes with
+Enable zone mentions and suffixes with
 `TimeAnnotator::english().with_time_zones(Region::Unspecified)` using
 `time::zone::Region`; Spanish and Dutch annotators use the same zone reader.
 `3pm EST` writes `T15-05:00`; `14:00 UTC+2` writes `T14:00+02:00`.
 The resulting source span includes the zone, and range TIMEX3 values carry
 an offset on each endpoint. Zone suffixes participate in chart selection,
 so `02:30 hora de Madrid` cannot be split into a bare hour and a duration.
-`time::zone::at` also reads a standalone zone at a supplied byte offset.
+An independent zone such as `Pacific timezone` yields a `timezone` row.
+Its `timex` is the UTC offset (`Z` or `±HH:MM`), with minute grain and
+no start, end or duration. The offset is empty if the region or date needed
+to resolve it is missing. An unresolved regional abbreviation is ambiguous.
+The same case-insensitive zone inventory applies. A suffix after a non-clock
+mention or a number does not introduce an independent zone.
+`InspectDocumentGraph` returns these rows as typed time annotations.
+The graph codec appends the new kind after `set`; a reader must support
+`timezone` to import a graph that contains it.
+
+A clock and its whole zone suffix must be on the same line. Spaces and tabs
+are allowed before the suffix and between words in a zone name. A single
+line break in either position ends attachment, as does a paragraph break.
 
 Only expressions with an explicit clock consume a zone suffix, both during
 selection and when writing the result. Part-of-day expressions keep their
 local TIMEX3 value and source span: `this morning CST` keeps `this morning`
 and its resolved range rather than consuming the unresolved abbreviation.
+
+Outside a clock, a regional abbreviation needs an adjacent time-zone designation,
+as in `CST time zone`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.
+The label can wrap across a line within the same paragraph. A bare word
+`time` after the abbreviation is insufficient.
+The zone span covers the abbreviation. Full zone names, UTC, GMT and their
+signed offsets can stand on their own. An independent zone name stays on one
+line, so `Location: London` followed by a `Time: 5pm` line names no zone.
+It replaces a time mention it contains: `Central European Summer Time` is
+one `timezone` row, where the zone-free grammar reads the season.
 
 UTC/GMT accept signed hours, HHMM or HH:MM, within -14:00..+14:00.
 Malformed offsets are refused as a whole. Standard/daylight abbreviations
@@ -655,20 +686,19 @@ standard-time policy divergences: Mountain is -07:00 and Pacific is
   includes `om` and preserves minute precision (`T13:00`), unlike the
   upstream span beginning at `13.00` and `T13` value.
 - English 516, Spanish 556 and Dutch 493: the standalone reader covers
-  the full zone name with -08:00. `Times` has no standalone-zone kind, so
-  these texts do not become time mentions.
+  the full zone name. Each produces one `timezone` mention with offset -08:00.
 
 `Times` stores the preferred reading plus an ambiguity flag, not every
-upstream alternative. These tests establish specific outputs and expose
+upstream alternative. This gives each source span one row and one set of
+local endpoints; callers can distinguish a preferred reading from a unique
+one using the flag. These tests establish specific outputs and expose
 differences; they do not count the disabled fixtures as full conformance.
 
 New real-text tests cover English, Spanish and Dutch aligned zone suffixes,
 invalid offsets, regional CST/IST, Madrid summer/winter dates, transition
 boundaries, missing/repeated hours, missing reference dates and provenance.
-`Times` has no kind for a standalone zone, and it keeps one preferred
-reading rather than upstream's alternatives. Contextual `tussen 9-6 PT`
-ranges are covered; a bare `9-6 pt` has insufficient clock context. The
-generic-zone standard-time policy is intentional.
+Contextual `tussen 9-6 PT` ranges are covered; a bare `9-6 pt` has
+insufficient clock context. The generic-zone standard-time policy is intentional.
 
 Dutch quantities and money use `DUTCH_UNITS` or `GrammarAnnotator::dutch()`.
 See [Dutch units and currencies](grammar-units.md#dutch-units-and-currencies)

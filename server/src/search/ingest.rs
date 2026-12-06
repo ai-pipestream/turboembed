@@ -3,7 +3,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use turbo::TURBO_PROMPT_DOCUMENT;
-use turbo_analysis::export::{DocumentGraph, import};
 use turbo_analysis::{Document, Layer, Span, ViewId};
 use turbo_analysis_layers::LayoutBoxes;
 use turbo_chunker::terms::{Bm25PostingIndex, Bm25PostingIndexBuilder};
@@ -12,9 +11,9 @@ use turbo_vector_index::{IndexBuilder, Normalization, Space, TokenIndex, TokenIn
 use crate::api::Result;
 use crate::deadline::Deadline;
 use crate::proto::search::{ChunkInput, IndexDocumentRequest, IndexSpec, LayoutBoxInput, VectorStorageKind};
-use crate::results::document::codecs;
 use crate::results::{MAX_GRAPH_BYTES, over};
 use crate::search::entry_spans::validate_entry_spans;
+use crate::search::graph_text::{check_graph_source_text, import_graph};
 use crate::search::registry::{
     CompiledDense, HybridIndex, RetainedDocument, StoredChunk, bad_arg, bad_state, verify_embed_bundle_matches_space,
 };
@@ -39,18 +38,6 @@ pub(crate) struct StagedDocument {
     pub chunk_terms: Vec<Vec<String>>,
 }
 
-/// Bytes of a `doc_id` an error message quotes. An id may be as long as a
-/// request allows, but a status message travels in a response header, which
-/// clients cap (16 KiB by default), so a longer id is cut and marked.
-pub(crate) const SHOWN_ID_BYTES: usize = 256;
-
-fn shown_id(id: &str) -> std::borrow::Cow<'_, str> {
-    if id.len() <= SHOWN_ID_BYTES {
-        return id.into();
-    }
-    format!("{}... ({} bytes)", &id[..id.floor_char_boundary(SHOWN_ID_BYTES)], id.len()).into()
-}
-
 pub(crate) fn prepare_document(
     spec: &IndexSpec,
     sealed: bool,
@@ -67,26 +54,23 @@ pub(crate) fn prepare_document(
         return Err(over("max_graph_bytes", "document graph bytes", req.graph.len() as u64));
     }
 
-    let imported_doc = if !req.graph.is_empty() {
-        let g = DocumentGraph::from_bytes(&req.graph).map_err(|e| bad_arg(format!("invalid DocumentGraph: {e}")))?;
-        Some(import(&g, codecs()).map_err(|e| bad_arg(format!("DocumentGraph import failed: {e}")))?)
-    } else {
-        None
-    };
+    let imported_doc = import_graph(&req.graph, bad_arg)?;
 
     // The graph's spans, from its chunks to its layout boxes, are offsets
     // into its own source text, so a request may send `text` beside it only
     // when the two are the same.
     if let Some(d) = &imported_doc
         && !req.text.is_empty()
-        && req.text != d.source()
     {
-        return Err(bad_arg(format!(
-            "document {document_position} (doc_id `{}`): text ({} bytes) is not the source text of graph ({} bytes). Send one, or send matching text.",
-            shown_id(&req.doc_id),
-            req.text.len(),
-            d.source().len()
-        )));
+        check_graph_source_text(
+            &req.doc_id,
+            document_position,
+            &req.text,
+            d.source(),
+            "document",
+            ". Send one, or send matching text.",
+            bad_arg,
+        )?;
     }
     let doc_text = if !req.text.is_empty() {
         req.text.clone()

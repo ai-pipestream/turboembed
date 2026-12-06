@@ -81,9 +81,33 @@ fn report(what: &str, on: &str, mut t: [Vec<f64>; 2]) {
 #[test]
 #[ignore = "needs the real encoders as core bundles; run with --release -- --ignored"]
 fn gliner2_relations_on_the_real_checkpoint() {
-    let (bundle, package, checkpoint) = (env("GLINER2_BUNDLE"), env("GLINER2_PACKAGE"), env("GLINER2_CHECKPOINT"));
-    let load = |e: DebertaEncoder| gliner2::Gliner2Relations::load_with(e, &checkpoint, "real", "1").unwrap();
-    let (cpu, on) = (load(package_cpu(&package)), load(bound(&package, &bundle)));
+    let (cpu, on) = if std::env::var_os("GLINER2_BUNDLE").is_some() {
+        let (bundle, package, checkpoint) = (env("GLINER2_BUNDLE"), env("GLINER2_PACKAGE"), env("GLINER2_CHECKPOINT"));
+        let load = |e: DebertaEncoder| gliner2::Gliner2Relations::load_with(e, &checkpoint, "real", "1").unwrap();
+        (load(package_cpu(&package)), load(bound(&package, &bundle)))
+    } else {
+        let pkg = env("GLINER2_PACKAGE");
+        let opts = options();
+        let cpu = gliner2::Gliner2Relations::load(&pkg.join("encoder"), &pkg, "real", "1").unwrap();
+        let pkg_cpu = gliner2::Gliner2Relations::open_package(&pkg).unwrap();
+        let on = gliner2::Gliner2Relations::open_package_on(&pkg, &opts).unwrap();
+        let x = on.execution().expect("the backend table");
+        if let Some(b) = required() {
+            assert_eq!(x.backend, b, "the session runs on the backend required");
+        }
+        let a_logits: Vec<u32> = cpu.pass("Alice works at Acme.", &["works at"]).unwrap().labels[0]
+            .logits
+            .iter()
+            .map(|x| x.to_bits())
+            .collect();
+        let b_logits: Vec<u32> = pkg_cpu.pass("Alice works at Acme.", &["works at"]).unwrap().labels[0]
+            .logits
+            .iter()
+            .map(|x| x.to_bits())
+            .collect();
+        assert_eq!(a_logits, b_logits);
+        (cpu, on)
+    };
     let cases = cases("gliner2");
     let (mut worst_seen, mut held, mut found) = (0f32, Vec::new(), 0);
     for _ in 0..reps() {
@@ -137,8 +161,30 @@ fn gliner2_relations_on_the_real_checkpoint() {
 #[test]
 #[ignore = "needs the real encoders as core bundles; run with --release -- --ignored"]
 fn glirel_on_the_real_checkpoint() {
-    let (bundle, package, spm) = (env("GLIREL_BUNDLE"), env("GLIREL_PACKAGE"), env("GLIREL_SPM"));
-    let [cpu, on] = glirel_pair(&package, &bundle, &spm);
+    let [cpu, on] = if std::env::var_os("GLIREL_BUNDLE").is_some() {
+        let (bundle, package, spm) = (env("GLIREL_BUNDLE"), env("GLIREL_PACKAGE"), env("GLIREL_SPM"));
+        glirel_pair(&package, &bundle, &spm)
+    } else {
+        let (package, spm) = (env("GLIREL_PACKAGE"), env("GLIREL_SPM"));
+        let cpu = glirel::GlirelRelations::load(&package, &spm).unwrap();
+        let pkg_cpu = glirel::GlirelRelations::open_package(&package).unwrap();
+        let on = glirel::GlirelRelations::open_package_on(&package, &options()).unwrap();
+        let x = on.execution().expect("the backend table");
+        if let Some(b) = required() {
+            assert_eq!(x.backend, b, "the session runs on the backend required");
+        }
+        let a = cpu.pass("Alice works at Acme.", &["founder"]).unwrap();
+        let b = pkg_cpu.pass("Alice works at Acme.", &["founder"]).unwrap();
+        assert_eq!(
+            a.lstm().iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            b.lstm().iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            a.types().iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            b.types().iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+        );
+        [cpu, on]
+    };
     let cases = cases("glirel");
     let entities = |c: &Value| -> Vec<(usize, usize)> {
         let e = c["ner"].as_array().unwrap();

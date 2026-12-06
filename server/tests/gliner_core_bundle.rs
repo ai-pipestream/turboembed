@@ -1,0 +1,185 @@
+//! Server tests for GLiNER and GLiNER2 packages carrying their sealed
+//! `encoder-bundle/` (`#2914`): single `bundle=` path loading on CPU and GPU,
+//! 1-tensor weight tamper refusal, and `TURBO_E_UNSUPPORTED_OPTION` when a
+//! package lacks an artifact for the requested backend.
+
+mod common;
+#[path = "gliner_progressive/fixture.rs"]
+mod gliner;
+#[path = "gliner2_progressive/fixture.rs"]
+mod gliner2;
+
+use std::fs;
+use std::path::Path;
+
+use common::{cpu_name, load_req, refusal, serve};
+use tokio_stream::StreamExt as _;
+use tonic::Code;
+use turbo::deberta::package::CORE_BUNDLE_SUBDIR;
+use turbo_kserve::api::{Runtime, TURBO_E_BUNDLE_INVALID, TURBO_E_UNSUPPORTED_OPTION, field, version};
+use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
+use turbo_kserve::proto::result::analyze_progressive_event::Event;
+use turbo_kserve::proto::result::{AnalyzePipelineRequest, DeviceBackend, DeviceName, OpenSpanSchema};
+use turbo_kserve::{Serve, Server};
+use turbo_scratch::Scratch;
+
+fn copy_dir_all(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for entry in fs::read_dir(src).unwrap() {
+        let entry = entry.unwrap();
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir_all(&from, &to);
+        } else {
+            fs::copy(&from, &to).unwrap();
+        }
+    }
+}
+
+fn device_available(backend: &str) -> Option<(u32, u32)> {
+    let rt = Runtime::create().unwrap();
+    (0..rt.device_count().unwrap()).find_map(|i| {
+        let d = rt.device_info(i).unwrap();
+        (field(&d.backend) == backend).then_some((i, d.ordinal))
+    })
+}
+
+fn proto_backend(name: &str) -> DeviceBackend {
+    match name {
+        "cpu" => DeviceBackend::Cpu,
+        "cuda" => DeviceBackend::Cuda,
+        "levelzero" => DeviceBackend::Levelzero,
+        "metal" => DeviceBackend::Metal,
+        other => panic!("unexpected backend {other}"),
+    }
+}
+
+#[tokio::test]
+async fn single_bundle_path_serves_gliner_and_gliner2_on_cpu_and_available_gpus() {
+    let req_cuda = std::env::var("TURBO_TEST_REQUIRE_CUDA").is_ok_and(|v| !v.is_empty() && v != "0");
+    let req_l0 = std::env::var("TURBO_TEST_REQUIRE_LEVELZERO").is_ok_and(|v| !v.is_empty() && v != "0");
+    let linked = version();
+    let mut targets: Vec<(&str, DeviceBackend, u32)> = vec![("cpu", DeviceBackend::Cpu, 0)];
+    for backend in ["cuda", "levelzero", "metal"] {
+        if let Some((_, ord)) = device_available(backend) {
+            targets.push((backend, proto_backend(backend), ord));
+        } else if (backend == "cuda" && req_cuda) || (backend == "levelzero" && req_l0) {
+            panic!("TURBO_TEST_REQUIRE_{} set but no device listed ({linked})", backend.to_uppercase());
+        }
+    }
+
+    for (backend_name, pb, ord) in targets {
+        let (server, mut client) = serve().await;
+        for (name, pkg_path) in
+            [("gliner-pkg", gliner::package_with_core()), ("gliner2-pkg", gliner2::package_with_core())]
+        {
+            let mut req = load_req(name, pkg_path.to_str().unwrap(), 1, 0);
+            req.device_name = Some(DeviceName { backend: pb as i32, ordinal: ord });
+            let resp = client.load_bundle(req).await.unwrap().into_inner();
+            let exec = resp.capabilities.unwrap().execution.unwrap();
+            assert_eq!(exec.backend, pb as i32, "{name} on {backend_name}");
+        }
+        // Run progressive inference on the loaded GLiNER package.
+        let mut stream = client
+            .analyze_document_progressive(AnalyzePipelineRequest {
+                doc_id: format!("doc-{backend_name}"),
+                text: "Alice visited Paris.".into(),
+                model: "gliner-pkg".into(),
+                steps: vec![
+                    "turbo-sentdetect:rules".into(),
+                    "turbo-tokenize:uax29-untyped".into(),
+                    "turbo:subwords".into(),
+                    "turbo:gliner".into(),
+                ],
+                open_span: Some(OpenSpanSchema {
+                    labels: vec!["person".into(), "location".into()],
+                    threshold: Some(0.0),
+                    nested: false,
+                    prompts: Vec::new(),
+                }),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let mut done = false;
+        while let Some(ev) = stream.next().await {
+            if let Some(Event::Complete(_)) = ev.unwrap().event {
+                done = true;
+            }
+        }
+        assert!(done, "progressive inference did not complete on {backend_name}");
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn server_refuses_one_tensor_tamper_in_embedded_core_bundle() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-kserve-tamper-{}", std::process::id())));
+    for (name, src) in [("gliner", gliner::package_with_core()), ("gliner2", gliner2::package_with_core())] {
+        let pkg = dir.join(name);
+        copy_dir_all(&src, &pkg);
+        let core_dir = pkg.join(CORE_BUNDLE_SUBDIR);
+        let weights_path = core_dir.join("weights/model.safetensors");
+        let raw = fs::read(&weights_path).unwrap();
+        let n = u64::from_le_bytes(raw[..8].try_into().unwrap()) as usize;
+        let hdr: serde_json::Value = serde_json::from_slice(&raw[8..8 + n]).unwrap();
+        let off = hdr["encoder.layer.0.output.dense.bias"]["data_offsets"][0].as_u64().unwrap() as usize + 8 + n;
+        let mut tampered = raw;
+        tampered[off + 3] ^= 0x01;
+        fs::write(&weights_path, tampered).unwrap();
+        let mut core_m: serde_json::Value =
+            serde_json::from_slice(&fs::read(core_dir.join("manifest.json")).unwrap()).unwrap();
+        core_m.as_object_mut().unwrap().remove("files");
+        turbo_bundle::seal::seal_manifest(core_m, &core_dir).unwrap();
+        turbo::deberta::package::write_package_seal(&pkg).unwrap();
+
+        let (server, mut client) = serve().await;
+        let mut req = load_req(name, pkg.to_str().unwrap(), 1, 0);
+        req.device_name = cpu_name();
+        let err = client.load_bundle(req).await.unwrap_err();
+        assert_eq!(refusal(&err), (Code::FailedPrecondition, TURBO_E_BUNDLE_INVALID), "{err:?}");
+        assert!(err.message().contains("encoder.layer.0.output.dense.bias"), "{err:?}");
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn server_refuses_missing_backend_artifact_with_unsupported_option_naming_backend() {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-kserve-no-art-{}", std::process::id())));
+    for (name, src) in [("gliner", gliner::package_with_core()), ("gliner2", gliner2::package_with_core())] {
+        let pkg = dir.join(name);
+        copy_dir_all(&src, &pkg);
+        let core_dir = pkg.join(CORE_BUNDLE_SUBDIR);
+        let mut core_m: serde_json::Value =
+            serde_json::from_slice(&fs::read(core_dir.join("manifest.json")).unwrap()).unwrap();
+        core_m["artifacts"][0]["backends"] = serde_json::json!(["cuda"]);
+        core_m.as_object_mut().unwrap().remove("files");
+        turbo_bundle::seal::seal_manifest(core_m, &core_dir).unwrap();
+        turbo::deberta::package::write_package_seal(&pkg).unwrap();
+
+        let (server, mut client) = serve().await;
+        let mut req = load_req(name, pkg.to_str().unwrap(), 1, 0);
+        req.device_name = cpu_name();
+        let rpc_err = client.load_bundle(req).await.unwrap_err();
+        assert_eq!(refusal(&rpc_err).1, TURBO_E_UNSUPPORTED_OPTION, "{rpc_err:?}");
+        assert!(rpc_err.message().contains("cpu"), "{rpc_err:?}");
+        server.stop().await;
+
+        let model = ModelConfig {
+            name: Some(name.into()),
+            bundle: pkg.to_str().unwrap().into(),
+            device: Device::Named(turbo_kserve::device::Named { backend: "cpu", ordinal: 0 }),
+            precision: 0,
+            max_batch: 0,
+            max_seq: 0,
+            sessions: 1,
+        };
+        let server = Server::start("127.0.0.1:0".parse().unwrap(), vec![model], MAX, Serve::default()).await.unwrap();
+        let err = server.load().await.unwrap_err();
+        server.stop().await;
+        assert!(err.contains("TURBO_E_UNSUPPORTED_OPTION"), "{err}");
+        assert!(err.contains("cpu"), "{err}");
+    }
+}

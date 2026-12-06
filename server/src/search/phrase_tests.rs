@@ -37,9 +37,10 @@ async fn a_phrase_span_is_the_phrase() {
     assert_eq!(phrase_spans(&mut client, &["green", "tree"], 1).await, ["green apple tree"]);
     assert_eq!(phrase_spans(&mut client, &["house", "red"], 2).await, ["red house"], "a reordered match");
 
-    // A phrase that repeats a word spans from the first to the last token of
-    // any of its words, which holds the whole phrase.
-    let text = "the big red blue red today";
+    // A phrase that repeats a word uses the exact first-match span (not the
+    // stretch to trailing occurrences of its words), and rejects a chunk that
+    // lacks enough distinct occurrences of the repeated word.
+    let text = "the big red blue red today and blue red later";
     client.create_index(CreateIndexRequest { spec: Some(spec("q", 64)), load_from_path: String::new() }).await.unwrap();
     send(&mut client, vec![doc("q", "d1", text)]).await.unwrap();
     for slop in [0, 2] {
@@ -49,5 +50,15 @@ async fn a_phrase_span_is_the_phrase() {
             "slop {slop}"
         );
     }
+
+    let single = "red blue x y";
+    client.create_index(CreateIndexRequest { spec: Some(spec("s", 64)), load_from_path: String::new() }).await.unwrap();
+    send(&mut client, vec![doc("s", "d1", single)]).await.unwrap();
+    assert!(spans_in(&mut client, "s", single, &["red", "blue", "red"], 2).await.is_empty());
+
+    let reordered = "b a a b a c a c";
+    client.create_index(CreateIndexRequest { spec: Some(spec("r", 64)), load_from_path: String::new() }).await.unwrap();
+    send(&mut client, vec![doc("r", "d1", reordered)]).await.unwrap();
+    assert_eq!(spans_in(&mut client, "r", reordered, &["a", "a", "b", "b"], 4).await, ["b a a b"]);
     srv.stop().await;
 }

@@ -204,6 +204,12 @@ GLiNER entities and GLiNER2 relations. `turbo:subwords` uses the GLiNER
 package's own tokenizer when present, including normalized-view projection, so
 smart chunking works without another embedding bundle.
 
+`turbo-tokenize:gliner-words` takes the place of `turbo-tokenize:uax29-untyped`
+for a checkpoint trained with the GLiNER whitespace splitter
+([gliner.md](gliner.md#raw-input-for-the-gliner-whitespace-splitter)). It
+writes the default `Tokens` from the source view, also after a normalizer step,
+and needs no loaded package.
+
 Remaining limits: a step runs over the source view only; under
 `annotate-v1` a bundle with two heads for one step is refused as
 ambiguous rather than run twice; and a learned sentence step cannot follow a
@@ -497,7 +503,7 @@ request, per loaded bundle:
 | `schema` | The limits an extraction schema may carry, the schema-extract crate's `Limits` (`max_entity_types`, `max_classification_tasks`, `max_labels_per_task`, `max_structures`, `max_fields_per_structure`, `max_text_bytes`, `max_prompt_subwords`, `max_words`); unset until the server loads a bundle whose task reads a schema. |
 | `head_steps` | The `AnalyzeDocumentProgressive` head steps the bundle's heads serve (`turbo-tagger:pos`, `turbo-tagger:morphology`, `turbo-tagger:entities`, `turbo-tagger:dependencies`, `turbo-tagger:lemmas`, `turbo-tagger:spans`, `turbo-tagger:relations`, `turbo-tagger:sentences`, `turbo-tagger:words`, `turbo-tagger:coref`), in that order; empty for a bundle without heads. |
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
-| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`). For session-backed bundles, the device and session report these values. GLiNER and GLiNER2 report the resolved CPU device, F32 compute, and the accepted precision setting. |
+| `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER and GLiNER2 packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 
 For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
@@ -1521,11 +1527,14 @@ value, missing MLM head, and an over-limit document all answer this way,
 and a batch whose write fails is retried one document at a time so the
 failure lands on its document alone.
 
-What does end the stream is never reported as OK: a batch task, the
-scheduler, or the input reader that dies ends it with INTERNAL, naming
-the worker and not the panic's text. A stream that ends OK
-has answered every document it was sent before the half-close. Input
-that fails ends the stream with the input's own status: a message over
+Failure of a batch task, the scheduler, or the input reader ends the
+stream with INTERNAL, naming the worker without exposing panic text.
+If the reader stops without an end marker and the RPC deadline has
+expired by the time the scheduler has room to send the terminal status,
+the stream ends with DEADLINE_EXCEEDED. A terminal RPC error can leave
+submitted document IDs without responses. A stream that ends OK has answered every
+document it was sent before the half-close. Input that fails ends the
+stream with the input's own status: a message over
 `max_message_bytes` or the stream's byte ceiling is RESOURCE_EXHAUSTED
 naming that limit, with no `turbo-code`, as docs/grpc.md says, a
 message that does not decode is reported as such, and only the client's

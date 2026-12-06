@@ -32,6 +32,10 @@ pub(crate) fn typed(
 /// Appends the word tokens of `text` to `spans`, as byte spans of `text`,
 /// and the type of each to `types`. `max_token_length` is in UTF-16 code
 /// units.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
     for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
@@ -39,6 +43,10 @@ pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Spa
 /// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
 /// `max_token_length` is in UTF-16 code units. When the limit is one,
 /// a supplementary Unicode scalar is emitted intact as its own piece.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 #[inline]
 pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
     for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, None));

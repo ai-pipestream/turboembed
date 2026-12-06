@@ -59,7 +59,9 @@ fn is_glossary_step(name: &str) -> bool {
 pub(super) fn append_bound_glossary(steps: &mut Vec<&str>, vocabulary: &ResolvedVocabulary) {
     if vocabulary.glossary.is_some()
         && !steps.iter().copied().any(is_glossary_step)
-        && steps.iter().any(|&s| matches!(s, "turbo-tokenize:uax29-untyped" | "turbo:tokens"))
+        && steps
+            .iter()
+            .any(|&s| matches!(s, "turbo-tokenize:uax29-untyped" | "turbo:tokens" | "turbo-tokenize:gliner-words"))
     {
         steps.push("turbo-glossary:annotator");
     }
