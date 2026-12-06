@@ -39,6 +39,11 @@ struct Run {
 }
 
 impl Table {
+    #[cfg(feature = "_test-session-run")]
+    pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
+        self.run.with_run(|_| execute());
+    }
+
     pub(crate) fn session_status(&self) -> SessionRunStatus {
         self.run.status()
     }

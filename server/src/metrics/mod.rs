@@ -521,29 +521,4 @@ fn render_devices(out: &mut String, device_stats: &BTreeMap<DeviceLabel, DeviceS
 }
 
 #[cfg(test)]
-#[test]
-fn package_session_scrape_tracks_activity_and_poisoning() {
-    use turbo_analysis_embed::encoder::SessionRun;
-
-    let run = SessionRun::new(());
-    let scrape = |active, idle, poisoned| {
-        let mut stats = DeviceStats::default();
-        stats.record_package_session(run.status());
-        let label = DeviceLabel { device: 0, backend: "cpu", kind: "cpu" };
-        let mut out = String::new();
-        render_devices(&mut out, &BTreeMap::from([(label, stats)]));
-        for (metric, count) in
-            [("active_sessions", active), ("idle_sessions", idle), ("poisoned_package_sessions", poisoned)]
-        {
-            let expected = format!("turbo_kserve_device_{metric}{{device=\"0\",backend=\"cpu\",kind=\"cpu\"}} {count}");
-            assert!(out.lines().any(|line| line == expected), "{expected} missing from {out}");
-        }
-    };
-
-    scrape(0, 1, 0);
-    run.with_run(|()| scrape(1, 0, 0));
-    assert!(std::panic::catch_unwind(|| run.with_run(|()| panic!("run unwound"))).is_err());
-    scrape(0, 1, 1);
-    run.with_run(|()| scrape(1, 0, 1));
-    scrape(0, 1, 1);
-}
+mod package_tests;

@@ -184,7 +184,16 @@ impl DebertaEncoder {
         }
     }
 
-    /// Whether the core encoder session is held. A native CPU encoder has no core session.
+    #[cfg(feature = "_test-session-run")]
+    pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
+        match self {
+            Self::Table(table) => table.run.with_run(|_| execute()),
+            Self::Cpu(_) => panic!("test requires a core encoder session"),
+        }
+    }
+
+    /// Activity and poison state of the core encoder session.
+    /// A native CPU encoder returns `None`.
     pub fn session_status(&self) -> Option<SessionRunStatus> {
         match self {
             Self::Cpu(_) => None,

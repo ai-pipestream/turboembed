@@ -191,6 +191,12 @@ impl Gliner2Relations {
         self.encoder.compute_dtype()
     }
 
+    #[cfg(feature = "_test-session-run")]
+    #[doc(hidden)]
+    pub fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
+        self.encoder.with_encoder_run_for_test(execute);
+    }
+
     /// Activity and poison state of the core encoder session, when present.
     pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
         self.encoder.session_status()
