@@ -139,6 +139,10 @@ impl Grammar for SpanishTimes {
         TIME_OUTPUT.contains(&dim).then_some(Output::Time)
     }
 
+    fn iso_datetimes(&self) -> bool {
+        true
+    }
+
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }

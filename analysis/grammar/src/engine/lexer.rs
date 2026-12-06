@@ -165,6 +165,18 @@ impl Lexed {
     ///
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn lex_words(&mut self, text: &str, style: &NumeralStyle, words: &dyn WordForms) {
+        self.lex_with_breaks(text, style, words, std::iter::empty());
+    }
+
+    /// A reserved literal may end between two runs that otherwise form one numeral.
+    pub(crate) fn lex_with_breaks(
+        &mut self,
+        text: &str,
+        style: &NumeralStyle,
+        words: &dyn WordForms,
+        mut breaks: impl Iterator<Item = usize>,
+    ) {
+        let mut limit = breaks.next().unwrap_or(text.len());
         let folds = words.folds();
         assert!(u32::try_from(text.len()).is_ok(), "a text of at most u32::MAX bytes");
         self.lexemes.clear();
@@ -195,7 +207,10 @@ impl Lexed {
                     i = digits_end(b, i);
                     self.push_numeral(text, start, i, Dec::from_digits(&b[start..i], b""), glued);
                 } else {
-                    match style.read(text, i, &mut self.digits) {
+                    while i >= limit {
+                        limit = breaks.next().unwrap_or(text.len());
+                    }
+                    match style.read(&text[..limit], i, &mut self.digits) {
                         Reading::One { end, value } => {
                             i = end;
                             self.push_numeral(text, start, end, value, glued);
