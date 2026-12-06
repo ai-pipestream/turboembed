@@ -11,6 +11,9 @@
 using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
 static Callback outstanding;
 static bool finish_in_run;
+static uint8_t *output_byte;
+enum class Output { good, changed, zero, untouched };
+static Output payload = Output::good;
 static bool throw_on_ready_error;
 static std::recursive_mutex runs;
 struct StatusFormattingError {};
@@ -59,8 +62,12 @@ hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::millisecond
 }
 Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &, Callback callback) {
     ++dispatches;
-    if (finish_in_run) callback(AsyncInferCompletionInfo(next_completion));
-    else {
+    if (finish_in_run) {
+        if (payload == Output::good) *output_byte = 7;
+        if (payload == Output::changed) *output_byte = 7 + dispatches % 2;
+        if (payload == Output::zero) *output_byte = 0;
+        callback(AsyncInferCompletionInfo(next_completion));
+    } else {
         assert(!outstanding);
         outstanding = std::move(callback);
     }
@@ -135,17 +142,18 @@ static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const c
     assert(!Session::create(model, 1, 1, 0, session));
     std::weak_ptr<FrameBuffers> lifetime = session->slots_.front()->buffers;
     // The single mock output byte decodes to seven.
-    session->slots_.front()->buffers->hidden.data()[0] = 7;
+    output_byte = session->slots_.front()->buffers->hidden.data();
     const Rows row = one_row();
     assert(!session->write(row));
     float out = -1;
     uint64_t h2d = 0, d2h = 0;
     auto status = session->run(&out, h2d, d2h);
     if (immediate && next_completion == HAILO_SUCCESS && !expected_error) {
-        assert(!status && out == 7 && h2d == 2 && d2h == 1);
+        const unsigned copies = model.direct() ? 2 : 1;
+        assert(!status && out == 7 && h2d == 2 * copies && d2h == copies);
     } else {
         assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
-        assert(out == -1 && d2h == 0);
+        assert(out == -1 && d2h == (payload == Output::good ? 0u : 2u));
         if (expected_error) assert(status.message.find(expected_error) != std::string::npos);
     }
     return lifetime;
@@ -173,6 +181,11 @@ int main() {
     // A frame canceled after its channels stopped, or refused before launch,
     // fails the run but gives its buffers back.
     auto direct_reopened = open_model(true, false);
+    for (auto bad : {Output::changed, Output::zero, Output::untouched}) {
+        payload = bad;
+        assert(run_row(*direct_reopened, true, "output verification failed for row 0").expired());
+    }
+    payload = Output::good;
     for (auto released : {HAILO_STREAM_ABORT, HAILO_STREAM_NOT_ACTIVATED}) {
         next_completion = released;
         assert(run_row(*direct_reopened, true).expired() && retired_frames() == 0);

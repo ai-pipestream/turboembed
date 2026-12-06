@@ -239,6 +239,7 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     s->ids_.resize((size_t)max_batch * max_seq);
     s->mask_.resize((size_t)max_batch * max_seq);
     s->sum_.resize(model.desc().hidden);
+    if (model.direct()) s->first_frame_.resize(model.hidden().frame_bytes);
     // Up to two bursts, capped by the SDK queue and the session batch.
     const uint32_t slots = std::min({2 * model.burst(), model.queue(), std::max(max_batch, 2u)});
     for (uint32_t i = 0; i < std::max(slots, 1u); i++) {
@@ -448,7 +449,12 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         if (!failed) failed = f;
         broken_ = "a frame failed on the device (" + f.message + "); release the session";
     };
-    auto finish = [&](Slot &s) {
+    // On Hailo-10H even a successful callback can deliver a changed frame.
+    // Submit identical pairs and consume in submission order, including the
+    // tail of the ring. One saved frame suffices even with a one-slot queue.
+    const uint32_t copies = first_frame_.empty() ? 1 : 2;
+    auto finish = [&](uint64_t frame) {
+        Slot &s = *slots_[frame % slots_.size()];
         if (!s.busy) return;
         const hailo_status st = s.job.wait(frame_timeout_);
         if (st != HAILO_SUCCESS) {
@@ -465,14 +471,31 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         }
         s.ticket = 0;
         s.busy = false;
-        d2h += s.buffers->hidden.size();
-        if (!failed) pool(s, out);
+        const auto &hidden = s.buffers->hidden;
+        d2h += hidden.size();
+        if (copies == 2) {
+            if (frame % 2 == 0) {
+                std::memcpy(first_frame_.data(), hidden.data(), hidden.size());
+                return;
+            }
+            if (std::memcmp(first_frame_.data(), hidden.data(), hidden.size()) != 0 ||
+                std::all_of(first_frame_.begin(), first_frame_.end(), [](uint8_t x) { return x == 0; })) {
+                fault(fail(TURBO_E_RUNTIME, "Hailo-10H output verification failed for row " + std::to_string(s.row)));
+                return;
+            }
+        }
+        pool(s, out);
     };
-    for (uint32_t row = 0; row < rows_.batch && !failed; row++) {
-        Slot &s = *slots_[row % slots_.size()];
-        finish(s);
+    const uint64_t frames = uint64_t(rows_.batch) * copies;
+    uint64_t completed = 0;
+    for (uint64_t frame = 0; frame < frames && !failed; frame++) {
+        Slot &s = *slots_[frame % slots_.size()];
+        if (s.busy) finish(completed++);
         if (failed) break;
-        fill(s, row);
+        fill(s, static_cast<uint32_t>(frame / copies));
+        // Different initial bytes expose untouched output on repeated transfers.
+        if (copies == 2)
+            std::memset(s.buffers->hidden.data(), frame % 2 ? 0x55 : 0xaa, s.buffers->hidden.size());
         hailo_status st = cm.wait_for_async_ready(FRAME_TIMEOUT);
         if (st != HAILO_SUCCESS) {
             fault(hailort_failed(st, "wait_for_async_ready"));
@@ -506,8 +529,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
     }
     // Stop waiting after the first failure. Session release detaches the
     // remaining jobs while their buffers stay reserved for completion.
-    for (auto &s : slots_)
-        if (!failed) finish(*s);
+    while (!failed && completed < frames) finish(completed++);
     if (activation && !failed) {
         const hailo_status st = activation.release()->deactivate();
         if (st != HAILO_SUCCESS) fault(hailort_failed(st, "deactivate"));

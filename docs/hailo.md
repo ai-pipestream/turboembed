@@ -80,18 +80,26 @@ device.
   `TURBO_E_BUNDLE_INVALID`, naming the stream. A HEF compiled for
   another architecture fails in HailoRT, as `TURBO_E_RUNTIME` with its
   status.
-- **Sessions.** Two frames, their bindings, and the session's copy of
-  the rows are allocated when the session is made. A row is one frame:
-  each token's word row is gathered from the table on the host and
+- **Sessions.** Frame slots, their bindings, and the session's copy of
+  the rows are allocated when the session is made. For each frame,
+  the embedding of each token is gathered from the table on the host and
   quantized as it is written into the frame, and the bias is 0 for a
   key the mask keeps and -100 for one it drops, the same for every head
-  and query. The frames go through `run_async` two at a time, so one
+  and query. The frames go through `run_async` in a ring, so one
   fills on the host while the other runs, and each frame's hidden states
   are dequantized, pooled (mean over the mask, the first token, or the
   last live one), cut to `output_dim`, and normalized on the host as the
   frame comes back. Model configuration and release, session creation and
   release, and runs on every configured model of one vdevice take turns
   (with direct activation and deactivation per run on Hailo-10H).
+  Hailo-10H encodes each input twice (#3182). Both callbacks must succeed.
+  Before pooling, the runtime compares all hidden-state bytes and rejects
+  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
+  fails and the session must be released. A session allocates space for
+  one extra frame on the host. Transfer counters include both copies.
+  This costs an additional inference and cannot detect identical errors
+  in both copies. Accuracy relative to CPU depends on quantization.
+
   A frame that fails or times out on the device (10 s) fails the run with
   `TURBO_E_RUNTIME`
   and HailoRT's status, and the session then refuses every write and run

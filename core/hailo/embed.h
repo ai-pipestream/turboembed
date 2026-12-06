@@ -192,6 +192,7 @@ class Session {
     std::vector<turbo_token_range> ranges_;
     bool by_ranges_ = false;
     std::vector<int32_t> ids_, mask_;
+    std::vector<uint8_t> first_frame_; // Hailo-10H repeat check, before pooling
     std::vector<double> sum_;   // one row's pooled values, before the cut and the norm
     std::vector<std::unique_ptr<Slot>> slots_;
     bool written_ = false;
