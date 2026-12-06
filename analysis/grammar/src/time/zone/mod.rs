@@ -4,6 +4,7 @@ mod context;
 mod resolution;
 use crate::engine::{Lexed, NumeralStyle};
 pub(crate) use context::for_clock;
+pub(super) use resolution::suffix;
 pub use resolution::{Offsets, offset_for, write_timex};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -95,7 +96,7 @@ pub fn at(text: &str, start: usize, region: Region) -> Option<ZoneMatch> {
     }
     None
 }
-fn numeric(s: &str) -> Option<(i16, usize)> {
+pub(super) fn numeric(s: &str) -> Option<(i16, usize)> {
     if !s.starts_with(['+', '-']) {
         return Some((0, 0));
     }

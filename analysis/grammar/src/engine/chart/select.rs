@@ -1,4 +1,5 @@
 use super::*;
+use turbo_analysis::Span;
 
 impl Parser {
     /// Chooses the nodes for `output`: the candidates the grammar keeps
@@ -20,7 +21,7 @@ impl Parser {
         if output == Output::Number {
             let mut shadows = std::mem::take(&mut self.shadows);
             shadows.clear();
-            self.pick(text, Output::Ordinal, &mut shadows, &|_, _, _, end| end);
+            self.pick(text, Output::Ordinal, &mut shadows, std::iter::empty(), &|_, _, _, end| end);
             self.shadowed.resize(self.lexed.len(), NONE);
             for (i, m) in shadows.iter().enumerate() {
                 let node = &self.chart.nodes[m.node as usize];
@@ -30,7 +31,7 @@ impl Parser {
             }
             self.shadows = shadows;
         }
-        self.pick(text, output, out, &|_, _, _, end| end);
+        self.pick(text, output, out, std::iter::empty(), &|_, _, _, end| end);
     }
 
     /// Select time mentions while reserving a recognized suffix during
@@ -40,12 +41,13 @@ impl Parser {
         &mut self,
         text: &str,
         out: &mut Vec<Mention>,
+        reserved: impl Iterator<Item = Span>,
         suffix: impl Fn(&Interned, &Value, u32, u32) -> u32,
     ) {
         if text.len() != self.chart.text_len {
             return;
         }
-        self.pick(text, Output::Time, out, &suffix);
+        self.pick(text, Output::Time, out, reserved, &suffix);
     }
 
     #[inline]
@@ -54,6 +56,7 @@ impl Parser {
         text: &str,
         output: Output,
         out: &mut Vec<Mention>,
+        reserved: impl Iterator<Item = Span>,
         suffix: &impl Fn(&Interned, &Value, u32, u32) -> u32,
     ) {
         let n = self.lexed.len();
@@ -131,6 +134,11 @@ impl Parser {
         });
         self.taken.clear();
         self.taken.resize(n, false);
+        for span in reserved {
+            let start = lex.partition_point(|l| l.end <= span.start);
+            let end = lex.partition_point(|l| l.start < span.end);
+            self.taken[start..end].fill(true);
+        }
         let from = out.len();
         for &(id, start, end) in &self.cands {
             let node = &nodes[id as usize];

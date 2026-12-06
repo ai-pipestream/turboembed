@@ -74,20 +74,35 @@ impl TimeAnnotator {
         let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
         parser.parse(text);
         let mut mentions = Vec::new();
-        if let Some(region) = self.zones {
-            parser.select_time_suffix(text, &mut mentions, |values, value, start, end| {
-                values
-                    .get(value)
-                    .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
-                    .map_or(end, |z| z.end as u32)
-            });
+        let literals = if self.grammar.iso_datetimes() {
+            crate::time::iso::literals(text, parser.lexed(), self.zones)
+        } else {
+            Vec::new()
+        };
+        if self.zones.is_some() || !literals.is_empty() {
+            parser.select_time_suffix(
+                text,
+                &mut mentions,
+                literals.iter().map(|x| x.span),
+                |values, value, start, end| {
+                    let Some(region) = self.zones else { return end };
+                    values
+                        .get(value)
+                        .and_then(|v| crate::time::zone::for_clock(text, start, end, v, region))
+                        .map_or(end, |z| z.end as u32)
+                },
+            );
         } else {
             parser.select(text, Output::Time, &mut mentions);
         }
         let mut times = Times::new(view);
         let mut timex = String::new();
         let now = reference.unwrap_or_else(neutral);
+        let mut literals = literals.iter().peekable();
         for m in &mentions {
+            while let Some(literal) = literals.next_if(|l| l.span.start < m.start) {
+                literal.push(&mut times, &mut timex);
+            }
             let Some(value) = parser.times().get(&m.value) else { continue };
             let open = reference.is_none() && depends_on_reference(&value);
             let Some(r) = resolve(&value, now) else { continue };
@@ -99,6 +114,9 @@ impl TimeAnnotator {
             let unresolved = open || zone.is_some() && offsets.is_none();
             let end = zone.map_or(m.end, |z| z.end as u32);
             push(&mut times, Span::new(m.start, end), &r, unresolved, offsets, &mut timex);
+        }
+        for literal in literals {
+            literal.push(&mut times, &mut timex);
         }
         if let Ok(mut pool) = self.pool.lock() {
             pool.push(parser);
@@ -153,7 +171,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "5";
+    const VERSION: &'static str = "6";
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);
