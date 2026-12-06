@@ -56,9 +56,15 @@ pub fn rows(text: &str) -> Result<Vec<Row<'_>>, String> {
 ///
 /// As [`rows`].
 pub fn each<'a>(text: &'a str, f: impl FnMut(Row<'a>)) -> Result<(), String> {
-    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    #[cfg(any(
+        all(target_arch = "x86_64", target_feature = "sse2"),
+        all(target_arch = "aarch64", target_feature = "neon")
+    ))]
     return scan(text, f, low_in_block, 1);
-    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    #[cfg(not(any(
+        all(target_arch = "x86_64", target_feature = "sse2"),
+        all(target_arch = "aarch64", target_feature = "neon")
+    )))]
     scan(text, f, low_in_word, 8)
 }
 
@@ -122,10 +128,37 @@ fn low_in_block(block: &[u8; 64]) -> u64 {
     bits
 }
 
+/// [`low_in_block`] for NEON, which has no instruction that gathers a bit
+/// from each byte: each byte found keeps the bit of its place among eight,
+/// and three sums of neighbours bring eight such bits into each byte.
+#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[inline(always)]
+fn low_in_block(block: &[u8; 64]) -> u64 {
+    use std::arch::aarch64::{
+        vandq_u8, vcleq_u8, vdupq_n_u8, vgetq_lane_u64, vld1q_u8, vpaddq_u8, vreinterpretq_u64_u8,
+    };
+    const PLACES: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];
+    let (parts, _) = block.as_chunks::<16>();
+    // SAFETY: NEON is enabled for this target, and each load reads the 16
+    // bytes of one array and no other.
+    unsafe {
+        let (places, space) = (vld1q_u8(PLACES.as_ptr()), vdupq_n_u8(b' '));
+        let low = |part: &[u8; 16]| vandq_u8(vcleq_u8(vld1q_u8(part.as_ptr()), space), places);
+        let fours = vpaddq_u8(vpaddq_u8(low(&parts[0]), low(&parts[1])), vpaddq_u8(low(&parts[2]), low(&parts[3])));
+        vgetq_lane_u64(vreinterpretq_u64_u8(vpaddq_u8(fours, fours)), 0)
+    }
+}
+
 /// The high bit of each byte of `word` that is at or below a space, and no
 /// other bit: the scan of a target with no block test. Each byte is tested
 /// on its own, so no carry crosses bytes.
-#[cfg(any(test, not(all(target_arch = "x86_64", target_feature = "sse2"))))]
+#[cfg(any(
+    test,
+    not(any(
+        all(target_arch = "x86_64", target_feature = "sse2"),
+        all(target_arch = "aarch64", target_feature = "neon")
+    ))
+))]
 #[inline(always)]
 fn low_in_word(word: &[u8; 8]) -> u64 {
     const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;

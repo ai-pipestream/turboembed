@@ -42,7 +42,10 @@ impl Numbers {
     }
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[cfg(any(
+    all(target_arch = "x86_64", target_feature = "sse2"),
+    all(target_arch = "aarch64", target_feature = "neon")
+))]
 #[test]
 fn a_block_marks_each_byte_at_or_below_a_space_and_no_other() {
     assert_eq!(low_in_block(&[b'x'; 64]), 0);
