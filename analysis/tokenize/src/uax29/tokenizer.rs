@@ -174,7 +174,7 @@ impl Annotator for UntypedWordTokenizer {
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens,), Error> {
         let max = self.0.max_token_length();
-        Ok((tokenize_units(WordTokenizer::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
+        Ok((tokenize_units(Self::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
     }
 
     fn config_hash(&self) -> u64 {
