@@ -204,6 +204,12 @@ GLiNER entities and GLiNER2 relations. `turbo:subwords` uses the GLiNER
 package's own tokenizer when present, including normalized-view projection, so
 smart chunking works without another embedding bundle.
 
+`turbo-tokenize:gliner-words` takes the place of `turbo-tokenize:uax29-untyped`
+for a checkpoint trained with the GLiNER whitespace splitter
+([gliner.md](gliner.md#raw-input-for-the-gliner-whitespace-splitter)). It
+writes the default `Tokens` from the source view, also after a normalizer step,
+and needs no loaded package.
+
 Remaining limits: a step runs over the source view only; under
 `annotate-v1` a bundle with two heads for one step is refused as
 ambiguous rather than run twice; and a learned sentence step cannot follow a

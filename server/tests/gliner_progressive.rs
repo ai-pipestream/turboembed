@@ -214,6 +214,25 @@ async fn explicit_gliner_words_keep_punctuation_and_sentence_byte_offsets() {
 }
 
 #[tokio::test]
+async fn gliner_words_split_the_source_after_a_normalizer() {
+    let (server, mut client, _) = serve().await;
+    // The normalizer drops the zero-width space; the checkpoint splitter keeps it.
+    let text = "Ann\u{200b}left.";
+    let mut req = request(text, true);
+    req.steps.splice(
+        0..2,
+        ["turbo:normalize".into(), "turbo-sentdetect:rules".into(), "turbo-tokenize:gliner-words".into()],
+    );
+    let complete = analyze(&mut client, req).await;
+    let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+    let tokens = doc.get::<turbo_analysis_layers::Tokens>().unwrap();
+    assert_eq!(tokens.spans.view(), turbo_analysis::ViewId::SOURCE);
+    let words: Vec<_> = tokens.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+    assert_eq!(words, ["Ann", "\u{200b}", "left", "."]);
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn converted_package_hot_loads_and_produces_a_deterministic_evidence_graph() {
     let (server, mut client, capabilities) = serve().await;
     let text = "Zoë met 東京 in Paris. ";
