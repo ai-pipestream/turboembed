@@ -103,9 +103,12 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// [11081, 31073, 32529, 45640, 1344]. The times count went from 1344 to
 /// 1330 when ISO calendar timestamps became one mention: per repeat,
 /// three whole timestamps replace five clock fragments read from their
-/// seconds and offsets.
+/// seconds and offsets. It went to 1323 when no mention could start on
+/// the digits after a clock's colon: per repeat, the lowercase
+/// `12:00-00:00` no longer gives a range `00-00:00` read from its minutes
+/// and offset.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1330];
+const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1323];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]
