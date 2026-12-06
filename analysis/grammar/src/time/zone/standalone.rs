@@ -90,7 +90,7 @@ fn reserved_offset_len(tail: &str) -> Option<usize> {
     let [b'+' | b'-', b'0'..=b'9', ..] = bytes else { return None };
     let mut end = 2;
     while let Some(&b) = bytes.get(end) {
-        let separator = matches!(b, b':' | b'.') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit);
+        let separator = matches!(b, b':' | b'.' | b'+' | b'-') && bytes.get(end + 1).is_some_and(u8::is_ascii_digit);
         if !b.is_ascii_digit() && !separator {
             break;
         }

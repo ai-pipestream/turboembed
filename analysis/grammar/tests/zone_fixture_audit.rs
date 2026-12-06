@@ -260,6 +260,7 @@ fn signed_zone_offsets_do_not_supply_clock_digits() {
         ("UTC+12:30pm,16:45", &[("16:45", "time", "T16:45")][..]),
         ("GMT-15:00. 14:30 sharp", &[("14:30", "time", "T14:30")][..]),
         ("UTC+2024 and 2025", &[("2025", "daterange", "2025")][..]),
+        ("UTC+02:30+15:00; 4pm", &[("4pm", "time", "T16")][..]),
         ("UTC+14:30.5; 4pm", &[("4pm", "time", "T16")][..]),
         ("GMT- 15:00", &[("15:00", "time", "T15:00")][..]),
         ("xUTC+14:30", &[("14:30", "time", "T14:30")][..]),
@@ -283,7 +284,9 @@ fn signed_zone_offsets_do_not_supply_clock_digits() {
 fn refused_signed_offsets_leave_no_standalone_clock_or_year() {
     let zoned = TimeAnnotator::english().with_time_zones(Region::Unspecified);
     let mut leaked = Vec::new();
-    for text in ["UTC+14:30", "GMT-15:00 sharp", "UTC+12:30pm", "UTC+2024"] {
+    for text in
+        ["UTC+14:30", "GMT-15:00 sharp", "UTC+12:30pm", "UTC+2024", "UTC+02:30+15:00", "UTC+02+2024", "UTC+02:30-15:00"]
+    {
         let times = zoned.find(text, ViewId::SOURCE, None);
         assert_eq!(times.check(), Ok(()));
         leaked.extend(times.spans.iter().map(|(_, span)| (text, &text[span.range()])));
