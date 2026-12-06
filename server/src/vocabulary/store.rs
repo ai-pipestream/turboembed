@@ -23,6 +23,9 @@ use crate::proto::vocabulary::{
 
 use super::feedback::{corpus_stats_meta, read_corpus_stats, read_voronoi, voronoi_meta};
 
+#[cfg(test)]
+mod rollback_tests;
+
 const DICTIONARIES: &str = "dictionaries";
 const VOCABULARIES: &str = "vocabularies";
 const SUGGEST: &str = "suggest";
@@ -323,6 +326,29 @@ impl Store {
         Ok((v, true))
     }
 
+    /// Installs one payload and its descriptor while the caller holds the index lock.
+    fn write_single_payload(
+        &self,
+        dir: &str,
+        id: &str,
+        extension: &str,
+        bytes: &[u8],
+        metadata: &[u8],
+    ) -> Result<(), String> {
+        let payload = format!("{id}.{extension}");
+        self.write(dir, &payload, bytes)?;
+        if let Err(mut error) = self.write(dir, &format!("{id}.meta"), metadata) {
+            let path = self.dir.join(dir).join(payload);
+            if let Err(cleanup) = fs::remove_file(&path)
+                && cleanup.kind() != std::io::ErrorKind::NotFound
+            {
+                error.push_str(&format!(". Removing artifact payload failed: {}", io(&path, cleanup)));
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
     pub(crate) fn put_suggest(
         &self,
         s: SuggestLexiconArtifactDescriptor,
@@ -332,8 +358,7 @@ impl Store {
         if let Some(have) = index.suggest_lexicons.get(&s.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(SUGGEST, &format!("{}.slex", s.artifact_id), bytes)?;
-        self.write(SUGGEST, &format!("{}.meta", s.artifact_id), &suggest_meta(&s))?;
+        self.write_single_payload(SUGGEST, &s.artifact_id, "slex", bytes, &suggest_meta(&s))?;
         index.suggest_lexicons.insert(s.artifact_id.clone(), s.clone());
         Ok(s)
     }
@@ -347,8 +372,7 @@ impl Store {
         if let Some(have) = index.corpus_stats.get(&c.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(CORPUS_STATS, &format!("{}.cidf", c.artifact_id), bytes)?;
-        self.write(CORPUS_STATS, &format!("{}.meta", c.artifact_id), &corpus_stats_meta(&c))?;
+        self.write_single_payload(CORPUS_STATS, &c.artifact_id, "cidf", bytes, &corpus_stats_meta(&c))?;
         index.corpus_stats.insert(c.artifact_id.clone(), c.clone());
         Ok(c)
     }
@@ -362,8 +386,7 @@ impl Store {
         if let Some(have) = index.voronoi.get(&v.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(VORONOI, &format!("{}.tcent", v.artifact_id), bytes)?;
-        self.write(VORONOI, &format!("{}.meta", v.artifact_id), &voronoi_meta(&v))?;
+        self.write_single_payload(VORONOI, &v.artifact_id, "tcent", bytes, &voronoi_meta(&v))?;
         index.voronoi.insert(v.artifact_id.clone(), v.clone());
         Ok(v)
     }
