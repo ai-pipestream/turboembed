@@ -144,6 +144,42 @@ async fn analyze_query_end_to_end_offsets_synonyms_filters_and_query_prompt_pari
         .unwrap()
         .max_decoding_message_size(MAX);
 
+    for (query, value, start, end, comparison) in [
+        ("3pm", "T15", Some(54_000), Some(57_600), "range"),
+        ("tomorrow", "2026-07-15", Some(1_784_073_600), Some(1_784_160_000), "range"),
+        ("after 3pm", "T15", Some(54_000), None, "gt"),
+        ("before 3pm", "T15", None, Some(54_000), "lt"),
+    ] {
+        use turbo_kserve::proto::result::query_structured_filter_proto::Payload;
+
+        let response = client
+            .analyze_query(AnalyzeQueryRequest {
+                query: query.into(),
+                default_language: "en".into(),
+                reference_date_iso: "2026-07-14".into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let [filter] = response.filters.as_slice() else {
+            panic!("expected one filter for {query}: {:?}", response.filters);
+        };
+        let Some(Payload::Temporal(temporal)) = &filter.payload else {
+            panic!("expected a temporal filter for {query}: {filter:?}");
+        };
+        assert_eq!(
+            (
+                temporal.value_text.as_str(),
+                temporal.start_epoch_seconds,
+                temporal.end_epoch_seconds,
+                filter.comparison.as_str()
+            ),
+            (value, start, end, comparison),
+            "{query}",
+        );
+    }
+
     // Query includes café (2-byte UTF-8), soft-hyphen inside "new\u{00AD}york",
     // standalone zero-width space ("\u{200B}"), emoji ("\u{1F680}"), and structured filters.
     let query = "Caf\u{e9} \u{200B} new york city \u{1F680} startups over $5M in Berlin since 2024";
