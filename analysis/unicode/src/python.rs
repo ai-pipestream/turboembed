@@ -7,9 +7,10 @@
 //! less the code points assigned since, which the two lists below hold.
 //! The classes are read from a two-stage table like the crate's others,
 //! built from the general category table and the lists when the crate is
-//! compiled. The test pins every scalar's answer to a fingerprint computed
-//! with CPython 3.12's `re` and `unicodedata`, so a table update that moves
-//! a class fails it.
+//! compiled. The test checks the table against both for every scalar, and
+//! the splitters that use the classes pin every scalar's answer to a
+//! fingerprint computed with CPython 3.12's `re` and `unicodedata`, so a
+//! table update that moves a class fails them.
 //!
 //! Python's whitespace, [`crate::whitespace::is_python_space`], is the
 //! same in both versions.
@@ -278,22 +279,42 @@ const MARKS_AFTER_15: [RangeInclusive<u32>; 28] = [
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::category::general_category;
-    use crate::whitespace::is_python_space;
+    use crate::category::{GeneralCategory, general_category};
 
-    /// Every scalar's classes, as one 64-bit FNV-1a hash over a byte per
-    /// scalar in order: `\w`, plus 2 for `\s`, plus 4 for `\w` or a mark.
-    /// The value comes from CPython 3.12.3 (Unicode 15.0): `re.fullmatch`
-    /// of `\w` and `\s`, and `unicodedata.category`. Surrogates are not
-    /// scalars and are left out.
+    fn listed(ranges: &[RangeInclusive<u32>], c: char) -> bool {
+        ranges.iter().any(|range| range.contains(&(c as u32)))
+    }
+
+    /// The table against the general category and the two lists, for
+    /// every scalar, and the size of each class in CPython 3.12.3
+    /// (Unicode 15.0): the scalars `re` matches with `\w`, and those whose
+    /// `unicodedata.category` starts with `M`. The splitters that use the
+    /// classes pin every scalar's answer to CPython's by fingerprint.
     #[test]
-    fn every_scalar_has_its_cpython_3_12_classes() {
-        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    fn every_scalar_has_its_class() {
+        let (mut words, mut marks) = (0, 0);
         for c in (0..=0x10ffff).filter_map(char::from_u32) {
-            let byte = u8::from(is_word(c)) | (u8::from(is_python_space(c)) << 1) | (u8::from(is_word_or_mark(c)) << 2);
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+            let category = general_category(c);
+            let word = (category.is_letter() || category.is_number()) && !listed(&LETTERS_AND_NUMBERS_AFTER_15, c);
+            let mark = category.is_mark() && !listed(&MARKS_AFTER_15, c);
+            assert_eq!(is_word(c), word || c == '_', "{c:?}");
+            assert_eq!(is_word_or_mark(c), word || mark || c == '_', "{c:?}");
+            words += usize::from(is_word(c));
+            marks += usize::from(is_word_or_mark(c) && !is_word(c));
         }
-        assert_eq!(hash, 0xba76_1ead_c9d5_3657);
+        assert_eq!((words, marks), (137_936, 2_450));
+    }
+
+    /// Every listed code point is a letter, number or mark of this crate's
+    /// data: 22,484 and 130 of them.
+    #[test]
+    fn the_lists_hold_only_newer_letters_numbers_and_marks() {
+        let count = |ranges: &[RangeInclusive<u32>], class: fn(GeneralCategory) -> bool| {
+            let all = ranges.iter().flat_map(|range| range.clone()).filter_map(char::from_u32);
+            all.map(|c| assert!(class(general_category(c)), "{c:?}")).count()
+        };
+        assert_eq!(count(&LETTERS_AND_NUMBERS_AFTER_15, |g| g.is_letter() || g.is_number()), 22_484);
+        assert_eq!(count(&MARKS_AFTER_15, GeneralCategory::is_mark), 130);
     }
 
     #[test]
