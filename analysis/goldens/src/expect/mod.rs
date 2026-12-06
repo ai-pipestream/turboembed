@@ -128,14 +128,14 @@ pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f
     let offsets = Utf16Offsets::new(text);
     let byte = |unit: u32| offsets.byte(unit);
     let mut out = Vec::new();
-    let mut open: Option<(u32, f64)> = None;
+    let mut open: Option<(u32, u32, f64)> = None;
     for s in spans {
         let p = s.prob.ok_or("a confidence per span")?;
         let joined = open.is_some();
         let (start, prob) = match open.take() {
-            Some((start, prob)) => {
-                if byte(s.utf16.0).is_some() {
-                    return Err("a joined span continues where the last one stopped".into());
+            Some((start, split, prob)) => {
+                if s.utf16.0 != split {
+                    return Err(format!("joined span starts at UTF-16 offset {}, expected {split}", s.utf16.0));
                 }
                 (start, prob * p)
             }
@@ -148,7 +148,8 @@ pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f
                 }
                 out.push((start, end, prob));
             }
-            None => open = Some((start, prob)),
+            None if s.utf16.1 <= offsets.utf16_len() => open = Some((start, s.utf16.1, prob)),
+            None => return Err(format!("UTF-16 span end {} is past the end of the text", s.utf16.1)),
         }
     }
     if open.is_some() {
