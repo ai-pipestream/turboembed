@@ -26,7 +26,11 @@ static NEXT_TAG: AtomicU64 = AtomicU64::new(0);
 /// failure to remove it is an error even after a successful rename, and
 /// the message then says that `dest` holds the new snapshot.
 pub(super) fn publish_staged(base_dir: &Path, dest: &Path, bytes: &[u8]) -> Result<()> {
-    let staging = create_staging_dir(base_dir)?;
+    publish_staged_with_sequence(base_dir, dest, bytes, &NEXT_TAG)
+}
+
+fn publish_staged_with_sequence(base_dir: &Path, dest: &Path, bytes: &[u8], sequence: &AtomicU64) -> Result<()> {
+    let staging = create_staging_dir(base_dir, dest, sequence)?;
     let staged = staging.join("snapshot");
     let published = std::fs::write(&staged, bytes)
         .map_err(|e| io_err(format!("write snapshot temp file: {e}")))
@@ -68,9 +72,17 @@ fn staging_name(seq: u64) -> String {
 
 /// Makes a directory in `base_dir` that did not exist before this call,
 /// so only this call uses it.
-fn create_staging_dir(base_dir: &Path) -> Result<PathBuf> {
+fn create_staging_dir(base_dir: &Path, dest: &Path, sequence: &AtomicU64) -> Result<PathBuf> {
+    // An absent destination can still name the candidate on a filesystem
+    // that ignores case or strips trailing periods and spaces.
+    let dest_name =
+        dest.file_name().and_then(|name| name.to_str()).map(|name| name.trim_end_matches(['.', ' ']).to_uppercase());
     loop {
-        let staging = base_dir.join(staging_name(NEXT_TAG.fetch_add(1, Ordering::Relaxed)));
+        let name = staging_name(sequence.fetch_add(1, Ordering::Relaxed));
+        if dest_name.as_deref().is_some_and(|dest| dest.eq_ignore_ascii_case(&name)) {
+            continue;
+        }
+        let staging = base_dir.join(name);
         match std::fs::create_dir(&staging) {
             Ok(()) => return Ok(staging),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
@@ -84,6 +96,25 @@ mod tests {
     use turbo_scratch::Scratch;
 
     use super::*;
+
+    #[test]
+    fn a_new_snapshot_can_use_the_first_staging_name() {
+        let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-staging-dest-{}", std::process::id())));
+        let candidate = staging_name(0);
+        let names = [candidate.clone(), candidate.to_ascii_uppercase(), format!("{candidate}. ")];
+        for (case, name) in names.iter().enumerate() {
+            let base = dir.join(case.to_string());
+            std::fs::create_dir_all(&base).unwrap();
+            let dest = base.join(name);
+            let sequence = AtomicU64::new(0);
+
+            publish_staged_with_sequence(&base, &dest, b"snapshot bytes", &sequence).unwrap();
+
+            assert_eq!(sequence.load(Ordering::Relaxed), 2, "first candidate must be skipped");
+            assert_eq!(std::fs::read(dest).unwrap(), b"snapshot bytes");
+            assert_eq!(std::fs::read_dir(&base).unwrap().count(), 1);
+        }
+    }
 
     #[test]
     fn a_taken_staging_name_is_skipped_and_left_as_it_was() {
