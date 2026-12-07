@@ -3,8 +3,8 @@
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
-    Entities, Language, LanguageSpans, Money, Origin, Quantities, Relation, Temporals, Terms as LinguisticTerms,
-    TimeGrain, TimeKind, TimeMention, Times, Tokens,
+    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Quantities, Relation, Temporals,
+    Terms as LinguisticTerms, TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
@@ -271,20 +271,25 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 
 /// The bounds of a `turbo:times` row as a query filter reads them: a
 /// half-open range, or a bound that the relation compares against. The
-/// grammar keeps the Recognizers-Text resolutions, in which `after <day>`
-/// starts at that day's midnight, as a point; `after` bounds a period at
-/// its end (`after 2016` is from 2017), so the bound of a day is the next
-/// midnight (#3286). A row with a clock stays as it is: `after 3pm`, or a
-/// portion such as `after the end of tomorrow`, which already ends at the
-/// next midnight. So does a day range such as `after the first 10 days of
-/// 2026`, which carries its duration.
+/// grammar keeps the Recognizers-Text resolutions, which differ twice:
+/// - a night ends at 23:59:59 (`Part::seconds`), the only part of the day
+///   that does; its exclusive end is the next midnight (#3287);
+/// - `after <day>` starts at that day's midnight, as a point; `after`
+///   bounds a period at its end (`after 2016` is from 2017), so the bound
+///   of a day is the next midnight (#3286). A row with a clock stays as it
+///   is: `after 3pm`, or a portion such as `after the end of tomorrow`,
+///   which already ends at the next midnight. So does a day range such as
+///   `after the first 10 days of 2026`, which carries its duration.
 fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>) {
+    let night = |b: i64| {
+        if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
+    };
     let after_day = m.modifier.relation == Relation::After
         && m.grain == TimeGrain::Day
         && m.kind == TimeKind::DateRange
         && m.duration_ms.is_none();
-    let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { s });
-    (start, m.end)
+    let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
+    (start, m.end.map(night))
 }
 
 fn is_relative_time_surface(surface: &str) -> bool {
