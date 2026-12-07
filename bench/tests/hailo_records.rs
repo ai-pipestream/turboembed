@@ -33,7 +33,7 @@ fn cell(r: &Record) -> Cell<'_> {
 }
 
 #[test]
-fn real_hailo_records_back_only_the_measured_architectures_and_precisions() {
+fn historical_10h_records_parse_but_only_the_hailo8_records_still_back_support() {
     let records = hailo_records();
     for arch in ["hailo8", "hailo10h"] {
         for precision in ["PRECISION_MODEL", "PRECISION_FASTEST"] {
@@ -45,10 +45,6 @@ fn real_hailo_records_back_only_the_measured_architectures_and_precisions() {
             assert!(r.is_for(&c));
             assert_eq!(r.falls_short(&c).is_none(), arch == "hailo8");
             assert_eq!(matches!(record::decide([(name, r)], &c), Verdict::Supported { .. }), arch == "hailo8");
-            for model in [None, Some(r.bundle.model_id.as_str())] {
-                let live = record::decide_embedded_for(&c, model);
-                assert_eq!(matches!(live, Verdict::Supported { .. }), arch == "hailo8");
-            }
             assert_eq!((r.rows.batch, r.rows.seq), (32, 128));
             assert_eq!(r.timing.computed_tokens, Some(4096));
             assert_eq!(r.references[0].name, "hailort");
@@ -56,6 +52,35 @@ fn real_hailo_records_back_only_the_measured_architectures_and_precisions() {
             assert!(r.references[0].procedure.contains("not request latency tails"));
             assert!(!r.is_for(&Cell { precision: TURBO_PRECISION_EXACT, ..c }));
             assert!(!r.is_for(&Cell { arch: "hailo8l", ..c }));
+        }
+    }
+}
+
+#[test]
+fn verified_records_back_only_the_measured_scheduler_and_model() {
+    let records = hailo_records();
+    let burst = std::env::var_os("TURBO_HAILO10H_SCHEDULER_BURST");
+    for arch in ["hailo8", "hailo10h"] {
+        for precision in ["PRECISION_MODEL", "PRECISION_FASTEST"] {
+            let &(name, r) = records
+                .iter()
+                .find(|(_, r)| {
+                    r.machine.arch == arch
+                        && r.precision == precision
+                        && (arch == "hailo8" || r.library.settings == ["TURBO_HAILO_EXECUTION_MODE=verified-burst-32"])
+                })
+                .expect("missing hardware record");
+            let c = cell(r);
+            assert_eq!(r.falls_short(&c), None);
+            let expected = if arch == "hailo8" || burst.is_none() || burst.as_deref() == Some("32".as_ref()) {
+                record::decide([(name, r)], &c)
+            } else {
+                Verdict::Not(record::NO_RECORD.into())
+            };
+            assert_eq!(record::decide_embedded(&c), expected);
+            assert_eq!(record::decide_embedded_for(&c, Some(&r.bundle.model_id)), expected);
+            assert!(matches!(record::decide_embedded_for(&c, Some("unmeasured")), Verdict::Not(_)));
+            assert_eq!((r.rows.batch, r.rows.seq, r.timing.computed_tokens), (32, 128, Some(4096)));
         }
     }
 }
