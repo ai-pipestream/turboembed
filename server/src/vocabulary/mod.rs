@@ -212,14 +212,16 @@ impl TurboVocabularyService for Vocabulary {
     ) -> Reply<DeleteVocabularyArtifactResponse> {
         let store = self.writer("DeleteVocabularyArtifact")?;
         let id = req.into_inner().artifact_id;
-        let gone = {
+        let result = {
             let id = id.clone();
-            blocking(move || store.delete(&id).map_err(internal)).await?
+            blocking(move || store.delete(&id).map_err(internal)).await
         };
-        if !gone {
+        if matches!(result, Ok(false)) {
             return Err(not_found(&id));
         }
+        // A cleanup error can follow removal of the descriptor backing a cached entry.
         self.suggest.evict(&id);
+        result?;
         Ok(Response::new(DeleteVocabularyArtifactResponse {}))
     }
 

@@ -436,32 +436,40 @@ impl Store {
     /// Removes an artifact, its descriptor first: false when there is none.
     pub(crate) fn delete(&self, id: &str) -> Result<bool, String> {
         let mut index = self.index();
-        let (dir, files): (&str, &[&str]) = if index.dictionaries.contains_key(id) {
-            (DICTIONARIES, &["meta", "data", "image"])
+        let (dir, payloads): (&str, &[&str]) = if index.dictionaries.contains_key(id) {
+            (DICTIONARIES, &["data", "image"])
         } else if index.vocabularies.contains_key(id) {
-            (VOCABULARIES, &["meta", "tsv"])
+            (VOCABULARIES, &["tsv"])
         } else if index.suggest_lexicons.contains_key(id) {
-            (SUGGEST, &["meta", "slex"])
+            (SUGGEST, &["slex"])
         } else if index.corpus_stats.contains_key(id) {
-            (CORPUS_STATS, &["meta", "cidf"])
+            (CORPUS_STATS, &["cidf"])
         } else if index.voronoi.contains_key(id) {
-            (VORONOI, &["meta", "tcent"])
+            (VORONOI, &["tcent"])
         } else {
             return Ok(false);
         };
-        for ext in files {
-            let p = self.dir.join(dir).join(format!("{id}.{ext}"));
-            match fs::remove_file(&p) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&p, e)),
-                _ => {}
+        let dir = self.dir.join(dir);
+        let remove = |ext: &str| {
+            let path = dir.join(format!("{id}.{ext}"));
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(&path, e)),
+                _ => Ok(()),
             }
-        }
+        };
+        // Reopen indexes descriptors. Once this one is gone, live reads must agree.
+        remove("meta")?;
         index.dictionaries.remove(id);
         index.vocabularies.remove(id);
         index.suggest_lexicons.remove(id);
         index.corpus_stats.remove(id);
         index.voronoi.remove(id);
-        Ok(true)
+        let errors: Vec<_> = payloads.iter().filter_map(|ext| remove(ext).err()).collect();
+        if errors.is_empty() {
+            Ok(true)
+        } else {
+            Err(format!("Artifact {id} deleted, but payload cleanup failed: {}", errors.join("; ")))
+        }
     }
 
     pub(crate) fn read_feedback(
