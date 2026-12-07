@@ -70,12 +70,22 @@ pinned upstream weights, ONNX export, tokenizer and reference.
 The servers used the runtime at `461fa0873a9a38709ed8de2251061a53140ba9a2`.
 The hardware tests linked that release build and the updated bundle pin.
 
-Set `TURBO_TEST_BUNDLE` to the pinned bundle directory, then run:
+Set `TURBO_TEST_BUNDLE` to the recalibrated bundle directory. From the
+workspace root, resolve that directory once and check its sealed manifest
+before running either test:
 
 ```sh
-export TURBO_TEST_DEVICE=hailo TURBO_TEST_PRECISION=model TURBO_TEST_REQUIRE_HAILO=1
-cargo test --release -p turbo --features hailo --test hailo8_minilm -- --ignored --nocapture
-cargo test --release -p turbo --features hailo --test conformance a_real_bundle_matches_its_reference -- --ignored --nocapture
+(
+    set -e
+    TURBO_TEST_BUNDLE=$(realpath -e -- "${TURBO_TEST_BUNDLE:?set the bundle directory}")
+    export TURBO_TEST_BUNDLE
+    manifest_sha=4f56e01e6b5e60859a7391cd907a6f50eef3bad0cc64aaf4b12e0737c9a5dba9
+    (cd "$TURBO_TEST_BUNDLE" && printf '%s  manifest.json\n' "$manifest_sha" | sha256sum -c -)
+
+    export TURBO_TEST_DEVICE=hailo TURBO_TEST_PRECISION=model TURBO_TEST_REQUIRE_HAILO=1
+    cargo test --release -p turbo --features hailo --test hailo8_minilm -- --ignored --nocapture
+    cargo test --release -p turbo --features hailo --test conformance a_real_bundle_matches_its_reference -- --ignored --nocapture
+)
 ```
 
 | SHA-256 | Original | Recalibrated |
