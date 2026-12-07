@@ -89,7 +89,12 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
    Add `reproducible` from two builds with the same image, inputs and settings:
    use `true` if their HEF bytes match and `false` if they differ. If either
    the image identity or the comparison is unavailable, obtain that evidence
-   before sealing.
+   before sealing. The three older image pins used by the MiniLM and BGE
+   recipes reported the 180-row count and the DFC max-optimization command.
+   Preserve those fields when staging these HEFs. Sealing checks them and
+   the recipe's original calibration-file pin; the old report itself does
+   not attest a calibration digest. New image pins require both explicit
+   fields (`calibration_sha256` and `compiler_optimization`).
 6. **verify**: the core opens the bundle (loader rules 1 to 5, so its
    tokenizer must give the reference's ids exactly), every listed file is
    checked by size and hash, nothing unlisted is in the directory, and

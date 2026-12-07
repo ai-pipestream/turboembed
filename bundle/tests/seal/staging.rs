@@ -207,6 +207,11 @@ fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
         ],
     });
     let write_report = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
+    let mut incomplete = report.clone();
+    incomplete["settings"].as_array_mut().unwrap().pop();
+    write_report(&incomplete);
+    let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+    assert!(e.contains("calibration_sha256"), "{e}");
     write_report(&report);
     let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
     assert!(e.contains("calibration_sha256"), "{e}");
@@ -222,4 +227,59 @@ fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
     seal::verify(&bundle).unwrap();
     assert!(!path.exists());
     fs::remove_dir_all(d).unwrap();
+}
+
+/// Exercise the checked-in HEF recipe entries with the small host-side bundle.
+#[test]
+fn staged_hefs_from_the_pinned_legacy_compilers_keep_their_original_reports() {
+    for (recipe_name, target) in [
+        ("all-minilm-l6-v2", "hailo10h"),
+        ("all-minilm-l6-v2", "hailo8l"),
+        ("all-minilm-l6-v2-npu-s256", "hailo10h"),
+        ("all-minilm-l6-v2-npu-s256", "hailo8"),
+        ("bge-small-en-v1.5-hailo", "hailo8"),
+        ("bge-small-en-v1.5-hailo", "hailo8l"),
+        ("bge-base-en-v1.5-hailo", "hailo8"),
+        ("bge-base-en-v1.5-hailo", "hailo8l"),
+    ] {
+        let d = scratch(&format!("staged-{recipe_name}-{target}"));
+        let (mut r, upstream, bundle) = staged_ir(&d);
+        let source = Recipe::load(&root().join(format!("bundle/recipes/{recipe_name}.json"))).unwrap();
+        let name = format!("hef-{target}-s128");
+        let artifact = source.manifest["artifacts"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap();
+        let artifacts = r.manifest["artifacts"].as_array_mut().unwrap();
+        *artifacts.iter_mut().find(|a| a["name"] == name).unwrap() = artifact.clone();
+        let file = bundle.join(artifact["files"][0].as_str().unwrap());
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, HEF).unwrap();
+        let path = file.with_extension("hef.report.json");
+        let mut report = json!({
+            "tool": "hailo-dataflow-compiler",
+            "tool_version": if target == "hailo10h" { "5.4.0" } else { "3.34.0" },
+            "reproducible": true,
+            "container": artifact["produced_by"]["container"],
+            "settings": [format!("hw_arch={target}"), "seq=128", "heads=4", "masked=-100.0", "seed=0",
+                         "calibration_texts=180", "cut_max_abs_diff=3e-6",
+                         "model_optimization_config(calibration, batch_size=8, calibset_size=180)"]
+        });
+        let write = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
+        write(&report);
+        let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+        assert!(e.contains("compiler_optimization"), "{e}");
+        report["settings"].as_array_mut().unwrap().push(json!("performance_param(compiler_optimization_level=max)"));
+        let mut other = report.clone();
+        other["settings"][5] = json!("calibration_texts=203");
+        write(&other);
+        let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+        assert!(e.contains("calibration_texts"), "{e}");
+
+        write(&report);
+        seal::seal_staged(&mut r, &upstream, &bundle).unwrap_or_else(|e| panic!("{recipe_name}/{target}: {e}"));
+        seal::verify(&bundle).unwrap();
+        let manifest: Value = serde_json::from_slice(&fs::read(bundle.join("manifest.json")).unwrap()).unwrap();
+        let stored = manifest["artifacts"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap();
+        let args = stored["produced_by"]["args"].as_array().unwrap();
+        assert!(args.ends_with(report["settings"].as_array().unwrap()));
+        assert!(!args.iter().any(|a| a.as_str().unwrap().starts_with("calibration_sha256=")));
+    }
 }
