@@ -326,17 +326,30 @@ mod tests {
     }
 
     #[test]
-    fn select_stops_on_an_integrity_error() {
-        let result = first_supported(vec![2, 0], |index| {
-            assert_eq!(index, 2);
-            Err::<(), _>(refused(TURBO_E_BUNDLE_INVALID))
-        });
-        assert_eq!(result.unwrap_err().failure.code, TURBO_E_BUNDLE_INVALID);
+    fn select_returns_hard_errors_without_trying_another_device() {
+        use crate::api::{TURBO_E_DEVICE_UNAVAILABLE, TURBO_E_OUT_OF_MEMORY, TURBO_E_RUNTIME};
+
+        for code in [TURBO_E_BUNDLE_INVALID, TURBO_E_OUT_OF_MEMORY, TURBO_E_DEVICE_UNAVAILABLE, TURBO_E_RUNTIME] {
+            let result = first_supported(vec![2, 0], |index| {
+                assert_eq!(index, 2);
+                Err::<(), _>(refused(code))
+            });
+            assert_eq!(result.unwrap_err().failure.code, code);
+        }
     }
 
     #[test]
     fn select_allows_cpu_fallback_when_no_accelerator_supports_the_package() {
-        let result = first_supported(vec![2, 0], |_| Err::<(), _>(refused(TURBO_E_UNSUPPORTED_OPTION)));
-        assert_eq!(result.unwrap(), None);
+        // Each code the guide calls an unsupported request or a missing
+        // artifact moves on to the next candidate, and then to the CPU.
+        for code in [TURBO_E_UNSUPPORTED_OPTION, TURBO_E_BUNDLE_NO_ARTIFACT, TURBO_E_UNSUPPORTED] {
+            let mut attempted = Vec::new();
+            let result = first_supported(vec![2, 0], |index| {
+                attempted.push(index);
+                Err::<(), _>(refused(code))
+            });
+            assert_eq!(result.unwrap(), None, "code {code}");
+            assert_eq!(attempted, [2, 0], "code {code}");
+        }
     }
 }

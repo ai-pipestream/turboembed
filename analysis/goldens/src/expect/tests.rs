@@ -28,22 +28,25 @@ fn halves_of_a_pair_join_and_their_probabilities_multiply() {
 }
 
 #[test]
+fn maxent_join_rejects_a_continuation_inside_a_different_pair() {
+    let text = "\u{1F600}a\u{1F600}";
+    let spans = [span((0, 4), (0, 1), true, 0.5), span((5, 9), (4, 5), true, 0.5)];
+    assert_eq!(joined_me_spans(text, &spans).unwrap_err(), "joined span starts at UTF-16 offset 4, expected 1");
+}
+
+#[test]
+fn maxent_join_rejects_a_split_past_the_end_of_the_text() {
+    let text = "\u{1F600}";
+    let spans = [span((0, 4), (0, 3), true, 0.5), span((0, 4), (3, 2), true, 0.5)];
+    assert_eq!(joined_me_spans(text, &spans).unwrap_err(), "UTF-16 span end 3 is past the end of the text");
+}
+
+#[test]
 fn jvm_spans_scopes_word_types_to_tokens_and_rejects_mismatched_auxiliary_rows() {
-    let header = Header {
-        generator: Generator { name: "g".into(), version: 1 },
-        opennlp: OpenNlp { commit: [0; 20], version: "v".into() },
-        jdk: Jdk { version: "21".into(), vm_version: "21+1".into(), vendor: "V".into() },
-        unicode: UnicodeVersion { major: 15, minor: 0 },
-        input: Input { set: "s".into(), id: "i".into(), utf8_len: 5, utf16_len: 5, sha256: [0; 32] },
-        models: Vec::new(),
-        annotator: AnnotatorRef { class: "C".into(), method: "m".into() },
-        config: Vec::new(),
-        error: None,
-    };
     let mut kinds = Strs::default();
     kinds.push("alpha");
     let golden = Golden {
-        header,
+        header: header("ab cd"),
         layers: vec![
             GoldenLayer {
                 id: "turbo:sentences".into(),
@@ -74,6 +77,53 @@ fn jvm_spans_scopes_word_types_to_tokens_and_rejects_mismatched_auxiliary_rows()
     assert!(sents.iter().all(|s| s.kind.is_none()));
     // Tokens reject mismatched turbo:word-types row counts instead of panicking.
     assert!(jvm_token_spans(&golden, "ab cd").is_err());
+}
+
+fn header(text: &str) -> Header {
+    Header {
+        generator: Generator { name: "g".into(), version: 1 },
+        opennlp: OpenNlp { commit: [0; 20], version: "v".into() },
+        jdk: Jdk { version: "21".into(), vm_version: "21+1".into(), vendor: "V".into() },
+        unicode: UnicodeVersion { major: 15, minor: 0 },
+        input: Input {
+            set: "s".into(),
+            id: "i".into(),
+            utf8_len: text.len() as u32,
+            utf16_len: text.encode_utf16().count() as u32,
+            sha256: turbo_sha256::sha256(text.as_bytes()).0,
+        },
+        models: Vec::new(),
+        annotator: AnnotatorRef { class: "C".into(), method: "m".into() },
+        config: Vec::new(),
+        error: None,
+    }
+}
+
+#[test]
+fn token_offsets_without_a_utf16_layer_must_be_utf8_boundaries() {
+    let text = "aé😀";
+    let read = |start, end| {
+        let tokens = GoldenLayer {
+            id: "turbo:tokens".into(),
+            anchor: GoldenAnchor::Text,
+            columns: vec![
+                Column { name: "start".into(), data: ColumnData::U32(vec![start]) },
+                Column { name: "end".into(), data: ColumnData::U32(vec![end]) },
+            ],
+        };
+        jvm_token_spans(&Golden { header: header(text), layers: vec![tokens] }, text)
+    };
+    for (start, end, units) in [(0, 1, (0, 1)), (1, 3, (1, 2)), (3, 7, (2, 4))] {
+        let spans = read(start, end).unwrap();
+        assert_eq!(spans.len(), 1);
+        assert_eq!((spans[0].utf8, spans[0].utf16, spans[0].cut), ((start, end), units, false));
+    }
+    for offset in [2, 4, 5, 6] {
+        let error = format!("{offset} cuts a character");
+        assert_eq!(read(0, offset).unwrap_err(), error);
+        assert_eq!(read(offset, 7).unwrap_err(), error);
+    }
+    assert_eq!(read(0, 8).unwrap_err(), "8 cuts a character");
 }
 
 #[test]

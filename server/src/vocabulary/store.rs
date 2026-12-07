@@ -3,11 +3,12 @@
 //! `<id>.meta` (with `<id>.image` for a compiled glossary), and
 //! `vocabularies/<id>.tsv` and `<id>.meta`.
 //!
-//! Every file is written under a temporary name, synced and renamed into
-//! place, the descriptor last, so an artifact exists exactly when its
-//! descriptor does: a write cut short leaves only temporary files, which
-//! opening the store removes. Writers are serialized by the index's lock,
-//! and only an id the index holds ever names a path.
+//! Each file is synced under a temporary name before it is renamed into
+//! place. An artifact becomes visible when its descriptor is installed.
+//! Opening the store removes temporary files and indexes descriptors.
+//! If the process stops before the descriptor rename, an installed
+//! payload stays on disk but is absent from listings and reads.
+//! The index lock serializes writers within the store.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -22,6 +23,9 @@ use crate::proto::vocabulary::{
 };
 
 use super::feedback::{corpus_stats_meta, read_corpus_stats, read_voronoi, voronoi_meta};
+
+#[cfg(test)]
+mod rollback_tests;
 
 const DICTIONARIES: &str = "dictionaries";
 const VOCABULARIES: &str = "vocabularies";
@@ -271,12 +275,25 @@ impl Store {
 
     /// Writes `bytes` to `dir/name` through a synced temporary file.
     fn write(&self, dir: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.write_with(dir, name, |file| file.write_all(bytes).and_then(|()| file.sync_all()))
+    }
+
+    fn write_with(
+        &self,
+        dir: &str,
+        name: &str,
+        write_and_sync: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+    ) -> Result<(), String> {
         let n = self.seq.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join(dir).join(format!("{TMP}{}-{n}", std::process::id()));
         let dest = self.dir.join(dir).join(name);
         let mut f = fs::File::create(&tmp).map_err(|e| io(&tmp, e))?;
-        f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| io(&tmp, e))?;
+        let result = write_and_sync(&mut f);
         drop(f);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&tmp);
+            return Err(io(&tmp, error));
+        }
         fs::rename(&tmp, &dest).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             io(&dest, e)
@@ -296,11 +313,22 @@ impl Store {
         if let Some(have) = index.dictionaries.get(&id) {
             return Ok(have.descriptor.clone());
         }
-        self.write(DICTIONARIES, &format!("{id}.data"), bytes)?;
-        if let Some(image) = image {
-            self.write(DICTIONARIES, &format!("{id}.image"), image)?;
+        let data_name = format!("{id}.data");
+        self.write(DICTIONARIES, &data_name, bytes)?;
+        let image_name = format!("{id}.image");
+        if let Some(image) = image
+            && let Err(mut error) = self.write(DICTIONARIES, &image_name, image)
+        {
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
+            return Err(error);
         }
-        self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d))?;
+        if let Err(mut error) = self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d)) {
+            if image.is_some() {
+                self.rollback_payload(DICTIONARIES, &image_name, &mut error);
+            }
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
+            return Err(error);
+        }
         let out = d.descriptor.clone();
         index.dictionaries.insert(id, d);
         Ok(out)
@@ -317,10 +345,38 @@ impl Store {
         if let Some(have) = index.vocabularies.get(&v.artifact_id) {
             return Ok((have.clone(), false));
         }
-        self.write(VOCABULARIES, &format!("{}.tsv", v.artifact_id), bytes)?;
-        self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v))?;
+        self.write_single_payload(VOCABULARIES, &v.artifact_id, "tsv", bytes, &vocabulary_meta(&v))?;
         index.vocabularies.insert(v.artifact_id.clone(), v.clone());
         Ok((v, true))
+    }
+
+    /// Removes a payload installed by a failed put, appending any removal
+    /// failure other than `NotFound` to `error`.
+    fn rollback_payload(&self, dir: &str, name: &str, error: &mut String) {
+        let path = self.dir.join(dir).join(name);
+        if let Err(cleanup) = fs::remove_file(&path)
+            && cleanup.kind() != std::io::ErrorKind::NotFound
+        {
+            error.push_str(&format!(". Removing artifact payload failed: {}", io(&path, cleanup)));
+        }
+    }
+
+    /// Installs one payload and its descriptor while the caller holds the index lock.
+    fn write_single_payload(
+        &self,
+        dir: &str,
+        id: &str,
+        extension: &str,
+        bytes: &[u8],
+        metadata: &[u8],
+    ) -> Result<(), String> {
+        let payload = format!("{id}.{extension}");
+        self.write(dir, &payload, bytes)?;
+        if let Err(mut error) = self.write(dir, &format!("{id}.meta"), metadata) {
+            self.rollback_payload(dir, &payload, &mut error);
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub(crate) fn put_suggest(
@@ -332,8 +388,7 @@ impl Store {
         if let Some(have) = index.suggest_lexicons.get(&s.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(SUGGEST, &format!("{}.slex", s.artifact_id), bytes)?;
-        self.write(SUGGEST, &format!("{}.meta", s.artifact_id), &suggest_meta(&s))?;
+        self.write_single_payload(SUGGEST, &s.artifact_id, "slex", bytes, &suggest_meta(&s))?;
         index.suggest_lexicons.insert(s.artifact_id.clone(), s.clone());
         Ok(s)
     }
@@ -347,8 +402,7 @@ impl Store {
         if let Some(have) = index.corpus_stats.get(&c.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(CORPUS_STATS, &format!("{}.cidf", c.artifact_id), bytes)?;
-        self.write(CORPUS_STATS, &format!("{}.meta", c.artifact_id), &corpus_stats_meta(&c))?;
+        self.write_single_payload(CORPUS_STATS, &c.artifact_id, "cidf", bytes, &corpus_stats_meta(&c))?;
         index.corpus_stats.insert(c.artifact_id.clone(), c.clone());
         Ok(c)
     }
@@ -362,8 +416,7 @@ impl Store {
         if let Some(have) = index.voronoi.get(&v.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(VORONOI, &format!("{}.tcent", v.artifact_id), bytes)?;
-        self.write(VORONOI, &format!("{}.meta", v.artifact_id), &voronoi_meta(&v))?;
+        self.write_single_payload(VORONOI, &v.artifact_id, "tcent", bytes, &voronoi_meta(&v))?;
         index.voronoi.insert(v.artifact_id.clone(), v.clone());
         Ok(v)
     }
@@ -482,3 +535,7 @@ impl Store {
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

@@ -231,3 +231,31 @@ fn every_byte_is_covered_once_outside_whitespace() {
     }
     assert_eq!(at, text.len());
 }
+
+#[test]
+fn oversized_text_preserves_scratch_for_retry() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    crate::SPAN_BYTE_LIMIT.set(3);
+    let tokenizer = tokenizer();
+    let mut scratch = Scratch::new();
+    let mut spans = vec![Span::new(7, 9)];
+    tokenizer.tokenize_with("に", &mut scratch, &mut spans).unwrap();
+    let capacity = scratch.morphemes.capacity();
+    let stretches = scratch.stretches.clone();
+
+    assert!(catch_unwind(AssertUnwindSafe(|| tokenizer.tokenize_with("にa", &mut scratch, &mut spans))).is_err());
+    assert_eq!(scratch.morphemes.capacity(), capacity);
+    assert_eq!(scratch.stretches, stretches);
+    assert_eq!(spans, [Span::new(7, 9), Span::new(0, 3)]);
+
+    let expected = scratch.morphemes.clone();
+    let mut morphemes = expected.clone();
+    assert!(catch_unwind(AssertUnwindSafe(|| tokenizer.analyze_with("にa", &mut scratch, &mut morphemes))).is_err());
+    assert_eq!(scratch.stretches, stretches);
+    assert_eq!(morphemes, expected);
+
+    tokenizer.tokenize_with("に", &mut scratch, &mut spans).unwrap();
+    assert_eq!(spans, [Span::new(7, 9), Span::new(0, 3), Span::new(0, 3)]);
+    assert_eq!(scratch.morphemes.capacity(), capacity);
+}

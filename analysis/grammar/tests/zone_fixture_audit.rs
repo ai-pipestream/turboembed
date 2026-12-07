@@ -344,5 +344,7 @@ fn refused_offset_reservation_changes_only_the_zoned_configuration_hash() {
     let plain = TimeAnnotator::english();
     assert_eq!(plain.config_hash(), previous(0, b""));
     let zoned = plain.with_time_zones(region).config_hash();
-    assert_ne!(zoned, previous(region as u8 + 1, b"same-line-suffix"));
+    for marker in [&b"same-line-suffix"[..], b"independent-zone-after-line-break", b"refused-offset-fields"] {
+        assert_ne!(zoned, previous(region as u8 + 1, marker));
+    }
 }

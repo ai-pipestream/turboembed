@@ -1,11 +1,9 @@
 //! Source word spans for GLiNER checkpoints configured with the Python
 //! whitespace splitter: matches of `\w+(?:[-_]\w+)*|\S` in CPython 3.12.
 
-mod class;
-
-use class::is_word;
 use turbo_analysis::{Annotator, Error, Key, Locality, Refs, Span, View};
 use turbo_analysis_layers::{Sentences, Tokens};
+use turbo_unicode::python::is_word;
 use turbo_unicode::whitespace::is_python_space;
 
 /// Tokenizes the source with the GLiNER whitespace splitter, preserving punctuation.

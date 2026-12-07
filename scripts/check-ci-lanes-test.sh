@@ -110,6 +110,49 @@ done
 
 bash "$(dirname "$0")/ci-runner-abandoned-condition-test.sh" "$workflow" backends-macos-abandoned backends-macos
 
+# check's own `if:`, evaluated for every event, lane outcome and workflow
+# cancellation. A run that is not cancelled reaches the checker whatever
+# its lanes concluded. A pull request run cancelled by a newer push does
+# not wait for a runner: GitHub ends its check as cancelled, which never
+# passes. Only the names and operators translated below are understood;
+# anything else in the condition fails here.
+condition=$(awk '$0 == "  check:" {f=1; next} f && /^  [^ ]/ {exit} f && /^    if: / {sub(/^    if: /, ""); print; exit}' "$workflow")
+condition=${condition#\"}
+condition=${condition%\"}
+program=$(jq -enr --arg condition "$condition" --arg q "'" '
+  {"always()": "true", "cancelled()": "$cancelled", "!cancelled()": "($cancelled | not)",
+   "success()": "$success", "!success()": "($success | not)", "failure()": "$failure",
+   "!failure()": "($failure | not)", "github.event_name": "$event",
+   "==": "==", "!=": "!=", "&&": "and", "||": "or", "(": "(", ")": ")"} as $words
+  | [$condition | scan("!?[a-z]+\\(\\)|github\\.event_name|\($q)[a-z_]+\($q)|==|!=|&&|\\|\\||[()]|[^ ()]+")]
+  | if length == 0 then error("check has no if: condition") else . end
+  | map(if test("^\($q)[a-z_]+\($q)$") then .[1:-1] | tojson
+        else $words[.] // error("unsupported token in check condition: \(.)") end)
+  | join(" ")') || { echo "Unexpected check condition in $workflow: $condition" >&2; exit 1; }
+conditions=0
+for event in pull_request merge_group schedule workflow_dispatch; do
+  for workflow_cancelled in false true; do
+    # success() and failure() as GitHub gives them to a job: no lane failed
+    # and the run goes on, or some lane failed. A lane cancelled on its own
+    # (job timeout, no macOS runner) gives neither.
+    for lanes in passed failed cancelled; do
+      success=false failure=false
+      if [[ $lanes == passed && $workflow_cancelled == false ]]; then success=true; fi
+      if [[ $lanes == failed ]]; then failure=true; fi
+      expected=true
+      if [[ $workflow_cancelled == true && $event == pull_request ]]; then expected=false; fi
+      runs=$(jq -n --arg event "$event" --argjson cancelled "$workflow_cancelled" \
+        --argjson success "$success" --argjson failure "$failure" "$program")
+      if [[ $runs != "$expected" ]]; then
+        echo "check condition for $event, lanes $lanes, workflow cancelled=$workflow_cancelled: expected $expected, got $runs" >&2
+        exit 1
+      fi
+      conditions=$((conditions + 1))
+    done
+  done
+done
+echo "$conditions check condition cases passed"
+
 # The second attempt runs what the first does: the two jobs' steps in
 # ci.yml are the same lines.
 steps_of() {

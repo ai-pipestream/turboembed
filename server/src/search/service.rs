@@ -19,10 +19,10 @@ use crate::proto::search::*;
 use crate::search::exec::{run_index_documents, run_reindex, run_search};
 use crate::search::ingest::analyze_chunk_terms;
 use crate::search::registry::{
-    ALREADY_EXISTS_FIELD, CollectionState, SearchRegistry, already_exists, bad_arg, not_admin, not_found,
+    ALREADY_EXISTS_FIELD, CollectionState, HybridIndex, SearchRegistry, already_exists, bad_arg, not_admin, not_found,
     providers_list,
 };
-use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir};
+use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir_with};
 use crate::state::State;
 use crate::status::{describe, to_status};
 
@@ -50,10 +50,9 @@ fn reply<T>(r: crate::api::Result<T>) -> std::result::Result<Response<T>, Status
     })
 }
 
-/// The answer of a write (`IndexDocuments`, `Reindex`): a failure after
-/// the deadline passed is `DEADLINE_EXCEEDED`, but a write that committed
-/// answers with its result while the call is still open, never with
-/// `DEADLINE_EXCEEDED` for a write that happened.
+/// Maps worker failures after expiry to `DEADLINE_EXCEEDED` and preserves
+/// committed results when the handler gets to reply. The transport can reach
+/// its deadline before the handler receives the worker result.
 pub(crate) fn write_reply<T>(
     res: crate::api::Result<T>,
     deadline: &Deadline,
@@ -91,6 +90,7 @@ impl TurboSearchService for SearchService {
         &self,
         _req: Request<ListIndexesRequest>,
     ) -> std::result::Result<Response<ListIndexesResponse>, Status> {
+        let _admitted = self.registry.admission.enter();
         let indexes = self.registry.indexes.read().unwrap_or_else(|e| e.into_inner());
         let mut out = Vec::with_capacity(indexes.len());
         for ix_lock in indexes.values() {
@@ -104,28 +104,31 @@ impl TurboSearchService for SearchService {
         &self,
         req: Request<CreateIndexRequest>,
     ) -> std::result::Result<Response<CreateIndexResponse>, Status> {
-        let r = req.into_inner();
-        if !r.load_from_path.is_empty() && !self.admin {
+        if !req.get_ref().load_from_path.is_empty() && !self.admin {
             return reply(Err(not_admin("CreateIndex.load_from_path")));
         }
+        let deadline = Deadline::from_request(&req)?;
+        let worker_deadline = deadline.clone();
+        let r = req.into_inner();
         let state = self.state.clone();
         let registry = self.registry.clone();
         let res = tokio::task::spawn_blocking(move || -> crate::api::Result<CreateIndexResponse> {
-            if !r.load_from_path.is_empty() {
+            worker_deadline.check_alive()?;
+            let index = if r.load_from_path.is_empty() {
+                let spec = r.spec.ok_or_else(|| bad_arg("CreateIndexRequest.spec is required"))?;
+                HybridIndex::empty(&state, spec)?
+            } else {
                 let override_name = r.spec.as_ref().map(|s| s.index_name.as_str()).filter(|s| !s.is_empty());
                 let snap_dir = registry.snapshot_dir();
                 let check_graphs = registry.snapshot_graph_check.load(Ordering::Relaxed);
-                let loaded = load_index_from_dir(&snap_dir, &r.load_from_path, override_name, check_graphs)?;
-                let summary = registry.publish_after(loaded, || Ok(()))?;
-                return Ok(CreateIndexResponse { summary: Some(summary) });
-            }
-            let spec = r.spec.ok_or_else(|| bad_arg("CreateIndexRequest.spec is required"))?;
-            let summary = registry.create_index(&state, spec)?;
+                load_index_from_dir(&snap_dir, &r.load_from_path, override_name, check_graphs)?
+            };
+            let summary = registry.publish_new(index, &worker_deadline)?;
             Ok(CreateIndexResponse { summary: Some(summary) })
         })
         .await
         .map_err(|e| Status::internal(e.to_string()))?;
-        reply(res)
+        write_reply(res, &deadline)
     }
 
     async fn delete_index(
@@ -136,6 +139,7 @@ impl TurboSearchService for SearchService {
         if name.is_empty() {
             return reply(Err(bad_arg("index_name must not be empty")));
         }
+        let _admitted = self.registry.admission.enter();
         let mut indexes = self.registry.indexes.write().unwrap_or_else(|e| e.into_inner());
         if indexes.remove(&name).is_none() {
             return reply(Err(not_found(format!("no search index `{name}` exists"))));
@@ -206,7 +210,8 @@ impl TurboSearchService for SearchService {
             let (resolved_name, ix_lock) = registry.resolve_index(&r.index_name)?;
             let ix = ix_lock.read().unwrap_or_else(|e| e.into_inner());
             let snap_dir = registry.snapshot_dir();
-            let written = persist_index_to_dir(&ix, &snap_dir, &r.path)?;
+            let sync = registry.snapshot_sync.load(Ordering::Relaxed);
+            let written = persist_index_to_dir_with(&ix, &snap_dir, &r.path, sync)?;
             Ok(PersistIndexResponse { index_name: resolved_name, bytes_written: written })
         })
         .await
@@ -243,6 +248,7 @@ impl TurboSearchService for SearchService {
         if r.alias.is_empty() || r.index_name.is_empty() {
             return reply(Err(bad_arg("alias and index_name must not be empty")));
         }
+        let _admitted = self.registry.admission.enter();
         let indexes = self.registry.indexes.read().unwrap_or_else(|e| e.into_inner());
         if !indexes.contains_key(&r.index_name) {
             return reply(Err(not_found(format!("target index `{}` does not exist", r.index_name))));
@@ -261,6 +267,7 @@ impl TurboSearchService for SearchService {
         req: Request<DeleteAliasRequest>,
     ) -> std::result::Result<Response<DeleteAliasResponse>, Status> {
         let alias = req.into_inner().alias;
+        let _admitted = self.registry.admission.enter();
         let mut aliases = self.registry.aliases.write().unwrap_or_else(|e| e.into_inner());
         if aliases.remove(&alias).is_none() {
             return reply(Err(not_found(format!("alias `{alias}` does not exist"))));
@@ -272,6 +279,7 @@ impl TurboSearchService for SearchService {
         &self,
         _req: Request<ListAliasesRequest>,
     ) -> std::result::Result<Response<ListAliasesResponse>, Status> {
+        let _admitted = self.registry.admission.enter();
         let aliases = self.registry.aliases.read().unwrap_or_else(|e| e.into_inner());
         let list = aliases.iter().map(|(a, ix)| AliasEntry { alias: a.clone(), index_name: ix.clone() }).collect();
         Ok(Response::new(ListAliasesResponse { aliases: list }))

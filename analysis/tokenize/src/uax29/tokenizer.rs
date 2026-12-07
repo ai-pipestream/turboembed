@@ -32,6 +32,10 @@ pub(crate) fn typed(
 /// Appends the word tokens of `text` to `spans`, as byte spans of `text`,
 /// and the type of each to `types`. `max_token_length` is in UTF-16 code
 /// units.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>, types: &mut Vec<WordType>) {
     for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, Some(types)));
 }
@@ -39,6 +43,10 @@ pub fn word_tokens(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Spa
 /// Appends the word tokens of `text` to `spans` as UTF-8 byte ranges.
 /// `max_token_length` is in UTF-16 code units. When the limit is one,
 /// a supplementary Unicode scalar is emitted intact as its own piece.
+///
+/// # Panics
+///
+/// Panics if `text` exceeds `u32::MAX` UTF-8 bytes.
 #[inline]
 pub fn word_spans(text: &str, max_token_length: NonZeroU32, spans: &mut Vec<Span>) {
     for_each_segment(text, |start, end| push_word(text, start, end, max_token_length, spans, None));
@@ -174,7 +182,7 @@ impl Annotator for UntypedWordTokenizer {
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens,), Error> {
         let max = self.0.max_token_length();
-        Ok((tokenize_units(WordTokenizer::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
+        Ok((tokenize_units(Self::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
     }
 
     fn config_hash(&self) -> u64 {
@@ -270,8 +278,13 @@ mod tests {
         invalid_boundary.push(Span::new(0, 2));
         for spans in [Spans::new(ViewId(3)), invalid_boundary] {
             let sentences = Sentences { spans };
-            let expected = typed.annotate((view, Some(&sentences))).err().unwrap();
-            assert_eq!(untyped.annotate((view, Some(&sentences))).err(), Some(expected));
+            let Err(Error::Annotator { detail, .. }) = typed.annotate((view, Some(&sentences))) else {
+                panic!("typed tokenizer must reject invalid sentences");
+            };
+            assert_eq!(
+                untyped.annotate((view, Some(&sentences))).err(),
+                Some(Error::Annotator { annotator: UntypedWordTokenizer::ID, detail })
+            );
         }
     }
 

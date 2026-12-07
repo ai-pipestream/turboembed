@@ -93,18 +93,75 @@ pub(crate) fn b_bare_dot(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     hm(c, h, m, 0, Shown::Minute)
 }
 
-pub(crate) fn b_hm(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if dig_len(&v[0]) > 2 || dig_len(&v[1]) != 2 {
+fn colon_clock(c: &Ctx<'_>, start: usize, shown: Shown) -> Option<Clock> {
+    let hour = digits(c, start)?;
+    let minute = digits(c, start + 2)?;
+    if hour.len() > 2 || minute.len() != 2 {
         return None;
     }
-    hm(c, term(&v[0]).0, term(&v[1]).0, 0, Shown::Minute)
+    let hour: u8 = hour.parse().ok()?;
+    if hour > 24 {
+        return None;
+    }
+    let second = if shown == Shown::Second {
+        let raw = digits(c, start + 4)?;
+        if raw.len() != 2 {
+            return None;
+        }
+        raw.parse().ok()?
+    } else {
+        0
+    };
+    let hour = hour % 24;
+    Clock::new(hour, minute.parse().ok()?, second, shown, open(i64::from(hour)))
 }
 
-pub(crate) fn b_hms(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if dig_len(&v[0]) > 2 || dig_len(&v[1]) != 2 || dig_len(&v[2]) != 2 {
-        return None;
+pub(crate) fn b_hm(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    emit_clock(c, colon_clock(c, c.start, Shown::Minute)?)
+}
+
+pub(crate) fn b_hms(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    emit_clock(c, colon_clock(c, c.start, Shown::Second)?)
+}
+
+/// Whether the candidate starts on a minute or second of a colon clock
+/// that can stand there: `at 14:30 hours` is one clock, not `14` and a
+/// 30-hour duration. `v2:30 hours` and `3:12/25/2024` hold no clock, so
+/// their duration and date stand.
+pub(crate) fn starts_inside_clock(c: &Ctx<'_>) -> bool {
+    let i = c.start;
+    if !colon_link(c, i) || starts_number_run(c, i) {
+        return false;
     }
-    hm(c, term(&v[0]).0, term(&v[1]).0, term(&v[2]).0, Shown::Second)
+    colon_clock(c, i - 2, Shown::Minute).is_some() && !inside_word(c, i - 2)
+        || colon_link(c, i - 2) && colon_clock(c, i - 4, Shown::Second).is_some() && !inside_word(c, i - 4)
+}
+
+/// Whether a hyphen or a slash joins lexeme `i` to another number that is
+/// not an hour of its own: `12/25/2024`, `10-11-2024`. No clock stands
+/// before such a run, so its first digits are free to start a date.
+fn starts_number_run(c: &Ctx<'_>, i: usize) -> bool {
+    i + 2 < c.lexed.len()
+        && c.lexeme(i + 1).glued
+        && matches!(c.punct(i + 1), Some('-' | '/'))
+        && c.lexeme(i + 2).glued
+        && c.lexeme(i + 2).kind == crate::engine::Kind::Numeral
+        && !(i + 3 < c.lexed.len() && c.lexeme(i + 3).glued && c.is_punct(i + 3, ':'))
+}
+
+/// Whether lexeme `i` is glued to a word or a numeral before it (`v2`,
+/// `x14`): no mention starts there, so no clock does.
+fn inside_word(c: &Ctx<'_>, i: usize) -> bool {
+    i > 0 && c.lexeme(i).glued && c.lexeme(i - 1).is_alnum()
+}
+
+fn colon_link(c: &Ctx<'_>, i: usize) -> bool {
+    i >= 2
+        && c.lexeme(i).kind == crate::engine::Kind::Numeral
+        && c.lexeme(i).glued
+        && c.lexeme(i - 1).glued
+        && c.is_punct(i - 1, ':')
+        && c.lexeme(i - 2).kind == crate::engine::Kind::Numeral
 }
 
 /// `0730`: four digits with a leading zero.

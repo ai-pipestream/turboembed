@@ -19,7 +19,7 @@
 //! Each runs with no network, twice. The library never reads the ONNX
 //! files or the checkpoint; it loads the HEF, the IR and the safetensors.
 //! In the recipe an F16 file's and an IR's `produced_by` names only
-//! `from`, the artifact it is made from, a HEF's names `from`,
+//! `from`, with optional `calibration` for an embeddings IR. A HEF names `from`,
 //! `container` and `inputs`, and may name `compiler_optimization`, and
 //! the weights' names `upstream` (the checkpoint's upstream path, fetched
 //! and not carried) and may name `dtype` and `container`. The rest comes
@@ -123,6 +123,8 @@ pub fn conversions(recipe: &Recipe) -> Result<Vec<Conversion>> {
         let (hef, weights) = (a["format"] == "FORMAT_HEF", a["format"] == "FORMAT_SAFETENSORS");
         if hef {
             keys.retain(|k| *k != "compiler_optimization");
+        } else if a["format"] == "FORMAT_OPENVINO_IR" && a["graph_input"] == "INPUT_EMBEDDINGS" {
+            keys.retain(|k| *k != "calibration");
         } else if weights {
             keys.retain(|k| *k != "dtype" && *k != "container");
         }
@@ -231,11 +233,17 @@ fn weights_conversion(recipe: &Recipe, a: &Value, name: &str, pb: &Value) -> Res
     })
 }
 
-/// The recipe's one local calibration jsonl, staged at `to`. The
-/// embeddings cut checks the saved IR on these texts, the same file the
-/// HEF compile reads. A recipe with none, or with two, is refused.
-fn calibration_texts(recipe: &Recipe) -> Result<String> {
+/// An embeddings cut names its staged calibration file. Older recipes
+/// leave it implicit when they have exactly one local JSONL.
+fn calibration_texts(recipe: &Recipe, named: Option<&Value>) -> Result<String> {
     let paths: Vec<&str> = recipe.local.iter().filter(|l| l.to.ends_with(".jsonl")).map(|l| l.to.as_str()).collect();
+    if let Some(value) = named {
+        return value
+            .as_str()
+            .filter(|p| paths.contains(p))
+            .map(str::to_owned)
+            .ok_or_else(|| "an embeddings cut must name a staged local calibration jsonl".into());
+    }
     match paths.as_slice() {
         [p] => Ok((*p).to_owned()),
         _ => Err("an embeddings cut needs the recipe's one local calibration jsonl".into()),
@@ -291,7 +299,7 @@ fn ir_conversion(
         vec!["--seq".into(), seq.to_string(), "--batch".into(), batch.to_string(), "--max-opset".into(), "11".into()];
     if embeddings {
         let tokenizer = recipe.str_at("/tokenizer/file")?;
-        let calibration = calibration_texts(recipe).map_err(|e| refuse(&e))?;
+        let calibration = calibration_texts(recipe, a["produced_by"].get("calibration")).map_err(|e| refuse(&e))?;
         // The container sees the staged bundle at /bundle.
         args.extend([
             "--cut".into(),

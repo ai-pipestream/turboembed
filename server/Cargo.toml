@@ -94,7 +94,8 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
 
 [target.'cfg(unix)'.dependencies]
-# statvfs, for the free disk check before an install.
+# statvfs, for the free disk check before an install, and the
+# directory-relative calls that stage and publish a search snapshot.
 libc = "0.2"
 
 [build-dependencies]
@@ -107,6 +108,8 @@ turbo-grammar = { path = "../analysis/grammar" }
 prost-types = "0.14"
 turbo-encoding = { path = "../analysis/encoding" }
 turbo-scratch = { path = "../analysis/scratch" }
+turbo-gliner = { path = "../analysis/gliner", features = ["_test-session-run"] }
+turbo-relation = { path = "../analysis/relation", features = ["_test-session-run"] }
 # Real wire deadline tests bypass tonic clients' own timeout wrapper.
 h2 = "0.4"
 # The tests read the bundle's manifest and reference.

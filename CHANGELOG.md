@@ -269,6 +269,11 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- Experimental Hailo-10H scheduling (#3191). The default burst is 32.
+  Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
+  a device. All modes verify duplicate frames. The runtime excludes
+  historical 10H speeds from capability promotion and device ranking.
+
 - `BundleExecution.parts` (`ExecutionParts`) names the device of each
   stage of a GLiNER or GLiNER2 package: `encoder`, `recurrent` and
   `heads`. It is unset for other bundles (docs/grpc-analysis.md) (#2916).
@@ -663,8 +668,21 @@ In what a release holds:
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
+- `--search-snapshot-sync true` (`TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC`) or
+  `Server::set_search_snapshot_sync(true)` makes `PersistIndex` sync the
+  snapshot file before it replaces the destination and, on Unix, the
+  snapshot directory after, and return `bytes_written` only once that is
+  done; a failed sync returns `INTERNAL`. The syncs cost milliseconds
+  per call and are off by default, when a crash can lose a snapshot the
+  call reported as written. On Unix the server now needs read
+  permission on the snapshot directory as well as write and search
+  (#3185).
 
 ### Changed
+
+- Hailo-10H verifies duplicate frames before pooling (#3186). Direct
+  MiniLM S128 batches of 32 took 236 ms with verification versus
+  120 ms without it.
 
 - The wire docs for `PII_REJECT_REASON_RULE_PRECEDENCE` (3) and the Java
   `TurboPiiDisposition.RejectReason.RULE_PRECEDENCE` now name all three
@@ -773,6 +791,12 @@ In what a release holds:
   session gauges count their core encoder sessions, and queue depth
   counts documents charged to the device during package work
   (docs/kserve.md, docs/grpc.md) (#2916).
+- `/metrics` reports `turbo_kserve_device_poisoned_package_sessions`:
+  the loaded GLiNER and GLiNER2 core encoder sessions on each device
+  whose run lock was poisoned by a run that panicked. Such a session
+  keeps serving and still counts as active or idle; it was reported as
+  idle with no sign of the panic. A scrape reads the session gauges
+  without taking the encoder run lock (docs/grpc.md) (#3180).
 - A `--model` with `sessions=0` is refused, and an empty `TURBO_KSERVE_*`
   variable counts as unset (#611).
 - `manifest.json` must end after its value, with only whitespace after

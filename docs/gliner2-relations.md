@@ -24,8 +24,11 @@ inference path (`fastino-ai/GLiNER2` at
 
 - `words`: GLiNER2's word splitter (URLs, e-mail addresses, handles,
   hyphen- or underscore-joined words, single characters), lower-cased,
-  with byte offsets, written without a regular expression engine. The
-  text gets a final `.` when it lacks sentence punctuation.
+  with byte offsets in the original text. Its classes and full lowercase
+  mappings follow CPython 3.12 (Unicode 15.0), including its final-sigma
+  rule. The splitter implements the reference's `re.IGNORECASE` pattern
+  without a regular expression engine. The text
+  gets a final `.` when it lacks sentence punctuation.
 - `prompt`: a schema per relation label, `( [P] <label> ( [R] head [R]
   tail ) )`, joined by `[SEP_STRUCT]`, then `[SEP_TEXT]` and the words,
   each element tokenized on its own with the checkpoint's SentencePiece

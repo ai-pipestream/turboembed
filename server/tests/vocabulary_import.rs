@@ -213,7 +213,7 @@ async fn the_store_survives_a_restart_and_drops_cut_writes() {
     let (s, mut c) = start(true, Some(d.clone())).await;
     let a = import(&mut c, "headword-definition-tsv", "en", b"cat\ta feline\n").await.unwrap();
     s.stop().await;
-    // What a write cut short leaves: a temporary file and no descriptor.
+    // A write interrupted before the payload rename leaves a temporary file.
     let stray = d.join("dictionaries").join(".tmp-1-0");
     std::fs::write(&stray, b"half").unwrap();
     let (s, mut c) = start(false, Some(d.clone())).await;

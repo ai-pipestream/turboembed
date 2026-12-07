@@ -1,6 +1,7 @@
-//! The reader tests eight bytes at once for the bytes that cut a file.
-//! These hold that a file reads the same wherever its rows fall among
-//! those eights, and that a word may start beyond ASCII.
+//! The reader tests eight bytes at once, or 64 where it can, for the
+//! bytes that cut a file. These hold that a file reads the same wherever
+//! its rows fall among those eights, and that a word may start beyond
+//! ASCII. `vocabulary_scan_tests.rs` moves the rows across the 64s.
 
 use super::*;
 

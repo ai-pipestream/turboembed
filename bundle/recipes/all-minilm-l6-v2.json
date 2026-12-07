@@ -177,7 +177,8 @@
         "fixed_batch": 1,
         "host_weights": "weights-f32",
         "produced_by": {
-          "from": "onnx-f32"
+          "from": "onnx-f32",
+          "calibration": "calibration/texts.jsonl"
         }
       },
       {
@@ -198,7 +199,7 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc@sha256:910c672e28cb04dad3ffd13fbc2d0adab800aaad3e2d0976edf402af5afb6f24",
+          "container": "turbo-hailo-dfc@sha256:771fb6b949b03ccab346d625e3e294bed943c8c4814a7dde776e63cbd9bac871",
           "inputs": [
             "calibration/texts.jsonl"
           ],
@@ -223,9 +224,9 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc3@sha256:43823fdc1f22aee36e0307d11e059be95e960e1ed796a145fb8a8bcbbeb3284d",
+          "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
           "inputs": [
-            "calibration/texts.jsonl"
+            "calibration/hailo8-texts.jsonl"
           ],
           "compiler_optimization": "max"
         }
@@ -248,7 +249,7 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc3@sha256:43823fdc1f22aee36e0307d11e059be95e960e1ed796a145fb8a8bcbbeb3284d",
+          "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
           "inputs": [
             "calibration/texts.jsonl"
           ],
@@ -355,6 +356,11 @@
       "path": "all-minilm-l6-v2.calibration.jsonl",
       "to": "calibration/texts.jsonl",
       "sha256": "bde646a9a523e6dbb93315343bd363890ef31510625aee4a2e8c7a6fda65c3b4"
+    },
+    {
+      "path": "all-minilm-l6-v2.hailo8-calibration.jsonl",
+      "to": "calibration/hailo8-texts.jsonl",
+      "sha256": "1ad8e591e31c32b248b5180cc3d7b7938e859707551f3f272f2641c74eb176af"
     }
   ]
 }

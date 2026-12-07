@@ -9,41 +9,42 @@
 //!    zero-width joiner or non-joiner;
 //! 5. any one character that is not whitespace.
 //!
-//! The pattern matches ASCII letters without regard to case. Each word is
-//! lower-cased, and keeps its byte range in the text.
+//! Each word is lower-cased as by CPython 3.12 and keeps its original byte range.
 //!
-//! Python's `\w` and `\s` follow `str.isalnum` and `str.isspace`; here a
-//! letter, number or mark is its Unicode general category, and whitespace
-//! is Unicode White_Space plus the four separators U+001C to U+001F that
-//! Python also counts.
+//! The classes are the reference's under CPython 3.12, which carries
+//! Unicode 15.0 (`turbo_unicode::python`): `\w` follows `str.isalnum`, a
+//! mark is `unicodedata`'s, and whitespace is `str.isspace`. A letter,
+//! number or mark assigned since Unicode 15.0 is a word of its own.
+//!
+//! The pattern ignores case as `re.IGNORECASE` does on `str`. Besides the
+//! ASCII letters of either case, `[a-z]` then matches the four characters
+//! Python folds onto them, U+0130, U+0131, U+017F and U+212A, and the `s`
+//! of `https` matches U+017F.
 
 use std::borrow::Cow;
 
-use turbo_unicode::category::general_category;
+use turbo_unicode::python::is_word_or_mark;
 use turbo_unicode::whitespace::is_python_space;
 
-/// Lowercase without allocation when every scalar already has its lowercase mapping.
-pub fn lowercase(raw: &str) -> Cow<'_, str> {
-    if raw.chars().any(|c| c.to_lowercase().ne(std::iter::once(c))) {
-        Cow::Owned(raw.to_lowercase())
-    } else {
-        Cow::Borrowed(raw)
-    }
-}
+pub use turbo_unicode::python::lowercase;
 
 /// Whether an entire word uses the URL branch of the reference splitter.
 pub fn is_url(raw: &str) -> bool {
-    url(raw) == Some(raw.len())
+    url(raw, false) == Some(raw.len())
+}
+
+pub(super) fn needs_period(text: &str) -> bool {
+    !text.ends_with(['.', '!', '?'])
 }
 
 /// Apply virtual final punctuation without changing the reference's URL boundary.
 pub fn append_period(text: &str, words: &mut Vec<WordSpan<'_>>) {
-    if !text.is_empty() && text.ends_with(['.', '!', '?']) {
+    if !needs_period(text) {
         return;
     }
     if let Some(last) = words.last_mut()
         && last.end == text.len()
-        && is_url(&last.text)
+        && url(&last.text, true) == Some(last.text.len())
     {
         last.text.to_mut().push('.');
         last.end += 1;
@@ -64,8 +65,27 @@ pub struct WordSpan<'a> {
 pub type Word<'a> = WordSpan<'a>;
 
 fn is_word(c: char) -> bool {
-    let g = general_category(c);
-    g.is_letter() || g.is_number() || g.is_mark() || c == '_' || c == '\u{200c}' || c == '\u{200d}'
+    is_word_or_mark(c) || matches!(c, '\u{200c}' | '\u{200d}')
+}
+
+/// `[a-z]` when the pattern ignores case.
+fn is_letter(c: char) -> bool {
+    c.is_ascii_alphabetic() || matches!(c, '\u{130}' | '\u{131}' | '\u{17f}' | '\u{212a}')
+}
+
+/// `[a-z0-9._%+-]`, the local part of an e-mail address.
+fn is_local(c: char) -> bool {
+    is_letter(c) || c.is_ascii_digit() || matches!(c, '.' | '_' | '%' | '+' | '-')
+}
+
+/// `[a-z0-9.-]`, the domain of an e-mail address.
+fn is_domain(c: char) -> bool {
+    is_letter(c) || c.is_ascii_digit() || matches!(c, '.' | '-')
+}
+
+/// `[a-z0-9_]`, a handle after its `@`.
+fn is_handle(c: char) -> bool {
+    is_letter(c) || c.is_ascii_digit() || c == '_'
 }
 
 /// The length in bytes of the longest prefix of `s` whose characters all
@@ -78,40 +98,58 @@ fn starts_with_ascii_ci(s: &str, prefix: &str) -> bool {
     s.len() >= prefix.len() && s.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
 }
 
-fn url(s: &str) -> Option<usize> {
-    let head = ["https://", "http://", "www."].into_iter().find(|p| starts_with_ascii_ci(s, p))?;
-    let rest = run(&s[head.len()..], |c| !is_python_space(c));
-    (rest > 0).then_some(head.len() + rest)
+/// The length of `https?://` or `www.` at the start of `s`.
+fn url_head(s: &str) -> Option<usize> {
+    if starts_with_ascii_ci(s, "www.") {
+        return Some(4);
+    }
+    if !starts_with_ascii_ci(s, "http") {
+        return None;
+    }
+    let after = &s[4..];
+    let after = after.strip_prefix(['s', 'S', '\u{17f}']).unwrap_or(after);
+    after.starts_with("://").then(|| s.len() - after.len() + 3)
+}
+
+fn url(s: &str, final_period: bool) -> Option<usize> {
+    let head = url_head(s)?;
+    let rest = run(&s[head..], |c| !is_python_space(c));
+    // A virtual period supplies the first payload character only right after the prefix.
+    (rest > 0 || (final_period && head == s.len())).then_some(head + rest)
 }
 
 /// An e-mail address at the start of `s`: `Ok` with its length, or `Err`
 /// with the length of the local-part run, since every later start inside
 /// that run reaches the same `@` and fails the same way.
 fn email(s: &str) -> Result<usize, usize> {
-    let local = run(s, |c| c.is_ascii_alphanumeric() || "._%+-".contains(c));
+    let local = run(s, is_local);
     if local == 0 || !s[local..].starts_with('@') {
         return Err(local);
     }
     let at = local + 1;
     let domain = &s[at..];
-    let all = run(domain, |c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
+    let all = run(domain, is_domain);
     // The domain is as long as it can be with a dot after it and two or
     // more letters after the dot, those letters as many as there are. One
-    // pass from the right: `letters` is the run of letters after `k`.
-    let bytes = domain.as_bytes();
-    let mut letters = 0;
-    for k in (1..all).rev() {
-        if bytes[k] == b'.' && letters >= 2 {
-            return Ok(at + k + 1 + letters);
+    // pass from the right: `letters` counts the run of letters after `k`
+    // and `len` is its length in bytes. The dot is never the domain's
+    // first character.
+    let (mut letters, mut len) = (0, 0);
+    for (k, c) in domain[..all].char_indices().rev() {
+        if k == 0 {
+            break;
         }
-        letters = if bytes[k].is_ascii_alphabetic() { letters + 1 } else { 0 };
+        if c == '.' && letters >= 2 {
+            return Ok(at + k + 1 + len);
+        }
+        (letters, len) = if is_letter(c) { (letters + 1, len + c.len_utf8()) } else { (0, 0) };
     }
     Err(local)
 }
 
 fn handle(s: &str) -> Option<usize> {
     let rest = s.strip_prefix('@')?;
-    let n = run(rest, |c| c.is_ascii_alphanumeric() || c == '_');
+    let n = run(rest, is_handle);
     (n > 0).then_some(1 + n)
 }
 
@@ -132,6 +170,15 @@ fn word(s: &str) -> Option<usize> {
 
 /// The words of `text`, in order.
 pub fn split(text: &str) -> Vec<WordSpan<'_>> {
+    split_words(text, false)
+}
+
+/// Account for the period in URL matching. The prompt adds it to the words.
+pub(super) fn split_for_prompt(text: &str) -> Vec<WordSpan<'_>> {
+    split_words(text, needs_period(text))
+}
+
+fn split_words(text: &str, final_period: bool) -> Vec<WordSpan<'_>> {
     let mut out = Vec::new();
     let mut at = 0;
     // No e-mail address starts before this: a failed local-part run, so the
@@ -150,7 +197,11 @@ pub fn split(text: &str) -> Vec<WordSpan<'_>> {
             }
             email(rest).map_err(|local| no_mail = at + local).ok()
         };
-        let len = url(rest).or_else(mail).or_else(|| handle(rest)).or_else(|| word(rest)).unwrap_or(c.len_utf8());
+        let len = url(rest, final_period)
+            .or_else(mail)
+            .or_else(|| handle(rest))
+            .or_else(|| word(rest))
+            .unwrap_or(c.len_utf8());
         let raw = &rest[..len];
         let text = lowercase(raw);
         out.push(WordSpan { text, start: at, end: at + len, subword_len: 0 });
@@ -165,6 +216,11 @@ mod tests {
 
     fn texts(s: &str) -> Vec<String> {
         split(s).into_iter().map(|w| w.text.into_owned()).collect()
+    }
+
+    /// The words as the text has them, before lower-casing.
+    fn ranges(s: &str) -> Vec<&str> {
+        split(s).into_iter().map(|w| &s[w.start..w.end]).collect()
     }
 
     #[test]
@@ -200,6 +256,74 @@ mod tests {
         assert_eq!(texts("\u{1c}x\u{a0}y"), ["x", "y"]);
         // A failed local part does not hide an address after it.
         assert_eq!(texts("a.b c@d.ef"), ["a", ".", "b", "c@d.ef"]);
+    }
+
+    /// U+1C89 is a letter and U+0897 a mark since Unicode 16.0. CPython
+    /// 3.12 knows neither, so each is `\S`.
+    #[test]
+    fn letters_and_marks_newer_than_the_reference_are_single_words() {
+        assert_eq!(ranges("x\u{1c89}y"), ["x", "\u{1c89}", "y"]);
+        assert_eq!(ranges("a\u{897}b c-\u{897}"), ["a", "\u{897}", "b", "c", "-", "\u{897}"]);
+        // A mark Unicode 15.0 has still joins.
+        assert_eq!(ranges("a\u{898}b"), ["a\u{898}b"]);
+    }
+
+    /// `re.IGNORECASE` folds U+0130, U+0131, U+017F and U+212A onto `i`,
+    /// `s` and `k`, so they are letters of `[a-z]` and U+017F is the `s`
+    /// of `https`. No other character joins them.
+    #[test]
+    fn the_pattern_ignores_case_as_python_does() {
+        assert_eq!(texts("HTTP\u{17f}://A.b c"), ["http\u{17f}://a.b", "c"]);
+        // Not the `s` of `https`: U+212A is not, and nothing folds onto `h`, `t`, `p` or `w`.
+        assert_eq!(texts("http\u{212a}://a"), ["httpk", ":", "/", "/", "a"]);
+        assert_eq!(texts("\u{212a}\u{131}m@\u{17f}ite.\u{130}o!"), ["k\u{131}m@\u{17f}ite.i\u{307}o", "!"]);
+        // One letter after the last dot is no address: U+00E9 is not of `[a-z]`.
+        assert_eq!(texts("a@b.c\u{e9}"), ["a", "@b", ".", "c\u{e9}"]);
+        assert_eq!(texts("@\u{131}d_1\u{e9}"), ["@\u{131}d_1", "\u{e9}"]);
+    }
+
+    #[test]
+    fn word_whitespace_and_ascii_classes() {
+        // FNV-1a over CPython 3.12 / UCD 15.0 re.fullmatch decisions under re.IGNORECASE, in
+        // scalar order. Each byte is the word class, + 2 * `\s`, + 4 * `[a-z0-9._%+-]`,
+        // + 8 * `[a-z0-9.-]`, + 16 * `[a-z]`, + 32 * `[a-z0-9_]`. Surrogates cannot occur in UTF-8.
+        let mut hash = turbo_analysis::Fnv1a::new();
+        for c in (0..=0x10ffff).filter_map(char::from_u32) {
+            let classes = [is_word(c), is_python_space(c), is_local(c), is_domain(c), is_letter(c), is_handle(c)];
+            hash.u8(classes.iter().rev().fold(0, |byte, &bit| (byte << 1) | u8::from(bit)));
+        }
+        assert_eq!(hash.finish(), 0x3b0e_c006_af9b_9e5f);
+    }
+
+    /// FNV-1a over CPython 3.12.13 (Unicode 15.0), skipping surrogates. For
+    /// each scalar c, hash the UTF-8 byte length (u8) then the bytes of c.lower().
+    #[test]
+    fn python_lowercase_scalar_mappings() {
+        let mut hash = turbo_analysis::Fnv1a::new();
+        for c in (0..=0x10ffff).filter_map(char::from_u32) {
+            let mut buf = [0; 4];
+            let lower = lowercase(c.encode_utf8(&mut buf));
+            hash.u8(lower.len() as u8).bytes(lower.as_bytes());
+        }
+        assert_eq!(hash.finish(), 0xfc58_9d17_10c3_d83c);
+    }
+
+    /// CPython oracle: (c+'Σ').lower().endswith('ς') + 2*('A'+c+'Σ').lower().endswith('ς').
+    /// Together these distinguish a cased neighbor, an ignored one, and a boundary.
+    #[test]
+    fn python_lowercase_sigma_context() {
+        let mut hash = turbo_analysis::Fnv1a::new();
+        let mut word = String::with_capacity(8);
+        for c in (0..=0x10ffff).filter_map(char::from_u32) {
+            word.clear();
+            word.push(c);
+            word.push('Σ');
+            let alone = lowercase(&word).ends_with('ς');
+            word.insert(0, 'A');
+            let after_letter = lowercase(&word).ends_with('ς');
+            hash.u8(u8::from(alone) | (u8::from(after_letter) << 1));
+        }
+        assert_eq!(hash.finish(), 0xb6ec_572a_8f1d_ba96);
     }
 
     /// Inputs that rescanned the rest of the text at every position: a

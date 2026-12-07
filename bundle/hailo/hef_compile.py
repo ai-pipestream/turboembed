@@ -40,6 +40,8 @@ and changes no weight or quantization, only where the layers run.
 """
 
 import argparse
+import hashlib
+import io
 import json
 import os
 import random
@@ -233,7 +235,9 @@ def main():
     from hailo_sdk_client import ClientRunner, __version__ as dfc_version
     from hailo_sdk_client.exposed_definitions import Dims
 
-    texts = [json.loads(line)["text"] for line in open(a.calibration, encoding="utf-8") if line.strip()]
+    with open(a.calibration, "rb") as source:
+        calibration = source.read()
+    texts = [json.loads(line)["text"] for line in io.StringIO(calibration.decode("utf-8"), newline=None) if line.strip()]
     tok = Tokenizer.from_file(a.tokenizer)
     tok.enable_truncation(a.seq)
     pad = tok.token_to_id("[PAD]")
@@ -278,6 +282,8 @@ def main():
             f"heads={a.heads}",
             f"masked={MASKED!r}",
             f"seed={SEED}",
+            f"calibration_sha256={hashlib.sha256(calibration).hexdigest()}",
+            f"compiler_optimization={a.compiler_optimization}",
             f"calibration_texts={len(texts)}",
             f"cut_max_abs_diff={worst:.3g}",
         ]

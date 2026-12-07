@@ -80,31 +80,74 @@ device.
   `TURBO_E_BUNDLE_INVALID`, naming the stream. A HEF compiled for
   another architecture fails in HailoRT, as `TURBO_E_RUNTIME` with its
   status.
-- **Sessions.** Two frames, their bindings, and the session's copy of
-  the rows are allocated when the session is made. A row is one frame:
-  each token's word row is gathered from the table on the host and
+- **Sessions.** Frame slots, their bindings, and the session's copy of
+  the rows are allocated when the session is made. For each frame,
+  the embedding of each token is gathered from the table on the host and
   quantized as it is written into the frame, and the bias is 0 for a
   key the mask keeps and -100 for one it drops, the same for every head
-  and query. The frames go through `run_async` two at a time, so one
+  and query. The frames go through `run_async` in a ring, so one
   fills on the host while the other runs, and each frame's hidden states
   are dequantized, pooled (mean over the mask, the first token, or the
   last live one), cut to `output_dim`, and normalized on the host as the
-  frame comes back. Runs on one model take turns. A frame that fails or
-  times out on the device (10 s) fails the run with `TURBO_E_RUNTIME`
+  frame comes back. Model configuration and release, session creation and
+  release, and runs on every configured model of one vdevice take turns
+  on the shared lock. Hailo-10H defaults to verified round-robin
+  scheduling with a burst of 32. Before opening the device, set
+  `TURBO_HAILO10H_SCHEDULER_BURST` to `32` for the default, `1` for
+  single frames or `direct` for activation and deactivation per run. Other values fail context creation.
+  All contexts sharing a device must use the same setting. Release them
+  and their models before switching modes. Other architectures ignore
+  this setting. All three Hailo-10H modes keep the device lock and verify outputs.
+  In 200 timed MiniLM S128 batches of 32 on a second Hailo-10H,
+  median latency was 74 ms at burst 32 and 233 ms at burst 1.
+  The first HAT had intermittent CRC resets. To check mode
+  changes on a 10H with TURBO_TEST_BUNDLE set, run
+  `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
+  Hailo-10H encodes each input twice. Both callbacks must succeed.
+  Before pooling, the runtime compares all hidden-state bytes and rejects
+  mismatched or entirely zero frames with `TURBO_E_RUNTIME`. The request
+  fails and the session must be released. A session allocates space for
+  one extra frame on the host. Transfer counters include both copies.
+  This costs an additional inference and cannot detect identical errors
+  in both copies. Accuracy relative to CPU depends on quantization.
+  On Raspberry Pi 5 with HailoRT 5.1.1, direct MiniLM S128 batches
+  of 32 took 236 ms with verification versus 120 ms without it.
+  Verification is required because successful callbacks have returned
+  inconsistent frames.
+
+  A frame that fails or times out on the device (10 s) fails the run with
+  `TURBO_E_RUNTIME`
   and HailoRT's status, and the session then refuses every write and run
   with `TURBO_E_INVALID_STATE`: the device may still own the frame's
-  memory. Releasing the session waits for each frame still in flight
-  for 10 s at most; once one has not come back, there or in a run, the
-  rest are not waited for, so on a device that stopped answering the
-  session's release returns after 10 s at most instead of hanging. The
-  frame sets whose frames did not come back are kept by the model, since
-  the device may still write into them, and freed as soon as their jobs
-  finish, checked each time a session on the model is made or released.
-  When the model goes, those still running are detached from HailoRT and
-  their memory is left allocated. That bound is for the session: the
-  model's own last release runs HailoRT's shutdown of the configured
-  model, which waits for its transfers on a timeout of its own (10 s in
-  HailoRT 4.23) that this backend does not set.
+  memory. Session release takes the shared VDevice lock and detaches the
+  jobs without waiting for their frames. Each submission reserves its three
+  aligned host buffers until HailoRT's completion callback says it no longer
+  uses them: on success, on `HAILO_STREAM_ABORT` (the frame was canceled
+  after its channels stopped, as when a timed-out frame's model is
+  deactivated) and on `HAILO_STREAM_NOT_ACTIVATED` (the transfer was refused
+  before launch). The run still fails on such a frame. A late completion
+  releases the reservation even after the session and model close. A missing
+  callback, or one with any other status, leaves the buffers charged across
+  device reopen. The Linux image containing the Hailo callback
+  stays mapped until process exit once a Hailo session initializes. This
+  also keeps the callback's C++ destructor callable after logical runtime
+  release. If the loader cannot identify and retain the image, session
+  creation fails before inference.
+
+  All devices using that image share 128 reservations and 96 MiB of aligned
+  submitted frame storage. Session creation initializes the table. For the
+  largest shipped S128 recipe, BGE-base, two 128 × 768 streams and a
+  128 × 12 × 128 attention bias use at most 768 KiB per frame at 16 bits.
+  Two 32-frame bursts therefore need at most 48 MiB. The budget admits a
+  second such window while one remains outstanding. Direct Hailo-10H
+  MiniLM uses at most two 576 KiB frames. Scheduled burst 32 can use up
+  to 64 such frames. These limits cover submitted
+  buffers only; idle sessions and SDK allocations use additional memory.
+  A submission that would exceed either limit fails with `TURBO_E_RUNTIME`
+  before dispatch. Release the failed session and create a fresh one once
+  completions free enough space. If callbacks never confirm enough
+  completions, restart the process to clear the retained reservations.
+  Model release can still spend time in HailoRT shutdown.
   `TURBO_HAILO_FRAME_TIMEOUT_MS`, read when a session is made, sets the
   frame timeout to a whole number of ms from 0 to 600000 instead of 10 s;
   any other value refuses the session with `TURBO_E_INVALID_ARGUMENT`.
@@ -142,7 +185,10 @@ The bundle tool makes the HEFs (bundle/README.md, step 4): a recipe's
 `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` artifacts
 are compiled from the upstream ONNX export by Hailo's Dataflow Compiler,
 in a container built locally, on the calibration texts the recipe
-carries (`bundle/recipes/all-minilm-l6-v2.calibration.jsonl`). Three recipes
+carries. MiniLM on Hailo-8 uses `all-minilm-l6-v2.hailo8-calibration.jsonl`
+under `bundle/recipes/`. It includes the original 180 short texts and 23
+longer concatenations of those texts for the 128-token encoder. The other
+targets use `all-minilm-l6-v2.calibration.jsonl`. Three recipes
 carry them: `bundle/recipes/all-minilm-l6-v2.json`, and
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
 `bundle/recipes/bge-base-en-v1.5-hailo.json`, each a second build of the
@@ -169,8 +215,11 @@ all-MiniLM-L6-v2 is compiled in I8 from the upstream ONNX cut at the
 word-embedding gather and the attention mask (128 tokens) by the
 Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
-F32 reference vectors, over the tier's floor of 0.93. Frames run in
-bursts of 32, so a HEF's contexts are loaded once a burst. Through the
+F32 reference vectors, over the tier's floor of 0.93. The table below
+predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
+for current single-call and batch-32 performance. Only the verified
+burst-32 records back the Hailo-10H Model and Fastest capabilities.
+Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
 one row the mean of 200 runs, 64 rows the mean of 20, at commit
 a74f0b5a, 2026-10-23):
@@ -182,6 +231,12 @@ a74f0b5a, 2026-10-23):
 
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
+
+The current MiniLM Hailo-8 build passed all 11 Chapter I windows and
+all 24 reserved windows on a Pi 5 and a CM5. The hardware
+[receipt](receipts/hailo8-minilm-3236.md) gives the encoder comparison,
+HEF digest and workbench results. The measurements below used the
+original short-text calibration.
 
 On the Hailo-8 (26 TOPS, on a Raspberry Pi 5 and on a Compute Module 5,
 HailoRT 4.23.0), the same model is compiled by 3.34.0 with
@@ -403,6 +458,10 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
     cargo test --release -p turbo --features hailo --test hailo -- --include-ignored --nocapture
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
+
+# Host-only session lifecycle and ownership checks using the HailoRT headers
+# under TURBO_HAILORT_ROOT/include. No linked HailoRT or device required.
+cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
 # A session released after its frames missed their timeout (in a binary of
 # its own, since it sets TURBO_HAILO_FRAME_TIMEOUT_MS):

@@ -50,6 +50,26 @@ fn a_device_is_named_by_its_backend() {
 }
 
 #[test]
+fn snapshot_sync_defaults_to_the_registry_and_an_explicit_flag_wins() {
+    let parse = |flags: &str, env: Option<&str>| {
+        let base = "--listen 127.0.0.1:0 --admin";
+        Args::parse_with(format!("{base} {flags}").split_whitespace().map(String::from), |key| {
+            env.filter(|_| key == ENV_SEARCH_SNAPSHOT_SYNC).map(String::from)
+        })
+        .map(|a| a.search_snapshot_sync)
+    };
+    assert_eq!(parse("", None), Ok(None));
+    assert_eq!(parse("", Some("false")), Ok(Some(false)));
+    assert_eq!(parse("--search-snapshot-sync true", Some("false")), Ok(Some(true)));
+    assert_eq!(parse("--search-snapshot-sync=false", Some("yes")), Ok(Some(false)));
+    assert_eq!(parse("--search-snapshot-sync 1", Some("bad")), Ok(Some(true)));
+    assert!(parse("", Some("bad")).unwrap_err().contains(ENV_SEARCH_SNAPSHOT_SYNC));
+    assert!(parse("--search-snapshot-sync bad", Some("true")).unwrap_err().contains("--search-snapshot-sync"));
+    assert!(parse("--search-snapshot-sync", None).is_err());
+    assert!(parse("--search-snapshot-sync=no --search-snapshot-sync=yes", None).is_err());
+}
+
+#[test]
 fn the_stream_ceiling_comes_from_its_flag_or_its_variable() {
     let a = args("--listen 127.0.0.1:0 --admin").unwrap();
     assert_eq!(a.max_stream_bytes, 2 << 30);

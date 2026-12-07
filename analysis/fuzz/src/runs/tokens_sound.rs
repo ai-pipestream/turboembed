@@ -6,8 +6,9 @@
 //! corrupt golden stays a divergence rather than a documented difference,
 //! a match or a skip.
 
+use turbo_analysis::{OffsetTable, Utf16Offset};
 use turbo_analysis_layers::{Tokens, Utf16Spans};
-use turbo_goldens::expect::{JvmSpan, Utf16Offsets, jvm_token_spans, whole_character_spans};
+use turbo_goldens::expect::{JvmSpan, jvm_token_spans, whole_character_spans};
 use turbo_goldens::{Golden, check_input, check_shape, shape_of};
 use turbo_unicode::utf16::utf16_len;
 
@@ -47,13 +48,14 @@ pub(crate) fn tokens_shape(golden: &Golden) -> Result<(), String> {
 }
 
 /// The UTF-8 span and cut flag that the exact UTF-16 span `(a16, b16)`
-/// stands for: an end between the two halves of a pair widens to the whole
-/// character and sets the flag. `None` for a span out of order or past the end.
-pub(crate) fn utf8_of(offsets: &Utf16Offsets<'_>, (a16, b16): (u32, u32)) -> Option<((u32, u32), bool)> {
-    if a16 > b16 || b16 > offsets.utf16_len() {
+/// stands for in `text`, whose offset table is `table`: an end between the
+/// two halves of a pair widens to the whole character and sets the flag.
+/// `None` for a span out of order or past the end.
+pub(crate) fn utf8_of(text: &str, table: &OffsetTable, (a16, b16): (u32, u32)) -> Option<((u32, u32), bool)> {
+    if a16 > b16 || b16 > table.utf16_len().0 {
         return None;
     }
-    let at = |u: u32| offsets.byte(u);
+    let at = |u: u32| table.from_utf16(text, Utf16Offset(u)).ok();
     let (a, cut_a) = match at(a16) {
         Some(a) => (a, false),
         None => (at(a16 - 1)?, true),
@@ -68,8 +70,8 @@ pub(crate) fn utf8_of(offsets: &Utf16Offsets<'_>, (a16, b16): (u32, u32)) -> Opt
 /// The first span whose UTF-8 span and cut flag are not what its UTF-16
 /// span stands for ([`utf8_of`]), in one pass over the text and the spans.
 pub(crate) fn inconsistent_span(text: &str, jvm: &[JvmSpan]) -> Option<usize> {
-    let offsets = Utf16Offsets::new(text);
-    jvm.iter().position(|s| utf8_of(&offsets, s.utf16) != Some((s.utf8, s.cut)))
+    let table = OffsetTable::build(text);
+    jvm.iter().position(|s| utf8_of(text, &table, s.utf16) != Some((s.utf8, s.cut)))
 }
 
 /// The JVM's token spans of `golden`, once the golden was made from `text`,
@@ -103,15 +105,15 @@ mod tests {
 
     #[test]
     fn a_span_stands_for_its_bytes_and_widens_only_inside_a_pair() {
-        let o = Utf16Offsets::new(TEXT);
-        assert_eq!(utf8_of(&o, (0, 1)), Some(((0, 1), false)));
-        assert_eq!(utf8_of(&o, (1, 3)), Some(((1, 5), false)));
-        assert_eq!(utf8_of(&o, (1, 2)), Some(((1, 5), true)));
-        assert_eq!(utf8_of(&o, (2, 4)), Some(((1, 6), true)));
-        assert_eq!(utf8_of(&o, (1, 1)), Some(((1, 1), false)), "empty");
-        assert_eq!(utf8_of(&o, (3, 2)), None, "out of order");
-        assert_eq!(utf8_of(&o, (0, 5)), None, "past the end");
-        assert_eq!(utf8_of(&o, (0, u32::MAX)), None, "far past the end, where one more unit overflows");
+        let o = OffsetTable::build(TEXT);
+        assert_eq!(utf8_of(TEXT, &o, (0, 1)), Some(((0, 1), false)));
+        assert_eq!(utf8_of(TEXT, &o, (1, 3)), Some(((1, 5), false)));
+        assert_eq!(utf8_of(TEXT, &o, (1, 2)), Some(((1, 5), true)));
+        assert_eq!(utf8_of(TEXT, &o, (2, 4)), Some(((1, 6), true)));
+        assert_eq!(utf8_of(TEXT, &o, (1, 1)), Some(((1, 1), false)), "empty");
+        assert_eq!(utf8_of(TEXT, &o, (3, 2)), None, "out of order");
+        assert_eq!(utf8_of(TEXT, &o, (0, 5)), None, "past the end");
+        assert_eq!(utf8_of(TEXT, &o, (0, u32::MAX)), None, "far past the end, where one more unit overflows");
     }
 
     #[test]

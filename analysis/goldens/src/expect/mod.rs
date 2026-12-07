@@ -19,12 +19,10 @@
 //!   the diff's granularity; two edit lists that change the same stretches
 //!   into the same text are equivalent (`view_edits_equivalent`).
 
-mod offsets;
 #[cfg(test)]
 mod tests;
 
-pub use offsets::Utf16Offsets;
-
+use turbo_analysis::{OffsetTable, Utf16Offset};
 use turbo_unicode::GeneralCategory;
 use turbo_unicode::category::general_category;
 use turbo_unicode::whitespace::is_line_break;
@@ -94,8 +92,11 @@ pub fn jvm_spans(golden: &Golden, text: &str, id: &str) -> Result<Vec<JvmSpan>, 
         }
         None => None,
     };
-    let offsets = units.is_none().then(|| Utf16Offsets::new(text));
-    let unit = |b: u32| offsets.as_ref().and_then(|o| o.unit(b)).ok_or(format!("{b} cuts a character"));
+    let table = units.is_none().then(|| OffsetTable::build(text));
+    let unit = |b: u32| match &table {
+        Some(t) if text.is_char_boundary(b as usize) => Ok(t.to_utf16(text, b).0),
+        _ => Err(format!("{b} cuts a character")),
+    };
     (0..n)
         .map(|i| {
             let (utf16, cut) = match units {
@@ -125,17 +126,17 @@ pub fn jvm_token_spans(golden: &Golden, text: &str) -> Result<Vec<JvmSpan>, Stri
 /// goes on multiplying the token's decisions. Gives (UTF-8 start, UTF-8
 /// end, probability). Fails on spans that do not pair up.
 pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f64)>, String> {
-    let offsets = Utf16Offsets::new(text);
-    let byte = |unit: u32| offsets.byte(unit);
+    let table = OffsetTable::build(text);
+    let byte = |unit: u32| table.from_utf16(text, Utf16Offset(unit)).ok();
     let mut out = Vec::new();
-    let mut open: Option<(u32, f64)> = None;
+    let mut open: Option<(u32, u32, f64)> = None;
     for s in spans {
         let p = s.prob.ok_or("a confidence per span")?;
         let joined = open.is_some();
         let (start, prob) = match open.take() {
-            Some((start, prob)) => {
-                if byte(s.utf16.0).is_some() {
-                    return Err("a joined span continues where the last one stopped".into());
+            Some((start, split, prob)) => {
+                if s.utf16.0 != split {
+                    return Err(format!("joined span starts at UTF-16 offset {}, expected {split}", s.utf16.0));
                 }
                 (start, prob * p)
             }
@@ -148,7 +149,8 @@ pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f
                 }
                 out.push((start, end, prob));
             }
-            None => open = Some((start, prob)),
+            None if s.utf16.1 <= table.utf16_len().0 => open = Some((start, s.utf16.1, prob)),
+            None => return Err(format!("UTF-16 span end {} is past the end of the text", s.utf16.1)),
         }
     }
     if open.is_some() {
@@ -162,8 +164,8 @@ pub fn joined_me_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<(u32, u32, f
 /// outside the BMP become one span covering the character, with the first
 /// row's type. Every other span is kept as it is.
 pub fn whole_character_spans(text: &str, spans: &[JvmSpan]) -> Result<Vec<JvmSpan>, String> {
-    let offsets = spans.iter().any(|s| s.cut).then(|| Utf16Offsets::new(text));
-    let byte = |u: u32| offsets.as_ref().and_then(|o| o.byte(u));
+    let table = spans.iter().any(|s| s.cut).then(|| OffsetTable::build(text));
+    let byte = |u: u32| table.as_ref()?.from_utf16(text, Utf16Offset(u)).ok();
     let mut out = Vec::new();
     let mut it = spans.iter();
     while let Some(span) = it.next() {
