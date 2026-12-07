@@ -349,7 +349,7 @@ impl TurboVocabularyService for Vocabulary {
         let (head, bytes) = {
             let id = id.clone();
             blocking(move || match store.read(&id).map_err(internal)? {
-                Some(Stored::Dictionary(d, b)) => Ok((Frame::Dictionary(d), b)),
+                Some(Stored::Dictionary(d, b)) => Ok((Frame::Dictionary(d.descriptor), b)),
                 Some(Stored::Vocabulary(v, b)) => Ok((Frame::Vocabulary(v), b)),
                 None => match store.read_suggest(&id).map_err(internal)? {
                     Some((s, b)) => Ok((Frame::SuggestLexicon(s), b)),

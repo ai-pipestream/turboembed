@@ -35,7 +35,7 @@ fn metadata_failure_removes_dictionary_payloads_and_allows_retry() {
         let Some(Stored::Dictionary(descriptor, data)) = reopened.read("dictionary").unwrap() else {
             panic!("retried dictionary must be readable");
         };
-        assert_eq!((descriptor, data.as_slice()), (d.descriptor, bytes.as_slice()));
+        assert_eq!((descriptor.descriptor, data.as_slice()), (d.descriptor, bytes.as_slice()));
         if let Some(expected) = image {
             assert_eq!(fs::read(dictionaries.join("dictionary.image")).unwrap(), expected);
         }

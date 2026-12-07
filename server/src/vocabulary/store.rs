@@ -63,7 +63,7 @@ pub(crate) struct Store {
 
 /// One artifact's descriptor and bytes, as DownloadVocabulary sends them.
 pub(crate) enum Stored {
-    Dictionary(DictionaryArtifactDescriptor, Vec<u8>),
+    Dictionary(Dictionary, Vec<u8>),
     Vocabulary(VocabularyArtifactDescriptor, Vec<u8>),
 }
 
@@ -531,7 +531,7 @@ impl Store {
             let index = self.index();
             if let Some(d) = index.dictionaries.get(id) {
                 let path = self.dir.join(DICTIONARIES).join(format!("{id}.data"));
-                (path, Stored::Dictionary(d.descriptor.clone(), Vec::new()))
+                (path, Stored::Dictionary(d.clone(), Vec::new()))
             } else if let Some(v) = index.vocabularies.get(id) {
                 (self.dir.join(VOCABULARIES).join(format!("{id}.tsv")), Stored::Vocabulary(v.clone(), Vec::new()))
             } else {
@@ -544,7 +544,7 @@ impl Store {
             Err(e) => return Err(io(&path, e)),
         };
         let (size, sha) = match &empty {
-            Stored::Dictionary(d, _) => (d.byte_size, &d.sha256),
+            Stored::Dictionary(d, _) => (d.descriptor.byte_size, &d.descriptor.sha256),
             Stored::Vocabulary(v, _) => (v.byte_size, &v.sha256),
         };
         if bytes.len() as u64 != size || turbo_maxent::sha256(&bytes).to_hex() != *sha {
