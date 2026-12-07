@@ -323,17 +323,24 @@ fn the_calibration_pin_is_the_committed_lf_bytes() {
 #[test]
 fn minilm_uses_the_longer_calibration_on_hailo8() {
     let dir = root().join("bundle/recipes");
-    let recipe = Recipe::load(&dir.join("all-minilm-l6-v2.json")).unwrap();
-    let conversions = convert::conversions(&recipe).unwrap();
-    for (name, input) in [
-        ("hef-hailo8-s128", "calibration/hailo8-texts.jsonl"),
-        ("hef-hailo8l-s128", "calibration/texts.jsonl"),
-        ("hef-hailo10h-s128", "calibration/texts.jsonl"),
-    ] {
-        let hef = conversions.iter().find(|c| c.name == name).unwrap();
-        assert_eq!(hef.inputs, [input]);
-        let file = recipe.local.iter().find(|l| l.to == input).unwrap();
-        assert_eq!(turbo::bundle::sha256_hex(&fs::read(dir.join(&file.path)).unwrap()), file.sha256);
+    for recipe_name in ["all-minilm-l6-v2", "all-minilm-l6-v2-npu-s256"] {
+        let recipe = Recipe::load(&dir.join(format!("{recipe_name}.json"))).unwrap();
+        let conversions = convert::conversions(&recipe).unwrap();
+        let mut targets = vec![
+            ("hef-hailo8-s128", "calibration/hailo8-texts.jsonl"),
+            ("hef-hailo10h-s128", "calibration/texts.jsonl"),
+        ];
+        if recipe_name == "all-minilm-l6-v2" {
+            targets.push(("hef-hailo8l-s128", "calibration/texts.jsonl"));
+        }
+        for (name, input) in targets {
+            let hef = conversions.iter().find(|c| c.name == name).unwrap();
+            assert_eq!(hef.inputs, [input], "{recipe_name}/{name}");
+            let file = recipe.local.iter().find(|l| l.to == input).unwrap();
+            assert_eq!(turbo::bundle::sha256_hex(&fs::read(dir.join(&file.path)).unwrap()), file.sha256);
+        }
+        let ir = conversions.iter().find(|c| c.name == "openvino-embeddings-f16").unwrap();
+        assert!(ir.args.windows(2).any(|w| w == ["--calibration", "/bundle/calibration/texts.jsonl"]));
     }
 }
 

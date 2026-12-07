@@ -177,7 +177,8 @@
         "fixed_batch": 1,
         "host_weights": "weights-f32",
         "produced_by": {
-          "from": "onnx-f32"
+          "from": "onnx-f32",
+          "calibration": "calibration/texts.jsonl"
         }
       },
       {
@@ -225,7 +226,7 @@
           "from": "onnx-f32",
           "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
           "inputs": [
-            "calibration/texts.jsonl"
+            "calibration/hailo8-texts.jsonl"
           ],
           "compiler_optimization": "max"
         }
@@ -330,6 +331,11 @@
       "path": "all-minilm-l6-v2.calibration.jsonl",
       "to": "calibration/texts.jsonl",
       "sha256": "bde646a9a523e6dbb93315343bd363890ef31510625aee4a2e8c7a6fda65c3b4"
+    },
+    {
+      "path": "all-minilm-l6-v2.hailo8-calibration.jsonl",
+      "to": "calibration/hailo8-texts.jsonl",
+      "sha256": "1ad8e591e31c32b248b5180cc3d7b7938e859707551f3f272f2641c74eb176af"
     }
   ]
 }

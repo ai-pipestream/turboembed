@@ -255,14 +255,15 @@ fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
         let path = file.with_extension("hef.report.json");
         let calibration = r.local.iter().find(|l| l.to == artifact["produced_by"]["inputs"][0]).unwrap();
         let digest = calibration.sha256.clone();
+        let rows = fs::read_to_string(r.dir.join(&calibration.path)).unwrap().lines().count();
         let mut report = json!({
             "tool": "hailo-dataflow-compiler",
             "tool_version": if target == "hailo10h" { "5.4.0" } else { "3.34.0" },
             "reproducible": true,
             "container": artifact["produced_by"]["container"],
             "settings": [format!("hw_arch={target}"), "seq=128", "heads=4", "masked=-100.0", "seed=0",
-                         "calibration_texts=180", "cut_max_abs_diff=3e-6",
-                         "model_optimization_config(calibration, batch_size=8, calibset_size=180)",
+                         format!("calibration_texts={rows}"), "cut_max_abs_diff=3e-6",
+                         format!("model_optimization_config(calibration, batch_size=8, calibset_size={rows})"),
                          "performance_param(compiler_optimization_level=max)"]
         });
         let write = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
