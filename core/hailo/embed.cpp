@@ -237,12 +237,14 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     const uint32_t slots = std::max(1u, std::min({2 * model.burst(), model.queue(), std::max(max_batch, 2u)}));
     const std::array<size_t, 3> sizes{model.rows().frame_bytes, model.bias().frame_bytes, model.hidden().frame_bytes};
     std::array<size_t, 3> allocations;
+    // The window grows with max_batch, field 1.
     if (!model.frames().window_allocations(slots, sizes, allocations))
         return fail(TURBO_E_UNSUPPORTED_OPTION,
                     "Hailo session window of " + std::to_string(slots) + " frame sets (streams of " +
                         std::to_string(sizes[0]) + ", " + std::to_string(sizes[1]) + ", " + std::to_string(sizes[2]) +
                         " bytes, each aligned to " + std::to_string(FRAME_ALIGN) + ") exceeds the limit of " +
-                        std::to_string(FRAME_LIMIT) + " frame sets and " + std::to_string(FRAME_BYTE_LIMIT) + " bytes");
+                        std::to_string(FRAME_LIMIT) + " frame sets and " + std::to_string(FRAME_BYTE_LIMIT) + " bytes",
+                    1);
     s->max_batch_ = max_batch;
     s->max_seq_ = max_seq;
     s->max_ranges_ = max_ranges;

@@ -288,7 +288,8 @@ static void session_window_capacity() {
     ++model->bias_.frame_bytes;
     bindings_left = 1;
     const auto refusal = Session::create(*model, 64, 1, 0, session);
-    assert(refusal.code == TURBO_E_UNSUPPORTED_OPTION && !session);
+    // The window grows with max_batch, so the refusal names that field.
+    assert(refusal.code == TURBO_E_UNSUPPORTED_OPTION && refusal.field == 1 && !session);
     assert(refusal.message.find("64 frame sets") != std::string::npos);
     assert(refusal.message.find("100663296 bytes") != std::string::npos);
     assert(bindings_left == 1);

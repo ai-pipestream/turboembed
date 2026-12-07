@@ -140,7 +140,8 @@ device.
   keep their charge when the device reopens. Session creation checks the
   full window against both limits, rounding each stream buffer up
   separately to 16 KiB. A window that cannot fit even in an empty table is
-  refused with `TURBO_E_UNSUPPORTED_OPTION` before allocating its slots.
+  refused with `TURBO_E_UNSUPPORTED_OPTION` naming field 1, `max_batch`,
+  before allocating its slots.
   Admitted sessions still charge the device's table as they submit each
   frame. For the
   largest shipped S128 recipe, BGE-base, two 128 × 768 streams and a
