@@ -270,7 +270,8 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
         ("heads", arg("--heads")),
         ("compiler_optimization", Some(arg("--compiler-optimization").unwrap_or("default"))),
     ] {
-        let mut values = fields.iter().filter_map(|field| field.as_str()?.split_once('=')).filter(|(name, _)| *name == key);
+        let mut values =
+            fields.iter().filter_map(|field| field.as_str()?.split_once('=')).filter(|(name, _)| *name == key);
         if expected.is_none() || values.next().map(|(_, value)| value) != expected || values.next().is_some() {
             return Err(refuse(key));
         }
