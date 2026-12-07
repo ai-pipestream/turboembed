@@ -197,6 +197,7 @@ fn enrich_temporal(
     mut t: TemporalFilter,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
     let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+        (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
@@ -220,6 +221,7 @@ fn enrich_temporal(
                 return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
             }
             "after" => {
+                t.start_inclusive = false;
                 t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
                 t.end_epoch_seconds = None;
                 t.duration_ms = None;

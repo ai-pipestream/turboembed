@@ -203,6 +203,7 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     kind: FilterKind::Temporal(TemporalFilter {
                         start_epoch_seconds,
                         end_epoch_seconds,
+                        start_inclusive: true,
                         duration_ms,
                         value_text: mention.value.to_string(),
                         kind: TimeKind::DateRange,
@@ -228,7 +229,7 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 if is_subspan_of_money_or_quantity(doc, span) {
                     continue;
                 }
-                let (start_epoch_seconds, end) = filter_bounds(&m);
+                let (start_epoch_seconds, end, start_inclusive) = filter_bounds(&m);
                 let end_epoch_seconds = match (start_epoch_seconds, end) {
                     (_, Some(e)) => Some(e),
                     (Some(s), None)
@@ -252,6 +253,7 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                         kind: FilterKind::Temporal(TemporalFilter {
                             start_epoch_seconds,
                             end_epoch_seconds,
+                            start_inclusive,
                             duration_ms,
                             value_text: m.timex.to_owned(),
                             kind: m.kind,
@@ -269,18 +271,10 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     select_non_overlapping(candidates)
 }
 
-/// The bounds of a `turbo:times` row as a query filter reads them: a
-/// half-open range, or a bound that the relation compares against. The
-/// grammar keeps the Recognizers-Text resolutions, which differ twice:
-/// - a night ends at 23:59:59 (`Part::seconds`), the only part of the day
-///   that does; its exclusive end is the next midnight (#3287);
-/// - `after <day>` starts at that day's midnight, as a point; `after`
-///   bounds a period at its end (`after 2016` is from 2017), so the bound
-///   of a day is the next midnight (#3286). A row with a clock stays as it
-///   is: `after 3pm`, or a portion such as `after the end of tomorrow`,
-///   which already ends at the next midnight. So does a day range such as
-///   `after the first 10 days of 2026`, which carries its duration.
-fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>) {
+/// Converts closed night ends to exclusive ends and whole-day points to
+/// their next midnight for `after`. In both cases an `after` lower bound
+/// includes the instant where the named period ends.
+fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
     };
@@ -289,7 +283,8 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>) {
         && m.kind == TimeKind::DateRange
         && m.duration_ms.is_none();
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
-    (start, m.end.map(night))
+    let start_inclusive = m.modifier.relation != Relation::After || start != m.start;
+    (start, m.end.map(night), start_inclusive)
 }
 
 fn is_relative_time_surface(surface: &str) -> bool {
@@ -522,8 +517,7 @@ mod tests {
 
     #[test]
     fn after_a_day_with_a_clock_keeps_its_instant() {
-        // No English rule makes one today, but a day-unit shift of a clock
-        // (`2 days after 5pm tomorrow` read as one point) is an instant.
+        // A day grain alone does not identify a whole calendar day.
         let at = DAY_SECONDS + 17 * 3_600;
         let m = TimeMention {
             span: Span::new(0, 0),
@@ -536,8 +530,8 @@ mod tests {
             ambiguous: false,
             timex: "",
         };
-        assert_eq!(super::filter_bounds(&m), (Some(at), None));
+        assert_eq!(super::filter_bounds(&m), (Some(at), None, false));
         let day = TimeMention { kind: TimeKind::DateRange, start: Some(DAY_SECONDS), ..m };
-        assert_eq!(super::filter_bounds(&day), (Some(2 * DAY_SECONDS), None));
+        assert_eq!(super::filter_bounds(&day), (Some(2 * DAY_SECONDS), None, true));
     }
 }

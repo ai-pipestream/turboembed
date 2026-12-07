@@ -25,14 +25,24 @@ pub struct FilterEvidence {
     pub annotator: String,
 }
 
-/// A temporal expression in a query resolved to an epoch-second range
-/// `[start_epoch_seconds, end_epoch_seconds)` or a duration.
+/// A temporal expression with optional local-second bounds and duration.
+///
+/// Date-bearing bounds count seconds from `1970-01-01T00:00:00` on the
+/// reference clock, without a time zone. Date-free bounds count from local
+/// midnight: `3pm` gives `54_000..57_600`. A clock range that crosses
+/// midnight can end below its start.
+///
+/// Ordinary ranges include their start and exclude their end. For
+/// relational bounds, use the modifier and start inclusivity, or the
+/// structured filter's comparison operator.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
-    /// Inclusive UTC start timestamp in seconds since `1970-01-01T00:00:00Z`.
+    /// Lower bound in local seconds.
     pub start_epoch_seconds: Option<i64>,
-    /// Exclusive UTC end timestamp in seconds since `1970-01-01T00:00:00Z`.
+    /// Upper bound in local seconds.
     pub end_epoch_seconds: Option<i64>,
+    /// Whether a lower-bound comparison includes the start instant.
+    pub start_inclusive: bool,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,
     /// Normalized ISO-8601 or TIMEX3 representation of the temporal value.
@@ -332,7 +342,7 @@ impl QueryAnalysis {
 }
 
 /// Resolves a calendar [`TemporalValue`] from `turbo:temporal` into an exact
-/// half-open UTC epoch-second range `[start_seconds, end_seconds)` and maps
+/// half-open local-second range `[start_seconds, end_seconds)` and maps
 /// its [`Granularity`] to [`TimeGrain`].
 pub(crate) fn resolve_temporal_value_range(val: TemporalValue) -> (Option<i64>, Option<i64>, TimeGrain) {
     let grain = match val.granularity() {
