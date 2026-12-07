@@ -15,17 +15,8 @@ impl Annotator for TokenizerMe {
     type Writes = (Tokens, Confidence<Tokens>);
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens, Confidence<Tokens>), Error> {
-        let len = view.text().len();
-        check_view_len(Self::ID, len)?;
-        let mut scratch = Scratch::new();
-        let mut confidence = Vec::with_capacity(len / 6);
-        let tokens = tokenize_units_with(
-            Self::ID,
-            view,
-            sentences,
-            |text, _, out| self.tokenize_with(text, &mut scratch, out),
-            |p: f64| confidence.push(p),
-        )?;
+        let mut confidence = Vec::new();
+        let tokens = self.annotate_into(view, sentences, &mut confidence)?;
         Ok((tokens, Confidence::new(confidence)))
     }
 
@@ -46,6 +37,31 @@ impl Annotator for TokenizerMe {
     }
 }
 
+impl TokenizerMe {
+    /// The tokens of `view`, with each token's probability pushed onto
+    /// `confidence`. A view past the `u32` byte limit is refused before
+    /// `confidence` is reserved, so it costs no allocation that grows with
+    /// its length.
+    fn annotate_into(
+        &self,
+        view: &View,
+        sentences: Option<&Sentences>,
+        confidence: &mut Vec<f64>,
+    ) -> Result<Tokens, Error> {
+        let len = view.text().len();
+        check_view_len(Self::ID, len)?;
+        let mut scratch = Scratch::new();
+        confidence.reserve_exact(len / 6);
+        tokenize_units_with(
+            Self::ID,
+            view,
+            sentences,
+            |text, _, out| self.tokenize_with(text, &mut scratch, out),
+            |p: f64| confidence.push(p),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,8 +70,10 @@ mod tests {
     use turbo_analysis::{Document, Span, Spans};
     use turbo_train::{Event, Key, Manifest, ModelPackage, TrainingConfiguration, TrainingParameters};
 
-    #[test]
-    fn rejects_oversized_view_with_or_without_sentences() {
+    /// A tokenizer over a model of outcomes `T` and `F` from the
+    /// workspace's GIS trainer. Its features are arbitrary: the tests only
+    /// need it to run.
+    fn trained_tokenizer() -> TokenizerMe {
         let events = [Event::from_strs("T", &["a"]), Event::from_strs("F", &["b"])];
         let mut params = TrainingParameters::new();
         params.put(Key::ITERATIONS, 1);
@@ -67,13 +85,22 @@ mod tests {
         let mut package = ModelPackage::new(manifest);
         package.add_entry(MODEL_ENTRY, turbo_train::write_gis(&model).unwrap());
         let model = TokenizerModel::from_trained_archive(package.to_bytes()).unwrap();
-        let tokenizer = TokenizerMe::new(model, TokenizerOptions::default());
+        TokenizerMe::new(model, TokenizerOptions::default())
+    }
 
-        let doc = Document::new("é a");
-        let view = doc.get::<View>().unwrap();
+    /// One sentence over the `é` that starts `view`.
+    fn first_char_sentence(view: &View) -> Sentences {
         let mut spans = Spans::new(view.id());
         spans.push(Span::new(0, 2));
-        let sentences = Sentences { spans };
+        Sentences { spans }
+    }
+
+    #[test]
+    fn rejects_oversized_view_with_or_without_sentences() {
+        let tokenizer = trained_tokenizer();
+        let doc = Document::new("é a");
+        let view = doc.get::<View>().unwrap();
+        let sentences = first_char_sentence(view);
         crate::unit::VIEW_BYTE_LIMIT.set(view.text().len());
 
         for sentences in [None, Some(&sentences)] {
@@ -87,6 +114,25 @@ mod tests {
                 tokenizer.annotate((view, sentences)).err(),
                 Some(Error::Annotator { annotator: TokenizerMe::ID, detail: "view text is 4 bytes, past 3".into() }),
             );
+        }
+    }
+
+    #[test]
+    fn oversized_view_is_refused_before_confidence_is_reserved() {
+        let tokenizer = trained_tokenizer();
+        // 9 UTF-8 bytes in 8 chars: a limit of 8 refuses it by bytes and
+        // would not by chars, and a sixth of its length reserves a slot.
+        let doc = Document::new("é abcdef");
+        let view = doc.get::<View>().unwrap();
+        let sentences = first_char_sentence(view);
+        crate::unit::VIEW_BYTE_LIMIT.set(view.text().len() - 1);
+        for sentences in [None, Some(&sentences)] {
+            let mut confidence = Vec::new();
+            assert_eq!(
+                tokenizer.annotate_into(view, sentences, &mut confidence).err(),
+                Some(Error::Annotator { annotator: TokenizerMe::ID, detail: "view text is 9 bytes, past 8".into() }),
+            );
+            assert_eq!(confidence.capacity(), 0, "confidence was reserved for a refused view");
         }
     }
 }
