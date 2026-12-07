@@ -53,11 +53,27 @@ TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 \
 
 ## Tiers
 
-Every tier computes in F32, so MODEL, FASTEST and EXACT give the same
-vectors and are held to F32's bound (cosine 0.9999, largest absolute
-difference 1e-4). A model stored in F16 or BF16 is refused at MODEL and
-computes from an F32 copy at FASTEST and EXACT. Apple GPUs have no F64,
-so the sums the CPU encoder takes in F64 are taken in F32 here.
+MODEL and EXACT compute in F32. FASTEST uses F16 operands and F32 sums
+for eligible linear layers. In those layers, attention scores and the
+product with V use F16 operands with F32 sums for head widths up to 128.
+Wider heads use F32 attention. The residual stream, softmax (including its
+running maximum and sum), layer normalization and pooling stay in F32.
+DeBERTa-v2 refuses FASTEST with `TURBO_E_UNSUPPORTED_OPTION` (precision
+field 3). Use MODEL or EXACT for that family.
+
+If a finite linear weight overflows when converted to F16, its entire
+encoder layer runs in F32 on the same Metal GPU. When any layer uses F16 linear
+kernels, `turbo_session_get_info` reports F16 (10) in `compute_dtype`.
+With automatic kernel selection,
+if every encoder layer needs F32, FASTEST reports F32 (12).
+Forcing an F16 linear kernel in that case returns
+`TURBO_E_UNSUPPORTED_OPTION` (precision field 3).
+
+Embedding conformance follows the reported dtype. F16 requires cosine
+similarity of at least 0.999 to the reference, with no absolute-error
+limit. F32 requires at least 0.9999 and a largest absolute difference
+of at most 1e-4. Metal refuses F16 or BF16 weights at MODEL and widens
+them to F32 for use at FASTEST and EXACT.
 
 The committed records for an M2 (`benchmarks/records/m2.metal.*`) cover
 all-minilm-l6-v2 at each tier, measured against text-embeddings-inference
@@ -65,11 +81,13 @@ running on Metal on the same Mac.
 
 ## Environment
 
-The backend reads no variable of its own.
+`TURBO_METAL_CHOICES` overrides kernel selection at session creation.
+For example, `TURBO_METAL_CHOICES=linear=h64` forces an F16 linear kernel
+for FASTEST. Leave the variable unset for automatic selection.
 
 ## Limits
 
-- F32 only.
+- Apple GPUs have no F64. Encoder sums that use F64 on the CPU use F32 on Metal.
 - Hidden and intermediate widths must be multiples of 8; another model
   is refused at load.
 - For models whose heads take the narrow attention kernel, `max_seq` is
