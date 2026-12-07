@@ -133,7 +133,7 @@ fn spanish_a_partir_de_and_posterior_a() {
     use Relation::{After, Since};
     check(&[
         ("a partir de 2016", Gte, local("2016-01-01T00:00"), None, Since),
-        ("posterior a 2016", Gt, local("2017-01-01T00:00"), None, After),
+        ("posterior a 2016", Gte, local("2017-01-01T00:00"), None, After),
         ("a partir de las 3 de la tarde", Gte, THREE_PM, None, Since),
         ("posterior a las 3 de la tarde", Gt, THREE_PM, None, After),
         ("a partir de mañana", Gte, local("2026-07-15T00:00"), None, Since),
