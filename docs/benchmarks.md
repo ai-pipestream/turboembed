@@ -401,7 +401,7 @@ may lack: `rows.kind`, read as `ROWS_MIXED` (then the only rows), and
 | `compute_dtype` | `DTYPE_*` as `turbo_session_get_info` reported it. `DTYPE_I8` has a minimum cosine of 0.93 against the F32 reference. |
 | `bundle.*` | `turbo_model_info`: model id and revision, and the manifest, artifact and tokenizer hashes. |
 | `rows` | `kind`, `ROWS_MIXED` or `ROWS_DENSE` (`--rows`); the shape; `live_tokens`, the mask's ones across the measured rows, which for dense rows must be `batch` x `seq`; the reference case each row is (one per row of the batch, or one per frame when `batch` is 1 and the pass cycles every fitting case); and the hash of the rows (below). |
-| `timing` | The library: `warmup` untimed runs, then `iterations` timed ones, each a pass over the rows (`turbo_embed_write_tokens`, `turbo_session_run`, `turbo_result_read` of every vector and `turbo_result_release`), timed from the host. A batch-1 mixed cycle's pass is one embed per fitting case. Nearest-rank p50 and p99, mean, min, max, and rows per second over the timed runs' wall time. `computed_tokens`: the token positions each run computed. cpu, cuda and levelzero count each row through its last live token. npu counts every position of each compiled frame in the pass: `batch` x `seq` for one frame, and one `[1, seq]` frame per fitting case when the frame batch is 1 (What each time covers). An npu record whose count is anything else does not parse. |
+| `timing` | The library: `warmup` untimed runs, then `iterations` timed ones, each a pass over the rows (`turbo_embed_write_tokens`, `turbo_session_run`, `turbo_result_read` of every vector and `turbo_result_release`), timed from the host. A batch-1 mixed cycle's pass is one embed per fitting case. Nearest-rank p50 and p99, mean, min, max, and rows per second over the timed runs' wall time. `computed_tokens`: cpu, cuda and levelzero count each row through its last live token. NPU and Hailo require the logical padded count, one fixed sequence per row, including one row per fitting case in a batch-1 mixed cycle. A verified Hailo-10H run with 32 rows of 128 reports 4,096 logical padded positions. The device processes 8,192 positions because verification submits each row twice. |
 | `conformance` | Vectors compared with the bundle's fp32 reference on this device, through the C interface: each reference case no longer than `seq` alone, as a batch of one at its own length, then every measured row of the pass that is its case whole. A batch-1 mixed cycle measures one row per fitting case. A dense row cut to `seq` has no reference vector; it must give, within the dtype's tolerance, what it gives alone, or the tool stops with an error. The lowest cosine, in [-1, 1], and the largest absolute difference, not negative. |
 | `references[]` | Each reference program the tool knows for the backend: `name` and `role`, which are `text-embeddings-inference` and `end_to_end`, `tensorrt` and `kernel`, `openvino` and `kernel`, `hailort` and `kernel`, or `mlx` and `kernel` (any other pair is refused), `pinned` (the image as `name@sha256:<64 hex>`, the name of `[a-z0-9][a-z0-9._/:-]*`; empty only when disabled before one was named), `version` (as the program reported it), `commands` (every external command, as its argv, host paths as placeholders: Reference programs), `procedure` (what the tool did around them), and either `measured` (`iterations`, `p50_ms`, `p99_ms`, `rows_per_second`, `min_cosine` against the reference when the program returns vectors, and `computed_tokens`, the token positions it computed per run, null when that cannot be known) or `not_run` with the reason. Every `computed_tokens` lies between `rows.live_tokens` and the padded pass (one frame is `batch` x `seq`; a batch-1 cycle is one frame per case). |
 | `speed_ratio` | `timing.p50_ms` over the p50 of the fastest measured reference, named in `speed_reference`; both null when none was measured. The core recomputes it and refuses a record where it differs. |
@@ -483,9 +483,10 @@ read with that in mind:
   work where the library computes only the live tokens; on dense rows
   the two do the same work.
 
-Nor is the work the same unless the record says so. Each side's
-`computed_tokens` gives the token positions it computed per run, beside
-`rows.live_tokens`:
+Compare each side's per-run `computed_tokens` with `rows.live_tokens` to
+see how much padding the count includes. The Hailo library count includes
+one padded sequence per row. Hailo-10H verification submits each row twice,
+and the timing includes both submissions.
 
 - cpu, cuda and levelzero pack the rows (docs/cpu.md, docs/cuda.md,
   docs/levelzero.md): each computes a row's positions through its last
@@ -1340,7 +1341,7 @@ invented timing supplies these checks. Hailo-8L is not measured.
 
 The clean pushed build was `94a833f60389` on both boards. These are real
 MiniLM runs on eight fitting reference cases cycled into 32 rows, 724
-live tokens and 4096 computed positions per Hailo pass. Conformance
+live tokens and 4,096 logical padded positions per Hailo pass. Conformance
 checks all eight cases alone plus all 32 timed rows. No corpus text or
 model weights are included in the receipts.
 

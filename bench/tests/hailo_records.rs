@@ -85,3 +85,11 @@ fn i8_floor_is_inclusive_and_failed_or_unmeasured_records_do_not_back_support() 
         assert!(r.falls_short(&c).unwrap().contains("reference cases"));
     }
 }
+
+#[test]
+fn hailo_report_labels_the_logical_padded_count() {
+    let records = hailo_records();
+    let (_, record) = records.iter().find(|(_, record)| record.machine.arch == "hailo10h").unwrap();
+    let report = turbo_bench::report(record);
+    assert!(report.lines().next().unwrap().contains("4096 logical padded positions"), "{report}");
+}
