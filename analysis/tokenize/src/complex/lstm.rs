@@ -498,6 +498,8 @@ mod tests {
         // An E on a ho that ends a longer word is a real word end: a jar,
         // then small.
         assert_eq!(cut("ໄຫນ້ອຍ"), "ໄຫ|ນ້ອຍ");
+        // A ho before a consonant outside the six keeps its cut.
+        assert_eq!(cut("ຫບາ"), "ຫ|ບາ");
     }
 
     #[test]
