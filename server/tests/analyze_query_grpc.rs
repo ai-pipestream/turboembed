@@ -149,6 +149,8 @@ async fn analyze_query_end_to_end_offsets_synonyms_filters_and_query_prompt_pari
         ("tomorrow", "2026-07-15", Some(1_784_073_600), Some(1_784_160_000), "range"),
         ("after 3pm", "T15", Some(54_000), None, "gt"),
         ("before 3pm", "T15", None, Some(54_000), "lt"),
+        // The schema's clock range across midnight: its end is below its start.
+        ("from 11pm to 2am", "(T23,T02,PT3H)", Some(82_800), Some(7_200), "range"),
     ] {
         use turbo_kserve::proto::result::query_structured_filter_proto::Payload;
 
