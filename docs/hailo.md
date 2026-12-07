@@ -452,8 +452,9 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
 
-# Host-only session lifecycle and ownership checks using the HailoRT headers
-# under TURBO_HAILORT_ROOT/include. No linked HailoRT or device required.
+# Host-only session lifecycle, device registry and ownership checks using
+# the HailoRT headers under TURBO_HAILORT_ROOT/include. No linked HailoRT
+# or device required.
 cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
 # A session released after its frames missed their timeout (in a binary of
