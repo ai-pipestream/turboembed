@@ -222,13 +222,15 @@ fn negate_temporal(
     match prev_tokens(src, toks, span.start).0 {
         Some((sp, w)) if one_sided && matches!(w.to_ascii_lowercase().as_str(), "no" | "not") => {
             std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
-            t.modifier.relation = match t.modifier.relation {
-                Relation::Before => Relation::Since,
-                Relation::Since => Relation::Before,
-                Relation::After => Relation::Until,
-                Relation::Until => Relation::After,
-                other => other,
-            };
+            if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
+                t.modifier.relation = match flipped {
+                    QueryComparisonOp::Lt => Relation::Before,
+                    QueryComparisonOp::Lte => Relation::Until,
+                    QueryComparisonOp::Gt => Relation::After,
+                    _ => Relation::Since,
+                };
+            }
+            t.start_inclusive = flipped != QueryComparisonOp::Gt;
             (Span::new(sp.start, span.end), flipped, t)
         }
         _ => (span, op, t),
@@ -242,6 +244,7 @@ fn relate_temporal(
     mut t: TemporalFilter,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
     let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+        (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
@@ -265,10 +268,14 @@ fn relate_temporal(
                 return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
             }
             "after" => {
+                // The bound is the end of the named range, which is already
+                // after it.
+                t.start_inclusive = t.end_epoch_seconds.is_some();
                 t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
                 t.end_epoch_seconds = None;
                 t.duration_ms = None;
-                return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gt, t);
+                let op = if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt };
+                return (Span::new(sp1.start, val_span.end), op, t);
             }
             "before" | "until" => {
                 t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
@@ -443,6 +450,8 @@ mod tests {
         for (op, relation, bounds, want_op, want_relation, want_bounds) in [
             (Lt, Relation::Before, (None, B), Gte, Relation::Since, (B, None)),
             (Lte, Relation::Until, (None, B), Gt, Relation::After, (B, None)),
+            // `after` the end of a period (inclusive) flips to `before` it.
+            (Gte, Relation::After, (B, None), Lt, Relation::Before, (None, B)),
             (Gt, Relation::After, (B, None), Lte, Relation::Until, (None, B)),
             (Gte, Relation::Since, (B, None), Lt, Relation::Before, (None, B)),
             // A bound the fallback read off a word keeps its empty relation.
@@ -451,7 +460,8 @@ mod tests {
             for cue in ["not", "No"] {
                 let (span, got_op, got) = negate(&format!("{cue} 3pm"), op, filter(relation, bounds));
                 assert_eq!(span, Span::new(0, cue.len() as u32 + 4), "{cue} {op:?}");
-                assert_eq!((got_op, got), (want_op, filter(want_relation, want_bounds)), "{cue} {op:?}");
+                let want = TemporalFilter { start_inclusive: want_op != Gt, ..filter(want_relation, want_bounds) };
+                assert_eq!((got_op, got), (want_op, want), "{cue} {op:?}");
             }
         }
     }

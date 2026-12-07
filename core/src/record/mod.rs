@@ -49,7 +49,7 @@ fn rows_mixed() -> String {
 /// choices. It is not an environment override. TURBO_NPU_GRAPH_INPUT is
 /// the loaded artifact's graph input (`INPUT_TOKEN_IDS` or
 /// `INPUT_EMBEDDINGS`), written by the bench from that artifact.
-pub const LIBRARY_VARS: [(&str, &str); 26] = [
+pub const LIBRARY_VARS: [(&str, &str); 27] = [
     ("cpu", "TURBO_CPU_THREADS"),
     ("cuda", "TURBO_CUDA_TILE"),
     ("cuda", "TURBO_CUDA_SK_STEPS"),
@@ -74,6 +74,7 @@ pub const LIBRARY_VARS: [(&str, &str); 26] = [
     ("metal", "TURBO_AUTOTUNE_BUDGET_MS"),
     ("metal", "TURBO_METAL_TUNED"),
     ("metal", "TURBO_METAL_CHOICES"),
+    ("hailo", "TURBO_HAILO_EXECUTION_MODE"),
     ("npu", "TURBO_NPU_GRAPH_FORMAT"),
     ("npu", "TURBO_NPU_GRAPH_INPUT"),
 ];

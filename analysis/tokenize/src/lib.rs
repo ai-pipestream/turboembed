@@ -135,9 +135,12 @@ pub(crate) fn assert_span_text_len(len: usize) {
     assert!(len <= limit, "text is {len} bytes, past the {limit}-byte span limit");
 }
 
+// A lower span byte limit a test sets on its own thread. The default,
+// `usize::MAX`, lowers nothing, so a test that leaves it alone checks the
+// `u32` limit itself.
 #[cfg(test)]
 std::thread_local! {
-    static SPAN_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(u32::MAX as usize) };
+    static SPAN_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
 }
 
 #[cfg(test)]
@@ -146,6 +149,20 @@ mod span_bound_tests {
     use std::num::NonZeroU32;
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use turbo_analysis::Span;
+
+    #[test]
+    fn span_text_len_uses_the_full_u32_range() {
+        let max = u32::MAX as usize;
+        assert_span_text_len(max);
+        // On a 32-bit target no text can be longer.
+        if let Some(len) = max.checked_add(1) {
+            let panic = catch_unwind(|| assert_span_text_len(len)).unwrap_err();
+            assert_eq!(
+                panic.downcast_ref::<String>().map(String::as_str),
+                Some("text is 4294967296 bytes, past the 4294967295-byte span limit")
+            );
+        }
+    }
 
     #[test]
     fn direct_rule_apis_reject_before_emitting_offsets() {

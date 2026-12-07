@@ -33,22 +33,18 @@ fn cell(r: &Record) -> Cell<'_> {
 }
 
 #[test]
-fn real_hailo_records_back_only_the_measured_architectures_and_precisions() {
+fn historical_10h_records_parse_but_only_the_hailo8_records_still_back_support() {
     let records = hailo_records();
     for arch in ["hailo8", "hailo10h"] {
         for precision in ["PRECISION_MODEL", "PRECISION_FASTEST"] {
             let &(name, r) = records
                 .iter()
-                .find(|(_, r)| r.machine.arch == arch && r.precision == precision)
+                .find(|(_, r)| r.machine.arch == arch && r.precision == precision && r.library.settings.is_empty())
                 .expect("both actual boards and both supported precisions must have records");
             let c = cell(r);
             assert!(r.is_for(&c));
-            assert_eq!(r.falls_short(&c), None);
-            assert!(matches!(record::decide([(name, r)], &c), Verdict::Supported { .. }));
-            for model in [None, Some(r.bundle.model_id.as_str())] {
-                let live = record::decide_embedded_for(&c, model);
-                assert_eq!(matches!(live, Verdict::Supported { .. }), arch == "hailo8");
-            }
+            assert_eq!(r.falls_short(&c).is_none(), arch == "hailo8");
+            assert_eq!(matches!(record::decide([(name, r)], &c), Verdict::Supported { .. }), arch == "hailo8");
             assert_eq!((r.rows.batch, r.rows.seq), (32, 128));
             assert_eq!(r.timing.computed_tokens, Some(4096));
             assert_eq!(r.references[0].name, "hailort");
@@ -61,10 +57,41 @@ fn real_hailo_records_back_only_the_measured_architectures_and_precisions() {
 }
 
 #[test]
+fn verified_records_back_only_the_measured_scheduler_and_model() {
+    let records = hailo_records();
+    let burst = std::env::var_os("TURBO_HAILO10H_SCHEDULER_BURST");
+    for arch in ["hailo8", "hailo10h"] {
+        for precision in ["PRECISION_MODEL", "PRECISION_FASTEST"] {
+            let &(name, r) = records
+                .iter()
+                .find(|(_, r)| {
+                    r.machine.arch == arch
+                        && r.precision == precision
+                        && (arch == "hailo8" || r.library.settings == ["TURBO_HAILO_EXECUTION_MODE=verified-burst-32"])
+                })
+                .expect("missing hardware record");
+            let c = cell(r);
+            assert_eq!(r.falls_short(&c), None);
+            let expected = if arch == "hailo8" || burst.is_none() || burst.as_deref() == Some("32".as_ref()) {
+                record::decide([(name, r)], &c)
+            } else {
+                Verdict::Not(record::NO_RECORD.into())
+            };
+            assert_eq!(record::decide_embedded(&c), expected);
+            assert_eq!(record::decide_embedded_for(&c, Some(&r.bundle.model_id)), expected);
+            assert!(matches!(record::decide_embedded_for(&c, Some("unmeasured")), Verdict::Not(_)));
+            assert_eq!((r.rows.batch, r.rows.seq, r.timing.computed_tokens), (32, 128, Some(4096)));
+        }
+    }
+}
+
+#[test]
 fn i8_floor_is_inclusive_and_failed_or_unmeasured_records_do_not_back_support() {
     let records = hailo_records();
     assert!(!records.is_empty());
-    for (_, measured) in records {
+    for (_, measured) in
+        records.into_iter().filter(|(_, r)| r.machine.arch == "hailo8" || !r.library.settings.is_empty())
+    {
         let c = cell(measured);
         let mut r = measured.clone();
         r.conformance.min_cosine = 0.93;
@@ -92,4 +119,52 @@ fn hailo_report_labels_the_logical_padded_count() {
     let (_, record) = records.iter().find(|(_, record)| record.machine.arch == "hailo10h").unwrap();
     let report = turbo_bench::report(record);
     assert!(report.lines().next().unwrap().contains("4096 logical padded positions"), "{report}");
+}
+
+#[test]
+fn recorded_mode_comes_from_the_session_and_distinguishes_modes_in_filenames() {
+    let records = hailo_records();
+    let (_, historical) = records.iter().find(|(_, r)| r.machine.arch == "hailo10h").unwrap();
+    let mut r = (*historical).clone();
+    for mode in ["verified-burst-32", "verified-burst-1", "verified-direct"] {
+        let mut session: turbo::turbo_session_info = unsafe { std::mem::zeroed() };
+        for (dest, source) in session.choices.iter_mut().zip(mode.bytes()) {
+            *dest = source as _;
+        }
+        r.library.settings = turbo_bench::measure::library_settings("hailo", &session);
+        assert_eq!(r.library.settings, [format!("TURBO_HAILO_EXECUTION_MODE={mode}")]);
+        assert!(r.check().is_ok());
+        let name = record::file_name(&r).unwrap();
+        assert!(name.contains(&format!(".{mode}.")));
+        let parsed = Record::parse(&name, &serde_json::to_vec(&r).unwrap()).unwrap();
+        assert_eq!(parsed.library.settings, r.library.settings);
+    }
+    r.library.settings = vec!["TURBO_HAILO_EXECUTION_MODE=unverified".into()];
+    assert!(r.check().is_err());
+    r.library.settings = vec!["TURBO_HAILO_EXECUTION_MODE=verified-direct".into()];
+    r.machine.arch = "hailo8".into();
+    assert!(r.check().is_err());
+}
+
+#[test]
+fn verified_fastest_filenames_fit_the_c_abi_for_dense_and_long_model_names() {
+    let (original, r) = hailo_records()
+        .into_iter()
+        .find(|(_, r)| {
+            r.machine.arch == "hailo10h" && r.precision == "PRECISION_FASTEST" && !r.library.settings.is_empty()
+        })
+        .unwrap();
+    assert_eq!(record::file_name(r).unwrap(), original);
+    let mut r = r.clone();
+    for model in [r.bundle.model_id.clone(), "test/a-very-long-mini-language-model-for-embedding".into()] {
+        r.bundle.model_id = model;
+        for kind in [record::ROWS_DENSE, record::ROWS_MIXED] {
+            r.rows.kind = kind.into();
+            let name = record::file_name(&r).unwrap();
+            assert!(name.len() <= record::NAME_MAX);
+            assert!(name.contains(".verified-burst-32.embed.fastest"));
+            assert_eq!(name.contains("fastest-dense."), kind == record::ROWS_DENSE);
+            assert!(name.ends_with(&format!("-{}.{}.json", &r.bundle.manifest_sha256[..8], &r.library.commit[..12])));
+        }
+    }
 }
