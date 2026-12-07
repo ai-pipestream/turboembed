@@ -20,3 +20,4 @@ turbo-unicode = { path = "../unicode" }
 [dev-dependencies]
 turbo-scratch = { path = "../scratch" }
 turbo-goldens = { path = "../goldens" }
+turbo-train = { path = "../train" }
