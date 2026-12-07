@@ -23,6 +23,18 @@ jobs_response() {
 ]}
 JSON
       ;;
+    retry-*)
+      # Two Jobs API pages, as on a run with the probe and retry on different pages.
+      jq -nc --arg fixture "$FIXTURE" '{jobs:[
+        {id:1201,name:"backends-macos",status:"completed",conclusion:"cancelled",steps:[]},
+        {id:1202,name:"backends-macos-abandoned",conclusion:(if $fixture=="retry-no-probe" then "skipped" else "success" end)}
+      ]}'
+      jq -nc --arg fixture "$FIXTURE" '{jobs:[
+        {id:1203,name:"backends-macos-retry",status:"completed",conclusion:"cancelled",
+         runner_id:(if $fixture=="retry-assigned" then 42 else 0 end),
+         steps:(if $fixture=="retry-started" then [{name:"Checkout"}] else [] end)}
+      ]}'
+      ;;
     cancelled-timeout | large-annotations)
       cat <<'JSON'
 {"jobs":[
@@ -77,6 +89,7 @@ JSON
 }
 
 gh() {
+  local level
   case "$1 $2" in
     'api repos/ai-pipestream/turboembed/actions/runs/1/jobs?per_page=100')
       jobs_response first-page | jq -r "$4"
@@ -105,6 +118,15 @@ gh() {
         esac
       fi
       case "$3" in
+        *'/check-runs/1201/annotations'* | *'/check-runs/1203/annotations'*)
+          if [ "$FIXTURE" = retry-concurrency ]; then
+            printf '%s\n' '[{"annotation_level":"notice","message":"Canceling since a higher priority waiting request exists"}]'
+          else
+            level=failure
+            if [ "$FIXTURE" = retry-notice ]; then level=notice; fi
+            jq -nc --arg level "$level" '[{annotation_level:$level,message:"The job was not acquired by Runner of type hosted even after multiple attempts"}]'
+          fi | jq -r "$5"
+          ;;
         *'/check-runs/1104/annotations'*)
           jq -r "$5" <<'JSON'
 [{"annotation_level":"failure","message":"The job has exceeded the maximum execution time while awaiting a runner for 24h0m0s"}]
@@ -163,9 +185,12 @@ expect_fail() {
   fi
 }
 
-# An ordinary failure next to a timed-out lane, a timeout that the API
-# reports as cancelled, a fail-fast-cancelled lane that must stay unnamed,
-# and duplicate lane names, with the aggregators excluded.
+# A runnerless retry needs both the completed probe and its own acquisition failure.
+expect_lanes retry-unassigned '- Failed lanes: backends-macos-retry (no hosted runner acquired)'
+for fixture in retry-concurrency retry-notice retry-assigned retry-started retry-no-probe; do
+  expect_lanes "$fixture" '- Failed lanes: (see the run; the check aggregator failed)'
+done
+# Keep ordinary failures and both timeout forms, excluding cancelled peers and aggregators.
 expect_lanes mixed '- Failed lanes: build, fuzz, test (shard 1/4)'
 # A lone job-level timeout reported as cancelled still names the lane.
 # Cancelled aggregators stay excluded, and an early match in a payload
