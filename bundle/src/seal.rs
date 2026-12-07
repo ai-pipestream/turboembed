@@ -260,7 +260,8 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
     }
     let calibration =
         recipe.local.iter().find(|l| l.to == c.inputs[0]).ok_or_else(|| refuse("pinned local calibration file"))?;
-    let arg = |flag: &str| c.args.chunks_exact(2).find(|pair| pair[0] == flag).map(|pair| pair[1].as_str());
+    let (args, _) = c.args.as_chunks::<2>();
+    let arg = |flag: &str| args.iter().find(|[key, _]| key == flag).map(|[_, value]| value.as_str());
     let list = reported.get("settings").unwrap_or(&reported["args"]);
     let fields = list.as_array().ok_or_else(|| refuse("compiler settings"))?;
     for (key, expected) in [
