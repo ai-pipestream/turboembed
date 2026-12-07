@@ -10,13 +10,23 @@ Both hold the headers and the licences.
 
 ## Using it
 
-On Linux:
+On Linux, fetch the archive and its SHA-256, replacing `<version>` with
+the release version. The archive is extracted only if both downloads and
+the checksum check succeed. `BUILD` names the commit, the compilers, the
+CUDA version and the architectures.
 
 ```
-sha256sum -c turboembed-v<version>-linux-x86_64.tar.gz.sha256
-tar xzf turboembed-v<version>-linux-x86_64.tar.gz
-cd turboembed-v<version>-linux-x86_64
-cat BUILD                                   # commit, compilers, CUDA version, architectures
+curl -fLO https://github.com/ai-pipestream/turboembed/releases/download/v<version>/turboembed-v<version>-linux-x86_64.tar.gz &&
+curl -fLO https://github.com/ai-pipestream/turboembed/releases/download/v<version>/turboembed-v<version>-linux-x86_64.tar.gz.sha256 &&
+sha256sum -c turboembed-v<version>-linux-x86_64.tar.gz.sha256 &&
+tar xzf turboembed-v<version>-linux-x86_64.tar.gz &&
+cd turboembed-v<version>-linux-x86_64 &&
+cat BUILD
+```
+
+Once in the extracted directory, compile your C program:
+
+```
 cc -std=c11 -I include <your program>.c -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o <your program>
 ```
 
