@@ -7,7 +7,7 @@ use turbo_analysis_layers::Modifier;
 
 use crate::engine::{Ctx, Item, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock as en;
-use crate::lang::en::time::{clock_of, emit_clock, r};
+use crate::lang::en::time::{clock_of, emit_clock, r, term};
 use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
@@ -19,14 +19,13 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
 }
 
+/// A whole hour from 0 to 23 said with `hora` or `horas` after `a la` or
+/// `a las`: `a las 14 horas` is 14:00, but `a las 24 horas` counts a day.
+/// The grammar's `keep` drops the clock alone where an event or a rate
+/// follows (`a las 2 horas de nacer`).
 fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let i = c.start;
-    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") {
-        return None;
-    }
-    // In `a las 14 horas de haber ingresado`, admission anchors the duration.
-    let end = c.end;
-    if end + 1 < c.lexed.len() && c.word(end) == "de" && c.word(end + 1) == "haber" {
+    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") || term(&v[0]).0 > 23 {
         return None;
     }
     en::b_bare_dig(v, c)
