@@ -212,3 +212,21 @@ fn cancellation_on_either_side_of_the_vocabulary_commit() {
     assert!(!alive.get());
     assert!(registry.resolve_index("new").is_ok());
 }
+
+#[test]
+fn a_vocabulary_store_that_fails_publishes_no_index() {
+    use crate::api::{Failure, TURBO_E_INTERNAL};
+    use crate::search::registry::{HybridIndex, SearchRegistry};
+    use crate::search::retry_tests::spec;
+    use crate::state::State;
+
+    let registry = SearchRegistry::new();
+    let state = State::new(vec![], vec![]);
+    let index = HybridIndex::empty(&state, spec("new", 64)).unwrap();
+    let failed = registry
+        .publish_after(index, || Ok(()), || Err(Failure::new(TURBO_E_INTERNAL, 0, "the store cannot be written")))
+        .unwrap_err();
+    assert_eq!((failed.code, failed.message.as_str()), (TURBO_E_INTERNAL, "the store cannot be written"));
+    assert!(registry.resolve_index("new").is_err(), "an index was published without its vocabulary");
+    assert!(!registry.admission.turn_taken.load(super::SeqCst));
+}
