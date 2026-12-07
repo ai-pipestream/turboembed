@@ -2,6 +2,7 @@
  * A host fixture for the real Session::create/write/run/release path.
  * The SDK job's callback is delivered at a point chosen by the test. */
 #include "embed.h"
+#include "frame_reservations.h"
 
 #include <algorithm>
 #include <array>
@@ -130,9 +131,13 @@ hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
 } // namespace hailort
 
 using namespace turbo_hailo;
-static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown) {
+static FrameReservations device_frames(128, size_t{96} << 20);
+
+static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
+                                         FrameReservations &frames = device_frames,
+                                         std::recursive_mutex &lock = runs) {
     // Set up just the SDK model boundary, without a VDevice or a HEF.
-    auto model = std::unique_ptr<Model>(new Model(runs));
+    auto model = std::unique_ptr<Model>(new Model(lock, frames));
     model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
     model->burst_ = model->queue_ = 1;
     model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
@@ -257,7 +262,7 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
         assert(!status && out[2] == 10 && d2h == 12);
     }
     session.reset();
-    assert(retired_frames() == 0);
+    assert(device_frames.retired() == 0);
 }
 
 static void shared_teardown() {
@@ -283,18 +288,18 @@ int main() {
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
     auto at_shutdown = run_row(*direct, false);
-    assert(!at_shutdown.expired() && retired_frames() == 1);
+    assert(!at_shutdown.expired() && device_frames.retired() == 1);
     direct.reset();
-    assert(at_shutdown.expired() && retired_frames() == 0);
+    assert(at_shutdown.expired() && device_frames.retired() == 0);
 
     auto older = open_model(true, false);
     auto after_reopen = run_row(*older, false);
     older.reset();
     auto reopened = open_model(false, false);
     assert(run_row(*reopened, true).expired());
-    assert(!after_reopen.expired() && retired_frames() == 1);
+    assert(!after_reopen.expired() && device_frames.retired() == 1);
     finish_job();
-    assert(after_reopen.expired() && retired_frames() == 0);
+    assert(after_reopen.expired() && device_frames.retired() == 0);
     assert(activates == 3 && deactivates == 3);
     // Six submissions through two slots leave the third pair to the final drain.
     const std::vector<Completion> good = {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
@@ -331,8 +336,8 @@ int main() {
     payload = Output::good;
     for (auto released : {HAILO_STREAM_ABORT, HAILO_STREAM_NOT_ACTIVATED}) {
         next_completion = released;
-        assert(run_row(*direct_reopened, true).expired() && retired_frames() == 0);
-        assert(run_row(*reopened, true).expired() && retired_frames() == 0);
+        assert(run_row(*direct_reopened, true).expired() && device_frames.retired() == 0);
+        assert(run_row(*reopened, true).expired() && device_frames.retired() == 0);
     }
 
     auto late = run_row(*reopened, false);
@@ -341,15 +346,20 @@ int main() {
     const auto before = dispatches;
     for (unsigned i = 0; i < 127; ++i) {
         auto aborted = run_row(*reopened, true);
-        assert(!aborted.expired() && retired_frames() == i + 2);
+        assert(!aborted.expired() && device_frames.retired() == i + 2);
     }
     assert(dispatches == before + 127);
 
     next_completion = HAILO_SUCCESS;
-    auto refused = run_row(*reopened, true, "Hailo in-flight frame budget is full");
-    assert(refused.expired() && dispatches == before + 127 && retired_frames() == 128);
+    auto refused = run_row(*reopened, true, "frame budget is full");
+    assert(refused.expired() && dispatches == before + 127 && device_frames.retired() == 128);
+    FrameReservations other_frames(128, size_t{96} << 20);
+    std::recursive_mutex other_runs;
+    auto other_model = open_model(false, false, other_frames, other_runs);
+    assert(run_row(*other_model, true).expired());
+    assert(other_frames.retired() == 0 && device_frames.retired() == 128);
     finish_job();
-    assert(late.expired() && retired_frames() == 127);
+    assert(late.expired() && device_frames.retired() == 127);
     assert(run_row(*reopened, true).expired());
-    assert(dispatches == before + 128 && retired_frames() == 127);
+    assert(dispatches == before + 129 && device_frames.retired() == 127);
 }

@@ -20,6 +20,7 @@
 #include <hailo/hailort.h>
 
 #include "embed.h"
+#include "frame_reservations.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -312,13 +313,16 @@ int32_t failed(turbo_error *err, const turbo_hailo::Failure &f) {
 // sends, so HOST is the one placement.
 
 using turbo_hailo::Execution;
+using turbo_hailo::FrameReservations;
 
 struct DeviceEntry {
-    DeviceEntry(const std::string &id, Execution mode) : key(id), mode(mode) {}
+    DeviceEntry(const std::string &id, Execution mode, FrameReservations &frames)
+        : key(id), mode(mode), frames(frames) {}
     ~DeviceEntry();
 
     std::string key;
     const Execution mode;
+    FrameReservations &frames;
     std::unique_ptr<hailort::VDevice> vdevice;
     std::recursive_mutex runs;
 };
@@ -332,6 +336,13 @@ struct Context {
 std::mutex vdevices_lock;
 std::condition_variable vdevices_gone;
 std::vector<std::pair<std::string, std::weak_ptr<DeviceEntry>>> vdevices;
+
+// Access under vdevices_lock. The scan fixes the set of device IDs.
+// Keep the tables alive across reopen and late completion callbacks.
+auto &device_frames() {
+    static auto *const tables = new turbo_hailo::DeviceFrameReservations;
+    return *tables;
+}
 
 DeviceEntry::~DeviceEntry() {
     if (!vdevice) return; // Publication failed before the entry took ownership.
@@ -366,7 +377,9 @@ std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_s
         return nullptr;
     }
     auto vdevice = v.release();
-    auto device = std::make_shared<DeviceEntry>(key, mode);
+    // Two 64-slot windows of 768 KiB fit in each device's table.
+    auto &frames = device_frames().for_device(key);
+    auto device = std::make_shared<DeviceEntry>(key, mode, frames);
     vdevices.emplace_back(key, device);
     device->vdevice = std::move(vdevice);
     return device;
@@ -496,7 +509,7 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
         Context *c = static_cast<Context *>(ctx);
         m->device = c->device;
         const turbo_hailo::Failure f =
-            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->mode, m->hef);
+            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->frames, m->device->mode, m->hef);
         if (f) return failed(err, f);
         *out = m.release();
         return TURBO_OK;
@@ -652,8 +665,11 @@ int32_t session_run(void *session, turbo_backend_run *out, turbo_error *err) {
 
 extern "C" {
 
-/* turbo_hailo::retired_frames, for core/tests/hailo_release.rs. */
-uint32_t turbo_hailo_retired_frames(void) { return turbo_hailo::retired_frames(); }
+/* Outstanding retired frame sets across devices, for the release test. */
+uint32_t turbo_hailo_retired_frames(void) {
+    std::lock_guard<std::mutex> g(vdevices_lock);
+    return device_frames().retired();
+}
 
 extern const turbo_backend turbo_hailo_backend;
 
