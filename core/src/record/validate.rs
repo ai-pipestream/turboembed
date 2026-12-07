@@ -99,7 +99,8 @@ impl Record {
             }
             k => return Err(format!("rows.kind {k:?} is not {ROWS_MIXED} or {ROWS_DENSE}")),
         }
-        // Count one fixed sequence per logical row, including padding.
+        // Count one fixed sequence per logical row, including padding. In a
+        // batch-1 mixed cycle, each fitting case contributes one such row.
         let positions = n * u64::from(rows.seq);
         if matches!(self.device.backend.as_str(), "npu" | "hailo") && self.timing.computed_tokens != Some(positions) {
             return Err(format!(

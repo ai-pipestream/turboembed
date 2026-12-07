@@ -176,7 +176,8 @@ pub fn require_compiled_frame(batch: Option<u32>, seq: Option<u32>, fixed_batch:
 }
 
 /// Logical positions counted for one timed library run. NPU and Hailo
-/// include padding once per row. Hailo-10H duplicate verification frames
+/// count one fixed sequence per row, including padding. A batch-1 mixed
+/// cycle has one row per fitting case. Hailo-10H duplicate verification frames
 /// add device work without increasing this count. Packed backends count
 /// through each row's last live token.
 pub fn library_computed_tokens(backend: &str, rows: &Rows) -> u64 {

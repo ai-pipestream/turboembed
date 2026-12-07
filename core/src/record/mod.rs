@@ -243,10 +243,12 @@ pub struct Timing {
     pub rows_per_second: f64,
     /// Token positions counted per timed library run. Packed backends count
     /// each row through its last live token. NPU and Hailo count the logical
-    /// padded shape, including one fixed sequence per row. A verified
-    /// Hailo-10H run with 32 rows of 128 reports 4,096 positions and executes
-    /// 8,192 because the device processes each row twice. Compare with
+    /// padded shape, one fixed sequence per row. A batch-1 mixed cycle has
+    /// one row per fitting case. A verified Hailo-10H run with 32 rows of 128
+    /// reports 4,096 positions and executes 8,192 because the device processes
+    /// each row twice. Compare with
     /// `rows.live_tokens` and the reference count when reading the timings.
+    /// Records that predate this field omit it and read back as null.
     #[serde(default)]
     pub computed_tokens: Option<u64>,
 }
