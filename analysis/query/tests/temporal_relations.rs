@@ -1,0 +1,146 @@
+//! Relational phrases around a temporal filter (#3299). Each keeps its
+//! relation as the filter's comparison, and a `no` or `not` right before
+//! one keeps its bound and flips the comparison, so the named time itself
+//! is in: `not before 3pm` is from 3pm on, `no later than 3pm` up to and
+//! at 3pm. A clock time is an instant, as for `after 3pm` and `before 3pm`.
+
+use turbo_analysis_layers::Relation;
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+/// The surface, comparison, bounds and relation of a temporal filter.
+type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>, Relation);
+
+fn local(s: &str) -> Option<i64> {
+    Some(DateTime::parse(s).unwrap().local_seconds())
+}
+
+fn on_2026_07_14() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+/// The query's one temporal filter.
+fn row(analyzer: &OnePassQueryAnalyzer, query: &str) -> Row {
+    let plan = analyzer.analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+    (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation)
+}
+
+type Case = (&'static str, QueryComparisonOp, Option<i64>, Option<i64>, Relation);
+
+/// Each query must be one filter over the whole query; every miss is
+/// listed.
+fn check(cases: &[Case]) {
+    let analyzer = on_2026_07_14();
+    let misses: Vec<String> = cases
+        .iter()
+        .filter_map(|&(query, comparison, start, end, relation)| {
+            let got = row(&analyzer, query);
+            let want = (query.to_owned(), comparison, start, end, relation);
+            (got != want).then(|| format!("{query}: got {got:?}, want {want:?}"))
+        })
+        .collect();
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+const THREE_PM: Option<i64> = Some(54_000);
+
+#[test]
+fn english_relations_at_a_clock_time() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    check(&[
+        // As before: the plain relations.
+        ("after 3pm", Gt, THREE_PM, None, After),
+        ("before 3pm", Lt, None, THREE_PM, Before),
+        ("since 3pm", Gte, THREE_PM, None, Since),
+        // `later than` is `after`, `earlier than` is `before`.
+        ("later than 3pm", Gt, THREE_PM, None, After),
+        ("earlier than 3pm", Lt, None, THREE_PM, Before),
+        // At or before 3pm: 3pm itself is in.
+        ("no later than 3pm", Lte, None, THREE_PM, Until),
+        ("not later than 3pm", Lte, None, THREE_PM, Until),
+        ("not after 3pm", Lte, None, THREE_PM, Until),
+        // At or after 3pm.
+        ("no earlier than 3pm", Gte, THREE_PM, None, Since),
+        ("not earlier than 3pm", Gte, THREE_PM, None, Since),
+        ("not before 3pm", Gte, THREE_PM, None, Since),
+        ("not until 3pm", Gte, THREE_PM, None, Since),
+        ("3pm or later", Gte, THREE_PM, None, Since),
+    ]);
+}
+
+#[test]
+fn spanish_relations() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    use Relation::{After, Before, Since};
+    check(&[
+        ("antes de las 3 de la tarde", Lt, None, THREE_PM, Before),
+        ("después de las 3 de la tarde", Gt, THREE_PM, None, After),
+        ("antes del lunes", Lt, None, local("2026-07-20T00:00"), Before),
+        // `después de` a year is after its end, as `after 2016` is.
+        ("después de 2016", Gt, local("2017-01-01T00:00"), None, After),
+        ("despues de 2016", Gt, local("2017-01-01T00:00"), None, After),
+        ("desde 2016", Gte, local("2016-01-01T00:00"), None, Since),
+        ("hasta 2016", Lt, None, local("2016-01-01T00:00"), Before),
+        ("no antes de las 3 de la tarde", Gte, THREE_PM, None, Since),
+    ]);
+}
+
+/// A day or a year: the negated phrase has the plain phrase's bound with
+/// the other comparison, so the two split the time line between them.
+#[test]
+fn a_negated_bound_keeps_the_plain_bound() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let analyzer = on_2026_07_14();
+    for (plain, negated) in [
+        ("later than tomorrow", "no later than tomorrow"),
+        ("after tomorrow", "not after tomorrow"),
+        ("earlier than tomorrow", "no earlier than tomorrow"),
+        ("before tomorrow", "not before tomorrow"),
+        ("later than 2016", "no later than 2016"),
+        ("before Monday", "not before Monday"),
+        ("después de 2016", "no después de 2016"),
+    ] {
+        let (surface, op, start, end, _) = row(&analyzer, plain);
+        assert_eq!(surface, plain);
+        let flipped = match op {
+            Gt => Lte,
+            Gte => Lt,
+            Lt => Gte,
+            Lte => Gt,
+            other => panic!("{plain}: {other:?}"),
+        };
+        let (surface, op, start_n, end_n, _) = row(&analyzer, negated);
+        assert_eq!((surface.as_str(), op, start_n, end_n), (negated, flipped, end, start), "{negated}");
+    }
+    // The bounds that do not depend on where an `after` day ends.
+    check(&[
+        ("no earlier than tomorrow", Gte, local("2026-07-15T00:00"), None, Relation::Since),
+        ("no later than 2016", Lte, None, local("2017-01-01T00:00"), Relation::Until),
+    ]);
+}
+
+/// `earlier` reaches the grammar now, so `earlier today` is the first
+/// part of today, as `later today` is its second, and not all of today.
+#[test]
+fn earlier_today_is_the_first_part_of_today() {
+    use QueryComparisonOp::Range;
+    check(&[
+        ("earlier today", Range, local("2026-07-14T00:00"), local("2026-07-14T12:00"), Relation::None),
+        ("later today", Range, local("2026-07-14T12:00"), local("2026-07-15T00:00"), Relation::None),
+        // This week up to the reference.
+        ("earlier this week", Range, local("2026-07-13T00:00"), local("2026-07-14T00:00"), Relation::None),
+    ]);
+}
+
+#[test]
+fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
+    let analyzer = on_2026_07_14();
+    let plan = analyzer.analyze("no meetings before 3pm").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!((filter.surface.as_str(), filter.comparison), ("before 3pm", QueryComparisonOp::Lt));
+    // A Spanish relation word with no time after it is no filter.
+    let plan = analyzer.analyze("vuelos desde Madrid").unwrap();
+    assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
+}
