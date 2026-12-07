@@ -347,7 +347,7 @@ impl QueryAnalysis {
 }
 
 /// Resolves a calendar [`TemporalValue`] from `turbo:temporal` into an exact
-/// half-open UTC epoch-second range `[start_seconds, end_seconds)` and maps
+/// half-open local-second range `[start_seconds, end_seconds)` and maps
 /// its [`Granularity`] to [`TimeGrain`].
 pub(crate) fn resolve_temporal_value_range(val: TemporalValue) -> (Option<i64>, Option<i64>, TimeGrain) {
     let grain = match val.granularity() {
