@@ -91,6 +91,10 @@ async fn index_write_commits_while_earlier_snapshot_is_staged() {
     assert_eq!(commit.unwrap().unwrap().indexed_documents, 1);
     let second = persist("latest");
     assert!(matches!(next(&mut stages).await, Event::Turn { busy: true }), "alias must wait on the first save");
+    // A save captures only once it has the turn, so a write committed while
+    // it waits is in what it publishes and an older capture cannot follow it.
+    let third = tokio::time::timeout(limit, send(&mut writer, vec![doc("live", "three", "Third document.")])).await;
+    assert_eq!(third.expect("IndexDocuments could not commit while a save waits").unwrap().indexed_documents, 1);
     release_first.send(()).unwrap();
     let Event::Staged(release_second) = next(&mut stages).await else { panic!("second write was not staged") };
     let ack = first.await.unwrap();
@@ -104,6 +108,6 @@ async fn index_write_commits_while_earlier_snapshot_is_staged() {
     *OBSERVER.lock().unwrap() = None;
     assert_eq!(ack.bytes_written, std::fs::metadata(dir.join(NAME)).unwrap().len());
     let saved = load_index_from_dir(&dir, NAME, None, true).unwrap();
-    assert_eq!(saved.docs.iter().map(|d| d.doc_id.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+    assert_eq!(saved.docs.iter().map(|d| d.doc_id.as_str()).collect::<Vec<_>>(), ["one", "two", "three"]);
     srv.stop().await;
 }
