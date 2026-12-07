@@ -20,21 +20,25 @@ pub fn file_name(r: &Record) -> Result<String, String> {
     }
     let bare = |s: &str, prefix: &str| slug(s.strip_prefix(prefix).unwrap_or(s));
     let mut model = slug(r.bundle.model_id.rsplit('/').next().unwrap_or(""));
-    model.truncate(32);
-    let model = model.trim_end_matches('-');
     let manifest = r.bundle.manifest_sha256.get(..8).unwrap_or("");
     let commit = r.library.commit.get(..12).unwrap_or("");
     let dense = if r.rows.kind == ROWS_DENSE { "-dense" } else { "" };
-    let format = match hailo_mode(r)? {
+    let mode = hailo_mode(r)?;
+    let format = match mode {
         Some(mode) => format!(".{mode}"),
         None => npu_format_slug(r)?,
     };
-    let name = format!(
-        "{machine}.{}{format}.{}.{}{dense}.{model}-{manifest}.{commit}.json",
+    let prefix = format!(
+        "{machine}.{}{format}.{}.{}{dense}.",
         slug(&r.device.backend),
         bare(&r.task, "TASK_"),
         bare(&r.precision, "PRECISION_"),
     );
+    let suffix = format!("-{manifest}.{commit}.json");
+    let limit = if mode.is_some() { NAME_MAX.saturating_sub(prefix.len() + suffix.len()).min(32) } else { 32 };
+    model.truncate(limit);
+    let model = model.trim_end_matches('-');
+    let name = format!("{prefix}{model}{suffix}");
     if name.len() > NAME_MAX {
         return Err(format!("the record's name {name} is {} bytes, over {NAME_MAX}", name.len()));
     }

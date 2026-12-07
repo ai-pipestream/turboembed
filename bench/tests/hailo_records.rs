@@ -142,3 +142,26 @@ fn recorded_mode_comes_from_the_session_and_distinguishes_modes_in_filenames() {
     r.machine.arch = "hailo8".into();
     assert!(r.check().is_err());
 }
+
+#[test]
+fn verified_fastest_filenames_fit_the_c_abi_for_dense_and_long_model_names() {
+    let (original, r) = hailo_records()
+        .into_iter()
+        .find(|(_, r)| {
+            r.machine.arch == "hailo10h" && r.precision == "PRECISION_FASTEST" && !r.library.settings.is_empty()
+        })
+        .unwrap();
+    assert_eq!(record::file_name(r).unwrap(), original);
+    let mut r = r.clone();
+    for model in [r.bundle.model_id.clone(), "test/a-very-long-mini-language-model-for-embedding".into()] {
+        r.bundle.model_id = model;
+        for kind in [record::ROWS_DENSE, record::ROWS_MIXED] {
+            r.rows.kind = kind.into();
+            let name = record::file_name(&r).unwrap();
+            assert!(name.len() <= record::NAME_MAX);
+            assert!(name.contains(".verified-burst-32.embed.fastest"));
+            assert_eq!(name.contains("fastest-dense."), kind == record::ROWS_DENSE);
+            assert!(name.ends_with(&format!("-{}.{}.json", &r.bundle.manifest_sha256[..8], &r.library.commit[..12])));
+        }
+    }
+}
