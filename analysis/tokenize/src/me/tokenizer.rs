@@ -52,6 +52,10 @@ impl TokenizerMe {
     /// with the values `probs()` gives. Allocates only what `out` and a
     /// fresh [`Scratch`] need; use [`tokenize_with`](Self::tokenize_with)
     /// to reuse the buffers.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes, before changing `out`.
     pub fn tokenize(&self, text: &str, out: &mut Vec<(Span, f64)>) {
         self.tokenize_with(text, &mut Scratch::new(), out);
     }
@@ -81,7 +85,12 @@ impl TokenizerMe {
     /// with it so the low half before the new start is not evaluated and a
     /// half-character token Java returns after the jump has no counterpart
     /// here.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `text` exceeds `u32::MAX` UTF-8 bytes, before changing either buffer.
     pub fn tokenize_with(&self, text: &str, scratch: &mut Scratch, out: &mut Vec<(Span, f64)>) {
+        crate::assert_span_text_len(text.len());
         let maxent = self.model.maxent();
         scratch.probs.resize(maxent.num_outcomes(), 0.0);
         let units = WhitespaceUnits::new(text, self.options.keep_newlines);
@@ -162,6 +171,7 @@ fn fewer_than_two_units(unit: &str) -> bool {
     }
 }
 
+/// The offsets fit: [`TokenizerMe::tokenize_with`] checked the text's length.
 #[inline]
 fn span(start: usize, end: usize) -> Span {
     Span::new(start as u32, end as u32)
@@ -170,6 +180,49 @@ fn span(start: usize, end: usize) -> Span {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    /// A model of outcomes `T` and `F` from the workspace's GIS trainer.
+    /// Its features are arbitrary: the tests only need it to run.
+    fn trained_model() -> TokenizerModel {
+        use crate::me::model::{COMPONENT_NAME, MODEL_ENTRY};
+        use turbo_train::{Event, Key, Manifest, ModelPackage, TrainingConfiguration, TrainingParameters};
+        let events = [Event::from_strs("T", &["a"]), Event::from_strs("F", &["b"])];
+        let mut params = TrainingParameters::new();
+        params.put(Key::ITERATIONS, 1);
+        params.put(Key::CUTOFF, 0);
+        let (model, _) =
+            turbo_train::gis::train_events(&events, &params, &mut TrainingConfiguration::default()).unwrap();
+        let mut manifest = Manifest::new(COMPONENT_NAME, "en", 0);
+        manifest.set("useAlphaNumericOptimization", "false");
+        let mut package = ModelPackage::new(manifest);
+        package.add_entry(MODEL_ENTRY, turbo_train::write_gis(&model).unwrap());
+        TokenizerModel::from_trained_archive(package.to_bytes()).unwrap()
+    }
+
+    #[test]
+    fn oversized_text_panics_before_any_token() {
+        let tokenizer = TokenizerMe::new(trained_model(), TokenizerOptions::default());
+        let text = "ab cd";
+        let mut scratch = Scratch::new();
+        let mut out = vec![(Span::new(7, 8), 0.5)];
+        crate::SPAN_BYTE_LIMIT.set(text.len());
+        tokenizer.tokenize_with(text, &mut scratch, &mut out);
+        assert!(out.len() > 1, "the model tokenizes text at the limit");
+
+        crate::SPAN_BYTE_LIMIT.set(text.len() - 1);
+        let mut out = vec![(Span::new(7, 8), 0.5)];
+        for panic in [
+            catch_unwind(AssertUnwindSafe(|| tokenizer.tokenize_with(text, &mut scratch, &mut out))).unwrap_err(),
+            catch_unwind(AssertUnwindSafe(|| tokenizer.tokenize(text, &mut out))).unwrap_err(),
+        ] {
+            assert_eq!(
+                panic.downcast_ref::<String>().map(String::as_str),
+                Some("text is 5 bytes, past the 4-byte span limit")
+            );
+        }
+        assert_eq!(out, [(Span::new(7, 8), 0.5)]);
+    }
 
     #[test]
     fn short_units() {
