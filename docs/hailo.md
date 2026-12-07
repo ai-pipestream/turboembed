@@ -186,7 +186,10 @@ The bundle tool makes the HEFs (bundle/README.md, step 4): a recipe's
 `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` artifacts
 are compiled from the upstream ONNX export by Hailo's Dataflow Compiler,
 in a container built locally, on the calibration texts the recipe
-carries (`bundle/recipes/all-minilm-l6-v2.calibration.jsonl`). Three recipes
+carries. MiniLM on Hailo-8 uses `all-minilm-l6-v2.hailo8-calibration.jsonl`
+under `bundle/recipes/`. It includes the original 180 short texts and 23
+longer concatenations of those texts for the 128-token encoder. The other
+targets use `all-minilm-l6-v2.calibration.jsonl`. Three recipes
 carry them: `bundle/recipes/all-minilm-l6-v2.json`, and
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
 `bundle/recipes/bge-base-en-v1.5-hailo.json`, each a second build of the
@@ -229,6 +232,8 @@ a74f0b5a, 2026-10-23):
 
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
+
+The Hailo-8 measurements below used the original short-text calibration.
 
 On the Hailo-8 (26 TOPS, on a Raspberry Pi 5 and on a Compute Module 5,
 HailoRT 4.23.0), the same model is compiled by 3.34.0 with

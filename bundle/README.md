@@ -46,7 +46,7 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      reference container, by `bin_to_safetensors.py`: every tensor as
      stored, for a model whose repository ships no safetensors file.
    - a static-shape OpenVINO IR for the npu backend (`produced_by` names
-     only `from`), two files, the xml then its weights, in the reference
+     `from`), two files, the xml then its weights, in the reference
      container, by `onnx_to_openvino_ir.py`: the export's inputs reshaped
      to the artifact's `fixed_batch` and `fixed_seq`, weights compressed
      to FP16, the hidden-state Result converted to FP16 (that port is
@@ -54,7 +54,9 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      lowered so the highest layer opset is at most 11 (the cap the Arrow
      Lake driver reports). An `INPUT_EMBEDDINGS` IR is the same
      conversion after the Hailo cut: `word_rows` and `attn_bias`,
-     checked against the export on CPU before it is saved. An image
+     checked against the export on CPU before it is saved. If the recipe
+     stages several local JSONL files, set `produced_by.calibration`
+     to the staged path of the one used for this check. An image
      built before that script was added to it cannot; build it again and
      pin the new id (docs/npu.md).
    - a HEF for a Hailo device (`produced_by` names `from`, `container` and
