@@ -203,8 +203,13 @@ fn modifiers_bound_and_cut() {
     let end = TimeValue::Point { point: Point::date(day(1)), modifier: Modifier::portion(Portion::End), clip: false };
     let r = resolve(&end, n).unwrap();
     assert_eq!(
-        (r.kind, r.modifier, show(&r)),
-        (TimeKind::DateTime, Modifier::NONE, vec!["2018-05-29T23:59:59 2018-05-29 23:59:59".to_string()])
+        (r.kind, r.grain, r.modifier, show(&r)),
+        (
+            TimeKind::DateTime,
+            TimeGrain::Second,
+            Modifier::NONE,
+            vec!["2018-05-29T23:59:59 2018-05-29 23:59:59".to_string()]
+        )
     );
     // A day with both a portion and a relation stays DateTimeRange.
     let since_end_day =
