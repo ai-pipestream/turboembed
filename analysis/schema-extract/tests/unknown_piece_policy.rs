@@ -11,6 +11,7 @@ const RELATION_PREFIX: &[u32] = &[287, 128003, 1137, 267, 287, 128006, 761, 1280
 const ENTITY_PREFIX: &[u32] = &[287, 128003, 6967, 287, 128005, 604, 1263, 1263, 128002];
 const ASCII_IDS: &[u32] = &[266, 36041, 4894, 47136, 1084];
 const UNICODE_IDS: &[u32] = &[63278, 584, 115544, 507, 3, 507, 64174, 323];
+const FUSED_IDENTITY: &str = "fd53c7e0d4f367ebb4e945f09ed4196728c944b375ab6f7f84848702c12f25f0";
 
 struct Case {
     text: &'static str,
@@ -50,7 +51,11 @@ fn both_cpu_consumers_use_the_packaged_unknown_piece_policy() {
         let pass = relations.pass(case.text, &["located in"]).unwrap();
         check(case, RELATION_PREFIX, &pass.prompt.ids, &pass.prompt.words);
     }
+    // The policy has its own identity: the SHA-256 of the policy name and the
+    // weights, SentencePiece and publisher tokenizer digests, one per line,
+    // never the weights digest (845fc4bd...) that a raw package reports.
     let identity = relations.model().sha256.clone();
+    assert_eq!(identity, FUSED_IDENTITY);
     drop(relations);
 
     let extractor = Gliner2Extractor::load(&encoder, &package, tokenizer::REPOSITORY, tokenizer::REVISION).unwrap();
