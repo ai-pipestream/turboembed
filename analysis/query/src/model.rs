@@ -48,7 +48,10 @@ pub struct TemporalFilter {
     pub start_epoch_seconds: Option<i64>,
     /// Upper bound in local seconds.
     pub end_epoch_seconds: Option<i64>,
-    /// Whether a lower-bound comparison includes the start instant.
+    /// Whether the lower bound is in the filter. An `after` bound at the
+    /// end of a named period is (`after 2016` is from `2017-01-01T00:00`
+    /// on); one at an instant (`after 3pm`) is not, nor is a `more than`
+    /// duration's. Every `since` bound and every range start is in.
     pub start_inclusive: bool,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,
