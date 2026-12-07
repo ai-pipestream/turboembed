@@ -155,8 +155,14 @@ cc -std=c11 -I include <your program>.c -L lib -lturbo \
 A browser marks the archive it downloads as quarantined, and `tar`
 carries the mark to every file it extracts. The library and the server
 are signed ad hoc and not notarized, so Gatekeeper refuses to run a
-marked copy. `curl` and `gh release download` leave no mark. To clear
-it, run `xattr -dr com.apple.quarantine .` in the extracted directory.
+marked copy. `curl` and `gh release download` leave no mark. No Apple
+Developer ID vouches for these files, and the SHA-256 beside the
+archive comes from the same release page, so it shows that the
+download is intact, not who built it. Running
+`xattr -dr com.apple.quarantine .` in the extracted directory clears
+the mark and leaves the files as a `curl` download leaves them, trusting
+the release page alone; to rely on the source instead, build from the
+tree (docs/setup/apple-metal.md).
 
 The Metal kernels are in the library as source and Metal compiles them
 for the device when the first context on it is made (docs/metal.md).

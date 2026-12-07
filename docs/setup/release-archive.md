@@ -20,11 +20,14 @@ cat BUILD                                   # commit, compilers, CUDA version, a
 cc -std=c11 -I include <your program>.c -L lib -lturbo -Wl,-rpath,'$ORIGIN/lib' -o <your program>
 ```
 
-On a Mac:
+On a Mac, fetch the archive and its SHA-256 with `curl` (or
+`gh release download`), which, unlike a browser, does not mark them as
+quarantined:
 
 ```
+curl -fLO https://github.com/ai-pipestream/turboembed/releases/download/v<version>/turboembed-v<version>-macos-arm64.tar.gz
+curl -fLO https://github.com/ai-pipestream/turboembed/releases/download/v<version>/turboembed-v<version>-macos-arm64.tar.gz.sha256
 shasum -a 256 -c turboembed-v<version>-macos-arm64.tar.gz.sha256
-xattr -d com.apple.quarantine turboembed-v<version>-macos-arm64.tar.gz   # after a browser download only
 tar xzf turboembed-v<version>-macos-arm64.tar.gz
 cd turboembed-v<version>-macos-arm64
 cat BUILD                                   # commit, compiler, macOS SDK
@@ -35,13 +38,17 @@ macOS has no `$ORIGIN`: a program finds `lib/libturbo.dylib` beside it
 through `@executable_path/lib`, and the Linux form fails to load with
 `Library not loaded: @rpath/libturbo.dylib`.
 
-A browser marks what it downloads as quarantined, and `tar` carries the
-mark to every file it extracts. The server and the library are signed
-ad hoc and not notarized, so Gatekeeper refuses a quarantined copy of
-either. `curl` and `gh release download` leave no mark, and then the
-`xattr` line is not needed (it reports `No such xattr`). A directory
-already extracted with the mark is cleared with
-`xattr -dr com.apple.quarantine turboembed-v<version>-macos-arm64`.
+The server and the library are signed ad hoc and not notarized: no
+Apple Developer ID vouches for them. The `.sha256` comes from the same
+release page as the archive, so it shows that the download is intact,
+not who built it. A browser marks what it downloads as quarantined,
+`tar` carries the mark to every file it extracts, and Gatekeeper then
+refuses to run the server or load the library. Removing the mark from a
+browser download (`xattr -d com.apple.quarantine` on the tarball before
+`tar`, or `xattr -dr com.apple.quarantine` on a directory already
+extracted) leaves the files as a `curl` download leaves them, trusting
+the release page alone. To rely on the source instead, build the
+library and the server from the tree ([apple-metal.md](apple-metal.md)).
 
 [`embed.c`](embed.c) builds against the archive the same way it builds
 against the tree.
