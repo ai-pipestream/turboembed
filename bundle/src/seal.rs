@@ -157,6 +157,7 @@ pub fn seal_staged(recipe: &mut Recipe, upstream: &Path, bundle: &Path) -> Resul
             Staged::Ready(report_path) => {
                 let reported: Value = read_json(&report_path)?;
                 require_ir_report(&c, &report_path, &reported)?;
+                require_hef_report(recipe, &c, &reported)?;
                 made.push((c.name.clone(), conversion_produced_by(&reported, &c)?));
                 reports.push(report_path);
             }
@@ -244,6 +245,37 @@ fn report_strings(name: &str, reported: &Value) -> Result<Vec<String>> {
         return Err(format!("{name}: the report has no settings or args"));
     }
     Ok(out)
+}
+
+fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported: &Value) -> Result<()> {
+    if c.script != crate::convert::HEF_COMPILE {
+        return Ok(());
+    }
+    let refuse = |field: &str| format!("{}: the HEF report must match the recipe's {field}", c.name);
+    if reported["tool"] != "hailo-dataflow-compiler" {
+        return Err(refuse("HEF compiler"));
+    }
+    if reported["container"].as_str() != c.container.as_deref() {
+        return Err(refuse("compiler container"));
+    }
+    let calibration =
+        recipe.local.iter().find(|l| l.to == c.inputs[0]).ok_or_else(|| refuse("pinned local calibration file"))?;
+    let arg = |flag: &str| c.args.chunks_exact(2).find(|pair| pair[0] == flag).map(|pair| pair[1].as_str());
+    let list = reported.get("settings").unwrap_or(&reported["args"]);
+    let fields = list.as_array().ok_or_else(|| refuse("compiler settings"))?;
+    for (key, expected) in [
+        ("calibration_sha256", Some(calibration.sha256.as_str())),
+        ("hw_arch", arg("--target")),
+        ("seq", arg("--seq")),
+        ("heads", arg("--heads")),
+        ("compiler_optimization", Some(arg("--compiler-optimization").unwrap_or("default"))),
+    ] {
+        let mut values = fields.iter().filter_map(|field| field.as_str()?.split_once('=')).filter(|(name, _)| *name == key);
+        if expected.is_none() || values.next().map(|(_, value)| value) != expected || values.next().is_some() {
+            return Err(refuse(key));
+        }
+    }
+    Ok(())
 }
 
 /// Two OpenVINO IRs in one directory must not share a receipt. The

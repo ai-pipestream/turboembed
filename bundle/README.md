@@ -82,7 +82,10 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
    the reference's and each converted artifact's `produced_by` with what
    its container reported and the image it ran in (and for a conversion,
    whether the two runs gave the same bytes), and the manifest goes through the core's parser before
-   it is written.
+   it is written. When sealing a staged HEF, keep its compiler report
+   beside the HEF as `<file>.report.json`. The report must include the
+   calibration SHA-256, target, sequence length, head count, compiler
+   optimization, and container matching the recipe.
 6. **verify**: the core opens the bundle (loader rules 1 to 5, so its
    tokenizer must give the reference's ids exactly), every listed file is
    checked by size and hash, nothing unlisted is in the directory, and

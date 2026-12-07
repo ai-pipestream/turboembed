@@ -185,3 +185,41 @@ fn a_staged_ir_without_its_report_or_its_reference_is_refused() {
     assert!(e.contains("reference/reference.safetensors"), "{e}");
     fs::remove_dir_all(d).unwrap();
 }
+
+#[test]
+fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
+    let d = scratch("staged-hef-calibration");
+    let (mut r, upstream, bundle) = staged_ir(&d);
+    let c = convert::conversions(&r).unwrap().into_iter().find(|c| c.name == "hef-hailo8-s128").unwrap();
+    let digest = r.local.iter().find(|l| l.to == c.inputs[0]).unwrap().sha256.clone();
+    let other = r.local.iter().find(|l| l.to == "calibration/texts.jsonl").unwrap();
+    fs::create_dir_all(bundle.join("hailo")).unwrap();
+    fs::write(bundle.join(&c.file), b"<hef>").unwrap();
+    let path = bundle.join(format!("{}.report.json", c.file));
+    let mut report = json!({
+        "tool": "hailo-dataflow-compiler",
+        "tool_version": "3.34.0",
+        "container": c.container,
+        "reproducible": true,
+        "settings": [
+            "hw_arch=hailo8", "seq=128", "heads=4", "compiler_optimization=max",
+            format!("calibration_sha256={}", other.sha256)
+        ],
+    });
+    let write_report = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
+    write_report(&report);
+    let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+    assert!(e.contains("calibration_sha256"), "{e}");
+    assert!(path.is_file());
+    report["settings"][4] = json!(format!("calibration_sha256={digest}"));
+    report["settings"][3] = json!("compiler_optimization=default");
+    write_report(&report);
+    let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
+    assert!(e.contains("compiler_optimization"), "{e}");
+    report["settings"][3] = json!("compiler_optimization=max");
+    write_report(&report);
+    seal::seal_staged(&mut r, &upstream, &bundle).unwrap();
+    seal::verify(&bundle).unwrap();
+    assert!(!path.exists());
+    fs::remove_dir_all(d).unwrap();
+}
