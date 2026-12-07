@@ -433,8 +433,8 @@ impl Store {
         Ok(v)
     }
 
-    /// Removes an artifact, its descriptor first: false when there is none.
-    pub(crate) fn delete(&self, id: &str) -> Result<bool, String> {
+    /// Returns false for an absent artifact. Calls `on_unlisted` under the index lock before payload cleanup.
+    pub(crate) fn delete(&self, id: &str, on_unlisted: impl FnOnce()) -> Result<bool, String> {
         let mut index = self.index();
         let (dir, payloads): (&str, &[&str]) = if index.dictionaries.contains_key(id) {
             (DICTIONARIES, &["data", "image"])
@@ -464,6 +464,7 @@ impl Store {
         index.suggest_lexicons.remove(id);
         index.corpus_stats.remove(id);
         index.voronoi.remove(id);
+        on_unlisted();
         let errors: Vec<_> = payloads.iter().filter_map(|ext| remove(ext).err()).collect();
         if errors.is_empty() {
             Ok(true)

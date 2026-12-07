@@ -365,6 +365,39 @@ mod tests {
             .into_bytes()
     }
 
+    #[tokio::test]
+    async fn delete_evicts_the_spellchecker_only_after_unlisting() {
+        use crate::proto::vocabulary::turbo_vocabulary_service_server::TurboVocabularyService;
+
+        let dir = turbo_scratch::Scratch::at(
+            std::env::temp_dir().join(format!("spellchecker-delete-{}", std::process::id())),
+        );
+        let store = Arc::new(super::super::Store::open(&dir).unwrap());
+        let svc = Vocabulary::new(Some(Arc::clone(&store)), true);
+        put_vocab(&store, "v1", &one_term("apple", 100, 10));
+        let cached = Arc::downgrade(&svc.suggest.spellchecker(&store, "v1", 2).unwrap());
+        let request = || Request::new(DeleteVocabularyArtifactRequest { artifact_id: "v1".into() });
+        let meta = dir.join("vocabularies/v1.meta");
+        let backup = meta.with_extension("backup");
+        let payload = meta.with_extension("tsv");
+
+        std::fs::rename(&meta, &backup).unwrap();
+        std::fs::create_dir(&meta).unwrap();
+        let error = svc.delete_vocabulary_artifact(request()).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Internal);
+        assert!(store.vocabulary_descriptor("v1").is_some());
+        assert!(cached.upgrade().is_some());
+
+        std::fs::remove_dir(&meta).unwrap();
+        std::fs::rename(backup, &meta).unwrap();
+        std::fs::remove_file(&payload).unwrap();
+        std::fs::create_dir(&payload).unwrap();
+        let error = svc.delete_vocabulary_artifact(request()).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::Internal);
+        assert!(store.vocabulary_descriptor("v1").is_none());
+        assert!(cached.upgrade().is_none());
+    }
+
     #[test]
     fn spellchecker_warm_cache_skips_tsv_read_and_reloads_on_replacement() {
         let dir =
@@ -384,7 +417,7 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &warm));
 
         // Store-managed replacement updates the descriptor digest and reloads.
-        assert!(store.delete("v1").unwrap());
+        assert!(store.delete("v1", || {}).unwrap());
         put_vocab(&store, "v1", &one_term("banana", 200, 20));
         let reloaded = cache.spellchecker(&store, "v1", 2).unwrap();
         assert!(!Arc::ptr_eq(&first, &reloaded));
