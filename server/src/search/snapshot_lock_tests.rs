@@ -1,5 +1,6 @@
 //! A writer can commit while PersistIndex is staging an earlier generation.
 use std::ffi::OsStr;
+use std::future::{Future, poll_fn};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
@@ -14,17 +15,24 @@ use crate::{Serve, Server};
 
 const NAME: &str = "two-persist-generations.snap";
 enum Event {
-    Turn { busy: bool },
+    WaitingForTurn,
     Staged(mpsc::Sender<()>),
 }
 static OBSERVER: Mutex<Option<UnboundedSender<Event>>> = Mutex::new(None);
 
-pub(super) fn observe_turn(path: &str, writer: &tokio::sync::Mutex<()>) {
-    if path == NAME
-        && let Some(observer) = OBSERVER.lock().unwrap().as_ref()
-    {
-        observer.send(Event::Turn { busy: writer.try_lock().is_err() }).unwrap();
-    }
+pub(super) async fn observe_wait<F: Future>(path: &str, acquire: F) -> F::Output {
+    let mut observer = if path == NAME { OBSERVER.lock().unwrap().clone() } else { None };
+    let mut acquire = std::pin::pin!(acquire);
+    poll_fn(|cx| {
+        let result = acquire.as_mut().poll(cx);
+        if result.is_pending()
+            && let Some(observer) = observer.take()
+        {
+            observer.send(Event::WaitingForTurn).unwrap();
+        }
+        result
+    })
+    .await
 }
 
 async fn next(events: &mut tokio::sync::mpsc::UnboundedReceiver<Event>) -> Event {
@@ -74,7 +82,6 @@ async fn index_write_commits_while_earlier_snapshot_is_staged() {
         })
     };
     let first = persist("live");
-    assert!(matches!(next(&mut stages).await, Event::Turn { busy: false }));
     let limit = Duration::from_secs(5);
     let Event::Staged(release_first) = next(&mut stages).await else { panic!("first write was not staged") };
     let staging = std::fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
@@ -90,7 +97,7 @@ async fn index_write_commits_while_earlier_snapshot_is_staged() {
     }
     assert_eq!(commit.unwrap().unwrap().indexed_documents, 1);
     let second = persist("latest");
-    assert!(matches!(next(&mut stages).await, Event::Turn { busy: true }), "alias must wait on the first save");
+    assert!(matches!(next(&mut stages).await, Event::WaitingForTurn), "alias must wait on the first save");
     // A save captures only once it has the turn, so a write committed while
     // it waits is in what it publishes and an older capture cannot follow it.
     let third = tokio::time::timeout(limit, send(&mut writer, vec![doc("live", "three", "Third document.")])).await;

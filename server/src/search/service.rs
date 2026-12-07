@@ -233,9 +233,10 @@ impl TurboSearchService for SearchService {
             Err(failure) => return reply(Err(failure)),
         };
         let writer = self.snapshot_writers.for_index(&resolved_name);
+        let turn = writer.lock_owned();
         #[cfg(test)]
-        super::snapshot_lock_tests::observe_turn(&r.path, &writer);
-        let turn = writer.lock_owned().await;
+        let turn = super::snapshot_lock_tests::observe_wait(&r.path, turn);
+        let turn = turn.await;
         let registry = self.registry.clone();
         let res = tokio::task::spawn_blocking(move || -> crate::api::Result<PersistIndexResponse> {
             // Keep the turn until I/O ends even if the RPC is dropped.
