@@ -233,7 +233,11 @@ a74f0b5a, 2026-10-23):
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
 
-The Hailo-8 measurements below used the original short-text calibration.
+The current MiniLM Hailo-8 build passed all 11 Chapter I windows and
+all 24 reserved windows on a Pi 5 and a CM5. The hardware
+[receipt](receipts/hailo8-minilm-3236.md) gives the encoder comparison,
+HEF digest and workbench results. The measurements below used the
+original short-text calibration.
 
 On the Hailo-8 (26 TOPS, on a Raspberry Pi 5 and on a Compute Module 5,
 HailoRT 4.23.0), the same model is compiled by 3.34.0 with
