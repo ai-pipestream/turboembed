@@ -224,7 +224,7 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc3@sha256:f22deed37f4e5528f06e55ad3c2919cf874026b2dcc6c818d1dfa9f1434edc09",
+          "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
           "inputs": [
             "calibration/hailo8-texts.jsonl"
           ],
