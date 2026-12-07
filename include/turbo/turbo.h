@@ -657,11 +657,14 @@ typedef struct turbo_session_info {
     /* A struct_size of 24 ends here. */
     uint32_t tuned;                       /* TURBO_TUNED_* */
     uint32_t tune_ms;                     /* time spent measuring; 0 unless MEASURED */
-    char     choices[TURBO_CHOICES_LEN];  /* the backend's kernel choices as one line, in the form
-                                             its docs give and its TURBO_<BACKEND>_CHOICES accepts;
-                                             empty for a backend with one path */
+    char     choices[TURBO_CHOICES_LEN];  /* NUL-terminated backend choices or execution mode */
 } turbo_session_info;
 
+/* Hailo-10H choices reports the mode of the opened session.
+ * TURBO_HAILO10H_SCHEDULER_BURST unset or 32 selects verified-burst-32,
+ * 1 selects verified-burst-1, and direct selects verified-direct.
+ * Hailo-8 leaves choices empty. Backends with configurable kernel choices
+ * use the form accepted by their TURBO_<BACKEND>_CHOICES setting. */
 int32_t turbo_session_create(turbo_model *m, const turbo_session_desc *desc, turbo_session **out, turbo_error *err);
 void    turbo_session_release(turbo_session *s);
 int32_t turbo_session_get_info(turbo_session *s, turbo_session_info *out, turbo_error *err);

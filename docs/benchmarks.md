@@ -396,7 +396,7 @@ may lack: `rows.kind`, read as `ROWS_MIXED` (then the only rows), and
 | `library.version` | The version number at the start of `turbo_version()`. |
 | `library.build` | `turbo_version()` whole: the version and the backends linked. |
 | `library.commit`, `.pushed_to` | See Provenance. |
-| `library.settings` | What changed what the backend ran, as `NAME=value`, in this order and each once: the environment variables that were set, `TURBO_CPU_THREADS` on cpu; `TURBO_CUDA_TILE`, `TURBO_CUDA_SK_STEPS`, `TURBO_CUDA_ATTENTION`, `TURBO_CUDA_CUBLAS`, `TURBO_CUDA_LAYER_NORM`, `TURBO_CUDA_POOL`, `TURBO_CUDA_TF32`, `TURBO_CUDA_F16_ACCUMULATE`, `TURBO_CUDA_GELU`, `TURBO_CUDA_RESIDUAL`, `TURBO_CUDA_PRODUCT`, `TURBO_AUTOTUNE` and `TURBO_AUTOTUNE_BUDGET_MS` on cuda, levelzero and metal; then, on cuda, always, and on levelzero and metal where the session reports a choice (on metal, a session whose linear layers have more than one path, as at FASTEST), what the session reported of its kernels (`turbo_session_info`, docs/autotune.md): `TURBO_CUDA_TUNED`, `TURBO_LEVELZERO_TUNED` or `TURBO_METAL_TUNED`, where the choices came from (`default`, `forced`, `measured` or `cache`), and `TURBO_CUDA_CHOICES`, `TURBO_LEVELZERO_CHOICES` or `TURBO_METAL_CHOICES`, the choices themselves, whatever the environment said. Setting the CHOICES variable to a record's value runs the same kernels again. On npu, always, `TURBO_NPU_GRAPH_FORMAT` (`NGRAPH_LITE` or `NATIVE`, the format the device selected; an environment variable does not change it) and `TURBO_NPU_GRAPH_INPUT` (`INPUT_TOKEN_IDS` or `INPUT_EMBEDDINGS`, the loaded artifact). An npu record that omits either does not parse. `INPUT_EMBEDDINGS` with a `speed_ratio` does not parse. Empty when nothing was set on a backend that reports no choices, or in a record made before the field was; a record made before the choices has only the variables. |
+| `library.settings` | What changed what the backend ran, as `NAME=value`, in this order and each once: the environment variables that were set, `TURBO_CPU_THREADS` on cpu; `TURBO_CUDA_TILE`, `TURBO_CUDA_SK_STEPS`, `TURBO_CUDA_ATTENTION`, `TURBO_CUDA_CUBLAS`, `TURBO_CUDA_LAYER_NORM`, `TURBO_CUDA_POOL`, `TURBO_CUDA_TF32`, `TURBO_CUDA_F16_ACCUMULATE`, `TURBO_CUDA_GELU`, `TURBO_CUDA_RESIDUAL`, `TURBO_CUDA_PRODUCT`, `TURBO_AUTOTUNE` and `TURBO_AUTOTUNE_BUDGET_MS` on cuda, levelzero and metal; then, on cuda, always, and on levelzero and metal where the session reports a choice (on metal, a session whose linear layers have more than one path, as at FASTEST), what the session reported of its kernels (`turbo_session_info`, docs/autotune.md): `TURBO_CUDA_TUNED`, `TURBO_LEVELZERO_TUNED` or `TURBO_METAL_TUNED`, where the choices came from (`default`, `forced`, `measured` or `cache`), and `TURBO_CUDA_CHOICES`, `TURBO_LEVELZERO_CHOICES` or `TURBO_METAL_CHOICES`, the choices themselves, whatever the environment said. Setting the CHOICES variable to a record's value runs the same kernels again. On Hailo-10H, `TURBO_HAILO_EXECUTION_MODE` reports the execution mode held by the session. On npu, always, `TURBO_NPU_GRAPH_FORMAT` (`NGRAPH_LITE` or `NATIVE`, the format the device selected; an environment variable does not change it) and `TURBO_NPU_GRAPH_INPUT` (`INPUT_TOKEN_IDS` or `INPUT_EMBEDDINGS`, the loaded artifact). An npu record that omits either does not parse. `INPUT_EMBEDDINGS` with a `speed_ratio` does not parse. Empty when nothing was set on a backend that reports no choices, or in a record made before the field was; a record made before the choices has only the variables. |
 | `task`, `precision` | `TASK_EMBED`; `PRECISION_*` as the session asked. |
 | `compute_dtype` | `DTYPE_*` as `turbo_session_get_info` reported it. `DTYPE_I8` has a minimum cosine of 0.93 against the F32 reference. |
 | `bundle.*` | `turbo_model_info`: model id and revision, and the manifest, artifact and tokenizer hashes. |
@@ -601,9 +601,11 @@ raw stream is imported with the host's `QdstrmImporter`:
 first 8 hex of the SHA-256 of the processor's name, since a CPU record
 is filed under both (`core/src/cpu/mod.rs`). An npu record inserts the
 graph format after the backend, `ngraph-lite` or `native`, so the two
-formats do not share a file. `task` and `precision` are the
+formats do not share a file. A verified Hailo-10H record inserts its execution
+mode after the backend so each mode has its own file. `task` and `precision` are the
 enum names without their prefix, in lower case. `model` is the last part
-of the model id, at most 32 characters; `manifest` the first 8 hex of the
+of the model id, at most 32 characters. A verified Hailo-10H record shortens
+this part further when needed to fit the filename limit. `manifest` is the first 8 hex of the
 manifest hash; `commit` the first 12 of the commit. Dense rows add
 `-dense` after the precision, so a mixed and a dense record of one
 commit have different names and both are kept. Every part is lower
@@ -1340,12 +1342,44 @@ the library's real outputs against the F32 bundle reference. The separate
 Exact and records that CPU's own F32 conformance. No mock device or
 invented timing supplies these checks. Hailo-8L is not measured.
 
-### Measured MiniLM records, 2026-10-24
+### Verified MiniLM on Hailo-10H, 2026-12-07
 
-The Hailo-10H timings in this section predate duplicate-frame verification.
-The current runtime verifies every frame and keeps Hailo-10H embedding
-experimental pending execution-mode-specific records (see [Hailo execution
-modes](hailo.md)).
+On a Raspberry Pi 5 with HailoRT and firmware 5.1.1, the default scheduler
+submitted two frames per row and verified their outputs before pooling.
+A 30-second native ResNet-50 run completed at 307.62 frames/s before MiniLM.
+The firmware `system_control` log was empty before and after the vendor run
+and after every benchmark. The Pi reported no throttling at either end.
+
+| Rows per call, precision (statistic) | Historical ms | Verified ms | Latency change | Verified p99 ms | Verified rows/s |
+|---|---:|---:|---:|---:|---:|
+| 1, Model (mean) | 5.10 | 8.37 | +64.1% | 8.65 | 119.4 |
+| 32, Model (p50) | 42.85 | 74.37 | +73.6% | 75.60 | 430.9 |
+| 32, Fastest (p50) | 42.99 | 74.44 | +73.2% | 76.89 | 430.7 |
+
+Batch-32 used the same bundle, token rows, warmup (3) and measured calls
+(20) as the October records below. Both precision settings compared 40
+output vectors with F32 references and reproduced the October minimum
+cosine (0.9367578756) and maximum absolute difference
+(0.0638300). Single-call Model used 20 warmups and 200
+timed calls on reference case 0 at S128 (p50 8.39 ms).
+The historical 5.1 ms is the rounded 200-call mean for the max-optimized
+HEF in the [October compiler comparison](hailo.md). That report does not
+identify the input row, so the single-call change is approximate.
+
+The Linux Hailo-10H Model and Fastest capabilities use these default-mode
+[Model](../benchmarks/records/hailo10h.hailo.verified-burst-32.embed.model.all-minilm-l6-v2-e57c4f36.209e7d174a79.json) and
+[Fastest](../benchmarks/records/hailo10h.hailo.verified-burst-32.embed.fastest.all-minilm-l6-v2-e57c4f36.209e7d174a79.json) records.
+The bench reads `TURBO_HAILO_EXECUTION_MODE` from the opened session.
+An unset scheduler burst or `32` selects `verified-burst-32`.
+With the same batch-32 Model inputs, burst `1` measured
+233.60 ms and `direct` measured
+234.97 ms (p50). Both verified every row. These
+two timings omit the native reference, so both modes stay experimental.
+
+### Historical MiniLM records, 2026-10-24
+
+The Hailo-10H row predates duplicate-frame verification and serves as
+the batch-32 baseline above. The Hailo-8 records still back Model and Fastest.
 
 The clean pushed build was `94a833f60389` on both boards. These are real
 MiniLM runs on eight fitting reference cases cycled into 32 rows, 724

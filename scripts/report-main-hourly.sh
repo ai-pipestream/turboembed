@@ -15,26 +15,33 @@ jobs_api="repos/${repo}/actions/runs/${run_id}/jobs?per_page=100"
 # Lanes failed or timed out are named straight from the jobs response. A
 # job-level timeout instead surfaces as conclusion "cancelled"; only that
 # job's own annotations tell it apart from a fail-fast or concurrency
-# cancellation, so a cancelled lane is named only when an annotation says
-# the maximum execution time was exceeded. The "check" aggregator and this
-# reporter are never named.
-jobs="$(gh api --paginate "$jobs_api")"
+# cancellation. The required macOS retry also has a distinct failure
+# annotation when the hosted runner never takes it.
+jobs="$(gh api --paginate "$jobs_api" | jq -sc '{jobs: [.[].jobs[]]}')"
 failed_names="$(jq -r '.jobs[] | select((.conclusion=="failure" or .conclusion=="timed_out") and .name != "check" and .name != "report-main-hourly") | .name' <<<"$jobs")"
 cancelled="$(jq -r '.jobs[] | select(.conclusion=="cancelled" and .name != "check" and .name != "report-main-hourly") | "\(.id) \(.name)"' <<<"$jobs")"
-timeout_names="$(
+cancelled_names="$(
   printf '%s\n' "$cancelled" | while IFS=' ' read -r job_id job_name; do
     [ -n "$job_id" ] || continue
-    timeout="$(gh api --paginate "repos/${repo}/check-runs/${job_id}/annotations?per_page=100" --jq '
+    reasons="$(gh api --paginate "repos/${repo}/check-runs/${job_id}/annotations?per_page=100" --jq '
       .[] | select(.annotation_level == "failure") | .message
-      | select(test("^The job( running on runner .+)? has exceeded the maximum execution time([ .:]|$)"))
+      | if test("^The job( running on runner .+)? has exceeded the maximum execution time([ .:]|$)") then "timeout"
+        elif . == "The job was not acquired by Runner of type hosted even after multiple attempts" then "unassigned"
+        else empty end
     ')" || exit 1
-    if [ -n "$timeout" ]; then
+    if grep -Fxq timeout <<<"$reasons"; then
       printf '%s\n' "$job_name"
+    elif [[ $job_name == backends-macos-retry ]] && grep -Fxq unassigned <<<"$reasons" &&
+      jq -e '[.jobs[] | select(.name=="backends-macos-abandoned") | .conclusion] == ["success"]' <<<"$jobs" >/dev/null; then
+      proof="$(bash "$(dirname "$0")/ci-runner-abandoned.sh" "$job_name" /dev/stdin <<<"$jobs")" || exit 1
+      if [[ $proof == abandoned=true ]]; then
+        printf '%s (no hosted runner acquired)\n' "$job_name"
+      fi
     fi
   done
 )"
 
-names="$(printf '%s\n%s\n' "$failed_names" "$timeout_names")"
+names="$(printf '%s\n%s\n' "$failed_names" "$cancelled_names")"
 failed="$(printf '%s\n' "$names" | sed '/^$/d' | sort -u | awk 'NR > 1 { printf ", " } { printf "%s", $0 } END { printf "\n" }')"
 if [ -z "$failed" ]; then
   failed="(see the run; the check aggregator failed)"

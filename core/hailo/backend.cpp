@@ -548,10 +548,9 @@ int32_t session_create(void *model, uint32_t task, uint32_t max_batch, uint32_t 
     });
 }
 
-/* session_create with the whole description. The HEF has one path, so
- * tuning keeps the one-path values it comes in with. A HEF runs on the
- * device and has no CPU thread count: cpu_threads is 0 or refused. */
-int32_t session_open(void *model, const turbo_backend_session_desc *desc, turbo_backend_tuning *,
+/* Report the verification mode held by the device that owns this model.
+ * A HEF runs on the device and has no CPU thread count. */
+int32_t session_open(void *model, const turbo_backend_session_desc *desc, turbo_backend_tuning *tuning,
                      uint32_t *compute_dtype, void **out, turbo_error *err) {
     return guarded(err, [&]() -> int32_t {
         const size_t needed = offsetof(turbo_backend_session_desc, max_ranges) + sizeof(uint32_t);
@@ -563,8 +562,20 @@ int32_t session_open(void *model, const turbo_backend_session_desc *desc, turbo_
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 6,
                                 "cpu_threads %u: the hailo backend has no CPU thread count; 0 alone is taken",
                                 desc->cpu_threads);
-        return open_session(model, desc->task, desc->max_batch, desc->max_seq, desc->precision, desc->max_ranges,
-                            compute_dtype, out, err);
+        const auto rc = open_session(model, desc->task, desc->max_batch, desc->max_seq, desc->precision,
+                                     desc->max_ranges, compute_dtype, out, err);
+        if (rc == TURBO_OK && tuning) {
+            using turbo_hailo::Execution;
+            const char *mode = "";
+            switch (static_cast<Model *>(model)->device->mode) {
+            case Execution::Standard: break;
+            case Execution::Direct10H: mode = "verified-direct"; break;
+            case Execution::Scheduled10H1: mode = "verified-burst-1"; break;
+            case Execution::Scheduled10H32: mode = "verified-burst-32"; break;
+            }
+            snprintf(tuning->choices, sizeof tuning->choices, "%s", mode);
+        }
+        return rc;
     });
 }
 

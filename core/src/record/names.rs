@@ -20,18 +20,25 @@ pub fn file_name(r: &Record) -> Result<String, String> {
     }
     let bare = |s: &str, prefix: &str| slug(s.strip_prefix(prefix).unwrap_or(s));
     let mut model = slug(r.bundle.model_id.rsplit('/').next().unwrap_or(""));
-    model.truncate(32);
-    let model = model.trim_end_matches('-');
     let manifest = r.bundle.manifest_sha256.get(..8).unwrap_or("");
     let commit = r.library.commit.get(..12).unwrap_or("");
     let dense = if r.rows.kind == ROWS_DENSE { "-dense" } else { "" };
-    let format = npu_format_slug(r)?;
-    let name = format!(
-        "{machine}.{}{format}.{}.{}{dense}.{model}-{manifest}.{commit}.json",
+    let mode = hailo_mode(r)?;
+    let format = match mode {
+        Some(mode) => format!(".{mode}"),
+        None => npu_format_slug(r)?,
+    };
+    let prefix = format!(
+        "{machine}.{}{format}.{}.{}{dense}.",
         slug(&r.device.backend),
         bare(&r.task, "TASK_"),
         bare(&r.precision, "PRECISION_"),
     );
+    let suffix = format!("-{manifest}.{commit}.json");
+    let limit = if mode.is_some() { NAME_MAX.saturating_sub(prefix.len() + suffix.len()).min(32) } else { 32 };
+    model.truncate(limit);
+    let model = model.trim_end_matches('-');
+    let name = format!("{prefix}{model}{suffix}");
     if name.len() > NAME_MAX {
         return Err(format!("the record's name {name} is {} bytes, over {NAME_MAX}", name.len()));
     }
@@ -50,6 +57,20 @@ pub(super) fn npu_format_slug(r: &Record) -> Result<String, String> {
         return Err(format!("TURBO_NPU_GRAPH_FORMAT={fmt} is not NGRAPH_LITE or NATIVE"));
     }
     Ok(format!(".{}", slug(fmt)))
+}
+
+/// Older 10H records have no mode and keep their historical filenames.
+pub(super) fn hailo_mode(r: &Record) -> Result<Option<&str>, String> {
+    let mode = setting(r, "TURBO_HAILO_EXECUTION_MODE");
+    match mode {
+        None => Ok(None),
+        Some("verified-direct" | "verified-burst-1" | "verified-burst-32")
+            if r.device.backend == "hailo" && r.machine.arch == "hailo10h" =>
+        {
+            Ok(mode)
+        }
+        Some(value) => Err(format!("unexpected Hailo execution mode {value:?} for {}", r.machine.arch)),
+    }
 }
 
 /// The value of `NAME=value` in library.settings, when that name is set.

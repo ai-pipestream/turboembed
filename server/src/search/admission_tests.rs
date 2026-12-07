@@ -47,10 +47,13 @@ fn late_reader_waits_for(writer: bool, publish: impl FnOnce(&SearchRegistry) + S
     assert!(!late.is_finished(), "a reader that arrived while the publication waited overtook it");
     drop((read, write, pass));
     publisher.join().unwrap();
+    // A held-back reader sleeps with no timeout, so a missing wake-up would
+    // hang `join` instead of failing the test.
+    wait_for("the held-back reader to be let in", || late.is_finished());
     assert_eq!(late.join().unwrap().unwrap(), "new");
 }
 
-fn create_new(registry: &SearchRegistry) {
+pub(super) fn create_new(registry: &SearchRegistry) {
     let state = State::new(vec![], vec![]);
     let index = HybridIndex::empty(&state, spec("new", 64)).unwrap();
     registry.publish_new(index, &Deadline::none()).unwrap();
