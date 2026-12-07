@@ -267,6 +267,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
+    // `om 14:30 uren` is one clock, not `14` and `30 uren`.
+    if crate::lang::en::time::clock::starts_inside_clock(ctx) {
+        return false;
+    }
     // Not money: `$12 december`.
     let start = ctx.lexeme(ctx.start);
     if (start.glued || start.kind == Kind::Numeral) && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(is_currency)

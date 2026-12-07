@@ -307,8 +307,8 @@ fn dictionary_and_lstm_against_gold() {
             score_with(bundled_dictionaries(), "lao_pos_lo", "dict", &lao_sents, Some(ComplexScript::Lao));
         assert!(lao_dict.f1() > lao_lstm.f1());
         assert_eq!(lao_def, lao_dict_lo);
-        // ye-kyaw-thu/SeqLabeling commit 8025a122e95422901e0907f0fc8ca4b5c1c34235
+        // FoVNull/SeqLabeling commit 8025a122e95422901e0907f0fc8ca4b5c1c34235
         assert_eq!(lao_dict, Score { sentences: 4613, gold: 64882, returned: 73125, correct: 45471 });
-        assert_eq!(lao_lstm, Score { sentences: 4613, gold: 64882, returned: 75208, correct: 44586 });
+        assert_eq!(lao_lstm, Score { sentences: 4613, gold: 64882, returned: 75201, correct: 44585 });
     }
 }

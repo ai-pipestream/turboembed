@@ -3,11 +3,12 @@
 //! `<id>.meta` (with `<id>.image` for a compiled glossary), and
 //! `vocabularies/<id>.tsv` and `<id>.meta`.
 //!
-//! Every file is written under a temporary name, synced and renamed into
-//! place, the descriptor last, so an artifact exists exactly when its
-//! descriptor does: a write cut short leaves only temporary files, which
-//! opening the store removes. Writers are serialized by the index's lock,
-//! and only an id the index holds ever names a path.
+//! Each file is synced under a temporary name before it is renamed into
+//! place. An artifact becomes visible when its descriptor is installed.
+//! Opening the store removes temporary files and indexes descriptors.
+//! If the process stops before the descriptor rename, an installed
+//! payload stays on disk but is absent from listings and reads.
+//! The index lock serializes writers within the store.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -274,12 +275,25 @@ impl Store {
 
     /// Writes `bytes` to `dir/name` through a synced temporary file.
     fn write(&self, dir: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+        self.write_with(dir, name, |file| file.write_all(bytes).and_then(|()| file.sync_all()))
+    }
+
+    fn write_with(
+        &self,
+        dir: &str,
+        name: &str,
+        write_and_sync: impl FnOnce(&mut fs::File) -> std::io::Result<()>,
+    ) -> Result<(), String> {
         let n = self.seq.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join(dir).join(format!("{TMP}{}-{n}", std::process::id()));
         let dest = self.dir.join(dir).join(name);
         let mut f = fs::File::create(&tmp).map_err(|e| io(&tmp, e))?;
-        f.write_all(bytes).and_then(|()| f.sync_all()).map_err(|e| io(&tmp, e))?;
+        let result = write_and_sync(&mut f);
         drop(f);
+        if let Err(error) = result {
+            let _ = fs::remove_file(&tmp);
+            return Err(io(&tmp, error));
+        }
         fs::rename(&tmp, &dest).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             io(&dest, e)
@@ -331,8 +345,17 @@ impl Store {
         if let Some(have) = index.vocabularies.get(&v.artifact_id) {
             return Ok((have.clone(), false));
         }
-        self.write(VOCABULARIES, &format!("{}.tsv", v.artifact_id), bytes)?;
-        self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v))?;
+        let data_name = format!("{}.tsv", v.artifact_id);
+        self.write(VOCABULARIES, &data_name, bytes)?;
+        if let Err(error) = self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v)) {
+            let path = self.dir.join(VOCABULARIES).join(data_name);
+            if let Err(cleanup) = fs::remove_file(&path)
+                && cleanup.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(format!("{error}. Removing the vocabulary data also failed: {}", io(&path, cleanup)));
+            }
+            return Err(error);
+        }
         index.vocabularies.insert(v.artifact_id.clone(), v.clone());
         Ok((v, true))
     }
@@ -520,3 +543,7 @@ impl Store {
         }))
     }
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;
