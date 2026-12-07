@@ -14,6 +14,10 @@ use crate::proto::vocabulary::turbo_vocabulary_service_client::TurboVocabularySe
 use crate::search::exec_tests::tiny_embed;
 use crate::{Serve, Server};
 
+/// Bounds a hang, not a speed: the job's distillation alone takes about 7 s
+/// in a debug build on a busy four-core machine.
+const WATCHDOG: Duration = Duration::from_secs(60);
+
 fn upload() -> impl tokio_stream::Stream<Item = StreamingTrainingRequest> {
     let corpus = CorpusTraining {
         vocabulary: Some(CorpusVocabulary { lowercase: true, min_term_frequency: 1, ..Default::default() }),
@@ -73,7 +77,7 @@ fn disconnect_at_publication(wait_for_turn: bool) {
     let held = srv.search_registry.indexes.read().unwrap();
     let mut live = rt.block_on(async {
         let mut response = client.streaming_training(upload()).await.unwrap().into_inner();
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(WATCHDOG, async {
             let waiting = async {
                 if wait_for_turn {
                     // The other turn has not gated readers. Only this publisher can be queued here.
@@ -110,6 +114,8 @@ fn disconnect_at_publication(wait_for_turn: bool) {
         assert!(srv.hold("learned").is_err());
         assert!(srv.hold("tiny-embed").is_ok());
         assert_eq!(admission.turn_taken.load(super::SeqCst), wait_for_turn);
+        assert!(!admission.holding.load(super::SeqCst), "the cancelled job left readers held back");
+        assert_eq!(admission.held_back.load(super::SeqCst), 0, "the cancelled job is still counted as waiting");
         // Admission of a fresh upload proves the cancelled worker gave back its
         // training slot before we release the registry. Only BUSY is transient.
         tokio::time::timeout(Duration::from_secs(3), async {
@@ -136,11 +142,17 @@ fn disconnect_at_publication(wait_for_turn: bool) {
     drop(held);
     rt.block_on(async {
         let mut kept = None;
-        while let Some(update) = live.message().await.unwrap() {
-            if let Some(Update::Corpus(done)) = update.update {
-                assert!(kept.replace(done).is_none());
+        // A turn that is never given back would park this job for good: fail
+        // instead of hanging.
+        tokio::time::timeout(WATCHDOG, async {
+            while let Some(update) = live.message().await.unwrap() {
+                if let Some(Update::Corpus(done)) = update.update {
+                    assert!(kept.replace(done).is_none());
+                }
             }
-        }
+        })
+        .await
+        .expect("the live job must publish once the registry is released");
         let done = kept.expect("a live stream must receive its publication receipt");
         assert_eq!(done.index_name, "articles");
         assert_eq!(done.indexed_documents, 2);
