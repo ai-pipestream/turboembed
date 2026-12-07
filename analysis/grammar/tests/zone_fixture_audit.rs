@@ -265,6 +265,8 @@ fn signed_zone_offsets_do_not_supply_clock_digits() {
         ("UTC++ 15:00", &[("15:00", "time", "T15:00")][..]),
         ("GMT--2024 on Monday", &[("Monday", "date", "")][..]),
         ("UTC+02:30++15:00; 2 hours", &[("2 hours", "duration", "PT2H")][..]),
+        ("UTC+16:: 07:30; 09:45", &[("07:30", "time", "T07:30"), ("09:45", "time", "T09:45")][..]),
+        ("GMT-03:::2025; 2026-04-18", &[("2026-04-18", "date", "2026-04-18")][..]),
         ("UTC+-later, 4pm", &[("4pm", "time", "T16")][..]),
         ("GMT- 15:00", &[("15:00", "time", "T15:00")][..]),
         ("xUTC+14:30", &[("14:30", "time", "T14:30")][..]),
@@ -300,10 +302,30 @@ fn refused_signed_offsets_leave_no_standalone_clock_or_year() {
         "GMT--2024",
         "UTC+-15:00",
         "UTC+02:30++15:00",
+        "UTC+:07:30",
     ] {
         let times = zoned.find(text, ViewId::SOURCE, None);
         assert_eq!(times.check(), Ok(()));
         leaked.extend(times.spans.iter().map(|(_, span)| (text, &text[span.range()])));
     }
     assert!(leaked.is_empty(), "{leaked:?}");
+}
+
+#[test]
+fn signed_offset_with_an_empty_field_reserves_only_the_attached_clock() {
+    let text = "UTC+16::07:30; 07:30";
+    for (annotator, expected) in [
+        (TimeAnnotator::english(), &[(8, 13), (15, 20)][..]),
+        (TimeAnnotator::english().with_time_zones(Region::Unspecified), &[(15, 20)][..]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        let mut spans = Vec::new();
+        for (i, span) in times.spans.iter() {
+            let mention = times.get(i);
+            assert_eq!((mention.kind, mention.timex), (TimeKind::Time, "T07:30"));
+            spans.push((span.start, span.end));
+        }
+        assert_eq!(spans, expected);
+    }
 }

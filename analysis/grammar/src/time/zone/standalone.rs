@@ -90,8 +90,8 @@ fn reserved_offset_len(tail: &str) -> Option<usize> {
     loop {
         let rest = &tail[end..];
         let field = match rest.as_bytes().first() {
-            Some(b'+' | b'-') => rest.trim_start_matches(['+', '-']),
-            Some(b':' | b'.') if end != 0 => &rest[1..],
+            Some(b'+' | b'-' | b':') => rest.trim_start_matches(['+', '-', ':']),
+            Some(b'.') if end != 0 => &rest[1..],
             _ => break,
         };
         let digits = field.bytes().take_while(u8::is_ascii_digit).count();
