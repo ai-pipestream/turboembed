@@ -63,6 +63,8 @@ fn spanish_hour_words_before_an_event_or_a_rate_stay_durations() {
         ("a las 4 horas tras la dosis", "4 horas", "PT4H"),
         ("a las 6 horas luego de la cirugía", "6 horas", "PT6H"),
         ("a las 6 horas posteriores al ingreso", "6 horas", "PT6H"),
+        ("a la 1 hora anterior al despegue", "1 hora", "PT1H"),
+        ("a la 1 hora posterior al parto", "1 hora", "PT1H"),
         ("a las 6 horas antes del despegue", "6 horas", "PT6H"),
         ("a las 6 horas desde el inicio", "6 horas", "PT6H"),
         ("a las 6 horas contadas desde la última dosis", "6 horas", "PT6H"),
