@@ -253,3 +253,31 @@ fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamp
         verify_core_bundle(&pkg.join(ENCODER_SUBDIR), &core_dir, Some(&pkg.join(ENCODER_SEAL_FILE))).err().unwrap();
     assert!(err.message.contains("encoder-seal.json"), "{err:?}");
 }
+
+#[test]
+fn gliner2_rejects_oversized_wrapped_config_before_creating_output() {
+    use turbo_relation::gliner2::tokenizer::{REPOSITORY, REVISION};
+
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-bundle-gliner2-config-{}", std::process::id())));
+    fs::create_dir(&dir).unwrap();
+    let config = dir.join("config.json");
+    let mut bytes = br#"{"counting_layer":"count_lstm_v2","metadata":""#.to_vec();
+    bytes.resize(65_536 - 2, b'x');
+    bytes.extend_from_slice(br#""}"#);
+    fs::write(&config, bytes).unwrap();
+    let out = dir.join("package");
+    let unused = dir.join("unused");
+    let err = turbo_bundle::gliner2::convert_with_policy(
+        &root().join("core/tests/fixtures/deberta/config.json"),
+        &config,
+        &unused,
+        &unused,
+        &unused,
+        (REPOSITORY, REVISION, "Apache-2.0"),
+        &out,
+        Some(&unused),
+    )
+    .unwrap_err();
+    assert!(err.contains("config.json") && err.contains("65536"), "{err}");
+    assert!(!out.exists());
+}

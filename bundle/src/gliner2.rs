@@ -14,10 +14,15 @@ use turbo_relation::gliner2::tokenizer;
 use crate::Result;
 use crate::deberta::{from_huggingface, verify_core_package, write_core_bundle, write_package};
 
+const CONFIG_LIMIT: u64 = 65_536;
 const REQUIRED_TOKENS: [&str; 4] = ["[SEP_STRUCT]", "[SEP_TEXT]", "[P]", "[R]"];
 
 fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
     turbo_gliner::package::read(path, limit)
+}
+
+fn parse_gliner2_config(bytes: &[u8]) -> Result<Value> {
+    serde_json::from_slice(bytes).map_err(|e| format!("gliner2 config.json: {e}"))
 }
 
 fn check_gliner2_config(v: &Value) -> Result<()> {
@@ -85,9 +90,24 @@ pub fn convert_with_policy(
     publisher_tokenizer: Option<&Path>,
 ) -> Result<()> {
     let mut ec: Value = serde_json::from_slice(&read_limited(encoder_config, 65536)?).map_err(|e| e.to_string())?;
-    let mut gc_bytes = read_limited(gliner2_config, 65536)?;
-    let config: Value = serde_json::from_slice(&gc_bytes).map_err(|e| format!("gliner2 config.json: {e}"))?;
+    let mut gc_bytes = read_limited(gliner2_config, CONFIG_LIMIT)?;
+    let config = parse_gliner2_config(&gc_bytes)?;
     check_gliner2_config(&config)?;
+    if config.get(tokenizer::POLICY_FIELD).is_some() {
+        return Err("input config already declares a packaged tokenizer policy".into());
+    }
+    if publisher_tokenizer.is_some() {
+        if (source.0, source.1) != (tokenizer::REPOSITORY, tokenizer::REVISION) {
+            return Err("GLiNER2 fast unknown-piece policy: unsupported source revision".into());
+        }
+        let package = serde_json::json!({ (tokenizer::POLICY_FIELD): tokenizer::POLICY, "checkpoint_config": config });
+        gc_bytes = serde_json::to_vec_pretty(&package).map_err(|e| e.to_string())?;
+        if gc_bytes.len() as u64 > CONFIG_LIMIT {
+            return Err(format!("gliner2 config.json: wrapped config exceeds {CONFIG_LIMIT} bytes"));
+        }
+        // Wrapping adds a level of nesting that counts against the parser's depth limit.
+        parse_gliner2_config(&gc_bytes)?;
+    }
     let weights_bytes = read_limited(checkpoint, 2 << 30)?;
     check_finite_weights(&weights_bytes)?;
     let f = File::parse("gliner2 checkpoint", &weights_bytes).map_err(|e| e.message)?;
@@ -107,20 +127,9 @@ pub fn convert_with_policy(
             encoder.vocabulary
         ));
     }
-    if config.get(tokenizer::POLICY_FIELD).is_some() {
-        return Err("input config already declares a packaged tokenizer policy".into());
-    }
-    let policy = if let Some(path) = publisher_tokenizer {
-        if (source.0, source.1) != (tokenizer::REPOSITORY, tokenizer::REVISION) {
-            return Err("GLiNER2 fast unknown-piece policy: unsupported source revision".into());
-        }
-        let bytes = tokenizer::publisher_policy(path, &turbo::deberta::package::digest(&weights_bytes), &spm_bytes)?;
-        let package = serde_json::json!({ (tokenizer::POLICY_FIELD): tokenizer::POLICY, "checkpoint_config": config });
-        gc_bytes = serde_json::to_vec_pretty(&package).map_err(|e| e.to_string())?;
-        Some(bytes)
-    } else {
-        None
-    };
+    let policy = publisher_tokenizer
+        .map(|path| tokenizer::publisher_policy(path, &turbo::deberta::package::digest(&weights_bytes), &spm_bytes))
+        .transpose()?;
     let enc_weights = crate::deberta::convert(&encoder, &weights_bytes, "encoder.")?;
 
     fs::create_dir(out).map_err(|e| format!("gliner2 output directory must be new: {e}"))?;
@@ -140,8 +149,8 @@ pub fn convert_with_policy(
 /// and `encoder-seal.json`.
 pub fn verify_package(dir: &Path) -> Result<()> {
     let (enc_meta, encoder) = PackageManifest::load(&dir.join("encoder")).map_err(|e| e.message)?;
-    let gc_bytes = read_limited(&dir.join("config.json"), 65536)?;
-    let config: Value = serde_json::from_slice(&gc_bytes).map_err(|e| format!("gliner2 config.json: {e}"))?;
+    let gc_bytes = read_limited(&dir.join("config.json"), CONFIG_LIMIT)?;
+    let config = parse_gliner2_config(&gc_bytes)?;
     check_gliner2_config(tokenizer::checkpoint_config(&config)?.0)?;
     let added_bytes = read_limited(&dir.join("added_tokens.json"), 65536)?;
     check_added_tokens(&added_bytes, enc_meta.config.vocabulary)?;
