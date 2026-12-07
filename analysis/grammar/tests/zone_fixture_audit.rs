@@ -1,9 +1,9 @@
 //! The upstream zone cases run even though their fixture marks .NET unsupported.
 //! Policy/fixture differences are asserted explicitly, not counted as conformance.
-use turbo_analysis::{Layer, ViewId};
+use turbo_analysis::{Annotator, Fnv1a, Layer, ViewId};
 use turbo_analysis_layers::{DateTime, TimeKind};
-use turbo_grammar::TimeAnnotator;
 use turbo_grammar::time::zone::{self, Region, Zone};
+use turbo_grammar::{ENGLISH_TIMES, Grammar, TimeAnnotator};
 
 fn cases(lang: &str) -> serde_json::Value {
     let file = format!("{}/tests/data/recognizers-text/{lang}/DateTime/DateTimeModel.json", env!("CARGO_MANIFEST_DIR"));
@@ -303,6 +303,8 @@ fn refused_signed_offsets_leave_no_standalone_clock_or_year() {
         "UTC+-15:00",
         "UTC+02:30++15:00",
         "UTC+:07:30",
+        // The year is a lexeme of its own after the second dot.
+        "UTC+14.12.2024",
     ] {
         let times = zoned.find(text, ViewId::SOURCE, None);
         assert_eq!(times.check(), Ok(()));
@@ -328,4 +330,19 @@ fn signed_offset_with_an_empty_field_reserves_only_the_attached_clock() {
         }
         assert_eq!(spans, expected);
     }
+}
+
+/// Refused offsets read differently with zones on, so a zoned annotator's
+/// configuration hash differs from each earlier zone policy's: results
+/// cached under one are computed again. The plain hash stays.
+#[test]
+fn refused_offset_reservation_changes_only_the_zoned_configuration_hash() {
+    let region = Region::NorthAmerica;
+    let previous = |zone_tag: u8, marker: &[u8]| {
+        Fnv1a::new().bytes(ENGLISH_TIMES.name().as_bytes()).i64(i64::MIN).u8(zone_tag).bytes(marker).finish()
+    };
+    let plain = TimeAnnotator::english();
+    assert_eq!(plain.config_hash(), previous(0, b""));
+    let zoned = plain.with_time_zones(region).config_hash();
+    assert_ne!(zoned, previous(region as u8 + 1, b"same-line-suffix"));
 }
