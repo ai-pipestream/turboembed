@@ -169,7 +169,20 @@ const CUES: &[&str] = &["desde", "hasta", "este", "proximo", "cada"];
 /// Words after `a las 14 horas` that make the hours a count: from an event
 /// (`de nacer`, `del ingreso`, `tras la dosis`), per day (`diarias`) or in
 /// a row (`seguidas`).
-const COUNTED_HOURS: &[&str] = &["de", "del", "tras", "desde", "contadas", "transcurridas", "diarias", "seguidas"];
+const COUNTED_HOURS: &[&str] = &[
+    "de",
+    "del",
+    "tras",
+    "desde",
+    "anterior",
+    "anteriores",
+    "posterior",
+    "posteriores",
+    "contadas",
+    "transcurridas",
+    "diarias",
+    "seguidas",
+];
 
 /// Determiners before which `mañana` is the morning, not tomorrow: `la
 /// mañana fue fría`.
@@ -242,7 +255,12 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
-        "clock_hour_word" | "clock_hours_word" => !after.is_some_and(|a| COUNTED_HOURS.contains(&a)),
+        "clock_hour_word" | "clock_hours_word" => {
+            let event_phrase = matches!(after, Some("antes" | "luego"))
+                && ctx.end + 1 < ctx.lexed.len()
+                && matches!(ctx.word(ctx.end + 1), "de" | "del");
+            !event_phrase && !after.is_some_and(|a| COUNTED_HOURS.contains(&a))
+        }
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `y después de las 6` starts another mention.

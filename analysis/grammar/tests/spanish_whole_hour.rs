@@ -61,6 +61,9 @@ fn spanish_hour_words_before_an_event_or_a_rate_stay_durations() {
         ("a las 6 horas de la cirugía", "6 horas", "PT6H"),
         ("a las 3 horas del accidente", "3 horas", "PT3H"),
         ("a las 4 horas tras la dosis", "4 horas", "PT4H"),
+        ("a las 6 horas luego de la cirugía", "6 horas", "PT6H"),
+        ("a las 6 horas posteriores al ingreso", "6 horas", "PT6H"),
+        ("a las 6 horas antes del despegue", "6 horas", "PT6H"),
         ("a las 6 horas desde el inicio", "6 horas", "PT6H"),
         ("a las 6 horas contadas desde la última dosis", "6 horas", "PT6H"),
         ("a las 6 horas transcurridas", "6 horas", "PT6H"),
@@ -93,6 +96,7 @@ fn spanish_hour_words_keep_day_parts_dates_and_places() {
         ("a las 10 horas de la noche", "10 horas de la noche", TimeKind::Time, "T22"),
         ("a las 14 horas del viernes", "14 horas del viernes", TimeKind::DateTime, "XXXX-WXX-5T14"),
         ("La reunión será a las 10 horas en la sala 3.", "10 horas", TimeKind::Time, "T10"),
+        ("A las 10 horas luego iremos al museo.", "10 horas", TimeKind::Time, "T10"),
         ("El museo abre a las 14 horas.", "14 horas", TimeKind::Time, "T14"),
     ] {
         assert_mention_at(&annotator, reference, text, span, kind, timex);

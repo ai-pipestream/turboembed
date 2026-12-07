@@ -252,10 +252,12 @@ where they choose a reading:
   `TimeAnnotator` version 8 marks this reading.
 - In Spanish, `a las 14 horas` gives the time of day `T14`, for hours 0
   to 23 after `a la` or `a las`. `dura 14 horas` and `a las 24 horas`
-  give the durations `PT14H` and `PT24H`. Hours counted from an event,
-  per day or in a row stay durations: `a las 2 horas de nacer`, `del
-  ingreso`, `tras la dosis`, `desde`, `contadas`, `transcurridas`,
-  `diarias`, `seguidas`. A day part or a date after `de` still makes
+  give the durations `PT14H` and `PT24H`. Hours counted relative to an
+  event, per day or in a row stay durations. Examples include `a las 2
+  horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
+  `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
+  `posteriores al ingreso` and `antes del despegue`. A day part or a date
+  after `de` still makes
   one clock: `a las 8 horas de la mañana` is `T08`, `a las 14 horas del
   viernes` is Friday at 14:00. (`TimeAnnotator` version 9.)
 - `around` keeps the point and marks it approximate; `later this week`
