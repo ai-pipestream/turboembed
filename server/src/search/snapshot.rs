@@ -50,13 +50,16 @@ pub fn resolve_snapshot_path(base_dir: &Path, file_name: &str) -> Result<PathBuf
 /// `load_index_from_dir` would not take back, before anything is written.
 /// A field of 4 GiB or more, whose `u32` length prefix would not hold it,
 /// makes the snapshot over the limit too, so no truncated prefix is kept.
+///
+/// This call publishes by atomic rename without syncing. A crash can lose
+/// an acknowledged snapshot. To request syncing, pass `true` to
+/// [`persist_index_to_dir_with`].
 pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) -> Result<u64> {
-    persist_index_to_dir_with(ix, base_dir, file_name, true)
+    persist_index_to_dir_with(ix, base_dir, file_name, false)
 }
 
-/// [`persist_index_to_dir`], which syncs, with the syncs on or off. With `sync` off the
-/// staged file and the directory are not synced, so the call returns
-/// sooner and a crash can lose the snapshot it reported as written.
+/// Like [`persist_index_to_dir`]. With `sync` enabled, syncs the staged file
+/// before the rename and, on Unix, the destination directory after publication.
 pub fn persist_index_to_dir_with(ix: &HybridIndex, base_dir: &Path, file_name: &str, sync: bool) -> Result<u64> {
     let path = resolve_snapshot_path(base_dir, file_name)?;
     let bytes = encode_snapshot(ix);

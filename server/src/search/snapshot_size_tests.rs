@@ -8,7 +8,7 @@ use turbo_scratch::Scratch;
 use crate::api::TURBO_E_CAPACITY;
 use crate::search::registry::{HybridIndex, RetainedDocument};
 use crate::search::retry_tests::spec;
-use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir};
+use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir, persist_index_to_dir_with};
 use crate::state::State;
 
 const LIMIT: usize = 128 << 20;
@@ -26,6 +26,25 @@ fn index_with_text(len: usize) -> HybridIndex {
         layout_boxes: Vec::new(),
     });
     ix
+}
+
+#[test]
+fn library_snapshot_modes_write_the_same_restorable_bytes() {
+    let root = Scratch::at(std::env::temp_dir().join(format!("turbo-snapshot-library-{}", std::process::id())));
+    let ix = index_with_text(64);
+    let expected = crate::search::snapshot::encode_snapshot(&ix);
+    for (mode, sync) in [("legacy", None), ("explicit-off", Some(false)), ("explicit-on", Some(true))] {
+        let dir = root.join(mode);
+        let written = match sync {
+            None => persist_index_to_dir(&ix, &dir, "index.snap"),
+            Some(sync) => persist_index_to_dir_with(&ix, &dir, "index.snap", sync),
+        }
+        .unwrap();
+        assert_eq!(written, expected.len() as u64, "{mode}");
+        assert_eq!(std::fs::read(dir.join("index.snap")).unwrap(), expected, "{mode}");
+        let loaded = load_index_from_dir(&dir, "index.snap", None, true).unwrap();
+        assert_eq!(loaded.docs[0].text, ix.docs[0].text, "{mode}");
+    }
 }
 
 #[test]
