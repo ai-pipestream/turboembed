@@ -67,7 +67,9 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
 
     let reference = DateTime::parse("2024-01-08T12:00").unwrap();
     let zoned = TimeAnnotator::english().with_reference(reference).with_time_zones(Region::NorthAmerica);
-    let mut doc = Document::new("UTC; tomorrow; next week; 3pm PDT; 3 minutes");
+    // A zone and one mention of every other kind, which each stay a filter.
+    let text = "UTC; tomorrow; next week; 3pm PDT; 3 minutes; tomorrow 8am; 5 to 6pm; Monday 8-9am; every Monday";
+    let mut doc = Document::new(text);
     Analyzer::builder().add(zoned).build().unwrap().run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     assert!(doc.get::<Times>().unwrap().kind.contains(&TimeKind::TimeZone));
     let query = crate::extract::extract_query_analysis(&doc).unwrap();
@@ -78,26 +80,42 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
             (f.surface.as_str(), t.kind, t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms)
         })
         .collect();
-    let midnight = |s| DateTime::parse(s).unwrap().local_seconds();
+    let local = |s| DateTime::parse(s).unwrap().local_seconds();
     assert_eq!(
         rows,
         [
             (
                 "tomorrow",
                 TimeKind::Date,
-                Some(midnight("2024-01-09T00:00")),
-                Some(midnight("2024-01-10T00:00")),
+                Some(local("2024-01-09T00:00")),
+                Some(local("2024-01-10T00:00")),
                 Some(86_400_000)
             ),
             (
                 "next week",
                 TimeKind::DateRange,
-                Some(midnight("2024-01-15T00:00")),
-                Some(midnight("2024-01-22T00:00")),
+                Some(local("2024-01-15T00:00")),
+                Some(local("2024-01-22T00:00")),
                 Some(604_800_000)
             ),
             ("3pm PDT", TimeKind::Time, Some(54_000), Some(57_600), Some(3_600_000)),
             ("3 minutes", TimeKind::Duration, None, None, Some(180_000)),
+            (
+                "tomorrow 8am",
+                TimeKind::DateTime,
+                Some(local("2024-01-09T08:00")),
+                Some(local("2024-01-09T09:00")),
+                Some(3_600_000)
+            ),
+            ("5 to 6pm", TimeKind::TimeRange, Some(61_200), Some(64_800), Some(3_600_000)),
+            (
+                "Monday 8-9am",
+                TimeKind::DateTimeRange,
+                Some(local("2024-01-08T08:00")),
+                Some(local("2024-01-08T09:00")),
+                Some(3_600_000)
+            ),
+            ("every Monday", TimeKind::Set, None, None, None),
         ]
     );
     assert_eq!(query.temporal_filters().find(|(_, t)| t.kind == TimeKind::Time).unwrap().1.value_text, "T15-07:00");
