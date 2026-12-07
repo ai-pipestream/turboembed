@@ -90,6 +90,11 @@ mod tests {
             fs::write(&file, bytes).unwrap();
             assert!(read_publisher(&file).unwrap_err().contains("digest mismatch"));
         }
+        // A different, well-formed JSON document with exactly the pinned byte length.
+        let mut same_length = b"{}".to_vec();
+        same_length.resize(TOKENIZER_BYTES, b' ');
+        fs::write(&file, same_length).unwrap();
+        assert!(read_publisher(&file).unwrap_err().contains("digest mismatch"));
         assert!(publisher_policy(&file, "another checkpoint", b"").unwrap_err().contains("checkpoint"));
         assert!(publisher_policy(&file, WEIGHTS_SHA, b"other model").unwrap_err().contains("SentencePiece"));
     }

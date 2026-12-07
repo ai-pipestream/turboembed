@@ -109,8 +109,8 @@ impl Gliner2Relations {
 
     /// The model from a converted encoder package and the checkpoint's
     /// directory (`model.safetensors`, `config.json`, `added_tokens.json`,
-    /// `spm.model`). `id` and `revision` name the checkpoint; its SHA-256
-    /// is computed here.
+    /// `spm.model`). The model identity uses the checkpoint SHA-256 for raw
+    /// SentencePiece and also binds the policy for an opted-in package.
     pub fn load(encoder_package: &Path, checkpoint: &Path, id: &str, revision: &str) -> Result<Self, String> {
         let (_, encoder) = PackageManifest::load(encoder_package).map_err(|e| e.message)?;
         Self::load_with(encoder.into(), checkpoint, id, revision)
