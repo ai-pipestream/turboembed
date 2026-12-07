@@ -135,12 +135,14 @@ device.
   release. If the loader cannot identify and retain the image, session
   creation fails before inference.
 
-  All devices using that image share 128 reservations and 96 MiB of aligned
-  submitted frame storage. Session creation checks the full window against
-  both limits, rounding each stream buffer up separately to 16 KiB. A
-  window that cannot fit even in an empty table is refused with
-  `TURBO_E_UNSUPPORTED_OPTION` before allocating its slots. Admitted
-  sessions still charge the shared table as they submit each frame. For the
+  Each physical device has 128 reservations and 96 MiB of aligned submitted
+  frame storage. Models on that device share its budget, and retained frames
+  keep their charge when the device reopens. Session creation checks the
+  full window against both limits, rounding each stream buffer up
+  separately to 16 KiB. A window that cannot fit even in an empty table is
+  refused with `TURBO_E_UNSUPPORTED_OPTION` before allocating its slots.
+  Admitted sessions still charge the device's table as they submit each
+  frame. For the
   largest shipped S128 recipe, BGE-base, two 128 × 768 streams and a
   128 × 12 × 128 attention bias use at most 768 KiB per frame at 16 bits.
   Two 32-frame bursts therefore need at most 48 MiB. The budget admits a
@@ -455,8 +457,9 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
 
-# Host-only session lifecycle and ownership checks using the HailoRT headers
-# under TURBO_HAILORT_ROOT/include. No linked HailoRT or device required.
+# Host-only session lifecycle, device registry and ownership checks using
+# the HailoRT headers under TURBO_HAILORT_ROOT/include. No linked HailoRT
+# or device required.
 cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
 # A session released after its frames missed their timeout (in a binary of

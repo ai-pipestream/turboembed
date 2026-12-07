@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace turbo_hailo {
@@ -16,6 +18,12 @@ struct FrameBuffers;
 
 // HailoRT requires each in-place stream buffer to be aligned separately.
 constexpr size_t FRAME_ALIGN = 16384;
+
+// Each physical device's table. A scheduled window can hold 64 S128 BGE-base
+// frames at 768 KiB each. Leave room for another full window if the first
+// remains outstanding.
+constexpr size_t FRAME_LIMIT = 128;
+constexpr size_t FRAME_BYTE_LIMIT = size_t{96} << 20;
 
 /* Each submitted job gets a distinct ticket. The owner here is independent of the
  * session, model, VDevice and SDK callback object (which shutdown may discard).
@@ -104,6 +112,23 @@ class FrameReservations {
     uint64_t last_ = 0;
     size_t active_ = 0, used_ = 0;
     uint32_t retired_ = 0;
+};
+
+// The backend holds its device registry lock during lookup and enumeration.
+class DeviceFrameReservations {
+  public:
+    FrameReservations &for_device(const std::string &id) {
+        return tables_.try_emplace(id, FRAME_LIMIT, FRAME_BYTE_LIMIT).first->second;
+    }
+
+    uint32_t retired() const {
+        uint32_t total = 0;
+        for (const auto &entry : tables_) total += entry.second.retired();
+        return total;
+    }
+
+  private:
+    std::map<std::string, FrameReservations> tables_;
 };
 
 } // namespace turbo_hailo
