@@ -216,7 +216,7 @@ impl Annotator for TimeAnnotator {
         let mut hash = turbo_analysis::Fnv1a::new();
         hash.bytes(self.grammar.name().as_bytes()).i64(fixed).u8(self.zones.map_or(0, |r| r as u8 + 1));
         if self.zones.is_some() {
-            hash.bytes(b"line-local-zone-context");
+            hash.bytes(b"independent-zone-after-line-break");
         }
         hash.finish()
     }

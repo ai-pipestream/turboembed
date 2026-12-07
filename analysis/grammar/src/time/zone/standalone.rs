@@ -145,21 +145,25 @@ pub(crate) fn add_standalone(
             continue;
         }
         // A bare abbreviation needs its designation, also when it starts a longer name.
-        if !universal && z.end == token.end as usize && !has_zone_designation(text, lex, i) {
+        let abbreviation = !universal && z.end == token.end as usize;
+        if abbreviation && !has_zone_designation(text, lex, i) {
             continue;
         }
         while before < ends.len() && ends[before] <= token.start {
             before += 1;
         }
-        // A non-clock suffix or numeric unit belongs to the preceding expression only on the same line.
+        // UTC/GMT and already-designated abbreviations can start an independent line.
+        // A line break alone does not disambiguate a longer clock qualifier such as
+        // "hora de Madrid". A preceding field label already separates it from the clock.
+        let independent = universal || abbreviation;
         let follows_mention = before > copied
             && text[ends[before - 1] as usize..start]
                 .chars()
-                .all(|c| is_whitespace(c as u32) && !is_line_break(c as u32));
+                .all(|c| is_whitespace(c as u32) && !(independent && is_line_break(c as u32)));
         let follows_number = i > 0
             && lex.lexemes[i - 1].kind == Kind::Numeral
             && lex.lexemes[i - 1].start >= covered
-            && !text[lex.lexemes[i - 1].end as usize..start].chars().any(|c| is_line_break(c as u32));
+            && !(independent && text[lex.lexemes[i - 1].end as usize..start].chars().any(|c| is_line_break(c as u32)));
         if follows_mention || follows_number {
             continue;
         }
