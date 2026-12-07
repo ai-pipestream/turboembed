@@ -19,8 +19,11 @@ const WEIGHTS_SHA: &str = "845fc4bd93c525b86124c58ab4f56c9eacf8587953086b14c501f
 /// Read the exact publisher tokenizer for this policy. Its pinned model
 /// declares Unigram, unk_id 3 and byte_fallback false.
 pub fn publisher_policy(path: &Path, weights_sha: &str, spm: &[u8]) -> Result<Vec<u8>, String> {
-    if weights_sha != WEIGHTS_SHA || digest(spm) != SPM_SHA {
-        return Err("GLiNER2 fast unknown-piece policy: checkpoint or SentencePiece digest mismatch".into());
+    if weights_sha != WEIGHTS_SHA {
+        return Err("GLiNER2 fast unknown-piece policy: checkpoint digest mismatch".into());
+    }
+    if digest(spm) != SPM_SHA {
+        return Err("GLiNER2 fast unknown-piece policy: SentencePiece digest mismatch".into());
     }
     read_publisher(path)
 }
@@ -95,8 +98,10 @@ mod tests {
         same_length.resize(TOKENIZER_BYTES, b' ');
         fs::write(&file, same_length).unwrap();
         assert!(read_publisher(&file).unwrap_err().contains("digest mismatch"));
-        assert!(publisher_policy(&file, "another checkpoint", b"").unwrap_err().contains("checkpoint"));
-        assert!(publisher_policy(&file, WEIGHTS_SHA, b"other model").unwrap_err().contains("SentencePiece"));
+        // Each digest is refused on its own, even when the other one is wrong too.
+        assert!(publisher_policy(&file, "another checkpoint", b"").unwrap_err().contains("checkpoint digest mismatch"));
+        let other_spm = publisher_policy(&file, WEIGHTS_SHA, b"other model").unwrap_err();
+        assert!(other_spm.contains("SentencePiece digest mismatch"), "{other_spm}");
     }
 
     #[test]
@@ -126,5 +131,8 @@ mod tests {
         for invalid in [json!({(POLICY_FIELD):null}), json!({(POLICY_FIELD):"other"}), json!({(POLICY_FIELD):POLICY})] {
             assert!(checkpoint_config(&invalid).is_err());
         }
+        // Another policy is refused even with a complete checkpoint config.
+        let other = json!({ (POLICY_FIELD): "fastino-base-v1-fused-unk-v2", "checkpoint_config": raw });
+        assert!(checkpoint_config(&other).unwrap_err().contains("unsupported"));
     }
 }
