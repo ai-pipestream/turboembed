@@ -137,18 +137,23 @@ JSON
     'issue list')
       # The reporter's own --jq runs on the listing, as gh would run it. An
       # older open hourly issue follows the newest, which gets the comment.
-      local state='' search='' filter=''
+      local state='' search='' fields='' filter=''
       shift 2
       while [ $# -ge 2 ]; do
         case "$1" in
           --state) state="$2" ;;
           --search) search="$2" ;;
+          --json) fields="$2" ;;
           --jq) filter="$2" ;;
         esac
         shift 2
       done
       if [ "$state" != open ] || [ "$search" != 'main hourly CI failed in:title' ]; then
         echo "gh: unexpected issue search: --state $state --search $search" >&2
+        return 1
+      fi
+      if [[ ",$fields," != *,number,* ]]; then
+        echo 'gh: the issue lookup must request number with --json' >&2
         return 1
       fi
       if [ -n "${OPEN_ISSUE:-}" ]; then
