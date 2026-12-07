@@ -1,8 +1,9 @@
 //! Writer priority for publications that poll for the registry's writers.
 //!
 //! A publication takes the index writer with `try_write` so that it can leave
-//! at its deadline, and a poller has no place in the lock's queue: readers
-//! that keep arriving can hold the index map without a break and starve it.
+//! at its deadline or when its client goes, and a poller has no place in the
+//! lock's queue: readers that keep arriving can hold the index map without a
+//! break and starve it.
 //! A publication takes a turn, one at a time, and holds it until it has
 //! released the writers. It spins for the writers first; if it has to sleep
 //! for them, readers and blocking writers that arrive from then until its

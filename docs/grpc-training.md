@@ -270,10 +270,11 @@ The server checks for disconnects during upload, between stages and
 documents, while waiting for a publication turn and registry locks, and
 immediately before storing the vocabulary. A disconnect detected before
 storage removes the provisional model and frees the training slot without
-storing a vocabulary or publishing an index. A failed publication also
-removes the provisional model and releases the slot before reporting the
-error. An existing vocabulary stays in the store. A successful job that
-reuses it reports `vocabulary_created` as false.
+storing a vocabulary or publishing an index. A job that fails at any
+step, publication included, also removes the provisional model it made
+and releases the slot before reporting the error. An existing vocabulary
+stays in the store. A successful job that reuses it reports
+`vocabulary_created` as false.
 
 Once vocabulary storage starts, a successful store is followed by index
 publication even if the client disconnects. The artifacts can therefore
