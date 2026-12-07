@@ -34,8 +34,30 @@ static NEXT_TAG: AtomicU64 = AtomicU64::new(0);
 /// and, on Unix, the directory after it; without, nothing is synced and a
 /// crash can lose a snapshot this call reported as written.
 pub(super) fn publish_staged(base_dir: &Path, dest: &Path, bytes: &[u8], sync: bool) -> Result<()> {
-    let sync: fn(&File) -> io::Result<()> = if sync { File::sync_all } else { |_| Ok(()) };
-    publish_staged_with(base_dir, dest, bytes, &NEXT_TAG, sync)
+    publish_staged_with(base_dir, dest, bytes, &NEXT_TAG, |file: &File| {
+        if !sync {
+            return Ok(());
+        }
+        #[cfg(test)]
+        SYNCED_IN.lock().unwrap_or_else(|e| e.into_inner()).push(base_dir.to_path_buf());
+        file.sync_all()
+    })
+}
+
+/// The snapshot directory of each sync `publish_staged` has made, so that
+/// a test can count the syncs of its own writes while others run.
+#[cfg(test)]
+static SYNCED_IN: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The syncs of one write with the syncs on: the staged file and, on Unix,
+/// the snapshot directory.
+#[cfg(test)]
+pub(super) const SYNCS_PER_WRITE: usize = if cfg!(unix) { 2 } else { 1 };
+
+/// How many syncs `publish_staged` has made for writes into `base_dir`.
+#[cfg(test)]
+pub(super) fn syncs_in(base_dir: &Path) -> usize {
+    SYNCED_IN.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|dir| dir.as_path() == base_dir).count()
 }
 
 fn publish_staged_with(

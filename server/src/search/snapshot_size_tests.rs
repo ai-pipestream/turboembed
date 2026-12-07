@@ -9,6 +9,7 @@ use crate::api::TURBO_E_CAPACITY;
 use crate::search::registry::{HybridIndex, RetainedDocument};
 use crate::search::retry_tests::spec;
 use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir, persist_index_to_dir_with};
+use crate::search::snapshot_staging::{SYNCS_PER_WRITE, syncs_in};
 use crate::state::State;
 
 const LIMIT: usize = 128 << 20;
@@ -44,6 +45,9 @@ fn library_snapshot_modes_write_the_same_restorable_bytes() {
         assert_eq!(std::fs::read(dir.join("index.snap")).unwrap(), expected, "{mode}");
         let loaded = load_index_from_dir(&dir, "index.snap", None, true).unwrap();
         assert_eq!(loaded.docs[0].text, ix.docs[0].text, "{mode}");
+        // Only an explicit `true` syncs; the library default stays unsynced.
+        let syncs = if sync == Some(true) { SYNCS_PER_WRITE } else { 0 };
+        assert_eq!(syncs_in(&dir), syncs, "{mode}");
     }
 }
 
@@ -169,8 +173,10 @@ async fn persist_index_writes_the_same_snapshot_with_the_syncs_on_or_off() {
     let mut written = Vec::new();
     for (sync, name) in [(true, "synced.snap"), (false, "unsynced.snap"), (true, "unsynced.snap")] {
         srv.set_search_snapshot_sync(sync);
+        let before = syncs_in(&dir);
         let request = PersistIndexRequest { index_name: "z".into(), path: name.into() };
         let reply = client.persist_index(request).await.unwrap().into_inner();
+        assert_eq!(syncs_in(&dir) - before, if sync { SYNCS_PER_WRITE } else { 0 }, "sync {sync}");
         let bytes = std::fs::read(dir.join(name)).unwrap();
         assert_eq!(reply.bytes_written, bytes.len() as u64, "sync {sync}");
         assert_eq!(load_index_from_dir(&dir, name, None, true).unwrap().spec.index_name, "z", "sync {sync}");
