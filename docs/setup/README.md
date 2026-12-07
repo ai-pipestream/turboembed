@@ -113,9 +113,11 @@ What each tier computes in, per setup:
 `turbo_session_get_info` reports the dtype a session resolved to. On
 CPU, CUDA, Intel GPU and Metal a model whose weights are stored in F16
 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`, field 3) and
-computes from a widened copy at FASTEST and EXACT. At FASTEST, Metal runs
-layers with linear weights outside F16's finite range in F32. If every
-layer needs F32, the session reports F32. Metal refuses FASTEST for DeBERTa-v2.
+computes from a widened copy at FASTEST and EXACT. Metal's FASTEST then
+computes such a model as it computes an F32 one: an encoder layer with a
+linear weight outside F16's finite range (65504), which a BF16 weight can
+be, is not eligible and runs in F32, and when no layer is eligible the
+session runs and reports F32.
 
 What each dtype costs in accuracy is the bound the conformance test
 holds it to, against the bundle's reference vectors (fp32, upstream
