@@ -146,6 +146,7 @@ async fn persist_index_writes_the_same_snapshot_with_the_syncs_on_or_off() {
     let mut client = TurboSearchServiceClient::connect(format!("http://{}", srv.local_addr())).await.unwrap();
     client.create_index(CreateIndexRequest { spec: Some(spec("z", 64)), load_from_path: String::new() }).await.unwrap();
 
+    assert!(!srv.search_registry.snapshot_sync.load(std::sync::atomic::Ordering::Relaxed), "sync is off by default");
     let mut written = Vec::new();
     for (sync, name) in [(true, "synced.snap"), (false, "unsynced.snap"), (true, "unsynced.snap")] {
         srv.set_search_snapshot_sync(sync);
@@ -158,5 +159,11 @@ async fn persist_index_writes_the_same_snapshot_with_the_syncs_on_or_off() {
     }
     assert!(written.iter().all(|bytes| bytes == &written[0]));
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    srv.stop().await;
+
+    // The startup setting reaches the registry.
+    let serve = Serve { admin: true, search_snapshot_sync: Some(true), ..Serve::default() };
+    let srv = Server::start("127.0.0.1:0".parse().unwrap(), Vec::new(), max, serve).await.unwrap();
+    assert!(srv.search_registry.snapshot_sync.load(std::sync::atomic::Ordering::Relaxed));
     srv.stop().await;
 }

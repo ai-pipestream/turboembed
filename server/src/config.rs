@@ -26,7 +26,7 @@ pub struct Args {
     pub max_stream_bytes: u64,
     /// Whether the admin calls, LoadBundle and UnloadBundle, are served.
     pub admin: bool,
-    /// Optional startup override for the default-on snapshot syncs.
+    /// Optional startup override for the snapshot syncs, which are off by default.
     pub search_snapshot_sync: Option<bool>,
     /// The vocabulary store's directory, made when absent.
     pub vocabulary_dir: Option<String>,

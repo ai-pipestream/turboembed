@@ -118,7 +118,7 @@ server's snapshot directory (`Server::set_search_snapshot_dir`,
 defaulting to a process-scoped temporary directory). Each write makes
 its own staging directory in the snapshot directory (named `~t`, six
 characters of `0-9a-z`, then `.tmp`), writes the complete snapshot to a
-file in it, syncs the file, then renames it into place. The server
+file in it, then renames it into place. The server
 attempts to remove its staging directory on either outcome. Concurrent
 successful writes to the same name leave the last published complete
 snapshot. No snapshot name is
@@ -134,36 +134,39 @@ is refused with `OUT_OF_RANGE` before anything is written. The same
 limit applies when `CreateIndex` loads a snapshot.
 
 On Unix, `PersistIndex` requires the service to have read, write, and search
-permissions on the snapshot directory. Write and search alone were sufficient
-on some filesystems before the server began syncing the directory. Mode
-`0700` is sufficient for a private directory owned by the service.
+permissions on the snapshot directory: the server opens the directory
+and stages, renames and removes through that handle. Each write uses the
+directory it opens at the start of publication, even if the configured
+path is redirected during that write. Mode `0700` is sufficient for a
+private directory owned by the service.
 
-A staged-file sync failure returns `INTERNAL` before this call replaces the
-destination. On Unix the server also syncs the snapshot directory after
-the rename. If that sync fails, the RPC returns `INTERNAL` with a message
-saying the snapshot was published and its crash durability is uncertain.
-A later writer can still replace the published snapshot.
+By default `PersistIndex` syncs neither the file nor the directory:
+other processes still see either the old snapshot or the complete new
+one, but after a crash or power loss the destination can come back
+empty, truncated or as the old snapshot, although the call returned
+`bytes_written`.
 
-On Unix, a successful response confirms that the file contents and the
-destination name were synced. Each write uses the directory it opens at
-the start of publication, even if the configured path is redirected
-during that write. Recovery after power loss relies on the
+To have a reported snapshot survive a crash, start `turbo-kserve` with
+`--search-snapshot-sync true` or set `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC=true`.
+An explicit flag overrides the environment. Rust callers can use
+`Server::set_search_snapshot_sync(true)`. The syncs cost milliseconds
+per call. With sync on, the server syncs the staged file before the
+rename, and a failure of that sync returns `INTERNAL` before this call
+replaces the destination. On Unix the server also syncs the snapshot
+directory after the rename. If that sync fails, the RPC returns
+`INTERNAL` with a message saying the snapshot was published and its
+crash durability is uncertain. A later writer can still replace the
+published snapshot.
+
+With sync on, a successful response on Unix confirms that the file
+contents and the destination name were synced. Recovery after power
+loss relies on the
 filesystem and storage honoring those syncs and on the directory path
 itself being durable. The server can create a missing directory tree but
 does not sync its ancestors. For crash recovery, provision the snapshot
 directory durably on persistent storage before use. On Windows the server
 syncs the file before replacement. The directory entry has no power-loss
 guarantee there.
-
-The syncs are on by default and cost milliseconds per call.
-For snapshots that can be made again, start `turbo-kserve` with
-`--search-snapshot-sync false` or set `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC=false`.
-An explicit flag overrides the environment. Rust callers can use
-`Server::set_search_snapshot_sync(false)`. With sync off, `PersistIndex`
-syncs neither the file nor the directory: other processes still see
-either the old snapshot or the complete new one, but after a crash or
-power loss the destination can come back empty, truncated or as the old
-snapshot, although the call returned `bytes_written`.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version

@@ -54,7 +54,7 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
     persist_index_to_dir_with(ix, base_dir, file_name, true)
 }
 
-/// [`persist_index_to_dir`] with the syncs on or off. With `sync` off the
+/// [`persist_index_to_dir`], which syncs, with the syncs on or off. With `sync` off the
 /// staged file and the directory are not synced, so the call returns
 /// sooner and a crash can lose the snapshot it reported as written.
 pub fn persist_index_to_dir_with(ix: &HybridIndex, base_dir: &Path, file_name: &str, sync: bool) -> Result<u64> {
