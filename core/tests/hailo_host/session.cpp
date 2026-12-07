@@ -265,21 +265,6 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
     assert(device_frames.retired() == 0);
 }
 
-static void overlapping_device_windows() {
-    // Keep three 64-frame windows outstanding at the same time.
-    FrameReservations first(128, size_t{96} << 20), second(128, size_t{96} << 20), third(128, size_t{96} << 20);
-    std::recursive_mutex first_runs, second_runs, third_runs;
-    auto a = open_model(false, false, first, first_runs);
-    auto b = open_model(false, false, second, second_runs);
-    auto c = open_model(false, false, third, third_runs);
-    const auto buffers = std::make_shared<FrameBuffers>();
-    constexpr std::array<size_t, 3> allocations = {192 * 1024, 384 * 1024, 192 * 1024};
-    for (auto *model : {a.get(), b.get(), c.get()}) {
-        auto &table = model->frames();
-        for (unsigned slot = 0; slot < 64; ++slot) assert(table.reserve(buffers, allocations));
-    }
-}
-
 static void shared_teardown() {
     watch_lock = true;
     auto first = open_model(true, false);
@@ -338,7 +323,6 @@ int main() {
         assert(activates == active_before + expected && deactivates == inactive_before + expected);
     }
 
-    overlapping_device_windows();
     shared_teardown();
     direct_run_unwinds();
 

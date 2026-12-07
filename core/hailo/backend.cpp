@@ -30,7 +30,6 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -341,7 +340,7 @@ std::vector<std::pair<std::string, std::weak_ptr<DeviceEntry>>> vdevices;
 // Access under vdevices_lock. The scan fixes the set of device IDs.
 // Keep the tables alive across reopen and late completion callbacks.
 auto &device_frames() {
-    static auto *const tables = new std::map<std::string, FrameReservations>;
+    static auto *const tables = new turbo_hailo::DeviceFrameReservations;
     return *tables;
 }
 
@@ -379,7 +378,7 @@ std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_s
     }
     auto vdevice = v.release();
     // Two 64-slot windows of 768 KiB fit in each device's table.
-    auto &frames = device_frames().try_emplace(key, 128, size_t{96} << 20).first->second;
+    auto &frames = device_frames().for_device(key);
     auto device = std::make_shared<DeviceEntry>(key, mode, frames);
     vdevices.emplace_back(key, device);
     device->vdevice = std::move(vdevice);
@@ -658,9 +657,7 @@ extern "C" {
 /* Outstanding retired frame sets across devices, for the release test. */
 uint32_t turbo_hailo_retired_frames(void) {
     std::lock_guard<std::mutex> g(vdevices_lock);
-    uint32_t total = 0;
-    for (const auto &entry : device_frames()) total += entry.second.retired();
-    return total;
+    return device_frames().retired();
 }
 
 extern const turbo_backend turbo_hailo_backend;
