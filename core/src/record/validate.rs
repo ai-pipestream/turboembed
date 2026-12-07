@@ -116,6 +116,7 @@ impl Record {
                 "timing.computed_tokens {got} is not between the live tokens and the padded pass, {slots:?}"
             ));
         }
+        super::names::hailo_mode(self)?;
         npu_record_settings(self)?;
         let t = &self.timing;
         if t.iterations == 0

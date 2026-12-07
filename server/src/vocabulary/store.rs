@@ -24,6 +24,9 @@ use crate::proto::vocabulary::{
 
 use super::feedback::{corpus_stats_meta, read_corpus_stats, read_voronoi, voronoi_meta};
 
+#[cfg(test)]
+mod rollback_tests;
+
 const DICTIONARIES: &str = "dictionaries";
 const VOCABULARIES: &str = "vocabularies";
 const SUGGEST: &str = "suggest";
@@ -130,26 +133,6 @@ fn vocabulary_meta(v: &VocabularyArtifactDescriptor) -> Vec<u8> {
     ])
 }
 
-#[cfg(test)]
-#[test]
-fn reopening_ignores_vocabulary_data_without_metadata() {
-    let dir = turbo_scratch::Scratch::at(
-        std::env::temp_dir().join(format!("turbo-vocabulary-reopen-{}", std::process::id())),
-    );
-    let vocabularies = dir.join(VOCABULARIES);
-    fs::create_dir_all(&vocabularies).unwrap();
-    let data = vocabularies.join("interrupted.tsv");
-    let temp = vocabularies.join(".tmp-interrupted");
-    fs::write(&data, b"word\t2\n").unwrap();
-    fs::write(&temp, b"partial metadata").unwrap();
-
-    let reopened = Store::open(&dir).unwrap();
-    assert!(reopened.vocabularies().is_empty());
-    assert!(reopened.read("interrupted").unwrap().is_none());
-    assert_eq!(fs::read(data).unwrap(), b"word\t2\n");
-    assert!(!temp.exists());
-}
-
 fn read_vocabulary(text_: &str) -> Result<VocabularyArtifactDescriptor, String> {
     let m = parse_meta(text_);
     Ok(VocabularyArtifactDescriptor {
@@ -208,28 +191,6 @@ fn scan<T>(dir: &Path, parse: impl Fn(&str) -> Result<T, String>, id: impl Fn(&T
         out.push(t);
     }
     Ok(out)
-}
-
-#[cfg(test)]
-#[test]
-fn temporary_file_is_removed_after_write_or_sync_error() {
-    let dir = turbo_scratch::Scratch::at(
-        std::env::temp_dir().join(format!("turbo-store-write-error-{}", std::process::id())),
-    );
-    let store = Store::open(&dir).unwrap();
-    for (seq, failed_step) in ["write", "sync"].into_iter().enumerate() {
-        let error = store.write_with(VOCABULARIES, "artifact.tsv", |file| {
-            if failed_step == "sync" {
-                file.write_all(b"complete payload").unwrap();
-            } else {
-                file.write_all(b"partial").unwrap();
-            }
-            Err(std::io::Error::other(failed_step))
-        });
-        let tmp = dir.join(VOCABULARIES).join(format!("{TMP}{}-{seq}", std::process::id()));
-        assert_eq!(error, Err(io(&tmp, std::io::Error::other(failed_step))));
-        assert_eq!(fs::read_dir(dir.join(VOCABULARIES)).unwrap().count(), 0);
-    }
 }
 
 impl Store {
@@ -352,11 +313,22 @@ impl Store {
         if let Some(have) = index.dictionaries.get(&id) {
             return Ok(have.descriptor.clone());
         }
-        self.write(DICTIONARIES, &format!("{id}.data"), bytes)?;
-        if let Some(image) = image {
-            self.write(DICTIONARIES, &format!("{id}.image"), image)?;
+        let data_name = format!("{id}.data");
+        self.write(DICTIONARIES, &data_name, bytes)?;
+        let image_name = format!("{id}.image");
+        if let Some(image) = image
+            && let Err(mut error) = self.write(DICTIONARIES, &image_name, image)
+        {
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
+            return Err(error);
         }
-        self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d))?;
+        if let Err(mut error) = self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d)) {
+            if image.is_some() {
+                self.rollback_payload(DICTIONARIES, &image_name, &mut error);
+            }
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
+            return Err(error);
+        }
         let out = d.descriptor.clone();
         index.dictionaries.insert(id, d);
         Ok(out)
@@ -373,19 +345,38 @@ impl Store {
         if let Some(have) = index.vocabularies.get(&v.artifact_id) {
             return Ok((have.clone(), false));
         }
-        let data_name = format!("{}.tsv", v.artifact_id);
-        self.write(VOCABULARIES, &data_name, bytes)?;
-        if let Err(error) = self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v)) {
-            let path = self.dir.join(VOCABULARIES).join(data_name);
-            if let Err(cleanup) = fs::remove_file(&path)
-                && cleanup.kind() != std::io::ErrorKind::NotFound
-            {
-                return Err(format!("{error}. Removing the vocabulary data also failed: {}", io(&path, cleanup)));
-            }
-            return Err(error);
-        }
+        self.write_single_payload(VOCABULARIES, &v.artifact_id, "tsv", bytes, &vocabulary_meta(&v))?;
         index.vocabularies.insert(v.artifact_id.clone(), v.clone());
         Ok((v, true))
+    }
+
+    /// Removes a payload installed by a failed put, appending any removal
+    /// failure other than `NotFound` to `error`.
+    fn rollback_payload(&self, dir: &str, name: &str, error: &mut String) {
+        let path = self.dir.join(dir).join(name);
+        if let Err(cleanup) = fs::remove_file(&path)
+            && cleanup.kind() != std::io::ErrorKind::NotFound
+        {
+            error.push_str(&format!(". Removing artifact payload failed: {}", io(&path, cleanup)));
+        }
+    }
+
+    /// Installs one payload and its descriptor while the caller holds the index lock.
+    fn write_single_payload(
+        &self,
+        dir: &str,
+        id: &str,
+        extension: &str,
+        bytes: &[u8],
+        metadata: &[u8],
+    ) -> Result<(), String> {
+        let payload = format!("{id}.{extension}");
+        self.write(dir, &payload, bytes)?;
+        if let Err(mut error) = self.write(dir, &format!("{id}.meta"), metadata) {
+            self.rollback_payload(dir, &payload, &mut error);
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub(crate) fn put_suggest(
@@ -397,8 +388,7 @@ impl Store {
         if let Some(have) = index.suggest_lexicons.get(&s.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(SUGGEST, &format!("{}.slex", s.artifact_id), bytes)?;
-        self.write(SUGGEST, &format!("{}.meta", s.artifact_id), &suggest_meta(&s))?;
+        self.write_single_payload(SUGGEST, &s.artifact_id, "slex", bytes, &suggest_meta(&s))?;
         index.suggest_lexicons.insert(s.artifact_id.clone(), s.clone());
         Ok(s)
     }
@@ -412,8 +402,7 @@ impl Store {
         if let Some(have) = index.corpus_stats.get(&c.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(CORPUS_STATS, &format!("{}.cidf", c.artifact_id), bytes)?;
-        self.write(CORPUS_STATS, &format!("{}.meta", c.artifact_id), &corpus_stats_meta(&c))?;
+        self.write_single_payload(CORPUS_STATS, &c.artifact_id, "cidf", bytes, &corpus_stats_meta(&c))?;
         index.corpus_stats.insert(c.artifact_id.clone(), c.clone());
         Ok(c)
     }
@@ -427,8 +416,7 @@ impl Store {
         if let Some(have) = index.voronoi.get(&v.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(VORONOI, &format!("{}.tcent", v.artifact_id), bytes)?;
-        self.write(VORONOI, &format!("{}.meta", v.artifact_id), &voronoi_meta(&v))?;
+        self.write_single_payload(VORONOI, &v.artifact_id, "tcent", bytes, &voronoi_meta(&v))?;
         index.voronoi.insert(v.artifact_id.clone(), v.clone());
         Ok(v)
     }
@@ -549,41 +537,5 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_vocabulary_metadata_write_removes_tsv_and_allows_retry() {
-        let dir =
-            turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-vocab-write-{}", std::process::id())));
-        let store = Store::open(&dir).unwrap();
-        let id = "test-vocabulary";
-        let bytes = b"word\t2\n";
-        let descriptor = VocabularyArtifactDescriptor {
-            artifact_id: id.into(),
-            byte_size: bytes.len() as u64,
-            sha256: turbo_maxent::sha256(bytes).to_hex(),
-            ..Default::default()
-        };
-        let vocabularies = dir.join(VOCABULARIES);
-        let metadata = vocabularies.join(format!("{id}.meta"));
-        fs::create_dir(&metadata).unwrap();
-
-        assert!(store.put_vocabulary(descriptor.clone(), bytes).unwrap_err().contains(".meta"));
-        assert!(store.vocabularies().is_empty());
-        assert!(store.read(id).unwrap().is_none());
-        assert_eq!(fs::read_dir(&vocabularies).unwrap().count(), 1, "only the metadata obstruction should remain");
-        assert!(metadata.is_dir());
-
-        fs::remove_dir(&metadata).unwrap();
-        assert_eq!(store.put_vocabulary(descriptor.clone(), bytes).unwrap(), (descriptor.clone(), true));
-        drop(store);
-        let reopened = Store::open(&dir).unwrap();
-        assert_eq!(reopened.vocabularies(), vec![descriptor.clone()]);
-        let Some(Stored::Vocabulary(stored, data)) = reopened.read(id).unwrap() else {
-            panic!("the retried vocabulary must be readable");
-        };
-        assert_eq!(stored, descriptor);
-        assert_eq!(data, bytes);
-    }
-}
+#[path = "store_tests.rs"]
+mod tests;

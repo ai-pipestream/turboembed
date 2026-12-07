@@ -225,3 +225,32 @@ fn gliner_final_period_can_supply_the_first_url_character() {
         assert_eq!(words, expected, "{text:?}");
     }
 }
+
+#[test]
+fn gliner_python_lowercase_keeps_source_spans() {
+    use turbo_relation::gliner2::words::split;
+    let text = "x\u{1c89}y 𐐀 İ";
+    let words = split(text);
+    let spans: Vec<_> = words.iter().map(|w| (w.text.as_ref(), w.start, w.end)).collect();
+    assert_eq!(spans, [("x", 0, 1), ("\u{1c89}", 1, 4), ("y", 4, 5), ("𐐨", 6, 10), ("i\u{307}", 11, 13)]);
+    let utf16: Vec<_> =
+        words.iter().map(|w| (text[..w.start].encode_utf16().count(), text[..w.end].encode_utf16().count())).collect();
+    assert_eq!(utf16, [(0, 1), (1, 2), (2, 3), (4, 6), (7, 8)]);
+}
+
+#[test]
+fn gliner_python_lowercase_uses_original_sigma_context() {
+    for (raw, expected) in [
+        ("www.\u{897}Σ", "www.\u{897}σ"),
+        ("www.AΣ\u{897}A", "www.aς\u{897}a"),
+        ("www.AΣ\u{301}A", "www.aσ\u{301}a"),
+        ("www.AΣ\u{345}", "www.aς\u{345}"),
+        ("www.ʕΣ", "www.ʕς"),
+        ("www.AΣ\u{1171e}A", "www.aσ\u{1171e}a"),
+        ("www.AΣ\u{10ec9}A", "www.aς\u{10ec9}a"),
+    ] {
+        let words = turbo_relation::gliner2::words::split(raw);
+        assert_eq!(words.len(), 1);
+        assert_eq!((words[0].text.as_ref(), words[0].start, words[0].end), (expected, 0, raw.len()), "{raw:?}");
+    }
+}

@@ -668,6 +668,15 @@ In what a release holds:
 - The model zoo image, `server/Dockerfile.zoo`, with its docker compose
   file and RustFS, built from the tree; the release does not publish it
   (docs/zoo-container.md) (#1685, #1692).
+- `--search-snapshot-sync true` (`TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC`) or
+  `Server::set_search_snapshot_sync(true)` makes `PersistIndex` sync the
+  snapshot file before it replaces the destination and, on Unix, the
+  snapshot directory after, and return `bytes_written` only once that is
+  done; a failed sync returns `INTERNAL`. The syncs cost milliseconds
+  per call and are off by default, when a crash can lose a snapshot the
+  call reported as written. On Unix the server now needs read
+  permission on the snapshot directory as well as write and search
+  (#3185).
 
 ### Changed
 

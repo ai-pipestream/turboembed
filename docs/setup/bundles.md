@@ -89,9 +89,9 @@ cp bundle/recipes/bge-small-en-v1.5.json models/recipes/
 #   "container": "turbo-reference@sha256:<the id printed above>"
 ```
 
-The recipe's `local` files (the MiniLM calibration texts) are found
-beside the recipe, so copy `bundle/recipes/all-minilm-l6-v2.calibration.jsonl`
-with the MiniLM recipe.
+The builder reads each `local` file beside the recipe. With the MiniLM
+recipe, copy both `all-minilm-l6-v2.calibration.jsonl` and
+`all-minilm-l6-v2.hailo8-calibration.jsonl` from `bundle/recipes/`.
 
 ### Make
 

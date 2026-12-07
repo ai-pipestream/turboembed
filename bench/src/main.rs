@@ -271,13 +271,14 @@ fn record_cmd(args: &[String]) -> Result<()> {
     let before = git::provenance(&repo)?;
     turbo_bench::check_build(&before.commit, turbo_bench::BUILD_COMMIT, turbo_bench::BUILD_CHANGES)?;
     let m = measure::measure(&plan)?;
-    if let Some(why) = measure::npu_embeddings_speed(&m.backend(), &m.settings, tei.is_some(), ov.is_some()) {
+    let backend = m.backend();
+    if let Some(why) = measure::npu_embeddings_speed(&backend, &m.settings, tei.is_some(), ov.is_some()) {
         return Err(why.into());
     }
     eprintln!(
-        "{} {}: p50 {:.4} ms, p99 {:.4} ms over {} runs of [{}, {}] {}, {} live tokens, {} computed; min cosine \
+        "{} {}: p50 {:.4} ms, p99 {:.4} ms over {} runs of [{}, {}] {}, {} live tokens, {} {}; min cosine \
          {}, max abs diff {:e}",
-        m.backend(),
+        backend,
         turbo_bench::api::field(&m.device.name),
         m.timing.p50_ms,
         m.timing.p99_ms,
@@ -287,6 +288,7 @@ fn record_cmd(args: &[String]) -> Result<()> {
         m.rows.kind.name(),
         m.rows.live_tokens(),
         m.timing.computed_tokens.unwrap_or(0),
+        turbo_bench::library_position_label(&backend),
         m.conformance.min_cosine,
         m.conformance.max_abs_diff
     );
@@ -388,7 +390,7 @@ fn check(path: &Path) -> Result<()> {
             .into_iter()
             .find(|&p| record::precision_name(p) == Some(r.precision.as_str()))
             .unwrap_or(TURBO_PRECISION_MODEL),
-        dtype: [turbo::TURBO_DTYPE_F32, turbo::TURBO_DTYPE_F16, turbo::TURBO_DTYPE_BF16]
+        dtype: [turbo::TURBO_DTYPE_F32, turbo::TURBO_DTYPE_F16, turbo::TURBO_DTYPE_BF16, turbo::TURBO_DTYPE_I8]
             .into_iter()
             .find(|&d| record::dtype_name(d) == Some(r.compute_dtype.as_str()))
             .unwrap_or(0),

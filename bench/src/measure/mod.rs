@@ -135,7 +135,7 @@ pub fn library_settings(backend: &str, session: &turbo_session_info) -> Vec<Stri
                 .flatten(),
             Some("CHOICES") => (!choices.is_empty()).then(|| format!("{v}={choices}")),
             // The device selected this. The environment cannot rename it.
-            Some("GRAPH_FORMAT") => (!choices.is_empty()).then(|| format!("{v}={choices}")),
+            Some("GRAPH_FORMAT" | "EXECUTION_MODE") => (!choices.is_empty()).then(|| format!("{v}={choices}")),
             // The bench appends this from the loaded artifact.
             Some("GRAPH_INPUT") => None,
             _ => std::env::var(v).ok().map(|x| format!("{v}={x}")),

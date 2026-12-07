@@ -102,6 +102,7 @@ itself.
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
 | `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. | 2 GiB. |
 | `--admin` | Answer the admin calls: the analysis service's `LoadBundle` and `UnloadBundle` (docs/grpc-analysis.md), the search service's `PersistIndex` and snapshot `CreateIndex` (docs/grpc-search.md), the vocabulary store's writes (docs/grpc-vocabulary.md) and the catalog's `RecordLicenceAcceptance` and `InstallModel` (docs/grpc-catalog.md), the training service's `TrainStaticModel`, `DeleteStaticModel`, `TrainComponent` and `StreamingTraining` (docs/grpc-training.md), and allow starting with zero models. Without it they refuse with `UNIMPLEMENTED`. | Off. |
+| `--search-snapshot-sync true\|false` | Whether `PersistIndex` syncs a snapshot file before it replaces the destination and, on Unix, the snapshot directory after (docs/grpc-search.md). `true` costs milliseconds per call and, on Unix, keeps a reported snapshot across a crash (on Windows the renamed directory entry is not synced); `false` lets a crash lose one. | `false`. |
 | `--vocabulary-dir PATH` | The vocabulary store's directory, made when it does not exist (docs/grpc-vocabulary.md). | No store: it lists nothing and refuses writes with `FAILED_PRECONDITION`. |
 | `--catalog-dir PATH` | Serve the model catalog with this zoo home: the cache under `artifacts/`, the acceptance file `acceptances.json`, as the `turbo-zoo` command keeps them (docs/zoo.md). | No catalog; its calls refuse with `UNIMPLEMENTED`. |
 | `--catalog-index FILE` | The zoo index the catalog serves. Needs `--catalog-dir`. | The built-in index. |
@@ -160,12 +161,20 @@ old, or the device node is not there, the model is refused with
 `TURBO_E_DEVICE_NOT_FOUND` naming what the runtime does list, and the
 server exits at startup. It never loads on another device.
 `LoadBundle` takes the same choice as `device_name`, a backend
-(`DEVICE_BACKEND_*`) and an ordinal. The GLiNER and GLiNER2 relation
-package loaders run on the CPU: they load on `select`, a named `cpu` or
-the CPU's index. A device the runtime does not list, or an index whose
-number has moved, is `TURBO_E_DEVICE_NOT_FOUND`; a listed device that is
-not the CPU, or a precision other than `PRECISION_MODEL` or
-`PRECISION_EXACT`, is `TURBO_E_UNSUPPORTED_OPTION`.
+(`DEVICE_BACKEND_*`) and an ordinal. A named CPU requires ordinal 0.
+
+Loading a sealed GLiNER or GLiNER2 relation package on a listed device
+requires a matching encoder artifact. A missing artifact returns
+`TURBO_E_UNSUPPORTED_OPTION`. With a matching artifact, integrity and
+runtime errors can still stop the load. A package with neither
+`encoder-bundle/` nor `encoder-seal.json` runs only on CPU.
+
+For these packages, the loader refuses `PRECISION_FASTEST` with
+`TURBO_E_UNSUPPORTED_OPTION` before device lookup. With a valid selector
+and supported precision, lookup returns `TURBO_E_DEVICE_NOT_FOUND` for
+an unlisted named device or an out-of-range or detectably shifted index.
+See [Load GLiNER packages](grpc-analysis.md#load-gliner-packages) for
+automatic selection.
 
 Device indices are the runtime's: every device of each linked backend,
 in the order `turbo_version()` lists the backends, the cpu last. With
@@ -219,6 +228,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_MAX_MESSAGE_BYTES` | `--max-message-bytes` |
 | `TURBO_KSERVE_MAX_STREAM_BYTES` | `--max-stream-bytes` |
 | `TURBO_KSERVE_ADMIN` | `--admin` (`1`, `true`, `yes`, `0`, `false`, `no`) |
+| `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC` | `--search-snapshot-sync` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_VOCABULARY_DIR` | `--vocabulary-dir` |
 | `TURBO_KSERVE_SINK_ENDPOINT` | `--sink-endpoint` |
 | `TURBO_KSERVE_SINK_QUEUE_ITEMS` | `--sink-queue-items` |

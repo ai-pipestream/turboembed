@@ -97,8 +97,7 @@ device.
   single frames or `direct` for activation and deactivation per run. Other values fail context creation.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
-  this setting. Scheduling is experimental and keeps the device lock
-  and output verification enabled.
+  this setting. All three Hailo-10H modes keep the device lock and verify outputs.
   In 200 timed MiniLM S128 batches of 32 on a second Hailo-10H,
   median latency was 74 ms at burst 32 and 233 ms at burst 1.
   The first HAT had intermittent CRC resets. To check mode
@@ -186,7 +185,10 @@ The bundle tool makes the HEFs (bundle/README.md, step 4): a recipe's
 `hef-hailo10h-s128`, `hef-hailo8-s128` and `hef-hailo8l-s128` artifacts
 are compiled from the upstream ONNX export by Hailo's Dataflow Compiler,
 in a container built locally, on the calibration texts the recipe
-carries (`bundle/recipes/all-minilm-l6-v2.calibration.jsonl`). Three recipes
+carries. MiniLM on Hailo-8 uses `all-minilm-l6-v2.hailo8-calibration.jsonl`
+under `bundle/recipes/`. It includes the original 180 short texts and 23
+longer concatenations of those texts for the 128-token encoder. The other
+targets use `all-minilm-l6-v2.calibration.jsonl`. Three recipes
 carry them: `bundle/recipes/all-minilm-l6-v2.json`, and
 `bundle/recipes/bge-small-en-v1.5-hailo.json` and
 `bundle/recipes/bge-base-en-v1.5-hailo.json`, each a second build of the
@@ -214,9 +216,9 @@ word-embedding gather and the attention mask (128 tokens) by the
 Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
 F32 reference vectors, over the tier's floor of 0.93. The table below
-predates frame verification. The runtime excludes these historical 10H
-records from capability promotion and speed ranking until records
-distinguish verified execution modes. The Hailo-8 records still apply.
+predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
+for current single-call and batch-32 performance. Only the verified
+burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
 one row the mean of 200 runs, 64 rows the mean of 20, at commit
@@ -229,6 +231,12 @@ a74f0b5a, 2026-10-23):
 
 The two give the same cosines to the reference cases and to 60
 held-out texts (minimum 0.937, mean 0.972).
+
+The current MiniLM Hailo-8 build passed all 11 Chapter I windows and
+all 24 reserved windows on a Pi 5 and a CM5. The hardware
+[receipt](receipts/hailo8-minilm-3236.md) gives the encoder comparison,
+HEF digest and workbench results. The measurements below used the
+original short-text calibration.
 
 On the Hailo-8 (26 TOPS, on a Raspberry Pi 5 and on a Compute Module 5,
 HailoRT 4.23.0), the same model is compiled by 3.34.0 with
