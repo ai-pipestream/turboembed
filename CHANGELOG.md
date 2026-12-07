@@ -269,6 +269,11 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- Experimental Hailo-10H scheduling (#3191). The default burst is 32.
+  Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
+  a device. All modes verify duplicate frames. The runtime excludes
+  historical 10H speeds from capability promotion and device ranking.
+
 - `BundleExecution.parts` (`ExecutionParts`) names the device of each
   stage of a GLiNER or GLiNER2 package: `encoder`, `recurrent` and
   `heads`. It is unset for other bundles (docs/grpc-analysis.md) (#2916).
@@ -665,6 +670,10 @@ In what a release holds:
   (docs/zoo-container.md) (#1685, #1692).
 
 ### Changed
+
+- Hailo-10H verifies duplicate frames before pooling (#3186). Direct
+  MiniLM S128 batches of 32 took 236 ms with verification versus
+  120 ms without it.
 
 - The wire docs for `PII_REJECT_REASON_RULE_PRECEDENCE` (3) and the Java
   `TurboPiiDisposition.RejectReason.RULE_PRECEDENCE` now name all three

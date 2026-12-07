@@ -45,6 +45,10 @@ fn real_hailo_records_back_only_the_measured_architectures_and_precisions() {
             assert!(r.is_for(&c));
             assert_eq!(r.falls_short(&c), None);
             assert!(matches!(record::decide([(name, r)], &c), Verdict::Supported { .. }));
+            for model in [None, Some(r.bundle.model_id.as_str())] {
+                let live = record::decide_embedded_for(&c, model);
+                assert_eq!(matches!(live, Verdict::Supported { .. }), arch == "hailo8");
+            }
             assert_eq!((r.rows.batch, r.rows.seq), (32, 128));
             assert_eq!(r.timing.computed_tokens, Some(4096));
             assert_eq!(r.references[0].name, "hailort");
