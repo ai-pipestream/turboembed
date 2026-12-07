@@ -97,8 +97,7 @@ device.
   single frames or `direct` for activation and deactivation per run. Other values fail context creation.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
-  this setting. Scheduling is experimental and keeps the device lock
-  and output verification enabled.
+  this setting. All three Hailo-10H modes keep the device lock and verify outputs.
   In 200 timed MiniLM S128 batches of 32 on a second Hailo-10H,
   median latency was 74 ms at burst 32 and 233 ms at burst 1.
   The first HAT had intermittent CRC resets. To check mode
@@ -217,9 +216,9 @@ word-embedding gather and the attention mask (128 tokens) by the
 Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
 F32 reference vectors, over the tier's floor of 0.93. The table below
-predates frame verification. The runtime excludes these historical 10H
-records from capability promotion and speed ranking until records
-distinguish verified execution modes. The Hailo-8 records still apply.
+predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
+for current single-call and batch-32 performance. Only the verified
+burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
 one row the mean of 200 runs, 64 rows the mean of 20, at commit
