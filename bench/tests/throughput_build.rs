@@ -100,9 +100,12 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// the goldens num, quantity, money and temporal inputs repeated past
 /// 100 KiB, so all of these move when an input is added: #1192's eight
 /// nightly quantity inputs took them from 106407 bytes, 100282 chars and
-/// [11081, 31073, 32529, 45640, 1344].
+/// [11081, 31073, 32529, 45640, 1344]. The times count went from 1344 to
+/// 1330 when ISO calendar timestamps became one mention: per repeat,
+/// three whole timestamps replace five clock fragments read from their
+/// seconds and offsets.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1344];
+const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1330];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]

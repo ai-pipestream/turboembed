@@ -107,6 +107,36 @@ fn typed_document_projects_layers_discontinuous_spans_and_entity_votes_in_all_of
 }
 
 #[tokio::test]
+async fn inspect_document_graph_preserves_standalone_zone_and_clock() {
+    let (server, mut client) = common::serve_no_admin().await;
+    let text = "In Pacific timezone, meet at 3pm PST";
+    let times = turbo_grammar::TimeAnnotator::english()
+        .with_time_zones(turbo_grammar::time::zone::Region::NorthAmerica)
+        .find(text, ViewId::SOURCE, None);
+    let mut doc = Document::new(text);
+    add(&mut doc, times, Provenance::by("turbo-grammar:times"));
+    let graph = export(&doc, codecs()).unwrap().to_bytes().unwrap();
+    let typed = client
+        .inspect_document_graph(InspectDocumentGraphRequest {
+            graph,
+            offsets: ProtoOffsetMode::Utf8 as i32,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let rows = &typed.layers.iter().find(|l| l.id == "turbo:times").unwrap().annotations;
+    assert_eq!(rows.len(), 2);
+    let Some(Value::Time(zone)) = &rows[0].value else { panic!("expected standalone zone") };
+    assert_eq!(rows[0].spans, [SpanFragment::exact(3, 19)]);
+    assert_eq!((zone.kind.as_str(), zone.grain.as_str(), zone.timex.as_str()), ("timezone", "minute", "-08:00"));
+    assert_eq!((zone.start, zone.end, zone.duration_ms, zone.ambiguous), (None, None, None, false));
+    let Some(Value::Time(clock)) = &rows[1].value else { panic!("expected attached clock") };
+    assert_eq!((clock.kind.as_str(), clock.timex.as_str(), clock.start), ("time", "T15-08:00", Some(54_000)));
+    server.stop().await;
+}
+
+#[tokio::test]
 async fn inspect_and_round_trip_typed_document_over_grpc_with_refusals() {
     let (server, mut client) = common::serve_no_admin().await;
     let whole = Span::new(0, TEXT.len() as u32);

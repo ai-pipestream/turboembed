@@ -177,6 +177,7 @@ pub(crate) fn resolve_until(
         return Err(bad_arg("index_name must not be empty"));
     }
     let ix = poll_until(deadline, || {
+        let _admitted = registry.admission.try_enter()?;
         let indexes = available(registry.indexes.try_read())?;
         let aliases = available(registry.aliases.try_read())?;
         let target = aliases.get(name_or_alias).map_or(name_or_alias, String::as_str);
@@ -202,6 +203,7 @@ enum Check {
 /// write holds or waits for ends the pass with `None`.
 fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check> {
     let ReindexCall { source_index, spec, swap_alias, .. } = call;
+    let admitted = registry.admission.try_enter()?;
     let indexes = available(registry.indexes.try_read())?;
     let aliases = available(registry.aliases.try_read())?;
     let Some(target) = indexes.get(&spec.index_name).map(Arc::clone) else {
@@ -236,12 +238,12 @@ fn check_once(registry: &SearchRegistry, call: ReindexCall<'_>) -> Option<Check>
     }
     // The registry's guards cover the checks only; the summary scans the
     // target's chunks under its own read lock.
-    drop((src, aliases, indexes));
+    drop((src, aliases, indexes, admitted));
     Some(Check::Retry(ix.summary()))
 }
 
 /// Recover poisoned guards as on the blocking path. Only contention needs a retry.
-fn available<T>(guard: TryLockResult<T>) -> Option<T> {
+pub(super) fn available<T>(guard: TryLockResult<T>) -> Option<T> {
     match guard {
         Ok(guard) => Some(guard),
         Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
@@ -286,24 +288,32 @@ pub(crate) fn publish_or_retry(
     let name = dst.spec.index_name.clone();
     let summary = publication_summary(&dst, registry, call.deadline);
     // Never wait for the alias writer while holding the index writer:
-    // a pass that finds either held lets both go and tries again.
-    let (mut indexes, mut aliases) = poll_until(call.deadline, || {
+    // a pass that finds either held lets both go and tries again. Readers
+    // that arrive meanwhile queue behind this publication.
+    let take = || {
         let indexes = available(registry.indexes.try_write())?;
         let aliases = available(registry.aliases.try_write())?;
         Some((indexes, aliases))
+    };
+    let taken = registry.admission.publish(call.deadline, take, |(mut indexes, mut aliases)| {
+        let free =
+            name_is_free(&indexes, &aliases, &name).and_then(|()| alias_is_available(&indexes, &name, call.swap_alias));
+        if let Err(f) = free {
+            return Ok(Err(f));
+        }
+        call.deadline.check_alive()?;
+        indexes.insert(name.clone(), Arc::new(RwLock::new(dst)));
+        if !call.swap_alias.is_empty() {
+            aliases.insert(call.swap_alias.to_owned(), name);
+        }
+        Ok(Ok(()))
     })?;
-    let free =
-        name_is_free(&indexes, &aliases, &name).and_then(|()| alias_is_available(&indexes, &name, call.swap_alias));
-    if let Err(f) = free {
-        drop((indexes, aliases));
-        return if f.field == ALREADY_EXISTS_FIELD { retry_answer(registry, call)?.ok_or(f) } else { Err(f) };
+    // The turn has ended: the retry check below reads the registry again.
+    match taken {
+        Ok(()) => Ok(summary),
+        Err(f) if f.field == ALREADY_EXISTS_FIELD => retry_answer(registry, call)?.ok_or(f),
+        Err(f) => Err(f),
     }
-    call.deadline.check_alive()?;
-    indexes.insert(name.clone(), Arc::new(RwLock::new(dst)));
-    if !call.swap_alias.is_empty() {
-        aliases.insert(call.swap_alias.to_owned(), name);
-    }
-    Ok(summary)
 }
 
 /// The reply summary scans every chunk, so it is built before either

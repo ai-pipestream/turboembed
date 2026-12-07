@@ -367,6 +367,7 @@ interface. It exposes these metrics:
 | `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
 | `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
 | `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
+| `turbo_kserve_device_poisoned_package_sessions` | gauge | `device`, `backend`, `kind` | Loaded GLiNER and GLiNER2 core encoder sessions whose run mutex has been poisoned. They still count as either active or idle. |
 | `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
 | `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
 | `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles, GLiNER and GLiNER2 packages included. |
@@ -424,7 +425,7 @@ session anyway; a batch that gets no session waits in the stream's own
 backlog.
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
-`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `Reindex`)
+`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)
 and streaming (`AnalyzeStream`, `AnalyzeDocumentProgressive`, `IndexDocuments`)
 workers.
 When a deadline expires, in-flight batches and pipeline steps stop

@@ -188,6 +188,16 @@ ship in `turbo-schema-extract` (`analysis/schema-extract`); this page
 covers the entity-extraction API only. The entity schema is not a
 substitute for GLiNER2's counting and structured-field heads.
 
+## Raw input for the GLiNER whitespace splitter
+
+For a checkpoint trained with the GLiNER whitespace splitter, supply
+`turbo_tokenize::gliner::GlinerWordTokenizer` before `GlinerAnnotator` in Rust,
+or select `turbo-tokenize:gliner-words` before `turbo:gliner` in a progressive
+RPC. It splits the original source, retaining punctuation and UTF-8 byte
+offsets. Each supplied sentence bounds the scan and keeps its token ownership.
+Other steps that read the default tokens in that pipeline receive these same
+rows. To score an existing token layer, omit the tokenizer step.
+
 ## One pass and exact checkpoint heads
 
 `ExtractionSchema::new` accepts ordered entity labels, a finite threshold in

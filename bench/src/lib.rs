@@ -189,9 +189,12 @@ pub fn record(m: &Measurement, p: &Provenance, references: Vec<ReferenceRun>, re
     Ok(r)
 }
 
-/// What a record says of each side's time, a line each: its p50 and p99,
-/// and how many token positions it computed beside the rows' live
-/// tokens, so a padded time is not taken for a packed one. TEI's line
+/// Label the library position count for benchmark output.
+pub fn library_position_label(backend: &str) -> &'static str {
+    if matches!(backend, "npu" | "hailo") { "logical padded positions" } else { "token positions computed" }
+}
+
+/// Report each side's p50, p99, and position count beside the live token count. TEI's line
 /// gives its x-total-time p50 beside its round trip, when the procedure
 /// has it.
 pub fn report(r: &Record) -> String {
@@ -199,12 +202,13 @@ pub fn report(r: &Record) -> String {
     let rows = format!("[{}, {}] {}", r.rows.batch, r.rows.seq, r.rows.kind);
     let count = |n: Option<u64>| n.map_or_else(|| "unknown".to_owned(), |n| n.to_string());
     let mut out = format!(
-        "library ({} {}): p50 {:.4} ms, p99 {:.4} ms on {rows}: {} token positions computed of {live} live\n",
+        "library ({} {}): p50 {:.4} ms, p99 {:.4} ms on {rows}: {} {} of {live} live\n",
         r.device.backend,
         r.device.name,
         r.timing.p50_ms,
         r.timing.p99_ms,
-        count(r.timing.computed_tokens)
+        count(r.timing.computed_tokens),
+        library_position_label(&r.device.backend)
     );
     for x in &r.references {
         out += &match (&x.measured, &x.not_run) {
