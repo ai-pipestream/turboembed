@@ -222,13 +222,15 @@ fn negate_temporal(
     match prev_tokens(src, toks, span.start).0 {
         Some((sp, w)) if one_sided && matches!(w.to_ascii_lowercase().as_str(), "no" | "not") => {
             std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
-            t.modifier.relation = match t.modifier.relation {
-                Relation::Before => Relation::Since,
-                Relation::Since => Relation::Before,
-                Relation::After => Relation::Until,
-                Relation::Until => Relation::After,
-                other => other,
-            };
+            if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
+                t.modifier.relation = match flipped {
+                    QueryComparisonOp::Lt => Relation::Before,
+                    QueryComparisonOp::Lte => Relation::Until,
+                    QueryComparisonOp::Gt => Relation::After,
+                    _ => Relation::Since,
+                };
+            }
+            t.start_inclusive = flipped != QueryComparisonOp::Gt;
             (Span::new(sp.start, span.end), flipped, t)
         }
         _ => (span, op, t),
@@ -448,6 +450,8 @@ mod tests {
         for (op, relation, bounds, want_op, want_relation, want_bounds) in [
             (Lt, Relation::Before, (None, B), Gte, Relation::Since, (B, None)),
             (Lte, Relation::Until, (None, B), Gt, Relation::After, (B, None)),
+            // `after` the end of a period (inclusive) flips to `before` it.
+            (Gte, Relation::After, (B, None), Lt, Relation::Before, (None, B)),
             (Gt, Relation::After, (B, None), Lte, Relation::Until, (None, B)),
             (Gte, Relation::Since, (B, None), Lt, Relation::Before, (None, B)),
             // A bound the fallback read off a word keeps its empty relation.
@@ -456,7 +460,8 @@ mod tests {
             for cue in ["not", "No"] {
                 let (span, got_op, got) = negate(&format!("{cue} 3pm"), op, filter(relation, bounds));
                 assert_eq!(span, Span::new(0, cue.len() as u32 + 4), "{cue} {op:?}");
-                assert_eq!((got_op, got), (want_op, filter(want_relation, want_bounds)), "{cue} {op:?}");
+                let want = TemporalFilter { start_inclusive: want_op != Gt, ..filter(want_relation, want_bounds) };
+                assert_eq!((got_op, got), (want_op, want), "{cue} {op:?}");
             }
         }
     }

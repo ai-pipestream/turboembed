@@ -79,8 +79,8 @@ fn spanish_relations() {
         ("después de las 3 de la tarde", Gt, THREE_PM, None, After),
         ("antes del lunes", Lt, None, local("2026-07-20T00:00"), Before),
         // `después de` a year is after its end, as `after 2016` is.
-        ("después de 2016", Gt, local("2017-01-01T00:00"), None, After),
-        ("despues de 2016", Gt, local("2017-01-01T00:00"), None, After),
+        ("después de 2016", Gte, local("2017-01-01T00:00"), None, After),
+        ("despues de 2016", Gte, local("2017-01-01T00:00"), None, After),
         ("desde 2016", Gte, local("2016-01-01T00:00"), None, Since),
         ("hasta 2016", Lt, None, local("2016-01-01T00:00"), Before),
         ("no antes de las 3 de la tarde", Gte, THREE_PM, None, Since),
@@ -117,7 +117,7 @@ fn a_negated_bound_keeps_the_plain_bound() {
     // The bounds that do not depend on where an `after` day ends.
     check(&[
         ("no earlier than tomorrow", Gte, local("2026-07-15T00:00"), None, Relation::Since),
-        ("no later than 2016", Lte, None, local("2017-01-01T00:00"), Relation::Until),
+        ("no later than 2016", Lt, None, local("2017-01-01T00:00"), Relation::Before),
     ]);
 }
 
