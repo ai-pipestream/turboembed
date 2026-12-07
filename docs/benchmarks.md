@@ -1338,6 +1338,11 @@ invented timing supplies these checks. Hailo-8L is not measured.
 
 ### Measured MiniLM records, 2026-10-24
 
+The Hailo-10H timings in this section predate duplicate-frame verification.
+The current runtime verifies every frame and keeps Hailo-10H embedding
+experimental pending execution-mode-specific records (see [Hailo execution
+modes](hailo.md)).
+
 The clean pushed build was `94a833f60389` on both boards. These are real
 MiniLM runs on eight fitting reference cases cycled into 32 rows, 724
 live tokens and 4096 computed positions per Hailo pass. Conformance
@@ -1355,10 +1360,13 @@ measurements do not isolate the cause or claim the CLI is the fastest
 possible HailoRT configuration. Its commands and five independent
 throughput samples are preserved for reproduction.
 
-The four capability records are:
+The two historical Hailo-10H records are retained for comparison:
 
 - `benchmarks/records/hailo10h.hailo.embed.fastest.all-minilm-l6-v2-e57c4f36.94a833f60389.json`
 - `benchmarks/records/hailo10h.hailo.embed.model.all-minilm-l6-v2-e57c4f36.94a833f60389.json`
+
+The two Hailo-8 records still back the MODEL and FASTEST capabilities:
+
 - `benchmarks/records/hailo8.hailo.embed.fastest.all-minilm-l6-v2-f4256cb3.94a833f60389.json`
 - `benchmarks/records/hailo8.hailo.embed.model.all-minilm-l6-v2-f4256cb3.94a833f60389.json`
 
@@ -1379,8 +1387,8 @@ runs reached cosine 0.9999999999982 and maximum absolute difference
 this measured shape while clearing 0.93. This does not establish the
 crossover at other windows or batch sizes, or alter dispatch policy.
 
-The record tests use these measured records to check Model/Fastest
-support, Exact and Hailo-8L exclusions, the inclusive I8 floor, complete
+The record tests check Hailo-8 Model/Fastest support, exclusion of the
+historical Hailo-10H records from promotion, Exact and Hailo-8L exclusions, the inclusive I8 floor, complete
 case coverage, and padded token accounting. The opt-in `hailo_native`
 test runs the real library on a board with `TURBO_HAILO_BUNDLE` and
 `TURBO_HAILO_RECEIPT` set to the deployment bundle and a receipt written
