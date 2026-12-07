@@ -474,15 +474,26 @@ fn a_documented_match_on_many_tokens_stays_linear() {
 fn an_exact_match_on_many_tokens_stays_linear() {
     // 100,000 hand-written words: checking every span against both units
     // walked the text once per span before, minutes in a debug build; one
-    // offset table per text takes well under the bound.
+    // offset table per text takes well under the bound. An ASCII text keeps
+    // no checkpoints, so a table built per span would cost little there;
+    // the second text, of words that are not ASCII, makes it walk the text.
     let n = 100_000;
-    let text = "a ".repeat(n);
-    let spans: Vec<(u32, u32)> = (0..n as u32).map(|i| (2 * i, 2 * i + 1)).collect();
     let run_name = "whitespace+keep-new-lines";
     let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
-    let golden = hand_golden(run_name, &text, &spans);
+    let wide = "\u{e9}".repeat(10);
+    let cases: Vec<_> = ["a", wide.as_str()]
+        .into_iter()
+        .map(|word| {
+            let (text, w) = (format!("{word} ").repeat(n), word.len() as u32);
+            let spans: Vec<(u32, u32)> = (0..n as u32).map(|i| ((w + 1) * i, (w + 1) * i + w)).collect();
+            let golden = hand_golden(run_name, &text, &spans);
+            (text, golden)
+        })
+        .collect();
     let start = std::time::Instant::now();
-    assert_eq!(run.check(&text, &golden).outcome, Outcome::Match);
+    for (text, golden) in &cases {
+        assert_eq!(run.check(text, golden).outcome, Outcome::Match, "{} bytes", text.len());
+    }
     let took = start.elapsed();
     assert!(took < std::time::Duration::from_secs(30), "{n} tokens took {took:?}");
 }

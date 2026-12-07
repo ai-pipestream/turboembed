@@ -51,6 +51,36 @@ fn every_boundary_both_ways() {
 }
 
 #[test]
+fn every_offset_across_checkpoints() {
+    // Characters of every width straddle the checkpoints of a text many
+    // strides long. Every boundary converts both ways; a UTF-16 offset
+    // between the halves of a pair, or past the end, has no byte.
+    let text = "a\u{E9}\u{20AC}\u{1F600}b\u{1F600}".repeat(60);
+    let t = OffsetTable::build(&text);
+    assert!(t.checkpoints() > 1, "{} checkpoints", t.checkpoints());
+    let all = boundaries(&text);
+    for &(b, u, c) in &all {
+        assert_eq!(t.to_utf16(&text, b), Utf16Offset(u), "byte {b}");
+        assert_eq!(t.to_code_point(&text, b), CodePointOffset(c), "byte {b}");
+        assert_eq!(t.from_code_point(&text, CodePointOffset(c)), Ok(b), "code point {c}");
+    }
+    let len = t.utf16_len().0;
+    assert_eq!(len, all.last().unwrap().1);
+    for u in 0..=len + 2 {
+        let want = match all.binary_search_by_key(&u, |&(_, unit, _)| unit) {
+            Ok(i) => Ok(all[i].0),
+            Err(_) if u <= len => Err(OffsetError::InsideCharacter),
+            Err(_) => Err(OffsetError::PastEnd { len }),
+        };
+        let got = t.from_utf16(&text, Utf16Offset(u)).map_err(|e| match e {
+            Error::Offset { unit: OffsetUnit::Utf16, at, reason } if at == u => reason,
+            e => panic!("unit {u}: {e:?}"),
+        });
+        assert_eq!(got, want, "unit {u}");
+    }
+}
+
+#[test]
 fn default_table_matches_empty_text() {
     let t = OffsetTable::default();
     assert_eq!(t, OffsetTable::build(""));

@@ -1,0 +1,355 @@
+/* SPDX-License-Identifier: Apache-2.0
+ * A host fixture for the real Session::create/write/run/release path.
+ * The SDK job's callback is delivered at a point chosen by the test. */
+#include "embed.h"
+
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <functional>
+#include <future>
+#include <utility>
+
+using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
+static Callback outstanding;
+static bool finish_in_run;
+enum class Output { good, changed, zero, untouched };
+static Output payload = Output::good;
+struct Completion {
+    std::array<uint8_t, 2> bytes;
+    hailo_status status = HAILO_SUCCESS;
+};
+static std::vector<Completion> script;
+static size_t script_index;
+static bool throw_on_ready_error;
+static std::recursive_mutex runs;
+struct StatusFormattingError {};
+static unsigned activates, deactivates, dispatches;
+static hailo_status next_completion = HAILO_SUCCESS;
+static void finish_job() {
+    assert(outstanding);
+    std::exchange(outstanding, {})(hailort::AsyncInferCompletionInfo(HAILO_SUCCESS));
+}
+
+extern "C" const char *hailo_get_status_message(hailo_status status) {
+    if (throw_on_ready_error && status == HAILO_TIMEOUT) throw StatusFormattingError{};
+    return "host fixture";
+}
+
+// The runs mutex is recursive, so only a different thread can witness its ownership.
+static bool observer_can_lock_runs() {
+    auto result = std::async(std::launch::async, [] {
+        std::unique_lock<std::recursive_mutex> lock(runs, std::try_to_lock);
+        return lock.owns_lock();
+    });
+    assert(result.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
+    return result.get();
+}
+
+static int bindings_left = -1;
+static bool watch_lock;
+static unsigned released_outputs;
+
+namespace hailort {
+MemoryView::MemoryView(void *data, size_t size) noexcept : m_data(data), m_size(size) {}
+ConfiguredInferModel::Bindings::Bindings(const Bindings &) = default;
+class ConfiguredInferModel::Bindings::InferStream::Impl {
+public:
+    ~Impl() {
+        if (watch_lock) {
+            assert(!observer_can_lock_runs());
+            ++released_outputs;
+        }
+    }
+    uint8_t *data = nullptr;
+    size_t size = 0;
+};
+ConfiguredInferModel::Bindings::InferStream::InferStream(std::shared_ptr<Impl> impl) : m_pimpl(std::move(impl)) {}
+Expected<ConfiguredInferModel::Bindings> ConfiguredInferModel::create_bindings() {
+    if (watch_lock) assert(!observer_can_lock_runs());
+    if (bindings_left == 0) return make_unexpected(HAILO_OUT_OF_HOST_MEMORY);
+    if (bindings_left > 0) --bindings_left;
+    return Bindings{};
+}
+Expected<ConfiguredInferModel::Bindings::InferStream> ConfiguredInferModel::Bindings::input(const std::string &) {
+    return InferStream(nullptr);
+}
+Expected<ConfiguredInferModel::Bindings::InferStream> ConfiguredInferModel::Bindings::output(const std::string &name) {
+    auto stream = m_outputs.emplace(name, InferStream(std::make_shared<InferStream::Impl>()));
+    return InferStream(stream.first->second.m_pimpl);
+}
+hailo_status ConfiguredInferModel::Bindings::InferStream::set_buffer(MemoryView view) {
+    if (m_pimpl) {
+        m_pimpl->data = static_cast<uint8_t *>(view.m_data);
+        m_pimpl->size = view.m_size;
+    }
+    return HAILO_SUCCESS;
+}
+hailo_status ConfiguredInferModel::activate() { ++activates; return HAILO_SUCCESS; }
+hailo_status ConfiguredInferModel::deactivate() {
+    ++deactivates;
+    if (throw_on_ready_error) assert(!observer_can_lock_runs());
+    return HAILO_SUCCESS;
+}
+hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::milliseconds, uint32_t) {
+    return throw_on_ready_error ? HAILO_TIMEOUT : HAILO_SUCCESS;
+}
+Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings, Callback callback) {
+    if (watch_lock) assert(!observer_can_lock_runs());
+    ++dispatches;
+    if (finish_in_run) {
+        const auto &output = *bindings.m_outputs.begin()->second.m_pimpl;
+        if (!script.empty()) {
+            assert(script_index < script.size());
+            const auto &result = script[script_index++];
+            assert(output.size == result.bytes.size());
+            std::copy(result.bytes.begin(), result.bytes.end(), output.data);
+            callback(AsyncInferCompletionInfo(result.status));
+            return AsyncInferJob{};
+        }
+        assert(output.size == 1);
+        auto *output_byte = output.data;
+        if (payload == Output::good) *output_byte = 7;
+        if (payload == Output::changed) *output_byte = 7 + dispatches % 2;
+        if (payload == Output::zero) *output_byte = 0;
+        callback(AsyncInferCompletionInfo(next_completion));
+    } else {
+        assert(!outstanding);
+        outstanding = std::move(callback);
+    }
+    return AsyncInferJob{};
+}
+AsyncInferJob::~AsyncInferJob() = default;
+AsyncInferJob::AsyncInferJob(AsyncInferJob &&) = default;
+AsyncInferJob &AsyncInferJob::operator=(AsyncInferJob &&) = default;
+void AsyncInferJob::detach() { m_should_wait_in_dtor = false; }
+hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
+    assert(timeout.count() == 0);
+    return finish_in_run ? HAILO_SUCCESS : HAILO_TIMEOUT;
+}
+} // namespace hailort
+
+using namespace turbo_hailo;
+static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown) {
+    // Set up just the SDK model boundary, without a VDevice or a HEF.
+    auto model = std::unique_ptr<Model>(new Model(runs));
+    model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
+    model->burst_ = model->queue_ = 1;
+    model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
+    model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
+        if (watch_lock) assert(!observer_can_lock_runs());
+        if (finish_at_shutdown) {
+            auto done = std::async(std::launch::async, finish_job);
+            assert(done.wait_for(std::chrono::seconds{5}) == std::future_status::ready);
+            done.get();
+        }
+    });
+    static const float word = 1.f;
+    model->desc_.word_table = &word;
+    model->desc_.seq = model->desc_.hidden = model->desc_.heads = model->desc_.vocab = 1;
+    for (auto *stream : {&model->rows_, &model->bias_, &model->hidden_}) {
+        stream->element_bytes = stream->frame_bytes = 1;
+    }
+    return model;
+}
+
+static Rows one_row() {
+    static const int32_t token = 0, mask = 1;
+    Rows row;
+    row.ids = &token;
+    row.mask = &mask;
+    row.batch = row.seq = row.row_stride = row.output_dim = 1;
+    return row;
+}
+
+static void direct_run_unwinds() {
+    auto model = open_model(true, false);
+    std::unique_ptr<Session> session;
+    assert(!Session::create(*model, 1, 1, 0, session));
+    const auto row = one_row();
+    assert(!session->write(row));
+    const auto active_before = activates, inactive_before = deactivates;
+    float out = -1;
+    uint64_t h2d = 0, d2h = 0;
+    throw_on_ready_error = true;
+    try {
+        session->run(&out, h2d, d2h);
+        assert(false && "expected the status-formatting exception");
+    } catch (const StatusFormattingError &) {
+        assert(activates == active_before + 1 && deactivates == inactive_before + 1);
+    }
+    throw_on_ready_error = false;
+    assert(observer_can_lock_runs());
+    assert(session->write(row).code == TURBO_E_INVALID_STATE);
+}
+
+static std::weak_ptr<FrameBuffers> run_row(Model &model, bool immediate, const char *expected_error = nullptr) {
+    finish_in_run = immediate;
+    std::unique_ptr<Session> session;
+    assert(!Session::create(model, 1, 1, 0, session));
+    std::weak_ptr<FrameBuffers> lifetime = session->slots_.front()->buffers;
+    const Rows row = one_row();
+    assert(!session->write(row));
+    float out = -1;
+    uint64_t h2d = 0, d2h = 0;
+    auto status = session->run(&out, h2d, d2h);
+    if (immediate && next_completion == HAILO_SUCCESS && !expected_error) {
+        const unsigned copies = model.verify() ? 2 : 1;
+        assert(!status && out == 7 && h2d == 2 * copies && d2h == copies);
+    } else {
+        assert(status.code == TURBO_E_RUNTIME && session->write(row).code == TURBO_E_INVALID_STATE);
+        assert(out == -1 && d2h == (payload == Output::good ? 0u : 2u));
+        if (expected_error) assert(status.message.find(expected_error) != std::string::npos);
+    }
+    return lifetime;
+}
+
+static uint16_t checked_burst(Execution mode, uint16_t expected) {
+    struct Batch {
+        uint16_t size = 0;
+        void set_batch_size(uint16_t n) { size = n; }
+    } sdk;
+    const auto burst = configure_burst(sdk, mode);
+    assert(burst == expected && sdk.size == expected);
+    return burst;
+}
+
+static void run_pairs(Execution mode, std::vector<Completion> frames, const char *error = nullptr) {
+    auto model = open_model(true, false);
+    model->mode_ = mode;
+    model->burst_ = checked_burst(mode, mode == Execution::Scheduled10H32 ? 32 : 1);
+    model->hidden_.frame_bytes = 0;
+    std::unique_ptr<Session> empty;
+    assert(Session::create(*model, 1, 1, 0, empty).code == TURBO_E_BUNDLE_INVALID);
+    assert(!empty);
+    model->queue_ = 2;
+    model->desc_.seq = 2;
+    model->rows_.frame_bytes = model->hidden_.frame_bytes = 2;
+    model->bias_.frame_bytes = 4;
+    std::unique_ptr<Session> session;
+    assert(!Session::create(*model, 3, 2, 0, session));
+    assert(session->slots_.size() == 2);
+
+    // Reject a changed byte even in the masked token that pooling ignores.
+    const int32_t tokens[] = {0, 0, 0, 0, 0, 0}, mask[] = {1, 1, 1, 1, 1, 0};
+    Rows rows = one_row();
+    rows.ids = tokens;
+    rows.mask = mask;
+    rows.batch = 3;
+    rows.seq = rows.row_stride = 2;
+    rows.pooling = TURBO_POOLING_MEAN;
+    assert(!session->write(rows));
+    finish_in_run = true;
+    script = std::move(frames);
+    script_index = 0;
+    std::array<float, 3> out = {-1, -1, -1};
+    uint64_t h2d = 0, d2h = 0;
+    const auto status = session->run(out.data(), h2d, d2h);
+    assert(script_index == 6 && h2d == 36);
+    script.clear();
+    assert(out[0] == 3 && out[1] == 7);
+    if (error) {
+        assert(status.code == TURBO_E_RUNTIME && status.message.find(error) != std::string::npos);
+        assert(out[2] == -1);
+        assert(session->write(rows).code == TURBO_E_INVALID_STATE);
+        assert(session->run(out.data(), h2d, d2h).code == TURBO_E_INVALID_STATE);
+    } else {
+        assert(!status && out[2] == 10 && d2h == 12);
+    }
+    session.reset();
+    assert(retired_frames() == 0);
+}
+
+static void shared_teardown() {
+    watch_lock = true;
+    auto first = open_model(true, false);
+    auto second = open_model(true, false);
+    second->queue_ = 2;
+    bindings_left = 1;
+    std::unique_ptr<Session> partial;
+    assert(Session::create(*second, 2, 1, 0, partial));
+    assert(!partial && released_outputs == 1);
+    bindings_left = -1;
+    assert(run_row(*first, true).expired());
+    assert(run_row(*second, true).expired());
+    second.reset();
+    assert(run_row(*first, true).expired());
+    first.reset();
+    watch_lock = false;
+    assert(observer_can_lock_runs());
+}
+
+int main() {
+    auto direct = open_model(true, true);
+    assert(run_row(*direct, true).expired());
+    auto at_shutdown = run_row(*direct, false);
+    assert(!at_shutdown.expired() && retired_frames() == 1);
+    direct.reset();
+    assert(at_shutdown.expired() && retired_frames() == 0);
+
+    auto older = open_model(true, false);
+    auto after_reopen = run_row(*older, false);
+    older.reset();
+    auto reopened = open_model(false, false);
+    assert(run_row(*reopened, true).expired());
+    assert(!after_reopen.expired() && retired_frames() == 1);
+    finish_job();
+    assert(after_reopen.expired() && retired_frames() == 0);
+    assert(activates == 3 && deactivates == 3);
+    // Six submissions through two slots leave the third pair to the final drain.
+    const std::vector<Completion> good = {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
+    auto changed = good;
+    changed.back().bytes[1]++;
+    auto aborted = good;
+    aborted.back().status = HAILO_STREAM_ABORT;
+    checked_burst(Execution::Standard, 32);
+    assert(execution_mode(false, "bad") == Execution::Standard);
+    assert(execution_mode(true, nullptr) == Execution::Scheduled10H32);
+    assert(execution_mode(true, "direct") == Execution::Direct10H);
+    assert(execution_mode(true, "1") == Execution::Scheduled10H1);
+    assert(execution_mode(true, "32") == Execution::Scheduled10H32);
+    for (auto invalid : {"", "0", "2", "032", "32 "}) assert(!execution_mode(true, invalid));
+    for (auto mode : {Execution::Direct10H, Execution::Scheduled10H1, Execution::Scheduled10H32}) {
+        const auto active_before = activates, inactive_before = deactivates;
+        run_pairs(mode, good);
+        run_pairs(mode, changed, "output verification failed for row 2");
+        run_pairs(mode, aborted, "frame 2");
+        const unsigned expected = mode == Execution::Direct10H ? 3 : 0;
+        assert(activates == active_before + expected && deactivates == inactive_before + expected);
+    }
+
+    shared_teardown();
+    direct_run_unwinds();
+
+    // A frame canceled after its channels stopped, or refused before launch,
+    // fails the run but gives its buffers back.
+    auto direct_reopened = open_model(true, false);
+    for (auto bad : {Output::changed, Output::zero, Output::untouched}) {
+        payload = bad;
+        assert(run_row(*direct_reopened, true, "output verification failed for row 0").expired());
+    }
+    payload = Output::good;
+    for (auto released : {HAILO_STREAM_ABORT, HAILO_STREAM_NOT_ACTIVATED}) {
+        next_completion = released;
+        assert(run_row(*direct_reopened, true).expired() && retired_frames() == 0);
+        assert(run_row(*reopened, true).expired() && retired_frames() == 0);
+    }
+
+    auto late = run_row(*reopened, false);
+    // A lost connection may leave a transfer queued: the buffers stay charged.
+    next_completion = HAILO_COMMUNICATION_CLOSED;
+    const auto before = dispatches;
+    for (unsigned i = 0; i < 127; ++i) {
+        auto aborted = run_row(*reopened, true);
+        assert(!aborted.expired() && retired_frames() == i + 2);
+    }
+    assert(dispatches == before + 127);
+
+    next_completion = HAILO_SUCCESS;
+    auto refused = run_row(*reopened, true, "Hailo in-flight frame budget is full");
+    assert(refused.expired() && dispatches == before + 127 && retired_frames() == 128);
+    finish_job();
+    assert(late.expired() && retired_frames() == 127);
+    assert(run_row(*reopened, true).expired());
+    assert(dispatches == before + 128 && retired_frames() == 127);
+}

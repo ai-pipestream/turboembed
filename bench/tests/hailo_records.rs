@@ -45,6 +45,10 @@ fn real_hailo_records_back_only_the_measured_architectures_and_precisions() {
             assert!(r.is_for(&c));
             assert_eq!(r.falls_short(&c), None);
             assert!(matches!(record::decide([(name, r)], &c), Verdict::Supported { .. }));
+            for model in [None, Some(r.bundle.model_id.as_str())] {
+                let live = record::decide_embedded_for(&c, model);
+                assert_eq!(matches!(live, Verdict::Supported { .. }), arch == "hailo8");
+            }
             assert_eq!((r.rows.batch, r.rows.seq), (32, 128));
             assert_eq!(r.timing.computed_tokens, Some(4096));
             assert_eq!(r.references[0].name, "hailort");
@@ -80,4 +84,12 @@ fn i8_floor_is_inclusive_and_failed_or_unmeasured_records_do_not_back_support() 
         r.rows.cases.fill(first);
         assert!(r.falls_short(&c).unwrap().contains("reference cases"));
     }
+}
+
+#[test]
+fn hailo_report_labels_the_logical_padded_count() {
+    let records = hailo_records();
+    let (_, record) = records.iter().find(|(_, record)| record.machine.arch == "hailo10h").unwrap();
+    let report = turbo_bench::report(record);
+    assert!(report.lines().next().unwrap().contains("4096 logical padded positions"), "{report}");
 }

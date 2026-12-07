@@ -272,7 +272,13 @@ fn metal() {
 }
 
 const HAILO_SOURCES: [&str; 2] = ["hailo/backend.cpp", "hailo/embed.cpp"];
-const HAILO_DEPENDS: [&str; 3] = ["hailo/embed.h", "../include/turbo/turbo.h", "../include/turbo/turbo_backend.h"];
+const HAILO_DEPENDS: [&str; 5] = [
+    "hailo/embed.h",
+    "hailo/callback_image.h",
+    "hailo/frame_reservations.h",
+    "../include/turbo/turbo.h",
+    "../include/turbo/turbo_backend.h",
+];
 
 fn hailo() {
     for f in HAILO_SOURCES.iter().chain(&HAILO_DEPENDS) {
@@ -325,6 +331,7 @@ fn hailo() {
     println!("cargo:rustc-link-lib=static=turbo_hailo");
     println!("cargo:rustc-link-search=native={}", lib.display());
     println!("cargo:rustc-link-lib=dylib=hailort");
+    println!("cargo:rustc-link-lib=dylib=dl");
     println!("cargo:rustc-link-lib=dylib=stdc++");
     println!("cargo:rustc-link-arg=-Wl,-rpath,{}", lib.display());
 }

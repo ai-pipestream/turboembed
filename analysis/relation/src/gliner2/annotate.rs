@@ -25,7 +25,7 @@ impl Annotator for Gliner2Relations {
         let text = view.text();
         let mut words = Vec::new();
         if tokens.spans.has_discontinuous() {
-            words = super::words::split(text);
+            words = super::words::split_for_prompt(text);
         } else {
             for (_, span) in tokens.spans.iter() {
                 let raw = text

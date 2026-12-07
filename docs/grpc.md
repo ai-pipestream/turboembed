@@ -423,7 +423,7 @@ session anyway; a batch that gets no session waits in the stream's own
 backlog.
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
-`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `Reindex`)
+`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)
 and streaming (`AnalyzeStream`, `AnalyzeDocumentProgressive`, `IndexDocuments`)
 workers.
 When a deadline expires, in-flight batches and pipeline steps stop

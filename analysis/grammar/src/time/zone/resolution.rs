@@ -61,7 +61,7 @@ impl Offsets {
         }
     }
 }
-pub(super) fn suffix(out: &mut impl Write, offset: i16) -> fmt::Result {
+pub(crate) fn suffix(out: &mut impl Write, offset: i16) -> fmt::Result {
     if offset == 0 {
         out.write_char('Z')
     } else {
