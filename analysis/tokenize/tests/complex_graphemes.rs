@@ -114,7 +114,9 @@ fn words_with_damage() {
 #[test]
 fn lao_lstm_keeps_initial_ho_but_allows_a_word_to_end_in_ho() {
     let segmenter = bundled_lstms();
-    for (text, expected) in [("ຫນູແລ້ວ", ["ຫນູ", "ແລ້ວ"]), ("ໄຫນ້ອຍ", ["ໄຫ", "ນ້ອຍ"])]
+    // A ho that starts the text, a ho right after a word end (the model
+    // cuts before it), and a ho that ends a longer word.
+    for (text, expected) in [("ຫນູແລ້ວ", ["ຫນູ", "ແລ້ວ"]), ("ແມຫມັ່ນ", ["ແມ", "ຫມັ່ນ"]), ("ໄຫນ້ອຍ", ["ໄຫ", "ນ້ອຍ"])]
     {
         let mut words = Vec::new();
         let mut end = 0;

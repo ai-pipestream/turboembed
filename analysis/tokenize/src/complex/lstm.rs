@@ -28,9 +28,11 @@
 //! `components/segmenter/src/complex/lstm/mod.rs`, Unicode-3.0), with the same
 //! grapheme-cluster invariant as [`Dictionary::segment`](super::Dictionary::segment):
 //! any boundary that would fall inside an extended grapheme cluster moves to
-//! the end of that cluster. Both `E` and `S` predictions end a word.
-//! Before a Lao sonorant, a ho classified `S` stays with the sonorant.
-//! A ho classified `E` also stays with it when the ho starts the word.
+//! the end of that cluster. Two differences: a boundary also follows a
+//! character classified `S`, which that iterator does not emit; and no
+//! boundary follows a Lao ho (U+0EAB) before one of `HO_LED_SONORANTS` when
+//! the ho is classified `S`, or classified `E` and starts the word, so the
+//! ho is never a word of its own there.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -493,7 +495,8 @@ mod tests {
         assert_eq!(cut("ຊ້າໆລົງ"), "ຊ້າໆ|ລົງ");
         assert_eq!(cut("ຊ້າໆງາມ"), "ຊ້າໆ|ງາມ");
         assert_eq!(cut("ດີໆວ່າ"), "ດີໆ|ວ່າ");
-        // An E on a ho is a real word end: a jar, then small.
+        // An E on a ho that ends a longer word is a real word end: a jar,
+        // then small.
         assert_eq!(cut("ໄຫນ້ອຍ"), "ໄຫ|ນ້ອຍ");
     }
 
