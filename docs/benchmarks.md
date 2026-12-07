@@ -1327,8 +1327,11 @@ service time. It is a measure of overhead relative to sustained native
 throughput, not a claim that the two paths have identical latency scope.
 The CLI includes F32 input conversion, but excludes host word gather,
 tokenization, pooling and normalization. The library time includes token
-write, host gather, inference, pooling and vector read. Both compute the
-full padded 32 x 128 positions. The CPU packs the live tokens.
+write, host gather, inference, pooling and vector read. For 32 rows of 128
+positions, the record counts 4,096 logical padded positions. In every
+current verified Hailo-10H mode the library executes two frames per row,
+so those 64 frames execute 8,192 token positions. The CLI service-time
+estimate covers 32 frames, half as many frames as the verified library run. The CPU packs the live tokens.
 
 Native output vectors are not read by this runner; conformance comes from
 the library's real outputs against the F32 bundle reference. The separate
