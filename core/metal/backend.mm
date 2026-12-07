@@ -1774,7 +1774,8 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
         if (precision == TURBO_PRECISION_MODEL && d.dtype != TURBO_DTYPE_F32)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
                                 "precision: MODEL computes in the weights' %s, and the metal backend computes MODEL "
-                                "in F32 only; EXACT computes this model in F32 and FASTEST in F16",
+                                "in F32 only. Use EXACT for F32. FASTEST uses F16 linear layers where supported, "
+                                "runs layers with weights outside F16's range in F32, and is unavailable for DeBERTa-v2",
                                 dtype_name(d.dtype));
         if ((uint64_t)max_seq + d.position_offset > d.max_positions)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 2,

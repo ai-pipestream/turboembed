@@ -107,14 +107,15 @@ What each tier computes in, per setup:
 | CUDA | F32 (TF32 with `TURBO_CUDA_TF32=1`) | F16 (on the tensor cores from sm_80) | F32 |
 | Intel GPU | F32 | F16 on the matrix engines when the hidden and intermediate widths are multiples of 32, else F32 | F32 |
 | Intel NPU | F16, the graph's | F16, the graph's | refused |
-| Apple Metal | F32 | F32 | F32 |
+| Apple Metal | F32 | F16 linear layers where supported | F32 |
 | Hailo | I8 | I8 | refused |
 
 `turbo_session_get_info` reports the dtype a session resolved to. On
 CPU, CUDA, Intel GPU and Metal a model whose weights are stored in F16
 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`, field 3) and
-computes from a widened copy at FASTEST and EXACT. On Metal it computes
-in F32 at EXACT and in F16 at FASTEST, as an F32 model does.
+computes from a widened copy at FASTEST and EXACT. At FASTEST, Metal runs
+layers with linear weights outside F16's finite range in F32. If every
+layer needs F32, the session reports F32. Metal refuses FASTEST for DeBERTa-v2.
 
 What each dtype costs in accuracy is the bound the conformance test
 holds it to, against the bundle's reference vectors (fp32, upstream

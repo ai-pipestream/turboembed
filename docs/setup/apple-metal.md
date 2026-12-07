@@ -53,11 +53,14 @@ TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 \
 
 ## Tiers
 
-Every tier computes in F32, so MODEL, FASTEST and EXACT give the same
-vectors and are held to F32's bound (cosine 0.9999, largest absolute
-difference 1e-4). A model stored in F16 or BF16 is refused at MODEL and
-computes from an F32 copy at FASTEST and EXACT. Apple GPUs have no F64,
-so the sums the CPU encoder takes in F64 are taken in F32 here.
+MODEL and EXACT compute in F32. Metal refuses MODEL for weights stored in
+F16 or BF16 (`TURBO_E_UNSUPPORTED_OPTION`, field 3). EXACT uses a widened
+F32 copy of those weights.
+
+FASTEST uses F16 linear layers with F32 accumulation where supported.
+A layer with a linear weight outside F16's finite range runs in F32.
+The session reports F32 if every layer needs F32. Metal refuses FASTEST
+for DeBERTa-v2 (`TURBO_E_UNSUPPORTED_OPTION`, field 3).
 
 The committed records for an M2 (`benchmarks/records/m2.metal.*`) cover
 all-minilm-l6-v2 at each tier, measured against text-embeddings-inference
