@@ -61,8 +61,8 @@ fn mixed_arl_npu_minilm_records_support_model_and_fastest() {
     // eight measured rows. is_for matches the windows arl-npu
     // NGRAPH_LITE cell and falls_short is none, so the cell is
     // SUPPORTED. Committed at bc15354, measured at 99c9264.
-    let model = "arl-npu.npu.ngraph-lite.embed.model.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json";
-    let fastest = "arl-npu.npu.ngraph-lite.embed.fastest.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json";
+    let model = "arl-npu.npu.ngraph-lite.embed.model.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json";
+    let fastest = "arl-npu.npu.ngraph-lite.embed.fastest.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json";
     let windows = cell(TURBO_PRECISION_MODEL, "windows", "arl-npu", Some("NGRAPH_LITE"));
     let model_rec = embedded().iter().find(|(n, _)| *n == model).unwrap().1.as_ref().unwrap();
     let fastest_rec = embedded().iter().find(|(n, _)| *n == fastest).unwrap().1.as_ref().unwrap();
@@ -163,7 +163,7 @@ fn mixed_arl_npu_native_minilm_records_support_model_and_fastest() {
         ("model", TURBO_PRECISION_MODEL, 30.0209, 0.9980352393617021),
         ("fastest", TURBO_PRECISION_FASTEST, 29.9576, 0.9952691029900333),
     ] {
-        let name = format!("arl-npu.npu.native.embed.{label}.all-minilm-l6-v2-da08a0f9.db0514120b6a.json");
+        let name = format!("arl-npu.npu.native.embed.{label}.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json");
         let rec = embedded().iter().find(|(n, _)| *n == name).unwrap().1.as_ref().unwrap();
         let c = cell(precision);
         assert!(rec.is_for(&c), "{label}");
@@ -208,24 +208,24 @@ fn mixed_arl_npu_bge_records_support_model_and_fastest() {
     let cases = [
         (
             "BAAI/bge-small-en-v1.5",
-            "arl-npu.npu.ngraph-lite.embed.model.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
-            "arl-npu.npu.ngraph-lite.embed.fastest.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
-            "arl-npu.npu.ngraph-lite.embed.model-dense.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
-            "arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
+            "arl-npu.npu.ngraph-lite.embed.model.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
+            "arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
+            "arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
+            "arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json",
         ),
         (
             "BAAI/bge-base-en-v1.5",
-            "arl-npu.npu.ngraph-lite.embed.model.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
-            "arl-npu.npu.ngraph-lite.embed.fastest.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
-            "arl-npu.npu.ngraph-lite.embed.model-dense.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
-            "arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
+            "arl-npu.npu.ngraph-lite.embed.model.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
+            "arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
+            "arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
+            "arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json",
         ),
         (
             "BAAI/bge-large-en-v1.5",
-            "arl-npu.npu.ngraph-lite.embed.model.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
-            "arl-npu.npu.ngraph-lite.embed.fastest.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
-            "arl-npu.npu.ngraph-lite.embed.model-dense.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
-            "arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
+            "arl-npu.npu.ngraph-lite.embed.model.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
+            "arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
+            "arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
+            "arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json",
         ),
     ];
     for (model_id, model, fastest, model_dense, fastest_dense) in cases {
@@ -266,7 +266,7 @@ fn mixed_arl_npu_bge_records_support_model_and_fastest() {
 
 #[test]
 fn a_batch_1_cycle_covers_the_set_only_when_every_frame_was_compared() {
-    let model = "arl-npu.npu.ngraph-lite.embed.model.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json";
+    let model = "arl-npu.npu.ngraph-lite.embed.model.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json";
     let cell = Cell {
         arch: "arl-npu",
         name: "Intel(R) AI Boost",
