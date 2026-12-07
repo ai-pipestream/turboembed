@@ -39,8 +39,8 @@ struct Evidence {
     commands: Vec<Vec<String>>,
 }
 
-/// A run is restricted to a full 32-frame burst, matching the backend's
-/// configured burst. No guessed inputs, random input fallback or other
+/// The reference measures 32-frame kernel bursts. The backend may
+/// submit single frames or verify repeated frames. No guessed inputs, random input fallback or other
 /// device ordinal is accepted. Every fitting reference case must be present.
 pub fn run(options: &HailoRt, m: &Measurement) -> Result<ReferenceRun> {
     if m.backend() != "hailo" || m.rows.batch != 32 || m.rows.kind != RowKind::Mixed {

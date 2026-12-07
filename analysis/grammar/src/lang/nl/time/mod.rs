@@ -162,6 +162,10 @@ impl Grammar for DutchTimes {
         TIME_OUTPUT.contains(&dim).then_some(Output::Time)
     }
 
+    fn iso_datetimes(&self) -> bool {
+        true
+    }
+
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }
@@ -261,6 +265,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         && joined(a, a + 1)
         && ctx.lexeme(a + 1).kind == Kind::Numeral
     {
+        return false;
+    }
+    // `om 14:30 uren` is one clock, not `14` and `30 uren`.
+    if crate::lang::en::time::clock::starts_inside_clock(ctx) {
         return false;
     }
     // Not money: `$12 december`.

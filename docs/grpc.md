@@ -102,7 +102,7 @@ itself.
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
 | `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. | 2 GiB. |
 | `--admin` | Answer the admin calls: the analysis service's `LoadBundle` and `UnloadBundle` (docs/grpc-analysis.md), the search service's `PersistIndex` and snapshot `CreateIndex` (docs/grpc-search.md), the vocabulary store's writes (docs/grpc-vocabulary.md) and the catalog's `RecordLicenceAcceptance` and `InstallModel` (docs/grpc-catalog.md), the training service's `TrainStaticModel`, `DeleteStaticModel`, `TrainComponent` and `StreamingTraining` (docs/grpc-training.md), and allow starting with zero models. Without it they refuse with `UNIMPLEMENTED`. | Off. |
-| `--search-snapshot-sync true\|false` | Whether `PersistIndex` syncs a snapshot file before it replaces the destination and, on Unix, the snapshot directory after (docs/grpc-search.md). `false` makes the call faster and lets a crash lose a snapshot it reported as written. | `true`. |
+| `--search-snapshot-sync true\|false` | Whether `PersistIndex` syncs a snapshot file before it replaces the destination and, on Unix, the snapshot directory after (docs/grpc-search.md). `true` costs milliseconds per call and, on Unix, keeps a reported snapshot across a crash (on Windows the renamed directory entry is not synced); `false` lets a crash lose one. | `false`. |
 | `--vocabulary-dir PATH` | The vocabulary store's directory, made when it does not exist (docs/grpc-vocabulary.md). | No store: it lists nothing and refuses writes with `FAILED_PRECONDITION`. |
 | `--catalog-dir PATH` | Serve the model catalog with this zoo home: the cache under `artifacts/`, the acceptance file `acceptances.json`, as the `turbo-zoo` command keeps them (docs/zoo.md). | No catalog; its calls refuse with `UNIMPLEMENTED`. |
 | `--catalog-index FILE` | The zoo index the catalog serves. Needs `--catalog-dir`. | The built-in index. |
@@ -367,6 +367,7 @@ interface. It exposes these metrics:
 | `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
 | `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
 | `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
+| `turbo_kserve_device_poisoned_package_sessions` | gauge | `device`, `backend`, `kind` | Loaded GLiNER and GLiNER2 core encoder sessions whose run mutex has been poisoned. They still count as either active or idle. |
 | `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
 | `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
 | `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles, GLiNER and GLiNER2 packages included. |
@@ -424,7 +425,7 @@ session anyway; a batch that gets no session waits in the stream's own
 backlog.
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
-`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `Reindex`)
+`AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)
 and streaming (`AnalyzeStream`, `AnalyzeDocumentProgressive`, `IndexDocuments`)
 workers.
 When a deadline expires, in-flight batches and pipeline steps stop

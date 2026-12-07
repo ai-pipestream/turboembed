@@ -98,7 +98,7 @@ pub struct Server {
 #[derive(Debug, Clone, Default)]
 pub struct Serve {
     pub admin: bool,
-    /// Whether to sync persisted search snapshots; the registry defaults to on.
+    /// Whether to sync persisted search snapshots; the registry defaults to off.
     pub search_snapshot_sync: Option<bool>,
     /// Zoo mode, which needs a catalog: any user records their own
     /// acceptance and installs, a read fetches a permitted artifact not yet
@@ -335,9 +335,11 @@ impl Server {
     }
 
     /// Sets whether `PersistIndex` syncs the snapshot file before it replaces
-    /// the destination and, on Unix, the snapshot directory after. On by
-    /// default; turned off, the call returns sooner and a crash or power loss
-    /// can lose or truncate a snapshot the call reported as written.
+    /// the destination and, on Unix, the snapshot directory after. Off by
+    /// default: the call returns sooner and a crash or power loss can lose or
+    /// truncate a snapshot the call reported as written. Turned on, each call
+    /// takes milliseconds longer and, on Unix, the snapshot it reports survives
+    /// a crash; on Windows the renamed directory entry is not synced.
     pub fn set_search_snapshot_sync(&self, sync: bool) {
         self.search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
     }

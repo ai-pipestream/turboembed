@@ -139,6 +139,10 @@ impl Grammar for SpanishTimes {
         TIME_OUTPUT.contains(&dim).then_some(Output::Time)
     }
 
+    fn iso_datetimes(&self) -> bool {
+        true
+    }
+
     fn time_zone_context(&self, dim: Dim) -> bool {
         dim == LRANGE
     }
@@ -196,6 +200,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         && joined(a, a + 1)
         && ctx.lexeme(a + 1).kind == Kind::Numeral
     {
+        return false;
+    }
+    // `a las 14:30 horas` is one clock, not `14` and `30 horas`.
+    if crate::lang::en::time::clock::starts_inside_clock(ctx) {
         return false;
     }
     match rule_name(rules, node) {

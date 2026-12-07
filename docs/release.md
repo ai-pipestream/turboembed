@@ -203,10 +203,28 @@ C++ redistributable (2015 or later), which most already have. The npu
 backend opens `ze_loader.dll` at run time, so a machine needs Intel's
 NPU driver package (which installs the loader) to find a device
 (docs/npu.md). A machine without the loader lists no npu device and
-keeps working on cpu. The workflow checks that the DLL loads and lists
-the npu and cpu backends in `turbo_version()`, and that the server
-starts and parses its arguments, including on a runner with no Intel
-driver.
+keeps working on cpu. On a runner with no Intel driver, the workflow
+checks the zip against its SHA-256, that the DLL loads and lists the
+npu and cpu backends in `turbo_version()`, and that the C example below
+embeds two texts into finite vectors. It then starts the extracted
+server on a potion bundle and makes one `ModelInfer` call and one
+chunking call.
+
+To run the C example, open an x64 Developer PowerShell in the matching
+source checkout. Set `$pkg` to the extracted archive directory containing
+`bin`, `lib` and `include`. On a machine where the CPU is the only
+enumerated device, its index is 0. Placing the executable beside
+`turbo.dll` lets Windows load the packaged library.
+
+```powershell
+cl.exe /nologo /std:c11 "/I$pkg/include" docs/setup/embed.c "$pkg/lib/turbo.lib" "/Fe$pkg/bin/embed.exe"
+if ($LASTEXITCODE -ne 0) { throw "compiling embed.c failed ($LASTEXITCODE)" }
+& "$pkg/bin/embed.exe" testdata/tiny-bert-bundle 0 model
+if ($LASTEXITCODE -ne 0) { throw "embedding failed ($LASTEXITCODE)" }
+```
+
+The example prints `2 vectors of 32 values;` followed by sample values
+and their dot product.
 
 ## Images
 

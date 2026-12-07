@@ -94,7 +94,7 @@ pub enum TimeEntityFilter {
     /// Project [`TimeKind::Date`] and [`TimeKind::DateRange`] to `"date"`,
     /// [`TimeKind::Time`] and [`TimeKind::TimeRange`] to `"time"`, and
     /// [`TimeKind::DateTime`] / [`TimeKind::DateTimeRange`] to `"time"`
-    /// ([`DateTimeEntityKind::Time`]). [`TimeKind::Duration`] and
+    /// ([`DateTimeEntityKind::Time`]). [`TimeKind::Duration`], [`TimeKind::TimeZone`] and
     /// [`TimeKind::Set`] are skipped.
     #[default]
     DatesAndTimes,
@@ -128,13 +128,13 @@ impl TimeEntityFilter {
                     DateTimeEntityKind::Date => Some(DATE_ENTITY),
                     DateTimeEntityKind::Skip => None,
                 },
-                TimeKind::Duration | TimeKind::Set => None,
+                TimeKind::Duration | TimeKind::Set | TimeKind::TimeZone => None,
             },
             TimeEntityFilter::TimesOnly => match kind {
                 TimeKind::Time | TimeKind::TimeRange | TimeKind::DateTime | TimeKind::DateTimeRange => {
                     Some(TIME_ENTITY)
                 }
-                TimeKind::Date | TimeKind::DateRange | TimeKind::Duration | TimeKind::Set => None,
+                TimeKind::Date | TimeKind::DateRange | TimeKind::Duration | TimeKind::Set | TimeKind::TimeZone => None,
             },
             TimeEntityFilter::ClockTimesOnly => match kind {
                 TimeKind::Time | TimeKind::TimeRange => Some(TIME_ENTITY),

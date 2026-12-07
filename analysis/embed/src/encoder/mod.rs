@@ -13,8 +13,10 @@ use turbo::*;
 use turbo_analysis::Execution;
 
 mod info;
+mod session_run;
 pub use info::{Device, EncoderInfo, EncoderOptions, Precision, SessionPlacement};
 use info::{build_encoder_info, dtype_name, session_desc_for};
+pub use session_run::{SessionRun, SessionRunStatus};
 
 /// A borrowed `turbo_session` handle returned to its pool when dropped.
 pub trait PooledSession {

@@ -11,8 +11,16 @@ impl Parser {
     ///
     /// If the input exceeds the 32-bit byte-offset limit.
     pub fn parse(&mut self, text: &str) {
+        self.lex(text, std::iter::empty());
+        self.parse_lexed(text);
+    }
+
+    pub(crate) fn lex(&mut self, text: &str, breaks: impl Iterator<Item = usize>) {
         assert!(u32::try_from(text.len()).is_ok(), "text exceeds the byte-offset limit");
-        self.lexed.lex_words(text, &self.grammar.style(), self.grammar.words());
+        self.lexed.lex_with_breaks(text, &self.grammar.style(), self.grammar.words(), breaks);
+    }
+
+    pub(crate) fn parse_lexed(&mut self, text: &str) {
         let n = self.lexed.len();
         self.chart.text_len = text.len();
         self.chart.nodes.clear();
