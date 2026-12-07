@@ -25,13 +25,28 @@ pub struct FilterEvidence {
     pub annotator: String,
 }
 
-/// A temporal expression in a query resolved to an epoch-second range
-/// `[start_epoch_seconds, end_epoch_seconds)` or a duration.
+/// A temporal expression in a query with optional bounds and duration.
+///
+/// Bounds use local seconds. Date-bearing values count from
+/// `1970-01-01T00:00:00` on the local clock. Date-free clocks and clock
+/// ranges count from local midnight. A clock range that crosses midnight
+/// can end below its start.
+///
+/// The query profile returns bounds `54_000` and `57_600` (15:00 to 16:00
+/// local) and `value_text = "T15"` for `3pm`. For zone recognition, the
+/// separate `turbo_grammar::TimeAnnotator::with_time_zones` API produces
+/// `T15-07:00` for `3pm PDT` in the North America region. Converting
+/// date-free bounds to absolute timestamps requires a date and a known
+/// UTC offset.
+///
+/// Ordinary ranges include the start and exclude the end. For relational
+/// expressions, use the filter's `modifier` or the structured plan's
+/// comparison operator to interpret the bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
-    /// Inclusive UTC start timestamp in seconds since `1970-01-01T00:00:00Z`.
+    /// Lower bound in local seconds.
     pub start_epoch_seconds: Option<i64>,
-    /// Exclusive UTC end timestamp in seconds since `1970-01-01T00:00:00Z`.
+    /// Upper bound in local seconds.
     pub end_epoch_seconds: Option<i64>,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,
@@ -332,7 +347,7 @@ impl QueryAnalysis {
 }
 
 /// Resolves a calendar [`TemporalValue`] from `turbo:temporal` into an exact
-/// half-open UTC epoch-second range `[start_seconds, end_seconds)` and maps
+/// half-open local-second range `[start_seconds, end_seconds)` and maps
 /// its [`Granularity`] to [`TimeGrain`].
 pub(crate) fn resolve_temporal_value_range(val: TemporalValue) -> (Option<i64>, Option<i64>, TimeGrain) {
     let grain = match val.granularity() {
