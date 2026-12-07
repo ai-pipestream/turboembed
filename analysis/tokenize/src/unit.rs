@@ -40,9 +40,12 @@ impl<V: Copy> UnitToken for (Span, V) {
     }
 }
 
+// A lower view byte limit a test sets on its own thread. The default,
+// `usize::MAX`, lowers nothing, so a test that leaves it alone checks the
+// `u32` limit itself.
 #[cfg(test)]
 std::thread_local! {
-    static VIEW_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(u32::MAX as usize) };
+    static VIEW_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
 }
 
 fn check_view_len(annotator: &'static str, len: usize) -> Result<(), Error> {
@@ -84,9 +87,11 @@ where
 /// so a caller can fill a column aligned to the tokens. `annotator` names
 /// the caller in an error.
 ///
-/// The view byte length must fit in a `u32` so token offsets can address
-/// the whole view. Callers using bare span functions directly must ensure
-/// their input meets that bound themselves.
+/// A view longer than `u32::MAX` bytes is refused with
+/// [`Error::Annotator`] before anything is tokenized, since a `u32` token
+/// offset cannot address the rest of it. Callers using bare span functions
+/// directly must ensure their input meets that bound themselves.
+///
 /// Sentences in another view than `view` are refused: their offsets do
 /// not index this text.
 pub fn tokenize_units_with<T, F, G>(
