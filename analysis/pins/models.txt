@@ -195,6 +195,8 @@ blobs/sha256/4c5a35e444094f547df03c0e1745a0d13375f17e06430f1d2dd0c185a643ad52  b
 blobs/sha256/1956a158b18b776704b5a15f7ebf1b0181f070a81163ac6955e0d50ac3c144c5  bundle  gliner2-base-v1 encoder bundle (fastino/gliner2-base-v1) (B70 machine)
 blobs/sha256/34314634641f8e9a4ecb674c70bf043a4e21af2d34b021a3b2286c77e2dfad38  tree  gliner2-base-v1 progressive graph release test
 blobs/sha256/6cde67b80528a03e56f292cbd2f83dd1c34d9f9a2835ce640083ca92751cc743  tree  fastino/gliner2-base-v1 revision f9634218e53580c56edf0de97ca1a7d3f1c2354e, gliner2-convert with embedded encoder-bundle
+# Same converter inputs and revision as above, with the publisher tokenizer passed to --upstream-tokenizer.
+blobs/sha256/ac97fed7d3fa95d9d0d5946db5b0f8dee999b071c40b5d05af55179236e6c35f  tree  fastino/gliner2-base-v1 fused-unknown CPU test package
 blobs/sha256/70107e6a4c5579f5379f496d6405ab3a1c1469cbe18377ddeb9d1d886c5698fc  package  jackboyla/glirel-large-v0 revision 40a523e12a8432d6da364cf2a195a28755ff04d3, glirel-convert (relations-1952 record)
 blobs/sha256/f8d9c9abc84d18e2b69b6d0ffd18a706176e121ea1b1250a7505a62b518f03b6  package  jackboyla/glirel-large-v0 encoder/ of that package (relations-1952 record)
 blobs/sha256/5e7f64fdadc68e8fd4710ca2b903213871a8e80f6496e6d8120294562a071b34  bundle  gliner-small-v2.1 encoder bundle (urchade/gliner_small-v2.1) (B70 machine)

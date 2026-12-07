@@ -1,14 +1,18 @@
 //! Optional CPU check on an already converted package. The expected word IDs
 //! are from the pinned publisher tokenizer with special token wrapping off.
 
-use std::path::PathBuf;
 use turbo_relation::{Gliner2Relations, gliner2::tokenizer};
 use turbo_schema_extract::{Cardinality, EntityType, ExtractionSchema, Gliner2Extractor};
 
 #[test]
 #[ignore = "requires TURBO_GLINER2_FAST_PACKAGE converted with --upstream-tokenizer"]
 fn both_cpu_consumers_use_the_packaged_unknown_piece_policy() {
-    let package = PathBuf::from(std::env::var_os("TURBO_GLINER2_FAST_PACKAGE").expect("a converted fast package"));
+    let package =
+        turbo_pins::require(std::env::var_os("TURBO_GLINER2_FAST_PACKAGE").expect("a converted fast package"));
+    let expected_pin =
+        turbo_pins::named("fastino/gliner2-base-v1 fused-unknown CPU test package").expect("fast package pin");
+    let (kind, digest) = turbo_pins::digest(&package).unwrap();
+    assert_eq!((kind, digest.as_str()), (turbo_pins::Kind::Tree, expected_pin.sha256), "wrong pinned GLiNER2 package");
     let encoder = package.join("encoder");
     let text = "Steve İ 𐐀 ΟΣ.";
     let expected: &[&[u32]] = &[&[63278], &[584, 115544], &[507, 3], &[507, 64174]];
