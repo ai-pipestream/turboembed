@@ -244,7 +244,8 @@ typedef struct turbo_backend_tuning {
     /* Out: filled by the backend before it returns TURBO_OK. */
     uint32_t    tuned;             /* TURBO_TUNED_* */
     uint32_t    tune_ms;
-    char        choices[TURBO_CHOICES_LEN];   /* the session's choices, empty for one path */
+    char        choices[TURBO_CHOICES_LEN];   /* NUL-terminated session choices or execution mode,
+                                                empty when the backend reports neither */
     /* Out, may be NULL: the timings the choice was made on, for the cache
      * and the record, as "<bin>/<knob>/<variant>=<min ms>" lines separated
      * by "\n", at most timings_len bytes with the NUL; the backend writes

@@ -134,7 +134,10 @@ fn recorded_mode_comes_from_the_session_and_distinguishes_modes_in_filenames() {
         r.library.settings = turbo_bench::measure::library_settings("hailo", &session);
         assert_eq!(r.library.settings, [format!("TURBO_HAILO_EXECUTION_MODE={mode}")]);
         assert!(r.check().is_ok());
-        assert!(record::file_name(&r).unwrap().contains(&format!(".{mode}.")));
+        let name = record::file_name(&r).unwrap();
+        assert!(name.contains(&format!(".{mode}.")));
+        let parsed = Record::parse(&name, &serde_json::to_vec(&r).unwrap()).unwrap();
+        assert_eq!(parsed.library.settings, r.library.settings);
     }
     r.library.settings = vec!["TURBO_HAILO_EXECUTION_MODE=unverified".into()];
     assert!(r.check().is_err());
