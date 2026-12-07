@@ -160,6 +160,11 @@ pub fn embedded() -> &'static [(&'static str, Result<Record, String>)] {
 /// not parse backs nothing; a test keeps the committed ones parsing.
 /// When `model_id` is set, only records of that bundle are considered.
 pub fn decide_embedded_for(cell: &Cell, model_id: Option<&str>) -> Verdict {
+    // The embedded receipts predate duplicate-frame verification. Until
+    // records distinguish execution modes, their speed cannot rank a 10H.
+    if cell.backend == "hailo" && cell.arch == "hailo10h" && cell.task == crate::TURBO_TASK_EMBED {
+        return Verdict::Not("no mode-specific verified Hailo-10H embedding record".into());
+    }
     if matches!(cell.task, crate::TURBO_TASK_RERANK | crate::TURBO_TASK_EXTRACTIVE_QA) {
         return super::tasks::decide(cell, model_id);
     }

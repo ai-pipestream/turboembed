@@ -241,8 +241,17 @@ where they choose a reading:
 - A date with a dot after a full month name (`April. One`) is two
   sentences, and a slash pair after a number or before `of` (`21 1/4`,
   `3/4 of`) is a fraction.
+- In a colon clock, the minute and second fields stay with the clock,
+  so no mention starts on them: `at 14:30 hours`, `a las 14:30 horas`
+  and `om 14:30 uren` each produce one time-of-day mention, `T14:30`,
+  not an hour and a 30-hour duration. This holds only where a clock can
+  stand: the hour is one or two digits up to 24 and not glued to a word
+  or number before it, the fields are two digits below 60, and no
+  hyphen or slash goes on to another number. `Task 123:30 hours`,
+  `v2:30 hours` and `3:12/25/2024` keep their duration or date.
+  `TimeAnnotator` version 8 marks this reading.
 - In Spanish, `a las 14 horas` gives the time of day `T14`.
-  `dura 14 horas` gives the duration `PT14H`.
+  `dura 14 horas` gives the duration `PT14H`. (`TimeAnnotator` version 9.)
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
