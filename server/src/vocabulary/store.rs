@@ -295,21 +295,21 @@ impl Store {
         Some((desc, self.dir.join(SUGGEST).join(format!("{id}.slex"))))
     }
 
-    /// Checks whether `id` is in the store's index and whether its stored
-    /// descriptor has `sha256`.
-    pub(crate) fn check_digest(&self, id: &str, sha256: &str) -> Option<bool> {
+    /// Runs `use_digest` with the listed artifact's digest while holding the index lock.
+    pub(super) fn with_digest<T>(&self, id: &str, use_digest: impl FnOnce(&str) -> T) -> Option<T> {
         let index = self.index();
-        if let Some(d) = index.dictionaries.get(id) {
-            Some(d.descriptor.sha256 == sha256)
+        let digest = if let Some(d) = index.dictionaries.get(id) {
+            &d.descriptor.sha256
         } else if let Some(v) = index.vocabularies.get(id) {
-            Some(v.sha256 == sha256)
+            &v.sha256
         } else if let Some(c) = index.corpus_stats.get(id) {
-            Some(c.sha256 == sha256)
+            &c.sha256
         } else if let Some(vc) = index.voronoi.get(id) {
-            Some(vc.sha256 == sha256)
+            &vc.sha256
         } else {
-            index.suggest_lexicons.get(id).map(|s| s.sha256 == sha256)
-        }
+            &index.suggest_lexicons.get(id)?.sha256
+        };
+        Some(use_digest(digest))
     }
 
     /// Writes `bytes` to `dir/name` through a synced temporary file.

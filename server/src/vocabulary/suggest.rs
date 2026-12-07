@@ -30,9 +30,19 @@ const MAX_QUERY_BYTES: usize = 16 << 10;
 pub(crate) struct SuggestCache {
     lexicons: Mutex<BTreeMap<(String, String), Arc<CheckedLexiconFile>>>,
     spellcheckers: Mutex<BTreeMap<(String, String, u32), Arc<QuerySpellchecker>>>,
+    #[cfg(test)]
+    before_insert: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl SuggestCache {
+    #[cfg(test)]
+    fn run_before_insert(&self) {
+        let action = self.before_insert.lock().unwrap().take();
+        if let Some(action) = action {
+            action();
+        }
+    }
+
     pub(crate) fn evict(&self, id: &str) {
         self.lexicons.lock().unwrap_or_else(|p| p.into_inner()).retain(|(k, _), _| k != id);
         self.spellcheckers.lock().unwrap_or_else(|p| p.into_inner()).retain(|(k, _, _), _| k != id);
@@ -68,7 +78,14 @@ impl SuggestCache {
         let checked = CheckedLexiconFile::new(mapped)
             .map_err(|e| internal(format!("{}: invalid lexicon image: {e}", path.display())))?;
         let arc = Arc::new(checked);
-        self.lexicons.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc));
+        #[cfg(test)]
+        self.run_before_insert();
+        // Use the same index-to-cache lock order as deletion.
+        store.with_digest(id, |digest| {
+            if digest == key.1 {
+                self.lexicons.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc));
+            }
+        });
         Ok(arc)
     }
 
@@ -132,7 +149,13 @@ impl SuggestCache {
         let cfg = SpellcheckConfig { max_edit_distance: dist as usize, ..SpellcheckConfig::default() };
         let checker = QuerySpellchecker::from_vocabulary_tsv(&bytes, cfg).map_err(invalid)?;
         let arc = Arc::new(checker);
-        self.spellcheckers.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc));
+        #[cfg(test)]
+        self.run_before_insert();
+        store.with_digest(id, |digest| {
+            if digest == key.1 {
+                self.spellcheckers.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc));
+            }
+        });
         Ok(arc)
     }
 }
@@ -396,6 +419,25 @@ mod tests {
         assert_eq!(error.code(), tonic::Code::Internal);
         assert!(store.vocabulary_descriptor("v1").is_none());
         assert!(cached.upgrade().is_none());
+    }
+
+    #[test]
+    fn cold_spellchecker_does_not_cache_an_unlisted_artifact() {
+        let dir = turbo_scratch::Scratch::at(
+            std::env::temp_dir().join(format!("spellchecker-cold-delete-{}", std::process::id())),
+        );
+        let store = Arc::new(super::super::Store::open(&dir).unwrap());
+        let cache = Arc::new(SuggestCache::default());
+        put_vocab(&store, "v1", &one_term("apple", 100, 10));
+        let delete_store = Arc::clone(&store);
+        let delete_cache = Arc::clone(&cache);
+        *cache.before_insert.lock().unwrap() = Some(Box::new(move || {
+            assert!(delete_store.delete("v1", || delete_cache.evict("v1")).unwrap());
+        }));
+
+        let checker = Arc::downgrade(&cache.spellchecker(&store, "v1", 2).unwrap());
+        assert!(checker.upgrade().is_none());
+        assert_eq!(cache.spellchecker(&store, "v1", 2).err().unwrap().code(), tonic::Code::NotFound);
     }
 
     #[test]

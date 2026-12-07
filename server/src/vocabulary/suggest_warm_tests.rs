@@ -77,6 +77,27 @@ fn a_replaced_lexicon_is_checked_and_served_anew() {
 }
 
 #[test]
+fn cold_lookup_does_not_cache_an_unlisted_lexicon() {
+    use std::sync::Arc;
+
+    let (_dir, store) = store("suggest-cold-delete");
+    let store = Arc::new(store);
+    put(&store, "lex", &[("running", "run", 9)]);
+    let cache = Arc::new(SuggestCache::default());
+    let delete_store = Arc::clone(&store);
+    let delete_cache = Arc::clone(&cache);
+    *cache.before_insert.lock().unwrap() = Some(Box::new(move || {
+        // Some filesystems cannot remove the payload while it is mapped.
+        let _ = delete_store.delete("lex", || delete_cache.evict("lex"));
+        assert!(delete_store.suggest_file("lex").is_none());
+    }));
+
+    let mapped = Arc::downgrade(&cache.mapped(&store, "lex").unwrap());
+    assert!(mapped.upgrade().is_none());
+    assert_eq!(cache.mapped(&store, "lex").err().unwrap().code(), tonic::Code::NotFound);
+}
+
+#[test]
 fn cancelling_delete_releases_the_cached_lexicon() {
     use std::future::poll_fn;
     use std::task::Poll;
