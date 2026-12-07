@@ -60,6 +60,28 @@ fn a_warm_lookup_does_not_check_the_image_again() {
 }
 
 #[test]
+fn a_lexicon_deleted_before_it_is_mapped_is_not_found() {
+    let (dir, store) = store("suggest-cold-gone");
+    put(&store, "lex", &[("running", "run", 9)]);
+    // What a lookup finds when a delete removes the file after the lookup
+    // read the index and before it maps the file.
+    let path = dir.join("suggest").join("lex.slex");
+    std::fs::remove_file(&path).unwrap();
+    let cache = SuggestCache::default();
+
+    let complete = cache.complete(&store, "lex", "ru", 10).unwrap_err();
+    let surfaces = cache.surfaces(&store, "lex", "run", 10).unwrap_err();
+    for e in [complete, surfaces] {
+        assert_eq!(e.code(), tonic::Code::NotFound, "{e:?}");
+        assert!(!e.message().contains("slex"), "no path: {}", e.message());
+    }
+
+    // A file that is there but cannot be mapped is still a server fault.
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(cache.complete(&store, "lex", "ru", 10).unwrap_err().code(), tonic::Code::Internal);
+}
+
+#[test]
 fn a_replaced_lexicon_is_checked_and_served_anew() {
     let (_dir, store) = store("suggest-warm-replace");
     put(&store, "lex", &[("running", "run", 9)]);

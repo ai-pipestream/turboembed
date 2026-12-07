@@ -60,8 +60,11 @@ impl SuggestCache {
         // SAFETY: Store writes `<id>.slex` via a synced temporary file and
         // atomically renames it into place before publishing `<id>.meta`; no
         // code mutates or truncates a stored `.slex` file in place.
-        let mapped =
-            unsafe { MappedFile::open(&path) }.map_err(|e| internal(format!("mmap {}: {e}", path.display())))?;
+        let mapped = unsafe { MappedFile::open(&path) }.map_err(|e| match e.kind() {
+            // Deleted after the index read, as `Store::read` treats it.
+            std::io::ErrorKind::NotFound => not_found(id),
+            _ => internal(format!("mmap {}: {e}", path.display())),
+        })?;
         if mapped.bytes().len() as u64 != desc.byte_size || turbo_maxent::sha256(mapped.bytes()).to_hex() != key.1 {
             return Err(internal(format!("{}: stored bytes do not match descriptor", path.display())));
         }
