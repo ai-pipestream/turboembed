@@ -88,13 +88,6 @@ Failure frame_timeout(std::chrono::milliseconds &out) {
     return {};
 }
 
-// Each scheduled window can hold 64 S128 BGE-base frames at 768 KiB each.
-// Leave room for another full window if the first remains outstanding.
-FrameReservations &submissions() {
-    static auto *const frames = new FrameReservations(128, size_t{96} << 20);
-    return *frames;
-}
-
 /* A stream's layout and its one quantization, or why the HEF's stream is
  * not one this model can use. */
 template <typename S> Failure describe(S &stream, const std::string &name, size_t elements, Stream &out) {
@@ -157,9 +150,9 @@ uint16_t execution_burst(Execution mode) {
 }
 
 Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                    std::recursive_mutex &runs, Execution mode, std::unique_ptr<Model> &out) {
+                    std::recursive_mutex &runs, FrameReservations &frames, Execution mode, std::unique_ptr<Model> &out) {
     std::lock_guard<std::recursive_mutex> g(runs);
-    std::unique_ptr<Model> m(new Model(runs));
+    std::unique_ptr<Model> m(new Model(runs, frames));
     m->desc_ = desc;
     m->mode_ = mode;
     auto infer = vdevice.create_infer_model(hailort::MemoryView::create_const(desc.hef, desc.hef_bytes));
@@ -209,8 +202,6 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
     return {};
 }
 
-uint32_t retired_frames() { return submissions().retired(); }
-
 Model::~Model() {
     std::lock_guard<std::recursive_mutex> g(runs_);
     configured_.reset();
@@ -245,7 +236,6 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     static char image_anchor;
     static const bool resident = keep_callback_image(&image_anchor);
     if (!resident) return fail(TURBO_E_RUNTIME, "cannot retain the Hailo callback library");
-    (void)submissions(); // Allocate the reservation table before the first run.
     s->max_batch_ = max_batch;
     s->max_seq_ = max_seq;
     s->max_ranges_ = max_ranges;
@@ -426,7 +416,7 @@ Session::~Session() {
     std::lock_guard<std::recursive_mutex> g(model_->runs());
     for (auto &slot : slots_) {
         if (!slot) continue;
-        if (slot->ticket) submissions().retire(slot->ticket);
+        if (slot->ticket) model_->frames().retire(slot->ticket);
         slot->job.detach();
     }
     slots_.clear();
@@ -520,21 +510,21 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
             break;
         }
         const auto &buffers = s.buffers;
-        s.ticket = submissions().reserve(
+        s.ticket = model_->frames().reserve(
             buffers, {buffers->rows.allocated, buffers->bias.allocated, buffers->hidden.allocated});
         if (!s.ticket) {
-            fault(fail(TURBO_E_RUNTIME, "the Hailo in-flight frame budget is full; release the session"));
+            fault(fail(TURBO_E_RUNTIME, "the Hailo device frame budget is full; release the session"));
             break;
         }
-        // The callback gives the frame's buffers back to the process budget
+        // The callback gives the frame's buffers back to the device budget
         // when HailoRT is done with them: on success, and on a frame canceled
         // after its channels stopped (HAILO_STREAM_ABORT) or refused before
         // transfer (HAILO_STREAM_NOT_ACTIVATED). Any other status, or no
         // callback, may leave a transfer live, so the buffers stay charged.
         s.completion->store(HAILO_UNINITIALIZED);
-        auto job = cm.run_async(*s.bindings, [ticket = s.ticket, completion = s.completion](
+        auto job = cm.run_async(*s.bindings, [frames = &model_->frames(), ticket = s.ticket, completion = s.completion](
                                    const hailort::AsyncInferCompletionInfo &info) {
-            if (frame_released(info.status)) submissions().complete(ticket);
+            if (frame_released(info.status)) frames->complete(ticket);
             completion->store(info.status);
         });
         if (!job) {
