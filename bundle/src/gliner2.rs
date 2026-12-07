@@ -9,6 +9,8 @@ use turbo::deberta::package::PackageManifest;
 use turbo::safetensors::{Dtype, File};
 use turbo::sentencepiece::SentencePiece;
 
+use turbo_relation::gliner2::tokenizer;
+
 use crate::Result;
 use crate::deberta::{from_huggingface, verify_core_package, write_core_bundle, write_package};
 
@@ -18,8 +20,7 @@ fn read_limited(path: &Path, limit: u64) -> Result<Vec<u8>> {
     turbo_gliner::package::read(path, limit)
 }
 
-fn check_gliner2_config(bytes: &[u8]) -> Result<()> {
-    let v: Value = serde_json::from_slice(bytes).map_err(|e| format!("gliner2 config.json: {e}"))?;
+fn check_gliner2_config(v: &Value) -> Result<()> {
     if v.get("counting_layer").and_then(Value::as_str) != Some("count_lstm_v2") {
         return Err("gliner2 config.json: counting_layer must be count_lstm_v2".into());
     }
@@ -67,9 +68,26 @@ pub fn convert_files(
     source: (&str, &str, &str),
     out: &Path,
 ) -> Result<()> {
+    convert_with_policy(encoder_config, gliner2_config, checkpoint, added_tokens, spm, source, out, None)
+}
+
+/// As `convert_files`, optionally packaging the pinned fast tokenizer's
+/// unknown-piece policy for this checkpoint.
+#[allow(clippy::too_many_arguments)]
+pub fn convert_with_policy(
+    encoder_config: &Path,
+    gliner2_config: &Path,
+    checkpoint: &Path,
+    added_tokens: &Path,
+    spm: &Path,
+    source: (&str, &str, &str),
+    out: &Path,
+    publisher_tokenizer: Option<&Path>,
+) -> Result<()> {
     let mut ec: Value = serde_json::from_slice(&read_limited(encoder_config, 65536)?).map_err(|e| e.to_string())?;
-    let gc_bytes = read_limited(gliner2_config, 65536)?;
-    check_gliner2_config(&gc_bytes)?;
+    let mut gc_bytes = read_limited(gliner2_config, 65536)?;
+    let config: Value = serde_json::from_slice(&gc_bytes).map_err(|e| format!("gliner2 config.json: {e}"))?;
+    check_gliner2_config(&config)?;
     let weights_bytes = read_limited(checkpoint, 2 << 30)?;
     check_finite_weights(&weights_bytes)?;
     let f = File::parse("gliner2 checkpoint", &weights_bytes).map_err(|e| e.message)?;
@@ -89,11 +107,28 @@ pub fn convert_files(
             encoder.vocabulary
         ));
     }
+    if config.get(tokenizer::POLICY_FIELD).is_some() {
+        return Err("input config already declares a packaged tokenizer policy".into());
+    }
+    let policy = if let Some(path) = publisher_tokenizer {
+        if (source.0, source.1) != (tokenizer::REPOSITORY, tokenizer::REVISION) {
+            return Err("GLiNER2 fast unknown-piece policy: unsupported source revision".into());
+        }
+        let bytes = tokenizer::publisher_policy(path, &turbo::deberta::package::digest(&weights_bytes), &spm_bytes)?;
+        let package = serde_json::json!({ (tokenizer::POLICY_FIELD): tokenizer::POLICY, "checkpoint_config": config });
+        gc_bytes = serde_json::to_vec_pretty(&package).map_err(|e| e.to_string())?;
+        Some(bytes)
+    } else {
+        None
+    };
     let enc_weights = crate::deberta::convert(&encoder, &weights_bytes, "encoder.")?;
 
     fs::create_dir(out).map_err(|e| format!("gliner2 output directory must be new: {e}"))?;
     write_package(encoder.clone(), &weights_bytes, "encoder.", source, &out.join("encoder"))?;
     write_core_bundle(&encoder, &enc_weights, &spm_bytes, source, out)?;
+    if let Some(bytes) = policy {
+        fs::write(out.join(tokenizer::POLICY_FILE), bytes).map_err(|e| e.to_string())?;
+    }
     fs::write(out.join("config.json"), &gc_bytes).map_err(|e| e.to_string())?;
     fs::write(out.join("added_tokens.json"), &added_bytes).map_err(|e| e.to_string())?;
     fs::write(out.join("spm.model"), &spm_bytes).map_err(|e| e.to_string())?;
@@ -106,7 +141,8 @@ pub fn convert_files(
 pub fn verify_package(dir: &Path) -> Result<()> {
     let (enc_meta, encoder) = PackageManifest::load(&dir.join("encoder")).map_err(|e| e.message)?;
     let gc_bytes = read_limited(&dir.join("config.json"), 65536)?;
-    check_gliner2_config(&gc_bytes)?;
+    let config: Value = serde_json::from_slice(&gc_bytes).map_err(|e| format!("gliner2 config.json: {e}"))?;
+    check_gliner2_config(tokenizer::checkpoint_config(&config)?.0)?;
     let added_bytes = read_limited(&dir.join("added_tokens.json"), 65536)?;
     check_added_tokens(&added_bytes, enc_meta.config.vocabulary)?;
     let spm_bytes = read_limited(&dir.join("spm.model"), 16 << 20)?;

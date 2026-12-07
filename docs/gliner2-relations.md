@@ -66,6 +66,17 @@ self-contained package carrying:
   artifacts (such as OpenVINO IR at fixed shapes or Hailo HEF per target).
 - `model.safetensors`, `spm.model`, `added_tokens.json` and `config.json`.
 
+For `fastino/gliner2-base-v1` revision
+`f9634218e53580c56edf0de97ca1a7d3f1c2354e`, append
+`--upstream-tokenizer /path/to/tokenizer.json` to the conversion command
+to use the publisher's fused unknown ID in relation and schema prompts.
+Use the [tokenizer from that checkpoint](https://huggingface.co/fastino/gliner2-base-v1/blob/f9634218e53580c56edf0de97ca1a7d3f1c2354e/tokenizer.json).
+Conversion and loading check its SHA-256, the head checkpoint, and the raw
+SentencePiece model. The converter writes the publisher bytes alongside
+a wrapped `config.json`. Older readers reject the wrapped configuration.
+The opt-in covers unknown-piece emission only. The core encoder bundle
+and packages converted without the option keep raw SentencePiece behavior.
+
 On filesystems that support hard links, the native and bundle weights can
 share one file. In-place edits through either path affect both. Preserve hard
 links when copying the package to retain the disk savings.
