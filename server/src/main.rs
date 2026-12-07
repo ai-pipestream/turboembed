@@ -138,6 +138,7 @@ async fn main() -> ExitCode {
     let serve = Serve {
         pii_policies,
         admin: args.admin,
+        search_snapshot_sync: args.search_snapshot_sync,
         drive,
         zoo: args.zoo,
         prefetch: args.catalog_prefetch,
