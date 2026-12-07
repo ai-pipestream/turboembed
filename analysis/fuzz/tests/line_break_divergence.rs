@@ -472,11 +472,8 @@ fn a_documented_match_on_many_tokens_stays_linear() {
 
 #[test]
 fn an_exact_match_on_many_tokens_stays_linear() {
-    // 100,000 hand-written words: checking every span against both units
-    // walked the text once per span before, minutes in a debug build; one
-    // offset table per text takes well under the bound. An ASCII text keeps
-    // no checkpoints, so a table built per span would cost little there;
-    // the second text, of words that are not ASCII, makes it walk the text.
+    // Each table build walks the whole non-ASCII text to index its character
+    // boundaries. The wide-word case catches rebuilding that table per span.
     let n = 100_000;
     let run_name = "whitespace+keep-new-lines";
     let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();
