@@ -107,7 +107,7 @@ What each tier computes in, per setup:
 | CUDA | F32 (TF32 with `TURBO_CUDA_TF32=1`) | F16 (on the tensor cores from sm_80) | F32 |
 | Intel GPU | F32 | F16 on the matrix engines when the hidden and intermediate widths are multiples of 32, else F32 | F32 |
 | Intel NPU | F16, the graph's | F16, the graph's | refused |
-| Apple Metal | F32 | F16 linear layers where supported | F32 |
+| Apple Metal | F32 | F16 operands with F32 sums in eligible linear layers and in their attention score and value products for head widths up to 128. DeBERTa-v2 refuses FASTEST. | F32 |
 | Hailo | I8 | I8 | refused |
 
 `turbo_session_get_info` reports the dtype a session resolved to. On
