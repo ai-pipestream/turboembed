@@ -4,7 +4,7 @@
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
     Entities, Language, LanguageSpans, Money, Origin, Quantities, Relation, Temporals, Terms as LinguisticTerms,
-    TimeKind, Times, Tokens,
+    TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
@@ -228,8 +228,8 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 if is_subspan_of_money_or_quantity(doc, span) {
                     continue;
                 }
-                let start_epoch_seconds = m.start;
-                let end_epoch_seconds = match (m.start, m.end) {
+                let (start_epoch_seconds, end) = filter_bounds(&m);
+                let end_epoch_seconds = match (start_epoch_seconds, end) {
                     (_, Some(e)) => Some(e),
                     (Some(s), None)
                         if !matches!(m.kind, TimeKind::Duration | TimeKind::Set)
@@ -267,6 +267,24 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     }
 
     select_non_overlapping(candidates)
+}
+
+/// The bounds of a `turbo:times` row as a query filter reads them: a
+/// half-open range, or a bound that the relation compares against. The
+/// grammar keeps the Recognizers-Text resolutions, in which `after <day>`
+/// starts at that day's midnight, as a point; `after` bounds a period at
+/// its end (`after 2016` is from 2017), so the bound of a day is the next
+/// midnight (#3286). A row with a clock stays as it is: `after 3pm`, or a
+/// portion such as `after the end of tomorrow`, which already ends at the
+/// next midnight. So does a day range such as `after the first 10 days of
+/// 2026`, which carries its duration.
+fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>) {
+    let after_day = m.modifier.relation == Relation::After
+        && m.grain == TimeGrain::Day
+        && m.kind == TimeKind::DateRange
+        && m.duration_ms.is_none();
+    let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { s });
+    (start, m.end)
 }
 
 fn is_relative_time_surface(surface: &str) -> bool {
@@ -490,4 +508,31 @@ fn select_non_overlapping(mut candidates: Vec<(u8, QueryFilter)>) -> Vec<QueryFi
     }
     kept.sort_by_key(|f| (f.span.start, f.span.end));
     kept
+}
+
+#[cfg(test)]
+mod tests {
+    use turbo_analysis::Span;
+    use turbo_analysis_layers::{DAY_SECONDS, Modifier, Portion, Relation, TimeGrain, TimeKind, TimeMention};
+
+    #[test]
+    fn after_a_day_with_a_clock_keeps_its_instant() {
+        // No English rule makes one today, but a day-unit shift of a clock
+        // (`2 days after 5pm tomorrow` read as one point) is an instant.
+        let at = DAY_SECONDS + 17 * 3_600;
+        let m = TimeMention {
+            span: Span::new(0, 0),
+            kind: TimeKind::DateTimeRange,
+            grain: TimeGrain::Day,
+            modifier: Modifier { relation: Relation::After, portion: Portion::Whole },
+            start: Some(at),
+            end: None,
+            duration_ms: None,
+            ambiguous: false,
+            timex: "",
+        };
+        assert_eq!(super::filter_bounds(&m), (Some(at), None));
+        let day = TimeMention { kind: TimeKind::DateRange, start: Some(DAY_SECONDS), ..m };
+        assert_eq!(super::filter_bounds(&day), (Some(2 * DAY_SECONDS), None));
+    }
 }
