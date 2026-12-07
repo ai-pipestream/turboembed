@@ -242,6 +242,7 @@ fn relate_temporal(
     mut t: TemporalFilter,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
     let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+        (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
@@ -265,10 +266,14 @@ fn relate_temporal(
                 return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
             }
             "after" => {
+                // The bound is the end of the named range, which is already
+                // after it.
+                t.start_inclusive = t.end_epoch_seconds.is_some();
                 t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
                 t.end_epoch_seconds = None;
                 t.duration_ms = None;
-                return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gt, t);
+                let op = if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt };
+                return (Span::new(sp1.start, val_span.end), op, t);
             }
             "before" | "until" => {
                 t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
