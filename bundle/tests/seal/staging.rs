@@ -231,7 +231,7 @@ fn a_staged_hef_requires_matching_calibration_and_compiler_settings() {
 
 /// Exercise the checked-in HEF recipe entries with the small host-side bundle.
 #[test]
-fn staged_hefs_from_the_pinned_legacy_compilers_keep_their_original_reports() {
+fn staged_hefs_require_the_recipe_calibration_digest_for_every_target() {
     for (recipe_name, target) in [
         ("all-minilm-l6-v2", "hailo10h"),
         ("all-minilm-l6-v2", "hailo8l"),
@@ -253,6 +253,8 @@ fn staged_hefs_from_the_pinned_legacy_compilers_keep_their_original_reports() {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         fs::write(&file, HEF).unwrap();
         let path = file.with_extension("hef.report.json");
+        let calibration = r.local.iter().find(|l| l.to == artifact["produced_by"]["inputs"][0]).unwrap();
+        let digest = calibration.sha256.clone();
         let mut report = json!({
             "tool": "hailo-dataflow-compiler",
             "tool_version": if target == "hailo10h" { "5.4.0" } else { "3.34.0" },
@@ -260,18 +262,21 @@ fn staged_hefs_from_the_pinned_legacy_compilers_keep_their_original_reports() {
             "container": artifact["produced_by"]["container"],
             "settings": [format!("hw_arch={target}"), "seq=128", "heads=4", "masked=-100.0", "seed=0",
                          "calibration_texts=180", "cut_max_abs_diff=3e-6",
-                         "model_optimization_config(calibration, batch_size=8, calibset_size=180)"]
+                         "model_optimization_config(calibration, batch_size=8, calibset_size=180)",
+                         "performance_param(compiler_optimization_level=max)"]
         });
         let write = |report: &Value| fs::write(&path, serde_json::to_vec(report).unwrap()).unwrap();
         write(&report);
         let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
-        assert!(e.contains("compiler_optimization"), "{e}");
-        report["settings"].as_array_mut().unwrap().push(json!("performance_param(compiler_optimization_level=max)"));
-        let mut other = report.clone();
-        other["settings"][5] = json!("calibration_texts=203");
-        write(&other);
+        assert!(e.contains("calibration_sha256"), "{e}");
+        assert!(path.is_file());
+        let settings = report["settings"].as_array_mut().unwrap();
+        settings.push(json!("compiler_optimization=max"));
+        settings.push(json!(format!("calibration_sha256={}", "0".repeat(64))));
+        write(&report);
         let e = seal::seal_staged(&mut r, &upstream, &bundle).unwrap_err();
-        assert!(e.contains("calibration_texts"), "{e}");
+        assert!(e.contains("calibration_sha256"), "{e}");
+        *report["settings"].as_array_mut().unwrap().last_mut().unwrap() = json!(format!("calibration_sha256={digest}"));
 
         write(&report);
         seal::seal_staged(&mut r, &upstream, &bundle).unwrap_or_else(|e| panic!("{recipe_name}/{target}: {e}"));
@@ -280,6 +285,5 @@ fn staged_hefs_from_the_pinned_legacy_compilers_keep_their_original_reports() {
         let stored = manifest["artifacts"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap();
         let args = stored["produced_by"]["args"].as_array().unwrap();
         assert!(args.ends_with(report["settings"].as_array().unwrap()));
-        assert!(!args.iter().any(|a| a.as_str().unwrap().starts_with("calibration_sha256=")));
     }
 }

@@ -179,7 +179,7 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc3@sha256:aca2fd480f74d9173beba1b7af5a05702d76169d45070c93100653908e970f12",
+          "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
           "inputs": [
             "calibration/texts.jsonl"
           ],
@@ -204,7 +204,7 @@
         "host_weights": "weights-f32",
         "produced_by": {
           "from": "onnx-f32",
-          "container": "turbo-hailo-dfc3@sha256:aca2fd480f74d9173beba1b7af5a05702d76169d45070c93100653908e970f12",
+          "container": "turbo-hailo-dfc3@sha256:ebcc9605725a3c9229900aba8d78ecc53b34e2e71db34f403e82c50d6cb0256b",
           "inputs": [
             "calibration/texts.jsonl"
           ],

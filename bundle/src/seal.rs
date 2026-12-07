@@ -264,52 +264,20 @@ fn require_hef_report(recipe: &Recipe, c: &crate::convert::Conversion, reported:
     let arg = |flag: &str| args.iter().find(|[key, _]| key == flag).map(|[_, value]| value.as_str());
     let list = reported.get("settings").unwrap_or(&reported["args"]);
     let fields = list.as_array().ok_or_else(|| refuse("compiler settings"))?;
-    let check = |key: &str, expected: Option<&str>| {
-        let mut values = fields
-            .iter()
-            .filter_map(Value::as_str)
-            .filter_map(|s| s.split_once('='))
-            .filter_map(|(name, value)| (name == key).then_some(value));
-        if values.next() == expected && values.next().is_none() { Ok(()) } else { Err(refuse(key)) }
-    };
-    for (key, flag) in [("hw_arch", "--target"), ("seq", "--seq"), ("heads", "--heads")] {
-        check(key, Some(arg(flag).ok_or_else(|| refuse(key))?))?;
+    for (key, expected) in [
+        ("calibration_sha256", Some(calibration.sha256.as_str())),
+        ("hw_arch", arg("--target")),
+        ("seq", arg("--seq")),
+        ("heads", arg("--heads")),
+        ("compiler_optimization", Some(arg("--compiler-optimization").unwrap_or("default"))),
+    ] {
+        let mut values =
+            fields.iter().filter_map(|field| field.as_str()?.split_once('=')).filter(|(name, _)| *name == key);
+        if expected.is_none() || values.next().map(|(_, value)| value) != expected || values.next().is_some() {
+            return Err(refuse(key));
+        }
     }
-    // These image pins predate both explicit fields. Their script reported the
-    // number of calibration rows and the actual DFC optimization command.
-    let legacy_image = matches!(
-        c.container.as_deref(),
-        Some(
-            "turbo-hailo-dfc@sha256:910c672e28cb04dad3ffd13fbc2d0adab800aaad3e2d0976edf402af5afb6f24"
-                | "turbo-hailo-dfc3@sha256:43823fdc1f22aee36e0307d11e059be95e960e1ed796a145fb8a8bcbbeb3284d"
-                | "turbo-hailo-dfc3@sha256:aca2fd480f74d9173beba1b7af5a05702d76169d45070c93100653908e970f12"
-        )
-    );
-    if legacy_image {
-        if calibration.sha256 != "bde646a9a523e6dbb93315343bd363890ef31510625aee4a2e8c7a6fda65c3b4" {
-            return Err(refuse("legacy calibration file"));
-        }
-        check("calibration_sha256", None)?;
-        check("compiler_optimization", None)?;
-        check("calibration_texts", Some("180"))?;
-        let command_matches = |prefix: &str, expected: &str| {
-            fields.iter().filter_map(Value::as_str).filter(|s| s.starts_with(prefix)).eq([expected])
-        };
-        if !command_matches(
-            "model_optimization_config(calibration,",
-            "model_optimization_config(calibration, batch_size=8, calibset_size=180)",
-        ) {
-            return Err(refuse("calibration size"));
-        }
-        if arg("--compiler-optimization") != Some("max")
-            || !command_matches("performance_param(", "performance_param(compiler_optimization_level=max)")
-        {
-            return Err(refuse("compiler_optimization"));
-        }
-        return Ok(());
-    }
-    check("calibration_sha256", Some(&calibration.sha256))?;
-    check("compiler_optimization", Some(arg("--compiler-optimization").unwrap_or("default")))
+    Ok(())
 }
 
 /// Two OpenVINO IRs in one directory must not share a receipt. The
