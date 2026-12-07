@@ -54,7 +54,10 @@ TURBO_TEST_BUNDLE=models/bundles/all-minilm-l6-v2 \
 ## Tiers
 
 MODEL and EXACT compute in F32. FASTEST uses F16 operands and F32 sums
-for eligible linear layers. Layer normalization and pooling stay in F32.
+for eligible linear layers. In those layers, attention scores and the
+product with V use F16 operands with F32 sums for head widths up to 128.
+Wider heads use F32 attention. The residual stream, softmax (including its
+running maximum and sum), layer normalization and pooling stay in F32.
 DeBERTa-v2 refuses FASTEST with `TURBO_E_UNSUPPORTED_OPTION` (precision
 field 3). Use MODEL or EXACT for that family.
 
