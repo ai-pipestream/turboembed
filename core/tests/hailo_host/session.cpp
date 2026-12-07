@@ -218,6 +218,10 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
     auto model = open_model(true, false);
     model->mode_ = mode;
     model->burst_ = checked_burst(mode, mode == Execution::Scheduled10H32 ? 32 : 1);
+    model->hidden_.frame_bytes = 0;
+    std::unique_ptr<Session> empty;
+    assert(Session::create(*model, 1, 1, 0, empty).code == TURBO_E_BUNDLE_INVALID);
+    assert(!empty);
     model->queue_ = 2;
     model->desc_.seq = 2;
     model->rows_.frame_bytes = model->hidden_.frame_bytes = 2;

@@ -98,6 +98,7 @@ FrameReservations &submissions() {
 /* A stream's layout and its one quantization, or why the HEF's stream is
  * not one this model can use. */
 template <typename S> Failure describe(S &stream, const std::string &name, size_t elements, Stream &out) {
+    if (elements == 0) return fail(TURBO_E_BUNDLE_INVALID, "empty hef stream " + name);
     out.name = name;
     out.frame_bytes = stream.get_frame_size();
     if (out.frame_bytes != elements && out.frame_bytes != 2 * elements)
@@ -232,6 +233,7 @@ bool Frame::resize(size_t bytes) {
 Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint32_t max_ranges,
                         std::unique_ptr<Session> &out) {
     std::lock_guard<std::recursive_mutex> g(model.runs());
+    if (model.hidden().frame_bytes == 0) return fail(TURBO_E_BUNDLE_INVALID, "empty Hailo output frame");
     if (max_seq > model.desc().seq)
         return fail(TURBO_E_UNSUPPORTED_OPTION,
                     "max_seq " + std::to_string(max_seq) + " is over the hef's " + std::to_string(model.desc().seq),
@@ -464,7 +466,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
     // On Hailo-10H even a successful callback can deliver a changed frame.
     // Submit identical pairs and consume in submission order, including the
     // tail of the ring. One saved frame suffices even with a one-slot queue.
-    const uint32_t copies = first_frame_.empty() ? 1 : 2;
+    const uint32_t copies = model_->verify() ? 2 : 1;
     auto finish = [&](uint64_t frame) {
         Slot &s = *slots_[frame % slots_.size()];
         if (!s.busy) return;
@@ -486,6 +488,10 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         const auto &hidden = s.buffers->hidden;
         d2h += hidden.size();
         if (copies == 2) {
+            if (hidden.size() != first_frame_.size()) {
+                fault(fail(TURBO_E_RUNTIME, "Hailo-10H output frame size changed"));
+                return;
+            }
             if (frame % 2 == 0) {
                 std::memcpy(first_frame_.data(), hidden.data(), hidden.size());
                 return;
