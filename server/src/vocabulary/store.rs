@@ -345,21 +345,13 @@ impl Store {
         if let Some(have) = index.vocabularies.get(&v.artifact_id) {
             return Ok((have.clone(), false));
         }
-        let data_name = format!("{}.tsv", v.artifact_id);
-        self.write(VOCABULARIES, &data_name, bytes)?;
-        if let Err(error) = self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v)) {
-            let path = self.dir.join(VOCABULARIES).join(data_name);
-            if let Err(cleanup) = fs::remove_file(&path)
-                && cleanup.kind() != std::io::ErrorKind::NotFound
-            {
-                return Err(format!("{error}. Removing the vocabulary data also failed: {}", io(&path, cleanup)));
-            }
-            return Err(error);
-        }
+        self.write_single_payload(VOCABULARIES, &v.artifact_id, "tsv", bytes, &vocabulary_meta(&v))?;
         index.vocabularies.insert(v.artifact_id.clone(), v.clone());
         Ok((v, true))
     }
 
+    /// Removes a payload installed by a failed put, appending any removal
+    /// failure other than `NotFound` to `error`.
     fn rollback_payload(&self, dir: &str, name: &str, error: &mut String) {
         let path = self.dir.join(dir).join(name);
         if let Err(cleanup) = fs::remove_file(&path)
