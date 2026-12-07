@@ -585,9 +585,10 @@ to resolve it is missing. An unresolved regional abbreviation is ambiguous.
 The same case-insensitive zone inventory applies. A suffix after a non-clock
 mention or a number on the same line does not introduce an independent
 zone. On the next line, `UTC`, `GMT` (including signed offsets), and
-designated abbreviations can start a separate row. After a clock or number, a line break alone does
-not introduce a separate row for a full zone name. A field such as
-`Zona horaria: hora de Madrid` on the next line yields a separate zone.
+designated abbreviations can start a separate row. After a time mention or a
+number, a line break alone does not introduce a separate row for a full zone
+name. A field such as `Zona horaria: hora de Madrid` on the next line yields
+a separate zone.
 `InspectDocumentGraph` returns these rows as typed time annotations.
 The graph codec appends the new kind after `set`; a reader must support
 `timezone` to import a graph that contains it.

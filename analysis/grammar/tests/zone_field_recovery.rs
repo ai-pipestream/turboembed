@@ -21,7 +21,6 @@ fn check(make: fn() -> TimeAnnotator, text: &str, on: bool, expected: &[(&str, &
             (start..start + span.len(), span, kind, timex)
         })
         .collect();
-    println!("{text:?} {on}: {rows:?}");
     assert_eq!(rows, want, "{text:?}, zones {on}");
 }
 
@@ -41,7 +40,7 @@ fn independently_labeled_fields_and_named_clock_suffixes() {
                 (name.to_string(), if on { vec![field] } else { vec![] }),
                 (format!("02:30\n{label}: {name}"), if on { vec![clock, field] } else { vec![clock] }),
                 (format!("02:30\n{name}"), vec![clock]),
-                // The Spanish duration grammar on main already reads "37" plus "hora".
+                // Spanish reads `37\nhora` as the duration `PT37H` with zones on or off.
                 (
                     format!("37\n{name}"),
                     if name == "hora de Madrid" { vec![("37\nhora", "duration", "PT37H")] } else { vec![] },
