@@ -283,7 +283,11 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
         && m.kind == TimeKind::DateRange
         && m.duration_ms.is_none();
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
-    let start_inclusive = m.modifier.relation != Relation::After || start != m.start;
+    let start_inclusive = match m.modifier.relation {
+        Relation::After => start != m.start,
+        Relation::More => false,
+        _ => true,
+    };
     (start, m.end.map(night), start_inclusive)
 }
 
