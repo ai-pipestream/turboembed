@@ -61,6 +61,17 @@ weights, pooling, verification and the max compiler optimization.
   hardware regression. Eight reference inputs fit; the ninth exceeded
   the HEF's token limit and was refused.
 
+## Repeat compilation
+
+A second DFC 3.34.0 build used the same compiler image, upstream ONNX
+export, tokenizer, 203 calibration rows, seed 0 and max optimization.
+The two compiler reports matched. The repeat HEF had SHA-256
+`f9c748e1a6eea709c2ba6a477a205bca5aed8895d2713c46e5c4e3d1431b0ea6`. The HEF tested on both boards had SHA-256
+`b734c3b4e3d05cdebcdabc99295567455e9c003ceb4a3eee2a6507f0018e5c29`.
+The different bytes establish `reproducible: false`. Sealing the
+board-tested HEF with that comparison result reproduced the pinned
+manifest in the table below. Both MiniLM recipes accept that HEF.
+
 ## Reproduction
 
 The compiler script, calibration and bundle recipe are from
