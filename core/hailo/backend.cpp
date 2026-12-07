@@ -565,14 +565,7 @@ int32_t session_open(void *model, const turbo_backend_session_desc *desc, turbo_
         const auto rc = open_session(model, desc->task, desc->max_batch, desc->max_seq, desc->precision,
                                      desc->max_ranges, compute_dtype, out, err);
         if (rc == TURBO_OK && tuning) {
-            using turbo_hailo::Execution;
-            const char *mode = "";
-            switch (static_cast<Model *>(model)->device->mode) {
-            case Execution::Standard: break;
-            case Execution::Direct10H: mode = "verified-direct"; break;
-            case Execution::Scheduled10H1: mode = "verified-burst-1"; break;
-            case Execution::Scheduled10H32: mode = "verified-burst-32"; break;
-            }
+            const char *mode = turbo_hailo::execution_name(static_cast<Model *>(model)->device->mode);
             snprintf(tuning->choices, sizeof tuning->choices, "%s", mode);
         }
         return rc;

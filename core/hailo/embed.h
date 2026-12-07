@@ -92,6 +92,7 @@ uint32_t retired_frames();
 
 enum class Execution { Standard, Direct10H, Scheduled10H1, Scheduled10H32 };
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst);
+const char *execution_name(Execution mode);
 uint16_t execution_burst(Execution mode);
 
 // Use the same limit for the SDK batch and the session ring.

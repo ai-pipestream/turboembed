@@ -8,6 +8,7 @@
 #include <cassert>
 #include <functional>
 #include <future>
+#include <string_view>
 #include <utility>
 
 using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
@@ -302,6 +303,10 @@ int main() {
     changed.back().bytes[1]++;
     auto aborted = good;
     aborted.back().status = HAILO_STREAM_ABORT;
+    assert(std::string_view(execution_name(Execution::Standard)).empty());
+    assert(std::string_view(execution_name(Execution::Direct10H)) == "verified-direct");
+    assert(std::string_view(execution_name(Execution::Scheduled10H1)) == "verified-burst-1");
+    assert(std::string_view(execution_name(Execution::Scheduled10H32)) == "verified-burst-32");
     checked_burst(Execution::Standard, 32);
     assert(execution_mode(false, "bad") == Execution::Standard);
     assert(execution_mode(true, nullptr) == Execution::Scheduled10H32);
