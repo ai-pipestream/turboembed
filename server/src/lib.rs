@@ -337,7 +337,8 @@ impl Server {
     /// the destination and, on Unix, the snapshot directory after. Off by
     /// default: the call returns sooner and a crash or power loss can lose or
     /// truncate a snapshot the call reported as written. Turned on, each call
-    /// takes milliseconds longer and the snapshot it reports survives a crash.
+    /// takes milliseconds longer and, on Unix, the snapshot it reports survives
+    /// a crash; on Windows the renamed directory entry is not synced.
     pub fn set_search_snapshot_sync(&self, sync: bool) {
         self.search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
     }
