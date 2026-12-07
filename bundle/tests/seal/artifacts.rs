@@ -12,6 +12,7 @@ fn a_sealed_bundle_loads_through_the_core() {
     assert_eq!(
         paths,
         [
+            "calibration/hailo8-texts.jsonl",
             "calibration/texts.jsonl",
             "hailo/model-hailo10h-s128.hef",
             "hailo/model-hailo8-s128.hef",

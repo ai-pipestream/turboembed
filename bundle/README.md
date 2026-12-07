@@ -46,7 +46,7 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      reference container, by `bin_to_safetensors.py`: every tensor as
      stored, for a model whose repository ships no safetensors file.
    - a static-shape OpenVINO IR for the npu backend (`produced_by` names
-     only `from`), two files, the xml then its weights, in the reference
+     `from`), two files, the xml then its weights, in the reference
      container, by `onnx_to_openvino_ir.py`: the export's inputs reshaped
      to the artifact's `fixed_batch` and `fixed_seq`, weights compressed
      to FP16, the hidden-state Result converted to FP16 (that port is
@@ -54,7 +54,9 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
      lowered so the highest layer opset is at most 11 (the cap the Arrow
      Lake driver reports). An `INPUT_EMBEDDINGS` IR is the same
      conversion after the Hailo cut: `word_rows` and `attn_bias`,
-     checked against the export on CPU before it is saved. An image
+     checked against the export on CPU before it is saved. If the recipe
+     stages several local JSONL files, set `produced_by.calibration`
+     to the staged path of the one used for this check. An image
      built before that script was added to it cannot; build it again and
      pin the new id (docs/npu.md).
    - a HEF for a Hailo device (`produced_by` names `from`, `container` and
@@ -80,7 +82,14 @@ cargo run -p turbo-bundle -- make bundle/recipes/all-minilm-l6-v2.json upstream/
    the reference's and each converted artifact's `produced_by` with what
    its container reported and the image it ran in (and for a conversion,
    whether the two runs gave the same bytes), and the manifest goes through the core's parser before
-   it is written.
+   it is written. For staged sealing, save the compiler diagnostic beside the HEF
+   as `<file>.report.json`. Keep its reported calibration SHA-256, target,
+   sequence length, head count and compiler optimization. Add `container`
+   with the image name and digest actually used, which must match the recipe.
+   Add `reproducible` from two builds with the same image, inputs and settings:
+   use `true` if their HEF bytes match and `false` if they differ. If either
+   the image identity or the comparison is unavailable, obtain that evidence
+   before sealing.
 6. **verify**: the core opens the bundle (loader rules 1 to 5, so its
    tokenizer must give the reference's ids exactly), every listed file is
    checked by size and hash, nothing unlisted is in the directory, and
