@@ -32,6 +32,7 @@ const KNOWN_FLAGS: &[&str] = &[
     "--pii-require-recorded-policy",
     "--pii-token-key",
     "--pii-token-key-active",
+    "--search-snapshot-sync",
     "--sink-documents",
     "--sink-endpoint",
     "--sink-pii-output",

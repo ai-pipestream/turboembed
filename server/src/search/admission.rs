@@ -12,8 +12,10 @@
 //! of a lock wakes a blocked writer. Wake-ups are sent only when someone
 //! sleeps.
 
+#[cfg(not(test))]
+use std::sync::Condvar;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst, fence};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::api::Result;
@@ -46,6 +48,11 @@ pub(crate) struct Admission {
     /// until the turn ends.
     opened: Condvar,
 }
+
+#[cfg(test)]
+mod wake_tests;
+#[cfg(test)]
+use wake_tests::ObservedCondvar as Condvar;
 
 /// A pass. Declared before its holder's registry guards, it is dropped after
 /// them and wakes a publication that sleeps until they are released.

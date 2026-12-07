@@ -98,6 +98,8 @@ pub struct Server {
 #[derive(Debug, Clone, Default)]
 pub struct Serve {
     pub admin: bool,
+    /// Whether to sync persisted search snapshots; the registry defaults to off.
+    pub search_snapshot_sync: Option<bool>,
     /// Zoo mode, which needs a catalog: any user records their own
     /// acceptance and installs, a read fetches a permitted artifact not yet
     /// cached, and the server starts with no model (docs/grpc-catalog.md).
@@ -199,6 +201,9 @@ impl Server {
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
         let search_registry = Arc::new(search::SearchRegistry::new());
+        if let Some(sync) = serve.search_snapshot_sync {
+            search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
+        }
         let search = TurboSearchServiceServer::new(search::SearchService {
             state: state.clone(),
             registry: search_registry.clone(),
@@ -326,6 +331,16 @@ impl Server {
     /// only the graph size cap is checked, which restores faster.
     pub fn set_search_snapshot_graph_check(&self, check: bool) {
         self.search_registry.snapshot_graph_check.store(check, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Sets whether `PersistIndex` syncs the snapshot file before it replaces
+    /// the destination and, on Unix, the snapshot directory after. Off by
+    /// default: the call returns sooner and a crash or power loss can lose or
+    /// truncate a snapshot the call reported as written. Turned on, each call
+    /// takes milliseconds longer and, on Unix, the snapshot it reports survives
+    /// a crash; on Windows the renamed directory entry is not synced.
+    pub fn set_search_snapshot_sync(&self, sync: bool) {
+        self.search_registry.snapshot_sync.store(sync, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn local_addr(&self) -> SocketAddr {

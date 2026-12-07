@@ -225,6 +225,9 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
                 let m = times.get(ix);
+                if m.kind == TimeKind::TimeZone {
+                    continue;
+                }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
                 if is_subspan_of_money_or_quantity(doc, span) {
                     continue;
