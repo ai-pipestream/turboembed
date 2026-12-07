@@ -113,7 +113,8 @@ What each tier computes in, per setup:
 `turbo_session_get_info` reports the dtype a session resolved to. On
 CPU, CUDA, Intel GPU and Metal a model whose weights are stored in F16
 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`, field 3) and
-computes from a widened copy at FASTEST and EXACT.
+computes from a widened copy at FASTEST and EXACT. On Metal it computes
+in F32 at EXACT and in F16 at FASTEST, as an F32 model does.
 
 What each dtype costs in accuracy is the bound the conformance test
 holds it to, against the bundle's reference vectors (fp32, upstream

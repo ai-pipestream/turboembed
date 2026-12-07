@@ -1773,8 +1773,8 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
             return refuse(err, TURBO_E_UNSUPPORTED_TASK, "task %u: the metal backend runs embed", task);
         if (precision == TURBO_PRECISION_MODEL && d.dtype != TURBO_DTYPE_F32)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
-                                "precision: MODEL computes in the weights' %s, and the metal backend computes in F32 "
-                                "only; EXACT and FASTEST compute this model in F32",
+                                "precision: MODEL computes in the weights' %s, and the metal backend computes MODEL "
+                                "in F32 only; EXACT computes this model in F32 and FASTEST in F16",
                                 dtype_name(d.dtype));
         if ((uint64_t)max_seq + d.position_offset > d.max_positions)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 2,

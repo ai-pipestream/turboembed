@@ -214,7 +214,8 @@ fn a_warm_run_allocates_nothing() {
     assert_eq!(turbo::metal::allocations(), before, "the backend allocated nothing in warm runs");
 }
 
-/// A model stored in F16 or BF16: MODEL is refused, EXACT and FASTEST
+/// A model stored in F16 or BF16: MODEL is refused with a reason that
+/// says EXACT computes it in F32 and FASTEST in F16, EXACT and FASTEST
 /// share one F32 copy on the device, EXACT gives the vectors of the same
 /// values stored as F32, and FASTEST, whose linear layers are F16, comes
 /// within its floor of them.
@@ -244,6 +245,11 @@ fn half_weights_compute_from_one_shared_copy() {
         let l = f.load_on(metal).unwrap();
         let e = Session::create(l.m, None).err().unwrap();
         assert_eq!((e.code, e.field), (UNSUPPORTED_OPTION, 3), "{dtype}: {e:?}");
+        let why = format!(
+            "precision: MODEL computes in the weights' {dtype}, and the metal backend computes MODEL in F32 only; \
+             EXACT computes this model in F32 and FASTEST in F16"
+        );
+        assert!(e.message.contains(&why), "{dtype}: {e:?}");
         assert!(unsafe { model_converted_weights(l.m) }.is_none(), "a refused session makes no copy");
         let a = Session::create(l.m, Some(&session_desc(0, 0, TURBO_PRECISION_EXACT))).unwrap();
         let copy = unsafe { model_converted_weights(l.m) }.expect("the first F32 session made the copy");
