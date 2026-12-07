@@ -207,6 +207,7 @@ impl Server {
         let search = TurboSearchServiceServer::new(search::SearchService {
             state: state.clone(),
             registry: search_registry.clone(),
+            snapshot_writers: Default::default(),
             admin: serve.admin,
         })
         .max_decoding_message_size(max_message_bytes)

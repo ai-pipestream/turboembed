@@ -68,6 +68,8 @@ fn publish_in(
         let mut file =
             create_staged_file(directory, &staged).map_err(|e| io_err(format!("create snapshot temp file: {e}")))?;
         file.write_all(bytes).map_err(|e| io_err(format!("write snapshot temp file: {e}")))?;
+        #[cfg(test)]
+        super::snapshot_lock_tests::after_write(name);
         sync(&file).map_err(|e| io_err(format!("sync staged snapshot file before publication: {e}")))?;
         drop(file);
         rename_staged_file(directory, &staged, name).map_err(|e| io_err(format!("atomic rename snapshot file: {e}")))

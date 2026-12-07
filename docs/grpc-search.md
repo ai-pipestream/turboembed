@@ -126,6 +126,13 @@ writing to the directory. A snapshot over 128 MiB (`MAX_SNAPSHOT_BYTES`)
 is refused with `OUT_OF_RANGE` before anything is written. The same
 limit applies when `CreateIndex` loads a snapshot.
 
+A snapshot contains the index state captured during encoding. Index writes
+can commit while the server stages and publishes those bytes, so an
+acknowledged write can be newer than a snapshot acknowledged afterward.
+The response reports the byte count of that capture. Saves of the same
+live index on one server publish in capture order, including saves made
+through an alias.
+
 On Unix, `PersistIndex` requires the service to have read, write, and search
 permissions on the snapshot directory. Write and search alone were sufficient
 on some filesystems before the server began syncing the directory. Mode
