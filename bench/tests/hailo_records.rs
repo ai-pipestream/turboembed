@@ -72,8 +72,10 @@ fn i8_floor_is_inclusive_and_failed_or_unmeasured_records_do_not_back_support() 
         r.conformance.min_cosine = 0.92999;
         assert!(r.falls_short(&c).unwrap().contains("under 0.93"));
         r = measured.clone();
-        r.timing.computed_tokens = Some(r.rows.live_tokens);
-        assert!(r.check().unwrap_err().contains("every position"));
+        for count in [r.rows.live_tokens, 8192] {
+            r.timing.computed_tokens = Some(count);
+            assert!(r.check().unwrap_err().contains("logical padded position count (4096)"));
+        }
         r = measured.clone();
         r.references.clear();
         r.speed_ratio = None;

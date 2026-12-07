@@ -99,9 +99,14 @@ impl Record {
             }
             k => return Err(format!("rows.kind {k:?} is not {ROWS_MIXED} or {ROWS_DENSE}")),
         }
-        // One frame is batch x seq. A batch-1 cycle is one [1, seq]
-        // frame per case, and the pass computes every one of them.
+        // Count one fixed sequence per logical row, including padding.
         let positions = n * u64::from(rows.seq);
+        if matches!(self.device.backend.as_str(), "npu" | "hailo") && self.timing.computed_tokens != Some(positions) {
+            return Err(format!(
+                "timing.computed_tokens for npu or hailo must equal the logical padded position count ({positions}): \
+                 one fixed sequence per row, excluding repeated verification frames"
+            ));
+        }
         let slots = rows.live_tokens..=positions;
         if let Some(got) = self.timing.computed_tokens
             && !slots.contains(&got)
@@ -109,16 +114,6 @@ impl Record {
             return Err(format!(
                 "timing.computed_tokens {got} is not between the live tokens and the padded pass, {slots:?}"
             ));
-        }
-        // The npu and Hailo graphs execute every position of each compiled frame,
-        // including padding. The count is that frame times the frames in
-        // the pass: batch x seq, or one [1, seq] frame per case.
-        if matches!(self.device.backend.as_str(), "npu" | "hailo") && self.timing.computed_tokens != Some(positions) {
-            return Err(
-                "timing.computed_tokens for npu or hailo is every position of each compiled frame in the pass: batch x seq \
-                 for one frame, and one [1, seq] frame per case when the frame batch is 1"
-                    .into(),
-            );
         }
         npu_record_settings(self)?;
         let t = &self.timing;
