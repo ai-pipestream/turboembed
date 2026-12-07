@@ -22,6 +22,7 @@ fn service() -> SearchService {
         state: Arc::new(State::new(vec![], vec![])),
         registry: Arc::new(SearchRegistry::new()),
         admin: true,
+        snapshot_writers: Default::default(),
     }
 }
 
