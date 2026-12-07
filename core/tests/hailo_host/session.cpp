@@ -260,6 +260,38 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
     assert(retired_frames() == 0);
 }
 
+// An SDK stream supplies its logical size. Each of the three allocations
+// is rounded separately before charging the shared frame budget.
+static void session_window_capacity() {
+    auto model = open_model(false, false);
+    model->burst_ = 32;
+    model->queue_ = 64;
+    constexpr size_t half_mib = 512 * 1024;
+    model->rows_.frame_bytes = model->hidden_.frame_bytes = half_mib - 1;
+    model->bias_.frame_bytes = half_mib;
+    std::unique_ptr<Session> session;
+    assert(!Session::create(*model, 64, 1, 0, session));
+    assert(session->slots_.size() == 64);
+    for (const auto &slot : session->slots_) {
+        const auto &b = *slot->buffers;
+        assert(b.rows.allocated == half_mib && b.bias.allocated == half_mib && b.hidden.allocated == half_mib);
+    }
+    session.reset();
+
+    // One more logical byte still fits before alignment, but the full
+    // window now needs 97 MiB. A smaller batch using the same model fits.
+    ++model->bias_.frame_bytes;
+    bindings_left = 1;
+    const auto refusal = Session::create(*model, 64, 1, 0, session);
+    assert(refusal.code == TURBO_E_UNSUPPORTED_OPTION && !session);
+    assert(refusal.message.find("64 frame sets") != std::string::npos);
+    assert(refusal.message.find("100663296 bytes") != std::string::npos);
+    assert(bindings_left == 1);
+    bindings_left = -1;
+    assert(!Session::create(*model, 2, 1, 0, session));
+    assert(session->slots_.size() == 2);
+}
+
 static void shared_teardown() {
     watch_lock = true;
     auto first = open_model(true, false);
@@ -318,6 +350,7 @@ int main() {
         assert(activates == active_before + expected && deactivates == inactive_before + expected);
     }
 
+    session_window_capacity();
     shared_teardown();
     direct_run_unwinds();
 

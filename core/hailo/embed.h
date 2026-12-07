@@ -63,7 +63,7 @@ struct ModelDesc {
 struct Frame {
     std::unique_ptr<uint8_t, void (*)(void *)> p{nullptr, std::free};
     size_t n = 0, allocated = 0;
-    bool resize(size_t bytes);
+    bool resize(size_t bytes, size_t allocation);
     uint8_t *data() { return p.get(); }
     const uint8_t *data() const { return p.get(); }
     size_t size() const { return n; }
