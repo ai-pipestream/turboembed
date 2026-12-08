@@ -415,8 +415,9 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
 /// Thursday. Any other length ends `length` after `start`.
 fn window_end(start: Date, length: &Duration) -> Option<Date> {
     match length.parts() {
-        &[(Unit::BusinessDay, n)] if n % MILLI == 0 => {
-            super::dates::shift_business_days(start.plus_days(-1)?, i64::from(n / MILLI))?.plus_days(1)
+        &[(Unit::BusinessDay, n)] if n > 0 && n % MILLI == 0 => {
+            let remaining = i64::from(n / MILLI) - i64::from(start.day_of_week() <= 5);
+            super::dates::shift_business_days(start, remaining)?.plus_days(1)
         }
         _ => plus(start, length),
     }

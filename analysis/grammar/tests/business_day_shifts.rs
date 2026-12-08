@@ -1,5 +1,5 @@
 use turbo_analysis::ViewId;
-use turbo_analysis_layers::{DateTime, TimeGrain, TimeKind};
+use turbo_analysis_layers::{Date, DateTime, TimeGrain, TimeKind};
 use turbo_grammar::TimeAnnotator;
 
 fn mentions<'a>(
@@ -62,5 +62,24 @@ fn business_day_windows_hold_their_working_days() {
     // next range.
     for text in ["within 1.5 business days", "1.5 business days starting July 20", "next 0.5 business days"] {
         assert_eq!(mentions(&english, text, "2026-07-15T00:00"), [], "{text}");
+    }
+}
+
+#[test]
+fn business_day_windows_can_start_at_the_minimum_date() {
+    let start = DateTime::midnight(Date::MIN);
+    let end = DateTime::midnight(Date::MIN.plus_days(1).unwrap());
+    let english = TimeAnnotator::english();
+    for text in ["within 1 business day", "1 business day starting today"] {
+        let rows = english.find(text, ViewId::SOURCE, Some(start));
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, TimeKind::DateRange, Some(start.local_seconds()), Some(end.local_seconds()))]);
     }
 }
