@@ -250,16 +250,24 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
-- A symbolic comparison binds its operand on the same line. A continuation-line
-  quote marker and enclosing angle brackets leave the time unsigned. A standalone
-  query such as `> 2016` still compares the year. `TimeAnnotator` version 13
-  marks this reading.
+- A symbolic comparison binds its operand across spaces and tabs only, so
+  a line break or an address between them (`> http://x.example/y 2016`)
+  leaves the time unsigned. `> =` and `< =` with a space inside are `>=`
+  and `<=`, also before a timestamp. A `>` that starts a later line, bare
+  or spaced from its `=`, is a quote marker, as in quoted e-mail, so the
+  time after it is unsigned; a glued `>=` there still compares. A `<` and
+  a bare `>` around the time (`<2016>`, `<tomorrow/release>`) leave it
+  unsigned too, but `<=` keeps its bound and a `>=` or `> =` right after
+  the time opens a comparison instead of closing a bracket: `<=2016>` is
+  up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
+  A standalone query such as `> 2016` still compares the year.
+  `TimeAnnotator` version 13 marks this reading.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time, with no space
-  between the operator characters. A sign glued after another operator sign
-  (`->`, `=>`, `<>`, `!>`) compares nothing: `2015 -> 2016` is two years.
-  `TimeAnnotator` version 17 marks this reading.
+  start of 2017. Use `<=` or `>=` to include the named time. A sign
+  glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 17
+  marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up

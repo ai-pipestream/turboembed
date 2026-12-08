@@ -26,6 +26,7 @@ async fn temporal_signs_in_original_source() {
     let mut failures = Vec::new();
     for (language, text, expected) in [
         ("en", "<tomorrow/release>", &[("tomorrow", Plain, "range")][..]),
+        ("en", "<tomorrow/release/2016>", &[("tomorrow", Plain, "range"), ("2016", Plain, "range")]),
         ("en", "mail\n> =tomorrow", &[("tomorrow", Plain, "range")]),
         ("en", "mail\n> tomorrow we deploy", &[("tomorrow", Plain, "range")][..]),
         ("en", "mail\r\n  > > 2026-07-14T15:00 deploy", &[(stamp, Plain, "range")]),
@@ -60,6 +61,12 @@ async fn temporal_signs_in_original_source() {
         ("en", "<=2026-07-14T15:00Z", &[("<=2026-07-14T15:00Z", Until, "lte")]),
         ("es", "< el lunes", &[("< el lunes", Before, "lt")]),
         ("en", "log -> 2026-07-14T15:00", &[(stamp, Plain, "range")]),
+        ("es", "x > = el lunes", &[("> = el lunes", Since, "gte")]),
+        ("en", "mail\n> = 2019", &[("2019", Plain, "range")]),
+        ("en", "!>= 2016", &[("2016", Plain, "range")]),
+        ("en", "< =2016>", &[("< =2016", Until, "lt")]),
+        ("en", "status > http://x.example/y 2016", &[("2016", Plain, "range")]),
+        ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
     ] {
         let grammar = if language == "es" { TimeAnnotator::spanish() } else { TimeAnnotator::english() };
         let doc = grammar.find(text, ViewId::SOURCE, Some(reference));

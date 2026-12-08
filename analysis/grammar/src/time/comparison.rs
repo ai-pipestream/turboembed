@@ -10,9 +10,11 @@ fn line_break(c: char) -> bool {
     turbo_unicode::whitespace::is_line_break(c as u32)
 }
 
-/// The lexer skips gaps, including line breaks, when matching temporal rules.
-pub(crate) fn same_line_gap(text: &str, end: u32, next: u32) -> bool {
-    !text[end as usize..next as usize].contains(line_break)
+/// The lexer skips gaps when matching temporal rules: whitespace, line
+/// breaks included, and addresses such as `http://x.example/y`. A sign
+/// binds the next lexeme only across spaces and tabs.
+fn space_gap(text: &str, end: u32, next: u32) -> bool {
+    text[end as usize..next as usize].chars().all(horizontal_space)
 }
 
 pub(crate) fn horizontal_space(c: char) -> bool {
@@ -88,12 +90,12 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
     }
     let sign = ctx.lexeme(ctx.start);
     let equals = ctx.is_punct(ctx.start + 1, '=');
-    let operand = ctx.lexeme(ctx.start + 1 + usize::from(equals));
-    if !same_line_gap(ctx.text, sign.end, operand.start) {
+    let operand = ctx.start + 1 + usize::from(equals);
+    if !(ctx.start..operand).all(|i| space_gap(ctx.text, ctx.lexeme(i).end, ctx.lexeme(i + 1).start)) {
         return false;
     }
     if equals {
-        // The same-line gap above already spans the `=`, spaced or not. A
+        // The gap check above covers the `=`, spaced or not. A
         // glued two-character operator is never a quote marker or a
         // closing bracket: `<2016>=2017` keeps both of its bounds, and a
         // line-initial `>=2016` stays an operator. Only a spaced `>`
