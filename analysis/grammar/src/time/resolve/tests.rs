@@ -198,7 +198,10 @@ fn modifiers_bound_and_cut() {
     let this_year = Point::date(DateSpec::Rel { grain: TimeGrain::Year, n: 0 });
     let later = TimeValue::Point { point: this_year, modifier: Modifier::portion(Portion::End), clip: true };
     let r = resolve(&later, n).unwrap();
-    assert_eq!((r.modifier, show(&r)), (Modifier::NONE, vec!["2018 2018-07-01..2019-01-01".to_string()]));
+    assert_eq!(
+        (r.grain, r.modifier, show(&r)),
+        (TimeGrain::Year, Modifier::NONE, vec!["2018 2018-07-01..2019-01-01".to_string()])
+    );
     // `end of tomorrow` is its last second, with no modifier shown.
     let end = TimeValue::Point { point: Point::date(day(1)), modifier: Modifier::portion(Portion::End), clip: false };
     let r = resolve(&end, n).unwrap();
@@ -215,7 +218,19 @@ fn modifiers_bound_and_cut() {
     let since_end_day =
         TimeValue::Point { point: Point::date(day(1)), modifier: m(Relation::Since, Portion::End), clip: false };
     let r = resolve(&since_end_day, n).unwrap();
-    assert_eq!((r.kind, show(&r)), (TimeKind::DateTimeRange, vec!["2018-05-29 2018-05-29 12:00:00..".to_string()]));
+    assert_eq!(
+        (r.kind, r.grain, show(&r)),
+        (TimeKind::DateTimeRange, TimeGrain::Day, vec!["2018-05-29 2018-05-29 12:00:00..".to_string()])
+    );
+    // `after the end of tomorrow` is bound at the next midnight and keeps
+    // day grain: only the end of a day alone is its last second.
+    let after_end_day =
+        TimeValue::Point { point: Point::date(day(1)), modifier: m(Relation::After, Portion::End), clip: false };
+    let r = resolve(&after_end_day, n).unwrap();
+    assert_eq!(
+        (r.kind, r.grain, show(&r)),
+        (TimeKind::DateTimeRange, TimeGrain::Day, vec!["2018-05-29 2018-05-30 00:00:00..".to_string()])
+    );
     // `mid 1989` is May to August, as Recognizers-Text gives it.
     let mid = TimeValue::Point { point: year(1989), modifier: Modifier::portion(Portion::Mid), clip: false };
     assert_eq!(show(&resolve(&mid, n).unwrap()), ["1989 1989-05-01..1989-09-01"]);
