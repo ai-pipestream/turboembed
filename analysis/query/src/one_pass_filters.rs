@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, Tokens};
+use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, TimeGrain, Tokens};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
@@ -253,6 +253,8 @@ fn relate_temporal(
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
+        // A calendar period ends at the first instant of the following period.
+        (_, _, Relation::Until) if t.grain >= TimeGrain::Week => Some(QueryComparisonOp::Lt),
         (_, _, Relation::Until) => Some(QueryComparisonOp::Lte),
         (Some(_), None, _) => {
             let low = src[val_span.range()].to_ascii_lowercase();

@@ -87,6 +87,8 @@ fn after_next_and_que_viene_resolve_forward_periods() {
         ("the year after next", Some("2028")),
         ("the week after next", Some("2026-W31")),
         ("the week after", None),
+        ("the day after next", Some("2026-07-16")),
+        ("the day after", Some("2026-07-15")),
         ("before the month after next", Some("2026-09")),
         ("<= the month after next", Some("2026-09")),
         ("as late as the month after next", Some("2026-09")),

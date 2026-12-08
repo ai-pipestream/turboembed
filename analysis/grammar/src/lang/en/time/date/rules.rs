@@ -71,6 +71,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("date_the_day", DATE, &[word("the"), word("day")], |_, c| day_rel(c, 0)),
     rr("date_the_day_before", DATE, &[word("the"), word("day"), word("before")], |_, c| day_rel(c, -1)),
     rr("date_the_day_after", DATE, &[word("the"), word("day"), word("after")], |_, c| day_rel(c, 1)),
+    rr("date_day_after_next", DATE, &[word("the"), word("day"), word("after"), word("next")], |_, c| day_rel(c, 2)),
     rr("date_the_next_day", DATE, &[word("the"), word("next"), word("day")], |_, c| day_rel(c, 1)),
     rr("date_day_after_tomorrow", DATE, &[word("the"), word("day"), word("after"), word("tomorrow")], |_, c| {
         day_rel(c, 2)

@@ -432,7 +432,7 @@ fn extend_leading_cmp_op(text: &str, floor: usize, raw_lo: usize) -> usize {
     let prefix = text[floor..raw_lo].trim_end();
     for op in ["<=", ">=", "<", ">"] {
         if let Some(rest) = prefix.strip_suffix(op)
-            && rest.chars().next_back().is_none_or(|c| c.is_whitespace())
+            && rest.chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '[' | '{'))
         {
             return floor + rest.len();
         }
