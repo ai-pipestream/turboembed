@@ -317,7 +317,10 @@ where they choose a reading:
   hour are a clock only where the clause ends: `> las 3` is after 3:00,
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
-  does with no sign.
+  does with no sign. A query also carries a sign across an article to a
+  period (`<= los próximos 3 días`, `> el lunes`), but before a Spanish
+  clock or amount this reading decides: `> los 15:00`, a `>` on the line
+  above `las 15:00` and `> las 3 horas de espera` bound nothing.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound when the suffix is followed by punctuation or the end of the
   input. This includes contextual hours such as `at 6 or earlier`, dated

@@ -197,7 +197,7 @@ fn relate_temporal(
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound.
-    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span.start) {
+    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span.start, t.kind) {
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
     }
@@ -219,19 +219,29 @@ fn relate_temporal(
     (val_span, cmp, t)
 }
 
-fn find_directional_cue(src: &str, toks: &[Span], val_start: u32) -> Option<(u32, BoundaryKind)> {
+fn find_directional_cue(src: &str, toks: &[Span], val_start: u32, value: TimeKind) -> Option<(u32, BoundaryKind)> {
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
     if let Some(found) = match_directional_cue(src, prefix, val_start) {
         return Some(found);
     }
     let det = prefix.last()?;
-    if src[det.end as usize..val_start as usize].chars().all(char::is_whitespace)
-        && matches!(src[det.range()].to_ascii_lowercase().as_str(), "the" | "el" | "la" | "los" | "las")
-    {
-        return match_directional_cue(src, &prefix[..prefix.len() - 1], det.start);
+    if !src[det.end as usize..val_start as usize].chars().all(char::is_whitespace) {
+        return None;
     }
-    None
+    let spanish = match src[det.range()].to_ascii_lowercase().as_str() {
+        "the" => false,
+        "el" | "la" | "los" | "las" => true,
+        _ => return None,
+    };
+    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start)?;
+    // The Spanish grammar reads a sign before an article and a clock
+    // itself (`> las 15:00`), and leaves an hour count after one alone
+    // (`> las 3 horas de espera`). Where it left the clock or the count
+    // plain, the sign bounds nothing: not after `los` or `el`, not from
+    // the line above, and not as a quote mark on a continuation line.
+    let signed = src[at as usize..].starts_with(['<', '>']);
+    (!(signed && spanish && matches!(value, TimeKind::Time | TimeKind::Duration))).then_some((at, kind))
 }
 
 fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32) -> Option<(u32, BoundaryKind)> {

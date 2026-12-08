@@ -346,3 +346,35 @@ fn a_spanish_colon_clock_inside_markup_is_not_a_bound() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+/// Only a sign before a Spanish article and a clock or an amount is left
+/// to the grammar. A word cue still reaches the clock across the article,
+/// and a sign still reaches a date across it.
+#[test]
+fn a_word_cue_or_a_date_still_reads_across_a_spanish_article() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    use Relation::{After, Before, Since};
+    check(&[
+        ("hasta las 15:00", Lt, None, THREE_PM, Before),
+        ("desde las 15:00", Gte, THREE_PM, None, Since),
+        ("después de las 15:00", Gt, THREE_PM, None, After),
+        ("hasta los 15:00", Lt, None, THREE_PM, Before),
+        ("> el lunes", Gte, local("2026-07-21T00:00"), None, After),
+        ("> el 15 de julio", Gte, local("2026-07-16T00:00"), None, After),
+        ("<= los próximos 3 días", Lt, None, local("2026-07-18T00:00"), Relation::Until),
+    ]);
+    // This cue is one the filter step joins across the article.
+    let plan = on_2026_07_14().analyze("tan tarde como las 15:00").unwrap();
+    let late = plan.filters.iter().find(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).unwrap();
+    assert_eq!((late.surface.as_str(), late.comparison), ("tan tarde como las 15:00", QueryComparisonOp::Lte));
+    // A count of days after a signed article keeps its length: the sign
+    // must not leave a bound with nothing in it.
+    let plan = on_2026_07_14().analyze("> los 3 días").unwrap();
+    let [amount] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!(amount.surface, "3 días");
+    assert!(
+        matches!(&amount.payload, StructuredFilterPayload::Temporal(t)
+            if t.duration_ms == Some(259_200_000) && t.start_epoch_seconds.is_none() && t.end_epoch_seconds.is_none()),
+        "{amount:?}"
+    );
+}
