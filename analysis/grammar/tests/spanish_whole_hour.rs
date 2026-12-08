@@ -202,3 +202,26 @@ fn spanish_hour_words_before_antes_alone_stay_durations() {
         assert_mention(&annotator, text, span, kind, timex);
     }
 }
+
+/// A number said in words after `de` is a day only with its month, so
+/// `de una cirugía` counts hours where `del dos de mayo` dates the clock.
+#[test]
+fn spanish_hour_words_before_a_number_in_words_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 6 horas de una cirugía", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 6 horas de un paciente", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 2 horas de dos dosis", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 2 horas del primer día", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 2 horas del segundo día", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 2 horas de una de las dosis", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 14 horas del dos de mayo", "14 horas del dos de mayo", TimeKind::DateTime, "XXXX-05-02T14"),
+        ("a las 10 horas del primero de mayo", "10 horas del primero de mayo", TimeKind::DateTime, "XXXX-05-01T10"),
+        ("a las 14 horas del 3", "14 horas del 3", TimeKind::DateTime, "XXXX-XX-03T14"),
+        ("a las 14 horas del dos mayo", "14 horas del dos mayo", TimeKind::DateTime, "XXXX-05-02T14"),
+        ("a las 14 horas del próximo lunes", "14 horas del próximo lunes", TimeKind::DateTime, "2024-01-08T14"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}

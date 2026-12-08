@@ -215,7 +215,7 @@ pub(super) fn counted_clock(ctx: &Ctx<'_>) -> bool {
         if i < ctx.lexed.len() && matches!(ctx.word(i), "el" | "la" | "los" | "las") {
             i += 1;
         }
-        if i == ctx.lexed.len() || time_word(ctx, i) {
+        if i == ctx.lexed.len() || time_word(ctx, i) && !counted_number(ctx, i) {
             return false;
         }
     }
@@ -225,6 +225,28 @@ pub(super) fn counted_clock(ctx: &Ctx<'_>) -> bool {
         _ => Some(p),
     });
     !before.is_some_and(|p| ends_reading(ctx, p))
+}
+
+/// Whether lexeme `i` is a number said in words that starts no date: a
+/// day said in words is a date only with its month (`del dos de mayo`),
+/// so `de una cirugía` and `del segundo día` count hours. A number word
+/// that is also a time word other than a unit leads on (`del próximo
+/// lunes`).
+fn counted_number(ctx: &Ctx<'_>, i: usize) -> bool {
+    let lexicon = SPANISH_TIMES.lexicon();
+    let entries = lexicon.lookup(ctx.word(i));
+    if ctx.lexeme(i).kind != Kind::Word
+        || !entries.iter().any(|e| e.dim.0 < NUMBER_DIMS)
+        || entries.iter().any(|e| e.dim.0 >= NUMBER_DIMS && e.dim != UNIT)
+    {
+        return false;
+    }
+    let month_or_digits = |j: usize| {
+        j < ctx.lexed.len()
+            && (ctx.lexeme(j).kind == Kind::Numeral || lexicon.lookup(ctx.word(j)).iter().any(|e| e.dim == MONTH))
+    };
+    !(month_or_digits(i + 1)
+        || i + 1 < ctx.lexed.len() && matches!(ctx.word(i + 1), "de" | "del") && month_or_digits(i + 2))
 }
 
 /// Whether lexeme `i` is a number, a punctuation mark or a word of the

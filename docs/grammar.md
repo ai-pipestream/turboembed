@@ -256,10 +256,12 @@ where they choose a reading:
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
   `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
-  `posteriores al ingreso`, `antes del despegue` and `antes` at the end
-  of a phrase (`a las 6 horas antes.`). A day part or a date after `de`
-  still makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
-  horas del viernes` is Friday at 14:00. (`TimeAnnotator` version 9.)
+  `posteriores al ingreso`, `antes del despegue`, `antes` at the end of
+  a phrase (`a las 6 horas antes.`) and a number said in words after `de`
+  (`a las 6 horas de una cirugía`). A day part or a date after `de` still
+  makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
+  horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
+  mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
