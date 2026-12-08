@@ -1,7 +1,12 @@
 //! The end of a day alone is its last second, a half-open range of one
 //! second (#3323).
 
-use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+use turbo_analysis::{Annotator, Key};
+use turbo_analysis_layers::{TimeGrain, Times};
+use turbo_grammar::TimeAnnotator;
+use turbo_query::{
+    Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+};
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -36,10 +41,31 @@ fn end_of_tomorrow_covers_its_final_second() {
     }
 }
 
-/// `after the end of the day` reads `after` around the last second, so its
-/// bound is the next midnight, not a day later.
 #[test]
-fn after_the_end_of_the_day_is_bound_at_the_next_midnight() {
-    let (_, start, end, _) = row("after the end of the day");
-    assert_eq!((start, end), (Some(local("2026-07-15T00:00")), None));
+fn after_the_end_of_the_day_includes_the_next_midnight() {
+    assert_eq!(row("after the end of the day"), (QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None, None));
+}
+
+#[test]
+fn incremental_query_analysis_recomputes_cached_day_grain() {
+    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    let (mut doc, _) = profile.analyze_document("end of tomorrow").unwrap();
+    let key = Key::<Times>::DEFAULT;
+    let mut provenance = doc.provenance(key.id()).unwrap().clone();
+    provenance.version = "0";
+
+    let times = doc.get_key(&key).unwrap();
+    let mut cached = Times::new(times.spans.view());
+    for (ix, _) in times.spans.iter() {
+        let mut mention = times.get(ix);
+        mention.grain = TimeGrain::Day;
+        cached.push(mention);
+    }
+    assert_eq!(cached.grain, [TimeGrain::Day]);
+    assert!(doc.remove(key.id()));
+    doc.add(&key, cached, provenance).unwrap();
+
+    profile.query_analyzer().analyze_incremental(&mut doc).unwrap();
+    assert_eq!(doc.get_key(&key).unwrap().grain, [TimeGrain::Second]);
+    assert_eq!(doc.provenance(key.id()).unwrap().version, TimeAnnotator::VERSION);
 }

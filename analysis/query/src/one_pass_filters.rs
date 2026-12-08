@@ -220,10 +220,14 @@ fn enrich_temporal(
                 return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
             }
             "after" => {
-                t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
-                t.end_epoch_seconds = None;
+                let comparison = if let Some(end) = t.end_epoch_seconds.take() {
+                    t.start_epoch_seconds = Some(end);
+                    QueryComparisonOp::Gte
+                } else {
+                    QueryComparisonOp::Gt
+                };
                 t.duration_ms = None;
-                return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gt, t);
+                return (Span::new(sp1.start, val_span.end), comparison, t);
             }
             "before" | "until" => {
                 t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
