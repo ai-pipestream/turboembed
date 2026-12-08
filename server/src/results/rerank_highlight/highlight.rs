@@ -192,9 +192,8 @@ async fn run_range_pool_highlights(
         let q_clean = clean_query_text(&req.query).map_err(|e| bad(e.to_string()))?;
         let q_raw = [turbo_text { ptr: q_clean.as_ptr().cast(), len: q_clean.len() as u64 }];
         write_query_for_cosine_with(|opts| slot.session.write_text(&q_raw, opts))?;
-        state.stream.metrics.record_batch_size(1);
         state.stream.runs.fetch_add(1, Ordering::Relaxed);
-        let q_res = slot.session.run()?;
+        let q_res = slot.run(1)?;
         let (q_dim, q_dtype, q_bytes) = read_output(&q_res, 1)?;
         drop(q_res);
         if q_dtype != TURBO_DTYPE_F32 || q_dim as usize != hidden_dim {
@@ -363,11 +362,12 @@ async fn run_qa_highlights(
             let mut win_logits = Vec::with_capacity(windows.len());
             for chunk in windows.chunks((slot.info.max_batch as usize).max(1)) {
                 crate::priority::check_before_exec(&deadline, &loaded.metrics)?;
-                loaded.metrics.record_batch_size(chunk.len());
                 state.stream.runs.fetch_add(1, Ordering::Relaxed);
-                let (batch_logits, _) =
-                    unsafe { turbo::qa::run_window_batch(slot.session.as_ptr(), fill, &qa.head, chunk) }
-                        .map_err(map_err)?;
+                let (batch_logits, _) = slot
+                    .timed(chunk.len(), || unsafe {
+                        turbo::qa::run_window_batch(slot.session.as_ptr(), fill, &qa.head, chunk)
+                    })
+                    .map_err(map_err)?;
                 win_logits.extend(batch_logits);
             }
             let decoded = turbo::qa::decode(ctx, &win_logits, decode_opts).map_err(map_err)?;

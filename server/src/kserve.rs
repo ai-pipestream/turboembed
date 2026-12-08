@@ -256,8 +256,7 @@ fn infer_embed(
         _ => None,
     };
     check_before_exec(deadline, &loaded.metrics)?;
-    loaded.metrics.record_batch_size(batch_len);
-    let result = slot.session.run()?;
+    let result = slot.run(batch_len)?;
     deadline.check_alive()?;
     let first = result.info()?;
     let data = match first.placement {

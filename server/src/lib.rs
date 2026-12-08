@@ -356,7 +356,7 @@ impl Server {
 
     /// Renders the server's Prometheus metrics in text exposition format (`0.0.4`).
     pub fn metrics(&self) -> String {
-        self.state.metrics.render(&self.state)
+        self.state.metrics.render(&self.state, metrics::Format::Text)
     }
 
     /// Loads every model and makes its sessions. The error names the model,

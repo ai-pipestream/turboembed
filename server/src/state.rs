@@ -39,6 +39,8 @@ pub(crate) struct Slot {
     pub(crate) info: turbo_session_info,
     pub(crate) desc: turbo_session_desc,
     pub(crate) max_ranges: AtomicU32,
+    /// The series of the model this is a session of (#3240).
+    pub(crate) series: Arc<crate::metrics::ModelMetrics>,
     pub(crate) session: Session,
 }
 
@@ -76,6 +78,8 @@ pub(crate) struct Loaded {
     pub(crate) vocabulary: crate::vocabulary::ResolvedVocabulary,
     pub(crate) pool: SessionPool,
     pub(crate) metrics: Arc<Metrics>,
+    /// This model's own series, under its served name (#3240).
+    pub(crate) series: Arc<crate::metrics::ModelMetrics>,
 }
 
 /// A model the server serves: its name, its configuration, and its load
@@ -271,9 +275,12 @@ impl State {
     pub(crate) fn remove(&self, name: &str) -> api::Result<()> {
         let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
         let i = models.iter().position(|m| m.name == name).ok_or_else(|| not_found(name))?;
-        models.remove(i);
+        let gone = models.remove(i);
         drop(models);
         self.metrics.record_bundle_unload();
+        if let Some(loaded) = gone.loaded.get() {
+            self.metrics.forget_model(name, &loaded.series);
+        }
         self.notify_health();
         Ok(())
     }
@@ -379,6 +386,8 @@ impl State {
             max_ranges,
         };
         let input_placement = token_input_placement(&api::field(&device_info.backend));
+        // Listed in the scrape only once the load has succeeded.
+        let series = Arc::<crate::metrics::ModelMetrics>::default();
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
             let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
@@ -398,6 +407,7 @@ impl State {
                 info: si,
                 desc,
                 max_ranges: AtomicU32::new(slot_ranges),
+                series: Arc::clone(&series),
                 session,
             });
         }
@@ -432,7 +442,9 @@ impl State {
             vocabulary: m.vocabulary.clone(),
             pool,
             metrics: Arc::clone(&self.metrics),
+            series: Arc::clone(&series),
         };
+        self.metrics.serve_model(&m.name, series);
         // The caller holds the loading mutex: no other load can have set
         // this entry's load.
         let _ = m.placement.set(placement);

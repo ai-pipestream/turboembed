@@ -1,0 +1,265 @@
+//! The series kept per served model (issue #3240): how its session asks
+//! came out, how long a granted ask waited in front of the session pool,
+//! how long the session was then held, and each forward pass's device
+//! time and row count. The whole-RPC histogram cannot tell a slow model
+//! from a queued one, or one model from another; these can.
+//!
+//! The label is the served name, so the label set is bounded by the
+//! served-models cap, and a model's series leave with its unload.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use super::expo::{Expo, Kind, escaped};
+use super::hist::{BatchHist, LatencyHist};
+
+/// The lane a session was asked for in: the `priority` label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Lane {
+    Interactive,
+    Bulk,
+    /// An immediate take that joins neither lane (`ModelInfer` without
+    /// `x-turbo-priority`).
+    Direct,
+}
+
+impl Lane {
+    const ALL: [Lane; 3] = [Lane::Interactive, Lane::Bulk, Lane::Direct];
+
+    fn name(self) -> &'static str {
+        match self {
+            Lane::Interactive => "interactive",
+            Lane::Bulk => "bulk",
+            Lane::Direct => "none",
+        }
+    }
+}
+
+impl From<crate::priority::Priority> for Lane {
+    fn from(p: crate::priority::Priority) -> Self {
+        match p {
+            crate::priority::Priority::Interactive => Lane::Interactive,
+            crate::priority::Priority::Bulk => Lane::Bulk,
+        }
+    }
+}
+
+/// How a session ask that got no session ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// Every session held, or the lane's queue full: `TURBO_E_BUSY`.
+    Busy,
+    /// The deadline passed or the caller went away while it waited.
+    Cancelled,
+}
+
+const OUTCOMES: [&str; 3] = ["granted", "busy", "cancelled"];
+
+#[derive(Default)]
+struct Series {
+    /// By lane, then by outcome in `OUTCOMES` order.
+    asks: [[u64; 3]; 3],
+    wait: [LatencyHist; 3],
+    hold: LatencyHist,
+    device: LatencyHist,
+    run_failures: u64,
+    rows: BatchHist,
+}
+
+/// One served model's series.
+#[derive(Default)]
+pub(crate) struct ModelMetrics {
+    series: Mutex<Series>,
+}
+
+impl ModelMetrics {
+    fn with<R>(&self, f: impl FnOnce(&mut Series) -> R) -> R {
+        f(&mut self.series.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// A session was granted in `lane`. `waited` is how long the ask
+    /// stood in front of the pool; None when the caller measures the wait
+    /// itself and reports it with [`Self::waited`].
+    pub(crate) fn granted(&self, lane: Lane, waited: Option<Duration>) {
+        self.with(|s| {
+            s.asks[lane as usize][0] += 1;
+            if let Some(w) = waited {
+                s.wait[lane as usize].observe(w.as_secs_f64());
+            }
+        });
+    }
+
+    /// The wait of a grant counted with no wait of its own: a stream
+    /// batch's, from its oldest document's arrival.
+    pub(crate) fn waited(&self, lane: Lane, waited: Duration) {
+        self.with(|s| s.wait[lane as usize].observe(waited.as_secs_f64()));
+    }
+
+    /// A session ask ended with no session.
+    pub(crate) fn refused(&self, lane: Lane, why: Refusal) {
+        let outcome = if why == Refusal::Busy { 1 } else { 2 };
+        self.with(|s| s.asks[lane as usize][outcome] += 1);
+    }
+
+    /// A session went back to its pool after `held`.
+    pub(crate) fn released(&self, held: Duration) {
+        self.with(|s| s.hold.observe(held.as_secs_f64()));
+    }
+
+    /// One forward pass over `rows` rows took `device` and succeeded or
+    /// not.
+    pub(crate) fn ran(&self, rows: usize, device: Duration, ok: bool) {
+        self.with(|s| {
+            s.device.observe(device.as_secs_f64());
+            s.run_failures += u64::from(!ok);
+            if rows > 0 {
+                s.rows.observe(rows);
+            }
+        });
+    }
+}
+
+/// Every model's series, family by family. `plain_rows` holds the batches
+/// that ran no model (`AnalyzeStream` document graphs).
+pub(super) fn render(out: &mut Expo, models: &[(String, std::sync::Arc<ModelMetrics>)], plain_rows: &BatchHist) {
+    let models: Vec<(String, &ModelMetrics)> =
+        models.iter().map(|(name, m)| (format!("model=\"{}\"", escaped(name)), &**m)).collect();
+
+    out.family(
+        "turbo_kserve_model_session_requests_total",
+        Kind::Counter,
+        "Asks for a session of a model, by priority lane and outcome: granted, busy (refused at once), or cancelled while waiting.",
+    );
+    for (label, m) in &models {
+        m.with(|s| {
+            for lane in Lane::ALL {
+                let asks = s.asks[lane as usize];
+                if asks.iter().sum::<u64>() == 0 {
+                    continue;
+                }
+                for (outcome, n) in OUTCOMES.iter().zip(asks) {
+                    let labels = format!("{label},priority=\"{}\",outcome=\"{outcome}\"", lane.name());
+                    out.sample("turbo_kserve_model_session_requests_total", &labels, n);
+                }
+            }
+        });
+    }
+
+    out.family(
+        "turbo_kserve_model_queue_wait_seconds",
+        Kind::Histogram,
+        "Seconds a granted ask waited for a session of the model, by priority lane; an AnalyzeStream batch counts once, from its oldest document's arrival.",
+    );
+    for (label, m) in &models {
+        m.with(|s| {
+            for lane in Lane::ALL {
+                let wait = &s.wait[lane as usize];
+                if wait.count > 0 {
+                    let labels = format!("{label},priority=\"{}\"", lane.name());
+                    wait.render(out, "turbo_kserve_model_queue_wait_seconds", &labels);
+                }
+            }
+        });
+    }
+
+    out.family(
+        "turbo_kserve_model_session_hold_seconds",
+        Kind::Histogram,
+        "Seconds a session of the model was held per grant: writing its inputs, its forward passes, and reading its results.",
+    );
+    for (label, m) in &models {
+        m.with(|s| s.hold.render(out, "turbo_kserve_model_session_hold_seconds", label));
+    }
+
+    out.family(
+        "turbo_kserve_model_device_seconds",
+        Kind::Histogram,
+        "Seconds one forward pass of the model took on its device.",
+    );
+    for (label, m) in &models {
+        m.with(|s| s.device.render(out, "turbo_kserve_model_device_seconds", label));
+    }
+
+    out.family(
+        "turbo_kserve_model_run_failures_total",
+        Kind::Counter,
+        "Forward passes of the model that failed on its device.",
+    );
+    for (label, m) in &models {
+        m.with(|s| out.sample("turbo_kserve_model_run_failures_total", label, s.run_failures));
+    }
+
+    out.family(
+        "turbo_kserve_batch_size",
+        Kind::Histogram,
+        "Rows per forward pass, by model; the model is empty for batches that run none.",
+    );
+    for (label, m) in &models {
+        m.with(|s| s.rows.render(out, "turbo_kserve_batch_size", label));
+    }
+    if plain_rows.count > 0 {
+        plain_rows.render(out, "turbo_kserve_batch_size", "model=\"\"");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::super::expo::Format;
+    use super::*;
+
+    fn rendered(models: &[(String, Arc<ModelMetrics>)]) -> String {
+        let mut out = Expo::new(Format::Text);
+        render(&mut out, models, &BatchHist::default());
+        out.finish()
+    }
+
+    /// A wait and a forward pass land in their own histograms under the
+    /// model's label: 2 ms of waiting is not 40 ms of device time.
+    #[test]
+    fn queue_wait_and_device_time_are_separate_series_per_model() {
+        let (fast, slow) = (Arc::new(ModelMetrics::default()), Arc::new(ModelMetrics::default()));
+        fast.granted(Lane::Interactive, Some(Duration::from_millis(2)));
+        fast.ran(3, Duration::from_millis(40), true);
+        fast.released(Duration::from_millis(45));
+        slow.refused(Lane::Direct, Refusal::Busy);
+        slow.refused(Lane::Bulk, Refusal::Cancelled);
+        slow.ran(1, Duration::from_secs(3), false);
+        let out = rendered(&[("fast".into(), fast), ("slow\"er".into(), slow)]);
+        for line in [
+            "turbo_kserve_model_session_requests_total{model=\"fast\",priority=\"interactive\",outcome=\"granted\"} 1",
+            "turbo_kserve_model_session_requests_total{model=\"fast\",priority=\"interactive\",outcome=\"busy\"} 0",
+            "turbo_kserve_model_session_requests_total{model=\"slow\\\"er\",priority=\"none\",outcome=\"busy\"} 1",
+            "turbo_kserve_model_session_requests_total{model=\"slow\\\"er\",priority=\"bulk\",outcome=\"cancelled\"} 1",
+            "turbo_kserve_model_queue_wait_seconds_bucket{model=\"fast\",priority=\"interactive\",le=\"0.001\"} 0",
+            "turbo_kserve_model_queue_wait_seconds_bucket{model=\"fast\",priority=\"interactive\",le=\"0.0025\"} 1",
+            "turbo_kserve_model_device_seconds_bucket{model=\"fast\",le=\"0.025\"} 0",
+            "turbo_kserve_model_device_seconds_bucket{model=\"fast\",le=\"0.05\"} 1",
+            "turbo_kserve_model_session_hold_seconds_count{model=\"fast\"} 1",
+            "turbo_kserve_model_device_seconds_bucket{model=\"slow\\\"er\",le=\"2.5\"} 0",
+            "turbo_kserve_model_device_seconds_bucket{model=\"slow\\\"er\",le=\"5\"} 1",
+            "turbo_kserve_model_run_failures_total{model=\"fast\"} 0",
+            "turbo_kserve_model_run_failures_total{model=\"slow\\\"er\"} 1",
+            "turbo_kserve_batch_size_sum{model=\"fast\"} 3",
+            "turbo_kserve_batch_size_count{model=\"slow\\\"er\"} 1",
+        ] {
+            assert!(out.lines().any(|l| l == line), "no {line} in\n{out}");
+        }
+        // A lane nothing asked in has no series, and no model-less batch ran.
+        assert!(!out.contains("model=\"fast\",priority=\"bulk\""), "{out}");
+        assert!(!out.contains("model=\"\""), "{out}");
+    }
+
+    /// A stream batch's grant is counted at the take and its wait reported
+    /// after, once.
+    #[test]
+    fn a_grant_with_its_wait_reported_later_counts_once() {
+        let m = Arc::new(ModelMetrics::default());
+        m.granted(Lane::Bulk, None);
+        m.waited(Lane::Bulk, Duration::from_millis(7));
+        let out = rendered(&[("m".into(), m)]);
+        assert!(out.contains("requests_total{model=\"m\",priority=\"bulk\",outcome=\"granted\"} 1"), "{out}");
+        assert!(out.contains("turbo_kserve_model_queue_wait_seconds_count{model=\"m\",priority=\"bulk\"} 1"), "{out}");
+    }
+}

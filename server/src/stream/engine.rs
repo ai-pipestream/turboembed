@@ -366,6 +366,9 @@ impl Engine {
         let Some(loaded) = docs.first().and_then(|d| d.loaded.clone()) else { return };
         match loaded.try_take_bulk() {
             Ok(held) => {
+                if let Some(oldest) = docs.iter().map(|d| d.arrived).min() {
+                    loaded.series.waited(crate::metrics::Lane::Bulk, oldest.elapsed());
+                }
                 let opts = docs[0].opts;
                 let shared = self.shared.clone();
                 let dead = dead.clone();
