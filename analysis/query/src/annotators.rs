@@ -347,13 +347,47 @@ impl Annotator for QueryTimeAnnotator {
                 continue;
             }
             let (mut lo, mut hi) = (i, i + 1);
-            while lo > 0
-                && i - lo < 4
-                && is_time_ctx(text, starts[lo - 1] as usize, ends[lo - 1] as usize, is_trig[lo - 1])
+            let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+            let in_time_context = |k: usize| {
+                // Bare `final de ...` can start a time phrase. Within a
+                // search, `al final` or `el final` introduces the time noun.
+                if self.is_spanish
+                    && k > 0
+                    && token(k).eq_ignore_ascii_case("final")
+                    && !with_lowercase(token(k - 1), |w| matches!(w, "al" | "el"))
+                {
+                    return false;
+                }
+                is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
+            };
+            while lo > 0 && i - lo < 4 && in_time_context(lo - 1) {
+                lo -= 1;
+            }
+            // Keep a relation attached to a time phrase at the window boundary.
+            if lo > 0
+                && i - lo == 4
+                && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
                 lo -= 1;
             }
-            while hi < n && hi - i <= 4 && is_time_ctx(text, starts[hi] as usize, ends[hi] as usize, is_trig[hi]) {
+            if !self.is_spanish {
+                // The connector can land inside the window or just before it.
+                for connector in [lo, lo.saturating_sub(1)] {
+                    if connector > 0
+                        && with_lowercase(token(connector), |w| match w {
+                            "than" => {
+                                with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))
+                            }
+                            "to" => token(connector - 1).eq_ignore_ascii_case("prior"),
+                            _ => false,
+                        })
+                    {
+                        lo = connector - 1;
+                        break;
+                    }
+                }
+            }
+            while hi < n && hi - i <= 4 && in_time_context(hi) {
                 hi += 1;
             }
             if let Some(last) = windows.last_mut()
