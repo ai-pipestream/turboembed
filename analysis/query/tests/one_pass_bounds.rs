@@ -97,3 +97,48 @@ fn a_plain_bound_is_unchanged() {
         assert_eq!((got_surface.as_str(), got_op), (surface, op), "{query}");
     }
 }
+
+#[test]
+fn a_negated_bound_preserves_the_value_at_a_token_boundary() {
+    use turbo_query::StructuredFilterPayload;
+
+    let analyzer = OnePassQueryAnalyzer::builder().build().unwrap();
+    for (query, surface, value, op, amount) in [
+        ("no more than\u{2060}500 g", "no more than\u{2060}500 g", "500 g", QueryComparisonOp::Lte, "500"),
+        ("no more than\u{feff}500 g", "no more than\u{feff}500 g", "500 g", QueryComparisonOp::Lte, "500"),
+        (
+            "no more than\u{2060}50 dollars",
+            "no more than\u{2060}50 dollars",
+            "50 dollars",
+            QueryComparisonOp::Lte,
+            "50",
+        ),
+        (
+            "no more than\u{feff}50 dollars",
+            "no more than\u{feff}50 dollars",
+            "50 dollars",
+            QueryComparisonOp::Lte,
+            "50",
+        ),
+        ("no more than -5 kg", "no more than -5 kg", "-5 kg", QueryComparisonOp::Lte, "-5"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+        let decimal = match &filter.payload {
+            StructuredFilterPayload::Money { raw, .. } => &raw.decimal_text,
+            StructuredFilterPayload::Quantity { raw, .. } => &raw.decimal_text,
+            payload => panic!("{query:?}: {payload:?}"),
+        };
+        assert_eq!(
+            (filter.surface.as_str(), &query[filter.value_span.range()], filter.comparison, decimal.as_str()),
+            (surface, value, op, amount),
+            "{query:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hyphen_before_the_value_does_not_join_the_cue() {
+    let (surface, op, _) = bound("not over-5 kg");
+    assert_eq!((surface.as_str(), op), ("5 kg", QueryComparisonOp::Eq));
+}

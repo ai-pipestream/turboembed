@@ -148,32 +148,35 @@ pub(crate) fn prev_tokens<'a>(
     (p1, p2, p3)
 }
 
-/// Whether `gap` joins two cue words the way a plain space does: any run
-/// of whitespace or invisible separators, or a single hyphen. Punctuation
-/// does not join.
-fn joins_cue_words(gap: &str) -> bool {
-    gap == "-" || gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
-}
+const INVISIBLE_CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
 
-/// The last three words before `before_start` under [`joins_cue_words`],
-/// oldest first, each with its start. A word tokenizer token can carry
-/// invisible separators inside it (a trailing WORD JOINER, or one joining
-/// two cue words into a single token), so tokens split on those separators.
+/// Up to three cue words before the value, oldest first, paired with their
+/// source starts. Invisible separators can join cue words inside a token
+/// or attach the last cue word to the value in the same token.
 fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
     let idx = toks.partition_point(|s| s.end <= before_start);
+    let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
+        src[s.start as usize..before_start as usize]
+            .ends_with(INVISIBLE_CUE_SEPARATORS)
+            .then_some(Span::new(s.start, before_start))
+    });
     let mut words: Vec<(u32, String)> = Vec::new();
     let mut next_start = before_start;
-    for sp in toks[..idx].iter().rev() {
+    for sp in cue_prefix.into_iter().chain(toks[..idx].iter().rev().copied()) {
         if words.len() >= 3 {
             break;
         }
-        if !joins_cue_words(&src[sp.end as usize..next_start as usize]) {
+        let gap = &src[sp.end as usize..next_start as usize];
+        // A hyphen joins two cue words, but never a cue word and the value.
+        if !(gap.chars().all(|c| c.is_whitespace() || INVISIBLE_CUE_SEPARATORS.contains(&c))
+            || (gap == "-" && !words.is_empty()))
+        {
             break;
         }
         let text = &src[sp.range()];
         let mut parts: Vec<(u32, String)> = Vec::new();
         let mut offset = 0usize;
-        for part in text.split(['\u{200b}', '\u{2060}', '\u{feff}']) {
+        for part in text.split(INVISIBLE_CUE_SEPARATORS) {
             if !part.is_empty() {
                 parts.push((sp.start + offset as u32, part.to_ascii_lowercase()));
             }
