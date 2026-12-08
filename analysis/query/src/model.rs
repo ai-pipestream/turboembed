@@ -54,7 +54,8 @@ pub struct TemporalFilter {
     /// duration's. Every `since` bound and every range start is in.
     pub start_inclusive: bool,
     /// Whether the upper bound is in the filter. For example, `<= 3pm`
-    /// includes 15:00, while `<= tomorrow` ends before the following midnight.
+    /// includes 15:00, while `<= tomorrow` ends before the following
+    /// midnight and `<= 2016` ends before midnight on January 1, 2017.
     pub end_inclusive: bool,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,

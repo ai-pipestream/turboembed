@@ -1,9 +1,8 @@
-//! Relational phrases around a temporal filter (#3299, #3328). Each keeps
-//! its relation as the filter's comparison, and a `no` or `not` right
-//! before one keeps its bound and flips the comparison, so the named time
-//! itself is in: `not before 3pm` is from 3pm on, `no later than 3pm` up to
-//! and at 3pm. A clock time is an instant, as for `after 3pm` and `before
-//! 3pm`.
+//! Relational phrases around a temporal filter. Each keeps its
+//! relation as the filter's comparison, and a `no` or `not` right before
+//! one keeps its bound and flips the comparison, so the named time itself
+//! is in: `not before 3pm` is from 3pm on, `no later than 3pm` up to and
+//! at 3pm. A clock time is an instant, as for `after 3pm` and `before 3pm`.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -42,6 +41,15 @@ fn check(cases: &[Case]) {
         })
         .collect();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn negation_accepts_whitespace_between_adjacent_tokens() {
+    check(&[
+        ("no     later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no\u{2003}\u{2003}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("not     before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
+    ]);
 }
 
 const THREE_PM: Option<i64> = Some(54_000);
@@ -89,7 +97,7 @@ fn spanish_relations() {
 }
 
 /// `as late as`, `as early as`, `<=` and `>=` reach the grammar, which
-/// reads them as `Until` and `Since` (#3328). The tokenizer drops `<=` and
+/// reads them as `Until` and `Since`. The tokenizer drops `<=` and
 /// `>=`, so the window takes them in from the text.
 #[test]
 fn as_late_as_and_signed_bounds() {
@@ -102,9 +110,9 @@ fn as_late_as_and_signed_bounds() {
         ("<=3pm", Lte, None, THREE_PM, Until),
         ("as early as 3pm", Gte, THREE_PM, None, Since),
         (">= 3pm", Gte, THREE_PM, None, Since),
-        // A year runs to its end.
-        ("as late as 2016", Lte, None, end_of_2016, Until),
-        ("<= 2016", Lte, None, end_of_2016, Until),
+        // A calendar year ends at the first instant of the next year.
+        ("as late as 2016", QueryComparisonOp::Lt, None, end_of_2016, Until),
+        ("<= 2016", QueryComparisonOp::Lt, None, end_of_2016, Until),
         (">= 2016", Gte, local("2016-01-01T00:00"), None, Since),
         ("as early as tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
         (">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
