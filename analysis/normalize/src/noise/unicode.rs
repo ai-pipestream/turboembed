@@ -277,13 +277,14 @@ mod tests {
 
     /// The dictionary key of a capitalised spelling has the sigma forms
     /// that the standard library's full lowercase mapping gives, which
-    /// applies Unicode's Final_Sigma context: apostrophes, marks and the
-    /// ypogegrammeni are skipped, digits and hyphens end a word.
+    /// applies Unicode's Final_Sigma context: apostrophes (U+2019 and the
+    /// modifier letter U+02BC), marks and the ypogegrammeni are skipped,
+    /// digits and hyphens end a word.
     #[test]
     fn sigma_forms_follow_the_final_sigma_context() {
         const ALPHABET: &[char] = &[
             '\u{391}', '\u{39F}', '\u{3A3}', '\u{3A3}', '\u{3A3}', '\u{3A4}', '\u{388}', 'A', 'K', '\u{2019}', '\'',
-            '\u{B7}', '\u{301}', '\u{345}', '1', '-', '.',
+            '\u{2BC}', '\u{B7}', '\u{301}', '\u{345}', '1', '-', '.',
         ];
         let mut state = 0x0F1E_2D3C_4B5A_6978u64;
         let mut next = |n: usize| {
@@ -306,6 +307,8 @@ mod tests {
             ("\u{39F}\u{3A3}\u{2019}", "\u{3BF}\u{3C2}\u{2019}"),
             ("\u{3A3}\u{3A4}\u{3A1}\u{39A}\u{3A3}", "\u{3C3}\u{3C4}\u{3C1}\u{3BA}\u{3C2}"),
             ("\u{39F}\u{3A3}1", "\u{3BF}\u{3C2}1"),
+            ("\u{39F}\u{3A3}\u{2BC}", "\u{3BF}\u{3C2}\u{2BC}"),
+            ("\u{39F}\u{3A3}\u{2BC}\u{391}", "\u{3BF}\u{3C3}\u{2BC}\u{3B1}"),
         ] {
             composed_lowercase(core, &mut key);
             assert_eq!(key, want, "{core:?}");
