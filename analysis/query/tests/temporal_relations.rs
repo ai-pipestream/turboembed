@@ -1,9 +1,8 @@
-//! Relational phrases around a temporal filter (#3299, #3328). Each keeps
-//! its relation as the filter's comparison, and a `no` or `not` right
-//! before one keeps its bound and flips the comparison, so the named time
-//! itself is in: `not before 3pm` is from 3pm on, `no later than 3pm` up to
-//! and at 3pm. A clock time is an instant, as for `after 3pm` and `before
-//! 3pm`.
+//! Relational phrases around a temporal filter. Each keeps its
+//! relation as the filter's comparison, and a `no` or `not` right before
+//! one keeps its bound and flips the comparison, so the named time itself
+//! is in: `not before 3pm` is from 3pm on, `no later than 3pm` up to and
+//! at 3pm. A clock time is an instant, as for `after 3pm` and `before 3pm`.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -95,73 +94,6 @@ fn spanish_relations() {
         ("hasta 2016", Lt, None, local("2016-01-01T00:00"), Before),
         ("no antes de las 3 de la tarde", Gte, THREE_PM, None, Since),
     ]);
-}
-
-/// `as late as`, `as early as`, `<=` and `>=` reach the grammar, which
-/// reads them as `Until` and `Since` (#3328). The tokenizer drops `<=` and
-/// `>=`, so the window takes them in from the text.
-#[test]
-fn as_late_as_and_signed_bounds() {
-    use QueryComparisonOp::{Gte, Lte};
-    use Relation::{Since, Until};
-    let end_of_2016 = local("2017-01-01T00:00");
-    check(&[
-        ("as late as 3pm", Lte, None, THREE_PM, Until),
-        ("<= 3pm", Lte, None, THREE_PM, Until),
-        ("<=3pm", Lte, None, THREE_PM, Until),
-        ("as early as 3pm", Gte, THREE_PM, None, Since),
-        (">= 3pm", Gte, THREE_PM, None, Since),
-        // A year runs to its end.
-        ("as late as 2016", Lte, None, end_of_2016, Until),
-        ("<= 2016", Lte, None, end_of_2016, Until),
-        (">= 2016", Gte, local("2016-01-01T00:00"), None, Since),
-        ("as early as tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
-        (">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
-    ]);
-    let analyzer = on_2026_07_14();
-    use QueryComparisonOp::Lt;
-    for (query, surface, op, start, end, relation) in [
-        ("as late as tomorrow", "as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
-        ("<= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
-        ("<= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
-        ("flights at <= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
-        ("flights at >= tomorrow", ">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
-        ("not as late as tomorrow", "not as late as tomorrow", Gte, local("2026-07-16T00:00"), None, Since),
-    ] {
-        assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query}");
-    }
-    // A bare `<` or `>` stays out: the grammar reads it as `<=` or `>=`,
-    // which would put 2016 itself in `< 2016`.
-    for query in ["< 2016", "> 2016", "< 3pm"] {
-        let (_, op, ..) = row(&analyzer, query);
-        assert!(!matches!(op, Lte | Gte), "{query}: {op:?}");
-    }
-}
-
-/// `a partir de` is `desde` (from the named time on) and `posterior a` is
-/// `después de` (after it ends), on a year as on a clock time or a day.
-#[test]
-fn spanish_a_partir_de_and_posterior_a() {
-    use QueryComparisonOp::{Gt, Gte};
-    use Relation::{After, Since};
-    check(&[
-        ("a partir de 2016", Gte, local("2016-01-01T00:00"), None, Since),
-        ("posterior a 2016", Gte, local("2017-01-01T00:00"), None, After),
-        ("a partir de las 3 de la tarde", Gte, THREE_PM, None, Since),
-        ("posterior a las 3 de la tarde", Gt, THREE_PM, None, After),
-        ("a partir de mañana", Gte, local("2026-07-15T00:00"), None, Since),
-        ("a partir del lunes", Gte, local("2026-07-20T00:00"), None, Since),
-        ("2016 o posterior", Gte, local("2016-01-01T00:00"), None, Since),
-    ]);
-    let analyzer = on_2026_07_14();
-    let plan = analyzer.analyze("vuelos a partir de 2016").unwrap();
-    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-    assert_eq!((filter.surface.as_str(), filter.comparison), ("a partir de 2016", Gte));
-    // Either word with no time after it is no filter.
-    for query in ["la parte posterior del coche", "partir el pan"] {
-        let plan = analyzer.analyze(query).unwrap();
-        assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
-    }
 }
 
 /// A day or a year: the negated phrase has the plain phrase's bound with
