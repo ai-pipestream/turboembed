@@ -179,6 +179,34 @@ fn compound_punctuation_leaves_an_unsigned_timestamp() {
 }
 
 #[test]
+fn complete_operators_bound_a_zoned_timestamp() {
+    use turbo_analysis_layers::Relation::{After, Before, Since, Until};
+
+    let annotator = TimeAnnotator::english();
+    for stamp in ["2026-07-14T15:00Z", "2026-07-14T15:00+02:00", "2026-07-14T15:00:30"] {
+        // The row records the written wall time in local seconds; the zone
+        // suffix does not shift it, so the expected instant parses the naive part.
+        let naive = stamp.trim_end_matches('Z').split('+').next().unwrap();
+        let instant = Some(DateTime::parse(naive).unwrap().local_seconds());
+        for (operator, relation, start, end) in [
+            ("> ", After, instant, None),
+            (">=", Since, instant, None),
+            ("< ", Before, None, instant),
+            ("<=", Until, None, instant),
+        ] {
+            let text = format!("créé ({operator}{stamp})");
+            let rows = annotator.find(&text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            let row = rows.get(i);
+            assert_eq!(span.range(), "créé (".len()..text.len() - 1, "{text}");
+            assert_eq!(row.kind, TimeKind::DateTimeRange, "{text}");
+            assert_eq!((row.modifier.relation, row.start, row.end), (relation, start, end), "{text}");
+        }
+    }
+}
+
+#[test]
 fn complete_operators_bound_the_written_timestamp() {
     use turbo_analysis_layers::Relation::{After, Before, Since, Until};
 
