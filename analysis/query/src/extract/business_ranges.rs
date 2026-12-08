@@ -24,6 +24,15 @@ fn take_parser() -> Parser {
     IDLE_PARSER.try_lock().ok().and_then(|mut slot| slot.take()).unwrap_or_else(|| Parser::new(&ENGLISH_TIMES))
 }
 
+// The direction words the English grammar turns into a `Range::Next`
+// stretch (its RELW entries with a direction); each can head the mixed
+// range the resolver rejects.
+fn direction(word: &str) -> bool {
+    ["next", "following", "coming", "upcoming", "last", "previous", "prior", "past"]
+        .iter()
+        .any(|w| word.eq_ignore_ascii_case(w))
+}
+
 fn is_duration(f: &QueryFilter) -> bool {
     matches!(&f.kind, FilterKind::Temporal(t) if t.kind == TimeKind::Duration)
 }
@@ -75,9 +84,7 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
         while i < starts.len() && grammar_token(word(i)) {
             i += 1;
         }
-        let Some(first) =
-            (lo..i).find(|&k| word(k).eq_ignore_ascii_case("next") || word(k).eq_ignore_ascii_case("past"))
-        else {
+        let Some(first) = (lo..i).find(|&k| direction(word(k))) else {
             continue;
         };
         let offset = starts[first];
@@ -94,10 +101,8 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
             {
                 let span = doc.to_source(view, Span::new(offset + m.start, offset + m.end));
                 let source = &doc.source()[span.range()];
-                let direction = source.split_whitespace().next().unwrap_or_default();
-                if (direction.eq_ignore_ascii_case("next") || direction.eq_ignore_ascii_case("past"))
-                    && !source.contains('\u{2029}')
-                    && !source.lines().any(|line| line.trim().is_empty())
+                let head = source.split_whitespace().next().unwrap_or_default();
+                if direction(head) && !source.contains('\u{2029}') && !source.lines().any(|line| line.trim().is_empty())
                 {
                     rejected.push(span);
                 }
