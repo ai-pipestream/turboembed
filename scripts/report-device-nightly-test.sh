@@ -184,7 +184,7 @@ t='cuda shared'
 report "$(needs "$(lane failure shared)" "$(lane success passed)")"
 count "$t" 1
 has "$t" 'CREATE nightly device suite did not run: cuda at 5b46acb87abc'
-has "$t" "The nightly \`cuda\` device suite gave no verdict on main at \`$sha\`: another job used the device during the run, so its failures are not a verdict on the commit."
+has "$t" "The nightly \`cuda\` device suite gave no verdict on main at \`$sha\`: another job was on the device at both runs of a command that failed, so the failure is not a verdict on the commit."
 lacks "$t" 'type:bug'
 
 t='cuda cancelled before its suite, levelzero failed in setup'

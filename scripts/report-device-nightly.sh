@@ -6,8 +6,9 @@
 # `outcome` output. A lane whose suite ran and failed is a real break: its
 # issue is a bug and names the commit range from the lane's last passing
 # run on main to this commit. A lane that did not run to a verdict (the
-# device stayed busy, another job used it during the run, no runner took
-# the job, the setup failed) is not a pass and not a bug in the commit:
+# device stayed busy, another job was on it at both runs of a failing
+# command, no runner took the job, the setup failed) is not a pass and
+# not a bug in the commit:
 # it gets its own issue, so nights without a device run stay visible.
 set -euo pipefail
 # A failed gh call inside a lookup ends the report: no issue is filed on
@@ -80,7 +81,7 @@ for lane in $lanes; do
 - Run: ${run_url}
 ${since}
 
-The suite ran to a verdict: the device was idle before it started, and no other job was seen on the device between its commands. Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause.
+The suite ran to a verdict: each command named as failed in the run's log failed with no other job on the device just before it or just after, on its first run or on its one rerun. Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause.
 
 This issue is opened or updated by the \`report\` job in \`.github/workflows/device-nightly.yml\`." \
       "A later nightly run of the \`${lane}\` device suite failed at \`${sha}\`.
@@ -95,7 +96,7 @@ Treat this as a real break. Do not dismiss it without a cause." \
 
   case "$outcome" in
     busy) why="the device stayed busy with another job for the whole wait" ;;
-    shared) why="another job used the device during the run, so its failures are not a verdict on the commit" ;;
+    shared) why="another job was on the device at both runs of a command that failed, so the failure is not a verdict on the commit" ;;
     *) why="the job ended before the suite gave a verdict (no runner took it, the setup failed, or it was cancelled)" ;;
   esac
   file "nightly device suite did not run: ${lane}" \

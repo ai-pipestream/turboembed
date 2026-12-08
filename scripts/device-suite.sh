@@ -19,13 +19,18 @@
 # Every command runs, whatever the ones before it did. Each is built
 # first; then, with no test of this suite on the device, one reading says
 # whether another job is using it (scripts/device-idle.sh), and the same
-# reading is taken again after a failure. DEVICE_SUITE_STEP_LIMIT seconds
-# (90 minutes when unset) end a command that hangs, as a failure.
+# reading is taken again after a failure. A command that fails with the
+# device to itself has failed: it is not run again. A command that fails
+# with another job on the device just before or after it waits for an
+# idle device (half an hour at most) and runs once more; that second run
+# decides, unless another job is on the device again, which leaves the
+# command with no verdict. DEVICE_SUITE_STEP_LIMIT seconds (90 minutes
+# when unset) end a command that hangs, as a failure.
 #
-# Exit 0: every command passed. Exit 1: a command failed and no other job
-# was seen on the device. Exit 75: a command failed while another job was
-# using the device, so the run is no verdict on the commit. In a workflow
-# the same three are written to GITHUB_OUTPUT as outcome=passed, failed or
+# Exit 0: every command passed. Exit 1: a command failed with the device
+# to itself. Exit 75: nothing failed that way, but a command has no
+# verdict, so the run says nothing about the commit. In a workflow the
+# same three are written to GITHUB_OUTPUT as outcome=passed, failed or
 # shared.
 set -uo pipefail
 
@@ -60,23 +65,49 @@ esac
 export TURBO_TEST_DEVICE=$lane
 
 failed=()
-shared=no
+unsettled=()
 
 # Whether another job is on the device now. A device that cannot be read
 # is a failure of its own.
-reading() {
+busy_now() {
   local rc=0
   bash "$here/device-idle.sh" "$lane" --once || rc=$?
   case "$rc" in
-    0) ;;
-    75) shared=yes; echo "::warning::another job is using the $lane device ($1)" ;;
-    *) failed+=("the $lane device could not be read ($1)") ;;
+    0) return 1 ;;
+    75)
+      echo "::warning::another job is using the $lane device ($1)"
+      return 0
+      ;;
+    *)
+      failed+=("the $lane device could not be read ($1)")
+      return 1
+      ;;
   esac
+}
+
+# One run of a command that is already built. 0: it passed. 1: it failed
+# with the device to itself. 75: it failed and another job was on the
+# device just before it or just after.
+attempt() {
+  local name="$1" seen=no
+  shift
+  if busy_now "before $name"; then seen=yes; fi
+  echo "::group::test: $name"
+  if timeout --kill-after=60 "$limit" cargo test --locked --no-fail-fast "$@"; then
+    echo "::endgroup::"
+    return 0
+  fi
+  echo "::endgroup::"
+  # The device's own figures trail a process that has just left it.
+  sleep "${DEVICE_SUITE_SETTLE:-3}"
+  if busy_now "after $name failed"; then seen=yes; fi
+  [ "$seen" = no ] || return 75
+  return 1
 }
 
 # suite NAME CARGO-TEST-ARGUMENTS...
 suite() {
-  local name="$1"
+  local name="$1" rc=0 idle=0
   shift
   echo "::group::build: $name"
   if ! cargo test --locked --no-fail-fast "$@" --no-run; then
@@ -85,17 +116,25 @@ suite() {
     return
   fi
   echo "::endgroup::"
-  reading "before $name"
-  echo "::group::test: $name"
-  if ! timeout --kill-after=60 "$limit" cargo test --locked --no-fail-fast "$@"; then
-    echo "::endgroup::"
-    failed+=("$name")
-    # The device's own figures trail a process that has just left it.
-    sleep "${DEVICE_SUITE_SETTLE:-3}"
-    reading "after $name failed"
-    return
+  attempt "$name" "$@" || rc=$?
+  if [ "$rc" = 75 ]; then
+    echo "device-suite: $name failed with another job on the $lane device: it runs once more when the device is idle"
+    DEVICE_IDLE_TRIES="${DEVICE_SUITE_RERUN_TRIES:-180}" GITHUB_OUTPUT='' bash "$here/device-idle.sh" "$lane" || idle=$?
+    case "$idle" in
+      0)
+        rc=0
+        attempt "$name, second run" "$@" || rc=$?
+        [ "$rc" != 0 ] || echo "::notice::$name passed on its second run, after another job left the $lane device"
+        ;;
+      75) ;;
+      *) failed+=("the $lane device could not be read (before the second run of $name)") ;;
+    esac
   fi
-  echo "::endgroup::"
+  case "$rc" in
+    0) ;;
+    75) unsettled+=("$name") ;;
+    *) failed+=("$name") ;;
+  esac
 }
 
 for build in "${core_builds[@]}"; do
@@ -114,19 +153,24 @@ suite "sentence segmentation on the device" -p turbo-sat --features "turbo/$lane
 suite "classifier heads on the device" -p turbo-analysis-embed --features "turbo/$lane" --test heads_device --test sequence_device
 suite "BiLSTM tagger on the device" -p turbo-postag --features "turbo/$lane" --test bilstm_device
 
-if [ ${#failed[@]} -eq 0 ]; then
-  outcome=passed
-  echo "device-suite: every $lane command passed"
-elif [ "$shared" = yes ]; then
-  outcome=shared
-  echo "device-suite: failed while another job was using the $lane device, so no verdict:"
-else
+if [ ${#failed[@]} -gt 0 ]; then
   outcome=failed
   echo "device-suite: failed on the $lane device:"
+  for name in "${failed[@]}"; do
+    echo "  $name"
+  done
+elif [ ${#unsettled[@]} -gt 0 ]; then
+  outcome=shared
+else
+  outcome=passed
+  echo "device-suite: every $lane command passed"
 fi
-for name in "${failed[@]+"${failed[@]}"}"; do
-  echo "  $name"
-done
+if [ ${#unsettled[@]} -gt 0 ]; then
+  echo "device-suite: no verdict, another job was on the $lane device at each run:"
+  for name in "${unsettled[@]}"; do
+    echo "  $name"
+  done
+fi
 if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "outcome=$outcome" >>"$GITHUB_OUTPUT"; fi
 case "$outcome" in
   passed) exit 0 ;;

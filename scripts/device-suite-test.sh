@@ -13,32 +13,48 @@ mkdir "$tmp/bin"
 
 # cargo: records its arguments and the test variables it was given. It
 # fails when its arguments after `test --locked --no-fail-fast` are a line
-# of $CARGO_FAIL; with $BUSY_AFTER_FAIL another job is on the device from
-# then on. On a line of $CARGO_HANG it waits far past the limit the test
+# of $CARGO_FAIL, or on the first such call only for a line of
+# $CARGO_FAIL_ONCE. The first failure on a line of $BUSY_AFTER puts
+# another job on the device for the next $BUSY_FOR readings (for good when
+# that is not set). On a line of $CARGO_HANG it waits far past the limit the test
 # sets, and then passes: without the limit the lane would pass too.
 cat >"$tmp/bin/cargo" <<'SH'
 #!/usr/bin/env bash
 args="$*"
 rest="${args#test --locked --no-fail-fast }"
 echo "require_cuda=${TURBO_TEST_REQUIRE_CUDA:-} require_levelzero=${TURBO_TEST_REQUIRE_LEVELZERO:-} device=${TURBO_TEST_DEVICE:-} precision=${TURBO_TEST_PRECISION:-} | $args" >>"$STUB_DIR/cargo-calls"
-while read -r pattern; do
-  [ -n "$pattern" ] || continue
-  [ "$rest" != "$pattern" ] || exec /bin/sleep 20
-done <<<"${CARGO_HANG:-}"
-while read -r pattern; do
-  [ -n "$pattern" ] || continue
-  if [ "$rest" = "$pattern" ]; then
-    [ -z "${BUSY_AFTER_FAIL:-}" ] || echo '93, 9000, 16376' >"$STUB_DIR/smi"
-    exit 101
-  fi
-done <<<"${CARGO_FAIL:-}"
-exit 0
+listed() { grep -Fxq -- "$rest" <<<"$1"; }
+if listed "${CARGO_HANG:-}"; then exec /bin/sleep 20; fi
+fail=no
+if listed "${CARGO_FAIL:-}"; then fail=yes; fi
+if listed "${CARGO_FAIL_ONCE:-}" && [ ! -e "$STUB_DIR/failed-once" ]; then
+  : >"$STUB_DIR/failed-once"
+  fail=yes
+fi
+[ "$fail" = yes ] || exit 0
+if listed "${BUSY_AFTER:-}" && [ ! -e "$STUB_DIR/busy-started" ]; then
+  : >"$STUB_DIR/busy-started"
+  echo '93, 9000, 16376' >"$STUB_DIR/smi"
+  rm -f "$STUB_DIR/busy-for"
+  [ -z "${BUSY_FOR:-}" ] || echo "$BUSY_FOR" >"$STUB_DIR/busy-for"
+fi
+exit 101
 SH
+# nvidia-smi: the device as $STUB_DIR/smi has it; a busy device with a
+# count in busy-for is idle again after that many readings.
 cat >"$tmp/bin/nvidia-smi" <<'SH'
 #!/usr/bin/env bash
 line=$(cat "$STUB_DIR/smi")
 [ "$line" != fail ] || exit 18
 echo "$line"
+if [ -e "$STUB_DIR/busy-for" ]; then
+  left=$(($(cat "$STUB_DIR/busy-for") - 1))
+  echo "$left" >"$STUB_DIR/busy-for"
+  if [ "$left" -le 0 ]; then
+    rm "$STUB_DIR/busy-for"
+    echo '0, 300, 16376' >"$STUB_DIR/smi"
+  fi
+fi
 SH
 # No waiting; the Intel GPU's made-up counter gains a second of idle time
 # for each second slept.
@@ -58,11 +74,13 @@ mkdir -p "$tmp/sys/class/drm/card0/device/tile0/gt0/gtidle"
 echo 0x8086 >"$tmp/sys/class/drm/card0/device/vendor"
 export PATH="$tmp/bin:$PATH" STUB_DIR="$tmp" DEVICE_IDLE_SYSFS="$tmp/sys" TURBO_ICPX=true
 
-# run NAME WANTED-EXIT WANTED-OUTCOME LANE: runs the suite on an idle device.
+# run NAME WANTED-EXIT WANTED-OUTCOME LANE: runs the suite, on an idle device
+# unless SMI says otherwise, for SMI_BUSY_FOR readings when that is set.
 run() {
   local name="$1" want="$2" outcome="$3" lane="$4" got=0
-  rm -f "$tmp/cargo-calls" "$tmp/output"
+  rm -f "$tmp/cargo-calls" "$tmp/output" "$tmp/failed-once" "$tmp/busy-for" "$tmp/busy-started"
   echo "${SMI:-0, 300, 16376}" >"$tmp/smi"
+  [ -z "${SMI_BUSY_FOR:-}" ] || echo "$SMI_BUSY_FOR" >"$tmp/busy-for"
   echo 5000 >"$tmp/sys/class/drm/card0/device/tile0/gt0/gtidle/idle_residency_ms"
   echo 1000000000 >"$tmp/now"
   GITHUB_OUTPUT="$tmp/output" bash "$here/device-suite.sh" "$lane" >"$tmp/log" 2>&1 || got=$?
@@ -135,24 +153,68 @@ called "$t" "$env | test --locked --no-fail-fast -p turbo-postag --features turb
 not_called "$t" 'features cuda'
 not_called "$t" 'turbo/cuda'
 
-# A failed command on an idle device is a failure, and the rest still run.
+server='-p turbo-kserve --features cuda'
+last="require_cuda=1 require_levelzero= device=cuda precision= | test --locked --no-fail-fast -p turbo-postag --features turbo/cuda --test bilstm_device"
+
+# A failed command with the device to itself is a failure: it is not run
+# again, and the rest still run.
 t='the server tests fail'
-CARGO_FAIL='-p turbo-kserve --features cuda' run "$t" 1 failed cuda
+CARGO_FAIL="$server" run "$t" 1 failed cuda
 calls "$t" 18
 logged "$t" 'device-suite: failed on the cuda device:'
 logged "$t" '  server (cuda)'
-called "$t" "require_cuda=1 require_levelzero= device=cuda precision= | test --locked --no-fail-fast -p turbo-postag --features turbo/cuda --test bilstm_device"
+called "$t" "$last"
 
-# The same failure with another job on the device afterwards is no verdict.
-t='the server tests fail on a shared device'
-CARGO_FAIL='-p turbo-kserve --features cuda' BUSY_AFTER_FAIL=1 run "$t" 75 shared cuda
+# Even a failure that would pass a second time is not run again while no
+# other job was on the device.
+t='the server tests fail once on an idle device'
+CARGO_FAIL_ONCE="$server" run "$t" 1 failed cuda
 calls "$t" 18
+
+# With another job on the device after the failure, the command waits for
+# the device and runs once more. A failure that repeats on the idle device
+# is a failure, whatever was on the device the first time.
+t='the server tests fail beside another job, and again alone'
+CARGO_FAIL="$server" BUSY_AFTER="$server" BUSY_FOR=3 run "$t" 1 failed cuda
+calls "$t" 19
 logged "$t" '::warning::another job is using the cuda device (after server (cuda) failed)'
-logged "$t" 'so no verdict'
+logged "$t" 'device-suite: failed on the cuda device:'
+logged "$t" '  server (cuda)'
+called "$t" "$last"
+
+# A failure that does not repeat once the other job has left is a pass.
+t='the server tests fail beside another job, and pass alone'
+CARGO_FAIL_ONCE="$server" BUSY_AFTER="$server" BUSY_FOR=3 run "$t" 0 passed cuda
+calls "$t" 19
+logged "$t" '::notice::server (cuda) passed on its second run, after another job left the cuda device'
+
+# Another job on the device just before the command counts the same: here
+# it leaves with the third reading, the one before the server's tests.
+t='the server tests fail after another job was on the device'
+SMI='93, 9000, 16376' SMI_BUSY_FOR=3 CARGO_FAIL_ONCE="$server" run "$t" 0 passed cuda
+calls "$t" 19
+logged "$t" '::warning::another job is using the cuda device (before server (cuda))'
+
+# With the other job still there for the whole wait, the command has no
+# verdict, and the lane's outcome is shared and nothing else.
+t='the server tests fail on a device that stays shared'
+CARGO_FAIL="$server" BUSY_AFTER="$server" DEVICE_SUITE_RERUN_TRIES=5 run "$t" 75 shared cuda
+calls "$t" 18
+logged "$t" 'device-suite: no verdict, another job was on the cuda device at each run:'
+
+# A failure with the device to itself outweighs a command with no verdict.
+t='one failure alone and one beside another job'
+CARGO_FAIL="-p turbo-gliner --features turbo/cuda --test device
+-p turbo-postag --features turbo/cuda --test bilstm_device" BUSY_AFTER='-p turbo-postag --features turbo/cuda --test bilstm_device' \
+  DEVICE_SUITE_RERUN_TRIES=5 run "$t" 1 failed cuda
+logged "$t" '  gliner on the device'
+logged "$t" 'device-suite: no verdict, another job was on the cuda device at each run:'
+logged "$t" '  BiLSTM tagger on the device'
 
 # Another job on the device while every command passes changes nothing.
 t='a shared device and no failure'
 SMI='93, 9000, 16376' run "$t" 0 passed cuda
+calls "$t" 18
 
 # A command that does not build is named as that; its tests do not run.
 t='the tagger tests do not build'

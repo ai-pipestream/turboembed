@@ -232,8 +232,16 @@ not a device result.
 
 A device is often shared with other work. Each lane first waits, up to
 two hours, for its device to be idle (scripts/device-idle.sh), and reads
-it again between its test commands. A lane that never found the device
-idle, or failed while another job was on it, files "nightly device suite
-did not run" instead of a bug, so keep long GPU jobs off these hosts in
-the hours after the nightly's start if a result is wanted every night.
-The readings count everything on the device, other containers included.
+it again before each test command and after a failure. A command that
+fails with another job on the device waits for the device and runs once
+more, and that run decides; a command that fails with the device to
+itself is a failure at once. A lane that never found the device idle, or
+whose failing command met another job both times, files "nightly device
+suite did not run" instead of a bug, so keep long GPU jobs off these
+hosts in the hours after the nightly's start if a result is wanted every
+night. The readings count everything on the device, other containers
+included; a service that holds the device without working it reads as
+idle.
+
+A lane's whole server test set needs about 75 GB of the runner's work
+volume, so give a device runner 100 GB or more.
