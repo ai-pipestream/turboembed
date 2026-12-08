@@ -292,15 +292,18 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 /// there is inclusive: `after 2016` is from `2017-01-01T00:00` on. An
 /// `after` bound at an instant ([`after_an_instant`]) and a `more than`
 /// duration are strict.
+///
+/// An `Until` bound takes its own instant in only at a clock (`<= 3pm`).
+/// Elsewhere it is the exclusive end of what it names: `<= 2016` ends
+/// before 2017, `<= tonight` and `<= tomorrow` before the next midnight.
 fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
     };
     let day_point = m.grain == TimeGrain::Day && m.kind == TimeKind::DateRange && m.duration_ms.is_none();
     let after_day = day_point && m.modifier.relation == Relation::After;
-    // A date moved by weeks, months or years takes that unit as its grain,
-    // but its TIMEX is the one day it names: `<= 3 weeks from tomorrow`
-    // runs to the end of that day, as `<= tomorrow` does.
+    // A date moved by weeks, months or years has that unit as its grain, but
+    // its TIMEX names one day: `<= 3 weeks from tomorrow` ends with that day.
     let shifted_day = m.kind == TimeKind::DateRange && Date::parse(m.timex).is_some();
     let until_day =
         (day_point || shifted_day) && m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Whole;
@@ -312,9 +315,9 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) 
         Relation::More => false,
         _ => true,
     };
-    // Calendar ranges, including ranges of whole days, carry an exclusive end.
-    let calendar_period = m.kind == TimeKind::DateRange && (m.duration_ms.is_some() || m.grain > TimeGrain::Day);
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && !until_day && !calendar_period)
+    // A clock, `now` or a clock moved by days; not the start of a period.
+    let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
+    (start, end, start_inclusive, m.modifier.relation == Relation::Until && at_a_clock)
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves
@@ -578,6 +581,8 @@ mod tests {
             timex: "",
         };
         assert_eq!(super::filter_bounds(&m), (Some(at), None, false, false));
+        let until = TimeMention { modifier: Modifier::relation(Relation::Until), start: None, end: Some(at), ..m };
+        assert_eq!(super::filter_bounds(&until), (None, Some(at), true, true));
         let day = TimeMention { kind: TimeKind::DateRange, start: Some(DAY_SECONDS), ..m };
         assert_eq!(super::filter_bounds(&day), (Some(2 * DAY_SECONDS), None, true, false));
         // `after the end of` that day is bound at the end of a period.

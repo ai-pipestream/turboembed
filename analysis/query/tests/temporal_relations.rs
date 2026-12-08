@@ -319,3 +319,30 @@ fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
         assert_eq!(t.end_epoch_seconds, local("2026-07-21T00:00"), "{query}");
     }
 }
+
+/// `<=` takes its own instant in only at a clock. A part of the day, or the
+/// start, middle or end of a day, is bound at its exclusive end, as `no later
+/// than` the same time is.
+#[test]
+fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    use Relation::{Before, Since, Until};
+    check(&[
+        ("as late as tonight", Lt, None, local("2026-07-15T00:00"), Until),
+        ("<= this evening", Lt, None, local("2026-07-14T20:00"), Until),
+        ("as late as tomorrow morning", Lt, None, local("2026-07-15T12:00"), Until),
+        ("<= early monday", Lt, None, local("2026-07-20T12:00"), Until),
+        ("as late as late tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= mid tomorrow", Lt, None, local("2026-07-15T14:00"), Until),
+        ("<= the end of tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= esta noche", Lt, None, local("2026-07-15T00:00"), Until),
+        ("not as late as tonight", Gte, local("2026-07-15T00:00"), None, Since),
+        ("no later than tonight", Lt, None, local("2026-07-15T00:00"), Before),
+        ("not after the end of tomorrow", Lt, None, local("2026-07-16T00:00"), Before),
+        // A clock is an instant, and `<=` takes it in.
+        ("as late as tomorrow at 5pm", Lte, None, local("2026-07-15T17:00"), Until),
+        ("<= 2026-07-14 15:00", Lte, None, local("2026-07-14T15:00"), Until),
+        ("<= 3 hours from now", Lte, None, local("2026-07-14T03:00"), Until),
+        ("<= now", Lte, None, local("2026-07-14T00:00"), Until),
+    ]);
+}
