@@ -1,20 +1,36 @@
 //! Durations: `30 minutos`, `123,45 segundos`, `una hora y media`, `unos
-//! días`, `todo el día`, `un mes entero`, `tres fines de semana`, `más de
-//! 4 días`.
+//! días`, `todo el día`, `un mes entero`, `tres fines de semana`, `3 días
+//! hábiles`, `más de 4 días`.
 
-use crate::engine::{Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::duration as en;
+use crate::lang::en::time::lexicon as en_lexicon;
 use crate::lang::en::time::{r, term_value};
 use crate::time::duration::MILLI;
+use crate::value::Value;
 
 use super::super::{NUM, VULGAR};
-use super::{AMOUNT, DUR, UNIT};
+use super::{AMOUNT, DUR, PLURAL, UNIT};
+
+fn b_business_day(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    term_value(en_lexicon::unit(en_lexicon::BUSINESS_DAY, 1), 0)
+}
+
+fn b_business_days(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    term_value(en_lexicon::unit(en_lexicon::BUSINESS_DAY, 1), PLURAL)
+}
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
 
 pub(super) static RULES: &[Rule] = &[
+    rr("unit_dia_habil", UNIT, &[word("dia"), word("habil")], b_business_day),
+    rr("unit_dias_habiles", UNIT, &[word("dias"), word("habiles")], b_business_days),
+    rr("unit_dia_laborable", UNIT, &[word("dia"), word("laborable")], b_business_day),
+    rr("unit_dias_laborables", UNIT, &[word("dias"), word("laborables")], b_business_days),
+    rr("unit_dia_laboral", UNIT, &[word("dia"), word("laboral")], b_business_day),
+    rr("unit_dias_laborales", UNIT, &[word("dias"), word("laborales")], b_business_days),
     rr("amount_num", AMOUNT, &[node(NUM)], en::b_amount_num),
     rr("amount_vulgar", AMOUNT, &[node(VULGAR)], en::b_amount_num),
     rr("amount_unos", AMOUNT, &[word("unos")], en::b_amount_three),
