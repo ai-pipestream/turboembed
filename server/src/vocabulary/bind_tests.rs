@@ -338,3 +338,61 @@ fn a_bad_row_after_good_ones_binds_nothing() {
     assert_eq!(e.code, TURBO_E_INVALID_ARGUMENT, "{e:?}");
     assert_eq!(e.message, "vocabulary.glossary \"vocab-bad-after-good\": the stored dictionary cannot be read");
 }
+
+/// Deletes `id` as an admin client does, through DeleteVocabularyArtifact.
+fn delete(store: &Arc<Store>, id: &str) {
+    use crate::proto::vocabulary::DeleteVocabularyArtifactRequest;
+    use crate::proto::vocabulary::turbo_vocabulary_service_server::TurboVocabularyService;
+    let svc = crate::vocabulary::Vocabulary::new(Some(Arc::clone(store)), true);
+    let request = tonic::Request::new(DeleteVocabularyArtifactRequest { artifact_id: id.into() });
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(svc.delete_vocabulary_artifact(request)).unwrap();
+}
+
+const ONE_TERM: &str = "# turbo-vocabulary 1\nterm\tkind\ttf\tdf\tidf\tpmi\tseed\napple\tterm\t1\t1\t0.1\t\t0\n";
+
+#[test]
+fn a_deleted_artifact_leaves_the_binding_caches() {
+    let (_dir, store) = temp_store("delete-evicts");
+    seed_dictionary(&store, "dict-gone", b"apple\n");
+    let dict = VocabularyArtifactRef {
+        artifact_id: "dict-gone".into(),
+        sha256: store.dictionary("dict-gone").unwrap().descriptor.sha256,
+    };
+    let gone = put_raw_vocab(&store, "vocab-gone", ONE_TERM);
+    let kept = put_raw_vocab(&store, "vocab-kept", ONE_TERM);
+    let resolver = VocabularyResolver::new(Some(Arc::clone(&store)));
+    resolver.resolve_stopwords("vocabulary.stopwords", &dict).unwrap();
+    for r in [&gone, &kept] {
+        resolver.resolve_binding(&VocabularyBinding { stopwords: Some(r.clone()), glossary: Some(r.clone()) }).unwrap();
+    }
+    assert_eq!(resolver.stopwords.lock().unwrap().len(), 3);
+
+    delete(&store, "dict-gone");
+    delete(&store, "vocab-gone");
+    let kept = (kept.artifact_id, kept.sha256);
+    assert_eq!(resolver.stopwords.lock().unwrap().keys().collect::<Vec<_>>(), [&kept]);
+    assert_eq!(resolver.glossaries.lock().unwrap().keys().collect::<Vec<_>>(), [&kept]);
+}
+
+#[test]
+fn an_artifact_deleted_while_it_binds_is_not_cached() {
+    let (_dir, store) = temp_store("delete-race");
+    let resolver = VocabularyResolver::new(Some(Arc::clone(&store)));
+    let deleting = |id: &'static str| {
+        let store = Arc::clone(&store);
+        move || delete(&store, id)
+    };
+
+    // Each resolve that read the bytes before the delete still answers.
+    let r = put_raw_vocab(&store, "vocab-stopwords", ONE_TERM);
+    resolver.before_insert.set(deleting("vocab-stopwords"));
+    resolver.resolve_stopwords("vocabulary.stopwords", &r).unwrap();
+    let r = put_raw_vocab(&store, "vocab-glossary", ONE_TERM);
+    resolver.before_insert.set(deleting("vocab-glossary"));
+    resolver.resolve_glossary("vocabulary.glossary", &r).unwrap();
+
+    assert!(store.vocabularies().is_empty(), "both deletes ran");
+    assert!(resolver.stopwords.lock().unwrap().is_empty());
+    assert!(resolver.glossaries.lock().unwrap().is_empty());
+}

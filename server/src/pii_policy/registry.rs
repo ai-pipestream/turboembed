@@ -12,15 +12,15 @@
 //! digest and in the format its use takes: `plain-word-list` for term
 //! sources, `headword-definition-tsv` for map tables. Because the key is
 //! the content, a resolved dictionary is cached by `(artifact_id,
-//! sha256)` for the server's life. No refusal carries a term, a
-//! replacement, a key or a path.
+//! sha256)` until a delete removes it from the store. No refusal carries
+//! a term, a replacement, a key or a path.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use super::{PolicyResolver, ResolveError};
 use crate::release::keys::{EncryptionKey, TokenKey, TokenKeyFile};
-use crate::vocabulary::{Store, Stored, formats};
+use crate::vocabulary::{ArtifactCache, Store, Stored, formats};
 
 /// The format a term source takes.
 pub const TERMS_FORMAT: &str = "plain-word-list";
@@ -41,9 +41,11 @@ pub struct ServerResolver {
     keys: Vec<TokenKey>,
     encryption: Vec<EncryptionKey>,
     store: Option<Arc<Store>>,
-    cache: Mutex<HashMap<(String, String), Resolved>>,
+    cache: ArtifactCache<Resolved>,
     /// The encryption keys serve named policies only (#2111).
     named_only_encryption: bool,
+    #[cfg(test)]
+    before_insert: crate::vocabulary::bind::BeforeInsert,
 }
 
 impl std::fmt::Debug for ServerResolver {
@@ -79,7 +81,11 @@ impl ServerResolver {
                 ));
             }
         }
-        Ok(ServerResolver { keys, encryption, store, cache: Mutex::default(), named_only_encryption: false })
+        let resolver = ServerResolver { keys, encryption, store, ..ServerResolver::default() };
+        if let Some(store) = &resolver.store {
+            store.evict_on_delete(&resolver.cache);
+        }
+        Ok(resolver)
     }
 
     /// The same resolver, its encryption keys kept from inline policies:
@@ -128,7 +134,10 @@ impl ServerResolver {
         };
         let resolved =
             parse(&bytes).map_err(|reason| ResolveError::Unparsable { format: format.to_owned(), reason })?;
-        self.cache().insert(key, resolved.clone());
+        #[cfg(test)]
+        self.before_insert.run();
+        // A delete that ran since the check above has evicted the cache: insert only if still listed.
+        store.if_listed(id, sha256, || self.cache().insert(key, resolved.clone()));
         Ok(resolved)
     }
 

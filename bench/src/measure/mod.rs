@@ -175,12 +175,11 @@ pub fn require_compiled_frame(batch: Option<u32>, seq: Option<u32>, fixed_batch:
     ))
 }
 
-/// Token positions one library run computed. The npu graph executes
-/// each compiled frame whole, including positions the mask marks as
-/// padding. One frame is `batch` x `seq`. A mixed npu pass whose frame
-/// batch is 1 runs every fitting case as its own frame, so the count is
-/// that many frames times `seq`. Other backends pack through each row's
-/// last live token.
+/// Logical positions counted for one timed library run. NPU and Hailo
+/// count one fixed sequence per row, including padding. A batch-1 mixed
+/// cycle has one row per fitting case. Hailo-10H duplicate verification frames
+/// add device work without increasing this count. Packed backends count
+/// through each row's last live token.
 pub fn library_computed_tokens(backend: &str, rows: &Rows) -> u64 {
     if matches!(backend, "npu" | "hailo") { rows.padded_tokens() } else { rows.packed_tokens() }
 }
