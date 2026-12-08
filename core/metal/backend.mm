@@ -1773,14 +1773,23 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
             return refuse(err, TURBO_E_UNSUPPORTED_TASK, "task %u: the metal backend runs embed", task);
         if (precision == TURBO_PRECISION_MODEL && d.dtype != TURBO_DTYPE_F32)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
-                                "precision: MODEL computes in the weights' %s, and the metal backend computes in F32 "
-                                "only; EXACT and FASTEST compute this model in F32",
+                                "precision: MODEL computes in the weights' %s, and the metal backend computes MODEL "
+                                "in F32 only. Use EXACT for F32. FASTEST uses F16 linear layers where supported, "
+                                "runs layers with weights outside F16's range in F32, and is unavailable for DeBERTa-v2",
                                 dtype_name(d.dtype));
         if ((uint64_t)max_seq + d.position_offset > d.max_positions)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 2,
                                 "max_seq %u from position %u is over the model's %u positions", max_seq,
                                 d.position_offset, d.max_positions);
         const bool deberta = is_deberta(d);
+        // FASTEST's refusal names the precisions that run the model:
+        // EXACT, and MODEL for F32 weights alone (refused above for F16
+        // or BF16 ones).
+        if (deberta && precision == TURBO_PRECISION_FASTEST && d.dtype != TURBO_DTYPE_F32)
+            return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
+                                "precision: FASTEST on FAMILY_DEBERTA_V2: the metal backend runs a DeBERTa-v2 encoder "
+                                "in F32 alone; ask for EXACT, as MODEL refuses weights stored in %s",
+                                dtype_name(d.dtype));
         if (deberta && precision == TURBO_PRECISION_FASTEST)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
                                 "precision: FASTEST on FAMILY_DEBERTA_V2: the metal backend runs a DeBERTa-v2 encoder "

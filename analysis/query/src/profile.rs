@@ -96,8 +96,9 @@ impl QueryProfileBuilder {
         self
     }
 
-    /// Sets the reference [`Date`] (at midnight UTC) for resolving relative
-    /// temporal expressions such as `"tomorrow"` or `"3 weeks ago"`.
+    /// Sets the reference [`Date`] (at its local midnight, with no time zone)
+    /// for resolving relative temporal expressions such as `"tomorrow"` or
+    /// `"3 weeks ago"`.
     pub fn with_reference_date(mut self, date: Date) -> Self {
         self.reference_datetime = Some(DateTime::midnight(date));
         self
@@ -386,8 +387,9 @@ impl QueryAnalysisProfile {
         QueryProfileBuilder::new()
     }
 
-    /// Creates a [`QueryAnalysisProfile`] anchored to `reference_date` (midnight UTC)
-    /// for resolving relative temporal expressions.
+    /// Creates a [`QueryAnalysisProfile`] anchored to `reference_date` (at its
+    /// local midnight, with no time zone) for resolving relative temporal
+    /// expressions.
     pub fn with_reference_date(reference_date: Date) -> Self {
         QueryProfileBuilder::new()
             .with_reference_date(reference_date)
