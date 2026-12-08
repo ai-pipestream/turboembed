@@ -185,3 +185,20 @@ fn spanish_hour_word_clock_is_not_built_for_counted_hours() {
         assert_eq!(clocks(text), 1, "{text}");
     }
 }
+
+/// `6 horas antes` counts back from an event, said or not: at the end of a
+/// phrase or before `y` the hours stay a duration. `antes` that starts a
+/// phrase of its own leaves the clock.
+#[test]
+fn spanish_hour_words_before_antes_alone_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, kind, timex) in [
+        ("a las 6 horas antes", "6 horas", TimeKind::Duration, "PT6H"),
+        ("La medicación se suspendió a las 6 horas antes.", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 6 horas antes, el equipo revisó todo", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 6 horas antes y después de la cirugía", "6 horas", TimeKind::Duration, "PT6H"),
+        ("Llegó a las 14 horas antes que nadie.", "14 horas", TimeKind::Time, "T14"),
+    ] {
+        assert_mention(&annotator, text, span, kind, timex);
+    }
+}

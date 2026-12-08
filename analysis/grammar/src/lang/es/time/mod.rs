@@ -185,13 +185,16 @@ const COUNTED_HOURS: &[&str] = &[
 ];
 
 /// Whether the words after the clock `a las 14 horas` count its hours: a
-/// word of [`COUNTED_HOURS`], or `antes de` or `luego de`. `A las 10 horas
-/// luego iremos` keeps the clock.
+/// word of [`COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
+/// end of a phrase or before `y` or `o` (`a las 6 horas antes.`, `antes y
+/// después`). `A las 10 horas luego iremos` keeps the clock.
 fn counts_hours(ctx: &Ctx<'_>) -> bool {
     let Some(a) = ctx.after() else { return false };
     let next = (a + 1 < ctx.lexed.len()).then_some(a + 1);
+    let next_is = |words: &[&str]| next.is_some_and(|n| words.contains(&ctx.word(n)));
     match ctx.word(a) {
-        "antes" | "luego" => next.is_some_and(|n| matches!(ctx.word(n), "de" | "del")),
+        "antes" => next.is_none_or(|n| ctx.lexeme(n).kind == Kind::Punct) || next_is(&["de", "del", "y", "o"]),
+        "luego" => next_is(&["de", "del"]),
         w => COUNTED_HOURS.contains(&w),
     }
 }
