@@ -229,12 +229,19 @@ fn enrich_temporal(
                 return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
             }
             "after" => {
-                let comparison = if let Some(end) = t.end_epoch_seconds.take() {
-                    t.start_epoch_seconds = Some(end);
+                let end = t.end_epoch_seconds.take();
+                // Standalone day-end phrases have no grammar modifier and
+                // resolve to the day's final second. Include the next midnight.
+                let comparison = if end.is_some()
+                    && t.kind == TimeKind::DateTime
+                    && t.grain == TimeGrain::Second
+                    && is_named_day_end(&src[val_span.range()])
+                {
                     QueryComparisonOp::Gte
                 } else {
                     QueryComparisonOp::Gt
                 };
+                t.start_epoch_seconds = end.or(t.start_epoch_seconds);
                 t.duration_ms = None;
                 return (Span::new(sp1.start, val_span.end), comparison, t);
             }
@@ -261,6 +268,13 @@ fn enrich_temporal(
         QueryComparisonOp::Eq
     };
     (val_span, cmp, t)
+}
+
+fn is_named_day_end(surface: &str) -> bool {
+    let lower = surface.to_ascii_lowercase();
+    ["end of day", "end of the day", "the end of day", "the end of the day"]
+        .iter()
+        .any(|form| lower.split_whitespace().eq(form.split_whitespace()))
 }
 
 fn widen_place_preposition(src: &str, toks: &[Span], val_span: Span) -> Span {
