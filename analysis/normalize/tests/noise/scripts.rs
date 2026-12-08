@@ -1,9 +1,8 @@
-//! Noise outside ASCII: the signals read accented Latin, Greek
-//! and Cyrillic letters, a Cyrillic word with Latin or Greek letters
-//! inside it and frequent case changes among non-ASCII letters raise
-//! signals of their own, and a core with a letter of a script whose
-//! vowels are not letters is never examined. OpenNLP scores ASCII cores
-//! only (docs/normalizers.md, "Noise scoring").
+//! Unicode noise scoring for Latin, Greek, and Cyrillic, including
+//! mixed-script and case-change signals. A letter from another script
+//! makes the whole token core unscored unless the scorer classifies it
+//! as neutral or reads it as a supported letter, such as the micro
+//! sign read as Greek mu.
 
 use turbo_unicode::normalize::{Form, normalize};
 
@@ -318,7 +317,7 @@ fn snowball_words_and_stopwords_are_clean() {
 }
 
 #[test]
-fn scripts_without_vowel_letters_are_never_flagged() {
+fn unsupported_script_cores_and_standalone_unicode_fixtures_are_clean() {
     let texts = [
         // Repeated ideographs, kana prolonged sound marks, dates and Latin
         // words without spaces in Chinese, Japanese and Korean.
