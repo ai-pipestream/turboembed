@@ -823,12 +823,12 @@ GPU tests run on a Windows machine with an NVIDIA card.
 
 ### DeBERTa-v2
 
-A `FAMILY_DEBERTA_V2` model (docs/bundle.md) runs in F32 FMAs at MODEL and
-EXACT, as the levelzero backend runs it (docs/levelzero.md, DeBERTa-v2),
-with the CPU encoder (`core/src/deberta`) as the reference. A session at
-FASTEST is refused (`TURBO_E_UNSUPPORTED_OPTION`, field 3, naming the
-precision and the family), and so is one that `TURBO_CUDA_TF32=1` would
-put on the tensor cores in TF32; neither runs in F32 in its place. Head
+A `FAMILY_DEBERTA_V2` model runs in F32. MODEL requires weights stored in F32.
+EXACT accepts F32, F16, and BF16 weights and computes in F32.
+FASTEST returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
+MODEL also returns this error when `TURBO_CUDA_TF32=1` selects TF32
+on a device with compute capability 8.0 or newer.
+Head
 widths go up to 128. The model loads as a BERT does, its layers after the
 six `TURBO_DEBERTA_*` tensors. The first session makes the relative
 table LayerNormed and each layer's fused Q, K and V projection of it, once

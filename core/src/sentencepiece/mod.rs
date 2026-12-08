@@ -175,6 +175,13 @@ impl SentencePiece {
         self.algorithm
     }
 
+    /// Emit a single unknown ID for adjacent unknown pieces when a consuming
+    /// checkpoint explicitly specifies that policy separately from its raw model.
+    pub fn with_fused_unknown_pieces(mut self) -> Self {
+        self.byte_fallback = false;
+        self
+    }
+
     /// How many pieces the model has: one past the highest id.
     pub fn len(&self) -> usize {
         self.pieces.len()

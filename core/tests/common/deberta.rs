@@ -1,7 +1,8 @@
-//! Generated DeBERTa-v2 bundles under Hugging Face's names, F32, over the
-//! upstream vocabulary, for the tests that load one: the tiny model of
-//! tests/deberta_load.rs and one at GLiNER-small's size. Included by
-//! `#[path]` beside `mod common`, whose fixtures it builds on.
+//! Generated DeBERTa-v2 bundles under Hugging Face's names, F32 (or F16
+//! or BF16, half_fixture), over the upstream vocabulary, for the tests
+//! that load one: the tiny model of tests/deberta_load.rs and one at
+//! GLiNER-small's size. Included by `#[path]` beside `mod common`, whose
+//! fixtures it builds on.
 
 #![allow(dead_code)]
 
@@ -197,6 +198,42 @@ pub fn fixture(name: &str, s: &Shape) -> Fixture {
     });
     let mut f = Fixture::new(name, m);
     f.weights("weights/model.safetensors", &weights(s));
+    f
+}
+
+/// `fixture` with its weights stored in `dtype`, "F16" or "BF16", each
+/// value rounded to the nearest (ties to even), as a checkpoint saved in
+/// that dtype holds them. For F16 every value must be 0 or a normal F16,
+/// as TINY's are.
+pub fn half_fixture(name: &str, s: &Shape, dtype: &'static str) -> Fixture {
+    let narrow = |b: u32| -> u16 {
+        if dtype == "BF16" {
+            return ((b + 0x7fff + ((b >> 16) & 1)) >> 16) as u16;
+        }
+        assert_eq!(dtype, "F16");
+        let sign = ((b >> 16) & 0x8000) as u16;
+        if b & 0x7fff_ffff == 0 {
+            return sign;
+        }
+        let exp = ((b >> 23) & 0xff) as i32 - 127 + 15;
+        assert!((1..31).contains(&exp), "{} is not a normal F16", f32::from_bits(b));
+        let h = ((exp as u32) << 10) | ((b & 0x7f_ffff) >> 13);
+        let rest = b & 0x1fff;
+        sign | (h + u32::from(rest > 0x1000 || (rest == 0x1000 && h & 1 == 1))) as u16
+    };
+    let narrowed: Vec<Tensor> = weights(s)
+        .into_iter()
+        .map(|t| {
+            let data = t
+                .data
+                .chunks(4)
+                .flat_map(|c| narrow(u32::from_le_bytes(c.try_into().unwrap())).to_le_bytes())
+                .collect();
+            Tensor { dtype, data, ..t }
+        })
+        .collect();
+    let mut f = fixture(name, s);
+    f.weights("weights/model.safetensors", &narrowed);
     f
 }
 

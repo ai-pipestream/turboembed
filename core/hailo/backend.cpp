@@ -20,6 +20,7 @@
 #include <hailo/hailort.h>
 
 #include "embed.h"
+#include "frame_reservations.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -312,13 +313,17 @@ int32_t failed(turbo_error *err, const turbo_hailo::Failure &f) {
 // sends, so HOST is the one placement.
 
 using turbo_hailo::Execution;
+using turbo_hailo::FrameReservations;
 
 struct DeviceEntry {
-    DeviceEntry(const std::string &id, Execution mode) : key(id), mode(mode) {}
+    DeviceEntry(const std::string &id, Execution mode, bool reclaims_refusals, FrameReservations &frames)
+        : key(id), mode(mode), reclaims_refusals(reclaims_refusals), frames(frames) {}
     ~DeviceEntry();
 
     std::string key;
     const Execution mode;
+    const bool reclaims_refusals;
+    FrameReservations &frames;
     std::unique_ptr<hailort::VDevice> vdevice;
     std::recursive_mutex runs;
 };
@@ -333,6 +338,13 @@ std::mutex vdevices_lock;
 std::condition_variable vdevices_gone;
 std::vector<std::pair<std::string, std::weak_ptr<DeviceEntry>>> vdevices;
 
+// Access under vdevices_lock. The scan fixes the set of device IDs.
+// Keep the tables alive across reopen and late completion callbacks.
+auto &device_frames() {
+    static auto *const tables = new turbo_hailo::DeviceFrameReservations;
+    return *tables;
+}
+
 DeviceEntry::~DeviceEntry() {
     if (!vdevice) return; // Publication failed before the entry took ownership.
     vdevice.reset();
@@ -342,7 +354,16 @@ DeviceEntry::~DeviceEntry() {
     vdevices_gone.notify_all();
 }
 
-std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_status &status, Execution mode) {
+/* HailoRT runs a Hailo-8 family device found by the scan (PCIe, never
+ * ethernet) in this process, with no multi-process service: a refused
+ * submission there launched nothing when it says the queue is full. Every
+ * other device goes through HailoRT's server, where it may have. */
+bool reclaims_refusals(hailo_device_architecture_t a) {
+    return a == HAILO_ARCH_HAILO8 || a == HAILO_ARCH_HAILO8L || a == HAILO_ARCH_HAILO8_A0;
+}
+
+std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_status &status, Execution mode,
+                                            bool reclaims) {
     std::unique_lock<std::mutex> g(vdevices_lock);
     const std::string key = counted(id.id, sizeof id.id, sizeof id.id);
     auto entry = [&] {
@@ -366,7 +387,10 @@ std::shared_ptr<DeviceEntry> shared_vdevice(const hailo_device_id_t &id, hailo_s
         return nullptr;
     }
     auto vdevice = v.release();
-    auto device = std::make_shared<DeviceEntry>(key, mode);
+    // Two 64-slot windows of 768 KiB fit in each device's table.
+    auto &frames = device_frames().for_device(key);
+    // A multi-process service puts even a Hailo-8 behind the server.
+    auto device = std::make_shared<DeviceEntry>(key, mode, reclaims && !params.multi_process_service, frames);
     vdevices.emplace_back(key, device);
     device->vdevice = std::move(vdevice);
     return device;
@@ -380,7 +404,7 @@ int32_t context_create(uint32_t ordinal, turbo_log_fn, void *, void **out, turbo
         const auto mode = turbo_hailo::execution_mode(d.architecture == HAILO_ARCH_HAILO10H,
                                                       std::getenv("TURBO_HAILO10H_SCHEDULER_BURST"));
         if (!mode) return refuse(err, TURBO_E_INVALID_ARGUMENT, "TURBO_HAILO10H_SCHEDULER_BURST must be direct, 1 or 32");
-        auto v = shared_vdevice(d.id, s, *mode);
+        auto v = shared_vdevice(d.id, s, *mode, reclaims_refusals(d.architecture));
         if (!v)
             return refuse(err, TURBO_E_DEVICE_UNAVAILABLE, "hailo device %s: VDevice::create: %s",
                           counted(d.id.id, sizeof d.id.id, sizeof d.id.id).c_str(), status_text(s).c_str());
@@ -496,7 +520,8 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
         Context *c = static_cast<Context *>(ctx);
         m->device = c->device;
         const turbo_hailo::Failure f =
-            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->mode, m->hef);
+            turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->frames, m->device->mode,
+                                     m->device->reclaims_refusals, m->hef);
         if (f) return failed(err, f);
         *out = m.release();
         return TURBO_OK;
@@ -565,14 +590,7 @@ int32_t session_open(void *model, const turbo_backend_session_desc *desc, turbo_
         const auto rc = open_session(model, desc->task, desc->max_batch, desc->max_seq, desc->precision,
                                      desc->max_ranges, compute_dtype, out, err);
         if (rc == TURBO_OK && tuning) {
-            using turbo_hailo::Execution;
-            const char *mode = "";
-            switch (static_cast<Model *>(model)->device->mode) {
-            case Execution::Standard: break;
-            case Execution::Direct10H: mode = "verified-direct"; break;
-            case Execution::Scheduled10H1: mode = "verified-burst-1"; break;
-            case Execution::Scheduled10H32: mode = "verified-burst-32"; break;
-            }
+            const char *mode = turbo_hailo::execution_name(static_cast<Model *>(model)->device->mode);
             snprintf(tuning->choices, sizeof tuning->choices, "%s", mode);
         }
         return rc;
@@ -652,8 +670,11 @@ int32_t session_run(void *session, turbo_backend_run *out, turbo_error *err) {
 
 extern "C" {
 
-/* turbo_hailo::retired_frames, for core/tests/hailo_release.rs. */
-uint32_t turbo_hailo_retired_frames(void) { return turbo_hailo::retired_frames(); }
+/* Outstanding retired frame sets across devices, for the release test. */
+uint32_t turbo_hailo_retired_frames(void) {
+    std::lock_guard<std::mutex> g(vdevices_lock);
+    return device_frames().retired();
+}
 
 extern const turbo_backend turbo_hailo_backend;
 

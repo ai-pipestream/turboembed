@@ -309,6 +309,13 @@ fn dictionary_and_lstm_against_gold() {
         assert_eq!(lao_def, lao_dict_lo);
         // FoVNull/SeqLabeling commit 8025a122e95422901e0907f0fc8ca4b5c1c34235
         assert_eq!(lao_dict, Score { sentences: 4613, gold: 64882, returned: 73125, correct: 45471 });
-        assert_eq!(lao_lstm, Score { sentences: 4613, gold: 64882, returned: 75201, correct: 44585 });
+        // Keeping a ho that starts a word with its sonorant on an E (#3226)
+        // changes 11 sentences, each X|ຫ|Y to X|ຫY: ແມ|ຫມັ່ນ becomes right,
+        // ຕະ|ຫ|ລອດ (gold ຕະຫລອດ) stays wrong six times, and four gold
+        // words end in a ho with no vowel (ຕາຫ, ສະຫ, ຊະຫ, ໄຄຫ) where the
+        // rule has that ho lead the sonorant after it.
+        // Moving the cut before an S ho inside a word (#3228) changes 13
+        // sentences, each XຫY to X|ຫY, none for the worse.
+        assert_eq!(lao_lstm, Score { sentences: 4613, gold: 64882, returned: 75203, correct: 44596 });
     }
 }

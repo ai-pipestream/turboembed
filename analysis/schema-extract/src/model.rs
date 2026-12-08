@@ -163,7 +163,8 @@ impl Gliner2Extractor {
     /// As [`load`](Self::load), on an encoder already opened: the CPU
     /// encoder, or a core bundle on a device ([`DebertaEncoder::open`]).
     pub fn load_with(encoder: DebertaEncoder, checkpoint: &Path, id: &str, revision: &str) -> Result<Self, String> {
-        let config = read_json(&checkpoint.join("config.json"))?;
+        let package = read_json(&checkpoint.join("config.json"))?;
+        let (config, policy) = turbo_relation::gliner2::tokenizer::checkpoint_config(&package)?;
         let field = |k: &str| config.get(k).and_then(Value::as_str);
         if field("counting_layer") != Some("count_lstm_v2") || field("token_pooling").is_some_and(|p| p != "first") {
             return Err("GLiNER2: only count_lstm_v2 counting and first-subword pooling are read".into());
@@ -174,7 +175,6 @@ impl Gliner2Extractor {
         let hidden = encoder.config().hidden;
         let heads = Heads::load(&file, hidden, max_width)?;
         let classifier = Classifier::load(&file, hidden)?;
-        let model = ModelRef { id: id.to_owned(), revision: revision.to_owned(), sha256: digest(&bytes) };
         let added = read_json(&checkpoint.join("added_tokens.json"))?;
         let id_of = |t: &str| {
             added.get(t).and_then(Value::as_u64).map(|v| v as u32).ok_or_else(|| format!("added_tokens.json: no {t}"))
@@ -188,8 +188,8 @@ impl Gliner2Extractor {
             l: id_of("[L]")?,
             description: id_of("[DESCRIPTION]")?,
         };
-        let tokenizer = SentencePiece::parse(&fs::read(checkpoint.join("spm.model")).map_err(|e| e.to_string())?)
-            .map_err(|e| e.message)?;
+        let (tokenizer, sha256) = turbo_relation::gliner2::tokenizer::load(checkpoint, policy, digest(&bytes))?;
+        let model = ModelRef { id: id.to_owned(), revision: revision.to_owned(), sha256 };
         Self::new(encoder, heads, classifier, tokenizer, specials, model, Limits::default())
     }
 

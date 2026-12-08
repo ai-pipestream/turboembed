@@ -250,12 +250,45 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
+- In Spanish, `a las 14 horas` gives the time of day `T14`, for hours 0
+  to 23 after `a la` or `a las`. `dura 14 horas` and `a las 24 horas`
+  give the durations `PT14H` and `PT24H`. Hours counted relative to an
+  event, per day or in a row stay durations. Examples include `a las 2
+  horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
+  `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
+  `posteriores al ingreso`, `antes del despegue`, `antes` at the end of
+  a phrase (`a las 6 horas antes.`) and a number said in words after `de`
+  (`a las 6 horas de una cirugía`). A day part or a date after `de` still
+  makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
+  horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
+  mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
+- Business-day shifts skip Saturdays and Sundays. With a Friday
+  reference, `2 business days after today` names the following Tuesday.
+  A window of business days holds that many working days, counting its
+  first day when that is a weekday, and ends the day after the last:
+  `within 3 business days` from a Wednesday ends on Saturday and from a
+  Saturday on Thursday, and `5 business days starting` a Monday ends on
+  the Saturday, as `next 5 business days` from the Sunday before does.
+  (`TimeAnnotator` version 21.)
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
-  its last second.
+  its last second, with second grain, so a query filter for it covers
+  that one second (`TimeAnnotator` version 15).
+- `TimeAnnotator::with_inclusive_end_day` makes a range that ends on a
+  named day run to the midnight after it, in the numeric end and the
+  duration; the TIMEX still names the endpoints. `QueryTimeAnnotator`
+  turns it on, so `monday to friday` filters Monday through Friday and
+  `November 18-19 2026` ends at 20 November. A range that ends at a
+  period (`from july 1 to next week`) or is stated as a duration keeps
+  its bounds. (`TimeAnnotator` version 35.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
+- A date moved by days, weeks, months or years is one day, with day
+  grain: `2 weeks after today` and `a year from Feb 29 2028` each name
+  one day. A moved clock keeps the grain of the duration's finest unit:
+  `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
+  reading.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -560,7 +593,8 @@ charts can still grow with input length and grammar ambiguity.
 `Parser::select` must receive the original source text. Incompatible UTF-8
 byte lengths yield no additional mentions; candidate endpoints are checked
 for UTF-8 boundaries before the selection callback reads the context. The
-grammar and time annotators record version `2` for these parser semantics.
+grammar and time annotator versions (`GrammarAnnotator::VERSION`,
+`TimeAnnotator::VERSION`) cover these parser semantics.
 
 Decimal normalization returns `None` if reducing the scale would underflow.
 The existing unresolved-date convention, including `Feb 30`, is unchanged.
@@ -657,8 +691,9 @@ UTC epoch seconds.
 A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
-hash; the annotator version is 5, identifying contextual ranges and PT
-recognition separately from version 4. No external dependency is added.
+hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
+`TimeAnnotator::VERSION` gives the current version. No external dependency
+is added.
 
 ### Specification status
 

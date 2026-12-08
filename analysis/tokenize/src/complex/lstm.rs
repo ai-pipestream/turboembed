@@ -28,10 +28,13 @@
 //! `components/segmenter/src/complex/lstm/mod.rs`, Unicode-3.0), with the same
 //! grapheme-cluster invariant as [`Dictionary::segment`](super::Dictionary::segment):
 //! any boundary that would fall inside an extended grapheme cluster moves to
-//! the end of that cluster. One difference: a boundary also follows a
-//! character classified `S`, which that iterator does not emit, except an
-//! `S` on a Lao ho that leads a sonorant (see `HO_LED_SONORANTS`), which is
-//! never a word of its own.
+//! the end of that cluster. Two differences: a boundary also follows a
+//! character classified `S`, which that iterator does not emit; and no
+//! boundary follows a Lao ho (U+0EAB) before one of `HO_LED_SONORANTS` when
+//! the ho is classified `S`, or classified `E` and starts the word, so the
+//! ho is never a word of its own there; an `S` on such a ho inside a word
+//! moves the word's end to before the ho, so the ho joins the sonorant and
+//! not the word on its left.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -44,14 +47,14 @@ pub const MAGIC: [u8; 4] = *b"TZL1";
 /// The embedding dimension of the bundled ICU4X LSTM models.
 pub const EMBED_DIM: usize = 40;
 
+/// The hidden state dimension of the bundled ICU4X LSTM models.
+pub const HUNITS: usize = 27;
+
 /// The Lao sonorants a silent ho (U+0EAB) leads to make them high class:
 /// ngo, nyo, no, mo, lo and wo (U+0E87, U+0E8D, U+0E99, U+0EA1, U+0EA5,
 /// U+0EA7). The precomposed U+0EDC and U+0EDD and the subscript lo U+0EBC
 /// are single characters or marks, so their clusters are never cut.
 const HO_LED_SONORANTS: [char; 6] = ['\u{0E87}', '\u{0E8D}', '\u{0E99}', '\u{0EA1}', '\u{0EA5}', '\u{0EA7}'];
-
-/// The hidden state dimension of the bundled ICU4X LSTM models.
-pub const HUNITS: usize = 27;
 
 /// Number of LSTM gates (`i`, `f`, `c`, `o`) times [`HUNITS`].
 const GATES_HUNITS: usize = 4 * HUNITS;
@@ -370,14 +373,14 @@ impl<'a> Lstm<'a> {
 
         let mut clusters = grapheme_boundaries(text);
         let mut cluster_end = 0usize;
-        let mut emit = |end: usize| {
-            if end <= cluster_end {
+        let mut emit = |end: usize, cluster_end: &mut usize| {
+            if end <= *cluster_end {
                 return;
             }
-            while cluster_end < end {
-                cluster_end = clusters.next().unwrap_or(text.len());
+            while *cluster_end < end {
+                *cluster_end = clusters.next().unwrap_or(text.len());
             }
-            boundary(cluster_end);
+            boundary(*cluster_end);
         };
 
         for i in 0..seq_len - 1 {
@@ -389,23 +392,26 @@ impl<'a> Lstm<'a> {
                 let bw_k = dot_hunits(bw, &self.time_w[1][k]);
                 *w = (fw_k + bw_k) + self.time_b[k];
             }
-            // A boundary follows a character whose best class ends a
-            // word: E (2), or S (3), a word of that one character. The
-            // one exception is an S on a Lao ho (U+0EAB) that leads one
-            // of the sonorants in `HO_LED_SONORANTS`: the pair is one
-            // consonant cluster (as in U+0EAB U+0E99 U+0EB1 U+0E81), never
-            // a one-character word, and the model still calls the ho S
-            // there. An E on that ho keeps its boundary, since a word can
-            // end in ho before a word that starts with a sonorant.
             let ends_word = |k: usize| weights.iter().enumerate().all(|(j, &w)| j == k || weights[k] > w);
             let end = scratch.chars[i].1;
-            let leading_ho =
-                ends_word(3) && text[end..].starts_with(HO_LED_SONORANTS) && text[..end].ends_with('\u{0EAB}');
-            if ends_word(2) || (ends_word(3) && !leading_ho) {
-                emit(end);
+            let single = ends_word(3);
+            if single || ends_word(2) {
+                // Lao ho is three UTF-8 bytes. An E can end a longer word
+                // such as ໄຫ, so keep it when the word starts before the ho.
+                let leading_ho = text[..end].ends_with('\u{0EAB}')
+                    && (single || end - 3 == cluster_end)
+                    && text[end..].starts_with(HO_LED_SONORANTS);
+                if !leading_ho {
+                    emit(end, &mut cluster_end);
+                } else if single && end - 3 > cluster_end {
+                    // An S on a ho with no word end before it: the ho leads
+                    // the sonorant, so the word ends before the ho, not
+                    // after it (ມີ|ຫງຳ, not ມີຫງຳ).
+                    emit(end - 3, &mut cluster_end);
+                }
             }
         }
-        emit(text.len());
+        emit(text.len(), &mut cluster_end);
     }
 }
 
@@ -487,6 +493,28 @@ mod tests {
     }
 
     #[test]
+    fn a_lao_leading_ho_inside_a_word_starts_the_next_word() {
+        // The model calls each ho S with no word end before it. Dropping
+        // the cut after the ho would join it to the word on its left; the
+        // cut moves to before the ho instead, as the pinned Lao corpus
+        // writes these.
+        let lao = Lstm::from_bytes(bundled_lstm(ComplexScript::Lao)).unwrap();
+        let cut = |text: &str| segments(&lao, text).join("|");
+        assert_eq!(cut("ມີຫງຳ"), "ມີ|ຫງຳ");
+        assert_eq!(cut("ກໍຫມົດ"), "ກໍ|ຫມົດ");
+        // The model already ends ນີ້ before this ho: a control.
+        assert_eq!(cut("ນີ້ຫນູ"), "ນີ້|ຫນູ");
+        assert_eq!(cut("ເບີຫນຶ່ງການ"), "ເບີ|ຫນຶ່ງ|ການ");
+        // In these the character before the ho has no mark after it, so a
+        // cut one character too early would split the word on the left.
+        assert_eq!(cut("ໃຫ້ເຫັນຫມົດຫນ້າ"), "ໃຫ້|ເຫັນ|ຫມົດ|ຫນ້າ");
+        assert_eq!(cut("ພື້ນຖານອັນຫນຶ່ງ"), "ພື້ນ|ຖານ|ອັນ|ຫນຶ່|ງ");
+        assert_eq!(cut("ເນຶ້ອຜ້າຫນາແຕ່"), "ເນຶ້ອ|ຜ້າ|ຫນາ|ແຕ່");
+        // A ho after a vowel written before it stays in that syllable.
+        assert_eq!(cut("ອັນໃຫມ່"), "ອັນ|ໃຫມ່");
+    }
+
+    #[test]
     fn other_lao_word_ends_before_a_sonorant_are_kept() {
         // An S on any other character still ends a word before a sonorant:
         // the repetition mark U+0EC6 is a word of its own here.
@@ -496,8 +524,11 @@ mod tests {
         assert_eq!(cut("ຊ້າໆລົງ"), "ຊ້າໆ|ລົງ");
         assert_eq!(cut("ຊ້າໆງາມ"), "ຊ້າໆ|ງາມ");
         assert_eq!(cut("ດີໆວ່າ"), "ດີໆ|ວ່າ");
-        // An E on a ho is a real word end: a jar, then small.
+        // An E on a ho that ends a longer word is a real word end: a jar,
+        // then small.
         assert_eq!(cut("ໄຫນ້ອຍ"), "ໄຫ|ນ້ອຍ");
+        // A ho before a consonant outside the six keeps its cut.
+        assert_eq!(cut("ຫບາ"), "ຫ|ບາ");
     }
 
     #[test]

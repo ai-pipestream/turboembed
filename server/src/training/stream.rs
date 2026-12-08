@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio_stream::Stream;
 use tonic::{Status, Streaming};
 
-use super::{TrainingService, corpus, invalid, neural, plain, runtime};
+use super::{TrainingService, corpus, invalid, neural, plain};
 use crate::api::{Failure, TURBO_E_CAPACITY, TURBO_E_INTERNAL};
 use crate::proto::training::streaming_training_request::Part;
 use crate::proto::training::streaming_training_start::Job;
@@ -40,8 +40,8 @@ pub(super) fn progress(stage: StreamingStage, completed: u64, total: u64) -> Str
     }))
 }
 
-pub(super) fn cancelled() -> Status {
-    runtime("the client cancelled the training")
+pub(super) fn cancelled() -> Failure {
+    Failure::new(crate::api::TURBO_E_RUNTIME, 0, "the client cancelled the training")
 }
 
 pub(super) fn internal(e: impl std::fmt::Display) -> Status {
@@ -63,7 +63,7 @@ pub(super) async fn next(
                 let secs = idle.as_secs_f64();
                 plain(Failure::new(TURBO_E_CAPACITY, 0, format!("upload: nothing came for {secs} s; it is dropped")))
             })??,
-            () = tx.closed() => return Err(cancelled()),
+            () = tx.closed() => return Err(plain(cancelled())),
         };
         match m {
             None => return Ok(None),

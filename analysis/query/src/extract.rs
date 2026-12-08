@@ -278,10 +278,10 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 /// whether the lower bound takes its own instant in. The grammar keeps the
 /// Recognizers-Text resolutions, which differ twice:
 /// - a night ends at 23:59:59 (`Part::seconds`), the only part of the day
-///   that does; its exclusive end is the next midnight (#3287);
+///   that does; its exclusive end is the next midnight;
 /// - `after <day>` starts at that day's midnight, as a point; `after`
 ///   bounds a period at its end (`after 2016` is from 2017), so the bound
-///   of a day is the next midnight (#3286). A row with a clock stays as it
+///   of a day is the next midnight. A row with a clock stays as it
 ///   is: `after 3pm`, or a portion such as `after the end of tomorrow`,
 ///   which already ends at the next midnight. So does a day range such as
 ///   `after the first 10 days of 2026`, which carries its duration.
@@ -294,6 +294,7 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
     };
+    // The grammar gives a date shifted by weeks, months or years day grain.
     let after_day = m.modifier.relation == Relation::After
         && m.grain == TimeGrain::Day
         && m.kind == TimeKind::DateRange
@@ -313,8 +314,8 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
 /// the start of 2016`), where the grammar keeps the start. Any other
 /// `after` row the grammar bounds is bound at the end of the period it
 /// names, or `filter_bounds` moves it there (a whole day, a night). A date
-/// moved by weeks, months or years is the exception: it takes that unit as
-/// its grain and keeps the start of its day (#3322).
+/// moved by days, weeks, months or years is a whole day too: `after 2 weeks
+/// from today` is bound at the end of that day.
 fn after_an_instant(m: &TimeMention<'_>) -> bool {
     let clock = matches!(m.grain, TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second);
     let clock_moved_by_days =
