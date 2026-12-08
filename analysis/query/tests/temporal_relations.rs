@@ -103,6 +103,39 @@ fn hyphen_does_not_attach_negation_to_a_temporal_operand() {
     }
 }
 
+/// A hyphen joins the cue to each leading relation word as a space does,
+/// in any letter case.
+#[test]
+fn a_hyphen_joins_the_cue_to_each_leading_relation_word() {
+    let analyzer = on_2026_07_14();
+    for spaced in [
+        "not after 3pm",
+        "not before 3pm",
+        "not by 3pm",
+        "no earlier than 3pm",
+        "not from 3pm",
+        "no later than 3pm",
+        "not prior to 3pm",
+        "not since 3pm",
+        "not till 3pm",
+        "not until 3pm",
+        "NOT BEFORE 3PM",
+        "No Later than 3pm",
+        "no antes de las 3 de la tarde",
+        "no anterior a 2016",
+        "no desde 2016",
+        "no después de 2016",
+        "no DESPUÉS de 2016",
+        "no despues de 2016",
+        "no hasta 2016",
+    ] {
+        let (surface, op, start, end, relation) = row(&analyzer, spaced);
+        assert_eq!(surface, spaced);
+        let hyphenated = spaced.replacen(' ', "-", 1);
+        assert_eq!(row(&analyzer, &hyphenated), (hyphenated.clone(), op, start, end, relation), "{hyphenated:?}");
+    }
+}
+
 const THREE_PM: Option<i64> = Some(54_000);
 
 #[test]
