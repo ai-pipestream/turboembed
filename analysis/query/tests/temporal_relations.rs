@@ -375,6 +375,111 @@ fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
     ]);
 }
 
+#[test]
+fn comparison_preserves_an_iso_timestamp_as_an_instant() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, None as Unmodified, Since, Until};
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00";
+    let at = local(timestamp);
+    for (sign, op, relation, start, end) in [
+        ("> ", Gt, After, at, None),
+        (">=", Gte, Since, at, None),
+        ("< ", Lt, Before, None, at),
+        ("<=", Lte, Until, None, at),
+        ("", Range, Unmodified, at, local("2026-07-14T15:01")),
+    ] {
+        let query = format!("{sign}{timestamp}");
+        assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
+    }
+}
+
+#[test]
+fn comparison_preserves_a_zoned_iso_timestamp_as_an_instant() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00Z";
+    let at = local("2026-07-14T15:00");
+    for (sign, op, relation, start, end) in [
+        ("> ", Gt, After, at, None),
+        (">=", Gte, Since, at, None),
+        ("< ", Lt, Before, None, at),
+        ("<=", Lte, Until, None, at),
+    ] {
+        let query = format!("{sign}{timestamp}");
+        assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
+    }
+}
+
+#[test]
+fn compound_punctuation_leaves_the_timestamp_minute_range() {
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00";
+    for punctuation in ["->", "<>", "=>", ">>="] {
+        let query = format!("log {punctuation} {timestamp}");
+        assert_eq!(
+            row(&analyzer, &query),
+            (
+                timestamp.to_owned(),
+                QueryComparisonOp::Range,
+                local(timestamp),
+                local("2026-07-14T15:01"),
+                Relation::None
+            ),
+            "{query}"
+        );
+    }
+}
+
+/// Whether a sign compares does not depend on the words before its
+/// operator: `|> 2016` and `2015 |> 2016` both leave 2016 a plain year.
+#[test]
+fn an_operator_sign_compares_nothing_after_another_time() {
+    let analyzer = on_2026_07_14();
+    for (query, want) in [
+        ("|> 2016", &["2016"][..]),
+        ("2015 |> 2016", &["2015", "2016"]),
+        ("2015 ~> 2016", &["2015", "2016"]),
+        ("2015 /> 2016", &["2015", "2016"]),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((f.surface.as_str(), f.comparison, t.modifier.relation)),
+                _ => None,
+            })
+            .collect();
+        let want: Vec<_> = want.iter().map(|&s| (s, QueryComparisonOp::Range, Relation::None)).collect();
+        assert_eq!(got, want, "{query}");
+    }
+}
+
+/// The `>` that closes a markup tag stays out of the window: a time
+/// between tags is the plain time, and a spaced sign after a tag still
+/// bounds it.
+#[test]
+fn a_tag_closing_bracket_is_no_bound() {
+    use QueryComparisonOp::{Gte, Range};
+    use Relation::{After, None as Plain};
+    let analyzer = on_2026_07_14();
+    let (y2016, y2017) = (local("2016-01-01T00:00"), local("2017-01-01T00:00"));
+    for (query, want) in [
+        (
+            "<updated>2026-07-14T15:00</updated>",
+            ("2026-07-14T15:00", Range, local("2026-07-14T15:00"), local("2026-07-14T15:01"), Plain),
+        ),
+        ("<td>2016</td>", ("2016", Range, y2016, y2017, Plain)),
+        ("<td>tomorrow</td>", ("tomorrow", Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"), Plain)),
+        ("<td> > 2016", ("> 2016", Gte, y2017, None, After)),
+    ] {
+        let (surface, comparison, start, end, relation) = want;
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), comparison, start, end, relation), "{query}");
+    }
+}
+
 /// The temporal filters of a query: surface, comparison and bounds.
 fn filters(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(String, QueryComparisonOp, Option<i64>, Option<i64>)> {
     let plan = analyzer.analyze(query).unwrap();

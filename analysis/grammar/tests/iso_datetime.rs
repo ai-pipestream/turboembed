@@ -157,3 +157,134 @@ fn a_zone_suffix_after_a_line_break_stays_off_the_timestamp() {
         }
     }
 }
+
+#[test]
+fn compound_punctuation_leaves_an_unsigned_timestamp() {
+    use turbo_analysis_layers::Relation;
+
+    let annotator = TimeAnnotator::english();
+    let stamp = "2026-07-14T15:00";
+    let instant = DateTime::parse(stamp).unwrap().local_seconds();
+    for punctuation in ["->", "<>", "=>", ">>="] {
+        let text = format!("log {punctuation} {stamp}");
+        let rows = annotator.find(&text, ViewId::SOURCE, None);
+        assert_eq!(rows.len(), 1, "{text}");
+        let (i, span) = rows.spans.iter().next().unwrap();
+        let row = rows.get(i);
+        assert_eq!(span.range(), text.len() - stamp.len()..text.len(), "{text}");
+        assert_eq!(row.kind, TimeKind::DateTime, "{text}");
+        assert_eq!(row.modifier.relation, Relation::None, "{text}");
+        assert_eq!((row.start, row.end), (Some(instant), None), "{text}");
+    }
+}
+
+#[test]
+fn complete_operators_bound_a_zoned_timestamp() {
+    use turbo_analysis_layers::Relation::{After, Before, Since, Until};
+
+    let annotator = TimeAnnotator::english();
+    for stamp in ["2026-07-14T15:00Z", "2026-07-14T15:00+02:00", "2026-07-14T15:00:30"] {
+        // The row records the written wall time in local seconds; the zone
+        // suffix does not shift it, so the expected instant parses the naive part.
+        let naive = stamp.trim_end_matches('Z').split('+').next().unwrap();
+        let instant = Some(DateTime::parse(naive).unwrap().local_seconds());
+        for (operator, relation, start, end) in [
+            ("> ", After, instant, None),
+            (">=", Since, instant, None),
+            ("< ", Before, None, instant),
+            ("<=", Until, None, instant),
+        ] {
+            let text = format!("créé ({operator}{stamp})");
+            let rows = annotator.find(&text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            let row = rows.get(i);
+            assert_eq!(span.range(), "créé (".len()..text.len() - 1, "{text}");
+            assert_eq!(row.kind, TimeKind::DateTimeRange, "{text}");
+            assert_eq!((row.modifier.relation, row.start, row.end), (relation, start, end), "{text}");
+        }
+    }
+}
+
+#[test]
+fn complete_operators_bound_the_written_timestamp() {
+    use turbo_analysis_layers::Relation::{After, Before, Since, Until};
+
+    let annotator = TimeAnnotator::english();
+    let stamp = "2026-07-14T15:00";
+    let instant = Some(DateTime::parse(stamp).unwrap().local_seconds());
+    for (operator, relation, start, end) in [
+        ("> ", After, instant, None),
+        (">=", Since, instant, None),
+        ("< ", Before, None, instant),
+        ("<=", Until, None, instant),
+    ] {
+        let text = format!("créé ({operator}{stamp})");
+        let rows = annotator.find(&text, ViewId::SOURCE, None);
+        assert_eq!(rows.len(), 1, "{text}");
+        let (i, span) = rows.spans.iter().next().unwrap();
+        let row = rows.get(i);
+        assert_eq!(span.range(), "créé (".len()..text.len() - 1, "{text}");
+        assert_eq!(row.kind, TimeKind::DateTimeRange, "{text}");
+        assert_eq!((row.modifier.relation, row.start, row.end), (relation, start, end), "{text}");
+    }
+}
+
+/// A timestamp takes the operator rule every other time takes: a sign
+/// glued after an operator character compares nothing.
+#[test]
+fn timestamps_and_other_times_share_the_operator_rule() {
+    use turbo_analysis_layers::Relation::{self, After, None as Plain};
+
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let relations = |annotator: &TimeAnnotator, text: &str| -> Vec<Relation> {
+        let rows = annotator.find(text, ViewId::SOURCE, Some(reference));
+        rows.spans.iter().map(|(i, _)| rows.get(i).modifier.relation).collect()
+    };
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
+        for time in ["2016", "2026-07-14T15:00"] {
+            for operator in ["->", "!>", "|>", "~>", "/>", "&>", "*>", "+>", "?>", "^>"] {
+                let text = format!("x {operator} {time}");
+                assert_eq!(relations(&annotator, &text), [Plain], "{text}");
+            }
+            let text = format!("x > {time}");
+            assert_eq!(relations(&annotator, &text), [After], "{text}");
+        }
+    }
+}
+
+/// The `>` that closes a markup tag is no sign: an exported timestamp
+/// between tags stays the written instant. A `>` after a `<` that opens
+/// no tag still compares.
+#[test]
+fn a_tag_closing_bracket_leaves_the_timestamp_unsigned() {
+    use turbo_analysis_layers::Relation;
+
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
+        for (text, stamp) in [
+            ("<updated>2026-07-14T15:00:00Z</updated>", "2026-07-14T15:00:00Z"),
+            ("<lastmod>2026-07-14T15:00</lastmod>", "2026-07-14T15:00"),
+            ("<td>2026-07-14T15:00</td>", "2026-07-14T15:00"),
+            ("</b> 2026-07-14T15:00", "2026-07-14T15:00"),
+            ("<time datetime=\"x\">2026-07-14T15:00</time>", "2026-07-14T15:00"),
+        ] {
+            let rows = annotator.find(text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            let row = rows.get(i);
+            assert_eq!(&text[span.range()], stamp, "{text}");
+            assert_eq!((row.kind, row.modifier.relation), (TimeKind::DateTime, Relation::None), "{text}");
+        }
+        for (text, sign, relation) in [
+            ("1 < 2 > 2026-07-14T15:00", ">", Relation::After),
+            ("<td> > 2026-07-14T15:00", ">", Relation::After),
+            ("<td> <= 2026-07-14T15:00", "<=", Relation::Until),
+        ] {
+            let rows = annotator.find(text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            assert!(text[span.range()].starts_with(sign), "{text}");
+            assert_eq!(rows.get(i).modifier.relation, relation, "{text}");
+        }
+    }
+}
