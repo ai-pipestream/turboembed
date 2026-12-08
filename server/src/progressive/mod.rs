@@ -198,7 +198,6 @@ fn build_initial_document(req: &AnalyzePipelineRequest, offsets: OffsetMode) -> 
     check_graph_cap("text", req.text.len())?;
     Ok(Document::new(req.text.as_str()))
 }
-
 fn build_pipeline(
     state: &State,
     req: &AnalyzePipelineRequest,
@@ -241,6 +240,7 @@ fn build_pipeline(
         StepOptions {
             redaction: redaction.as_ref(),
             open_span,
+            ensemble: req.open_span.as_ref().and_then(|s| s.ensemble.as_ref()),
             relations,
             relation_model: &req.relation_model,
             vocabulary: req.vocabulary.as_ref(),

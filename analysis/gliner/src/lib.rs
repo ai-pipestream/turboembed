@@ -51,6 +51,7 @@ pub struct Model {
     config: Config,
     tokenizer: SentencePiece,
     identity: ModelRef,
+    checkpoint_sha256: Option<String>,
     lora: Option<lora::State>,
 }
 /// Where the encoder runs: the CPU encoder itself, or a core bundle through
@@ -126,7 +127,7 @@ impl Model {
         if tokenizer.len() > encoder.config().vocabulary {
             return Err("gliner tokenizer exceeds encoder vocabulary".into());
         }
-        Ok(Self { encoder, heads, config, tokenizer, identity, lora: None })
+        Ok(Self { encoder, heads, config, tokenizer, identity, checkpoint_sha256: None, lora: None })
     }
     pub fn config(&self) -> &Config {
         &self.config
@@ -191,6 +192,11 @@ impl Model {
     pub(crate) fn encoder_config(&self) -> &turbo::deberta::Config {
         self.encoder.config()
     }
+    /// Digest of the source encoder and head weights checked during package loading.
+    pub fn checkpoint_sha256(&self) -> Option<&str> {
+        self.checkpoint_sha256.as_deref()
+    }
+
     pub fn identity(&self) -> &ModelRef {
         &self.identity
     }
