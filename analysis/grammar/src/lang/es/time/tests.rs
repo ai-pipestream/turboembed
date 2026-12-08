@@ -128,3 +128,16 @@ fn durations_shifts_and_sets() {
     // `diario` is also a newspaper.
     none("Lo leí en el diario");
 }
+
+/// `fin de semana` is the weekend, never the end of this week; `fin de
+/// mes` and `fin de la semana` stay ends.
+#[test]
+fn fin_de_semana_is_no_end_of_the_week() {
+    for text in ["fin de semana", "el fin de semana", "al fin de semana"] {
+        assert!(found(text, AT).iter().all(|m| !m.ends_with("|end")), "{text}: {:?}", found(text, AT));
+    }
+    assert_eq!(one("este fin de semana"), "este fin de semana|daterange|2024-W20-WE|");
+    assert_eq!(one("fin de mes"), "fin de mes|daterange|2024-05|end");
+    assert_eq!(one("fin de la semana"), "fin de la semana|daterange|2024-W20|end");
+    assert_eq!(one("fin de mañana"), "fin de mañana|datetime|2024-05-16T23:59:59|");
+}

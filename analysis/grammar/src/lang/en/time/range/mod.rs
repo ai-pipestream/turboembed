@@ -33,9 +33,9 @@ pub(in crate::lang) use clocks::{
 mod modifiers;
 pub(in crate::lang) use modifiers::{
     align_of, b_after, b_after_around, b_approx, b_before, b_before_around, b_date_moded, b_earlier, b_earlier_in_the,
-    b_end, b_end_of_day, b_end_of_unit, b_eoy, b_for, b_later, b_later_in_the, b_less_after, b_mid, b_more_after,
-    b_more_before, b_n_next, b_next_dur, b_next_n, b_next_unit, b_since, b_since_after, b_start, b_until, b_within,
-    direction, next, this_period,
+    b_end, b_end_of_day, b_end_of_day_date, b_end_of_unit, b_eoy, b_for, b_late, b_later, b_later_in_the, b_less_after,
+    b_mid, b_more_after, b_more_before, b_n_next, b_next_dur, b_next_n, b_next_unit, b_since, b_since_after, b_start,
+    b_until, b_within, direction, next, this_period,
 };
 
 mod rules;
