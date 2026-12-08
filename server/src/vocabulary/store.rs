@@ -10,12 +10,12 @@
 //! payload stays on disk but is absent from listings and reads.
 //! The index lock serializes writers within the store.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::proto::vocabulary::{
     CorpusStatisticsArtifactDescriptor, DictionaryArtifactDescriptor, SuggestLexiconArtifactDescriptor,
@@ -50,10 +50,18 @@ struct Index {
     voronoi: BTreeMap<String, VoronoiCentroidArtifactDescriptor>,
 }
 
+/// Parsed artifacts by artifact id and digest, which a delete can evict.
+pub(crate) type ArtifactCache<V> = Arc<Mutex<HashMap<(String, String), V>>>;
+
+/// Drops an artifact's entries from one cache: false once the cache is gone.
+type Evictor = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
 pub(crate) struct Store {
     dir: PathBuf,
     index: Mutex<Index>,
     seq: AtomicU64,
+    /// Run by a delete under the index lock, after it unlists the artifact.
+    evictors: Mutex<Vec<Evictor>>,
 }
 
 /// One artifact's descriptor and bytes, as DownloadVocabulary sends them.
@@ -216,11 +224,36 @@ impl Store {
         for vc in scan(&dir.join(VORONOI), read_voronoi, |vc| &vc.artifact_id)? {
             index.voronoi.insert(vc.artifact_id.clone(), vc);
         }
-        Ok(Store { dir: dir.to_owned(), index: Mutex::new(index), seq: AtomicU64::new(0) })
+        Ok(Store { dir: dir.to_owned(), index: Mutex::new(index), seq: AtomicU64::new(0), evictors: Mutex::default() })
     }
 
     fn index(&self) -> std::sync::MutexGuard<'_, Index> {
         self.index.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Has a delete drop the artifact's entries from `cache`. The store
+    /// holds the cache weakly.
+    pub(crate) fn evict_on_delete<V: Send + 'static>(&self, cache: &ArtifactCache<V>) {
+        let cache = Arc::downgrade(cache);
+        let evict = move |id: &str| {
+            let Some(cache) = cache.upgrade() else { return false };
+            cache.lock().unwrap_or_else(|p| p.into_inner()).retain(|(k, _), _| k != id);
+            true
+        };
+        self.evictors.lock().unwrap_or_else(|p| p.into_inner()).push(Box::new(evict));
+    }
+
+    /// Runs `insert` under the index lock if `id` is a dictionary or a
+    /// vocabulary listed with `sha256`. A cache that inserts this way never
+    /// keeps an artifact a delete has evicted: the delete evicts under the
+    /// same lock, after it unlists the artifact.
+    pub(crate) fn if_listed<T>(&self, id: &str, sha256: &str, insert: impl FnOnce() -> T) -> Option<T> {
+        let index = self.index();
+        let listed = match index.dictionaries.get(id) {
+            Some(d) => &d.descriptor.sha256,
+            None => &index.vocabularies.get(id)?.sha256,
+        };
+        (listed == sha256).then(insert)
     }
 
     pub(crate) fn dictionaries(&self) -> Vec<DictionaryArtifactDescriptor> {
@@ -453,6 +486,7 @@ impl Store {
         index.corpus_stats.remove(id);
         index.voronoi.remove(id);
         on_unlisted();
+        self.evictors.lock().unwrap_or_else(|p| p.into_inner()).retain(|evict| evict(id));
         let errors: Vec<_> = payloads.iter().filter_map(|ext| remove(ext).err()).collect();
         if errors.is_empty() {
             Ok(true)
