@@ -3,6 +3,7 @@
 // file's own (stack.ts) that forward the learning; nothing is stubbed.
 
 import assert from "node:assert/strict";
+import { mkdirSync, rmSync } from "node:fs";
 import { test } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { Stack } from "./stack.js";
@@ -86,6 +87,66 @@ test("the collection form's fields do not run into each other", async () => {
       }
       await page.close();
     }
+  } finally {
+    await browser.close();
+    await stack.close();
+  }
+});
+
+const SERVICE = "/turbo.vocabulary.v1.TurboVocabularyService";
+
+/** Imports a plain word list of `name` alone (ids follow the bytes) and gives its artifact id from the store table. */
+async function imported(page: Page, name: string): Promise<string> {
+  await page.waitForSelector("#vocab-import:not(.off)");
+  await page.selectOption("#vocab-format", "plain-word-list");
+  await page.fill("#vocab-name", name);
+  await page.setInputFiles("#vocab-file", { name: `${name}.txt`, mimeType: "text/plain", buffer: Buffer.from(`${name}\n`) });
+  await page.click("#vocab-import button[type=submit]");
+  await page.waitForSelector(`#vocab-note:has-text("Imported ${name}")`);
+  const row = page.locator("#vocab-lists tr", { hasText: name });
+  const id = (await row.locator("td").nth(5).textContent())?.trim() ?? "";
+  assert.notEqual(id, "", `the store lists ${name} with an id`);
+  return id;
+}
+
+/** Clicks the row's Delete and Yes, and waits for the delete to finish. */
+async function deleted(page: Page, id: string): Promise<void> {
+  const row = page.locator("#vocab-lists tr", { hasText: id });
+  await row.locator("button", { hasText: "Delete" }).click();
+  await row.locator("button", { hasText: "Yes" }).click();
+  await page.waitForSelector("#vocab-note.error");
+}
+
+const seeds = (page: Page) => page.locator("#vocab-seed option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+
+test("a delete that fails still refreshes the store and shows the error", async () => {
+  const stack = await Stack.start({ admin: true, allow: [`${SERVICE}/ImportDictionary`, `${SERVICE}/DeleteVocabularyArtifact`] });
+  const browser = await chromium.launch();
+  try {
+    const page = await opened(browser, stack.url, "vocabulary");
+    const dictionaries = `${stack.vocabularyDir}/dictionaries`;
+
+    // The payload cannot be removed (a directory in its place), after the
+    // descriptor already was: the server answers INTERNAL with the
+    // artifact unlisted, and the page drops the row and the seed option.
+    const gone = await imported(page, "payload-blocked");
+    assert.equal((await seeds(page)).includes(gone), true);
+    rmSync(`${dictionaries}/${gone}.data`, { recursive: false, force: false });
+    mkdirSync(`${dictionaries}/${gone}.data`);
+    await deleted(page, gone);
+    assert.match((await page.textContent("#vocab-note")) ?? "", /payload cleanup failed/);
+    await page.waitForFunction((id) => !document.querySelector("#vocab-lists")?.textContent?.includes(id), gone);
+    assert.equal((await seeds(page)).includes(gone), false, "the deleted dictionary is no longer a seed");
+
+    // The descriptor cannot be removed: nothing is unlisted, the row and
+    // the seed option stay, and the note shows the error.
+    const kept = await imported(page, "meta-blocked");
+    rmSync(`${dictionaries}/${kept}.meta`, { recursive: false, force: false });
+    mkdirSync(`${dictionaries}/${kept}.meta`);
+    await deleted(page, kept);
+    assert.match((await page.textContent("#vocab-note")) ?? "", new RegExp(`${kept}\\.meta`));
+    assert.equal(((await page.textContent("#vocab-lists")) ?? "").includes(kept), true, "the row stays");
+    assert.equal((await seeds(page)).includes(kept), true, "the seed option stays");
   } finally {
     await browser.close();
     await stack.close();
