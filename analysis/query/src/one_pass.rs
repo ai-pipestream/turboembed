@@ -71,9 +71,12 @@ impl OnePassQueryBuilder {
 
     /// Sets the fallback language code (defaults to `"en"`).
     ///
-    /// Use `nl` or `nld` to enable Dutch time expressions and day-month-year dates.
+    /// ISO 639-2/B codes (`dut`, `fre`, `ger`, `gre`, `rum`) are normalized to
+    /// their ISO 639-3 counterparts (`nld`, `fra`, `deu`, `ell`, `ron`).
+    /// Use `nl`, `nld`, or `dut` to enable Dutch time expressions and
+    /// day-month-year dates.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
-        let lang = lang.into();
+        let lang = crate::lang_model::normalize_language_code(&lang.into());
         self.default_language = lang.clone();
         self.profile_builder = self.profile_builder.with_default_language(lang);
         self
@@ -180,11 +183,15 @@ impl OnePassQueryBuilder {
         }
         let mut compiled = Vec::with_capacity(self.fields.len());
         for spec in self.fields {
-            let lang = spec.language.as_deref().unwrap_or(&self.default_language);
-            let sw_lang = StopwordLanguage::from_code(lang).unwrap_or(StopwordLanguage::English);
+            let lang = spec
+                .language
+                .as_deref()
+                .map(crate::lang_model::normalize_language_code)
+                .unwrap_or_else(|| self.default_language.clone());
+            let sw_lang = StopwordLanguage::from_code(&lang).unwrap_or(StopwordLanguage::English);
             let synonyms = spec.synonyms.clone().or_else(|| self.default_synonyms.clone());
             compiled.push(CompiledField {
-                term_annotator: TermAnnotator::by_language(Some(lang.to_owned())),
+                term_annotator: TermAnnotator::by_language(Some(lang)),
                 stopwords: StopwordAnnotator::new(ListChoice::Detected { fallback: Some(sw_lang) }),
                 synonyms,
                 spec,
@@ -350,8 +357,8 @@ impl OnePassQueryAnalyzer {
         let clean_tokens = Tokens { spans: clean_spans, sentence: None };
         let field_lang = if cf.spec.language.is_some() { None } else { lang };
         let (ling_terms,) = cf.term_annotator.annotate((active_view, &clean_tokens, field_lang, None, None))?;
-        let (vocab, indexed) =
-            NormalizedTermIndexer { form: cf.spec.term_form }.annotate((&ling_terms, &clean_tokens))?;
+        let form = crate::effective_term_form(cf.spec.term_form, &ling_terms);
+        let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&ling_terms, &clean_tokens))?;
         let (stopwords,) = cf.stopwords.annotate((active_view, &clean_tokens, field_lang))?;
 
         let mut bm25_terms = Vec::with_capacity(clean_to_orig.len());
@@ -459,7 +466,8 @@ impl OnePassQueryAnalyzer {
             FieldTokenizerKind::Whitespace => self.ws_tok.annotate((syn_view, None))?.0,
         };
         let (ling,) = cf.term_annotator.annotate((syn_view, &syn_tokens, field_lang, None, None))?;
-        let (vocab, indexed) = NormalizedTermIndexer { form: cf.spec.term_form }.annotate((&ling, &syn_tokens))?;
+        let form = crate::effective_term_form(cf.spec.term_form, &ling);
+        let (vocab, indexed) = NormalizedTermIndexer { form }.annotate((&ling, &syn_tokens))?;
         Ok(indexed.term.iter().filter_map(|slot| slot.map(|ix| vocab.get(ix).to_owned())).collect())
     }
 }

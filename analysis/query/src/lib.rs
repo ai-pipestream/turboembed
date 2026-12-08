@@ -90,6 +90,10 @@ impl turbo_analysis::Annotator for QueryTokenizer {
     }
 }
 
+pub(crate) fn effective_term_form(form: TermForm, terms: &turbo_analysis_layers::Terms) -> TermForm {
+    if form == TermForm::Stem && terms.stem.is_none() { TermForm::Folded } else { form }
+}
+
 pub(crate) struct QueryTermAnnotator {
     inner: turbo_stem::TermAnnotator,
     fallback_stemmer: Option<turbo_stem::snowball::SnowballStemmer>,
@@ -136,7 +140,8 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
                     Some(turbo_stem::snowball::SnowballStemmer::new(turbo_stem::snowball::SnowballAlgorithm::English))
                 }
                 Some((code, _)) => turbo_stem::NormalizationProfiles::for_language(code)
-                    .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm())),
+                    .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm()))
+                    .or(self.fallback_stemmer),
                 None => self.fallback_stemmer,
             };
             let (starts, ends) = tokens.spans.columns();
@@ -174,8 +179,8 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
         } else {
             self.inner.annotate((view, tokens, language, None, None))?.0
         };
-        let (vocab, indexed) =
-            turbo_chunker::terms::NormalizedTermIndexer { form: self.term_form }.annotate((&terms, tokens))?;
+        let form = effective_term_form(self.term_form, &terms);
+        let (vocab, indexed) = turbo_chunker::terms::NormalizedTermIndexer { form }.annotate((&terms, tokens))?;
         let (stopwords,) = self.stopwords.annotate((view, tokens, language))?;
         Ok((terms, vocab, indexed, stopwords))
     }

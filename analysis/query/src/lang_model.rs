@@ -316,6 +316,21 @@ pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
     text.get(..start).and_then(turbo_grammar::time::comparison_prefix).map_or(start, |(at, _)| at)
 }
 
+/// Canonicalizes a language code by trimming whitespace, ASCII-lowercasing,
+/// and mapping ISO 639-2/B bibliographic codes used by the supported stemmers,
+/// stopword lists, and grammars to their ISO 639-3 counterparts.
+pub(crate) fn normalize_language_code(lang: &str) -> String {
+    let lower = lang.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "dut" => "nld".to_owned(),
+        "fre" => "fra".to_owned(),
+        "ger" => "deu".to_owned(),
+        "gre" => "ell".to_owned(),
+        "rum" => "ron".to_owned(),
+        _ => lower,
+    }
+}
+
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
 /// forwarded configuration hash.
 pub struct QueryGrammarAnnotator {
@@ -345,7 +360,7 @@ impl QueryGrammarAnnotator {
     }
 
     pub fn for_language(lang: &str) -> Self {
-        match lang {
+        match normalize_language_code(lang).as_str() {
             "spa" | "es" => Self::spanish(),
             "nld" | "nl" => Self::dutch(),
             "ita" | "it" => Self::italian(),
