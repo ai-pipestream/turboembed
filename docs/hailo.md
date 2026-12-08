@@ -283,6 +283,16 @@ spans at the same threshold and window length. The workbench control
 **Allow NER windows to split long sentences** sends
 `OpenSpanSchema.token_windows` and preserves document offsets across windows.
 
+On a Hailo machine, capture each packed frame twice before fitting a head.
+Pass float32 word rows with shape `[frames, seq, hidden]` and a binary
+`[frames, seq]` mask in the same order as the CPU reference. The capture
+activates the device, checks each HailoRT completion, and publishes the file
+only after the repeated frames match.
+
+```sh
+python bundle/hailo/capture_deberta.py model.hef rows.npy mask.npy chip.npy
+```
+
 The optional head calibration changes only the existing GLiNER token projection.
 Use CPU and physical Hailo encoder states captured from identical packed windows,
 in the same order. The positions JSON holds two arrays, word and prompt token

@@ -36,6 +36,8 @@ def calibrate(args):
     gram = torch.eye(hidden + 1, dtype=torch.float64) * args.ridge
     cross = torch.zeros(hidden + 1, len(weight), dtype=torch.float64)
     for i in range(args.train_frames):
+        if np.ptp(chip[i]) == 0:
+            raise ValueError(f"constant device output at frame {i}")
         for indices, scale in ((words[i], 1.), (prompts[i], args.prompt_weight)):
             if not indices or any(type(k) is not int or not 0 <= k < chip.shape[1] for k in indices):
                 raise ValueError(f"missing or invalid live positions in frame {i}")
