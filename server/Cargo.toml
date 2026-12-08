@@ -33,6 +33,7 @@ turbo-train = { path = "../analysis/train" }
 turbo-train-components = { path = "../analysis/train-components" }
 turbo-doccat = { path = "../analysis/doccat", features = ["classical"] }
 turbo-geo = { path = "../analysis/geo" }
+turbo-namefind = { path = "../analysis/namefind" }
 turbo-gliner = { path = "../analysis/gliner" }
 turbo-glossary-layers = { path = "../analysis/glossary-layers" }
 turbo-group = { path = "../analysis/group" }
