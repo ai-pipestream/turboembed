@@ -97,7 +97,7 @@ impl ExtractiveQa {
         unsafe {
             check(turbo_runtime_create(&rt_desc, &mut s.runtime, &mut e), &e)?;
             let device = match &o.backend {
-                Some(name) => device_of(s.runtime, name)?,
+                Some(name) => crate::runtime_backend_device(s.runtime, name)?,
                 None => {
                     let mut device = 0;
                     let rt = s.runtime;
@@ -288,23 +288,6 @@ pub unsafe fn run_window_batch(
     }
 }
 
-/// The index of the first device whose backend is `name`.
-unsafe fn device_of(rt: *mut turbo_runtime, name: &str) -> Result<u32> {
-    let mut e = new_error();
-    let mut n = 0;
-    check(unsafe { turbo_runtime_device_count(rt, &mut n, &mut e) }, &e)?;
-    for i in 0..n {
-        let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
-        info.struct_size = size_of::<turbo_device_info>() as u32;
-        check(unsafe { turbo_runtime_device_info(rt, i, &mut info, &mut e) }, &e)?;
-        let b: Vec<u8> =
-            info.backend.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect();
-        if b == name.as_bytes() {
-            return Ok(i);
-        }
-    }
-    Err(Error::new(crate::status::DEVICE_NOT_FOUND, format!("no {name} device is listed among {n}")))
-}
 struct Owned(*mut turbo_result);
 impl Drop for Owned {
     fn drop(&mut self) {
