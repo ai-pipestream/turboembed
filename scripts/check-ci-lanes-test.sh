@@ -58,16 +58,19 @@ check pull_request proto skipped fail '{"lanes":"[\"proto\"]"}'
 check pull_request java-jni skipped fail '{"lanes":"[\"java\"]"}'
 check pull_request static-parity skipped fail '{"lanes":"[\"static\"]"}'
 check pull_request windows-cuda skipped fail '{"windows":"true"}'
-for os in macos linux; do
-  lane=backends-$os
-  check merge_group "$lane" skipped pass
-  check merge_group "$lane" skipped fail "$(jq -cn --arg os "$os" '{($os):"true"}')"
-  for flag in true false; do
-    check pull_request "$lane" skipped pass "$(jq -cn --arg os "$os" --arg flag "$flag" '{($os):$flag}')"
-    outputs=$(jq -cn --arg os "$os" --arg flag "$flag" '{($os):$flag,lanes:(["backend-"+$os]|tojson)}')
-    check pull_request "$lane" skipped fail "$outputs"
-  done
+check merge_group backends-linux skipped pass
+check merge_group backends-linux skipped fail '{"linux":"true"}'
+for flag in true false; do
+  check pull_request backends-linux skipped pass "$(jq -cn --arg flag "$flag" '{linux:$flag}')"
+  check pull_request backends-linux skipped fail "$(jq -cn --arg flag "$flag" '{linux:$flag,lanes:(["backend-linux"]|tojson)}')"
 done
+# backends-macos is an eval lane on the hourly run: a pull request or the
+# queue never requires it, even when it is selected, and the hourly run does.
+for flag in true false; do
+  check merge_group backends-macos skipped pass "$(jq -cn --arg flag "$flag" '{macos:$flag}')"
+  check pull_request backends-macos skipped pass "$(jq -cn --arg flag "$flag" '{macos:$flag,lanes:(["backend-macos"]|tojson)}')"
+done
+for event in schedule workflow_dispatch; do check "$event" backends-macos skipped fail '{"macos":"true"}'; done
 for event in merge_group pull_request schedule workflow_dispatch; do
   for os in linux macos windows; do
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):null}')"
@@ -165,6 +168,17 @@ first_steps=$(steps_of backends-macos)
 if [[ -z "$first_steps" || "$first_steps" != "$(steps_of backends-macos-retry)" ]]; then
   echo "the steps of backends-macos and backends-macos-retry in ci.yml differ" >&2
   diff <(echo "$first_steps") <(steps_of backends-macos-retry) >&2 || true
+  exit 1
+fi
+
+# backends-macos is the hourly eval lane. The check job waits on every job
+# in its needs, so a pull request or queue run that started backends-macos
+# would wait on a hosted macOS runner again even though no gate requires it.
+macos_if=$(awk -v job="  backends-macos:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit}
+  f && $0 == "    if: >-" {c=1; next} c && /^      / {sub(/^      /, ""); printf "%s ", $0; next} c {exit}' "$workflow")
+expected_if="github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.macos == 'true' "
+if [[ "$macos_if" != "$expected_if" ]]; then
+  echo "backends-macos must run only on the hourly run and by hand; its condition in ci.yml is: $macos_if" >&2
   exit 1
 fi
 
