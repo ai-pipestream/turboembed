@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Exercise the real report with local Actions responses and capture its
-# issue body. FIXTURE selects which jobs and annotations payloads the
-# stubbed gh serves.
+# Exercise the real report with local Actions responses and capture the
+# issue body or follow-up comment it posts. FIXTURE selects which jobs and
+# annotations payloads the stubbed gh serves; OPEN_ISSUE, when set, is the
+# open hourly failure issue its issue search finds.
 here="$(cd "$(dirname "$0")" && pwd)"
 
 jobs_response() {
@@ -155,8 +156,50 @@ JSON
           ;;
       esac
       ;;
-    'issue list') return 0 ;;
+    'issue list')
+      # The reporter's own --jq runs on the listing, as gh would run it. An
+      # older open hourly issue follows the newest, which gets the comment.
+      local state='' search='' fields='' filter=''
+      shift 2
+      while [ $# -ge 2 ]; do
+        case "$1" in
+          --state) state="$2" ;;
+          --search) search="$2" ;;
+          --json) fields="$2" ;;
+          --jq) filter="$2" ;;
+        esac
+        shift 2
+      done
+      if [ "$state" != open ] || [ "$search" != 'main hourly CI failed in:title' ]; then
+        echo "gh: unexpected issue search: --state $state --search $search" >&2
+        return 1
+      fi
+      if [[ ",$fields," != *,number,* ]]; then
+        echo 'gh: the issue lookup must request number with --json' >&2
+        return 1
+      fi
+      if [ -n "${OPEN_ISSUE:-}" ]; then
+        jq -nc --argjson n "$OPEN_ISSUE" '[
+          {number: $n, title: "main hourly CI failed at 5b46acb87abc"},
+          {number: 3100, title: "main hourly CI failed at 0d119556fabc"}
+        ]'
+      else
+        echo '[]'
+      fi | jq -r "$filter"
+      ;;
+    'issue comment')
+      if [ -z "${OPEN_ISSUE:-}" ] || [ "$3" != "$OPEN_ISSUE" ]; then
+        echo "gh: commented on #$3, but the open hourly issue is ${OPEN_ISSUE:-none}" >&2
+        return 1
+      fi
+      while [ "$1" != --body ]; do shift; done
+      printf '%s\n' "$2"
+      ;;
     'issue create')
+      if [ -n "${OPEN_ISSUE:-}" ]; then
+        echo "gh: opened a new issue while #$OPEN_ISSUE is open" >&2
+        return 1
+      fi
       while [ "$1" != --body ]; do shift; done
       printf '%s\n' "$2"
       ;;
@@ -167,14 +210,22 @@ export -f gh jobs_response
 export GITHUB_REPOSITORY=ai-pipestream/turboembed GITHUB_RUN_ID=1
 export GITHUB_SHA=0000000000000000000000000000000000000000
 
+# Each fixture reports twice: as a new issue when no hourly issue is open,
+# and as a follow-up comment on the open one (#3248), which opens no issue.
 expect_lanes() {
-  local fixture="$1" expected="$2" report
-  report="$(FIXTURE="$fixture" bash "$here/report-main-hourly.sh")"
-  if ! grep -Fx -- "$expected" <<<"$report"; then
-    printf 'fixture %s: expected the line:\n%s\nreported issue body:\n%s\n' \
-      "$fixture" "$expected" "$report" >&2
-    exit 1
-  fi
+  local fixture="$1" expected="$2" report open heading
+  for open in '' 3248; do
+    heading="The hourly CI run on main failed at \`${GITHUB_SHA}\`."
+    if [ -n "$open" ]; then
+      heading="A later hourly run failed at \`${GITHUB_SHA}\`."
+    fi
+    report="$(FIXTURE="$fixture" OPEN_ISSUE="$open" bash "$here/report-main-hourly.sh")"
+    if ! grep -Fxq -- "$heading" <<<"$report" || ! grep -Fx -- "$expected" <<<"$report"; then
+      printf 'fixture %s, open issue %s: expected the lines:\n%s\n%s\nreported:\n%s\n' \
+        "$fixture" "${open:-none}" "$heading" "$expected" "$report" >&2
+      exit 1
+    fi
+  done
 }
 
 expect_fail() {
