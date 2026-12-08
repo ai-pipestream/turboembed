@@ -1,0 +1,109 @@
+//! Noise findings over corpora, to measure false positives of the noise
+//! scorer: for each file, the units (sentences or words) with a finding,
+//! the findings, and how many of them are outside ASCII, then the totals.
+//!
+//! ```text
+//! cargo run --release -p turbo-normalize --example noise_corpus -- [--findings DIR] FILE...
+//! ```
+//!
+//! A `.conllu` file is read as sentences (its `# text =` lines, else the
+//! word forms joined by spaces); any other file as one word per line (the
+//! first tab-separated field). With `--findings DIR`, each file's findings
+//! go to `DIR/<file name>.findings`, one per line (severity, score, text),
+//! so two revisions can be compared with `diff`.
+//!
+//! The measurement in docs/normalizers.md ("Noise scoring") used the test
+//! files of 43 Universal Dependencies treebanks, from the
+//! `UniversalDependencies/UD_<Treebank>` repositories on GitHub (branch
+//! `master`, December 2026), which are not in this repository and carry
+//! their own licences: ar_padt be_hse bg_btb cs_fictree cu_proiel cy_ccg
+//! de_gsd el_gdt en_ewt es_ancora fa_seraji fi_tdt fr_gsd ga_idt
+//! grc_perseus he_htb hi_hdtb hr_set hu_szeged hy_armtdp is_modern ja_gsd
+//! ka_glc kk_ktb ko_gsd lt_alksnis lv_lvtb mk_mtb mt_mudt pl_pdb pt_bosque
+//! ro_rrt ru_gsd sk_snk sl_ssj sr_set ta_ttb th_pud tr_imst ug_udt uk_iu
+//! vi_vtb zh_gsd (each `<code>-ud-test.conllu`), and the word lists under
+//! `analysis/stem/tests/inputs/` and `analysis/stopword/data/`.
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use turbo_normalize::NoiseScorer;
+
+fn main() {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let findings_dir = match args.iter().position(|a| a == "--findings") {
+        Some(at) if at + 1 < args.len() => {
+            let dir = args.remove(at + 1);
+            args.remove(at);
+            Some(dir)
+        }
+        Some(_) => panic!("--findings needs a directory"),
+        None => None,
+    };
+    let scorer = NoiseScorer::new();
+    let mut totals = [0usize; 4];
+    println!("file\tunits\tflagged_units\tfindings\tnon_ascii_findings");
+    for path in &args {
+        let name = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
+        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let units = if path.ends_with(".conllu") { sentences(&text) } else { words(&text) };
+        let mut counts = [units.len(), 0, 0, 0];
+        let mut dump = String::new();
+        for unit in &units {
+            let found = scorer.score(unit, &[]).expect("no exclusions");
+            counts[1] += usize::from(!found.is_empty());
+            for finding in &found {
+                let core = &unit[finding.span.range()];
+                counts[2] += 1;
+                counts[3] += usize::from(!core.is_ascii());
+                writeln!(dump, "{}\t{:.3}\t{core}", finding.severity.name(), finding.score).expect("string write");
+            }
+        }
+        if let Some(dir) = &findings_dir {
+            let out = Path::new(dir).join(format!("{name}.findings"));
+            std::fs::write(&out, dump).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+        }
+        println!("{name}\t{}\t{}\t{}\t{}", counts[0], counts[1], counts[2], counts[3]);
+        for (total, count) in totals.iter_mut().zip(counts) {
+            *total += count;
+        }
+    }
+    println!("total\t{}\t{}\t{}\t{}", totals[0], totals[1], totals[2], totals[3]);
+}
+
+/// The sentences of a CoNLL-U file: the `# text =` line of each block,
+/// else its word forms (multiword token and empty node lines skipped)
+/// joined by spaces.
+fn sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for block in text.split("\n\n") {
+        let mut sentence = None;
+        let mut forms = Vec::new();
+        for line in block.lines() {
+            if let Some(text) = line.strip_prefix("# text = ") {
+                sentence = Some(text.to_string());
+            } else if !line.starts_with('#') {
+                let mut columns = line.split('\t');
+                let id = columns.next().unwrap_or("");
+                if let Some(form) = columns.next().filter(|_| !id.contains(['-', '.'])) {
+                    forms.push(form);
+                }
+            }
+        }
+        if let Some(sentence) = sentence.or_else(|| (!forms.is_empty()).then(|| forms.join(" "))) {
+            out.push(sentence);
+        }
+    }
+    out
+}
+
+/// The words of a word list: the first tab-separated field of each
+/// non-empty line, trimmed.
+fn words(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| line.split('\t').next())
+        .map(str::trim)
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}

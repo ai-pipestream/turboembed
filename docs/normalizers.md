@@ -200,9 +200,10 @@ Latin, Greek and Cyrillic text are found:
   Russian, Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the
   yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
   are consonants.
-- Four equal characters in a row count any ASCII character, as the byte rules
-  do, but outside ASCII only letters of the three alphabets: rating stars,
-  tatweels and Arabic-Indic digits are ordinary text. Letter-digit transitions
+- Four equal characters in a row count any ASCII character without marks, as
+  the byte rules do, but outside ASCII only letters of the three alphabets:
+  rating stars, tatweels, Arabic-Indic digits and keycap emoji (`1️⃣`, a digit
+  with marks) are ordinary text. Letter-digit transitions
   count digits of any script and letters of the three alphabets.
 - Two signals exist only outside ASCII. A run of letters that changes between
   Cyrillic and Latin or Greek twice (`Мoсква` with a Latin `o`) is damage; one
@@ -221,12 +222,16 @@ Latin, Greek and Cyrillic text are found:
   too.
 - A core holding a letter of any other script (Han, kana, Hangul, Thai,
   Arabic, Hebrew, the Indic scripts, Armenian, Georgian and the rest) is not
-  scored: their vowels are marks, implied or written in syllables, and their
-  words need no spaces, so one whitespace token can be a whole clause with a
-  date (`2023年12月7日`) or a Latin word in it.
+  scored. Most of these write vowels as marks, imply them or write syllables,
+  and some need no spaces, so one whitespace token can be a whole clause with
+  a date (`2023年12月7日`) or a Latin word in it. Armenian and Georgian write
+  vowels as letters, but Georgian words open with long consonant clusters
+  (`გვფრცქვნი`, eight consonants), and neither has vowel tables or a
+  measurement here, so they stay unscored too.
 - The dictionary is asked about the NFC of the simple lowercase mapping of each
   character of the core's NFC, for suppression and for OCR repairs alike, so
-  `čtvrt` and `c` with U+030C find the same entry.
+  `čtvrt` and `c` with U+030C find the same entry; a capital sigma that ends a
+  word lowercases to the final `ς`, as dictionaries write it.
 
 Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
 in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go
@@ -236,7 +241,11 @@ and Czech `čtvrt`; the ASCII rules flag the same shapes on main (`HTTPS`,
 `Durchschnitt`, `zmrzl`). `analysis/normalize/tests/noise/scripts.rs` holds
 the tests, with a negative control over the Snowball word lists and stopword
 lists in this repository, and `unicode.rs` checks that its rules give the
-ASCII verdicts on ASCII cores.
+ASCII verdicts on ASCII cores. `analysis/normalize/tests/noise/canonical.rs`
+checks that canonically equivalent spellings get one verdict, with and
+without a dictionary. `analysis/normalize/examples/noise_corpus.rs` repeats
+the measurement on files given to it and names the treebanks used; the
+treebanks are not in this repository.
 
 ## Diagnostic and extraction layers
 
@@ -308,3 +317,6 @@ ASCII verdicts on ASCII cores.
     `Whitespace` and PDF cleanup pipelines in MiB/s.
   - `analysis/normalize/examples/noise_timing.rs` times `NoiseScorer` on
     English and on Russian, Greek, Polish and Japanese text.
+  - `analysis/normalize/examples/noise_corpus.rs` counts `NoiseScorer`
+    findings over CoNLL-U files and word lists, the false-positive
+    measurement of "Noise scoring" above.

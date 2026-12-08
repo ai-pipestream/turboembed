@@ -10,6 +10,7 @@
 
 use turbo_normalize_layers::NoiseSeverity;
 use turbo_unicode::casemap;
+use turbo_unicode::category::general_category;
 use turbo_unicode::normalize::{Form, is_normalized, normalize};
 
 use super::Dictionary;
@@ -62,17 +63,37 @@ pub(super) fn score(
 fn composed_lowercase(core: &str, lower: &mut String) {
     lower.clear();
     if is_normalized(Form::Nfc, core) {
-        casemap::lowercase(core, lower);
+        push_lowercase(core, lower);
     } else {
         let mut composed = String::new();
         normalize(Form::Nfc, core, &mut composed);
-        casemap::lowercase(&composed, lower);
+        push_lowercase(&composed, lower);
     }
     if !is_normalized(Form::Nfc, lower) {
         let mut composed = String::new();
         normalize(Form::Nfc, lower, &mut composed);
         *lower = composed;
     }
+}
+
+/// Appends the simple lowercase mapping of each character of `text`,
+/// except that a capital sigma ending a word (after a letter and not
+/// before one, marks skipped) is the final `ς`, as dictionaries write it.
+fn push_lowercase(text: &str, lower: &mut String) {
+    let mut after_letter = false;
+    for (at, c) in text.char_indices() {
+        let category = general_category(c);
+        let final_sigma = c == '\u{3A3}' && after_letter && !letter_follows(&text[at + c.len_utf8()..]);
+        lower.push(if final_sigma { '\u{3C2}' } else { casemap::lower(c) });
+        if !category.is_mark() {
+            after_letter = category.is_letter();
+        }
+    }
+}
+
+/// Whether the first character of `text` that is not a mark is a letter.
+fn letter_follows(text: &str) -> bool {
+    text.chars().map(general_category).find(|category| !category.is_mark()).is_some_and(|category| category.is_letter())
 }
 
 /// The counts behind the signals, kept in one pass.
@@ -177,9 +198,9 @@ impl Tally {
             }
         }
         // Any ASCII character repeats, as in OpenNLP. Outside ASCII only
-        // letters do: a run of rating stars, tatweels or non-ASCII digits
-        // is ordinary text.
-        let repeats = unit.c.is_ascii() || letter;
+        // letters do: a run of rating stars, tatweels, non-ASCII digits or
+        // keycap emoji (a digit with marks) is ordinary text.
+        let repeats = !non_ascii || letter;
         let same = repeats && self.last == Some(unit.lower) && self.last_marks == unit.marks;
         self.repeat_run = if same { self.repeat_run + 1 } else { 1 };
         self.max_repeat_run = self.max_repeat_run.max(self.repeat_run);

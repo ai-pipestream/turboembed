@@ -131,6 +131,10 @@ fn ascii(c: char, marks: &str) -> Unit<'_> {
 
 fn classify(c: char, category: GeneralCategory, marks: &str) -> Unit<'_> {
     use GeneralCategory::*;
+    // The micro sign, the one letter of Latin-1 of no script, is read as
+    // the Greek mu its compatibility decomposition is: in UTF-8 Cyrillic
+    // read as Windows-1251 it is the trail byte of `е`.
+    let c = if c == '\u{B5}' { '\u{3BC}' } else { c };
     let case = match category {
         Lu | Lt => Some(Case::Upper),
         Ll => Some(Case::Lower),
@@ -152,10 +156,6 @@ fn class_of_letter(letter: char, lower: char) -> Class {
         Script::Latin => Alphabet::Latin,
         Script::Greek => Alphabet::Greek,
         Script::Cyrillic => Alphabet::Cyrillic,
-        // The micro sign, the one letter of Latin-1 of no script, is read
-        // as the Greek mu its compatibility decomposition is: in UTF-8
-        // Cyrillic read as Windows-1251 it is the trail byte of `е`.
-        Script::Common if letter == '\u{B5}' => Alphabet::Greek,
         Script::Common | Script::Inherited => return Class::Neutral,
         _ => return Class::Foreign,
     };
@@ -180,7 +180,8 @@ fn vowel(alphabet: Alphabet, c: char) -> bool {
             'a' | 'e' | 'i' | 'o' | 'u' | 'y' => true,
             '\u{E6}' | '\u{F8}' | '\u{153}' | '\u{131}' | '\u{259}' | '\u{1DD}' | '\u{25B}' | '\u{254}' | '\u{268}'
             | '\u{289}' | '\u{28A}' | '\u{26A}' | '\u{28C}' | '\u{251}' | '\u{252}' | '\u{250}' | '\u{26F}'
-            | '\u{275}' | '\u{28F}' => true,
+            | '\u{275}' | '\u{28F}' | '\u{258}' | '\u{25A}' | '\u{25C}' | '\u{25D}' | '\u{25E}' | '\u{264}'
+            | '\u{276}' => true,
             'b'..='z' => false,
             _ => decomposes_to_vowel(alphabet, c),
         },

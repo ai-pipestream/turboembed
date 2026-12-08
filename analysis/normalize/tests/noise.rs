@@ -8,6 +8,8 @@
 
 #[path = "noise/annotator.rs"]
 mod annotator;
+#[path = "noise/canonical.rs"]
+mod canonical;
 #[path = "noise/scripts.rs"]
 mod scripts;
 

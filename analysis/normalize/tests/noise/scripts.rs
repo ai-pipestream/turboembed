@@ -10,7 +10,7 @@ use turbo_unicode::normalize::{Form, normalize};
 use super::*;
 
 /// The single finding of `token` scored alone, as (severity, score).
-fn alone(token: &str) -> Option<(NoiseSeverity, f64)> {
+pub(super) fn alone(token: &str) -> Option<(NoiseSeverity, f64)> {
     let found = score(token);
     assert!(found.len() <= 1, "{token}: {found:?}");
     found.first().map(|f| {
@@ -19,7 +19,7 @@ fn alone(token: &str) -> Option<(NoiseSeverity, f64)> {
     })
 }
 
-fn nfd(text: &str) -> String {
+pub(super) fn nfd(text: &str) -> String {
     let mut out = String::new();
     normalize(Form::Nfd, text, &mut out);
     out
@@ -147,6 +147,12 @@ fn frequent_case_changes_among_non_ascii_letters_are_damage() {
     // sign (UTF-8 `е`), read as the Greek mu, changes the script twice.
     let mojibake = "\u{420}\u{45F}\u{421}\u{402}\u{420}\u{451}\u{420}\u{406}\u{420}\u{B5}\u{421}";
     assert_eq!(alone(mojibake), Some((Gibberish, 0.5)));
+    // The micro sign is the Greek mu: one consonant seven times, changing
+    // case six times, as `μΜμΜμΜμ` is.
+    for token in ["\u{B5}\u{39C}\u{B5}\u{39C}\u{B5}\u{39C}\u{B5}", "\u{3BC}\u{39C}\u{3BC}\u{39C}\u{3BC}\u{39C}\u{3BC}"]
+    {
+        assert_eq!(alone(token), Some((Gibberish, 1.0)), "{token}");
+    }
     let clean = [
         // Four changes, and five among eleven cased letters.
         "\u{41F}\u{440}\u{418}\u{432}\u{415}",
@@ -170,6 +176,8 @@ fn frequent_case_changes_among_non_ascii_letters_are_damage() {
         // Mathematical letters are of no alphabet and carry no case here.
         "\u{1D434}\u{1D465}\u{1D435}\u{1D466}\u{1D436}\u{1D467}",
         "\u{1D400}\u{1D41B}\u{1D402}\u{1D41D}\u{1D404}\u{1D41F}",
+        "\u{1D400}\u{1D41A}\u{1D401}\u{1D41B}\u{1D402}\u{1D41C}",
+        "\u{1D407}\u{1D41E}\u{1D407}\u{1D41E}\u{1D407}\u{1D41E}\u{1D407}\u{1D41E}",
     ];
     for token in clean {
         assert_eq!(alone(token), None, "{token}");
@@ -182,7 +190,7 @@ fn frequent_case_changes_among_non_ascii_letters_are_damage() {
 /// Words of Latin, Greek and Cyrillic orthographies with diacritics,
 /// unusual vowels, long consonant clusters, apostrophes, mixed case, the
 /// yers of Bulgarian and Old Church Slavonic, and a titlo.
-const CLEAN_WORDS: &[&str] = &[
+pub(super) const CLEAN_WORDS: &[&str] = &[
     "\u{153}uvre",
     "na\u{EF}ve",
     "\u{E6}blegr\u{F8}d",
@@ -282,6 +290,17 @@ const WORD_LISTS: [&str; 19] = [
     include_str!("../../../stopword/data/fi.txt"),
 ];
 
+/// The IPA vowels are vowels: a word with one of them has no vowel-less
+/// signal and no run of seven consonants.
+#[test]
+fn ipa_vowels_are_vowels() {
+    let vowels = ['\u{258}', '\u{25A}', '\u{25C}', '\u{25D}', '\u{25E}', '\u{264}', '\u{276}', '\u{259}', '\u{268}'];
+    for v in vowels {
+        assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
+        assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
+    }
+}
+
 #[test]
 fn snowball_words_and_stopwords_are_clean() {
     let mut non_ascii = 0;
@@ -327,125 +346,11 @@ fn scripts_without_vowel_letters_are_never_flagged() {
         // Fancy text and rating stars are not letters of any alphabet.
         "\u{1D407}\u{1D41E}\u{1D425}\u{1D425}\u{1D428}",
         "\u{2605}\u{2605}\u{2605}\u{2605}\u{2606}",
+        // A keycap emoji is a digit with marks, not an ASCII character, so
+        // four of them are not a repeat.
+        "1\u{FE0F}\u{20E3}1\u{FE0F}\u{20E3}1\u{FE0F}\u{20E3}1\u{FE0F}\u{20E3}",
     ];
     for text in texts {
         assert_eq!(score(text), vec![], "{text}");
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Properties
-
-/// A combining mark belongs to the letter before it, so a decomposed
-/// word gets the verdict of the composed one.
-#[test]
-fn decomposed_and_composed_words_score_alike() {
-    let noise = [
-        "\u{155}\u{163}\u{161}\u{17E}\u{10D}\u{10F}\u{148}\u{13E}",
-        "\u{10D}\u{161}\u{17E}\u{148}\u{159}",
-        "\u{E4}\u{C4}\u{E4}\u{C4}",
-        "\u{C0}b\u{C0}b\u{C0}b",
-        "\u{439}\u{43A}\u{45E}\u{43D}\u{432}",
-    ];
-    for word in CLEAN_WORDS.iter().chain(&noise) {
-        let decomposed = nfd(word);
-        assert_eq!(alone(&decomposed), alone(word), "{word} as {decomposed:?}");
-    }
-}
-
-/// A unit is read in its composed form, so every canonically equivalent
-/// spelling of a word gets one verdict: composed, decomposed, and with
-/// its marks in either order.
-#[test]
-fn canonically_equivalent_spellings_get_one_verdict() {
-    type Verdict = Option<(NoiseSeverity, f64)>;
-    let cases: [(&[&str], Verdict); 4] = [
-        // Latin i with an acute inside a Ukrainian word is the shared
-        // letter i, composed or not.
-        (&["\u{43C}\u{ED}\u{441}\u{442}\u{43E}", "\u{43C}i\u{301}\u{441}\u{442}\u{43E}"], None),
-        // The dotted capital I lowercases to i, composed or not, so this is
-        // a run of four as `IIIi` is.
-        (&["\u{130}\u{130}\u{130}i", "I\u{307}I\u{307}I\u{307}i"], Some((Damaged, 0.5))),
-        // A dot below and an acute in either order are one letter.
-        (
-            &[
-                "e\u{323}\u{301}e\u{301}\u{323}e\u{323}\u{301}e\u{301}\u{323}",
-                "\u{1EB9}\u{301}\u{1EB9}\u{301}\u{1EB9}\u{301}\u{1EB9}\u{301}",
-                "\u{E9}\u{323}\u{E9}\u{323}\u{E9}\u{323}\u{E9}\u{323}",
-            ],
-            Some((Damaged, 0.5)),
-        ),
-        // A breve after a dot below still makes `й`, a consonant: no vowel
-        // in five letters.
-        (
-            &[
-                "\u{439}\u{323}\u{43A}\u{45E}\u{43D}\u{432}",
-                "\u{438}\u{323}\u{306}\u{43A}\u{45E}\u{43D}\u{432}",
-                "\u{438}\u{306}\u{323}\u{43A}\u{443}\u{306}\u{43D}\u{432}",
-            ],
-            Some((Damaged, 0.5)),
-        ),
-    ];
-    for (spellings, expected) in cases {
-        for spelling in spellings {
-            assert_eq!(alone(spelling), expected, "{spelling:?}");
-        }
-    }
-}
-
-/// A core whose NFC is ASCII (U+212A KELVIN SIGN is `K`) takes the byte
-/// rules, the binary-ish test included, and the dictionary is asked about
-/// the lowercase of the NFC; findings span the text as written.
-#[test]
-fn canonical_spellings_take_the_same_rules_and_dictionary() {
-    let kelvin = "\u{212A}aKaKaKaKaKaKaKaKaKaKaKa";
-    assert_eq!(score(&format!("K{}", &kelvin[3..])), [f(0, 24, Binaryish, 0.5)]);
-    assert_eq!(score(&format!("ok {kelvin} ok")), [f(3, 29, Binaryish, 0.5)]);
-    let scorer = words(&["\u{10D}tvrt", "clich\u{E9}"]);
-    let cases: [(&[&str], Option<NoiseSeverity>); 3] = [
-        (&["\u{10D}tvrt", "c\u{30C}tvrt", "\u{10C}TVRT", "C\u{30C}TVRT"], None),
-        (&["c1ich\u{E9}", "c1iche\u{301}", "C1ICHE\u{301}"], Some(Misspelled)),
-        (&["\u{10D}tvrtx", "c\u{30C}tvrtx"], Some(Damaged)),
-    ];
-    for (spellings, expected) in cases {
-        for spelling in spellings {
-            let found = scorer.score(spelling, &[]).unwrap();
-            assert_eq!(found.first().map(|f| f.severity), expected, "{spelling:?}");
-            assert!(found.iter().all(|f| text_of(spelling, f) == *spelling), "{spelling:?}");
-        }
-    }
-}
-
-/// Random words of Latin, Greek and Cyrillic letters, composed and bare,
-/// with marks that compose with some of them and not others: the word,
-/// its NFC and its NFD get one verdict.
-#[test]
-fn random_spellings_score_as_their_normal_forms() {
-    const LETTERS: &[char] = &[
-        'a', 'e', 'i', 'o', 'u', 'b', 'c', 'n', 's', 'I', 'E', 'S', '\u{E9}', '\u{C9}', '\u{ED}', '\u{EF}', '\u{130}',
-        '\u{131}', '\u{1EB9}', '\u{10D}', '\u{3B1}', '\u{3B9}', '\u{3BA}', '\u{3AC}', '\u{430}', '\u{438}', '\u{439}',
-        '\u{456}', '\u{457}', '\u{43A}', '\u{41A}', '\u{423}', '\u{45E}',
-    ];
-    const MARKS: &[char] = &['\u{301}', '\u{306}', '\u{307}', '\u{308}', '\u{323}', '\u{331}', '\u{342}'];
-    let mut state = 0x9E37_79B9_7F4A_7C15u64;
-    let mut next = |n: usize| {
-        state ^= state >> 12;
-        state ^= state << 25;
-        state ^= state >> 27;
-        (state.wrapping_mul(0x2545_F491_4F6C_DD1D) % n as u64) as usize
-    };
-    for _ in 0..20_000 {
-        let mut word = String::new();
-        for _ in 0..3 + next(8) {
-            word.push(LETTERS[next(LETTERS.len())]);
-            for _ in 0..[0, 0, 0, 1, 1, 2][next(6)] {
-                word.push(MARKS[next(MARKS.len())]);
-            }
-        }
-        let mut composed = String::new();
-        normalize(Form::Nfc, &word, &mut composed);
-        let verdict = alone(&word);
-        assert_eq!(alone(&composed), verdict, "{word:?} as {composed:?}");
-        assert_eq!(alone(&nfd(&word)), verdict, "{word:?} as {:?}", nfd(&word));
     }
 }
