@@ -1,12 +1,13 @@
 //! The end of a day alone is its last second, a half-open range of one
 //! second (#3323).
 
-use turbo_analysis::{Annotator, Key};
+use turbo_analysis::{Analyzer, Annotator, Document, Key};
 use turbo_analysis_layers::{TimeGrain, Times};
 use turbo_grammar::TimeAnnotator;
 use turbo_query::{
-    Date, DateTime, OnePassQueryAnalyzer, QueryAnalysisProfile, QueryComparisonOp, StructuredFilterPayload,
+    Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, QueryTimeAnnotator, StructuredFilterPayload,
 };
+use turbo_tokenize::SimpleTokenizer;
 
 fn local(s: &str) -> i64 {
     DateTime::parse(s).unwrap().local_seconds()
@@ -75,14 +76,24 @@ fn after_other_periods_and_clock_times_remains_strict() {
     }
 }
 
+/// Time rows an earlier build stored, with day grain and the version the
+/// query wrapper had before it took the grammar's ("0"), are replaced.
+/// `Times` has no content digest yet, so `analyze_incremental` runs the
+/// step on every pass whatever the version says. The tokenizer here is
+/// cacheable, so once `Times` has a digest, the version on these rows is
+/// what makes the step run.
 #[test]
-fn incremental_query_analysis_recomputes_cached_day_grain() {
-    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
-    let (mut doc, _) = profile.analyze_document("end of tomorrow").unwrap();
+fn incremental_analysis_replaces_time_rows_an_earlier_build_stored() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let times_step = QueryTimeAnnotator::english(Some(reference));
+    let analyzer = Analyzer::builder().add(SimpleTokenizer::default()).add(times_step).build().unwrap();
+    let mut doc = Document::new("end of tomorrow");
+    analyzer.analyze_incremental(&mut doc).unwrap();
     let key = Key::<Times>::DEFAULT;
+    assert_eq!(doc.content_digest(key.id()), None);
+
     let mut provenance = doc.provenance(key.id()).unwrap().clone();
     provenance.version = "0";
-
     let times = doc.get_key(&key).unwrap();
     let mut cached = Times::new(times.spans.view());
     for (ix, _) in times.spans.iter() {
@@ -94,7 +105,7 @@ fn incremental_query_analysis_recomputes_cached_day_grain() {
     assert!(doc.remove(key.id()));
     doc.add(&key, cached, provenance).unwrap();
 
-    profile.query_analyzer().analyze_incremental(&mut doc).unwrap();
+    assert!(analyzer.analyze_incremental(&mut doc).unwrap().was_executed(QueryTimeAnnotator::ID));
     assert_eq!(doc.get_key(&key).unwrap().grain, [TimeGrain::Second]);
     assert_eq!(doc.provenance(key.id()).unwrap().version, TimeAnnotator::VERSION);
 }
