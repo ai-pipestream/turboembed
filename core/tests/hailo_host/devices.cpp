@@ -109,7 +109,7 @@ int main() {
 
     // Three overlapping 48 MiB windows, one per device, then a second on the first.
     const auto buffers = std::make_shared<turbo_hailo::FrameBuffers>();
-    constexpr std::array<size_t, 3> frame = {192 * 1024, 384 * 1024, 192 * 1024};
+    constexpr std::array<size_t, 4> frame = {192 * 1024, 384 * 1024, 0, 192 * 1024};
     for (void *context : {a, b, c, second_a})
         for (unsigned slot = 0; slot < 64; ++slot) assert(frames_of(context).reserve(buffers, frame));
     assert(!frames_of(a).reserve(buffers, frame));
