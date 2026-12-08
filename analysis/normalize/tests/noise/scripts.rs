@@ -416,6 +416,13 @@ fn canonical_spellings_take_the_same_rules_and_dictionary() {
     }
 }
 
+#[test]
+fn dictionary_repair_composes_the_candidate() {
+    let scorer = words(&["a\u{13A}a"]);
+    let input = "a1\u{301}a";
+    assert_eq!(scorer.score(input, &[]).unwrap(), [f(0, input.len(), Misspelled, 0.9)]);
+}
+
 /// Random words of Latin, Greek and Cyrillic letters, composed and bare,
 /// with marks that compose with some of them and not others: the word,
 /// its NFC and its NFD get one verdict.

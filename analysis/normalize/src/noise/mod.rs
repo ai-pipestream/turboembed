@@ -2,17 +2,13 @@
 //! gibberish or encoded binary data, reported as a `Noise` layer with a
 //! severity and a score. The text is not changed.
 //!
-//! The scorer started as a port of OpenNLP's `StructuralNoiseScorer` (the
-//! noise add-on). It splits the text at `White_Space`, trims surrounding
-//! punctuation from each token and scores the cores of three or more
-//! characters: binary-ish when the core looks like base64, gibberish or
-//! damaged by how many structural signals it raises, misspelled when a
-//! dictionary is given and one OCR confusion turns the core into a word.
-//! OpenNLP scores ASCII cores only; here an ASCII core gets OpenNLP's
-//! verdict, and the signals also read accented Latin, Greek and Cyrillic,
-//! while a core with a letter of a script whose vowels are not letters
-//! (Han, kana, Hangul, Thai, Arabic, Hebrew, the Indic scripts and
-//! others) is not scored (docs/normalizers.md, "Noise scoring").
+//! The scorer splits text at Unicode whitespace and trims surrounding
+//! punctuation. It scores cores with at least three units, counting a
+//! character and its following combining marks as one unit. Cores that
+//! compose to ASCII can be binary-ish. The structural signals cover
+//! Latin, Greek and Cyrillic letters. A letter from any other script
+//! except Common or Inherited excludes the entire core. With a
+//! dictionary, one OCR substitution can produce a misspelled finding.
 //! Findings separated only by whitespace are joined. Placeholder spans
 //! (URLs, e-mail addresses, encoded assets a normalizer found) are
 //! excluded when the layer is present. `NoiseStats` measures a whole
@@ -34,8 +30,10 @@ use turbo_unicode::props;
 use exclusions::Exclusions;
 pub use stats::NoiseStats;
 
-/// A word list the scorer asks about lowercase words (the simple
-/// lowercase mapping of each character). None ships with this crate.
+/// A word list used by the scorer. Store entries in NFC and simple lowercase.
+/// The scorer composes a core to NFC, applies Unicode simple lowercase, then
+/// composes the result to NFC again. OCR candidates are also queried in NFC.
+/// None ships with this crate.
 ///
 /// Every implementation provides a content-sensitive [`Dictionary::config_hash`]
 /// so distinct lexicons produce distinct provenance and normalizer cache keys.
