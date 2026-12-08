@@ -236,16 +236,14 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
-/// Whether a lowercased Spanish token is an article or a demonstrative,
-/// which can change what the time word after it means: `mañana` alone is
-/// tomorrow, `la mañana` is the morning and `cada mañana` every morning
-/// (#3534).
+/// Whether a Spanish context word can change the temporal reading of the
+/// following expression.
 #[rustfmt::skip]
-pub(crate) fn is_es_determiner(lower: &str) -> bool {
+pub(crate) fn is_es_time_prefix(lower: &str) -> bool {
     matches!(
         lower,
-        "cada" | "el" | "esa" | "ese" | "esta" | "este" | "la" | "las" | "los" | "toda" | "todo" | "un" | "una" | "unas"
-            | "unos"
+        "buena" | "cada" | "el" | "esa" | "ese" | "esta" | "este" | "la" | "las" | "los" | "misma" | "toda" | "todo"
+            | "un" | "una" | "unas" | "unos"
     )
 }
 

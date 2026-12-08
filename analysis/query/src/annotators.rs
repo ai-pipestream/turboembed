@@ -17,7 +17,7 @@ use turbo_stopword::Stopwords;
 
 pub(crate) use crate::lang_model::SequentialBuilder;
 use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
+    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_time_prefix, is_es_time_trigger,
     is_loc_preposition, is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier,
     with_lowercase,
 };
@@ -354,7 +354,7 @@ impl Annotator for QueryTimeAnnotator {
                         && lo == i
                         && text
                             .get(starts[lo - 1] as usize..ends[lo - 1] as usize)
-                            .is_some_and(|word| with_lowercase(word, is_es_determiner))
+                            .is_some_and(|word| with_lowercase(word, is_es_time_prefix))
                         && with_lowercase(&text[starts[i] as usize..ends[i] as usize], |word| word == "mañana")))
             {
                 lo -= 1;
@@ -387,7 +387,7 @@ impl Annotator for QueryTimeAnnotator {
                                 w.bytes().any(|b| b.is_ascii_digit())
                                     || with_lowercase(w, is_time_modifier)
                                     // `la mañana` is the morning, not the cached tomorrow.
-                                    || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
+                                    || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_time_prefix)
                             });
                             (!outer_matters).then(|| {
                                 let (t_lo, t_hi) = (starts[trig_lo] as usize, ends[trig_hi - 1] as usize);
