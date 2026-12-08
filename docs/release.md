@@ -139,9 +139,31 @@ BUILD                      the commit, the compiler, the macOS SDK
 README.md                  this file
 ```
 
-`libturbo.dylib` links the Metal and Foundation frameworks and libc++,
-which every macOS has, and nothing else; its install name is
+`libturbo.dylib` links the Metal and Foundation frameworks, libc++ and
+other libraries under `/usr/lib` and `/System/Library`, which every
+macOS has, and nothing else; its install name is
 `@rpath/libturbo.dylib`, so a program finds it through its own rpath.
+macOS has no `$ORIGIN`; a C program built in the extracted directory
+with the Xcode command line tools finds `lib/` through
+`@executable_path`:
+
+```sh
+cc -std=c11 -I include <your program>.c -L lib -lturbo \
+  -Wl,-rpath,@executable_path/lib -o <your program>
+```
+
+A browser marks the archive it downloads as quarantined, and `tar`
+carries the mark to every file it extracts. The library and the server
+are signed ad hoc and not notarized, so Gatekeeper refuses to run a
+marked copy. `curl` and `gh release download` leave no mark. No Apple
+Developer ID vouches for these files, and the SHA-256 beside the
+archive comes from the same release page, so it shows that the
+download is intact, not who built it. Running
+`xattr -dr com.apple.quarantine .` in the extracted directory clears
+the mark and leaves the files as a `curl` download leaves them, trusting
+the release page alone; to rely on the source instead, build from the
+tree (docs/setup/apple-metal.md).
+
 The Metal kernels are in the library as source and Metal compiles them
 for the device when the first context on it is made (docs/metal.md).
 The metal backend runs on macOS 14 or later; on an earlier macOS its
@@ -165,6 +187,12 @@ The command prints `SERVING` and exits successfully when the model is ready.
 ```sh
 ./bin/turbo-kserve health --addr 127.0.0.1:18089 --service example
 ```
+
+On the hosted runner, the workflow checks the tarball against its
+SHA-256, serves the test bundle from the extracted archive until this
+health check answers, and builds the C example in the extracted
+directory with `-Wl,-rpath,@executable_path/lib` and embeds two texts
+on the cpu device. Nothing runs on the runner's GPU.
 
 ## What the Linux aarch64 archive holds
 

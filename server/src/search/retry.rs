@@ -295,13 +295,14 @@ pub(crate) fn publish_or_retry(
         let aliases = available(registry.aliases.try_write())?;
         Some((indexes, aliases))
     };
-    let taken = registry.admission.publish(call.deadline, take, |(mut indexes, mut aliases)| {
+    let check_alive = || call.deadline.check_alive();
+    let taken = registry.admission.publish(check_alive, take, |(mut indexes, mut aliases)| {
         let free =
             name_is_free(&indexes, &aliases, &name).and_then(|()| alias_is_available(&indexes, &name, call.swap_alias));
         if let Err(f) = free {
             return Ok(Err(f));
         }
-        call.deadline.check_alive()?;
+        check_alive()?;
         indexes.insert(name.clone(), Arc::new(RwLock::new(dst)));
         if !call.swap_alias.is_empty() {
             aliases.insert(call.swap_alias.to_owned(), name);

@@ -26,6 +26,7 @@
 mod annotate;
 pub mod heads;
 pub mod prompt;
+pub mod tokenizer;
 pub mod words;
 
 use std::fs;
@@ -108,8 +109,8 @@ impl Gliner2Relations {
 
     /// The model from a converted encoder package and the checkpoint's
     /// directory (`model.safetensors`, `config.json`, `added_tokens.json`,
-    /// `spm.model`). `id` and `revision` name the checkpoint; its SHA-256
-    /// is computed here.
+    /// `spm.model`). The model identity uses the checkpoint SHA-256 for raw
+    /// SentencePiece and also binds the policy for an opted-in package.
     pub fn load(encoder_package: &Path, checkpoint: &Path, id: &str, revision: &str) -> Result<Self, String> {
         let (_, encoder) = PackageManifest::load(encoder_package).map_err(|e| e.message)?;
         Self::load_with(encoder.into(), checkpoint, id, revision)
@@ -118,7 +119,8 @@ impl Gliner2Relations {
     /// As [`load`](Self::load), on an encoder already opened: the CPU
     /// encoder, or a core bundle on a device ([`DebertaEncoder::open`]).
     pub fn load_with(encoder: DebertaEncoder, checkpoint: &Path, id: &str, revision: &str) -> Result<Self, String> {
-        let config = read_json(&checkpoint.join("config.json"))?;
+        let package = read_json(&checkpoint.join("config.json"))?;
+        let (config, policy) = tokenizer::checkpoint_config(&package)?;
         let field = |k: &str| config.get(k).and_then(Value::as_str);
         if field("counting_layer") != Some("count_lstm_v2") {
             return Err(format!("GLiNER2 counting_layer {:?}: only count_lstm_v2 is read", field("counting_layer")));
@@ -130,7 +132,6 @@ impl Gliner2Relations {
         let bytes = fs::read(checkpoint.join("model.safetensors")).map_err(|e| e.to_string())?;
         let file = File::parse("GLiNER2 checkpoint", &bytes).map_err(|e| e.message)?;
         let heads = Heads::load(&file, encoder.config().hidden, max_width)?;
-        let model = ModelRef { id: id.to_owned(), revision: revision.to_owned(), sha256: digest(&bytes) };
         let added = read_json(&checkpoint.join("added_tokens.json"))?;
         let id_of = |t: &str| {
             added.get(t).and_then(Value::as_u64).map(|v| v as u32).ok_or_else(|| format!("added_tokens.json: no {t}"))
@@ -141,8 +142,8 @@ impl Gliner2Relations {
             p: id_of("[P]")?,
             r: id_of("[R]")?,
         };
-        let spm = fs::read(checkpoint.join("spm.model")).map_err(|e| e.to_string())?;
-        let tokenizer = SentencePiece::parse(&spm).map_err(|e| e.message)?;
+        let (tokenizer, sha256) = tokenizer::load(checkpoint, policy, digest(&bytes))?;
+        let model = ModelRef { id: id.to_owned(), revision: revision.to_owned(), sha256 };
         Self::new(encoder, heads, tokenizer, specials, model)
     }
 

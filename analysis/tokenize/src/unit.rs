@@ -45,10 +45,10 @@ impl<V: Copy> UnitToken for (Span, V) {
 // `u32` limit itself.
 #[cfg(test)]
 std::thread_local! {
-    static VIEW_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+    pub(crate) static VIEW_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
 }
 
-fn check_view_len(annotator: &'static str, len: usize) -> Result<(), Error> {
+pub(crate) fn check_view_len(annotator: &'static str, len: usize) -> Result<(), Error> {
     let limit = u32::MAX as usize;
     #[cfg(test)]
     let limit = VIEW_BYTE_LIMIT.get().min(limit);

@@ -191,7 +191,7 @@ fn train(plan: &Plan, samples: &[u8], tx: &Tx) -> Result<(Vec<u8>, TrainedNeural
         tx.blocking_send(Ok(update(Update::Progress(p)))).is_ok()
     });
     if tx.is_closed() {
-        return Err(cancelled());
+        return Err(plain(cancelled()));
     }
     let model = model
         .and_then(|m| m.to_bytes().map_err(|e| e.to_string()))
