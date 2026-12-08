@@ -204,6 +204,8 @@ fn enrich_temporal(
 /// A hyphen attaches `no` or `not` only to a leading relation word.
 /// A date or time can also start a phrase with a trailing relation.
 fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+    // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
+    let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
     if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
         return false;
     }
