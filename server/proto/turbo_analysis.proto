@@ -294,6 +294,9 @@ message BundleCapabilities
 
   // GLiNER source encoder and head weight digest shared across runtime packages.
   string checkpoint_sha256 = 13;
+
+  // Whether the loaded embedding model can provide learned sparse terms.
+  optional bool sparse_embeddings = 14;
 }
 
 // A stored dictionary or learned vocabulary in the server's vocabulary
