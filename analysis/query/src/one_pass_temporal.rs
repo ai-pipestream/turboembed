@@ -101,8 +101,10 @@ fn relate_temporal(
         if let (Some((_, connector)), Some((cue_span, cue)), _) = prev_tokens(src, toks, val_span.start) {
             let relation = with_lowercase(cue, |cue| {
                 with_lowercase(connector, |connector| match (cue, connector) {
-                    ("more", "than") | ("más" | "mas", "de") => Some((Relation::More, QueryComparisonOp::Gt)),
-                    ("less", "than") | ("menos", "de") => Some((Relation::Less, QueryComparisonOp::Lt)),
+                    ("more" | "longer", "than") | ("más" | "mas", "de") => {
+                        Some((Relation::More, QueryComparisonOp::Gt))
+                    }
+                    ("less" | "shorter", "than") | ("menos", "de") => Some((Relation::Less, QueryComparisonOp::Lt)),
                     _ => None,
                 })
             });

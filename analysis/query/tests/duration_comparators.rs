@@ -11,12 +11,12 @@ fn analyzer() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
 }
 
-fn duration_row(query: &str) -> (String, QueryComparisonOp, Option<i64>, Relation) {
+fn duration_row(query: &str) -> (String, QueryComparisonOp, Option<i64>, Relation, bool) {
     let plan = analyzer().analyze(query).unwrap();
     let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
     let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
     assert_eq!(t.kind, TimeKind::Duration, "{query}: {t:?}");
-    (filter.surface.clone(), filter.comparison, t.duration_ms, t.modifier.relation)
+    (filter.surface.clone(), filter.comparison, t.duration_ms, t.modifier.relation, t.start_inclusive)
 }
 
 #[test]
@@ -32,19 +32,25 @@ fn english_and_spanish_duration_comparators_are_preserved() {
         ("over 2 weeks", Gt, 14 * DAY_MS, RelNone),
         ("under 2 weeks", Lt, 14 * DAY_MS, RelNone),
         ("fewer than 3 hours", Lt, 3 * HOUR_MS, RelNone),
+        ("longer than 2 hours", Gt, 2 * HOUR_MS, More),
+        ("shorter than 30 minutes", Lt, HOUR_MS / 2, Less),
         ("no more than 4 days", Lte, 4 * DAY_MS, RelNone),
         ("not more than 4 days", Lte, 4 * DAY_MS, RelNone),
         ("no less than 3 days", Gte, 3 * DAY_MS, RelNone),
         ("no fewer than 3 hours", Gte, 3 * HOUR_MS, RelNone),
         ("not over 2 weeks", Lte, 14 * DAY_MS, RelNone),
         ("not under 2 weeks", Gte, 14 * DAY_MS, RelNone),
+        ("no longer than 2 hours", Lte, 2 * HOUR_MS, RelNone),
+        ("not shorter than 30 minutes", Gte, HOUR_MS / 2, RelNone),
         ("más de 4 días", Gt, 4 * DAY_MS, More),
         ("menos de 3 horas", Lt, 3 * HOUR_MS, Less),
         ("no más de 4 días", Lte, 4 * DAY_MS, RelNone),
         ("no menos de 3 horas", Gte, 3 * HOUR_MS, RelNone),
     ] {
-        let (surface, op, ms, rel) = duration_row(query);
-        assert_eq!((surface.as_str(), op, ms, rel), (query, want_op, Some(want_ms), want_rel), "{query}");
+        let row = duration_row(query);
+        // Only a strict `more than` bound leaves its own duration out.
+        let want = (query.to_owned(), want_op, Some(want_ms), want_rel, want_op != Gt);
+        assert_eq!(row, want, "{query}");
     }
 }
 
