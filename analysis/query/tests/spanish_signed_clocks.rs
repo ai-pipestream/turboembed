@@ -309,3 +309,40 @@ fn a_second_signed_hour_is_read_with_the_word_after_it() {
         [monday_after_three, ("< las 5 en punto".to_owned(), QueryComparisonOp::Lt)]
     );
 }
+
+/// The `>` that closes a markup tag is no sign, so a colon clock between
+/// tags, or after a line-break tag, stays the plain minute. A spaced sign
+/// after a tag still bounds the clock.
+#[test]
+fn a_spanish_colon_clock_inside_markup_is_not_a_bound() {
+    use QueryComparisonOp::{Gt, Gte, Range};
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("es")
+        .build()
+        .unwrap();
+    let mut misses = Vec::new();
+    for (query, surface, comparison) in [
+        ("<b>las 15:00</b>", "15:00", Range),
+        ("<td>las 15:00</td>", "15:00", Range),
+        ("citas <b>las 15:00</b>", "15:00", Range),
+        ("<br>las 15:00", "15:00", Range),
+        ("<br/>las 15:00", "15:00", Range),
+        ("<td class=\"x\">las 15:00</td>", "15:00", Range),
+        ("</p>la 1:30", "1:30", Range),
+        ("<b> > las 15:00</b>", "> las 15:00", Gt),
+        ("<td> >= las 15:00</td>", ">= las 15:00", Gte),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+            .map(|f| (f.surface.as_str(), f.comparison))
+            .collect();
+        if got != [(surface, comparison)] {
+            misses.push(format!("{query:?}: {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

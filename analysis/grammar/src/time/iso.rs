@@ -119,7 +119,7 @@ pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
 /// its last `<` starts a tag name (`<td`, `</td`, `<time datetime="x"`)
 /// and no `>` follows it. A tag is short, so the look back stops after 256
 /// characters, and a long text without a `<` costs no more than that.
-fn closes_tag(before: &str) -> bool {
+pub(crate) fn closes_tag(before: &str) -> bool {
     for (at, c) in before.char_indices().rev().take(256) {
         match c {
             '>' => return false,

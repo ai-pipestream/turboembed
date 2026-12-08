@@ -210,3 +210,75 @@ fn spanish_signs_read_a_bare_hour_only_at_the_end_of_a_clause() {
         assert!(spans.is_empty(), "{text}: {spans:?}");
     }
 }
+
+/// The `>` that closes a markup tag is no sign: a bare hour between tags
+/// or after a line-break tag stays the plain clock it is with no tag, and
+/// a spaced sign after a tag still bounds it.
+#[test]
+fn a_bare_spanish_hour_inside_markup_stays_a_plain_clock() {
+    use turbo_analysis_layers::Relation::{After, None as Plain, Since};
+
+    let reference = Some(DateTime::parse("2026-07-14T00:00").unwrap());
+    let annotator = TimeAnnotator::spanish();
+    let mut misses = Vec::new();
+    for (text, surface, relation) in [
+        ("<td>las 3</td>", "3", Plain),
+        ("<b>las 3</b>", "3", Plain),
+        ("<hora>las 3</hora>", "3", Plain),
+        ("<span>las tres</span>", "tres", Plain),
+        ("<td>la 1</td><td>ok</td>", "1", Plain),
+        ("<td>las 3.</td>", "3", Plain),
+        ("<br>las 3", "3", Plain),
+        ("<br/>las 3", "3", Plain),
+        ("<td class=\"hora\">las 3</td>", "3", Plain),
+        ("</p>las 3", "3", Plain),
+        ("<td>=las 3</td>", "3", Plain),
+        ("<td>>= las 3.</td>", "3", Plain),
+        ("<b>x</b> > las 3", "> las 3", After),
+        ("<td> >= las 3.</td>", ">= las 3", Since),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, reference);
+        let got: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        if got != [(surface, relation)] {
+            misses.push(format!("{text:?}: {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// The same holds for every signed reading, in English and Spanish: a
+/// date, a clock or a year right after a tag is plain, and a sign set off
+/// from the tag still compares.
+#[test]
+fn a_tag_closing_bracket_is_no_comparison_sign() {
+    use turbo_analysis_layers::Relation::{After, Before, None as Plain, Since};
+
+    let reference = Some(DateTime::parse("2026-07-14T00:00").unwrap());
+    let (english, spanish) = (TimeAnnotator::english(), TimeAnnotator::spanish());
+    let mut misses = Vec::new();
+    for (annotator, text, surface, relation) in [
+        (&english, "<b>2016</b>", "2016", Plain),
+        (&english, "<td>monday</td>", "monday", Plain),
+        (&english, "<b>3pm</b>", "3pm", Plain),
+        (&english, "<td class=\"when\">2016</td>", "2016", Plain),
+        (&english, "<br/>2016", "2016", Plain),
+        (&english, "<b>x</b> > 2016", "> 2016", After),
+        (&english, "<b> >= 2016", ">= 2016", Since),
+        (&english, "a < b > 2016", "> 2016", After),
+        (&english, "<2016", "<2016", Before),
+        (&spanish, "<b>2016</b>", "2016", Plain),
+        (&spanish, "<i>el lunes</i>", "lunes", Plain),
+        (&spanish, "<p>las 3 de la tarde</p>", "3 de la tarde", Plain),
+        (&spanish, "<td>=el lunes</td>", "lunes", Plain),
+        (&spanish, "<i>x</i> > el lunes", "> el lunes", After),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, reference);
+        let got: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        if got != [(surface, relation)] {
+            misses.push(format!("{text:?}: {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}

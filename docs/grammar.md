@@ -297,7 +297,11 @@ where they choose a reading:
   `! % & * + - / < = > ? ^ | ~` compares nothing, so `|> 2016` is the
   year 2016. The `>` that closes a markup tag is no sign either:
   `<updated>2026-07-14T15:00Z</updated>` is the plain instant, and a
-  query window leaves that `>` out, so `<td>2016</td>` is the year.
+  query window leaves that `>` out, so `<td>2016</td>` is the year. In a
+  document the same holds for every signed reading: `<b>2016</b>`,
+  `<td>monday</td>` and the Spanish `<td>las 3</td>` and
+  `<b>las 15:00</b>` are the plain year, day and clocks, while a sign set
+  off from the tag still compares (`<b>x</b> > 2016`).
   `TimeAnnotator` version 42 marks this reading.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
