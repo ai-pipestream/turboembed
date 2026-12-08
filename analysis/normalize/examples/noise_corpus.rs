@@ -73,9 +73,7 @@ fn main() {
         }
         if let Some(dir) = &findings_dir {
             let out = Path::new(dir).join(format!("{name}.findings"));
-            File::create_new(&out)
-                .and_then(|mut file| file.write_all(dump.as_bytes()))
-                .unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+            write_new(&out, &dump).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
         }
         println!("{name}\t{}\t{}\t{}\t{}", counts[0], counts[1], counts[2], counts[3]);
         for (total, count) in totals.iter_mut().zip(counts) {
@@ -83,6 +81,12 @@ fn main() {
         }
     }
     println!("total\t{}\t{}\t{}\t{}", totals[0], totals[1], totals[2], totals[3]);
+}
+
+/// Writes `text` to a new file at `out`, failing if a file is there, so a
+/// report from an earlier run or another input is never truncated.
+fn write_new(out: &Path, text: &str) -> std::io::Result<()> {
+    File::create_new(out)?.write_all(text.as_bytes())
 }
 
 /// The file name of `path`, or `path` itself when it has none.
@@ -149,7 +153,7 @@ fn words(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::findings_names;
+    use super::{findings_names, write_new};
 
     #[test]
     fn inputs_sharing_a_file_name_are_refused() {
@@ -166,5 +170,19 @@ mod tests {
         }
         let paths = ["a/words.txt", "a/other.txt", "words"].map(String::from);
         assert_eq!(findings_names(&paths), Ok(vec!["words.txt".into(), "other.txt".into(), "words".into()]));
+    }
+
+    #[test]
+    fn a_findings_file_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("noise-corpus-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("words.txt.findings");
+        write_new(&out, "Damaged\t0.500\tbcdfg\n").unwrap();
+        let again = write_new(&out, "");
+        let kept = std::fs::read_to_string(&out).unwrap();
+        std::fs::remove_file(&out).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(again.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(kept, "Damaged\t0.500\tbcdfg\n");
     }
 }
