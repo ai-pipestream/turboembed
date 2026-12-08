@@ -1,10 +1,10 @@
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering, Ordering::SeqCst};
+use std::sync::{Arc, Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use super::{Admission, Counted, Mutex};
+use super::{Admission, Counted};
 use crate::search::{admission_tests::create_new, registry::SearchRegistry};
 
 const WATCHDOG: Duration = Duration::from_secs(10);
@@ -26,24 +26,14 @@ impl Deref for ObservedCondvar {
 }
 
 impl ObservedCondvar {
-    /// Signals that a reader reaches the untimed wait with the wake mutex held.
-    pub(super) fn wait<'a>(&self, guard: MutexGuard<'a, ()>) -> LockResult<MutexGuard<'a, ()>> {
-        self.record_wait();
-        self.inner.wait(guard)
-    }
-
-    fn record_wait(&self) {
-        if let Some(waiting) = self.waiting.get() {
-            let _ = waiting.try_send(());
-        }
-    }
-
     pub(super) fn wait_timeout<'a>(
         &self,
         guard: MutexGuard<'a, ()>,
         duration: Duration,
     ) -> LockResult<(MutexGuard<'a, ()>, WaitTimeoutResult)> {
-        self.record_wait();
+        if let Some(waiting) = self.waiting.get() {
+            let _ = waiting.try_send(());
+        }
         self.inner.wait_timeout(guard, duration)
     }
 
@@ -75,50 +65,50 @@ impl ObservedCondvar {
     }
 }
 
-#[derive(Debug)]
-pub(super) struct ReleaseProbe {
-    start: mpsc::Sender<()>,
-    registered: Mutex<mpsc::Receiver<()>>,
+pub(super) type Holding = Arc<AtomicBool>;
+
+#[derive(Debug, Default)]
+pub(super) struct WaiterCount {
+    inner: AtomicUsize,
+    observe: Option<ReleaseObservation>,
 }
 
-impl ReleaseProbe {
-    pub(super) fn wait_for_reader(&self) {
-        self.start.send(()).unwrap();
-        self.registered.lock().unwrap().recv_timeout(WATCHDOG).expect("reader did not reach its wait");
+#[derive(Debug)]
+struct ReleaseObservation {
+    holding: Holding,
+    holding_at_read: OnceLock<bool>,
+}
+
+impl Deref for WaiterCount {
+    type Target = AtomicUsize;
+
+    fn deref(&self) -> &AtomicUsize {
+        &self.inner
+    }
+}
+
+impl WaiterCount {
+    pub(super) fn load(&self, order: Ordering) -> usize {
+        if let Some(observe) = &self.observe {
+            observe.holding_at_read.get_or_init(|| observe.holding.load(SeqCst));
+        }
+        self.inner.load(order)
     }
 }
 
 #[test]
-fn a_reader_registering_during_turn_release_is_woken() {
-    let (waiting, registered) = mpsc::sync_channel(1);
-    let (start, release_started) = mpsc::channel();
-    let probe = ReleaseProbe { start, registered: Mutex::new(registered) };
-    let admission = Admission { before_release: Some(probe), ..Admission::default() };
-    admission.opened.waiting.set(waiting).unwrap();
-    let turn = admission.try_turn().unwrap();
-    admission.holding.store(true, SeqCst);
-    thread::scope(|scope| {
-        let (entered, done) = mpsc::channel();
-        let admission = &admission;
-        scope.spawn(move || {
-            release_started.recv_timeout(WATCHDOG).expect("turn release did not start");
-            let _pass = admission.enter();
-            entered.send(()).unwrap();
-        });
+fn turn_release_clears_holding_before_reading_the_waiter_count() {
+    let holding = Holding::new(AtomicBool::new(true));
+    let held_back = WaiterCount {
+        observe: Some(ReleaseObservation { holding: holding.clone(), holding_at_read: OnceLock::new() }),
+        ..WaiterCount::default()
+    };
+    let admission = Admission { holding, held_back, ..Admission::default() };
+    drop(admission.try_turn().unwrap());
 
-        // Pause turn release before clearing holding until the reader reaches
-        // its wait under wake. This places registration after any early count read.
-        drop(turn);
-        let broadcast = admission.opened.broadcast.load(SeqCst);
-        if !broadcast {
-            // Release the reader even when the assertion below will fail.
-            let _wake = admission.lock_wake();
-            admission.opened.inner.notify_all();
-        }
-        done.recv_timeout(WATCHDOG).expect("reader did not return from enter");
-        assert!(broadcast, "turn release missed a reader that registered before holding cleared");
-        assert_eq!(admission.held_back.load(SeqCst), 0);
-    });
+    let observation = admission.held_back.observe.as_ref().unwrap();
+    assert_eq!(observation.holding_at_read.get(), Some(&false));
+    assert!(!admission.opened.broadcast.load(SeqCst));
 }
 
 #[test]

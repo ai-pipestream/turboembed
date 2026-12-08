@@ -37,9 +37,9 @@ pub(crate) struct Admission {
     turn_taken: AtomicBool,
     /// True from the moment the publication with the turn first sleeps for
     /// the writers until its turn ends: callers that arrive are held back.
-    holding: AtomicBool,
+    holding: Holding,
     /// Callers sleeping, or about to sleep, on `opened`.
-    held_back: AtomicUsize,
+    held_back: WaiterCount,
     /// Guards the two wake-ups below.
     wake: Mutex<()>,
     /// A pass that ends while callers are held back wakes the publication.
@@ -47,14 +47,17 @@ pub(crate) struct Admission {
     /// Callers held back, and publications waiting for the turn, sleep here
     /// until the turn ends.
     opened: Condvar,
-    #[cfg(test)]
-    before_release: Option<wake_tests::ReleaseProbe>,
 }
 
 #[cfg(test)]
 mod wake_tests;
 #[cfg(test)]
-use wake_tests::ObservedCondvar as Condvar;
+use wake_tests::{Holding, ObservedCondvar as Condvar, WaiterCount};
+
+#[cfg(not(test))]
+type Holding = AtomicBool;
+#[cfg(not(test))]
+type WaiterCount = AtomicUsize;
 
 /// A pass. Declared before its holder's registry guards, it is dropped after
 /// them and wakes a publication that sleeps until they are released.
@@ -75,10 +78,6 @@ struct Turn<'a>(&'a Admission);
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        #[cfg(test)]
-        if let Some(probe) = &self.0.before_release {
-            probe.wait_for_reader();
-        }
         self.0.holding.store(false, SeqCst);
         self.0.turn_taken.store(false, SeqCst);
         if self.0.held_back.load(SeqCst) > 0 {
