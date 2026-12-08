@@ -98,6 +98,48 @@ fn a_stored_dictionary_that_does_not_parse_says_which_line() {
     assert_eq!(r.cached_dictionaries(), 0, "a refusal caches nothing");
 }
 
+/// Deletes `id` as an admin client does, through DeleteVocabularyArtifact.
+fn delete(store: &Arc<Store>, id: &str) {
+    use crate::proto::vocabulary::DeleteVocabularyArtifactRequest;
+    use crate::proto::vocabulary::turbo_vocabulary_service_server::TurboVocabularyService;
+    let svc = crate::vocabulary::Vocabulary::new(Some(Arc::clone(store)), true);
+    let request = tonic::Request::new(DeleteVocabularyArtifactRequest { artifact_id: id.into() });
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(svc.delete_vocabulary_artifact(request)).unwrap();
+}
+
+#[test]
+fn a_deleted_dictionary_leaves_the_cache() {
+    let store = Arc::new(Store::open(&dir("delete").until_exit()).unwrap());
+    let words = put(&store, "dict-words", TERMS_FORMAT, format!("{SECRET}\n").as_bytes());
+    let map = put(&store, "dict-map", MAP_FORMAT, b"bob\tB\n");
+    let r = ServerResolver::load(&[], &[], Some(Arc::clone(&store))).unwrap();
+    r.terms("dict-words", &words).unwrap();
+    r.map_entries("dict-map", &map).unwrap();
+    assert_eq!(r.cached_dictionaries(), 2);
+
+    delete(&store, "dict-words");
+    let dbg = format!("{r:?}");
+    assert!(!dbg.contains("dict-words") && dbg.contains("dict-map"), "only the deleted one goes: {dbg}");
+    assert_eq!(r.terms("dict-words", &words).unwrap_err(), ResolveError::NotRegistered);
+    delete(&store, "dict-map");
+    assert_eq!(r.cached_dictionaries(), 0);
+}
+
+#[test]
+fn a_dictionary_deleted_while_it_resolves_is_not_cached() {
+    let store = Arc::new(Store::open(&dir("delete-race").until_exit()).unwrap());
+    let words = put(&store, "dict-words", TERMS_FORMAT, format!("{SECRET}\n").as_bytes());
+    let r = ServerResolver::load(&[], &[], Some(Arc::clone(&store))).unwrap();
+    let deleting = Arc::clone(&store);
+    r.before_insert.set(move || delete(&deleting, "dict-words"));
+
+    // The resolve that read the bytes before the delete still answers.
+    assert_eq!(&*r.terms("dict-words", &words).unwrap(), &[SECRET.to_owned()]);
+    assert_eq!(r.cached_dictionaries(), 0, "{r:?}");
+    assert_eq!(r.terms("dict-words", &words).unwrap_err(), ResolveError::NotRegistered);
+}
+
 fn deny_policy(terms: pb::PiiTermSource) -> pb::RedactionPolicy {
     pb::RedactionPolicy {
         id: "p".into(),

@@ -214,20 +214,25 @@ fn a_warm_run_allocates_nothing() {
     assert_eq!(turbo::metal::allocations(), before, "the backend allocated nothing in warm runs");
 }
 
-/// A model stored in F16 or BF16: MODEL is refused, EXACT and FASTEST
-/// share one F32 copy on the device, EXACT gives the vectors of the same
-/// values stored as F32, and FASTEST, whose linear layers are F16, comes
-/// within its floor of them.
+/// MODEL refuses F16 and BF16 weights before widening them. EXACT and
+/// FASTEST share one F32 copy. FASTEST reports F32 when every layer has
+/// a weight outside F16's range. With in-range weights, EXACT matches the
+/// equivalent F32 model and FASTEST stays within its cosine floor.
 #[test]
 fn half_weights_compute_from_one_shared_copy() {
     let _t = turn();
     let Some(_) = metal_device("half_weights_compute_from_one_shared_copy") else { return };
-    for (dtype, narrow) in [("F16", to_f16 as fn(f32) -> u16), ("BF16", to_bf16)] {
+    for (dtype, narrow, outside_f16) in
+        [("F16", to_f16 as fn(f32) -> u16, false), ("BF16", to_bf16, false), ("BF16", to_bf16, true)]
+    {
         let (n, w): (Vec<Tensor>, Vec<Tensor>) = tiny_weights(0)
             .into_iter()
             .map(|t| {
-                let halves: Vec<u16> =
+                let mut halves: Vec<u16> =
                     t.data.chunks(4).map(|c| narrow(f32::from_le_bytes(c.try_into().unwrap()))).collect();
+                if outside_f16 && t.name.ends_with(".output.dense.weight") {
+                    halves[0] = narrow(100_000.0);
+                }
                 let wide = |h: u16| if dtype == "F16" { from_f16(h) } else { f32::from_bits((h as u32) << 16) };
                 let nt = Tensor {
                     name: t.name.clone(),
@@ -239,17 +244,28 @@ fn half_weights_compute_from_one_shared_copy() {
                 (nt, wt)
             })
             .unzip();
-        let mut f = Fixture::model(&format!("metal-half-{dtype}"));
+        let mut f = Fixture::model(&format!("metal-half-{dtype}-outside-f16-{outside_f16}"));
         f.weights("weights/model.safetensors", &n);
         let l = f.load_on(metal).unwrap();
         let e = Session::create(l.m, None).err().unwrap();
         assert_eq!((e.code, e.field), (UNSUPPORTED_OPTION, 3), "{dtype}: {e:?}");
+        let why = format!(
+            "precision: MODEL computes in the weights' {dtype}, and the metal backend computes MODEL in F32 only. \
+             Use EXACT for F32. FASTEST uses F16 linear layers where supported, runs layers with weights outside \
+             F16's range in F32, and is unavailable for DeBERTa-v2"
+        );
+        assert!(e.message.contains(&why), "{dtype}: {e:?}");
         assert!(unsafe { model_converted_weights(l.m) }.is_none(), "a refused session makes no copy");
         let a = Session::create(l.m, Some(&session_desc(0, 0, TURBO_PRECISION_EXACT))).unwrap();
         let copy = unsafe { model_converted_weights(l.m) }.expect("the first F32 session made the copy");
         let b = Session::create(l.m, Some(&session_desc(0, 0, TURBO_PRECISION_FASTEST))).unwrap();
         assert_eq!(unsafe { model_converted_weights(l.m) }.unwrap(), copy, "one copy, shared");
-        assert_eq!(b.info().compute_dtype, TURBO_DTYPE_F16);
+        assert_eq!(a.info().compute_dtype, TURBO_DTYPE_F32);
+        let fastest_dtype = if outside_f16 { TURBO_DTYPE_F32 } else { TURBO_DTYPE_F16 };
+        assert_eq!(b.info().compute_dtype, fastest_dtype, "{dtype}, outside F16 range: {outside_f16}");
+        if outside_f16 {
+            continue;
+        }
 
         let mut g = Fixture::model(&format!("metal-half-{dtype}-wide"));
         g.weights("weights/model.safetensors", &w);
