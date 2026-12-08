@@ -42,6 +42,8 @@ fn cpu_seconds() -> Option<f64> {
 }
 
 /// The resident pages of a `/proc/self/statm` line: its second field.
+/// Linux alone reads one; the tests parse sample lines everywhere.
+#[cfg(any(target_os = "linux", test))]
 fn statm_resident_pages(statm: &str) -> Option<u64> {
     statm.split_ascii_whitespace().nth(1)?.parse().ok()
 }
