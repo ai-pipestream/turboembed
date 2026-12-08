@@ -168,9 +168,10 @@ fn class_of_letter(letter: char, lower: char) -> Class {
 /// decomposing to a listed vowel.
 ///
 /// Latin: ASCII `aeiouy` and the vowels with no decomposition (`æ`, `ø`,
-/// `œ`, dotless `ı`, the schwas, small capital turned E, and the IPA vowels some orthographies
-/// use). Greek: `α ε η ι ο υ ω`. Cyrillic: Russian `а е и о у ы э ю я`,
-/// Ukrainian and Belarusian `і є`, the Turkic and Mongolian `ә ө ү ұ`,
+/// `œ`, dotless `ı`, the schwas, small capital turned E, and the IPA
+/// vowels some orthographies use). Greek: `α ε η ι ο υ ω`. Cyrillic:
+/// Russian `а е и о у ы э ю я`, Ukrainian and Belarusian `і є`,
+/// the Turkic and Mongolian `ә ө ү ұ`,
 /// Ossetian `ӕ`, the yers `ъ ь` (a vowel in Bulgarian and Old Church
 /// Slavonic, a sign between consonants in Russian), and the Old Church
 /// Slavonic vowels (yat, the yuses, izhitsa, omega, uk, yery and their

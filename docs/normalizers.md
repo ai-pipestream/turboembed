@@ -207,10 +207,10 @@ Latin, Greek and Cyrillic text are found:
   (`Durchschnitt`) keep their verdict: no rule here tells them from
   consonant garbage of the same shape, a dictionary does. A letter with diacritics is the vowel or consonant its
   canonical decomposition starts with; fullwidth letters and ligatures (`ﬁ`)
-  read through their compatibility decomposition. Latin adds `æ ø œ ı ə` and
-  small capital turned E (`ⱻ`), and the IPA vowels to `aeiouy`; Greek has `α ε η ι ο υ ω`; Cyrillic has the
-  Russian, Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the
-  yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
+  read through their compatibility decomposition. Latin adds `æ ø œ ı ə`,
+  small capital turned E (`ⱻ`), and the IPA vowels to `aeiouy`. Greek has
+  `α ε η ι ο υ ω`. Cyrillic has the Russian, Ukrainian, Belarusian, Turkic
+  and Old Church Slavonic vowels and the yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
   are consonants.
 - Four equal characters in a row count any ASCII character but a digit
   without marks (`10000` is a number, `------` still counts), but outside
