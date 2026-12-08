@@ -61,19 +61,22 @@ fn after_the_end_of_a_day_includes_the_next_midnight() {
     assert_eq!(row("after the start of tomorrow"), (QueryComparisonOp::Gt, start, None, None));
 }
 
+/// The end of a week, month or year compares the same whether the grammar
+/// names it (`this week`) or the word before it does (`the week`). An
+/// explicit clock stays strict.
 #[test]
-fn after_other_periods_and_clock_times_remains_strict() {
-    for (query, bound) in [
-        ("after the end of the week", "2026-07-20T00:00"),
-        ("after the end of this week", "2026-07-20T00:00"),
-        ("after the end of the month", "2026-08-01T00:00"),
-        ("after the end of july", "2026-08-01T00:00"),
-        ("after the end of the year", "2027-01-01T00:00"),
-        ("after the end of 2026", "2027-01-01T00:00"),
-        ("after tomorrow at 23:59:59", "2026-07-15T23:59:59"),
+fn after_the_end_of_a_period_compares_the_same_in_either_wording() {
+    for (by_word, by_grammar, bound) in [
+        ("after the end of the week", "after the end of this week", "2026-07-20T00:00"),
+        ("after the end of the month", "after the end of july", "2026-08-01T00:00"),
+        ("after the end of the year", "after the end of 2026", "2027-01-01T00:00"),
     ] {
-        assert_eq!(row(query), (QueryComparisonOp::Gt, Some(local(bound)), None, None), "{query}");
+        let (comparison, start, end, duration) = row(by_word);
+        assert_eq!((start, end, duration), (Some(local(bound)), None, None), "{by_word}");
+        assert_eq!(row(by_grammar), (comparison, start, end, duration), "{by_grammar}");
     }
+    let clock = Some(local("2026-07-15T23:59:59"));
+    assert_eq!(row("after tomorrow at 23:59:59"), (QueryComparisonOp::Gt, clock, None, None));
 }
 
 /// Time rows an earlier build stored, with day grain and the version the
