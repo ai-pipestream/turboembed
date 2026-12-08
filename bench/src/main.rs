@@ -390,7 +390,7 @@ fn check(path: &Path) -> Result<()> {
             .into_iter()
             .find(|&p| record::precision_name(p) == Some(r.precision.as_str()))
             .unwrap_or(TURBO_PRECISION_MODEL),
-        dtype: [turbo::TURBO_DTYPE_F32, turbo::TURBO_DTYPE_F16, turbo::TURBO_DTYPE_BF16]
+        dtype: [turbo::TURBO_DTYPE_F32, turbo::TURBO_DTYPE_F16, turbo::TURBO_DTYPE_BF16, turbo::TURBO_DTYPE_I8]
             .into_iter()
             .find(|&d| record::dtype_name(d) == Some(r.compute_dtype.as_str()))
             .unwrap_or(0),

@@ -177,9 +177,19 @@ fn embed_is_offered_in_i8_and_exact_is_refused() {
     };
     for p in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST] {
         let c = cap(p);
-        if c.status == backend::TURBO_CAP_SUPPORTED {
+        let arch = field(&rt.info(d).arch);
+        let burst = std::env::var_os("TURBO_HAILO10H_SCHEDULER_BURST");
+        let verified32 = arch == "hailo10h" && (burst.is_none() || burst.as_deref() == Some("32".as_ref()));
+        if cfg!(target_os = "linux") && (arch == "hailo8" || verified32) {
+            assert_eq!(c.status, backend::TURBO_CAP_SUPPORTED, "{}", field(&c.reason));
             let name = field(&c.benchmark);
-            assert!(name.starts_with(&format!("{}.hailo.embed.", field(&rt.info(d).arch))), "{name}");
+            let (_, parsed) = record::embedded().iter().find(|(n, _)| *n == name).expect("full record filename");
+            let r = parsed.as_ref().unwrap();
+            assert_eq!(r.machine.arch, arch);
+            assert_eq!(Some(r.precision.as_str()), record::precision_name(p));
+            if verified32 {
+                assert_eq!(r.library.settings, ["TURBO_HAILO_EXECUTION_MODE=verified-burst-32"]);
+            }
             assert!(c.cosine_floor > 0.0 && c.speed_ratio > 0.0, "a record's numbers");
         } else {
             assert_eq!(c.status, backend::TURBO_CAP_EXPERIMENTAL, "{}", field(&c.reason));
@@ -305,11 +315,27 @@ fn on_hailo() -> Loaded {
 
 #[test]
 #[ignore = "needs a Hailo device and TURBO_TEST_BUNDLE with a HEF for it"]
-fn a_session_computes_in_i8_and_exact_is_refused() {
+fn a_session_reports_i8_and_its_execution_mode_and_refuses_exact() {
+    let rt = Rt::new();
+    let d = rt.hailo().first().copied().expect("a hailo device");
+    let arch = field(&rt.info(d).arch);
+    let burst = std::env::var_os("TURBO_HAILO10H_SCHEDULER_BURST");
+    let expected = if arch == "hailo10h" {
+        match burst.as_deref().map(std::ffi::OsStr::to_str) {
+            None | Some(Some("32")) => "verified-burst-32",
+            Some(Some("1")) => "verified-burst-1",
+            Some(Some("direct")) => "verified-direct",
+            _ => panic!("invalid test scheduler setting {burst:?}"),
+        }
+    } else {
+        ""
+    };
     let l = on_hailo();
     for p in [TURBO_PRECISION_MODEL, TURBO_PRECISION_FASTEST] {
         let s = Session::create(l.m, Some(&session_desc(0, 0, p))).unwrap();
-        assert_eq!(s.info().compute_dtype, TURBO_DTYPE_I8, "precision {p}");
+        let info = s.info();
+        assert_eq!(info.compute_dtype, TURBO_DTYPE_I8, "precision {p}");
+        assert_eq!(field(&info.choices), expected, "{arch}, scheduler {burst:?}, precision {p}");
     }
     let f = Session::create(l.m, Some(&session_desc(0, 0, TURBO_PRECISION_EXACT))).err().expect("refused");
     assert!(f.is(UNSUPPORTED_OPTION, "EXACT") && f.field == 3, "{f:?}");

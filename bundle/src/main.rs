@@ -21,7 +21,7 @@ usage:
       convert a supported native GLiNER markerV0 span model
   turbo-bundle gliner-verify <directory>
       verify all native GLiNER package digests, tensors and core bundle
-  turbo-bundle gliner2-convert <encoder-config.json> <gliner2_config.json> <model.safetensors> <added_tokens.json> <spm.model> <repo> <revision> <license> <new-dir>
+  turbo-bundle gliner2-convert <encoder-config.json> <gliner2_config.json> <model.safetensors> <added_tokens.json> <spm.model> <repo> <revision> <license> <new-dir> [--upstream-tokenizer <tokenizer.json>]
       convert a GLiNER2 checkpoint into a package with sealed core bundle
   turbo-bundle gliner2-verify <directory>
       verify a native GLiNER2 package and its sealed core bundle
@@ -98,8 +98,13 @@ fn run(args: &[&str]) -> Result<()> {
             Err("postag-verify archive comparison is retired under #1511; pass only a native bundle directory".into())
         }
         ["gliner-verify", dir] => turbo_bundle::gliner::verify_package(Path::new(dir)),
-        ["gliner2-convert", ec, gc, weights, added, spm, repo, revision, license, out] => {
-            turbo_bundle::gliner2::convert_files(
+        ["gliner2-convert", ec, gc, weights, added, spm, repo, revision, license, out, rest @ ..] => {
+            let policy = match rest {
+                [] => None,
+                ["--upstream-tokenizer", path] => Some(Path::new(path)),
+                _ => return Err("gliner2-convert: expected [--upstream-tokenizer <tokenizer.json>]".into()),
+            };
+            turbo_bundle::gliner2::convert_with_policy(
                 Path::new(ec),
                 Path::new(gc),
                 Path::new(weights),
@@ -107,6 +112,7 @@ fn run(args: &[&str]) -> Result<()> {
                 Path::new(spm),
                 (repo, revision, license),
                 Path::new(out),
+                policy,
             )
         }
         ["gliner2-verify", dir] => turbo_bundle::gliner2::verify_package(Path::new(dir)),

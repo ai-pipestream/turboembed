@@ -3105,6 +3105,7 @@ dependencies = [
  "turbo-maxent",
  "turbo-scratch",
  "turbo-tokenize-layers",
+ "turbo-train",
  "turbo-unicode",
 ]
 

@@ -212,14 +212,14 @@ impl TurboVocabularyService for Vocabulary {
     ) -> Reply<DeleteVocabularyArtifactResponse> {
         let store = self.writer("DeleteVocabularyArtifact")?;
         let id = req.into_inner().artifact_id;
+        let cache = Arc::clone(&self.suggest);
         let gone = {
             let id = id.clone();
-            blocking(move || store.delete(&id).map_err(internal)).await?
+            blocking(move || store.delete(&id, || cache.evict(&id)).map_err(internal)).await?
         };
         if !gone {
             return Err(not_found(&id));
         }
-        self.suggest.evict(&id);
         Ok(Response::new(DeleteVocabularyArtifactResponse {}))
     }
 

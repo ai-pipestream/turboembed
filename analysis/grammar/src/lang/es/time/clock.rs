@@ -7,16 +7,31 @@ use turbo_analysis_layers::Modifier;
 
 use crate::engine::{Ctx, Item, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock as en;
-use crate::lang::en::time::{clock_of, emit_clock, r};
+use crate::lang::en::time::{clock_of, emit_clock, r, term};
 use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
 use super::super::{INT, NUMERAL};
-use super::{AMPM, ART, BARE, CLOCK, DE, DIG, OF_PART, PART, PARTD, after_article};
+use super::{AMPM, ART, BARE, CLOCK, DE, DIG, OF_PART, PART, PARTD, after_article, counted_clock};
 
 /// An hour in one or two digits; `00` alone names no hour.
 fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
+}
+
+/// A whole hour from 0 to 23 said with `hora` or `horas` after `a la` or
+/// `a las`: `a las 14 horas` is 14:00, but `a las 24 horas` counts a day.
+/// Where an event or a rate follows (`a las 2 horas de nacer`) the hours
+/// are counted and no clock is made, unless a date, a day part or a
+/// reading before `a las` could take it in; the grammar's `keep` then
+/// drops the clock alone.
+fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let i = c.start;
+    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") || term(&v[0]).0 > 23 || counted_clock(c)
+    {
+        return None;
+    }
+    en::b_bare_dig(v, c)
 }
 
 /// A spelled count of minutes, 1 to 59.
@@ -122,6 +137,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
     rr("clock_bare_h", CLOCK, &[node(BARE), glued_word("h")], en::b_same_clock),
     rr("clock_h", CLOCK, &[node(CLOCK), word("h")], |v, _| Some(v[0])),
+    // In an explicit clock context, prefer the clock over an equal-span duration.
+    r("clock_hour_word", CLOCK, 3, &[node(DIG), word("hora")], b_hour_word),
+    r("clock_hours_word", CLOCK, 3, &[node(DIG), word("horas")], b_hour_word),
     rr("clock_en_punto", CLOCK, &[node(BARE), word("en"), word("punto")], en::b_same_clock),
     rr("clock_y_media", CLOCK, &[node(BARE), word("y"), word("media")], b_half),
     rr("clock_y_cuarto", CLOCK, &[node(BARE), word("y"), word("cuarto")], b_quarter),

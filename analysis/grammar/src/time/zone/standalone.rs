@@ -73,11 +73,34 @@ pub(crate) fn signed_offsets(text: &str, lex: &Lexed) -> Vec<Span> {
             {
                 return None;
             }
-            let (_, len) = numeric(&text[prefix_end..])?;
-            let end = prefix_end + len;
-            (len != 0 && !joins_word(text[end..].chars().next())).then(|| Span::new(token.end, end as u32))
+            let len = reserved_offset_len(&text[prefix_end..])?;
+            Some(Span::new(token.end, (prefix_end + len) as u32))
         })
         .collect()
+}
+
+fn reserved_offset_len(tail: &str) -> Option<usize> {
+    if let Some((_, len)) = numeric(tail) {
+        return (len != 0 && !joins_word(tail[len..].chars().next())).then_some(len);
+    }
+
+    // A refused offset still owns its numeric fields. Ranking must be free
+    // to select the next word or clock, even if a longer node spans both.
+    let mut end = 0;
+    loop {
+        let rest = &tail[end..];
+        let field = match rest.as_bytes().first() {
+            Some(b'+' | b'-' | b':') => rest.trim_start_matches(['+', '-', ':']),
+            Some(b'.') if end != 0 => &rest[1..],
+            _ => break,
+        };
+        let digits = field.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            break;
+        }
+        end += rest.len() - field.len() + digits;
+    }
+    (end != 0).then_some(end)
 }
 
 fn joins_word(c: Option<char>) -> bool {
@@ -145,16 +168,26 @@ pub(crate) fn add_standalone(
             continue;
         }
         // A bare abbreviation needs its designation, also when it starts a longer name.
-        if !universal && z.end == token.end as usize && !has_zone_designation(text, lex, i) {
+        let abbreviation = !universal && z.end == token.end as usize;
+        if abbreviation && !has_zone_designation(text, lex, i) {
             continue;
         }
         while before < ends.len() && ends[before] <= token.start {
             before += 1;
         }
-        // A non-clock suffix or numeric unit does not form a separate zone.
-        if before > copied && text[ends[before - 1] as usize..start].trim().is_empty()
-            || i > 0 && lex.lexemes[i - 1].kind == Kind::Numeral && lex.lexemes[i - 1].start >= covered
-        {
+        // UTC/GMT and already-designated abbreviations can start an independent line.
+        // A line break alone does not disambiguate a longer clock qualifier such as
+        // "hora de Madrid". A preceding field label already separates it from the clock.
+        let independent = universal || abbreviation;
+        let follows_mention = before > copied
+            && text[ends[before - 1] as usize..start]
+                .chars()
+                .all(|c| is_whitespace(c as u32) && !(independent && is_line_break(c as u32)));
+        let follows_number = i > 0
+            && lex.lexemes[i - 1].kind == Kind::Numeral
+            && lex.lexemes[i - 1].start >= covered
+            && !(independent && text[lex.lexemes[i - 1].end as usize..start].chars().any(|c| is_line_break(c as u32)));
+        if follows_mention || follows_number {
             continue;
         }
         // The name replaces a mention it contains, such as the season in
