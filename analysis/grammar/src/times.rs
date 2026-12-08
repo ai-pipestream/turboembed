@@ -220,7 +220,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    /// The digest of this crate's sources, set by `build.rs` (#3368).
+    /// Fingerprint of the grammar rules and Unicode source trees.
     const VERSION: &'static str = env!("TURBO_TIME_GRAMMAR_DIGEST");
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);

@@ -1,7 +1,4 @@
-//! Query annotator wrappers forward their inner annotators' versions so
-//! layer provenance matches the wrapped implementation. The time wrapper
-//! reports a digest of the grammar's sources and the query crate's
-//! instead, which moves with either (#3368).
+//! Verifies the versions recorded by query annotator wrappers.
 
 #[path = "../../grammar/source_digest.rs"]
 mod source_digest;
@@ -72,10 +69,11 @@ fn query_grammar_and_span_wrappers_forward_inner_versions() {
 #[test]
 fn the_query_time_version_digests_the_grammar_and_query_sources() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let grammar = manifest.join("../grammar/src");
-    let query = manifest.join("src");
-    assert_eq!(QueryTimeAnnotator::VERSION, source_digest::digest(&[grammar.clone(), query]).unwrap());
-    // The grammar alone is the wrapped annotator's own version.
-    assert_eq!(TimeAnnotator::VERSION, source_digest::digest(&[grammar]).unwrap());
+    let roots = source_digest::grammar_roots(&manifest.join("../grammar"));
+    assert_eq!(TimeAnnotator::VERSION, source_digest::digest("", &roots).unwrap());
+    assert_eq!(
+        QueryTimeAnnotator::VERSION,
+        source_digest::digest(TimeAnnotator::VERSION, &[manifest.join("src")]).unwrap()
+    );
     assert_ne!(QueryTimeAnnotator::VERSION, TimeAnnotator::VERSION);
 }

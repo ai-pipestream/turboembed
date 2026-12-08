@@ -217,15 +217,11 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
 
 Time values are interned in the parse, so a rule's value is a small id.
 
-`TimeAnnotator::VERSION`, the version its provenance records, is a
-digest of the `analysis/grammar/src` tree that `analysis/grammar/build.rs`
-computes at build time (`analysis/grammar/source_digest.rs`). Any
-change to the grammar's sources gives a new version, two different
-grammars never share one, and a pull request never edits a version line.
-`QueryTimeAnnotator` in `turbo-query` reports a digest of the grammar's
-sources and its own crate's, so it moves with the query time window too.
-The numbered versions in the notes below are the hand-set values from
-before the digest; they say when a reading arrived.
+Time layer provenance records a build-time source fingerprint.
+`TimeAnnotator::VERSION` covers the grammar and Unicode source trees.
+`QueryTimeAnnotator::VERSION` combines that fingerprint with the query
+source tree. Edits to covered sources can change the version even when
+parsing results stay the same.
 
 The rules follow the conventions of the Recognizers-Text specifications
 where they choose a reading:
