@@ -352,10 +352,14 @@ fn install_lexical_backbone(
         "ru" | "rus" => "ru",
         _ => "en",
     };
-    builder
-        .add(crate::QueryTokenizer::new(sent_lang))
-        .add(span_detector)
-        .add(crate::QueryTermAnnotator::new(default_lang, term_form))
+    // Each detector runs as its own step, so the language layers record
+    // the annotator that wrote them, not the script-only fallback's ID.
+    let builder = builder.add(crate::QueryTokenizer::new(sent_lang));
+    let builder = match span_detector {
+        QuerySpanDetector::Script(detector) => builder.add(detector),
+        QuerySpanDetector::Ngram(detector) => builder.add(detector),
+    };
+    builder.add(crate::QueryTermAnnotator::new(default_lang, term_form))
 }
 
 fn install_geo_steps<G>(builder: SequentialBuilder, gazetteer: Arc<G>) -> SequentialBuilder
