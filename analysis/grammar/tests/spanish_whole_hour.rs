@@ -104,3 +104,84 @@ fn spanish_hour_words_keep_day_parts_dates_and_places() {
         assert_mention_at(&annotator, reference, text, span, kind, timex);
     }
 }
+
+/// More hours counted from an event stay durations, and a word of the
+/// time lexicon after `de` that makes no date leaves the duration too.
+#[test]
+fn spanish_hour_words_counted_from_more_events_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, timex) in [
+        ("a las 24 horas de la cirugía", "24 horas", "PT24H"),
+        ("a las 5 horas del ingreso", "5 horas", "PT5H"),
+        ("a las 6 horas del inicio", "6 horas", "PT6H"),
+        ("a las 3 horas de iniciado el tratamiento", "3 horas", "PT3H"),
+        ("a las 12 horas de iniciar el tratamiento", "12 horas", "PT12H"),
+        ("a las 12 horas de ayuno", "12 horas", "PT12H"),
+        ("a las 14 horas de Madrid", "14 horas", "PT14H"),
+        ("a las 6 horas de este tratamiento", "6 horas", "PT6H"),
+        ("Llegó al hospital. A las 12 horas del alta, seguía estable.", "12 horas", "PT12H"),
+        ("El paciente, a las 2 horas de nacer, lloraba.", "2 horas", "PT2H"),
+        ("a las 14 horas del", "14 horas", "PT14H"),
+    ] {
+        assert_mention(&annotator, text, span, TimeKind::Duration, timex);
+    }
+}
+
+/// A date after `de` makes one reading with the clock, and so does a
+/// reading before `a las` that ends in it, whatever follows the hours.
+#[test]
+fn spanish_hour_words_join_dates_and_readings_before_them() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 14 horas de hoy", "14 horas de hoy", TimeKind::DateTime, "2024-01-01T14"),
+        ("a las 20 horas de ayer", "20 horas de ayer", TimeKind::DateTime, "2023-12-31T20"),
+        ("a las 10 horas del domingo", "10 horas del domingo", TimeKind::DateTime, "XXXX-WXX-7T10"),
+        ("a las 9 horas de este martes", "9 horas de este martes", TimeKind::DateTime, "2024-01-02T09"),
+        ("a las 14 horas del 3 de mayo de 2024", "14 horas del 3 de mayo de 2024", TimeKind::DateTime, "2024-05-03T14"),
+        ("a las 10 horas, antes de la comida", "10 horas", TimeKind::Time, "T10"),
+        ("Abre de las 8 a las 20 horas diarias.", "de las 8 a las 20 horas", TimeKind::TimeRange, "(T08,T20,PT12H)"),
+        ("Se da cada día a las 8 horas tras el desayuno.", "cada día a las 8 horas", TimeKind::Set, "T08"),
+        ("tan temprano como a las 14 horas de nacer", "tan temprano como a las 14 horas", TimeKind::TimeRange, "T14"),
+        ("a las 8 en punto a las 14 horas diarias", "8 en punto a las 14 horas", TimeKind::TimeRange, "(T08,T14,PT6H)"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}
+
+/// The hour-word rule makes no clock where the hours are counted and
+/// nothing could take the clock in, rather than making one for `keep` to
+/// drop: counted text costs no more than it did before the rule.
+#[test]
+fn spanish_hour_word_clock_is_not_built_for_counted_hours() {
+    use turbo_grammar::{Grammar, Parser, SPANISH_TIMES};
+    let mut parser = Parser::new(&SPANISH_TIMES);
+    let mut clocks = |text: &str| {
+        parser.parse(text);
+        let rules = SPANISH_TIMES.rules();
+        let name = |rule: u16| rules.get(usize::from(rule)).map_or("", |r| r.name);
+        parser.chart().nodes.iter().filter(|n| matches!(name(n.rule), "clock_hour_word" | "clock_hours_word")).count()
+    };
+    for text in [
+        "El paciente empeoró a las 2 horas de nacer.",
+        "a las 4 horas tras la dosis",
+        "La jornada se redujo a las 8 horas diarias.",
+        "a las 5 horas del ingreso",
+        "a las 6 horas de la cirugía",
+        "a las 6 horas luego de la cirugía",
+        "a las 6 horas antes del despegue",
+        "a la 1 hora anterior al despegue",
+        "Llegó al hospital. A las 12 horas del alta, seguía estable.",
+    ] {
+        assert_eq!(clocks(text), 0, "{text}");
+    }
+    for text in [
+        "El museo abre a las 14 horas.",
+        "a las 8 horas de la mañana",
+        "a las 14 horas del viernes",
+        "a las 14 horas de hoy",
+        "Abre de las 8 a las 20 horas diarias.",
+    ] {
+        assert_eq!(clocks(text), 1, "{text}");
+    }
+}

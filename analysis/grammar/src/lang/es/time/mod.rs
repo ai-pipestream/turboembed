@@ -17,7 +17,7 @@ mod set;
 
 use std::sync::OnceLock;
 
-use crate::engine::{Ctx, Dim, Grammar, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
+use crate::engine::{Ctx, Dim, Grammar, Item, Kind, Lexicon, Node, NumeralStyle, Output, Rule, WordForms};
 
 pub(crate) use crate::lang::en::time::{ABBR, AMBIG, PLURAL, SHORT, TONIGHT};
 
@@ -184,6 +184,79 @@ const COUNTED_HOURS: &[&str] = &[
     "seguidas",
 ];
 
+/// Whether the words after the clock `a las 14 horas` count its hours: a
+/// word of [`COUNTED_HOURS`], or `antes de` or `luego de`. `A las 10 horas
+/// luego iremos` keeps the clock.
+fn counts_hours(ctx: &Ctx<'_>) -> bool {
+    let Some(a) = ctx.after() else { return false };
+    let next = (a + 1 < ctx.lexed.len()).then_some(a + 1);
+    match ctx.word(a) {
+        "antes" | "luego" => next.is_some_and(|n| matches!(ctx.word(n), "de" | "del")),
+        w => COUNTED_HOURS.contains(&w),
+    }
+}
+
+/// Whether the clock `a las 14 horas` counts hours and no reading can take
+/// it in, so its rule need not build it (`empeoró a las 2 horas de nacer`,
+/// `tras la dosis`, `diarias`). `de`, `del` and `anterior` can lead on to
+/// a date or a day part (`del viernes`, `de la mañana`, `anterior lunes`),
+/// so a number or a word of the lexicon after them, past an article,
+/// keeps the clock; so does a reading before `a las` that can end in it
+/// (`de las 8 a las 20 horas diarias`). `keep` then drops the clock alone.
+pub(super) fn counted_clock(ctx: &Ctx<'_>) -> bool {
+    if !counts_hours(ctx) {
+        return false;
+    }
+    if matches!(ctx.word(ctx.end), "de" | "del" | "anterior" | "anteriores") {
+        let mut i = ctx.end + 1;
+        if i < ctx.lexed.len() && matches!(ctx.word(i), "el" | "la" | "los" | "las") {
+            i += 1;
+        }
+        if i == ctx.lexed.len() || time_word(ctx, i) {
+            return false;
+        }
+    }
+    // The lexeme before `a las`, or the one before a comma or a stop there.
+    let before = ctx.start.checked_sub(3).and_then(|p| match ctx.lexeme(p).kind {
+        Kind::Punct => p.checked_sub(1),
+        _ => Some(p),
+    });
+    !before.is_some_and(|p| ends_reading(ctx, p))
+}
+
+/// Whether lexeme `i` is a number, a punctuation mark or a word of the
+/// lexicon.
+fn time_word(ctx: &Ctx<'_>, i: usize) -> bool {
+    ctx.lexeme(i).kind != Kind::Word || !SPANISH_TIMES.lexicon().lookup(ctx.word(i)).is_empty()
+}
+
+/// Whether a reading can end at lexeme `i`: see `time_word`, or a word
+/// that may end a rule or come before its `a` (`en punto`, `p.m.`,
+/// `anterior a`).
+fn ends_reading(ctx: &Ctx<'_>, i: usize) -> bool {
+    static WORDS: OnceLock<Vec<String>> = OnceLock::new();
+    let words = WORDS.get_or_init(|| {
+        let mut words = Vec::new();
+        for rule in SPANISH_TIMES.rules() {
+            for (k, item) in rule.items.iter().enumerate() {
+                let Item::Word { text, .. } = item else { continue };
+                let rest = &rule.items[k + 1..];
+                let last = rest.iter().all(|item| match item {
+                    Item::Word { text, optional, .. } => *optional || !text.chars().any(char::is_alphanumeric),
+                    Item::Node { .. } => false,
+                });
+                if last || matches!(rest.first(), Some(Item::Word { text: "a", .. } | Item::Node { dim: TO, .. })) {
+                    words.push(text.to_lowercase());
+                }
+            }
+        }
+        words.sort_unstable();
+        words.dedup();
+        words
+    });
+    time_word(ctx, i) || words.binary_search_by(|w| w.as_str().cmp(ctx.word(i))).is_ok()
+}
+
 /// Determiners before which `mañana` is the morning, not tomorrow: `la
 /// mañana fue fría`.
 const MORNING_CUES: &[&str] = &["la", "una", "esta", "esa", "cada", "toda", "buena", "misma"];
@@ -255,12 +328,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
-        "clock_hour_word" | "clock_hours_word" => {
-            let event_phrase = matches!(after, Some("antes" | "luego"))
-                && ctx.end + 1 < ctx.lexed.len()
-                && matches!(ctx.word(ctx.end + 1), "de" | "del");
-            !event_phrase && !after.is_some_and(|a| COUNTED_HOURS.contains(&a))
-        }
+        // The rule's builder refuses most counted clocks already.
+        "clock_hour_word" | "clock_hours_word" => !counts_hours(ctx),
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `y después de las 6` starts another mention.
