@@ -71,6 +71,9 @@ pub struct FieldQuerySpec {
     /// Tokenization strategy for this field.
     pub tokenizer: FieldTokenizerKind,
     /// Linguistic form indexed in this field (`Surface`, `Folded`, `Stem`, `Lemma`).
+    ///
+    /// If no stemmer is available, `Stem` uses folded terms for BM25 and
+    /// synonym targets. Stem-keyed synonym rules produce no matches in that case.
     pub term_form: TermForm,
     /// Optional ISO language override (`None` uses detected/default query language).
     pub language: Option<String>,

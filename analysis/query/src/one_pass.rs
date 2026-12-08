@@ -14,7 +14,7 @@ use turbo_chunker::terms::{NormalizedTermIndexer, TermForm};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::Gazetteer;
 use turbo_glossary::{Case, Glossary};
-use turbo_matcher::{Input as MatcherInput, PhraseSynonymExpander};
+use turbo_matcher::{Input as MatcherInput, MatchError, PhraseSynonymExpander};
 use turbo_namefind::{DictionaryNameFinder, RegexNameFinder};
 use turbo_normalize::{Invisible, NormalizeStep};
 use turbo_numeric::money::EcbRates;
@@ -423,9 +423,11 @@ impl OnePassQueryAnalyzer {
                 .with_stems(stems)
                 .map_err(|e| Error::Annotator { annotator: "turbo-query:synonyms", detail: e.to_string() })?;
         }
-        let raw_matches = expander
-            .find_expansions(&input, clean_tokens)
-            .map_err(|e| Error::Annotator { annotator: "turbo-query:synonyms", detail: e.to_string() })?;
+        let raw_matches = match expander.find_expansions(&input, clean_tokens) {
+            Ok(matches) => matches,
+            Err(MatchError::Missing("turbo:stems")) if cf.spec.term_form == TermForm::Stem => return Ok(Vec::new()),
+            Err(e) => return Err(Error::Annotator { annotator: "turbo-query:synonyms", detail: e.to_string() }),
+        };
         let mut out = Vec::with_capacity(raw_matches.len());
         for (c_start, c_end, _, targets) in raw_matches {
             if c_start >= c_end || c_end > clean_to_orig.len() {

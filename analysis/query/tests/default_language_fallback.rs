@@ -109,3 +109,29 @@ fn missing_lemma_column_still_errors() {
     let err = profile.analyze("raporty").unwrap_err();
     assert!(err.to_string().contains("Lemma"), "unexpected error: {err}");
 }
+
+#[test]
+fn synonym_matching_uses_stems_only_where_available() {
+    use std::sync::Arc;
+    use turbo_matcher::{Attr, Field, PhraseSynonymExpander};
+
+    let mut stem_synonyms = PhraseSynonymExpander::new(Field::Attr(Attr::Stem));
+    stem_synonyms.add_synonym(&["report"], &["documents"]).unwrap();
+    let stem_synonyms = Arc::new(stem_synonyms);
+    let mut lower_synonyms = PhraseSynonymExpander::lower();
+    lower_synonyms.add_synonym(&["reports"], &["RAPORTY"]).unwrap();
+
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .add_field(FieldQuerySpec::new("pl-stem").with_language("pl").with_synonyms(stem_synonyms.clone()))
+        .add_field(FieldQuerySpec::new("en-stem").with_language("en").with_synonyms(stem_synonyms))
+        .add_field(FieldQuerySpec::new("pl-lower").with_language("pl").with_synonyms(Arc::new(lower_synonyms)))
+        .build()
+        .unwrap();
+
+    let plan = analyzer.analyze("Reports").unwrap();
+    assert_eq!(plan.fields[0].bm25_terms[0].term, "reports");
+    assert!(plan.fields[0].synonyms.is_empty());
+    assert_eq!(plan.fields[1].bm25_terms[0].term, "report");
+    assert_eq!(plan.fields[1].synonyms[0].terms, ["document"]);
+    assert_eq!(plan.fields[2].synonyms[0].terms, ["raporty"]);
+}
