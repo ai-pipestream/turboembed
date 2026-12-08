@@ -538,13 +538,10 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
             completion->store(info.status);
         });
         if (!job) {
-            // On the scheduled path a refused submission has launched no
-            // transfer, and any callback it runs has run by now, so its
-            // buffers go back (complete is a no-op after that callback). A
-            // Hailo-10H request split into several transfers can fail after
-            // the first launched, and its status does not say which, so its
-            // buffers stay charged.
-            if (!model_->verify()) {
+            // Hailo-8 reports queue full before retaining the frame. Other
+            // errors can leave its output queued if notification fails.
+            // On Hailo-10H even queue full can follow a partial transfer.
+            if (!model_->verify() && job.status() == HAILO_QUEUE_IS_FULL) {
                 model_->frames().complete(s.ticket);
                 s.ticket = 0;
             }

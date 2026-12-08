@@ -105,6 +105,13 @@ Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings
     ++dispatches;
     if (refuse_with != HAILO_SUCCESS) {
         if (callback_before_refusal) callback(AsyncInferCompletionInfo(HAILO_SUCCESS));
+        if (refuse_with == HAILO_INTERNAL_FAILURE) {
+            // The output queue can hold the binding when signaling fails.
+            assert(!outstanding);
+            outstanding = [bindings, callback = std::move(callback)](const AsyncInferCompletionInfo &info) {
+                callback(info);
+            };
+        }
         return make_unexpected(refuse_with);
     }
     if (finish_in_run) {
@@ -293,10 +300,8 @@ static void shared_teardown() {
     assert(observer_can_lock_runs());
 }
 
-// A submission run_async refuses fails the run and the session. On the
-// scheduled path it leaves no transfer, so its buffers go back at once, more
-// refusals than the table has tickets included; on Hailo-10H a split request
-// can fail after its first transfer launched, so they stay charged.
+// Queue-full refusals recycle Hailo-8 tickets. A refusal that can leave
+// buffers with the SDK keeps its ticket across session release.
 static void refused_submissions() {
     FrameReservations frames(2, size_t{96} << 20);
     std::recursive_mutex lock;
@@ -311,6 +316,12 @@ static void refused_submissions() {
     callback_before_refusal = false;
     refuse_with = HAILO_SUCCESS;
     assert(run_row(*standard, true).expired() && frames.retired() == 0);
+
+    refuse_with = HAILO_INTERNAL_FAILURE;
+    auto queued = run_row(*standard, true, "run_async");
+    assert(outstanding && !queued.expired() && frames.retired() == 1);
+    finish_job();
+    assert(queued.expired() && frames.retired() == 0);
 
     auto client = open_model(true, false, frames, lock);
     refuse_with = HAILO_QUEUE_IS_FULL;
