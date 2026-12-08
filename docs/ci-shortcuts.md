@@ -16,6 +16,14 @@ change touches what it builds. The Windows and macOS lanes run on the
 hourly run on main and when started by hand. A break there opens or
 comments on a tracked issue; it does not hold a merge.
 
+`lint`, `bench-throughput` and `gate-tests` run on our self-hosted runners
+(the `TURBO_CI_LINUX` repository variable) in the queue and the hourly
+run, as do the test, fuzz and feature lanes on the hourly run and trusted
+pull requests. Self-hosted runners have no cap on jobs at once; GitHub's
+hosted runners are shared by the whole organization. `proto` and
+`backends-linux` install packages or need Java and a browser, so they stay
+on hosted runners.
+
 ## Reuse on the same tree
 
 A merge queue run skips a reusable lane when an earlier run of this

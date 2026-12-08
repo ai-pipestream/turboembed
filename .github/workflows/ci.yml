@@ -39,8 +39,15 @@ env:
 # and macOS runners are the slowest to come, and no merge waits on them.
 # PRs run lint and tree checks plus tests selected by scripts/pr-tests.py.
 # The hourly run on main covers every CI lane.
-# Trusted PR package tests can use TURBO_CI_LINUX. The common lint job,
-# merge gate, hourly suite, and fork PRs use hosted runners.
+# With TURBO_CI_LINUX set, our self-hosted runners take the Linux lanes
+# that only need Rust and a C compiler: lint, bench-throughput and
+# gate-tests in the queue and the hourly run, and the test, fuzz and
+# feature lanes on trusted pull requests and the hourly run. They have no
+# cap on jobs at once, where GitHub's hosted runners are shared by the
+# whole organization. Lanes that install system packages or need Java,
+# Docker or a browser (proto, backends-linux, java-jni, static-parity),
+# the short changes, shortcuts and check jobs, pull request lint, and
+# fork pull requests stay on hosted runners.
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
@@ -68,7 +75,7 @@ jobs:
   lint:
     needs: shortcuts
     if: "!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')"
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -307,7 +314,7 @@ jobs:
   bench-throughput:
     needs: changes
     if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-bench')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -334,7 +341,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && needs.changes.outputs.shards == '[1]' && 'changed crate tests' || format('test (shard {0}/4)', matrix.shard) }}
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.ordinary == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -397,7 +404,7 @@ jobs:
     name: test (turbo-fuzz)
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-fuzz')
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -415,7 +422,7 @@ jobs:
   features:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.features == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     env:
       CORE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo') }}
       SERVER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-kserve') }}
@@ -858,7 +865,7 @@ jobs:
     needs: [changes, shortcuts]
     # Workflow PRs exercise the queue test job before merge.
     if: "!cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true') && !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'gate-tests')"
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

@@ -224,6 +224,26 @@ for job in windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   fi
 done
 
+# Our self-hosted runners (TURBO_CI_LINUX) take the queue's Rust lanes
+# and the hourly run's, so neither waits on the organization's cap on
+# hosted jobs; pull request lint and fork pull requests stay hosted.
+job_runner() {
+  awk -v job="  $1:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit} f && /^    runs-on: / {sub(/^    runs-on: /, ""); print; exit}' "$workflow"
+}
+self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
+for job in lint bench-throughput gate-tests; do
+  if [[ $(job_runner "$job") != "\${{ github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must run on TURBO_CI_LINUX in the queue and the hourly run only; ci.yml has: $(job_runner "$job")" >&2
+    exit 1
+  fi
+done
+for job in test fuzz features; do
+  if [[ $(job_runner "$job") != "\${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && $self_hosted" ]]; then
+    echo "$job must run on TURBO_CI_LINUX except for fork pull requests; ci.yml has: $(job_runner "$job")" >&2
+    exit 1
+  fi
+done
+
 # Whether a job never got a runner, on listings shaped as the API gives
 # them: run 46749214678 (no runner), 46960068588 (passed) and 46897031685
 # (cancelled after it started).
