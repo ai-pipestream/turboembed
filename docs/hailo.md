@@ -98,10 +98,7 @@ device.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
-  In 200 timed MiniLM S128 batches of 32 on a second Hailo-10H,
-  median latency was 74 ms at burst 32 and 233 ms at burst 1.
-  The first HAT had intermittent CRC resets. To check mode
-  changes on a 10H with TURBO_TEST_BUNDLE set, run
+  To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
   Hailo-10H encodes each input twice. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
@@ -134,8 +131,9 @@ device.
   release. If the loader cannot identify and retain the image, session
   creation fails before inference.
 
-  All devices using that image share 128 reservations and 96 MiB of aligned
-  submitted frame storage. Session creation initializes the table. For the
+  Each physical device has 128 reservations and 96 MiB of aligned submitted
+  frame storage. Models on that device share its budget, and retained frames
+  keep their charge when the device reopens. For the
   largest shipped S128 recipe, BGE-base, two 128 × 768 streams and a
   128 × 12 × 128 attention bias use at most 768 KiB per frame at 16 bits.
   Two 32-frame bursts therefore need at most 48 MiB. The budget admits a
@@ -217,7 +215,7 @@ Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
 F32 reference vectors, over the tier's floor of 0.93. The table below
 predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
-for current single-call and batch-32 performance. Only the verified
+for current batch-32 performance. Only the verified
 burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
@@ -459,8 +457,9 @@ TURBO_TEST_BUNDLE=<bundle-dir> \
 TURBO_TEST_BUNDLE=<bundle-dir> TURBO_TEST_DEVICE=hailo \
     cargo test --release -p turbo --features hailo --test conformance -- --include-ignored --nocapture
 
-# Host-only session lifecycle and ownership checks using the HailoRT headers
-# under TURBO_HAILORT_ROOT/include. No linked HailoRT or device required.
+# Host-only session lifecycle, device registry and ownership checks using
+# the HailoRT headers under TURBO_HAILORT_ROOT/include. No linked HailoRT
+# or device required.
 cargo test -p turbo --test hailo_frame_ownership -- --include-ignored
 
 # A session released after its frames missed their timeout (in a binary of

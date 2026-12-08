@@ -8,8 +8,7 @@
 //! requests reuse the parsed stopword list and compiled glossary automaton
 //! without rereading disk. Errors never quote dictionary terms or file paths.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Error, Fnv1a, ModelRef, Refs, View};
 use turbo_analysis_layers::{Language, Tokens};
@@ -22,7 +21,7 @@ use turbo_keywords::{Stopwords as KeywordStopwords, YakeAnnotator};
 use turbo_stopword::{StopwordAnnotator, StopwordLanguage, Stopwords};
 
 use super::formats;
-use super::store::{Store, Stored};
+use super::store::{ArtifactCache, Store, Stored};
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::{MAX_REF_ID_BYTES, ResolveError};
 use crate::proto::result::{VocabularyArtifactRef, VocabularyBinding};
@@ -301,13 +300,40 @@ impl Annotator for BoundGlossaryAnnotator {
 #[derive(Default)]
 pub(crate) struct VocabularyResolver {
     store: Option<Arc<Store>>,
-    stopwords: Mutex<HashMap<(String, String), Arc<ResolvedStopwords>>>,
-    glossaries: Mutex<HashMap<(String, String), Arc<ResolvedGlossary>>>,
+    stopwords: ArtifactCache<Arc<ResolvedStopwords>>,
+    glossaries: ArtifactCache<Arc<ResolvedGlossary>>,
+    #[cfg(test)]
+    before_insert: BeforeInsert,
+}
+
+/// A test's hook, run once just before a resolver's next cache insert.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct BeforeInsert(std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+#[cfg(test)]
+impl BeforeInsert {
+    pub(crate) fn set(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.0.lock().unwrap() = Some(Box::new(hook));
+    }
+
+    pub(crate) fn run(&self) {
+        let hook = self.0.lock().unwrap().take();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
 }
 
 impl VocabularyResolver {
+    /// A delete evicts the artifacts it removes from this resolver's caches.
     pub(crate) fn new(store: Option<Arc<Store>>) -> Self {
-        Self { store, stopwords: Mutex::new(HashMap::new()), glossaries: Mutex::new(HashMap::new()) }
+        let resolver = Self { store, ..Self::default() };
+        if let Some(store) = &resolver.store {
+            store.evict_on_delete(&resolver.stopwords);
+            store.evict_on_delete(&resolver.glossaries);
+        }
+        resolver
     }
 
     pub(crate) fn resolve_binding(&self, binding: &VocabularyBinding) -> Result<ResolvedVocabulary, Failure> {
@@ -334,7 +360,7 @@ impl VocabularyResolver {
     fn check_registered(&self, field: &str, r: &VocabularyArtifactRef) -> Result<&Arc<Store>, Failure> {
         check_artifact_ref(field, r)?;
         let store = self.store.as_ref().ok_or_else(|| ref_failure(field, &r.artifact_id, ResolveError::NoRegistry))?;
-        match store.check_digest(&r.artifact_id, &r.sha256) {
+        match store.with_digest(&r.artifact_id, |digest| digest == r.sha256) {
             None => {
                 let key = (r.artifact_id.clone(), r.sha256.clone());
                 self.stopwords.lock().unwrap_or_else(|p| p.into_inner()).remove(&key);
@@ -365,7 +391,11 @@ impl VocabularyResolver {
         }
         let stored = Self::read_stored(store, field, &r.artifact_id)?;
         let arc = Arc::new(build_stopwords(&stored, &r.sha256).map_err(|e| ref_failure(field, &r.artifact_id, e))?);
-        self.stopwords.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc));
+        #[cfg(test)]
+        self.before_insert.run();
+        store.if_listed(&r.artifact_id, &r.sha256, || {
+            self.stopwords.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc))
+        });
         Ok(arc)
     }
 
@@ -383,7 +413,11 @@ impl VocabularyResolver {
         let has_hdr = store.dictionary(&r.artifact_id).is_some_and(|d| d.has_header_row);
         let arc =
             Arc::new(build_glossary(&stored, &r.sha256, has_hdr).map_err(|e| ref_failure(field, &r.artifact_id, e))?);
-        self.glossaries.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc));
+        #[cfg(test)]
+        self.before_insert.run();
+        store.if_listed(&r.artifact_id, &r.sha256, || {
+            self.glossaries.lock().unwrap_or_else(|p| p.into_inner()).insert(key, Arc::clone(&arc))
+        });
         Ok(arc)
     }
 }

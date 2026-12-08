@@ -193,7 +193,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "11";
+    const VERSION: &'static str = "17";
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);
@@ -216,7 +216,7 @@ impl Annotator for TimeAnnotator {
         let mut hash = turbo_analysis::Fnv1a::new();
         hash.bytes(self.grammar.name().as_bytes()).i64(fixed).u8(self.zones.map_or(0, |r| r as u8 + 1));
         if self.zones.is_some() {
-            hash.bytes(b"independent-zone-after-line-break");
+            hash.bytes(b"line-break-zones-and-refused-offset-fields");
         }
         hash.finish()
     }
