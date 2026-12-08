@@ -147,9 +147,10 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
 }
 
 /// Whether a token starts a Spanish time window. The relation words
-/// (`antes`, `después`, `desde`, `hasta`) start one too: a year or clock
-/// after them is no Spanish trigger (`desde 2016`), and a long clock phrase
-/// puts its trigger too far from them (`antes de las 3 de la tarde`).
+/// (`antes`, `después`, `desde`, `hasta`, `partir`, `posterior`) start one
+/// too: a year or clock after them is no Spanish trigger (`desde 2016`,
+/// `posterior a 2016`), and a long clock phrase puts its trigger too far
+/// from them (`antes de las 3 de la tarde`).
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
@@ -164,7 +165,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "martes" | "marzo" | "mayo"
                 | "mañana" | "mañanas" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
-                | "nochevieja" | "noviembre" | "octubre" | "otoño" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua"
+                | "nochevieja" | "noviembre" | "octubre" | "otoño" | "partir" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua" | "posterior"
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
                 | "quincena" | "quincenal" | "quincenales" | "quincenalmente" | "quincenas" | "sab" | "sabado" | "sabados" | "seg"
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
@@ -228,11 +229,12 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
     matches!(
         lower,
-        "<" | "<=" | ">" | ">=" | "after" | "ago" | "antes" | "as" | "before" | "beginning" | "between" | "by"
-            | "dentro" | "desde" | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre"
-            | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid"
-            | "middle" | "past" | "principios" | "prior" | "que" | "since" | "start" | "through" | "till" | "to"
-            | "until" | "viene" | "within"
+        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "comienzos" | "dentro" | "desde"
+            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
+            | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
+            | "mediados" | "mid" | "middle"
+            | "past" | "principios" | "prior" | "que" | "since" | "start" | "starting" | "through" | "till" | "to" | "until" | "viene"
+            | "within"
     )
 }
 
@@ -255,12 +257,14 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "by" | "con" | "cuarto"
-                | "de" | "del" | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este"
-                | "for" | "from" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media"
-                | "menos" | "mid" | "middle" | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "que" | "since"
-                | "start" | "than" | "the" | "through" | "till" | "to" | "un" | "una" | "unas" | "unos" | "until" | "viene"
-                | "within" | "y"
+            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
+                | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
+                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "que" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
+                | "un" | "una" | "unas" | "unos"
+                // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
+                | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
+                | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
     })
@@ -289,6 +293,14 @@ pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, 
             && tok(k - 1).eq_ignore_ascii_case("de")
             && (tok(k - 2).eq_ignore_ascii_case("fin") || tok(k - 2).eq_ignore_ascii_case("fines"))
     })
+}
+
+/// Include a comparison sign just before the time window. The word
+/// tokenizer omits these signs, but the grammar uses them to set the bound.
+/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `|>`, `>>=`)
+/// stays out: the grammar does not read it as a comparison.
+pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
+    text.get(..start).and_then(turbo_grammar::time::comparison_prefix).map_or(start, |(at, _)| at)
 }
 
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and

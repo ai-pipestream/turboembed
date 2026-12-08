@@ -67,8 +67,11 @@ pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 // Modifiers.
 
-pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
+fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
+    // A clipped day is still a whole part of it (`after late tomorrow`);
+    // a clipped week, month or year stops at the reference.
+    let clip = clip && !point.date.is_day();
     if modifier.relation != Relation::None || clip || modifier.portion == Portion::Undefined || open_day(point.date) {
         return None;
     }
@@ -87,21 +90,23 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::After)
 }
 
-pub(in crate::lang) fn b_strict_cmp(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    // The equality sign belongs to the comparator, even when it also opens a year.
-    if c.word(c.start + 1) == "=" {
-        return None;
-    }
-    let relation = if c.word(c.start) == "<" { Relation::Before } else { Relation::After };
-    relate(c, v.last()?, relation)
-}
-
 pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Since)
 }
 
 pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
+}
+
+pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // Check before building the node so a parent cannot consume the suffix
+    // when `earlier` starts its own expression, as in `earlier today`.
+    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct) {
+        return None;
+    }
+    let point = plain(c, &v[0])?;
+    // An instant only: a clock or `now`, as `now or later` is one.
+    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], Relation::Until))?
 }
 
 pub(in crate::lang) fn b_since_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -215,6 +220,22 @@ pub(super) fn today_portion(c: &Ctx<'_>, p: Portion) -> Option<Value> {
 
 pub(in crate::lang) fn b_end_of_day(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     today_portion(c, Portion::End)
+}
+
+/// `end of the day tomorrow`, `eod on monday`: the end of the day named
+/// after it, as `end of tomorrow` is. A week or a month after it stays a
+/// mention of its own.
+pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    date_of(c, v.last()?).filter(|d| d.is_day())?;
+    b_end(v, c)
+}
+
+/// `late tomorrow`: the second half of a day, as `later tomorrow` is. The
+/// end of a day alone is its last second (`end of tomorrow`), which is no
+/// late part. A longer period keeps its end portion: `late july`.
+pub(in crate::lang) fn b_late(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let day = date_of(c, v.last()?).is_some_and(|d| d.is_day());
+    if day { b_later(v, c) } else { b_end(v, c) }
 }
 
 pub(in crate::lang) fn b_eoy(_: &[Value], c: &Ctx<'_>) -> Option<Value> {

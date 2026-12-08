@@ -1,7 +1,7 @@
 //! Temporal comparison and negation enrichment for [`crate::OnePassQueryAnalyzer`].
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Portion, Relation, TimeGrain, TimeKind};
+use turbo_analysis_layers::{Relation, TimeKind};
 
 use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
@@ -29,6 +29,51 @@ pub(crate) fn enrich_temporal(
     (span, value_span, op, t)
 }
 
+/// A hyphen attaches `no` or `not` only to a leading relation word, a
+/// date relation (`not-before`) or a duration one (`no-more than`).
+/// A date or time can also start a phrase with a trailing relation.
+fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+    // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
+    let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return false;
+    }
+    if gap == "-" {
+        let word = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        return with_lowercase(word, |word| {
+            matches!(
+                word,
+                "after"
+                    | "before"
+                    | "by"
+                    | "earlier"
+                    | "fewer"
+                    | "from"
+                    | "greater"
+                    | "later"
+                    | "less"
+                    | "longer"
+                    | "more"
+                    | "over"
+                    | "prior"
+                    | "shorter"
+                    | "since"
+                    | "till"
+                    | "under"
+                    | "until"
+                    | "antes"
+                    | "anterior"
+                    | "desde"
+                    | "después"
+                    | "despues"
+                    | "hasta"
+                    | "posterior"
+            )
+        });
+    }
+    gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
+}
+
 /// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
 /// and reverses direction and inclusivity. For example, `not before 3pm`
 /// includes 3pm and later times, and `not over 2 weeks` includes two weeks
@@ -53,8 +98,11 @@ fn negate_temporal(
     match preceding {
         Some(sp)
             if one_sided
-                && src[sp.end as usize..span.start as usize].chars().all(char::is_whitespace)
-                && (src[sp.range()].eq_ignore_ascii_case("no") || src[sp.range()].eq_ignore_ascii_case("not")) =>
+                && joins_temporal_negation(
+                    &src[sp.range()],
+                    &src[sp.end as usize..span.start as usize],
+                    &src[span.range()],
+                ) =>
         {
             std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
             if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
@@ -68,6 +116,7 @@ fn negate_temporal(
                 t.modifier.relation = Relation::None;
             }
             t.start_inclusive = flipped != QueryComparisonOp::Gt;
+            t.end_inclusive = flipped == QueryComparisonOp::Lte;
             (Span::new(sp.start, span.end), flipped, t)
         }
         _ => (span, op, t),
@@ -85,10 +134,8 @@ fn relate_temporal(
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
-        // A calendar period ends at the first instant of the following period,
-        // and a whole day at the next midnight (`filter_bounds`).
-        (_, _, Relation::Until) if t.grain >= TimeGrain::Week || is_whole_day(&t) => Some(QueryComparisonOp::Lt),
-        (_, _, Relation::Until) => Some(QueryComparisonOp::Lte),
+        (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
+        (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
         (Some(_), None, _) => {
             let low = src[val_span.range()].to_ascii_lowercase();
             Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
@@ -166,15 +213,6 @@ fn relate_temporal(
     (val_span, cmp, t)
 }
 
-/// Whether a filter names one whole date (`tomorrow`, `july 20`), not a
-/// clock, a part of the day or a day range with a duration.
-fn is_whole_day(t: &TemporalFilter) -> bool {
-    t.grain == TimeGrain::Day
-        && t.kind == TimeKind::DateRange
-        && t.duration_ms.is_none()
-        && t.modifier.portion == Portion::Whole
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::OnceLock;
@@ -226,7 +264,11 @@ mod tests {
             for cue in ["not", "No"] {
                 let (span, got_op, got) = negate(&format!("{cue} 3pm"), op, filter(relation, bounds));
                 assert_eq!(span, Span::new(0, cue.len() as u32 + 4), "{cue} {op:?}");
-                let want = TemporalFilter { start_inclusive: want_op != Gt, ..filter(want_relation, want_bounds) };
+                let want = TemporalFilter {
+                    start_inclusive: want_op != Gt,
+                    end_inclusive: want_op == Lte,
+                    ..filter(want_relation, want_bounds)
+                };
                 assert_eq!((got_op, got), (want_op, want), "{cue} {op:?}");
             }
         }
