@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 checker="$(dirname "$0")/check-ci-lanes.sh"
-lanes=(lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
+lanes=(shortcuts lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
        backends-macos-retry java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda)
 # The two that run only when backends-macos never got a runner (#3104).
 second=(backends-macos-abandoned backends-macos-retry)
@@ -33,7 +33,7 @@ check() {
 }
 for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" lint success pass
-  for lane in changes lint windows-lint; do check "$event" "$lane" skipped fail; done
+  for lane in shortcuts changes lint windows-lint; do check "$event" "$lane" skipped fail; done
   check "$event" gate-tests cancelled fail
 done
 for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skipped fail; done
@@ -84,6 +84,46 @@ for output in '{"lanes":"null"}' '{"packages":"null"}' '{"ordinary":"123"}' '{"f
   check pull_request lint success fail "$output"
 done
 check push lint success fail
+
+# The shortcuts (docs/ci-shortcuts.md). shortcut <kind> <JSON list> sets
+# the shortcuts job's output for check's fixture.
+shortcut() {
+  jq -nc --arg kind "$1" --arg list "$2" '".shortcuts.outputs[\($kind | tojson)] = \($list | tojson)
+    | .shortcuts.outputs.reused_from = \"7 8\" | .shortcuts.outputs.waived_by = \"12:someone\""' | jq -r .
+}
+# Reuse: the queue only, and only the lanes the config allows.
+for lane in lint windows-lint gate-tests; do
+  check merge_group "$lane" skipped pass '{}' "$(shortcut reused "[\"$lane\"]")"
+  check merge_group "$lane" failure fail '{}' "$(shortcut reused "[\"$lane\"]")"
+  for event in pull_request schedule workflow_dispatch; do
+    check "$event" "$lane" skipped fail '{}' "$(shortcut reused "[\"$lane\"]")"
+  done
+done
+check merge_group backends-linux skipped pass '{"linux":"true"}' "$(shortcut reused '["backends-linux"]')"
+check merge_group backends-linux skipped fail '{"linux":"true"}' "$(shortcut reused '["lint"]')"
+for lane in proto bench-throughput changes shortcuts; do
+  check merge_group "$lane" skipped fail '{}' "$(shortcut reused "[\"$lane\"]")"
+done
+check merge_group lint skipped fail '{}' "$(shortcut reused '["windows-cuda"]')"
+check merge_group lint skipped fail '{}' "$(shortcut waived '["lint"]')"
+# The waiver: pull requests and the queue, hosted Windows lanes only.
+for event in pull_request merge_group; do
+  check "$event" windows-lint skipped pass '{}' "$(shortcut waived '["windows-lint","windows-cuda"]')"
+  check "$event" windows-lint failure fail '{}' "$(shortcut waived '["windows-lint","windows-cuda"]')"
+  check "$event" windows-lint skipped fail '{}' "$(shortcut waived '["windows-cuda"]')"
+  check "$event" lint skipped fail '{}' "$(shortcut waived '["windows-lint","lint"]')"
+  check "$event" lint success fail '{}' "$(shortcut waived '["backends-linux"]')"
+done
+check pull_request windows-cuda skipped pass '{"windows":"true"}' "$(shortcut waived '["windows-cuda"]')"
+for event in schedule workflow_dispatch; do
+  check "$event" windows-lint skipped fail '{}' "$(shortcut waived '["windows-lint"]')"
+  check "$event" lint success fail '{}' "$(shortcut waived '["windows-lint"]')"
+done
+# A list the checker cannot read fails, even with every lane passed.
+for list in 'not JSON' '{"a":1}' '[1]' 'null'; do
+  check merge_group lint success fail '{}' "$(shortcut reused "$list")"
+  check pull_request lint success fail '{}' "$(shortcut waived "$list")"
+done
 
 # backends-macos with no runner (#3104): the second attempt's result is
 # the lane's, and only when the first never got a runner.

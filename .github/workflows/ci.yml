@@ -41,7 +41,36 @@ env:
 # Trusted PR package tests can use TURBO_CI_LINUX. The common lint job,
 # merge gate, hourly suite, and fork PRs use hosted runners.
 jobs:
+  # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
+  # already tested tree passed before, and hosted Windows lanes waived by
+  # the ci:just-merge label. It also records the tree this run tests.
+  shortcuts:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      issues: read
+      pull-requests: read
+    outputs:
+      reused: ${{ steps.decide.outputs.reused }}
+      reused_from: ${{ steps.decide.outputs.reused_from }}
+      waived: ${{ steps.decide.outputs.waived }}
+      waived_by: ${{ steps.decide.outputs.waived_by }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: what this run may skip
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+        run: scripts/ci-shortcuts.sh "$GITHUB_EVENT_NAME"
+
   lint:
+    needs: shortcuts
+    if: "!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')"
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -561,6 +590,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh \
+              .github/ci-shortcuts.json scripts/ci-shortcuts.sh scripts/ci-shortcuts-test.sh \
               scripts/ci-runner-abandoned.sh scripts/ci-runner-abandoned-api-test.sh scripts/ci-runner-abandoned-condition-test.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -568,6 +598,8 @@ jobs:
         run: scripts/backend-lanes-test.sh
       - name: the required-lane check gives the right answer on known results
         run: scripts/check-ci-lanes-test.sh
+      - name: the shortcut decision gives the right answer on known API answers
+        run: scripts/ci-shortcuts-test.sh
       - name: which backend lanes the change needs
         id: lanes
         env:
@@ -579,10 +611,11 @@ jobs:
           cat lanes.txt >> "$GITHUB_OUTPUT"
 
   backends-linux:
-    needs: changes
+    needs: [changes, shortcuts]
     if: >-
-      (github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux')) ||
-      (github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true')
+      ((github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux')) ||
+      (github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true')) &&
+      !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'backends-linux')
     runs-on: ubuntu-24.04
     env:
       CUDA_VERSION: "12.8"
@@ -825,9 +858,9 @@ jobs:
   # Run both repository tree suites on the combined queue commit. Other
   # integration tests, fuzz, and feature lanes stay on PRs and the hourly run.
   gate-tests:
-    needs: changes
+    needs: [changes, shortcuts]
     # Workflow PRs exercise the queue test job before merge.
-    if: "!cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true')"
+    if: "!cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true') && !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'gate-tests')"
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -857,7 +890,7 @@ jobs:
   # cancelled, gets a runner here whatever its lanes concluded.
   check:
     if: "!cancelled() || github.event_name != 'pull_request'"
-    needs: [lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
+    needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Hosted: it takes seconds, and on the self-hosted runners it would
     # wait behind the queue of test jobs.
     runs-on: ubuntu-24.04
@@ -897,6 +930,10 @@ jobs:
   # Windows lint covers every event. The hourly run adds the full Windows
   # test matrix and core and fuzz suites.
   windows-lint:
+    needs: shortcuts
+    if: >-
+      !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'windows-lint') &&
+      !contains(fromJSON(needs.shortcuts.outputs.waived || '[]'), 'windows-lint')
     runs-on: windows-latest
     steps:
       # The goldens and fixtures are compared byte for byte; a checkout
@@ -1034,8 +1071,10 @@ jobs:
   # loads and names cuda; the GPU tests run on a Windows machine with an
   # NVIDIA card (docs/cuda.md, "Windows"; #2454).
   windows-cuda:
-    needs: changes
-    if: needs.changes.outputs.windows == 'true' && github.event_name != 'merge_group'
+    needs: [changes, shortcuts]
+    if: >-
+      needs.changes.outputs.windows == 'true' && github.event_name != 'merge_group' &&
+      !contains(fromJSON(needs.shortcuts.outputs.waived || '[]'), 'windows-cuda')
     # windows-2022: its Visual Studio 2022 is an MSVC that CUDA 12.8
     # supports; windows-latest carries Visual Studio 2026.
     runs-on: windows-2022

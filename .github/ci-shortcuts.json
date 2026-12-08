@@ -1,0 +1,6 @@
+{
+  "label": "ci:just-merge",
+  "waivers": ["krickert"],
+  "waivable": ["windows-lint", "windows-cuda"],
+  "reusable": ["lint", "windows-lint", "gate-tests", "backends-linux"]
+}
