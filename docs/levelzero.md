@@ -184,11 +184,12 @@ a layer: own <ms> ms, onednn <ms> ms)`.
   every field of `turbo_embed_options`; `layers` (field 9) reads the
   earlier layers of the BERT, RoBERTa, ModernBERT, nomic-bert and
   DeBERTa-v2 encoders on a range write (Range pooling, below). MODEL
-  and EXACT compute in F32;
-  FASTEST in F16 on the matrix engines (XMX), for a model whose hidden and
-  intermediate widths are multiples of 32, and in F32 otherwise, which
-  `turbo_session_get_info` says. A
-  model stored in F16 or BF16 computes from an F32 copy at EXACT and
+  and EXACT compute in F32. FASTEST uses F16 on the matrix engines (XMX)
+  when the hidden and intermediate widths are multiples of 32. If a finite
+  linear weight rounds to F16 infinity, FASTEST logs a warning when first
+  detected and uses F32 for the whole encoder. Other widths also use F32.
+  `turbo_session_get_info` reports the selected dtype. A model stored in
+  F16 or BF16 computes from an F32 copy at EXACT and
   FASTEST; its session at MODEL is refused (`TURBO_E_UNSUPPORTED_OPTION`,
   field 3), as on the CPU.
 - **Contexts.** A context is a Level Zero context on the device and one
@@ -211,9 +212,8 @@ a layer: own <ms> ms, onednn <ms> ms)`.
   device, shared by every later one and freed with the model: an F16 or
   BF16 model's F32 copy; each layer's Q, K and V weights and biases side
   by side, for one projection; and the linear layers' weights transposed
-  to [inputs, outputs], in F16 for the first session at FASTEST and in
-  F32 for the first session in F32 (for a model whose hidden and
-  intermediate widths are multiples of 32).
+  to [inputs, outputs]. Transposition uses F16 for XMX sessions and F32 for
+  F32 sessions that use the tiled linear kernel.
 - **Sessions.** Every byte a run touches is allocated when the session is
   made, for its `max_batch` rows of `max_seq` tokens: device scratch, the
   output buffer, host staging the device reads, and the session's own

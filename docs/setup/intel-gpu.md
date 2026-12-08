@@ -106,7 +106,7 @@ GPUs in `/sys/class/drm`.
 | Tier | Computes in | Notes |
 |---|---|---|
 | MODEL | F32 | A model stored in F16 or BF16 is refused. |
-| FASTEST | F16 on the matrix engines (XMX) | When the hidden and intermediate widths are multiples of 32; otherwise F32, which `turbo_session_get_info` reports. |
+| FASTEST | F16 on the matrix engines (XMX) | When the hidden and intermediate widths are multiples of 32 and no finite linear weight rounds to F16 infinity; otherwise F32 (with a warning if a weight rounds to infinity), which `turbo_session_get_info` reports. |
 | EXACT | F32 | |
 
 With oneDNN, a row's bits depend on the rows batched with it, since
