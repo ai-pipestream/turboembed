@@ -236,11 +236,8 @@ Latin, Greek and Cyrillic text are found:
   characters such as marks and apostrophes skipped both ways, `σ` elsewhere.
   So `ΣΤΡΚΣ` asks about `στρκς` and `ΟΣ’Α` about `οσ’α`. The form is set on
   the spelling looked up, after an OCR repair too, so `ΑΣ1` repairs to `ασl`.
-- The annotator is version 2. Version 0 left every core with a character
-  outside ASCII unscored, and version 1 counted the Phonetic Extensions
-  vowels `ᵻ`, `ᵿ` and `ᶏ` as consonants, so a document whose noise layer came
-  from an older version is scored again when it is analyzed, as the
-  provenance no longer matches.
+- Incremental analysis recomputes noise findings when the stored layer's
+  annotator version differs from the configured scorer's version.
 
 Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
 in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go
