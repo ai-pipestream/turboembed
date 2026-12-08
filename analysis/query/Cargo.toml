@@ -33,6 +33,9 @@ turbo-tokenize = { path = "../tokenize" }
 turbo-tokenize-layers = { path = "../tokenize-layers" }
 turbo-unicode = { path = "../unicode" }
 
+[build-dependencies]
+turbo-analysis = { path = "../core" }
+
 [dev-dependencies]
 # The #1731 gate example: MASC held-out documents and peer span files.
 turbo-formats = { path = "../formats" }

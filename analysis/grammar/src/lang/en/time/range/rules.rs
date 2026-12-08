@@ -144,9 +144,19 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_as_early_as", MODED, &[word("as"), word("early"), word("as"), node(DPOINT)], b_since),
     rr("moded_any_time_from", MODED, &[word("any"), word("time"), word("from"), node(DPOINT)], b_since),
     rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), node(DPOINT)], b_until),
-    rr("moded_ge", MODED, &[word(">"), opt_word("="), node(DPOINT)], b_since_ge),
-    rr("moded_le", MODED, &[word("<"), opt_word("="), node(DPOINT)], b_until_le),
+    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], b_since),
+    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], b_until),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], b_after),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], b_before),
     rr("moded_or_later", MODED, &[node(DPOINT), word("or"), word("later")], b_since_after),
+    rr("moded_clock_or_earlier", MODED, &[node(CLOCK), word("or"), word("earlier")], super::modifiers::b_or_earlier),
+    rr(
+        "moded_at_bare_or_earlier",
+        MODED,
+        &[word("at"), node(BARE), word("or"), word("earlier")],
+        super::modifiers::b_or_earlier,
+    ),
+    rr("moded_dt_or_earlier", MODED, &[node(DT), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr("moded_and_later", MODED, &[node(DPOINT), word("and"), word("later")], b_since_after),
     rr("moded_and_after", MODED, &[node(DPOINT), word("and"), word("after")], b_since_after),
     rr("moded_or_after", MODED, &[node(DPOINT), word("or"), word("after")], b_since_after),
@@ -234,11 +244,3 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_year_greater_than", MODED, &[word("year"), word("greater"), word("than"), node(DPOINT)], b_after),
     rr("moded_eoy", MODED, &[word("eoy")], b_eoy),
 ];
-
-pub(super) fn b_since_ge(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    b_since(v, c)
-}
-
-pub(super) fn b_until_le(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    b_until(v, c)
-}
