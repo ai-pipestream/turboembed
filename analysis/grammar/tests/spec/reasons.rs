@@ -189,7 +189,7 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
             Some("upstream expects only '567,89' inside space-grouped '1 234 567,89', which the grammar parses in full")
         }
 
-        // Dutch DateTime (579 / 605)
+        // Dutch DateTime (574 / 605)
         ("Dutch", "DateTimeModel.json", 66) => {
             Some("'rond 11 uur' carries Mod=approx in the grammar whereas upstream omits Mod")
         }
@@ -210,6 +210,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Dutch", "DateTimeModel.json", 161 | 375) => {
             Some("span inconsistency: upstream excludes leading 'op' in 'op vorige week dinsdag ...'")
         }
+        ("Dutch", "DateTimeModel.json", 162 | 675) => Some(
+            "'niet later dan' carries Mod=until (inclusive upper bound) in the grammar whereas upstream uses Mod=before",
+        ),
         ("Dutch", "DateTimeModel.json", 190) => Some(
             "span inconsistency: upstream includes 'in' in #190 ('in 2014 tot en met 2018') but excludes it in #191-#192",
         ),
@@ -229,6 +232,9 @@ pub fn reason(language: &str, file: &str, index: usize) -> Option<&'static str> 
         ("Dutch", "DateTimeModel.json", 275) => Some("ambiguous 'voor dec-2018' ('for' vs. 'before' December 2018)"),
         ("Dutch", "DateTimeModel.json", 354) => {
             Some("cross-meridiem range \"van half acht tot 4 uur 's middags\" applies afternoon to both bounds")
+        }
+        ("Dutch", "DateTimeModel.json", 377 | 534 | 573) => {
+            Some("'vanaf' carries Mod=since in the grammar whereas upstream omits leading 'vanaf'")
         }
         ("Dutch", "DateTimeModel.json", 378 | 379) => {
             Some("ambiguous 'maandag 12-4' / 'maandag 11-4' parsed as day-month rather than hour range")

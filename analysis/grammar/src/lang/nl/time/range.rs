@@ -143,6 +143,19 @@ fn b_moded_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_date_moded(&[v[1], v[0]], c)
 }
 
+/// `voor de nacht` without a clock or date is "for the night", not
+/// "before today".
+fn b_before(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.end - c.start == 3
+        && c.word(c.start) == "voor"
+        && c.word(c.start + 1) == "de"
+        && c.word(c.start + 2) == "nacht"
+    {
+        return None;
+    }
+    en::b_before(v, c)
+}
+
 /// `later op de dag`: the second half of today.
 fn b_later_in_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit_grain(&v[0]) != Some(TimeGrain::Day) || term(&v[0]).1 & PLURAL != 0 {
@@ -246,10 +259,10 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_within_next", RANGE, &[word("binnen"), word("de"), node(RELW), node(DUR)], en::b_within),
     rr("range_in_future", RANGE, &[node(DUR), word("in"), word("de"), word("toekomst")], b_in_future),
     // Bounded and modified points.
-    rr("moded_before", MODED, &[word("voor"), node(DPOINT)], en::b_before),
+    rr("moded_before", MODED, &[word("voor"), node(DPOINT)], b_before),
     rr("moded_by", MODED, &[word("tegen"), node(DPOINT)], en::b_before),
     rr("moded_until", MODED, &[word("tot"), node(DPOINT)], en::b_before),
-    rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(DPOINT)], en::b_before),
+    rr("moded_no_later_than", MODED, &[word("niet"), word("later"), word("dan"), node(DPOINT)], en::b_until),
     rr("moded_at_the_latest", MODED, &[word("uiterlijk"), node(DPOINT)], en::b_before),
     rr("moded_after", MODED, &[word("na"), node(DPOINT)], en::b_after),
     rr("moded_later_than", MODED, &[word("later"), word("dan"), node(DPOINT)], en::b_after),
@@ -260,7 +273,7 @@ pub(super) static RULES: &[Rule] = &[
         en::b_after,
     ),
     rr("moded_since", MODED, &[word("sinds"), node(DPOINT)], en::b_since),
-    rr("moded_from_clock", MODED, &[word("vanaf"), node(TPOINT)], en::b_since),
+    rr("moded_from", MODED, &[word("vanaf"), node(DPOINT)], en::b_since),
     rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
     rr("moded_as_early_as_al", MODED, &[word("al"), word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
     rr("moded_as_late_as", MODED, &[word("zo"), word("laat"), word("als"), node(DPOINT)], en::b_until),
