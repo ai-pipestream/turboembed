@@ -24,6 +24,7 @@ mod lang_model;
 pub mod model;
 pub mod one_pass;
 mod one_pass_filters;
+mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
 mod units;

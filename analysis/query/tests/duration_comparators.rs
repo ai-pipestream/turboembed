@@ -1,0 +1,60 @@
+//! Comparison cues before durations (`more than 4 days`, `at most 3 days`,
+//! `no more than 4 days`, `más de 4 días`) carry into temporal filters.
+
+use turbo_analysis_layers::{DAY_SECONDS, Relation, TimeKind};
+use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+const DAY_MS: i64 = DAY_SECONDS * 1_000;
+const HOUR_MS: i64 = 3_600 * 1_000;
+
+fn analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+fn duration_row(query: &str) -> (String, QueryComparisonOp, Option<i64>, Relation) {
+    let plan = analyzer().analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+    assert_eq!(t.kind, TimeKind::Duration, "{query}: {t:?}");
+    (filter.surface.clone(), filter.comparison, t.duration_ms, t.modifier.relation)
+}
+
+#[test]
+fn english_and_spanish_duration_comparators_are_preserved() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{Less, More, None as RelNone};
+    for (query, want_op, want_ms, want_rel) in [
+        ("more than 4 days", Gt, 4 * DAY_MS, More),
+        ("more than two hours", Gt, 2 * HOUR_MS, More),
+        ("less than 3 days", Lt, 3 * DAY_MS, Less),
+        ("at most 3 days", Lte, 3 * DAY_MS, RelNone),
+        ("at least 2 weeks", Gte, 14 * DAY_MS, RelNone),
+        ("over 2 weeks", Gt, 14 * DAY_MS, RelNone),
+        ("under 2 weeks", Lt, 14 * DAY_MS, RelNone),
+        ("fewer than 3 hours", Lt, 3 * HOUR_MS, RelNone),
+        ("no more than 4 days", Lte, 4 * DAY_MS, RelNone),
+        ("not more than 4 days", Lte, 4 * DAY_MS, RelNone),
+        ("no less than 3 days", Gte, 3 * DAY_MS, RelNone),
+        ("no fewer than 3 hours", Gte, 3 * HOUR_MS, RelNone),
+        ("not over 2 weeks", Lte, 14 * DAY_MS, RelNone),
+        ("not under 2 weeks", Gte, 14 * DAY_MS, RelNone),
+        ("más de 4 días", Gt, 4 * DAY_MS, More),
+        ("menos de 3 horas", Lt, 3 * HOUR_MS, Less),
+        ("no más de 4 días", Lte, 4 * DAY_MS, RelNone),
+        ("no menos de 3 horas", Gte, 3 * HOUR_MS, RelNone),
+    ] {
+        let (surface, op, ms, rel) = duration_row(query);
+        assert_eq!((surface.as_str(), op, ms, rel), (query, want_op, Some(want_ms), want_rel), "{query}");
+    }
+}
+
+#[test]
+fn non_adjacent_negation_leaves_duration_comparator_unchanged() {
+    let plan = analyzer().analyze("no meetings more than 4 days").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+    assert_eq!(
+        (filter.surface.as_str(), filter.comparison, t.duration_ms),
+        ("more than 4 days", QueryComparisonOp::Gt, Some(4 * DAY_MS))
+    );
+}
