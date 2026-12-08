@@ -81,8 +81,12 @@ fn spanish(q: &str) -> Vec<(String, Option<i64>, Option<i64>)> {
 #[test]
 fn an_article_keeps_spanish_morning_out_of_the_phrase_cache() {
     let tomorrow = spanish("vuelos mañana");
-    assert_eq!(tomorrow.len(), 1, "{tomorrow:?}");
-    let all_of_tomorrow = (tomorrow[0].1, tomorrow[0].2);
+    let all_of_tomorrow = (Some(1_784_073_600), Some(1_784_160_000));
+    assert_eq!(tomorrow, vec![("mañana".into(), all_of_tomorrow.0, all_of_tomorrow.1)]);
+    assert_eq!(
+        spanish("mañana por la mañana"),
+        vec![("mañana por la mañana".into(), Some(1_784_102_400), Some(1_784_116_800))]
+    );
     // The date-free morning, counted from midnight, as `in the morning`.
     let morning = (Some(8 * 3_600), Some(12 * 3_600));
     for q in ["vuelos por la mañana", "por la mañana", "en la mañana"] {
@@ -100,5 +104,13 @@ fn an_article_keeps_spanish_morning_out_of_the_phrase_cache() {
         let rows = spanish(q);
         assert_eq!(rows.len(), 1, "{q}: {rows:?}");
         assert_eq!((rows[0].1, rows[0].2), all_of_tomorrow, "{q}: {rows:?}");
+    }
+}
+
+#[test]
+fn spanish_demonstrative_preserves_morning_context() {
+    for query in ["esa mañana", "ESA MAÑANA"] {
+        let rows = spanish(query);
+        assert!(rows.is_empty(), "{query}: {rows:?}");
     }
 }

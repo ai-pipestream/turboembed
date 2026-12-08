@@ -349,7 +349,13 @@ impl Annotator for QueryTimeAnnotator {
             let (mut lo, mut hi) = (i, i + 1);
             while lo > 0
                 && i - lo < 4
-                && is_time_ctx(text, starts[lo - 1] as usize, ends[lo - 1] as usize, is_trig[lo - 1])
+                && (is_time_ctx(text, starts[lo - 1] as usize, ends[lo - 1] as usize, is_trig[lo - 1])
+                    || (self.is_spanish
+                        && lo == i
+                        && text
+                            .get(starts[lo - 1] as usize..ends[lo - 1] as usize)
+                            .is_some_and(|word| with_lowercase(word, is_es_determiner))
+                        && with_lowercase(&text[starts[i] as usize..ends[i] as usize], |word| word == "mañana")))
             {
                 lo -= 1;
             }
