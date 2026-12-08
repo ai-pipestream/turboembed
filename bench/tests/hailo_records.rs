@@ -201,6 +201,12 @@ fn embedding_records_with_different_batches_coexist() {
     batch_1.rows.kind = record::ROWS_DENSE.into();
     let name = record::file_name(&batch_1).unwrap();
     assert!(name.len() <= record::NAME_MAX && name.contains("-dense.b1."));
+
+    // Without a mode, the batch component alone must shorten the model.
+    batch_1.library.settings.clear();
+    batch_1.precision = "PRECISION_FASTEST".into();
+    let name = record::file_name(&batch_1).unwrap();
+    assert!(name.len() <= record::NAME_MAX && name.contains(".hailo.embed.fastest-dense.b1."), "{name}");
 }
 
 /// The records test reads the scheduler from its environment. Run it once
