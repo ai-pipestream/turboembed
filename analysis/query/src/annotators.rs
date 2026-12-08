@@ -413,8 +413,9 @@ impl Annotator for QueryTimeAnnotator {
                         .or_else(|| {
                             let outer_matters = byte_lo < starts[tok_lo] as usize
                                 || (tok_lo + 1..tok_hi).any(|k| {
-                                    text.get(ends[k - 1] as usize..starts[k] as usize)
-                                        .is_some_and(|gap| signed_window_start(gap, gap.len()) < gap.len())
+                                    let token_start = starts[k] as usize;
+                                    let sign_start = signed_window_start(text, token_start);
+                                    (ends[k - 1] as usize..token_start).contains(&sign_start)
                                 })
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];

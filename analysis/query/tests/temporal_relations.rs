@@ -322,6 +322,20 @@ fn signed_spanish_hour_quantity_with_context() {
 fn standalone_signed_spanish_colon_clock() {
     check(&[
         ("> las 15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        (">= la 0:00", QueryComparisonOp::Gte, Some(0), None, Relation::Since),
+        ("< LAS 23:59", QueryComparisonOp::Lt, None, Some(86_340), Relation::Before),
         ("<= las 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
     ]);
+}
+
+#[test]
+fn compound_symbols_do_not_bound_spanish_colon_clocks() {
+    let analyzer = on_2026_07_14();
+    for query in ["-> las 15:00", "!> las 15:00", "<> las 15:00", "=> las 15:00", "!>= las 15:00"] {
+        assert_eq!(
+            row(&analyzer, query),
+            ("15:00".to_owned(), QueryComparisonOp::Range, Some(54_000), Some(54_060), Relation::None),
+            "{query}"
+        );
+    }
 }
