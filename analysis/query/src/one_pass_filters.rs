@@ -205,9 +205,10 @@ fn enrich_temporal(
 fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     let not = cue.eq_ignore_ascii_case("not");
     if gap == "-" {
-        return not && phrase.starts_with(char::is_alphabetic);
+        return (not || cue.eq_ignore_ascii_case("no")) && phrase.starts_with(char::is_alphabetic);
     }
-    (not || cue.eq_ignore_ascii_case("no")) && gap.chars().all(|c| c.is_whitespace() || c == '\u{200b}')
+    (not || cue.eq_ignore_ascii_case("no"))
+        && gap.chars().all(|c| c.is_whitespace() || c == '\u{200b}' || c == '\u{2060}' || c == '\u{feff}')
 }
 
 /// A `no` or `not` right before a one-sided bound keeps the bound and

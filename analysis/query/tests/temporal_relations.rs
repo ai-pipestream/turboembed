@@ -57,7 +57,12 @@ fn negation_accepts_whitespace_between_adjacent_tokens() {
 fn negation_joins_a_temporal_relation_across_word_separators() {
     check(&[
         ("no\u{200b}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no \u{2060} later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no \u{feff} later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("not \u{2060} before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
+        ("not \u{feff} before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
         ("not-before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
+        ("no-later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
     ]);
 }
 
