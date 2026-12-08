@@ -68,6 +68,7 @@ fn negate_temporal(
                 t.modifier.relation = Relation::None;
             }
             t.start_inclusive = flipped != QueryComparisonOp::Gt;
+            t.end_inclusive = flipped == QueryComparisonOp::Lte;
             (Span::new(sp.start, span.end), flipped, t)
         }
         _ => (span, op, t),
@@ -85,7 +86,8 @@ fn relate_temporal(
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
-        (_, _, Relation::Until) => Some(QueryComparisonOp::Lte),
+        (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
+        (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
         (Some(_), None, _) => {
             let low = src[val_span.range()].to_ascii_lowercase();
             Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
@@ -214,7 +216,11 @@ mod tests {
             for cue in ["not", "No"] {
                 let (span, got_op, got) = negate(&format!("{cue} 3pm"), op, filter(relation, bounds));
                 assert_eq!(span, Span::new(0, cue.len() as u32 + 4), "{cue} {op:?}");
-                let want = TemporalFilter { start_inclusive: want_op != Gt, ..filter(want_relation, want_bounds) };
+                let want = TemporalFilter {
+                    start_inclusive: want_op != Gt,
+                    end_inclusive: want_op == Lte,
+                    ..filter(want_relation, want_bounds)
+                };
                 assert_eq!((got_op, got), (want_op, want), "{cue} {op:?}");
             }
         }

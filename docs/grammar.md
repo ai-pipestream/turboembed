@@ -217,6 +217,19 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
 
 Time values are interned in the parse, so a rule's value is a small id.
 
+`TimeAnnotator::VERSION`, the version its provenance records, is a
+fingerprint of source files that `analysis/grammar/build.rs` computes at
+build time (`analysis/grammar/source_digest.rs`). It covers the `src`
+tree of `turbo-grammar` and of every crate it depends on by path, such as
+`turbo-unicode` for the lexer's letter and mark classes. A change to any
+covered file gives a new version, short of a 64-bit hash collision, and a
+pull request never edits a version line. The Rust toolchain and anything
+outside those trees are not covered. `QueryTimeAnnotator` in
+`turbo-query` reports the fingerprint of the same trees followed by its
+own crate's `src`, so it moves with the query time window too. The
+numbered versions in the notes below are the hand-set values from before
+the fingerprint; they say when a reading arrived.
+
 The rules follow the conventions of the Recognizers-Text specifications
 where they choose a reading:
 
@@ -270,6 +283,29 @@ where they choose a reading:
   Saturday on Thursday, and `5 business days starting` a Monday ends on
   the Saturday, as `next 5 business days` from the Sunday before does.
   (`TimeAnnotator` version 21.)
+- In English and Spanish, `<` and `>` exclude the named time. For
+  example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
+  start of 2017. Use `<=` or `>=` to include the named time. A sign
+  glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 41
+  marks this reading.
+- In English, Spanish and Dutch, a sign before an extended calendar
+  timestamp bounds it at its written clock, which is an instant:
+  `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up
+  to and at 15:00:00. The sign is part of the mention. For a timestamp
+  and for the signs above, a sign glued after any of
+  `! % & * + - / < = > ? ^ | ~` compares nothing, so `|> 2016` is the
+  year 2016. The `>` that closes a markup tag is no sign either:
+  `<updated>2026-07-14T15:00Z</updated>` is the plain instant, and a
+  query window leaves that `>` out, so `<td>2016</td>` is the year.
+  `TimeAnnotator` version 42 marks this reading.
+- In Spanish, `posterior al` and `anterior al` bound a date as
+  `posterior a` and `anterior a` do: `posterior al lunes` is after
+  Monday and `anterior al lunes` is before it. In a query, a cue after a
+  day range bounds the clock on its own, as `no later than` does:
+  `monday to friday as late as 3pm` and `del lunes al viernes a partir de
+  las 3` keep the range and add the bound. `TimeAnnotator` version 40
+  marks these readings.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
@@ -548,7 +584,10 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time.
+las siete` is a day and a time. After `<`, `>`, `<=` or `>=` an article
+may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`),
+but not before a bare number: in `ventas del lunes > el 3%` Monday stays
+a plain day and `3%` a quantity.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a
@@ -701,7 +740,7 @@ A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
 hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
-`TimeAnnotator::VERSION` gives the current version. No external dependency
+`TimeAnnotator::VERSION`, a source fingerprint, gives the current version. No external dependency
 is added.
 
 ### Specification status
