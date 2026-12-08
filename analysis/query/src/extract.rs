@@ -338,10 +338,11 @@ fn is_relative_time_surface(surface: &str, dutch: bool) -> bool {
     #[rustfmt::skip]
     const DUTCH_RELATIVE_MARKERS: &[&str] = &[
         "aanstaande", "afgelopen", "deze", "dit", "eergisteren", "geleden", "gisteren", "huidige", "komende",
-        "laatst", "laatste", "later", "momenteel", "morgen", "morgenavond", "nu", "over", "overmorgen", "vandaag",
-        "vanavond", "vanmiddag", "vannacht", "vanochtend", "volgend", "volgende", "voorlaatste", "vorig", "vorige",
+        "laatst", "laatste", "later", "momenteel", "morgen", "morgenavond", "nu", "over", "overmorgen", "vanavond",
+        "vandaag", "vanmiddag", "vannacht", "vanochtend", "volgend", "volgende", "voorlaatste", "vorig", "vorige",
     ];
     let markers = if dutch { DUTCH_RELATIVE_MARKERS } else { RELATIVE_MARKERS };
+    debug_assert!(markers.is_sorted(), "binary_search needs the markers in byte order");
     surface.split_whitespace().any(|w| crate::lang_model::with_lowercase(w, |l| markers.binary_search(&l).is_ok()))
 }
 
