@@ -113,7 +113,7 @@ impl Reranker {
         unsafe {
             check(turbo_runtime_create(&rt_desc, &mut s.runtime, &mut e), &e)?;
             let device = match &o.backend {
-                Some(name) => device_of(s.runtime, name)?,
+                Some(name) => crate::runtime_backend_device(s.runtime, name)?,
                 None => {
                     let mut device = 0;
                     check(
@@ -237,21 +237,6 @@ impl Reranker {
         }
         Ok(RerankScores { model: self.identity.clone(), scores, query_tokens })
     }
-}
-/// The index of the first device whose backend is `name`.
-unsafe fn device_of(rt: *mut turbo_runtime, name: &str) -> Result<u32> {
-    let mut e = crate::ffi::new_error();
-    let mut n = 0;
-    check(unsafe { turbo_runtime_device_count(rt, &mut n, &mut e) }, &e)?;
-    for i in 0..n {
-        let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
-        info.struct_size = size_of::<turbo_device_info>() as u32;
-        check(unsafe { turbo_runtime_device_info(rt, i, &mut info, &mut e) }, &e)?;
-        if cstr(&info.backend) == name {
-            return Ok(i);
-        }
-    }
-    Err(Error::new(crate::status::DEVICE_NOT_FOUND, format!("no {name} device is listed among {n}")))
 }
 
 struct OwnedResult(*mut turbo_result);

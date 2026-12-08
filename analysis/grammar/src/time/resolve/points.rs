@@ -376,6 +376,7 @@ pub(super) fn resolve(p: &Point, modifier: Modifier, clip: bool, now: DateTime) 
     let end_of_day = kind == TimeKind::Date && modified == TimeKind::DateTime;
     let clipped = clip && matches!(grain, TimeGrain::Week | TimeGrain::Month | TimeGrain::Year);
     let shown = if end_of_day || clipped { Modifier::NONE } else { modifier };
+    let grain = if end_of_day { TimeGrain::Second } else { grain };
     let mut r = finish(modified, grain, shown, &ms);
     // A decade without its century (`the eighties`) means the last one
     // that starts by the reference far more often than the next.

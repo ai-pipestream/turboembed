@@ -172,6 +172,10 @@ fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     if first > 0 && ctx.lexeme(first).glued && matches!(ctx.punct(first - 1), Some('-' | '=' | '!' | '<' | '>')) {
         return true;
     }
+    // The `>` that closes a markup tag is no sign: `<td>las 3</td>`.
+    if crate::lang::en::time::closes_tag(ctx, first) {
+        return true;
+    }
     if !matches!(ctx.word(article), "la" | "las") {
         return false;
     }

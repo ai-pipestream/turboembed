@@ -306,9 +306,9 @@ fn rank(s: NoiseSeverity) -> u8 {
 
 impl Annotator for NoiseScorer {
     const ID: &'static str = "turbo:noise";
-    /// Version 1 scores cores with a character outside ASCII, which
-    /// version 0 left unscored, so a stored version 0 layer is redone.
-    const VERSION: &'static str = "1";
+    /// Incremental analysis recomputes the noise layer when its stored
+    /// annotator version differs from this one.
+    const VERSION: &'static str = "3";
     type Reads = (View, Option<Placeholders>);
     type Writes = (Noise,);
 

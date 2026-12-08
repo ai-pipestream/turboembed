@@ -125,7 +125,17 @@ device.
   before launch). The run still fails on such a frame. A late completion
   releases the reservation even after the session and model close. A missing
   callback, or one with any other status, leaves the buffers charged across
-  device reopen. The Linux image containing the Hailo callback
+  device reopen. A submission `run_async` refuses fails the run and the
+  session. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT runs in this
+  process (the scan finds PCIe devices, and no multi-process service),
+  `HAILO_QUEUE_IS_FULL` returns the reservation immediately. Other errors
+  can leave the output queued, so the reservation stays charged unless a
+  completion releases it. Any other device (a Hailo-10H, a Hailo-15, or a
+  Hailo-8 behind the multi-process service) goes through HailoRT's server,
+  where a refusal can follow a partial transfer even when the queue is
+  full, so any refusal keeps its reservation unless a completion releases
+  it.
+  The Linux image containing the Hailo callback
   stays mapped until process exit once a Hailo session initializes. This
   also keeps the callback's C++ destructor callable after logical runtime
   release. If the loader cannot identify and retain the image, session

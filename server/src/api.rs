@@ -84,6 +84,13 @@ impl Runtime {
         Ok(Runtime(rt, log))
     }
 
+    #[cfg(all(test, feature = "npu"))]
+    pub(crate) unsafe fn with_test_backends(backends: &[&'static turbo::backend::turbo_backend]) -> Result<Runtime> {
+        let rt = unsafe { turbo::runtime_with_test_backends(backends) }
+            .map_err(|e| Failure::new(e.code, e.field, e.message))?;
+        Ok(Runtime(rt, crate::runtime_log::RuntimeLog::new()))
+    }
+
     /// What the library logged on this runtime.
     pub fn log(&self) -> &Log {
         &self.1
@@ -111,6 +118,23 @@ impl Runtime {
         let mut out = 0;
         check(|e| unsafe { turbo_runtime_select(self.0, task, &mut out, ptr::null_mut(), 0, e) })?;
         Ok(out)
+    }
+
+    pub fn probe_failure(&self, backend: &str) -> Result<Option<String>> {
+        unsafe { turbo::runtime_probe_failure(self.0, backend) }.map_err(|e| Failure {
+            code: e.code,
+            field: e.field,
+            message: e.message,
+        })
+    }
+
+    pub(crate) fn device_identity(&self, index: u32) -> Result<(&'static str, u32)> {
+        unsafe { turbo::runtime_device_identity(self.0, index) }.map_err(|e| Failure::new(e.code, e.field, e.message))
+    }
+
+    pub(crate) fn device_probe_failure(&self, backend: &str, ordinal: u32) -> Result<Option<String>> {
+        unsafe { turbo::runtime_device_probe_failure(self.0, backend, ordinal) }
+            .map_err(|e| Failure::new(e.code, e.field, e.message))
     }
 
     pub fn context(&self, device: u32) -> Result<Context> {

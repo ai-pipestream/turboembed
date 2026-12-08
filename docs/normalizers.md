@@ -171,7 +171,7 @@ Greek final sigma (`U+03C2`) is selected at word ends.
 
 ### Noise scoring (`noise/`)
 
-`NoiseScorer` (`turbo:noise`, version 1, `analysis/normalize/src/noise/`) splits a view at
+`NoiseScorer` (`turbo:noise`, version 3, `analysis/normalize/src/noise/`) splits a view at
 `White_Space`, trims surrounding punctuation from each token and scores each
 core of three or more characters, a character with its combining marks
 counting once. An ASCII core takes the byte rules of `token.rs`: binary-ish
@@ -193,15 +193,28 @@ Latin, Greek and Cyrillic text are found:
 
 - The vowel signals (no vowel in five letters, a vowel share of at most a
   tenth in eight, seven consonants in a row) count the letters of Latin, Greek
-  and Cyrillic. A letter with diacritics is the vowel or consonant its
+  and Cyrillic. A vowel signal raised on a whole core stands only when one
+  run of letters raises it too, so the parts of a dotted or hyphenated
+  abbreviation are judged one by one (`млн.лв`, `SMS/MMS`) and no verdict is
+  added to a core the whole-core signals leave clean. A run with no vowel
+  counts its `w` letters as vowels instead, as Welsh writes them (`rhwng`,
+  `sgwrs`, `crŵth`); `w` stays a consonant in a run that has a vowel and for
+  the consonant run. An acronym-shaped run (an optional lowercase prefix,
+  then at least three capitals and no lowercase after them, at most six
+  letters: `HTTPS`, `РСДРП`, `cHTML`, `ccTLD`) raises no vowel signal, though
+  its other signals still count. A single vowelless lowercase run of five
+  (`plkst`, Czech `čtvrt`) and a compound with seven consonants in a row
+  (`Durchschnitt`) keep their verdict: no rule here tells them from
+  consonant garbage of the same shape, a dictionary does. A letter with diacritics is the vowel or consonant its
   canonical decomposition starts with; fullwidth letters and ligatures (`ﬁ`)
   read through their compatibility decomposition. Latin adds `æ ø œ ı ə` and
   the IPA vowels to `aeiouy`; Greek has `α ε η ι ο υ ω`; Cyrillic has the
   Russian, Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the
   yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
   are consonants.
-- Four equal characters in a row count any ASCII character without marks, as
-  the byte rules do, but outside ASCII only letters of the three alphabets:
+- Four equal characters in a row count any ASCII character but a digit
+  without marks (`10000` is a number, `------` still counts), but outside
+  ASCII only letters of the three alphabets:
   rating stars, tatweels, Arabic-Indic digits and keycap emoji (`1️⃣`, a digit
   with marks) are ordinary text. Letter-digit transitions
   count digits of any script and letters of the three alphabets.
@@ -220,14 +233,19 @@ Latin, Greek and Cyrillic text are found:
   of no script, is read as the Greek `μ` it decomposes to, so Windows-1251
   mojibake (`РџСЂРёРІРµС‚`, where `µ` is the trail byte of `е`) changes script
   too.
-- A core holding a letter of any other script (Han, kana, Hangul, Thai,
-  Arabic, Hebrew, the Indic scripts, Armenian, Georgian and the rest) is not
-  scored. Most of these write vowels as marks, imply them or write syllables,
-  and some need no spaces, so one whitespace token can be a whole clause with
-  a date (`2023年12月7日`) or a Latin word in it. Armenian and Georgian write
-  vowels as letters, but Georgian words open with long consonant clusters
-  (`გვფრცქვნი`, eight consonants), and neither has vowel tables or a
-  measurement here, so they stay unscored too.
+- The scorer skips the entire core if it contains a letter outside Latin,
+  Greek, Cyrillic, Common, or Inherited after letter mapping. Common and
+  Inherited letters are neutral. For example, the modifier apostrophe `ʼ`
+  (U+02BC) leaves the case-change count between neighboring letters intact.
+  The micro sign `µ` is classified as Greek `μ` before the script filter.
+  So a core with a letter of Han, kana, Hangul, Thai, Arabic, Hebrew, the
+  Indic scripts, Armenian, Georgian or the rest is not scored. Most of these
+  write vowels as marks, imply them or write syllables, and some need no
+  spaces, so one whitespace token can be a whole clause with a date
+  (`2023年12月7日`, skipped for its Han letters) or a Latin word in it.
+  Armenian and Georgian write vowels as letters, but Georgian words open with
+  long consonant clusters (`გვფრცქვნი`, eight consonants), and neither has
+  vowel tables or a measurement here, so they stay unscored too.
 - The dictionary is asked about the NFC of the simple lowercase mapping of each
   character of the core's NFC, for suppression and for OCR repairs alike, so
   `čtvrt` and `c` with U+030C find the same entry. Each sigma takes the form
@@ -236,16 +254,20 @@ Latin, Greek and Cyrillic text are found:
   characters such as marks and apostrophes skipped both ways, `σ` elsewhere.
   So `ΣΤΡΚΣ` asks about `στρκς` and `ΟΣ’Α` about `οσ’α`. The form is set on
   the spelling looked up, after an OCR repair too, so `ΑΣ1` repairs to `ασl`.
-- The annotator is version 1. Version 0 left every core with a character
-  outside ASCII unscored, so a document whose noise layer came from version 0
-  is scored again when it is analyzed, as the provenance no longer matches.
+- Incremental analysis recomputes noise findings when the stored layer's
+  annotator version differs from the configured scorer's version.
 
-Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
+Over the test sets of 28 Universal Dependencies treebanks (34,878 sentences
 in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go
-from 120 to 135. The new findings are two real homoglyph damages, acronyms
-and abbreviations without vowels (`РСДРП`, `млн.лв`), two German compounds
-and Czech `čtvrt`; the ASCII rules flag the same shapes on main (`HTTPS`,
-`Durchschnitt`, `zmrzl`). `analysis/normalize/tests/noise/scripts.rs` holds
+from 87 to 48 (findings 96 to 52) once digit runs, acronym-shaped runs and
+the parts of dotted abbreviations are left alone. Every removed finding is
+one of those shapes (`100000`, `HTTPS` kin such as `cHTML`, `РСДРП`,
+`SMS/MMS`); the one verdict that changes without disappearing is a URL whose
+second signal was a run of zeros, now damaged rather than gibberish. The
+findings that stay are URLs and separator runs, two real homoglyph damages,
+German and Dutch compounds with seven consonants (`Durchschnitt`,
+`gezichtsscherpte`), letter elongation (`seeeehr`), Latvian `plkst`, and
+Czech `čtvrt` shapes the rules keep. `analysis/normalize/tests/noise/scripts.rs` holds
 the tests, with a negative control over the Snowball word lists and stopword
 lists in this repository, and `unicode.rs` checks that its rules give the
 ASCII verdicts on ASCII cores. `analysis/normalize/tests/noise/canonical.rs`

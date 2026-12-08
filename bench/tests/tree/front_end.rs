@@ -6,7 +6,7 @@
 //! to the generated types, and the demo routes nothing under `/api/`.
 //! In the page (demo/web, issue #1361): the hand-written TypeScript
 //! names no JSON transport, the Connect transport is binary and POST
-//! only, and the one `fetch` is the upload PUT.
+//! only, and sample GETs read static assets.
 
 use std::path::Path;
 
@@ -149,7 +149,9 @@ pub fn web_violations(root: &Path) -> Vec<String> {
             if let Some(w) = WEB_FORBIDDEN.iter().find(|w| line.contains(*w)) {
                 found.push(format!("{rel}: {w}"));
             }
-            if line.contains("fetch(") && rel != WEB_UPLOAD {
+            let sample_get = rel == "demo/web/src/tabs/samples.ts"
+                && line.trim() == r#"const response = await fetch("/samples/" + path);"#;
+            if line.contains("fetch(") && rel != WEB_UPLOAD && !sample_get {
                 found.push(format!("{rel}: fetch outside the upload module"));
             }
             if line.contains("XMLHttpRequest") && rel != WEB_UPLOAD {
