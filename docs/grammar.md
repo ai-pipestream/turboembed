@@ -264,11 +264,17 @@ where they choose a reading:
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
 - Business-day shifts skip Saturdays and Sundays. With a Friday
   reference, `2 business days after today` names the following Tuesday.
+  A window of business days holds that many working days, counting its
+  first day when that is a weekday, and ends the day after the last:
+  `within 3 business days` from a Wednesday ends on Saturday and from a
+  Saturday on Thursday, and `5 business days starting` a Monday ends on
+  the Saturday, as `next 5 business days` from the Sunday before does.
+  (`TimeAnnotator` version 21.)
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
-  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 25
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 41
   marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
@@ -279,14 +285,25 @@ where they choose a reading:
   year 2016. The `>` that closes a markup tag is no sign either:
   `<updated>2026-07-14T15:00Z</updated>` is the plain instant, and a
   query window leaves that `>` out, so `<td>2016</td>` is the year.
-  `TimeAnnotator` version 36 marks this reading.
+  `TimeAnnotator` version 42 marks this reading.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
-  Monday and `anterior al lunes` is before it. `TimeAnnotator` version
-  16 marks this reading.
+  Monday and `anterior al lunes` is before it. In a query, a cue after a
+  day range bounds the clock on its own, as `no later than` does:
+  `monday to friday as late as 3pm` and `del lunes al viernes a partir de
+  las 3` keep the range and add the bound. `TimeAnnotator` version 40
+  marks these readings.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
-  its last second.
+  its last second, with second grain, so a query filter for it covers
+  that one second (`TimeAnnotator` version 15).
+- `TimeAnnotator::with_inclusive_end_day` makes a range that ends on a
+  named day run to the midnight after it, in the numeric end and the
+  duration; the TIMEX still names the endpoints. `QueryTimeAnnotator`
+  turns it on, so `monday to friday` filters Monday through Friday and
+  `November 18-19 2026` ends at 20 November. A range that ends at a
+  period (`from july 1 to next week`) or is stated as a duration keeps
+  its bounds. (`TimeAnnotator` version 35.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
