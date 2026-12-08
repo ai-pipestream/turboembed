@@ -1,5 +1,7 @@
-//! The zero-shot relation step: candidate pairs, one scorer pass, the
-//! label semantics, and the relation layers.
+//! The zero-shot relation step: candidate pairs, scoring (one pass over the
+//! text, or sentence-windowed with label-halving on `encoder max_sequence`
+//! overflow when `within_sentence` and `Sentences` are present), the label
+//! semantics, and the relation layers.
 //!
 //! Candidates are the ordered pairs of distinct mentions (within one
 //! sentence when the configuration asks and the document has sentences)
