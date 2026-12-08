@@ -290,7 +290,7 @@ impl QueryTimeAnnotator {
 
 impl Annotator for QueryTimeAnnotator {
     const ID: &'static str = "turbo-query:times";
-    const VERSION: &'static str = "1";
+    const VERSION: &'static str = "2";
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
     type Writes = (Times,);
 
