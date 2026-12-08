@@ -151,10 +151,11 @@ static FrameReservations device_frames(128, size_t{96} << 20);
 
 static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
                                          FrameReservations &frames = device_frames,
-                                         std::recursive_mutex &lock = runs) {
+                                         std::recursive_mutex &lock = runs, bool reclaims = true) {
     // Set up just the SDK model boundary, without a VDevice or a HEF.
     auto model = std::unique_ptr<Model>(new Model(lock, frames));
     model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
+    model->reclaims_refusals_ = !direct && reclaims;
     model->burst_ = model->queue_ = 1;
     model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
     model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
@@ -300,10 +301,11 @@ static void shared_teardown() {
     assert(observer_can_lock_runs());
 }
 
-// Queue-full refusals recycle Hailo-8 tickets. A refusal that can leave
-// buffers with the SDK keeps its ticket across session release.
+// Queue-full refusals recycle local Hailo-8 tickets. A refusal that can
+// leave buffers with the SDK, or any refusal behind HailoRT's server, keeps
+// its ticket across session release.
 static void refused_submissions() {
-    FrameReservations frames(2, size_t{96} << 20);
+    FrameReservations frames(3, size_t{144} << 20);
     std::recursive_mutex lock;
     auto standard = open_model(false, false, frames, lock);
     refuse_with = HAILO_QUEUE_IS_FULL;
@@ -327,8 +329,12 @@ static void refused_submissions() {
     refuse_with = HAILO_QUEUE_IS_FULL;
     auto kept = run_row(*client, true, "run_async");
     assert(!kept.expired() && frames.retired() == 1);
+    // A scheduled model that is not a local Hailo-8 (a Hailo-15, a service).
+    auto served = open_model(false, false, frames, lock, false);
+    auto also_kept = run_row(*served, true, "run_async");
+    assert(!also_kept.expired() && frames.retired() == 2);
     refuse_with = HAILO_SUCCESS;
-    assert(run_row(*standard, true).expired() && frames.retired() == 1);
+    assert(run_row(*standard, true).expired() && frames.retired() == 2);
 }
 
 int main() {
