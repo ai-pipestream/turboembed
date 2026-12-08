@@ -392,10 +392,11 @@ a layer: own <ms> ms, onednn <ms> ms)`.
 
 ### DeBERTa-v2
 
-A `FAMILY_DEBERTA_V2` model (docs/bundle.md) runs in F32 at MODEL and
-EXACT; a session at FASTEST is refused (`TURBO_E_UNSUPPORTED_OPTION`,
-field 3, naming the precision and the family), never run in F32 in its
-place. The CPU encoder (`core/src/deberta`) is the reference. The first
+For `FAMILY_DEBERTA_V2`, MODEL requires F32 weights. EXACT accepts F32, F16,
+and BF16 weights and computes in F32. An unsupported MODEL weight type or
+a FASTEST request returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
+
+The CPU encoder (`core/src/deberta`) is the reference. The first
 session makes, beside the fused projections, the relative table
 LayerNormed and each layer's query, key and value projection of it
 (shared keys), once for the model. A session holds the bucket of every

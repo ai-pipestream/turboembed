@@ -291,10 +291,11 @@ frameworks and libc++, which every macOS has.
 
 ## DeBERTa-v2
 
-A model of `FAMILY_DEBERTA_V2` (docs/bundle.md; GLiNER's encoder)
-loads and runs at MODEL and EXACT, in F32; FASTEST is refused with
-`TURBO_E_UNSUPPORTED_OPTION` naming field 3, and never runs in F32 in its
-place. The linear layers, the LayerNorms after them and the pooling are
+For `FAMILY_DEBERTA_V2`, MODEL requires F32 weights. EXACT accepts F32, F16,
+and BF16 weights and computes in F32. An unsupported MODEL weight type or
+a FASTEST request returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
+
+The linear layers, the LayerNorms after them and the pooling are
 the BERT encoder's; three kernels differ (kernels.metal, DeBERTa-v2),
 each held to the CPU encoder (core/src/deberta), the reference:
 
