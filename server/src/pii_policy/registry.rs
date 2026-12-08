@@ -128,7 +128,7 @@ impl ServerResolver {
         // The store checks the bytes against the descriptor's digest; its
         // message names a path, so it is dropped.
         let bytes = match store.read(id).map_err(|_| ResolveError::Unreadable)? {
-            Some(Stored::Dictionary(desc, bytes)) if desc.descriptor.sha256 == sha256 => bytes,
+            Some(Stored::Dictionary(desc, bytes)) if desc.sha256 == sha256 => bytes,
             Some(Stored::Dictionary(..)) => return Err(ResolveError::DigestMismatch),
             Some(Stored::Vocabulary(..)) | None => return Err(ResolveError::NotRegistered),
         };

@@ -374,9 +374,9 @@ impl VocabularyResolver {
         }
     }
 
-    fn read_stored(store: &Store, field: &str, id: &str) -> Result<Stored, Failure> {
+    fn read_stored(store: &Store, field: &str, id: &str) -> Result<(Stored, bool), Failure> {
         store
-            .read(id)
+            .read_with_header(id)
             .map_err(|_| ref_failure(field, id, ResolveError::Unreadable))?
             .ok_or_else(|| ref_failure(field, id, ResolveError::NotRegistered))
     }
@@ -391,7 +391,7 @@ impl VocabularyResolver {
         if let Some(hit) = self.stopwords.lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
             return Ok(hit);
         }
-        let stored = Self::read_stored(store, field, &r.artifact_id)?;
+        let (stored, _) = Self::read_stored(store, field, &r.artifact_id)?;
         let arc = Arc::new(build_stopwords(&stored, &r.sha256).map_err(|e| ref_failure(field, &r.artifact_id, e))?);
         #[cfg(test)]
         self.before_insert.run();
@@ -411,10 +411,12 @@ impl VocabularyResolver {
         if let Some(hit) = self.glossaries.lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
             return Ok(hit);
         }
-        let stored = Self::read_stored(store, field, &r.artifact_id)?;
+        let (stored, has_header_row) = Self::read_stored(store, field, &r.artifact_id)?;
         #[cfg(test)]
         self.after_glossary_read.run();
-        let arc = Arc::new(build_glossary(&stored, &r.sha256).map_err(|e| ref_failure(field, &r.artifact_id, e))?);
+        let arc = Arc::new(
+            build_glossary(&stored, &r.sha256, has_header_row).map_err(|e| ref_failure(field, &r.artifact_id, e))?,
+        );
         #[cfg(test)]
         self.before_insert.run();
         store.if_listed(&r.artifact_id, &r.sha256, || {
@@ -426,8 +428,7 @@ impl VocabularyResolver {
 
 fn build_stopwords(stored: &Stored, expected_sha256: &str) -> Result<ResolvedStopwords, ResolveError> {
     match stored {
-        Stored::Dictionary(dictionary, bytes) => {
-            let d = &dictionary.descriptor;
+        Stored::Dictionary(d, bytes) => {
             if d.sha256 != expected_sha256 {
                 return Err(ResolveError::DigestMismatch);
             }
@@ -451,14 +452,17 @@ fn build_stopwords(stored: &Stored, expected_sha256: &str) -> Result<ResolvedSto
     }
 }
 
-fn build_glossary(stored: &Stored, expected_sha256: &str) -> Result<ResolvedGlossary, ResolveError> {
+fn build_glossary(
+    stored: &Stored,
+    expected_sha256: &str,
+    has_header_row: bool,
+) -> Result<ResolvedGlossary, ResolveError> {
     match stored {
-        Stored::Dictionary(dictionary, bytes) => {
-            let d = &dictionary.descriptor;
+        Stored::Dictionary(d, bytes) => {
             if d.sha256 != expected_sha256 {
                 return Err(ResolveError::DigestMismatch);
             }
-            let first = if dictionary.has_header_row { FirstRecord::Header } else { FirstRecord::Data };
+            let first = if has_header_row { FirstRecord::Header } else { FirstRecord::Data };
             let (glossary, case) = match d.format_id.as_str() {
                 "glossary-csv" => {
                     let file = DelimitedReader::new(Delimiter::COMMA, first)
