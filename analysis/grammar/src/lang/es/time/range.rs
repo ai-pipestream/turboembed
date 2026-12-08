@@ -119,7 +119,12 @@ pub(super) static RULES: &[Rule] = &[
     rr("tpoint_bare", TPOINT, &[node(BARE)], en::b_tpoint),
     rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
     rr("adpoint_art", ADPOINT, &[node(ART), node(DPOINT)], |v, c| en::b_point(&v[1..], c)),
-    rr("adpoint_art_bare", ADPOINT, &[node(ART), node(BARE)], |v, c| en::b_point(&v[1..], c)),
+    rr("adpoint_art_bare", ADPOINT, &[node(ART), node(BARE)], |v, c| {
+        if !super::symbolic_bare_allowed(c, c.start) {
+            return None;
+        }
+        en::b_point(&v[1..], c)
+    }),
     rr("atpoint", ATPOINT, &[node(TPOINT)], en::b_tpoint),
     rr("atpoint_art", ATPOINT, &[node(ART), node(TPOINT)], |v, c| en::b_tpoint(&v[1..], c)),
     // Date ranges.

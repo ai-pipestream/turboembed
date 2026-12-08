@@ -226,11 +226,59 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
 
 #[test]
 fn spanish_signed_bounds_include_the_article_in_the_span() {
-    use QueryComparisonOp::Lt;
-    use Relation::{Before, Until};
+    use QueryComparisonOp::{Gt, Lt};
+    use Relation::{After, Before, Until};
     check(&[
         ("< el lunes", Lt, None, local("2026-07-20T00:00"), Before),
         ("< las 3 de la tarde", Lt, None, THREE_PM, Before),
+        ("lunes > las 3", Gt, local("2026-07-20T03:00"), None, After),
+        ("lunes > las tres en punto", Gt, local("2026-07-20T03:00"), None, After),
+        ("lunes > las 3 en punto", Gt, local("2026-07-20T03:00"), None, After),
         ("<= el lunes", Lt, None, local("2026-07-21T00:00"), Until),
     ]);
+}
+
+#[test]
+fn spanish_quantity_comparison_after_a_weekday_preserves_the_day_filter() {
+    let analyzer = on_2026_07_14();
+    for query in [
+        "ventas del lunes > el 3% del total",
+        "ventas el lunes > el 5 por ciento",
+        "avance del lunes > los 3 km",
+        "cajas el lunes > las 3 en stock",
+        "distancia el lunes > las 3 millas",
+        "distancia el lunes > las 3,5 millas",
+        "distancia el lunes > las tres millas",
+        "ventas el lunes > las tres%",
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let times: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { return None };
+                Some((f.surface.as_str(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            })
+            .collect();
+        assert_eq!(
+            times,
+            [("lunes", QueryComparisonOp::Range, local("2026-07-20T00:00"), local("2026-07-21T00:00"))],
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn signed_bare_hour_before_an_hour_word_or_another_comparison() {
+    let analyzer = on_2026_07_14();
+    for query in ["citas el lunes > las 3 horas", "citas el lunes > las 3 y < las 5"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(
+            plan.filters.iter().any(|f| f.surface == "lunes > las 3"
+                && f.comparison == QueryComparisonOp::Gt
+                && matches!(&f.payload, StructuredFilterPayload::Temporal(t)
+                if t.start_epoch_seconds == local("2026-07-20T03:00") && t.end_epoch_seconds.is_none())),
+            "{query}"
+        );
+    }
 }

@@ -158,6 +158,36 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
+/// After a comparison sign, an unqualified hour needs a clock article and
+/// a clause boundary. Otherwise the number can belong to a following noun.
+fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
+    let Some(sign) = article.checked_sub(1) else { return true };
+    let signed = matches!(ctx.word(sign), "<" | ">")
+        || (ctx.word(sign) == "=" && sign > 0 && matches!(ctx.word(sign - 1), "<" | ">"));
+    if !signed {
+        return true;
+    }
+    if !matches!(ctx.word(article), "la" | "las") {
+        return false;
+    }
+    // Keep the existing bound in "las 3 horas" and at the end of the
+    // first comparison in "lunes > las 3 y < las 5".
+    let mut end = ctx.end;
+    if end < ctx.lexed.len() && matches!(ctx.word(end), "hora" | "horas") {
+        end += 1;
+    }
+    if end + 1 < ctx.lexed.len() && matches!(ctx.word(end), "y" | "o") && matches!(ctx.word(end + 1), "<" | ">") {
+        return true;
+    }
+    let tail = ctx.text[ctx.lexeme(end - 1).end as usize..].trim_start();
+    let mut chars = tail.chars();
+    match chars.next() {
+        None | Some(';' | '!' | '?' | ')' | ']') => true,
+        Some('.' | ',') => !chars.next().is_some_and(|c| c.is_ascii_digit()),
+        _ => false,
+    }
+}
+
 fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
     rules.get(usize::from(node.rule)).map_or("", |r| r.name)
 }
@@ -207,7 +237,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         return false;
     }
     match rule_name(rules, node) {
-        _ if node.dim == BARE => after_article(ctx) && !matches!(after, Some("%" | "por")),
+        _ if node.dim == BARE => {
+            after_article(ctx) && !matches!(after, Some("%" | "por")) && symbolic_bare_allowed(ctx, ctx.start - 1)
+        }
         // `el día 18`, `el 4.º`.
         "dom_ordinal" | "date_dom" => before == Some("el"),
         "monthd_month" | "wd" | "date_wd" => {

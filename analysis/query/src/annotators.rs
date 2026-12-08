@@ -288,6 +288,33 @@ impl QueryTimeAnnotator {
     }
 }
 
+/// Keep one word of right context after the operand in a signed Spanish
+/// window. A spelled hour can be the first word outside the normal window.
+fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
+    let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let Some(article) = (lo..hi).rev().find(|&i| {
+        if !word(i).eq_ignore_ascii_case("la") && !word(i).eq_ignore_ascii_case("las") {
+            return false;
+        }
+        let prefix = text[..starts[i] as usize].trim_end();
+        prefix.strip_suffix('=').unwrap_or(prefix).trim_end().ends_with(['<', '>'])
+    }) else {
+        return ends[hi - 1] as usize;
+    };
+    let next = hi.max(article + 2);
+    // "en punto" completes the clock; "en stock" does not.
+    let extra = if next + 1 < starts.len()
+        && word(next).eq_ignore_ascii_case("en")
+        && word(next + 1).eq_ignore_ascii_case("punto")
+    {
+        2
+    } else {
+        1
+    };
+    // Include punctuation before the following token (or at end of input).
+    starts.get(next + extra).map_or(text.len(), |&start| start as usize)
+}
+
 impl Annotator for QueryTimeAnnotator {
     const ID: &'static str = "turbo-query:times";
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
@@ -411,8 +438,16 @@ impl Annotator for QueryTimeAnnotator {
                 find_lo = trig_lo;
             }
             let offset = if find_lo == tok_lo { byte_lo as u32 } else { starts[find_lo] };
-            let sub = self.inner.find(&text[offset as usize..byte_hi], view.id(), r);
+            let parse_end = if self.is_spanish && sub_text.contains(['<', '>']) {
+                spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+            } else {
+                byte_hi
+            };
+            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
             for (ix, raw_span) in sub.spans.iter() {
+                if raw_span.start + offset >= byte_hi as u32 {
+                    continue;
+                }
                 let mut m = sub.get(ix);
                 m.span = Span::new(raw_span.start + offset, raw_span.end + offset);
                 out.push(m);
