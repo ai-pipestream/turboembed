@@ -1,11 +1,13 @@
 // The little of Node the unit and browser tests use, so the page needs no @types/node.
 
 declare module "node:test" {
+  export function test(name: string, options: { skip: boolean }, fn: () => Promise<void>): void;
   export function test(name: string, fn: () => void | Promise<void>): void;
 }
 
 declare module "node:assert/strict" {
   const assert: {
+    ok(value: unknown, message?: string): void;
     equal(actual: unknown, expected: unknown, message?: string): void;
     deepEqual(actual: unknown, expected: unknown, message?: string): void;
     notEqual(actual: unknown, expected: unknown, message?: string): void;

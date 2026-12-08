@@ -24,8 +24,11 @@ test("typing the token turns off the writes the demo does not forward", async ()
     assert.equal(await set.isDisabled(), false);
     assert.equal(await page.locator("#search-add-box").evaluate((e) => (e as HTMLElement).inert), false);
 
+    await page.fill("#token", "wrong-token");
+    await page.locator("#token").press("Tab");
+    await page.waitForSelector("#server:has-text('rejected the token')");
     await page.fill("#token", TOKEN);
-    await page.locator("#token").dispatchEvent("change");
+    await page.locator("#token").press("Enter");
     await page.waitForSelector("#server.status.up");
     // The forwarded write stays live; the others turn off and say which --allow enables them.
     await page.waitForFunction(() => (document.querySelector("#search-add-box") as HTMLElement).inert);

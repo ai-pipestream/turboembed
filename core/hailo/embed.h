@@ -108,9 +108,11 @@ class Model {
      * rows [seq, hidden] and the bias [seq, heads * seq], and one output
      * [seq, hidden]. The lock serializes model and session lifecycles and
      * runs across every model sharing the vdevice; direct activates and
-     * deactivates the configured model per run (Hailo-10H). */
-    static Failure load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                        std::recursive_mutex &runs, FrameReservations &frames, Execution mode, std::unique_ptr<Model> &out);
+     * deactivates the configured model per run (Hailo-10H).
+     * reclaims_refusals says the vdevice runs a local scheduled Hailo-8
+     * family device, where a queue-full refusal launched nothing. */
+    static Failure load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recursive_mutex &runs,
+                        FrameReservations &frames, Execution mode, bool reclaims_refusals, std::unique_ptr<Model> &out);
 
     const ModelDesc &desc() const { return desc_; }
     const Stream &rows() const { return rows_; }
@@ -125,6 +127,9 @@ class Model {
     hailort::ConfiguredInferModel &configured() { return *configured_; }
     bool direct() const { return mode_ == Execution::Direct10H; }
     bool verify() const { return mode_ != Execution::Standard; }
+    /* A refused submission gives its frame back only on a local scheduled
+     * Hailo-8, Hailo-8L or Hailo-8 A0, and only for HAILO_QUEUE_IS_FULL. */
+    bool reclaims_refusals() const { return reclaims_refusals_; }
 
     /* Frames the device runs through each context before it switches to
      * the next: the batch the model is configured with. */
@@ -147,6 +152,7 @@ class Model {
     std::recursive_mutex &runs_;
     FrameReservations &frames_;
     Execution mode_ = Execution::Standard;
+    bool reclaims_refusals_ = false;
 };
 
 /* The rows of one run, as embed_write and embed_write_ranges pass them. */
