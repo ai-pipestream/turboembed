@@ -264,6 +264,11 @@ where they choose a reading:
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
 - Business-day shifts skip Saturdays and Sundays. With a Friday
   reference, `2 business days after today` names the following Tuesday.
+  A window of business days holds that many working days, counting its
+  first day when that is a weekday, and ends the day after the last:
+  `within 3 business days` from a Wednesday ends on Saturday and from a
+  Saturday on Thursday, and `5 business days starting` a Monday ends on
+  the Saturday, as `next 5 business days` from the Sunday before does.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.

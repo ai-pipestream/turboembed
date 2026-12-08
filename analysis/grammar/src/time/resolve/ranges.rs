@@ -385,7 +385,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             };
             let choice = dates(date, now)?;
             let s = choice.future.span?.0;
-            let e = plus(s, length)?;
+            let e = window_end(s, length)?;
             if e < s {
                 return None;
             }
@@ -405,6 +405,20 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
         std::cmp::Ordering::Greater => Some((super::dates::shift_business_days(from, 1)?, last.plus_days(1)?)),
         std::cmp::Ordering::Less => Some((last, from)),
         std::cmp::Ordering::Equal => None,
+    }
+}
+
+/// The end of a window of days that opens on `start` and lasts `length`.
+/// A whole number of working days counts `start` when it is a weekday and
+/// ends the day after the last of them, as `next 3 business days` does:
+/// three of them from a Wednesday end on Saturday, and from a Saturday on
+/// Thursday. Any other length ends `length` after `start`.
+fn window_end(start: Date, length: &Duration) -> Option<Date> {
+    match length.parts() {
+        &[(Unit::BusinessDay, n)] if n % MILLI == 0 => {
+            super::dates::shift_business_days(start.plus_days(-1)?, i64::from(n / MILLI))?.plus_days(1)
+        }
+        _ => plus(start, length),
     }
 }
 
@@ -467,7 +481,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
         return Some((TimeKind::DateTimeRange, grain, moment(timex, span)));
     }
     let s = now.date();
-    let e = plus(s, length)?;
+    let e = window_end(s, length)?;
     if e < s {
         return None;
     }
