@@ -44,6 +44,15 @@ fn check(cases: &[Case]) {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
+#[test]
+fn negation_accepts_whitespace_between_adjacent_tokens() {
+    check(&[
+        ("no     later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no\u{2003}\u{2003}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("not     before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
+    ]);
+}
+
 const THREE_PM: Option<i64> = Some(54_000);
 
 #[test]

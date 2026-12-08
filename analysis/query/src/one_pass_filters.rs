@@ -219,8 +219,13 @@ fn negate_temporal(
         _ => return (span, op, t),
     };
     let one_sided = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
-    match prev_tokens(src, toks, span.start).0 {
-        Some((sp, w)) if one_sided && matches!(w.to_ascii_lowercase().as_str(), "no" | "not") => {
+    let preceding = toks[..toks.partition_point(|token| token.end <= span.start)].last();
+    match preceding {
+        Some(sp)
+            if one_sided
+                && src[sp.end as usize..span.start as usize].chars().all(char::is_whitespace)
+                && (src[sp.range()].eq_ignore_ascii_case("no") || src[sp.range()].eq_ignore_ascii_case("not")) =>
+        {
             std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
             if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
                 t.modifier.relation = match flipped {
