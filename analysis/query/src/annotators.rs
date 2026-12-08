@@ -288,7 +288,6 @@ impl QueryTimeAnnotator {
 }
 
 impl Annotator for QueryTimeAnnotator {
-    const VERSION: &'static str = "1";
     const ID: &'static str = "turbo-query:times";
     const VERSION: &'static str = TimeAnnotator::VERSION;
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
