@@ -141,6 +141,7 @@ pub(super) fn register_given_layers(mut builder: Builder, initial_doc: &Document
 }
 
 mod embed;
+mod ensemble;
 mod gliner;
 mod models;
 
@@ -171,6 +172,7 @@ fn add_norm<N: Normalizer>(
 #[derive(Default)]
 pub(crate) struct StepOptions<'a> {
     pub(crate) redaction: Option<&'a Redaction>,
+    pub(crate) ensemble: Option<&'a crate::proto::result::EntityEnsemble>,
     pub(crate) open_span: Option<ExtractionSchema>,
     pub(crate) relations: Option<ZeroShotRelationConfig>,
     pub(crate) relation_model: &'a str,
@@ -206,7 +208,7 @@ pub(crate) fn compile_analyzer_with_state(
     required_bundles: &[&str],
     options: StepOptions<'_>,
 ) -> Result<Analyzer, Failure> {
-    let StepOptions { redaction, open_span, relations, relation_model, vocabulary, scope } = options;
+    let StepOptions { redaction, open_span, ensemble, relations, relation_model, vocabulary, scope } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -224,6 +226,7 @@ pub(crate) fn compile_analyzer_with_state(
         }
         None
     };
+    let voters = ensemble::resolve(ensemble, state, gliner.as_ref().map(|(target, _)| target))?;
     let wants_relations = step_vec.contains(&"turbo:zero-shot-relations");
     let relation = if wants_relations {
         let config = relations.ok_or_else(|| bad("turbo:zero-shot-relations requires relation labels"))?;
@@ -250,7 +253,7 @@ pub(crate) fn compile_analyzer_with_state(
         embed_cx.as_ref().map(|cx| &*cx.loaded),
         vocabulary,
     )?;
-    compile_pipeline_with(initial_doc, step_names, embed_cx, gliner, relation, profile_name, redaction, &vocab)
+    compile_pipeline_with(initial_doc, step_names, embed_cx, gliner, voters, relation, profile_name, redaction, &vocab)
 }
 
 pub(crate) fn compile_pipeline(
@@ -261,7 +264,7 @@ pub(crate) fn compile_pipeline(
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    compile_pipeline_with(initial_doc, step_names, embed_cx, None, None, profile_name, redaction, vocabulary)
+    compile_pipeline_with(initial_doc, step_names, embed_cx, None, None, None, profile_name, redaction, vocabulary)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -270,6 +273,7 @@ fn compile_pipeline_with(
     step_names: &[&str],
     embed_cx: Option<EmbedContext>,
     gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
+    voters: Option<ensemble::Voters>,
     relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
     profile_name: &str,
     redaction: Option<&Redaction>,
@@ -317,7 +321,10 @@ fn compile_pipeline_with(
     for &name in step_names {
         if name == "turbo:gliner" {
             let (target, schema) = gliner.as_ref().expect("GLiNER step resolved");
-            builder = builder.step(gliner::GlinerStep::new(target.clone(), schema.clone()));
+            builder = match &voters {
+                Some(voters) => voters.add(builder, schema),
+                None => builder.step(gliner::GlinerStep::new(target.clone(), schema.clone(), "")),
+            };
             continue;
         }
         if name == "turbo:zero-shot-relations" {
