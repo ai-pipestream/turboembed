@@ -113,7 +113,7 @@ fn dictionary_repair_composes_the_candidate() {
 /// so medial), `ΟΣl` to `ος1` (nothing follows, so final).
 #[test]
 fn a_repair_puts_the_sigma_in_its_place() {
-    let scorer = words(&["\u{3B1}\u{3C3}l", "\u{3BF}\u{3C2}1"]);
+    let scorer = words(&["\u{3B1}\u{3C3}l", "\u{3BF}\u{3C2}1", "\u{3BF}\u{3C3}\u{2019}\u{3B1}l"]);
     let cases = [
         ("\u{391}\u{3A3}l", None),
         ("\u{3B1}\u{3C3}1", Some(Misspelled)),
@@ -122,6 +122,10 @@ fn a_repair_puts_the_sigma_in_its_place() {
         ("\u{39F}\u{3A3}1", None),
         ("\u{39F}\u{3A3}l", Some(Misspelled)),
         ("\u{3BF}\u{3C3}l", Some(Misspelled)),
+        // An apostrophe is case-ignorable: a letter after it keeps the
+        // sigma medial, as Unicode's Final_Sigma has it.
+        ("\u{3BF}\u{3C3}\u{2019}\u{3B1}1", Some(Misspelled)),
+        ("\u{39F}\u{3A3}\u{2019}\u{391}1", Some(Misspelled)),
     ];
     for (text, expected) in cases {
         let found = scorer.score(text, &[]).unwrap();

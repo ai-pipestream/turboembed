@@ -10,8 +10,8 @@
 
 use turbo_normalize_layers::NoiseSeverity;
 use turbo_unicode::casemap;
-use turbo_unicode::category::general_category;
 use turbo_unicode::normalize::{Form, is_normalized, normalize};
+use turbo_unicode::props::{case_ignorable, cased};
 
 use super::Dictionary;
 use super::letters::{Alphabet, Case, Class, Unit, each_unit, shared};
@@ -83,10 +83,11 @@ pub(super) fn needs_dictionary_form(text: &str) -> bool {
 
 /// Writes to `out` the form of the lowercase `text` that dictionaries
 /// hold: NFC (a lowercased `J` + U+030C is `ǰ`), with each sigma in the
-/// form its place calls for, final `ς` after a letter and before none
-/// (marks skipped), `σ` elsewhere. The form is set on the spelling that is
-/// looked up, so an OCR repair that puts a letter after a sigma, or takes
-/// one away, changes it.
+/// form Unicode's Final_Sigma context calls for: final `ς` after a cased
+/// letter and before none, case-ignorable characters (marks, apostrophes)
+/// skipped both ways, `σ` elsewhere. The form is set on the spelling that
+/// is looked up, so an OCR repair that puts a letter after a sigma, or
+/// takes one away, changes it.
 pub(super) fn dictionary_form(text: &str, out: &mut String) {
     out.clear();
     normalize(Form::Nfc, text, out);
@@ -94,10 +95,10 @@ pub(super) fn dictionary_form(text: &str, out: &mut String) {
         return;
     }
     let composed = std::mem::take(out);
-    let mut after_letter = false;
+    let mut after_cased = false;
     for (at, c) in composed.char_indices() {
         let sigma = matches!(c, '\u{3C3}' | '\u{3C2}');
-        let final_sigma = sigma && after_letter && !letter_follows(&composed[at + c.len_utf8()..]);
+        let final_sigma = sigma && after_cased && !cased_follows(&composed[at + c.len_utf8()..]);
         out.push(if final_sigma {
             '\u{3C2}'
         } else if sigma {
@@ -105,16 +106,16 @@ pub(super) fn dictionary_form(text: &str, out: &mut String) {
         } else {
             c
         });
-        let category = general_category(c);
-        if !category.is_mark() {
-            after_letter = category.is_letter();
+        if !case_ignorable(c) {
+            after_cased = cased(c);
         }
     }
 }
 
-/// Whether the first character of `text` that is not a mark is a letter.
-fn letter_follows(text: &str) -> bool {
-    text.chars().map(general_category).find(|category| !category.is_mark()).is_some_and(|category| category.is_letter())
+/// Whether the first character of `text` that is not case-ignorable is
+/// cased.
+fn cased_follows(text: &str) -> bool {
+    text.chars().find(|&c| !case_ignorable(c)).is_some_and(cased)
 }
 
 /// The counts behind the signals, kept in one pass.
@@ -271,6 +272,43 @@ mod tests {
             let ascii = super::super::token::structural(core.as_bytes());
             let tally = Tally::of(&core).and_then(|t| verdict(t.signals()));
             assert_eq!(tally, ascii, "{core}");
+        }
+    }
+
+    /// The dictionary key of a capitalised spelling has the sigma forms
+    /// that the standard library's full lowercase mapping gives, which
+    /// applies Unicode's Final_Sigma context: apostrophes, marks and the
+    /// ypogegrammeni are skipped, digits and hyphens end a word.
+    #[test]
+    fn sigma_forms_follow_the_final_sigma_context() {
+        const ALPHABET: &[char] = &[
+            '\u{391}', '\u{39F}', '\u{3A3}', '\u{3A3}', '\u{3A3}', '\u{3A4}', '\u{388}', 'A', 'K', '\u{2019}', '\'',
+            '\u{B7}', '\u{301}', '\u{345}', '1', '-', '.',
+        ];
+        let mut state = 0x0F1E_2D3C_4B5A_6978u64;
+        let mut next = |n: usize| {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            (state.wrapping_mul(0x2545_F491_4F6C_DD1D) % n as u64) as usize
+        };
+        let (mut key, mut expected) = (String::new(), String::new());
+        for _ in 0..100_000 {
+            let len = 1 + next(8);
+            let core: String = (0..len).map(|_| ALPHABET[next(ALPHABET.len())]).collect();
+            composed_lowercase(&core, &mut key);
+            expected.clear();
+            normalize(Form::Nfc, &core.to_lowercase(), &mut expected);
+            assert_eq!(key, expected, "{core:?}");
+        }
+        for (core, want) in [
+            ("\u{39F}\u{3A3}\u{2019}\u{391}", "\u{3BF}\u{3C3}\u{2019}\u{3B1}"),
+            ("\u{39F}\u{3A3}\u{2019}", "\u{3BF}\u{3C2}\u{2019}"),
+            ("\u{3A3}\u{3A4}\u{3A1}\u{39A}\u{3A3}", "\u{3C3}\u{3C4}\u{3C1}\u{3BA}\u{3C2}"),
+            ("\u{39F}\u{3A3}1", "\u{3BF}\u{3C2}1"),
+        ] {
+            composed_lowercase(core, &mut key);
+            assert_eq!(key, want, "{core:?}");
         }
     }
 }
