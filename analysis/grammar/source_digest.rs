@@ -12,8 +12,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const PRIME: u64 = 0x0000_0100_0000_01b3;
+use turbo_analysis::hash::Fnv1a;
 
 /// Source trees that supply the grammar rules and Unicode classification.
 pub fn grammar_roots(grammar: &Path) -> [PathBuf; 2] {
@@ -22,13 +21,8 @@ pub fn grammar_roots(grammar: &Path) -> [PathBuf; 2] {
 
 /// The digest of a prefix and the files under `roots`, as 16 lowercase hex digits.
 pub fn digest(prefix: &str, roots: &[PathBuf]) -> io::Result<String> {
-    let mut hash = OFFSET;
-    let mut eat = |bytes: &[u8]| {
-        for &b in bytes {
-            hash = (hash ^ u64::from(b)).wrapping_mul(PRIME);
-        }
-    };
-    eat(prefix.as_bytes());
+    let mut hash = Fnv1a::new();
+    hash.bytes(prefix.as_bytes());
     for root in roots {
         let mut files = Vec::new();
         collect(root, root, &mut files)?;
@@ -36,15 +30,12 @@ pub fn digest(prefix: &str, roots: &[PathBuf]) -> io::Result<String> {
         for (relative, path) in files {
             let mut bytes = fs::read(&path)?;
             bytes.retain(|&b| b != b'\r');
-            eat(relative.as_bytes());
-            eat(&[0]);
-            eat(&bytes);
-            eat(&[0]);
+            hash.bytes(relative.as_bytes()).u8(0).bytes(&bytes).u8(0);
         }
         // A root boundary, so moving a file between roots changes it.
-        eat(&[0xff]);
+        hash.u8(0xff);
     }
-    Ok(format!("{hash:016x}"))
+    Ok(format!("{:016x}", hash.finish()))
 }
 
 /// Every file under `dir` as its `/`-separated path relative to `root`.
