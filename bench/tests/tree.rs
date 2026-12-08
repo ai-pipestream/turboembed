@@ -468,3 +468,11 @@ fn core_and_analysis_external_dependencies_are_allowlisted() {
     assert!(paths.len() > 50, "only {} manifests scanned", paths.len());
     assert!(found.is_empty(), "unauthorized external dependencies:\n  {}", found.join("\n  "));
 }
+
+#[test]
+fn link_targets_are_read_in_every_block_that_holds_inline_text() {
+    // Headings, list items, block quotes and table cells hold inline links;
+    // an indented code block does not.
+    let text = "# [h](h.md)\n\n- [l](l.md)\n\n> [q](q.md)\n\n| a | b |\n|---|---|\n| [t](t.md) | x |\n\n    [i](indented.md)\n";
+    assert_eq!(link_targets(text), ["h.md", "l.md", "q.md", "t.md"]);
+}
