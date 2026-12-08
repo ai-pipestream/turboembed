@@ -2633,6 +2633,7 @@ dependencies = [
  "turbo-lemmatizer",
  "turbo-matcher",
  "turbo-maxent",
+ "turbo-namefind",
  "turbo-normalize",
  "turbo-normalize-layers",
  "turbo-numeric",

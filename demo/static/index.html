@@ -19,6 +19,7 @@
     <button type="button" role="tab" id="tabbtn-embed" aria-controls="tab-embed" data-tab="embed">Embed</button>
     <button type="button" role="tab" id="tabbtn-semantic" aria-controls="tab-semantic" data-tab="semantic">Semantic</button>
     <button type="button" role="tab" id="tabbtn-analyze" aria-controls="tab-analyze" data-tab="analyze">Analyze</button>
+    <button type="button" role="tab" id="tabbtn-relationships" aria-controls="tab-relationships" data-tab="relationships">Relationships</button>
     <button type="button" role="tab" id="tabbtn-search" aria-controls="tab-search" data-tab="search">Search</button>
     <button type="button" role="tab" id="tabbtn-vocabulary" aria-controls="tab-vocabulary" data-tab="vocabulary">Vocabulary</button>
     <button type="button" role="tab" id="tabbtn-models" aria-controls="tab-models" data-tab="models">Models</button>
@@ -103,12 +104,25 @@ A kitten naps in the warm sun by the window.</textarea>
   <p class="about" id="about-analyze">Run a document through an analysis profile and read what each layer found: sentences, tokens, entities and relations.</p>
   <div class="box">
     <h2>Document</h2>
+    <div class="row">
+      <label>Sample document <select id="sample-document" data-unkept></select></label>
+      <label>Load <select id="sample-length" data-unkept><option value="passage">Short passage</option><option value="full">Full text</option></select></label>
+      <button type="button" id="sample-load" disabled>Load sample</button>
+    </div>
+    <p id="sample-note" class="note" role="status" hidden></p>
     <textarea id="analyze-text" aria-label="Document" rows="10" spellcheck="false">Ada Lovelace wrote the first published program in 1843. She worked with Charles Babbage in London on the Analytical Engine.
 
 The engine was never built, but her notes describe how it could compute Bernoulli numbers.</textarea>
     <div class="options">
       <label>Profile <select id="analyze-profile"></select></label>
       <label>Model <select id="analyze-model"></select></label>
+      <label id="ensemble-picker" hidden><input type="checkbox" id="ensemble-enable" data-unkept> Build an NER ensemble</label>
+      <span id="ensemble-hint" class="muted" hidden>Voting needs two different NER checkpoints. GLiNER small v2.1 on CPU and its Hailo-8 S32 and S64 builds count once.</span>
+      <fieldset id="ensemble-settings" hidden><legend>Additional voters</legend>
+        <p class="muted">The selected model casts the first vote.</p>
+        <div id="ensemble-members" class="options"></div>
+        <label>Minimum votes <input id="ensemble-quorum" type="number" min="1" max="8" step="1" value="2" class="narrow"></label>
+      </fieldset>
       <div id="analyze-open-span" class="options group" hidden>
         <label>Open-span labels <input id="analyze-labels" value="person, organization, location" /></label>
         <label>Threshold <input id="analyze-threshold" type="number" min="0" max="1" step="0.05" value="0.5" /></label>
@@ -169,8 +183,10 @@ The engine was never built, but her notes describe how it could compute Bernoull
     </details>
     <details class="card" id="analyze-entities" open>
       <summary>Entities</summary>
+      <a href="#relationships">Open Relationships tab</a>
+      <div id="analyze-entities-slot"><div id="entity-views">
       <div class="row" id="entities-pick" hidden><label>Entity layer <select id="entities-layer" data-unkept><option value="">analyze a document first</option></select></label></div>
-      <div id="entities-out"></div>
+      <div id="entities-out"></div></div></div>
     </details>
     <details class="card" id="analyze-wire">
       <summary>Graph wire inspector</summary>
@@ -183,6 +199,15 @@ The engine was never built, but her notes describe how it could compute Bernoull
       <div id="wire-out"></div>
     </details>
   </div>
+</section>
+
+<section class="panel" id="tab-relationships" role="tabpanel" aria-labelledby="tabbtn-relationships" hidden>
+  <p class="about" id="about-relationships">Explore the current document’s consensus entities, voter disagreements and directed relations. <a href="#analyze">Analyze a document</a> or open a saved graph.</p>
+  <div class="card">
+    <label>Open a saved document graph <input type="file" id="relationships-file"></label>
+    <p id="relationships-note" class="note" role="status" hidden></p>
+  </div>
+  <div class="card" id="relationships-slot"></div>
 </section>
 
 <section class="panel split" id="tab-search" role="tabpanel" aria-labelledby="tabbtn-search" hidden>

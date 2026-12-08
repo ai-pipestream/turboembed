@@ -18,6 +18,7 @@
 
 mod annotate;
 mod lexical;
+mod windows;
 
 pub use annotate::ZeroShotRelationAnnotator;
 pub use lexical::LexicalRelationScorer;
@@ -97,6 +98,10 @@ pub trait RelationScorer: Send + Sync {
     /// The model, recorded as the layer's provenance; `None` for a
     /// scorer that runs none.
     fn model_ref(&self) -> Option<ModelRef>;
+    /// Where the loaded encoder executed, when the scorer reports it.
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        None
+    }
 
     /// The most labels the model takes in one pass.
     fn max_labels(&self) -> usize;
@@ -120,6 +125,10 @@ pub trait RelationScorer: Send + Sync {
 impl<S: RelationScorer> RelationScorer for Arc<S> {
     fn model_ref(&self) -> Option<ModelRef> {
         (**self).model_ref()
+    }
+
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        (**self).execution()
     }
 
     fn max_labels(&self) -> usize {

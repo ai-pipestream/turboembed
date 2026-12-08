@@ -76,6 +76,7 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
     widths.extend(mi.output_dims.iter().take((mi.output_dims_count as usize).min(mi.output_dims.len())));
     let placement = Placement::from_runtime(loaded.device, &loaded.device_info, si.precision, si.compute_dtype)?;
     Ok(BundleCapabilities {
+        checkpoint_sha256: String::new(),
         name: name.to_string(),
         model: Some(ModelRef {
             id: crate::api::field(&mi.model_id),
@@ -109,6 +110,7 @@ pub(crate) fn gliner_capabilities(
             revision: identity.revision.clone(),
             sha256: identity.sha256.clone(),
         }),
+        checkpoint_sha256: model.checkpoint_sha256().unwrap_or_default().into(),
         task: "TASK_OPEN_SPAN".into(),
         roles: vec!["PROMPT_NONE".into()],
         widths: Vec::new(),
@@ -146,6 +148,7 @@ pub(crate) fn relation_capabilities(
             revision: identity.revision.clone(),
             sha256: identity.sha256.clone(),
         }),
+        checkpoint_sha256: String::new(),
         task: "TASK_RELATION".into(),
         roles: vec!["PROMPT_NONE".into()],
         widths: Vec::new(),

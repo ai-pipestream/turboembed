@@ -98,6 +98,7 @@ fn open_span() -> OpenSpanSchema {
         nested: false,
         token_windows: false,
         prompts: Vec::new(),
+        ensemble: None,
     }
 }
 
