@@ -103,10 +103,7 @@ device.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
-  In 200 timed MiniLM S128 batches of 32 on a second Hailo-10H,
-  median latency was 74 ms at burst 32 and 233 ms at burst 1.
-  The first HAT had intermittent CRC resets. To check mode
-  changes on a 10H with TURBO_TEST_BUNDLE set, run
+  To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
   Hailo-10H encodes each input twice. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
@@ -133,7 +130,17 @@ device.
   before launch). The run still fails on such a frame. A late completion
   releases the reservation even after the session and model close. A missing
   callback, or one with any other status, leaves the buffers charged across
-  device reopen. The Linux image containing the Hailo callback
+  device reopen. A submission `run_async` refuses fails the run and the
+  session. On a Hailo-8, Hailo-8L or Hailo-8 A0 that HailoRT runs in this
+  process (the scan finds PCIe devices, and no multi-process service),
+  `HAILO_QUEUE_IS_FULL` returns the reservation immediately. Other errors
+  can leave the output queued, so the reservation stays charged unless a
+  completion releases it. Any other device (a Hailo-10H, a Hailo-15, or a
+  Hailo-8 behind the multi-process service) goes through HailoRT's server,
+  where a refusal can follow a partial transfer even when the queue is
+  full, so any refusal keeps its reservation unless a completion releases
+  it.
+  The Linux image containing the Hailo callback
   stays mapped until process exit once a Hailo session initializes. This
   also keeps the callback's C++ destructor callable after logical runtime
   release. If the loader cannot identify and retain the image, session
@@ -141,7 +148,13 @@ device.
 
   Each physical device has 128 reservations and 96 MiB of aligned submitted
   frame storage. Models on that device share its budget, and retained frames
-  keep their charge when the device reopens. For the
+  keep their charge when the device reopens. Session creation checks the
+  full window against both limits, rounding each stream buffer up
+  separately to 16 KiB. A window that cannot fit even in an empty table is
+  refused with `TURBO_E_UNSUPPORTED_OPTION` naming field 1, `max_batch`,
+  before allocating its slots.
+  Admitted sessions still charge the device's table as they submit each
+  frame. For the
   largest shipped S128 recipe, BGE-base, two 128 × 768 streams and a
   128 × 12 × 128 attention bias use at most 768 KiB per frame at 16 bits.
   Two 32-frame bursts therefore need at most 48 MiB. The budget admits a
@@ -223,7 +236,7 @@ Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
 F32 reference vectors, over the tier's floor of 0.93. The table below
 predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
-for current single-call and batch-32 performance. Only the verified
+for current batch-32 performance. Only the verified
 burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;

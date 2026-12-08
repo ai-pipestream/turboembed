@@ -121,7 +121,7 @@ fn dense_rows_are_the_long_cases_cut_to_seq_and_are_named_apart() {
     let d = turbo_bench::record(&w, &p, vec![], "2026-01-02T03:04:05Z".into()).unwrap();
     let mixed = turbo_bench::record(cpu_measurement(), &p, vec![], "2026-01-02T03:04:05Z".into()).unwrap();
     let (dn, mn) = (record::file_name(&d).unwrap(), record::file_name(&mixed).unwrap());
-    assert_eq!(dn, mn.replacen(".embed.model.", ".embed.model-dense.", 1));
+    assert_eq!(dn, mn.replacen(".embed.model.", ".embed.model-dense.b3.", 1));
     reparse(&d).unwrap();
 
     // No case is that long.

@@ -328,4 +328,17 @@ fn over_context_sentence_scores_retain_document_entity_indices() {
     assert_eq!(rows(&ann.extract(view, &crossing, Some(&s)).unwrap().0), expected);
     let full = ZeroShotRelationAnnotator::new(ZeroShotRelationConfig::new(labels()), LexicalRelationScorer).unwrap();
     assert_eq!(rows(&full.extract(view, &crossing, Some(&s)).unwrap().0), expected);
+
+    // A mention that ends where its sentence ends is inside it, in one pass
+    // and a sentence at a time: here the last sentence stops before its period.
+    let flush = Sentences { spans: spans(&[(0, 32), (33, 53)]) };
+    let expected = rows(&full.extract(view, &e, Some(&s)).unwrap().0);
+    assert_eq!(rows(&full.extract(view, &e, Some(&flush)).unwrap().0), expected);
+    assert_eq!(rows(&ann.extract(view, &e, Some(&flush)).unwrap().0), expected);
+
+    // Pairs allowed to cross sentences are never scored a sentence at a time.
+    let across = ZeroShotRelationConfig { within_sentence: false, ..ZeroShotRelationConfig::new(labels()) };
+    let ann = ZeroShotRelationAnnotator::new(across, Limited).unwrap();
+    let err = ann.extract(view, &e, Some(&s)).err().unwrap();
+    assert!(matches!(err, RelationError::OverLimit { limit: "encoder max_sequence", .. }), "{err:?}");
 }

@@ -198,6 +198,18 @@ before requesting either step.
 
 `open_span` carries caller labels, optional parallel aliases or guideline
 prompts, threshold, and flat or nested decoding.
+Its optional `ensemble` names one to seven more loaded GLiNER packages and
+`min_votes`. `model` casts the first vote. Each voter writes `Entities`,
+`Decisions` and `Evidence<Entities>` under its own instance, `ner-voter-1`
+to `ner-voter-8` in that order, and `turbo-namefind:consensus` writes the
+default `Entities` and `Evidence<Entities>`: the mentions of one label whose
+token ranges overlap vote together, a voter counts once, and a mention needs
+`min_votes` voters. Overlaps between kept mentions of different labels keep
+the higher score. The request is refused with `TURBO_E_INVALID_ARGUMENT`
+outside two to eight voters, for `min_votes` of 0 or above the voter count,
+and for two voters with the same `checkpoint_sha256` (see
+[Capabilities](#capabilities)), so an alias or another runtime build of one
+checkpoint counts once.
 `relations` carries labels with optional thresholds, symmetry, domain/range
 entity kinds, and sentence scoping. Separate model fields let one request run
 GLiNER entities and GLiNER2 relations. `turbo:subwords` uses the GLiNER
@@ -240,6 +252,12 @@ pair caps, and the GLiNER2 encoder's `max_sequence` of word pieces)
 fails that step with `TURBO_E_CAPACITY`, and the failure message names
 the limit and both counts, for example `step 'turbo:zero-shot-relations'
 failed: over its encoder max_sequence 512, got 528`; never the text.
+With `within_sentence` and sentences, a document over the encoder's
+`max_sequence` is scored again one sentence at a time, each candidate pair
+with its head's sentence text, and a sentence still over it is scored with
+its labels split in halves. Only one label and one sentence over the limit
+fail the step. A split prompt can score a pair differently from one pass
+with every label.
 `turbo:gliner` packs whole sentences and never splits one, so a sentence
 over its limits fails that step the same way: `max_tokens` (384 tokens in
 one sentence) and `encoder max_sequence` (the schema prompt, the
@@ -505,6 +523,8 @@ request, per loaded bundle:
 | `vocabulary` | Optional stored `stopwords` and `glossary` `VocabularyArtifactRef` bindings bound to the bundle at `LoadBundle`. |
 | `execution` | Typed `BundleExecution` (`backend`, `kind`, `device_name`, `ordinal`, `compute_dtype`, `precision`, and `parts` as `ExecutionParts`). Session-backed bundles report runtime and session values. GLiNER and GLiNER2 packages read placement back from the opened encoder session (or CPU fallback when no core bundle is present) and fill `parts` with `encoder`, `recurrent`, and `heads` (`DeviceName`). |
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
+| `checkpoint_sha256` | `TASK_OPEN_SPAN` only: the SHA-256 of the GLiNER package's encoder `weights_sha256` and `heads_sha256`, joined by `:`, the source weights the load checked. A sealed copy, an alias and another runtime build of one checkpoint share it; a separately tuned head or encoder does not. `open_span.ensemble` counts voters by it. Empty for other tasks. |
+| `sparse_embeddings` | `TASK_EMBED` only: whether the loaded model has the masked-language head that learned sparse terms need. Unset for other tasks. |
 
 For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
 means that no separate limit is advertised for either field. Relation

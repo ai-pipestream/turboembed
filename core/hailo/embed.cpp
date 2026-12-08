@@ -11,6 +11,7 @@
 #include "frame_reservations.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -167,12 +168,13 @@ uint16_t execution_burst(Execution mode) {
     return (mode == Execution::Direct10H || mode == Execution::Scheduled10H1) ? 1 : BURST;
 }
 
-Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                    std::recursive_mutex &runs, FrameReservations &frames, Execution mode, std::unique_ptr<Model> &out) {
+Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recursive_mutex &runs,
+                    FrameReservations &frames, Execution mode, bool reclaims_refusals, std::unique_ptr<Model> &out) {
     std::lock_guard<std::recursive_mutex> g(runs);
     std::unique_ptr<Model> m(new Model(runs, frames));
     m->desc_ = desc;
     m->mode_ = mode;
+    m->reclaims_refusals_ = reclaims_refusals && mode == Execution::Standard;
     auto infer = vdevice.create_infer_model(hailort::MemoryView::create_const(desc.hef, desc.hef_bytes));
     if (!infer) return hailort_failed(infer.status(), "create_infer_model");
     m->infer_ = infer.release();
@@ -228,15 +230,11 @@ Model::~Model() {
     infer_.reset();
 }
 
-// The alignment HailoRT asks of a frame it reads or writes in place.
-constexpr size_t FRAME_ALIGN = 16384;
-
-bool Frame::resize(size_t bytes) {
-    const size_t len = (bytes + FRAME_ALIGN - 1) / FRAME_ALIGN * FRAME_ALIGN;
-    p.reset(static_cast<uint8_t *>(std::aligned_alloc(FRAME_ALIGN, len ? len : FRAME_ALIGN)));
+bool Frame::resize(size_t bytes, size_t allocation) {
+    p.reset(static_cast<uint8_t *>(std::aligned_alloc(FRAME_ALIGN, allocation)));
     if (!p) return false;
-    std::memset(p.get(), 0, len ? len : FRAME_ALIGN);
-    allocated = len ? len : FRAME_ALIGN;
+    std::memset(p.get(), 0, allocation);
+    allocated = allocation;
     n = bytes;
     return true;
 }
@@ -256,6 +254,30 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     static char image_anchor;
     static const bool resident = keep_callback_image(&image_anchor);
     if (!resident) return fail(TURBO_E_RUNTIME, "cannot retain the Hailo callback library");
+    // Up to two bursts, capped by the SDK queue and the session batch.
+    const uint32_t slots = std::max(1u, std::min({2 * model.burst(), model.queue(), std::max(max_batch, 2u)}));
+    const std::array<size_t, 4> sizes{model.rows().frame_bytes, model.bias().frame_bytes,
+                                     model.desc().token_live ? model.live().frame_bytes : size_t{0}, model.hidden().frame_bytes};
+    std::array<size_t, 4> allocations{};
+    // The window grows with max_batch, field 1. A model without the live
+    // stream allocates no buffer for it, so it charges no window block.
+    bool fits;
+    if (model.desc().token_live) {
+        fits = model.frames().window_allocations(slots, sizes, allocations);
+    } else {
+        std::array<size_t, 3> three;
+        fits = model.frames().window_allocations(
+            slots, std::array<size_t, 3>{sizes[0], sizes[1], sizes[3]}, three);
+        allocations = {three[0], three[1], 0, three[2]};
+    }
+    if (!fits)
+        return fail(TURBO_E_UNSUPPORTED_OPTION,
+                    "Hailo session window of " + std::to_string(slots) + " frame sets (streams of " +
+                        std::to_string(sizes[0]) + ", " + std::to_string(sizes[1]) + ", " + std::to_string(sizes[2]) +
+                        ", " + std::to_string(sizes[3]) +
+                        " bytes, each aligned to " + std::to_string(FRAME_ALIGN) + ") exceeds the limit of " +
+                        std::to_string(FRAME_LIMIT) + " frame sets and " + std::to_string(FRAME_BYTE_LIMIT) + " bytes",
+                    1);
     s->max_batch_ = max_batch;
     s->max_seq_ = max_seq;
     s->max_ranges_ = max_ranges;
@@ -264,15 +286,13 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
     s->mask_.resize((size_t)max_batch * max_seq);
     s->sum_.resize(model.desc().hidden);
     if (model.verify()) s->first_frame_.resize(model.hidden().frame_bytes);
-    // Up to two bursts, capped by the SDK queue and the session batch.
-    const uint32_t slots = std::min({2 * model.burst(), model.queue(), std::max(max_batch, 2u)});
-    for (uint32_t i = 0; i < std::max(slots, 1u); i++) {
+    for (uint32_t i = 0; i < slots; i++) {
         s->slots_.emplace_back(new Slot());
         Slot &slot = *s->slots_.back();
         auto &frames = *slot.buffers;
-        if (!frames.rows.resize(model.rows().frame_bytes) || !frames.bias.resize(model.bias().frame_bytes) ||
-            (model.desc().token_live && !frames.live.resize(model.live().frame_bytes)) ||
-            !frames.hidden.resize(model.hidden().frame_bytes))
+        if (!frames.rows.resize(sizes[0], allocations[0]) || !frames.bias.resize(sizes[1], allocations[1]) ||
+            (model.desc().token_live && !frames.live.resize(sizes[2], allocations[2])) ||
+            !frames.hidden.resize(sizes[3], allocations[3]))
             return fail(TURBO_E_OUT_OF_MEMORY, "a frame's memory", 0);
         auto b = model.configured().create_bindings();
         if (!b) return hailort_failed(b.status(), "create_bindings");
@@ -569,6 +589,15 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
             completion->store(info.status);
         });
         if (!job) {
+            // A local scheduled Hailo-8 reports queue full before retaining
+            // the frame. Other errors can leave its output queued if
+            // notification fails. Behind HailoRT's server (Hailo-10H, a
+            // Hailo-15, an ethernet device) even queue full can follow a
+            // partial transfer, so only reclaims_refusals gives it back.
+            if (model_->reclaims_refusals() && job.status() == HAILO_QUEUE_IS_FULL) {
+                model_->frames().complete(s.ticket);
+                s.ticket = 0;
+            }
             fault(hailort_failed(job.status(), "run_async"));
             break;
         }

@@ -1,0 +1,227 @@
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::{DateTime, TimeKind};
+use turbo_grammar::TimeAnnotator;
+
+fn assert_mention(annotator: &TimeAnnotator, text: &str, span: &str, kind: TimeKind, timex: &str) {
+    assert_mention_at(annotator, None, text, span, kind, timex);
+}
+
+fn assert_mention_at(
+    annotator: &TimeAnnotator,
+    reference: Option<DateTime>,
+    text: &str,
+    span: &str,
+    kind: TimeKind,
+    timex: &str,
+) {
+    let times = annotator.find(text, ViewId::SOURCE, reference);
+    let rows: Vec<_> =
+        times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+    assert_eq!(rows, [(span, kind, timex)], "{text}");
+}
+
+#[test]
+fn spanish_hour_words_distinguish_clock_context_from_duration() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, kind, timex) in [
+        ("a las 14 horas", "14 horas", TimeKind::Time, "T14"),
+        ("a la 1 hora", "1 hora", TimeKind::Time, "T01"),
+        ("a la 1 hora de la tarde", "1 hora de la tarde", TimeKind::Time, "T13"),
+        ("dura 14 horas", "14 horas", TimeKind::Duration, "PT14H"),
+        ("a las 25 horas", "25 horas", TimeKind::Duration, "PT25H"),
+    ] {
+        assert_mention(&annotator, text, span, kind, timex);
+    }
+}
+
+#[test]
+fn spanish_hour_words_keep_elapsed_time_as_duration() {
+    assert_mention(
+        &TimeAnnotator::spanish(),
+        "El paciente empeoró a las 14 horas de haber ingresado.",
+        "14 horas",
+        TimeKind::Duration,
+        "PT14H",
+    );
+}
+
+#[test]
+fn spanish_hour_words_accept_zero_padded_midnight() {
+    assert_mention(&TimeAnnotator::spanish(), "La alarma sonó a las 00 horas.", "00 horas", TimeKind::Time, "T00");
+}
+
+/// Hours counted from an event, per day or in a row stay durations,
+/// whatever word names the event.
+#[test]
+fn spanish_hour_words_before_an_event_or_a_rate_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, timex) in [
+        ("El sarpullido apareció a las 2 horas de haberse aplicado la crema.", "2 horas", "PT2H"),
+        ("a las 2 horas de nacer", "2 horas", "PT2H"),
+        ("a las 6 horas de la cirugía", "6 horas", "PT6H"),
+        ("a las 3 horas del accidente", "3 horas", "PT3H"),
+        ("a las 4 horas tras la dosis", "4 horas", "PT4H"),
+        ("a las 6 horas luego de la cirugía", "6 horas", "PT6H"),
+        ("a las 6 horas posteriores al ingreso", "6 horas", "PT6H"),
+        ("a la 1 hora anterior al despegue", "1 hora", "PT1H"),
+        ("a la 1 hora posterior al parto", "1 hora", "PT1H"),
+        ("a las 6 horas antes del despegue", "6 horas", "PT6H"),
+        ("a las 6 horas desde el inicio", "6 horas", "PT6H"),
+        ("a las 6 horas contadas desde la última dosis", "6 horas", "PT6H"),
+        ("a las 6 horas transcurridas", "6 horas", "PT6H"),
+        ("La jornada se redujo a las 8 horas diarias.", "8 horas", "PT8H"),
+        ("Se llegó a las 12 horas seguidas de trabajo.", "12 horas", "PT12H"),
+        ("a la 1 hora de vida", "1 hora", "PT1H"),
+        ("durante las 14 horas", "14 horas", "PT14H"),
+    ] {
+        assert_mention(&annotator, text, span, TimeKind::Duration, timex);
+    }
+}
+
+/// A clock is an hour from 0 to 23: `a las 24 horas` counts a day.
+#[test]
+fn spanish_hour_words_stop_at_hour_23() {
+    let annotator = TimeAnnotator::spanish();
+    assert_mention(&annotator, "a las 23 horas", "23 horas", TimeKind::Time, "T23");
+    assert_mention(&annotator, "a las 24 horas", "24 horas", TimeKind::Duration, "PT24H");
+    assert_mention(&annotator, "a las 24 horas del ingreso", "24 horas", TimeKind::Duration, "PT24H");
+}
+
+/// A day part or a date after `de` still makes one longer clock, and a
+/// place after the clock leaves it standing.
+#[test]
+fn spanish_hour_words_keep_day_parts_dates_and_places() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 8 horas de la mañana", "8 horas de la mañana", TimeKind::Time, "T08"),
+        ("a las 10 horas de la noche", "10 horas de la noche", TimeKind::Time, "T22"),
+        ("a las 14 horas del viernes", "14 horas del viernes", TimeKind::DateTime, "XXXX-WXX-5T14"),
+        ("La reunión será a las 10 horas en la sala 3.", "10 horas", TimeKind::Time, "T10"),
+        ("A las 10 horas luego iremos al museo.", "10 horas", TimeKind::Time, "T10"),
+        ("El museo abre a las 14 horas.", "14 horas", TimeKind::Time, "T14"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}
+
+/// More hours counted from an event stay durations, and a word of the
+/// time lexicon after `de` that makes no date leaves the duration too.
+#[test]
+fn spanish_hour_words_counted_from_more_events_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, timex) in [
+        ("a las 24 horas de la cirugía", "24 horas", "PT24H"),
+        ("a las 5 horas del ingreso", "5 horas", "PT5H"),
+        ("a las 6 horas del inicio", "6 horas", "PT6H"),
+        ("a las 3 horas de iniciado el tratamiento", "3 horas", "PT3H"),
+        ("a las 12 horas de iniciar el tratamiento", "12 horas", "PT12H"),
+        ("a las 12 horas de ayuno", "12 horas", "PT12H"),
+        ("a las 14 horas de Madrid", "14 horas", "PT14H"),
+        ("a las 6 horas de este tratamiento", "6 horas", "PT6H"),
+        ("Llegó al hospital. A las 12 horas del alta, seguía estable.", "12 horas", "PT12H"),
+        ("El paciente, a las 2 horas de nacer, lloraba.", "2 horas", "PT2H"),
+        ("a las 14 horas del", "14 horas", "PT14H"),
+    ] {
+        assert_mention(&annotator, text, span, TimeKind::Duration, timex);
+    }
+}
+
+/// A date after `de` makes one reading with the clock, and so does a
+/// reading before `a las` that ends in it, whatever follows the hours.
+#[test]
+fn spanish_hour_words_join_dates_and_readings_before_them() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 14 horas de hoy", "14 horas de hoy", TimeKind::DateTime, "2024-01-01T14"),
+        ("a las 20 horas de ayer", "20 horas de ayer", TimeKind::DateTime, "2023-12-31T20"),
+        ("a las 10 horas del domingo", "10 horas del domingo", TimeKind::DateTime, "XXXX-WXX-7T10"),
+        ("a las 9 horas de este martes", "9 horas de este martes", TimeKind::DateTime, "2024-01-02T09"),
+        ("a las 14 horas del 3 de mayo de 2024", "14 horas del 3 de mayo de 2024", TimeKind::DateTime, "2024-05-03T14"),
+        ("a las 10 horas, antes de la comida", "10 horas", TimeKind::Time, "T10"),
+        ("Abre de las 8 a las 20 horas diarias.", "de las 8 a las 20 horas", TimeKind::TimeRange, "(T08,T20,PT12H)"),
+        ("Se da cada día a las 8 horas tras el desayuno.", "cada día a las 8 horas", TimeKind::Set, "T08"),
+        ("tan temprano como a las 14 horas de nacer", "tan temprano como a las 14 horas", TimeKind::TimeRange, "T14"),
+        ("a las 8 en punto a las 14 horas diarias", "8 en punto a las 14 horas", TimeKind::TimeRange, "(T08,T14,PT6H)"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}
+
+/// The hour-word rule makes no clock where the hours are counted and
+/// nothing could take the clock in, rather than making one for `keep` to
+/// drop: counted text costs no more than it did before the rule.
+#[test]
+fn spanish_hour_word_clock_is_not_built_for_counted_hours() {
+    use turbo_grammar::{Grammar, Parser, SPANISH_TIMES};
+    let mut parser = Parser::new(&SPANISH_TIMES);
+    let mut clocks = |text: &str| {
+        parser.parse(text);
+        let rules = SPANISH_TIMES.rules();
+        let name = |rule: u16| rules.get(usize::from(rule)).map_or("", |r| r.name);
+        parser.chart().nodes.iter().filter(|n| matches!(name(n.rule), "clock_hour_word" | "clock_hours_word")).count()
+    };
+    for text in [
+        "El paciente empeoró a las 2 horas de nacer.",
+        "a las 4 horas tras la dosis",
+        "La jornada se redujo a las 8 horas diarias.",
+        "a las 5 horas del ingreso",
+        "a las 6 horas de la cirugía",
+        "a las 6 horas luego de la cirugía",
+        "a las 6 horas antes del despegue",
+        "a la 1 hora anterior al despegue",
+        "Llegó al hospital. A las 12 horas del alta, seguía estable.",
+    ] {
+        assert_eq!(clocks(text), 0, "{text}");
+    }
+    for text in [
+        "El museo abre a las 14 horas.",
+        "a las 8 horas de la mañana",
+        "a las 14 horas del viernes",
+        "a las 14 horas de hoy",
+        "Abre de las 8 a las 20 horas diarias.",
+    ] {
+        assert_eq!(clocks(text), 1, "{text}");
+    }
+}
+
+/// `6 horas antes` counts back from an event, said or not: at the end of a
+/// phrase or before `y` the hours stay a duration. `antes` that starts a
+/// phrase of its own leaves the clock.
+#[test]
+fn spanish_hour_words_before_antes_alone_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, kind, timex) in [
+        ("a las 6 horas antes", "6 horas", TimeKind::Duration, "PT6H"),
+        ("La medicación se suspendió a las 6 horas antes.", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 6 horas antes, el equipo revisó todo", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 6 horas antes y después de la cirugía", "6 horas", TimeKind::Duration, "PT6H"),
+        ("Llegó a las 14 horas antes que nadie.", "14 horas", TimeKind::Time, "T14"),
+    ] {
+        assert_mention(&annotator, text, span, kind, timex);
+    }
+}
+
+/// A number said in words after `de` is a day only with its month, so
+/// `de una cirugía` counts hours where `del dos de mayo` dates the clock.
+#[test]
+fn spanish_hour_words_before_a_number_in_words_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 6 horas de una cirugía", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 6 horas de un paciente", "6 horas", TimeKind::Duration, "PT6H"),
+        ("a las 2 horas de dos dosis", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 2 horas del primer día", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 2 horas del segundo día", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 2 horas de una de las dosis", "2 horas", TimeKind::Duration, "PT2H"),
+        ("a las 14 horas del dos de mayo", "14 horas del dos de mayo", TimeKind::DateTime, "XXXX-05-02T14"),
+        ("a las 10 horas del primero de mayo", "10 horas del primero de mayo", TimeKind::DateTime, "XXXX-05-01T10"),
+        ("a las 14 horas del 3", "14 horas del 3", TimeKind::DateTime, "XXXX-XX-03T14"),
+        ("a las 14 horas del dos mayo", "14 horas del dos mayo", TimeKind::DateTime, "XXXX-05-02T14"),
+        ("a las 14 horas del próximo lunes", "14 horas del próximo lunes", TimeKind::DateTime, "2024-01-08T14"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}

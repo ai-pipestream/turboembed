@@ -59,21 +59,26 @@ product with V use F16 operands with F32 sums for head widths up to 128.
 Wider heads use F32 attention. The residual stream, softmax (including its
 running maximum and sum), layer normalization and pooling stay in F32.
 DeBERTa-v2 refuses FASTEST with `TURBO_E_UNSUPPORTED_OPTION` (precision
-field 3). Use MODEL or EXACT for that family.
+field 3). Use EXACT for that family, or MODEL when its weights are
+stored in F32.
 
 If a finite linear weight overflows when converted to F16, its entire
-encoder layer runs in F32 on the same Metal GPU. When any layer uses F16 linear
-kernels, `turbo_session_get_info` reports F16 (10) in `compute_dtype`.
-With automatic kernel selection,
-if every encoder layer needs F32, FASTEST reports F32 (12).
-Forcing an F16 linear kernel in that case returns
-`TURBO_E_UNSUPPORTED_OPTION` (precision field 3).
+encoder layer runs in F32 on the same Metal GPU. When any layer uses F16
+linear kernels, `turbo_session_get_info` reports F16 (10) in
+`compute_dtype`. With automatic kernel selection, if every encoder layer
+needs F32, FASTEST reports F32 (12). Forcing an F16 linear kernel in
+that case returns `TURBO_E_UNSUPPORTED_OPTION` (precision field 3).
+
+Metal refuses MODEL for weights stored in F16 or BF16
+(`TURBO_E_UNSUPPORTED_OPTION`, precision field 3). EXACT and FASTEST
+widen them once to an F32 copy that they share, and FASTEST then
+computes the model as it computes an F32 one, by the rules above. A
+BF16 weight can be outside F16's range; an F16 weight cannot.
 
 Embedding conformance follows the reported dtype. F16 requires cosine
 similarity of at least 0.999 to the reference, with no absolute-error
 limit. F32 requires at least 0.9999 and a largest absolute difference
-of at most 1e-4. Metal refuses F16 or BF16 weights at MODEL and widens
-them to F32 for use at FASTEST and EXACT.
+of at most 1e-4.
 
 The committed records for an M2 (`benchmarks/records/m2.metal.*`) cover
 all-minilm-l6-v2 at each tier, measured against text-embeddings-inference
@@ -83,7 +88,12 @@ running on Metal on the same Mac.
 
 `TURBO_METAL_CHOICES` overrides kernel selection at session creation.
 For example, `TURBO_METAL_CHOICES=linear=h64` forces an F16 linear kernel
-for FASTEST. Leave the variable unset for automatic selection.
+for FASTEST. Leave the variable unset for automatic selection. A forced
+kernel the session's precision does not allow (any `linear` item but
+`linear=f32`, or any `attn` item, at MODEL or EXACT; `linear=f32` at
+FASTEST) is refused with `TURBO_E_UNSUPPORTED_OPTION` (precision field
+3); an item the backend does not know is `TURBO_E_INVALID_ARGUMENT`.
+[../metal.md](../metal.md) (Kernel choices) lists the items.
 
 ## Limits
 
