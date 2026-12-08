@@ -134,6 +134,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_earlier_than", MODED, &[word("earlier"), word("than"), node(DPOINT)], b_before),
     rr("moded_by", MODED, &[word("by"), node(DPOINT)], b_before),
     rr("moded_no_later_than", MODED, &[word("no"), word("later"), word("than"), node(DPOINT)], b_before),
+    rr(
+        "moded_no_later_hyphen_than",
+        MODED,
+        &[word("no"), word("later"), glued_word("-"), glued_word("than"), node(DPOINT)],
+        b_before,
+    ),
+    rr(
+        "moded_no_hyphen_later_hyphen_than",
+        MODED,
+        &[word("no"), glued_word("-"), glued_word("later"), glued_word("-"), glued_word("than"), node(DPOINT)],
+        b_before,
+    ),
     rr("moded_until", MODED, &[word("until"), node(DPOINT)], b_before),
     rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
