@@ -1,5 +1,5 @@
-//! Discard a window-local duration only when the English grammar selects it
-//! as part of a mixed business-day and clock range that cannot be resolved.
+//! Discard clock quantities and durations contained in a mixed business-day
+//! and clock range selected by the English grammar but rejected by the resolver.
 
 use std::{
     collections::HashSet,
@@ -33,8 +33,36 @@ fn direction(word: &str) -> bool {
         .any(|w| word.eq_ignore_ascii_case(w))
 }
 
-fn is_duration(f: &QueryFilter) -> bool {
-    matches!(&f.kind, FilterKind::Temporal(t) if t.kind == TimeKind::Duration)
+fn is_duration_filter(filter: &QueryFilter) -> bool {
+    match &filter.kind {
+        FilterKind::Temporal(time) => time.kind == TimeKind::Duration,
+        FilterKind::Quantity(quantity) => with_lowercase(&quantity.unit, |unit| {
+            matches!(
+                unit,
+                "h" | "hr"
+                    | "hrs"
+                    | "hour"
+                    | "hours"
+                    | "min"
+                    | "mins"
+                    | "minute"
+                    | "minutes"
+                    | "s"
+                    | "sec"
+                    | "secs"
+                    | "second"
+                    | "seconds"
+            )
+        }),
+        _ => false,
+    }
+}
+
+fn business_day_cue(token: &str) -> bool {
+    // The word tokenizer can keep an amount attached to the unit cue.
+    // The grammar verifies the split and the full range before any removal.
+    let word = token.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ','));
+    word.eq_ignore_ascii_case("business") || word.eq_ignore_ascii_case("working")
 }
 
 // The query trigger inventory intentionally omits words such as "few". Bound
@@ -56,7 +84,7 @@ fn grammar_token(token: &str) -> bool {
 }
 
 pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFilter>) {
-    if !filters.iter().any(is_duration) {
+    if !filters.iter().any(is_duration_filter) {
         return;
     }
     let Some(tokens) = doc.get::<Tokens>() else { return };
@@ -64,7 +92,6 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
     let text = doc.text(view);
     let (starts, ends) = tokens.spans.columns();
     let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    let business = |w: &str| w.eq_ignore_ascii_case("business") || w.eq_ignore_ascii_case("working");
 
     let mut parser = None;
     let mut longest_clause = 0;
@@ -72,7 +99,7 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
     let mut rejected = Vec::new();
     let mut i = 0;
     while i < starts.len() {
-        if !business(word(i)) {
+        if !business_day_cue(word(i)) {
             i += 1;
             continue;
         }
@@ -84,10 +111,12 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
         while i < starts.len() && grammar_token(word(i)) {
             i += 1;
         }
-        let Some(first) = (lo..i).find(|&k| direction(word(k))) else {
+        if !(lo..i).any(|k| direction(word(k))) {
             continue;
-        };
-        let offset = starts[first];
+        }
+        // Keep grammar prefixes such as "within the" and one preceding token
+        // outside the clause for contextual checks such as "will last".
+        let offset = starts[lo.saturating_sub(1)];
         let clause = &text[offset as usize..ends[i - 1] as usize];
         longest_clause = longest_clause.max(clause.len());
         let parser = parser.get_or_insert_with(take_parser);
@@ -125,6 +154,6 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
     // "1 hour" could immediately reappear as a quantity at the same offsets.
     filters.retain(|f| {
         let i = rejected.partition_point(|r| r.end <= f.span.start);
-        !(is_duration(f) && rejected.get(i).is_some_and(|r| r.contains(f.span)))
+        !(is_duration_filter(f) && rejected.get(i).is_some_and(|r| r.contains(f.span)))
     });
 }

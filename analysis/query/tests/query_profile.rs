@@ -536,3 +536,24 @@ fn business_range_verification_is_isolated_across_calls_and_threads() {
         }
     });
 }
+
+#[test]
+fn mixed_business_range_verification_preserves_grammar_context() {
+    let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 17).unwrap());
+    for (query, expected) in [
+        ("will last 2 business days and 1 hour", Some("1 hour")),
+        ("within the next 2 business days and 1 hour", Some("1 hour")),
+        ("next 2business days and 1 hour", None),
+        ("next 2working days and 1 hour; allow 1 hour", Some("1 hour")),
+    ] {
+        let analysis = profile.analyze(query).unwrap();
+        assert_eq!(analysis.filters.len(), usize::from(expected.is_some()), "{query}");
+        if let Some(surface) = expected {
+            let filter = &analysis.filters[0];
+            let start = query.rfind(surface).unwrap();
+            assert_eq!(filter.span.range(), start..start + surface.len());
+            assert_eq!(filter.surface, surface);
+            assert!(matches!(&filter.kind, FilterKind::Temporal(t) if t.value_text == "PT1H"));
+        }
+    }
+}
