@@ -17,9 +17,10 @@ use turbo_stopword::Stopwords;
 
 pub(crate) use crate::lang_model::SequentialBuilder;
 use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
-    is_loc_preposition, is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier,
-    signed_window_start, splits_weekend, with_lowercase,
+    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx,
+    is_en_time_trigger, is_es_determiner, is_es_time_trigger, is_loc_preposition, is_non_place_word,
+    is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, signed_window_start, splits_weekend,
+    with_lowercase,
 };
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
 
@@ -362,6 +363,7 @@ impl Annotator for QueryTimeAnnotator {
                     return false;
                 }
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
+                    || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
             };
             while lo > 0
                 && i - lo < 4
@@ -373,6 +375,11 @@ impl Annotator for QueryTimeAnnotator {
                         && with_lowercase(token(i), |word| word == "mañana")))
             {
                 lo -= 1;
+            }
+            // A Spanish window stopped by its reach in the middle of a
+            // clock (`en punto de la tarde`) goes back to the clock's hour.
+            if self.is_spanish && i - lo == 4 {
+                lo = extend_clock_head(text, starts, ends, lo);
             }
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
@@ -400,6 +407,11 @@ impl Annotator for QueryTimeAnnotator {
             }
             while hi < n && hi - i <= 4 && in_time_context(hi) {
                 hi += 1;
+            }
+            // A window stopped by its reach still takes the tail of a
+            // clock inside it (`en punto`, a meridiem past the reach).
+            if hi == i + 5 {
+                hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
