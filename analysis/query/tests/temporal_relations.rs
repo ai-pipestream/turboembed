@@ -376,6 +376,20 @@ fn standalone_signed_spanish_colon_clock() {
         ("> las 3:00 p. m.", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
         ("<= las 9:30 p. m.", QueryComparisonOp::Lte, None, Some(77_400), Relation::Until),
     ]);
+    // Only the clock articles carry a sign: another article before the
+    // same clock leaves it a plain range.
+    let analyzer = on_2026_07_14();
+    for query in ["> los 15:00", "> el 15:00"] {
+        assert_eq!(
+            row(&analyzer, query),
+            ("15:00".to_owned(), QueryComparisonOp::Range, Some(54_000), Some(54_060), Relation::None),
+            "{query}"
+        );
+    }
+    assert_eq!(
+        row(&analyzer, "<= los 9:30"),
+        ("9:30".to_owned(), QueryComparisonOp::Range, Some(34_200), Some(34_260), Relation::None)
+    );
 }
 
 #[test]
