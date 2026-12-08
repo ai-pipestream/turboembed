@@ -21,7 +21,7 @@ pub(crate) fn horizontal_space(c: char) -> bool {
 
 // A single leading sign at the beginning of the input is also a valid query.
 // An otherwise empty continuation-line prefix (or nested quote) marks quoted text.
-fn quote_prefix(before: &str) -> bool {
+pub(crate) fn quote_prefix(before: &str) -> bool {
     let rest = before.trim_end_matches(|c| c == '>' || horizontal_space(c));
     rest.ends_with(line_break) || (rest.is_empty() && before.contains('>'))
 }
@@ -69,7 +69,11 @@ pub fn comparison_suffix_len(after: &str) -> usize {
             return after.len() - rest.len() + 1;
         }
     }
-    usize::from(after.starts_with('>') && !after.starts_with(">="))
+    // A `>` that opens a two-character operator, glued or spaced on the
+    // same line, compares what follows instead of closing a bracket.
+    let operator =
+        after.strip_prefix('>').is_some_and(|rest| rest.trim_start_matches(horizontal_space).starts_with('='));
+    usize::from(after.starts_with('>') && !operator)
 }
 
 pub(crate) fn is_closing_or_quote(before: &str) -> bool {
@@ -90,11 +94,12 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
     }
     if equals {
         // The same-line gap above already spans the `=`, spaced or not. A
-        // line-initial `>` still starts a quote (`> =tomorrow` on its own
-        // line is quoted text), but a two-character operator never closes
-        // a bracket: `<2016>=2017` keeps both of its bounds, the same
-        // reading `comparison_suffix_len` gives a trailing `>=`.
-        if ctx.is_punct(ctx.start, '>') {
+        // glued two-character operator is never a quote marker or a
+        // closing bracket: `<2016>=2017` keeps both of its bounds, and a
+        // line-initial `>=2016` stays an operator. Only a spaced `>`
+        // still starts a quote: `> =tomorrow` on its own line is quoted
+        // text, as a bare line-initial `>` is.
+        if ctx.is_punct(ctx.start, '>') && sign.end != ctx.lexeme(ctx.start + 1).start {
             let before = &ctx.text[..sign.start as usize];
             return !quote_prefix(before);
         }

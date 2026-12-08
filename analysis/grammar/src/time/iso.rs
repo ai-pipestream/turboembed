@@ -101,6 +101,24 @@ pub(crate) fn operator_char(c: char) -> bool {
 /// original prefix prevents punctuation such as `->` from being split.
 pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
     let prefix = text.trim_end_matches(super::comparison::horizontal_space);
+    // A spaced two-character operator (`> =`, `< =`) on one line compares
+    // like its glued form, except that a spaced line-initial `>` still
+    // starts a quote. The grammar reads these the same way, so the query
+    // window must widen to the sign for both spellings.
+    if let Some(head) = prefix.strip_suffix('=') {
+        let head = head.trim_end_matches(super::comparison::horizontal_space);
+        if head.len() < prefix.len() - 1 {
+            for (sign, relation) in [('>', Relation::Since), ('<', Relation::Until)] {
+                if let Some(before) = head.strip_suffix(sign) {
+                    if sign == '>' && super::comparison::quote_prefix(before) {
+                        return None;
+                    }
+                    return (!before.chars().next_back().is_some_and(operator_char))
+                        .then_some((before.len(), relation));
+                }
+            }
+        }
+    }
     for (sign, relation) in
         [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
     {
