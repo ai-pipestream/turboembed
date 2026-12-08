@@ -502,6 +502,7 @@ mod tests {
         let cut = |text: &str| segments(&lao, text).join("|");
         assert_eq!(cut("ມີຫງຳ"), "ມີ|ຫງຳ");
         assert_eq!(cut("ກໍຫມົດ"), "ກໍ|ຫມົດ");
+        // The model already ends ນີ້ before this ho: a control.
         assert_eq!(cut("ນີ້ຫນູ"), "ນີ້|ຫນູ");
         assert_eq!(cut("ເບີຫນຶ່ງການ"), "ເບີ|ຫນຶ່ງ|ການ");
         // A ho after a vowel written before it stays in that syllable.
