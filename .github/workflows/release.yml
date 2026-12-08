@@ -53,6 +53,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  TURBO_KSERVE_BUILD_COMMIT: ${{ github.sha }}
   # The toolkit the library is built with: its static runtime is linked
   # in, so this fixes the driver a machine needs (12.x: 525 or newer).
   CUDA_VERSION: "12.8"
@@ -590,7 +591,8 @@ jobs:
         run: |
           docker buildx create --use --name turbo
           # shellcheck disable=SC2086
-          docker buildx build $BUILD_FLAGS --build-arg CUDA_VERSION="$CUDA_VERSION" \
+          docker buildx build $BUILD_FLAGS --build-arg TURBO_KSERVE_BUILD_COMMIT \
+            --build-arg CUDA_VERSION="$CUDA_VERSION" \
             --build-arg CUDA_PACKAGE="$CUDA_PACKAGE" --build-arg TURBO_CUDA_ARCH="$TURBO_CUDA_ARCH" \
             --load -t turbo-kserve:ci .
       - name: the image runs as a user, and turns healthy with the tiny bundle
@@ -630,7 +632,8 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # The same build as above, from the builder's cache.
           # shellcheck disable=SC2086
-          docker buildx build $BUILD_FLAGS --build-arg CUDA_VERSION="$CUDA_VERSION" \
+          docker buildx build $BUILD_FLAGS --build-arg TURBO_KSERVE_BUILD_COMMIT \
+            --build-arg CUDA_VERSION="$CUDA_VERSION" \
             --build-arg CUDA_PACKAGE="$CUDA_PACKAGE" --build-arg TURBO_CUDA_ARCH="$TURBO_CUDA_ARCH" \
             --metadata-file "$RUNNER_TEMP/meta.json" \
             --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" .
