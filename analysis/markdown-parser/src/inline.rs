@@ -1,4 +1,4 @@
-//! Markdown code spans in prose, with positions in the original UTF-8 source.
+//! Markdown inline markup in prose, with positions in the original UTF-8 source.
 use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use turbo_analysis_layers::Block;
@@ -26,9 +26,29 @@ pub struct InlineCode<'a> {
 /// # Panics
 ///
 /// When the source is longer than `u32::MAX` bytes.
-pub fn for_each_code_span(text: &str, mut visit: impl FnMut(InlineCode<'_>)) {
+pub fn for_each_code_span(text: &str, visit: impl FnMut(InlineCode<'_>)) {
+    scan_inlines(text, visit, None);
+}
+
+/// Visit explicit inline link and image destinations in document order.
+/// The destination excludes angle brackets and the optional title. Escapes,
+/// entities, and URL components are passed through as written.
+///
+/// # Panics
+///
+/// When the source is longer than `u32::MAX` bytes.
+pub fn for_each_inline_destination(text: &str, mut visit: impl FnMut(&str)) {
+    scan_inlines(text, |_| {}, Some(&mut visit));
+}
+
+fn scan_inlines(
+    text: &str,
+    mut visit_code: impl FnMut(InlineCode<'_>),
+    mut visit_destination: Option<&mut dyn FnMut(&str)>,
+) {
     assert!(u32::try_from(text.len()).is_ok(), "a text of at most u32::MAX bytes");
-    if !text.contains('`') {
+    let marker = if visit_destination.is_some() { "](" } else { "`" };
+    if !text.contains(marker) {
         return;
     }
     let mut lines = Vec::new();
@@ -41,7 +61,7 @@ pub fn for_each_code_span(text: &str, mut visit: impl FnMut(InlineCode<'_>)) {
         }
         let source = node.start as usize..node.end as usize;
         let raw = &text[source.clone()];
-        if !raw.contains('`') && !raw.contains("]:") {
+        if !raw.contains(marker) && !raw.contains("]:") {
             continue;
         }
         let first = lines.partition_point(|line| line.end <= source.start);
@@ -50,13 +70,13 @@ pub fn for_each_code_span(text: &str, mut visit: impl FnMut(InlineCode<'_>)) {
         if matches!(node.kind, Block::Paragraph | Block::Heading) {
             paragraph.start = markup::definitions(&paragraph.text, &mut labels);
         }
-        if paragraph.text[paragraph.start..].contains('`') {
+        if paragraph.text[paragraph.start..].contains(marker) {
             blocks.push(paragraph);
         }
     }
     let mut runs = Vec::new();
     for paragraph in blocks {
-        scan(&paragraph, &labels, &mut runs, &mut visit);
+        scan(&paragraph, &labels, &mut runs, &mut visit_code, &mut visit_destination);
     }
 }
 
@@ -100,14 +120,12 @@ fn scan(
     paragraph: &InlineBlock<'_>,
     labels: &HashSet<String>,
     runs: &mut Vec<(usize, usize)>,
-    visit: &mut impl FnMut(InlineCode<'_>),
+    visit_code: &mut impl FnMut(InlineCode<'_>),
+    visit_destination: &mut Option<&mut dyn FnMut(&str)>,
 ) {
     let block = paragraph.text.as_ref();
     let table = paragraph.table;
     let bytes = block.as_bytes();
-    if !bytes.contains(&b'`') {
-        return;
-    }
     tick_runs(bytes, 0, bytes.len(), runs);
     let mut at = paragraph.start;
     let mut brackets = Vec::new();
@@ -131,7 +149,16 @@ fn scan(
                 if !image && open < last_link {
                     continue;
                 }
-                if let Some(end) = markup::link_end(&block[at..], &block[open + 1..close], labels) {
+                let tail = &block[at..];
+                let end = if let Some((destination, end)) = markup::link_tail(tail) {
+                    if let Some(visit) = visit_destination {
+                        visit(&tail[destination]);
+                    }
+                    Some(end)
+                } else {
+                    markup::reference_end(tail, &block[open + 1..close], labels)
+                };
+                if let Some(end) = end {
                     at += end;
                     if !image {
                         last_link = at;
@@ -159,7 +186,7 @@ fn scan(
                 };
                 let pad =
                     usize::from(value.starts_with(' ') && value.ends_with(' ') && value.bytes().any(|b| b != b' '));
-                visit(InlineCode {
+                visit_code(InlineCode {
                     source: paragraph.original(at)..paragraph.original(close + width - 1) + 1,
                     content_start: paragraph.original(from + pad + usize::from(table && raw[pad..].starts_with("\\|"))),
                     text: &value[pad..value.len() - pad],

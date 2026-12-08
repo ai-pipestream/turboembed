@@ -3,7 +3,7 @@
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Date, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
+    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
     Terms as LinguisticTerms, TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
@@ -294,14 +294,11 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
     };
-    // A shifted date has a calendar date TIMEX and the grain of its offset.
+    // The grammar gives a date shifted by weeks, months or years day grain.
     let after_day = m.modifier.relation == Relation::After
+        && m.grain == TimeGrain::Day
         && m.kind == TimeKind::DateRange
-        && m.duration_ms.is_none()
-        && (m.grain == TimeGrain::Day
-            || (matches!(m.grain, TimeGrain::Week | TimeGrain::Month | TimeGrain::Year)
-                && m.modifier.portion == Portion::Whole
-                && Date::parse(m.timex).is_some()));
+        && m.duration_ms.is_none();
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     let start_inclusive = match m.modifier.relation {
         Relation::After => !after_an_instant(m),
@@ -316,7 +313,9 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
 /// whole days (day grain with a clock), or the start of a period (`after
 /// the start of 2016`), where the grammar keeps the start. Any other
 /// `after` row the grammar bounds is bound at the end of the period it
-/// names, or `filter_bounds` moves it there (a whole day, a night).
+/// names, or `filter_bounds` moves it there (a whole day, a night). A date
+/// moved by days, weeks, months or years is a whole day too: `after 2 weeks
+/// from today` is bound at the end of that day.
 fn after_an_instant(m: &TimeMention<'_>) -> bool {
     let clock = matches!(m.grain, TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second);
     let clock_moved_by_days =

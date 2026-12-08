@@ -1,0 +1,6 @@
+[
+  {"title":"Company relationships","author":"TurboEmbed","file":"company.txt","passage":"Steve Jobs founded Apple"},
+  {"title":"Pride and Prejudice","author":"Jane Austen","file":"pride_and_prejudice.txt","passage":"It is a truth universally acknowledged","chapter":{"title":"Chapter I","last":"daughters married: its solace was visiting and news."}},
+  {"title":"The United States Constitution","author":"United States","file":"constitution.txt","passage":"We the people of the United States"},
+  {"title":"Alice’s Adventures in Wonderland","author":"Lewis Carroll","file":"alice_in_wonderland.txt","passage":"Alice was beginning to get very tired"}
+]

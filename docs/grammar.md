@@ -262,12 +262,20 @@ where they choose a reading:
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
+- Business-day shifts skip Saturdays and Sundays. With a Friday
+  reference, `2 business days after today` names the following Tuesday.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
-  its last second.
+  its last second, with second grain, so a query filter for it covers
+  that one second (`TimeAnnotator` version 15).
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
+- A date moved by days, weeks, months or years is one day, with day
+  grain: `2 weeks after today` and `a year from Feb 29 2028` each name
+  one day. A moved clock keeps the grain of the duration's finest unit:
+  `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
+  reading.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -667,15 +675,15 @@ the offset is in TIMEX3. For a dated value, subtract the signed offset in
 seconds for an absolute UTC instant: `2018-11-28T13-07:00` becomes
 `2018-11-28T20:00Z`. This correction does not reinterpret local columns as
 UTC epoch seconds.
-Relative business-day ranges require whole counts. For example,
-`next 1.5 business days` does not resolve to a date range.
-
 A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
 hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
 `TimeAnnotator::VERSION` gives the current version. No external dependency
 is added.
+
+Relative business-day ranges require whole counts. For example,
+`next 1.5 business days` does not resolve to a date range.
 
 ### Specification status
 

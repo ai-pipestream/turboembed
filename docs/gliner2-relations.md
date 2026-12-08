@@ -48,6 +48,9 @@ the label's instances of the lower of its head span's and its tail
 span's scores. A mention that is not a run of whole words no longer than
 the checkpoint's `max_width` (8) scores 0. The input is limited to the
 encoder's `max_sequence` (512 subwords) and fails with that limit named.
+When the request keeps pairs within a sentence, the relation step then
+scores the document one sentence at a time, splitting a sentence's labels
+in halves while they still overflow (docs/grpc-analysis.md).
 
 ## Conversion, packaging and loading
 
