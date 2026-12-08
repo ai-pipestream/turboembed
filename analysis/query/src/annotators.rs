@@ -17,9 +17,9 @@ use turbo_stopword::Stopwords;
 
 pub(crate) use crate::lang_model::SequentialBuilder;
 use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_time_trigger, is_loc_preposition,
-    is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, signed_window_start,
-    splits_weekend, with_lowercase,
+    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
+    is_loc_preposition, is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier,
+    signed_window_start, splits_weekend, with_lowercase,
 };
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
 
@@ -363,7 +363,15 @@ impl Annotator for QueryTimeAnnotator {
                 }
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
             };
-            while lo > 0 && i - lo < 4 && in_time_context(lo - 1) {
+            while lo > 0
+                && i - lo < 4
+                && (in_time_context(lo - 1)
+                    // A determiner before `mañana` starts `la mañana`, the morning.
+                    || (self.is_spanish
+                        && lo == i
+                        && with_lowercase(token(lo - 1), is_es_determiner)
+                        && with_lowercase(token(i), |word| word == "mañana")))
+            {
                 lo -= 1;
             }
             // Keep a relation attached to a time phrase at the window boundary.
@@ -425,7 +433,10 @@ impl Annotator for QueryTimeAnnotator {
                                 })
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
-                                    w.bytes().any(|b| b.is_ascii_digit()) || with_lowercase(w, is_time_modifier)
+                                    w.bytes().any(|b| b.is_ascii_digit())
+                                        || with_lowercase(w, is_time_modifier)
+                                        // `la mañana` is the morning, not the cached tomorrow.
+                                        || self.is_spanish && k + 1 == trig_lo && with_lowercase(w, is_es_determiner)
                                 });
                             (!outer_matters).then(|| {
                                 let (t_lo, t_hi) = (starts[trig_lo] as usize, ends[trig_hi - 1] as usize);

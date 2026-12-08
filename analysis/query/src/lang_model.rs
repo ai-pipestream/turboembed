@@ -238,6 +238,19 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
+/// Whether a lowercased Spanish token is an article, a demonstrative or
+/// `mismo`, which can change what the time word after it means: `mañana`
+/// alone is tomorrow, `la mañana`, `esa mañana` and `esa misma mañana` are
+/// a morning, and `cada mañana` every morning (#3534).
+#[rustfmt::skip]
+pub(crate) fn is_es_determiner(lower: &str) -> bool {
+    matches!(
+        lower,
+        "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las" | "los"
+            | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
+    )
+}
+
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
