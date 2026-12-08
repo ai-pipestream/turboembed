@@ -131,3 +131,24 @@ fn before_the_eod_uses_the_named_day() {
     let midnight = Some(local("2026-07-16T00:00"));
     assert_eq!(row("en", "before the eod tomorrow"), (QueryComparisonOp::Lt, None, midnight, None));
 }
+
+/// `fin de semana` is the weekend. With `fin` in the query window it must
+/// not become the end of this week, Thursday to Sunday (merge-mager at
+/// d74126ad).
+#[test]
+fn fin_de_semana_is_no_end_of_the_week() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let saturday = local("2026-07-18T00:00");
+    for query in ["fin de semana", "el fin de semana", "fin de semana que viene", "el fin de semana que viene"] {
+        for filter in &analyzer.analyze(query).unwrap().filters {
+            let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { continue };
+            assert!(temporal.start_epoch_seconds.is_none_or(|s| s >= saturday), "{query}: {filter:?}");
+        }
+    }
+    assert_eq!(row("es", "este fin de semana"), span("2026-07-18T00:00", "2026-07-20T00:00"));
+    assert_eq!(row("es", "fin de mes"), span("2026-07-16T00:00", "2026-08-01T00:00"));
+}

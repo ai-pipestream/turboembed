@@ -274,7 +274,9 @@ where they choose a reading:
   month after it stays a mention of its own. `late` before a day is the
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
-  portion (`late july`). (`TimeAnnotator` version 29.)
+  portion (`late july`). Spanish `fin de semana` is the weekend, never
+  the end of this week; `fin de mes` and `fin de la semana` stay ends.
+  (`TimeAnnotator` version 29.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
