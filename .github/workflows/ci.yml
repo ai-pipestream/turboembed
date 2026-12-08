@@ -42,15 +42,13 @@ env:
 # Trusted PR package tests can use TURBO_CI_LINUX. The common lint job,
 # merge gate, hourly suite, and fork PRs use hosted runners.
 jobs:
-  # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
-  # already tested tree passed before. It also records the tree this run
-  # tests.
+  # Queue runs can reuse successful lanes from a queue commit with the
+  # same tree. Other events run their selected lanes.
   shortcuts:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
-      checks: read
     outputs:
       reused: ${{ steps.decide.outputs.reused }}
       reused_from: ${{ steps.decide.outputs.reused_from }}
@@ -60,8 +58,6 @@ jobs:
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
-          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
-          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
         run: scripts/ci-shortcuts.sh "$GITHUB_EVENT_NAME"
 
   lint:

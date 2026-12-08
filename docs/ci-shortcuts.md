@@ -18,18 +18,13 @@ comments on a tracked issue; it does not hold a merge.
 
 ## Reuse on the same tree
 
-A merge queue run skips a reusable lane when an earlier run of this
-workflow already passed it on the same tree. Every run records the tree
-it tested as a `ci-tested-tree` notice on its `shortcuts` job. The queue
-run looks at:
+A merge queue run can reuse a successful lane from another run of this
+workflow on the merge queue. CI verifies the tree of the GitHub-recorded
+queue commit and requires the successful job to report that commit.
+Pull request runs supply no reusable results because GitHub reports the
+pull request head in the jobs API while checkout uses the merge ref.
 
-- the pull request runs of the newest pull request in the group, when
-  that pull request already holds the group's base (then the group's tree
-  is the pull request's tree), and
-- earlier queue runs, as when a group is queued again on an unchanged
-  main.
-
-A run counts only when its notice names this run's tree. Equal trees mean
+Equal trees mean
 the same workflow file, scripts and code. The reusable lanes are `lint`,
 `gate-tests` and `backends-linux`: their steps, and the
 scripts those steps call, read nothing from the event, the base or
@@ -40,4 +35,4 @@ change with the event, such as `bench-throughput`, always run. The hourly
 run on main takes no shortcut, so it still runs every lane on what
 merged.
 
-When the API cannot answer, the run takes no shortcut and every lane runs.
+When GitHub cannot verify a candidate, the required lanes run unless another candidate qualifies.
