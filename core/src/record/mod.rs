@@ -46,7 +46,10 @@ fn rows_mixed() -> String {
 ///
 /// TURBO_NPU_GRAPH_FORMAT is the same kind of report: the graph format
 /// the device selected (`NGRAPH_LITE` or `NATIVE`), from the session's
-/// choices. It is not an environment override. TURBO_NPU_GRAPH_INPUT is
+/// choices. It is not an environment override. So is
+/// TURBO_HAILO_EXECUTION_MODE: the Hailo-10H session's execution mode
+/// (`verified-burst-32`, `verified-burst-1` or `verified-direct`), from its
+/// choices; a Hailo-8 session reports none. TURBO_NPU_GRAPH_INPUT is
 /// the loaded artifact's graph input (`INPUT_TOKEN_IDS` or
 /// `INPUT_EMBEDDINGS`), written by the bench from that artifact.
 pub const LIBRARY_VARS: [(&str, &str); 27] = [
