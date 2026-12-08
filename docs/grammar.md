@@ -674,6 +674,9 @@ hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
 `TimeAnnotator::VERSION` gives the current version. No external dependency
 is added.
 
+`next` and `past` expressions that mix business days with clock units,
+such as `next 2 business days and 1 hour`, do not resolve to a range.
+
 ### Specification status
 
 Re-running the existing DateTimeModel suite gives 927/970 English,

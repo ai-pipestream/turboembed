@@ -422,6 +422,10 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     let grain = super::unit_grain(length.finest()?);
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
+        // A business-day count does not define a clock-based range.
+        if length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay) {
+            return None;
+        }
         let (a, b) = if back { (shift(now, length)?, now) } else { (now, shift(now, length)?) };
         if b < a {
             return None;
