@@ -193,15 +193,28 @@ Latin, Greek and Cyrillic text are found:
 
 - The vowel signals (no vowel in five letters, a vowel share of at most a
   tenth in eight, seven consonants in a row) count the letters of Latin, Greek
-  and Cyrillic. A letter with diacritics is the vowel or consonant its
+  and Cyrillic. A vowel signal raised on a whole core stands only when one
+  run of letters raises it too, so the parts of a dotted or hyphenated
+  abbreviation are judged one by one (`млн.лв`, `SMS/MMS`) and no verdict is
+  added to a core the whole-core signals leave clean. A run with no vowel
+  counts its `w` letters as vowels instead, as Welsh writes them (`rhwng`,
+  `sgwrs`, `crŵth`); `w` stays a consonant in a run that has a vowel and for
+  the consonant run. An acronym-shaped run (an optional lowercase prefix,
+  then at least three capitals and no lowercase after them, at most six
+  letters: `HTTPS`, `РСДРП`, `cHTML`, `ccTLD`) raises no vowel signal, though
+  its other signals still count. A single vowelless lowercase run of five
+  (`plkst`, Czech `čtvrt`) and a compound with seven consonants in a row
+  (`Durchschnitt`) keep their verdict: no rule here tells them from
+  consonant garbage of the same shape, a dictionary does. A letter with diacritics is the vowel or consonant its
   canonical decomposition starts with; fullwidth letters and ligatures (`ﬁ`)
   read through their compatibility decomposition. Latin adds `æ ø œ ı ə`,
   the IPA vowels and the Latin small-capital vowels to `aeiouy`; Greek has `α ε η ι ο υ ω`; Cyrillic has the
   Russian, Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the
   yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
   are consonants.
-- Four equal characters in a row count any ASCII character without marks, as
-  the byte rules do, but outside ASCII only letters of the three alphabets:
+- Four equal characters in a row count any ASCII character but a digit
+  without marks (`10000` is a number, `------` still counts), but outside
+  ASCII only letters of the three alphabets:
   rating stars, tatweels, Arabic-Indic digits and keycap emoji (`1️⃣`, a digit
   with marks) are ordinary text. Letter-digit transitions
   count digits of any script and letters of the three alphabets.
@@ -244,12 +257,17 @@ Latin, Greek and Cyrillic text are found:
 - Incremental analysis recomputes noise findings when the stored layer's
   annotator version differs from the configured scorer's version.
 
-Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
+Over the test sets of 28 Universal Dependencies treebanks (34,878 sentences
 in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go
-from 120 to 135. The new findings are two real homoglyph damages, acronyms
-and abbreviations without vowels (`РСДРП`, `млн.лв`), two German compounds
-and Czech `čtvrt`; the ASCII rules flag the same shapes on main (`HTTPS`,
-`Durchschnitt`, `zmrzl`). `analysis/normalize/tests/noise/scripts.rs` holds
+from 87 to 48 (findings 96 to 52) once digit runs, acronym-shaped runs and
+the parts of dotted abbreviations are left alone. Every removed finding is
+one of those shapes (`100000`, `HTTPS` kin such as `cHTML`, `РСДРП`,
+`SMS/MMS`); the one verdict that changes without disappearing is a URL whose
+second signal was a run of zeros, now damaged rather than gibberish. The
+findings that stay are URLs and separator runs, two real homoglyph damages,
+German and Dutch compounds with seven consonants (`Durchschnitt`,
+`gezichtsscherpte`), letter elongation (`seeeehr`), Latvian `plkst`, and
+Czech `čtvrt` shapes the rules keep. `analysis/normalize/tests/noise/scripts.rs` holds
 the tests, with a negative control over the Snowball word lists and stopword
 lists in this repository, and `unicode.rs` checks that its rules give the
 ASCII verdicts on ASCII cores. `analysis/normalize/tests/noise/canonical.rs`

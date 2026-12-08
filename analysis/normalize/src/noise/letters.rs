@@ -216,6 +216,18 @@ fn decomposes_to_vowel(alphabet: Alphabet, c: char) -> bool {
     compatibility_decomposition(c).is_some_and(|parts| parts.iter().any(|&p| vowel(alphabet, casemap::lower(p))))
 }
 
+/// Whether the lowercase letter `c` is a Latin `w`, with or without
+/// marks (`ŵ`, `ẅ`) or in a compatibility form (fullwidth `ｗ`): the
+/// vowel Welsh writes where other Latin orthographies write a
+/// consonant.
+pub(super) fn is_w(c: char) -> bool {
+    let mut base = c;
+    while let Some(parts) = canonical_decomposition(base) {
+        base = parts[0];
+    }
+    base == 'w' || compatibility_decomposition(base).is_some_and(|parts| casemap::lower(parts[0]) == 'w')
+}
+
 /// Whether `c` is a letter that Cyrillic orthographies share with Latin:
 /// Ukrainian and Belarusian `і` and Serbian and Macedonian `ј` with their
 /// capitals, the Latin `i j` that are often typed for them, and any of
