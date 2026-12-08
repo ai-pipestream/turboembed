@@ -367,13 +367,22 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
-            if !self.is_spanish
-                && lo > 0
-                && (token(lo).eq_ignore_ascii_case("than")
-                    && with_lowercase(token(lo - 1), |w| matches!(w, "earlier" | "later" | "greater"))
-                    || token(lo).eq_ignore_ascii_case("to") && token(lo - 1).eq_ignore_ascii_case("prior"))
-            {
-                lo -= 1;
+            if !self.is_spanish {
+                // The connector can land inside the window or just before it.
+                for connector in [lo, lo.saturating_sub(1)] {
+                    if connector > 0
+                        && with_lowercase(token(connector), |w| match w {
+                            "than" => {
+                                with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))
+                            }
+                            "to" => token(connector - 1).eq_ignore_ascii_case("prior"),
+                            _ => false,
+                        })
+                    {
+                        lo = connector - 1;
+                        break;
+                    }
+                }
             }
             while hi < n && hi - i <= 4 && in_time_context(hi) {
                 hi += 1;
