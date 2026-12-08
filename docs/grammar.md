@@ -294,7 +294,7 @@ where they choose a reading:
   `every other day` and `every second week` double the unit (`P2D`).
 - `the <unit> after next` (`the day after next`, `the month after next`,
   `the year after next`) resolves two units ahead; a bare `the week after`
-  does not resolve to this week (`TimeAnnotator` version 31). In queries, `< the month after next`
+  does not resolve to this week (`TimeAnnotator` version 36). In queries, `< the month after next`
   ends before that month starts, and `<= the month after next` includes the
   named month up to its exclusive end. `>` starts at that exclusive end, and
   `>=` starts at the beginning of the named month. The same bounds apply to
