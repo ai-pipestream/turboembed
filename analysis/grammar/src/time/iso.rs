@@ -105,11 +105,33 @@ pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
         [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
     {
         if let Some(before) = prefix.strip_suffix(sign) {
-            // The sign must start at an operator boundary.
-            return (!before.chars().next_back().is_some_and(operator_char)).then_some((before.len(), relation));
+            // The sign must start at an operator boundary, and a `>` that
+            // closes a markup tag (`<updated>`, `</td>`) compares nothing.
+            let operator = before.chars().next_back().is_some_and(operator_char);
+            let tag = sign.starts_with('>') && closes_tag(before);
+            return (!operator && !tag).then_some((before.len(), relation));
         }
     }
     None
+}
+
+/// Whether `before`, the text up to a `>`, ends inside an open markup tag:
+/// its last `<` starts a tag name (`<td`, `</td`, `<time datetime="x"`)
+/// and no `>` follows it. A tag is short, so the look back stops after 256
+/// characters, and a long text without a `<` costs no more than that.
+fn closes_tag(before: &str) -> bool {
+    for (at, c) in before.char_indices().rev().take(256) {
+        match c {
+            '>' => return false,
+            '<' => {
+                let name = &before[at + 1..];
+                let name = name.strip_prefix('/').unwrap_or(name);
+                return name.starts_with(|c: char| c.is_ascii_alphabetic());
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Region>) -> Vec<Literal<'a>> {

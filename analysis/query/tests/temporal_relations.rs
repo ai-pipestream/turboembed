@@ -398,3 +398,26 @@ fn an_operator_sign_compares_nothing_after_another_time() {
         assert_eq!(got, want, "{query}");
     }
 }
+
+/// The `>` that closes a markup tag stays out of the window: a time
+/// between tags is the plain time, and a spaced sign after a tag still
+/// bounds it.
+#[test]
+fn a_tag_closing_bracket_is_no_bound() {
+    use QueryComparisonOp::{Gte, Range};
+    use Relation::{After, None as Plain};
+    let analyzer = on_2026_07_14();
+    let (y2016, y2017) = (local("2016-01-01T00:00"), local("2017-01-01T00:00"));
+    for (query, want) in [
+        (
+            "<updated>2026-07-14T15:00</updated>",
+            ("2026-07-14T15:00", Range, local("2026-07-14T15:00"), local("2026-07-14T15:01"), Plain),
+        ),
+        ("<td>2016</td>", ("2016", Range, y2016, y2017, Plain)),
+        ("<td>tomorrow</td>", ("tomorrow", Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"), Plain)),
+        ("<td> > 2016", ("> 2016", Gte, y2017, None, After)),
+    ] {
+        let (surface, comparison, start, end, relation) = want;
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), comparison, start, end, relation), "{query}");
+    }
+}

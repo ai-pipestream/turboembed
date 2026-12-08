@@ -252,3 +252,39 @@ fn timestamps_and_other_times_share_the_operator_rule() {
         }
     }
 }
+
+/// The `>` that closes a markup tag is no sign: an exported timestamp
+/// between tags stays the written instant. A `>` after a `<` that opens
+/// no tag still compares.
+#[test]
+fn a_tag_closing_bracket_leaves_the_timestamp_unsigned() {
+    use turbo_analysis_layers::Relation;
+
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
+        for (text, stamp) in [
+            ("<updated>2026-07-14T15:00:00Z</updated>", "2026-07-14T15:00:00Z"),
+            ("<lastmod>2026-07-14T15:00</lastmod>", "2026-07-14T15:00"),
+            ("<td>2026-07-14T15:00</td>", "2026-07-14T15:00"),
+            ("</b> 2026-07-14T15:00", "2026-07-14T15:00"),
+            ("<time datetime=\"x\">2026-07-14T15:00</time>", "2026-07-14T15:00"),
+        ] {
+            let rows = annotator.find(text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            let row = rows.get(i);
+            assert_eq!(&text[span.range()], stamp, "{text}");
+            assert_eq!((row.kind, row.modifier.relation), (TimeKind::DateTime, Relation::None), "{text}");
+        }
+        for (text, sign, relation) in [
+            ("1 < 2 > 2026-07-14T15:00", ">", Relation::After),
+            ("<td> > 2026-07-14T15:00", ">", Relation::After),
+            ("<td> <= 2026-07-14T15:00", "<=", Relation::Until),
+        ] {
+            let rows = annotator.find(text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            assert!(text[span.range()].starts_with(sign), "{text}");
+            assert_eq!(rows.get(i).modifier.relation, relation, "{text}");
+        }
+    }
+}
