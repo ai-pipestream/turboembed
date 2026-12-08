@@ -109,7 +109,10 @@ function plain(code: Code, message: string): string {
       return message ? `Not allowed: ${sentence(message)}` : "Not allowed.";
     }
     case Code.Unauthenticated:
-      return "The demo wants its bearer token. Enter it at the top of the page.";
+      if (message === "the bearer token is wrong") {
+        return "This workbench rejected the token. Enter the token configured for this workbench.";
+      }
+      return "Enter the bearer token configured by the person who started this workbench.";
     case Code.Unimplemented:
       return message ? `Not served: ${sentence(message)}` : "The server does not serve this call.";
     case Code.Unavailable:

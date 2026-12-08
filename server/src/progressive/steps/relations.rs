@@ -24,6 +24,10 @@ impl RelationTarget {
 }
 
 impl RelationScorer for RelationTarget {
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        self.model.as_ref().execution().cloned()
+    }
+
     fn model_ref(&self) -> Option<ModelRef> {
         self.model.model_ref()
     }

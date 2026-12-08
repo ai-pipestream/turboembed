@@ -1,5 +1,5 @@
 //! Markdown syntax whose backticks are literal.
-use std::collections::HashSet;
+use std::{collections::HashSet, ops::Range};
 
 use crate::html;
 
@@ -120,7 +120,7 @@ fn title(b: &[u8], at: usize) -> Option<usize> {
 }
 
 /// An inline destination and optional title after a closed link label.
-pub(super) fn link_tail(text: &str) -> Option<usize> {
+pub(super) fn link_tail(text: &str) -> Option<(Range<usize>, usize)> {
     let b = text.as_bytes();
     if !text.starts_with('(') {
         return None;
@@ -133,14 +133,12 @@ pub(super) fn link_tail(text: &str) -> Option<usize> {
     {
         at = whitespace(b, after);
     }
-    (b.get(at) == Some(&b')')).then_some(at + 1)
+    let destination = if b.get(start) == Some(&b'<') { start + 1..end - 1 } else { start..end };
+    (b.get(at) == Some(&b')')).then_some((destination, at + 1))
 }
 
-/// Inline links and images can also refer to a label defined elsewhere.
-pub(super) fn link_end(tail: &str, visible: &str, labels: &HashSet<String>) -> Option<usize> {
-    if let Some(end) = link_tail(tail) {
-        return Some(end);
-    }
+/// Resolve the suffix of a reference link or image.
+pub(super) fn reference_end(tail: &str, visible: &str, labels: &HashSet<String>) -> Option<usize> {
     if labels.is_empty() {
         return None;
     }

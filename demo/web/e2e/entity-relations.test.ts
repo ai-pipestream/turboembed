@@ -34,7 +34,7 @@ test("the entity graph draws a labelled arrow per relation and names them for a 
     // twice that Charles Babbage is in London: one arrow, with the better score.
     assert.equal(await page.locator(`${OUT} svg .edge`).count(), 3);
     assert.deepEqual((await page.locator(`${OUT} svg .edge .edge-name`).allTextContents()).sort(), ["born in", "located in", "works for"]);
-    assert.equal(await page.locator(`${OUT} svg .edge line[marker-end="url(#arrow)"]`).count(), 3);
+    assert.equal(await page.locator(`${OUT} svg .edge path[marker-end="url(#arrow)"]`).count(), 3);
     assert.deepEqual((await page.locator(`${OUT} svg .edge title`).allTextContents()).sort(), [
       "Ada Lovelace works for Charles Babbage, score 0.900",
       "Babbage born in London, score 0.500",
