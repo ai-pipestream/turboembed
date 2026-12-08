@@ -278,6 +278,11 @@ where they choose a reading:
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
+- A date moved by days, weeks, months or years is one day, with day
+  grain: `2 weeks after today` and `a year from Feb 29 2028` each name
+  one day. A moved clock keeps the grain of the duration's finest unit:
+  `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
+  reading.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
