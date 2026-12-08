@@ -98,8 +98,7 @@ device.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
-  The first HAT had intermittent CRC resets. To check mode
-  changes on a 10H with TURBO_TEST_BUNDLE set, run
+  To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
   Hailo-10H encodes each input twice. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
