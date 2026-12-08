@@ -136,10 +136,10 @@ library commit `99c9264`, cases 0 through 7, `live_tokens` 181,
 version `0.1.0`, `machine.os` windows, driver Level Zero
 `0.15.21738`, on Windows Arrow Lake (`Intel(R) AI Boost`, arch
 `arl-npu`):
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`
 (library p50 30.2244 ms, 261.2454192860806 rows/s; OpenVINO IR p50
 30.22 ms; `speed_ratio` 1.0001455989410986) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`
 (library p50 29.9935 ms, 262.28463787892775 rows/s; OpenVINO IR p50
 30.259999999999998 ms; `speed_ratio` 0.9911929940515533). TEI was
 `--no-tei`. Both name `TURBO_NPU_GRAPH_FORMAT=NGRAPH_LITE` and
@@ -160,10 +160,10 @@ creates (docs/npu.md), are backed by two ROWS_MIXED MiniLM records of
 the same IR measured at library commit `db05141`, cases 0 through 7,
 `TURBO_NPU_GRAPH_FORMAT=NATIVE`, `conformance.min_cosine`
 0.999996097954919, OpenVINO measured on the same frames:
-`benchmarks/records/arl-npu.npu.native.embed.model.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`
+`benchmarks/records/arl-npu.npu.native.embed.model.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`
 (library p50 30.0209 ms; OpenVINO IR p50 30.08 ms; `speed_ratio`
 0.9980352393617021) and
-`benchmarks/records/arl-npu.npu.native.embed.fastest.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`
+`benchmarks/records/arl-npu.npu.native.embed.fastest.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`
 (library p50 29.9576 ms; OpenVINO IR p50 30.1 ms; `speed_ratio`
 0.9952691029900333). `decide_embedded` sets `MODEL` and `FASTEST` to
 SUPPORTED on a Windows build of library `0.1.0` whose device arch is
@@ -173,10 +173,10 @@ Two ROWS_DENSE records of the same IR are committed at `00aa734`,
 measured at library commit `febfed530`, case 8, and are reference
 evidence only. `Record::is_for` requires `ROWS_MIXED`, so they do
 not bind:
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.all-minilm-l6-v2-da08a0f9.febfed530b66.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.all-minilm-l6-v2-da08a0f9.febfed530b66.json`
 (library p50 3.9668 ms, about 252.93 rows/s; OpenVINO IR p50 3.82 ms;
 `speed_ratio` about 1.038) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.all-minilm-l6-v2-da08a0f9.febfed530b66.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.all-minilm-l6-v2-da08a0f9.febfed530b66.json`
 (library p50 3.97 ms, about 251.27 rows/s; OpenVINO IR p50 3.87 ms;
 `speed_ratio` about 1.026). The prior compile blocker was IR
 serialized API 8.1 against expected 8.2, with NPU-VCL returning
@@ -202,18 +202,18 @@ measured at library commit `ab1d3d9`, cases 0 through 7, `live_tokens`
 181, `computed_tokens` 1024, `INPUT_TOKEN_IDS`, `DTYPE_F16`, library
 version `0.1.0`, `machine.os` windows, driver Level Zero `0.15.21738`,
 arch `arl-npu`:
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
 (library p50 54.4216 ms, 146.85366167535852 rows/s; OpenVINO IR p50
 54.52 ms; `speed_ratio` 0.9981951577402787) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
 (library p50 54.080499999999994 ms, 147.55331292554203 rows/s; OpenVINO
 IR p50 54.52 ms; `speed_ratio` 0.9919387380777694). `conformance.min_cosine`
 is 0.9999971877963036. Two ROWS_DENSE records of the same IR, case 8,
 do not bind:
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
 (library p50 6.9042 ms, 145.07147236228872 rows/s; OpenVINO IR p50 6.87
 ms; `speed_ratio` 1.0049781659388646) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`
 (library p50 6.9062 ms, 144.6802901968325 rows/s; OpenVINO IR p50 6.87
 ms; `speed_ratio` 1.005269286754003).
 
@@ -222,18 +222,18 @@ measured at library commit `e56bb0b`, cases 0 through 7, `live_tokens`
 181, `computed_tokens` 1024, `INPUT_TOKEN_IDS`, `DTYPE_F16`, library
 version `0.1.0`, `machine.os` windows, driver Level Zero `0.15.21738`,
 arch `arl-npu`:
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
 (library p50 107.0687 ms, 74.21637779379553 rows/s; OpenVINO IR p50
 107.20000000000002 ms; `speed_ratio` 0.9987751865671641) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
 (library p50 107.27069999999999 ms, 73.764727686881 rows/s; OpenVINO IR
 p50 107.15999999999998 ms; `speed_ratio` 1.0010330347144458).
 `conformance.min_cosine` is 0.999987270221037. Two ROWS_DENSE records
 of the same IR, case 8, do not bind:
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
 (library p50 13.5734 ms, 73.17402007639001 rows/s; OpenVINO IR p50 13.5
 ms; `speed_ratio` 1.005437037037037) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`
 (library p50 13.606200000000001 ms, 72.94838857739117 rows/s; OpenVINO
 IR p50 13.58 ms; `speed_ratio` 1.0019293078055966).
 
@@ -242,18 +242,18 @@ measured at library commit `de964e7`, cases 0 through 7, `live_tokens`
 181, `computed_tokens` 1024, `INPUT_TOKEN_IDS`, `DTYPE_F16`, library
 version `0.1.0`, `machine.os` windows, driver Level Zero `0.15.21738`,
 arch `arl-npu`:
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
 (library p50 323.12330000000003 ms, 24.681533098611542 rows/s; OpenVINO
 IR p50 322.96 ms; `speed_ratio` 1.0005056353728017) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
 (library p50 320.53249999999997 ms, 24.864098355112777 rows/s; OpenVINO
 IR p50 322.86 ms; `speed_ratio` 0.9927909930000618).
 `conformance.min_cosine` is 0.9996791858674714. Two ROWS_DENSE records
 of the same IR, case 8, do not bind:
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
 (library p50 41.6858 ms, 23.55128093002972 rows/s; OpenVINO IR p50
 40.59 ms; `speed_ratio` 1.0269967972406997) and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
 (library p50 40.89340000000001 ms, 24.2899285709714 rows/s; OpenVINO IR
 p50 40.32 ms; `speed_ratio` 1.0142212301587303).
 
@@ -594,7 +594,7 @@ raw stream is imported with the host's `QdstrmImporter`:
 ### Name
 
 ```
-<machine>.<backend>[.<graph format or mode>].<task>.<precision>[-dense].<model>-<manifest>.<commit>.json
+<machine>.<backend>[.<graph format or mode>].<task>.<precision>[-dense][.b<batch>].<model>-<manifest>.<commit>.json
 ```
 
 `machine` is the arch label; for a CPU, the arch label, a dash and the
@@ -608,7 +608,9 @@ of the model id, at most 32 characters, and shorter when needed to fit
 the filename limit, whatever the device. `manifest` is the first 8 hex of the
 manifest hash; `commit` the first 12 of the commit. Dense rows add
 `-dense` after the precision, so a mixed and a dense record of one
-commit have different names and both are kept. Every part is lower
+commit have different names and both are kept. Batch 32 has no batch
+component. Other batch sizes add `.b<batch>` after the precision and row
+kind, for example `model.b1` or `model-dense.b8`. Every part is lower
 case letters, digits and single dashes. The name must fit
 `turbo_capability.benchmark`, 95 bytes; the tool refuses a longer one,
 and the core refuses a record whose file name is not the one its
@@ -1346,13 +1348,9 @@ invented timing supplies these checks. Hailo-8L is not measured.
 
 On a Raspberry Pi 5 with HailoRT and firmware 5.1.1, the default scheduler
 submitted two frames per row and verified their outputs before pooling.
-A 30-second native ResNet-50 run completed at 307.62 frames/s before MiniLM.
-The firmware `system_control` log was empty before and after the vendor run
-and after every benchmark. The Pi reported no throttling at either end.
 
 | Rows per call, precision (statistic) | Historical ms | Verified ms | Latency change | Verified p99 ms | Verified rows/s |
 |---|---:|---:|---:|---:|---:|
-| 1, Model (mean) | 5.1 | 8.37 | +64.1% | 8.65 | 119.4 |
 | 32, Model (p50) | 42.85 | 74.37 | +73.6% | 75.60 | 430.9 |
 | 32, Fastest (p50) | 42.99 | 74.44 | +73.2% | 76.89 | 430.7 |
 
@@ -1360,21 +1358,14 @@ Batch-32 used the same bundle, token rows, warmup (3) and measured calls
 (20) as the October records below. Both precision settings compared 40
 output vectors with F32 references and reproduced the October minimum
 cosine (0.9367578756) and maximum absolute difference
-(0.0638300). Single-call Model used 20 warmups and 200
-timed calls on reference case 0 at S128 (p50 8.39 ms).
-The historical 5.1 ms is the rounded 200-call mean for the max-optimized
-HEF in the [October compiler comparison](hailo.md). That report does not
-identify the input row, so the single-call change is approximate.
+(0.0638300).
 
 The Linux Hailo-10H Model and Fastest capabilities use these default-mode
 [Model](../benchmarks/records/hailo10h.hailo.verified-burst-32.embed.model.all-minilm-l6-v2-e57c4f36.209e7d174a79.json) and
 [Fastest](../benchmarks/records/hailo10h.hailo.verified-burst-32.embed.fastest.all-minilm-l6-v2-e57c4f36.209e7d174a79.json) records.
 The bench reads `TURBO_HAILO_EXECUTION_MODE` from the opened session.
 An unset scheduler burst or `32` selects `verified-burst-32`.
-With the same batch-32 Model inputs, burst `1` measured
-233.60 ms and `direct` measured
-234.97 ms (p50). Both verified every row. These
-two timings omit the native reference, so both modes stay experimental.
+Burst `1` and `direct` stay experimental because neither has a supporting benchmark record.
 
 ### Historical MiniLM records, 2026-10-24
 

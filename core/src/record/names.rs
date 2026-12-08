@@ -1,7 +1,7 @@
 use super::*;
 /// A record's file name, from its contents alone:
 ///
-/// `<machine>.<backend>[.<graph format or mode>].<task>.<precision>[-dense].<model>-<manifest>.<commit>.json`
+/// `<machine>.<backend>[.<graph format or mode>].<task>.<precision>[-dense][.b<batch>].<model>-<manifest>.<commit>.json`
 ///
 /// machine is the arch label, and for a CPU the arch label and the first 8
 /// hex of the SHA-256 of the processor's name, since a CPU record is filed
@@ -15,7 +15,8 @@ use super::*;
 /// rest of the name leaves under NAME_MAX; manifest is
 /// the first 8 hex of the bundle's manifest hash, commit the first 12 of
 /// the library's; `-dense` marks dense rows, so a mixed and a dense
-/// record of one commit are both kept. Longer than NAME_MAX is an error.
+/// record of one commit are both kept. Batch 32 uses no batch component.
+/// Other batch sizes use `.b<batch>`. A longer name is an error.
 pub fn file_name(r: &Record) -> Result<String, String> {
     let mut machine = slug(&r.machine.arch);
     if r.device.kind == "DEVICE_CPU" {
@@ -26,13 +27,14 @@ pub fn file_name(r: &Record) -> Result<String, String> {
     let manifest = r.bundle.manifest_sha256.get(..8).unwrap_or("");
     let commit = r.library.commit.get(..12).unwrap_or("");
     let dense = if r.rows.kind == ROWS_DENSE { "-dense" } else { "" };
+    let batch = if r.rows.batch == 32 { String::new() } else { format!(".b{}", r.rows.batch) };
     let mode = hailo_mode(r)?;
     let format = match mode {
         Some(mode) => format!(".{mode}"),
         None => npu_format_slug(r)?,
     };
     let prefix = format!(
-        "{machine}.{}{format}.{}.{}{dense}.",
+        "{machine}.{}{format}.{}.{}{dense}{batch}.",
         slug(&r.device.backend),
         bare(&r.task, "TASK_"),
         bare(&r.precision, "PRECISION_"),

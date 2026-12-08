@@ -1,0 +1,142 @@
+//! Temporal filter bounds that the half-open, relational reading needs: an
+//! `after` bound on a named day is the end of that day, and a night ends
+//! at the next midnight, not at 23:59:59. An `after` bound at the end of
+//! a named period takes that instant in (`gte`); an `after` bound at an
+//! instant leaves it out (`gt`).
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+type Row = (QueryComparisonOp, Option<i64>, Option<i64>, Option<i64>);
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+/// The comparison, bounds and duration of the query's one temporal filter.
+fn row(analyzer: &OnePassQueryAnalyzer, query: &str) -> Row {
+    let plan = analyzer.analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    assert_eq!(filter.surface, query, "{query}");
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+    (filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms)
+}
+
+fn on_2026_07_14() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+#[test]
+fn after_a_day_is_bounded_by_the_end_of_that_day() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    let analyzer = on_2026_07_14();
+    for (query, comparison, start, end) in [
+        // A named day: the bound is the next midnight.
+        ("after yesterday", Gte, Some("2026-07-14T00:00"), None),
+        ("after today", Gte, Some("2026-07-15T00:00"), None),
+        ("after tomorrow", Gte, Some("2026-07-16T00:00"), None),
+        ("after Monday", Gte, Some("2026-07-21T00:00"), None),
+        ("after May 5", Gte, Some("2027-05-06T00:00"), None),
+        ("after 1/1/2015", Gte, Some("2015-01-02T00:00"), None),
+        // A shifted calendar date is still a single day, whatever unit moved it.
+        ("after 7 days from today", Gte, Some("2026-07-22T00:00"), None),
+        ("after a week from today", Gte, Some("2026-07-22T00:00"), None),
+        ("after a week ago", Gte, Some("2026-07-08T00:00"), None),
+        ("after in a week", Gte, Some("2026-07-22T00:00"), None),
+        ("after a month from today", Gte, Some("2026-08-15T00:00"), None),
+        ("after a year from today", Gte, Some("2027-07-15T00:00"), None),
+        // A period already ends where it ends.
+        ("after 2016", Gte, Some("2017-01-01T00:00"), None),
+        ("after next week", Gte, Some("2026-07-27T00:00"), None),
+        ("after this month", Gte, Some("2026-08-01T00:00"), None),
+        ("after the first 10 days of 2026", Gte, Some("2026-01-11T00:00"), None),
+        ("after the end of tomorrow", Gte, Some("2026-07-16T00:00"), None),
+        ("after tomorrow morning", Gte, Some("2026-07-15T12:00"), None),
+        // A clock is an instant.
+        ("after tomorrow at 5pm", Gt, Some("2026-07-15T17:00"), None),
+        // Other relations keep the start of the day.
+        ("since yesterday", Gte, Some("2026-07-13T00:00"), None),
+        ("before tomorrow", Lt, None, Some("2026-07-15T00:00")),
+    ] {
+        let (got, got_start, got_end, _) = row(&analyzer, query);
+        assert_eq!((got, got_start, got_end), (comparison, start.map(local), end.map(local)), "{query}");
+    }
+    // A clock is a point: `after 3pm` stays at 15:00 local.
+    assert_eq!(row(&analyzer, "after 3pm"), (Gt, Some(54_000), None, None));
+}
+
+#[test]
+fn a_night_ends_at_the_next_midnight() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    const FOUR_HOURS_MS: Option<i64> = Some(4 * 3_600_000);
+    let analyzer = on_2026_07_14();
+    for (query, start, end) in [
+        ("tonight", "2026-07-14T20:00", "2026-07-15T00:00"),
+        ("tomorrow night", "2026-07-15T20:00", "2026-07-16T00:00"),
+        ("Friday night", "2026-07-17T20:00", "2026-07-18T00:00"),
+        ("esta noche", "2026-07-14T20:00", "2026-07-15T00:00"),
+        ("this evening", "2026-07-14T16:00", "2026-07-14T20:00"),
+    ] {
+        assert_eq!(row(&analyzer, query), (Range, Some(local(start)), Some(local(end)), FOUR_HOURS_MS), "{query}");
+    }
+    // A date-free night counts from local midnight and ends at the next one.
+    assert_eq!(row(&analyzer, "at night"), (Range, Some(72_000), Some(86_400), FOUR_HOURS_MS));
+    // A clock at 23:59:59 is not a night: its second stays its own.
+    assert_eq!(row(&analyzer, "23:59:59"), (Range, Some(86_399), Some(86_400), Some(1_000)));
+    assert_eq!(row(&analyzer, "after tonight"), (Gte, Some(local("2026-07-15T00:00")), None, None));
+    assert_eq!(row(&analyzer, "before tonight"), (Lt, None, Some(local("2026-07-14T20:00")), None));
+}
+
+/// `after` a named period is bound at the period's exclusive end, which is
+/// already after the period, so that instant is in. `after` an instant
+/// leaves the instant out. Each row names the instant at the bound and
+/// whether the filter takes it in; the second before is always out and the
+/// second after always in.
+#[test]
+fn after_a_period_includes_its_end_and_after_an_instant_is_strict() {
+    let analyzer = on_2026_07_14();
+    let misses: Vec<String> = [
+        // The end of a named period: a day, a part of a day or a portion of
+        // one, a week, a month, a quarter, a year, or a range of days.
+        ("after yesterday", local("2026-07-14T00:00"), true),
+        ("after tomorrow", local("2026-07-16T00:00"), true),
+        ("after the end of tomorrow", local("2026-07-16T00:00"), true),
+        ("after the end of today", local("2026-07-15T00:00"), true),
+        ("after tonight", local("2026-07-15T00:00"), true),
+        ("after this evening", local("2026-07-14T20:00"), true),
+        ("after tomorrow morning", local("2026-07-15T12:00"), true),
+        ("after this week", local("2026-07-20T00:00"), true),
+        ("after the weekend", local("2026-07-20T00:00"), true),
+        ("after january", local("2027-02-01T00:00"), true),
+        ("after Q1", local("2027-04-01T00:00"), true),
+        ("after 2016", local("2017-01-01T00:00"), true),
+        ("after the end of 2016", local("2017-01-01T00:00"), true),
+        ("after the first 10 days of 2026", local("2026-01-11T00:00"), true),
+        // The grammar reads no relation in these; the plan reads `after`
+        // off the word before the period and bounds it at the period's end.
+        ("after the end of the week", local("2026-07-20T00:00"), true),
+        ("after later this week", local("2026-07-20T00:00"), true),
+        // An instant: a clock, a clock on a date, a clock moved by hours,
+        // or the start of a period, where the grammar keeps the start.
+        ("after 3pm", 54_000, false),
+        ("after 3:30pm", 55_800, false),
+        ("after 3:30:15pm", 55_815, false),
+        ("after tomorrow at 5pm", local("2026-07-15T17:00"), false),
+        ("after 2 hours from now", local("2026-07-14T02:00"), false),
+        ("after the start of 2016", local("2016-01-01T00:00"), false),
+        ("after the start of tomorrow", local("2026-07-15T00:00"), false),
+    ]
+    .into_iter()
+    .filter_map(|(query, boundary, includes_boundary)| {
+        let (comparison, start, end, _) = row(&analyzer, query);
+        let matches = |second| match comparison {
+            QueryComparisonOp::Gt => second > boundary,
+            QueryComparisonOp::Gte => second >= boundary,
+            _ => panic!("{query}: {comparison:?}"),
+        };
+        let got = (start, end, matches(boundary - 1), matches(boundary), matches(boundary + 1));
+        let want = (Some(boundary), None, false, includes_boundary, true);
+        (got != want).then(|| format!("{query}: {comparison:?} {start:?} {end:?}, takes the bound in: {}", got.3))
+    })
+    .collect();
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
