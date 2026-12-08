@@ -1,16 +1,16 @@
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Condvar, LockResult, Mutex, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
+use std::sync::{Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use super::{Admission, Counted};
+use super::{Admission, Counted, Mutex};
 use crate::search::{admission_tests::create_new, registry::SearchRegistry};
 
 const WATCHDOG: Duration = Duration::from_secs(10);
 
-/// Forwards to the real condition variable. Records entry to waits and
-/// broadcast calls so a retry or a spurious wake cannot satisfy the test.
+/// Forwards to the real condition variable. Records entry to the timed wait
+/// and broadcast calls so a retry or a spurious wake cannot satisfy the test.
 #[derive(Debug, Default)]
 pub(super) struct ObservedCondvar {
     inner: Condvar,
@@ -26,6 +26,7 @@ impl Deref for ObservedCondvar {
 }
 
 impl ObservedCondvar {
+    /// Signals that a reader reaches the untimed wait with the wake mutex held.
     pub(super) fn wait<'a>(&self, guard: MutexGuard<'a, ()>) -> LockResult<MutexGuard<'a, ()>> {
         self.record_wait();
         self.inner.wait(guard)
@@ -74,31 +75,6 @@ impl ObservedCondvar {
     }
 }
 
-#[test]
-fn releasing_a_pass_and_then_the_turn_wakes_their_waiters() {
-    let registry = SearchRegistry::new();
-    let admission = &registry.admission;
-    thread::scope(|scope| {
-        let reader = admission.enter();
-        let guard = registry.indexes.read().unwrap();
-        let other_pass = admission.enter();
-        let other_guard = registry.indexes.read().unwrap();
-        let (waiting, first_wait) = mpsc::sync_channel(1);
-        admission.left.waiting.set(waiting).unwrap();
-        scope.spawn(|| create_new(&registry));
-        first_wait.recv_timeout(WATCHDOG).expect("publication did not reach the writer wait");
-        // The reader still owns its guard, so a polling retry cannot finish
-        // publication or clear holding before the other pass sends its wake.
-        admission.left.expect_wake("pass", admission, || drop((other_guard, other_pass)));
-
-        // Register the observer on opened just as a caller waiting for the
-        // turn does. Releasing the reader lets CreateIndex publish and drop
-        // its turn, which must wake that observer.
-        let _waiting_for_turn = Counted::new(&admission.held_back);
-        admission.opened.expect_wake("turn", admission, || drop((guard, reader)));
-    });
-}
-
 #[derive(Debug)]
 pub(super) struct ReleaseProbe {
     start: mpsc::Sender<()>,
@@ -142,5 +118,30 @@ fn a_reader_registering_during_turn_release_is_woken() {
         done.recv_timeout(WATCHDOG).expect("reader did not return from enter");
         assert!(broadcast, "turn release missed a reader that registered before holding cleared");
         assert_eq!(admission.held_back.load(SeqCst), 0);
+    });
+}
+
+#[test]
+fn releasing_a_pass_and_then_the_turn_wakes_their_waiters() {
+    let registry = SearchRegistry::new();
+    let admission = &registry.admission;
+    thread::scope(|scope| {
+        let reader = admission.enter();
+        let guard = registry.indexes.read().unwrap();
+        let other_pass = admission.enter();
+        let other_guard = registry.indexes.read().unwrap();
+        let (waiting, first_wait) = mpsc::sync_channel(1);
+        admission.left.waiting.set(waiting).unwrap();
+        scope.spawn(|| create_new(&registry));
+        first_wait.recv_timeout(WATCHDOG).expect("publication did not reach the writer wait");
+        // The reader still owns its guard, so a polling retry cannot finish
+        // publication or clear holding before the other pass sends its wake.
+        admission.left.expect_wake("pass", admission, || drop((other_guard, other_pass)));
+
+        // Register the observer on opened just as a caller waiting for the
+        // turn does. Releasing the reader lets CreateIndex publish and drop
+        // its turn, which must wake that observer.
+        let _waiting_for_turn = Counted::new(&admission.held_back);
+        admission.opened.expect_wake("turn", admission, || drop((guard, reader)));
     });
 }
