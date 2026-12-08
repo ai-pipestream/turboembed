@@ -120,3 +120,33 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
     );
     assert_eq!(query.temporal_filters().find(|(_, t)| t.kind == TimeKind::Time).unwrap().1.value_text, "T15-07:00");
 }
+
+#[test]
+fn ordered_step_expects_the_provenance_it_stores() {
+    use turbo_analysis::{Key, annotate::Step};
+    use turbo_analysis_layers::Money;
+    use turbo_grammar::GRAMMAR;
+    use turbo_tokenize::SimpleTokenizer;
+
+    let step = crate::OrderedStep {
+        inner: crate::QueryGrammarAnnotator::english().bound(),
+        after: Some(Key::<Sentences>::DEFAULT.id()),
+        skip_when: None,
+    };
+    let mut doc = Document::new("twenty dollars");
+    Analyzer::builder()
+        .add(SimpleTokenizer::default())
+        .build()
+        .unwrap()
+        .run(std::slice::from_mut(&mut doc))
+        .remove(0)
+        .unwrap();
+    let expected = step.expected_provenance(&doc);
+    let out = step.compute(std::slice::from_ref(&doc));
+    let mut status = [Ok(())];
+    step.store(out, std::slice::from_mut(&mut doc), &mut status);
+    assert!(status[0].is_ok());
+    let stored = doc.provenance(Key::<Money>::named(GRAMMAR).id()).unwrap();
+    assert_eq!(&expected, stored);
+    assert_eq!(step.version(), stored.version);
+}

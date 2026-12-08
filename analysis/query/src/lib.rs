@@ -192,6 +192,12 @@ impl<S: turbo_analysis::annotate::Step> turbo_analysis::annotate::Step for Order
     fn id(&self) -> &'static str {
         self.inner.id()
     }
+    fn version(&self) -> &'static str {
+        self.inner.version()
+    }
+    fn expected_provenance(&self, doc: &turbo_analysis::Document) -> turbo_analysis::Provenance {
+        self.inner.expected_provenance(doc)
+    }
     fn reads(&self) -> Vec<turbo_analysis::KeyId> {
         let mut r = self.inner.reads();
         if let Some(dep) = self.after

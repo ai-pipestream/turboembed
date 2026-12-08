@@ -3,7 +3,7 @@
 
 use turbo_analysis::{Analyzer, Annotator, Document, Key};
 use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Numbers, Ordinals, Quantities, Times};
-use turbo_geo::{BundledGazetteer, GeocodeAnnotator, Locations, PopulationPriorGeocoder};
+use turbo_geo::Locations;
 use turbo_grammar::{GRAMMAR, GrammarAnnotator, TimeAnnotator};
 use turbo_langspan::{NgramDetector, ScriptDetector};
 use turbo_namefind::RegexNameFinder;
@@ -12,7 +12,7 @@ use turbo_query::{QueryAnalysisProfile, QueryGrammarAnnotator};
 use turbo_tokenize::SimpleTokenizer;
 
 #[test]
-fn query_profile_records_inner_annotator_versions() {
+fn query_profile_records_annotator_versions() {
     let profile = QueryAnalysisProfile::new();
     let (doc, _) = profile.analyze_document("twenty dollars near Paris tomorrow for alice@example.com").unwrap();
 
@@ -33,7 +33,8 @@ fn query_profile_records_inner_annotator_versions() {
     assert_eq!(regex_prov.version, RegexNameFinder::VERSION);
 
     let geo_prov = doc.provenance(Key::<Locations>::DEFAULT.id()).expect("locations provenance");
-    assert_eq!(geo_prov.version, GeocodeAnnotator::<PopulationPriorGeocoder<BundledGazetteer>>::VERSION);
+    assert_eq!(geo_prov.annotator, "turbo-query:geocode");
+    assert_eq!(geo_prov.version, "1");
 
     for key_id in [Key::<LanguageSpans>::DEFAULT.id(), Key::<Language>::DEFAULT.id()] {
         let prov = doc.provenance(key_id).expect("language provenance");

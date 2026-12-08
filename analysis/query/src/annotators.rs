@@ -11,10 +11,7 @@ use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Bound, Error, Ix, IxRange, Refs, Span, Spans, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Entities, Language, Tag, TagSet, Times, Tokens};
-use turbo_geo::{
-    DEFAULT_LOCATION_TYPE, Entry, Gazetteer, GeoResolution, GeocodeAnnotator, Locations, PopulationPriorGeocoder,
-    by_prior_view,
-};
+use turbo_geo::{DEFAULT_LOCATION_TYPE, Entry, Gazetteer, GeoResolution, Locations, by_prior_view};
 use turbo_grammar::TimeAnnotator;
 use turbo_stopword::Stopwords;
 
@@ -204,8 +201,8 @@ impl<G: Gazetteer> QueryGeocodeAnnotator<G> {
 }
 
 impl<G: Gazetteer + Send + Sync + 'static> Annotator for QueryGeocodeAnnotator<G> {
-    const ID: &'static str = GeocodeAnnotator::<PopulationPriorGeocoder<G>>::ID;
-    const VERSION: &'static str = GeocodeAnnotator::<PopulationPriorGeocoder<G>>::VERSION;
+    const ID: &'static str = "turbo-query:geocode";
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens, Option<Stopwords>);
     type Writes = (Locations,);
 
