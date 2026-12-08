@@ -7599,6 +7599,15 @@ function foundList(segs) {
   );
 }
 
+// demo/web/src/latest.ts
+function latest() {
+  let n2 = 0;
+  return () => {
+    const mine = ++n2;
+    return () => mine === n2;
+  };
+}
+
 // demo/web/src/permit.ts
 var writes = null;
 var user = true;
@@ -7710,22 +7719,15 @@ function onServed(l) {
 function whyNone(what) {
   return reachable() === false ? "the server is not reachable" : `no ${what} is served`;
 }
+var freshPermits = latest();
 async function permits() {
+  const mine = freshPermits();
   try {
     const d = await demo.describe({}, { signal: AbortSignal.timeout(3e3) });
-    set(d.forwardedWrites, d.hasUser);
+    if (mine()) set(d.forwardedWrites, d.hasUser);
   } catch {
-    set(null);
+    if (mine()) set(null);
   }
-}
-
-// demo/web/src/latest.ts
-function latest() {
-  let n2 = 0;
-  return () => {
-    const mine = ++n2;
-    return () => mine === n2;
-  };
 }
 
 // demo/web/src/tabs/analyze.ts
@@ -9323,6 +9325,7 @@ async function render4() {
   } catch (e) {
     if (!mine()) return;
     last2 = null;
+    rendered = void 0;
     box3().replaceChildren(failed(explain(e)));
   }
 }

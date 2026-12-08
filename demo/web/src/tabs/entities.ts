@@ -252,6 +252,7 @@ async function render(): Promise<void> {
   } catch (e) {
     if (!mine()) return;
     last = null;
+    rendered = undefined;
     box().replaceChildren(failed(explain(e)));
   }
 }

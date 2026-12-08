@@ -112,22 +112,37 @@ test("a graph with no entity layer says how to get one", async () => {
   }
 });
 
-test("Relationships reopens a saved graph and keeps it when a later import fails", async () => {
+test("Relationships retries inspection and keeps the graph when a later import fails", async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
+    let inspections = 0;
+    await page.route("**/InspectDocumentGraph", async (route) => {
+      if (++inspections === 1) {
+        return route.fulfill({ status: 503, json: { code: "unavailable", message: "Temporary inspection failure" } });
+      }
+      return route.continue();
+    });
     await page.goto(BASE + "/#relationships");
     await page.waitForSelector("#relationships-slot #entities-out p");
     const file = page.locator("#relationships-file");
     await file.setInputFiles(process.env.TURBO_E2E_RELATION_GRAPH!);
+    const failure = page.locator("#relationships-slot #entities-out").getByText("The server is not reachable through the demo.", { exact: false });
+    await failure.waitFor();
+    await page.click("[data-tab=server]");
+    await page.click("[data-tab=relationships]");
     const edges = page.locator("#relationships-slot .edge");
     await edges.first().waitFor();
     const expected = await edges.count();
+    assert.equal(inspections, 2);
     await file.setInputFiles({ name: "broken.graph", mimeType: "application/octet-stream", buffer: Buffer.from("invalid") });
     await page.waitForSelector("#relationships-note.error");
     assert.equal(await edges.count(), expected);
     await page.click("[data-tab=analyze]");
     assert.equal(await page.locator("#analyze-entities .edge").count(), expected);
+    await page.click("[data-tab=relationships]");
+    assert.equal(await edges.count(), expected);
+    assert.equal(inspections, 2);
   } finally {
     await browser.close();
   }

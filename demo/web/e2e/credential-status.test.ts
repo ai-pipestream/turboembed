@@ -1,17 +1,19 @@
-// Exercise the shipped page with synthetic credentials and controlled health replies.
+// Exercise the shipped page with synthetic credentials and controlled replies.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium } from "playwright";
 import { create, toBinary } from "@bufbuild/protobuf";
+import { DescribeResponseSchema } from "../src/gen/turbo_demo_pb.js";
 import { ServerLiveResponseSchema, ServerMetadataResponseSchema, ServerReadyResponseSchema } from "../src/gen/open_inference_grpc_pb.js";
 
-test("a health refusal for a previous token cannot replace the new ready status", async () => {
+test("stale credential refusals cannot replace current health or write permissions", async () => {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
     const wrong = "synthetic-wrong";
     const good = "synthetic-good";
     let metadataReads = 0;
+    let descriptions = 0;
     await page.route("**/*", async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
@@ -29,6 +31,10 @@ test("a health refusal for a previous token cannot replace the new ready status"
         return route.fulfill({ status: 401, json: { code: "unauthenticated", message } });
       }
       let body: Uint8Array = new Uint8Array(0);
+      if (method === "Describe") {
+        const forwardedWrites = ++descriptions === 1 ? ["/turbo.result.v1.AnalysisService/LoadBundle"] : [];
+        body = toBinary(DescribeResponseSchema, create(DescribeResponseSchema, { forwardedWrites }));
+      }
       if (method === "ServerLive") body = toBinary(ServerLiveResponseSchema, create(ServerLiveResponseSchema, { live: true }));
       if (method === "ServerReady") body = toBinary(ServerReadyResponseSchema, create(ServerReadyResponseSchema, { ready: true }));
       if (method === "ServerMetadata") {
@@ -67,7 +73,7 @@ test("a health refusal for a previous token cannot replace the new ready status"
       let count = 0;
       Response.prototype.json = async function () {
         const body = await json.call(this);
-        if (/\/Server(Live|Ready|Metadata)$/.test(this.url) && this.status === 401) {
+        if (/\/(Describe|Server(Live|Ready|Metadata))$/.test(this.url) && this.status === 401) {
           count++;
           await gate;
         }
@@ -76,12 +82,14 @@ test("a health refusal for a previous token cannot replace the new ready status"
       return { count: () => count, release };
     });
     await enter(wrong);
-    await page.waitForFunction((h) => h.count() === 3, held, { timeout: 3000 });
+    await page.waitForFunction((h) => h.count() === 4, held, { timeout: 3000 });
     await enter(good);
     await ready(2);
+    await page.locator("#server-load[inert]").waitFor();
     await held.evaluate((h) => h.release());
     // A separate page task observes the header after the released promise handlers.
     assert.match(await status.innerText(), /workbench-2.*ready/);
+    assert.equal(await page.locator("#server-load").evaluate((e) => (e as HTMLElement).inert), true);
     await checkMessages();
   } finally {
     await browser.close();

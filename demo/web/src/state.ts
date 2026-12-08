@@ -2,6 +2,7 @@
 // and whether the server answers at all.
 
 import type { CapabilitiesResponse } from "./gen/turbo_analysis_pb.js";
+import { latest } from "./latest.js";
 import * as permit from "./permit.js";
 import { analysis, demo } from "./rpc.js";
 import { stale, type Status } from "./status.js";
@@ -103,13 +104,16 @@ export function whyNone(what: string): string {
   return reachable() === false ? "the server is not reachable" : `no ${what} is served`;
 }
 
+const freshPermits = latest();
+
 /** Asks the demo which writes it forwards; with no answer, nothing is turned off. */
 export async function permits(): Promise<void> {
+  const mine = freshPermits();
   try {
     // A demo that does not answer must not hold the page back.
     const d = await demo.describe({}, { signal: AbortSignal.timeout(3000) });
-    permit.set(d.forwardedWrites, d.hasUser);
+    if (mine()) permit.set(d.forwardedWrites, d.hasUser);
   } catch {
-    permit.set(null);
+    if (mine()) permit.set(null);
   }
 }
