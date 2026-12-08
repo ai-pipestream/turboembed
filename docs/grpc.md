@@ -157,9 +157,9 @@ turbo-kserve --listen 0.0.0.0:8081 \
 A named device loads only on the requested backend and ordinal.
 `device=cuda:0` requests CUDA ordinal 0. An unlinked backend, a backend
 that reports zero devices, or a known out-of-range ordinal returns
-`TURBO_E_DEVICE_NOT_FOUND` (gRPC `FailedPrecondition`). If the device count
+`TURBO_E_DEVICE_NOT_FOUND` (gRPC `FAILED_PRECONDITION`). If the device count
 fails, or probing the requested ordinal fails, the error carries the
-backend diagnostic as `TURBO_E_DEVICE_UNAVAILABLE` (gRPC `Unavailable`).
+backend diagnostic as `TURBO_E_DEVICE_UNAVAILABLE` (gRPC `UNAVAILABLE`).
 A refusal at startup stops the server from starting.
 `LoadBundle` takes the same choice as `device_name`, a backend
 (`DEVICE_BACKEND_*`) and an ordinal. The CPU device has ordinal 0.
