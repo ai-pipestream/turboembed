@@ -2,7 +2,7 @@
 //! [`crate::OnePassQueryAnalyzer`].
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Portion, Relation, TimeGrain, TimeKind};
+use turbo_analysis_layers::{Relation, TimeKind};
 
 use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
@@ -30,6 +30,51 @@ pub(crate) fn enrich_temporal(
     (span, value_span, op, t)
 }
 
+/// A hyphen attaches `no` or `not` only to a leading relation word, a
+/// date relation (`not-before`) or a duration one (`no-more than`).
+/// A date or time can also start a phrase with a trailing relation.
+fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+    // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
+    let cue = cue.trim_end_matches(['\u{2060}', '\u{feff}']);
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return false;
+    }
+    if gap == "-" {
+        let word = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        return with_lowercase(word, |word| {
+            matches!(
+                word,
+                "after"
+                    | "before"
+                    | "by"
+                    | "earlier"
+                    | "fewer"
+                    | "from"
+                    | "greater"
+                    | "later"
+                    | "less"
+                    | "longer"
+                    | "more"
+                    | "over"
+                    | "prior"
+                    | "shorter"
+                    | "since"
+                    | "till"
+                    | "under"
+                    | "until"
+                    | "antes"
+                    | "anterior"
+                    | "desde"
+                    | "después"
+                    | "despues"
+                    | "hasta"
+                    | "posterior"
+            )
+        });
+    }
+    gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
+}
+
 /// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
 /// and reverses direction and inclusivity. For example, `not before 3pm`
 /// includes 3pm and later times, and `not over 2 weeks` includes two weeks
@@ -54,8 +99,11 @@ fn negate_temporal(
     match preceding {
         Some(sp)
             if one_sided
-                && src[sp.end as usize..span.start as usize].chars().all(char::is_whitespace)
-                && (src[sp.range()].eq_ignore_ascii_case("no") || src[sp.range()].eq_ignore_ascii_case("not")) =>
+                && joins_temporal_negation(
+                    &src[sp.range()],
+                    &src[sp.end as usize..span.start as usize],
+                    &src[span.range()],
+                ) =>
         {
             std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
             if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
@@ -69,6 +117,7 @@ fn negate_temporal(
                 t.modifier.relation = Relation::None;
             }
             t.start_inclusive = flipped != QueryComparisonOp::Gt;
+            t.end_inclusive = flipped == QueryComparisonOp::Lte;
             (Span::new(sp.start, span.end), flipped, t)
         }
         _ => (span, op, t),
@@ -94,15 +143,8 @@ fn relate_temporal(
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
-        (_, _, Relation::Until) => {
-            // A grammar-resolved upper bound carries only its end. The grain
-            // distinguishes clock instants, including clocks shifted by days.
-            let instant = t.grain <= TimeGrain::Hour
-                || (t.grain == TimeGrain::Day
-                    && t.kind == TimeKind::DateTimeRange
-                    && t.modifier.portion == Portion::Whole);
-            Some(upper_comparison(&mut t, instant))
-        }
+        (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
+        (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
         (Some(_), None, _) => {
             let low = src[val_span.range()].to_ascii_lowercase();
             Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
@@ -177,19 +219,19 @@ fn find_directional_cue(src: &str, toks: &[Span], val_start: u32) -> Option<(u32
 }
 
 fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32) -> Option<(u32, BoundaryKind)> {
+    // The grammar's own sign rule: a sign glued after another operator
+    // (`->`, `<>`) or a `>` closing a markup tag (`<td>`) compares nothing.
     let floor = prefix.last().map_or(0, |s| s.end as usize);
-    let sym_prefix = src[floor..anchor as usize].trim_end();
-    for (op_str, kind) in [
-        ("<=", BoundaryKind::Until),
-        (">=", BoundaryKind::Since),
-        ("<", BoundaryKind::Before),
-        (">", BoundaryKind::After),
-    ] {
-        if let Some(rest) = sym_prefix.strip_suffix(op_str)
-            && rest.chars().next_back().is_none_or(|c| c.is_whitespace())
-        {
-            return Some(((floor + rest.len()) as u32, kind));
-        }
+    if let Some((at, relation)) = turbo_grammar::time::comparison_prefix(&src[..anchor as usize])
+        && at >= floor
+    {
+        let kind = match relation {
+            Relation::Until => BoundaryKind::Until,
+            Relation::Since => BoundaryKind::Since,
+            Relation::After => BoundaryKind::After,
+            _ => BoundaryKind::Before,
+        };
+        return Some((at as u32, kind));
     }
 
     let n = prefix.len();
@@ -239,21 +281,9 @@ fn idx_checked(len: usize, back: usize) -> Option<usize> {
     len.checked_sub(back)
 }
 
-/// A period's end is its first excluded instant.
-fn upper_comparison(t: &mut TemporalFilter, instant: bool) -> QueryComparisonOp {
-    // A one-sided bound is not a duration, as in apply_boundary.
-    t.duration_ms = None;
-    if instant {
-        t.modifier.relation = Relation::Until;
-        QueryComparisonOp::Lte
-    } else {
-        t.modifier.relation = Relation::Before;
-        QueryComparisonOp::Lt
-    }
-}
-
 fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparisonOp {
     t.duration_ms = None;
+    t.end_inclusive = false;
     let instant = matches!(t.kind, TimeKind::Time | TimeKind::DateTime);
     match kind {
         BoundaryKind::Before => {
@@ -271,9 +301,11 @@ fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparison
             };
             t.start_epoch_seconds = None;
             t.start_inclusive = true;
-            // A duration has no period end to leave out: `<= 2 hours`
-            // takes 2 hours in.
-            upper_comparison(t, instant || t.kind == TimeKind::Duration)
+            t.modifier.relation = Relation::Until;
+            // A period's end is its first excluded instant. A duration has
+            // no period end to leave out: `<= 2 hours` takes 2 hours in.
+            t.end_inclusive = instant || t.kind == TimeKind::Duration;
+            if t.end_inclusive { QueryComparisonOp::Lte } else { QueryComparisonOp::Lt }
         }
         BoundaryKind::Since => {
             t.start_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
@@ -347,7 +379,11 @@ mod tests {
             for cue in ["not", "No"] {
                 let (span, got_op, got) = negate(&format!("{cue} 3pm"), op, filter(relation, bounds));
                 assert_eq!(span, Span::new(0, cue.len() as u32 + 4), "{cue} {op:?}");
-                let want = TemporalFilter { start_inclusive: want_op != Gt, ..filter(want_relation, want_bounds) };
+                let want = TemporalFilter {
+                    start_inclusive: want_op != Gt,
+                    end_inclusive: want_op == Lte,
+                    ..filter(want_relation, want_bounds)
+                };
                 assert_eq!((got_op, got), (want_op, want), "{cue} {op:?}");
             }
         }

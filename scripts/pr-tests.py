@@ -105,7 +105,7 @@ def select(paths, packages, root):
 
     if full:
         selected = set(names)
-        lanes.update(("java", "proto", "backend-linux", "backend-macos"))
+        lanes.update(("java", "proto", "backend-linux"))
     # A change to a crate reaches every crate that builds it in: follow
     # reverse normal and build dependencies to a fixpoint, then take one
     # hop over reverse dev dependencies (a dependency's dev-dependencies
@@ -117,8 +117,9 @@ def select(paths, packages, root):
         pending.extend(extra)
     for name in list(selected):
         selected.update(dev_dependents[name])
-    # The hosted backend jobs compile turbo and its test targets. Only a
-    # dependency reachable from turbo can change those builds on a PR.
+    # The hosted Linux backend job compiles turbo and its test targets. Only
+    # a dependency reachable from turbo can change that build on a PR. The
+    # macOS backend lane runs only on the hourly run, so a PR never selects it.
     core_inputs = {"turbo"}
     pending = ["turbo"]
     while pending:
@@ -128,7 +129,7 @@ def select(paths, packages, root):
         core_inputs.update(extra)
         pending.extend(extra)
     if selected & core_inputs:
-        lanes.update(("backend-linux", "backend-macos"))
+        lanes.add("backend-linux")
     if "turbo-kserve" in selected:
         lanes.add("proto")  # Client smoke tests exercise the running server.
     if "turbo" in selected:

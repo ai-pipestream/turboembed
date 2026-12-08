@@ -44,10 +44,8 @@ pub struct FilterEvidence {
 /// numeric bounds for filtering. The TIMEX in `value_text` describes the
 /// named endpoints.
 ///
-/// For relational expressions, use the filter's `modifier` and `start_inclusive` or the
-/// structured plan's comparison operator to interpret the bound. For example,
-/// `<= 3pm` includes 3pm itself, while `<= 2026` ends just before
-/// `2027-01-01T00:00:00`.
+/// For relational expressions, use the filter's `modifier` and bound inclusivity or the
+/// structured plan's comparison operator to interpret the bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
     /// Lower bound in local seconds.
@@ -59,6 +57,10 @@ pub struct TemporalFilter {
     /// on); one at an instant (`after 3pm`) is not, nor is a `more than`
     /// duration's. Every `since` bound and every range start is in.
     pub start_inclusive: bool,
+    /// Whether the upper bound is in the filter. For example, `<= 3pm`
+    /// includes 15:00, while `<= tomorrow` ends before the following
+    /// midnight and `<= 2016` ends before midnight on January 1, 2017.
+    pub end_inclusive: bool,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,
     /// Normalized ISO-8601 or TIMEX3 representation of the temporal value.
