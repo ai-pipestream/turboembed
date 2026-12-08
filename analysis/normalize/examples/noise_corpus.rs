@@ -9,8 +9,9 @@
 //! A `.conllu` file is read as sentences (its `# text =` lines, else the
 //! word forms joined by spaces); any other file as one word per line (the
 //! first tab-separated field). With `--findings DIR`, each file's findings
-//! go to `DIR/<file name>.findings`, one per line (severity, score, text),
-//! so two revisions can be compared with `diff`.
+//! go to `DIR/<position>-<file name>.findings`, numbered from 1 in input
+//! order so files with the same basename have distinct reports. Each row
+//! contains the severity, score and finding text.
 //!
 //! The measurement in docs/normalizers.md ("Noise scoring") used the test
 //! files of 43 Universal Dependencies treebanks, from the
@@ -43,7 +44,7 @@ fn main() {
     let scorer = NoiseScorer::new();
     let mut totals = [0usize; 4];
     println!("file\tunits\tflagged_units\tfindings\tnon_ascii_findings");
-    for path in &args {
+    for (index, path) in args.iter().enumerate() {
         let name = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let units = if path.ends_with(".conllu") { sentences(&text) } else { words(&text) };
@@ -60,7 +61,7 @@ fn main() {
             }
         }
         if let Some(dir) = &findings_dir {
-            let out = Path::new(dir).join(format!("{name}.findings"));
+            let out = Path::new(dir).join(format!("{}-{name}.findings", index + 1));
             std::fs::write(&out, dump).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
         }
         println!("{name}\t{}\t{}\t{}\t{}", counts[0], counts[1], counts[2], counts[3]);
