@@ -1346,13 +1346,9 @@ invented timing supplies these checks. Hailo-8L is not measured.
 
 On a Raspberry Pi 5 with HailoRT and firmware 5.1.1, the default scheduler
 submitted two frames per row and verified their outputs before pooling.
-A 30-second native ResNet-50 run completed at 307.62 frames/s before MiniLM.
-The firmware `system_control` log was empty before and after the vendor run
-and after every benchmark. The Pi reported no throttling at either end.
 
 | Rows per call, precision (statistic) | Historical ms | Verified ms | Latency change | Verified p99 ms | Verified rows/s |
 |---|---:|---:|---:|---:|---:|
-| 1, Model (mean) | 5.1 | 8.37 | +64.1% | 8.65 | 119.4 |
 | 32, Model (p50) | 42.85 | 74.37 | +73.6% | 75.60 | 430.9 |
 | 32, Fastest (p50) | 42.99 | 74.44 | +73.2% | 76.89 | 430.7 |
 
@@ -1360,21 +1356,14 @@ Batch-32 used the same bundle, token rows, warmup (3) and measured calls
 (20) as the October records below. Both precision settings compared 40
 output vectors with F32 references and reproduced the October minimum
 cosine (0.9367578756) and maximum absolute difference
-(0.0638300). Single-call Model used 20 warmups and 200
-timed calls on reference case 0 at S128 (p50 8.39 ms).
-The historical 5.1 ms is the rounded 200-call mean for the max-optimized
-HEF in the [October compiler comparison](hailo.md). That report does not
-identify the input row, so the single-call change is approximate.
+(0.0638300).
 
 The Linux Hailo-10H Model and Fastest capabilities use these default-mode
 [Model](../benchmarks/records/hailo10h.hailo.verified-burst-32.embed.model.all-minilm-l6-v2-e57c4f36.209e7d174a79.json) and
 [Fastest](../benchmarks/records/hailo10h.hailo.verified-burst-32.embed.fastest.all-minilm-l6-v2-e57c4f36.209e7d174a79.json) records.
 The bench reads `TURBO_HAILO_EXECUTION_MODE` from the opened session.
 An unset scheduler burst or `32` selects `verified-burst-32`.
-With the same batch-32 Model inputs, burst `1` measured
-233.60 ms and `direct` measured
-234.97 ms (p50). Both verified every row. These
-two timings omit the native reference, so both modes stay experimental.
+Burst `1` and `direct` stay experimental because neither has a supporting benchmark record.
 
 ### Historical MiniLM records, 2026-10-24
 
