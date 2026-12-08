@@ -294,6 +294,7 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
     };
+    // The grammar gives a date shifted by weeks, months or years day grain.
     let after_day = m.modifier.relation == Relation::After
         && m.grain == TimeGrain::Day
         && m.kind == TimeKind::DateRange
