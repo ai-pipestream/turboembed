@@ -42,8 +42,16 @@ fn end_of_tomorrow_covers_its_final_second() {
 }
 
 #[test]
-fn after_the_end_of_the_day_includes_the_next_midnight() {
-    assert_eq!(row("after the end of the day"), (QueryComparisonOp::Gte, Some(local("2026-07-15T00:00")), None, None));
+fn after_the_end_of_a_day_includes_the_next_midnight() {
+    for (query, midnight) in [
+        ("after the end of the day", "2026-07-15T00:00"),
+        ("after end of today", "2026-07-15T00:00"),
+        ("after the end of tomorrow", "2026-07-16T00:00"),
+        ("after the end of dec 31 2026", "2027-01-01T00:00"),
+    ] {
+        assert_eq!(row(query), (QueryComparisonOp::Gte, Some(local(midnight)), None, None), "{query}");
+    }
+    assert_eq!(row("after 3:00pm"), (QueryComparisonOp::Gt, Some(15 * 3600), None, None));
 }
 
 #[test]

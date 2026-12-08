@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, Tokens};
+use turbo_analysis_layers::{
+    Currency, Date, DecimalRef, Entities, Portion, Quantities, Relation, Sentences, TimeGrain, TimeKind, Tokens,
+};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
@@ -197,6 +199,13 @@ fn enrich_temporal(
     mut t: TemporalFilter,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
     let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+        // The grammar already moved "after the end of tomorrow" to the next
+        // midnight. That first second after the day belongs in the range.
+        (Some(_), None, Relation::After)
+            if t.kind == TimeKind::DateTimeRange && t.grain == TimeGrain::Day && t.modifier.portion == Portion::End =>
+        {
+            Some(QueryComparisonOp::Gte)
+        }
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
