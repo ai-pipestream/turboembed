@@ -271,7 +271,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // `2018 or later`, a bound that ends the clause.
+        // A suffix bound such as `2018 or later` ends the clause.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }

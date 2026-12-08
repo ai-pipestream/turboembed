@@ -455,8 +455,23 @@ impl Annotator for QueryTimeAnnotator {
                 find_lo = trig_lo;
             }
             let offset = if find_lo == tok_lo { byte_lo as u32 } else { starts[find_lo] };
-            let sub = self.inner.find(&text[offset as usize..byte_hi], view.id(), r);
+            // The suffix rule needs the original right boundary when the
+            // window stops at a token outside the time vocabulary.
+            let parse_end = if !self.is_spanish
+                && tok_hi < n
+                && tok_hi >= tok_lo + 2
+                && text[starts[tok_hi - 2] as usize..ends[tok_hi - 2] as usize].eq_ignore_ascii_case("or")
+                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier")
+            {
+                ends[tok_hi] as usize
+            } else {
+                byte_hi
+            };
+            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
             for (ix, raw_span) in sub.spans.iter() {
+                if offset as usize + raw_span.end as usize > byte_hi {
+                    continue;
+                }
                 let mut m = sub.get(ix);
                 m.span = Span::new(raw_span.start + offset, raw_span.end + offset);
                 out.push(m);

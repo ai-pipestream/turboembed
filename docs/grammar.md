@@ -306,6 +306,14 @@ where they choose a reading:
   `monday to friday as late as 3pm` and `del lunes al viernes a partir de
   las 3` keep the range and add the bound. `TimeAnnotator` version 40
   marks these readings.
+- A clock or `now` followed by `or earlier` sets an inclusive upper
+  bound when the suffix is followed by punctuation or the end of the
+  input. This includes contextual hours such as `at 6 or earlier`, dated
+  clocks such as `today at 3pm or earlier`, and `now or earlier`, the
+  mirror of `now or later`. AnalyzeQuery returns one temporal
+  filter with `comparison = "lte"` and no start. For `3pm or earlier`,
+  the end is 54000 local seconds from midnight. For a dated clock, the
+  end includes its date.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
