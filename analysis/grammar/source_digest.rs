@@ -8,7 +8,8 @@
 //! cover the Rust toolchain or anything outside those trees. A change to a
 //! covered file gives a new version, short of a 64-bit hash collision.
 //!
-//! The hash is FNV-1a over 64 bits. For each root in order it takes the
+//! The hash is FNV-1a over 64 bits (`turbo_analysis::hash::Fnv1a`, a
+//! build-dependency of both crates). For each root in order it takes the
 //! root's name and a zero byte, then every file under it (names starting
 //! with `.` skipped) in byte order of its `/`-separated path relative to
 //! the root: the path, a zero byte, the file's bytes with every carriage
@@ -20,8 +21,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const PRIME: u64 = 0x0000_0100_0000_01b3;
+use turbo_analysis::hash::Fnv1a;
 
 /// A source tree to hash: a stable name (the crate's directory name) and
 /// the tree's path.
@@ -29,29 +29,20 @@ pub type Root = (String, PathBuf);
 
 /// The fingerprint of every file under `roots`, as 16 lowercase hex digits.
 pub fn digest(roots: &[Root]) -> io::Result<String> {
-    let mut hash = OFFSET;
-    let mut eat = |bytes: &[u8]| {
-        for &b in bytes {
-            hash = (hash ^ u64::from(b)).wrapping_mul(PRIME);
-        }
-    };
+    let mut hash = Fnv1a::new();
     for (name, root) in roots {
-        eat(name.as_bytes());
-        eat(&[0]);
+        hash.bytes(name.as_bytes()).u8(0);
         let mut files = Vec::new();
         collect(root, root, &mut files)?;
         files.sort();
         for (relative, path) in files {
             let mut bytes = fs::read(&path)?;
             bytes.retain(|&b| b != b'\r');
-            eat(relative.as_bytes());
-            eat(&[0]);
-            eat(&bytes);
-            eat(&[0]);
+            hash.bytes(relative.as_bytes()).u8(0).bytes(&bytes).u8(0);
         }
-        eat(&[0xff]);
+        hash.u8(0xff);
     }
-    Ok(format!("{hash:016x}"))
+    Ok(format!("{:016x}", hash.finish()))
 }
 
 /// The `src` trees of the crate at `manifest_dir` and of every crate it
