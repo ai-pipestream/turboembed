@@ -14,7 +14,9 @@ pub enum Unit {
     Weekend,
     /// A working day, Monday to Friday.
     BusinessDay,
-    /// A day of the working week, as a set repeats: `every weekday`.
+    /// A day of the working week: an amount of them counts working days
+    /// like [`Unit::BusinessDay`], and a set repeats on them
+    /// (`every weekday`).
     Weekday,
     Day,
     Hour,
