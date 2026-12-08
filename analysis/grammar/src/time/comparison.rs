@@ -89,7 +89,16 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
         return false;
     }
     if equals {
-        return sign.end == ctx.lexeme(ctx.start + 1).start;
+        // The same-line gap above already spans the `=`, spaced or not. A
+        // line-initial `>` still starts a quote (`> =tomorrow` on its own
+        // line is quoted text), but a two-character operator never closes
+        // a bracket: `<2016>=2017` keeps both of its bounds, the same
+        // reading `comparison_suffix_len` gives a trailing `>=`.
+        if ctx.is_punct(ctx.start, '>') {
+            let before = &ctx.text[..sign.start as usize];
+            return !quote_prefix(before);
+        }
+        return true;
     }
     if ctx.is_punct(ctx.start, '>') {
         let before = &ctx.text[..sign.start as usize];
