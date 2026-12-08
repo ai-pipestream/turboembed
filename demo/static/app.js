@@ -11481,15 +11481,21 @@ function unreached(e) {
   const c = ConnectError.from(e).code;
   return c !== Code.Unauthenticated && c !== Code.PermissionDenied;
 }
-async function check() {
+async function check(signal) {
   const s2 = $("server");
   try {
-    const [live, ready, meta] = await Promise.all([inference.serverLive({}), inference.serverReady({}), inference.serverMetadata({})]);
+    const [live, ready, meta] = await Promise.all([
+      inference.serverLive({}, { signal }),
+      inference.serverReady({}, { signal }),
+      inference.serverMetadata({}, { signal })
+    ]);
+    if (signal.aborted) return;
     const state = ready.ready ? "ready" : live.live ? "live, still loading" : "not live";
     s2.textContent = `${meta.name || "server"} ${meta.version}: ${state}`;
     s2.className = ready.ready ? "muted status up" : "muted status";
     setStatus(true, ready.ready);
   } catch (e) {
+    if (signal.aborted) return;
     if (unreached(e)) {
       s2.textContent = "server not reachable";
       s2.className = "error status down";
@@ -11502,9 +11508,15 @@ async function check() {
     }
   }
 }
-function status() {
-  checking ??= check().finally(() => checking = null);
-  return checking;
+function status(credentialsChanged = false) {
+  if (checking && !credentialsChanged) return checking.done;
+  checking?.controller.abort();
+  const controller = new AbortController();
+  const done = check(controller.signal).finally(() => {
+    if (!controller.signal.aborted) checking = null;
+  });
+  checking = { controller, done };
+  return done;
 }
 function watch2() {
   setInterval(() => {
@@ -11583,7 +11595,7 @@ function init15() {
   t.value = token();
   t.addEventListener("change", () => {
     setToken(t.value.trim());
-    void status();
+    void status(true);
     void permits().then(reload);
   });
   $("server-load").addEventListener("submit", load2);
