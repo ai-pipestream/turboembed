@@ -198,6 +198,9 @@ fn spanish_a_partir_de_and_posterior_a() {
         ("posterior a las 3 de la tarde", Gt, THREE_PM, None, After),
         ("a partir de mañana", Gte, local("2026-07-15T00:00"), None, Since),
         ("a partir del lunes", Gte, local("2026-07-20T00:00"), None, Since),
+        ("posterior al lunes", Gte, local("2026-07-21T00:00"), None, After),
+        ("posterior al 15 de julio", Gte, local("2026-07-16T00:00"), None, After),
+        ("anterior al lunes", QueryComparisonOp::Lt, None, local("2026-07-20T00:00"), Relation::Before),
         ("2016 o posterior", Gte, local("2016-01-01T00:00"), None, Since),
     ]);
     let analyzer = on_2026_07_14();
@@ -225,6 +228,7 @@ fn a_negated_bound_keeps_the_plain_bound() {
         ("later than 2016", "no later than 2016"),
         ("before Monday", "not before Monday"),
         ("después de 2016", "no después de 2016"),
+        ("posterior al lunes", "no posterior al lunes"),
     ] {
         let (surface, op, start, end, _) = row(&analyzer, plain);
         assert_eq!(surface, plain);
