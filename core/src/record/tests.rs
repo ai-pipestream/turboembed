@@ -436,3 +436,78 @@ fn a_device_kind_has_the_name_a_record_may_hold() {
         assert!(with_kind(kind_name(kind)).unwrap_err().contains("device.kind"), "{kind}");
     }
 }
+
+#[test]
+fn each_hailo10h_scheduler_setting_selects_only_records_of_its_mode() {
+    use std::ffi::OsStr;
+    let committed = |prefix: &str| {
+        embedded().iter().find_map(|(n, r)| n.starts_with(prefix).then(|| r.as_ref().unwrap())).expect(prefix)
+    };
+    let verified = committed("hailo10h.hailo.verified-burst-32.embed.model.");
+    let with_mode = |mode: Option<&str>| {
+        let mut r = verified.clone();
+        r.library.settings = mode.map(|m| format!("TURBO_HAILO_EXECUTION_MODE={m}")).into_iter().collect();
+        r
+    };
+    let modes = [None, Some("verified-burst-32"), Some("verified-burst-1"), Some("verified-direct")];
+    let cell = Cell {
+        arch: "hailo10h",
+        name: &verified.device.name,
+        cpu: false,
+        backend: "hailo",
+        task: TURBO_TASK_EMBED,
+        precision: TURBO_PRECISION_MODEL,
+        dtype: crate::TURBO_DTYPE_I8,
+        version: library_version(),
+        os: "linux",
+        graph_format: None,
+    };
+    // Each TURBO_HAILO10H_SCHEDULER_BURST value and the mode it selects.
+    // Every other value fails context creation and matches no record.
+    for (burst, selects) in [
+        (None, Some("verified-burst-32")),
+        (Some("32"), Some("verified-burst-32")),
+        (Some("1"), Some("verified-burst-1")),
+        (Some("direct"), Some("verified-direct")),
+        (Some(""), None),
+        (Some("0"), None),
+        (Some("2"), None),
+        (Some("032"), None),
+        (Some("32 "), None),
+        (Some("Direct"), None),
+        (Some("verified-burst-32"), None),
+    ] {
+        let burst = burst.map(OsStr::new);
+        for mode in modes {
+            let matched = decisions::matches_scheduler(&with_mode(mode), burst);
+            assert_eq!(matched, mode.is_some() && mode == selects, "scheduler {burst:?}, record mode {mode:?}");
+        }
+        // Only burst-32 records are committed, so any other setting leaves
+        // the 10H cell without a record.
+        let verdict = decisions::decide_embedded_under(&cell, None, burst);
+        if selects == Some("verified-burst-32") {
+            let Verdict::Supported { benchmark, .. } = &verdict else { panic!("{burst:?}: {verdict:?}") };
+            assert!(benchmark.starts_with("hailo10h.hailo.verified-burst-32.embed.model."), "{burst:?}: {benchmark}");
+        } else {
+            assert_eq!(verdict, Verdict::Not(NO_RECORD.into()), "scheduler {burst:?}");
+        }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        for mode in modes {
+            assert!(!decisions::matches_scheduler(&with_mode(mode), Some(OsStr::from_bytes(b"3\xff"))), "{mode:?}");
+        }
+    }
+    // Hailo-8 ignores the setting, so its records match every value.
+    let hailo8 = committed("hailo8.hailo.embed.model.");
+    let hailo8_cell = Cell { arch: "hailo8", name: &hailo8.device.name, ..cell };
+    for burst in [None, Some("32"), Some("1"), Some("direct"), Some(""), Some("bad")].map(|b| b.map(OsStr::new)) {
+        assert!(decisions::matches_scheduler(hailo8, burst), "{burst:?}");
+        let verdict = decisions::decide_embedded_under(&hailo8_cell, None, burst);
+        assert!(
+            matches!(&verdict, Verdict::Supported { benchmark, .. } if benchmark.starts_with("hailo8.")),
+            "{verdict:?}"
+        );
+    }
+}

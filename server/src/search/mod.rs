@@ -42,6 +42,8 @@ mod snapshot_graph_check_tests;
 mod snapshot_graph_text_tests;
 mod snapshot_io;
 #[cfg(test)]
+mod snapshot_lock_tests;
+#[cfg(test)]
 mod snapshot_rows_tests;
 #[cfg(test)]
 mod snapshot_size_tests;

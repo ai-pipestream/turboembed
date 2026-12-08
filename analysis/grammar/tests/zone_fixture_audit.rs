@@ -1,9 +1,9 @@
 //! The upstream zone cases run even though their fixture marks .NET unsupported.
 //! Policy/fixture differences are asserted explicitly, not counted as conformance.
-use turbo_analysis::{Layer, ViewId};
+use turbo_analysis::{Annotator, Fnv1a, Layer, ViewId};
 use turbo_analysis_layers::{DateTime, TimeKind};
-use turbo_grammar::TimeAnnotator;
 use turbo_grammar::time::zone::{self, Region, Zone};
+use turbo_grammar::{ENGLISH_TIMES, Grammar, TimeAnnotator};
 
 fn cases(lang: &str) -> serde_json::Value {
     let file = format!("{}/tests/data/recognizers-text/{lang}/DateTime/DateTimeModel.json", env!("CARGO_MANIFEST_DIR"));
@@ -256,6 +256,21 @@ fn signed_zone_offsets_do_not_supply_clock_digits() {
         ("UTC+05:30 UTC", &[("UTC+05:30", "timezone", "+05:30"), ("UTC", "timezone", "Z")][..]),
         ("3pm UTC+05:30", &[("3pm UTC+05:30", "time", "T15+05:30")][..]),
         ("GMT-02:30 to 06:00", &[("GMT-02:30", "timezone", "-02:30"), ("06:00", "time", "T06:00")][..]),
+        ("UTC+14:30 on Monday", &[("Monday", "date", "")][..]),
+        ("UTC+12:30pm,16:45", &[("16:45", "time", "T16:45")][..]),
+        ("GMT-15:00. 14:30 sharp", &[("14:30", "time", "T14:30")][..]),
+        ("UTC+2024 and 2025", &[("2025", "daterange", "2025")][..]),
+        ("UTC+02:30+15:00; 4pm", &[("4pm", "time", "T16")][..]),
+        ("UTC+14:30.5; 4pm", &[("4pm", "time", "T16")][..]),
+        ("UTC++ 15:00", &[("15:00", "time", "T15:00")][..]),
+        ("GMT--2024 on Monday", &[("Monday", "date", "")][..]),
+        ("UTC+02:30++15:00; 2 hours", &[("2 hours", "duration", "PT2H")][..]),
+        ("UTC+16:: 07:30; 09:45", &[("07:30", "time", "T07:30"), ("09:45", "time", "T09:45")][..]),
+        ("GMT-03:::2025; 2026-04-18", &[("2026-04-18", "date", "2026-04-18")][..]),
+        ("UTC+-later, 4pm", &[("4pm", "time", "T16")][..]),
+        ("GMT- 15:00", &[("15:00", "time", "T15:00")][..]),
+        ("xUTC+14:30", &[("14:30", "time", "T14:30")][..]),
+        ("5pm UTC+14:30; 6pm GMT-05:00", &[("5pm", "time", "T17"), ("6pm GMT-05:00", "time", "T18-05:00")][..]),
     ] {
         let times = a.find(text, ViewId::SOURCE, None);
         assert_eq!(times.check(), Ok(()));
@@ -268,5 +283,68 @@ fn signed_zone_offsets_do_not_supply_clock_digits() {
             })
             .collect();
         assert_eq!(rows, expected, "{text}");
+    }
+}
+
+#[test]
+fn refused_signed_offsets_leave_no_standalone_clock_or_year() {
+    let zoned = TimeAnnotator::english().with_time_zones(Region::Unspecified);
+    let mut leaked = Vec::new();
+    for text in [
+        "UTC+14:30",
+        "GMT-15:00 sharp",
+        "UTC+12:30pm",
+        "UTC+2024",
+        "UTC+02:30+15:00",
+        "UTC+02+2024",
+        "UTC+02:30-15:00",
+        "UTC++15:00",
+        "GMT--2024",
+        "UTC+-15:00",
+        "UTC+02:30++15:00",
+        "UTC+:07:30",
+        // The year is a lexeme of its own after the second dot.
+        "UTC+14.12.2024",
+    ] {
+        let times = zoned.find(text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        leaked.extend(times.spans.iter().map(|(_, span)| (text, &text[span.range()])));
+    }
+    assert!(leaked.is_empty(), "{leaked:?}");
+}
+
+#[test]
+fn signed_offset_with_an_empty_field_reserves_only_the_attached_clock() {
+    let text = "UTC+16::07:30; 07:30";
+    for (annotator, expected) in [
+        (TimeAnnotator::english(), &[(8, 13), (15, 20)][..]),
+        (TimeAnnotator::english().with_time_zones(Region::Unspecified), &[(15, 20)][..]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        assert_eq!(times.check(), Ok(()));
+        let mut spans = Vec::new();
+        for (i, span) in times.spans.iter() {
+            let mention = times.get(i);
+            assert_eq!((mention.kind, mention.timex), (TimeKind::Time, "T07:30"));
+            spans.push((span.start, span.end));
+        }
+        assert_eq!(spans, expected);
+    }
+}
+
+/// Refused offsets read differently with zones on, so a zoned annotator's
+/// configuration hash differs from each earlier zone policy's: results
+/// cached under one are computed again. The plain hash stays.
+#[test]
+fn refused_offset_reservation_changes_only_the_zoned_configuration_hash() {
+    let region = Region::NorthAmerica;
+    let previous = |zone_tag: u8, marker: &[u8]| {
+        Fnv1a::new().bytes(ENGLISH_TIMES.name().as_bytes()).i64(i64::MIN).u8(zone_tag).bytes(marker).finish()
+    };
+    let plain = TimeAnnotator::english();
+    assert_eq!(plain.config_hash(), previous(0, b""));
+    let zoned = plain.with_time_zones(region).config_hash();
+    for marker in [&b"same-line-suffix"[..], b"independent-zone-after-line-break", b"refused-offset-fields"] {
+        assert_ne!(zoned, previous(region as u8 + 1, marker));
     }
 }

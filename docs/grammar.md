@@ -250,6 +250,18 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
+- In Spanish, `a las 14 horas` gives the time of day `T14`, for hours 0
+  to 23 after `a la` or `a las`. `dura 14 horas` and `a las 24 horas`
+  give the durations `PT14H` and `PT24H`. Hours counted relative to an
+  event, per day or in a row stay durations. Examples include `a las 2
+  horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
+  `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
+  `posteriores al ingreso`, `antes del despegue`, `antes` at the end of
+  a phrase (`a las 6 horas antes.`) and a number said in words after `de`
+  (`a las 6 horas de una cirugía`). A day part or a date after `de` still
+  makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
+  horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
+  mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
@@ -580,7 +592,8 @@ charts can still grow with input length and grammar ambiguity.
 `Parser::select` must receive the original source text. Incompatible UTF-8
 byte lengths yield no additional mentions; candidate endpoints are checked
 for UTF-8 boundaries before the selection callback reads the context. The
-grammar and time annotators record version `2` for these parser semantics.
+grammar and time annotator versions (`GrammarAnnotator::VERSION`,
+`TimeAnnotator::VERSION`) cover these parser semantics.
 
 Decimal normalization returns `None` if reducing the scale would underflow.
 The existing unresolved-date convention, including `Feb 30`, is unchanged.
@@ -677,8 +690,9 @@ UTC epoch seconds.
 A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
-hash; the annotator version is 5, identifying contextual ranges and PT
-recognition separately from version 4. No external dependency is added.
+hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
+`TimeAnnotator::VERSION` gives the current version. No external dependency
+is added.
 
 ### Specification status
 

@@ -316,7 +316,7 @@ impl Corpus {
         let (v, tsv) = vocabulary::finish(&self.store, plan.seed.as_ref(), learner, &plan.header)?;
         let terms = plan.model.learned(v.artifact_id.clone(), v.sha256.clone(), &tsv, v.term_count, 2)?;
         send(progress(StreamingStage::LearningVocabulary, terms as u64, 0));
-        gone()?;
+        gone().map_err(plain)?;
 
         let trained = train::run(&self.job, &plan.model, &undo.staging, &Distilling(tx))?;
         undo.model = Some(plan.model.name.clone());
@@ -327,7 +327,7 @@ impl Corpus {
             HybridIndex::empty(&self.job.state, spec(&plan.index, plan.storage, Some(model))).map_err(at_index)?;
         let mut staged = Vec::with_capacity(documents.len());
         for (i, d) in documents.into_iter().enumerate() {
-            gone()?;
+            gone().map_err(plain)?;
             let request = IndexDocumentRequest { doc_id: d.doc_id, text: d.text, ..Default::default() };
             staged.push(stage_document(&index, &self.job.state, request).map_err(plain)?);
             let done = i as u64 + 1;
@@ -338,7 +338,7 @@ impl Corpus {
         let mut chunk_terms = Vec::new();
         let (indexed_documents, indexed_chunks) =
             commit_staged_documents(&mut index, staged, &mut chunk_terms).map_err(plain)?;
-        gone()?;
+        gone().map_err(plain)?;
         let name = plan.index.index_name.clone();
         // A vocabulary of these bytes that the store already holds is
         // someone else's, and stays whatever becomes of this job; one
@@ -350,7 +350,7 @@ impl Corpus {
             stored = Some(put);
             Ok(())
         };
-        self.search.publish_after(index, commit).map_err(|f| {
+        self.search.publish_after(index, gone, commit).map_err(|f| {
             // A taken name is the index's refusal; a store that fails is not.
             plain(Failure { field: if f.field == ALREADY_EXISTS_FIELD { 3 } else { f.field }, ..f })
         })?;
