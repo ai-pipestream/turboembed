@@ -32,7 +32,9 @@
 //! character classified `S`, which that iterator does not emit; and no
 //! boundary follows a Lao ho (U+0EAB) before one of `HO_LED_SONORANTS` when
 //! the ho is classified `S`, or classified `E` and starts the word, so the
-//! ho is never a word of its own there.
+//! ho is never a word of its own there; an `S` on such a ho inside a word
+//! moves the word's end to before the ho, so the ho joins the sonorant and
+//! not the word on its left.
 
 use std::cell::RefCell;
 use std::fmt;
@@ -45,14 +47,14 @@ pub const MAGIC: [u8; 4] = *b"TZL1";
 /// The embedding dimension of the bundled ICU4X LSTM models.
 pub const EMBED_DIM: usize = 40;
 
+/// The hidden state dimension of the bundled ICU4X LSTM models.
+pub const HUNITS: usize = 27;
+
 /// The Lao sonorants a silent ho (U+0EAB) leads to make them high class:
 /// ngo, nyo, no, mo, lo and wo (U+0E87, U+0E8D, U+0E99, U+0EA1, U+0EA5,
 /// U+0EA7). The precomposed U+0EDC and U+0EDD and the subscript lo U+0EBC
 /// are single characters or marks, so their clusters are never cut.
 const HO_LED_SONORANTS: [char; 6] = ['\u{0E87}', '\u{0E8D}', '\u{0E99}', '\u{0EA1}', '\u{0EA5}', '\u{0EA7}'];
-
-/// The hidden state dimension of the bundled ICU4X LSTM models.
-pub const HUNITS: usize = 27;
 
 /// Number of LSTM gates (`i`, `f`, `c`, `o`) times [`HUNITS`].
 const GATES_HUNITS: usize = 4 * HUNITS;
@@ -401,6 +403,11 @@ impl<'a> Lstm<'a> {
                     && text[end..].starts_with(HO_LED_SONORANTS);
                 if !leading_ho {
                     emit(end, &mut cluster_end);
+                } else if single && end - 3 > cluster_end {
+                    // An S on a ho with no word end before it: the ho leads
+                    // the sonorant, so the word ends before the ho, not
+                    // after it (ມີ|ຫງຳ, not ມີຫງຳ).
+                    emit(end - 3, &mut cluster_end);
                 }
             }
         }
@@ -483,6 +490,22 @@ mod tests {
         // The same words spelled with the precomposed U+0EDC and U+0EDD.
         assert_eq!(cut("\u{0EDC}\u{0EB1}\u{0E81}"), "\u{0EDC}\u{0EB1}\u{0E81}");
         assert_eq!(cut("\u{0EDD}\u{0EBB}\u{0E94}"), "\u{0EDD}\u{0EBB}\u{0E94}");
+    }
+
+    #[test]
+    fn a_lao_leading_ho_inside_a_word_starts_the_next_word() {
+        // The model calls each ho S with no word end before it. Dropping
+        // the cut after the ho would join it to the word on its left; the
+        // cut moves to before the ho instead, as the pinned Lao corpus
+        // writes these.
+        let lao = Lstm::from_bytes(bundled_lstm(ComplexScript::Lao)).unwrap();
+        let cut = |text: &str| segments(&lao, text).join("|");
+        assert_eq!(cut("ມີຫງຳ"), "ມີ|ຫງຳ");
+        assert_eq!(cut("ກໍຫມົດ"), "ກໍ|ຫມົດ");
+        assert_eq!(cut("ນີ້ຫນູ"), "ນີ້|ຫນູ");
+        assert_eq!(cut("ເບີຫນຶ່ງການ"), "ເບີ|ຫນຶ່ງ|ການ");
+        // A ho after a vowel written before it stays in that syllable.
+        assert_eq!(cut("ອັນໃຫມ່"), "ອັນ|ໃຫມ່");
     }
 
     #[test]
