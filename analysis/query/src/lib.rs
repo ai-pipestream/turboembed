@@ -20,7 +20,6 @@
 
 pub mod annotators;
 mod extract;
-mod extract_temporal;
 mod lang_model;
 pub mod model;
 pub mod one_pass;
