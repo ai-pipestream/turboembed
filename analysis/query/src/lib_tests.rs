@@ -145,3 +145,61 @@ fn ordered_step_expects_the_provenance_it_stores() {
     assert_eq!(&expected, stored);
     assert_eq!(step.version(), stored.version);
 }
+
+#[test]
+fn ordered_step_forwards_step_metadata_and_non_cacheable_execution() {
+    use turbo_analysis::{
+        Annotator, Bound, Execution, Key, Locality, Refs, Span, Spans, StageCacheStatus, View, annotate::Step,
+    };
+
+    struct NonCacheableAnnotator;
+
+    impl Annotator for NonCacheableAnnotator {
+        const ID: &'static str = "test:ordered-step-forwarding";
+        type Reads = (View,);
+        type Writes = (Sentences,);
+
+        fn annotate(&self, (view,): Refs<'_, Self>) -> Result<Self::Writes, turbo_analysis::Error> {
+            let mut sentences = Sentences { spans: Spans::new(view.id()) };
+            if !view.text().is_empty() {
+                sentences.spans.push(Span::new(0, view.text().len() as u32));
+            }
+            Ok((sentences,))
+        }
+
+        fn is_cacheable(&self) -> bool {
+            false
+        }
+
+        fn locality(&self) -> Locality {
+            Locality::Partition(Key::<Sentences>::DEFAULT.id())
+        }
+
+        fn cost_hint(&self) -> u32 {
+            42
+        }
+
+        fn execution(&self) -> Option<Execution> {
+            Some(Execution { backend: "test".into(), device: "cpu".into(), precision: "f32".into() })
+        }
+    }
+
+    let expected_locality = Locality::Partition(Key::<Sentences>::DEFAULT.id());
+    let expected_execution = Execution { backend: "test".into(), device: "cpu".into(), precision: "f32".into() };
+    let step = crate::OrderedStep { inner: Bound::new(NonCacheableAnnotator), after: None, skip_when: None };
+
+    assert!(!step.is_cacheable());
+    assert_eq!(step.locality(), expected_locality);
+    assert_eq!(step.cost_hint(), 42);
+    assert_eq!(step.execution().as_ref(), Some(&expected_execution));
+    let splicers = step.splicers();
+    assert_eq!(splicers.len(), 1);
+    assert!(splicers[0].is_some());
+
+    let analyzer = Analyzer::builder().step(step).build().unwrap();
+    let mut doc = Document::new("hello world");
+    let first = analyzer.analyze_incremental(&mut doc).unwrap();
+    assert_eq!(first.step(NonCacheableAnnotator::ID).unwrap().cache_status, StageCacheStatus::Executed);
+    let second = analyzer.analyze_incremental(&mut doc).unwrap();
+    assert_eq!(second.step(NonCacheableAnnotator::ID).unwrap().cache_status, StageCacheStatus::Executed);
+}
