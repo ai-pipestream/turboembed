@@ -5,7 +5,6 @@ tensors in the core bundle. CPU and other device variants keep the original
 projection. Run with turbo-bundle on PATH and safetensors/numpy installed.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,20 +13,17 @@ import subprocess
 import tempfile
 
 import numpy as np
+from safetensors import safe_open
 from safetensors.numpy import load_file, save_file
 
-
-def digest(path):
-    sha = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            sha.update(block)
-    return sha.hexdigest()
+from gliner_calibration_binding import check_fit, digest
 
 
-def projection(source, calibrated):
+def projection(source, calibrated, hef_digest, source_digest):
     original = load_file(source)
-    fitted = load_file(calibrated)
+    with safe_open(calibrated, framework="numpy") as fit:
+        check_fit(fit.metadata() or {}, hef_digest, source_digest)
+        fitted = {key: fit.get_tensor(key) for key in fit.keys()}
     if original.keys() != fitted.keys():
         raise ValueError("calibrated and source heads must contain the same tensors")
     tensors = {}
@@ -51,7 +47,6 @@ def package(source, artifact, calibrated, destination, verify):
         out = Path(staging) / "package"
         shutil.copytree(source, out)
         subprocess.run([verify, "gliner-verify", out], check=True)
-        tensors = projection(out / "heads.safetensors", calibrated)
         core = out / "encoder-bundle"
         manifest = core / "manifest.json"
         m = json.loads(manifest.read_text())
@@ -59,7 +54,10 @@ def package(source, artifact, calibrated, destination, verify):
         if len(matches) != 1 or len(matches[0]["files"]) != 1:
             raise ValueError(f"expected one sealed HEF for artifact {artifact}")
         hef_hash = digest(core / matches[0]["files"][0])
-        path = f"hailo/gliner-projections/{hef_hash}/{digest(out / 'heads.safetensors')}.safetensors"
+        heads = out / "heads.safetensors"
+        heads_hash = digest(heads)
+        tensors = projection(heads, calibrated, hef_hash, heads_hash)
+        path = f"hailo/gliner-projections/{hef_hash}/{heads_hash}.safetensors"
         sidecar = core / path
         sidecar.parent.mkdir(parents=True, exist_ok=True)
         save_file(tensors, sidecar)

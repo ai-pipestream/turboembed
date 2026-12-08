@@ -5,6 +5,7 @@ Run offline with torch, safetensors and gliner==0.2.21. Frames before
 selects the epoch. Frames from --validation-end onward are evaluated once.
 """
 import argparse
+import hashlib
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -16,8 +17,11 @@ import torch
 from gliner.decoding.decoder import SpanDecoder
 from gliner.modeling.layers import LstmSeq2SeqEncoder, create_projection_layer
 from gliner.modeling.span_rep import SpanMarkerV0
-from safetensors.torch import load_file, save_file
+from safetensors import safe_open
+from safetensors.torch import load, save_file
 from torch.nn import functional as F
+
+from gliner_calibration_binding import captured_hef, check_fit
 
 
 def score(projection, states, words, prompts, heads):
@@ -34,9 +38,15 @@ def score(projection, states, words, prompts, heads):
 def refine(args):
     torch.manual_seed(710)
     torch.set_num_threads(3)
-    weights = load_file(str(args.base))
-    initial = load_file(str(args.fitted))
+    hef_sha256 = captured_hef(args.chip)
+    base = args.base.read_bytes()
+    heads_sha256 = hashlib.sha256(base).hexdigest()
+    weights = load(base)
+    del base
     prefix = 'token_rep_layer.projection.'
+    with safe_open(args.fitted, framework="pt") as fitted:
+        check_fit(fitted.metadata() or {}, hef_sha256, heads_sha256)
+        initial = {k: fitted.get_tensor(k) for k in fitted.keys() if k.startswith(prefix)}
 
     def part(state, name):
         return {k[len(name):]: v for k, v in state.items() if k.startswith(name)}
@@ -113,7 +123,7 @@ def refine(args):
     test = agreement(args.validation_end, len(chip))
     for key, value in selected.items():
         weights[prefix + key] = value
-    save_file(weights, str(args.output))
+    save_file(weights, str(args.output), metadata={"hef_sha256": hef_sha256, "source_heads_sha256": heads_sha256})
     print(json.dumps(dict(validation=history, selected=best, test=test)))
 
 

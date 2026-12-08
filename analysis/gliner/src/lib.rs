@@ -53,6 +53,7 @@ pub struct Model {
     tokenizer: SentencePiece,
     identity: ModelRef,
     checkpoint_sha256: Option<String>,
+    calibrated_projection_sha256: Option<String>,
     lora: Option<lora::State>,
 }
 /// Where the encoder runs: the CPU encoder itself, or a core bundle through
@@ -111,6 +112,7 @@ impl Model {
             .map_err(turbo::status::invalid)?;
         if let Some(bytes) = calibrated {
             model.heads.apply_hailo_projection(&bytes).map_err(turbo::status::invalid)?;
+            model.calibrated_projection_sha256 = Some(turbo::bundle::sha256_hex(&bytes));
         }
         Ok(model)
     }
@@ -134,7 +136,16 @@ impl Model {
         if tokenizer.len() > encoder.config().vocabulary {
             return Err("gliner tokenizer exceeds encoder vocabulary".into());
         }
-        Ok(Self { encoder, heads, config, tokenizer, identity, checkpoint_sha256: None, lora: None })
+        Ok(Self {
+            encoder,
+            heads,
+            config,
+            tokenizer,
+            identity,
+            checkpoint_sha256: None,
+            calibrated_projection_sha256: None,
+            lora: None,
+        })
     }
     pub fn config(&self) -> &Config {
         &self.config

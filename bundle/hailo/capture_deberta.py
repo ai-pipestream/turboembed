@@ -4,12 +4,16 @@ rows.npy is float32 [frames, seq, hidden] in packed GLiNER token order.
 mask.npy is [frames, seq], with one for each live token and zero for padding.
 """
 import argparse
+import json
 from pathlib import Path
 import os
+import shutil
 import tempfile
 from threading import Event
 
 import numpy as np
+
+from gliner_calibration_binding import capture_receipt, digest
 
 
 def run_frame(configured, bindings, output):
@@ -39,13 +43,18 @@ def capture(hef, rows, mask, destination):
 
     if rows.ndim != 3 or mask.shape != rows.shape[:2] or rows.dtype != np.float32 or not len(rows):
         raise ValueError("expected float32 rows [frames, seq, hidden] and mask [frames, seq]")
-    if destination.exists():
-        raise FileExistsError(destination)
+    receipt = capture_receipt(destination)
+    for path in (destination, receipt):
+        if path.exists():
+            raise FileExistsError(path)
     count, seq, hidden = rows.shape
     params = VDevice.create_params()
     params.scheduling_algorithm = HailoSchedulingAlgorithm.NONE
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp, VDevice(params) as device:
-        model = device.create_infer_model(str(hef))
+        snapshot = Path(tmp) / "encoder.hef"
+        shutil.copyfile(hef, snapshot)
+        hef_sha256 = digest(snapshot)
+        model = device.create_infer_model(str(snapshot))
         names = {n.rsplit("/", 1)[-1]: n for n in model.input_names}
         if set(names) != {"input_layer1", "input_layer2", "input_layer3"} or len(model.output_names) != 1:
             raise ValueError("expected a three-input DeBERTa encoder HEF")
@@ -82,7 +91,14 @@ def capture(hef, rows, mask, destination):
                 configured.deactivate()
         states.flush()
         del states
-        os.link(file, destination)
+        metadata = Path(tmp) / "receipt.json"
+        metadata.write_text(json.dumps({"hef_sha256": hef_sha256, "states_sha256": digest(file)}))
+        os.link(metadata, receipt)
+        try:
+            os.link(file, destination)
+        except OSError:
+            receipt.unlink()
+            raise
 
 
 if __name__ == "__main__":

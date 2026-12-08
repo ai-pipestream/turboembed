@@ -23,6 +23,14 @@ impl Layer for Decisions {
     fn len(&self) -> usize {
         self.logits.len()
     }
+    fn content_hash(&self) -> Option<u64> {
+        let mut h = Fnv1a::new();
+        h.u32(self.threshold.to_bits());
+        for logit in &self.logits {
+            h.u32(logit.to_bits());
+        }
+        Some(h.finish())
+    }
     fn check(&self) -> Result<(), String> {
         if !self.threshold.is_finite()
             || !(0.0..=1.0).contains(&self.threshold)
@@ -160,14 +168,27 @@ impl Annotator for GlinerAnnotator {
             Engine::Deberta(m) => (serde_json::to_vec(m.config()).expect("finite validated config"), m.identity()),
             Engine::OpenSpan { model, .. } => (model.config_bytes().to_vec(), model.identity()),
         };
-        config_hash(
+        let schema_hash = config_hash(
             &config,
             self.schema.labels(),
             self.schema.prompts(),
             self.schema.threshold(),
             self.schema.mode() as u8 | (u8::from(self.schema.token_windows) << 1),
             identity,
-        )
+        );
+        let Engine::Deberta(model) = &self.engine else { return schema_hash };
+        let crate::Backend::Table(table, ec) = &model.encoder else { return schema_hash };
+        // The same checkpoint can produce different scores on different
+        // artifacts or calibrated heads, even with the same schema.
+        Fnv1a::new()
+            .u64(schema_hash)
+            .str(&table.artifact_sha256)
+            .str(&table.execution.backend)
+            .str(&table.execution.precision)
+            .u32(table.compute_dtype)
+            .usize(ec.max_sequence)
+            .str(model.calibrated_projection_sha256.as_deref().unwrap_or_default())
+            .finish()
     }
     fn annotate(&self, input: Refs<'_, Self>) -> Result<Self::Writes, Error> {
         self.annotate_with_work(input, &mut crate::heads::Work::default())

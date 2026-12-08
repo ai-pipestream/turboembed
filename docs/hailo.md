@@ -287,7 +287,9 @@ On a Hailo machine, capture each packed frame twice before fitting a head.
 Pass float32 word rows with shape `[frames, seq, hidden]` and a binary
 `[frames, seq]` mask in the same order as the CPU reference. The capture
 activates the device, checks each HailoRT completion, and publishes the file
-only after the repeated frames match.
+only after the repeated frames match. Keep the generated `chip.npy.json`
+receipt beside `chip.npy`. It records the HEF and states digests and is
+required by both fitting commands.
 
 ```sh
 python bundle/hailo/capture_deberta.py model.hef rows.npy mask.npy chip.npy
@@ -313,7 +315,8 @@ spans. These counts measure agreement with CPU on the same input.
 Package the calibration with its HEF. Use the artifact name from the source
 encoder manifest. The packager verifies the source, preserves the checkpoint
 weights, and adds two tensors keyed by both the compiled encoder digest and the
-source head digest. CPU reads the original weights. The workbench counts either
+source head digest. Packaging rejects a fit whose recorded digests differ
+from the selected HEF or source heads. CPU reads the original weights. The workbench counts either
 execution of that checkpoint as one ensemble voter.
 
 ```sh
@@ -326,7 +329,7 @@ used 512 training windows, 64 for epoch selection and 64 for evaluation.
 All came from *Alice in Wonderland* and the US Constitution.
 
 ```sh
-python bundle/hailo/refine_gliner_projection.py heads.safetensors qualified-heads.safetensors device.npy teacher.npy positions.json refined-heads.safetensors --train-end 512 --validation-end 576
+python bundle/hailo/refine_gliner_projection.py heads.safetensors qualified-heads.safetensors chip.npy teacher.npy positions.json refined-heads.safetensors --train-end 512 --validation-end 576
 ```
 
 Both Hailo-8 boards reproduced 24 of the 47 CPU spans in Chapter I with

@@ -6,15 +6,19 @@ token indices. Supply only training frames. Select hyperparameters and check
 span agreement on separate text before installing the output head.
 """
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 import torch
-from safetensors.torch import load_file, save_file
+from safetensors.torch import load, save_file
+
+from gliner_calibration_binding import captured_hef
 
 
 def calibrate(args):
+    hef_sha256 = captured_hef(args.chip)
     chip, teacher = [np.load(p, mmap_mode="r", allow_pickle=False) for p in (args.chip, args.teacher)]
     if chip.shape != teacher.shape or chip.ndim != 3:
         raise ValueError("expected equal [frames, tokens, hidden] encoder outputs")
@@ -25,7 +29,10 @@ def calibrate(args):
         raise ValueError("invalid training frame count")
     if not all(np.isfinite(v) and v > 0 for v in (args.ridge, args.prompt_weight)):
         raise ValueError("ridge and prompt weight must be positive finite numbers")
-    heads = load_file(str(args.heads))
+    base = args.heads.read_bytes()
+    heads_sha256 = hashlib.sha256(base).hexdigest()
+    heads = load(base)
+    del base
     wk, bk = ("token_rep_layer.projection." + k for k in ("weight", "bias"))
     weight = heads[wk].double()
     hidden = chip.shape[-1]
@@ -53,7 +60,7 @@ def calibrate(args):
     heads[bk] = (heads[bk].double() + delta[-1]).to(heads[bk]).contiguous()
     if not (heads[wk].isfinite().all() and heads[bk].isfinite().all()):
         raise ValueError("nonfinite calibrated parameters")
-    save_file(heads, str(args.output))
+    save_file(heads, str(args.output), metadata={"hef_sha256": hef_sha256, "source_heads_sha256": heads_sha256})
 
 
 if __name__ == "__main__":
