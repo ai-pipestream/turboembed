@@ -1,4 +1,4 @@
-//! Noise outside ASCII (#3338): the signals read accented Latin, Greek
+//! Noise outside ASCII: the signals read accented Latin, Greek
 //! and Cyrillic letters, a Cyrillic word with Latin or Greek letters
 //! inside it and frequent case changes among non-ASCII letters raise
 //! signals of their own, and a core with a letter of a script whose

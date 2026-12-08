@@ -165,7 +165,7 @@ fn supplementary_punctuation_is_trimmed() {
 // OpenNLP scores ASCII cores only, so testUnscoredInputs expects nothing
 // for these two. Here `é` is a vowel, so the first stays clean, and an
 // emoji adds no letter, so the five consonants of the second are damage
-// as `bcdfg` is (#3338).
+// as `bcdfg` is.
 #[test]
 fn non_ascii_cores_are_scored() {
     assert_eq!(score("bcdfg\u{E9}"), vec![]);

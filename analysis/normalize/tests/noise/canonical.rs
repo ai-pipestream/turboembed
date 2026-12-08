@@ -1,4 +1,4 @@
-//! Canonical equivalence (#3338): every canonically equivalent spelling
+//! Canonical equivalence: every canonically equivalent spelling
 //! of a core, composed, decomposed or with its marks in another order,
 //! gets one verdict, with and without a dictionary, and findings span the
 //! text as written.
