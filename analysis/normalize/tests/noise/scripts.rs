@@ -328,6 +328,13 @@ fn ipa_vowels_are_vowels() {
 }
 
 #[test]
+fn small_capital_turned_e_is_a_vowel() {
+    assert_eq!(alone("b\u{2C7B}stsk"), None);
+    assert_eq!(alone("str\u{2C7B}kts"), None);
+    assert_eq!(alone("b\u{1D04}stsk"), Some((Damaged, 0.5)));
+}
+
+#[test]
 fn snowball_words_and_stopwords_are_clean() {
     let mut non_ascii = 0;
     for list in WORD_LISTS {
