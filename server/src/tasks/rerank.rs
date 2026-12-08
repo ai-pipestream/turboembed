@@ -13,7 +13,7 @@ use turbo::{
 use crate::api::{Failure, Result, TURBO_E_CAPACITY, TURBO_E_INTERNAL, TURBO_E_INVALID_ARGUMENT};
 use crate::deadline::Deadline;
 use crate::infer::{EMPTY, bad, bad_shape, has_contents, kind, only, shape, split_bytes, view};
-use crate::kserve::{Data, Vectors, datatype, result_parameters};
+use crate::kserve::{Data, Vectors, result_parameters};
 use crate::priority::{Held, check_before_exec};
 use crate::proto::infer_parameter::ParameterChoice;
 use crate::proto::model_infer_response::InferOutputTensor;
@@ -32,20 +32,7 @@ pub(crate) fn infer_rerank(
     held: Held,
     deadline: &Deadline,
 ) -> Result<ModelInferResponse> {
-    for o in &req.outputs {
-        if o.name != "scores" {
-            return Err(bad(format!("requested output `{}`: the rerank model's output is `scores`", o.name)));
-        }
-        if !o.parameters.is_empty() {
-            return Err(bad(format!("requested output `{}` has parameters; none are defined", o.name)));
-        }
-    }
-    if req.outputs.len() > 1 {
-        return Err(bad("requested output is named more than once"));
-    }
-
-    let pairs = rerank_pairs(&req)?;
-    let opts = rerank_options(&req.parameters)?;
+    let (pairs, opts) = rerank_request(&req)?;
     let max_batch = loaded.slots[0].info.max_batch as usize;
     if pairs.len() > max_batch {
         return Err(Failure::new(
@@ -73,17 +60,44 @@ pub(crate) fn infer_rerank(
         _ => Data::Read(result.read(first.bytes)?),
     };
     let info = result.info()?;
-    let dt = datatype(info.dtype).ok_or_else(|| {
-        Failure::new(TURBO_E_INTERNAL, 0, format!("the result's dtype {} has no datatype in the protocol", info.dtype))
-    })?;
     let vectors = Vectors { data, _result: result, _held: held };
-    let mut parameters = result_parameters(&info);
-    query_parameters(&query, &mut parameters);
+    scores_response(served, loaded, req.id, &info, &query, Bytes::from_owner(vectors))
+}
 
+/// What a rerank request asks for: its requested output checked, its
+/// pairs pointing into the request, and its options.
+pub(crate) fn rerank_request(req: &ModelInferRequest) -> Result<(Vec<turbo_text_pair>, turbo_rerank_options)> {
+    for o in &req.outputs {
+        if o.name != "scores" {
+            return Err(bad(format!("requested output `{}`: the rerank model's output is `scores`", o.name)));
+        }
+        if !o.parameters.is_empty() {
+            return Err(bad(format!("requested output `{}` has parameters; none are defined", o.name)));
+        }
+    }
+    if req.outputs.len() > 1 {
+        return Err(bad("requested output is named more than once"));
+    }
+    Ok((rerank_pairs(req)?, rerank_options(&req.parameters)?))
+}
+
+/// A rerank answer: `data` holds `info.batch` rows of scores, and `query`
+/// each pair's query token counts.
+pub(crate) fn scores_response(
+    served: &Served,
+    loaded: &Loaded,
+    id: String,
+    info: &turbo::turbo_result_info,
+    query: &[InputTokens],
+    data: Bytes,
+) -> Result<ModelInferResponse> {
+    let dt = crate::kserve::respond::datatype_of(info)?;
+    let mut parameters = result_parameters(info);
+    query_parameters(query, &mut parameters);
     Ok(ModelInferResponse {
         model_name: served.name.clone(),
         model_version: loaded.revision.clone(),
-        id: req.id,
+        id,
         parameters,
         outputs: vec![InferOutputTensor {
             name: "scores".to_string(),
@@ -92,13 +106,13 @@ pub(crate) fn infer_rerank(
             parameters: HashMap::new(),
             contents: None,
         }],
-        raw_output_contents: vec![Bytes::from_owner(vectors)],
+        raw_output_contents: vec![data],
     })
 }
 
 /// Validates that `turbo_session_row_tokens` returned one canonical query-count
 /// row per scored pair.
-fn check_query_tokens(rows: &[turbo::turbo_row_tokens], pairs_len: usize) -> Result<Vec<InputTokens>> {
+pub(crate) fn check_query_tokens(rows: &[turbo::turbo_row_tokens], pairs_len: usize) -> Result<Vec<InputTokens>> {
     if rows.len() != pairs_len {
         return Err(Failure::new(
             TURBO_E_INTERNAL,

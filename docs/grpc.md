@@ -96,6 +96,7 @@ itself.
 | `--admin-bearer-token TOKEN` | Constant-time SHA-256 bearer token authorizing both read/inference and state-mutating admin RPCs; repeat for multiple tokens. | Off. |
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
 | `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
+| `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
 | `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--model` or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
@@ -224,6 +225,7 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_ADMIN_BEARER_TOKENS` | `--admin-bearer-token` (comma-separated tokens) |
 | `TURBO_KSERVE_METRICS_LISTEN` | `--metrics-listen` |
 | `TURBO_KSERVE_MODELS` | `--model`, one or more values separated by `;` |
+| `TURBO_KSERVE_BATCHING` | `--batching`, one or more values separated by `;` |
 | `TURBO_KSERVE_BUNDLE_DIR` | `--bundle-dir` |
 | `TURBO_KSERVE_BUNDLE_DEVICE` | `--bundle-device` |
 | `TURBO_KSERVE_MAX_MESSAGE_BYTES` | `--max-message-bytes` |
@@ -396,7 +398,9 @@ When the header is absent, `AnalyzeQuery`, `RerankAndHighlight`,
 `interactive`, and `IndexDocuments` and `Reindex` queue as `bulk`.
 `ModelInfer` without the header does not queue: it takes an idle session
 at once, and is refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`)
-when every session is held or when either priority lane has waiters.
+when every session is held or when either priority lane has waiters
+(on a model with request batching, below, it waits with the `bulk` calls
+instead).
 `AnalyzeStream` ignores the header. Its document-graph batches take no
 session. Its model-backed batches never join either lane: a batch takes an
 idle session as `bulk` work without waiting behind queued `bulk` calls,
@@ -404,6 +408,68 @@ except that while `interactive` calls are queued it yields until they have
 had `MAX_INTERACTIVE_BURST` (8) grants in a row and then takes the idle
 session anyway; a batch that gets no session waits in the stream's own
 backlog.
+
+### Request batching
+
+Many clients send one text or one small list per call, from many
+connections at once. Unbatched, ten such calls are ten forward passes
+of one row, or nine refusals when the model has one session. With
+`--batching` (`TURBO_KSERVE_BATCHING`) a model gathers the `ModelInfer`
+calls that arrive together into one device batch:
+
+```
+turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessions=2 \
+  --batching max_queue_delay_us=2000
+```
+
+| Setting | Meaning | Absent |
+|---|---|---|
+| `model=NAME` | The served model the settings are for. | Every model with no entry of its own, a model `LoadBundle` adds later included. |
+| `max_queue_delay_us=N` | How long the oldest queued call waits for others to join its batch, in microseconds. `0` is no batching for that model. | Required. |
+| `preferred_batch_sizes=A:B:C` | Row counts a batch of several calls is cut to: the batch runs as soon as it reaches the largest, and is cut to the largest size its whole calls come to. Rows left under the smallest size when the delay ends still run. A size over the session's `max_batch` is never formed. | Any size up to the session's `max_batch`. |
+| `max_queued_rows=N` | The most rows that wait at once, across the model's lanes. A call past it is refused at once with `UNAVAILABLE` (`TURBO_E_BUSY`), like a full session queue. Never under one session's `max_batch`. | 1024. |
+
+What joins a batch: embedding calls that give `texts`, and rerank
+calls, on the same model, in the same priority lane, with the same
+parameters. Calls with token rows (`ids` and `mask`), calls with their
+own `int8_ranges`, extractive QA and every other RPC run as they do
+without batching. A model whose sessions take one row is never batched,
+and no batch holds more rows than the session's `max_batch`. That is the
+bound on a fixed-shape device (the NPU, Hailo) too: its session takes
+the rows it was made for and no more, and `preferred_batch_sizes` names
+the sizes to form under that.
+
+The rules a batch keeps:
+
+- **The answer is the call's own.** Each call gets its rows of the
+  shared result, with its own `batch`, `bytes`, `truncated_rows`,
+  `empty_rows`, `zero_rows` and query token counts, and its vectors or
+  scores are bit for bit what the call gets alone on the same session.
+  Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and `device_allocs`
+  describe the shared forward pass instead of the call. A batched answer
+  owns a copy of its bytes, so the session goes back to its pool as soon
+  as the pass is read.
+- **A deadline wins over the delay.** A queued call whose `grpc-timeout`
+  falls inside the delay ends the wait: its batch asks for a session at
+  once. A call that runs out of time while queued is refused on time and
+  never reaches the device.
+- **A lane is never held for another.** `interactive` calls batch only
+  with `interactive` calls, and their batch asks for its session in the
+  `interactive` lane, ahead of queued `bulk` batches under the same
+  `MAX_INTERACTIVE_BURST` rule as unbatched calls. A call with no
+  `x-turbo-priority` waits with the `bulk` ones instead of being refused
+  when every session is held.
+- **One call's failure is its own.** When the shared write or run is
+  refused (one call's text is over the limit under `TRUNCATE_NONE`, for
+  example), each call of the batch runs alone on the same session and
+  gets its own answer or its own error.
+
+Calls that arrive while a batch waits for a busy session join it, so a
+loaded model forms full batches with no added delay; an idle one adds at
+most `max_queue_delay_us` to a lone call. Each call's wait, the delay
+included, is in `turbo_kserve_model_queue_wait_seconds`; the calls joined
+per batch are in `turbo_kserve_model_batch_requests` and the rows per
+forward pass in `turbo_kserve_batch_size` ([metrics.md](metrics.md)).
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
 `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)

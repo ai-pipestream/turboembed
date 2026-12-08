@@ -91,6 +91,8 @@ fn documented() -> BTreeSet<String> {
     let here = |n: &String| match n.as_str() {
         "process_resident_memory_bytes" => cfg!(target_os = "linux"),
         "process_cpu_seconds_total" => cfg!(unix),
+        // Only a model that batches has it (tests/request_batching.rs).
+        "turbo_kserve_model_batch_requests" => false,
         n => !n.starts_with("turbo_kserve_sink_"),
     };
     names.filter(family).filter(here).collect()

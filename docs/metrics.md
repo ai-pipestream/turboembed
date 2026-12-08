@@ -71,12 +71,13 @@ with a decimal point (`le="1.0"`), and ends with `# EOF`.
 | `turbo_kserve_inflight_documents` | gauge | none | Documents currently executing across unary and streaming calls. |
 | `turbo_kserve_queued_documents` | gauge | none | Stream documents admitted and awaiting completion. |
 | `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
-| `turbo_kserve_model_session_requests_total` | counter | `model`, `priority`, `outcome` | Asks for a session of the model. `priority` is the lane asked in: `interactive`, `bulk`, or `none` for a call that joins neither (a `ModelInfer` without `x-turbo-priority`). `outcome` is `granted`, `busy` (refused at once with `TURBO_E_BUSY`), or `cancelled` (the deadline passed or the caller went away while it waited). An `AnalyzeStream` batch counts when it is granted its session, in `bulk`; its retries while every session is held are not asks. A lane nothing has asked in has no series. |
-| `turbo_kserve_model_queue_wait_seconds` | histogram | `model`, `priority` | How long a granted ask waited for its session. A call counts from when it asked; an `AnalyzeStream` batch counts once, from when its oldest document was admitted, so the stream's own batching and backlog are in it. |
+| `turbo_kserve_model_session_requests_total` | counter | `model`, `priority`, `outcome` | Asks for a session of the model. `priority` is the lane asked in: `interactive`, `bulk`, or `none` for a call that joins neither (a `ModelInfer` without `x-turbo-priority`). `outcome` is `granted`, `busy` (refused at once with `TURBO_E_BUSY`), or `cancelled` (the deadline passed or the caller went away while it waited). An `AnalyzeStream` batch counts when it is granted its session, in `bulk`; its retries while every session is held are not asks. With request batching ([grpc.md](grpc.md), Request batching) a batch asks once for all its calls, in its lane, and a call the full batching queue refuses counts as `busy`. A lane nothing has asked in has no series. |
+| `turbo_kserve_model_queue_wait_seconds` | histogram | `model`, `priority` | How long a granted ask waited for its session. A call counts from when it asked; an `AnalyzeStream` batch counts once, from when its oldest document was admitted, so the stream's own batching and backlog are in it. On a model with request batching ([grpc.md](grpc.md), Request batching) every batched call counts once, from its arrival to its batch's session, so the batching delay is in it. |
 | `turbo_kserve_model_session_hold_seconds` | histogram | `model` | How long a session was held per grant: writing the inputs, every forward pass, and reading the results. This is the service time the queue in front of the model sees. |
 | `turbo_kserve_model_device_seconds` | histogram | `model` | One forward pass on the model's device. A call that runs several batches observes each. Progressive pipeline steps run their passes inside the analysis library and are counted in the hold alone. |
 | `turbo_kserve_model_run_failures_total` | counter | `model` | Forward passes that failed on the device. |
 | `turbo_kserve_batch_size` | histogram | `model` | Rows per forward pass. `model` is empty for the batches that run no model (`AnalyzeStream` document graphs). |
+| `turbo_kserve_model_batch_requests` | histogram | `model` | `ModelInfer` calls joined in each batch the model's request batching formed ([grpc.md](grpc.md), Request batching). Only a model that has formed a batch has it, so a server with no `--batching` carries no series for it. |
 | `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
 | `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
 | `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
@@ -103,7 +104,8 @@ with a decimal point (`le="1.0"`), and ends with `# EOF`.
 
 The duration histograms share one set of bounds, in seconds: 0.0005,
 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10.
-`turbo_kserve_batch_size` counts in powers of two from 1 to 256.
+`turbo_kserve_batch_size` and `turbo_kserve_model_batch_requests` count
+in powers of two from 1 to 256.
 
 ## Reading queue wait against device time
 

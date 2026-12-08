@@ -5,6 +5,7 @@ pub(crate) mod embed;
 mod multires;
 mod qa;
 mod rerank;
+mod rerank_batched;
 
 use crate::api::Failure;
 use std::path::Path;
@@ -14,7 +15,8 @@ pub use embed::EmbedModel;
 pub(crate) use qa::infer_qa;
 pub use qa::{QaModel, qa_options};
 pub use rerank::rerank_options;
-pub(crate) use rerank::{infer_rerank, score_rerank_batches};
+pub(crate) use rerank::{infer_rerank, rerank_request, score_rerank_batches};
+pub(crate) use rerank_batched::rerank_members;
 
 /// Peeks at a bundle directory's manifest task before runtime creation,
 /// so the device is selected for the bundle's own task. A manifest that
