@@ -338,6 +338,22 @@ recovered 94 of 113. In Chapter I it returned 51 spans, including 41
 exact CPU matches. The equal-weight fit returned 46 with the same 41
 matches.
 
+For a 32-position Hailo-10H encoder, add `--feed-forward-16` to
+`compile_deberta.py`. It requests 16-bit weights and activations for
+the 12 feed-forward projections. The resulting HEF uses 15 contexts
+and returns 8-bit encoder states. On Chapter I the original projection
+produced 59 spans, including 54 of the 58 CPU spans at that window size.
+The equal-weight fit kept those 54 and produced 57 spans in total.
+The warm median for the fitted GLiNER step was 2.54 s on the device
+and 2.87 s on CPU. The 64-position 10H run took 1.72 s and 2.63 s,
+respectively. Window length changes the CPU predictions too. On the
+32-position validation set the original projection recovered 52 of 55
+CPU spans and the fitted projection recovered 48. On the separate test
+set they recovered 49 and 50 of 54 respectively.
+
+See [the Chapter I hardware results](receipts/gliner-hailo-chapter.json)
+for the HEF digests, individual timings and ensemble comparisons.
+
 The fit and the choice of prompt weight depend on
 the compiler output. Check exact labeled spans on held-out text and run the full
 workbench pipeline again when the HEF changes.

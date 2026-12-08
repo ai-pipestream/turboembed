@@ -1,0 +1,140 @@
+{
+  "checkpoint": "urchade/gliner_small-v2.1",
+  "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+  "sample": "Pride and Prejudice, Chapter I",
+  "input_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "labels": [
+    "person",
+    "location"
+  ],
+  "threshold": 0.5,
+  "timing": "GLiNER step in ms, first run then three warm runs",
+  "ensemble": {
+    "votes": 2,
+    "other_models_on_cpu": [
+      "urchade/gliner_multi-v2.1",
+      "gliner-community/gliner_small-v2.5"
+    ],
+    "relations_on_cpu": "fastino/gliner2-base-v1",
+    "relation_labels": [
+      "sibling of",
+      "spouse of",
+      "lives in"
+    ]
+  },
+  "firmware": {
+    "Hailo-8": "4.23.0",
+    "Hailo-10H": "5.1.1"
+  },
+  "hef_sha256": {
+    "hailo8_s64": "6b13115a51823927dff678b63df099902049769570742137bf5f2263a2553ca6",
+    "hailo10h_s64": "ce4f86c269becc6539c50591a117def210a7d0a09f318bd8bb96515dd5aba462",
+    "hailo10h_s32": "ffe42906b8c675590394060fec9f36c6a7e1b19eab62c583c3a3b3cb349544db"
+  },
+  "measurements": {
+    "hailo8_s64_pi5": {
+      "cpu": 47,
+      "device": 38,
+      "exact": 34,
+      "f1": 0.8,
+      "cpu_ms": [
+        2606.74,
+        2607.38,
+        3113.44,
+        2629.98
+      ],
+      "device_ms": [
+        2387.17,
+        2262.87,
+        2297.54,
+        2274.79
+      ],
+      "ensemble": {
+        "cpu_consensus": 23,
+        "device_consensus": 25,
+        "same_consensus": 23,
+        "cpu_edges": 5,
+        "device_edges": 5,
+        "same_edges": 5
+      }
+    },
+    "hailo8_s64_cm5": {
+      "cpu": 47,
+      "device": 38,
+      "exact": 34,
+      "f1": 0.8,
+      "cpu_ms": [
+        2598.51,
+        2583.39,
+        2557.16,
+        2565.23
+      ],
+      "device_ms": [
+        2303.74,
+        2261.47,
+        2287.52,
+        2263.82
+      ],
+      "ensemble": {
+        "cpu_consensus": 23,
+        "device_consensus": 25,
+        "same_consensus": 23,
+        "cpu_edges": 5,
+        "device_edges": 5,
+        "same_edges": 5
+      }
+    },
+    "hailo10h_s64_pi5": {
+      "cpu": 47,
+      "device": 46,
+      "exact": 41,
+      "f1": 0.8817,
+      "cpu_ms": [
+        2655.14,
+        2652.43,
+        2604.47,
+        2633.65
+      ],
+      "device_ms": [
+        1742.04,
+        1692.39,
+        1752.82,
+        1719.43
+      ],
+      "ensemble": {
+        "cpu_consensus": 23,
+        "device_consensus": 24,
+        "same_consensus": 23,
+        "cpu_edges": 5,
+        "device_edges": 5,
+        "same_edges": 5
+      }
+    },
+    "hailo10h_s32_pi5": {
+      "cpu": 58,
+      "device": 57,
+      "exact": 54,
+      "f1": 0.9391,
+      "cpu_ms": [
+        3049.78,
+        2864.98,
+        2871.79,
+        2998.7
+      ],
+      "device_ms": [
+        2556.31,
+        2658.18,
+        2536.4,
+        2542.26
+      ],
+      "ensemble": {
+        "cpu_consensus": 26,
+        "device_consensus": 25,
+        "same_consensus": 25,
+        "cpu_edges": 6,
+        "device_edges": 6,
+        "same_edges": 6
+      }
+    }
+  }
+}
