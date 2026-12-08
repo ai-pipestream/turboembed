@@ -113,6 +113,14 @@ impl Runtime {
         Ok(out)
     }
 
+    pub fn probe_failure(&self, backend: &str) -> Result<Option<String>> {
+        unsafe { turbo::runtime_probe_failure(self.0, backend) }.map_err(|e| Failure {
+            code: e.code,
+            field: e.field,
+            message: e.message,
+        })
+    }
+
     pub fn context(&self, device: u32) -> Result<Context> {
         let mut c = ptr::null_mut();
         check(|e| unsafe { turbo_context_create(self.0, device, &mut c, e) })?;
