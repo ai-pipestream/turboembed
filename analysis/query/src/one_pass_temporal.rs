@@ -2,7 +2,7 @@
 //! [`crate::OnePassQueryAnalyzer`].
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::Relation;
+use turbo_analysis_layers::{Portion, Relation, TimeGrain, TimeKind};
 
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::prev_tokens;
@@ -81,7 +81,15 @@ fn relate_temporal(
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
-        (_, _, Relation::Until) => Some(QueryComparisonOp::Lte),
+        (_, _, Relation::Until) => {
+            // A grammar-resolved upper bound carries only its end. The grain
+            // distinguishes clock instants, including clocks shifted by days.
+            let instant = t.grain <= TimeGrain::Hour
+                || (t.grain == TimeGrain::Day
+                    && t.kind == TimeKind::DateTimeRange
+                    && t.modifier.portion == Portion::Whole);
+            Some(upper_comparison(&mut t, instant))
+        }
         (Some(_), None, _) => {
             let low = src[val_span.range()].to_ascii_lowercase();
             Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
@@ -192,8 +200,20 @@ fn idx_checked(len: usize, back: usize) -> Option<usize> {
     len.checked_sub(back)
 }
 
+/// A period's end is its first excluded instant.
+fn upper_comparison(t: &mut TemporalFilter, instant: bool) -> QueryComparisonOp {
+    if instant {
+        t.modifier.relation = Relation::Until;
+        QueryComparisonOp::Lte
+    } else {
+        t.modifier.relation = Relation::Before;
+        QueryComparisonOp::Lt
+    }
+}
+
 fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparisonOp {
     t.duration_ms = None;
+    let instant = matches!(t.kind, TimeKind::Time | TimeKind::DateTime);
     match kind {
         BoundaryKind::Before => {
             t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
@@ -203,11 +223,14 @@ fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparison
             QueryComparisonOp::Lt
         }
         BoundaryKind::Until => {
-            t.end_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
+            t.end_epoch_seconds = if instant {
+                t.start_epoch_seconds.or(t.end_epoch_seconds)
+            } else {
+                t.end_epoch_seconds.or(t.start_epoch_seconds)
+            };
             t.start_epoch_seconds = None;
-            t.modifier.relation = Relation::Until;
             t.start_inclusive = true;
-            QueryComparisonOp::Lte
+            upper_comparison(t, instant)
         }
         BoundaryKind::Since => {
             t.start_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
@@ -217,8 +240,12 @@ fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparison
             QueryComparisonOp::Gte
         }
         BoundaryKind::After => {
-            t.start_inclusive = t.end_epoch_seconds.is_some();
-            t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
+            t.start_inclusive = !instant && t.end_epoch_seconds.is_some();
+            if t.start_inclusive {
+                t.start_epoch_seconds = t.end_epoch_seconds;
+            } else {
+                t.start_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
+            }
             t.end_epoch_seconds = None;
             t.modifier.relation = Relation::After;
             if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt }

@@ -156,32 +156,58 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
 
 #[test]
 fn relations_before_determiner_prefixed_periods_keep_their_bound() {
-    use QueryComparisonOp::{Gte, Lt, Lte};
-    use Relation::{After, Before, Since, Until};
+    use QueryComparisonOp::{Gte, Lt};
+    use Relation::{After, Before, Since};
     check(&[
-        ("<= the 1990s", Lte, None, local("2000-01-01T00:00"), Until),
+        ("<= the 1990s", Lt, None, local("2000-01-01T00:00"), Before),
         (">= the 1990s", Gte, local("1990-01-01T00:00"), None, Since),
         ("before the 1990s", Lt, None, local("1990-01-01T00:00"), Before),
         ("after the 1990s", Gte, local("2000-01-01T00:00"), None, After),
         ("until the 1990s", Lt, None, local("1990-01-01T00:00"), Before),
-        ("<= the next 3 days", Lte, None, local("2026-07-18T00:00"), Until),
-        ("<= next 3 days", Lte, None, local("2026-07-18T00:00"), Until),
+        ("<= the next 3 days", Lt, None, local("2026-07-18T00:00"), Before),
+        ("<= next 3 days", Lt, None, local("2026-07-18T00:00"), Before),
         ("before the next 3 days", Lt, None, local("2026-07-15T00:00"), Before),
         ("after the next 3 days", Gte, local("2026-07-18T00:00"), None, After),
-        ("<= the next year", Lte, None, local("2028-01-01T00:00"), Until),
+        ("<= the next year", Lt, None, local("2028-01-01T00:00"), Before),
         (">= the next year", Gte, local("2027-01-01T00:00"), None, Since),
         ("before the next year", Lt, None, local("2027-01-01T00:00"), Before),
-        ("<= the following week", Lte, None, local("2026-07-27T00:00"), Until),
+        ("<= the following week", Lt, None, local("2026-07-27T00:00"), Before),
         ("before the following week", Lt, None, local("2026-07-20T00:00"), Before),
-        ("<= the past week", Lte, None, local("2026-07-13T00:00"), Until),
+        ("<= the past week", Lt, None, local("2026-07-13T00:00"), Before),
         ("before the past week", Lt, None, local("2026-07-06T00:00"), Before),
-        ("as late as the first half of 2026", Lte, None, local("2026-07-01T00:00"), Until),
+        ("as late as the first half of 2026", Lt, None, local("2026-07-01T00:00"), Before),
         ("before the first half of 2026", Lt, None, local("2026-01-01T00:00"), Before),
         ("after the first half of 2026", Gte, local("2026-07-01T00:00"), None, After),
         ("no later than the end of 2026", Lt, None, local("2027-01-01T00:00"), Before),
         ("antes de los próximos 3 días", Lt, None, local("2026-07-15T00:00"), Before),
         ("después de los próximos 3 días", Gte, local("2026-07-18T00:00"), None, After),
         ("hasta los próximos 3 días", Lt, None, local("2026-07-15T00:00"), Before),
-        ("<= los próximos 3 días", Lte, None, local("2026-07-18T00:00"), Until),
+        ("<= los próximos 3 días", Lt, None, local("2026-07-18T00:00"), Before),
+    ]);
+}
+
+#[test]
+fn symbolic_comparisons_keep_their_operator_and_boundary() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    let year_start = local("2026-01-01T00:00");
+    let year_end = local("2027-01-01T00:00");
+    check(&[
+        ("< 2026", Lt, None, year_start, Before),
+        ("<= 2026", Lt, None, year_end, Before),
+        ("> 2026", Gte, year_end, None, After),
+        (">= 2026", Gte, year_start, None, Since),
+        ("< 3pm", Lt, None, THREE_PM, Before),
+        ("<= 3pm", Lte, None, THREE_PM, Until),
+        ("> 3pm", Gt, THREE_PM, None, After),
+        (">= 3pm", Gte, THREE_PM, None, Since),
+        ("<= the 3pm", Lte, None, THREE_PM, Until),
+        ("> the 3pm", Gt, THREE_PM, None, After),
+        ("<= tomorrow", Lt, None, local("2026-07-16T00:00"), Before),
+        ("as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Before),
+        ("< the end of 2026", Lt, None, year_end, Before),
+        ("> the end of 2026", Gte, year_end, None, After),
+        ("< the 1990s", Lt, None, local("1990-01-01T00:00"), Before),
+        ("> the 1990s", Gte, local("2000-01-01T00:00"), None, After),
     ]);
 }

@@ -87,6 +87,16 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::After)
 }
 
+pub(in crate::lang) fn b_strict_comparison(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // A period can itself start with "=" (for example, "= 2026").
+    // The comparator must consume that sign as part of its operator.
+    if c.word(c.start + 1) == "=" {
+        return None;
+    }
+    let relation = if c.word(c.start) == "<" { Relation::Before } else { Relation::After };
+    relate(c, v.last()?, relation)
+}
+
 pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Since)
 }

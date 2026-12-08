@@ -41,7 +41,9 @@ pub struct FilterEvidence {
 ///
 /// Ordinary ranges include the start and exclude the end. For relational
 /// expressions, use the filter's `modifier` and `start_inclusive` or the
-/// structured plan's comparison operator to interpret the bound.
+/// structured plan's comparison operator to interpret the bound. For example,
+/// `<= 3pm` includes 3pm itself, while `<= 2026` ends just before
+/// `2027-01-01T00:00:00`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
     /// Lower bound in local seconds.
