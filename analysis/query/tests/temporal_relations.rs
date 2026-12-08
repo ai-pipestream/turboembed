@@ -110,9 +110,9 @@ fn as_late_as_and_signed_bounds() {
         ("<=3pm", Lte, None, THREE_PM, Until),
         ("as early as 3pm", Gte, THREE_PM, None, Since),
         (">= 3pm", Gte, THREE_PM, None, Since),
-        // A year runs to its end.
-        ("as late as 2016", Lte, None, end_of_2016, Until),
-        ("<= 2016", Lte, None, end_of_2016, Until),
+        // A calendar year ends at the first instant of the next year.
+        ("as late as 2016", QueryComparisonOp::Lt, None, end_of_2016, Until),
+        ("<= 2016", QueryComparisonOp::Lt, None, end_of_2016, Until),
         (">= 2016", Gte, local("2016-01-01T00:00"), None, Since),
         ("as early as tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
         (">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
