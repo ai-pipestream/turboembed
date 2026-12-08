@@ -118,6 +118,52 @@ impl ObservedCondvar {
     }
 }
 
+pub(super) type Holding = std::sync::Arc<AtomicBool>;
+
+#[derive(Debug, Default)]
+pub(super) struct WaiterCount {
+    inner: std::sync::atomic::AtomicUsize,
+    observe: Option<ReleaseObservation>,
+}
+
+#[derive(Debug)]
+struct ReleaseObservation {
+    holding: Holding,
+    holding_at_read: OnceLock<bool>,
+}
+
+impl Deref for WaiterCount {
+    type Target = std::sync::atomic::AtomicUsize;
+
+    fn deref(&self) -> &std::sync::atomic::AtomicUsize {
+        &self.inner
+    }
+}
+
+impl WaiterCount {
+    pub(super) fn load(&self, order: std::sync::atomic::Ordering) -> usize {
+        if let Some(observe) = &self.observe {
+            observe.holding_at_read.get_or_init(|| observe.holding.load(SeqCst));
+        }
+        self.inner.load(order)
+    }
+}
+
+#[test]
+fn turn_release_clears_holding_before_reading_the_waiter_count() {
+    let holding = Holding::new(AtomicBool::new(true));
+    let held_back = WaiterCount {
+        observe: Some(ReleaseObservation { holding: holding.clone(), holding_at_read: OnceLock::new() }),
+        ..WaiterCount::default()
+    };
+    let admission = Admission { holding, held_back, ..Admission::default() };
+    drop(admission.try_turn().unwrap());
+
+    let observation = admission.held_back.observe.as_ref().unwrap();
+    assert_eq!(observation.holding_at_read.get(), Some(&false));
+    assert!(!admission.opened.broadcast.load(SeqCst));
+}
+
 #[test]
 fn releasing_a_pass_and_then_the_turn_wakes_their_waiters() {
     let registry = SearchRegistry::new();
