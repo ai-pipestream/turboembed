@@ -274,6 +274,13 @@ where they choose a reading:
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
   that one second (`TimeAnnotator` version 15).
+- `TimeAnnotator::with_inclusive_end_day` makes a range that ends on a
+  named day run to the midnight after it, in the numeric end and the
+  duration; the TIMEX still names the endpoints. `QueryTimeAnnotator`
+  turns it on, so `monday to friday` filters Monday through Friday and
+  `November 18-19 2026` ends at 20 November. A range that ends at a
+  period (`from july 1 to next week`) or is stated as a duration keeps
+  its bounds. (`TimeAnnotator` version 35.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
@@ -290,7 +297,7 @@ where they choose a reading:
 - In English and Spanish, `<` and `>` leave the named time out and `<=`
   and `>=` take it in: `< 2026` is `before 2026` and `> 2026` is `after
   2026`, while `<= 2026` runs until the end of 2026 and `>= 2026` from
-  its start. `TimeAnnotator` version 32 marks this reading and the
+  its start. `TimeAnnotator` version 36 marks this reading and the
   halves above.
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the

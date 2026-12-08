@@ -241,6 +241,8 @@ fn idx_checked(len: usize, back: usize) -> Option<usize> {
 
 /// A period's end is its first excluded instant.
 fn upper_comparison(t: &mut TemporalFilter, instant: bool) -> QueryComparisonOp {
+    // A one-sided bound is not a duration, as in apply_boundary.
+    t.duration_ms = None;
     if instant {
         t.modifier.relation = Relation::Until;
         QueryComparisonOp::Lte

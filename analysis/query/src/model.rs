@@ -39,8 +39,12 @@ pub struct FilterEvidence {
 /// date-free bounds to absolute timestamps requires a date and a known
 /// UTC offset.
 ///
-/// Ordinary ranges include the start and exclude the end. For relational
-/// expressions, use the filter's `modifier` and `start_inclusive` or the
+/// Ordinary ranges include the start and exclude the end. A range ending on
+/// a named day extends through that day to the following midnight. Use the
+/// numeric bounds for filtering. The TIMEX in `value_text` describes the
+/// named endpoints.
+///
+/// For relational expressions, use the filter's `modifier` and `start_inclusive` or the
 /// structured plan's comparison operator to interpret the bound. For example,
 /// `<= 3pm` includes 3pm itself, while `<= 2026` ends just before
 /// `2027-01-01T00:00:00`.

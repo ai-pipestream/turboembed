@@ -75,7 +75,7 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    assert_eq!(TimeAnnotator::VERSION, "32");
+    assert_eq!(TimeAnnotator::VERSION, "36");
 }
 
 #[test]
@@ -91,4 +91,7 @@ fn first_and_second_half_of_year_resolve_to_halves() {
         let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
         assert_eq!(got, [want], "{text}");
     }
+    // There is no third half: the phrase does not resolve as one.
+    let times = en.find("the third half of 2026", ViewId::SOURCE, Some(reference));
+    assert!(times.spans.iter().all(|(ix, _)| !times.timex.get(ix.get()).contains("P6M")));
 }
