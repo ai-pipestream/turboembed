@@ -25,7 +25,7 @@ pub(crate) struct Model {
     /// The weights sessions compute from, made by the first one.
     pub(super) f32: Mutex<Option<Weights>>,
     /// The linear layers' weights in F16, for the matrix engines, made by
-    /// the first session at FASTEST when every linear weight fits in F16.
+    /// the first session at FASTEST unless a finite linear weight rounds to F16 infinity.
     pub(super) f16: Mutex<F16Weights>,
     /// The same in F32, for the sessions that compute in F32.
     pub(super) f32t: Mutex<Option<Transposed>>,

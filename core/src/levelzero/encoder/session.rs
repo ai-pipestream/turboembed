@@ -187,7 +187,7 @@ fn precision_allowed(d: &turbo_backend_model, precision: u32) -> Res<()> {
             format!(
                 "precision: MODEL computes in the weights' {}, and the levelzero backend computes MODEL in F32 \
                  only. Use EXACT for F32. FASTEST uses F16 linear layers when the hidden and intermediate widths \
-                 are multiples of {} and every linear weight fits in F16, runs in F32 otherwise, and is \
+                 are multiples of {} and no finite linear weight rounds to F16 infinity, runs in F32 otherwise, and is \
                  unavailable for DeBERTa-v2",
                 dtype_name(d.dtype),
                 DPAS_K.max(DPAS_TN)
@@ -229,21 +229,30 @@ pub(super) unsafe fn create(
                 ));
             }
             let head_dim = d.hidden / d.heads;
-            // FASTEST runs the linear layers on the matrix engines, whose
-            // 2D reads take whole steps of DPAS_K terms and tiles of
-            // DPAS_TN outputs, from F16 activations: the attention kernels
-            // write an F16 context.
-            let want_xmx = precision == TURBO_PRECISION_FASTEST && is_rotary && super::rotary::xmx(d)
-                || precision == TURBO_PRECISION_FASTEST
-                    && !is_rotary
-                    && d.hidden.is_multiple_of(DPAS_K.max(DPAS_TN))
-                    && d.intermediate.is_multiple_of(DPAS_K.max(DPAS_TN));
+            let tokens = max_batch as usize * max_seq as usize;
+            // A rotary model's feed-forward input is twice the intermediate width.
+            let ffn_width = if is_rotary { 2 * d.intermediate } else { d.intermediate };
+            if tokens > i32::MAX as usize / (3 * d.hidden).max(ffn_width) as usize {
+                return Err(fail_field(
+                    UNSUPPORTED_OPTION,
+                    1,
+                    format!("{max_batch} rows of {max_seq} tokens is more than one kernel indexes"),
+                ));
+            }
+            // XMX tiles require whole steps of DPAS_K inputs and DPAS_TN outputs.
+            let step = DPAS_K.max(DPAS_TN);
+            let want_xmx = precision == TURBO_PRECISION_FASTEST
+                && d.hidden.is_multiple_of(step)
+                && d.intermediate.is_multiple_of(step);
+            let weights = m.f32_weights()?;
+            let half = if want_xmx { m.f16_weights(&weights)? } else { None };
+            let xmx = half.is_some();
             let mut kernels = Kernels::new(
                 c,
                 d.hidden,
                 d.intermediate,
                 head_dim,
-                want_xmx,
+                xmx,
                 is_deberta.then_some((d, max_seq)),
                 d.lookahead > 0,
             )?;
@@ -290,32 +299,6 @@ pub(super) unsafe fn create(
                         ),
                     ));
                 }
-            }
-            let tokens = max_batch as usize * max_seq as usize;
-            // A rotary model's feed-forward input is twice the intermediate width.
-            let ffn_width = if is_rotary { 2 * d.intermediate } else { d.intermediate };
-            if tokens > i32::MAX as usize / (3 * d.hidden).max(ffn_width) as usize {
-                return Err(fail_field(
-                    UNSUPPORTED_OPTION,
-                    1,
-                    format!("{max_batch} rows of {max_seq} tokens is more than one kernel indexes"),
-                ));
-            }
-            let weights = m.f32_weights()?;
-            let half = if want_xmx { m.f16_weights(&weights)? } else { None };
-            let xmx = half.is_some();
-            if want_xmx && !xmx {
-                let rotary_kernels = kernels.rotary.take();
-                kernels = Kernels::new(
-                    c,
-                    d.hidden,
-                    d.intermediate,
-                    head_dim,
-                    false,
-                    is_deberta.then_some((d, max_seq)),
-                    d.lookahead > 0,
-                )?;
-                kernels.rotary = rotary_kernels;
             }
             let sgemm =
                 !xmx && !is_rotary && d.hidden.is_multiple_of(SGEMM_TN) && d.intermediate.is_multiple_of(SGEMM_TN);

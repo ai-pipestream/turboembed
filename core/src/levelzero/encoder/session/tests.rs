@@ -22,7 +22,7 @@ fn the_refusals_name_the_precisions_that_run_the_model() {
                     TURBO_PRECISION_MODEL if name != "F32" => format!(
                         "precision: MODEL computes in the weights' {name}, and the levelzero backend computes \
                          MODEL in F32 only. Use EXACT for F32. FASTEST uses F16 linear layers when the hidden \
-                         and intermediate widths are multiples of 32 and every linear weight fits in F16, runs in \
+                         and intermediate widths are multiples of 32 and no finite linear weight rounds to F16 infinity, runs in \
                          F32 otherwise, and is unavailable for DeBERTa-v2"
                     ),
                     TURBO_PRECISION_FASTEST if deberta && name == "F32" => format!("{fastest}MODEL or EXACT"),

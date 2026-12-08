@@ -262,14 +262,6 @@ pub(super) fn parts(d: &turbo_backend_model, w: &Weights) -> Vec<(u64, u64, u64)
         .collect()
 }
 
-/// Whether a session at FASTEST runs the linear layers in F16 on the
-/// matrix engines: where the widths are multiples of the XMX kernels'
-/// steps, as the BERT path decides; else it computes in F32.
-pub(super) fn xmx(d: &turbo_backend_model) -> bool {
-    let step = DPAS_K.max(DPAS_TN);
-    d.hidden.is_multiple_of(step) && d.intermediate.is_multiple_of(step)
-}
-
 impl Session {
     /// The rotary encoder over the packed rows through `layers` layers,
     /// then the pooling.

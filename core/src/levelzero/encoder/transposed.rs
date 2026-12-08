@@ -118,7 +118,7 @@ impl Model {
             c.say(
                 LOG_WARNING,
                 &format!(
-                    "levelzero device {}: a linear weight of this {} model is past F16's range; FASTEST computes it in F32",
+                    "levelzero device {}: a linear weight of this {} model rounds to F16 infinity; FASTEST computes it in F32",
                     c.ordinal,
                     dtype_name(self.desc.dtype)
                 ),
