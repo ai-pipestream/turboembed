@@ -14,6 +14,9 @@ turbo-analysis-layers = { path = "../layers" }
 # Letter and currency classes for the lexer and the rules.
 turbo-unicode = { path = "../unicode" }
 
+[build-dependencies]
+turbo-analysis = { path = "../core" }
+
 [dev-dependencies]
 # Reading the Recognizers-Text specification files in the conformance test.
 serde = { version = "1", features = ["derive"] }
