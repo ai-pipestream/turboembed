@@ -400,17 +400,12 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
 /// Working days from `from`, `n` of them forward or back, skipping
 /// Saturdays and Sundays: gives the first and the one past the last.
 fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
-    let step = if n > 0 { 1 } else { -1 };
-    let mut d = from;
-    let mut days = Vec::new();
-    while days.len() < n.unsigned_abs() as usize {
-        d = d.plus_days(step)?;
-        if d.day_of_week() <= 5 {
-            days.push(d);
-        }
+    let last = super::dates::shift_business_days(from, i64::from(n))?;
+    match n.cmp(&0) {
+        std::cmp::Ordering::Greater => Some((super::dates::shift_business_days(from, 1)?, last.plus_days(1)?)),
+        std::cmp::Ordering::Less => Some((last, from)),
+        std::cmp::Ordering::Equal => None,
     }
-    let (first, last) = (*days.iter().min()?, *days.iter().max()?);
-    if n > 0 { Some((first, last.plus_days(1)?)) } else { Some((first, from)) }
 }
 
 fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {

@@ -174,6 +174,41 @@ fn verified_fastest_filenames_fit_the_c_abi_for_dense_and_long_model_names() {
     }
 }
 
+#[test]
+fn embedding_records_with_different_batches_coexist() {
+    let (_, batch_32) = hailo_records()
+        .into_iter()
+        .find(|(_, r)| r.machine.arch == "hailo10h" && !r.library.settings.is_empty())
+        .unwrap();
+    let mut batch_1 = batch_32.clone();
+    batch_1.rows.batch = 1;
+    let dir = std::env::temp_dir().join(format!("turbo-bench-record-batches-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let first = turbo_bench::write(batch_32, &dir).unwrap();
+    let second = turbo_bench::write(&batch_1, &dir);
+    let result = second.map(|second| {
+        assert_ne!(first, second);
+        for (path, batch) in [(first, 32), (second, 1)] {
+            let bytes = std::fs::read(&path).unwrap();
+            let record = Record::parse(path.file_name().unwrap().to_str().unwrap(), &bytes).unwrap();
+            assert_eq!(record.rows.batch, batch);
+        }
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+    result.unwrap();
+
+    batch_1.bundle.model_id = "test/a-very-long-mini-language-model-for-embedding".into();
+    batch_1.rows.kind = record::ROWS_DENSE.into();
+    let name = record::file_name(&batch_1).unwrap();
+    assert!(name.len() <= record::NAME_MAX && name.contains("-dense.b1."));
+
+    // Without a mode, the batch component alone must shorten the model.
+    batch_1.library.settings.clear();
+    batch_1.precision = "PRECISION_FASTEST".into();
+    let name = record::file_name(&batch_1).unwrap();
+    assert!(name.len() <= record::NAME_MAX && name.contains(".hailo.embed.fastest-dense.b1."), "{name}");
+}
+
 /// The records test reads the scheduler from its environment. Run it once
 /// for each setting, so a default run covers them all.
 #[test]
