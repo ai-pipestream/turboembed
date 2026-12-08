@@ -96,6 +96,7 @@ fn as_late_as_and_signed_bounds() {
     use QueryComparisonOp::{Gte, Lte};
     use Relation::{Since, Until};
     let end_of_2016 = local("2017-01-01T00:00");
+    use QueryComparisonOp::Lt;
     check(&[
         ("as late as 3pm", Lte, None, THREE_PM, Until),
         ("<= 3pm", Lte, None, THREE_PM, Until),
@@ -103,14 +104,13 @@ fn as_late_as_and_signed_bounds() {
         ("as early as 3pm", Gte, THREE_PM, None, Since),
         (">= 3pm", Gte, THREE_PM, None, Since),
         // A year runs to its end.
-        ("as late as 2016", Lte, None, end_of_2016, Until),
-        ("<= 2016", Lte, None, end_of_2016, Until),
+        ("as late as 2016", Lt, None, end_of_2016, Until),
+        ("<= 2016", Lt, None, end_of_2016, Until),
         (">= 2016", Gte, local("2016-01-01T00:00"), None, Since),
         ("as early as tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
         (">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
     ]);
     let analyzer = on_2026_07_14();
-    use QueryComparisonOp::Lt;
     for (query, surface, op, start, end, relation) in [
         ("as late as tomorrow", "as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("<= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
@@ -233,4 +233,18 @@ fn spanish_signed_bounds_include_the_article_in_the_span() {
         ("< las 3 de la tarde", Lt, None, THREE_PM, Before),
         ("<= el lunes", Lt, None, local("2026-07-21T00:00"), Until),
     ]);
+}
+
+#[test]
+fn inclusive_year_filter_stops_before_the_next_year() {
+    let analyzer = on_2026_07_14();
+    for (query, expected_op, boundary, inclusive) in [
+        ("<= 2016", QueryComparisonOp::Lt, local("2017-01-01T00:00"), false),
+        ("<= 3pm", QueryComparisonOp::Lte, THREE_PM, true),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!((filter.comparison, t.end_epoch_seconds, t.end_inclusive), (expected_op, boundary, inclusive));
+    }
 }
