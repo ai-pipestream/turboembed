@@ -2,7 +2,8 @@
 //! mixed-script and case-change signals. A letter from another script
 //! makes the whole token core unscored unless the scorer classifies it
 //! as neutral or reads it as a supported letter, such as the micro
-//! sign read as Greek mu.
+//! sign read as Greek mu. OpenNLP scores ASCII cores only
+//! (docs/normalizers.md, "Noise scoring").
 
 use turbo_unicode::normalize::{Form, normalize};
 
@@ -314,7 +315,7 @@ fn snowball_words_and_stopwords_are_clean() {
 }
 
 #[test]
-fn cores_with_letters_from_unsupported_scripts_are_skipped() {
+fn other_scripts_symbols_and_non_ascii_digits_are_never_flagged() {
     let texts = [
         // Repeated ideographs, kana prolonged sound marks, dates and Latin
         // words without spaces in Chinese, Japanese and Korean.
