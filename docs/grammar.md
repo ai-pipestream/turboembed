@@ -262,11 +262,13 @@ where they choose a reading:
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
+- Business-day shifts skip Saturdays and Sundays. With a Friday
+  reference, `2 business days after today` names the following Tuesday.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
-  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 17
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 23
   marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:

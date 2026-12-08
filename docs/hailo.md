@@ -133,7 +133,13 @@ device.
 
   Each physical device has 128 reservations and 96 MiB of aligned submitted
   frame storage. Models on that device share its budget, and retained frames
-  keep their charge when the device reopens. For the
+  keep their charge when the device reopens. Session creation checks the
+  full window against both limits, rounding each stream buffer up
+  separately to 16 KiB. A window that cannot fit even in an empty table is
+  refused with `TURBO_E_UNSUPPORTED_OPTION` naming field 1, `max_batch`,
+  before allocating its slots.
+  Admitted sessions still charge the device's table as they submit each
+  frame. For the
   largest shipped S128 recipe, BGE-base, two 128 × 768 streams and a
   128 × 12 × 128 attention bias use at most 768 KiB per frame at 16 bits.
   Two 32-frame bursts therefore need at most 48 MiB. The budget admits a
