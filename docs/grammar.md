@@ -264,7 +264,7 @@ where they choose a reading:
   hour are a clock only where the clause ends: `> las 3` is after 3:00,
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
-  does with no sign. `TimeAnnotator` version 17 marks this reading.
+  does with no sign. `TimeAnnotator` version 19 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
