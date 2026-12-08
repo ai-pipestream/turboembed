@@ -71,7 +71,7 @@ pull_runs() {
   since=$(gh api --paginate "repos/$repo/issues/$pr/events" --jq '.[] | select(.event == "base_ref_changed") | .created_at' |
     sort | tail -n 1) || return 1
   gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" --jq \
-    ".workflow_runs[] | select(.head_sha == \"$head\" and .event == \"pull_request\" and .created_at > \"$since\") | .id"
+    ".workflow_runs[] | select(.head_sha == \"$head\" and .event == \"pull_request\" and .created_at > \"$since\") | \"\\(.id) $head\""
 }
 
 # The queue runs whose head commit has this tree.
@@ -80,19 +80,19 @@ queue_runs() {
   listing=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?event=merge_group&per_page=30" --jq \
     '.workflow_runs[] | select(.event == "merge_group") | "\(.id) \(.head_sha)"') || return 1
   while read -r id head; do
-    if [[ -n $id && $(tree_of "$head" 2> /dev/null) == "$tree" ]]; then echo "$id"; fi
+    if [[ -n $id && $(tree_of "$head" 2> /dev/null) == "$tree" ]]; then echo "$id $head"; fi
   done <<< "$listing"
 }
 
-# The reusable lanes run $1 passed. Equal trees mean the same workflow
+# The reusable lanes run $1 passed in jobs on commit $2. Equal trees mean the same workflow
 # file and scripts, and the reusable lanes' steps do not depend on the
 # event or the base (bench/tests/tree/ci_shortcuts.rs), so their result
 # stands for this run.
 passed_in() {
   local jobs
   jobs=$(gh api --paginate "repos/$repo/actions/runs/$1/jobs" --jq '.jobs[]' | jq -s .) || return 1
-  jq -c --slurpfile config "$config" '
-    [.[] | select(.conclusion == "success") | .name] as $passed
+  jq -c --arg head "$2" --slurpfile config "$config" '
+    [.[] | select(.head_sha == $head and .conclusion == "success") | .name] as $passed
     | $config[0].reusable | map(select(. as $lane | $passed | index($lane) != null))' <<< "$jobs"
 }
 
@@ -101,13 +101,14 @@ if [[ $event == merge_group ]] && read_group; then
   runs=$( {
     if [[ $(tree_of "${group_heads[0]}" 2> /dev/null) == "$tree" ]]; then pull_runs "${group_heads[0]}" || true; fi
     queue_runs || true
-  } | grep -vx "${GITHUB_RUN_ID:?}" || true)
-  for run in $runs; do
-    if lanes=$(passed_in "$run") && [[ $lanes != '[]' ]]; then
+  } || true)
+  while read -r run head; do
+    [[ $run =~ ^[0-9]+$ && $run != "${GITHUB_RUN_ID:?}" && $head =~ ^[0-9a-f]{40}$ ]] || continue
+    if lanes=$(passed_in "$run" "$head") && [[ $lanes != '[]' ]]; then
       reused=$(jq -c --argjson more "$lanes" '. + $more | unique' <<< "$reused")
       reused_from="${reused_from:+$reused_from }$run"
     fi
-  done
+  done <<< "$runs"
 fi
 
 {

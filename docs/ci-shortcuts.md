@@ -32,7 +32,7 @@ read from GitHub's records, never from anything the run itself wrote:
   base (and so every earlier main), and the pull request has been on this
   base branch since before the run started.
 
-Equal trees mean
+Only jobs that GitHub lists on the commit the run tested count. Equal trees mean
 the same workflow file, scripts and code. The reusable lanes are `lint`,
 `gate-tests` and `backends-linux`: their steps, and the
 scripts those steps call, read nothing from the event, the base or

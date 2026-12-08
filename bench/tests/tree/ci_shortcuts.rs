@@ -137,6 +137,19 @@ fn findings(workflow: &str, config: &serde_json::Value, read: &dyn Fn(&str) -> O
                 found.push(format!("{id}: reusable lanes have no {key}:"));
             }
         }
+        let default_checkout = j
+            .lines
+            .iter()
+            .skip_while(|line| **line != "    steps:")
+            .skip(1)
+            .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
+            .take(2)
+            .collect::<Vec<_>>();
+        if !matches!(default_checkout.as_slice(), [checkout, next]
+            if checkout.starts_with("      - uses: actions/checkout@") && next.starts_with("      - "))
+        {
+            found.push(format!("{id}: first step must check out the workflow commit with default inputs"));
+        }
         let mut folded = false;
         for line in &j.lines {
             let trimmed = line.trim();
@@ -193,6 +206,7 @@ const SAMPLE: &str = "jobs:
     if: \"!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')\"
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -204,6 +218,7 @@ const SAMPLE: &str = "jobs:
       !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'linux')
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
       - run: cargo clippy
   check:
     needs: [shortcuts, lint, linux]
@@ -223,6 +238,11 @@ fn the_shortcut_rules_fire_on_each_unsafe_change() {
     let has = |found: Vec<String>, text: &str| {
         assert!(found.iter().any(|f| f.contains(text)), "expected a finding with {text:?}, got {found:?}");
     };
+    let alternate_ref = SAMPLE.replace(
+        "      - uses: actions/checkout@v7",
+        "      - uses: actions/checkout@v7\n        with:\n          ref: main",
+    );
+    has(sample(&alternate_ref, &both, &clean), "lint: first step must check out the workflow commit");
     // A reusable lane whose step reads the event or another job.
     let event = SAMPLE.replace("- run: scripts/clean.sh", "- run: echo ${{ github.event_name }}");
     has(sample(&event, &both, &clean), "lint: reads github.event");
