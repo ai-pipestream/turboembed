@@ -271,6 +271,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `y después de las 6` starts another mention.
         "moded_y_despues" | "moded_o_despues" => !matches!(after, Some("de" | "del")),
+        "moded_gt" | "moded_gt_art" | "moded_lt" | "moded_lt_art" | "moded_ge" | "moded_ge_art" | "moded_le"
+        | "moded_le_art" => !crate::lang::en::time::sign_in_operator(ctx),
         _ => true,
     }
 }
