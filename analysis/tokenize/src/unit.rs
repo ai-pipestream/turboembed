@@ -40,6 +40,24 @@ impl<V: Copy> UnitToken for (Span, V) {
     }
 }
 
+// A lower view byte limit a test sets on its own thread. The default,
+// `usize::MAX`, lowers nothing, so a test that leaves it alone checks the
+// `u32` limit itself.
+#[cfg(test)]
+std::thread_local! {
+    pub(crate) static VIEW_BYTE_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
+pub(crate) fn check_view_len(annotator: &'static str, len: usize) -> Result<(), Error> {
+    let limit = u32::MAX as usize;
+    #[cfg(test)]
+    let limit = VIEW_BYTE_LIMIT.get().min(limit);
+    if len > limit {
+        return Err(Error::Annotator { annotator, detail: format!("view text is {len} bytes, past {limit}") });
+    }
+    Ok(())
+}
+
 /// Runs `tokenize` over each unit of `view` (each sentence, or the whole
 /// text) and collects the spans it reports into a `Tokens` layer.
 ///
@@ -69,6 +87,11 @@ where
 /// so a caller can fill a column aligned to the tokens. `annotator` names
 /// the caller in an error.
 ///
+/// A view longer than `u32::MAX` bytes is refused with
+/// [`Error::Annotator`] before anything is tokenized, since a `u32` token
+/// offset cannot address the rest of it. Callers using bare span functions
+/// directly must ensure their input meets that bound themselves.
+///
 /// Sentences in another view than `view` are refused: their offsets do
 /// not index this text.
 pub fn tokenize_units_with<T, F, G>(
@@ -84,6 +107,7 @@ where
     G: FnMut(T::Value),
 {
     let text = view.text();
+    check_view_len(annotator, text.len())?;
     let mut scratch: Vec<T> = Vec::new();
     let mut spans = Spans::<Tokens>::with_capacity(view.id(), text.len() / 6);
     let Some(sentences) = sentences else {
@@ -156,6 +180,91 @@ mod tests {
 
     fn spans(tokens: &Tokens) -> Vec<(u32, u32)> {
         tokens.spans.iter().map(|(_, s)| (s.start, s.end)).collect()
+    }
+
+    #[test]
+    fn rule_tokenizer_view_length_uses_the_full_u32_range() {
+        use crate::{DictionaryWordTokenizer, SimpleTokenizer, WhitespaceTokenizer, WordTokenizer};
+        use turbo_analysis::Annotator;
+
+        let max = u32::MAX as usize;
+        for annotator in [WhitespaceTokenizer::ID, SimpleTokenizer::ID, WordTokenizer::ID, DictionaryWordTokenizer::ID]
+        {
+            assert_eq!(check_view_len(annotator, max), Ok(()));
+            if let Some(len) = max.checked_add(1) {
+                assert_eq!(
+                    check_view_len(annotator, len),
+                    Err(Error::Annotator { annotator, detail: format!("view text is {len} bytes, past {max}") })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rule_annotators_report_their_own_view_length_error() {
+        use crate::{
+            DictionaryWordTokenizer, SimpleTokenizer, UntypedDictionaryWordTokenizer, UntypedWordTokenizer,
+            WhitespaceTokenizer, WordTokenizer,
+        };
+        use turbo_analysis::Annotator;
+
+        fn check<A: Annotator<Reads = (View, Option<Sentences>)>>(annotator: A, view: &View) {
+            assert_eq!(
+                annotator.annotate((view, None)).err(),
+                Some(Error::Annotator { annotator: A::ID, detail: "view text is 2 bytes, past 1".into() })
+            );
+        }
+
+        VIEW_BYTE_LIMIT.set(1);
+        let doc = Document::new("é");
+        let view = doc.get::<View>().unwrap();
+        check(WhitespaceTokenizer::default(), view);
+        check(SimpleTokenizer::default(), view);
+        check(WordTokenizer::default(), view);
+        check(UntypedWordTokenizer::default(), view);
+        check(DictionaryWordTokenizer::default(), view);
+        check(UntypedDictionaryWordTokenizer::default(), view);
+    }
+
+    #[test]
+    fn oversized_view_is_rejected_before_callbacks() {
+        VIEW_BYTE_LIMIT.set(1);
+        let doc = Document::new("ab");
+        let view = doc.get::<View>().unwrap();
+        let mut spans = Spans::new(view.id());
+        spans.push(Span::new(0, 1));
+        let sentences = Sentences { spans };
+        for sentences in [None, Some(&sentences)] {
+            let error = tokenize_units_with(
+                "test",
+                view,
+                sentences,
+                |_, _, _: &mut Vec<(Span, u8)>| panic!("tokenizer called on an oversized view"),
+                |_| panic!("value callback called on an oversized view"),
+            )
+            .err();
+            assert_eq!(
+                error,
+                Some(Error::Annotator { annotator: "test", detail: "view text is 2 bytes, past 1".into() })
+            );
+        }
+    }
+
+    #[test]
+    fn rule_annotators_preserve_utf8_byte_offsets() {
+        use crate::{SimpleTokenizer, UntypedWordTokenizer, WhitespaceTokenizer, WordTokenizer};
+        use turbo_analysis::Annotator;
+
+        let doc = Document::new("é 猫");
+        let view = doc.get::<View>().unwrap();
+        for tokens in [
+            WhitespaceTokenizer::default().annotate((view, None)).unwrap().0,
+            SimpleTokenizer::default().annotate((view, None)).unwrap().0,
+            WordTokenizer::default().annotate((view, None)).unwrap().0,
+            UntypedWordTokenizer::default().annotate((view, None)).unwrap().0,
+        ] {
+            assert_eq!(spans(&tokens), [(0, 2), (3, 6)]);
+        }
     }
 
     #[test]

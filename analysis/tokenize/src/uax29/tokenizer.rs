@@ -182,7 +182,7 @@ impl Annotator for UntypedWordTokenizer {
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens,), Error> {
         let max = self.0.max_token_length();
-        Ok((tokenize_units(WordTokenizer::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
+        Ok((tokenize_units(Self::ID, view, sentences, |text, _, out| word_spans(text, max, out))?,))
     }
 
     fn config_hash(&self) -> u64 {
@@ -278,8 +278,13 @@ mod tests {
         invalid_boundary.push(Span::new(0, 2));
         for spans in [Spans::new(ViewId(3)), invalid_boundary] {
             let sentences = Sentences { spans };
-            let expected = typed.annotate((view, Some(&sentences))).err().unwrap();
-            assert_eq!(untyped.annotate((view, Some(&sentences))).err(), Some(expected));
+            let Err(Error::Annotator { detail, .. }) = typed.annotate((view, Some(&sentences))) else {
+                panic!("typed tokenizer must reject invalid sentences");
+            };
+            assert_eq!(
+                untyped.annotate((view, Some(&sentences))).err(),
+                Some(Error::Annotator { annotator: UntypedWordTokenizer::ID, detail })
+            );
         }
     }
 

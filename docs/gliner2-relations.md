@@ -24,10 +24,10 @@ inference path (`fastino-ai/GLiNER2` at
 
 - `words`: GLiNER2's word splitter (URLs, e-mail addresses, handles,
   hyphen- or underscore-joined words, single characters), lower-cased,
-  with byte offsets, written without a regular expression engine. Its
-  classes are the reference's under CPython 3.12, which carries Unicode
-  15.0 (`turbo_unicode::python`), and it ignores case as
-  `re.IGNORECASE` does; a test checks every scalar's classes. The text
+  with byte offsets in the original text. Its classes and full lowercase
+  mappings follow CPython 3.12 (Unicode 15.0), including its final-sigma
+  rule. The splitter implements the reference's `re.IGNORECASE` pattern
+  without a regular expression engine. The text
   gets a final `.` when it lacks sentence punctuation.
 - `prompt`: a schema per relation label, `( [P] <label> ( [R] head [R]
   tail ) )`, joined by `[SEP_STRUCT]`, then `[SEP_TEXT]` and the words,
@@ -65,6 +65,17 @@ self-contained package carrying:
   SHA-256 and provides structured room for device-specific encoder
   artifacts (such as OpenVINO IR at fixed shapes or Hailo HEF per target).
 - `model.safetensors`, `spm.model`, `added_tokens.json` and `config.json`.
+
+For `fastino/gliner2-base-v1` revision
+`f9634218e53580c56edf0de97ca1a7d3f1c2354e`, append
+`--upstream-tokenizer /path/to/tokenizer.json` to the conversion command
+to use the publisher's fused unknown ID in relation and schema prompts.
+Use the [tokenizer from that checkpoint](https://huggingface.co/fastino/gliner2-base-v1/blob/f9634218e53580c56edf0de97ca1a7d3f1c2354e/tokenizer.json).
+Conversion and loading check its SHA-256, the head checkpoint, and the raw
+SentencePiece model. The converter writes the publisher bytes alongside
+a wrapped `config.json`. Older readers reject the wrapped configuration.
+The opt-in covers unknown-piece emission only. The core encoder bundle
+and packages converted without the option keep raw SentencePiece behavior.
 
 On filesystems that support hard links, the native and bundle weights can
 share one file. In-place edits through either path affect both. Preserve hard

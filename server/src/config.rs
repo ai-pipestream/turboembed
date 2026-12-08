@@ -26,6 +26,8 @@ pub struct Args {
     pub max_stream_bytes: u64,
     /// Whether the admin calls, LoadBundle and UnloadBundle, are served.
     pub admin: bool,
+    /// Optional startup override for the snapshot syncs, which are off by default.
+    pub search_snapshot_sync: Option<bool>,
     /// The vocabulary store's directory, made when absent.
     pub vocabulary_dir: Option<String>,
     /// Where completed analysis documents are forwarded, and the queue's
@@ -112,6 +114,7 @@ pub const ENV_LISTEN: &str = "TURBO_KSERVE_LISTEN";
 pub const ENV_MODELS: &str = "TURBO_KSERVE_MODELS";
 pub const ENV_MAX_MESSAGE_BYTES: &str = "TURBO_KSERVE_MAX_MESSAGE_BYTES";
 pub const ENV_MAX_STREAM_BYTES: &str = "TURBO_KSERVE_MAX_STREAM_BYTES";
+pub const ENV_SEARCH_SNAPSHOT_SYNC: &str = "TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC";
 pub const ENV_VOCABULARY_DIR: &str = "TURBO_KSERVE_VOCABULARY_DIR";
 pub const ENV_CATALOG_DIR: &str = "TURBO_KSERVE_CATALOG_DIR";
 pub const ENV_CATALOG_INDEX: &str = "TURBO_KSERVE_CATALOG_INDEX";
@@ -134,13 +137,13 @@ pub const ENV_METRICS_LISTEN: &str = "TURBO_KSERVE_METRICS_LISTEN";
 
 pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--model bundle=PATH,device=cpu|BACKEND:N|INDEX|select,sessions=N\
 [,name=NAME][,precision=PRECISION_MODEL|PRECISION_FASTEST|PRECISION_EXACT][,max_batch=N][,max_seq=N] ...] \
-[--bundle-dir DIR [--bundle-device DEVICE]] [--max-message-bytes N] [--max-stream-bytes N] [--admin] [--vocabulary-dir PATH] [--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] \
+[--bundle-dir DIR [--bundle-device DEVICE]] [--max-message-bytes N] [--max-stream-bytes N] [--admin] [--search-snapshot-sync true|false] [--vocabulary-dir PATH] [--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] \
 [--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] [--sink-search-projection] \
 [--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] \
 [--pii-output-allow none|rewritten-text,full-text,detail] \
 [--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--pii-policy PATH ...]\n\
 environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_MODELS (--model values separated by `;`), \
-TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_VOCABULARY_DIR, \
+TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, \
 TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
 TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, TURBO_KSERVE_PII_OUTPUT_ALLOW, TURBO_KSERVE_TLS_CERT, TURBO_KSERVE_TLS_KEY, TURBO_KSERVE_TLS_CLIENT_CA, \
@@ -162,6 +165,14 @@ fn once(flag: &str, v: String, slot: &mut Option<String>) -> Result<(), String> 
     Ok(())
 }
 
+fn switch_value(name: &str, value: &str) -> Result<bool, String> {
+    match value {
+        "1" | "true" | "yes" => Ok(true),
+        "0" | "false" | "no" => Ok(false),
+        _ => Err(refused(name, value, SWITCH)),
+    }
+}
+
 impl Args {
     /// The command line, with the process environment filling in what it
     /// leaves out.
@@ -176,7 +187,7 @@ impl Args {
     ) -> Result<Args, String> {
         let (mut listen, mut metrics_listen) = (None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
-        let (mut admin, mut zoo) = (None, None);
+        let (mut admin, mut zoo, mut search_snapshot_sync) = (None, None, None);
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
         let (mut sink_flags, mut release_flags, mut auth_flags) =
             (sink::SinkFlags::default(), release::ReleaseFlags::default(), auth::AuthFlags::default());
@@ -220,6 +231,11 @@ impl Args {
                 "--admin" => {
                     if inline.is_some() || admin.replace(true).is_some() {
                         return Err("--admin takes no value and may be given once".into());
+                    }
+                }
+                "--search-snapshot-sync" => {
+                    if search_snapshot_sync.replace(switch_value(&flag, &value()?)?).is_some() {
+                        return Err("--search-snapshot-sync given twice".into());
                     }
                 }
                 "--zoo" => {
@@ -292,18 +308,13 @@ impl Args {
         if max_stream_bytes < max_message_bytes as u64 {
             return Err(format!("max stream bytes {max_stream_bytes} is under max message bytes {max_message_bytes}"));
         }
-        let switch = |slot: Option<bool>, k: &str| -> Result<bool, String> {
-            match (slot, env(k).filter(|v| !v.is_empty())) {
-                (Some(on), _) => Ok(on),
-                (None, None) => Ok(false),
-                (None, Some(v)) => match v.as_str() {
-                    "1" | "true" | "yes" => Ok(true),
-                    "0" | "false" | "no" => Ok(false),
-                    _ => Err(refused(k, &v, SWITCH)),
-                },
-            }
+        let switch = |slot: Option<bool>, k: &str| match slot {
+            Some(on) => Ok(Some(on)),
+            None => env(k).filter(|v| !v.is_empty()).map(|v| switch_value(k, &v)).transpose(),
         };
-        let (admin, zoo) = (switch(admin, ENV_ADMIN)?, switch(zoo, ENV_ZOO)?);
+        let admin = switch(admin, ENV_ADMIN)?.unwrap_or(false);
+        let zoo = switch(zoo, ENV_ZOO)?.unwrap_or(false);
+        let search_snapshot_sync = switch(search_snapshot_sync, ENV_SEARCH_SNAPSHOT_SYNC)?;
         vocabulary_dir = from_env(vocabulary_dir, ENV_VOCABULARY_DIR);
         catalog_dir = from_env(catalog_dir, ENV_CATALOG_DIR);
         catalog_index = from_env(catalog_index, ENV_CATALOG_INDEX);
@@ -369,6 +380,7 @@ impl Args {
             max_message_bytes,
             max_stream_bytes,
             admin,
+            search_snapshot_sync,
             vocabulary_dir,
             sink,
             sink_search_projection,

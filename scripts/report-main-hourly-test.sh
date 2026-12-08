@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Exercise the real report with local Actions responses and capture its
-# issue body. FIXTURE selects which jobs and annotations payloads the
-# stubbed gh serves.
+# Exercise the real report with local Actions responses and capture the
+# issue body or follow-up comment it posts. FIXTURE selects which jobs and
+# annotations payloads the stubbed gh serves; OPEN_ISSUE, when set, is the
+# open hourly failure issue its issue search finds.
 here="$(cd "$(dirname "$0")" && pwd)"
 
 jobs_response() {
@@ -22,6 +23,18 @@ jobs_response() {
   {"id":1109,"name":"report-main-hourly","conclusion":"failure"}
 ]}
 JSON
+      ;;
+    retry-*)
+      # Two Jobs API pages, as on a run with the probe and retry on different pages.
+      jq -nc --arg fixture "$FIXTURE" '{jobs:[
+        {id:1201,name:"backends-macos",status:"completed",conclusion:"cancelled",steps:[]},
+        {id:1202,name:"backends-macos-abandoned",conclusion:(if $fixture=="retry-no-probe" then "skipped" else "success" end)}
+      ]}'
+      jq -nc --arg fixture "$FIXTURE" '{jobs:[
+        {id:1203,name:"backends-macos-retry",status:"completed",conclusion:"cancelled",
+         runner_id:(if $fixture=="retry-assigned" then 42 else 0 end),
+         steps:(if $fixture=="retry-started" then [{name:"Checkout"}] else [] end)}
+      ]}'
       ;;
     cancelled-timeout | large-annotations)
       cat <<'JSON'
@@ -77,6 +90,7 @@ JSON
 }
 
 gh() {
+  local level
   case "$1 $2" in
     'api repos/ai-pipestream/turboembed/actions/runs/1/jobs?per_page=100')
       jobs_response first-page | jq -r "$4"
@@ -105,6 +119,15 @@ gh() {
         esac
       fi
       case "$3" in
+        *'/check-runs/1201/annotations'* | *'/check-runs/1203/annotations'*)
+          if [ "$FIXTURE" = retry-concurrency ]; then
+            printf '%s\n' '[{"annotation_level":"notice","message":"Canceling since a higher priority waiting request exists"}]'
+          else
+            level=failure
+            if [ "$FIXTURE" = retry-notice ]; then level=notice; fi
+            jq -nc --arg level "$level" '[{annotation_level:$level,message:"The job was not acquired by Runner of type hosted even after multiple attempts"}]'
+          fi | jq -r "$5"
+          ;;
         *'/check-runs/1104/annotations'*)
           jq -r "$5" <<'JSON'
 [{"annotation_level":"failure","message":"The job has exceeded the maximum execution time while awaiting a runner for 24h0m0s"}]
@@ -133,8 +156,50 @@ JSON
           ;;
       esac
       ;;
-    'issue list') return 0 ;;
+    'issue list')
+      # The reporter's own --jq runs on the listing, as gh would run it. An
+      # older open hourly issue follows the newest, which gets the comment.
+      local state='' search='' fields='' filter=''
+      shift 2
+      while [ $# -ge 2 ]; do
+        case "$1" in
+          --state) state="$2" ;;
+          --search) search="$2" ;;
+          --json) fields="$2" ;;
+          --jq) filter="$2" ;;
+        esac
+        shift 2
+      done
+      if [ "$state" != open ] || [ "$search" != 'main hourly CI failed in:title' ]; then
+        echo "gh: unexpected issue search: --state $state --search $search" >&2
+        return 1
+      fi
+      if [[ ",$fields," != *,number,* ]]; then
+        echo 'gh: the issue lookup must request number with --json' >&2
+        return 1
+      fi
+      if [ -n "${OPEN_ISSUE:-}" ]; then
+        jq -nc --argjson n "$OPEN_ISSUE" '[
+          {number: $n, title: "main hourly CI failed at 5b46acb87abc"},
+          {number: 3100, title: "main hourly CI failed at 0d119556fabc"}
+        ]'
+      else
+        echo '[]'
+      fi | jq -r "$filter"
+      ;;
+    'issue comment')
+      if [ -z "${OPEN_ISSUE:-}" ] || [ "$3" != "$OPEN_ISSUE" ]; then
+        echo "gh: commented on #$3, but the open hourly issue is ${OPEN_ISSUE:-none}" >&2
+        return 1
+      fi
+      while [ "$1" != --body ]; do shift; done
+      printf '%s\n' "$2"
+      ;;
     'issue create')
+      if [ -n "${OPEN_ISSUE:-}" ]; then
+        echo "gh: opened a new issue while #$OPEN_ISSUE is open" >&2
+        return 1
+      fi
       while [ "$1" != --body ]; do shift; done
       printf '%s\n' "$2"
       ;;
@@ -145,14 +210,22 @@ export -f gh jobs_response
 export GITHUB_REPOSITORY=ai-pipestream/turboembed GITHUB_RUN_ID=1
 export GITHUB_SHA=0000000000000000000000000000000000000000
 
+# Each fixture reports twice: as a new issue when no hourly issue is open,
+# and as a follow-up comment on the open one (#3248), which opens no issue.
 expect_lanes() {
-  local fixture="$1" expected="$2" report
-  report="$(FIXTURE="$fixture" bash "$here/report-main-hourly.sh")"
-  if ! grep -Fx -- "$expected" <<<"$report"; then
-    printf 'fixture %s: expected the line:\n%s\nreported issue body:\n%s\n' \
-      "$fixture" "$expected" "$report" >&2
-    exit 1
-  fi
+  local fixture="$1" expected="$2" report open heading
+  for open in '' 3248; do
+    heading="The hourly CI run on main failed at \`${GITHUB_SHA}\`."
+    if [ -n "$open" ]; then
+      heading="A later hourly run failed at \`${GITHUB_SHA}\`."
+    fi
+    report="$(FIXTURE="$fixture" OPEN_ISSUE="$open" bash "$here/report-main-hourly.sh")"
+    if ! grep -Fxq -- "$heading" <<<"$report" || ! grep -Fx -- "$expected" <<<"$report"; then
+      printf 'fixture %s, open issue %s: expected the lines:\n%s\n%s\nreported:\n%s\n' \
+        "$fixture" "${open:-none}" "$heading" "$expected" "$report" >&2
+      exit 1
+    fi
+  done
 }
 
 expect_fail() {
@@ -163,9 +236,12 @@ expect_fail() {
   fi
 }
 
-# An ordinary failure next to a timed-out lane, a timeout that the API
-# reports as cancelled, a fail-fast-cancelled lane that must stay unnamed,
-# and duplicate lane names, with the aggregators excluded.
+# A runnerless retry needs both the completed probe and its own acquisition failure.
+expect_lanes retry-unassigned '- Failed lanes: backends-macos-retry (no hosted runner acquired)'
+for fixture in retry-concurrency retry-notice retry-assigned retry-started retry-no-probe; do
+  expect_lanes "$fixture" '- Failed lanes: (see the run; the check aggregator failed)'
+done
+# Keep ordinary failures and both timeout forms, excluding cancelled peers and aggregators.
 expect_lanes mixed '- Failed lanes: build, fuzz, test (shard 1/4)'
 # A lone job-level timeout reported as cancelled still names the lane.
 # Cancelled aggregators stay excluded, and an early match in a payload

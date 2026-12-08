@@ -100,7 +100,7 @@ impl Annotator for UntypedDictionaryWordTokenizer {
 
     fn annotate(&self, (view, sentences): Refs<'_, Self>) -> Result<(Tokens,), Error> {
         let max = self.0.max_token_length();
-        let tokens = tokenize_units(DictionaryWordTokenizer::ID, view, sentences, |text, _, out| {
+        let tokens = tokenize_units(Self::ID, view, sentences, |text, _, out| {
             bundled().for_each_segment(text, |start, end| push_word(text, start, end, max, out, None));
         })?;
         Ok((tokens,))

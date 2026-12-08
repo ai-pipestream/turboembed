@@ -113,5 +113,59 @@ fn only_zoned_configurations_invalidate_previous_time_results() {
     let plain = TimeAnnotator::english();
     assert_eq!(plain.config_hash(), previous(0));
     let region = Region::NorthAmerica;
-    assert_ne!(plain.with_time_zones(region).config_hash(), previous(region as u8 + 1));
+    let zoned_hash = plain.with_time_zones(region).config_hash();
+    assert_ne!(zoned_hash, previous(region as u8 + 1));
+    let previous_zoned = Fnv1a::new()
+        .bytes(ENGLISH_TIMES.name().as_bytes())
+        .i64(i64::MIN)
+        .u8(region as u8 + 1)
+        .bytes(b"same-line-suffix")
+        .finish();
+    assert_ne!(zoned_hash, previous_zoned);
+}
+
+#[test]
+fn independent_zone_after_a_line_break_has_its_own_row() {
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        let plain = grammar();
+        let zoned = grammar().with_time_zones(Region::NorthAmerica);
+        for gap in ["\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
+            for (text, kind, timex) in [("18:45", "time", "T18:45"), ("2025-06-17", "date", "2025-06-17")] {
+                for (zone, offset) in [("UTC", "Z"), ("GMT-03:30", "-03:30")] {
+                    let source = format!("{text}{gap}  {zone}");
+                    let times = zoned.find(&source, ViewId::SOURCE, None);
+                    let rows: Vec<_> = times
+                        .spans
+                        .iter()
+                        .map(|(i, s)| (&source[s.range()], times.get(i).kind.name(), times.get(i).timex))
+                        .collect();
+                    assert_eq!(rows, [(text, kind, timex), (zone, "timezone", offset)], "{source:?}");
+                    if zone == "UTC" {
+                        let bare = plain.find(&source, ViewId::SOURCE, None);
+                        let rows: Vec<_> =
+                            bare.spans.iter().map(|(i, s)| (&source[s.range()], bare.get(i).timex)).collect();
+                        assert_eq!(rows, [(text, timex)], "{source:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn standalone_zone_suppression_is_local_to_the_preceding_line() {
+    let a = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    for (text, expected) in [
+        ("TTL: 37\nUTC", &[("UTC", "Z")][..]),
+        ("Monday\nUTC", &[("Monday", ""), ("UTC", "Z")]),
+        ("TTL: 37 UTC", &[]),
+        ("TTL: 37\npt font", &[]),
+        ("Monday\tUTC", &[("Monday", "")]),
+        ("18:45\tGMT-03:30", &[("18:45\tGMT-03:30", "T18:45-03:30")]),
+        ("time: 18:45\nzone: UTC", &[("18:45", "T18:45"), ("UTC", "Z")]),
+    ] {
+        let times = a.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).timex)).collect();
+        assert_eq!(rows, expected, "{text:?}");
+    }
 }

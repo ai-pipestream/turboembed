@@ -23,16 +23,15 @@ fn submitted_frames_survive_the_session_within_the_shared_budget() {
     assert!(Command::new(exe).status().unwrap().success());
 }
 
-/// Link the real C++ session with host job/binding stubs. Only the fixture
-/// needs access to construct a model without a device and observe buffer lifetime.
-#[test]
-#[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
-fn session_release_and_reopen_follow_job_completion() {
+/// Compile the real C++ session code and a host fixture that stubs the
+/// HailoRT calls it reaches, and link them. Only the fixture gets access
+/// to private members, to construct a model without a device.
+fn link_with_embed(fixture: &str, name: &str) -> (Scratch, std::path::PathBuf) {
     let core = Path::new(env!("CARGO_MANIFEST_DIR"));
     let sdk = std::path::PathBuf::from(std::env::var_os("TURBO_HAILORT_ROOT").expect("set TURBO_HAILORT_ROOT"));
     let include = sdk.join("include").canonicalize().expect("HailoRT SDK include directory");
     assert!(include.join("hailo/hailort.hpp").is_file(), "HailoRT C++ headers not found in {}", include.display());
-    let temp = Scratch::at(std::env::temp_dir().join(format!("turbo-hailo-session-{}", std::process::id())));
+    let temp = Scratch::at(std::env::temp_dir().join(format!("turbo-hailo-{name}-{}", std::process::id())));
     std::fs::create_dir_all(&temp).unwrap();
     let compile = |source: &str, object: &str, fixture: bool| {
         let mut cxx = Command::new("c++");
@@ -48,8 +47,8 @@ fn session_release_and_reopen_follow_job_completion() {
         assert!(cxx.arg("-c").arg(core.join(source)).arg("-o").arg(temp.join(object)).status().unwrap().success());
     };
     compile("hailo/embed.cpp", "embed.o", false);
-    compile("tests/hailo_host/session.cpp", "fixture.o", true);
-    let exe = temp.join("session");
+    compile(fixture, "fixture.o", true);
+    let exe = temp.join(name);
     assert!(
         Command::new("c++")
             .args(["-pthread", "-Wl,--gc-sections"])
@@ -62,7 +61,27 @@ fn session_release_and_reopen_follow_job_completion() {
             .unwrap()
             .success()
     );
+    (temp, exe)
+}
+
+/// The real session with host job and binding stubs: buffer lifetime
+/// follows job completion across release and reopen.
+#[test]
+#[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
+fn session_release_and_reopen_follow_job_completion() {
+    let (_temp, exe) = link_with_embed("tests/hailo_host/session.cpp", "session");
     assert!(Command::new(exe).env("TURBO_HAILO_FRAME_TIMEOUT_MS", "0").status().unwrap().success());
+}
+
+/// The backend's device registry with HailoRT's scan and VDevice creation
+/// stubbed: each physical device ID reaches its own frame table, a second
+/// handle and a reopen reach the same one, and the retired count covers
+/// every device.
+#[test]
+#[ignore = "needs HailoRT C++ headers; set TURBO_HAILORT_ROOT"]
+fn backend_gives_each_physical_device_its_own_frame_table() {
+    let (_temp, exe) = link_with_embed("tests/hailo_host/devices.cpp", "devices");
+    assert!(Command::new(exe).status().unwrap().success());
 }
 
 /// glibc unloads an unused DSO. Exercise a clean close before and after

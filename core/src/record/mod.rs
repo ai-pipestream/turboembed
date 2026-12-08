@@ -46,10 +46,13 @@ fn rows_mixed() -> String {
 ///
 /// TURBO_NPU_GRAPH_FORMAT is the same kind of report: the graph format
 /// the device selected (`NGRAPH_LITE` or `NATIVE`), from the session's
-/// choices. It is not an environment override. TURBO_NPU_GRAPH_INPUT is
+/// choices. It is not an environment override. So is
+/// TURBO_HAILO_EXECUTION_MODE: the Hailo-10H session's execution mode
+/// (`verified-burst-32`, `verified-burst-1` or `verified-direct`), from its
+/// choices; a Hailo-8 session reports none. TURBO_NPU_GRAPH_INPUT is
 /// the loaded artifact's graph input (`INPUT_TOKEN_IDS` or
 /// `INPUT_EMBEDDINGS`), written by the bench from that artifact.
-pub const LIBRARY_VARS: [(&str, &str); 26] = [
+pub const LIBRARY_VARS: [(&str, &str); 27] = [
     ("cpu", "TURBO_CPU_THREADS"),
     ("cuda", "TURBO_CUDA_TILE"),
     ("cuda", "TURBO_CUDA_SK_STEPS"),
@@ -74,6 +77,7 @@ pub const LIBRARY_VARS: [(&str, &str); 26] = [
     ("metal", "TURBO_AUTOTUNE_BUDGET_MS"),
     ("metal", "TURBO_METAL_TUNED"),
     ("metal", "TURBO_METAL_CHOICES"),
+    ("hailo", "TURBO_HAILO_EXECUTION_MODE"),
     ("npu", "TURBO_NPU_GRAPH_FORMAT"),
     ("npu", "TURBO_NPU_GRAPH_INPUT"),
 ];
@@ -241,14 +245,16 @@ pub struct Timing {
     pub max_ms: f64,
     /// Rows embedded per second over the timed runs.
     pub rows_per_second: f64,
-    /// Token positions the library computed per run: each row's through
-    /// its last live token, since its backends pack the rows and skip the
-    /// padding after them. npu and hailo count every position of each compiled
-    /// frame in the pass (one frame is batch x seq; a frame of batch 1
-    /// that cycles cases counts one frame per case). Beside
-    /// rows.live_tokens, and a reference's computed_tokens, so a padded
-    /// and a packed time are not read as the same work. Null only in a
-    /// record made before the field was.
+    /// Token positions counted per timed library run. Packed backends count
+    /// each row through its last live token. NPU and Hailo count the logical
+    /// padded shape, one fixed sequence per row. A batch-1 mixed cycle has
+    /// one row per fitting case. A verified Hailo-10H run with 32 rows of 128
+    /// reports 4,096 positions and executes 8,192 because the device processes
+    /// each row twice. Compare with `rows.live_tokens` and the reference
+    /// count when reading the timings.
+    ///
+    /// A valid NPU or Hailo record requires the exact logical padded count.
+    /// Other backends may omit the count or set it to null.
     #[serde(default)]
     pub computed_tokens: Option<u64>,
 }
