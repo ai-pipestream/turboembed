@@ -263,13 +263,17 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     })
 }
 
-/// Where a time window starts once a `<=` or `>=` right before it is taken
-/// in: the word tokenizer drops both signs, and the grammar reads `<= 3pm`
-/// as `Until` and `>= 3pm` as `Since`. A bare `<` or `>` stays out: the
-/// grammar reads it as `<=` or `>=`, which would put 2016 in `< 2016`.
+/// Include a comparison sign just before the time window. The word
+/// tokenizer omits these signs, but the grammar uses them to set the bound.
 pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
     let head = text.get(..start).unwrap_or_default().trim_end();
-    if head.ends_with("<=") || head.ends_with(">=") { head.len() - 2 } else { start }
+    if head.ends_with("<=") || head.ends_with(">=") {
+        head.len() - 2
+    } else if head.ends_with(['<', '>']) {
+        head.len() - 1
+    } else {
+        start
+    }
 }
 
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and

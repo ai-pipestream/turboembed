@@ -121,12 +121,23 @@ fn as_late_as_and_signed_bounds() {
     ] {
         assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query}");
     }
-    // A bare `<` or `>` stays out: the grammar reads it as `<=` or `>=`,
-    // which would put 2016 itself in `< 2016`.
-    for query in ["< 2016", "> 2016", "< 3pm"] {
-        let (_, op, ..) = row(&analyzer, query);
-        assert!(!matches!(op, Lte | Gte), "{query}: {op:?}");
-    }
+}
+
+#[test]
+fn strict_signed_bounds_exclude_the_named_time() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    use Relation::{After, Before};
+    check(&[
+        ("< 2016", Lt, None, local("2016-01-01T00:00"), Before),
+        ("> 2016", Gte, local("2017-01-01T00:00"), None, After),
+        ("<3pm", Lt, None, THREE_PM, Before),
+        ("> 3pm", Gt, THREE_PM, None, After),
+        ("< tomorrow", Lt, None, local("2026-07-15T00:00"), Before),
+    ]);
+    assert_eq!(
+        row(&on_2026_07_14(), "café on > tomorrow"),
+        ("> tomorrow".to_owned(), Gte, local("2026-07-16T00:00"), None, After)
+    );
 }
 
 /// `a partir de` is `desde` (from the named time on) and `posterior a` is

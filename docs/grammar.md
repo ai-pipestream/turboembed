@@ -250,6 +250,9 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
+- In English and Spanish, `<` and `>` exclude the named time. For
+  example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
+  start of 2017. Use `<=` or `>=` to include the named time.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.

@@ -75,5 +75,31 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    assert_eq!(TimeAnnotator::VERSION, "8");
+    assert_eq!(TimeAnnotator::VERSION, "10");
+}
+
+#[test]
+fn symbolic_time_comparisons_preserve_strictness() {
+    use turbo_analysis_layers::Relation::{After, Before, Since, Until};
+
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let start = DateTime::parse("2016-01-01T00:00").unwrap().local_seconds();
+    let end = DateTime::parse("2017-01-01T00:00").unwrap().local_seconds();
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
+        for (text, relation, lower, upper) in [
+            ("< 2016", Before, None, Some(start)),
+            ("> 2016", After, Some(end), None),
+            ("<=2016", Until, None, Some(end)),
+            (">=2016", Since, Some(start), None),
+        ] {
+            let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+            let (ix, span) = times.spans.iter().next().unwrap();
+            let mention = times.get(ix);
+            assert_eq!(
+                (span.start, span.end as usize, mention.modifier.relation, mention.start, mention.end),
+                (0, text.len(), relation, lower, upper),
+                "{text}"
+            );
+        }
+    }
 }
