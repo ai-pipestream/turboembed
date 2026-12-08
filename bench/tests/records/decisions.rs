@@ -310,7 +310,10 @@ fn an_npu_record_names_its_graph_format_and_refuses_a_host_gather_ratio() {
         packed.rows.live_tokens < packed.rows.batch as u64 * packed.rows.seq as u64,
         "the fixture must have padding, or this does not tell the frame from the packed count"
     );
-    assert!(reparse(&packed).unwrap_err().contains("compiled frame"));
+    let expected = u64::from(packed.rows.batch) * u64::from(packed.rows.seq);
+    let err = reparse(&packed).unwrap_err();
+    assert!(err.contains("timing.computed_tokens"), "{err}");
+    assert!(err.contains(&format!("logical padded position count ({expected})")), "{err}");
 
     let native = npu_record("native", "NATIVE", "INPUT_TOKEN_IDS", vec![measured_reference(OV)]);
     assert!(record::file_name(&native).unwrap().contains(".npu.native."));
@@ -341,7 +344,10 @@ fn a_batch_1_mixed_cycle_counts_every_frame() {
 
     // One frame's positions are not the pass.
     r.timing.computed_tokens = Some(128);
-    assert!(reparse(&r).unwrap_err().contains("compiled frame"));
+    let expected = positions;
+    let err = reparse(&r).unwrap_err();
+    assert!(err.contains("timing.computed_tokens"), "{err}");
+    assert!(err.contains(&format!("logical padded position count ({expected})")), "{err}");
 
     // A wider batch still needs one case per row.
     r.rows.batch = 4;

@@ -161,7 +161,7 @@ pub fn embedded() -> &'static [(&'static str, Result<Record, String>)] {
 
 // Match the mode a new context will request. Measured records get their
 // mode from the device held by the session, independently of this setting.
-fn matches_scheduler(record: &Record, burst: Option<&std::ffi::OsStr>) -> bool {
+pub(super) fn matches_scheduler(record: &Record, burst: Option<&std::ffi::OsStr>) -> bool {
     if record.device.backend != "hailo" || record.machine.arch != "hailo10h" {
         return true;
     }
@@ -178,15 +178,20 @@ fn matches_scheduler(record: &Record, burst: Option<&std::ffi::OsStr>) -> bool {
 /// not parse backs nothing; a test keeps the committed ones parsing.
 /// When `model_id` is set, only records of that bundle are considered.
 pub fn decide_embedded_for(cell: &Cell, model_id: Option<&str>) -> Verdict {
+    decide_embedded_under(cell, model_id, std::env::var_os("TURBO_HAILO10H_SCHEDULER_BURST").as_deref())
+}
+
+/// decide_embedded_for with `burst` as TURBO_HAILO10H_SCHEDULER_BURST,
+/// so a test can try every setting without changing the environment.
+pub(super) fn decide_embedded_under(cell: &Cell, model_id: Option<&str>, burst: Option<&std::ffi::OsStr>) -> Verdict {
     if matches!(cell.task, crate::TURBO_TASK_RERANK | crate::TURBO_TASK_EXTRACTIVE_QA) {
         return super::tasks::decide(cell, model_id);
     }
-    let scheduler = std::env::var_os("TURBO_HAILO10H_SCHEDULER_BURST");
     decide(
         embedded().iter().filter_map(|(n, r)| {
             r.as_ref()
                 .ok()
-                .filter(|r| matches_scheduler(r, scheduler.as_deref()))
+                .filter(|r| matches_scheduler(r, burst))
                 .filter(|r| model_id.is_none() || model_id == Some(r.bundle.model_id.as_str()))
                 .map(|r| (*n, r))
         }),

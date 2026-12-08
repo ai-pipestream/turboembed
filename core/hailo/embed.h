@@ -63,7 +63,7 @@ struct ModelDesc {
 struct Frame {
     std::unique_ptr<uint8_t, void (*)(void *)> p{nullptr, std::free};
     size_t n = 0, allocated = 0;
-    bool resize(size_t bytes);
+    bool resize(size_t bytes, size_t allocation);
     uint8_t *data() { return p.get(); }
     const uint8_t *data() const { return p.get(); }
     size_t size() const { return n; }
@@ -87,11 +87,11 @@ struct Slot {
     uint32_t row = 0;
 };
 
-/* Submitted frame sets still awaiting completion after session release, over all models. */
-uint32_t retired_frames();
+class FrameReservations;
 
 enum class Execution { Standard, Direct10H, Scheduled10H1, Scheduled10H32 };
 std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_burst);
+const char *execution_name(Execution mode);
 uint16_t execution_burst(Execution mode);
 
 // Use the same limit for the SDK batch and the session ring.
@@ -110,7 +110,7 @@ class Model {
      * runs across every model sharing the vdevice; direct activates and
      * deactivates the configured model per run (Hailo-10H). */
     static Failure load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                        std::recursive_mutex &runs, Execution mode, std::unique_ptr<Model> &out);
+                        std::recursive_mutex &runs, FrameReservations &frames, Execution mode, std::unique_ptr<Model> &out);
 
     const ModelDesc &desc() const { return desc_; }
     const Stream &rows() const { return rows_; }
@@ -121,6 +121,7 @@ class Model {
      * turns from whichever caller holds this shared lock. It is recursive
      * so a refused create can release its partial object on the same thread. */
     std::recursive_mutex &runs() { return runs_; }
+    FrameReservations &frames() { return frames_; }
     hailort::ConfiguredInferModel &configured() { return *configured_; }
     bool direct() const { return mode_ == Execution::Direct10H; }
     bool verify() const { return mode_ != Execution::Standard; }
@@ -136,7 +137,7 @@ class Model {
     ~Model();
 
   private:
-    explicit Model(std::recursive_mutex &runs) : runs_(runs) {}
+    Model(std::recursive_mutex &runs, FrameReservations &frames) : runs_(runs), frames_(frames) {}
 
     ModelDesc desc_;
     std::shared_ptr<hailort::InferModel> infer_;
@@ -144,6 +145,7 @@ class Model {
     Stream rows_, bias_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
     std::recursive_mutex &runs_;
+    FrameReservations &frames_;
     Execution mode_ = Execution::Standard;
 };
 

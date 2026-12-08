@@ -10,12 +10,12 @@
 //! payload stays on disk but is absent from listings and reads.
 //! The index lock serializes writers within the store.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::proto::vocabulary::{
     CorpusStatisticsArtifactDescriptor, DictionaryArtifactDescriptor, SuggestLexiconArtifactDescriptor,
@@ -50,10 +50,18 @@ struct Index {
     voronoi: BTreeMap<String, VoronoiCentroidArtifactDescriptor>,
 }
 
+/// Parsed artifacts by artifact id and digest, which a delete can evict.
+pub(crate) type ArtifactCache<V> = Arc<Mutex<HashMap<(String, String), V>>>;
+
+/// Drops an artifact's entries from one cache: false once the cache is gone.
+type Evictor = Box<dyn Fn(&str) -> bool + Send + Sync>;
+
 pub(crate) struct Store {
     dir: PathBuf,
     index: Mutex<Index>,
     seq: AtomicU64,
+    /// Run by a delete under the index lock, after it unlists the artifact.
+    evictors: Mutex<Vec<Evictor>>,
 }
 
 /// One artifact's descriptor and bytes, as DownloadVocabulary sends them.
@@ -216,11 +224,36 @@ impl Store {
         for vc in scan(&dir.join(VORONOI), read_voronoi, |vc| &vc.artifact_id)? {
             index.voronoi.insert(vc.artifact_id.clone(), vc);
         }
-        Ok(Store { dir: dir.to_owned(), index: Mutex::new(index), seq: AtomicU64::new(0) })
+        Ok(Store { dir: dir.to_owned(), index: Mutex::new(index), seq: AtomicU64::new(0), evictors: Mutex::default() })
     }
 
     fn index(&self) -> std::sync::MutexGuard<'_, Index> {
         self.index.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Has a delete drop the artifact's entries from `cache`. The store
+    /// holds the cache weakly.
+    pub(crate) fn evict_on_delete<V: Send + 'static>(&self, cache: &ArtifactCache<V>) {
+        let cache = Arc::downgrade(cache);
+        let evict = move |id: &str| {
+            let Some(cache) = cache.upgrade() else { return false };
+            cache.lock().unwrap_or_else(|p| p.into_inner()).retain(|(k, _), _| k != id);
+            true
+        };
+        self.evictors.lock().unwrap_or_else(|p| p.into_inner()).push(Box::new(evict));
+    }
+
+    /// Runs `insert` under the index lock if `id` is a dictionary or a
+    /// vocabulary listed with `sha256`. A cache that inserts this way never
+    /// keeps an artifact a delete has evicted: the delete evicts under the
+    /// same lock, after it unlists the artifact.
+    pub(crate) fn if_listed<T>(&self, id: &str, sha256: &str, insert: impl FnOnce() -> T) -> Option<T> {
+        let index = self.index();
+        let listed = match index.dictionaries.get(id) {
+            Some(d) => &d.descriptor.sha256,
+            None => &index.vocabularies.get(id)?.sha256,
+        };
+        (listed == sha256).then(insert)
     }
 
     pub(crate) fn dictionaries(&self) -> Vec<DictionaryArtifactDescriptor> {
@@ -256,21 +289,21 @@ impl Store {
         Some((desc, self.dir.join(SUGGEST).join(format!("{id}.slex"))))
     }
 
-    /// Checks whether `id` is in the store's index and whether its stored
-    /// descriptor has `sha256`.
-    pub(crate) fn check_digest(&self, id: &str, sha256: &str) -> Option<bool> {
+    /// Runs `use_digest` with the listed artifact's digest while holding the index lock.
+    pub(super) fn with_digest<T>(&self, id: &str, use_digest: impl FnOnce(&str) -> T) -> Option<T> {
         let index = self.index();
-        if let Some(d) = index.dictionaries.get(id) {
-            Some(d.descriptor.sha256 == sha256)
+        let digest = if let Some(d) = index.dictionaries.get(id) {
+            &d.descriptor.sha256
         } else if let Some(v) = index.vocabularies.get(id) {
-            Some(v.sha256 == sha256)
+            &v.sha256
         } else if let Some(c) = index.corpus_stats.get(id) {
-            Some(c.sha256 == sha256)
+            &c.sha256
         } else if let Some(vc) = index.voronoi.get(id) {
-            Some(vc.sha256 == sha256)
+            &vc.sha256
         } else {
-            index.suggest_lexicons.get(id).map(|s| s.sha256 == sha256)
-        }
+            &index.suggest_lexicons.get(id)?.sha256
+        };
+        Some(use_digest(digest))
     }
 
     /// Writes `bytes` to `dir/name` through a synced temporary file.
@@ -421,35 +454,45 @@ impl Store {
         Ok(v)
     }
 
-    /// Removes an artifact, its descriptor first: false when there is none.
-    pub(crate) fn delete(&self, id: &str) -> Result<bool, String> {
+    /// Returns false for an absent artifact. Calls `on_unlisted` under the index lock before payload cleanup.
+    pub(crate) fn delete(&self, id: &str, on_unlisted: impl FnOnce()) -> Result<bool, String> {
         let mut index = self.index();
-        let (dir, files): (&str, &[&str]) = if index.dictionaries.contains_key(id) {
-            (DICTIONARIES, &["meta", "data", "image"])
+        let (dir, payloads): (&str, &[&str]) = if index.dictionaries.contains_key(id) {
+            (DICTIONARIES, &["data", "image"])
         } else if index.vocabularies.contains_key(id) {
-            (VOCABULARIES, &["meta", "tsv"])
+            (VOCABULARIES, &["tsv"])
         } else if index.suggest_lexicons.contains_key(id) {
-            (SUGGEST, &["meta", "slex"])
+            (SUGGEST, &["slex"])
         } else if index.corpus_stats.contains_key(id) {
-            (CORPUS_STATS, &["meta", "cidf"])
+            (CORPUS_STATS, &["cidf"])
         } else if index.voronoi.contains_key(id) {
-            (VORONOI, &["meta", "tcent"])
+            (VORONOI, &["tcent"])
         } else {
             return Ok(false);
         };
-        for ext in files {
-            let p = self.dir.join(dir).join(format!("{id}.{ext}"));
-            match fs::remove_file(&p) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&p, e)),
-                _ => {}
+        let dir = self.dir.join(dir);
+        let remove = |ext: &str| {
+            let path = dir.join(format!("{id}.{ext}"));
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(&path, e)),
+                _ => Ok(()),
             }
-        }
+        };
+        // Reopen indexes descriptors. Once this one is gone, live reads must agree.
+        remove("meta")?;
         index.dictionaries.remove(id);
         index.vocabularies.remove(id);
         index.suggest_lexicons.remove(id);
         index.corpus_stats.remove(id);
         index.voronoi.remove(id);
-        Ok(true)
+        on_unlisted();
+        self.evictors.lock().unwrap_or_else(|p| p.into_inner()).retain(|evict| evict(id));
+        let errors: Vec<_> = payloads.iter().filter_map(|ext| remove(ext).err()).collect();
+        if errors.is_empty() {
+            Ok(true)
+        } else {
+            Err(format!("Artifact {id} deleted, but payload cleanup failed: {}", errors.join("; ")))
+        }
     }
 
     pub(crate) fn read_feedback(
@@ -506,13 +549,22 @@ impl Store {
     /// An artifact's descriptor and bytes, checked against the descriptor's
     /// size and digest. An artifact deleted while it is read is not found.
     pub(crate) fn read(&self, id: &str) -> Result<Option<Stored>, String> {
-        let (path, empty) = {
+        self.read_with_header(id).map(|stored| stored.map(|(artifact, _)| artifact))
+    }
+
+    /// Returns the CSV header flag from the same index entry as the payload descriptor.
+    pub(super) fn read_with_header(&self, id: &str) -> Result<Option<(Stored, bool)>, String> {
+        let (path, empty, has_header_row) = {
             let index = self.index();
             if let Some(d) = index.dictionaries.get(id) {
                 let path = self.dir.join(DICTIONARIES).join(format!("{id}.data"));
-                (path, Stored::Dictionary(d.descriptor.clone(), Vec::new()))
+                (path, Stored::Dictionary(d.descriptor.clone(), Vec::new()), d.has_header_row)
             } else if let Some(v) = index.vocabularies.get(id) {
-                (self.dir.join(VOCABULARIES).join(format!("{id}.tsv")), Stored::Vocabulary(v.clone(), Vec::new()))
+                (
+                    self.dir.join(VOCABULARIES).join(format!("{id}.tsv")),
+                    Stored::Vocabulary(v.clone(), Vec::new()),
+                    false,
+                )
             } else {
                 return Ok(None);
             }
@@ -529,10 +581,11 @@ impl Store {
         if bytes.len() as u64 != size || turbo_maxent::sha256(&bytes).to_hex() != *sha {
             return Err(format!("{}: the stored bytes do not match their descriptor", path.display()));
         }
-        Ok(Some(match empty {
+        let artifact = match empty {
             Stored::Dictionary(d, _) => Stored::Dictionary(d, bytes),
             Stored::Vocabulary(v, _) => Stored::Vocabulary(v, bytes),
-        }))
+        };
+        Ok(Some((artifact, has_header_row)))
     }
 }
 

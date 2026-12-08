@@ -99,8 +99,10 @@ fn i8_floor_is_inclusive_and_failed_or_unmeasured_records_do_not_back_support() 
         r.conformance.min_cosine = 0.92999;
         assert!(r.falls_short(&c).unwrap().contains("under 0.93"));
         r = measured.clone();
-        r.timing.computed_tokens = Some(r.rows.live_tokens);
-        assert!(r.check().unwrap_err().contains("every position"));
+        for count in [r.rows.live_tokens, 8192] {
+            r.timing.computed_tokens = Some(count);
+            assert!(r.check().unwrap_err().contains("logical padded position count (4096)"));
+        }
         r = measured.clone();
         r.references.clear();
         r.speed_ratio = None;
@@ -144,6 +146,9 @@ fn recorded_mode_comes_from_the_session_and_distinguishes_modes_in_filenames() {
     r.library.settings = vec!["TURBO_HAILO_EXECUTION_MODE=verified-direct".into()];
     r.machine.arch = "hailo8".into();
     assert!(r.check().is_err());
+    // A Hailo-8 session leaves choices empty, so the bench records no mode.
+    let session: turbo::turbo_session_info = unsafe { std::mem::zeroed() };
+    assert_eq!(turbo_bench::measure::library_settings("hailo", &session), Vec::<String>::new());
 }
 
 #[test]
@@ -166,5 +171,76 @@ fn verified_fastest_filenames_fit_the_c_abi_for_dense_and_long_model_names() {
             assert_eq!(name.contains("fastest-dense."), kind == record::ROWS_DENSE);
             assert!(name.ends_with(&format!("-{}.{}.json", &r.bundle.manifest_sha256[..8], &r.library.commit[..12])));
         }
+    }
+}
+
+#[test]
+fn embedding_records_with_different_batches_coexist() {
+    let (_, batch_32) = hailo_records()
+        .into_iter()
+        .find(|(_, r)| r.machine.arch == "hailo10h" && !r.library.settings.is_empty())
+        .unwrap();
+    let mut batch_1 = batch_32.clone();
+    batch_1.rows.batch = 1;
+    let dir = std::env::temp_dir().join(format!("turbo-bench-record-batches-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let first = turbo_bench::write(batch_32, &dir).unwrap();
+    let second = turbo_bench::write(&batch_1, &dir);
+    let result = second.map(|second| {
+        assert_ne!(first, second);
+        for (path, batch) in [(first, 32), (second, 1)] {
+            let bytes = std::fs::read(&path).unwrap();
+            let record = Record::parse(path.file_name().unwrap().to_str().unwrap(), &bytes).unwrap();
+            assert_eq!(record.rows.batch, batch);
+        }
+    });
+    std::fs::remove_dir_all(&dir).unwrap();
+    result.unwrap();
+
+    batch_1.bundle.model_id = "test/a-very-long-mini-language-model-for-embedding".into();
+    batch_1.rows.kind = record::ROWS_DENSE.into();
+    let name = record::file_name(&batch_1).unwrap();
+    assert!(name.len() <= record::NAME_MAX && name.contains("-dense.b1."));
+
+    // Without a mode, the batch component alone must shorten the model.
+    batch_1.library.settings.clear();
+    batch_1.precision = "PRECISION_FASTEST".into();
+    let name = record::file_name(&batch_1).unwrap();
+    assert!(name.len() <= record::NAME_MAX && name.contains(".hailo.embed.fastest-dense.b1."), "{name}");
+}
+
+/// The records test reads the scheduler from its environment. Run it once
+/// for each setting, so a default run covers them all.
+#[test]
+fn every_scheduler_setting_reaches_the_capability_decision() {
+    let test = "verified_records_back_only_the_measured_scheduler_and_model";
+    for burst in [None, Some("32"), Some("1"), Some("direct"), Some(""), Some("invalid")] {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child.args(["--exact", test, "--test-threads=1"]);
+        match burst {
+            Some(value) => child.env("TURBO_HAILO10H_SCHEDULER_BURST", value),
+            None => child.env_remove("TURBO_HAILO10H_SCHEDULER_BURST"),
+        };
+        let o = child.output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(o.status.success() && out.contains("1 passed"), "scheduler {burst:?}: {out}");
+    }
+}
+
+#[test]
+fn the_check_tool_reads_i8_and_refuses_10h_records_without_a_mode() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../benchmarks/records");
+    for (name, r) in hailo_records() {
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_turbo-bench"))
+            .args(["check", dir.join(name).to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{name}: {}", String::from_utf8_lossy(&o.stderr));
+        let want = if r.machine.arch == "hailo10h" && r.library.settings.is_empty() {
+            format!("{name}: does not back SUPPORTED: record predates Hailo-10H frame verification\n")
+        } else {
+            format!("{name}: backs SUPPORTED, speed_ratio {:?}\n", r.speed_ratio)
+        };
+        assert_eq!(String::from_utf8_lossy(&o.stdout), want);
     }
 }

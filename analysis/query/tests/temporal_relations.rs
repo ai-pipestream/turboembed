@@ -1,4 +1,4 @@
-//! Relational phrases around a temporal filter (#3299). Each keeps its
+//! Relational phrases around a temporal filter. Each keeps its
 //! relation as the filter's comparison, and a `no` or `not` right before
 //! one keeps its bound and flips the comparison, so the named time itself
 //! is in: `not before 3pm` is from 3pm on, `no later than 3pm` up to and
