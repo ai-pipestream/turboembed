@@ -283,7 +283,13 @@ fn in_text<L>(spans: &Spans<L>, text: &str) -> Result<(), String> {
 /// so one binary search each.
 fn sentence_of(mentions: &[Mention<'_>], sentences: Option<&Sentences>) -> Vec<Option<usize>> {
     let Some(s) = sentences else { return vec![None; mentions.len()] };
-    mentions.iter().map(|m| Some(s.spans.covering_at(m.span.start).map_or(usize::MAX, |i| i.get()))).collect()
+    mentions
+        .iter()
+        .map(|m| {
+            let sentence = s.spans.covering_at(m.span.start).filter(|&i| m.span.end <= s.spans.get(i).end);
+            Some(sentence.map_or(usize::MAX, |i| i.get()))
+        })
+        .collect()
 }
 
 fn config_hash(c: &ZeroShotRelationConfig, model: Option<ModelRef>) -> u64 {

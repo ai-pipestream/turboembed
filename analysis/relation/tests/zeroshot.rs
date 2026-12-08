@@ -321,4 +321,11 @@ fn over_context_sentence_scores_retain_document_entity_indices() {
     let view = doc.get::<View>().unwrap();
     assert_eq!(rows(&ann.extract(view, &e, Some(&s)).unwrap().0), rows(&extract(config, true)));
     assert!(matches!(ann.extract(view, &e, None), Err(RelationError::OverLimit { .. })));
+
+    // A location spanning the sentence break must not erase valid pairs in either sentence.
+    let crossing = entities(&[(0, 4, "PERSON"), (13, 18, "ORG"), (22, 37, "LOC"), (33, 37, "PERSON"), (48, 53, "ORG")]);
+    let expected = [row(0, 1, "founded", 1.0), row(3, 4, "works for", 1.0)];
+    assert_eq!(rows(&ann.extract(view, &crossing, Some(&s)).unwrap().0), expected);
+    let full = ZeroShotRelationAnnotator::new(ZeroShotRelationConfig::new(labels()), LexicalRelationScorer).unwrap();
+    assert_eq!(rows(&full.extract(view, &crossing, Some(&s)).unwrap().0), expected);
 }
