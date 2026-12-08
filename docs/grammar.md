@@ -270,7 +270,7 @@ where they choose a reading:
   Saturday on Thursday, and `5 business days starting` a Monday ends on
   the Saturday, as `next 5 business days` from the Sunday before does.
   Business-day windows require whole counts.
-  (`TimeAnnotator` version 22.)
+  (`TimeAnnotator` version 36.)
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
