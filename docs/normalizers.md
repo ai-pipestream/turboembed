@@ -171,7 +171,7 @@ Greek final sigma (`U+03C2`) is selected at word ends.
 
 ### Noise scoring (`noise/`)
 
-`NoiseScorer` (`turbo:noise`, `analysis/normalize/src/noise/`) splits a view at
+`NoiseScorer` (`turbo:noise`, version 1, `analysis/normalize/src/noise/`) splits a view at
 `White_Space`, trims surrounding punctuation from each token and scores each
 core of three or more characters, a character with its combining marks
 counting once. An ASCII core takes the byte rules of `token.rs`: binary-ish
@@ -236,6 +236,9 @@ Latin, Greek and Cyrillic text are found:
   characters such as marks and apostrophes skipped both ways, `σ` elsewhere.
   So `ΣΤΡΚΣ` asks about `στρκς` and `ΟΣ’Α` about `οσ’α`. The form is set on
   the spelling looked up, after an OCR repair too, so `ΑΣ1` repairs to `ασl`.
+- The annotator is version 1. Version 0 left every core with a character
+  outside ASCII unscored, so a document whose noise layer came from version 0
+  is scored again when it is analyzed, as the provenance no longer matches.
 
 Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
 in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go
