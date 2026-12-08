@@ -43,14 +43,14 @@ env:
 # merge gate, hourly suite, and fork PRs use hosted runners.
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
-  # already tested tree passed before. It also records the tree this run
-  # tests.
+  # already tested tree passed before.
   shortcuts:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
-      checks: read
+      issues: read
+      pull-requests: read
     outputs:
       reused: ${{ steps.decide.outputs.reused }}
       reused_from: ${{ steps.decide.outputs.reused_from }}
@@ -62,6 +62,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
         run: scripts/ci-shortcuts.sh "$GITHUB_EVENT_NAME"
 
   lint:

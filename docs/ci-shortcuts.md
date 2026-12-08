@@ -19,17 +19,20 @@ comments on a tracked issue; it does not hold a merge.
 ## Reuse on the same tree
 
 A merge queue run skips a reusable lane when an earlier run of this
-workflow already passed it on the same tree. Every run records the tree
-it tested as a `ci-tested-tree` notice on its `shortcuts` job. The queue
-run looks at:
+workflow already passed it on the same tree. What an earlier run tested is
+read from GitHub's records, never from anything the run itself wrote:
 
-- the pull request runs of the newest pull request in the group, when
-  that pull request already holds the group's base (then the group's tree
-  is the pull request's tree), and
-- earlier queue runs, as when a group is queued again on an unchanged
-  main.
+- an earlier queue run tested its head commit, so it counts when that
+  commit's tree is this run's tree, as when a group is queued again on an
+  unchanged main;
+- a pull request run tested GitHub's merge of the head into the base the
+  pull request had when the run started, which is the head itself when
+  the head already holds that base. So the newest pull request's runs
+  count when its head has this run's tree, the head holds the group's
+  base (and so every earlier main), and the pull request has been on this
+  base branch since before the run started.
 
-A run counts only when its notice names this run's tree. Equal trees mean
+Equal trees mean
 the same workflow file, scripts and code. The reusable lanes are `lint`,
 `gate-tests` and `backends-linux`: their steps, and the
 scripts those steps call, read nothing from the event, the base or

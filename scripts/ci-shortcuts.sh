@@ -7,23 +7,27 @@
 #   reused=<JSON array>   the lanes to skip
 #   reused_from=<ids>     the runs their results came from
 #
-# Every run also writes a `ci-tested-tree` notice with the tree it tests.
-# A pull request run checks out GitHub's merge of the pull request into
-# its base, so that notice is the only record of what the run tested.
+# What an earlier run tested is read from GitHub's own records, never
+# from anything the run wrote: a queue run tests its head commit, whose
+# tree the git API gives. A pull request run tests GitHub's merge of the
+# head into the base the pull request had when the run started; that is
+# the head itself when the head holds that base. So a pull request run
+# counts when the head's tree is this run's tree, the head holds this
+# group's base (and so every earlier main), and the pull request has been
+# on this base branch since before the run started.
 #
 #   scripts/ci-shortcuts.sh <event>
 #
 # Environment: GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_OUTPUT, GH_TOKEN;
-# GROUP_BASE and GROUP_HEAD on a merge group.
-# Whatever the API cannot answer gives no shortcut: every lookup fails
-# closed, and the lanes run.
+# GROUP_BASE, GROUP_HEAD and BASE_REF on a merge group. Whatever the API
+# cannot answer gives no shortcut: every lookup fails closed, and the
+# lanes run.
 set -euo pipefail
 event=${1:?expected an event name}
 config=${CI_SHORTCUTS_CONFIG:-$(dirname "$0")/../.github/ci-shortcuts.json}
 repo=${GITHUB_REPOSITORY:?}
 out=${GITHUB_OUTPUT:?}
 tree=$(git rev-parse 'HEAD^{tree}')
-echo "::notice title=ci-tested-tree::$tree"
 
 reused='[]' reused_from=''
 
@@ -44,29 +48,59 @@ read_group() {
   (( ${#group_heads[@]} > 0 ))
 }
 
-# The reusable lanes run $1 passed, when its own notice says it tested
-# this tree. Equal trees mean the same workflow file and scripts, and the
-# reusable lanes' steps do not depend on the event or the base
-# (bench/tests/tree/ci_shortcuts.rs), so their result stands for this run.
+tree_of() {
+  gh api "repos/$repo/git/commits/$1" --jq .tree.sha
+}
+
+# The one open pull request on the base branch whose head is $1.
+pull_of() {
+  local numbers
+  numbers=$(gh api "repos/$repo/commits/$1/pulls" --jq \
+    ".[] | select(.head.sha == \"$1\" and .state == \"open\" and .base.ref == \"$base_ref\") | .number") || return 1
+  [[ -n $numbers && $numbers != *$'\n'* ]] || return 1
+  echo "$numbers"
+}
+
+# The pull request runs of head $1 that tested exactly its tree, as
+# described at the top.
+pull_runs() {
+  local head=$1 status pr since
+  status=$(gh api "repos/$repo/compare/$GROUP_BASE...$head" --jq .status) || return 1
+  [[ $status == ahead || $status == identical ]] || return 1
+  pr=$(pull_of "$head") || return 1
+  since=$(gh api --paginate "repos/$repo/issues/$pr/events" --jq '.[] | select(.event == "base_ref_changed") | .created_at' |
+    sort | tail -n 1) || return 1
+  gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=20" --jq \
+    ".workflow_runs[] | select(.head_sha == \"$head\" and .event == \"pull_request\" and .created_at > \"$since\") | .id"
+}
+
+# The queue runs whose head commit has this tree.
+queue_runs() {
+  local listing id head
+  listing=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?event=merge_group&per_page=30" --jq \
+    '.workflow_runs[] | select(.event == "merge_group") | "\(.id) \(.head_sha)"') || return 1
+  while read -r id head; do
+    if [[ -n $id && $(tree_of "$head" 2> /dev/null) == "$tree" ]]; then echo "$id"; fi
+  done <<< "$listing"
+}
+
+# The reusable lanes run $1 passed. Equal trees mean the same workflow
+# file and scripts, and the reusable lanes' steps do not depend on the
+# event or the base (bench/tests/tree/ci_shortcuts.rs), so their result
+# stands for this run.
 passed_in() {
-  local jobs check notice
+  local jobs
   jobs=$(gh api --paginate "repos/$repo/actions/runs/$1/jobs" --jq '.jobs[]' | jq -s .) || return 1
-  check=$(jq -er '[.[] | select(.name == "shortcuts")] | if length == 1 then .[0].id else empty end' <<< "$jobs") || return 1
-  notice=$(gh api "repos/$repo/check-runs/$check/annotations" --jq \
-    '[.[] | select(.title == "ci-tested-tree") | .message] | unique | if length == 1 then .[0] else "" end') || return 1
-  [[ $notice == "$tree" ]] || return 1
   jq -c --slurpfile config "$config" '
     [.[] | select(.conclusion == "success") | .name] as $passed
     | $config[0].reusable | map(select(. as $lane | $passed | index($lane) != null))' <<< "$jobs"
 }
 
 if [[ $event == merge_group ]] && read_group; then
-  # Runs that may have tested this tree: the pull request runs of the
-  # newest head (its tree is the group's when it already holds the base)
-  # and earlier queue runs, as when a group is queued again.
+  base_ref=${BASE_REF#refs/heads/}
   runs=$( {
-    gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=${group_heads[0]}&event=pull_request&per_page=20" --jq '.workflow_runs[].id' || true
-    gh api "repos/$repo/actions/workflows/ci.yml/runs?event=merge_group&per_page=30" --jq '.workflow_runs[].id' || true
+    if [[ $(tree_of "${group_heads[0]}" 2> /dev/null) == "$tree" ]]; then pull_runs "${group_heads[0]}" || true; fi
+    queue_runs || true
   } | grep -vx "${GITHUB_RUN_ID:?}" || true)
   for run in $runs; do
     if lanes=$(passed_in "$run") && [[ $lanes != '[]' ]]; then
