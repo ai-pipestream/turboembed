@@ -273,8 +273,8 @@ where they choose a reading:
 - In Spanish queries, bare `mañana` selects all of tomorrow.
   `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
   a date, and `mañana por la mañana` selects those hours tomorrow.
-  On their own, `la mañana`, `de la mañana` and `esa mañana` yield
-  no temporal filter.
+  On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
+  misma mañana` yield no temporal filter. (`TimeAnnotator` version 37.)
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
