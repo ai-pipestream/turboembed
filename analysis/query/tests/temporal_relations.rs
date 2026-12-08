@@ -317,3 +317,11 @@ fn signed_spanish_hour_quantity_with_context() {
         );
     }
 }
+
+#[test]
+fn standalone_signed_spanish_colon_clock() {
+    check(&[
+        ("> las 15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("<= las 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
+    ]);
+}

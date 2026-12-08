@@ -293,6 +293,17 @@ fn is_signed_clock_article(text: &str, start: usize, end: usize) -> bool {
     (word.eq_ignore_ascii_case("la") || word.eq_ignore_ascii_case("las")) && signed_window_start(text, start) < start
 }
 
+fn follows_signed_clock_article(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    i > 0
+        && text[ends[i - 1] as usize..starts[i] as usize].trim().is_empty()
+        && is_signed_clock_article(text, starts[i - 1] as usize, ends[i - 1] as usize)
+}
+
+fn starts_colon_clock(text: &str) -> bool {
+    let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
+    hour_len > 0 && matches!(text.as_bytes().get(hour_len..), Some([b':', b'0'..=b'9', ..]))
+}
+
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
@@ -347,6 +358,9 @@ impl Annotator for QueryTimeAnnotator {
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
+                    || (has_digit
+                        && starts_colon_clock(&text[s..])
+                        && follows_signed_clock_article(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
             };
@@ -362,10 +376,7 @@ impl Annotator for QueryTimeAnnotator {
             // The first word after a signed article can spell the hour.
             // Keep it in the window so its qualifiers and units can join it.
             is_time_ctx(text, start, ends[i] as usize, is_trig[i])
-                || (self.is_spanish
-                    && i > 0
-                    && text[ends[i - 1] as usize..start].trim().is_empty()
-                    && is_signed_clock_article(text, starts[i - 1] as usize, ends[i - 1] as usize))
+                || (self.is_spanish && follows_signed_clock_article(text, starts, ends, i))
         };
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
         for i in 0..n {
