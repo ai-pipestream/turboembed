@@ -231,7 +231,7 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
         "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "dentro" | "desde"
             | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "finales" | "fines"
             | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
+            | "past" | "principios" | "prior" | "since" | "start" | "starting" | "through" | "till" | "to" | "until"
             | "within"
     )
 }
@@ -256,7 +256,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             "a" | "after" | "ago" | "al" | "an" | "and" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
                 | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
                 | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "than" | "the" | "through" | "till" | "to"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
                 | "un" | "una" | "unas" | "unos"
                 | "until" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
