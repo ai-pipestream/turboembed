@@ -14,7 +14,8 @@ mkdir "$tmp/bin"
 # cargo: records its arguments and the test variables it was given. It
 # fails when its arguments after `test --locked --no-fail-fast` are a line
 # of $CARGO_FAIL; with $BUSY_AFTER_FAIL another job is on the device from
-# then on. On a line of $CARGO_HANG it waits far past the suite's limit.
+# then on. On a line of $CARGO_HANG it waits far past the limit the test
+# sets, and then passes: without the limit the lane would pass too.
 cat >"$tmp/bin/cargo" <<'SH'
 #!/usr/bin/env bash
 args="$*"
@@ -22,7 +23,7 @@ rest="${args#test --locked --no-fail-fast }"
 echo "require_cuda=${TURBO_TEST_REQUIRE_CUDA:-} require_levelzero=${TURBO_TEST_REQUIRE_LEVELZERO:-} device=${TURBO_TEST_DEVICE:-} precision=${TURBO_TEST_PRECISION:-} | $args" >>"$STUB_DIR/cargo-calls"
 while read -r pattern; do
   [ -n "$pattern" ] || continue
-  [ "$rest" != "$pattern" ] || exec /bin/sleep 600
+  [ "$rest" != "$pattern" ] || exec /bin/sleep 20
 done <<<"${CARGO_HANG:-}"
 while read -r pattern; do
   [ -n "$pattern" ] || continue
