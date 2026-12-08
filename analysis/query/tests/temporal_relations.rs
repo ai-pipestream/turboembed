@@ -118,6 +118,7 @@ fn as_late_as_and_signed_bounds() {
         ("flights at <= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("flights at >= tomorrow", ">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
         ("not as late as tomorrow", "not as late as tomorrow", Gte, local("2026-07-16T00:00"), None, Since),
+        ("not <= 3 weeks from tomorrow", "not <= 3 weeks from tomorrow", Gte, local("2026-08-06T00:00"), None, Since),
     ] {
         assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query}");
     }
@@ -274,7 +275,9 @@ fn inclusive_upper_bounds_respect_period_ends_and_instants() {
         ("<= 2016", QueryComparisonOp::Lt, local("2017-01-01T00:00"), false),
         ("<= the first 10 days of 2026", QueryComparisonOp::Lt, local("2026-01-11T00:00"), false),
         ("<= tomorrow", QueryComparisonOp::Lt, local("2026-07-16T00:00"), false),
-        ("<= 3 weeks from tomorrow", QueryComparisonOp::Lte, local("2026-08-05T00:00"), true),
+        // A date moved by weeks or months is one whole day, as `tomorrow` is.
+        ("<= 3 weeks from tomorrow", QueryComparisonOp::Lt, local("2026-08-06T00:00"), false),
+        ("as late as 2 months from today", QueryComparisonOp::Lt, local("2026-09-15T00:00"), false),
         ("<= 3pm", QueryComparisonOp::Lte, THREE_PM, true),
     ] {
         let plan = analyzer.analyze(query).unwrap();
