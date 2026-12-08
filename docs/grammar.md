@@ -304,6 +304,15 @@ where they choose a reading:
   `November 18-19 2026` ends at 20 November. A range that ends at a
   period (`from july 1 to next week`) or is stated as a duration keeps
   its bounds. (`TimeAnnotator` version 35.)
+- A day said after `end of the day` or `eod` is the day that ends: `end
+  of the day tomorrow`, `eod on monday` and `the end of the day july 20`
+  each give that day's last second, as `end of tomorrow` does. A week or
+  month after it stays a mention of its own. `late` before a day is the
+  day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
+  is not `end of tomorrow`. `late` before a longer period keeps its end
+  portion (`late july`). Spanish `fin de semana` is the weekend, never
+  the end of this week; `fin de mes` and `fin de la semana` stay ends.
+  (`TimeAnnotator` version 29.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
