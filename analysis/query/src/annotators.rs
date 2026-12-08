@@ -202,7 +202,8 @@ impl<G: Gazetteer> QueryGeocodeAnnotator<G> {
 }
 
 impl<G: Gazetteer + Send + Sync + 'static> Annotator for QueryGeocodeAnnotator<G> {
-    const ID: &'static str = "turbo-geo:geocode";
+    const ID: &'static str = "turbo-query:geocode";
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens, Option<Stopwords>);
     type Writes = (Locations,);
 
