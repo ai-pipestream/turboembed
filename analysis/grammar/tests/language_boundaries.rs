@@ -77,3 +77,59 @@ fn date_ranges_and_annotator_versions() {
     assert_eq!(GrammarAnnotator::VERSION, "3");
     // `TimeAnnotator::VERSION` is a source fingerprint, checked in time_version.rs.
 }
+
+#[test]
+fn after_next_and_que_viene_resolve_forward_periods() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let en = TimeAnnotator::english();
+    for (text, want_timex) in [
+        ("the month after next", Some("2026-09")),
+        ("the year after next", Some("2028")),
+        ("the week after next", Some("2026-W31")),
+        ("the week after", None),
+        ("the day after next", Some("2026-07-16")),
+        ("the day after", Some("2026-07-15")),
+        ("before the month after next", Some("2026-09")),
+        ("<= the month after next", Some("2026-09")),
+        ("as late as the month after next", Some("2026-09")),
+    ] {
+        let times = en.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
+        match want_timex {
+            Some(timex) => assert_eq!(got, [timex], "{text}"),
+            None => assert!(got.is_empty(), "{text}: {got:?}"),
+        }
+    }
+
+    let es = TimeAnnotator::spanish();
+    for (text, want_timex) in [
+        ("el mes que viene", "2026-08"),
+        ("el año que viene", "2027"),
+        ("la semana que viene", "2026-W30"),
+        ("<= el mes que viene", "2026-08"),
+        ("hasta el mes que viene", "2026-08"),
+        ("antes del mes que viene", "2026-08"),
+    ] {
+        let times = es.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
+        assert_eq!(got, [want_timex], "{text}");
+    }
+}
+
+#[test]
+fn first_and_second_half_of_year_resolve_to_halves() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let en = TimeAnnotator::english();
+    for (text, want) in [
+        ("the first half of 2026", "(2026-01-01,2026-07-01,P6M)"),
+        ("first half of 2026", "(2026-01-01,2026-07-01,P6M)"),
+        ("the second half of 2026", "(2026-07-01,2027-01-01,P6M)"),
+    ] {
+        let times = en.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
+        assert_eq!(got, [want], "{text}");
+    }
+    // There is no third half: the phrase does not resolve as one.
+    let times = en.find("the third half of 2026", ViewId::SOURCE, Some(reference));
+    assert!(times.spans.iter().all(|(ix, _)| !times.timex.get(ix.get()).contains("P6M")));
+}

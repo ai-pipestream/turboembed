@@ -290,8 +290,8 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_next_n" | "range_next_dur" | "range_next_unit" if ctx.word(ctx.start) == "last" => {
             !before.is_some_and(|b| VERB_CUES.contains(&b))
         }
-        // `the year of 2008` is the year 2008.
-        "period_the_unit" => after != Some("of"),
+        // `the year of 2008` is the year 2008; `the week after` is not this week.
+        "period_the_unit" => !matches!(after, Some("of" | "after")),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
         _ => true,

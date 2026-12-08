@@ -36,9 +36,10 @@ pub(in crate::lang) use weekdays::{
 
 mod periods;
 pub(in crate::lang) use periods::{
-    b_century, b_century_decade, b_decade, b_decade_word, b_last_week, b_nth_quarter_of, b_nth_quarter_the_year,
-    b_nth_week, b_period_rel, b_period_the, b_qtr, b_quarter, b_quarter_year, b_undefined, b_week_after_next, b_week_n,
-    b_weekend, b_workweek, b_year_half, b_year_quarter, b_year_slice, b_years_quarter, quarter, unit_grain,
+    b_century, b_century_decade, b_decade, b_decade_word, b_last_week, b_nth_half_of, b_nth_quarter_of,
+    b_nth_quarter_the_year, b_nth_week, b_period_after_next, b_period_rel, b_period_the, b_qtr, b_quarter,
+    b_quarter_year, b_undefined, b_week_after_next, b_week_n, b_weekend, b_workweek, b_year_half, b_year_quarter,
+    b_year_slice, b_years_quarter, quarter, unit_grain,
 };
 
 mod named;

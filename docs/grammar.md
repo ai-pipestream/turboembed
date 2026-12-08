@@ -314,6 +314,11 @@ where they choose a reading:
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
+- In Spanish queries, bare `mañana` selects all of tomorrow.
+  `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
+  a date, and `mañana por la mañana` selects those hours tomorrow.
+  On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
+  misma mañana` yield no temporal filter.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
@@ -345,6 +350,19 @@ where they choose a reading:
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
+- `the <unit> after next` (`the day after next`, `the month after next`,
+  `the year after next`) resolves two units ahead; a bare `the week after`
+  does not resolve to this week. In queries, `< the month after next`
+  ends before that month starts, and `<= the month after next` includes the
+  named month up to its exclusive end. `>` starts at that exclusive end, and
+  `>=` starts at the beginning of the named month. The same bounds apply to
+  Spanish phrases such as `el mes que viene`. A whole day ends the same
+  way: `<= tomorrow` and `as late as july 20` end before the next midnight,
+  while `<= tomorrow 3pm` keeps its clock. The query window keeps `fin de`
+  before `semana`, so `el fin de semana que viene` is next weekend and
+  never next week.
+- `the first half of <year>` and `first/second half of <year>` resolve
+  to the year's halves (January to July or July to January).
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
 `DocumentDate`. The reference is the document's date at midnight, else
