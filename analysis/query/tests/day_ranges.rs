@@ -1,0 +1,64 @@
+//! Day-to-day ranges (`monday to friday`, `july 1 to july 10`) include their
+//! named last day in the half-open query filter (`[start, next_midnight)`),
+//! while ranges that are already exclusive (`the first 10 days of 2026`,
+//! `next 3 days`, `from january 1 to the end of march`) stay unchanged.
+
+use turbo_analysis_layers::DAY_SECONDS;
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+const DAY_MS: i64 = DAY_SECONDS * 1_000;
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+fn range_row(query: &str) -> (String, QueryComparisonOp, Option<i64>, Option<i64>, Option<i64>) {
+    let plan = analyzer().analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+    (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms)
+}
+
+#[test]
+fn day_to_day_ranges_include_their_last_day() {
+    for (query, want_surface, start, end, days) in [
+        ("monday to friday", "monday to friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
+        ("from monday to friday", "from monday to friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
+        ("between monday and friday", "between monday and friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
+        ("july 1 to july 10", "july 1 to july 10", "2027-07-01T00:00", "2027-07-11T00:00", 10),
+        ("2026-07-01 to 2026-07-10", "2026-07-01 to 2026-07-10", "2026-07-01T00:00", "2026-07-11T00:00", 10),
+        ("del lunes al viernes", "lunes al viernes", "2026-07-13T00:00", "2026-07-18T00:00", 5),
+    ] {
+        assert_eq!(
+            range_row(query),
+            (
+                want_surface.to_owned(),
+                QueryComparisonOp::Range,
+                Some(local(start)),
+                Some(local(end)),
+                Some(days * DAY_MS)
+            ),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn exclusive_day_ranges_keep_their_existing_end() {
+    for (query, start, end, days) in [
+        ("the first 10 days of 2026", "2026-01-01T00:00", "2026-01-11T00:00", 10),
+        ("next 3 days", "2026-07-15T00:00", "2026-07-18T00:00", 3),
+        ("for 3 days from monday", "2026-07-20T00:00", "2026-07-23T00:00", 3),
+        ("from january 1 2026 to the end of march 2026", "2026-01-01T00:00", "2026-04-01T00:00", 90),
+    ] {
+        assert_eq!(
+            range_row(query),
+            (query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)), Some(days * DAY_MS)),
+            "{query}"
+        );
+    }
+}
