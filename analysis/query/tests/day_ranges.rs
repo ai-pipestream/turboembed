@@ -62,3 +62,22 @@ fn exclusive_day_ranges_keep_their_existing_end() {
         );
     }
 }
+
+#[test]
+fn range_ends_follow_the_parsed_endpoint() {
+    for (query, surface, start, end, days) in [
+        ("November 18-19 2026", "November 18-19 2026", "2026-11-18T00:00", "2026-11-20T00:00", 2),
+        ("monday-friday", "monday-friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
+        ("from 4-23 in next month", "from 4-23 in next month", "2026-08-04T00:00", "2026-08-24T00:00", 20),
+        ("de lunes a mar", "de lunes a mar", "2026-07-13T00:00", "2026-07-15T00:00", 2),
+        ("from july 1 to late july", "from july 1 to late july", "2026-07-01T00:00", "2026-08-01T00:00", 31),
+        ("from july 1 to next week", "from july 1 to next week", "2026-07-01T00:00", "2026-07-20T00:00", 19),
+        ("july 1 through july 1", "july 1 through july 1", "2027-07-01T00:00", "2027-07-02T00:00", 1),
+    ] {
+        assert_eq!(
+            range_row(query),
+            (surface.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)), Some(days * DAY_MS)),
+            "{query}"
+        );
+    }
+}

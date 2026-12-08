@@ -277,6 +277,7 @@ impl QueryTimeAnnotator {
         phrases: &'static [&'static str],
         is_spanish: bool,
     ) -> Self {
+        inner = inner.with_inclusive_end_day();
         if let Some(r) = reference {
             inner = inner.with_reference(r);
         }
