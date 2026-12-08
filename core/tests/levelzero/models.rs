@@ -119,6 +119,12 @@ fn half_weights_compute_in_f32_from_one_shared_copy() {
         let l = f.load_on(gpu).unwrap();
         let e = Session::create(l.m, None).err().unwrap();
         assert_eq!((e.code, e.field), (UNSUPPORTED_OPTION, 3), "{dtype}: {e:?}");
+        let why = format!(
+            "precision: MODEL computes in the weights' {dtype}, and the levelzero backend computes MODEL in F32 \
+             only. Use EXACT for F32. FASTEST uses F16 linear layers when the hidden and intermediate widths are \
+             multiples of 32, runs in F32 otherwise, and is unavailable for DeBERTa-v2"
+        );
+        assert!(e.message.ends_with(&why), "{dtype}: {e:?}");
         assert!(unsafe { model_converted_weights(l.m) }.is_none(), "a refused session makes no copy");
         let a = Session::create(l.m, Some(&session_desc(0, 0, TURBO_PRECISION_EXACT))).unwrap();
         let copy = unsafe { model_converted_weights(l.m) }.expect("the first F32 session made the copy");
