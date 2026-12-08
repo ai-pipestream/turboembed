@@ -141,3 +141,49 @@ fn lookup_only_reports_the_requested_ordinals_probe() {
         assert_eq!(inner.device_probe_failure("cuda", ordinal), Some(expected.as_str()));
     }
 }
+
+#[test]
+fn device_identity_survives_a_live_probe_failure() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    unsafe extern "C" fn count_two(out: *mut u32, _err: *mut turbo_error) -> i32 {
+        unsafe { *out = 2 };
+        status::OK
+    }
+
+    unsafe extern "C" fn info(ordinal: u32, out: *mut turbo_device_info, err: *mut turbo_error) -> i32 {
+        if ordinal == 1 {
+            return unsafe { backend::refuse(err, status::DEVICE_UNAVAILABLE, "ordinal 1 failed enumeration") };
+        }
+        if CALLS.fetch_add(1, Ordering::Relaxed) == 0 {
+            return unsafe { (crate::cpu::BACKEND.device_info)(ordinal, out, err) };
+        }
+        unsafe { info_oom(ordinal, out, err) }
+    }
+
+    static TRANSIENT: backend::turbo_backend = backend::turbo_backend {
+        name: c"cuda".as_ptr(),
+        device_count: count_two,
+        device_info: info,
+        ..crate::cpu::BACKEND
+    };
+    let warnings = RuntimeWarnings::new();
+    let mut inner = empty_runtime(&warnings);
+    inner.enumerate_backends(&[&TRANSIENT, &crate::cpu::BACKEND]).unwrap();
+    let mut rt = turbo_runtime { magic: RUNTIME_MAGIC, inner: Arc::new(inner) };
+    let mut out: turbo_device_info = unsafe { std::mem::zeroed() };
+    out.struct_size = size_of::<turbo_device_info>() as u32;
+    let mut err = turbo_error::empty();
+    assert_eq!(unsafe { turbo_runtime_device_info(&mut rt, 0, &mut out, &mut err) }, status::OUT_OF_MEMORY);
+    assert_eq!(unsafe { runtime_device_identity(&mut rt, 0) }, Ok(("cuda", 0)));
+    assert_eq!(unsafe { runtime_device_identity(&mut rt, 1) }, Ok(("cpu", 0)));
+    assert_eq!(unsafe { runtime_device_identity(&mut rt, 2) }.unwrap_err().code, status::INVALID_ARGUMENT);
+    assert!(
+        unsafe { runtime_device_probe_failure(&mut rt, "cuda", 1) }
+            .unwrap()
+            .unwrap()
+            .contains("ordinal 1 failed enumeration")
+    );
+    assert_eq!(CALLS.load(Ordering::Relaxed), 2);
+}
