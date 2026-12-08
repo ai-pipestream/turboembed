@@ -3,7 +3,6 @@
 
 use turbo_analysis::{Analyzer, Annotator, Document, Key};
 use turbo_analysis_layers::{TimeGrain, Times};
-use turbo_grammar::TimeAnnotator;
 use turbo_query::{
     Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, QueryTimeAnnotator, StructuredFilterPayload,
 };
@@ -111,5 +110,5 @@ fn incremental_analysis_replaces_time_rows_an_earlier_build_stored() {
 
     assert!(analyzer.analyze_incremental(&mut doc).unwrap().was_executed(QueryTimeAnnotator::ID));
     assert_eq!(doc.get_key(&key).unwrap().grain, [TimeGrain::Second]);
-    assert_eq!(doc.provenance(key.id()).unwrap().version, TimeAnnotator::VERSION);
+    assert_eq!(doc.provenance(key.id()).unwrap().version, QueryTimeAnnotator::VERSION);
 }

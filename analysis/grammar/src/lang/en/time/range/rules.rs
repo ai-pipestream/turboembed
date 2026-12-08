@@ -183,8 +183,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_the_mid", MODED, &[word("the"), word("mid"), node(DPOINT)], b_mid),
     rr("moded_middle_of_the", MODED, &[word("the"), word("middle"), word("of"), node(DPOINT)], b_mid),
     rr("moded_middle_of", MODED, &[word("middle"), word("of"), node(DPOINT)], b_mid),
-    rr("moded_late", MODED, &[word("late"), opt_word("-"), node(DPOINT)], b_end),
-    rr("moded_the_late", MODED, &[word("the"), word("late"), node(DPOINT)], b_end),
+    rr("moded_late", MODED, &[word("late"), opt_word("-"), node(DPOINT)], b_late),
+    rr("moded_the_late", MODED, &[word("the"), word("late"), node(DPOINT)], b_late),
     rr("moded_end_of_the", MODED, &[word("the"), word("end"), word("of"), node(DPOINT)], b_end),
     rr("moded_end_of", MODED, &[word("end"), word("of"), node(DPOINT)], b_end),
     rr("moded_later_in", MODED, &[word("later"), word("in"), node(DPOINT)], b_end),
@@ -201,6 +201,20 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_end_of_day", MODED, &[word("end"), word("of"), opt_word("the"), word("day")], b_end_of_day),
     rr("moded_eod", MODED, &[word("eod")], b_end_of_day),
     rr("moded_the_eod", MODED, &[word("the"), word("eod")], b_end_of_day),
+    rr(
+        "moded_end_of_day_date_the",
+        MODED,
+        &[word("the"), word("end"), word("of"), opt_word("the"), word("day"), opt_word("on"), node(DPOINT)],
+        b_end_of_day_date,
+    ),
+    rr(
+        "moded_end_of_day_date",
+        MODED,
+        &[word("end"), word("of"), opt_word("the"), word("day"), opt_word("on"), node(DPOINT)],
+        b_end_of_day_date,
+    ),
+    rr("moded_the_eod_date", MODED, &[word("the"), word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
+    rr("moded_eod_date", MODED, &[word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
     rr("moded_till_date", MODED, &[word("till"), word("date")], |_, c| {
         emit(
             c,
