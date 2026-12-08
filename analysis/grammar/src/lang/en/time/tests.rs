@@ -157,6 +157,11 @@ fn modifiers() {
     assert_eq!(one("before around 2pm"), "before around 2pm|timerange|T14|before-approx");
     assert_eq!(one("today before 4pm"), "today before 4pm|datetimerange|2016-11-07T16|before");
     assert_eq!(one("2018 or later"), "2018 or later|daterange|2018|since");
+    assert_eq!(one("3pm or earlier"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(
+        found("3pm or earlier today", "2016-11-07T16:12:00"),
+        ["3pm|time|T15|", "earlier today|datetimerange|2016-11-07|start"],
+    );
     assert_eq!(one("later this week"), "later this week|daterange|2016-W45|");
     assert_eq!(one("mid-November"), "mid-November|daterange|XXXX-11|mid");
     assert_eq!(one("late 1980s"), "late 1980s|daterange|(1980-01-01,1990-01-01,P10Y)|end");

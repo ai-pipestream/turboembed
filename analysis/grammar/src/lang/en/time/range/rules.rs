@@ -147,6 +147,9 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_ge", MODED, &[word(">"), opt_word("="), node(DPOINT)], b_since_ge),
     rr("moded_le", MODED, &[word("<"), opt_word("="), node(DPOINT)], b_until_le),
     rr("moded_or_later", MODED, &[node(DPOINT), word("or"), word("later")], b_since_after),
+    rr("moded_clock_or_earlier", MODED, &[node(CLOCK), word("or"), word("earlier")], |v, c| {
+        super::modifiers::relate(c, &v[0], Relation::Until)
+    }),
     rr("moded_and_later", MODED, &[node(DPOINT), word("and"), word("later")], b_since_after),
     rr("moded_and_after", MODED, &[node(DPOINT), word("and"), word("after")], b_since_after),
     rr("moded_or_after", MODED, &[node(DPOINT), word("or"), word("after")], b_since_after),
