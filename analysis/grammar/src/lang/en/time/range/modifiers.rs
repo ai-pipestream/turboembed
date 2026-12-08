@@ -67,7 +67,7 @@ pub(in crate::lang) fn b_for(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 // Modifiers.
 
-pub(super) fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
+fn relate(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip } = tval(c, v)? else { return None };
     if modifier.relation != Relation::None || clip || modifier.portion == Portion::Undefined || open_day(point.date) {
         return None;
@@ -93,6 +93,16 @@ pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
+}
+
+pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // Check before building the node so a parent cannot consume the suffix
+    // when `earlier` starts its own expression, as in `earlier today`.
+    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct) {
+        return None;
+    }
+    let point = plain(c, &v[0])?;
+    matches!(point.time, TimeOfDay::Clock(_)).then(|| relate(c, &v[0], Relation::Until))?
 }
 
 pub(in crate::lang) fn b_since_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

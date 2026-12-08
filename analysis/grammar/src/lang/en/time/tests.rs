@@ -158,6 +158,12 @@ fn modifiers() {
     assert_eq!(one("today before 4pm"), "today before 4pm|datetimerange|2016-11-07T16|before");
     assert_eq!(one("2018 or later"), "2018 or later|daterange|2018|since");
     assert_eq!(one("3pm or earlier"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("3pm or earlier; appointments"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("3pm or earlier appointments"), "3pm|time|T15|");
+    assert_eq!(one("today 3pm or earlier appointments"), "today 3pm|datetime|2016-11-07T15|");
+    assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
+    assert_eq!(one("at 6 or earlier"), "at 6 or earlier|timerange|T06|until");
+    none("6 or earlier");
     assert_eq!(
         found("3pm or earlier today", "2016-11-07T16:12:00"),
         ["3pm|time|T15|", "earlier today|datetimerange|2016-11-07|start"],

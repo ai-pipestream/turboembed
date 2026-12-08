@@ -271,14 +271,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // A suffix bound ends the clause, so `3pm or earlier today` can
-        // still read `earlier today` independently.
-        "moded_or_later"
-        | "moded_and_later"
-        | "moded_and_after"
-        | "moded_or_after"
-        | "moded_and_greater"
-        | "moded_clock_or_earlier" => ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct),
+        // A suffix bound such as `2018 or later` ends the clause.
+        "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
+            ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+        }
         // `at the end of 2000` is `the end of 2000` without its article.
         "moded_end_of_the" | "moded_beginning_of_the" | "moded_middle_of_the" | "moded_start_of_the" => {
             !matches!(before, Some("at" | "from")) && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")
