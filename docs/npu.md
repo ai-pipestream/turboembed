@@ -150,8 +150,8 @@ extension exports the compiled blob, a load initializes that blob as a
   the same cell with `TURBO_NPU_GRAPH_FORMAT=NATIVE` and do not fall
   short (Speed, below), so on that device `decide_embedded` sets
   `MODEL` and `FASTEST` to SUPPORTED, backed by
-  `arl-npu.npu.native.embed.model.all-minilm-l6-v2-da08a0f9.db0514120b6a.json` and
-  `arl-npu.npu.native.embed.fastest.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`. The `NGRAPH_LITE` records above back the cell of a device
+  `arl-npu.npu.native.embed.model.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json` and
+  `arl-npu.npu.native.embed.fastest.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`. The `NGRAPH_LITE` records above back the cell of a device
   whose extension does not export the blob.
   The bundle is not part of the cell key: the cell is the device, so
   the MiniLM records and the BGE records below are all for it, and
@@ -690,9 +690,9 @@ measured at library commit `febfed530`. They are MiniLM
 8, on Windows Arrow Lake. The device is `Intel(R) AI Boost`, arch
 `arl-npu`. Settings are `TURBO_NPU_GRAPH_FORMAT=NGRAPH_LITE` and
 `TURBO_NPU_GRAPH_INPUT=INPUT_TOKEN_IDS`. The files are
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.all-minilm-l6-v2-da08a0f9.febfed530b66.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.all-minilm-l6-v2-da08a0f9.febfed530b66.json`
 and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.all-minilm-l6-v2-da08a0f9.febfed530b66.json`.
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.all-minilm-l6-v2-da08a0f9.febfed530b66.json`.
 `rows.kind` is `ROWS_DENSE`. `Record::is_for` requires
 `ROWS_MIXED`, so these files are reference evidence and do not bind
 a cell.
@@ -703,9 +703,9 @@ cases 0 through 7, `live_tokens` 181. `machine.os` is windows.
 Settings are the same `NGRAPH_LITE` and `INPUT_TOKEN_IDS`. The
 device driver in both files is Level Zero `0.15.21738`. The files
 are
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`
 and
-`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`.
+`benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`.
 OpenVINO was measured on those eight frames. Library version is
 `0.1.0` and `compute_dtype` is `DTYPE_F16`. `conformance.rows` is
 16, so eight reference cases fit seq 128 and `rows.cases` lists
@@ -782,10 +782,10 @@ frames, about 30 ms. A single `[1, 128]` frame of case 0 was about
 
 `PRECISION_MODEL` and `PRECISION_FASTEST` are two cells at that same
 shape. `--precision model` on mixed rows is filed as
-`arl-npu.npu.ngraph-lite.embed.model.`. `--precision fastest` on
-mixed rows is filed as `arl-npu.npu.ngraph-lite.embed.fastest.`.
+`arl-npu.npu.ngraph-lite.embed.model.b1.`. `--precision fastest` on
+mixed rows is filed as `arl-npu.npu.ngraph-lite.embed.fastest.b1.`.
 The same precisions with `--rows dense` add `-dense` after the
-precision. On this IR both sessions compute in the compiled F16
+precision, before `.b1`. On this IR both sessions compute in the compiled F16
 graph. A record of one precision does not fill the other. `EXACT`
 is `UNSUPPORTED` and is not a speed cell.
 
@@ -861,10 +861,10 @@ windows `NGRAPH_LITE` `MODEL` and `FASTEST` cells.
 The files, committed at `bc15354` and measured at library commit
 `99c9264`:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`:
   library p50 30.2244 ms, 261.2454192860806 rows/s; OpenVINO IR p50
   30.22 ms; `speed_ratio` 1.0001455989410986.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.all-minilm-l6-v2-da08a0f9.99c92648aa9a.json`:
   library p50 29.9935 ms, 262.28463787892775 rows/s; OpenVINO IR p50
   30.259999999999998 ms; `speed_ratio` 0.9911929940515533.
 
@@ -872,9 +872,9 @@ On a Windows build of library `0.1.0` whose device arch is `arl-npu`
 and whose graph format is `NGRAPH_LITE`, `MODEL` and `FASTEST` are
 SUPPORTED. The newest matching record backs each cell, so
 `turbo_capability.benchmark` is
-`arl-npu.npu.ngraph-lite.embed.model.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json` for `MODEL`
+`arl-npu.npu.ngraph-lite.embed.model.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json` for `MODEL`
 and
-`arl-npu.npu.ngraph-lite.embed.fastest.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
+`arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`
 for `FASTEST`. `cosine_floor` is 0.9996791858674714, and
 `speed_ratio` is that record's. `reason` is empty. Another
 arch and a build whose OS is not windows stay EXPERIMENTAL with
@@ -891,20 +891,20 @@ frames, `--no-tei`). Batch 1, seq 128, cases 0 through 7,
 `NATIVE`, `MODEL` and `FASTEST` are SUPPORTED, and these are the only
 `NATIVE` records, so they back the cells:
 
-- `benchmarks/records/arl-npu.npu.native.embed.model.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`:
+- `benchmarks/records/arl-npu.npu.native.embed.model.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`:
   library p50 30.0209 ms, 263.0843436238007 rows/s; OpenVINO IR p50
   30.08 ms; `speed_ratio` 0.9980352393617021.
-- `benchmarks/records/arl-npu.npu.native.embed.fastest.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`:
+- `benchmarks/records/arl-npu.npu.native.embed.fastest.b1.all-minilm-l6-v2-da08a0f9.db0514120b6a.json`:
   library p50 29.9576 ms, 267.0839229767358 rows/s; OpenVINO IR p50
   30.1 ms; `speed_ratio` 0.9952691029900333.
 
 The dense files are the same settings and the same static IR, case
 8. They do not bind:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.all-minilm-l6-v2-da08a0f9.febfed530b66.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.all-minilm-l6-v2-da08a0f9.febfed530b66.json`:
   library p50 3.9668 ms, about 252.93 rows/s; OpenVINO IR p50 3.82 ms;
   `speed_ratio` about 1.038.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.all-minilm-l6-v2-da08a0f9.febfed530b66.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.all-minilm-l6-v2-da08a0f9.febfed530b66.json`:
   library p50 3.97 ms, about 251.27 rows/s; OpenVINO IR p50 3.87 ms;
   `speed_ratio` about 1.026.
 
@@ -920,19 +920,19 @@ measured at library commit `ab1d3d9`, cases 0 through 7, `live_tokens`
 `0.1.0`, `machine.os` windows, driver `0.15.21738`. `conformance.min_cosine`
 is 0.9999971877963036:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
   library p50 54.4216 ms, 146.85366167535852 rows/s; OpenVINO IR p50
   54.52 ms; `speed_ratio` 0.9981951577402787.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
   library p50 54.080499999999994 ms, 147.55331292554203 rows/s; OpenVINO
   IR p50 54.52 ms; `speed_ratio` 0.9919387380777694.
 
 Dense reference evidence, case 8:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
   library p50 6.9042 ms, 145.07147236228872 rows/s; OpenVINO IR p50 6.87
   ms; `speed_ratio` 1.0049781659388646.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-small-en-v1-5-d44a36cd.ab1d3d9984b3.json`:
   library p50 6.9062 ms, 144.6802901968325 rows/s; OpenVINO IR p50 6.87
   ms; `speed_ratio` 1.005269286754003.
 
@@ -942,19 +942,19 @@ measured at library commit `e56bb0b`, cases 0 through 7, `live_tokens`
 `0.1.0`, `machine.os` windows, driver `0.15.21738`. `conformance.min_cosine`
 is 0.999987270221037:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
   library p50 107.0687 ms, 74.21637779379553 rows/s; OpenVINO IR p50
   107.20000000000002 ms; `speed_ratio` 0.9987751865671641.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
   library p50 107.27069999999999 ms, 73.764727686881 rows/s; OpenVINO IR
   p50 107.15999999999998 ms; `speed_ratio` 1.0010330347144458.
 
 Dense reference evidence, case 8:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
   library p50 13.5734 ms, 73.17402007639001 rows/s; OpenVINO IR p50 13.5
   ms; `speed_ratio` 1.005437037037037.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-base-en-v1-5-5e903b01.e56bb0bfad5f.json`:
   library p50 13.606200000000001 ms, 72.94838857739117 rows/s; OpenVINO
   IR p50 13.58 ms; `speed_ratio` 1.0019293078055966.
 
@@ -964,18 +964,18 @@ measured at library commit `de964e7`, cases 0 through 7, `live_tokens`
 `0.1.0`, `machine.os` windows, driver `0.15.21738`. `conformance.min_cosine`
 is 0.9996791858674714:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
   library p50 323.12330000000003 ms, 24.681533098611542 rows/s; OpenVINO
   IR p50 322.96 ms; `speed_ratio` 1.0005056353728017.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
   library p50 320.53249999999997 ms, 24.864098355112777 rows/s; OpenVINO
   IR p50 322.86 ms; `speed_ratio` 0.9927909930000618.
 
 Dense reference evidence, case 8:
 
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.model-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
   library p50 41.6858 ms, 23.55128093002972 rows/s; OpenVINO IR p50
   40.59 ms; `speed_ratio` 1.0269967972406997.
-- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
+- `benchmarks/records/arl-npu.npu.ngraph-lite.embed.fastest-dense.b1.bge-large-en-v1-5-7ff68f5c.de964e7a6bcf.json`:
   library p50 40.89340000000001 ms, 24.2899285709714 rows/s; OpenVINO IR
   p50 40.32 ms; `speed_ratio` 1.0142212301587303.
