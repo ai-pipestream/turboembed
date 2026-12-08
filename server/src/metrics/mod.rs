@@ -48,8 +48,6 @@ pub struct Metrics {
     inflight_documents: AtomicUsize,
     /// Batches that ran no model (`AnalyzeStream` document graphs).
     batch_sizes: Mutex<BatchHist>,
-    /// The per-model series, by served name (#3240).
-    models: Mutex<BTreeMap<String, Arc<ModelMetrics>>>,
     started: process::Started,
     device_queued: Mutex<BTreeMap<DeviceLabel, usize>>,
     bundle_loads_ok: AtomicU64,
@@ -88,21 +86,6 @@ impl Metrics {
             return;
         }
         self.batch_sizes.lock().unwrap_or_else(|e| e.into_inner()).observe(batch_size);
-    }
-
-    /// Lists a loaded model's series in the scrape under its served name.
-    pub(crate) fn serve_model(&self, name: &str, series: Arc<ModelMetrics>) {
-        self.models.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_owned(), series);
-    }
-
-    /// Drops the series of a model that is no longer served, so names
-    /// loaded and unloaded over time do not pile up in the scrape. A name
-    /// already served again by a newer load keeps that load's series.
-    pub(crate) fn forget_model(&self, name: &str, series: &Arc<ModelMetrics>) {
-        let mut models = self.models.lock().unwrap_or_else(|e| e.into_inner());
-        if models.get(name).is_some_and(|listed| Arc::ptr_eq(listed, series)) {
-            models.remove(name);
-        }
     }
 
     /// Records a bundle load attempt (`ok = true` on success, `false` on failure).

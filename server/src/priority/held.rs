@@ -76,15 +76,8 @@ impl Slot {
     /// One forward pass of `rows` rows on this session, its device time
     /// and row count recorded under its model.
     pub(crate) fn run(&self, rows: usize) -> api::Result<Output> {
-        self.timed(rows, || self.session.run())
-    }
-
-    /// A forward pass made by `pass` on this session, recorded like
-    /// [`Self::run`]: for the passes that go through the session's
-    /// pointer (extractive QA windows).
-    pub(crate) fn timed<T, E>(&self, rows: usize, pass: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
         let started = Instant::now();
-        let result = pass();
+        let result = self.session.run();
         self.series.ran(rows, started.elapsed(), result.is_ok());
         result
     }

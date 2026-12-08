@@ -50,8 +50,7 @@ The scrape follows three references, in this order.
 The listener answers in the Prometheus text format (`text/plain;
 version=0.0.4`) unless the scraper's `Accept` header prefers
 `application/openmetrics-text`, which is answered in OpenMetrics 1.0
-(`application/openmetrics-text; version=1.0.0`, or `version=0.0.1` to a
-scraper that asks for that version alone). Prometheus asks for
+(`application/openmetrics-text; version=1.0.0`). Prometheus asks for
 OpenMetrics by default. The series are the same in both. OpenMetrics
 names a counter family without its `_total` and the build family
 without its `_info` in the `# TYPE` line, writes whole histogram bounds

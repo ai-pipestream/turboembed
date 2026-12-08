@@ -67,12 +67,6 @@ impl Metrics {
             out.sample(name, "", value);
         }
 
-        let models: Vec<(String, Arc<ModelMetrics>)> = {
-            let models = self.models.lock().unwrap_or_else(|e| e.into_inner());
-            models.iter().map(|(name, m)| (name.clone(), Arc::clone(m))).collect()
-        };
-        model::render(&mut out, &models, &self.batch_sizes.lock().unwrap_or_else(|e| e.into_inner()));
-
         let mut device_stats: BTreeMap<DeviceLabel, DeviceStats> = BTreeMap::new();
         {
             let q = self.device_queued.lock().unwrap_or_else(|e| e.into_inner());
@@ -81,8 +75,10 @@ impl Metrics {
             }
         }
         let mut loaded_count = 0usize;
+        let mut models: Vec<(String, Arc<ModelMetrics>)> = Vec::new();
         for served in state.listing() {
             if let Some(loaded) = served.loaded.get() {
+                models.push((served.name.clone(), Arc::clone(&loaded.series)));
                 loaded_count += 1;
                 let total = loaded.slots.len();
                 let idle = loaded.idle_len();
@@ -104,6 +100,8 @@ impl Metrics {
                 }
             }
         }
+        models.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        model::render(&mut out, &models, &self.batch_sizes.lock().unwrap_or_else(|e| e.into_inner()));
         devices::render(&mut out, state, &device_stats);
 
         out.family("turbo_kserve_bundle_loads_total", Kind::Counter, "Total bundle load attempts by status.");

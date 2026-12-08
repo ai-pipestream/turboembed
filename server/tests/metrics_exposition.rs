@@ -122,6 +122,13 @@ async fn the_scrape_parses_in_both_formats_and_matches_the_documented_families()
     let (open_type, open_body) = scrape(&s, Some(PROMETHEUS_ACCEPT)).await;
     assert_eq!(text_type, "text/plain; version=0.0.4; charset=utf-8");
     assert_eq!(open_type, "application/openmetrics-text; version=1.0.0; charset=utf-8");
+    for version in ["0.0.1", "2.0.0"] {
+        let accept = format!("application/openmetrics-text;version={version},text/plain;version=0.0.4;q=0.5");
+        let (fallback_type, fallback_body) = scrape(&s, Some(&accept)).await;
+        assert_eq!(fallback_type, text_type);
+        assert!(parse(&fallback_body, false).is_ok());
+    }
+
     let text = parse(&text_body, false).unwrap_or_else(|e| panic!("text format: {e}\n{text_body}"));
     let open = parse(&open_body, true).unwrap_or_else(|e| panic!("OpenMetrics: {e}\n{open_body}"));
 
@@ -214,7 +221,9 @@ async fn a_wait_for_a_session_is_counted_apart_from_the_forward_pass() {
     let mut waiter = kserve(&s).await;
     let call = tokio::spawn(async move { waiter.model_infer(interactive(&[b"waits"])).await });
     wait_for("the call to queue", NO_ANSWER, || s.priority_queue_depths(NAME).unwrap().0 == 1).await;
+    let hold_started = std::time::Instant::now();
     tokio::time::sleep(Duration::from_millis(150)).await;
+    let held_while_queued = hold_started.elapsed().as_secs_f64();
     drop(held);
     within("the queued call", NO_ANSWER, call).await.unwrap().unwrap();
 
@@ -234,15 +243,16 @@ async fn a_wait_for_a_session_is_counted_apart_from_the_forward_pass() {
     assert_eq!(value(&text, asks, &labels("interactive", "busy")), 0.0);
 
     // The wait is in the wait histogram and not in the device one: the
-    // one granted interactive call waited at least the 150 ms, and the
-    // tiny model's one forward pass is far shorter than that wait.
+    // queue wait includes the measured hold interval, and the tiny
+    // model's one forward pass is far shorter than that wait.
     let lane = [("model", NAME), ("priority", "interactive")];
     let model = [("model", NAME)];
     let waited = value(&text, "turbo_kserve_model_queue_wait_seconds_sum", &lane);
     let device = value(&text, "turbo_kserve_model_device_seconds_sum", &model);
     assert_eq!(value(&text, "turbo_kserve_model_queue_wait_seconds_count", &lane), 1.0);
     assert_eq!(value(&text, "turbo_kserve_model_device_seconds_count", &model), 1.0);
-    assert!(waited >= 0.15, "the queued call waited {waited} s");
+    // The scrape rounds seconds to six decimal places.
+    assert!(waited + 0.000_000_5 >= held_while_queued, "the queued call waited {waited} s");
     assert!(device < waited, "device time {device} s is not the {waited} s wait");
     let under_100ms = [("model", NAME), ("priority", "interactive"), ("le", "0.1")];
     assert_eq!(value(&text, "turbo_kserve_model_queue_wait_seconds_bucket", &under_100ms), 0.0);
