@@ -135,12 +135,16 @@ fn ordered_step_expects_the_provenance_it_stores() {
     };
     let mut doc = Document::new("twenty dollars");
     Analyzer::builder()
+        .add(turbo_sentdetect::RuleSentenceDetector::new("en"))
         .add(SimpleTokenizer::default())
         .build()
         .unwrap()
         .run(std::slice::from_mut(&mut doc))
         .remove(0)
         .unwrap();
+    // The scheduling-only `after` layer is on the document, as it is in the
+    // query profile, and must not enter the provenance the step expects.
+    assert!(doc.present(Key::<Sentences>::DEFAULT.id()));
     let expected = step.expected_provenance(&doc);
     let out = step.compute(std::slice::from_ref(&doc));
     let mut status = [Ok(())];
