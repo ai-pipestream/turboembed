@@ -13,6 +13,7 @@ use turbo_grammar::GRAMMAR_PERCENTS;
 use turbo_numeric::money::{Decimal, EcbRates, FxRates};
 
 use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
+use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis, TemporalFilter};
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
 
@@ -200,15 +201,39 @@ fn enrich_temporal(
     negate_temporal(src, toks, span, op, t)
 }
 
-/// Recognize a separate negation word, or a directly hyphenated `not-`
-/// prefix on a word such as `before`. A spaced dash still separates clauses.
+/// A hyphen attaches `no` or `not` only to a leading relation word.
+/// A date or time can also start a phrase with a trailing relation.
 fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
-    let not = cue.eq_ignore_ascii_case("not");
-    if gap == "-" {
-        return (not || cue.eq_ignore_ascii_case("no")) && phrase.starts_with(char::is_alphabetic);
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return false;
     }
-    (not || cue.eq_ignore_ascii_case("no"))
-        && gap.chars().all(|c| c.is_whitespace() || c == '\u{200b}' || c == '\u{2060}' || c == '\u{feff}')
+    if gap == "-" {
+        let word = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+        return with_lowercase(word, |word| {
+            matches!(
+                word,
+                "after"
+                    | "before"
+                    | "by"
+                    | "earlier"
+                    | "from"
+                    | "greater"
+                    | "later"
+                    | "prior"
+                    | "since"
+                    | "till"
+                    | "until"
+                    | "antes"
+                    | "anterior"
+                    | "desde"
+                    | "después"
+                    | "despues"
+                    | "hasta"
+                    | "posterior"
+            )
+        });
+    }
+    gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
 }
 
 /// A `no` or `not` right before a one-sided bound keeps the bound and

@@ -84,6 +84,21 @@ fn punctuation_still_separates_a_negation_from_the_clock_relation() {
     );
 }
 
+#[test]
+fn hyphen_does_not_attach_negation_to_a_temporal_operand() {
+    let analyzer = on_2026_07_14();
+    for (query, surface, bound) in [
+        ("not-Monday or later", "Monday or later", local("2026-07-20T00:00")),
+        ("not-noon or later", "noon or later", Some(43_200)),
+    ] {
+        assert_eq!(
+            row(&analyzer, query),
+            (surface.into(), QueryComparisonOp::Gte, bound, None, Relation::Since),
+            "{query:?}"
+        );
+    }
+}
+
 const THREE_PM: Option<i64> = Some(54_000);
 
 #[test]
