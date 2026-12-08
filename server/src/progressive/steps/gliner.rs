@@ -132,11 +132,15 @@ impl Step for GlinerStep {
             // the document's status carries it.
             let failure = match result {
                 Ok((entities, decisions)) => (|| {
-                    doc.add(&Key::<Entities>::named(self.instance), entities, provenance.clone())?;
-                    doc.add(&Key::<Decisions>::named(self.instance), decisions, provenance.clone())?;
-                    let evidence =
-                        GlinerAnnotator::evidence(doc, Key::named(self.instance), Key::named(self.instance))?;
-                    doc.add(&Key::<Evidence<Entities>>::named(self.instance), evidence, provenance.clone())
+                    let entity_key = Key::named(self.instance);
+                    let decision_key = Key::named(self.instance);
+                    doc.add(&entity_key, entities, provenance.clone())?;
+                    let mut derived = provenance.clone();
+                    derived.on.push(entity_key.id());
+                    doc.add(&decision_key, decisions, derived.clone())?;
+                    let evidence = GlinerAnnotator::evidence(doc, entity_key, decision_key)?;
+                    derived.on.push(decision_key.id());
+                    doc.add(&Key::<Evidence<Entities>>::named(self.instance), evidence, derived)
                 })()
                 .err(),
                 Err(Error::Skipped(why)) => {

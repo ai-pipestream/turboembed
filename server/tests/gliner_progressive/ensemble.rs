@@ -47,7 +47,13 @@ async fn ensemble_preserves_named_predictions_and_native_votes() {
     let result = analyze(&mut client, make("second", 2)).await;
     let doc = import(&DocumentGraph::from_bytes(&result.graph).unwrap(), codecs()).unwrap();
     for name in ["ner-voter-1", "ner-voter-2"] {
-        assert!(!doc.require(&Key::<Entities>::named(name)).unwrap().spans.is_empty());
+        let entities = Key::<Entities>::named(name);
+        let decisions = Key::<turbo_gliner::Decisions>::named(name);
+        let count = doc.require(&entities).unwrap().len();
+        assert!(count > 0);
+        assert_eq!(doc.require(&decisions).unwrap().len(), count);
+        assert!(doc.made_on(decisions.id()).contains(&entities.id()));
+        doc.require(&Key::<Evidence<Entities>>::named(name)).unwrap().verify(&doc).unwrap();
     }
     let entities = doc.require(&Key::<Entities>::DEFAULT).unwrap();
     assert!(!entities.spans.is_empty());
