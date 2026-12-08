@@ -268,7 +268,7 @@ where they choose a reading:
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
-  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 23
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 25
   marks this reading.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
