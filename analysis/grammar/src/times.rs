@@ -220,7 +220,9 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "41";
+    /// The source fingerprint of this crate and the crates it depends on
+    /// by path, set by `build.rs` (`source_digest.rs`).
+    const VERSION: &'static str = env!("TURBO_TIME_GRAMMAR_DIGEST");
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);

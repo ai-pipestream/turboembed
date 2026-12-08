@@ -217,6 +217,19 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
 
 Time values are interned in the parse, so a rule's value is a small id.
 
+`TimeAnnotator::VERSION`, the version its provenance records, is a
+fingerprint of source files that `analysis/grammar/build.rs` computes at
+build time (`analysis/grammar/source_digest.rs`). It covers the `src`
+tree of `turbo-grammar` and of every crate it depends on by path, such as
+`turbo-unicode` for the lexer's letter and mark classes. A change to any
+covered file gives a new version, short of a 64-bit hash collision, and a
+pull request never edits a version line. The Rust toolchain and anything
+outside those trees are not covered. `QueryTimeAnnotator` in
+`turbo-query` reports the fingerprint of the same trees followed by its
+own crate's `src`, so it moves with the query time window too. The
+numbered versions in the notes below are the hand-set values from before
+the fingerprint; they say when a reading arrived.
+
 The rules follow the conventions of the Recognizers-Text specifications
 where they choose a reading:
 
@@ -294,6 +307,15 @@ where they choose a reading:
   `November 18-19 2026` ends at 20 November. A range that ends at a
   period (`from july 1 to next week`) or is stated as a duration keeps
   its bounds. (`TimeAnnotator` version 35.)
+- A day said after `end of the day` or `eod` is the day that ends: `end
+  of the day tomorrow`, `eod on monday` and `the end of the day july 20`
+  each give that day's last second, as `end of tomorrow` does. A week or
+  month after it stays a mention of its own. `late` before a day is the
+  day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
+  is not `end of tomorrow`. `late` before a longer period keeps its end
+  portion (`late july`). Spanish `fin de semana` is the weekend, never
+  the end of this week; `fin de mes` and `fin de la semana` stay ends.
+  (`TimeAnnotator` version 29.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
@@ -708,7 +730,7 @@ A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
 hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
-`TimeAnnotator::VERSION` gives the current version. No external dependency
+`TimeAnnotator::VERSION`, a source fingerprint, gives the current version. No external dependency
 is added.
 
 ### Specification status
