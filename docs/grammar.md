@@ -274,6 +274,13 @@ where they choose a reading:
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
   that one second (`TimeAnnotator` version 15).
+- `TimeAnnotator::with_inclusive_end_day` makes a range that ends on a
+  named day run to the midnight after it, in the numeric end and the
+  duration; the TIMEX still names the endpoints. `QueryTimeAnnotator`
+  turns it on, so `monday to friday` filters Monday through Friday and
+  `November 18-19 2026` ends at 20 November. A range that ends at a
+  period (`from july 1 to next week`) or is stated as a duration keeps
+  its bounds. (`TimeAnnotator` version 35.)
 - A day said after `end of the day` or `eod` is the day that ends: `end
   of the day tomorrow`, `eod on monday` and `the end of the day july 20`
   each give that day's last second, as `end of tomorrow` does. A week or
