@@ -8,6 +8,17 @@ struct FrameBuffers {};
 }
 using namespace turbo_hailo;
 
+static void window_sizing() {
+    // Three one-block buffers per slot. There is byte space for three
+    // slots, but only two tickets. Sizing does not reserve any tickets.
+    FrameReservations small(2, 9 * FRAME_ALIGN);
+    std::array<size_t, 3> allocations;
+    assert(small.window_allocations(2, {0, 1, FRAME_ALIGN}, allocations));
+    assert((allocations == std::array<size_t, 3>{FRAME_ALIGN, FRAME_ALIGN, FRAME_ALIGN}));
+    assert(!small.window_allocations(3, {0, 1, FRAME_ALIGN}, allocations));
+    assert(!small.window_allocations(2, {std::numeric_limits<size_t>::max(), 1, 1}, allocations));
+}
+
 static void reservation_accounting() {
     FrameReservations reservations(2, 16);
     auto frames = std::make_shared<FrameBuffers>();
@@ -72,6 +83,7 @@ static void overlapping_device_windows() {
 }
 
 int main() {
+    window_sizing();
     reservation_accounting();
     reopen_device();
     overlapping_device_windows();

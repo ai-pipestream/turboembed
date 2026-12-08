@@ -262,6 +262,8 @@ where they choose a reading:
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
+- Business-day shifts skip Saturdays and Sundays. With a Friday
+  reference, `2 business days after today` names the following Tuesday.
 - A symbolic comparison binds its operand across spaces and tabs only, so
   a line break or an address between them (`> http://x.example/y 2016`)
   leaves the time unsigned. `> =` and `< =` with a space inside are `>=`
@@ -278,7 +280,7 @@ where they choose a reading:
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
-  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 17
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 23
   marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
@@ -286,7 +288,7 @@ where they choose a reading:
   to and at 15:00:00. The sign is part of the mention. For a timestamp
   and for the signs above, a sign glued after any of
   `! % & * + - / < = > ? ^ | ~` compares nothing, so `|> 2016` is the
-  year 2016. `TimeAnnotator` version 18 marks this reading.
+  year 2016. `TimeAnnotator` version 24 marks this reading.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. `TimeAnnotator` version
