@@ -276,11 +276,14 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
 
 #[test]
 fn spanish_signed_bounds_include_the_article_in_the_span() {
-    use QueryComparisonOp::Lt;
-    use Relation::{Before, Until};
+    use QueryComparisonOp::{Gt, Lt};
+    use Relation::{After, Before, Until};
     check(&[
         ("< el lunes", Lt, None, local("2026-07-20T00:00"), Before),
         ("< las 3 de la tarde", Lt, None, THREE_PM, Before),
+        ("lunes > las 3", Gt, local("2026-07-20T03:00"), None, After),
+        ("lunes > las tres en punto", Gt, local("2026-07-20T03:00"), None, After),
+        ("lunes > las 3 en punto", Gt, local("2026-07-20T03:00"), None, After),
         ("<= el lunes", Lt, None, local("2026-07-21T00:00"), Until),
     ]);
 }
