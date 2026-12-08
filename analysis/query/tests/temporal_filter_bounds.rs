@@ -1,6 +1,8 @@
 //! Temporal filter bounds that the half-open, relational reading needs: an
-//! `after` bound on a named day is the end of that day (#3286), and a night
-//! ends at the next midnight, not at 23:59:59 (#3287).
+//! `after` bound on a named day is the end of that day, and a night ends
+//! at the next midnight, not at 23:59:59. An `after` bound at the end of
+//! a named period takes that instant in (`gte`); an `after` bound at an
+//! instant leaves it out (`gt`).
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -28,7 +30,7 @@ fn after_a_day_is_bounded_by_the_end_of_that_day() {
     use QueryComparisonOp::{Gt, Gte, Lt};
     let analyzer = on_2026_07_14();
     for (query, comparison, start, end) in [
-        // A named day: the bound is the next midnight (#3286).
+        // A named day: the bound is the next midnight.
         ("after yesterday", Gte, Some("2026-07-14T00:00"), None),
         ("after today", Gte, Some("2026-07-15T00:00"), None),
         ("after tomorrow", Gte, Some("2026-07-16T00:00"), None),
@@ -36,12 +38,13 @@ fn after_a_day_is_bounded_by_the_end_of_that_day() {
         ("after May 5", Gte, Some("2027-05-06T00:00"), None),
         ("after 1/1/2015", Gte, Some("2015-01-02T00:00"), None),
         // A period already ends where it ends.
-        ("after 2016", Gt, Some("2017-01-01T00:00"), None),
-        ("after next week", Gt, Some("2026-07-27T00:00"), None),
-        ("after this month", Gt, Some("2026-08-01T00:00"), None),
-        ("after the first 10 days of 2026", Gt, Some("2026-01-11T00:00"), None),
-        ("after the end of tomorrow", Gt, Some("2026-07-16T00:00"), None),
-        ("after tomorrow morning", Gt, Some("2026-07-15T12:00"), None),
+        ("after 2016", Gte, Some("2017-01-01T00:00"), None),
+        ("after next week", Gte, Some("2026-07-27T00:00"), None),
+        ("after this month", Gte, Some("2026-08-01T00:00"), None),
+        ("after the first 10 days of 2026", Gte, Some("2026-01-11T00:00"), None),
+        ("after the end of tomorrow", Gte, Some("2026-07-16T00:00"), None),
+        ("after tomorrow morning", Gte, Some("2026-07-15T12:00"), None),
+        // A clock is an instant.
         ("after tomorrow at 5pm", Gt, Some("2026-07-15T17:00"), None),
         // Other relations keep the start of the day.
         ("since yesterday", Gte, Some("2026-07-13T00:00"), None),
@@ -76,23 +79,57 @@ fn a_night_ends_at_the_next_midnight() {
     assert_eq!(row(&analyzer, "before tonight"), (Lt, None, Some(local("2026-07-14T20:00")), None));
 }
 
+/// `after` a named period is bound at the period's exclusive end, which is
+/// already after the period, so that instant is in. `after` an instant
+/// leaves the instant out. Each row names the instant at the bound and
+/// whether the filter takes it in; the second before is always out and the
+/// second after always in.
 #[test]
-fn after_period_includes_its_end_and_after_clock_is_strict() {
+fn after_a_period_includes_its_end_and_after_an_instant_is_strict() {
     let analyzer = on_2026_07_14();
-    for (query, boundary, includes_boundary) in [
+    let misses: Vec<String> = [
+        // The end of a named period: a day, a part of a day or a portion of
+        // one, a week, a month, a quarter, a year, or a range of days.
         ("after yesterday", local("2026-07-14T00:00"), true),
+        ("after tomorrow", local("2026-07-16T00:00"), true),
+        ("after the end of tomorrow", local("2026-07-16T00:00"), true),
+        ("after the end of today", local("2026-07-15T00:00"), true),
         ("after tonight", local("2026-07-15T00:00"), true),
+        ("after this evening", local("2026-07-14T20:00"), true),
+        ("after tomorrow morning", local("2026-07-15T12:00"), true),
+        ("after this week", local("2026-07-20T00:00"), true),
+        ("after the weekend", local("2026-07-20T00:00"), true),
+        ("after january", local("2027-02-01T00:00"), true),
+        ("after Q1", local("2027-04-01T00:00"), true),
+        ("after 2016", local("2017-01-01T00:00"), true),
+        ("after the end of 2016", local("2017-01-01T00:00"), true),
+        ("after the first 10 days of 2026", local("2026-01-11T00:00"), true),
+        // The grammar reads no relation in these; the plan reads `after`
+        // off the word before the period and bounds it at the period's end.
+        ("after the end of the week", local("2026-07-20T00:00"), true),
+        ("after later this week", local("2026-07-20T00:00"), true),
+        // An instant: a clock, a clock on a date, a clock moved by hours,
+        // or the start of a period, where the grammar keeps the start.
         ("after 3pm", 54_000, false),
-    ] {
-        let (comparison, start, _, _) = row(&analyzer, query);
-        let start = start.unwrap();
+        ("after 3:30pm", 55_800, false),
+        ("after 3:30:15pm", 55_815, false),
+        ("after tomorrow at 5pm", local("2026-07-15T17:00"), false),
+        ("after 2 hours from now", local("2026-07-14T02:00"), false),
+        ("after the start of 2016", local("2016-01-01T00:00"), false),
+        ("after the start of tomorrow", local("2026-07-15T00:00"), false),
+    ]
+    .into_iter()
+    .filter_map(|(query, boundary, includes_boundary)| {
+        let (comparison, start, end, _) = row(&analyzer, query);
         let matches = |second| match comparison {
-            QueryComparisonOp::Gt => second > start,
-            QueryComparisonOp::Gte => second >= start,
+            QueryComparisonOp::Gt => second > boundary,
+            QueryComparisonOp::Gte => second >= boundary,
             _ => panic!("{query}: {comparison:?}"),
         };
-        assert!(!matches(boundary - 1), "{query}");
-        assert_eq!(matches(boundary), includes_boundary, "{query}");
-        assert!(matches(boundary + 1), "{query}");
-    }
+        let got = (start, end, matches(boundary - 1), matches(boundary), matches(boundary + 1));
+        let want = (Some(boundary), None, false, includes_boundary, true);
+        (got != want).then(|| format!("{query}: {comparison:?} {start:?} {end:?}, takes the bound in: {}", got.3))
+    })
+    .collect();
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
 }

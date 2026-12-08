@@ -3,7 +3,7 @@
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Quantities, Relation, Temporals,
+    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
     Terms as LinguisticTerms, TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
@@ -225,6 +225,9 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
                 let m = times.get(ix);
+                if m.kind == TimeKind::TimeZone {
+                    continue;
+                }
                 let (span, surface) = source_span_and_surface(doc, view, raw_span);
                 if is_subspan_of_money_or_quantity(doc, span) {
                     continue;
@@ -271,9 +274,22 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
     select_non_overlapping(candidates)
 }
 
-/// Converts closed night ends to exclusive ends and whole-day points to
-/// their next midnight for `after`. In both cases an `after` lower bound
-/// includes the instant where the named period ends.
+/// The bounds of a `turbo:times` row as a query filter reads them, and
+/// whether the lower bound takes its own instant in. The grammar keeps the
+/// Recognizers-Text resolutions, which differ twice:
+/// - a night ends at 23:59:59 (`Part::seconds`), the only part of the day
+///   that does; its exclusive end is the next midnight;
+/// - `after <day>` starts at that day's midnight, as a point; `after`
+///   bounds a period at its end (`after 2016` is from 2017), so the bound
+///   of a day is the next midnight. A row with a clock stays as it
+///   is: `after 3pm`, or a portion such as `after the end of tomorrow`,
+///   which already ends at the next midnight. So does a day range such as
+///   `after the first 10 days of 2026`, which carries its duration.
+///
+/// The end of a period is already after the period, so an `after` bound
+/// there is inclusive: `after 2016` is from `2017-01-01T00:00` on. An
+/// `after` bound at an instant ([`after_an_instant`]) and a `more than`
+/// duration are strict.
 fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
@@ -284,11 +300,26 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
         && m.duration_ms.is_none();
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
     let start_inclusive = match m.modifier.relation {
-        Relation::After => start != m.start,
+        Relation::After => !after_an_instant(m),
         Relation::More => false,
         _ => true,
     };
     (start, m.end.map(night), start_inclusive)
+}
+
+/// Whether an `after` row is bound at an instant, which `after` leaves
+/// out: a clock or `now` (hour, minute or second grain), a clock moved by
+/// whole days (day grain with a clock), or the start of a period (`after
+/// the start of 2016`), where the grammar keeps the start. Any other
+/// `after` row the grammar bounds is bound at the end of the period it
+/// names, or `filter_bounds` moves it there (a whole day, a night). A date
+/// moved by weeks, months or years takes that unit as its grain and keeps
+/// the start of its day.
+fn after_an_instant(m: &TimeMention<'_>) -> bool {
+    let clock = matches!(m.grain, TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second);
+    let clock_moved_by_days =
+        m.grain == TimeGrain::Day && m.kind == TimeKind::DateTimeRange && m.modifier.portion == Portion::Whole;
+    clock || clock_moved_by_days || m.modifier.portion == Portion::Start
 }
 
 fn is_relative_time_surface(surface: &str) -> bool {
@@ -520,8 +551,10 @@ mod tests {
     use turbo_analysis_layers::{DAY_SECONDS, Modifier, Portion, Relation, TimeGrain, TimeKind, TimeMention};
 
     #[test]
-    fn after_a_day_with_a_clock_keeps_its_instant() {
-        // A day grain alone does not identify a whole calendar day.
+    fn filter_bounds_of_a_clock_a_day_and_a_duration() {
+        // No English rule is known to make one, but a clock moved by whole
+        // days (`2 days after 5pm tomorrow` read as one point) has day grain
+        // and is an instant: its bound stays, and `after` leaves it out.
         let at = DAY_SECONDS + 17 * 3_600;
         let m = TimeMention {
             span: Span::new(0, 0),
@@ -537,5 +570,15 @@ mod tests {
         assert_eq!(super::filter_bounds(&m), (Some(at), None, false));
         let day = TimeMention { kind: TimeKind::DateRange, start: Some(DAY_SECONDS), ..m };
         assert_eq!(super::filter_bounds(&day), (Some(2 * DAY_SECONDS), None, true));
+        // `after the end of` that day is bound at the end of a period.
+        let end = Modifier { relation: Relation::After, portion: Portion::End };
+        let end_of_day = TimeMention { modifier: end, start: Some(2 * DAY_SECONDS), ..m };
+        assert_eq!(super::filter_bounds(&end_of_day), (Some(2 * DAY_SECONDS), None, true));
+        // `more than` a duration is strict; `less than` one has no lower bound.
+        let more =
+            TimeMention { kind: TimeKind::Duration, modifier: Modifier::relation(Relation::More), start: None, ..m };
+        assert_eq!(super::filter_bounds(&more), (None, None, false));
+        let less = TimeMention { modifier: Modifier::relation(Relation::Less), ..more };
+        assert_eq!(super::filter_bounds(&less), (None, None, true));
     }
 }

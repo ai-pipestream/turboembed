@@ -25,23 +25,33 @@ pub struct FilterEvidence {
     pub annotator: String,
 }
 
-/// A temporal expression with optional local-second bounds and duration.
+/// A temporal expression in a query with optional bounds and duration.
 ///
-/// Date-bearing bounds count seconds from `1970-01-01T00:00:00` on the
-/// reference clock, without a time zone. Date-free bounds count from local
-/// midnight: `3pm` gives `54_000..57_600`. A clock range that crosses
-/// midnight can end below its start.
+/// Bounds use local seconds. Date-bearing values count from
+/// `1970-01-01T00:00:00` on the local clock. Date-free clocks and clock
+/// ranges count from local midnight. A clock range that crosses midnight
+/// can end below its start.
 ///
-/// Ordinary ranges include their start and exclude their end. For
-/// relational bounds, use the modifier and start inclusivity, or the
-/// structured filter's comparison operator.
+/// The query profile returns bounds `54_000` and `57_600` (15:00 to 16:00
+/// local) and `value_text = "T15"` for `3pm`. For zone recognition, the
+/// separate `turbo_grammar::TimeAnnotator::with_time_zones` API produces
+/// `T15-07:00` for `3pm PDT` in the North America region. Converting
+/// date-free bounds to absolute timestamps requires a date and a known
+/// UTC offset.
+///
+/// Ordinary ranges include the start and exclude the end. For relational
+/// expressions, use the filter's `modifier` and `start_inclusive` or the
+/// structured plan's comparison operator to interpret the bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TemporalFilter {
     /// Lower bound in local seconds.
     pub start_epoch_seconds: Option<i64>,
     /// Upper bound in local seconds.
     pub end_epoch_seconds: Option<i64>,
-    /// Whether a lower-bound comparison includes the start instant.
+    /// Whether the lower bound is in the filter. An `after` bound at the
+    /// end of a named period is (`after 2016` is from `2017-01-01T00:00`
+    /// on); one at an instant (`after 3pm`) is not, nor is a `more than`
+    /// duration's. Every `since` bound and every range start is in.
     pub start_inclusive: bool,
     /// Duration in milliseconds when the expression denotes a duration or range.
     pub duration_ms: Option<i64>,

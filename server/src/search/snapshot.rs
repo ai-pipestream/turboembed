@@ -50,14 +50,24 @@ pub fn resolve_snapshot_path(base_dir: &Path, file_name: &str) -> Result<PathBuf
 /// `load_index_from_dir` would not take back, before anything is written.
 /// A field of 4 GiB or more, whose `u32` length prefix would not hold it,
 /// makes the snapshot over the limit too, so no truncated prefix is kept.
+///
+/// This call publishes by atomic rename without syncing. A crash can lose
+/// an acknowledged snapshot. To request syncing, pass `true` to
+/// [`persist_index_to_dir_with`].
 pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) -> Result<u64> {
+    persist_index_to_dir_with(ix, base_dir, file_name, false)
+}
+
+/// Like [`persist_index_to_dir`]. With `sync` enabled, syncs the staged file
+/// before the rename and, on Unix, the destination directory after publication.
+pub fn persist_index_to_dir_with(ix: &HybridIndex, base_dir: &Path, file_name: &str, sync: bool) -> Result<u64> {
     let path = resolve_snapshot_path(base_dir, file_name)?;
     let bytes = encode_snapshot(ix);
     if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }
     std::fs::create_dir_all(base_dir).map_err(|e| io_err(format!("create snapshot dir: {e}")))?;
-    publish_staged(base_dir, &path, &bytes)?;
+    publish_staged(base_dir, &path, &bytes, sync)?;
     Ok(bytes.len() as u64)
 }
 

@@ -472,8 +472,8 @@ fn a_documented_match_on_many_tokens_stays_linear() {
 
 #[test]
 fn an_exact_match_on_many_tokens_stays_linear() {
-    // Non-ASCII text requires an offset table with character checkpoints.
-    // Build that table once per text so span checks scale linearly.
+    // Each table build walks the whole non-ASCII text to index its character
+    // boundaries. The wide-word case catches rebuilding that table per span.
     let n = 100_000;
     let run_name = "whitespace+keep-new-lines";
     let run = runs::open("tokenize", run_name, &Resources::new("unused-model-directory")).unwrap();

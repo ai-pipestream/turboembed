@@ -221,11 +221,14 @@ fn enrich_temporal(
                 return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
             }
             "after" => {
-                t.start_inclusive = false;
+                // The bound is the end of the named range, which is already
+                // after it.
+                t.start_inclusive = t.end_epoch_seconds.is_some();
                 t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
                 t.end_epoch_seconds = None;
                 t.duration_ms = None;
-                return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gt, t);
+                let op = if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt };
+                return (Span::new(sp1.start, val_span.end), op, t);
             }
             "before" | "until" => {
                 t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);

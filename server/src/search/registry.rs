@@ -107,6 +107,9 @@ pub struct SearchRegistry {
     pub stopping: watch::Sender<bool>,
     pub snapshot_dir: RwLock<PathBuf>,
     pub snapshot_graph_check: AtomicBool,
+    /// Whether `PersistIndex` syncs a snapshot before it reports it written.
+    /// Off unless turned on.
+    pub snapshot_sync: AtomicBool,
 }
 
 impl Default for SearchRegistry {
@@ -130,6 +133,7 @@ impl SearchRegistry {
             stopping: watch::channel(false).0,
             snapshot_dir: RwLock::new(default_snap),
             snapshot_graph_check: AtomicBool::new(true),
+            snapshot_sync: AtomicBool::new(false),
         }
     }
 

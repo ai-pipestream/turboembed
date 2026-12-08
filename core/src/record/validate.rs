@@ -120,6 +120,7 @@ impl Record {
                     .into(),
             );
         }
+        super::names::hailo_mode(self)?;
         npu_record_settings(self)?;
         let t = &self.timing;
         if t.iterations == 0
