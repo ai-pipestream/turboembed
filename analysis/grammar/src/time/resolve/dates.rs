@@ -357,6 +357,10 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
             }))
         }
         DateSpec::WeekDay { year, week, weekday } => {
+            // Week 0 is the year's last only for a whole week.
+            if week == 0 || !(1..=7).contains(&weekday) {
+                return None;
+            }
             let y = match year {
                 YearRef::Any => ry,
                 _ => year.year(ry)?,

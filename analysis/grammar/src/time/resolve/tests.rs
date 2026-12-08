@@ -399,3 +399,18 @@ fn what_depends_on_the_reference() {
     assert!(!depends_on_reference(&week_day(YearRef::Abs(2026))));
     assert!(depends_on_reference(&week_day(YearRef::Rel(0))));
 }
+
+/// The resolver checks an ISO weekday itself, so a direct caller cannot
+/// get a date from a weekday outside Monday to Sunday or from week 0,
+/// which only `DateSpec::Week` reads as the year's last.
+#[test]
+fn an_iso_weekday_outside_its_week_does_not_resolve() {
+    let n = now("2026-07-14T00:00:00");
+    let at = |week, weekday| {
+        resolve(&TimeValue::point(Point::date(DateSpec::WeekDay { year: YearRef::Abs(2026), week, weekday })), n)
+    };
+    assert!(at(29, 2).is_some());
+    for (week, weekday) in [(29, 0), (29, 8), (0, 2), (54, 2)] {
+        assert!(at(week, weekday).is_none(), "week {week}, weekday {weekday}");
+    }
+}
