@@ -23,6 +23,7 @@ fn row(analyzer: &OnePassQueryAnalyzer, query: &str) -> Row {
     let plan = analyzer.analyze(query).unwrap();
     let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
     let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+    assert_eq!(&query[filter.span.range()], filter.surface, "{query:?}");
     (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation)
 }
 
@@ -50,6 +51,32 @@ fn negation_accepts_whitespace_between_adjacent_tokens() {
         ("no\u{2003}\u{2003}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
         ("not     before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
     ]);
+}
+
+#[test]
+fn negation_joins_a_temporal_relation_across_word_separators() {
+    check(&[
+        ("no\u{200b}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("not-before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
+    ]);
+}
+
+#[test]
+fn punctuation_still_separates_a_negation_from_the_clock_relation() {
+    let analyzer = on_2026_07_14();
+    for gap in [", ", "; ", ": ", ". ", " - ", "- ", " -", "--", "\u{2014}", ",\u{200b}"] {
+        let query = format!("café: not{gap}before 3pm");
+        assert_eq!(
+            row(&analyzer, &query),
+            ("before 3pm".into(), QueryComparisonOp::Lt, None, THREE_PM, Relation::Before),
+            "{query:?}"
+        );
+    }
+    // A hyphen before a digit does not join the cue to a trailing relation.
+    assert_eq!(
+        row(&analyzer, "not-3pm or later"),
+        ("3pm or later".into(), QueryComparisonOp::Gte, THREE_PM, None, Relation::Since)
+    );
 }
 
 const THREE_PM: Option<i64> = Some(54_000);

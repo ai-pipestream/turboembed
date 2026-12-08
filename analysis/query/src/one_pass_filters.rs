@@ -200,6 +200,16 @@ fn enrich_temporal(
     negate_temporal(src, toks, span, op, t)
 }
 
+/// Recognize a separate negation word, or a directly hyphenated `not-`
+/// prefix on a word such as `before`. A spaced dash still separates clauses.
+fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
+    let not = cue.eq_ignore_ascii_case("not");
+    if gap == "-" {
+        return not && phrase.starts_with(char::is_alphabetic);
+    }
+    (not || cue.eq_ignore_ascii_case("no")) && gap.chars().all(|c| c.is_whitespace() || c == '\u{200b}')
+}
+
 /// A `no` or `not` right before a one-sided bound keeps the bound and
 /// flips the comparison, as for a money bound (`no more than $50`): the
 /// named time itself is in. `not before 3pm` is from 3pm on, `no later than
@@ -223,8 +233,11 @@ fn negate_temporal(
     match preceding {
         Some(sp)
             if one_sided
-                && src[sp.end as usize..span.start as usize].chars().all(char::is_whitespace)
-                && (src[sp.range()].eq_ignore_ascii_case("no") || src[sp.range()].eq_ignore_ascii_case("not")) =>
+                && joins_temporal_negation(
+                    &src[sp.range()],
+                    &src[sp.end as usize..span.start as usize],
+                    &src[span.range()],
+                ) =>
         {
             std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
             if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
