@@ -97,7 +97,7 @@ fn spanish_relations() {
 }
 
 /// `as late as`, `as early as`, `<=` and `>=` reach the grammar, which
-/// reads them as `Until` and `Since` (#3328). The tokenizer drops `<=` and
+/// reads them as `Until` and `Since`. The tokenizer drops `<=` and
 /// `>=`, so the window takes them in from the text.
 #[test]
 fn as_late_as_and_signed_bounds() {
