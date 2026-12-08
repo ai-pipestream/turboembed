@@ -256,6 +256,10 @@ where they choose a reading:
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
   nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 11
   marks this reading.
+- In Spanish, `posterior al` and `anterior al` bound a date as
+  `posterior a` and `anterior a` do: `posterior al lunes` is after
+  Monday and `anterior al lunes` is before it. `TimeAnnotator` version
+  16 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
