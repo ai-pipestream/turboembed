@@ -259,6 +259,10 @@ fn a_tag_closing_bracket_is_no_comparison_sign() {
     let mut misses = Vec::new();
     for (annotator, text, surface, relation) in [
         (&english, "<b>2016</b>", "2016", Plain),
+        (&english, "<td>2016</td>", "2016", Plain),
+        (&english, "<td>tomorrow</td>", "tomorrow", Plain),
+        (&english, "<td>3pm</td>", "3pm", Plain),
+        (&english, "<td> > 2016", "> 2016", After),
         (&english, "<td>monday</td>", "monday", Plain),
         (&english, "<b>3pm</b>", "3pm", Plain),
         (&english, "<td class=\"when\">2016</td>", "2016", Plain),
@@ -268,6 +272,9 @@ fn a_tag_closing_bracket_is_no_comparison_sign() {
         (&english, "a < b > 2016", "> 2016", After),
         (&english, "<2016", "<2016", Before),
         (&spanish, "<b>2016</b>", "2016", Plain),
+        (&spanish, "<td>2016</td>", "2016", Plain),
+        (&spanish, "<b>mañana</b>", "mañana", Plain),
+        (&spanish, "<td> > 2016", "> 2016", After),
         (&spanish, "<i>el lunes</i>", "lunes", Plain),
         (&spanish, "<p>las 3 de la tarde</p>", "3 de la tarde", Plain),
         (&spanish, "<td>=el lunes</td>", "lunes", Plain),
