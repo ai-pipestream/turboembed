@@ -24,6 +24,7 @@ fn row(analyzer: &OnePassQueryAnalyzer, query: &str) -> Row {
     let plan = analyzer.analyze(query).unwrap();
     let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
     let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+    assert_eq!(&query[filter.span.range()], filter.surface, "{query:?}");
     (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation)
 }
 
