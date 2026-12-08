@@ -505,6 +505,11 @@ mod tests {
         // The model already ends ນີ້ before this ho: a control.
         assert_eq!(cut("ນີ້ຫນູ"), "ນີ້|ຫນູ");
         assert_eq!(cut("ເບີຫນຶ່ງການ"), "ເບີ|ຫນຶ່ງ|ການ");
+        // In these the character before the ho has no mark after it, so a
+        // cut one character too early would split the word on the left.
+        assert_eq!(cut("ໃຫ້ເຫັນຫມົດຫນ້າ"), "ໃຫ້|ເຫັນ|ຫມົດ|ຫນ້າ");
+        assert_eq!(cut("ພື້ນຖານອັນຫນຶ່ງ"), "ພື້ນ|ຖານ|ອັນ|ຫນຶ່|ງ");
+        assert_eq!(cut("ເນຶ້ອຜ້າຫນາແຕ່"), "ເນຶ້ອ|ຜ້າ|ຫນາ|ແຕ່");
         // A ho after a vowel written before it stays in that syllable.
         assert_eq!(cut("ອັນໃຫມ່"), "ອັນ|ໃຫມ່");
     }
