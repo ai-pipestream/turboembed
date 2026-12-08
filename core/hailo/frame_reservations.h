@@ -16,12 +16,35 @@ namespace turbo_hailo {
 
 struct FrameBuffers;
 
+// HailoRT requires each in-place stream buffer to be aligned separately.
+constexpr size_t FRAME_ALIGN = 16384;
+
+// Each physical device's table. A scheduled window can hold 64 S128 BGE-base
+// frames at 768 KiB each. Leave room for another full window if the first
+// remains outstanding.
+constexpr size_t FRAME_LIMIT = 128;
+constexpr size_t FRAME_BYTE_LIMIT = size_t{96} << 20;
+
 /* Each submitted job gets a distinct ticket. The owner here is independent of the
  * session, model, VDevice and SDK callback object (which shutdown may discard).
  * Only frame memory is kept: its destruction cannot wait on an SDK job. */
 class FrameReservations {
   public:
     FrameReservations(size_t max_jobs, size_t max_bytes) : jobs_(max_jobs), max_bytes_(max_bytes) {}
+
+    // Size the three actual allocations, including a block for an empty stream.
+    // Use the total capacity here. Only reserve() charges outstanding jobs.
+    bool window_allocations(size_t slots, const std::array<size_t, 3> &sizes, std::array<size_t, 3> &allocations) const {
+        if (slots == 0 || slots > jobs_.size()) return false;
+        size_t remaining = max_bytes_ / slots;
+        for (size_t i = 0; i < sizes.size(); ++i) {
+            const size_t blocks = sizes[i] ? 1 + (sizes[i] - 1) / FRAME_ALIGN : 1;
+            if (blocks > remaining / FRAME_ALIGN) return false;
+            allocations[i] = blocks * FRAME_ALIGN;
+            remaining -= allocations[i];
+        }
+        return true;
+    }
 
     uint64_t reserve(const std::shared_ptr<FrameBuffers> &buffers, const std::array<size_t, 3> &allocations) {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -95,7 +118,7 @@ class FrameReservations {
 class DeviceFrameReservations {
   public:
     FrameReservations &for_device(const std::string &id) {
-        return tables_.try_emplace(id, 128, size_t{96} << 20).first->second;
+        return tables_.try_emplace(id, FRAME_LIMIT, FRAME_BYTE_LIMIT).first->second;
     }
 
     uint32_t retired() const {
