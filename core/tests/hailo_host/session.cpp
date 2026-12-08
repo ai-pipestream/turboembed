@@ -285,7 +285,37 @@ static void shared_teardown() {
     assert(observer_can_lock_runs());
 }
 
+static void deberta_query_mask() {
+    for (unsigned bytes : {1u, 2u}) {
+        auto m = open_model(false, false);
+        m->desc_.seq = 4;
+        m->desc_.token_live = true;
+        m->rows_.frame_bytes = m->hidden_.frame_bytes = 4;
+        m->bias_.frame_bytes = 16;
+        m->live_.element_bytes = bytes;
+        m->live_.frame_bytes = 16 * bytes;
+        m->live_.scale = 0.25f;
+        m->live_.zero_point = bytes == 1 ? 10.f : 1000.f;
+        std::unique_ptr<Session> session;
+        assert(!Session::create(*m, 1, 3, 0, session));
+        const int32_t ids[] = {0, 0, 0}, mask[] = {1, 0, 1};
+        auto row = one_row();
+        row.ids = ids;
+        row.mask = mask;
+        row.seq = row.row_stride = 3;
+        assert(!session->write(row));
+        auto &slot = *session->slots_.front();
+        session->fill(slot, 0);
+        for (unsigned i = 0; i < 16; ++i) {
+            const auto *data = slot.buffers->live.data();
+            const auto value = bytes == 1 ? data[i] : reinterpret_cast<const uint16_t *>(data)[i];
+            assert(value == m->live_.zero_point + (i / 4 == 0 || i / 4 == 2 ? 4 : 0));
+        }
+    }
+}
+
 int main() {
+    deberta_query_mask();
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
     auto at_shutdown = run_row(*direct, false);

@@ -73,11 +73,28 @@ fn a_deberta_architecture_needs_its_relative_geometry() {
 }
 
 #[test]
-fn a_deberta_model_is_raw_weights_only() {
+fn a_deberta_model_rejects_unsupported_graphs() {
     let mut m = deberta();
     m["artifacts"][0]["format"] = "FORMAT_ONNX".into();
     let e = refusal(&m);
-    assert!(e.contains("FAMILY_DEBERTA_V2 is loaded from FORMAT_SAFETENSORS only"), "{e}");
+    assert!(e.contains("FAMILY_DEBERTA_V2 requires raw weights"), "{e}");
+}
+
+#[test]
+fn a_deberta_encoder_accepts_a_hidden_state_hef() {
+    let mut m = deberta();
+    let mut file = m["files"][0].clone();
+    file["path"] = "hailo/encoder.hef".into();
+    m["files"].as_array_mut().unwrap().push(file);
+    m["artifacts"].as_array_mut().unwrap().push(json!({
+        "name": "encoder-hailo8", "format": "FORMAT_HEF", "target": "hailo8",
+        "backends": ["hailo"], "files": ["hailo/encoder.hef"], "fixed_seq": 16, "fixed_batch": 1,
+        "compute_dtype": "DTYPE_I8", "graph_input": "INPUT_EMBEDDINGS",
+        "graph_output": "OUTPUT_HIDDEN_STATES", "host_weights": "weights-f32"
+    }));
+    Manifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap();
+    m["artifacts"][1]["graph_input"] = "INPUT_TOKEN_IDS".into();
+    assert!(refusal(&m).contains("embeddings-to-hidden-states HEF"));
 }
 
 #[test]

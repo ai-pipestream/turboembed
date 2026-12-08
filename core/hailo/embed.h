@@ -52,6 +52,7 @@ struct ModelDesc {
     const void *hef = nullptr;
     uint64_t hef_bytes = 0;
     const float *word_table = nullptr;   // [vocab, hidden] F32
+    bool token_live = false;  // Fixed DeBERTa graph masks query and feature lanes.
     uint32_t vocab = 0;
     uint32_t hidden = 0;
     uint32_t heads = 0;
@@ -71,7 +72,7 @@ struct Frame {
 
 /* The storage the SDK may still access after a session is released. */
 struct FrameBuffers {
-    Frame rows, bias, hidden;
+    Frame rows, bias, live, hidden;
 };
 
 /* Bindings and job handles are released under the VDevice lock. */
@@ -115,6 +116,7 @@ class Model {
     const ModelDesc &desc() const { return desc_; }
     const Stream &rows() const { return rows_; }
     const Stream &bias() const { return bias_; }
+    const Stream &live() const { return live_; }
     const Stream &hidden() const { return hidden_; }
 
     /* Model and session lifecycle operations and runs on one vdevice take
@@ -142,7 +144,7 @@ class Model {
     ModelDesc desc_;
     std::shared_ptr<hailort::InferModel> infer_;
     std::unique_ptr<hailort::ConfiguredInferModel> configured_;
-    Stream rows_, bias_, hidden_;
+    Stream rows_, bias_, live_, hidden_;
     uint32_t burst_ = 0, queue_ = 0;
     std::recursive_mutex &runs_;
     FrameReservations &frames_;

@@ -90,8 +90,13 @@ Failure frame_timeout(std::chrono::milliseconds &out) {
 
 /* A stream's layout and its one quantization, or why the HEF's stream is
  * not one this model can use. */
-template <typename S> Failure describe(S &stream, const std::string &name, size_t elements, Stream &out) {
+template <typename S> Failure describe(S &stream, const std::string &name, size_t elements, Stream &out, uint32_t fixed_seq = 0) {
     if (elements == 0) return fail(TURBO_E_BUNDLE_INVALID, "empty hef stream " + name);
+    if (fixed_seq) {
+        const auto shape = stream.shape();
+        if (shape.height != 1 || shape.width != fixed_seq || shape.features != elements / fixed_seq)
+            return fail(TURBO_E_BUNDLE_INVALID, "unexpected DeBERTa stream layout for " + name);
+    }
     out.name = name;
     out.frame_bytes = stream.get_frame_size();
     if (out.frame_bytes != elements && out.frame_bytes != 2 * elements)
@@ -111,12 +116,15 @@ template <typename S> Failure describe(S &stream, const std::string &name, size_
 }
 
 /* x in the stream's integer type, rounded to nearest and held to its range. */
-inline void put(const Stream &s, uint8_t *frame, size_t i, float x) {
+inline uint16_t quantize(const Stream &s, float x) {
     const float hi = s.element_bytes == 2 ? 65535.f : 255.f;
-    const float v = std::fmin(hi, std::fmax(0.f, std::nearbyint(x / s.scale + s.zero_point)));
+    return static_cast<uint16_t>(std::fmin(hi, std::fmax(0.f, std::nearbyint(x / s.scale + s.zero_point))));
+}
+
+inline void put(const Stream &s, uint8_t *frame, size_t i, float x) {
+    const uint16_t v = quantize(s, x);
     if (s.element_bytes == 2) {
-        const uint16_t u = (uint16_t)v;
-        std::memcpy(frame + 2 * i, &u, 2);
+        std::memcpy(frame + 2 * i, &v, 2);
     } else {
         frame[i] = (uint8_t)v;
     }
@@ -170,11 +178,10 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
     m->infer_ = infer.release();
     const auto &inputs = m->infer_->get_input_names();
     const auto &outputs = m->infer_->get_output_names();
-    if (inputs.size() != 2 || outputs.size() != 1)
+    if (inputs.size() != (desc.token_live ? 3u : 2u) || outputs.size() != 1)
         return fail(TURBO_E_BUNDLE_INVALID, "the hef has " + std::to_string(inputs.size()) + " inputs and " +
                                                 std::to_string(outputs.size()) +
-                                                " outputs; an embed hef has the rows and the bias in and the "
-                                                "hidden states out");
+                                                " outputs for this encoder family");
     const size_t rows = (size_t)desc.seq * desc.hidden, bias = (size_t)desc.seq * desc.heads * desc.seq;
     // The inputs are told apart by the names the compiler gives them in the
     // order the graph declares them (bundle/hailo/hef_compile.py): the rows
@@ -186,20 +193,23 @@ Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
             return name.size() >= tail.size() && name.compare(name.size() - tail.size(), tail.size(), tail) == 0;
         };
         const bool is_rows = ends("/input_layer1"), is_bias = ends("/input_layer2");
-        if (!is_rows && !is_bias)
-            return fail(TURBO_E_BUNDLE_INVALID, "hef input " + name +
-                                                    ": an embed hef's inputs are input_layer1, the rows, and "
-                                                    "input_layer2, the bias");
+        const bool is_live = desc.token_live && ends("/input_layer3");
+        if (!is_rows && !is_bias && !is_live)
+            return fail(TURBO_E_BUNDLE_INVALID, "unexpected HEF input " + name);
         auto in = m->infer_->input(name);
         if (!in) return hailort_failed(in.status(), "input " + name);
-        Failure e = describe(*in, name, is_rows ? rows : bias, is_rows ? m->rows_ : m->bias_);
+        // One live flag per token, repeated across the lanes used by the
+        // embedding mask and the [heads, query, key] relative attention mask.
+        const size_t elements = is_live ? std::max(rows, bias) : (is_rows ? rows : bias);
+        Failure e = describe(*in, name, elements, is_live ? m->live_ : (is_rows ? m->rows_ : m->bias_),
+                             desc.token_live ? desc.seq : 0);
         if (e) return e;
     }
-    if (m->rows_.name.empty() || m->bias_.name.empty())
-        return fail(TURBO_E_BUNDLE_INVALID, "the hef's inputs are not input_layer1 and input_layer2");
+    if (m->rows_.name.empty() || m->bias_.name.empty() || (desc.token_live && m->live_.name.empty()))
+        return fail(TURBO_E_BUNDLE_INVALID, "missing a required encoder HEF input");
     auto o = m->infer_->output(outputs[0]);
     if (!o) return hailort_failed(o.status(), "output " + outputs[0]);
-    Failure e = describe(*o, outputs[0], rows, m->hidden_);
+    Failure e = describe(*o, outputs[0], rows, m->hidden_, desc.token_live ? desc.seq : 0);
     if (e) return e;
     m->burst_ = configure_burst(*m->infer_, mode);
     auto configured = m->infer_->configure();
@@ -261,6 +271,7 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
         Slot &slot = *s->slots_.back();
         auto &frames = *slot.buffers;
         if (!frames.rows.resize(model.rows().frame_bytes) || !frames.bias.resize(model.bias().frame_bytes) ||
+            (model.desc().token_live && !frames.live.resize(model.live().frame_bytes)) ||
             !frames.hidden.resize(model.hidden().frame_bytes))
             return fail(TURBO_E_OUT_OF_MEMORY, "a frame's memory", 0);
         auto b = model.configured().create_bindings();
@@ -271,6 +282,9 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
         if (st == HAILO_SUCCESS)
             st = slot.bindings->input(model.bias().name)->set_buffer(
                 hailort::MemoryView(frames.bias.data(), frames.bias.size()));
+        if (st == HAILO_SUCCESS && model.desc().token_live)
+            st = slot.bindings->input(model.live().name)->set_buffer(
+                hailort::MemoryView(frames.live.data(), frames.live.size()));
         if (st == HAILO_SUCCESS)
             st = slot.bindings->output(model.hidden().name)->set_buffer(
                 hailort::MemoryView(frames.hidden.data(), frames.hidden.size()));
@@ -345,17 +359,34 @@ void Session::fill(Slot &slot, uint32_t row) {
     const Stream &rs = model_->rows(), &bs = model_->bias();
     const int32_t *ids = &ids_[(size_t)row * max_seq_];
     const int32_t *mask = &mask_[(size_t)row * max_seq_];
-    for (uint32_t t = 0; t < d.seq; t++) {
-        // Past the written length the frame repeats the first id: the bias
-        // drops those keys, and their outputs are not pooled.
-        const float *w = d.word_table + (size_t)(t < rows_.seq ? ids[t] : ids[0]) * d.hidden;
+    for (uint32_t t = 0; t < rows_.seq; t++) {
+        const float *w = d.word_table + (size_t)ids[t] * d.hidden;
         for (uint32_t h = 0; h < d.hidden; h++) put(rs, frames.rows.data(), (size_t)t * d.hidden + h, w[h]);
+    }
+    // Padding repeats the first word row. Copy its quantized bytes, as a
+    // short request can leave most of a fixed window unused.
+    const size_t row_bytes = (size_t)d.hidden * rs.element_bytes;
+    for (uint32_t t = rows_.seq; t < d.seq; ++t)
+        std::memcpy(frames.rows.data() + t * row_bytes, frames.rows.data(), row_bytes);
+    if (d.token_live) {
+        const Stream &ls = model_->live();
+        const size_t lanes = std::max<size_t>(d.hidden, (size_t)d.heads * d.seq);
+        const uint16_t flag[] = {quantize(ls, 0.f), quantize(ls, 1.f)};
+        for (uint32_t t = 0; t < d.seq; ++t) {
+            const auto value = flag[t < rows_.seq && mask[t]];
+            uint8_t *dst = frames.live.data() + t * lanes * ls.element_bytes;
+            if (ls.element_bytes == 1) std::memset(dst, static_cast<uint8_t>(value), lanes);
+            else std::fill_n(reinterpret_cast<uint16_t *>(dst), lanes, value);
+        }
     }
     const size_t keys = (size_t)d.heads * d.seq;
     for (uint32_t k = 0; k < d.seq; k++) {
         const float v = (k < rows_.seq && mask[k]) ? 0.f : MASKED;
-        for (uint32_t head = 0; head < d.heads; head++) put(bs, frames.bias.data(), (size_t)head * d.seq + k, v);
+        put(bs, frames.bias.data(), k, v);
     }
+    const size_t head_bytes = (size_t)d.seq * bs.element_bytes;
+    for (uint32_t head = 1; head < d.heads; ++head)
+        std::memcpy(frames.bias.data() + head * head_bytes, frames.bias.data(), head_bytes);
     // Every query sees the same keys: the first query's bias, copied.
     const size_t line = keys * bs.element_bytes;
     for (uint32_t q = 1; q < d.seq; q++) std::memcpy(frames.bias.data() + q * line, frames.bias.data(), line);
@@ -521,7 +552,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         }
         const auto &buffers = s.buffers;
         s.ticket = model_->frames().reserve(
-            buffers, {buffers->rows.allocated, buffers->bias.allocated, buffers->hidden.allocated});
+            buffers, {buffers->rows.allocated, buffers->bias.allocated, buffers->live.allocated, buffers->hidden.allocated});
         if (!s.ticket) {
             fault(fail(TURBO_E_RUNTIME, "the Hailo device frame budget is full; release the session"));
             break;
@@ -543,7 +574,7 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
         }
         s.job = job.release();
         s.busy = true;
-        h2d += s.buffers->rows.size() + s.buffers->bias.size();
+        h2d += s.buffers->rows.size() + s.buffers->bias.size() + s.buffers->live.size();
     }
     // Stop waiting after the first failure. Session release detaches the
     // remaining jobs while their buffers stay reserved for completion.

@@ -79,7 +79,12 @@ device.
   quantization; a HEF whose streams are not these is
   `TURBO_E_BUNDLE_INVALID`, naming the stream. A HEF compiled for
   another architecture fails in HailoRT, as `TURBO_E_RUNTIME` with its
-  status.
+  status. For GLiNER small v2.1, the DeBERTa encoder also takes
+  `input_layer3`. Each token's live flag fills
+  `max(hidden, heads * fixed_seq)` lanes. Padding and interior masked
+  tokens have flag zero. The NPU returns the final encoder states for the
+  prompt and word positions. The Pi runs GLiNER's projection, recurrent
+  layer, span scoring and decoding.
 - **Sessions.** Frame slots, their bindings, and the session's copy of
   the rows are allocated when the session is made. For each frame,
   the embedding of each token is gathered from the table on the host and
@@ -257,6 +262,40 @@ rows a second climb with the batch. Through the library (one session,
 The two give the same vectors to the last digit the conformance suite
 reports: the setting moves layers between the device's resources and
 changes no weight or quantization.
+
+### GLiNER small v2.1 encoder
+
+Use packed GLiNER prompt and passage IDs in the calibration JSONL, one
+`{"ids": [...]}` per line. Use the checkpoint's encoder bundle as input.
+Run the export in the GLiNER reference environment and compile the result
+in the target's DFC environment.
+
+```sh
+python bundle/hailo/export_deberta.py "$bundle" calibration.jsonl encoder.onnx --seq 64 --frames frames.npz
+python bundle/hailo/compile_deberta.py encoder.onnx frames.npz hailo10h build
+```
+
+The export compares the lowered encoder to the original on each passage.
+The compiler checks the simplified ONNX and Hailo's floating-point graph
+against the saved reference states before quantization. Score the resulting
+HEF with the original GLiNER head on the target device. Compare labeled
+spans at the same threshold and window length. The workbench control
+**Allow NER windows to split long sentences** sends
+`OpenSpanSchema.token_windows` and preserves document offsets across windows.
+
+The optional head calibration changes only the existing GLiNER token projection.
+Use CPU and physical Hailo encoder states captured from identical packed windows,
+in the same order. The positions JSON holds two arrays, word and prompt token
+positions, each indexed by frame. For the tested 64-position Hailo-10H encoder:
+
+```
+python bundle/hailo/calibrate_gliner_projection.py heads.safetensors chip.npy teacher.npy positions.json qualified-heads.safetensors --train-frames 512 --ridge 100 --prompt-weight 16
+```
+
+Keep the original head for the CPU model. Seal the calibrated head in a separate
+bundle with the matching HEF. The fit and the choice of prompt weight depend on
+the compiler output. Check exact labeled spans on held-out text and run the full
+workbench pipeline again when the HEF changes.
 
 ## Device or CPU
 

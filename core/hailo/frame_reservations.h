@@ -23,7 +23,7 @@ class FrameReservations {
   public:
     FrameReservations(size_t max_jobs, size_t max_bytes) : jobs_(max_jobs), max_bytes_(max_bytes) {}
 
-    uint64_t reserve(const std::shared_ptr<FrameBuffers> &buffers, const std::array<size_t, 3> &allocations) {
+    uint64_t reserve(const std::shared_ptr<FrameBuffers> &buffers, const std::array<size_t, 4> &allocations) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (active_ == jobs_.size()) return 0;
         size_t charge = 0;
