@@ -160,12 +160,13 @@ uint16_t execution_burst(Execution mode) {
     return (mode == Execution::Direct10H || mode == Execution::Scheduled10H1) ? 1 : BURST;
 }
 
-Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc,
-                    std::recursive_mutex &runs, FrameReservations &frames, Execution mode, std::unique_ptr<Model> &out) {
+Failure Model::load(hailort::VDevice &vdevice, const ModelDesc &desc, std::recursive_mutex &runs,
+                    FrameReservations &frames, Execution mode, bool reclaims_refusals, std::unique_ptr<Model> &out) {
     std::lock_guard<std::recursive_mutex> g(runs);
     std::unique_ptr<Model> m(new Model(runs, frames));
     m->desc_ = desc;
     m->mode_ = mode;
+    m->reclaims_refusals_ = reclaims_refusals && mode == Execution::Standard;
     auto infer = vdevice.create_infer_model(hailort::MemoryView::create_const(desc.hef, desc.hef_bytes));
     if (!infer) return hailort_failed(infer.status(), "create_infer_model");
     m->infer_ = infer.release();
@@ -545,6 +546,15 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
             completion->store(info.status);
         });
         if (!job) {
+            // A local scheduled Hailo-8 reports queue full before retaining
+            // the frame. Other errors can leave its output queued if
+            // notification fails. Behind HailoRT's server (Hailo-10H, a
+            // Hailo-15, an ethernet device) even queue full can follow a
+            // partial transfer, so only reclaims_refusals gives it back.
+            if (model_->reclaims_refusals() && job.status() == HAILO_QUEUE_IS_FULL) {
+                model_->frames().complete(s.ticket);
+                s.ticket = 0;
+            }
             fault(hailort_failed(job.status(), "run_async"));
             break;
         }

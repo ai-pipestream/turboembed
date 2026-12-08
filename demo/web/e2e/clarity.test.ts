@@ -155,11 +155,12 @@ test("every control on every tab has a label or an accessible name", async () =>
 test("options for a kind of model show only when one is served and picked", async () => {
   const page = await opened(BASE, "analyze");
   try {
-    // The test bundles serve embedding models only.
-    await page.waitForSelector("#analyze-model option[value=tiny-bert-bundle]", { state: "attached" });
+    // The test bundles serve embedding models only, which the default
+    // profile cannot use. Do not offer a model the server would refuse.
+    assert.equal(await page.locator("#analyze-model option[value=tiny-bert-bundle]").count(), 0);
     for (const id of ["#analyze-open-span", "#analyze-relation-pick", "#analyze-relation"]) assert.equal(await page.isHidden(id), true, id);
-    // Picking an embedding model brings no open-span options.
-    await page.selectOption("#analyze-model", "tiny-bert-bundle");
+    // Running with no model selected brings no open-span options.
+    await page.selectOption("#analyze-model", "");
     assert.equal(await page.isHidden("#analyze-open-span"), true);
     await page.click("nav.tabs button[data-tab=semantic]");
     for (const id of ["#sem-rerank-pick", "#sem-qa-pick", "#sem-topk-pick"]) assert.equal(await page.isHidden(id), true, id);

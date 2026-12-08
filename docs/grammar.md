@@ -264,6 +264,12 @@ where they choose a reading:
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
 - Business-day shifts skip Saturdays and Sundays. With a Friday
   reference, `2 business days after today` names the following Tuesday.
+  A window of business days holds that many working days, counting its
+  first day when that is a weekday, and ends the day after the last:
+  `within 3 business days` from a Wednesday ends on Saturday and from a
+  Saturday on Thursday, and `5 business days starting` a Monday ends on
+  the Saturday, as `next 5 business days` from the Sunday before does.
+  (`TimeAnnotator` version 21.)
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound when the suffix is followed by punctuation or the end of the
   input. This includes contextual hours such as `at 6 or earlier`, dated
@@ -274,7 +280,8 @@ where they choose a reading:
   end includes its date.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
-  its last second.
+  its last second, with second grain, so a query filter for it covers
+  that one second (`TimeAnnotator` version 15).
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
