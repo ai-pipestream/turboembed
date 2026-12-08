@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Bound, Error, Ix, IxRange, Refs, Span, Spans, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Entities, Language, Tag, TagSet, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Entities, Language, Tag, TagSet, TimeGrain, Times, Tokens};
 use turbo_geo::{DEFAULT_LOCATION_TYPE, Entry, Gazetteer, GeoResolution, Locations, by_prior_view};
 use turbo_grammar::TimeAnnotator;
 use turbo_stopword::Stopwords;
@@ -18,7 +18,8 @@ use turbo_stopword::Stopwords;
 pub(crate) use crate::lang_model::SequentialBuilder;
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_time_trigger, is_loc_preposition,
-    is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, with_lowercase,
+    is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, splits_weekend,
+    with_lowercase,
 };
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
 
@@ -414,6 +415,9 @@ impl Annotator for QueryTimeAnnotator {
             for (ix, raw_span) in sub.spans.iter() {
                 let mut m = sub.get(ix);
                 m.span = Span::new(raw_span.start + offset, raw_span.end + offset);
+                if m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, m.span.start, m.span.end) {
+                    continue;
+                }
                 out.push(m);
             }
         }

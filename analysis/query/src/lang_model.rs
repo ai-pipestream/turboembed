@@ -261,6 +261,32 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "start" | "than" | "the" | "through" | "till" | "to" | "un" | "una" | "unas" | "unos" | "until" | "viene"
                 | "within" | "y"
         ) || is_grammar_trigger(lower)
+            || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
+    })
+}
+
+/// Whether `de semana` follows byte `e`. `fin de semana` is the weekend, so
+/// a window that takes `semana` takes its `fin` too, and the grammar reads
+/// `el fin de semana que viene`, not `semana que viene`.
+fn de_semana_follows(text: &str, e: usize) -> bool {
+    let mut words = text.get(e..).unwrap_or_default().split_whitespace();
+    words.next().is_some_and(|w| w.eq_ignore_ascii_case("de"))
+        && words
+            .next()
+            .is_some_and(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("semana"))
+}
+
+/// Whether the span `lo..hi` takes the `semana` of `fin de semana` or
+/// `fines de semana`. Unless the row reads a weekend, it is next week
+/// (`semana que viene`) or the end of this week, and the query named
+/// neither.
+pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, hi: u32) -> bool {
+    let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+    (starts.partition_point(|&s| s < lo)..ends.partition_point(|&e| e <= hi)).any(|k| {
+        k >= 2
+            && tok(k).eq_ignore_ascii_case("semana")
+            && tok(k - 1).eq_ignore_ascii_case("de")
+            && (tok(k - 2).eq_ignore_ascii_case("fin") || tok(k - 2).eq_ignore_ascii_case("fines"))
     })
 }
 

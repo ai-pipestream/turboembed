@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, TimeGrain, Tokens};
+use turbo_analysis_layers::{
+    Currency, Date, DecimalRef, Entities, Portion, Quantities, Relation, Sentences, TimeGrain, TimeKind, Tokens,
+};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
@@ -253,8 +255,9 @@ fn relate_temporal(
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
-        // A calendar period ends at the first instant of the following period.
-        (_, _, Relation::Until) if t.grain >= TimeGrain::Week => Some(QueryComparisonOp::Lt),
+        // A calendar period ends at the first instant of the following period,
+        // and a whole day at the next midnight (`filter_bounds`).
+        (_, _, Relation::Until) if t.grain >= TimeGrain::Week || is_whole_day(&t) => Some(QueryComparisonOp::Lt),
         (_, _, Relation::Until) => Some(QueryComparisonOp::Lte),
         (Some(_), None, _) => {
             let low = src[val_span.range()].to_ascii_lowercase();
@@ -307,6 +310,15 @@ fn relate_temporal(
         QueryComparisonOp::Eq
     };
     (val_span, cmp, t)
+}
+
+/// Whether a filter names one whole date (`tomorrow`, `july 20`), not a
+/// clock, a part of the day or a day range with a duration.
+fn is_whole_day(t: &TemporalFilter) -> bool {
+    t.grain == TimeGrain::Day
+        && t.kind == TimeKind::DateRange
+        && t.duration_ms.is_none()
+        && t.modifier.portion == Portion::Whole
 }
 
 fn widen_place_preposition(src: &str, toks: &[Span], val_span: Span) -> Span {

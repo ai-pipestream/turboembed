@@ -117,3 +117,76 @@ fn after_next_and_que_viene_queries_resolve_expected_periods() {
         plan.filters
     );
 }
+
+type Want = (&'static str, &'static str, QueryComparisonOp, Option<i64>, Option<i64>, Relation);
+
+fn check(analyzer: &OnePassQueryAnalyzer, rows: &[Want]) {
+    let misses: Vec<String> = rows
+        .iter()
+        .filter_map(|&(query, surface, op, start, end, rel)| {
+            let (got, want) = (row(analyzer, query), (surface.to_owned(), op, start, end, rel));
+            (got != want).then(|| format!("{query}: got {got:?}, want {want:?}"))
+        })
+        .collect();
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+/// `<=` or `as late as` a whole day takes the whole day in: the bound is
+/// the next midnight, left out. A clock keeps its own instant.
+#[test]
+fn a_whole_day_upper_bound_ends_at_the_next_midnight() {
+    use QueryComparisonOp::{Lt, Lte};
+    use Relation::Until;
+    let en = analyzer();
+    check(
+        &en,
+        &[
+            ("<= today", "<= today", Lt, None, local("2026-07-15T00:00"), Until),
+            ("<= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+            ("as late as tomorrow", "as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+            ("<= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
+            ("as late as july 20", "as late as july 20", Lt, None, local("2026-07-21T00:00"), Until),
+            ("<= the day after next", "<= the day after next", Lt, None, local("2026-07-17T00:00"), Until),
+            ("<= dec 31", "<= dec 31", Lt, None, local("2027-01-01T00:00"), Until),
+            ("<= tomorrow 3pm", "<= tomorrow 3pm", Lte, None, local("2026-07-15T15:00"), Until),
+        ],
+    );
+    let es = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("es")
+        .build()
+        .unwrap();
+    check(&es, &[("<= mañana", "<= mañana", Lt, None, local("2026-07-16T00:00"), Until)]);
+}
+
+/// `fin de semana` is the weekend: with `que viene` in the window it is
+/// next week's Saturday and Sunday, never the five weekdays around them.
+#[test]
+fn fin_de_semana_que_viene_is_next_weekend() {
+    use QueryComparisonOp::{Lt, Range};
+    use Relation::{None as RelNone, Until};
+    let es = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("es")
+        .build()
+        .unwrap();
+    let (sat, mon) = (local("2026-07-25T00:00"), local("2026-07-27T00:00"));
+    let (this_sat, this_mon) = (local("2026-07-18T00:00"), local("2026-07-20T00:00"));
+    check(
+        &es,
+        &[
+            ("fin de semana que viene", "fin de semana que viene", Range, sat, mon, RelNone),
+            ("el fin de semana que viene", "el fin de semana que viene", Range, sat, mon, RelNone),
+            ("<= el fin de semana que viene", "<= el fin de semana que viene", Lt, None, mon, Until),
+            ("el próximo fin de semana", "el próximo fin de semana", Range, sat, mon, RelNone),
+            ("este fin de semana", "este fin de semana", Range, this_sat, this_mon, RelNone),
+            ("la semana que viene", "la semana que viene", Range, this_mon, mon, RelNone),
+        ],
+    );
+    // The grammar has no plural weekend, nor a bare one yet: no filter
+    // beats next week or the end of this week.
+    for query in ["fines de semana que viene", "fin de semana", "el fin de semana"] {
+        let plan = es.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+    }
+}

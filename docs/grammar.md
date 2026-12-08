@@ -285,7 +285,11 @@ where they choose a reading:
   ends before that month starts, and `<= the month after next` includes the
   named month up to its exclusive end. `>` starts at that exclusive end, and
   `>=` starts at the beginning of the named month. The same bounds apply to
-  Spanish phrases such as `el mes que viene`.
+  Spanish phrases such as `el mes que viene`. A whole day ends the same
+  way: `<= tomorrow` and `as late as july 20` end before the next midnight,
+  while `<= tomorrow 3pm` keeps its clock. The query window keeps `fin de`
+  before `semana`, so `el fin de semana que viene` is next weekend and
+  never next week.
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
 `DocumentDate`. The reference is the document's date at midnight, else

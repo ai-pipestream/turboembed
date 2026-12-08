@@ -295,17 +295,18 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
     };
     // The grammar gives a date shifted by weeks, months or years day grain.
-    let after_day = m.modifier.relation == Relation::After
-        && m.grain == TimeGrain::Day
-        && m.kind == TimeKind::DateRange
-        && m.duration_ms.is_none();
+    let day_point = m.grain == TimeGrain::Day && m.kind == TimeKind::DateRange && m.duration_ms.is_none();
+    let after_day = m.modifier.relation == Relation::After && day_point;
+    let until_day = day_point && m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Whole;
     let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
+    // A whole day's last included instant precedes the next midnight.
+    let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });
     let start_inclusive = match m.modifier.relation {
         Relation::After => !after_an_instant(m),
         Relation::More => false,
         _ => true,
     };
-    (start, m.end.map(night), start_inclusive)
+    (start, end, start_inclusive)
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves
