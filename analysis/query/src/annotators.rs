@@ -288,15 +288,37 @@ impl QueryTimeAnnotator {
     }
 }
 
-fn is_signed_clock_article(text: &str, start: usize, end: usize) -> bool {
+fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
     let word = &text[start..end];
-    (word.eq_ignore_ascii_case("la") || word.eq_ignore_ascii_case("las")) && signed_window_start(text, start) < start
+    if !word.eq_ignore_ascii_case("la") && !word.eq_ignore_ascii_case("las") {
+        return None;
+    }
+    let sign = signed_window_start(text, start);
+    (sign < start).then_some(sign)
 }
 
-fn follows_signed_clock_article(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    i > 0
-        && text[ends[i - 1] as usize..starts[i] as usize].trim().is_empty()
-        && is_signed_clock_article(text, starts[i - 1] as usize, ends[i - 1] as usize)
+fn preceding_clock_sign(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize> {
+    let prev = i.checked_sub(1)?;
+    if !text[ends[prev] as usize..starts[i] as usize].trim().is_empty() {
+        return None;
+    }
+    clock_article_sign(text, starts[prev] as usize, ends[prev] as usize)
+}
+
+/// Only a complete operator on the clock's line can open a standalone window.
+/// A bare `>` after a line break and indentation is a continuation-line quote.
+fn standalone_clock_sign(text: &str, sign: usize, clock: usize) -> bool {
+    let before = &text[..sign];
+    let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
+    if before.as_bytes().last().is_some_and(|c| b"!%&*+-/<=>?^|~".contains(c)) || text[sign..clock].contains(line_break)
+    {
+        return false;
+    }
+    if text[sign..clock].starts_with('>') && !text[sign..clock].starts_with(">=") {
+        let horizontal_or_quote = |c: char| c == '>' || (c.is_whitespace() && !line_break(c));
+        return !before.trim_end_matches(horizontal_or_quote).ends_with(line_break);
+    }
+    true
 }
 
 fn starts_colon_clock(text: &str) -> bool {
@@ -307,7 +329,7 @@ fn starts_colon_clock(text: &str) -> bool {
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    if !(lo..hi).any(|i| is_signed_clock_article(text, starts[i] as usize, ends[i] as usize)) {
+    if !(lo..hi).any(|i| clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()) {
         return ends[hi - 1] as usize;
     }
     let is_word = |i: usize, word: &str| {
@@ -360,7 +382,8 @@ impl Annotator for QueryTimeAnnotator {
                 is_es_time_trigger(tok, sole_english)
                     || (has_digit
                         && starts_colon_clock(&text[s..])
-                        && follows_signed_clock_article(text, starts, ends, idx))
+                        && preceding_clock_sign(text, starts, ends, idx)
+                            .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
             } else {
                 num_time || is_en_time_trigger(tok)
             };
@@ -376,11 +399,11 @@ impl Annotator for QueryTimeAnnotator {
             // The first word after a signed article can spell the hour.
             // Keep it in the window so its qualifiers and units can join it.
             is_time_ctx(text, start, ends[i] as usize, is_trig[i])
-                || (self.is_spanish && follows_signed_clock_article(text, starts, ends, i))
+                || (self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some())
         };
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
-        for i in 0..n {
-            if !is_trig[i] {
+        for (i, &trigger) in is_trig.iter().enumerate() {
+            if !trigger {
                 continue;
             }
             let (mut lo, mut hi) = (i, i + 1);

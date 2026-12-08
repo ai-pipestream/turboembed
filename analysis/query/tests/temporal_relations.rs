@@ -339,3 +339,40 @@ fn compound_symbols_do_not_bound_spanish_colon_clocks() {
         );
     }
 }
+
+#[test]
+fn standalone_spanish_clock_uses_the_original_sign_context() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    let analyzer = on_2026_07_14();
+    let mut misses = Vec::new();
+    for (query, surface, op) in [
+        ("café 🚆: |> las 15:00", "15:00", Range),
+        ("+> las 15:00", "15:00", Range),
+        ("&> las 15:00", "15:00", Range),
+        ("turno >\nlas 15:00", "15:00", Range),
+        ("turno <=\r\nlas 15:00", "15:00", Range),
+        ("> las\u{2028}15:00", "15:00", Range),
+        ("mensaje\r\n  > las 15:00", "15:00", Range),
+        ("café 🚆: > las 15:00", "> las 15:00", Gt),
+        (">=\tlas 15:00", ">=\tlas 15:00", Gte),
+        ("<las 15:00", "<las 15:00", Lt),
+        ("aviso\nturno <= las 15:00", "<= las 15:00", Lte),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query:?}: {f:?}") };
+        let start = query.find(surface).unwrap();
+        let bounds = match op {
+            Range => (THREE_PM, Some(54_060)),
+            Gt | Gte => (THREE_PM, None),
+            Lt | Lte => (None, THREE_PM),
+            _ => unreachable!(),
+        };
+        let got = (f.surface.as_str(), f.span.range(), f.comparison, (t.start_epoch_seconds, t.end_epoch_seconds));
+        let expected = (surface, start..start + surface.len(), op, bounds);
+        if got != expected {
+            misses.push(format!("{query:?}: got {got:?}, expected {expected:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
