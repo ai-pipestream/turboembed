@@ -109,11 +109,39 @@ pub fn plus(d: Date, length: &Duration) -> Option<Date> {
             Unit::Year => out.plus_years(n)?,
             Unit::Month => out.plus_months(n)?,
             Unit::Week | Unit::Weekend => out.plus_weeks(n)?,
-            Unit::Day | Unit::BusinessDay | Unit::Weekday => out.plus_days(n)?,
+            Unit::BusinessDay => shift_business_days(out, n)?,
+            Unit::Day | Unit::Weekday => out.plus_days(n)?,
             Unit::Hour | Unit::Minute | Unit::Second => return None,
         };
     }
     Some(out)
+}
+
+/// Moves by working days, excluding the origin and skipping Saturday and Sunday.
+pub(super) fn shift_business_days(mut date: Date, n: i64) -> Option<Date> {
+    if n == 0 {
+        return Some(date);
+    }
+    let step = n.signum();
+    loop {
+        date = date.plus_days(step)?;
+        if date.day_of_week() <= 5 {
+            break;
+        }
+    }
+
+    // Once on a weekday, every five working days move exactly one week.
+    let remaining = n - step;
+    date = date.plus_weeks(remaining / 5)?;
+    for _ in 0..(remaining % 5).unsigned_abs() {
+        loop {
+            date = date.plus_days(step)?;
+            if date.day_of_week() <= 5 {
+                break;
+            }
+        }
+    }
+    Some(date)
 }
 
 /// The month `n` months from `year`-`month`.
