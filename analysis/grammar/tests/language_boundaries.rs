@@ -75,5 +75,30 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    assert_eq!(TimeAnnotator::VERSION, "10");
+    assert_eq!(TimeAnnotator::VERSION, "11");
+}
+
+#[test]
+fn hyphenated_time_bounds_cover_the_entire_relation() {
+    use turbo_analysis_layers::Relation;
+
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let annotator = TimeAnnotator::english();
+    for (text, relation, start, end) in [
+        ("no later than 3pm", Relation::Before, None, Some(54_000)),
+        ("no-later-than 3pm", Relation::Before, None, Some(54_000)),
+        ("no later-than 3pm", Relation::Before, None, Some(54_000)),
+        ("later-than 3pm", Relation::After, Some(54_000), None),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+        let mut spans = times.spans.iter();
+        let (ix, span) = spans.next().expect(text);
+        assert!(spans.next().is_none(), "{text}");
+        let mention = times.get(ix);
+        assert_eq!(
+            (&text[span.range()], mention.modifier.relation, mention.start, mention.end),
+            (text, relation, start, end),
+            "{text}"
+        );
+    }
 }

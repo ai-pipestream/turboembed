@@ -70,6 +70,7 @@ fn negation_joins_a_temporal_relation_across_word_separators() {
 fn joined_no_later_than_keeps_the_upper_bound() {
     check(&[
         ("no\u{2060}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no later-than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
         ("no-later-than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
         ("NO-LATER-THAN 3PM", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
         ("no-later-than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
@@ -225,4 +226,52 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
     // A Spanish relation word with no time after it is no filter.
     let plan = analyzer.analyze("vuelos desde Madrid").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
+}
+
+#[test]
+fn incremental_query_times_stamp_the_recomputed_layer() {
+    use turbo_analysis::{Analyzer, Annotator, Document, Error, Key, Refs};
+    use turbo_analysis_layers::Times;
+    use turbo_query::QueryTimeAnnotator;
+    use turbo_tokenize::UntypedWordTokenizer;
+
+    struct StaleTimes(u64);
+
+    impl Annotator for StaleTimes {
+        const ID: &'static str = QueryTimeAnnotator::ID;
+        const VERSION: &'static str = "0";
+        type Reads = <QueryTimeAnnotator as Annotator>::Reads;
+        type Writes = (Times,);
+
+        fn annotate(&self, (view, ..): Refs<'_, Self>) -> Result<(Times,), Error> {
+            Ok((Times::new(view.id()),))
+        }
+
+        fn config_hash(&self) -> u64 {
+            self.0
+        }
+    }
+
+    let query_times = QueryTimeAnnotator::english(None);
+    let seed = Analyzer::builder()
+        .add(UntypedWordTokenizer::default())
+        .add(StaleTimes(query_times.config_hash()))
+        .build()
+        .unwrap();
+    let current = Analyzer::builder().add(UntypedWordTokenizer::default()).add(query_times).build().unwrap();
+    let query = "no-later-than 3pm";
+    let mut doc = Document::new(query);
+    seed.analyze_incremental(&mut doc).unwrap();
+    assert!(doc.get::<Times>().unwrap().spans.is_empty());
+
+    let times_key = Key::<Times>::DEFAULT.id();
+    let seed_digest = doc.provenance_digest(times_key).unwrap();
+
+    let updated = current.analyze_incremental(&mut doc).unwrap();
+    assert!(updated.was_skipped(UntypedWordTokenizer::ID));
+    assert!(updated.was_executed(QueryTimeAnnotator::ID));
+    let times = doc.get::<Times>().unwrap();
+    let (ix, span) = times.spans.iter().next().unwrap();
+    assert_eq!((&query[span.range()], times.get(ix).modifier.relation), ("later-than 3pm", Relation::After));
+    assert_ne!(doc.provenance_digest(times_key).unwrap(), seed_digest);
 }
