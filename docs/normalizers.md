@@ -230,8 +230,10 @@ Latin, Greek and Cyrillic text are found:
   measurement here, so they stay unscored too.
 - The dictionary is asked about the NFC of the simple lowercase mapping of each
   character of the core's NFC, for suppression and for OCR repairs alike, so
-  `čtvrt` and `c` with U+030C find the same entry; a capital sigma that ends a
-  word lowercases to the final `ς`, as dictionaries write it.
+  `čtvrt` and `c` with U+030C find the same entry. Each sigma takes the form
+  its place calls for, as dictionaries write it: final `ς` after a letter and
+  before none, `σ` elsewhere. The form is set on the spelling looked up, after
+  an OCR repair too, so `ΑΣ1` repairs to `ασl`.
 
 Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
 in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go

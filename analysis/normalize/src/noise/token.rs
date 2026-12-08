@@ -6,7 +6,6 @@
 
 use turbo_normalize_layers::NoiseSeverity;
 use turbo_unicode::category::{GeneralCategory, general_category};
-use turbo_unicode::normalize::{Form, is_normalized, normalize};
 
 use super::Dictionary;
 use super::unicode;
@@ -220,9 +219,8 @@ pub(super) fn misspelled(lower: &str, dictionary: &dyn Dictionary) -> Option<(No
             candidate.push_str(&lower[..at]);
             candidate.push_str(to);
             candidate.push_str(&lower[at + from.len()..]);
-            let key = if non_ascii && !is_normalized(Form::Nfc, &candidate) {
-                composed.clear();
-                normalize(Form::Nfc, &candidate, &mut composed);
+            let key = if non_ascii && unicode::needs_dictionary_form(&candidate) {
+                unicode::dictionary_form(&candidate, &mut composed);
                 &composed
             } else {
                 &candidate

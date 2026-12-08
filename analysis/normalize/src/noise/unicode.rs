@@ -56,35 +56,56 @@ pub(super) fn score(
     verdict(tally.signals()).or_else(|| dictionary.and_then(|d| misspelled(lower, d)))
 }
 
-/// Writes to `lower` the NFC of the lowercase of the NFC of `core`, the
-/// form the dictionary is asked about: one key for every canonically
-/// equivalent spelling (`čtvrt` or `c` + U+030C), and NFC as dictionaries
-/// are written (a lowercased `J` + U+030C is `ǰ`).
+/// Writes to `lower` the form of `core` the dictionary is asked about:
+/// the simple lowercase of its NFC, in `dictionary_form`. One key for
+/// every canonically equivalent spelling (`čtvrt` or `c` + U+030C).
 fn composed_lowercase(core: &str, lower: &mut String) {
     lower.clear();
     if is_normalized(Form::Nfc, core) {
-        push_lowercase(core, lower);
+        casemap::lowercase(core, lower);
     } else {
         let mut composed = String::new();
         normalize(Form::Nfc, core, &mut composed);
-        push_lowercase(&composed, lower);
+        casemap::lowercase(&composed, lower);
     }
-    if !is_normalized(Form::Nfc, lower) {
-        let mut composed = String::new();
-        normalize(Form::Nfc, lower, &mut composed);
-        *lower = composed;
+    if needs_dictionary_form(lower) {
+        let mut form = String::new();
+        dictionary_form(lower, &mut form);
+        *lower = form;
     }
 }
 
-/// Appends the simple lowercase mapping of each character of `text`,
-/// except that a capital sigma ending a word (after a letter and not
-/// before one, marks skipped) is the final `ς`, as dictionaries write it.
-fn push_lowercase(text: &str, lower: &mut String) {
+/// Whether the lowercase `text` differs from its `dictionary_form`: it
+/// is not NFC, or it holds a sigma.
+pub(super) fn needs_dictionary_form(text: &str) -> bool {
+    text.contains(['\u{3C3}', '\u{3C2}']) || !is_normalized(Form::Nfc, text)
+}
+
+/// Writes to `out` the form of the lowercase `text` that dictionaries
+/// hold: NFC (a lowercased `J` + U+030C is `ǰ`), with each sigma in the
+/// form its place calls for, final `ς` after a letter and before none
+/// (marks skipped), `σ` elsewhere. The form is set on the spelling that is
+/// looked up, so an OCR repair that puts a letter after a sigma, or takes
+/// one away, changes it.
+pub(super) fn dictionary_form(text: &str, out: &mut String) {
+    out.clear();
+    normalize(Form::Nfc, text, out);
+    if !out.contains(['\u{3C3}', '\u{3C2}']) {
+        return;
+    }
+    let composed = std::mem::take(out);
     let mut after_letter = false;
-    for (at, c) in text.char_indices() {
+    for (at, c) in composed.char_indices() {
+        let sigma = matches!(c, '\u{3C3}' | '\u{3C2}');
+        let final_sigma = sigma && after_letter && !letter_follows(&composed[at + c.len_utf8()..]);
+        out.push(if final_sigma {
+            '\u{3C2}'
+        } else if sigma {
+            '\u{3C3}'
+        } else {
+            c
+        });
         let category = general_category(c);
-        let final_sigma = c == '\u{3A3}' && after_letter && !letter_follows(&text[at + c.len_utf8()..]);
-        lower.push(if final_sigma { '\u{3C2}' } else { casemap::lower(c) });
         if !category.is_mark() {
             after_letter = category.is_letter();
         }

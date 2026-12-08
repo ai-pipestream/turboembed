@@ -31,10 +31,11 @@ use exclusions::Exclusions;
 pub use stats::NoiseStats;
 
 /// A word list used by the scorer. Store entries in NFC and simple
-/// lowercase, with a word-final sigma as `ς`. The scorer composes a core
-/// to NFC, applies Unicode simple lowercase (a capital sigma that ends a
-/// word becomes `ς`), then composes the result to NFC again. OCR
-/// candidates are also queried in NFC. None ships with this crate.
+/// lowercase, each sigma in its positional form (`ς` ending a word). The
+/// scorer composes a core to NFC, applies Unicode simple lowercase, then
+/// composes the result to NFC again and sets each sigma by its place.
+/// OCR candidates are queried in the same form, the sigmas set after the
+/// substitution. None ships with this crate.
 ///
 /// Every implementation provides a content-sensitive [`Dictionary::config_hash`]
 /// so distinct lexicons produce distinct provenance and normalizer cache keys.

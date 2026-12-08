@@ -108,6 +108,28 @@ fn dictionary_repair_composes_the_candidate() {
     assert_eq!(scorer.score(input, &[]).unwrap(), [f(0, input.len(), Misspelled, 0.9)]);
 }
 
+/// A sigma takes its form from its place in the spelling that is looked
+/// up, after an OCR repair too: `ΑΣ1` repairs to `ασl` (a letter follows,
+/// so medial), `ΟΣl` to `ος1` (nothing follows, so final).
+#[test]
+fn a_repair_puts_the_sigma_in_its_place() {
+    let scorer = words(&["\u{3B1}\u{3C3}l", "\u{3BF}\u{3C2}1"]);
+    let cases = [
+        ("\u{391}\u{3A3}l", None),
+        ("\u{3B1}\u{3C3}1", Some(Misspelled)),
+        ("\u{391}\u{3A3}1", Some(Misspelled)),
+        ("\u{3B1}\u{3C2}1", Some(Misspelled)),
+        ("\u{39F}\u{3A3}1", None),
+        ("\u{39F}\u{3A3}l", Some(Misspelled)),
+        ("\u{3BF}\u{3C3}l", Some(Misspelled)),
+    ];
+    for (text, expected) in cases {
+        let found = scorer.score(text, &[]).unwrap();
+        assert_eq!(found.first().map(|f| f.severity), expected, "{text}");
+        assert!(found.iter().all(|f| text_of(text, f) == text), "{text}");
+    }
+}
+
 /// Random words of Latin, Greek and Cyrillic letters, composed and bare,
 /// with marks that compose with some of them and not others: the word,
 /// its NFC and its NFD get one verdict, without a dictionary and with one
