@@ -30,6 +30,12 @@ pub(super) const LOW_VOWEL_RATIO: f64 = 0.10;
 pub(super) const VOWELLESS_MIN_LETTERS: u32 = 5;
 /// Letters a core needs for the vowel share test.
 pub(super) const LOW_VOWEL_MIN_LETTERS: u32 = 8;
+/// The most letters an acronym-shaped run can have and still be left
+/// alone by the vowel signals: an optional lowercase prefix and at
+/// least three capitals after it (`HTTPS`, `cHTML`, `ccTLD`).
+pub(super) const ACRONYM_MAX_LETTERS: u32 = 6;
+/// Capitals an acronym-shaped run needs.
+pub(super) const ACRONYM_MIN_CAPITALS: u32 = 3;
 /// Letter-digit transitions that raise a signal.
 pub(super) const INTERLEAVE_SIGNAL: u32 = 4;
 /// Core length needed for the transition test.
@@ -142,14 +148,74 @@ fn binaryish(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
     binary.then(|| (NoiseSeverity::Binaryish, (core.len() as f64 / BINARYISH_SATURATION_LENGTH).min(1.0)))
 }
 
+/// One run of letters for the vowel signals. The signals are still
+/// raised on the whole core as OpenNLP raises them, but a signal stands
+/// only when one run of letters raises it too, so the parts of a dotted
+/// or hyphenated abbreviation are judged one by one (`млн.лв`,
+/// `SMS/MMS`) and no verdict is added to a core OpenNLP left clean. A
+/// run with no vowel counts its `w` letters as vowels instead, as Welsh
+/// writes them (`rhwng`, `sgwrs`); `w` stays a consonant in a run that
+/// has a vowel, and for the consonant-run signal. An acronym-shaped run
+/// (an optional lowercase prefix, then at least three capitals and no
+/// lowercase after them, at most six letters: `HTTPS`, `cHTML`) raises
+/// no vowel signal; its other signals still count.
+#[derive(Default)]
+pub(super) struct LetterRun {
+    letters: u32,
+    vowels: u32,
+    ws: u32,
+    capitals: u32,
+    seen_capital: bool,
+    lowercase_after_capital: bool,
+}
+
+impl LetterRun {
+    pub(super) fn add(&mut self, vowel: bool, w: bool, capital: bool, lowercase: bool) {
+        self.letters += 1;
+        self.vowels += u32::from(vowel);
+        self.ws += u32::from(w);
+        if capital {
+            self.capitals += 1;
+            self.seen_capital = true;
+        }
+        if lowercase && self.seen_capital {
+            self.lowercase_after_capital = true;
+        }
+    }
+
+    /// Ends the run: whether it raises the vowelless and the low-vowel
+    /// signal. The run is empty afterwards.
+    pub(super) fn finish(&mut self) -> (bool, bool) {
+        let run = std::mem::take(self);
+        if run.letters == 0 {
+            return (false, false);
+        }
+        let acronym =
+            run.letters <= ACRONYM_MAX_LETTERS && run.capitals >= ACRONYM_MIN_CAPITALS && !run.lowercase_after_capital;
+        if acronym {
+            return (false, false);
+        }
+        let vowels = if run.vowels == 0 { run.ws } else { run.vowels };
+        (
+            run.letters >= VOWELLESS_MIN_LETTERS && vowels == 0,
+            run.letters >= LOW_VOWEL_MIN_LETTERS
+                && vowels > 0
+                && f64::from(vowels) / f64::from(run.letters) <= LOW_VOWEL_RATIO,
+        )
+    }
+}
+
 /// Counts the structural signals of an ASCII core, read in lowercase: no
 /// vowels in five or more letters, a vowel share of at most a tenth in
-/// eight or more letters, seven consonants in a row, four equal
-/// characters in a row, four letter-digit transitions in eight or more
+/// eight or more letters (both standing only when one letter run
+/// raises them too, see `LetterRun`), seven consonants in a
+/// row, four equal characters in a row (digits do not count: `10000` is
+/// a number), four letter-digit transitions in eight or more
 /// characters.
 pub(super) fn structural(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
-    let mut letters = 0;
-    let mut vowels = 0;
+    let mut run = LetterRun::default();
+    let (mut run_vowelless, mut run_low_vowels) = (false, false);
+    let (mut letters, mut vowels) = (0u32, 0u32);
     let mut consonant_run = 0;
     let mut max_consonant_run = 0;
     let mut repeat_run = 1;
@@ -158,35 +224,50 @@ pub(super) fn structural(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
     let mut last_digit = false;
     let mut last_letter = false;
     let mut last = 0u8;
-    for &c in core {
-        let c = c.to_ascii_lowercase();
+    for &raw in core {
+        let c = raw.to_ascii_lowercase();
         let letter = c.is_ascii_lowercase();
         let digit = c.is_ascii_digit();
         if letter {
+            let vowel = matches!(c, b'a' | b'e' | b'i' | b'o' | b'u' | b'y');
             letters += 1;
-            if matches!(c, b'a' | b'e' | b'i' | b'o' | b'u' | b'y') {
-                vowels += 1;
+            vowels += u32::from(vowel);
+            run.add(vowel, c == b'w', raw.is_ascii_uppercase(), raw.is_ascii_lowercase());
+            if vowel {
                 consonant_run = 0;
             } else {
                 consonant_run += 1;
                 max_consonant_run = max_consonant_run.max(consonant_run);
             }
         } else {
+            let (v, l) = run.finish();
+            run_vowelless |= v;
+            run_low_vowels |= l;
             consonant_run = 0;
         }
         if (letter && last_digit) || (digit && last_letter) {
             interleave += 1;
         }
-        repeat_run = if c == last { repeat_run + 1 } else { 1 };
-        max_repeat_run = max_repeat_run.max(repeat_run);
+        if digit {
+            repeat_run = 1;
+        } else {
+            repeat_run = if c == last { repeat_run + 1 } else { 1 };
+            max_repeat_run = max_repeat_run.max(repeat_run);
+        }
         last = c;
         last_digit = digit;
         last_letter = letter;
     }
-    let signals = u32::from(letters >= VOWELLESS_MIN_LETTERS && vowels == 0)
-        + u32::from(
-            letters >= LOW_VOWEL_MIN_LETTERS && vowels > 0 && f64::from(vowels) / f64::from(letters) <= LOW_VOWEL_RATIO,
-        )
+    let (v, l) = run.finish();
+    run_vowelless |= v;
+    run_low_vowels |= l;
+    let vowelless = letters >= VOWELLESS_MIN_LETTERS && vowels == 0 && run_vowelless;
+    let low_vowels = letters >= LOW_VOWEL_MIN_LETTERS
+        && vowels > 0
+        && f64::from(vowels) / f64::from(letters) <= LOW_VOWEL_RATIO
+        && run_low_vowels;
+    let signals = u32::from(vowelless)
+        + u32::from(low_vowels)
         + u32::from(max_consonant_run >= CONSONANT_RUN_SIGNAL)
         + u32::from(max_repeat_run >= REPEAT_RUN_SIGNAL)
         + u32::from(core.len() >= INTERLEAVE_MIN_LENGTH && interleave >= INTERLEAVE_SIGNAL);
