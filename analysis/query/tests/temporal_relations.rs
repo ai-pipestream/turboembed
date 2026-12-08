@@ -399,3 +399,58 @@ fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
         assert_eq!(quantities, quantity.as_slice(), "{query}");
     }
 }
+
+/// After a sign, `la` or `las` and a bare hour at the end of a clause are a
+/// clock, with the sign's strictness: `>` and `<` leave the hour out, `>=`
+/// and `<=` keep it in.
+#[test]
+fn signed_spanish_bare_hours_keep_their_strictness() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    check(&[
+        ("lunes >= las 3", Gte, local("2026-07-20T03:00"), None, Since),
+        ("lunes < las 3", Lt, None, local("2026-07-20T03:00"), Before),
+        ("lunes <= la 1", Lte, None, local("2026-07-20T01:00"), Until),
+        ("lunes > la una", Gt, local("2026-07-20T01:00"), None, After),
+        ("lunes > las doce", Gt, local("2026-07-20T12:00"), None, After),
+    ]);
+}
+
+/// `en punto` stays with the hour, so a part of the day after it sets the
+/// half of the day, and the filter covers the whole expression.
+#[test]
+fn a_part_of_the_day_after_en_punto_joins_a_signed_clock() {
+    use QueryComparisonOp::{Gt, Lte};
+    use Relation::{After, Until};
+    check(&[
+        ("lunes > las 3 en punto de la tarde", Gt, local("2026-07-20T15:00"), None, After),
+        ("lunes <= las 3 en punto de la tarde", Lte, None, local("2026-07-20T15:00"), Until),
+    ]);
+    let plan = on_2026_07_14().analyze("café 🚆: citas el lunes > las 3 en punto de la tarde; quedan plazas").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!((filter.span.start, filter.span.end), (21, 55));
+    assert_eq!(filter.surface, "lunes > las 3 en punto de la tarde");
+}
+
+/// The window around a weekday stops after four words, but never on a
+/// signed article: the grammar must see the hour and the word after it.
+#[test]
+fn a_second_signed_hour_is_read_with_the_word_after_it() {
+    let analyzer = on_2026_07_14();
+    let surfaces = |query: &str| {
+        let plan = analyzer.analyze(query).unwrap();
+        plan.filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+            .map(|f| (f.surface.clone(), f.comparison))
+            .collect::<Vec<_>>()
+    };
+    let monday_after_three = ("lunes > las 3".to_owned(), QueryComparisonOp::Gt);
+    for query in ["lunes > las 3 y < las 5 personas", "lunes > las 3 y < las cinco personas"] {
+        assert_eq!(surfaces(query), std::slice::from_ref(&monday_after_three), "{query}");
+    }
+    assert_eq!(
+        surfaces("lunes > las 3 y < las 5 en punto"),
+        [monday_after_three, ("< las 5 en punto".to_owned(), QueryComparisonOp::Lt)]
+    );
+}
