@@ -1,5 +1,12 @@
 //! Query annotator wrappers forward their inner annotators' versions so
-//! layer provenance matches the wrapped implementation.
+//! layer provenance matches the wrapped implementation. The time wrapper
+//! reports a source fingerprint of the grammar (with the crates it depends
+//! on by path) and of the query crate instead, which moves with either.
+
+#[path = "../../grammar/source_digest.rs"]
+mod source_digest;
+
+use std::path::Path;
 
 use turbo_analysis::{Analyzer, Annotator, Document, Key};
 use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Numbers, Ordinals, Quantities, Times};
@@ -8,7 +15,7 @@ use turbo_grammar::{GRAMMAR, GrammarAnnotator, TimeAnnotator};
 use turbo_langspan::{NgramDetector, ScriptDetector};
 use turbo_namefind::RegexNameFinder;
 use turbo_query::annotators::QuerySpanDetector;
-use turbo_query::{QueryAnalysisProfile, QueryGrammarAnnotator};
+use turbo_query::{QueryAnalysisProfile, QueryGrammarAnnotator, QueryTimeAnnotator};
 use turbo_tokenize::SimpleTokenizer;
 
 #[test]
@@ -27,7 +34,7 @@ fn query_profile_records_annotator_versions() {
     }
 
     let times_prov = doc.provenance(Key::<Times>::DEFAULT.id()).expect("times provenance");
-    assert_eq!(times_prov.version, TimeAnnotator::VERSION);
+    assert_eq!(times_prov.version, QueryTimeAnnotator::VERSION);
 
     let regex_prov = doc.provenance(Key::<Entities>::named("regex").id()).expect("regex entity provenance");
     assert_eq!(regex_prov.version, RegexNameFinder::VERSION);
@@ -60,4 +67,15 @@ fn query_grammar_and_span_wrappers_forward_inner_versions() {
     span_analyzer.analyze_incremental(&mut span_doc).unwrap();
     assert_eq!(span_doc.provenance(Key::<Language>::DEFAULT.id()).unwrap().version, ScriptDetector::VERSION);
     assert_eq!(QuerySpanDetector::VERSION, ScriptDetector::VERSION);
+}
+
+#[test]
+fn the_query_time_version_fingerprints_the_grammar_and_query_sources() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let (mut roots, _) = source_digest::dependency_roots(&manifest.join("../grammar")).unwrap();
+    // The grammar and its path dependencies alone are the wrapped annotator's version.
+    assert_eq!(TimeAnnotator::VERSION, source_digest::digest(&roots).unwrap());
+    roots.push(("query".to_owned(), manifest.join("src")));
+    assert_eq!(QueryTimeAnnotator::VERSION, source_digest::digest(&roots).unwrap());
+    assert_ne!(QueryTimeAnnotator::VERSION, TimeAnnotator::VERSION);
 }

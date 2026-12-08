@@ -271,10 +271,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // `2018 or later`, a bound that ends the clause.
+        // A suffix bound such as `2018 or later` ends the clause.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
+        "moded_gt" | "moded_lt" | "moded_ge" | "moded_le" => !sign_in_operator(ctx),
         // `at the end of 2000` is `the end of 2000` without its article.
         "moded_end_of_the" | "moded_beginning_of_the" | "moded_middle_of_the" | "moded_start_of_the" => {
             !matches!(before, Some("at" | "from")) && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")
@@ -295,6 +296,12 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether a mention's leading `<` or `>` is the end of another operator
+/// (`->`, `=>`, `<>`, `!>`, `>>`, `|>`), which compares nothing.
+pub(crate) fn sign_in_operator(ctx: &Ctx<'_>) -> bool {
+    ctx.lexeme(ctx.start).glued && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(crate::time::iso::operator_char)
 }
 
 fn is_currency(c: char) -> bool {
