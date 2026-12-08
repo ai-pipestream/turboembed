@@ -1,17 +1,8 @@
 use turbo_analysis::{Analyzer, Document};
 use turbo_analysis_layers::Sentences;
-use turbo_chunker::terms::TermForm;
 
 fn sentences_of(text: &str) -> Vec<(u32, u32)> {
-    let analyzer = Analyzer::builder()
-        .add(crate::QueryTermAnnotator::new(
-            "eng",
-            "eng",
-            TermForm::Surface,
-            crate::annotators::QuerySpanDetector::new(crate::default_span_detector()),
-        ))
-        .build()
-        .unwrap();
+    let analyzer = Analyzer::builder().add(crate::QueryTokenizer::new("eng")).build().unwrap();
     let mut docs = vec![Document::new(text)];
     analyzer.run(&mut docs).remove(0).unwrap();
     docs[0].get::<Sentences>().unwrap().spans.iter().map(|(_, s)| (s.start, s.end)).collect()

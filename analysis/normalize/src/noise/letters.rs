@@ -32,9 +32,11 @@ pub(super) enum Class {
     /// letter signal of its own, and carries no case here.
     Neutral,
     /// A letter of any other script (Han, kana, Hangul, Thai, Arabic,
-    /// Hebrew, the Indic scripts, Armenian, Georgian and the rest), where
-    /// vowels are marks, implied or written in syllables, and words need
-    /// no spaces between them: a core holding one raises no signal.
+    /// Hebrew, the Indic scripts, Armenian, Georgian and the rest): most
+    /// write vowels as marks, imply them or write syllables, and some need
+    /// no spaces; Armenian and Georgian write vowels as letters, though
+    /// Georgian opens with long consonant clusters and neither has vowel
+    /// tables or a measurement here. A core holding one raises no signal.
     Foreign,
     /// A decimal digit (`Nd`) of any script.
     Digit,
@@ -181,7 +183,7 @@ fn vowel(alphabet: Alphabet, c: char) -> bool {
             '\u{E6}' | '\u{F8}' | '\u{153}' | '\u{131}' | '\u{259}' | '\u{1DD}' | '\u{25B}' | '\u{254}' | '\u{268}'
             | '\u{289}' | '\u{28A}' | '\u{26A}' | '\u{28C}' | '\u{251}' | '\u{252}' | '\u{250}' | '\u{26F}'
             | '\u{275}' | '\u{28F}' | '\u{258}' | '\u{25A}' | '\u{25C}' | '\u{25D}' | '\u{25E}' | '\u{264}'
-            | '\u{276}' => true,
+            | '\u{276}' | '\u{1D7B}' | '\u{1D7F}' | '\u{1D8F}' => true,
             'b'..='z' => false,
             _ => decomposes_to_vowel(alphabet, c),
         },

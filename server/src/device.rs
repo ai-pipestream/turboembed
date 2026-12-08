@@ -57,7 +57,7 @@ pub const ACCEPTED: &str = "select, cpu, cuda[:N], levelzero[:N], metal[:N], hai
 /// One listed device: its runtime index, backend and ordinal there.
 struct Listed {
     index: u32,
-    backend: String,
+    backend: &'static str,
     ordinal: u32,
 }
 
@@ -65,8 +65,8 @@ struct Listed {
 fn listed(rt: &Runtime) -> Result<Vec<Listed>, Failure> {
     let mut out = Vec::new();
     for index in 0..rt.device_count()? {
-        let info = rt.device_info(index)?;
-        out.push(Listed { index, backend: crate::api::field(&info.backend), ordinal: info.ordinal });
+        let (backend, ordinal) = rt.device_identity(index)?;
+        out.push(Listed { index, backend, ordinal });
     }
     Ok(out)
 }
@@ -131,7 +131,7 @@ fn named(devices: &[Listed], linked: &[String], n: Named, probe_failure: Option<
 fn position(devices: &[Listed], linked: &[String], i: u32) -> Result<u32, Failure> {
     // Only an empty backend linked before index i's own backend
     // moves i; past the end of the list, any empty one may have.
-    let own = devices.iter().find(|d| d.index == i).map(|d| d.backend.as_str());
+    let own = devices.iter().find(|d| d.index == i).map(|d| d.backend);
     let before = own.and_then(|b| linked.iter().position(|l| l == b)).unwrap_or(linked.len());
     let empty: Vec<&str> =
         linked[..before].iter().filter(|b| !devices.iter().any(|d| d.backend == **b)).map(String::as_str).collect();
@@ -156,8 +156,8 @@ mod tests {
     use crate::api::{TURBO_E_DEVICE_NOT_FOUND, TURBO_E_DEVICE_UNAVAILABLE};
 
     /// A runtime listing, in index order, from `backend:ordinal` names.
-    fn listing(names: &[(&str, u32)]) -> Vec<Listed> {
-        let at = |(i, (b, o)): (usize, &(&str, u32))| Listed { index: i as u32, backend: b.to_string(), ordinal: *o };
+    fn listing(names: &[(&'static str, u32)]) -> Vec<Listed> {
+        let at = |(i, &(backend, ordinal)): (usize, &(&'static str, u32))| Listed { index: i as u32, backend, ordinal };
         names.iter().enumerate().map(at).collect()
     }
 
@@ -250,3 +250,7 @@ mod tests {
         assert_eq!(Named { backend: "cpu", ordinal: 7 }.to_string(), "cpu:7");
     }
 }
+
+#[cfg(all(test, feature = "npu"))]
+#[path = "device_probe_tests.rs"]
+mod probe_tests;
