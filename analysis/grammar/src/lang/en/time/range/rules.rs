@@ -205,6 +205,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("end"), word("of"), opt_word("the"), word("day"), opt_word("on"), node(DPOINT)],
         b_end_of_day_date,
     ),
+    rr("moded_the_eod_date", MODED, &[word("the"), word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
     rr("moded_eod_date", MODED, &[word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
     rr("moded_till_date", MODED, &[word("till"), word("date")], |_, c| {
         emit(

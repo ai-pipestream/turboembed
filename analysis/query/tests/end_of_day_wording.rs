@@ -104,3 +104,30 @@ fn spanish_portion_words_reach_the_grammar() {
     assert_eq!(row("es", "mañana"), span("2026-07-15T00:00", "2026-07-16T00:00"));
     assert_eq!(row("es", "julio"), span("2026-07-01T00:00", "2026-08-01T00:00"));
 }
+
+#[test]
+fn deadline_prefixes_keep_the_named_day_bound() {
+    let midnight = Some(local("2026-07-16T00:00"));
+    for query in ["no later than the end of the day tomorrow", "earlier than the end of the day tomorrow"] {
+        assert_eq!(row("en", query), (QueryComparisonOp::Lt, None, midnight, None), "{query}");
+    }
+    assert_eq!(row("en", "later than the end of the day tomorrow"), (QueryComparisonOp::Gte, midnight, None, None),);
+}
+
+#[test]
+fn spanish_adjectival_final_stays_in_the_search_text() {
+    let query = "informe final de julio";
+    assert_eq!(row("es", query), span("2026-07-01T00:00", "2026-08-01T00:00"));
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    assert!(analyzer.analyze(query).unwrap().free_text.split_whitespace().any(|word| word == "final"));
+}
+
+#[test]
+fn before_the_eod_uses_the_named_day() {
+    let midnight = Some(local("2026-07-16T00:00"));
+    assert_eq!(row("en", "before the eod tomorrow"), (QueryComparisonOp::Lt, None, midnight, None));
+}
