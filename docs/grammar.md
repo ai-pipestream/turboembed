@@ -256,6 +256,13 @@ where they choose a reading:
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
   nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 11
   marks this reading.
+- In English, Spanish and Dutch, a sign before an extended calendar
+  timestamp bounds it at its written clock, which is an instant:
+  `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up
+  to and at 15:00:00. The sign is part of the mention. For a timestamp
+  and for the signs above, a sign glued after any of
+  `! % & * + - / < = > ? ^ | ~` compares nothing, so `|> 2016` is the
+  year 2016. `TimeAnnotator` version 12 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
