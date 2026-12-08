@@ -667,6 +667,9 @@ the offset is in TIMEX3. For a dated value, subtract the signed offset in
 seconds for an absolute UTC instant: `2018-11-28T13-07:00` becomes
 `2018-11-28T20:00Z`. This correction does not reinterpret local columns as
 UTC epoch seconds.
+Relative business-day ranges require whole counts. For example,
+`next 1.5 business days` does not resolve to a date range.
+
 A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
