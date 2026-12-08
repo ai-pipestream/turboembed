@@ -156,7 +156,7 @@ fn backing_record(os: &str, arch: &str, format: &str, label: &str) -> Option<Str
         ("windows", "arl-npu", "NATIVE") => ("native", "all-minilm-l6-v2-da08a0f9.db0514120b6a"),
         _ => return None,
     };
-    Some(format!("arl-npu.npu.{graph}.embed.{label}.{model}.json"))
+    Some(format!("arl-npu.npu.{graph}.embed.{label}.b1.{model}.json"))
 }
 
 /// The cell the core asks the records about for an npu device.
