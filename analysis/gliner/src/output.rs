@@ -165,7 +165,7 @@ impl Annotator for GlinerAnnotator {
             self.schema.labels(),
             self.schema.prompts(),
             self.schema.threshold(),
-            self.schema.mode() as u8,
+            self.schema.mode() as u8 | (u8::from(self.schema.token_windows) << 1),
             identity,
         )
     }
@@ -186,6 +186,7 @@ impl GlinerAnnotator {
         work: &mut crate::heads::Work,
     ) -> Result<(Entities, Decisions), Error> {
         let fail = |detail: String| Error::Annotator { annotator: Self::ID, detail };
+        let sentences = if self.schema.token_windows { None } else { sentences };
         let model = match &self.engine {
             Engine::Deberta(m) => m,
             Engine::OpenSpan { model, label_states } => {

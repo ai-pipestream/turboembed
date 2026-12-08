@@ -4,7 +4,7 @@
 //! limit and both counts, and none of them quotes the document.
 //!
 //! The package is the GLiNER fixture, whose synthetic DeBERTa encoder has
-//! 32 positions. The step never splits a sentence, so one sentence whose
+//! 32 positions. By default the step keeps each sentence whole, so one sentence whose
 //! pieces do not fit beside the schema prompt is over the encoder's
 //! sequence, and one of more than 384 tokens is over the token limit.
 //! Labels that leave no room for any text are over a limit of their own
@@ -62,7 +62,13 @@ async fn refused(
             "turbo:subwords".into(),
             "turbo:gliner".into(),
         ],
-        open_span: Some(OpenSpanSchema { labels, threshold: Some(0.0), nested: false, prompts: Vec::new() }),
+        open_span: Some(OpenSpanSchema {
+            labels,
+            threshold: Some(0.0),
+            nested: false,
+            token_windows: false,
+            prompts: Vec::new(),
+        }),
         ..Default::default()
     };
     let mut stream = client.analyze_document_progressive(request).await.unwrap().into_inner();

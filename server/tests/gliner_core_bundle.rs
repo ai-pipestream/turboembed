@@ -96,6 +96,7 @@ async fn single_bundle_path_serves_gliner_and_gliner2_on_cpu_and_available_gpus(
                     labels: vec!["person".into(), "location".into()],
                     threshold: Some(0.0),
                     nested: false,
+                    token_windows: false,
                     prompts: Vec::new(),
                 }),
                 ..Default::default()

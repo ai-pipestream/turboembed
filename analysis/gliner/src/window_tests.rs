@@ -216,3 +216,22 @@ fn annotation_batch_matches_separate_documents_across_multiple_windows() {
     }
     assert!(a.annotate_batch(Vec::new()).is_empty());
 }
+
+#[test]
+fn token_windows_keep_global_spans_across_an_oversized_sentence() {
+    let model = boundaries::model();
+    let doc = document(&["Zoë"; 80], Some(80));
+    let view = doc.get::<View>().unwrap();
+    let tokens = doc.get::<Tokens>().unwrap();
+    let schema = schema(Decode::Flat);
+    let strict = GlinerAnnotator::new(model.clone(), schema.clone());
+    let tokenwise = GlinerAnnotator::new(model, schema.with_token_windows(true));
+    assert_ne!(strict.config_hash(), tokenwise.config_hash());
+    let (expected, _) = strict.annotate((view, tokens, None)).unwrap();
+    let (actual, _) = tokenwise.annotate((view, tokens, doc.get::<Sentences>())).unwrap();
+    assert!(!expected.is_empty());
+    assert_eq!(actual.spans.columns(), expected.spans.columns());
+    assert_eq!(actual.tokens, expected.tokens);
+    assert_eq!(actual.kind, expected.kind);
+    assert_eq!(actual.score, expected.score);
+}

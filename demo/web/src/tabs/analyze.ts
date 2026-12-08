@@ -108,7 +108,8 @@ async function run(): Promise<void> {
       relationModel,
       offsets: OffsetMode.UTF16,
       steps: pipelineSteps,
-      openSpan: open ? { labels, prompts, threshold, nested: ($("analyze-nested") as HTMLInputElement).checked } : undefined,
+      openSpan: open ? { labels, prompts, threshold, nested: ($("analyze-nested") as HTMLInputElement).checked,
+        tokenWindows: ($("analyze-token-windows") as HTMLInputElement).checked } : undefined,
       relations: relationModel
         ? {
             labels: relationLabels.map((name) => ({ name })),
