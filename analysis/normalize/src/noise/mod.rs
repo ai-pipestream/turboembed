@@ -2,20 +2,23 @@
 //! gibberish or encoded binary data, reported as a `Noise` layer with a
 //! severity and a score. The text is not changed.
 //!
-//! The scorer is a port of OpenNLP's `StructuralNoiseScorer` (the noise
-//! add-on). It splits the text at `White_Space`, trims surrounding
-//! punctuation from each token and scores the ASCII cores of three or
-//! more characters: binary-ish when the core looks like base64, gibberish
-//! or damaged by how many structural signals it raises, misspelled when a
-//! dictionary is given and one OCR confusion turns the core into a word.
+//! The scorer splits text at Unicode whitespace and trims surrounding
+//! punctuation. It scores cores with at least three units, counting a
+//! character and its following combining marks as one unit. Cores that
+//! compose to ASCII can be binary-ish. The structural signals cover
+//! Latin, Greek and Cyrillic letters. A letter from any other script
+//! except Common or Inherited excludes the entire core. With a
+//! dictionary, one OCR substitution can produce a misspelled finding.
 //! Findings separated only by whitespace are joined. Placeholder spans
 //! (URLs, e-mail addresses, encoded assets a normalizer found) are
 //! excluded when the layer is present. `NoiseStats` measures a whole
 //! document in the manner of the Gopher and C4 quality filters.
 
 mod exclusions;
+mod letters;
 mod stats;
 mod token;
+mod unicode;
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -27,8 +30,15 @@ use turbo_unicode::props;
 use exclusions::Exclusions;
 pub use stats::NoiseStats;
 
-/// A word list the scorer asks about lowercase ASCII words. None ships
-/// with this crate.
+/// A word list used by the scorer. Store entries in NFC and simple
+/// lowercase, each sigma in its positional form (`ς` ending a word, by
+/// Unicode's Final_Sigma context). The scorer composes a core to NFC,
+/// applies Unicode simple lowercase, then composes the result to NFC
+/// again and sets each sigma by its place: `ČTVRT` and `C` + U+030C
+/// `TVRT` ask about `čtvrt`, `ΣΤΡΚΣ` about `στρκς`, `ΟΣ’Α` about `οσ’α`
+/// (the apostrophe is case-ignorable, so the sigma is not final). OCR
+/// candidates are queried in the same form, the sigmas set after the
+/// substitution. None ships with this crate.
 ///
 /// Every implementation provides a content-sensitive [`Dictionary::config_hash`]
 /// so distinct lexicons produce distinct provenance and normalizer cache keys.
@@ -296,6 +306,9 @@ fn rank(s: NoiseSeverity) -> u8 {
 
 impl Annotator for NoiseScorer {
     const ID: &'static str = "turbo:noise";
+    /// Version 1 scores cores with a character outside ASCII, which
+    /// version 0 left unscored, so a stored version 0 layer is redone.
+    const VERSION: &'static str = "1";
     type Reads = (View, Option<Placeholders>);
     type Writes = (Noise,);
 

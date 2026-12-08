@@ -18,7 +18,6 @@ use std::ffi::c_void;
 
 use super::model::Model;
 use super::*;
-use crate::TURBO_PRECISION_FASTEST;
 use crate::backend::{
     TURBO_BERT_EMBEDDING_TENSORS, TURBO_BERT_LAYER_TENSORS, TURBO_DEBERTA_EMBEDDING_TENSORS,
     TURBO_DEBERTA_RELATIVE_EMBEDDINGS, TURBO_DEBERTA_RELATIVE_LN_BIAS, TURBO_DEBERTA_RELATIVE_LN_WEIGHT,
@@ -27,6 +26,7 @@ use crate::backend::{
 use crate::deberta::{Config, bucket};
 use crate::levelzero::gpu::{Arg, Context, Kernel, LOG_DEBUG, Res, fail, fail_field};
 use crate::status::{INVALID_ARGUMENT, INVALID_STRUCT_SIZE, UNSUPPORTED_OPTION};
+use crate::{TURBO_DTYPE_F32, TURBO_PRECISION_FASTEST};
 
 /// The tensors before the first layer's, by family.
 pub(super) fn layer_base(d: &turbo_backend_model) -> u32 {
@@ -60,18 +60,27 @@ pub(super) unsafe fn check_load(d: *const turbo_backend_model) -> Res<()> {
     Config::of_backend(d).check().map_err(|e| fail(INVALID_ARGUMENT, e.message))
 }
 
-/// A session at `precision` on a DeBERTa-v2 model: MODEL and EXACT run in
-/// F32; FASTEST is refused, never run in F32 in its place.
-pub(super) fn check_precision(precision: u32) -> Res<()> {
-    if precision == TURBO_PRECISION_FASTEST {
-        return Err(fail_field(
-            UNSUPPORTED_OPTION,
-            3,
-            "precision: FASTEST on FAMILY_DEBERTA_V2: the levelzero backend runs a DeBERTa-v2 encoder in F32 \
-             alone; ask for MODEL or EXACT",
-        ));
+/// A session at `precision` on a DeBERTa-v2 model whose weights are stored
+/// in `dtype`: EXACT runs in F32, and MODEL too for F32 weights (the
+/// session refuses MODEL for F16 or BF16 ones); FASTEST is refused, never
+/// run in F32 in its place, naming only the precisions that run the model.
+pub(super) fn check_precision(precision: u32, dtype: u32) -> Res<()> {
+    if precision != TURBO_PRECISION_FASTEST {
+        return Ok(());
     }
-    Ok(())
+    let ask = if dtype == TURBO_DTYPE_F32 {
+        "MODEL or EXACT".to_owned()
+    } else {
+        format!("EXACT, as MODEL refuses weights stored in {}", dtype_name(dtype))
+    };
+    Err(fail_field(
+        UNSUPPORTED_OPTION,
+        3,
+        format!(
+            "precision: FASTEST on FAMILY_DEBERTA_V2: the levelzero backend runs a DeBERTa-v2 encoder in F32 \
+             alone; ask for {ask}"
+        ),
+    ))
 }
 
 /// Queries a tiled attention group takes for a head width, and keys a

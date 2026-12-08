@@ -24,7 +24,7 @@ mod table;
 mod table_grid;
 mod tree;
 
-pub use inline::{InlineCode, for_each_code_span};
+pub use inline::{InlineCode, for_each_code_span, for_each_inline_destination};
 pub use kv::detect_key_values;
 pub use table_grid::{DEFAULT_MAX_TABLE_CELLS, detect_tables, detect_tables_limited};
 pub use turbo_analysis::{Span, ViewId};
