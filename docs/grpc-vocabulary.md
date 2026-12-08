@@ -34,7 +34,7 @@ served to every client.
 | `ImportDictionary` | Client streaming. One `ImportDictionaryHeader` (format, language, name, byte size, SHA-256, whether a delimited file has a header row), then the bytes in `chunk` frames. |
 | `LearnVocabulary` | Client streaming. One `LearnVocabularyHeader`, then `LearnVocabularyDocument` frames. |
 | `DownloadVocabulary` | Server streaming. The artifact's descriptor, then its bytes in frames of at most 64 KiB. |
-| `DeleteVocabularyArtifact` | Removes a dictionary or a vocabulary. |
+| `DeleteVocabularyArtifact` | Removes a stored artifact by ID. |
 | `BuildSuggestLexicon` | Builds and stores a memory-mapped `TSUGLEX1` stem-to-surface and prefix completion lexicon. |
 | `SpellcheckQuery` | Context-aware token-bigram Viterbi spellcheck preserving query syntax and UTF-8 / UTF-16 / code-point spans. |
 | `ImportCorpusStatistics` | Aggregates shard document-frequency deltas into a deterministic `TCIDF001` BM25 IDF snapshot. |
@@ -44,6 +44,13 @@ Every descriptor carries the artifact's id, byte size and the lowercase
 hex SHA-256 of its bytes. A download's bytes always match them: the store
 checks the file against its descriptor before sending it, and refuses
 with `INTERNAL` a file changed behind its back.
+
+`DeleteVocabularyArtifact` returns `NOT_FOUND` when the ID is absent.
+If the descriptor cannot be removed, the call returns `INTERNAL` and
+keeps the artifact listed. If payload cleanup fails after the descriptor
+is removed, the call returns `INTERNAL` with the failed cleanup paths.
+The artifact is already absent from listings and downloads, and another
+delete for that ID returns `NOT_FOUND` until it is stored again.
 
 ## Dictionary formats
 
