@@ -163,6 +163,10 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
         Ok((sentences, tokens, lang_spans, lang, terms, vocab, indexed, stopwords))
     }
 
+    fn model(&self) -> Option<turbo_analysis::ModelRef> {
+        self.span_detector.model()
+    }
+
     fn config_hash(&self) -> u64 {
         [
             self.sent.config_hash(),
