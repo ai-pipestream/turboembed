@@ -1,7 +1,10 @@
 //! Discard a window-local duration only when the English grammar selects it
 //! as part of a mixed business-day and clock range that cannot be resolved.
 
-use std::{collections::HashSet, sync::LazyLock};
+use std::{
+    collections::HashSet,
+    sync::{LazyLock, Mutex},
+};
 
 use turbo_analysis::{Document, Span};
 use turbo_analysis_layers::{TimeKind, Tokens};
@@ -10,6 +13,16 @@ use turbo_grammar::{ENGLISH_TIMES, Grammar, Output, Parser, engine::Item};
 
 use crate::lang_model::with_lowercase;
 use crate::model::{FilterKind, QueryFilter};
+
+// Keep at most one idle English verifier across requests. Busy callers parse
+// independently. Long clauses are still fully parsed, but their allocated
+// charts are not retained. Only clauses that need verification touch the slot.
+static IDLE_PARSER: Mutex<Option<Parser>> = Mutex::new(None);
+const MAX_RETAINED_CLAUSE_BYTES: usize = 128;
+
+fn take_parser() -> Parser {
+    IDLE_PARSER.try_lock().ok().and_then(|mut slot| slot.take()).unwrap_or_else(|| Parser::new(&ENGLISH_TIMES))
+}
 
 fn is_duration(f: &QueryFilter) -> bool {
     matches!(&f.kind, FilterKind::Temporal(t) if t.kind == TimeKind::Duration)
@@ -45,6 +58,7 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
     let business = |w: &str| w.eq_ignore_ascii_case("business") || w.eq_ignore_ascii_case("working");
 
     let mut parser = None;
+    let mut longest_clause = 0;
     let mut mentions = Vec::new();
     let mut rejected = Vec::new();
     let mut i = 0;
@@ -68,7 +82,8 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
         };
         let offset = starts[first];
         let clause = &text[offset as usize..ends[i - 1] as usize];
-        let parser = parser.get_or_insert_with(|| Parser::new(&ENGLISH_TIMES));
+        longest_clause = longest_clause.max(clause.len());
+        let parser = parser.get_or_insert_with(take_parser);
         parser.parse(clause);
         mentions.clear();
         parser.select(clause, Output::Time, &mut mentions);
@@ -87,6 +102,17 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
                     rejected.push(span);
                 }
             }
+        }
+    }
+
+    if longest_clause <= MAX_RETAINED_CLAUSE_BYTES
+        && let Some(mut parser) = parser
+    {
+        parser.parse("");
+        if let Ok(mut slot) = IDLE_PARSER.try_lock()
+            && slot.is_none()
+        {
+            *slot = Some(parser);
         }
     }
 
