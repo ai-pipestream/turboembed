@@ -6,6 +6,7 @@
 
 use turbo_normalize_layers::NoiseSeverity;
 use turbo_unicode::category::{GeneralCategory, general_category};
+use turbo_unicode::normalize::{Form, is_normalized, normalize};
 
 use super::Dictionary;
 use super::unicode;
@@ -208,7 +209,9 @@ pub(super) fn verdict(signals: u32) -> Option<(NoiseSeverity, f64)> {
 /// into a dictionary word. Substitutions are tried in table order, each
 /// at every place it matches from the left.
 pub(super) fn misspelled(lower: &str, dictionary: &dyn Dictionary) -> Option<(NoiseSeverity, f64)> {
+    let non_ascii = !lower.is_ascii();
     let mut candidate = String::with_capacity(lower.len() + 1);
+    let mut composed = String::new();
     for (from, to) in CONFUSIONS {
         let mut search = 0;
         while let Some(found) = lower[search..].find(from) {
@@ -217,7 +220,14 @@ pub(super) fn misspelled(lower: &str, dictionary: &dyn Dictionary) -> Option<(No
             candidate.push_str(&lower[..at]);
             candidate.push_str(to);
             candidate.push_str(&lower[at + from.len()..]);
-            if dictionary.contains(&candidate) {
+            let key = if non_ascii && !is_normalized(Form::Nfc, &candidate) {
+                composed.clear();
+                normalize(Form::Nfc, &candidate, &mut composed);
+                &composed
+            } else {
+                &candidate
+            };
+            if dictionary.contains(key) {
                 return Some((NoiseSeverity::Misspelled, MISSPELLED_SCORE));
             }
             search = at + 1;

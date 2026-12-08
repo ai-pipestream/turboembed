@@ -2,19 +2,13 @@
 //! gibberish or encoded binary data, reported as a `Noise` layer with a
 //! severity and a score. The text is not changed.
 //!
-//! The scorer splits the text at `White_Space`, trims surrounding
-//! punctuation from each token and scores each core of three or more
-//! units (a character with its combining marks, read in NFC): binary-ish
-//! when the core looks like base64, gibberish or damaged by how many
-//! structural signals it raises, misspelled when a dictionary is given
-//! and one OCR confusion turns the core into a word. A core that is ASCII,
-//! or whose NFC is, takes the rules of OpenNLP's `StructuralNoiseScorer`
-//! byte for byte (`token`). Any other core is read in letters of Latin,
-//! Greek and Cyrillic (`unicode`, `letters`), with two more signals: a
-//! Cyrillic word with Latin or Greek letters inside it (or the reverse),
-//! and frequent case changes. A core holding a letter of any other script
-//! (Han, kana, Hangul, Thai, Arabic, Hebrew, the Indic scripts, Armenian,
-//! Georgian and the rest) is not scored.
+//! The scorer splits text at Unicode whitespace and trims surrounding
+//! punctuation. It scores cores with at least three units, counting a
+//! character and its following combining marks as one unit. Cores that
+//! compose to ASCII can be binary-ish. The structural signals cover
+//! Latin, Greek and Cyrillic letters. A letter from any other script
+//! except Common or Inherited excludes the entire core. With a
+//! dictionary, one OCR substitution can produce a misspelled finding.
 //! Findings separated only by whitespace are joined. Placeholder spans
 //! (URLs, e-mail addresses, encoded assets a normalizer found) are
 //! excluded when the layer is present. `NoiseStats` measures a whole
@@ -36,9 +30,11 @@ use turbo_unicode::props;
 use exclusions::Exclusions;
 pub use stats::NoiseStats;
 
-/// A word list the scorer asks about lowercase words: the NFC of the
-/// simple lowercase mapping of each character of the core's NFC, with a
-/// capital sigma that ends a word as `ς`. None ships with this crate.
+/// A word list used by the scorer. Store entries in NFC and simple
+/// lowercase, with a word-final sigma as `ς`. The scorer composes a core
+/// to NFC, applies Unicode simple lowercase (a capital sigma that ends a
+/// word becomes `ς`), then composes the result to NFC again. OCR
+/// candidates are also queried in NFC. None ships with this crate.
 ///
 /// Every implementation provides a content-sensitive [`Dictionary::config_hash`]
 /// so distinct lexicons produce distinct provenance and normalizer cache keys.

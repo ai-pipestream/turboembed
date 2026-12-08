@@ -98,6 +98,16 @@ fn canonical_spellings_take_the_same_rules_and_dictionary() {
     }
 }
 
+/// An OCR repair can make a letter that composes with the mark after
+/// it (`1` + U+0301 repaired to `l` + U+0301 is `ĺ`): the candidate is
+/// asked about in NFC, and the finding spans the text as written.
+#[test]
+fn dictionary_repair_composes_the_candidate() {
+    let scorer = words(&["a\u{13A}a"]);
+    let input = "a1\u{301}a";
+    assert_eq!(scorer.score(input, &[]).unwrap(), [f(0, input.len(), Misspelled, 0.9)]);
+}
+
 /// Random words of Latin, Greek and Cyrillic letters, composed and bare,
 /// with marks that compose with some of them and not others: the word,
 /// its NFC and its NFD get one verdict, without a dictionary and with one
