@@ -266,17 +266,22 @@ index and alias writers wait: a name taken since the start
 (`FAILED_PRECONDITION`, field 3) or a store that cannot be written
 fails the job with nothing stored or published.
 
-A job that fails before or in that step, or whose client goes away
-(seen while the upload is read, between the stages, and between
-documents while they are indexed), removes the model it made and stops
-serving it. A vocabulary the store already holds, because the same
-documents and settings were learned before or are learned while the job
-runs, is never the job's to remove: the job ends with
-`vocabulary_created` false and that vocabulary stays whatever becomes of
-the job. The slot is given back once nothing of a failed job is left,
-before the stream's status. From `COMPLETED` on the three stay; remove
-them with `DeleteIndex`, `DeleteStaticModel` and
-`DeleteVocabularyArtifact`.
+The server checks for disconnects during upload, between stages and
+documents, while waiting for a publication turn and registry locks, and
+immediately before storing the vocabulary. A disconnect detected before
+storage removes the provisional model and frees the training slot without
+storing a vocabulary or publishing an index. A job that fails at any
+step, publication included, also removes the provisional model it made
+and releases the slot before reporting the error. An existing vocabulary
+stays in the store. A successful job that reuses it reports
+`vocabulary_created` as false.
+
+Once vocabulary storage starts, a successful store is followed by index
+publication even if the client disconnects. The artifacts can therefore
+exist without the client receiving `COMPLETED` or `CorpusTrained`. Check
+whether the requested model and index names are already in use before
+retrying after losing the response. Remove the artifacts with `DeleteIndex`,
+`DeleteStaticModel` and `DeleteVocabularyArtifact`.
 
 ### A component job
 

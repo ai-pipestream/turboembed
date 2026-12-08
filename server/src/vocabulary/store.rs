@@ -24,6 +24,9 @@ use crate::proto::vocabulary::{
 
 use super::feedback::{corpus_stats_meta, read_corpus_stats, read_voronoi, voronoi_meta};
 
+#[cfg(test)]
+mod rollback_tests;
+
 const DICTIONARIES: &str = "dictionaries";
 const VOCABULARIES: &str = "vocabularies";
 const SUGGEST: &str = "suggest";
@@ -286,21 +289,21 @@ impl Store {
         Some((desc, self.dir.join(SUGGEST).join(format!("{id}.slex"))))
     }
 
-    /// Checks whether `id` is in the store's index and whether its stored
-    /// descriptor has `sha256`.
-    pub(crate) fn check_digest(&self, id: &str, sha256: &str) -> Option<bool> {
+    /// Runs `use_digest` with the listed artifact's digest while holding the index lock.
+    pub(super) fn with_digest<T>(&self, id: &str, use_digest: impl FnOnce(&str) -> T) -> Option<T> {
         let index = self.index();
-        if let Some(d) = index.dictionaries.get(id) {
-            Some(d.descriptor.sha256 == sha256)
+        let digest = if let Some(d) = index.dictionaries.get(id) {
+            &d.descriptor.sha256
         } else if let Some(v) = index.vocabularies.get(id) {
-            Some(v.sha256 == sha256)
+            &v.sha256
         } else if let Some(c) = index.corpus_stats.get(id) {
-            Some(c.sha256 == sha256)
+            &c.sha256
         } else if let Some(vc) = index.voronoi.get(id) {
-            Some(vc.sha256 == sha256)
+            &vc.sha256
         } else {
-            index.suggest_lexicons.get(id).map(|s| s.sha256 == sha256)
-        }
+            &index.suggest_lexicons.get(id)?.sha256
+        };
+        Some(use_digest(digest))
     }
 
     /// Writes `bytes` to `dir/name` through a synced temporary file.
@@ -344,25 +347,19 @@ impl Store {
             return Ok(have.descriptor.clone());
         }
         let data_name = format!("{id}.data");
-        let image_name = format!("{id}.image");
         self.write(DICTIONARIES, &data_name, bytes)?;
-        let mut installed_image = false;
-        let result = (|| {
-            if let Some(image) = image {
-                self.write(DICTIONARIES, &image_name, image)?;
-                installed_image = true;
+        let image_name = format!("{id}.image");
+        if let Some(image) = image
+            && let Err(mut error) = self.write(DICTIONARIES, &image_name, image)
+        {
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
+            return Err(error);
+        }
+        if let Err(mut error) = self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d)) {
+            if image.is_some() {
+                self.rollback_payload(DICTIONARIES, &image_name, &mut error);
             }
-            self.write(DICTIONARIES, &format!("{id}.meta"), &dictionary_meta(&d))
-        })();
-        if let Err(mut error) = result {
-            for name in [installed_image.then_some(image_name), Some(data_name)].into_iter().flatten() {
-                let path = self.dir.join(DICTIONARIES).join(name);
-                if let Err(cleanup) = fs::remove_file(&path)
-                    && cleanup.kind() != std::io::ErrorKind::NotFound
-                {
-                    error.push_str(&format!(". Removing dictionary payload failed: {}", io(&path, cleanup)));
-                }
-            }
+            self.rollback_payload(DICTIONARIES, &data_name, &mut error);
             return Err(error);
         }
         let out = d.descriptor.clone();
@@ -381,19 +378,38 @@ impl Store {
         if let Some(have) = index.vocabularies.get(&v.artifact_id) {
             return Ok((have.clone(), false));
         }
-        let data_name = format!("{}.tsv", v.artifact_id);
-        self.write(VOCABULARIES, &data_name, bytes)?;
-        if let Err(error) = self.write(VOCABULARIES, &format!("{}.meta", v.artifact_id), &vocabulary_meta(&v)) {
-            let path = self.dir.join(VOCABULARIES).join(data_name);
-            if let Err(cleanup) = fs::remove_file(&path)
-                && cleanup.kind() != std::io::ErrorKind::NotFound
-            {
-                return Err(format!("{error}. Removing the vocabulary data also failed: {}", io(&path, cleanup)));
-            }
-            return Err(error);
-        }
+        self.write_single_payload(VOCABULARIES, &v.artifact_id, "tsv", bytes, &vocabulary_meta(&v))?;
         index.vocabularies.insert(v.artifact_id.clone(), v.clone());
         Ok((v, true))
+    }
+
+    /// Removes a payload installed by a failed put, appending any removal
+    /// failure other than `NotFound` to `error`.
+    fn rollback_payload(&self, dir: &str, name: &str, error: &mut String) {
+        let path = self.dir.join(dir).join(name);
+        if let Err(cleanup) = fs::remove_file(&path)
+            && cleanup.kind() != std::io::ErrorKind::NotFound
+        {
+            error.push_str(&format!(". Removing artifact payload failed: {}", io(&path, cleanup)));
+        }
+    }
+
+    /// Installs one payload and its descriptor while the caller holds the index lock.
+    fn write_single_payload(
+        &self,
+        dir: &str,
+        id: &str,
+        extension: &str,
+        bytes: &[u8],
+        metadata: &[u8],
+    ) -> Result<(), String> {
+        let payload = format!("{id}.{extension}");
+        self.write(dir, &payload, bytes)?;
+        if let Err(mut error) = self.write(dir, &format!("{id}.meta"), metadata) {
+            self.rollback_payload(dir, &payload, &mut error);
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub(crate) fn put_suggest(
@@ -405,8 +421,7 @@ impl Store {
         if let Some(have) = index.suggest_lexicons.get(&s.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(SUGGEST, &format!("{}.slex", s.artifact_id), bytes)?;
-        self.write(SUGGEST, &format!("{}.meta", s.artifact_id), &suggest_meta(&s))?;
+        self.write_single_payload(SUGGEST, &s.artifact_id, "slex", bytes, &suggest_meta(&s))?;
         index.suggest_lexicons.insert(s.artifact_id.clone(), s.clone());
         Ok(s)
     }
@@ -420,8 +435,7 @@ impl Store {
         if let Some(have) = index.corpus_stats.get(&c.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(CORPUS_STATS, &format!("{}.cidf", c.artifact_id), bytes)?;
-        self.write(CORPUS_STATS, &format!("{}.meta", c.artifact_id), &corpus_stats_meta(&c))?;
+        self.write_single_payload(CORPUS_STATS, &c.artifact_id, "cidf", bytes, &corpus_stats_meta(&c))?;
         index.corpus_stats.insert(c.artifact_id.clone(), c.clone());
         Ok(c)
     }
@@ -435,42 +449,50 @@ impl Store {
         if let Some(have) = index.voronoi.get(&v.artifact_id) {
             return Ok(have.clone());
         }
-        self.write(VORONOI, &format!("{}.tcent", v.artifact_id), bytes)?;
-        self.write(VORONOI, &format!("{}.meta", v.artifact_id), &voronoi_meta(&v))?;
+        self.write_single_payload(VORONOI, &v.artifact_id, "tcent", bytes, &voronoi_meta(&v))?;
         index.voronoi.insert(v.artifact_id.clone(), v.clone());
         Ok(v)
     }
 
-    /// Removes an artifact, its descriptor first: false when there is none.
-    pub(crate) fn delete(&self, id: &str) -> Result<bool, String> {
+    /// Returns false for an absent artifact. Calls `on_unlisted` under the index lock before payload cleanup.
+    pub(crate) fn delete(&self, id: &str, on_unlisted: impl FnOnce()) -> Result<bool, String> {
         let mut index = self.index();
-        let (dir, files): (&str, &[&str]) = if index.dictionaries.contains_key(id) {
-            (DICTIONARIES, &["meta", "data", "image"])
+        let (dir, payloads): (&str, &[&str]) = if index.dictionaries.contains_key(id) {
+            (DICTIONARIES, &["data", "image"])
         } else if index.vocabularies.contains_key(id) {
-            (VOCABULARIES, &["meta", "tsv"])
+            (VOCABULARIES, &["tsv"])
         } else if index.suggest_lexicons.contains_key(id) {
-            (SUGGEST, &["meta", "slex"])
+            (SUGGEST, &["slex"])
         } else if index.corpus_stats.contains_key(id) {
-            (CORPUS_STATS, &["meta", "cidf"])
+            (CORPUS_STATS, &["cidf"])
         } else if index.voronoi.contains_key(id) {
-            (VORONOI, &["meta", "tcent"])
+            (VORONOI, &["tcent"])
         } else {
             return Ok(false);
         };
-        for ext in files {
-            let p = self.dir.join(dir).join(format!("{id}.{ext}"));
-            match fs::remove_file(&p) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&p, e)),
-                _ => {}
+        let dir = self.dir.join(dir);
+        let remove = |ext: &str| {
+            let path = dir.join(format!("{id}.{ext}"));
+            match fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(&path, e)),
+                _ => Ok(()),
             }
-        }
+        };
+        // Reopen indexes descriptors. Once this one is gone, live reads must agree.
+        remove("meta")?;
         index.dictionaries.remove(id);
         index.vocabularies.remove(id);
         index.suggest_lexicons.remove(id);
         index.corpus_stats.remove(id);
         index.voronoi.remove(id);
+        on_unlisted();
         self.evictors.lock().unwrap_or_else(|p| p.into_inner()).retain(|evict| evict(id));
-        Ok(true)
+        let errors: Vec<_> = payloads.iter().filter_map(|ext| remove(ext).err()).collect();
+        if errors.is_empty() {
+            Ok(true)
+        } else {
+            Err(format!("Artifact {id} deleted, but payload cleanup failed: {}", errors.join("; ")))
+        }
     }
 
     pub(crate) fn read_feedback(

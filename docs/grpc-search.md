@@ -118,10 +118,10 @@ server's snapshot directory (`Server::set_search_snapshot_dir`,
 defaulting to a process-scoped temporary directory). Each write makes
 its own staging directory in the snapshot directory (named `~t`, six
 characters of `0-9a-z`, then `.tmp`), writes the complete snapshot to a
-file in it, renames that file into place and removes the staging
-directory, whether or not the write succeeded, so a finished call leaves
-only the destination file. Concurrent successful writes to the same name
-leave the last published complete snapshot. No snapshot name is
+file in it, then renames it into place. The server
+attempts to remove its staging directory on either outcome. Concurrent
+successful writes to the same name leave the last published complete
+snapshot. No snapshot name is
 reserved: a name already taken by a file is never used for staging, and
 a snapshot with such a name is saved and loaded like any other. Only
 while a write is running, its staging directory's own name is refused:
@@ -132,6 +132,41 @@ nothing removes it later, and it is safe to delete once no server is
 writing to the directory. A snapshot over 128 MiB (`MAX_SNAPSHOT_BYTES`)
 is refused with `OUT_OF_RANGE` before anything is written. The same
 limit applies when `CreateIndex` loads a snapshot.
+
+On Unix, `PersistIndex` requires the service to have read, write, and search
+permissions on the snapshot directory: the server opens the directory
+and stages, renames and removes through that handle. Each write uses the
+directory it opens at the start of publication, even if the configured
+path is redirected during that write. Mode `0700` is sufficient for a
+private directory owned by the service.
+
+By default `PersistIndex` syncs neither the file nor the directory:
+other processes still see either the old snapshot or the complete new
+one, but after a crash or power loss the destination can come back
+empty, truncated or as the old snapshot, although the call returned
+`bytes_written`.
+
+To have a reported snapshot survive a crash, start `turbo-kserve` with
+`--search-snapshot-sync true` or set `TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC=true`.
+An explicit flag overrides the environment. Rust callers can use
+`Server::set_search_snapshot_sync(true)`. The syncs cost milliseconds
+per call. With sync on, the server syncs the staged file before the
+rename, and a failure of that sync returns `INTERNAL` before this call
+replaces the destination. On Unix the server also syncs the snapshot
+directory after the rename. If that sync fails, the RPC returns
+`INTERNAL` with a message saying the snapshot was published and its
+crash durability is uncertain. A later writer can still replace the
+published snapshot.
+
+With sync on, a successful response on Unix confirms that the file
+contents and the destination name were synced. Recovery after power
+loss relies on the
+filesystem and storage honoring those syncs and on the directory path
+itself being durable. The server can create a missing directory tree but
+does not sync its ancestors. For crash recovery, provision the snapshot
+directory durably on persistent storage before use. On Windows the server
+syncs the file before replacement. The directory entry has no power-loss
+guarantee there.
 
 The snapshot version is the last header byte. Version 2 added each
 retained document's `layout_boxes`; a server reads only its own version
@@ -446,7 +481,7 @@ the gRPC trailing metadata (docs/kserve.md, Errors).
 | `PersistIndex` | `index_name` is empty, or `path` is empty or contains path separators/traversal | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `PersistIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `PersistIndex` | The snapshot is over 128 MiB (`MAX_SNAPSHOT_BYTES`), the most `CreateIndex` loads | `OUT_OF_RANGE` | `771` (`TURBO_E_CAPACITY`) |
-| `PersistIndex` | Filesystem I/O failure staging, writing or renaming the snapshot file, or removing its staging directory | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
+| `PersistIndex` | Filesystem I/O failure staging, writing, syncing or renaming the snapshot file, removing staging or syncing the snapshot directory | `INTERNAL` | `1536` (`TURBO_E_INTERNAL`) |
 | `SealIndex` | `index_name` is empty | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |
 | `SealIndex` | Target index/alias does not exist | `NOT_FOUND` | `1280` (`TURBO_E_BUNDLE_NOT_FOUND`) |
 | `Reindex` | `source_index` is empty, `target_spec` is missing or invalid, `target_spec.space` changes on a vector-bearing index without `target_spec.embed_bundle`, or a retained document graph of the source index (restored with the snapshot graph check off) is invalid or has a source text that differs from non-empty retained text | `INVALID_ARGUMENT` | `256` (`TURBO_E_INVALID_ARGUMENT`) |

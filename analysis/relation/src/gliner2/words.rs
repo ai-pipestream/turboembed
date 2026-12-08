@@ -9,7 +9,7 @@
 //!    zero-width joiner or non-joiner;
 //! 5. any one character that is not whitespace.
 //!
-//! Each word is lower-cased, and keeps its byte range in the text.
+//! Each word is lower-cased as by CPython 3.12 and keeps its original byte range.
 //!
 //! The classes are the reference's under CPython 3.12, which carries
 //! Unicode 15.0 (`turbo_unicode::python`): `\w` follows `str.isalnum`, a
@@ -26,14 +26,7 @@ use std::borrow::Cow;
 use turbo_unicode::python::is_word_or_mark;
 use turbo_unicode::whitespace::is_python_space;
 
-/// Lowercase without allocation when every scalar already has its lowercase mapping.
-pub fn lowercase(raw: &str) -> Cow<'_, str> {
-    if raw.chars().any(|c| c.to_lowercase().ne(std::iter::once(c))) {
-        Cow::Owned(raw.to_lowercase())
-    } else {
-        Cow::Borrowed(raw)
-    }
-}
+pub use turbo_unicode::python::lowercase;
 
 /// Whether an entire word uses the URL branch of the reference splitter.
 pub fn is_url(raw: &str) -> bool {
@@ -300,6 +293,37 @@ mod tests {
             hash.u8(classes.iter().rev().fold(0, |byte, &bit| (byte << 1) | u8::from(bit)));
         }
         assert_eq!(hash.finish(), 0x3b0e_c006_af9b_9e5f);
+    }
+
+    /// FNV-1a over CPython 3.12.13 (Unicode 15.0), skipping surrogates. For
+    /// each scalar c, hash the UTF-8 byte length (u8) then the bytes of c.lower().
+    #[test]
+    fn python_lowercase_scalar_mappings() {
+        let mut hash = turbo_analysis::Fnv1a::new();
+        for c in (0..=0x10ffff).filter_map(char::from_u32) {
+            let mut buf = [0; 4];
+            let lower = lowercase(c.encode_utf8(&mut buf));
+            hash.u8(lower.len() as u8).bytes(lower.as_bytes());
+        }
+        assert_eq!(hash.finish(), 0xfc58_9d17_10c3_d83c);
+    }
+
+    /// CPython oracle: (c+'Σ').lower().endswith('ς') + 2*('A'+c+'Σ').lower().endswith('ς').
+    /// Together these distinguish a cased neighbor, an ignored one, and a boundary.
+    #[test]
+    fn python_lowercase_sigma_context() {
+        let mut hash = turbo_analysis::Fnv1a::new();
+        let mut word = String::with_capacity(8);
+        for c in (0..=0x10ffff).filter_map(char::from_u32) {
+            word.clear();
+            word.push(c);
+            word.push('Σ');
+            let alone = lowercase(&word).ends_with('ς');
+            word.insert(0, 'A');
+            let after_letter = lowercase(&word).ends_with('ς');
+            hash.u8(u8::from(alone) | (u8::from(after_letter) << 1));
+        }
+        assert_eq!(hash.finish(), 0xb6ec_572a_8f1d_ba96);
     }
 
     /// Inputs that rescanned the rest of the text at every position: a

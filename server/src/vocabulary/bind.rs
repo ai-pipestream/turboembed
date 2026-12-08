@@ -360,7 +360,7 @@ impl VocabularyResolver {
     fn check_registered(&self, field: &str, r: &VocabularyArtifactRef) -> Result<&Arc<Store>, Failure> {
         check_artifact_ref(field, r)?;
         let store = self.store.as_ref().ok_or_else(|| ref_failure(field, &r.artifact_id, ResolveError::NoRegistry))?;
-        match store.check_digest(&r.artifact_id, &r.sha256) {
+        match store.with_digest(&r.artifact_id, |digest| digest == r.sha256) {
             None => {
                 let key = (r.artifact_id.clone(), r.sha256.clone());
                 self.stopwords.lock().unwrap_or_else(|p| p.into_inner()).remove(&key);

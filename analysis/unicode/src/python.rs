@@ -1,5 +1,5 @@
-//! Character classes as CPython 3.12 computes them, for the stages that
-//! must split text exactly as a Python reference does.
+//! Character classes and [lowercase] as CPython 3.12 computes them, for
+//! stages that must tokenize text exactly as a Python reference does.
 //!
 //! CPython 3.12 carries Unicode 15.0 and this crate's tables are newer.
 //! Every letter, number and mark on which the two disagree was unassigned
@@ -14,6 +14,10 @@
 //!
 //! Python's whitespace, [`crate::whitespace::is_python_space`], is the
 //! same in both versions.
+
+mod lower;
+
+pub use lower::lowercase;
 
 use std::ops::RangeInclusive;
 
