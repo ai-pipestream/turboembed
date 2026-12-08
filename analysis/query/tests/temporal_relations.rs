@@ -275,14 +275,19 @@ fn spanish_signed_bounds_include_the_article_in_the_span() {
     ]);
 }
 
+/// After any sign, an article and a bare number stay a quantity, and the
+/// weekday before the sign stays a plain day.
 #[test]
 fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
     let analyzer = on_2026_07_14();
-    for (query, surface) in [
-        ("ventas del lunes > el 3% del total", "lunes"),
-        ("ventas el lunes > el 5 por ciento", "lunes"),
-        ("avance del lunes > los 3 km", "lunes"),
-        ("-> el lunes", "lunes"),
+    for (query, quantity) in [
+        ("ventas del lunes > el 3% del total", Some("3%")),
+        ("ventas el lunes > el 5 por ciento", None),
+        ("avance del lunes > los 3 km", Some("3 km")),
+        ("ventas del lunes < el 3% del total", Some("3%")),
+        ("ventas del lunes >= el 3% del total", Some("3%")),
+        ("avance del lunes <= los 3 km", Some("3 km")),
+        ("-> el lunes", None),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let temporal: Vec<_> =
@@ -290,9 +295,16 @@ fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
         let [filter] = temporal.as_slice() else { panic!("{query}: {temporal:?}") };
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { unreachable!() };
         assert_eq!(t.modifier.relation, Relation::None, "{query}: {filter:?}");
-        assert_eq!(filter.surface, surface, "{query}");
+        assert_eq!(filter.surface, "lunes", "{query}");
         assert_eq!(filter.comparison, QueryComparisonOp::Range, "{query}");
         assert_eq!(t.start_epoch_seconds, local("2026-07-20T00:00"), "{query}");
         assert_eq!(t.end_epoch_seconds, local("2026-07-21T00:00"), "{query}");
+        let quantities: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Quantity { .. }))
+            .map(|f| f.surface.as_str())
+            .collect();
+        assert_eq!(quantities, quantity.as_slice(), "{query}");
     }
 }
