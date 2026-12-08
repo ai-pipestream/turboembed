@@ -313,8 +313,8 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool) {
 /// the start of 2016`), where the grammar keeps the start. Any other
 /// `after` row the grammar bounds is bound at the end of the period it
 /// names, or `filter_bounds` moves it there (a whole day, a night). A date
-/// moved by weeks, months or years takes that unit as its grain and keeps
-/// the start of its day.
+/// moved by days, weeks, months or years is a whole day too: `after 2 weeks
+/// from today` is bound at the end of that day.
 fn after_an_instant(m: &TimeMention<'_>) -> bool {
     let clock = matches!(m.grain, TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second);
     let clock_moved_by_days =
