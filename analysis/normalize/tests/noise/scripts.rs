@@ -327,6 +327,26 @@ fn ipa_vowels_are_vowels() {
     }
 }
 
+/// Latin small-capital vowels in Phonetic Extensions (U+1D00..=U+1D2B)
+/// class as vowels, so small-caps words stay clean.
+#[test]
+fn small_capital_vowels_are_vowels() {
+    let vowels = ['\u{1D00}', '\u{1D01}', '\u{1D07}', '\u{1D0F}', '\u{1D10}', '\u{1D15}', '\u{1D1C}'];
+    for v in vowels {
+        assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
+        assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
+    }
+    let small_caps_words = [
+        // ʜᴇʟʟᴏ, ᴡᴏʀʟᴅ, ꜱᴛʀᴇɴɢᴛʜ
+        "\u{29C}\u{1D07}\u{29F}\u{29F}\u{1D0F}",
+        "\u{1D21}\u{1D0F}\u{280}\u{29F}\u{1D05}",
+        "\u{A731}\u{1D1B}\u{280}\u{1D07}\u{274}\u{262}\u{1D1B}\u{29C}",
+    ];
+    for word in small_caps_words {
+        assert_eq!(alone(word), None, "{word}");
+    }
+}
+
 #[test]
 fn snowball_words_and_stopwords_are_clean() {
     let mut non_ascii = 0;
