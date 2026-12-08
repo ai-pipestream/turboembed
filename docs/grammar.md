@@ -356,6 +356,8 @@ where they choose a reading:
   while `<= tomorrow 3pm` keeps its clock. The query window keeps `fin de`
   before `semana`, so `el fin de semana que viene` is next weekend and
   never next week.
+- `the first half of <year>` and `first/second half of <year>` resolve
+  to the year's halves (January to July or July to January).
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
 `DocumentDate`. The reference is the document's date at midnight, else
