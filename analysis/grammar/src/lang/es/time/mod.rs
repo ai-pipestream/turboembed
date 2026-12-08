@@ -160,11 +160,16 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
 
 /// After a comparison sign, an unqualified hour needs a clock article and
 /// a clause boundary. Otherwise the number can belong to a following noun.
+/// A sign that ends another operator (`->`, `=>`) compares nothing, as in
+/// [`crate::lang::en::time::sign_in_operator`].
 fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     let Some(sign) = article.checked_sub(1) else { return true };
-    let signed = matches!(ctx.word(sign), "<" | ">")
-        || (ctx.word(sign) == "=" && sign > 0 && matches!(ctx.word(sign - 1), "<" | ">"));
-    if !signed {
+    let first = match ctx.word(sign) {
+        "<" | ">" => sign,
+        "=" if sign > 0 && matches!(ctx.word(sign - 1), "<" | ">") => sign - 1,
+        _ => return true,
+    };
+    if first > 0 && ctx.lexeme(first).glued && matches!(ctx.punct(first - 1), Some('-' | '=' | '!' | '<' | '>')) {
         return true;
     }
     if !matches!(ctx.word(article), "la" | "las") {
@@ -271,8 +276,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `y después de las 6` starts another mention.
         "moded_y_despues" | "moded_o_despues" => !matches!(after, Some("de" | "del")),
-        "moded_gt" | "moded_gt_art" | "moded_lt" | "moded_lt_art" | "moded_ge" | "moded_ge_art" | "moded_le"
-        | "moded_le_art" => !crate::lang::en::time::sign_in_operator(ctx),
+        "moded_gt" | "moded_gt_art" | "moded_gt_art_bare" | "moded_lt" | "moded_lt_art" | "moded_lt_art_bare"
+        | "moded_ge" | "moded_ge_art" | "moded_ge_art_bare" | "moded_le" | "moded_le_art" | "moded_le_art_bare" => {
+            !crate::lang::en::time::sign_in_operator(ctx)
+        }
         _ => true,
     }
 }

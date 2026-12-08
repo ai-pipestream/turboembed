@@ -426,10 +426,20 @@ fn a_part_of_the_day_after_en_punto_joins_a_signed_clock() {
         ("lunes > las 3 en punto de la tarde", Gt, local("2026-07-20T15:00"), None, After),
         ("lunes <= las 3 en punto de la tarde", Lte, None, local("2026-07-20T15:00"), Until),
     ]);
-    let plan = on_2026_07_14().analyze("café 🚆: citas el lunes > las 3 en punto de la tarde; quedan plazas").unwrap();
+    let analyzer = on_2026_07_14();
+    let plan = analyzer.analyze("café 🚆: citas el lunes > las 3 en punto de la tarde; quedan plazas").unwrap();
     let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
     assert_eq!((filter.span.start, filter.span.end), (21, 55));
     assert_eq!(filter.surface, "lunes > las 3 en punto de la tarde");
+    // Only after a signed hour: with no sign, the window around `lunes`
+    // reaches back four words and would take `5 en punto del lunes` alone.
+    let plan = analyzer.analyze("entre las 3 en punto y las 5 en punto del lunes").unwrap();
+    assert!(
+        !plan.filters.iter().any(|f| matches!(&f.payload, StructuredFilterPayload::Temporal(t)
+            if t.start_epoch_seconds == local("2026-07-20T05:00"))),
+        "{:?}",
+        plan.filters
+    );
 }
 
 /// The window around a weekday stops after four words, but never on a

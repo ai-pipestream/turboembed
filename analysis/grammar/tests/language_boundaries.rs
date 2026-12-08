@@ -164,6 +164,7 @@ fn a_sign_inside_another_operator_is_no_comparison() {
         "!> las 3",
         "!>= las 3",
         "<<= las 3",
+        "=< las 3",
         // The arrow is no sign, so the hour need not end the clause.
         "-> las 3 en stock",
     ] {

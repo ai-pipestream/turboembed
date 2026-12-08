@@ -357,15 +357,21 @@ impl Annotator for QueryTimeAnnotator {
             return Ok((Times::new(view.id()),));
         }
 
+        // The word right after a signed `la` or `las` can spell the hour.
+        let after_signed_article = |i: usize| {
+            self.is_spanish
+                && i > 0
+                && text[ends[i - 1] as usize..starts[i] as usize].trim().is_empty()
+                && is_signed_clock_article(text, starts[i - 1] as usize, ends[i - 1] as usize)
+        };
+        let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+        // Keep the hour in the window so its qualifiers and units can join
+        // it, and keep `en punto` after it so a part of the day can follow
+        // (`> las 3 en punto de la tarde`).
         let in_time_context = |i: usize| {
-            let start = starts[i] as usize;
-            // The first word after a signed article can spell the hour.
-            // Keep it in the window so its qualifiers and units can join it.
-            is_time_ctx(text, start, ends[i] as usize, is_trig[i])
-                || (self.is_spanish
-                    && i > 0
-                    && text[ends[i - 1] as usize..start].trim().is_empty()
-                    && is_signed_clock_article(text, starts[i - 1] as usize, ends[i - 1] as usize))
+            is_time_ctx(text, starts[i] as usize, ends[i] as usize, is_trig[i])
+                || after_signed_article(i)
+                || (i >= 3 && word(i, "punto") && word(i - 1, "en") && after_signed_article(i - 2))
         };
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
         for (i, &trig) in is_trig.iter().enumerate().take(n) {
@@ -376,7 +382,10 @@ impl Annotator for QueryTimeAnnotator {
             while lo > 0 && i - lo < 4 && in_time_context(lo - 1) {
                 lo -= 1;
             }
-            while hi < n && hi - i <= 4 && in_time_context(hi) {
+            // A window never ends on a signed article: the grammar must see
+            // the hour and the word after it to tell `> las 5` at the end
+            // of a clause from `> las 5 personas`.
+            while hi < n && (hi - i <= 4 || after_signed_article(hi)) && in_time_context(hi) {
                 hi += 1;
             }
             if let Some(last) = windows.last_mut()
