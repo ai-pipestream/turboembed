@@ -11,8 +11,8 @@
 //! first tab-separated field). With `--findings DIR`, each file's findings
 //! go to `DIR/<file name>.findings`, one per line (severity, score, text),
 //! so two revisions can be compared with `diff`. Two inputs with one file
-//! name (`a/words.txt`, `b/words.txt`) are refused before any is read, as
-//! their findings would go to one file.
+//! name (`a/words.txt`, `b/words.txt`, also `a/Words.txt`) are refused
+//! before any is read, as their findings would go to one file.
 //!
 //! The measurement in docs/normalizers.md ("Noise scoring") used the test
 //! files of 43 Universal Dependencies treebanks, from the
@@ -31,6 +31,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use turbo_normalize::NoiseScorer;
+use turbo_unicode::normalize::{Form, normalize};
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -84,14 +85,18 @@ fn file_name(path: &str) -> String {
 }
 
 /// The file name of each input, which names its findings file, or an
-/// error naming two inputs that share one.
+/// error naming two inputs that share one. Names that differ only in case
+/// or in their Unicode normal form count as one, as a case-insensitive or
+/// normalizing file system (the macOS and Windows defaults) stores them.
 fn findings_names(paths: &[String]) -> Result<Vec<String>, String> {
     let mut first = HashMap::new();
     paths
         .iter()
         .map(|path| {
             let name = file_name(path);
-            match first.insert(name.clone(), path) {
+            let mut key = String::new();
+            normalize(Form::Nfc, &name.to_lowercase(), &mut key);
+            match first.insert(key, path) {
                 Some(earlier) => Err(format!("{earlier} and {path} would both write {name}.findings")),
                 None => Ok(name),
             }
@@ -147,6 +152,12 @@ mod tests {
             findings_names(&paths),
             Err("a/words.txt and b/words.txt would both write words.txt.findings".into())
         );
+        // Case-insensitive file systems (the macOS and Windows defaults)
+        // take these for one file, and macOS also the NFC and NFD forms.
+        for (first, second) in [("a/Words.txt", "b/words.txt"), ("a/\u{E9}.txt", "b/e\u{301}.txt")] {
+            let paths = [first, second].map(String::from);
+            assert!(findings_names(&paths).is_err(), "{first} {second}");
+        }
         let paths = ["a/words.txt", "a/other.txt", "words"].map(String::from);
         assert_eq!(findings_names(&paths), Ok(vec!["words.txt".into(), "other.txt".into(), "words".into()]));
     }
