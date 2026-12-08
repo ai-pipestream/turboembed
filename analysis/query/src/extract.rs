@@ -3,7 +3,7 @@
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
+    DAY_SECONDS, Date, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
     Terms as LinguisticTerms, TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
@@ -307,7 +307,10 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) 
         Relation::More => false,
         _ => true,
     };
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && !until_day)
+    // A calendar period ends at the first instant of the next period.
+    // A shifted date can have week, month or year grain but has a day TIMEX.
+    let calendar_period = m.kind == TimeKind::DateRange && m.grain > TimeGrain::Day && Date::parse(m.timex).is_none();
+    (start, end, start_inclusive, m.modifier.relation == Relation::Until && !until_day && !calendar_period)
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves

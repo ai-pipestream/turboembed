@@ -252,7 +252,19 @@ where they choose a reading:
   `TimeAnnotator` version 8 marks this reading.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time.
+  start of 2017. Use `<=` or `>=` to include the named time. A sign
+  glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 11
+  marks this reading.
+- In Spanish, `posterior al` and `anterior al` bound a date as
+  `posterior a` and `anterior a` do: `posterior al lunes` is after
+  Monday and `anterior al lunes` is before it. `TimeAnnotator` version
+  16 marks this reading.
+- In Spanish, after `<`, `>`, `<=` or `>=`, `la` or `las` and a bare
+  hour are a clock only where the clause ends: `> las 3` is after 3:00,
+  while in `> las 3 personas` and `> las 3 en stock` the number is a
+  count and no time is read. After `->` or `=>` the hour reads as it
+  does with no sign. `TimeAnnotator` version 17 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
@@ -509,7 +521,12 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time.
+las siete` is a day and a time. After `<`, `>`, `<=` or `>=` an article
+may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`).
+Before a bare number it may be only `la` or `las`, and only where the
+clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
+hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
+Monday stays a plain day and the number a quantity or a count.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a

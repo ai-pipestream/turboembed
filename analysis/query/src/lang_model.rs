@@ -265,22 +265,19 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
 
 /// Include a comparison sign just before the time window. The word
 /// tokenizer omits these signs, but the grammar uses them to set the bound.
-/// Inspect the full source so a suffix of a compound symbol such as `->`
-/// cannot start a signed window.
+/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `!>=`,
+/// `<<=`) stays out: the grammar does not read it as a comparison.
 pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
     let head = text.get(..start).unwrap_or_default().trim_end();
-    let sign_start = if head.ends_with("<=") || head.ends_with(">=") {
-        head.len() - 2
+    let sign = if head.ends_with("<=") || head.ends_with(">=") {
+        2
     } else if head.ends_with(['<', '>']) {
-        head.len() - 1
+        1
     } else {
         return start;
     };
-    if matches!(head.as_bytes().get(sign_start.wrapping_sub(1)), Some(b'!' | b'-' | b'<' | b'=' | b'>')) {
-        start
-    } else {
-        sign_start
-    }
+    let at = head.len() - sign;
+    if head[..at].ends_with(['-', '=', '!', '<', '>']) { start } else { at }
 }
 
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
