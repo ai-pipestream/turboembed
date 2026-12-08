@@ -356,6 +356,10 @@ pub fn span_of(words: &[words::Word], span: Span, width: usize) -> Option<usize>
 }
 
 impl RelationScorer for Gliner2Relations {
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        Gliner2Relations::execution(self).cloned()
+    }
+
     fn model_ref(&self) -> Option<ModelRef> {
         Some(self.model.clone())
     }

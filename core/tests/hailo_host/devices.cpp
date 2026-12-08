@@ -8,7 +8,10 @@
 
 namespace {
 const char *const scanned[] = {"0000:01:00.0", "0000:02:00.0", "0000:03:00.0"};
-unsigned opened, closed;
+// The second device is a Hailo-15H; the scan identifies them in order.
+const hailo_device_architecture_t architectures[] = {HAILO_ARCH_HAILO8, HAILO_ARCH_HAILO15H, HAILO_ARCH_HAILO8L};
+unsigned opened, closed, identified;
+bool service; // hailo_init_vdevice_params turns on the multi-process service
 
 struct HostVDevice final : hailort::VDevice {
     explicit HostVDevice(const hailo_vdevice_params_t &params) : VDevice(params) {}
@@ -57,12 +60,13 @@ hailo_status hailo_create_device_by_id(const hailo_device_id_t *, hailo_device *
     return HAILO_SUCCESS;
 }
 hailo_status hailo_identify(hailo_device, hailo_device_identity_t *identity) {
-    identity->device_architecture = HAILO_ARCH_HAILO8;
+    identity->device_architecture = architectures[identified++ % 3];
     return HAILO_SUCCESS;
 }
 hailo_status hailo_release_device(hailo_device) { return HAILO_SUCCESS; }
 hailo_status hailo_init_vdevice_params(hailo_vdevice_params_t *params) {
     *params = {};
+    params->multi_process_service = service;
     return HAILO_SUCCESS;
 }
 }
@@ -99,6 +103,7 @@ static void *open_context(uint32_t ordinal) {
 }
 
 static FrameReservations &frames_of(void *context) { return static_cast<Context *>(context)->device->frames; }
+static bool reclaims(void *context) { return static_cast<Context *>(context)->device->reclaims_refusals; }
 
 int main() {
     uint32_t devices = 0;
@@ -106,6 +111,8 @@ int main() {
     assert(device_count(&devices, &err) == TURBO_OK && devices == 3);
     void *a = open_context(0), *b = open_context(1), *c = open_context(2), *second_a = open_context(0);
     assert(opened == 3 && &frames_of(a) == &frames_of(second_a));
+    // Only a local Hailo-8 family device gives a queue-full refusal back.
+    assert(reclaims(a) && !reclaims(b) && reclaims(c) && reclaims(second_a));
 
     // Three overlapping 48 MiB windows, one per device, then a second on the first.
     const auto buffers = std::make_shared<turbo_hailo::FrameBuffers>();
@@ -122,8 +129,12 @@ int main() {
     FrameReservations *const before = &frames_of(c);
     context_release(c);
     assert(closed == 1);
+    service = true;
     c = open_context(2);
+    service = false;
     assert(opened == 4 && &frames_of(c) == before && frames_of(c).pending(ticket));
+    // Behind the multi-process service even a Hailo-8L keeps it.
+    assert(!reclaims(c));
     frames_of(c).complete(ticket);
     assert(turbo_hailo_retired_frames() == 0);
     for (void *context : {a, b, c, second_a}) context_release(context);
