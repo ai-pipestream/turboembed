@@ -6,10 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{
-    Currency, DAY_SECONDS, Date, DecimalRef, Entities, Portion, Quantities, Relation, Sentences, TimeGrain, TimeKind,
-    Tokens,
-};
+use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, Tokens};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
@@ -200,13 +197,7 @@ fn enrich_temporal(
     mut t: TemporalFilter,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
     let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
-        // The grammar already moved "after the end of tomorrow" to the next
-        // midnight. That first second after the day belongs in the range.
-        (Some(_), None, Relation::After)
-            if t.kind == TimeKind::DateTimeRange && t.grain == TimeGrain::Day && t.modifier.portion == Portion::End =>
-        {
-            Some(QueryComparisonOp::Gte)
-        }
+        (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
@@ -230,15 +221,14 @@ fn enrich_temporal(
                 return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
             }
             "after" => {
-                let end = t.end_epoch_seconds.take();
-                // The end of a day alone has no grammar modifier and is the
-                // day's final second, up to the next midnight. That midnight
-                // is after it, however the day is named.
-                let day_end = t.grain == TimeGrain::Second && end.is_some_and(|e| e.rem_euclid(DAY_SECONDS) == 0);
-                let comparison = if day_end { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt };
-                t.start_epoch_seconds = end.or(t.start_epoch_seconds);
+                // The bound is the end of the named range, which is already
+                // after it.
+                t.start_inclusive = t.end_epoch_seconds.is_some();
+                t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
+                t.end_epoch_seconds = None;
                 t.duration_ms = None;
-                return (Span::new(sp1.start, val_span.end), comparison, t);
+                let op = if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt };
+                return (Span::new(sp1.start, val_span.end), op, t);
             }
             "before" | "until" => {
                 t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
