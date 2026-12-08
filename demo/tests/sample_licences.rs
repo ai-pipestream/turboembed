@@ -72,6 +72,17 @@ fn every_sample_text_has_a_licence_row_with_its_digest() {
     assert!(missing.is_empty(), "{missing:#?}");
 }
 
+/// The digests pin the committed bytes, so a checkout must not rewrite
+/// them: without `-text`, a Windows clone with `core.autocrlf` turns the
+/// LF line ends into CRLF, the digests stop matching and `demo/build.rs`
+/// compiles other bytes into the binary.
+#[test]
+fn sample_texts_are_checked_out_byte_for_byte() {
+    let attributes = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.gitattributes")).unwrap();
+    let rule = format!("demo/{TEXTS}/** -text");
+    assert!(attributes.lines().any(|l| l.trim() == rule), "{rule:?} missing from .gitattributes");
+}
+
 #[test]
 fn a_sample_without_a_row_or_with_other_bytes_is_caught() {
     let licences = licences();
