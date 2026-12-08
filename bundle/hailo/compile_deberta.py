@@ -48,7 +48,25 @@ def translate(model, frames, target, directory):
     return runner
 
 
-def compile_model(model, frames_path, target, directory):
+def feed_forward_script(layers):
+    names = []
+    for name, layer in layers.items():
+        if layer["type"] != "conv":
+            continue
+        if any(part in source for source in layer.get("original_names", ())
+               for part in ("/intermediate/dense/", "/feed_forward/dense/")):
+            names.append(name.rsplit("/", 1)[-1])
+    if len(names) != 12:
+        raise ValueError(f"expected two feed-forward projections per block of DeBERTa small, found {len(names)}")
+    return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names] + [
+        "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
+        "berkitizer_bucket_size=64, slotter_chances=3)"
+    ]
+
+
+def compile_model(model, frames_path, target, directory, feed_forward_16=False):
+    if feed_forward_16 and target != "hailo10h":
+        raise ValueError("the mixed 16-bit recipe requires a Hailo-10H target")
     os.environ.setdefault("USER", "turbo")
     directory.mkdir(parents=True, exist_ok=False)
     with np.load(frames_path, allow_pickle=False) as archive:
@@ -69,7 +87,12 @@ def compile_model(model, frames_path, target, directory):
     if actual.shape != (count, 1, seq, hidden):
         raise ValueError(f"unexpected DFC hidden-state shape {actual.shape}")
     np.testing.assert_allclose(actual[:, 0], frames["reference"], rtol=1e-3, atol=1e-3, equal_nan=False)
-    runner.load_model_script("\n".join(line.format(calibset=count) for line in MODEL_SCRIPT))
+    lines = [line.format(calibset=count) for line in MODEL_SCRIPT]
+    if feed_forward_16:
+        lines.extend(feed_forward_script(runner.get_hn_dict()["layers"]))
+    script = "\n".join(lines)
+    (directory / "model.alls").write_text(script)
+    runner.load_model_script(script)
     runner.optimize(inputs)
     runner.save_har(str(directory / "quantized.har"))
     hef = runner.compile()
@@ -82,5 +105,7 @@ if __name__ == "__main__":
     parser.add_argument("frames", type=Path)
     parser.add_argument("target", choices=["hailo8", "hailo10h"])
     parser.add_argument("output_directory", type=Path, help="new directory for intermediate stages and HEF")
+    parser.add_argument("--feed-forward-16", action="store_true",
+                        help="use 16-bit feed-forward projections in the six-block Hailo-10H encoder")
     args = parser.parse_args()
-    compile_model(args.model, args.frames, args.target, args.output_directory)
+    compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16)
