@@ -230,3 +230,82 @@ async fn the_store_survives_a_restart_and_drops_cut_writes() {
     assert_eq!(e.code(), Code::Internal);
     s.stop().await;
 }
+
+#[tokio::test]
+async fn delete_preserves_the_dictionary_when_its_descriptor_cannot_be_removed() {
+    let root = turbo_scratch::Scratch::at(dir("delete-descriptor"));
+    let (s, mut c) = start(true, Some(root.to_path_buf())).await;
+    let bytes = b"g1,New York\n";
+    let dict = import(&mut c, "glossary-csv", "", bytes).await.unwrap();
+    let id = &dict.artifact_id;
+    let meta = root.join("dictionaries").join(format!("{id}.meta"));
+    let backup = meta.with_extension("backup");
+    std::fs::rename(&meta, &backup).unwrap();
+    std::fs::create_dir(&meta).unwrap();
+
+    let request = DeleteVocabularyArtifactRequest { artifact_id: id.clone() };
+    let error = c.delete_vocabulary_artifact(request.clone()).await.unwrap_err();
+    assert_eq!(error.code(), Code::Internal);
+    assert!(error.message().contains(&format!("{id}.meta")));
+    assert_eq!(
+        c.list_dictionaries(ListDictionariesRequest {}).await.unwrap().into_inner().dictionaries,
+        std::slice::from_ref(&dict)
+    );
+    assert_eq!(download(&mut c, id).await.unwrap().1, bytes);
+    assert!(meta.with_extension("image").is_file());
+
+    std::fs::remove_dir(&meta).unwrap();
+    std::fs::rename(backup, &meta).unwrap();
+    c.delete_vocabulary_artifact(request).await.unwrap();
+    assert_eq!(std::fs::read_dir(root.join("dictionaries")).unwrap().count(), 0);
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn delete_unlists_the_dictionary_even_when_payload_cleanup_fails() {
+    let root = turbo_scratch::Scratch::at(dir("delete-payload"));
+    let (s, mut c) = start(true, Some(root.to_path_buf())).await;
+    let bytes = b"g1,New York\n";
+    let dict = import(&mut c, "glossary-csv", "", bytes).await.unwrap();
+    let id = &dict.artifact_id;
+    let meta = root.join("dictionaries").join(format!("{id}.meta"));
+    let data = meta.with_extension("data");
+    let image = meta.with_extension("image");
+    let request = DeleteVocabularyArtifactRequest { artifact_id: id.clone() };
+
+    std::fs::remove_file(&data).unwrap();
+    std::fs::create_dir(&data).unwrap();
+    let error = c.delete_vocabulary_artifact(request.clone()).await.unwrap_err();
+    assert_eq!(error.code(), Code::Internal);
+    assert!(error.message().contains(&format!("{id}.data")));
+    assert!(error.message().contains("deleted, but payload cleanup failed"));
+    assert!(!meta.exists());
+    assert!(c.list_dictionaries(ListDictionariesRequest {}).await.unwrap().into_inner().dictionaries.is_empty());
+    assert_eq!(download(&mut c, id).await.unwrap_err().code(), Code::NotFound);
+    assert!(!image.exists(), "cleanup continues after the data error");
+    assert_eq!(c.delete_vocabulary_artifact(request.clone()).await.unwrap_err().code(), Code::NotFound);
+
+    std::fs::remove_dir(&data).unwrap();
+    assert_eq!(import(&mut c, "glossary-csv", "", bytes).await.unwrap(), dict);
+    assert!(meta.is_file() && image.is_file());
+    s.stop().await;
+    let (s, mut c) = start(true, Some(root.to_path_buf())).await;
+    assert_eq!(download(&mut c, id).await.unwrap().1, bytes);
+
+    // An already absent descriptor commits the deletion, too. Report both cleanup errors.
+    std::fs::remove_file(&meta).unwrap();
+    for path in [&data, &image] {
+        std::fs::remove_file(path).unwrap();
+        std::fs::create_dir(path).unwrap();
+    }
+    let error = c.delete_vocabulary_artifact(request).await.unwrap_err();
+    assert_eq!(error.code(), Code::Internal);
+    for ext in ["data", "image"] {
+        assert!(error.message().contains(&format!("{id}.{ext}")));
+    }
+    assert!(c.list_dictionaries(ListDictionariesRequest {}).await.unwrap().into_inner().dictionaries.is_empty());
+    s.stop().await;
+    let (s, mut c) = start(false, Some(root.to_path_buf())).await;
+    assert_eq!(download(&mut c, id).await.unwrap_err().code(), Code::NotFound);
+    s.stop().await;
+}

@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, Weak};
 
 use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
@@ -22,7 +22,7 @@ use crate::search::registry::{
     ALREADY_EXISTS_FIELD, CollectionState, HybridIndex, SearchRegistry, already_exists, bad_arg, not_admin, not_found,
     providers_list,
 };
-use crate::search::snapshot::{load_index_from_dir, persist_index_to_dir_with};
+use crate::search::snapshot::{encode_snapshot, load_index_from_dir, persist_snapshot};
 use crate::state::State;
 use crate::status::{describe, to_status};
 
@@ -34,6 +34,25 @@ pub struct SearchService {
     pub(crate) state: Arc<State>,
     pub(crate) registry: Arc<SearchRegistry>,
     pub(crate) admin: bool,
+    pub(crate) snapshot_writers: SnapshotWriters,
+}
+
+/// Concurrent saves of the same resolved index share a turn from capture through publication.
+#[derive(Default)]
+pub(crate) struct SnapshotWriters(Mutex<BTreeMap<String, Weak<tokio::sync::Mutex<()>>>>);
+
+impl SnapshotWriters {
+    fn for_index(&self, name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut writers = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(turn) = writers.get(name).and_then(Weak::upgrade) {
+            return turn;
+        }
+        // Keep names only for overlapping calls, rather than every index ever saved.
+        writers.retain(|_, turn| turn.strong_count() > 0);
+        let turn = Arc::new(tokio::sync::Mutex::new(()));
+        writers.insert(name.to_owned(), Arc::downgrade(&turn));
+        turn
+    }
 }
 
 fn reply<T>(r: crate::api::Result<T>) -> std::result::Result<Response<T>, Status> {
@@ -206,12 +225,27 @@ impl TurboSearchService for SearchService {
             return reply(Err(bad_arg("path must not be empty")));
         }
         let registry = self.registry.clone();
+        let resolved = tokio::task::spawn_blocking(move || registry.resolve_index(&r.index_name))
+            .await
+            .map_err(|e| Status::internal(e.to_string()))?;
+        let (resolved_name, ix_lock) = match resolved {
+            Ok(index) => index,
+            Err(failure) => return reply(Err(failure)),
+        };
+        let writer = self.snapshot_writers.for_index(&resolved_name);
+        let turn = writer.lock_owned();
+        #[cfg(test)]
+        let turn = super::snapshot_lock_tests::observe_wait(&r.path, turn);
+        let turn = turn.await;
+        let registry = self.registry.clone();
         let res = tokio::task::spawn_blocking(move || -> crate::api::Result<PersistIndexResponse> {
-            let (resolved_name, ix_lock) = registry.resolve_index(&r.index_name)?;
-            let ix = ix_lock.read().unwrap_or_else(|e| e.into_inner());
+            // Keep the turn until I/O ends even if the RPC is dropped.
+            let _turn = turn;
             let snap_dir = registry.snapshot_dir();
             let sync = registry.snapshot_sync.load(Ordering::Relaxed);
-            let written = persist_index_to_dir_with(&ix, &snap_dir, &r.path, sync)?;
+            let written = persist_snapshot(&snap_dir, &r.path, sync, || {
+                encode_snapshot(&ix_lock.read().unwrap_or_else(|e| e.into_inner()))
+            })?;
             Ok(PersistIndexResponse { index_name: resolved_name, bytes_written: written })
         })
         .await
