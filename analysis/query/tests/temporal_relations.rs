@@ -373,6 +373,8 @@ fn standalone_signed_spanish_colon_clock() {
         (">= la 0:00", QueryComparisonOp::Gte, Some(0), None, Relation::Since),
         ("< LAS 23:59", QueryComparisonOp::Lt, None, Some(86_340), Relation::Before),
         ("<= las 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
+        ("> las 3:00 p. m.", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("<= las 9:30 p. m.", QueryComparisonOp::Lte, None, Some(77_400), Relation::Until),
     ]);
 }
 
