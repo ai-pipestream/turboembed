@@ -79,6 +79,9 @@ impl TimeAnnotator {
     /// Bounds use seconds since the local epoch. Fractional seconds and
     /// malformed literals are omitted.
     ///
+    /// A symbolic comparison requires the sign and operand on the same line.
+    /// Continuation-line quote markers and enclosing angle brackets leave the timestamp unsigned.
+    ///
     /// # Panics
     ///
     /// When `text` is longer than `u32::MAX` bytes.
@@ -197,7 +200,7 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "12";
+    const VERSION: &'static str = "13";
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);

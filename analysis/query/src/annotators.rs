@@ -367,6 +367,9 @@ impl Annotator for QueryTimeAnnotator {
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let byte_lo = signed_window_start(text, starts[tok_lo] as usize);
             let byte_hi = ends[tok_hi - 1] as usize;
+            // The tokenizer omits punctuation. Keep a glued closing bracket
+            // visible to the time grammar at the right edge of this window.
+            let byte_hi = byte_hi + usize::from(text[byte_hi..].starts_with('>') && !text[byte_hi..].starts_with(">="));
             let sub_text = &text[byte_lo..byte_hi];
             let cached = doc_ref
                 .is_none()

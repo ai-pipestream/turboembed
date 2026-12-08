@@ -1,0 +1,93 @@
+//! Punctuation surrounding a symbolic time comparison.
+use std::sync::LazyLock;
+
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::Relation;
+
+use crate::TimeAnnotator;
+
+fn line_break(c: char) -> bool {
+    turbo_unicode::whitespace::is_line_break(c as u32)
+}
+
+/// The lexer skips gaps, including line breaks, when matching temporal rules.
+pub(crate) fn same_line_gap(text: &str, end: u32, next: u32) -> bool {
+    !text[end as usize..next as usize].contains(line_break)
+}
+
+pub(crate) fn horizontal_space(c: char) -> bool {
+    c.is_whitespace() && !line_break(c)
+}
+
+// A single leading sign at the beginning of the input is also a valid query.
+// An otherwise empty continuation-line prefix (or nested quote) marks quoted text.
+fn quote_prefix(before: &str) -> bool {
+    let rest = before.trim_end_matches(|c| c == '>' || horizontal_space(c));
+    rest.ends_with(line_break) || (rest.is_empty() && before.contains('>'))
+}
+
+fn bracket_char(c: char) -> bool {
+    !c.is_whitespace() && !matches!(c, '<' | '>')
+}
+
+// A query window may start at a closing bracket, even when another
+// language supplied the time inside it. For a multiword field, require a
+// whole signed operand in a supported symbolic grammar. Mere intervening
+// prose (`limit <2016 and count> 2017`) does not pair the two operators.
+fn closes_bracket(before: &str) -> bool {
+    if !before.ends_with(bracket_char) {
+        return false;
+    }
+    let Some(i) = before.rfind(|c| matches!(c, '<' | '>') || line_break(c)) else { return false };
+    let field = &before[i..];
+    let Some(body) = field.strip_prefix('<') else { return false };
+    if !body.starts_with(bracket_char) {
+        return false;
+    }
+    if !body.contains(char::is_whitespace) {
+        return true;
+    }
+    // Only the rare multiword ambiguity needs the chart. The slice ends
+    // before the closing sign and contains no other angles or line breaks.
+    static READERS: LazyLock<[TimeAnnotator; 2]> =
+        LazyLock::new(|| [TimeAnnotator::english(), TimeAnnotator::spanish()]);
+    READERS.iter().any(|reader| {
+        let times = reader.find(field, ViewId::SOURCE, None);
+        times.spans.iter().any(|(i, span)| {
+            span.start == 0 && span.end as usize == field.len() && times.get(i).modifier.relation == Relation::Before
+        })
+    })
+}
+
+/// A closing delimiter immediately after the mention also covers multiword dates.
+/// A slash can join two compact timestamps inside the same pair of brackets.
+pub(crate) fn bracket_end(after: &str) -> bool {
+    (after.starts_with('>') && !after.starts_with(">="))
+        || after.strip_prefix('/').is_some_and(|tail| tail.trim_start_matches(bracket_char).starts_with('>'))
+}
+
+pub(crate) fn is_closing_or_quote(before: &str) -> bool {
+    quote_prefix(before) || closes_bracket(before)
+}
+
+/// The chart omits whitespace between lexemes. Check the original bytes
+/// before admitting a signed reading so the unsigned operand can still win.
+pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
+    if crate::lang::en::time::sign_in_operator(ctx) {
+        return false;
+    }
+    let sign = ctx.lexeme(ctx.start);
+    let equals = ctx.is_punct(ctx.start + 1, '=');
+    let operand = ctx.lexeme(ctx.start + 1 + usize::from(equals));
+    if !same_line_gap(ctx.text, sign.end, operand.start) {
+        return false;
+    }
+    if equals {
+        return true;
+    }
+    if ctx.is_punct(ctx.start, '>') {
+        let before = &ctx.text[..sign.start as usize];
+        return !is_closing_or_quote(before);
+    }
+    !bracket_end(&ctx.text[ctx.lexeme(ctx.end - 1).end as usize..])
+}

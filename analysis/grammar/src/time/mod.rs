@@ -4,6 +4,7 @@
 
 pub mod calendar;
 pub mod clock;
+pub(crate) mod comparison;
 pub mod duration;
 pub(crate) mod iso;
 pub mod resolve;
