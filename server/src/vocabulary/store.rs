@@ -549,13 +549,22 @@ impl Store {
     /// An artifact's descriptor and bytes, checked against the descriptor's
     /// size and digest. An artifact deleted while it is read is not found.
     pub(crate) fn read(&self, id: &str) -> Result<Option<Stored>, String> {
-        let (path, empty) = {
+        self.read_with_header(id).map(|stored| stored.map(|(artifact, _)| artifact))
+    }
+
+    /// Returns the CSV header flag from the same index entry as the payload descriptor.
+    pub(super) fn read_with_header(&self, id: &str) -> Result<Option<(Stored, bool)>, String> {
+        let (path, empty, has_header_row) = {
             let index = self.index();
             if let Some(d) = index.dictionaries.get(id) {
                 let path = self.dir.join(DICTIONARIES).join(format!("{id}.data"));
-                (path, Stored::Dictionary(d.descriptor.clone(), Vec::new()))
+                (path, Stored::Dictionary(d.descriptor.clone(), Vec::new()), d.has_header_row)
             } else if let Some(v) = index.vocabularies.get(id) {
-                (self.dir.join(VOCABULARIES).join(format!("{id}.tsv")), Stored::Vocabulary(v.clone(), Vec::new()))
+                (
+                    self.dir.join(VOCABULARIES).join(format!("{id}.tsv")),
+                    Stored::Vocabulary(v.clone(), Vec::new()),
+                    false,
+                )
             } else {
                 return Ok(None);
             }
@@ -572,10 +581,11 @@ impl Store {
         if bytes.len() as u64 != size || turbo_maxent::sha256(&bytes).to_hex() != *sha {
             return Err(format!("{}: the stored bytes do not match their descriptor", path.display()));
         }
-        Ok(Some(match empty {
+        let artifact = match empty {
             Stored::Dictionary(d, _) => Stored::Dictionary(d, bytes),
             Stored::Vocabulary(v, _) => Stored::Vocabulary(v, bytes),
-        }))
+        };
+        Ok(Some((artifact, has_header_row)))
     }
 }
 
