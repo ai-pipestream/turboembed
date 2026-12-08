@@ -114,6 +114,11 @@ export class Stack {
   private serverPort = 0;
   private serverArgs: string[] = [];
   private work = "";
+
+  /** The server's `--vocabulary-dir`, for a test that obstructs a stored file. */
+  get vocabularyDir(): string {
+    return `${this.work}/vocabulary`;
+  }
   private tokenIndex = 0;
 
   /** Starts a server and demo; a port taken between pick and bind is picked again, up to three times. */
