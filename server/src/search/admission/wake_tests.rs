@@ -1,6 +1,6 @@
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering, Ordering::SeqCst};
-use std::sync::{Arc, Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -65,11 +65,11 @@ impl ObservedCondvar {
     }
 }
 
-pub(super) type Holding = Arc<AtomicBool>;
+pub(super) type Holding = std::sync::Arc<AtomicBool>;
 
 #[derive(Debug, Default)]
 pub(super) struct WaiterCount {
-    inner: AtomicUsize,
+    inner: std::sync::atomic::AtomicUsize,
     observe: Option<ReleaseObservation>,
 }
 
@@ -80,15 +80,15 @@ struct ReleaseObservation {
 }
 
 impl Deref for WaiterCount {
-    type Target = AtomicUsize;
+    type Target = std::sync::atomic::AtomicUsize;
 
-    fn deref(&self) -> &AtomicUsize {
+    fn deref(&self) -> &std::sync::atomic::AtomicUsize {
         &self.inner
     }
 }
 
 impl WaiterCount {
-    pub(super) fn load(&self, order: Ordering) -> usize {
+    pub(super) fn load(&self, order: std::sync::atomic::Ordering) -> usize {
         if let Some(observe) = &self.observe {
             observe.holding_at_read.get_or_init(|| observe.holding.load(SeqCst));
         }
