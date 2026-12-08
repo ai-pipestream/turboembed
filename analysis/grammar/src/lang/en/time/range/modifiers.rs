@@ -98,15 +98,24 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
-pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+fn b_or_bound(v: &[Value], c: &Ctx<'_>, relation: Relation) -> Option<Value> {
     // Check before building the node so a parent cannot consume the suffix
-    // when `earlier` starts its own expression, as in `earlier today`.
+    // when it starts its own expression, as in `earlier today` or `later
+    // today`.
     if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct) {
         return None;
     }
     let point = plain(c, &v[0])?;
     // An instant only: a clock or `now`, as `now or later` is one.
-    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], Relation::Until))?
+    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], relation))?
+}
+
+pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    b_or_bound(v, c, Relation::Until)
+}
+
+pub(super) fn b_or_later(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    b_or_bound(v, c, Relation::Since)
 }
 
 pub(in crate::lang) fn b_since_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

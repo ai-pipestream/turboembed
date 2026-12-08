@@ -156,6 +156,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         &[word("at"), node(BARE), word("or"), word("earlier")],
         super::modifiers::b_or_earlier,
     ),
+    rr(
+        "moded_at_bare_or_later",
+        MODED,
+        &[word("at"), node(BARE), word("or"), word("later")],
+        super::modifiers::b_or_later,
+    ),
     rr("moded_dt_or_earlier", MODED, &[node(DT), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr("moded_and_later", MODED, &[node(DPOINT), word("and"), word("later")], b_since_after),
     rr("moded_and_after", MODED, &[node(DPOINT), word("and"), word("after")], b_since_after),

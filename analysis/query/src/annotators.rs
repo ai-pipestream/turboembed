@@ -467,12 +467,18 @@ impl Annotator for QueryTimeAnnotator {
             }
             let offset = if find_lo == tok_lo { byte_lo as u32 } else { starts[find_lo] };
             // The suffix rule needs the original right boundary when the
-            // window stops at a token outside the time vocabulary.
+            // window stops at a token outside the time vocabulary. The
+            // bare-hour `or later` form shares that clause guard; other
+            // `or later` windows keep their own boundary.
+            let at_bare_or_later = tok_hi == tok_lo + 4
+                && text[starts[tok_lo] as usize..ends[tok_lo] as usize].eq_ignore_ascii_case("at")
+                && is_bare_hour(&text[starts[tok_lo + 1] as usize..ends[tok_lo + 1] as usize])
+                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("later");
             let parse_end = if !self.is_spanish
                 && tok_hi < n
                 && tok_hi >= tok_lo + 2
                 && text[starts[tok_hi - 2] as usize..ends[tok_hi - 2] as usize].eq_ignore_ascii_case("or")
-                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier")
+                && (text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier") || at_bare_or_later)
             {
                 ends[tok_hi] as usize
             } else {
@@ -497,6 +503,28 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
+}
+
+/// A bare hour as one token: `6`, `06` or a spelled `six`.
+fn is_bare_hour(token: &str) -> bool {
+    (!token.is_empty() && token.len() <= 2 && token.bytes().all(|b| b.is_ascii_digit()))
+        || with_lowercase(token, |w| {
+            matches!(
+                w,
+                "one"
+                    | "two"
+                    | "three"
+                    | "four"
+                    | "five"
+                    | "six"
+                    | "seven"
+                    | "eight"
+                    | "nine"
+                    | "ten"
+                    | "eleven"
+                    | "twelve"
+            )
+        })
 }
 
 /// Splits a window before a relation cue that follows a day range
