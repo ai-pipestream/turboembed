@@ -782,10 +782,10 @@ frames, about 30 ms. A single `[1, 128]` frame of case 0 was about
 
 `PRECISION_MODEL` and `PRECISION_FASTEST` are two cells at that same
 shape. `--precision model` on mixed rows is filed as
-`arl-npu.npu.ngraph-lite.embed.model.`. `--precision fastest` on
-mixed rows is filed as `arl-npu.npu.ngraph-lite.embed.fastest.`.
+`arl-npu.npu.ngraph-lite.embed.model.b1.`. `--precision fastest` on
+mixed rows is filed as `arl-npu.npu.ngraph-lite.embed.fastest.b1.`.
 The same precisions with `--rows dense` add `-dense` after the
-precision. On this IR both sessions compute in the compiled F16
+precision, before `.b1`. On this IR both sessions compute in the compiled F16
 graph. A record of one precision does not fill the other. `EXACT`
 is `UNSUPPORTED` and is not a speed cell.
 
