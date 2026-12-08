@@ -1,9 +1,8 @@
-//! Noise outside ASCII: the signals read accented Latin, Greek
-//! and Cyrillic letters, a Cyrillic word with Latin or Greek letters
-//! inside it and frequent case changes among non-ASCII letters raise
-//! signals of their own, and a core with a letter of a script whose
-//! vowels are not letters is never examined. OpenNLP scores ASCII cores
-//! only (docs/normalizers.md, "Noise scoring").
+//! Unicode noise scoring for Latin, Greek, and Cyrillic, including
+//! mixed-script and case-change signals. A letter from another script
+//! makes the whole token core unscored unless the scorer classifies it
+//! as neutral or reads it as a supported letter, such as the micro
+//! sign read as Greek mu.
 
 use turbo_unicode::normalize::{Form, normalize};
 
@@ -294,7 +293,10 @@ const WORD_LISTS: [&str; 19] = [
 /// signal and no run of seven consonants.
 #[test]
 fn ipa_vowels_are_vowels() {
-    let vowels = ['\u{258}', '\u{25A}', '\u{25C}', '\u{25D}', '\u{25E}', '\u{264}', '\u{276}', '\u{259}', '\u{268}'];
+    let vowels = [
+        '\u{258}', '\u{25A}', '\u{25C}', '\u{25D}', '\u{25E}', '\u{264}', '\u{276}', '\u{259}', '\u{268}', '\u{1D7B}',
+        '\u{1D7F}', '\u{1D8F}',
+    ];
     for v in vowels {
         assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
         assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
@@ -315,7 +317,7 @@ fn snowball_words_and_stopwords_are_clean() {
 }
 
 #[test]
-fn scripts_without_vowel_letters_are_never_flagged() {
+fn unsupported_script_cores_and_standalone_unicode_fixtures_are_clean() {
     let texts = [
         // Repeated ideographs, kana prolonged sound marks, dates and Latin
         // words without spaces in Chinese, Japanese and Korean.
