@@ -14,7 +14,9 @@
 //! name (`a/words.txt`, `b/words.txt`, also `a/Words.txt`) are refused
 //! before any is read, as their findings would go to one file. Use an
 //! empty output directory for each run. If an output path already exists,
-//! the command stops at that path and preserves reports already written.
+//! the command stops at that path and preserves reports already written;
+//! a report whose write fails is removed. Errors go to standard error
+//! with exit status 2.
 //!
 //! The measurement in docs/normalizers.md ("Noise scoring") used the test
 //! files of 43 Universal Dependencies treebanks, from the
@@ -45,11 +47,11 @@ fn main() {
             args.remove(at);
             Some(dir)
         }
-        Some(_) => panic!("--findings needs a directory"),
+        Some(_) => fail("--findings needs a directory"),
         None => None,
     };
     let names = if findings_dir.is_some() {
-        findings_names(&args).unwrap_or_else(|e| panic!("{e}"))
+        findings_names(&args).unwrap_or_else(|e| fail(e))
     } else {
         args.iter().map(|path| file_name(path)).collect()
     };
@@ -57,7 +59,7 @@ fn main() {
     let mut totals = [0usize; 4];
     println!("file\tunits\tflagged_units\tfindings\tnon_ascii_findings");
     for (path, name) in args.iter().zip(&names) {
-        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let text = std::fs::read_to_string(path).unwrap_or_else(|e| fail(format!("{path}: {e}")));
         let units = if path.ends_with(".conllu") { sentences(&text) } else { words(&text) };
         let mut counts = [units.len(), 0, 0, 0];
         let mut dump = String::new();
@@ -73,7 +75,8 @@ fn main() {
         }
         if let Some(dir) = &findings_dir {
             let out = Path::new(dir).join(format!("{name}.findings"));
-            write_new(&out, &dump).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+            write_new(&out, |file| file.write_all(dump.as_bytes()))
+                .unwrap_or_else(|e| fail(format!("{}: {e}", out.display())));
         }
         println!("{name}\t{}\t{}\t{}\t{}", counts[0], counts[1], counts[2], counts[3]);
         for (total, count) in totals.iter_mut().zip(counts) {
@@ -83,10 +86,24 @@ fn main() {
     println!("total\t{}\t{}\t{}\t{}", totals[0], totals[1], totals[2], totals[3]);
 }
 
-/// Writes `text` to a new file at `out`, failing if a file is there, so a
-/// report from an earlier run or another input is never truncated.
-fn write_new(out: &Path, text: &str) -> std::io::Result<()> {
-    File::create_new(out)?.write_all(text.as_bytes())
+/// Creates a new file at `out` and fills it with `write`, failing if a
+/// file is there, so a report from an earlier run or another input is
+/// never truncated. When `write` fails, the file it began is removed, so a
+/// retry writes the whole report.
+fn write_new(out: &Path, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut file = File::create_new(out)?;
+    let written = write(&mut file);
+    drop(file);
+    if written.is_err() {
+        let _ = std::fs::remove_file(out);
+    }
+    written
+}
+
+/// Reports a usage or file error and exits with status 2.
+fn fail(message: impl std::fmt::Display) -> ! {
+    eprintln!("noise_corpus: {message}");
+    std::process::exit(2)
 }
 
 /// The file name of `path`, or `path` itself when it has none.
@@ -153,6 +170,8 @@ fn words(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::{findings_names, write_new};
 
     #[test]
@@ -177,12 +196,34 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("noise-corpus-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("words.txt.findings");
-        write_new(&out, "Damaged\t0.500\tbcdfg\n").unwrap();
-        let again = write_new(&out, "");
+        write_new(&out, |file| file.write_all(b"Damaged\t0.500\tbcdfg\n")).unwrap();
+        let again = write_new(&out, |file| file.write_all(b""));
         let kept = std::fs::read_to_string(&out).unwrap();
         std::fs::remove_file(&out).unwrap();
         std::fs::remove_dir(&dir).unwrap();
         assert_eq!(again.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(kept, "Damaged\t0.500\tbcdfg\n");
+    }
+
+    /// A write that fails part way (a full disk, a file size limit) takes
+    /// its partial report away, so a retry writes the whole report.
+    #[test]
+    fn a_failed_write_leaves_no_partial_report() {
+        let dir = std::env::temp_dir().join(format!("noise-corpus-partial-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("words.txt.findings");
+        let failed = write_new(&out, |file| {
+            file.write_all(b"Damaged\t0.5")?;
+            Err(std::io::Error::other("file too large"))
+        });
+        let left = out.exists();
+        let retried = write_new(&out, |file| file.write_all(b"Damaged\t0.500\tbcdfg\n"));
+        let kept = std::fs::read_to_string(&out).unwrap_or_default();
+        let _ = std::fs::remove_file(&out);
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(failed.is_err());
+        assert!(!left, "the partial report is still there");
+        retried.unwrap();
         assert_eq!(kept, "Damaged\t0.500\tbcdfg\n");
     }
 }
