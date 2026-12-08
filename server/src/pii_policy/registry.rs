@@ -45,7 +45,7 @@ pub struct ServerResolver {
     /// The encryption keys serve named policies only (#2111).
     named_only_encryption: bool,
     #[cfg(test)]
-    before_insert: crate::vocabulary::bind::BeforeInsert,
+    before_insert: crate::vocabulary::bind::ResolveHook,
 }
 
 impl std::fmt::Debug for ServerResolver {
