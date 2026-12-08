@@ -270,6 +270,11 @@ where they choose a reading:
   Saturday on Thursday, and `5 business days starting` a Monday ends on
   the Saturday, as `next 5 business days` from the Sunday before does.
   (`TimeAnnotator` version 21.)
+- In a Spanish query, `mañana` after an article or a demonstrative is
+  the morning, as the grammar reads it in documents: `por la mañana` and
+  `en la mañana` are the morning with no date, as `in the morning` is.
+  The query's cached `mañana` (tomorrow) answers only when no article
+  stands before it. (`TimeAnnotator` version 37.)
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers

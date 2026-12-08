@@ -56,3 +56,49 @@ fn unmodified_phrases_still_hit() {
         assert!(t[0].1.is_some() && t[0].2.is_some(), "{q}: {t:?}");
     }
 }
+
+fn spanish(q: &str) -> Vec<(String, Option<i64>, Option<i64>)> {
+    let analyzer = turbo_query::OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze(q).unwrap();
+    plan.filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            turbo_query::StructuredFilterPayload::Temporal(t) => {
+                Some((f.surface.clone(), t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `mañana` alone is tomorrow, but after an article or a demonstrative it
+/// is the morning (#3534). The cached `mañana` must not answer for `la
+/// mañana`: the grammar reads the article.
+#[test]
+fn an_article_keeps_spanish_morning_out_of_the_phrase_cache() {
+    let tomorrow = spanish("vuelos mañana");
+    assert_eq!(tomorrow.len(), 1, "{tomorrow:?}");
+    let all_of_tomorrow = (tomorrow[0].1, tomorrow[0].2);
+    // The date-free morning, counted from midnight, as `in the morning`.
+    let morning = (Some(8 * 3_600), Some(12 * 3_600));
+    for q in ["vuelos por la mañana", "por la mañana", "en la mañana"] {
+        let rows = spanish(q);
+        assert_eq!(rows.len(), 1, "{q}: {rows:?}");
+        assert_eq!((rows[0].1, rows[0].2), morning, "{q}: {rows:?}");
+    }
+    for q in ["vuelos de una mañana", "la mañana", "de la mañana", "toda la mañana", "cada mañana"] {
+        for row in spanish(q) {
+            assert_ne!((row.1, row.2), all_of_tomorrow, "{q}: {row:?}");
+        }
+    }
+    // Without an article the cached `mañana` still answers.
+    for q in ["vuelos para mañana", "vuelos de mañana"] {
+        let rows = spanish(q);
+        assert_eq!(rows.len(), 1, "{q}: {rows:?}");
+        assert_eq!((rows[0].1, rows[0].2), all_of_tomorrow, "{q}: {rows:?}");
+    }
+}
