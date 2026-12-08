@@ -97,6 +97,7 @@ fn open_span() -> OpenSpanSchema {
         threshold: Some(THRESHOLD),
         nested: false,
         prompts: Vec::new(),
+        ensemble: None,
     }
 }
 

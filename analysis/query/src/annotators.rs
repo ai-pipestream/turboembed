@@ -202,7 +202,8 @@ impl<G: Gazetteer> QueryGeocodeAnnotator<G> {
 }
 
 impl<G: Gazetteer + Send + Sync + 'static> Annotator for QueryGeocodeAnnotator<G> {
-    const ID: &'static str = "turbo-geo:geocode";
+    const ID: &'static str = "turbo-query:geocode";
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens, Option<Stopwords>);
     type Writes = (Locations,);
 
@@ -278,6 +279,7 @@ impl QueryTimeAnnotator {
         phrases: &'static [&'static str],
         is_spanish: bool,
     ) -> Self {
+        inner = inner.with_inclusive_end_day();
         if let Some(r) = reference {
             inner = inner.with_reference(r);
         }
@@ -290,6 +292,7 @@ impl QueryTimeAnnotator {
 
 impl Annotator for QueryTimeAnnotator {
     const ID: &'static str = "turbo-query:times";
+    const VERSION: &'static str = TimeAnnotator::VERSION;
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
     type Writes = (Times,);
 
