@@ -157,3 +157,47 @@ fn a_zone_suffix_after_a_line_break_stays_off_the_timestamp() {
         }
     }
 }
+
+#[test]
+fn compound_punctuation_leaves_an_unsigned_timestamp() {
+    use turbo_analysis_layers::Relation;
+
+    let annotator = TimeAnnotator::english();
+    let stamp = "2026-07-14T15:00";
+    let instant = DateTime::parse(stamp).unwrap().local_seconds();
+    for punctuation in ["->", "<>", "=>", ">>="] {
+        let text = format!("log {punctuation} {stamp}");
+        let rows = annotator.find(&text, ViewId::SOURCE, None);
+        assert_eq!(rows.len(), 1, "{text}");
+        let (i, span) = rows.spans.iter().next().unwrap();
+        let row = rows.get(i);
+        assert_eq!(span.range(), text.len() - stamp.len()..text.len(), "{text}");
+        assert_eq!(row.kind, TimeKind::DateTime, "{text}");
+        assert_eq!(row.modifier.relation, Relation::None, "{text}");
+        assert_eq!((row.start, row.end), (Some(instant), None), "{text}");
+    }
+}
+
+#[test]
+fn complete_operators_bound_the_written_timestamp() {
+    use turbo_analysis_layers::Relation::{After, Before, Since, Until};
+
+    let annotator = TimeAnnotator::english();
+    let stamp = "2026-07-14T15:00";
+    let instant = Some(DateTime::parse(stamp).unwrap().local_seconds());
+    for (operator, relation, start, end) in [
+        ("> ", After, instant, None),
+        (">=", Since, instant, None),
+        ("< ", Before, None, instant),
+        ("<=", Until, None, instant),
+    ] {
+        let text = format!("créé ({operator}{stamp})");
+        let rows = annotator.find(&text, ViewId::SOURCE, None);
+        assert_eq!(rows.len(), 1, "{text}");
+        let (i, span) = rows.spans.iter().next().unwrap();
+        let row = rows.get(i);
+        assert_eq!(span.range(), "créé (".len()..text.len() - 1, "{text}");
+        assert_eq!(row.kind, TimeKind::DateTimeRange, "{text}");
+        assert_eq!((row.modifier.relation, row.start, row.end), (relation, start, end), "{text}");
+    }
+}

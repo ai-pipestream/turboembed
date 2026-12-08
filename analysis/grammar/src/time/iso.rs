@@ -88,16 +88,22 @@ fn literal_end(text: &str) -> usize {
     text.len()
 }
 
-fn comparison_prefix(text: &str) -> (usize, Relation) {
+/// Finds a complete `>`, `>=`, `<`, or `<=` immediately before a time
+/// expression and returns its byte offset and relation. The input ends at
+/// the expression start and may include intervening whitespace. Keeping the
+/// original prefix prevents punctuation such as `->` from being split.
+pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
     let prefix = text.trim_end();
     for (sign, relation) in
         [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
     {
         if let Some(before) = prefix.strip_suffix(sign) {
-            return (before.len(), relation);
+            // The sign must start at an operator boundary.
+            return (!before.as_bytes().last().is_some_and(|c| b"!%&*+-/<=>?^|~".contains(c)))
+                .then_some((before.len(), relation));
         }
     }
-    (text.len(), Relation::None)
+    None
 }
 
 pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Region>) -> Vec<Literal<'a>> {
@@ -151,7 +157,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             },
         };
         consumed = end;
-        let (start, relation) = comparison_prefix(&text[..start]);
+        let (start, relation) = comparison_prefix(&text[..start]).unwrap_or((start, Relation::None));
         out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation });
     }
     if !breaks.is_empty() {

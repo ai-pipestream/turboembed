@@ -253,3 +253,23 @@ fn comparison_preserves_an_iso_timestamp_as_an_instant() {
         assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
     }
 }
+
+#[test]
+fn compound_punctuation_leaves_the_timestamp_minute_range() {
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00";
+    for punctuation in ["->", "<>", "=>", ">>="] {
+        let query = format!("log {punctuation} {timestamp}");
+        assert_eq!(
+            row(&analyzer, &query),
+            (
+                timestamp.to_owned(),
+                QueryComparisonOp::Range,
+                local(timestamp),
+                local("2026-07-14T15:01"),
+                Relation::None
+            ),
+            "{query}"
+        );
+    }
+}

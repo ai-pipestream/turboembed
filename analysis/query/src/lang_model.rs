@@ -266,14 +266,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
 /// Include a comparison sign just before the time window. The word
 /// tokenizer omits these signs, but the grammar uses them to set the bound.
 pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
-    let head = text.get(..start).unwrap_or_default().trim_end();
-    if head.ends_with("<=") || head.ends_with(">=") {
-        head.len() - 2
-    } else if head.ends_with(['<', '>']) {
-        head.len() - 1
-    } else {
-        start
-    }
+    text.get(..start).and_then(turbo_grammar::time::comparison_prefix).map_or(start, |(at, _)| at)
 }
 
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
