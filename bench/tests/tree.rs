@@ -264,31 +264,15 @@ fn the_readme_and_docs_point_at_files_that_exist() {
     assert!(missing.is_empty(), "paths named in the documents that do not exist:\n  {}", missing.join("\n  "));
 }
 
-/// The relative targets of Markdown links (`[text](target)`) outside fenced
-/// code, without their anchor; links with a scheme and bare anchors are left out.
+/// Relative inline link destinations, without fragments.
 fn link_targets(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut fenced = false;
-    for line in text.lines() {
-        if line.trim_start().starts_with("```") {
-            fenced = !fenced;
-            continue;
+    turbo_markdown_parser::for_each_inline_destination(text, |destination| {
+        let path = destination.split('#').next().unwrap_or("");
+        if !path.is_empty() && !path.contains(':') && !path.starts_with('/') {
+            out.push(path.to_owned());
         }
-        if fenced {
-            continue;
-        }
-        for (i, _) in line.match_indices("](") {
-            let rest = &line[i + 2..];
-            let Some(end) = rest.find(')') else { continue };
-            let target = rest[..end].split_whitespace().next().unwrap_or("");
-            let target = target.trim_start_matches('<').trim_end_matches('>');
-            let target = target.split('#').next().unwrap_or("");
-            if target.is_empty() || target.contains(':') || target.starts_with('/') {
-                continue;
-            }
-            out.push(target.to_owned());
-        }
-    }
+    });
     out
 }
 
@@ -315,6 +299,27 @@ fn the_readme_and_docs_link_to_files_that_exist() {
 fn a_link_target_is_read_without_its_anchor_title_or_scheme() {
     let text = "[a](docs/x.md#part) [b](https://e.org/y.md) [c](#top) [d](<z.md> \"t\")\n```\n[e](fenced.md)\n```\n";
     assert_eq!(link_targets(text), ["docs/x.md", "z.md"]);
+}
+
+#[test]
+fn link_targets_skip_code_and_keep_complete_destinations() {
+    let text = r#"
+`[inline](ignored.md)`
+
+~~~markdown
+[tilde](ignored.md)
+~~~
+
+````markdown
+```
+[backticks](ignored.md)
+````
+
+[After the fence](missing-after-fence.md)
+[Space](<review fixture.txt#part> "title")
+[Parentheses](review(fixture).txt)
+"#;
+    assert_eq!(link_targets(text), ["missing-after-fence.md", "review fixture.txt", "review(fixture).txt"]);
 }
 
 #[test]
