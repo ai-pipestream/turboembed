@@ -88,3 +88,46 @@ fn dutch_reference_relative_filters_follow_the_reference() {
         }
     }
 }
+
+fn bounds(lang: &str, query: &str) -> (Option<i64>, Option<i64>) {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language(lang)
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let plan = analyzer.analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{lang} {query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+    (time.start_epoch_seconds, time.end_epoch_seconds)
+}
+
+/// A Dutch day range takes in its last named day, as the English one does.
+#[test]
+fn dutch_day_ranges_end_where_english_ones_do() {
+    for (dutch, english) in [
+        ("van maandag tot vrijdag", "monday to friday"),
+        ("tussen 1 en 3 juli", "between july 1 and july 3"),
+        ("van 1 juli 2026 tot 3 juli 2026", "from july 1 2026 to july 3 2026"),
+        ("van 12-03-1985 tot 15-03-1985", "from march 12 1985 to march 15 1985"),
+    ] {
+        for lang in ["nl", "nld"] {
+            assert_eq!(bounds(lang, dutch), bounds("en", english), "{lang} {dutch}");
+        }
+    }
+}
+
+/// A Dutch numeric date keeps its day-month-year reading when a clock
+/// follows it, with or without `om`.
+#[test]
+fn dutch_numeric_dates_with_a_clock_prefer_day_month_year() {
+    for (query, at) in [
+        ("12-03-1985 14:00", "1985-03-12T14:00:00"),
+        ("12/03/1985 10:00", "1985-03-12T10:00:00"),
+        ("12-03-1985 om 14:00", "1985-03-12T14:00:00"),
+    ] {
+        let at = DateTime::parse(at).unwrap().local_seconds();
+        for lang in ["nl", "nld"] {
+            assert_eq!(bounds(lang, query).0, Some(at), "{lang} {query}");
+        }
+    }
+}

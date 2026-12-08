@@ -257,8 +257,10 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     is_relative_time_surface(&surface)
                 };
                 let origin = if relative { Origin::Relative } else { Origin::Absolute };
-                // For the same span, prefer a resolved Dutch date over a generic numeric reading.
-                let priority = if dutch && m.kind == TimeKind::Date && m.start.is_some() { 0 } else { 2 };
+                // For the same span, prefer a resolved Dutch date, with or without
+                // a clock, over a generic numeric reading.
+                let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
+                let priority = if dutch && dated && m.start.is_some() { 0 } else { 2 };
                 candidates.push((
                     priority,
                     QueryFilter {

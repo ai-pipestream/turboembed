@@ -235,6 +235,13 @@ impl Layer for RelativeTimeSpans {
 /// The Dutch time annotator with a companion layer of reference-dependent mentions.
 pub struct TimeAnnotatorWithRelativeSpans(TimeAnnotator);
 
+impl TimeAnnotatorWithRelativeSpans {
+    /// See [`TimeAnnotator::with_inclusive_end_day`].
+    pub fn with_inclusive_end_day(self) -> Self {
+        Self(self.0.with_inclusive_end_day())
+    }
+}
+
 impl Annotator for TimeAnnotatorWithRelativeSpans {
     const VERSION: &'static str = TimeAnnotator::VERSION;
     const ID: &'static str = "turbo-grammar:times-with-relative-spans";
