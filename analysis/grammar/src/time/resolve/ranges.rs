@@ -451,7 +451,13 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
                 (s, plus(s, &forward)?)
             }
         }
-        (_, &[(Unit::BusinessDay, n)]) => business_days(today, if back { -n / MILLI } else { n / MILLI })?,
+        (_, &[(Unit::BusinessDay, n)]) => {
+            if !forward.is_whole() {
+                return None;
+            }
+            let days = n / MILLI;
+            business_days(today, if back { -days } else { days })?
+        }
         _ if back => (plus(today, length)?, today),
         _ => {
             let s = today.plus_days(1)?;
