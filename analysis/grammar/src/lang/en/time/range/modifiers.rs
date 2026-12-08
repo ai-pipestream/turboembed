@@ -102,7 +102,8 @@ pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     let point = plain(c, &v[0])?;
-    matches!(point.time, TimeOfDay::Clock(_)).then(|| relate(c, &v[0], Relation::Until))?
+    // An instant only: a clock or `now`, as `now or later` is one.
+    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], Relation::Until))?
 }
 
 pub(in crate::lang) fn b_since_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

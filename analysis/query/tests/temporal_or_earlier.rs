@@ -61,3 +61,23 @@ fn a_bare_hour_requires_the_clock_cue() {
     let plan = analyzer.analyze("6 or earlier").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))));
 }
+
+#[test]
+fn now_or_earlier_mirrors_now_or_later() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let row = |query: &str| {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+        let surface = filter.surface.clone();
+        (surface, filter.comparison, time.start_epoch_seconds, time.end_epoch_seconds, time.modifier.relation)
+    };
+    let (_, _, now, _, _) = row("now or later");
+    assert!(now.is_some());
+    assert_eq!(row("now or later"), ("now or later".to_owned(), QueryComparisonOp::Gte, now, None, Relation::Since));
+    assert_eq!(
+        row("now or earlier"),
+        ("now or earlier".to_owned(), QueryComparisonOp::Lte, None, now, Relation::Until),
+    );
+}

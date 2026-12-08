@@ -250,10 +250,11 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
-- A clock followed by `or earlier` sets an inclusive upper bound when
-  the suffix is followed by punctuation or the end of the input. This
-  includes contextual hours such as `at 6 or earlier` and dated clocks
-  such as `today at 3pm or earlier`. AnalyzeQuery returns one temporal
+- A clock or `now` followed by `or earlier` sets an inclusive upper
+  bound when the suffix is followed by punctuation or the end of the
+  input. This includes contextual hours such as `at 6 or earlier`, dated
+  clocks such as `today at 3pm or earlier`, and `now or earlier`, the
+  mirror of `now or later`. AnalyzeQuery returns one temporal
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
