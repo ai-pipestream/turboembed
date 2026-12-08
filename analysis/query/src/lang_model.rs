@@ -238,6 +238,12 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
+/// Byte offset of the relation inside a token joined by WORD JOINER.
+pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
+    const RELATION_START: usize = "no\u{2060}".len();
+    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+}
+
 /// Whether a lowercased Spanish token is an article, a demonstrative or
 /// `mismo`, which can change what the time word after it means: `mañana`
 /// alone is tomorrow, `la mañana`, `esa mañana` and `esa misma mañana` are

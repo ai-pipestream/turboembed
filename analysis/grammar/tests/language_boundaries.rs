@@ -79,6 +79,72 @@ fn date_ranges_and_annotator_versions() {
 }
 
 #[test]
+fn hyphenated_time_bounds_cover_the_entire_relation() {
+    use turbo_analysis_layers::Relation;
+
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let annotator = TimeAnnotator::english();
+    for (text, relation, start, end) in [
+        ("no later than 3pm", Relation::Before, None, Some(54_000)),
+        ("no-later-than 3pm", Relation::Before, None, Some(54_000)),
+        ("no later-than 3pm", Relation::Before, None, Some(54_000)),
+        ("no-later than 3pm", Relation::Before, None, Some(54_000)),
+        ("NO-LATER-THAN 3PM", Relation::Before, None, Some(54_000)),
+        ("later-than 3pm", Relation::After, Some(54_000), None),
+        ("later than mid-July", Relation::After, Some(1_784_592_000), None),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+        let mut spans = times.spans.iter();
+        let (ix, span) = spans.next().expect(text);
+        assert!(spans.next().is_none(), "{text}");
+        let mention = times.get(ix);
+        assert_eq!(
+            (&text[span.range()], mention.modifier.relation, mention.start, mention.end),
+            (text, relation, start, end),
+            "{text}"
+        );
+    }
+}
+
+/// A hyphen joins the cue only when it is glued on both sides. With a
+/// space beside it the cue is not read: the clock is plain, or keeps the
+/// reading of the spaced words that are left.
+#[test]
+fn a_spaced_hyphen_does_not_join_a_time_cue() {
+    use turbo_analysis_layers::Relation::{After, None as Plain};
+
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let annotator = TimeAnnotator::english();
+    let mut misses = Vec::new();
+    for (text, surface, relation) in [
+        ("no later- than 3pm", "3pm", Plain),
+        ("no later -than 3pm", "3pm", Plain),
+        ("later- than 3pm", "3pm", Plain),
+        ("later -than 3pm", "3pm", Plain),
+        ("no-later- than 3pm", "3pm", Plain),
+        ("no-later -than 3pm", "3pm", Plain),
+        ("no-later-than-3pm", "3pm", Plain),
+        ("no\u{2013}later\u{2013}than 3pm", "3pm", Plain),
+        ("no- later than 3pm", "later than 3pm", After),
+        ("no -later than 3pm", "later than 3pm", After),
+        ("no - later than 3pm", "later than 3pm", After),
+        ("no- later-than 3pm", "later-than 3pm", After),
+        ("no, later-than 3pm", "later-than 3pm", After),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        if got != [(surface, relation)] {
+            misses.push(format!("{text:?}: {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+    for text in ["no-later-than you think", "later-than expected"] {
+        assert!(annotator.find(text, ViewId::SOURCE, Some(reference)).spans.is_empty(), "{text}");
+    }
+}
+
+#[test]
 fn after_next_and_que_viene_resolve_forward_periods() {
     let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
     let en = TimeAnnotator::english();

@@ -19,7 +19,7 @@ pub(crate) use crate::lang_model::SequentialBuilder;
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
     is_loc_preposition, is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier,
-    signed_window_start, splits_weekend, with_lowercase,
+    joined_no_later, signed_window_start, splits_weekend, with_lowercase,
 };
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
 use crate::spanish_clock::{
@@ -440,9 +440,17 @@ impl Annotator for QueryTimeAnnotator {
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let byte_lo = signed_window_start(text, starts[tok_lo] as usize);
             let byte_hi = ends[tok_hi - 1] as usize;
+            // UAX #29 keeps the cue and relation in one token. Give the
+            // grammar only the relation, as for a separate negation cue.
+            let joined_lo = tok_lo
+                .checked_sub(1)
+                .filter(|_| !self.is_spanish && token(tok_lo).eq_ignore_ascii_case("than"))
+                .and_then(|prev| {
+                    let start = starts[prev] as usize;
+                    joined_no_later(&text[start..ends[prev] as usize]).map(|relation| start + relation)
+                });
             let sub_text = &text[byte_lo..byte_hi];
-            let cached = doc_ref
-                .is_none()
+            let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
                     with_lowercase(sub_text, |lower| self.phrases.binary_search(&lower).ok())
                         .map(|idx| (idx, byte_lo as u32))
@@ -487,7 +495,11 @@ impl Annotator for QueryTimeAnnotator {
             {
                 find_lo = trig_lo;
             }
-            let offset = if find_lo == tok_lo { byte_lo as u32 } else { starts[find_lo] };
+            let offset = match joined_lo {
+                Some(start) => start as u32,
+                None if find_lo == tok_lo => byte_lo as u32,
+                None => starts[find_lo],
+            };
             // A signed Spanish window is parsed a word past its end, and
             // the suffix rule needs the original right boundary when the
             // window stops at a token outside the time vocabulary.

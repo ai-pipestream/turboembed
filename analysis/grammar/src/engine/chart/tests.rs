@@ -2,7 +2,7 @@ use std::sync::OnceLock;
 
 use super::*;
 use crate::engine::numeral::NumeralStyle;
-use crate::engine::rule::{Entry, Lexicon, node, word};
+use crate::engine::rule::{Entry, Lexicon, node, opt_glued_word, opt_word, word};
 
 const A: Dim = Dim(0);
 const B: Dim = Dim(1);
@@ -34,6 +34,15 @@ static RULES: &[Rule] = &[
     Rule { name: "c5", dim: S, items: &[word("c")], weight: 5, build: |_, _| ranked(5) },
     Rule { name: "c0", dim: S, items: &[word("c")], weight: 0, build: |_, _| ranked(0) },
     Rule { name: "n", dim: S, items: &[node(N)], weight: 0, build: count },
+    // Optional words: a glued hyphen and a plain `and` between `x` and `y`.
+    Rule {
+        name: "x_y",
+        dim: S,
+        items: &[word("x"), opt_glued_word("-"), opt_word("and"), word("y")],
+        weight: 0,
+        build: count,
+    },
+    Rule { name: "z_z", dim: S, items: &[word("z"), opt_word("z")], weight: 0, build: count },
 ];
 
 impl Grammar for Toy {
@@ -133,6 +142,48 @@ fn starting_at_lists_every_node_of_a_position() {
     assert_eq!(p.chart().starting_at(9).count(), 0);
     assert_eq!(p.lexed().len(), 2);
     assert_eq!(p.grammar().name(), "toy");
+}
+
+/// The lexemes a rule's one reading from the first lexeme covers.
+fn covered(text: &str, rule: &str) -> Vec<u32> {
+    let mut p = Parser::new(&TOY);
+    p.parse(text);
+    let mut ends: Vec<u32> = p
+        .chart()
+        .nodes
+        .iter()
+        .filter(|n| n.start == 0 && RULES[usize::from(n.rule)].name == rule)
+        .map(|n| n.end)
+        .collect();
+    ends.sort();
+    ends
+}
+
+#[test]
+fn an_optional_word_is_read_when_present_and_skipped_when_absent() {
+    // Absent: the rule goes on with its next item.
+    assert_eq!(covered("x y", "x_y"), [2]);
+    // Present, each alone and both.
+    assert_eq!(covered("x-y", "x_y"), [3]);
+    assert_eq!(covered("x and y", "x_y"), [3]);
+    assert_eq!(covered("x-and y", "x_y"), [4]);
+    // A glued optional word must follow its neighbor without whitespace;
+    // spaced, it is absent, and the next item does not match it.
+    assert_eq!(covered("x - y", "x_y"), [0u32; 0]);
+    assert_eq!(covered("x -y", "x_y"), [0u32; 0]);
+    // Glue is to the lexeme before: the word after a glued hyphen is free.
+    assert_eq!(covered("x- y", "x_y"), [3]);
+    // A word that is not optional and does not match ends the rule.
+    assert_eq!(covered("x and z", "x_y"), [0u32; 0]);
+    assert_eq!(covered("x", "x_y"), [0u32; 0]);
+}
+
+#[test]
+fn a_present_optional_word_gives_both_readings() {
+    // `z z`: without the second `z` and with it.
+    assert_eq!(covered("z z", "z_z"), [1, 2]);
+    assert_eq!(covered("z", "z_z"), [1]);
+    assert_eq!(covered("z a", "z_z"), [1]);
 }
 
 #[test]
