@@ -184,8 +184,10 @@ fn fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16() {
                 t.dtype = dtype;
                 t.data = t
                     .data
-                    .chunks_exact(4)
-                    .flat_map(|c| to_bf16(f32::from_le_bytes(c.try_into().unwrap())).to_le_bytes())
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|&c| to_bf16(f32::from_le_bytes(c)).to_le_bytes())
                     .collect();
             }
         }
