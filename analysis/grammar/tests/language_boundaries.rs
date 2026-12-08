@@ -75,7 +75,7 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    assert_eq!(TimeAnnotator::VERSION, "10");
+    assert_eq!(TimeAnnotator::VERSION, "11");
 }
 
 #[test]
@@ -101,5 +101,28 @@ fn symbolic_time_comparisons_preserve_strictness() {
                 "{text}"
             );
         }
+    }
+}
+
+#[test]
+fn spanish_symbolic_comparisons_accept_articles() {
+    use turbo_analysis_layers::Relation::{Before, Until};
+
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let monday = DateTime::parse("2026-07-20T00:00").unwrap().local_seconds();
+    let annotator = TimeAnnotator::spanish();
+    for (text, relation, end) in
+        [("< el lunes", Before, monday), ("< las 3 de la tarde", Before, 54_000), ("<= el lunes", Until, monday)]
+    {
+        let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+        let mut spans = times.spans.iter();
+        let (ix, span) = spans.next().unwrap();
+        assert!(spans.next().is_none(), "{text}");
+        let mention = times.get(ix);
+        assert_eq!(
+            (span.start, span.end as usize, mention.modifier.relation, mention.start, mention.end),
+            (0, text.len(), relation, None, Some(end)),
+            "{text}"
+        );
     }
 }

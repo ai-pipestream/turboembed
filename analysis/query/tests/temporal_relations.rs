@@ -223,3 +223,14 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
     let plan = analyzer.analyze("vuelos desde Madrid").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
 }
+
+#[test]
+fn spanish_signed_bounds_include_the_article_in_the_span() {
+    use QueryComparisonOp::Lt;
+    use Relation::{Before, Until};
+    check(&[
+        ("< el lunes", Lt, None, local("2026-07-20T00:00"), Before),
+        ("< las 3 de la tarde", Lt, None, THREE_PM, Before),
+        ("<= el lunes", Lt, None, local("2026-07-21T00:00"), Until),
+    ]);
+}
