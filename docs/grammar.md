@@ -256,10 +256,10 @@ where they choose a reading:
   marks this reading.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time. A sign
-  glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
-  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 11
-  marks this reading.
+  start of 2017. Use `<=` or `>=` to include the named time, with no space
+  between the operator characters. A sign glued after another operator sign
+  (`->`, `=>`, `<>`, `!>`) compares nothing: `2015 -> 2016` is two years.
+  `TimeAnnotator` version 11 marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up

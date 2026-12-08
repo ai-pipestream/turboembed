@@ -25,6 +25,8 @@ async fn temporal_signs_in_original_source() {
     let stamp = "2026-07-14T15:00";
     let mut failures = Vec::new();
     for (language, text, expected) in [
+        ("en", "<tomorrow/release>", &[("tomorrow", Plain, "range")][..]),
+        ("en", "mail\n> =tomorrow", &[("tomorrow", Plain, "range")]),
         ("en", "mail\n> tomorrow we deploy", &[("tomorrow", Plain, "range")][..]),
         ("en", "mail\r\n  > > 2026-07-14T15:00 deploy", &[(stamp, Plain, "range")]),
         ("en", "status >\n2026-07-14T15:00 deploy", &[(stamp, Plain, "range")]),
@@ -45,6 +47,8 @@ async fn temporal_signs_in_original_source() {
         ("en", "> > tomorrow", &[("tomorrow", Plain, "range")]),
         ("en", "limit >\t2016", &[(">\t2016", After, "gte")]),
         ("en", "> 2016", &[("> 2016", After, "gte")]),
+        ("en", ">= 2016", &[(">= 2016", Since, "gte")]),
+        ("en", "<= 2016", &[("<= 2016", Until, "lt")]),
         ("en", "> 2026-07-14T15:00", &[("> 2026-07-14T15:00", After, "gt")]),
         ("en", "mail\nlimit > 2016", &[("> 2016", After, "gte")]),
         ("en", "mail\nlimit >=2026-07-14T15:00", &[(">=2026-07-14T15:00", Since, "gte")]),

@@ -59,11 +59,17 @@ fn closes_bracket(before: &str) -> bool {
     })
 }
 
-/// A closing delimiter immediately after the mention also covers multiword dates.
-/// A slash can join two compact timestamps inside the same pair of brackets.
-pub(crate) fn bracket_end(after: &str) -> bool {
-    (after.starts_with('>') && !after.starts_with(">="))
-        || after.strip_prefix('/').is_some_and(|tail| tail.trim_start_matches(bracket_char).starts_with('>'))
+/// Returns the number of bytes through a glued closing angle bracket after a
+/// temporal operand, or zero when there is none. The suffix can include a
+/// slash and a compact field, as in `<tomorrow/release>`.
+pub fn comparison_suffix_len(after: &str) -> usize {
+    if let Some(tail) = after.strip_prefix('/') {
+        let rest = tail.trim_start_matches(bracket_char);
+        if rest.starts_with('>') {
+            return after.len() - rest.len() + 1;
+        }
+    }
+    usize::from(after.starts_with('>') && !after.starts_with(">="))
 }
 
 pub(crate) fn is_closing_or_quote(before: &str) -> bool {
@@ -83,11 +89,11 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
         return false;
     }
     if equals {
-        return true;
+        return sign.end == ctx.lexeme(ctx.start + 1).start;
     }
     if ctx.is_punct(ctx.start, '>') {
         let before = &ctx.text[..sign.start as usize];
         return !is_closing_or_quote(before);
     }
-    !bracket_end(&ctx.text[ctx.lexeme(ctx.end - 1).end as usize..])
+    comparison_suffix_len(&ctx.text[ctx.lexeme(ctx.end - 1).end as usize..]) == 0
 }

@@ -366,10 +366,11 @@ impl Annotator for QueryTimeAnnotator {
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let byte_lo = signed_window_start(text, starts[tok_lo] as usize);
-            let byte_hi = ends[tok_hi - 1] as usize;
-            // The tokenizer omits punctuation. Keep a glued closing bracket
-            // visible to the time grammar at the right edge of this window.
-            let byte_hi = byte_hi + usize::from(text[byte_hi..].starts_with('>') && !text[byte_hi..].starts_with(">="));
+            let token_end = ends[tok_hi - 1];
+            // Retain any glued closing bracket so the grammar can classify
+            // a leading angle sign at this window's edge.
+            let byte_hi = token_end as usize;
+            let byte_hi = byte_hi + turbo_grammar::time::comparison_suffix_len(&text[byte_hi..]);
             let sub_text = &text[byte_lo..byte_hi];
             let cached = doc_ref
                 .is_none()
@@ -417,6 +418,9 @@ impl Annotator for QueryTimeAnnotator {
             let offset = if find_lo == tok_lo { byte_lo as u32 } else { starts[find_lo] };
             let sub = self.inner.find(&text[offset as usize..byte_hi], view.id(), r);
             for (ix, raw_span) in sub.spans.iter() {
+                if raw_span.end + offset > token_end {
+                    continue;
+                }
                 let mut m = sub.get(ix);
                 m.span = Span::new(raw_span.start + offset, raw_span.end + offset);
                 out.push(m);
