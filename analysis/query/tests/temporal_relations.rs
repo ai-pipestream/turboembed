@@ -224,3 +224,60 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
     let plan = analyzer.analyze("vuelos desde Madrid").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
 }
+
+/// The temporal filters of a query: surface, comparison and bounds.
+fn filters(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(String, QueryComparisonOp, Option<i64>, Option<i64>)> {
+    let plan = analyzer.analyze(query).unwrap();
+    plan.filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                Some((f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A cue after a day range bounds the clock on its own, as `no later than`
+/// does: `monday to friday as late as 3pm` keeps Monday through Friday.
+/// The grammar's `friday as late as 3pm` would take the range's last day
+/// and leave `from monday` alone, two filters no instant satisfies.
+#[test]
+fn a_cue_after_a_day_range_keeps_the_range() {
+    let analyzer = on_2026_07_14();
+    let week = (local("2026-07-13T00:00"), local("2026-07-18T00:00"));
+    for (query, range, cue_op) in [
+        ("from monday to friday no later than 3pm", "from monday to friday", QueryComparisonOp::Lte),
+        ("from monday to friday as late as 3pm", "from monday to friday", QueryComparisonOp::Lte),
+        ("monday to friday as late as 3pm", "monday to friday", QueryComparisonOp::Lte),
+        ("meetings monday to friday as late as 3pm", "monday to friday", QueryComparisonOp::Lte),
+        ("from monday to friday as early as 3pm", "from monday to friday", QueryComparisonOp::Gte),
+    ] {
+        let rows = filters(&analyzer, query);
+        assert!(
+            rows.iter().any(|r| r.0 == range && r.1 == QueryComparisonOp::Range && (r.2, r.3) == week),
+            "{query}: {rows:?}"
+        );
+        assert!(rows.iter().any(|r| r.1 == cue_op && r.0.ends_with("3pm")), "{query}: {rows:?}");
+    }
+    let rows = filters(&analyzer, "from jul 21 to jul 23 as late as 3pm");
+    let july = (local("2026-07-21T00:00"), local("2026-07-24T00:00"));
+    assert!(rows.iter().any(|r| r.1 == QueryComparisonOp::Range && (r.2, r.3) == july), "{rows:?}");
+    // Without a range the cue still binds the day before it.
+    let rows = filters(&analyzer, "friday as late as 3pm");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((rows[0].1, rows[0].3), (QueryComparisonOp::Lte, local("2026-07-17T15:00")), "{rows:?}");
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for query in ["del lunes al viernes a partir de las 3", "del lunes al viernes posterior a las 3"] {
+        let rows = filters(&spanish, query);
+        assert!(
+            rows.iter().any(|r| r.0.ends_with("lunes al viernes") && r.1 == QueryComparisonOp::Range),
+            "{query}: {rows:?}"
+        );
+    }
+}

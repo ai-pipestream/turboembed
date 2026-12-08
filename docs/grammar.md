@@ -272,8 +272,11 @@ where they choose a reading:
   (`TimeAnnotator` version 21.)
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
-  Monday and `anterior al lunes` is before it. `TimeAnnotator` version
-  37 marks this reading.
+  Monday and `anterior al lunes` is before it. In a query, a cue after a
+  day range bounds the clock on its own, as `no later than` does:
+  `monday to friday as late as 3pm` and `del lunes al viernes a partir de
+  las 3` keep the range and add the bound. `TimeAnnotator` version 40
+  marks these readings.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
