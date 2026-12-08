@@ -128,14 +128,15 @@ fn spanish_symbolic_comparisons_accept_articles() {
 }
 
 /// A `<` or `>` glued after another operator sign (`->`, `=>`, `<>`,
-/// `!>`, `>>`, `=<`, `!>=`) compares nothing: the year stays a plain year.
+/// `!>`, `>>`, `=<`, `!>=`, `<<=`) compares nothing: the year stays a
+/// plain year.
 #[test]
 fn a_sign_inside_another_operator_is_no_comparison() {
     use turbo_analysis_layers::Relation::None as Plain;
 
     let reference = DateTime::parse("2026-07-14T00:00").unwrap();
     for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
-        for text in ["2015 -> 2016", "=> 2016", "<> 2016", "!> 2016", ">> 2016", "=< 2016", "!>= 2016"] {
+        for text in ["2015 -> 2016", "=> 2016", "<> 2016", "!> 2016", ">> 2016", "=< 2016", "!>= 2016", "<<= 2016"] {
             let times = annotator.find(text, ViewId::SOURCE, Some(reference));
             let relations: Vec<_> = times.spans.iter().map(|(ix, _)| times.get(ix).modifier.relation).collect();
             assert!(!relations.is_empty() && relations.iter().all(|&r| r == Plain), "{text}: {relations:?}");
@@ -149,9 +150,16 @@ fn a_sign_inside_another_operator_is_no_comparison() {
     }
 
     let spanish = TimeAnnotator::spanish();
-    for text in
-        ["-> el lunes", "=> el lunes", "<> el lunes", "!> el lunes", ">> el lunes", "=< el lunes", "!>= el lunes"]
-    {
+    for text in [
+        "-> el lunes",
+        "=> el lunes",
+        "<> el lunes",
+        "!> el lunes",
+        ">> el lunes",
+        "=< el lunes",
+        "!>= el lunes",
+        "<<= el lunes",
+    ] {
         let times = spanish.find(text, ViewId::SOURCE, Some(reference));
         let relations: Vec<_> = times.spans.iter().map(|(ix, _)| times.get(ix).modifier.relation).collect();
         assert!(!relations.is_empty() && relations.iter().all(|&r| r == Plain), "{text}: {relations:?}");

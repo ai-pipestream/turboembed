@@ -259,14 +259,18 @@ where they choose a reading:
   start of 2017. Use `<=` or `>=` to include the named time, with no space
   between the operator characters. A sign glued after another operator sign
   (`->`, `=>`, `<>`, `!>`) compares nothing: `2015 -> 2016` is two years.
-  `TimeAnnotator` version 11 marks this reading.
+  `TimeAnnotator` version 17 marks this reading.
 - In English, Spanish and Dutch, a sign before an extended calendar
   timestamp bounds it at its written clock, which is an instant:
   `> 2026-07-14T15:00` is after 15:00:00 and `<= 2026-07-14T15:00` is up
   to and at 15:00:00. The sign is part of the mention. For a timestamp
   and for the signs above, a sign glued after any of
   `! % & * + - / < = > ? ^ | ~` compares nothing, so `|> 2016` is the
-  year 2016. `TimeAnnotator` version 12 marks this reading.
+  year 2016. `TimeAnnotator` version 18 marks this reading.
+- In Spanish, `posterior al` and `anterior al` bound a date as
+  `posterior a` and `anterior a` do: `posterior al lunes` is after
+  Monday and `anterior al lunes` is before it. `TimeAnnotator` version
+  16 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
@@ -523,7 +527,10 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time.
+las siete` is a day and a time. After `<`, `>`, `<=` or `>=` an article
+may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`),
+but not before a bare number: in `ventas del lunes > el 3%` Monday stays
+a plain day and `3%` a quantity.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a
