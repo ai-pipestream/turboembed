@@ -75,6 +75,13 @@ fn joined_no_later_than_keeps_the_upper_bound() {
         ("no-later-than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
         ("no\u{2060}later than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
     ]);
+    // Only the exact cue joins: another two-letter word glued the same way
+    // leaves the clock unflipped.
+    let analyzer = on_2026_07_14();
+    assert_eq!(
+        row(&analyzer, "xx\u{2060}later than 3pm"),
+        ("3pm".into(), QueryComparisonOp::Range, THREE_PM, Some(57_600), Relation::None)
+    );
 }
 
 #[test]
