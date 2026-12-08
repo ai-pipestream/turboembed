@@ -308,6 +308,7 @@ struct Runtime {
     log: turbo_log_fn,
     log_user_data: usize,
     devices: Vec<Device>,
+    probe_failures: Vec<runtime::ProbeFailure>,
     /// The kernel choices its tuned sessions measured (docs/autotune.md).
     tune_cache: tuning::Cache,
 }

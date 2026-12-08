@@ -264,10 +264,23 @@ where they choose a reading:
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
 - Business-day shifts skip Saturdays and Sundays. With a Friday
   reference, `2 business days after today` names the following Tuesday.
+  A window of business days holds that many working days, counting its
+  first day when that is a weekday, and ends the day after the last:
+  `within 3 business days` from a Wednesday ends on Saturday and from a
+  Saturday on Thursday, and `5 business days starting` a Monday ends on
+  the Saturday, as `next 5 business days` from the Sunday before does.
+  (`TimeAnnotator` version 21.)
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
   that one second (`TimeAnnotator` version 15).
+- `TimeAnnotator::with_inclusive_end_day` makes a range that ends on a
+  named day run to the midnight after it, in the numeric end and the
+  duration; the TIMEX still names the endpoints. `QueryTimeAnnotator`
+  turns it on, so `monday to friday` filters Monday through Friday and
+  `November 18-19 2026` ends at 20 November. A range that ends at a
+  period (`from july 1 to next week`) or is stated as a duration keeps
+  its bounds. (`TimeAnnotator` version 35.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
