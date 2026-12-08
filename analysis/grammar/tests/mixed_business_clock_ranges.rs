@@ -8,6 +8,8 @@ fn next_and_past_ranges_do_not_mix_business_days_with_clock_units() {
     for (text, reference) in [
         ("next 2 business days and 1 hour", "2026-07-17T00:00"),
         ("past 2 business days and 1 hour", "2026-07-20T12:00"),
+        ("past 1 business day and 30 minutes", "2026-07-20T12:00"),
+        ("next 1 business day and 30 seconds", "2026-07-17T00:00"),
     ] {
         let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse(reference));
         let ranges: Vec<_> = rows
