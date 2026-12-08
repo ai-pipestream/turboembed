@@ -122,7 +122,8 @@ fn half_weights_compute_in_f32_from_one_shared_copy() {
         let why = format!(
             "precision: MODEL computes in the weights' {dtype}, and the levelzero backend computes MODEL in F32 \
              only. Use EXACT for F32. FASTEST uses F16 linear layers when the hidden and intermediate widths are \
-             multiples of 32, runs in F32 otherwise, and is unavailable for DeBERTa-v2"
+             multiples of 32 and every linear weight fits in F16, runs in F32 otherwise, and is unavailable for \
+             DeBERTa-v2"
         );
         assert!(e.message.ends_with(&why), "{dtype}: {e:?}");
         assert!(unsafe { model_converted_weights(l.m) }.is_none(), "a refused session makes no copy");
@@ -146,6 +147,102 @@ fn half_weights_compute_in_f32_from_one_shared_copy() {
         for (r, (g, c)) in want.iter().zip(cpu.embed(&TEXTS, None).unwrap()).enumerate() {
             let cos = cosine(g, &c);
             assert!(cos >= 0.9999, "{dtype} row {r}: cosine {cos} with the cpu");
+        }
+    }
+}
+
+unsafe extern "C" fn collect_warning(user_data: *mut c_void, level: u32, message: turbo_text) {
+    if level != 1 || user_data.is_null() {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(message.ptr.cast::<u8>(), message.len as usize) };
+    let msg = String::from_utf8_lossy(bytes).into_owned();
+    unsafe { &*(user_data as *const Mutex<Vec<String>>) }.lock().unwrap_or_else(|p| p.into_inner()).push(msg);
+}
+
+/// A BF16 model whose hidden and intermediate widths are multiples of 32 runs
+/// FASTEST in F16 when all linear weights fit in F16, and falls back to F32
+/// with a warning when a linear weight exceeds F16's range (65504).
+#[test]
+fn fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16() {
+    let _t = turn();
+    let Some(_) = gpu_device("fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16") else { return };
+    for outside_f16 in [false, true] {
+        let (bf16_tensors, wide_tensors): (Vec<Tensor>, Vec<Tensor>) = bert_weights(2, 32, 64, 0, 0.03)
+            .into_iter()
+            .map(|t| {
+                let mut halves: Vec<u16> =
+                    t.data.chunks(4).map(|c| to_bf16(f32::from_le_bytes(c.try_into().unwrap()))).collect();
+                if outside_f16 && t.name.ends_with(".output.dense.weight") {
+                    halves[0] = to_bf16(100_000.0);
+                }
+                let nt = Tensor {
+                    name: t.name.clone(),
+                    dtype: "BF16",
+                    shape: t.shape.clone(),
+                    data: halves.iter().flat_map(|h| h.to_le_bytes()).collect(),
+                };
+                let wt = Tensor {
+                    data: halves.iter().flat_map(|&h| f32::from_bits((h as u32) << 16).to_le_bytes()).collect(),
+                    ..t
+                };
+                (nt, wt)
+            })
+            .unzip();
+
+        let mut manifest = model_manifest();
+        manifest["architecture"]["hidden"] = json!(32);
+        manifest["architecture"]["intermediate"] = json!(64);
+        manifest["embed"]["dim"] = json!(32);
+        let mut f = Fixture::new(&format!("levelzero-bf16-xmx-outside-{outside_f16}"), manifest.clone());
+        f.weights("weights/model.safetensors", &bf16_tensors);
+        f.write();
+
+        let warnings = Mutex::new(Vec::<String>::new());
+        let rt_desc = turbo_runtime_desc {
+            struct_size: size_of::<turbo_runtime_desc>() as u32,
+            reserved: 0,
+            log: Some(collect_warning),
+            log_user_data: (&raw const warnings as *const Mutex<Vec<String>>).cast_mut().cast(),
+        };
+        let mut raw_rt = ptr::null_mut();
+        assert_eq!(unsafe { turbo_runtime_create(&rt_desc, &mut raw_rt, null_err()) }, 0);
+        let rt = Rt(raw_rt);
+        let ctx = context(&rt, gpu(rt.0));
+        let mut model = ptr::null_mut();
+        let mut err = new_error();
+        let rc = unsafe { turbo_model_load(ctx.0, text(f.dir.to_str().unwrap()), &mut model, &mut err) };
+        assert_eq!(rc, 0, "{:?}", failure(rc, &err));
+        let loaded = Loaded::model(model);
+
+        let exact = Session::create(loaded.m, Some(&session_desc(0, 0, TURBO_PRECISION_EXACT))).unwrap();
+        let copy = unsafe { model_converted_weights(loaded.m) }.expect("EXACT makes the widened F32 copy");
+        let fastest = Session::create(loaded.m, Some(&session_desc(0, 0, TURBO_PRECISION_FASTEST))).unwrap();
+        assert_eq!(unsafe { model_converted_weights(loaded.m) }.unwrap(), copy, "one F32 copy shared");
+        assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32);
+        let want_dtype = if outside_f16 { TURBO_DTYPE_F32 } else { TURBO_DTYPE_F16 };
+        assert_eq!(fastest.info().compute_dtype, want_dtype, "outside_f16={outside_f16}");
+
+        let logged = warnings.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if outside_f16 {
+            assert!(
+                logged.iter().any(|w| w.contains("past F16's range") && w.contains("F32")),
+                "expected F16 overflow warning, got {logged:?}"
+            );
+        } else {
+            assert!(logged.is_empty(), "unexpected warning for in-range BF16 weights: {logged:?}");
+        }
+
+        let got = fastest.embed(&TEXTS, None).unwrap();
+        for (r, row) in got.iter().enumerate() {
+            assert!(row.iter().all(|v| v.is_finite()), "outside_f16={outside_f16} row {r}: non-finite output");
+        }
+        if outside_f16 {
+            let mut g = Fixture::new("levelzero-bf16-xmx-wide-ref", manifest);
+            g.weights("weights/model.safetensors", &wide_tensors);
+            let lw = g.load_on(gpu).unwrap();
+            let want = Session::create(lw.m, None).unwrap().embed(&TEXTS, None).unwrap();
+            assert_eq!(got, want, "FASTEST F32 fallback must match wide F32 MODEL vectors");
         }
     }
 }

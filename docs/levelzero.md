@@ -186,8 +186,9 @@ a layer: own <ms> ms, onednn <ms> ms)`.
   DeBERTa-v2 encoders on a range write (Range pooling, below). MODEL
   and EXACT compute in F32;
   FASTEST in F16 on the matrix engines (XMX), for a model whose hidden and
-  intermediate widths are multiples of 32, and in F32 otherwise, which
-  `turbo_session_get_info` says. A
+  intermediate widths are multiples of 32 and whose linear weights all fit in
+  F16, and in F32 otherwise (with a warning when any linear weight is past
+  F16's range), which `turbo_session_get_info` says. A
   model stored in F16 or BF16 computes from an F32 copy at EXACT and
   FASTEST; its session at MODEL is refused (`TURBO_E_UNSUPPORTED_OPTION`,
   field 3), as on the CPU.
@@ -211,9 +212,9 @@ a layer: own <ms> ms, onednn <ms> ms)`.
   device, shared by every later one and freed with the model: an F16 or
   BF16 model's F32 copy; each layer's Q, K and V weights and biases side
   by side, for one projection; and the linear layers' weights transposed
-  to [inputs, outputs], in F16 for the first session at FASTEST and in
-  F32 for the first session in F32 (for a model whose hidden and
-  intermediate widths are multiples of 32).
+  to [inputs, outputs], in F16 for the first session at FASTEST when every
+  linear weight fits in F16 and in F32 for the first session in F32 (for a model
+  whose hidden and intermediate widths are multiples of 32).
 - **Sessions.** Every byte a run touches is allocated when the session is
   made, for its `max_batch` rows of `max_seq` tokens: device scratch, the
   output buffer, host staging the device reads, and the session's own
