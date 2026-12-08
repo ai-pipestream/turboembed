@@ -320,6 +320,24 @@ execution of that checkpoint as one ensemble voter.
 python bundle/hailo/package_gliner_projection.py gliner-small hef-hailo10h-s64 qualified-heads.safetensors gliner-small-calibrated
 ```
 
+For GLiNER small v2.1, offline refinement trains the projection against CPU
+span scores while keeping the recurrent and span heads frozen. The trial
+used 512 training windows, 64 for epoch selection and 64 for evaluation.
+All came from *Alice in Wonderland* and the US Constitution.
+
+```sh
+python bundle/hailo/refine_gliner_projection.py heads.safetensors qualified-heads.safetensors device.npy teacher.npy positions.json refined-heads.safetensors --train-end 512 --validation-end 576
+```
+
+Both Hailo-8 boards reproduced 24 of the 47 CPU spans in Chapter I with
+the original projection, 32 after the equal-weight fit and 34 after
+refinement. The boards agreed on offsets, labels and scores for all 38
+spans they returned. On the evaluation windows, Hailo-8 recovered 85 of
+113 CPU spans after refinement, up from 75. The refined Hailo-10H model
+recovered 94 of 113. In Chapter I it returned 51 spans, including 41
+exact CPU matches. The equal-weight fit returned 46 with the same 41
+matches.
+
 The fit and the choice of prompt weight depend on
 the compiler output. Check exact labeled spans on held-out text and run the full
 workbench pipeline again when the HEF changes.
