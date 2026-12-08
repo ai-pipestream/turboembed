@@ -234,3 +234,22 @@ fn spanish_signed_bounds_include_the_article_in_the_span() {
         ("<= el lunes", Lt, None, local("2026-07-21T00:00"), Until),
     ]);
 }
+
+#[test]
+fn comparison_preserves_an_iso_timestamp_as_an_instant() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, None as Unmodified, Since, Until};
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00";
+    let at = local(timestamp);
+    for (sign, op, relation, start, end) in [
+        ("> ", Gt, After, at, None),
+        (">=", Gte, Since, at, None),
+        ("< ", Lt, Before, None, at),
+        ("<=", Lte, Until, None, at),
+        ("", Range, Unmodified, at, local("2026-07-14T15:01")),
+    ] {
+        let query = format!("{sign}{timestamp}");
+        assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
+    }
+}
