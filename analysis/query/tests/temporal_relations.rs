@@ -234,3 +234,22 @@ fn spanish_signed_bounds_include_the_article_in_the_span() {
         ("<= el lunes", Lt, None, local("2026-07-21T00:00"), Until),
     ]);
 }
+
+#[test]
+fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
+    let analyzer = on_2026_07_14();
+    for query in
+        ["ventas del lunes > el 3% del total", "ventas el lunes > el 5 por ciento", "avance del lunes > los 3 km"]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        let temporal: Vec<_> =
+            plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).collect();
+        let [filter] = temporal.as_slice() else { panic!("{query}: {temporal:?}") };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { unreachable!() };
+        assert_eq!(filter.surface, "lunes", "{query}");
+        assert_eq!(filter.comparison, QueryComparisonOp::Range, "{query}");
+        assert_eq!(t.start_epoch_seconds, local("2026-07-20T00:00"), "{query}");
+        assert_eq!(t.end_epoch_seconds, local("2026-07-21T00:00"), "{query}");
+        assert_eq!(t.modifier.relation, Relation::None, "{query}");
+    }
+}
