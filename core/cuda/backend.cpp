@@ -2975,7 +2975,9 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
         if (precision == TURBO_PRECISION_MODEL && d.dtype != TURBO_DTYPE_F32)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
                                 "precision: MODEL computes in the weights' %s, and the cuda backend computes MODEL "
-                                "in F32 only; EXACT computes this model in F32, FASTEST in F16",
+                                "in F32 only. Use EXACT for F32. FASTEST computes in F16, uses the F32 path when a GEMM "
+                                "weight overflows during F16 conversion (TF32 GEMMs can still be enabled), "
+                                "and is unavailable for DeBERTa-v2",
                                 dtype_name(d.dtype));
         if ((uint64_t)max_seq + d.position_offset > d.max_positions)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 2,
@@ -2992,10 +2994,17 @@ int32_t open_session(void *model, uint32_t task, uint32_t max_batch, uint32_t ma
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 1, "%u rows of %u tokens is more than one GEMM takes",
                                 max_batch, max_seq);
         const bool deberta = is_deberta(d);
+        // FASTEST's refusal names the precisions that run the model:
+        // EXACT, and MODEL for F32 weights when the session does not select TF32.
+        if (deberta && precision == TURBO_PRECISION_FASTEST && d.dtype != TURBO_DTYPE_F32)
+            return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
+                                "precision: FASTEST on FAMILY_DEBERTA_V2: the cuda backend runs a DeBERTa-v2 encoder "
+                                "in F32 alone; ask for EXACT, as MODEL refuses weights stored in %s",
+                                dtype_name(d.dtype));
         if (deberta && precision == TURBO_PRECISION_FASTEST)
             return refuse_field(err, TURBO_E_UNSUPPORTED_OPTION, 3,
                                 "precision: FASTEST on FAMILY_DEBERTA_V2: the cuda backend runs a DeBERTa-v2 encoder "
-                                "in F32 alone; ask for MODEL or EXACT");
+                                "in F32 alone; ask for EXACT, or MODEL when TF32 is disabled");
         TRY(f32_weights(m, err));
         if (deberta) TRY(relative_rows(m, err));
         bool half = false;
