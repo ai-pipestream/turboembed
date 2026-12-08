@@ -32,6 +32,9 @@ export async function init(): Promise<void> {
       const original = field.value;
       try {
         const text = await (await asset("texts/" + encodeURIComponent(sample.file))).text();
+        if (picker.value !== sample.file || length.value !== selection) {
+          return say(note, "The sample selection changed. Click Load sample to load your selection.");
+        }
         if (field.value !== original) return say(note, "The document was edited while loading. Load the sample again to replace it.");
         const start = text.indexOf(sample.passage);
         if (start < 0) throw new Error("The passage could not be found in the sample.");

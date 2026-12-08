@@ -8817,6 +8817,9 @@ async function init7() {
       const original = field3.value;
       try {
         const text = await (await asset("texts/" + encodeURIComponent(sample.file))).text();
+        if (picker2.value !== sample.file || length.value !== selection) {
+          return say(note5, "The sample selection changed. Click Load sample to load your selection.");
+        }
         if (field3.value !== original) return say(note5, "The document was edited while loading. Load the sample again to replace it.");
         const start2 = text.indexOf(sample.passage);
         if (start2 < 0) throw new Error("The passage could not be found in the sample.");

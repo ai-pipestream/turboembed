@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type Route } from "playwright";
 
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
 const OUT = "#entities-out";
@@ -154,3 +154,32 @@ test("the sample picker loads an excerpt, Chapter I and the full book", async ()
     await browser.close();
   }
 });
+
+for (const change of ["document", "length"] as const) {
+  test(`switching sample ${change} while loading keeps the current text`, async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.goto(BASE + "/#analyze");
+      await page.selectOption("#sample-document", "pride_and_prejudice.txt");
+      await page.selectOption("#sample-length", "chapter");
+      await page.fill("#analyze-text", "My current document");
+      let hold!: (route: Route) => void;
+      const pending = new Promise<Route>(resolve => { hold = resolve; });
+      await page.route("**/samples/texts/pride_and_prejudice.txt", hold);
+      await page.click("#sample-load");
+      const request = await pending;
+      if (change === "document") await page.selectOption("#sample-document", "constitution.txt");
+      else await page.selectOption("#sample-length", "full");
+      await request.continue();
+      await page.unroute("**/samples/texts/pride_and_prejudice.txt");
+      await page.waitForSelector("#sample-load:enabled");
+      assert.equal(await page.inputValue("#analyze-text"), "My current document");
+      await page.click("#sample-load");
+      await page.waitForSelector("#sample-load:enabled");
+      assert.match(await page.inputValue("#analyze-text"), change === "document" ? /We the people/ : /Project Gutenberg/);
+    } finally {
+      await browser.close();
+    }
+  });
+}
