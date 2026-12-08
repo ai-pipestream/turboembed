@@ -61,8 +61,17 @@ pub fn persist_index_to_dir(ix: &HybridIndex, base_dir: &Path, file_name: &str) 
 /// Like [`persist_index_to_dir`]. With `sync` enabled, syncs the staged file
 /// before the rename and, on Unix, the destination directory after publication.
 pub fn persist_index_to_dir_with(ix: &HybridIndex, base_dir: &Path, file_name: &str, sync: bool) -> Result<u64> {
+    persist_snapshot(base_dir, file_name, sync, || encode_snapshot(ix))
+}
+
+pub(super) fn persist_snapshot(
+    base_dir: &Path,
+    file_name: &str,
+    sync: bool,
+    capture: impl FnOnce() -> Vec<u8>,
+) -> Result<u64> {
     let path = resolve_snapshot_path(base_dir, file_name)?;
-    let bytes = encode_snapshot(ix);
+    let bytes = capture();
     if bytes.len() as u64 > MAX_SNAPSHOT_BYTES {
         return Err(over("max_snapshot_bytes (128 MiB)", "the snapshot size in bytes", bytes.len() as u64));
     }

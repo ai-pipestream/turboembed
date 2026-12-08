@@ -145,16 +145,21 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     })
 }
 
+/// Whether a token starts a Spanish time window. The relation words
+/// (`antes`, `después`, `desde`, `hasta`) start one too: a year or clock
+/// after them is no Spanish trigger (`desde 2016`), and a long clock phrase
+/// puts its trigger too far from them (`antes de las 3 de la tarde`).
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
         matches!(
             l,
-            "abr" | "abril" | "actual" | "agosto" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antier"
+            "abr" | "abril" | "actual" | "agosto" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
-                | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "dia" | "diariamente" | "dias" | "dic" | "diciembre" | "dom"
-                | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas" | "este" | "estos"
-                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
+                | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
+                | "este" | "estos"
+                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "martes" | "marzo" | "mayo"
                 | "mañana" | "mañanas" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
@@ -223,13 +228,16 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     matches!(
         lower,
         "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "dentro" | "desde"
-            | "después" | "despues" | "during" | "early" | "end" | "entre" | "finales" | "fines"
+            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "finales" | "fines"
             | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid" | "middle"
             | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
             | "within"
     )
 }
 
+/// Whether a token may sit in a time window around a trigger. `no` and
+/// `not` never do: the grammar reads `no later than 3pm` as `before`, so
+/// it gets `later than 3pm` and the filter flips the negated bound itself.
 #[rustfmt::skip]
 pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     if trig {
@@ -245,9 +253,10 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
         matches!(
             lower,
             "a" | "after" | "ago" | "al" | "an" | "and" | "at" | "before" | "beginning" | "between" | "by" | "con" | "cuarto" | "de" | "del"
-                | "dentro" | "desde" | "during" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from" | "hace" | "half"
-                | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle" | "o" | "oclock"
-                | "of" | "on" | "para" | "past" | "por" | "since" | "start" | "the" | "through" | "till" | "to" | "un" | "una" | "unas" | "unos"
+                | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
+                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "than" | "the" | "through" | "till" | "to"
+                | "un" | "una" | "unas" | "unos"
                 | "until" | "within" | "y"
         ) || is_grammar_trigger(lower)
     })

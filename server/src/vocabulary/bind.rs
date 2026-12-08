@@ -303,16 +303,18 @@ pub(crate) struct VocabularyResolver {
     stopwords: ArtifactCache<Arc<ResolvedStopwords>>,
     glossaries: ArtifactCache<Arc<ResolvedGlossary>>,
     #[cfg(test)]
-    before_insert: BeforeInsert,
+    before_insert: ResolveHook,
+    #[cfg(test)]
+    after_glossary_read: ResolveHook,
 }
 
-/// A test's hook, run once just before a resolver's next cache insert.
+/// A one-shot hook for tests that interrupt a resolve.
 #[cfg(test)]
 #[derive(Default)]
-pub(crate) struct BeforeInsert(std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>);
+pub(crate) struct ResolveHook(std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>);
 
 #[cfg(test)]
-impl BeforeInsert {
+impl ResolveHook {
     pub(crate) fn set(&self, hook: impl FnOnce() + Send + 'static) {
         *self.0.lock().unwrap() = Some(Box::new(hook));
     }
@@ -372,9 +374,9 @@ impl VocabularyResolver {
         }
     }
 
-    fn read_stored(store: &Store, field: &str, id: &str) -> Result<Stored, Failure> {
+    fn read_stored(store: &Store, field: &str, id: &str) -> Result<(Stored, bool), Failure> {
         store
-            .read(id)
+            .read_with_header(id)
             .map_err(|_| ref_failure(field, id, ResolveError::Unreadable))?
             .ok_or_else(|| ref_failure(field, id, ResolveError::NotRegistered))
     }
@@ -389,7 +391,7 @@ impl VocabularyResolver {
         if let Some(hit) = self.stopwords.lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
             return Ok(hit);
         }
-        let stored = Self::read_stored(store, field, &r.artifact_id)?;
+        let (stored, _) = Self::read_stored(store, field, &r.artifact_id)?;
         let arc = Arc::new(build_stopwords(&stored, &r.sha256).map_err(|e| ref_failure(field, &r.artifact_id, e))?);
         #[cfg(test)]
         self.before_insert.run();
@@ -409,10 +411,12 @@ impl VocabularyResolver {
         if let Some(hit) = self.glossaries.lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned() {
             return Ok(hit);
         }
-        let stored = Self::read_stored(store, field, &r.artifact_id)?;
-        let has_hdr = store.dictionary(&r.artifact_id).is_some_and(|d| d.has_header_row);
-        let arc =
-            Arc::new(build_glossary(&stored, &r.sha256, has_hdr).map_err(|e| ref_failure(field, &r.artifact_id, e))?);
+        let (stored, has_header_row) = Self::read_stored(store, field, &r.artifact_id)?;
+        #[cfg(test)]
+        self.after_glossary_read.run();
+        let arc = Arc::new(
+            build_glossary(&stored, &r.sha256, has_header_row).map_err(|e| ref_failure(field, &r.artifact_id, e))?,
+        );
         #[cfg(test)]
         self.before_insert.run();
         store.if_listed(&r.artifact_id, &r.sha256, || {

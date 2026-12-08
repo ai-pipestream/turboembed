@@ -396,3 +396,48 @@ fn an_artifact_deleted_while_it_binds_is_not_cached() {
     assert!(resolver.stopwords.lock().unwrap().is_empty());
     assert!(resolver.glossaries.lock().unwrap().is_empty());
 }
+
+#[test]
+fn deleting_a_csv_during_binding_preserves_header_handling() {
+    let (_dir, store) = temp_store("delete-csv-header");
+    let bytes = b"id,term\nz,Zebulon\n";
+    let reference =
+        VocabularyArtifactRef { artifact_id: "dict-header".into(), sha256: turbo_maxent::sha256(bytes).to_hex() };
+    let d = Dictionary {
+        descriptor: DictionaryArtifactDescriptor {
+            artifact_id: reference.artifact_id.clone(),
+            sha256: reference.sha256.clone(),
+            format_id: "glossary-csv".into(),
+            language: "en".into(),
+            name: "terms".into(),
+            entry_count: 1,
+            byte_size: bytes.len() as u64,
+        },
+        has_header_row: true,
+    };
+    store.put_dictionary(d, bytes, None).unwrap();
+    let binding = VocabularyBinding { stopwords: None, glossary: Some(reference.clone()) };
+    let matched = |resolved: ResolvedVocabulary| {
+        let analyzer = Analyzer::builder()
+            .given(Key::<View>::DEFAULT)
+            .given(Key::<Sentences>::DEFAULT)
+            .given(Key::<Tokens>::DEFAULT)
+            .given(Key::<Terms>::DEFAULT)
+            .add(resolved.glossary.unwrap().annotator())
+            .build()
+            .unwrap();
+        let mut docs = [tokenized_doc(&["term", "Zebulon"])];
+        assert_eq!(analyzer.run(&mut docs)[0], Ok(()));
+        let terms = docs[0].get::<GlossaryTerms>().unwrap();
+        terms.entry.iter().map(|&ix| terms.glossary.get(ix).id.to_owned()).collect::<Vec<_>>()
+    };
+
+    let uninterrupted = VocabularyResolver::new(Some(Arc::clone(&store)));
+    let expected = matched(uninterrupted.resolve_binding(&binding).unwrap());
+    assert_eq!(expected, ["z"]);
+
+    let resolver = VocabularyResolver::new(Some(Arc::clone(&store)));
+    resolver.after_glossary_read.set(move || delete(&store, &reference.artifact_id));
+    assert_eq!(matched(resolver.resolve_binding(&binding).unwrap()), expected);
+    assert!(resolver.glossaries.lock().unwrap().is_empty());
+}
