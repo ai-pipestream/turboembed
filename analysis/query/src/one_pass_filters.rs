@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
 use turbo_analysis_layers::{
-    Currency, Date, DecimalRef, Entities, Portion, Quantities, Relation, Sentences, TimeGrain, TimeKind, Tokens,
+    Currency, DAY_SECONDS, Date, DecimalRef, Entities, Portion, Quantities, Relation, Sentences, TimeGrain, TimeKind,
+    Tokens,
 };
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
@@ -230,17 +231,11 @@ fn enrich_temporal(
             }
             "after" => {
                 let end = t.end_epoch_seconds.take();
-                // Standalone day-end phrases have no grammar modifier and
-                // resolve to the day's final second. Include the next midnight.
-                let comparison = if end.is_some()
-                    && t.kind == TimeKind::DateTime
-                    && t.grain == TimeGrain::Second
-                    && is_named_day_end(&src[val_span.range()])
-                {
-                    QueryComparisonOp::Gte
-                } else {
-                    QueryComparisonOp::Gt
-                };
+                // The end of a day alone has no grammar modifier and is the
+                // day's final second, up to the next midnight. That midnight
+                // is after it, however the day is named.
+                let day_end = t.grain == TimeGrain::Second && end.is_some_and(|e| e.rem_euclid(DAY_SECONDS) == 0);
+                let comparison = if day_end { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt };
                 t.start_epoch_seconds = end.or(t.start_epoch_seconds);
                 t.duration_ms = None;
                 return (Span::new(sp1.start, val_span.end), comparison, t);
@@ -268,13 +263,6 @@ fn enrich_temporal(
         QueryComparisonOp::Eq
     };
     (val_span, cmp, t)
-}
-
-fn is_named_day_end(surface: &str) -> bool {
-    let lower = surface.to_ascii_lowercase();
-    ["end of day", "end of the day", "the end of day", "the end of the day"]
-        .iter()
-        .any(|form| lower.split_whitespace().eq(form.split_whitespace()))
 }
 
 fn widen_place_preposition(src: &str, toks: &[Span], val_span: Span) -> Span {

@@ -51,6 +51,7 @@ fn after_the_end_of_a_day_includes_the_next_midnight() {
         ("after end of today", "2026-07-15T00:00"),
         ("after the end of tomorrow", "2026-07-16T00:00"),
         ("after the end of dec 31 2026", "2027-01-01T00:00"),
+        ("after the end of the day after tomorrow", "2026-07-17T00:00"),
     ] {
         assert_eq!(row(query), (QueryComparisonOp::Gte, Some(local(midnight)), None, None), "{query}");
     }
