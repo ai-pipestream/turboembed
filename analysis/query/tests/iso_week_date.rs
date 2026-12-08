@@ -50,3 +50,22 @@ fn a_week_no_year_has_makes_no_filter() {
         assert_eq!(plan.filters.len(), 0, "{query}: {:?}", plan.filters);
     }
 }
+
+/// A glued weekday tail of any length belongs to the weekday form, so an
+/// invalid one (`-02`) filters on no week.
+#[test]
+fn an_invalid_weekday_tail_filters_on_no_week() {
+    for query in ["2026-W29-02", "> 2026-W29-02", "2026-W29-8"] {
+        let plan = analyzer().analyze(query).unwrap();
+        let weeks: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((f.surface.clone(), t.start_epoch_seconds)),
+                _ => None,
+            })
+            .filter(|(_, start)| *start == Some(local("2026-07-13T00:00")) || *start == Some(local("2026-07-20T00:00")))
+            .collect();
+        assert!(weeks.is_empty(), "{query}: {weeks:?}");
+    }
+}

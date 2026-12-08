@@ -128,7 +128,19 @@ fn an_iso_week_date_with_a_weekday_is_that_day() {
 #[test]
 fn a_week_no_year_has_reserves_the_whole_form() {
     for a in [TimeAnnotator::english(), TimeAnnotator::spanish(), TimeAnnotator::dutch()] {
-        for text in ["2026-W54", "2026-W00", "2019-W53", "2026-W29-8", "2026-W29-0", "> 2026-W54"] {
+        for text in [
+            "2026-W54",
+            "2026-W00",
+            "2019-W53",
+            "2026-W29-8",
+            "2026-W29-0",
+            "> 2026-W54",
+            // A glued weekday tail of any length belongs to the weekday
+            // form, so an invalid one leaves no week behind.
+            "2026-W29-02",
+            "2026-W29-22",
+            "> 2026-W29-02",
+        ] {
             assert_eq!(rows(&a, text), [], "{text}");
         }
     }
@@ -156,4 +168,26 @@ fn plain_years_and_other_iso_dates_are_unchanged() {
             None
         )]
     );
+}
+
+/// An ISO week date names its own year, so it needs no reference date:
+/// without one, the week and the weekday still resolve.
+#[test]
+fn an_iso_week_date_needs_no_reference_date() {
+    for a in [TimeAnnotator::english(), TimeAnnotator::spanish(), TimeAnnotator::dutch()] {
+        for (text, start, end) in
+            [("2026-W29", "2026-07-13T00:00", Some("2026-07-20T00:00")), ("2026-W29-2", "2026-07-14T00:00", None)]
+        {
+            let found = a.find(text, ViewId::SOURCE, None);
+            let got: Vec<(&str, Option<i64>, Option<i64>)> = found
+                .spans
+                .iter()
+                .map(|(i, _)| {
+                    let r = found.get(i);
+                    (r.timex, r.start, r.end)
+                })
+                .collect();
+            assert_eq!(got, [(text, Some(local(start)), end.map(local))], "{text}");
+        }
+    }
 }

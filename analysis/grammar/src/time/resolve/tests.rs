@@ -394,4 +394,8 @@ fn what_depends_on_the_reference() {
     assert!(!depends_on_reference(&TimeValue::point(Point::date(cal(YearRef::Abs(2016), 11, 7, 0)))));
     assert!(!depends_on_reference(&TimeValue::point(Point::time(clock(5, 0, Shown::Hour, Meridiem::Unknown)))));
     assert!(depends_on_reference(&TimeValue::point(Point::time(TimeOfDay::Now))));
+    // An ISO week date with a weekday names its year, as the week does.
+    let week_day = |year| TimeValue::point(Point::date(DateSpec::WeekDay { year, week: 29, weekday: 2 }));
+    assert!(!depends_on_reference(&week_day(YearRef::Abs(2026))));
+    assert!(depends_on_reference(&week_day(YearRef::Rel(0))));
 }
