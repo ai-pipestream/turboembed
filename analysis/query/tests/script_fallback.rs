@@ -1,18 +1,38 @@
-use turbo_analysis::{Annotator, Key, ModelRef};
-use turbo_analysis_layers::{Language, LanguageSpans};
+use turbo_analysis::{Annotator, Document, Key, ModelRef};
+use turbo_analysis_layers::{Language, LanguageSpans, Sentences, Terms, Tokens};
+use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_langdetect::NgramModel;
 use turbo_langspan::NgramDetector;
 use turbo_query::QueryAnalysisProfile;
+use turbo_stopword::Stopwords;
 use turbo_unicode::Script;
+
+fn assert_lexical_provenance(profile: &QueryAnalysisProfile, doc: &Document, model: Option<&ModelRef>) {
+    let mut indexed_doc = Document::new(doc.source());
+    profile.document_analyzer().run(std::slice::from_mut(&mut indexed_doc)).remove(0).unwrap();
+    for doc in [doc, &indexed_doc] {
+        for key in [Key::<Language>::DEFAULT.id(), Key::<LanguageSpans>::DEFAULT.id()] {
+            assert_eq!(doc.provenance(key).unwrap().model.as_ref(), model, "{key}");
+        }
+        for key in [
+            Key::<Sentences>::DEFAULT.id(),
+            Key::<Tokens>::DEFAULT.id(),
+            Key::<Terms>::DEFAULT.id(),
+            Key::<Vocabulary>::DEFAULT.id(),
+            Key::<IndexedTerms>::DEFAULT.id(),
+            Key::<Stopwords>::DEFAULT.id(),
+        ] {
+            assert_eq!(doc.provenance(key).unwrap().model, None, "{key}");
+        }
+    }
+}
 
 #[test]
 fn default_language_evidence_uses_scripts_without_a_model() {
     assert!(turbo_query::default_span_detector().model().is_none());
     let profile = QueryAnalysisProfile::new();
     let (doc, _) = profile.analyze_document("hello world").unwrap();
-    for key in [Key::<Language>::DEFAULT.id(), Key::<LanguageSpans>::DEFAULT.id()] {
-        assert_eq!(doc.provenance(key).unwrap().model, None);
-    }
+    assert_lexical_provenance(&profile, &doc, None);
     for (text, script) in [
         ("hello world", Script::Latin),
         ("Привет мир", Script::Cyrillic),
@@ -37,9 +57,7 @@ fn query_uses_trained_language_evidence() {
     let model = NgramModel::new(vec!["eng".into()], vec![0.0; 16], vec![0.0], (1, 3), 16, model_ref.clone()).unwrap();
     let profile = QueryAnalysisProfile::builder().with_ngram_detector(NgramDetector::new(model)).build().unwrap();
     let (doc, analysis) = profile.analyze_document("hello world").unwrap();
-    for key in [Key::<Language>::DEFAULT.id(), Key::<LanguageSpans>::DEFAULT.id()] {
-        assert_eq!(doc.provenance(key).unwrap().model.as_ref(), Some(&model_ref));
-    }
+    assert_lexical_provenance(&profile, &doc, Some(&model_ref));
     let evidence = analysis.language.unwrap();
     assert_eq!(evidence.best_code, "eng");
     assert_eq!(evidence.spans.len(), 1);

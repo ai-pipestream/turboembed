@@ -70,7 +70,9 @@ impl QueryProfileBuilder {
         }
     }
 
-    /// Uses a trained n-gram model for query language evidence.
+    /// Uses a trained n-gram model for query and document language evidence.
+    /// The model reference is recorded on the language summary and language spans.
+    /// The default detector uses script evidence without a model.
     pub fn with_ngram_detector(mut self, detector: turbo_langspan::NgramDetector) -> Self {
         self.span_detector = Some(detector);
         self
@@ -350,7 +352,10 @@ fn install_lexical_backbone(
         "ru" | "rus" => "ru",
         _ => "en",
     };
-    builder.add(crate::QueryTermAnnotator::new(sent_lang, default_lang, term_form, span_detector))
+    builder
+        .add(crate::QueryTokenizer::new(sent_lang))
+        .add(span_detector)
+        .add(crate::QueryTermAnnotator::new(default_lang, term_form))
 }
 
 fn install_geo_steps<G>(builder: SequentialBuilder, gazetteer: Arc<G>) -> SequentialBuilder
