@@ -69,3 +69,20 @@ fn an_invalid_weekday_tail_filters_on_no_week() {
         assert!(weeks.is_empty(), "{query}: {weeks:?}");
     }
 }
+
+#[test]
+fn a_dutch_iso_weekday_filter_has_absolute_origin() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let query = "2026-W29-2";
+    let plan = analyzer.analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+    assert_eq!(filter.surface, query);
+    assert_eq!(time.origin, turbo_analysis_layers::Origin::Absolute);
+    assert_eq!(time.start_epoch_seconds, Some(local("2026-07-14T00:00")));
+    assert_eq!(time.end_epoch_seconds, Some(local("2026-07-15T00:00")));
+}

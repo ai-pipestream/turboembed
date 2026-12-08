@@ -179,15 +179,15 @@ fn an_iso_week_date_needs_no_reference_date() {
             [("2026-W29", "2026-07-13T00:00", Some("2026-07-20T00:00")), ("2026-W29-2", "2026-07-14T00:00", None)]
         {
             let found = a.find(text, ViewId::SOURCE, None);
-            let got: Vec<(&str, Option<i64>, Option<i64>)> = found
+            let got: Vec<_> = found
                 .spans
                 .iter()
-                .map(|(i, _)| {
+                .map(|(i, span)| {
                     let r = found.get(i);
-                    (r.timex, r.start, r.end)
+                    (&text[span.range()], r.timex, r.start, r.end)
                 })
                 .collect();
-            assert_eq!(got, [(text, Some(local(start)), end.map(local))], "{text}");
+            assert_eq!(got, [(text, text, Some(local(start)), end.map(local))], "{text}");
         }
     }
 }

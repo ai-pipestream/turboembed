@@ -91,6 +91,15 @@ impl TimeAnnotator {
     /// Bounds use seconds since the local epoch. Fractional seconds and
     /// malformed literals are omitted.
     ///
+    /// English, Spanish and Dutch also recognize ISO week dates such as
+    /// `2026-W29` (July 13 up to July 20) and `2026-W29-2` (July 14).
+    /// The year must be 1000 through 2999, the two-digit week must exist
+    /// in that ISO week-year, and the optional weekday is 1 (Monday)
+    /// through 7 (Sunday). These dates resolve without a reference.
+    /// On a whole week, `>=` and `<` use its starting Monday, while
+    /// `>` and `<=` use the following Monday. On a named weekday, the
+    /// annotation uses midnight at the start of that day.
+    ///
     /// # Panics
     ///
     /// When `text` is longer than `u32::MAX` bytes.

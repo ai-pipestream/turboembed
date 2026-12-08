@@ -142,8 +142,8 @@ pub enum DateSpec {
         year: YearRef,
         week: u8,
     },
-    /// Weekday `weekday` (1 is Monday) of ISO week `week` of a year:
-    /// `2026-W29-2`.
+    /// A day in an ISO week, such as `2026-W29-2`. The week must exist
+    /// in the given year, and the weekday is 1 (Monday) through 7 (Sunday).
     WeekDay {
         year: YearRef,
         week: u8,
