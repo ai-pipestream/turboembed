@@ -472,6 +472,18 @@ fn a_spaced_meridiem_joins_a_signed_clock() {
     }
 }
 
+/// A signed window is parsed a word past its end, so the grammar can see
+/// where the clause ends, but a time that starts in that word is not read
+/// from the cut text: `medianoche` without `del martes` is no filter.
+#[test]
+fn a_time_past_a_signed_window_is_not_read_from_the_cut_text() {
+    let analyzer = on_2026_07_14();
+    for query in ["lunes > las 3 medianoche del martes", "lunes > las 3 medianoche de mañana"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(!plan.filters.iter().any(|f| f.surface == "medianoche"), "{query}: {:?}", plan.filters);
+    }
+}
+
 /// The window around a weekday stops after four words, but never on a
 /// signed article: the grammar must see the hour and the word after it.
 #[test]
