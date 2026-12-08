@@ -243,7 +243,7 @@ fn ffn_in(d: &turbo_backend_model, w: &Weights, l: u32) -> u64 {
     }
 }
 
-/// Each layer's four weights for Model::transposed, as the BERT path
+/// Each layer's four weights for `linear_parts`, as the BERT path
 /// orders them: where each is in F32, and its outputs and inputs.
 pub(super) fn parts(d: &turbo_backend_model, w: &Weights) -> Vec<(u64, u64, u64)> {
     let (h, i) = (d.hidden as u64, d.intermediate as u64);

@@ -175,7 +175,9 @@ pub(crate) unsafe extern "C" fn session_open(
 /// on a DeBERTa-v2 model (deberta::check_precision), and MODEL on weights
 /// stored in F16 or BF16. Each reason names the precisions that run the
 /// model and what they compute it in: EXACT in F32, and FASTEST in F16
-/// only where create sets `xmx`, at the widths the matrix engines take.
+/// only where create sets `xmx`, at the widths the matrix engines take
+/// and only while every linear weight stays finite in F16; past that
+/// range FASTEST computes in F32 instead of refusing.
 fn precision_allowed(d: &turbo_backend_model, precision: u32) -> Res<()> {
     if d.family == TURBO_FAMILY_DEBERTA_V2 {
         deberta::check_precision(precision, d.dtype)?;

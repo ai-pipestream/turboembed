@@ -186,8 +186,8 @@ a layer: own <ms> ms, onednn <ms> ms)`.
   DeBERTa-v2 encoders on a range write (Range pooling, below). MODEL
   and EXACT compute in F32. FASTEST uses F16 on the matrix engines (XMX)
   when the hidden and intermediate widths are multiples of 32. If a finite
-  linear weight rounds to F16 infinity, FASTEST logs a warning and uses F32
-  for the whole encoder. Other widths also use F32.
+  linear weight rounds to F16 infinity, FASTEST logs a warning when first
+  detected and uses F32 for the whole encoder. Other widths also use F32.
   `turbo_session_get_info` reports the selected dtype. A model stored in
   F16 or BF16 computes from an F32 copy at EXACT and
   FASTEST; its session at MODEL is refused (`TURBO_E_UNSUPPORTED_OPTION`,
