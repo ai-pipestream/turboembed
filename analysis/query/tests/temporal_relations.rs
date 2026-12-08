@@ -413,6 +413,23 @@ fn comparison_preserves_a_zoned_iso_timestamp_as_an_instant() {
     }
 }
 
+/// A fraction of a second (or of a minute) keeps the sign and the
+/// instant at second grain: it never widens to the whole day.
+#[test]
+fn fractional_timestamps_keep_their_sign_at_the_whole_second() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, None as Plain, Since, Until};
+    let at = local("2026-07-14T15:00:00");
+    check(&[
+        ("> 2026-07-14T15:00:00.123Z", Gt, at, None, After),
+        ("< 2026-07-14T15:00:00.123Z", Lt, None, at, Before),
+        (">=2026-07-14T15:00:00,5", Gte, at, None, Since),
+        ("<= 2026-07-14T15:00:00.123+02:00", Lte, None, at, Until),
+        ("2026-07-14T15:00:00.123Z", Range, at, local("2026-07-14T15:00:01"), Plain),
+        ("> 2026-07-14T09:30,5Z", Gt, local("2026-07-14T09:30:30"), None, After),
+    ]);
+}
+
 #[test]
 fn compound_punctuation_leaves_the_timestamp_minute_range() {
     let analyzer = on_2026_07_14();

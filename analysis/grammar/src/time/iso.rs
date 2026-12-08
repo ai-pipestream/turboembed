@@ -14,6 +14,52 @@ pub(crate) struct Literal<'a> {
     value: Option<DateTime>,
     zone: Option<Zone>,
     relation: Relation,
+    fraction: Fraction,
+}
+
+/// Which written field a `.` or `,` fraction belongs to. Bounds are
+/// whole local seconds, so a fraction never adds precision below one
+/// second: a fraction of a second bounds at its whole second, as
+/// `DateTime::parse` reads one, and a fraction of a minute reads as
+/// its whole seconds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fraction {
+    None,
+    Second,
+    Minute,
+}
+
+/// The whole seconds in a fraction of a minute: the floor of
+/// `0.digits * 60`, computed digit by digit so any number of written
+/// digits stays exact.
+fn minute_fraction_seconds(digits: &[u8]) -> i64 {
+    let mut carry = 0i64;
+    for &d in digits.iter().rev() {
+        carry = (i64::from(d - b'0') * 60 + carry) / 10;
+    }
+    carry
+}
+
+/// The instant a written clock names, at whole-second grain, and the
+/// field its fraction belongs to when it has one. `local` is the whole
+/// `yyyy-MM-ddTHH:mm[:ss]` text the clock ends.
+fn clock_value(local: &str, clock: &[u8]) -> Option<(DateTime, Fraction)> {
+    if clock.len() == 5 {
+        return DateTime::parse(local).map(|v| (v, Fraction::None));
+    }
+    // A two-digit fraction of a minute is as long as `HH:mm:ss`, so the
+    // separator after the minutes, not the length, picks the form.
+    if clock.len() > 6 && matches!(clock[5], b'.' | b',') && clock[6..].iter().all(u8::is_ascii_digit) {
+        let extra = minute_fraction_seconds(&clock[6..]);
+        return DateTime::parse(&local[..16]).and_then(|v| v.plus_seconds(extra)).map(|v| (v, Fraction::Minute));
+    }
+    if clock.len() == 8 {
+        return DateTime::parse(local).map(|v| (v, Fraction::None));
+    }
+    if clock.len() > 9 && matches!(clock[8], b'.' | b',') && clock[9..].iter().all(u8::is_ascii_digit) {
+        return DateTime::parse(&local[..19]).map(|v| (v, Fraction::Second));
+    }
+    None
 }
 
 fn identifier(c: char) -> bool {
@@ -156,14 +202,24 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         }
         let len = literal_end(tail);
         let tail = &tail[..len];
-        let clock = tail.find(['Z', '+', '-']).unwrap_or(len);
-        let local = &text[start..at + 1 + clock];
+        let clock_end = tail.find(['Z', '+', '-']).unwrap_or(len);
+        let local = &text[start..at + 1 + clock_end];
         let mut end = at + 1 + len;
-        let mut value = (!text[..start].chars().next_back().is_some_and(|c| identifier(c) || matches!(c, '+' | '-'))
-            && matches!(clock, 5 | 8))
-        .then(|| DateTime::parse(local))
-        .flatten();
-        let zone = match &tail[clock..] {
+        let standalone = !text[..start].chars().next_back().is_some_and(|c| identifier(c) || matches!(c, '+' | '-'));
+        let (mut value, fraction) =
+            match standalone.then(|| clock_value(local, &tail.as_bytes()[..clock_end])).flatten() {
+                Some((value, fraction)) => (Some(value), fraction),
+                None => (None, Fraction::None),
+            };
+        // A second fraction separator straight after a fraction with no
+        // zone (`15:00:00.1.2`) is one malformed literal, not a valid
+        // prefix. With a written offset the separator stays inside the
+        // candidate and the offset check below refuses it.
+        if fraction != Fraction::None && clock_end == len && matches!(&text.as_bytes()[end..], [b'.', b'0'..=b'9', ..])
+        {
+            value = None;
+        }
+        let zone = match &tail[clock_end..] {
             "" => region.filter(|_| value.is_some()).and_then(|r| zone::on_line(text, end, r)).map(|z| {
                 end = z.end;
                 z.zone
@@ -186,7 +242,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         };
         consumed = end;
         let (start, relation) = comparison_prefix(&text[..start]).unwrap_or((start, Relation::None));
-        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation });
+        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation, fraction });
     }
     if !breaks.is_empty() {
         parser.lex(text, breaks.into_iter());
@@ -199,7 +255,21 @@ impl Literal<'_> {
     pub fn push(&self, times: &mut Times, timex: &mut String) {
         let Some(value) = self.value else { return };
         timex.clear();
-        timex.push_str(self.local);
+        match self.fraction {
+            // A fraction of a minute is written out at its whole
+            // seconds; a fraction of a second stays in the TIMEX, its
+            // separator normalized to a dot.
+            Fraction::Minute => {
+                use std::fmt::Write as _;
+                write!(timex, "{value}").expect("writing to String");
+            }
+            Fraction::Second if self.local.as_bytes()[19] == b',' => {
+                timex.push_str(&self.local[..19]);
+                timex.push('.');
+                timex.push_str(&self.local[20..]);
+            }
+            Fraction::None | Fraction::Second => timex.push_str(self.local),
+        }
         let mut start = Some(value.local_seconds());
         if let Some(zone) = self.zone {
             if let Some(offset) = zone::offset_for(zone, Some(value)) {
@@ -224,5 +294,24 @@ impl Literal<'_> {
             ambiguous: false,
             timex,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::minute_fraction_seconds;
+
+    #[test]
+    fn a_fraction_of_a_minute_floors_to_whole_seconds_exactly() {
+        for (digits, seconds) in
+            [(b"5".as_slice(), 30), (b"25", 15), (b"1", 6), (b"05", 3), (b"123", 7), (b"999", 59), (b"0", 0)]
+        {
+            assert_eq!(minute_fraction_seconds(digits), seconds, "{}", String::from_utf8_lossy(digits));
+        }
+        // More digits than any integer type holds still floor exactly:
+        // 0.016666...7 of a minute is just over one second, and the
+        // same digits ending in 6 stay just under it.
+        assert_eq!(minute_fraction_seconds(b"016666666666666666666666666667"), 1);
+        assert_eq!(minute_fraction_seconds(b"016666666666666666666666666666"), 0);
     }
 }
