@@ -230,7 +230,9 @@ fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparison
             };
             t.start_epoch_seconds = None;
             t.start_inclusive = true;
-            upper_comparison(t, instant)
+            // A duration has no period end to leave out: `<= 2 hours`
+            // takes 2 hours in.
+            upper_comparison(t, instant || t.kind == TimeKind::Duration)
         }
         BoundaryKind::Since => {
             t.start_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);

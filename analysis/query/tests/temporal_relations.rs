@@ -211,3 +211,23 @@ fn symbolic_comparisons_keep_their_operator_and_boundary() {
         ("> the 1990s", Gte, local("2000-01-01T00:00"), None, After),
     ]);
 }
+
+/// A duration has no period end to leave out, so `<=` keeps the duration
+/// itself in, as `<= 3pm` keeps 3pm in, and each sign keeps its own
+/// comparison (#3510).
+#[test]
+fn signs_before_a_duration_keep_their_comparison() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let analyzer = on_2026_07_14();
+    for (query, want) in [
+        ("<= 2 hours", Lte),
+        ("<=2 hours", Lte),
+        ("<= 3 days", Lte),
+        ("< 2 hours", Lt),
+        (">= 3 days", Gte),
+        ("> 2 hours", Gt),
+    ] {
+        let (surface, op, start, end, _) = row(&analyzer, query);
+        assert_eq!((surface.as_str(), op, start, end), (query, want, None, None), "{query}");
+    }
+}

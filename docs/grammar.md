@@ -280,8 +280,12 @@ where they choose a reading:
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
 - `the first half of <year>` and `first/second half of <year>` resolve
-  to the year's halves (January to July or July to January;
-  `TimeAnnotator` version 17).
+  to the year's halves (January to July or July to January).
+- In English and Spanish, `<` and `>` leave the named time out and `<=`
+  and `>=` take it in: `< 2026` is `before 2026` and `> 2026` is `after
+  2026`, while `<= 2026` runs until the end of 2026 and `>= 2026` from
+  its start. `TimeAnnotator` version 32 marks this reading and the
+  halves above.
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
 `DocumentDate`. The reference is the document's date at midnight, else
