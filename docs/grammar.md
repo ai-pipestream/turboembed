@@ -217,6 +217,16 @@ layer (`analysis/layers/src/times.rs`). The code is in two parts:
 
 Time values are interned in the parse, so a rule's value is a small id.
 
+`TimeAnnotator::VERSION`, the version its provenance records, is a
+digest of the `analysis/grammar/src` tree that `analysis/grammar/build.rs`
+computes at build time (`analysis/grammar/source_digest.rs`). Any
+change to the grammar's sources gives a new version, two different
+grammars never share one, and a pull request never edits a version line.
+`QueryTimeAnnotator` in `turbo-query` reports a digest of the grammar's
+sources and its own crate's, so it moves with the query time window too.
+The numbered versions in the notes below are the hand-set values from
+before the digest; they say when a reading arrived.
+
 The rules follow the conventions of the Recognizers-Text specifications
 where they choose a reading:
 
@@ -692,7 +702,7 @@ A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
 hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
-`TimeAnnotator::VERSION` gives the current version. No external dependency
+`TimeAnnotator::VERSION`, a source digest, gives the current version. No external dependency
 is added.
 
 ### Specification status
