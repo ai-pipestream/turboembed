@@ -350,6 +350,14 @@ impl Annotator for QueryTimeAnnotator {
             {
                 lo -= 1;
             }
+            // A relation word just past that reach still bounds the window:
+            // `before the end of the day tomorrow`.
+            if lo > 0
+                && i - lo == 4
+                && with_lowercase(&text[starts[lo - 1] as usize..ends[lo - 1] as usize], is_time_modifier)
+            {
+                lo -= 1;
+            }
             while hi < n && hi - i <= 4 && is_time_ctx(text, starts[hi] as usize, ends[hi] as usize, is_trig[hi]) {
                 hi += 1;
             }

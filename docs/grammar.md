@@ -268,6 +268,13 @@ where they choose a reading:
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
   that one second (`TimeAnnotator` version 15).
+- A day said after `end of the day` or `eod` is the day that ends: `end
+  of the day tomorrow`, `eod on monday` and `the end of the day july 20`
+  each give that day's last second, as `end of tomorrow` does. A week or
+  month after it stays a mention of its own. `late` before a day is the
+  day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
+  is not `end of tomorrow`. `late` before a longer period keeps its end
+  portion (`late july`). (`TimeAnnotator` version 29.)
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.

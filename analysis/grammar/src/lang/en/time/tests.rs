@@ -166,6 +166,27 @@ fn modifiers() {
     assert_eq!(one("end of tomorrow"), "end of tomorrow|datetime|2016-11-08T23:59:59|");
 }
 
+/// A day said after `end of the day` is the day that ends (#3481), and
+/// `late` before a day is its second half, as `later` is (#3479).
+#[test]
+fn the_end_and_the_late_part_of_a_named_day() {
+    for text in ["end of the day tomorrow", "The end of the day tomorrow", "end of day tomorrow", "eod tomorrow"] {
+        assert_eq!(one(text), format!("{text}|datetime|2016-11-08T23:59:59|"));
+    }
+    assert_eq!(one("end of the day on monday"), "end of the day on monday|datetime|XXXX-WXX-1T23:59:59|");
+    assert_eq!(one("the end of the day july 20"), "the end of the day july 20|datetime|XXXX-07-20T23:59:59|");
+    // A week is no day that ends: two mentions, as before.
+    assert_eq!(
+        found("end of the day next week", "2016-11-07T16:12:00"),
+        ["end of the day|datetime|2016-11-07T23:59:59|", "next week|daterange|2016-W46|"],
+    );
+    assert_eq!(one("late tomorrow"), "late tomorrow|datetimerange|2016-11-08|end");
+    assert_eq!(one("the late monday"), "late monday|datetimerange|XXXX-WXX-1|end");
+    assert_eq!(one("after late tomorrow"), "after late tomorrow|datetimerange|2016-11-08|after-end");
+    // A longer period keeps its end portion.
+    assert_eq!(one("late july"), "late july|daterange|XXXX-07|end");
+}
+
 #[test]
 fn years_from_two_digits() {
     let t = |y, f| year_ref(&Value::Term { value: y, flags: f });
