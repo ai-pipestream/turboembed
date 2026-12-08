@@ -86,9 +86,15 @@ pub(crate) fn score(
     dictionary: Option<&dyn Dictionary>,
     lower: &mut String,
 ) -> Option<(NoiseSeverity, f64)> {
-    if !core.is_ascii() {
-        return unicode::score(core, dictionary, lower);
-    }
+    if core.is_ascii() { score_ascii(core, dictionary, lower) } else { unicode::score(core, dictionary, lower) }
+}
+
+/// Scores an ASCII core.
+pub(super) fn score_ascii(
+    core: &str,
+    dictionary: Option<&dyn Dictionary>,
+    lower: &mut String,
+) -> Option<(NoiseSeverity, f64)> {
     if core.len() < MIN_CORE_LENGTH {
         return None;
     }

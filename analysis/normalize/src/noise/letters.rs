@@ -27,9 +27,9 @@ pub(super) enum Class {
     Vowel(Alphabet),
     Consonant(Alphabet),
     /// A letter of the Common script (the modifier apostrophe U+02BC, the
-    /// prolonged sound mark U+30FC, the tatweel U+0640, the micro sign,
-    /// mathematical letters): it neither raises nor breaks a letter
-    /// signal of its own.
+    /// prolonged sound mark U+30FC, the tatweel U+0640, mathematical
+    /// letters) other than the micro sign: it neither raises nor breaks a
+    /// letter signal of its own, and carries no case here.
     Neutral,
     /// A letter of any other script (Han, kana, Hangul, Thai, Arabic,
     /// Hebrew, the Indic scripts, Armenian, Georgian and the rest), where
@@ -152,6 +152,10 @@ fn class_of_letter(letter: char, lower: char) -> Class {
         Script::Latin => Alphabet::Latin,
         Script::Greek => Alphabet::Greek,
         Script::Cyrillic => Alphabet::Cyrillic,
+        // The micro sign, the one letter of Latin-1 of no script, is read
+        // as the Greek mu its compatibility decomposition is: in UTF-8
+        // Cyrillic read as Windows-1251 it is the trail byte of `е`.
+        Script::Common if letter == '\u{B5}' => Alphabet::Greek,
         Script::Common | Script::Inherited => return Class::Neutral,
         _ => return Class::Foreign,
     };

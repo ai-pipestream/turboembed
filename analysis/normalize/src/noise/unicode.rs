@@ -4,17 +4,19 @@
 //! Greek and Cyrillic, and repeats count ASCII characters and those
 //! letters. Two signals exist only here: a run of Cyrillic letters with
 //! Latin or Greek letters inside it (or the reverse), and frequent case
-//! changes. A core with a letter of another script is not examined, and
-//! no such core is binary-ish (base64 is ASCII).
+//! changes. A core with a letter of another script is not examined. No
+//! core here is binary-ish: base64 is ASCII, and a core whose NFC is
+//! ASCII takes the byte rules (`token::score`).
 
 use turbo_normalize_layers::NoiseSeverity;
 use turbo_unicode::casemap;
+use turbo_unicode::normalize::{Form, is_normalized, normalize};
 
 use super::Dictionary;
 use super::letters::{Alphabet, Case, Class, Unit, each_unit, shared};
 use super::token::{
     CONSONANT_RUN_SIGNAL, INTERLEAVE_MIN_LENGTH, INTERLEAVE_SIGNAL, LOW_VOWEL_MIN_LETTERS, LOW_VOWEL_RATIO,
-    MIN_CORE_LENGTH, REPEAT_RUN_SIGNAL, VOWELLESS_MIN_LETTERS, misspelled, verdict,
+    MIN_CORE_LENGTH, REPEAT_RUN_SIGNAL, VOWELLESS_MIN_LETTERS, misspelled, score_ascii, verdict,
 };
 
 /// Case changes between neighbouring letters, one of them outside ASCII,
@@ -37,9 +39,15 @@ pub(super) fn score(
     lower: &mut String,
 ) -> Option<(NoiseSeverity, f64)> {
     let tally = Tally::of(core)?;
+    if !tally.non_ascii {
+        // Every unit composed to ASCII (U+212A KELVIN SIGN is `K`): the
+        // byte rules score the NFC, the binary-ish test included.
+        let mut composed = String::new();
+        normalize(Form::Nfc, core, &mut composed);
+        return score_ascii(&composed, dictionary, lower);
+    }
     if let Some(d) = dictionary {
-        lower.clear();
-        casemap::lowercase(core, lower);
+        composed_lowercase(core, lower);
         if d.contains(lower) {
             return None;
         }
@@ -47,10 +55,32 @@ pub(super) fn score(
     verdict(tally.signals()).or_else(|| dictionary.and_then(|d| misspelled(lower, d)))
 }
 
+/// Writes to `lower` the NFC of the lowercase of the NFC of `core`, the
+/// form the dictionary is asked about: one key for every canonically
+/// equivalent spelling (`čtvrt` or `c` + U+030C), and NFC as dictionaries
+/// are written (a lowercased `J` + U+030C is `ǰ`).
+fn composed_lowercase(core: &str, lower: &mut String) {
+    lower.clear();
+    if is_normalized(Form::Nfc, core) {
+        casemap::lowercase(core, lower);
+    } else {
+        let mut composed = String::new();
+        normalize(Form::Nfc, core, &mut composed);
+        casemap::lowercase(&composed, lower);
+    }
+    if !is_normalized(Form::Nfc, lower) {
+        let mut composed = String::new();
+        normalize(Form::Nfc, lower, &mut composed);
+        *lower = composed;
+    }
+}
+
 /// The counts behind the signals, kept in one pass.
 #[derive(Default)]
 struct Tally {
     units: usize,
+    /// Whether a unit is outside ASCII after composition.
+    non_ascii: bool,
     letters: u32,
     vowels: u32,
     consonant_run: u32,
@@ -91,6 +121,8 @@ impl Tally {
 
     fn add(&mut self, unit: Unit<'_>) {
         self.units += 1;
+        let non_ascii = unit.non_ascii();
+        self.non_ascii |= non_ascii;
         let letter = matches!(unit.class, Class::Vowel(_) | Class::Consonant(_));
         let digit = unit.class == Class::Digit;
         match unit.class {
@@ -111,14 +143,23 @@ impl Tally {
         }
         self.last_digit = digit;
         self.last_letter = letter;
-        let non_ascii = unit.non_ascii();
-        if let Some(case) = unit.case {
-            self.cased += 1;
-            let flip =
-                self.last_case.is_some_and(|(last, last_non_ascii)| last != case && (non_ascii || last_non_ascii));
-            self.case_flips += u32::from(flip);
+        match unit.class {
+            // Case is read on the letters of the three alphabets only. A
+            // letter of no alphabet (a modifier or mathematical letter)
+            // neither counts nor breaks the changes.
+            Class::Vowel(_) | Class::Consonant(_) => {
+                if let Some(case) = unit.case {
+                    self.cased += 1;
+                    let flip = self
+                        .last_case
+                        .is_some_and(|(last, last_non_ascii)| last != case && (non_ascii || last_non_ascii));
+                    self.case_flips += u32::from(flip);
+                }
+                self.last_case = unit.case.map(|case| (case, non_ascii));
+            }
+            Class::Neutral => {}
+            _ => self.last_case = None,
         }
-        self.last_case = unit.case.map(|case| (case, non_ascii));
         match unit.class {
             Class::Vowel(_) | Class::Consonant(_) if shared(unit.c) => {}
             Class::Vowel(a) | Class::Consonant(a) => {

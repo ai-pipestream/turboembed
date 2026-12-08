@@ -187,7 +187,9 @@ Latin, Greek and Cyrillic text are found:
 - Each character with its combining marks is read in its composed form (NFC),
   so every canonically equivalent spelling of a word gets one verdict: `í` or
   `i` with U+0301, `İ` or `I` with U+0307, a dot below and an acute in either
-  order. Findings keep the byte spans of the text as written.
+  order. Findings keep the byte spans of the text as written. A core whose NFC
+  is ASCII (U+212A KELVIN SIGN is `K`) takes the byte rules, the binary-ish
+  test included.
 
 - The vowel signals (no vowel in five letters, a vowel share of at most a
   tenth in eight, seven consonants in a row) count the letters of Latin, Greek
@@ -211,14 +213,20 @@ Latin, Greek and Cyrillic text are found:
   letters, are damage (`ПрИвЕт`, or UTF-8 Cyrillic read as Windows-1251); a
   change counts only when one of the two letters is outside ASCII, so a
   chemical formula after a Greek prefix (`α-CuInSe₂`) stays clean, as an ASCII
-  core keeps the byte rules, where case counts only towards binary-ish.
+  core keeps the byte rules, where case counts only towards binary-ish. Case is
+  read on letters of the three alphabets only: mathematical letters (`𝐴𝑥𝐵𝑦`)
+  and modifier letters carry none. The micro sign `µ`, the one Latin-1 letter
+  of no script, is read as the Greek `μ` it decomposes to, so Windows-1251
+  mojibake (`РџСЂРёРІРµС‚`, where `µ` is the trail byte of `е`) changes script
+  too.
 - A core holding a letter of any other script (Han, kana, Hangul, Thai,
   Arabic, Hebrew, the Indic scripts, Armenian, Georgian and the rest) is not
   scored: their vowels are marks, implied or written in syllables, and their
   words need no spaces, so one whitespace token can be a whole clause with a
   date (`2023年12月7日`) or a Latin word in it.
-- The dictionary is asked about the simple lowercase mapping of each
-  character.
+- The dictionary is asked about the NFC of the simple lowercase mapping of each
+  character of the core's NFC, for suppression and for OCR repairs alike, so
+  `čtvrt` and `c` with U+030C find the same entry.
 
 Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
 in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go

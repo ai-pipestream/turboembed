@@ -119,6 +119,7 @@ fn latin_or_greek_letters_inside_a_cyrillic_word_are_damage() {
         "I\u{3BA}B\u{3B1}",
         "NF-\u{3BA}B",
         "\u{3BC}mol",
+        "\u{B5}mol",
         "A\u{3B2}42",
         "PPAR\u{3B3}",
     ];
@@ -135,12 +136,17 @@ fn frequent_case_changes_among_non_ascii_letters_are_damage() {
         "\u{C0}b\u{C0}b\u{C0}b",
         // Five changes among ten cased letters: half.
         "\u{41F}\u{440}\u{418}\u{432}\u{415}\u{442}\u{430}\u{431}\u{432}\u{433}",
-        // UTF-8 Cyrillic read as Windows-1251.
-        "\u{420}\u{45F}\u{421}\u{402}\u{420}\u{451}\u{420}\u{406}\u{420}\u{B5}\u{421}",
+        // A modifier letter between Cyrillic letters neither counts nor
+        // breaks the changes.
+        "\u{41F}\u{440}\u{2BC}\u{418}\u{432}\u{415}\u{442}",
     ];
     for token in damaged {
         assert_eq!(alone(token), Some((Damaged, 0.5)), "{token}");
     }
+    // UTF-8 Cyrillic read as Windows-1251: case changes, and the micro
+    // sign (UTF-8 `е`), read as the Greek mu, changes the script twice.
+    let mojibake = "\u{420}\u{45F}\u{421}\u{402}\u{420}\u{451}\u{420}\u{406}\u{420}\u{B5}\u{421}";
+    assert_eq!(alone(mojibake), Some((Gibberish, 0.5)));
     let clean = [
         // Four changes, and five among eleven cased letters.
         "\u{41F}\u{440}\u{418}\u{432}\u{415}",
@@ -161,6 +167,9 @@ fn frequent_case_changes_among_non_ascii_letters_are_damage() {
         "CuInSe\u{2082}",
         "\u{3B1}-NaCl",
         "\u{3B2}-MnO\u{2082}CuInSeGaAs",
+        // Mathematical letters are of no alphabet and carry no case here.
+        "\u{1D434}\u{1D465}\u{1D435}\u{1D466}\u{1D436}\u{1D467}",
+        "\u{1D400}\u{1D41B}\u{1D402}\u{1D41D}\u{1D404}\u{1D41F}",
     ];
     for token in clean {
         assert_eq!(alone(token), None, "{token}");
@@ -380,6 +389,29 @@ fn canonically_equivalent_spellings_get_one_verdict() {
     for (spellings, expected) in cases {
         for spelling in spellings {
             assert_eq!(alone(spelling), expected, "{spelling:?}");
+        }
+    }
+}
+
+/// A core whose NFC is ASCII (U+212A KELVIN SIGN is `K`) takes the byte
+/// rules, the binary-ish test included, and the dictionary is asked about
+/// the lowercase of the NFC; findings span the text as written.
+#[test]
+fn canonical_spellings_take_the_same_rules_and_dictionary() {
+    let kelvin = "\u{212A}aKaKaKaKaKaKaKaKaKaKaKa";
+    assert_eq!(score(&format!("K{}", &kelvin[3..])), [f(0, 24, Binaryish, 0.5)]);
+    assert_eq!(score(&format!("ok {kelvin} ok")), [f(3, 29, Binaryish, 0.5)]);
+    let scorer = words(&["\u{10D}tvrt", "clich\u{E9}"]);
+    let cases: [(&[&str], Option<NoiseSeverity>); 3] = [
+        (&["\u{10D}tvrt", "c\u{30C}tvrt", "\u{10C}TVRT", "C\u{30C}TVRT"], None),
+        (&["c1ich\u{E9}", "c1iche\u{301}", "C1ICHE\u{301}"], Some(Misspelled)),
+        (&["\u{10D}tvrtx", "c\u{30C}tvrtx"], Some(Damaged)),
+    ];
+    for (spellings, expected) in cases {
+        for spelling in spellings {
+            let found = scorer.score(spelling, &[]).unwrap();
+            assert_eq!(found.first().map(|f| f.severity), expected, "{spelling:?}");
+            assert!(found.iter().all(|f| text_of(spelling, f) == *spelling), "{spelling:?}");
         }
     }
 }
