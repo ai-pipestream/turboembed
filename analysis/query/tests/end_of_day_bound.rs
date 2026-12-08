@@ -54,6 +54,10 @@ fn after_the_end_of_a_day_includes_the_next_midnight() {
         assert_eq!(row(query), (QueryComparisonOp::Gte, Some(local(midnight)), None, None), "{query}");
     }
     assert_eq!(row("after 3:00pm"), (QueryComparisonOp::Gt, Some(15 * 3600), None, None));
+    // The grammar keeps the start of a day as an instant, which `after`
+    // leaves out.
+    let start = Some(local("2026-07-15T00:00"));
+    assert_eq!(row("after the start of tomorrow"), (QueryComparisonOp::Gt, start, None, None));
 }
 
 #[test]
