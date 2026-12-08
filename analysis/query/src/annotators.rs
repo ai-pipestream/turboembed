@@ -18,7 +18,8 @@ use turbo_stopword::Stopwords;
 pub(crate) use crate::lang_model::SequentialBuilder;
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_time_trigger, is_loc_preposition,
-    is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, with_lowercase,
+    is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, joined_no_later,
+    with_lowercase,
 };
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
 
@@ -365,9 +366,17 @@ impl Annotator for QueryTimeAnnotator {
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let (byte_lo, byte_hi) = (starts[tok_lo] as usize, ends[tok_hi - 1] as usize);
+            // UAX #29 keeps the cue and relation in one token. Give the
+            // grammar only the relation, as for a separate negation cue.
+            let joined_lo = tok_lo
+                .checked_sub(1)
+                .filter(|_| !self.is_spanish && text[byte_lo..ends[tok_lo] as usize].eq_ignore_ascii_case("than"))
+                .and_then(|prev| {
+                    let start = starts[prev] as usize;
+                    joined_no_later(&text[start..ends[prev] as usize]).map(|relation| start + relation)
+                });
             let sub_text = &text[byte_lo..byte_hi];
-            let cached = doc_ref
-                .is_none()
+            let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
                     with_lowercase(sub_text, |lower| self.phrases.binary_search(&lower).ok())
                         .map(|idx| (idx, byte_lo as u32))
@@ -402,7 +411,7 @@ impl Annotator for QueryTimeAnnotator {
             {
                 find_lo = trig_lo;
             }
-            let offset = starts[find_lo];
+            let offset = joined_lo.map_or(starts[find_lo], |start| start as u32);
             let sub = self.inner.find(&text[offset as usize..byte_hi], view.id(), r);
             for (ix, raw_span) in sub.spans.iter() {
                 let mut m = sub.get(ix);

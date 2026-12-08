@@ -235,6 +235,12 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
+/// Byte offset of the relation inside a token joined by WORD JOINER.
+pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
+    const RELATION_START: usize = "no\u{2060}".len();
+    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+}
+
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
 /// it gets `later than 3pm` and the filter flips the negated bound itself.

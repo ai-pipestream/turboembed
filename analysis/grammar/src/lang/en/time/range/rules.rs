@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine::glued_word;
 
 pub(super) const fn rr(
     name: &'static str,
@@ -137,6 +138,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
     rr("moded_later_than", MODED, &[word("later"), word("than"), node(DPOINT)], b_after),
+    rr("moded_later_hyphen_than", MODED, &[word("later"), glued_word("-"), glued_word("than"), node(DPOINT)], b_after),
     rr("moded_greater_than", MODED, &[word("greater"), word("than"), node(DPOINT)], b_after),
     rr("moded_since", MODED, &[word("since"), node(DPOINT)], b_since),
     rr("moded_starting", MODED, &[word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)], b_since),

@@ -67,6 +67,17 @@ fn negation_joins_a_temporal_relation_across_word_separators() {
 }
 
 #[test]
+fn joined_no_later_than_keeps_the_upper_bound() {
+    check(&[
+        ("no\u{2060}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no-later-than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("NO-LATER-THAN 3PM", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no-later-than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
+        ("no\u{2060}later than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
+    ]);
+}
+
+#[test]
 fn punctuation_still_separates_a_negation_from_the_clock_relation() {
     let analyzer = on_2026_07_14();
     for gap in [", ", "; ", ": ", ". ", " - ", "- ", " -", "--", "\u{2014}", ",\u{200b}"] {
@@ -77,6 +88,14 @@ fn punctuation_still_separates_a_negation_from_the_clock_relation() {
             "{query:?}"
         );
     }
+    assert_eq!(
+        row(&analyzer, "café: no, later-than 3pm"),
+        ("later-than 3pm".into(), QueryComparisonOp::Gt, THREE_PM, None, Relation::After)
+    );
+    assert_eq!(
+        row(&analyzer, "café: no\u{2060}later than 3pm"),
+        ("no\u{2060}later than 3pm".into(), QueryComparisonOp::Lte, None, THREE_PM, Relation::Until)
+    );
     // A hyphen before a digit does not join the cue to a trailing relation.
     assert_eq!(
         row(&analyzer, "not-3pm or later"),
