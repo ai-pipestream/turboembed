@@ -98,10 +98,7 @@ device.
   All contexts sharing a device must use the same setting. Release them
   and their models before switching modes. Other architectures ignore
   this setting. All three Hailo-10H modes keep the device lock and verify outputs.
-  In 200 timed MiniLM S128 batches of 32 on a second Hailo-10H,
-  median latency was 74 ms at burst 32 and 233 ms at burst 1.
-  The first HAT had intermittent CRC resets. To check mode
-  changes on a 10H with TURBO_TEST_BUNDLE set, run
+  To check mode changes on a 10H with TURBO_TEST_BUNDLE set, run
   `cargo test --release -p turbo --features hailo --test hailo_scheduler -- --ignored`.
   Hailo-10H encodes each input twice. Both callbacks must succeed.
   Before pooling, the runtime compares all hidden-state bytes and rejects
@@ -218,7 +215,7 @@ Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
 F32 reference vectors, over the tier's floor of 0.93. The table below
 predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
-for current single-call and batch-32 performance. Only the verified
+for current batch-32 performance. Only the verified
 burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
