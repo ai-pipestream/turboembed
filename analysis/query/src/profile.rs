@@ -273,6 +273,7 @@ fn has_builtin_regex_cue(text: &str) -> bool {
 
 impl Annotator for QueryRegexEntityAnnotator {
     const ID: &'static str = RegexNameFinder::ID;
+    const VERSION: &'static str = RegexNameFinder::VERSION;
     type Reads = (View, Tokens);
     type Writes = (Entities,);
 
