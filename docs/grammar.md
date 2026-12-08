@@ -275,9 +275,12 @@ where they choose a reading:
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
-- Business-day shifts skip Saturdays and Sundays. With a Friday
-  reference, `2 business days after today` names the following Tuesday.
-  A window of business days holds that many working days, counting its
+- Business-day shifts skip Saturdays and Sundays, and weekday amounts
+  count the same working days: `2 weekdays after today` reads as
+  `2 business days after today` does, keeping the `WD` TIMEX letters.
+  With a Friday reference, `2 business days after today` names the
+  following Tuesday. Recurrences such as `every weekday` name the days
+  themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a
   Saturday on Thursday, and `5 business days starting` a Monday ends on
@@ -314,6 +317,11 @@ where they choose a reading:
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
+- In Spanish queries, bare `mañana` selects all of tomorrow.
+  `Por la mañana` and `en la mañana` select 08:00 to 12:00 without
+  a date, and `mañana por la mañana` selects those hours tomorrow.
+  On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
+  misma mañana` yield no temporal filter.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
@@ -345,6 +353,19 @@ where they choose a reading:
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
+- `the <unit> after next` (`the day after next`, `the month after next`,
+  `the year after next`) resolves two units ahead; a bare `the week after`
+  does not resolve to this week. In queries, `< the month after next`
+  ends before that month starts, and `<= the month after next` includes the
+  named month up to its exclusive end. `>` starts at that exclusive end, and
+  `>=` starts at the beginning of the named month. The same bounds apply to
+  Spanish phrases such as `el mes que viene`. A whole day ends the same
+  way: `<= tomorrow` and `as late as july 20` end before the next midnight,
+  while `<= tomorrow 3pm` keeps its clock. The query window keeps `fin de`
+  before `semana`, so `el fin de semana que viene` is next weekend and
+  never next week.
+- `the first half of <year>` and `first/second half of <year>` resolve
+  to the year's halves (January to July or July to January).
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
 `DocumentDate`. The reference is the document's date at midnight, else
@@ -751,12 +772,13 @@ hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
 `TimeAnnotator::VERSION`, a source fingerprint, gives the current version. No external dependency
 is added.
 
-Relative business-day ranges require whole counts. For example,
-`next 1.5 business days` does not resolve to a date range.
+Relative business-day and weekday-amount ranges require whole counts.
+For example, `next 1.5 business days` and `next 1.5 weekdays` do not
+resolve to a date range.
 
-`next`, `past`, and `within` expressions that mix business days with clock
-units, such as `within the next 2 business days and 1 hour`, do not resolve
-to a range.
+`next`, `past`, and `within` expressions that mix business days or
+weekday amounts with clock units, such as
+`within the next 2 business days and 1 hour`, do not resolve to a range.
 
 ### Specification status
 
