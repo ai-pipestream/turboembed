@@ -374,20 +374,26 @@ fn fastest_is_refused_on_a_deberta_model() {
     let Some(_) = device("fastest_is_refused_on_a_deberta_model") else { return };
     let f = fixture("cu-deberta-fastest", &TINY);
     let g = on_gpu(&f);
-    let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
-    assert!(e.is(status::UNSUPPORTED_OPTION, "FASTEST on FAMILY_DEBERTA_V2"), "{e:?}");
     turbo::cuda::use_tf32(Some(true));
-    let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_MODEL)));
+    let fastest = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST)));
+    let model_with_tf32 = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_MODEL)));
+    let exact = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_EXACT)));
+    turbo::cuda::use_tf32(Some(false));
+    let model = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_MODEL)));
     turbo::cuda::use_tf32(None);
-    let e = e.err().unwrap();
+    let e = fastest.err().unwrap();
+    assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
+    assert!(e.is(status::UNSUPPORTED_OPTION, "FASTEST on FAMILY_DEBERTA_V2"), "{e:?}");
+    assert!(e.message.ends_with("ask for EXACT, or MODEL when TF32 is disabled"), "{e:?}");
+    let e = model_with_tf32.err().unwrap();
     assert!(e.is(status::UNSUPPORTED_OPTION, "TF32 on FAMILY_DEBERTA_V2"), "{e:?}");
-    let exact = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_EXACT))).unwrap();
-    assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32);
+    assert_eq!(exact.unwrap().info().compute_dtype, TURBO_DTYPE_F32);
+    assert_eq!(model.unwrap().info().compute_dtype, TURBO_DTYPE_F32);
 }
 
-/// FASTEST's refusal names the precisions that run the model: MODEL or
-/// EXACT for F32 weights, and EXACT alone for F16 or BF16 ones, which MODEL
-/// refuses too, saying FASTEST is unavailable for the family. EXACT runs
+/// FASTEST's refusal names EXACT, with MODEL as an option for F32 weights
+/// when TF32 is disabled. For F16 or BF16 weights it names EXACT alone. MODEL
+/// also refuses half weights, saying FASTEST is unavailable for the family. EXACT runs
 /// those in F32.
 #[test]
 fn the_refusals_name_the_precisions_that_run_the_weights() {
@@ -398,7 +404,7 @@ fn the_refusals_name_the_precisions_that_run_the_weights() {
     let g = on_gpu(&fixture("cu-deberta-asks-F32", &TINY));
     let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
     assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
-    assert!(e.message.ends_with(&format!("{fastest}MODEL or EXACT")), "{e:?}");
+    assert!(e.message.ends_with(&format!("{fastest}EXACT, or MODEL when TF32 is disabled")), "{e:?}");
     for dtype in ["F16", "BF16"] {
         let g = on_gpu(&half_fixture(&format!("cu-deberta-asks-{dtype}"), &TINY, dtype));
         let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
