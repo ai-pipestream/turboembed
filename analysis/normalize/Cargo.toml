@@ -8,6 +8,10 @@ publish = false
 [lib]
 name = "turbo_normalize"
 
+[[example]]
+name = "noise_corpus"
+test = true
+
 [dependencies]
 turbo-analysis = { path = "../core" }
 turbo-analysis-layers = { path = "../layers" }

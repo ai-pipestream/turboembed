@@ -368,7 +368,8 @@ pub(super) fn modify(
 
 pub(super) fn resolve(p: &Point, modifier: Modifier, clip: bool, now: DateTime) -> Option<Resolved> {
     let (kind, mut ms) = moments(p, now)?;
-    let grain = grain(p)?;
+    // A calendar shift resolves to a single date regardless of its displacement unit.
+    let grain = if kind == TimeKind::Date && !p.shift.is_zero() { TimeGrain::Day } else { grain(p)? };
     let modified = modify(kind, &mut ms, modifier, clip, p.date, grain, now)?;
     // Recognizers-Text names no modifier for the end of a day (`end of
     // tomorrow` is 23:59:59) or for a clipped period (`later this week`).
