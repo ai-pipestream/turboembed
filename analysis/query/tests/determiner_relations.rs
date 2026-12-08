@@ -2,8 +2,11 @@
 //! the 1990s`, `<= the next 3 days`, `antes de los próximos 3 días`) keep
 //! their one-sided bound, as they do before the bare period.
 
-use turbo_analysis_layers::Relation;
+use turbo_analysis_layers::{DAY_SECONDS, Relation, TimeKind};
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+const DAY_MS: i64 = DAY_SECONDS * 1_000;
+const HOUR_MS: i64 = 3_600 * 1_000;
 
 /// The surface, comparison, bounds and relation of a temporal filter.
 type Row = (String, QueryComparisonOp, Option<i64>, Option<i64>, Relation);
@@ -104,21 +107,35 @@ fn symbolic_comparisons_keep_their_operator_and_boundary() {
 
 /// A duration has no period end to leave out, so `<=` keeps the duration
 /// itself in, as `<= 3pm` keeps 3pm in, and each sign keeps its own
-/// comparison (#3510).
+/// comparison and duration threshold (#3510).
 #[test]
 fn signs_before_a_duration_keep_their_comparison() {
     use QueryComparisonOp::{Gt, Gte, Lt, Lte};
     let analyzer = on_2026_07_14();
-    for (query, want) in [
-        ("<= 2 hours", Lte),
-        ("<=2 hours", Lte),
-        ("<= 3 days", Lte),
-        ("< 2 hours", Lt),
-        (">= 3 days", Gte),
-        ("> 2 hours", Gt),
+    for (query, want_op, want_ms) in [
+        ("<= 2 hours", Lte, 2 * HOUR_MS),
+        ("<=2 hours", Lte, 2 * HOUR_MS),
+        ("<= 3 days", Lte, 3 * DAY_MS),
+        ("< 2 hours", Lt, 2 * HOUR_MS),
+        (">= 3 days", Gte, 3 * DAY_MS),
+        ("> 2 hours", Gt, 2 * HOUR_MS),
     ] {
-        let (surface, op, start, end, _) = row(&analyzer, query);
-        assert_eq!((surface.as_str(), op, start, end), (query, want, None, None), "{query}");
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!(&query[filter.span.range()], filter.surface, "{query:?}");
+        assert_eq!(
+            (
+                filter.surface.as_str(),
+                filter.comparison,
+                t.kind,
+                t.duration_ms,
+                t.start_epoch_seconds,
+                t.end_epoch_seconds
+            ),
+            (query, want_op, TimeKind::Duration, Some(want_ms), None, None),
+            "{query}"
+        );
     }
 }
 
