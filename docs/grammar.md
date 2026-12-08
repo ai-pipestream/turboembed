@@ -297,7 +297,7 @@ where they choose a reading:
 - In English and Spanish, `<` and `>` leave the named time out and `<=`
   and `>=` take it in: `< 2026` is `before 2026` and `> 2026` is `after
   2026`, while `<= 2026` runs until the end of 2026 and `>= 2026` from
-  its start. `TimeAnnotator` version 36 marks this reading and the
+  its start. `TimeAnnotator` version 39 marks this reading and the
   halves above.
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
