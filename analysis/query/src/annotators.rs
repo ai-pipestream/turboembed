@@ -292,7 +292,10 @@ impl QueryTimeAnnotator {
 
 impl Annotator for QueryTimeAnnotator {
     const ID: &'static str = "turbo-query:times";
-    const VERSION: &'static str = TimeAnnotator::VERSION;
+    /// The source fingerprint of the grammar (with the crates it depends on
+    /// by path) and of this crate, set by `build.rs`: it moves with the
+    /// wrapped [`TimeAnnotator`] and with the query time window.
+    const VERSION: &'static str = env!("TURBO_QUERY_TIME_DIGEST");
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
     type Writes = (Times,);
 
