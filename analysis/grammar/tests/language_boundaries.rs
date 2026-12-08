@@ -75,5 +75,5 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    // `TimeAnnotator::VERSION` is a source digest, checked in time_version.rs.
+    // `TimeAnnotator::VERSION` is a source fingerprint, checked in time_version.rs.
 }
