@@ -30,6 +30,7 @@ impl QuerySpanDetector {
 
 impl Annotator for QuerySpanDetector {
     const ID: &'static str = ScriptDetector::ID;
+    const VERSION: &'static str = ScriptDetector::VERSION;
     type Reads = (View, Option<Sentences>, Option<Tokens>);
     type Writes = (LanguageSpans, Language);
 
@@ -228,9 +229,10 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
     matches!(
         lower,
-        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "dentro" | "desde"
-            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "finales" | "fines"
-            | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid" | "middle"
+        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "comienzos" | "dentro" | "desde"
+            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
+            | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
+            | "mediados" | "mid" | "middle"
             | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
             | "within"
     )
@@ -258,6 +260,8 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "than" | "the" | "through" | "till" | "to"
                 | "un" | "una" | "unas" | "unos"
+                // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
+                | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "within" | "y"
         ) || is_grammar_trigger(lower)
     })
@@ -265,19 +269,10 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
 
 /// Include a comparison sign just before the time window. The word
 /// tokenizer omits these signs, but the grammar uses them to set the bound.
-/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `!>=`,
-/// `<<=`) stays out: the grammar does not read it as a comparison.
+/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `|>`, `>>=`)
+/// stays out: the grammar does not read it as a comparison.
 pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
-    let head = text.get(..start).unwrap_or_default().trim_end();
-    let sign = if head.ends_with("<=") || head.ends_with(">=") {
-        2
-    } else if head.ends_with(['<', '>']) {
-        1
-    } else {
-        return start;
-    };
-    let at = head.len() - sign;
-    if head[..at].ends_with(['-', '=', '!', '<', '>']) { start } else { at }
+    text.get(..start).and_then(turbo_grammar::time::comparison_prefix).map_or(start, |(at, _)| at)
 }
 
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
@@ -331,6 +326,7 @@ impl QueryGrammarAnnotator {
 
 impl Annotator for QueryGrammarAnnotator {
     const ID: &'static str = "turbo-query:grammar";
+    const VERSION: &'static str = GrammarAnnotator::VERSION;
     type Reads = (View, Tokens);
     type Writes = (Numbers, Quantities, Ordinals, Money);
 

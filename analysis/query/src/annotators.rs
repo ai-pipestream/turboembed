@@ -22,6 +22,9 @@ use crate::lang_model::{
     with_lowercase,
 };
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
+use crate::spanish_clock::{
+    preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
+};
 
 /// Scans 1-to-4 token phrases against a [`Gazetteer`] and emits candidate
 /// `"location"` entities in `turbo:entities` for [`turbo_geo::GeocodeAnnotator`].
@@ -202,7 +205,8 @@ impl<G: Gazetteer> QueryGeocodeAnnotator<G> {
 }
 
 impl<G: Gazetteer + Send + Sync + 'static> Annotator for QueryGeocodeAnnotator<G> {
-    const ID: &'static str = "turbo-geo:geocode";
+    const ID: &'static str = "turbo-query:geocode";
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens, Option<Stopwords>);
     type Writes = (Locations,);
 
@@ -278,6 +282,7 @@ impl QueryTimeAnnotator {
         phrases: &'static [&'static str],
         is_spanish: bool,
     ) -> Self {
+        inner = inner.with_inclusive_end_day();
         if let Some(r) = reference {
             inner = inner.with_reference(r);
         }
@@ -288,63 +293,12 @@ impl QueryTimeAnnotator {
     }
 }
 
-fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
-    let word = &text[start..end];
-    if !word.eq_ignore_ascii_case("la") && !word.eq_ignore_ascii_case("las") {
-        return None;
-    }
-    let sign = signed_window_start(text, start);
-    (sign < start).then_some(sign)
-}
-
-fn preceding_clock_sign(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize> {
-    let prev = i.checked_sub(1)?;
-    if !text[ends[prev] as usize..starts[i] as usize].trim().is_empty() {
-        return None;
-    }
-    clock_article_sign(text, starts[prev] as usize, ends[prev] as usize)
-}
-
-/// Only a complete operator on the clock's line can open a standalone window.
-/// A bare `>` after a line break and indentation is a continuation-line quote.
-fn standalone_clock_sign(text: &str, sign: usize, clock: usize) -> bool {
-    let before = &text[..sign];
-    let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
-    if before.as_bytes().last().is_some_and(|c| b"!%&*+-/<=>?^|~".contains(c)) || text[sign..clock].contains(line_break)
-    {
-        return false;
-    }
-    if text[sign..clock].starts_with('>') && !text[sign..clock].starts_with(">=") {
-        let horizontal_or_quote = |c: char| c == '>' || (c.is_whitespace() && !line_break(c));
-        return !before.trim_end_matches(horizontal_or_quote).ends_with(line_break);
-    }
-    true
-}
-
-fn starts_colon_clock(text: &str) -> bool {
-    let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
-    hour_len > 0 && matches!(text.as_bytes().get(hour_len..), Some([b':', b'0'..=b'9', ..]))
-}
-
-/// Include the first following word and intervening punctuation so the
-/// grammar can tell a clause boundary from a noun following the hour.
-fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    if !(lo..hi).any(|i| clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()) {
-        return ends[hi - 1] as usize;
-    }
-    let is_word = |i: usize, word: &str| {
-        starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(word))
-    };
-    // A two-word qualifier (`en punto`, `p. m.`) can start at the window
-    // boundary.
-    let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
-        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"));
-    let extra = if two_words { 2 } else { 1 };
-    starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
-}
-
 impl Annotator for QueryTimeAnnotator {
     const ID: &'static str = "turbo-query:times";
+    /// The source fingerprint of the grammar (with the crates it depends on
+    /// by path) and of this crate, set by `build.rs`: it moves with the
+    /// wrapped [`TimeAnnotator`] and with the query time window.
+    const VERSION: &'static str = env!("TURBO_QUERY_TIME_DIGEST");
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
     type Writes = (Times,);
 
@@ -400,22 +354,60 @@ impl Annotator for QueryTimeAnnotator {
         // The word right after a signed `la` or `las` can spell the hour.
         let after_signed_article = |i: usize| self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some();
         let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
-        // Keep the hour in the window so its qualifiers and units can join
-        // it, and keep `en punto` after it so a part of the day can follow
-        // (`> las 3 en punto de la tarde`).
-        let in_time_context = |i: usize| {
-            is_time_ctx(text, starts[i] as usize, ends[i] as usize, is_trig[i])
-                || after_signed_article(i)
-                || (i >= 3 && word(i, "punto") && word(i - 1, "en") && after_signed_article(i - 2))
-        };
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
         for (i, &trigger) in is_trig.iter().enumerate() {
             if !trigger {
                 continue;
             }
             let (mut lo, mut hi) = (i, i + 1);
+            let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+            let in_time_context = |k: usize| {
+                // Bare `final de ...` can start a time phrase. Within a
+                // search, `al final` or `el final` introduces the time noun.
+                if self.is_spanish
+                    && k > 0
+                    && token(k).eq_ignore_ascii_case("final")
+                    && !with_lowercase(token(k - 1), |w| matches!(w, "al" | "el"))
+                {
+                    return false;
+                }
+                // Keep the hour in the window so its qualifiers and units
+                // can join it, and keep `en punto` after it so a part of
+                // the day can follow (`> las 3 en punto de la tarde`).
+                is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
+                    || after_signed_article(k)
+                    || (self.is_spanish
+                        && k >= 3
+                        && word(k, "punto")
+                        && word(k - 1, "en")
+                        && after_signed_article(k - 2))
+            };
             while lo > 0 && i - lo < 4 && in_time_context(lo - 1) {
                 lo -= 1;
+            }
+            // Keep a relation attached to a time phrase at the window boundary.
+            if lo > 0
+                && i - lo == 4
+                && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
+            {
+                lo -= 1;
+            }
+            if !self.is_spanish {
+                // The connector can land inside the window or just before it.
+                for connector in [lo, lo.saturating_sub(1)] {
+                    if connector > 0
+                        && with_lowercase(token(connector), |w| match w {
+                            "than" => {
+                                with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))
+                            }
+                            "to" => token(connector - 1).eq_ignore_ascii_case("prior"),
+                            _ => false,
+                        })
+                    {
+                        lo = connector - 1;
+                        break;
+                    }
+                }
             }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
@@ -433,6 +425,9 @@ impl Annotator for QueryTimeAnnotator {
             }
         }
 
+        let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
+        let windows = split_before_cues(windows, token, is_trig, self.is_spanish);
+
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let byte_lo = signed_window_start(text, starts[tok_lo] as usize);
@@ -446,9 +441,9 @@ impl Annotator for QueryTimeAnnotator {
                         .or_else(|| {
                             let outer_matters = byte_lo < starts[tok_lo] as usize
                                 || (tok_lo + 1..tok_hi).any(|k| {
-                                    let token_start = starts[k] as usize;
-                                    let sign_start = signed_window_start(text, token_start);
-                                    (ends[k - 1] as usize..token_start).contains(&sign_start)
+                                    let start = starts[k] as usize;
+                                    let sign = signed_window_start(text, start);
+                                    sign < start && sign >= ends[k - 1] as usize
                                 })
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
@@ -482,14 +477,31 @@ impl Annotator for QueryTimeAnnotator {
                 find_lo = trig_lo;
             }
             let offset = if find_lo == tok_lo { byte_lo as u32 } else { starts[find_lo] };
+            // A signed Spanish window is parsed a word past its end, and
+            // the suffix rule needs the original right boundary when the
+            // window stops at a token outside the time vocabulary.
             let parse_end = if self.is_spanish && sub_text.contains(['<', '>']) {
                 spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+            } else if !self.is_spanish
+                && tok_hi < n
+                && tok_hi >= tok_lo + 2
+                && text[starts[tok_hi - 2] as usize..ends[tok_hi - 2] as usize].eq_ignore_ascii_case("or")
+                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier")
+            {
+                ends[tok_hi] as usize
             } else {
                 byte_hi
             };
             let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
             for (ix, raw_span) in sub.spans.iter() {
-                if raw_span.start + offset >= byte_hi as u32 {
+                // A Spanish mention may run into the extra word (`p. m.`)
+                // but never starts there; an English one ends in the window.
+                let past_window = if self.is_spanish {
+                    raw_span.start + offset >= byte_hi as u32
+                } else {
+                    offset as usize + raw_span.end as usize > byte_hi
+                };
+                if past_window {
                     continue;
                 }
                 let mut m = sub.get(ix);
@@ -503,4 +515,45 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
+}
+
+/// Splits a window before a relation cue that follows a day range
+/// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
+/// las 3`), so the range and the cue each get a filter, as `no later than`
+/// does. In one window the grammar reads the range's last day with the cue
+/// (`friday as late as 3pm`) and leaves the range's start alone (`from
+/// monday`): two filters that no instant satisfies.
+fn split_before_cues<'t>(
+    windows: Vec<(usize, usize, usize, usize)>,
+    token: impl Fn(usize) -> &'t str,
+    is_trig: &[bool],
+    spanish: bool,
+) -> Vec<(usize, usize, usize, usize)> {
+    let is = |k: usize, words: &[&str]| with_lowercase(token(k), |w| words.contains(&w));
+    let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
+    let cue_at = |k: usize, hi: usize| {
+        if spanish {
+            is(k, &["posterior"]) || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+        } else {
+            is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
+        }
+    };
+    let connectors: &[&str] = if spanish { &["al", "a", "hasta"] } else { &["to", "through", "thru", "till", "until"] };
+    let triggers = |lo: usize, hi: usize| {
+        let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
+        (first, (lo..hi).rev().find(|&x| is_trig[x]).map_or(first + 1, |x| x + 1))
+    };
+    let mut out = Vec::with_capacity(windows.len());
+    for (lo, hi, trig_lo, trig_hi) in windows {
+        let cut = (lo + 1..hi).find(|&k| {
+            cue_at(k, hi) && (lo + 1..k).any(|j| is(j, connectors) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+        });
+        if let Some(k) = cut {
+            let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
+            out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);
+        } else {
+            out.push((lo, hi, trig_lo, trig_hi));
+        }
+    }
+    out
 }

@@ -22,7 +22,13 @@ fn report(
     write_str(&mut info.name, name);
     write_str(&mut info.vendor, "NVIDIA");
     let device = Device { backend: table, ordinal: 0, info };
-    let inner = Runtime { log: None, log_user_data: 0, devices: vec![device], tune_cache: tuning::Cache::default() };
+    let inner = Runtime {
+        log: None,
+        log_user_data: 0,
+        devices: vec![device],
+        probe_failures: Vec::new(),
+        tune_cache: tuning::Cache::default(),
+    };
     let mut rt = turbo_runtime { magic: RUNTIME_MAGIC, inner: Arc::new(inner) };
     let mut cap: turbo_capability = unsafe { std::mem::zeroed() };
     cap.struct_size = size_of::<turbo_capability>() as u32;

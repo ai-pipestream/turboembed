@@ -11,10 +11,11 @@
 use std::sync::Mutex;
 
 use turbo_analysis::{Annotator, Error, Refs, Span, View, ViewId};
-use turbo_analysis_layers::{Date, DateTime, DocumentDate, TimeMention, Times};
+use turbo_analysis_layers::{DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, TimeKind, TimeMention, Times};
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
+use crate::time::spec::{Edge, Range, TimeOfDay, TimeValue};
 use crate::time::{Resolution, Resolved, Timex, depends_on_reference, resolve};
 
 /// Resolves values that name no reference, and gives open mentions a
@@ -29,12 +30,13 @@ pub struct TimeAnnotator {
     grammar: &'static dyn Grammar,
     reference: Option<DateTime>,
     zones: Option<crate::time::zone::Region>,
+    include_end_day: bool,
     pool: Mutex<Vec<Parser>>,
 }
 
 impl TimeAnnotator {
     pub fn new(grammar: &'static dyn Grammar) -> TimeAnnotator {
-        TimeAnnotator { grammar, reference: None, zones: None, pool: Mutex::new(Vec::new()) }
+        TimeAnnotator { grammar, reference: None, zones: None, include_end_day: false, pool: Mutex::new(Vec::new()) }
     }
 
     pub fn english() -> TimeAnnotator {
@@ -64,6 +66,16 @@ impl TimeAnnotator {
         self
     }
 
+    /// Include the final named day of a date range through the following midnight.
+    ///
+    /// The numeric end and duration reflect the half-open interval. The TIMEX
+    /// still represents the named endpoints. Period boundaries and ranges
+    /// stated as a duration keep their resolved bounds.
+    pub fn with_inclusive_end_day(mut self) -> Self {
+        self.include_end_day = true;
+        self
+    }
+
     /// Finds the time mentions in `text`, with spans in view `view`,
     /// resolved against `reference` when there is one.
     ///
@@ -72,8 +84,12 @@ impl TimeAnnotator {
     /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
     /// Inline `Z` and numeric offsets (`+HH`, `+HHMM`, or `+HH:MM`, with
     /// either sign) are enabled by default and normalized in the TIMEX.
-    /// The resolved start uses the written local clock in seconds since the
-    /// local epoch. Fractional seconds and malformed literals are omitted.
+    /// A leading `>`, `>=`, `<`, or `<=` is included in the span and
+    /// produces a one-sided range at the written local clock, unless it
+    /// ends another operator (`->`). For example, `<=2024-01-01T12:30`
+    /// sets an inclusive upper bound at 12:30.
+    /// Bounds use seconds since the local epoch. Fractional seconds and
+    /// malformed literals are omitted.
     ///
     /// # Panics
     ///
@@ -131,7 +147,16 @@ impl TimeAnnotator {
             // a DST gap/fold stays unresolved, never a guessed offset.
             let unresolved = open || zone.is_some() && offsets.is_none();
             let end = zone.map_or(m.end, |z| z.end as u32);
-            push(&mut times, Span::new(m.start, end), &r, unresolved, offsets, &mut timex);
+            let include_end_day = self.include_end_day
+                && r.kind == TimeKind::DateRange
+                && matches!(
+                    value,
+                    TimeValue::Range {
+                        range: Range::Between { end, end_edge: Edge::Start, .. },
+                        modifier: Modifier::NONE,
+                    } if end.date.is_day() && end.time == TimeOfDay::None
+                );
+            push(&mut times, Span::new(m.start, end), &r, unresolved, offsets, include_end_day, &mut timex);
         }
         for literal in literals {
             literal.push(&mut times, &mut timex);
@@ -154,6 +179,7 @@ fn push(
     r: &Resolved,
     open: bool,
     offsets: Option<crate::time::zone::Offsets>,
+    include_end_day: bool,
     timex: &mut String,
 ) {
     use std::fmt::Write as _;
@@ -178,6 +204,11 @@ fn push(
         if let Timex::Range(_, _, d) = alt.timex {
             duration_ms = Some(d.millis());
         }
+        if include_end_day && let Some((s, e)) = start.zip(end) {
+            let exclusive = e + DAY_SECONDS;
+            end = Some(exclusive);
+            duration_ms = Some((exclusive - s) * 1_000);
+        }
     }
     times.push(TimeMention {
         span,
@@ -193,7 +224,9 @@ fn push(
 }
 
 impl Annotator for TimeAnnotator {
-    const VERSION: &'static str = "26";
+    /// The source fingerprint of this crate and the crates it depends on
+    /// by path, set by `build.rs` (`source_digest.rs`).
+    const VERSION: &'static str = env!("TURBO_TIME_GRAMMAR_DIGEST");
     const ID: &'static str = "turbo-grammar:times";
     type Reads = (View, Option<DocumentDate>);
     type Writes = (Times,);
@@ -217,6 +250,9 @@ impl Annotator for TimeAnnotator {
         hash.bytes(self.grammar.name().as_bytes()).i64(fixed).u8(self.zones.map_or(0, |r| r as u8 + 1));
         if self.zones.is_some() {
             hash.bytes(b"line-break-zones-and-refused-offset-fields");
+        }
+        if self.include_end_day {
+            hash.bytes(b"inclusive-end-day");
         }
         hash.finish()
     }
@@ -318,6 +354,32 @@ mod tests {
         let got: Vec<_> =
             t.spans.iter().map(|(i, s)| (&text[s.start as usize..s.end as usize], t.get(i).timex)).collect();
         assert_eq!(got, [("mañana a las 8 de la tarde", "2016-11-08T20")]);
+    }
+
+    #[test]
+    fn inclusive_end_day_changes_only_numeric_range_bounds() {
+        let plain = TimeAnnotator::english();
+        let inclusive = TimeAnnotator::english().with_inclusive_end_day();
+        assert_ne!(plain.config_hash(), inclusive.config_hash());
+        let text = "November 18-19 2026";
+        let plain_rows = plain.find(text, ViewId::SOURCE, None);
+        let inclusive_rows = inclusive.find(text, ViewId::SOURCE, None);
+        assert_eq!((plain_rows.len(), inclusive_rows.len()), (1, 1));
+        let raw = plain_rows.get(plain_rows.spans.iter().next().unwrap().0);
+        let row = inclusive_rows.get(inclusive_rows.spans.iter().next().unwrap().0);
+        assert_eq!(
+            row,
+            TimeMention {
+                end: raw.end.map(|end| end + DAY_SECONDS),
+                duration_ms: Some(2 * DAY_SECONDS * 1_000),
+                ..raw
+            }
+        );
+
+        let rows = inclusive.find("monday to friday", ViewId::SOURCE, None);
+        assert_eq!(rows.len(), 1);
+        let open = rows.get(rows.spans.iter().next().unwrap().0);
+        assert_eq!((open.start, open.end, open.duration_ms, open.timex), (None, None, None, ""));
     }
 
     #[test]

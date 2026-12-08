@@ -5,7 +5,9 @@
 // X-Ray, annotation drawer, projection and wire panels.
 
 import { LayerErrorKind, LayerWireStatus, OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
-import type { DocumentWindowResponse, LayerInfo } from "../gen/turbo_analysis_pb.js";
+import { analyzeModels } from "./analyze-models.js";
+import { checkpoints, ensembleRequest, members } from "./ensemble.js";
+import type { BundleCapabilities, DocumentWindowResponse, LayerInfo } from "../gen/turbo_analysis_pb.js";
 import type { ViewInfo } from "../gen/turbo_typed_annotations_pb.js";
 import { busy } from "../act.js";
 import { $, download, el, failed, heatKey, options, reveal, say, table } from "../dom.js";
@@ -22,6 +24,8 @@ let page = 0;
 let filter = new Set<string>();
 // The document's layers as the last window listed them.
 let shape: LayerInfo[] | null = null;
+let served: BundleCapabilities[] = [];
+let profiles = new Map<string, string[]>();
 let openSpanModels = new Set<string>();
 let relationModels = new Set<string>();
 
@@ -71,13 +75,14 @@ async function run(): Promise<void> {
   const layers = new Map<string, LayerInfo>();
   const t0 = performance.now();
   let shown = false;
+  let failure = "";
   settle = null;
   say(note, "Analyzing\u2026", "busy");
   try {
     if (!(document.getElementById("analyze-text") as HTMLTextAreaElement).value.trim()) throw new Error("Enter a document first.");
     const model = select("analyze-model").value;
     const open = openSpanModels.has(model);
-    const relationModel = relationModels.size ? select("analyze-relation-model").value : "";
+    const relationModel = open && relationModels.size ? select("analyze-relation-model").value : "";
     const labels = ($("analyze-labels") as HTMLInputElement).value.split(",").map((label) => label.trim()).filter(Boolean);
     const relationLabels = ($("analyze-relation-labels") as HTMLInputElement).value.split(",").map((label) => label.trim()).filter(Boolean);
     const threshold = ($("analyze-threshold") as HTMLInputElement).valueAsNumber;
@@ -103,12 +108,12 @@ async function run(): Promise<void> {
     const req = {
       docId: "page",
       text: (document.getElementById("analyze-text") as HTMLTextAreaElement).value,
-      profile: select("analyze-profile").value,
+      profile: open ? "" : select("analyze-profile").value,
       model,
       relationModel,
       offsets: OffsetMode.UTF16,
       steps: pipelineSteps,
-      openSpan: open ? { labels, prompts, threshold, nested: ($("analyze-nested") as HTMLInputElement).checked } : undefined,
+      openSpan: open ? { ensemble: ensembleRequest(), labels, prompts, threshold, nested: ($("analyze-nested") as HTMLInputElement).checked } : undefined,
       relations: relationModel
         ? {
             labels: relationLabels.map((name) => ({ name })),
@@ -140,6 +145,7 @@ async function run(): Promise<void> {
         shown = true;
       } else if (e.case === "stepFailed") {
         const f = e.value;
+        failure ||= f.failure?.message || f.stepId;
         steps.append(
           el("li", { class: "error", text: `${f.stepId} failed: ${f.failure?.message ?? ""}; skipped ${f.skippedDependents.join(", ") || "nothing"}` }),
         );
@@ -152,7 +158,8 @@ async function run(): Promise<void> {
         steps.append(el("li", { class: "muted", text: `complete at ${ms} ms, ${graph.length} graph bytes` }));
       }
     }
-    say(note, "");
+    if (failure) say(note, failure, "error");
+    else say(note, "");
     if (graph) setDoc({ graph, views, source, vectors: hasVectors([...layers.values()]) });
   } catch (e) {
     say(note, explain(e));
@@ -290,9 +297,16 @@ async function loadFormats(): Promise<void> {
  * with one picked. What is typed in a hidden group is kept.
  */
 function groups(): void {
+  members(select("analyze-model").value, served);
   $("analyze-open-span").hidden = !openSpanModels.has(select("analyze-model").value);
-  $("analyze-relation-pick").hidden = relationModels.size === 0;
-  $("analyze-relation").hidden = relationModels.size === 0 || select("analyze-relation-model").value === "";
+  $("analyze-relation-pick").hidden = !openSpanModels.has(select("analyze-model").value) || relationModels.size === 0;
+  $("analyze-relation").hidden = !openSpanModels.has(select("analyze-model").value) || relationModels.size === 0 || select("analyze-relation-model").value === "";
+}
+
+function modelOptions(): void {
+  const required = profiles.get(select("analyze-profile").value) ?? [];
+  const models = analyzeModels(served, required);
+  options(select("analyze-model"), ["", ...models], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models]);
 }
 
 export function init(): void {
@@ -309,14 +323,23 @@ export function init(): void {
     void showWindow();
   });
   onCapabilities((c) => {
+    served = c.bundles;
     openSpanModels = new Set(bundles(c, "TASK_OPEN_SPAN"));
     relationModels = new Set(bundles(c, "TASK_RELATION"));
-    const models = [...bundles(c, "TASK_EMBED"), ...openSpanModels];
+    profiles = new Map(c.profiles.map(p => [p.name, p.requiredBundles]));
     options(select("analyze-profile"), ["", ...c.profiles.map((p) => p.name)], ["default", ...c.profiles.map((p) => `${p.name} v${p.version}`)]);
-    options(select("analyze-model"), ["", ...models], ["none", ...models]);
+    modelOptions();
     options(select("analyze-relation-model"), ["", ...relationModels], ["none", ...relationModels]);
     groups();
   });
+  $("ensemble-enable").addEventListener("change", () => {
+    const model = select("analyze-model");
+    if (($("ensemble-enable") as HTMLInputElement).checked && !openSpanModels.has(model.value)) {
+      model.value = checkpoints(served)[0]?.name ?? "";
+    }
+    groups();
+  });
+  select("analyze-profile").addEventListener("change", () => { modelOptions(); groups(); });
   select("analyze-model").addEventListener("change", groups);
   select("analyze-relation-model").addEventListener("change", groups);
   // Before the first answer, the selects say that there is no server to ask.

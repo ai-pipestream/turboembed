@@ -3,7 +3,7 @@
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Date, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
+    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
     Terms as LinguisticTerms, TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
@@ -292,6 +292,10 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 /// there is inclusive: `after 2016` is from `2017-01-01T00:00` on. An
 /// `after` bound at an instant ([`after_an_instant`]) and a `more than`
 /// duration are strict.
+///
+/// An `Until` bound takes its own instant in only at a clock (`<= 3pm`).
+/// Elsewhere it is the exclusive end of what it names: `<= 2016` ends
+/// before 2017, `<= tonight` and `<= tomorrow` before the next midnight.
 fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
@@ -308,10 +312,9 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) 
         Relation::More => false,
         _ => true,
     };
-    // A calendar period ends at the first instant of the next period.
-    // A TIMEX that is one calendar date names a day, whatever the grain.
-    let calendar_period = m.kind == TimeKind::DateRange && m.grain > TimeGrain::Day && Date::parse(m.timex).is_none();
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && !until_day && !calendar_period)
+    // A clock, `now` or a clock moved by days; not the start of a period.
+    let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
+    (start, end, start_inclusive, m.modifier.relation == Relation::Until && at_a_clock)
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves
@@ -553,39 +556,5 @@ fn select_non_overlapping(mut candidates: Vec<(u8, QueryFilter)>) -> Vec<QueryFi
 }
 
 #[cfg(test)]
-mod tests {
-    use turbo_analysis::Span;
-    use turbo_analysis_layers::{DAY_SECONDS, Modifier, Portion, Relation, TimeGrain, TimeKind, TimeMention};
-
-    #[test]
-    fn filter_bounds_of_a_clock_a_day_and_a_duration() {
-        // No English rule is known to make one, but a clock moved by whole
-        // days (`2 days after 5pm tomorrow` read as one point) has day grain
-        // and is an instant: its bound stays, and `after` leaves it out.
-        let at = DAY_SECONDS + 17 * 3_600;
-        let m = TimeMention {
-            span: Span::new(0, 0),
-            kind: TimeKind::DateTimeRange,
-            grain: TimeGrain::Day,
-            modifier: Modifier { relation: Relation::After, portion: Portion::Whole },
-            start: Some(at),
-            end: None,
-            duration_ms: None,
-            ambiguous: false,
-            timex: "",
-        };
-        assert_eq!(super::filter_bounds(&m), (Some(at), None, false, false));
-        let day = TimeMention { kind: TimeKind::DateRange, start: Some(DAY_SECONDS), ..m };
-        assert_eq!(super::filter_bounds(&day), (Some(2 * DAY_SECONDS), None, true, false));
-        // `after the end of` that day is bound at the end of a period.
-        let end = Modifier { relation: Relation::After, portion: Portion::End };
-        let end_of_day = TimeMention { modifier: end, start: Some(2 * DAY_SECONDS), ..m };
-        assert_eq!(super::filter_bounds(&end_of_day), (Some(2 * DAY_SECONDS), None, true, false));
-        // `more than` a duration is strict; `less than` one has no lower bound.
-        let more =
-            TimeMention { kind: TimeKind::Duration, modifier: Modifier::relation(Relation::More), start: None, ..m };
-        assert_eq!(super::filter_bounds(&more), (None, None, false, false));
-        let less = TimeMention { modifier: Modifier::relation(Relation::Less), ..more };
-        assert_eq!(super::filter_bounds(&less), (None, None, true, false));
-    }
-}
+#[path = "extract_tests.rs"]
+mod tests;
