@@ -47,6 +47,8 @@ pub(crate) struct Admission {
     /// Callers held back, and publications waiting for the turn, sleep here
     /// until the turn ends.
     opened: Condvar,
+    #[cfg(test)]
+    before_release: Option<wake_tests::ReleaseProbe>,
 }
 
 #[cfg(test)]
@@ -73,6 +75,10 @@ struct Turn<'a>(&'a Admission);
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
+        #[cfg(test)]
+        if let Some(probe) = &self.0.before_release {
+            probe.wait_for_reader();
+        }
         self.0.holding.store(false, SeqCst);
         self.0.turn_taken.store(false, SeqCst);
         if self.0.held_back.load(SeqCst) > 0 {
