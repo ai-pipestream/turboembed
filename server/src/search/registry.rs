@@ -99,7 +99,7 @@ pub struct SearchRegistry {
     /// Holds back readers while a publication polls for the writers.
     pub(crate) admission: Admission,
     #[cfg(test)]
-    pub(super) create_index_writer_busy: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    pub(super) publish_writer_busy: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     pub aliases: RwLock<BTreeMap<String, String>>,
     pub collections: RwLock<BTreeMap<String, CollectionState>>,
     pub events: broadcast::Sender<CollectionEvent>,
@@ -126,7 +126,7 @@ impl SearchRegistry {
             indexes: RwLock::new(BTreeMap::new()),
             admission: Admission::default(),
             #[cfg(test)]
-            create_index_writer_busy: std::sync::Mutex::default(),
+            publish_writer_busy: std::sync::Mutex::default(),
             aliases: RwLock::new(BTreeMap::new()),
             collections: RwLock::new(BTreeMap::new()),
             events,
@@ -161,34 +161,26 @@ impl SearchRegistry {
         Ok((target.to_owned(), ix))
     }
 
-    /// Holds the index writer from the name check through `commit` and insertion.
-    /// An alias cannot claim the name in that interval because binding needs an index reader.
+    pub(crate) fn publish_new(&self, index: HybridIndex, deadline: &Deadline) -> Result<IndexSummary> {
+        self.publish_after(index, || deadline.check_alive(), || Ok(()))
+    }
+
+    /// Wait only while the caller is alive. Under the registry guards, check
+    /// the name and liveness before committing. Once the commit succeeds,
+    /// insert the index even if the caller has since left.
     pub(crate) fn publish_after(
         &self,
         index: HybridIndex,
+        check_alive: impl Fn() -> Result<()>,
         commit: impl FnOnce() -> Result<()>,
     ) -> Result<IndexSummary> {
-        let name = index.spec.index_name.clone();
-        let summary = index.summary();
-        let _admitted = self.admission.enter();
-        let mut indexes = self.indexes.write().unwrap_or_else(|e| e.into_inner());
-        name_is_free(&indexes, &self.aliases.read().unwrap_or_else(|e| e.into_inner()), &name)?;
-        commit()?;
-        indexes.insert(name, Arc::new(RwLock::new(index)));
-        Ok(summary)
-    }
-
-    /// CreateIndex publishes only while the call is alive. A busy alias map
-    /// releases the index writer before retrying, in the usual namespace lock order.
-    /// Readers that arrive while it waits queue behind it ([`Admission`]).
-    pub(crate) fn publish_new(&self, index: HybridIndex, deadline: &Deadline) -> Result<IndexSummary> {
         let name = index.spec.index_name.clone();
         let summary = index.summary();
         let take = || {
             let indexes = available(self.indexes.try_write());
             #[cfg(test)]
             if indexes.is_none()
-                && let Some(sender) = self.create_index_writer_busy.lock().unwrap().take()
+                && let Some(sender) = self.publish_writer_busy.lock().unwrap().take()
             {
                 let _ = sender.send(());
             }
@@ -196,9 +188,10 @@ impl SearchRegistry {
             let aliases = available(self.aliases.try_read())?;
             Some((indexes, aliases))
         };
-        self.admission.publish(deadline, take, |(mut indexes, aliases)| {
+        self.admission.publish(&check_alive, take, |(mut indexes, aliases)| {
             name_is_free(&indexes, &aliases, &name)?;
-            deadline.check_alive()?;
+            check_alive()?;
+            commit()?;
             indexes.insert(name, Arc::new(RwLock::new(index)));
             Ok(summary)
         })

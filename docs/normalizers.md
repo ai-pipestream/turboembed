@@ -169,6 +169,95 @@ Behavior notes: `CaseFold::turkish_lowercase()` and
 `I + U+0307` folds to `i`, `I` without a dot above folds to `U+0131` (`ı`), and
 Greek final sigma (`U+03C2`) is selected at word ends.
 
+### Noise scoring (`noise/`)
+
+`NoiseScorer` (`turbo:noise`, version 2, `analysis/normalize/src/noise/`) splits a view at
+`White_Space`, trims surrounding punctuation from each token and scores each
+core of three or more characters, a character with its combining marks
+counting once. An ASCII core takes the byte rules of `token.rs`: binary-ish
+for long base64 runs, gibberish or damaged by how many structural signals it
+raises, and misspelled when a dictionary is given and one OCR confusion
+repairs it.
+
+Behavior notes: The reference scorer leaves every core with a character
+outside ASCII unscored. Here such a core is scored too (`unicode.rs`,
+`letters.rs`), so OCR garbage, random case and homoglyph damage in accented
+Latin, Greek and Cyrillic text are found:
+
+- Each character with its combining marks is read in its composed form (NFC),
+  so every canonically equivalent spelling of a word gets one verdict: `í` or
+  `i` with U+0301, `İ` or `I` with U+0307, a dot below and an acute in either
+  order. Findings keep the byte spans of the text as written. A core whose NFC
+  is ASCII (U+212A KELVIN SIGN is `K`) takes the byte rules, the binary-ish
+  test included.
+
+- The vowel signals (no vowel in five letters, a vowel share of at most a
+  tenth in eight, seven consonants in a row) count the letters of Latin, Greek
+  and Cyrillic. A letter with diacritics is the vowel or consonant its
+  canonical decomposition starts with; fullwidth letters and ligatures (`ﬁ`)
+  read through their compatibility decomposition. Latin adds `æ ø œ ı ə` and
+  the IPA vowels to `aeiouy`; Greek has `α ε η ι ο υ ω`; Cyrillic has the
+  Russian, Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the
+  yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
+  are consonants.
+- Four equal characters in a row count any ASCII character without marks, as
+  the byte rules do, but outside ASCII only letters of the three alphabets:
+  rating stars, tatweels, Arabic-Indic digits and keycap emoji (`1️⃣`, a digit
+  with marks) are ordinary text. Letter-digit transitions
+  count digits of any script and letters of the three alphabets.
+- Two signals exist only outside ASCII. A run of letters that changes between
+  Cyrillic and Latin or Greek twice (`Мoсква` with a Latin `o`) is damage; one
+  change (`Uвх`, a voltage in Russian notation), Latin `i j` typed for
+  Ukrainian, Belarusian and Serbian letters (with or without marks: `ï`, a
+  stressed `í`), and Latin and Greek mixed in science (`IκBα`) are not. Five
+  or more case changes between neighbouring letters, at least half the cased
+  letters, are damage (`ПрИвЕт`, or UTF-8 Cyrillic read as Windows-1251); a
+  change counts only when one of the two letters is outside ASCII, so a
+  chemical formula after a Greek prefix (`α-CuInSe₂`) stays clean, as an ASCII
+  core keeps the byte rules, where case counts only towards binary-ish. Case is
+  read on letters of the three alphabets only: mathematical letters (`𝐴𝑥𝐵𝑦`)
+  and modifier letters carry none. The micro sign `µ`, the one Latin-1 letter
+  of no script, is read as the Greek `μ` it decomposes to, so Windows-1251
+  mojibake (`РџСЂРёРІРµС‚`, where `µ` is the trail byte of `е`) changes script
+  too.
+- The scorer skips the entire core if it contains a letter outside Latin,
+  Greek, Cyrillic, Common, or Inherited after letter mapping. Common and
+  Inherited letters are neutral. For example, the modifier apostrophe `ʼ`
+  (U+02BC) leaves the case-change count between neighboring letters intact.
+  The micro sign `µ` is classified as Greek `μ` before the script filter.
+  So a core with a letter of Han, kana, Hangul, Thai, Arabic, Hebrew, the
+  Indic scripts, Armenian, Georgian or the rest is not scored. Most of these
+  write vowels as marks, imply them or write syllables, and some need no
+  spaces, so one whitespace token can be a whole clause with a date
+  (`2023年12月7日`, skipped for its Han letters) or a Latin word in it.
+  Armenian and Georgian write vowels as letters, but Georgian words open with
+  long consonant clusters (`გვფრცქვნი`, eight consonants), and neither has
+  vowel tables or a measurement here, so they stay unscored too.
+- The dictionary is asked about the NFC of the simple lowercase mapping of each
+  character of the core's NFC, for suppression and for OCR repairs alike, so
+  `čtvrt` and `c` with U+030C find the same entry. Each sigma takes the form
+  its place calls for, as dictionaries write it, by Unicode's Final_Sigma
+  context: final `ς` after a cased letter and before none, case-ignorable
+  characters such as marks and apostrophes skipped both ways, `σ` elsewhere.
+  So `ΣΤΡΚΣ` asks about `στρκς` and `ΟΣ’Α` about `οσ’α`. The form is set on
+  the spelling looked up, after an OCR repair too, so `ΑΣ1` repairs to `ασl`.
+- Incremental analysis recomputes noise findings when the stored layer's
+  annotator version differs from the configured scorer's version.
+
+Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
+in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go
+from 120 to 135. The new findings are two real homoglyph damages, acronyms
+and abbreviations without vowels (`РСДРП`, `млн.лв`), two German compounds
+and Czech `čtvrt`; the ASCII rules flag the same shapes on main (`HTTPS`,
+`Durchschnitt`, `zmrzl`). `analysis/normalize/tests/noise/scripts.rs` holds
+the tests, with a negative control over the Snowball word lists and stopword
+lists in this repository, and `unicode.rs` checks that its rules give the
+ASCII verdicts on ASCII cores. `analysis/normalize/tests/noise/canonical.rs`
+checks that canonically equivalent spellings get one verdict, with and
+without a dictionary. `analysis/normalize/examples/noise_corpus.rs` repeats
+the measurement on files given to it and names the treebanks used; the
+treebanks are not in this repository.
+
 ## Diagnostic and extraction layers
 
 - **Spelling (`SymSpell`, `ConfusableSet`, `ContextSpellAnnotator`,
@@ -237,3 +326,8 @@ Greek final sigma (`U+03C2`) is selected at word ends.
   - `analysis/normalize/examples/normalize_whitespace_timing.rs` and
     `analysis/normalize/examples/reproduce_extracted_pdf.rs` benchmark
     `Whitespace` and PDF cleanup pipelines in MiB/s.
+  - `analysis/normalize/examples/noise_timing.rs` times `NoiseScorer` on
+    English and on Russian, Greek, Polish and Japanese text.
+  - `analysis/normalize/examples/noise_corpus.rs` counts `NoiseScorer`
+    findings over CoNLL-U files and word lists, the false-positive
+    measurement of "Noise scoring" above.

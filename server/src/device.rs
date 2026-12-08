@@ -12,7 +12,7 @@
 //! host where every backend lists its devices. A backend that lists fewer
 //! devices than another host's is not seen here: name the device.
 
-use crate::api::{Failure, Runtime, TURBO_E_DEVICE_NOT_FOUND};
+use crate::api::{Failure, Runtime, TURBO_E_DEVICE_NOT_FOUND, TURBO_E_DEVICE_UNAVAILABLE};
 use crate::config::Device;
 
 /// The backends a device can be named by, as `turbo_device_info.backend`
@@ -57,7 +57,7 @@ pub const ACCEPTED: &str = "select, cpu, cuda[:N], levelzero[:N], metal[:N], hai
 /// One listed device: its runtime index, backend and ordinal there.
 struct Listed {
     index: u32,
-    backend: String,
+    backend: &'static str,
     ordinal: u32,
 }
 
@@ -65,8 +65,8 @@ struct Listed {
 fn listed(rt: &Runtime) -> Result<Vec<Listed>, Failure> {
     let mut out = Vec::new();
     for index in 0..rt.device_count()? {
-        let info = rt.device_info(index)?;
-        out.push(Listed { index, backend: crate::api::field(&info.backend), ordinal: info.ordinal });
+        let (backend, ordinal) = rt.device_identity(index)?;
+        out.push(Listed { index, backend, ordinal });
     }
     Ok(out)
 }
@@ -90,27 +90,37 @@ fn not_found(message: String) -> Failure {
 }
 
 /// The runtime index `device` names; `task` is what `select` picks for.
-/// A named device the runtime does not list is DEVICE_NOT_FOUND, and so
-/// is a typed position the runtime does not list, or one where a backend
+/// A failure probing the named device is DEVICE_UNAVAILABLE. Other missing
+/// named devices are DEVICE_NOT_FOUND, as is a typed position the runtime does not list, or one where a backend
 /// linked ahead of its device lists none, as its number has moved.
 pub fn resolve(rt: &Runtime, device: Device, task: u32) -> Result<u32, Failure> {
     match device {
         Device::Index(i) => Ok(i),
         Device::Select => rt.select(task),
-        Device::Named(n) => named(&listed(rt)?, &linked(), n),
+        Device::Named(n) => {
+            named(&listed(rt)?, &linked(), n, rt.device_probe_failure(n.backend, n.ordinal)?.as_deref())
+        }
         Device::Position(i) => position(&listed(rt)?, &linked(), i),
     }
 }
 
-/// [`resolve`] for a named device, given what the runtime lists and the
-/// backends linked, in device order.
-fn named(devices: &[Listed], linked: &[String], n: Named) -> Result<u32, Failure> {
+/// [`resolve`] for a named device, given what the runtime lists, the
+/// backends linked in device order, and the probe failure applicable to `n`.
+fn named(devices: &[Listed], linked: &[String], n: Named, probe_failure: Option<&str>) -> Result<u32, Failure> {
     if let Some(d) = devices.iter().find(|d| d.backend == n.backend && d.ordinal == n.ordinal) {
         return Ok(d.index);
     }
     if !linked.iter().any(|b| b == n.backend) {
         let msg = format!("device {n}: the {} backend is not in this build (linked: {})", n.backend, linked.join(" "));
         return Err(not_found(msg));
+    }
+    if let Some(why) = probe_failure {
+        let msg = format!(
+            "device {n}: the {} backend lists no such device ({why}); the runtime lists {}",
+            n.backend,
+            listing(devices)
+        );
+        return Err(Failure::new(TURBO_E_DEVICE_UNAVAILABLE, 0, msg));
     }
     let msg =
         format!("device {n}: the {} backend lists no such device; the runtime lists {}", n.backend, listing(devices));
@@ -121,7 +131,7 @@ fn named(devices: &[Listed], linked: &[String], n: Named) -> Result<u32, Failure
 fn position(devices: &[Listed], linked: &[String], i: u32) -> Result<u32, Failure> {
     // Only an empty backend linked before index i's own backend
     // moves i; past the end of the list, any empty one may have.
-    let own = devices.iter().find(|d| d.index == i).map(|d| d.backend.as_str());
+    let own = devices.iter().find(|d| d.index == i).map(|d| d.backend);
     let before = own.and_then(|b| linked.iter().position(|l| l == b)).unwrap_or(linked.len());
     let empty: Vec<&str> =
         linked[..before].iter().filter(|b| !devices.iter().any(|d| d.backend == **b)).map(String::as_str).collect();
@@ -143,11 +153,11 @@ fn position(devices: &[Listed], linked: &[String], i: u32) -> Result<u32, Failur
 #[cfg(test)]
 mod tests {
     use super::{Listed, Named, named, position};
-    use crate::api::TURBO_E_DEVICE_NOT_FOUND;
+    use crate::api::{TURBO_E_DEVICE_NOT_FOUND, TURBO_E_DEVICE_UNAVAILABLE};
 
     /// A runtime listing, in index order, from `backend:ordinal` names.
-    fn listing(names: &[(&str, u32)]) -> Vec<Listed> {
-        let at = |(i, (b, o)): (usize, &(&str, u32))| Listed { index: i as u32, backend: b.to_string(), ordinal: *o };
+    fn listing(names: &[(&'static str, u32)]) -> Vec<Listed> {
+        let at = |(i, &(backend, ordinal)): (usize, &(&'static str, u32))| Listed { index: i as u32, backend, ordinal };
         names.iter().enumerate().map(at).collect()
     }
 
@@ -166,13 +176,36 @@ mod tests {
         let gpus = listing(&[("levelzero", 0), ("levelzero", 1), ("cpu", 0)]);
         let l = linked(&["levelzero", "cpu"]);
         let name = |s| Named::parse(s).unwrap();
-        assert_eq!(named(&gpus, &l, name("levelzero:1")).unwrap(), 1);
-        assert_eq!(named(&gpus, &l, name("levelzero")).unwrap(), 0);
-        assert_eq!(named(&gpus, &l, name("cpu")).unwrap(), 2);
-        let m = refused(named(&gpus, &l, name("levelzero:2")));
+        assert_eq!(named(&gpus, &l, name("levelzero:1"), None).unwrap(), 1);
+        assert_eq!(named(&gpus, &l, name("levelzero"), None).unwrap(), 0);
+        assert_eq!(named(&gpus, &l, name("cpu"), None).unwrap(), 2);
+        let m = refused(named(&gpus, &l, name("levelzero:2"), None));
         assert!(m.contains("lists no such device; the runtime lists levelzero:0, levelzero:1, cpu"), "{m}");
-        let m = refused(named(&gpus, &l, name("cuda:0")));
+        let m = refused(named(&gpus, &l, name("cuda:0"), None));
         assert!(m.contains("the cuda backend is not in this build (linked: levelzero cpu)"), "{m}");
+    }
+
+    #[test]
+    fn a_probe_failure_turns_not_listed_into_device_unavailable_with_the_reason() {
+        let gpus = listing(&[("cpu", 0)]);
+        let l = linked(&["cuda", "cpu"]);
+        let name = |s| Named::parse(s).unwrap();
+        let why = "cuda backend, device_info: cudaMemGetInfo: cudaErrorMemoryAllocation: out of memory";
+        let f = named(&gpus, &l, name("cuda:0"), Some(why)).unwrap_err();
+        assert_eq!(f.code, TURBO_E_DEVICE_UNAVAILABLE, "{}", f.message);
+        assert!(f.message.contains("device cuda:0"), "{}", f.message);
+        assert!(f.message.contains(why), "{}", f.message);
+        assert!(f.message.contains("the runtime lists cpu"), "{}", f.message);
+    }
+
+    #[test]
+    fn a_working_sibling_does_not_hide_the_requested_devices_failure() {
+        let devices = listing(&[("cuda", 0), ("cpu", 0)]);
+        let linked = linked(&["cuda", "cpu"]);
+        let target = Named::parse("cuda:1").unwrap();
+        let e = named(&devices, &linked, target, Some("ordinal 1 probe failed")).unwrap_err();
+        assert_eq!(e.code, TURBO_E_DEVICE_UNAVAILABLE);
+        assert!(e.message.contains("ordinal 1 probe failed"));
     }
 
     #[test]
@@ -217,3 +250,7 @@ mod tests {
         assert_eq!(Named { backend: "cpu", ordinal: 7 }.to_string(), "cpu:7");
     }
 }
+
+#[cfg(all(test, feature = "npu"))]
+#[path = "device_probe_tests.rs"]
+mod probe_tests;

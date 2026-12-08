@@ -8,7 +8,18 @@ struct FrameBuffers {};
 }
 using namespace turbo_hailo;
 
-int main() {
+static void window_sizing() {
+    // Three one-block buffers per slot. There is byte space for three
+    // slots, but only two tickets. Sizing does not reserve any tickets.
+    FrameReservations small(2, 9 * FRAME_ALIGN);
+    std::array<size_t, 3> allocations;
+    assert(small.window_allocations(2, {0, 1, FRAME_ALIGN}, allocations));
+    assert((allocations == std::array<size_t, 3>{FRAME_ALIGN, FRAME_ALIGN, FRAME_ALIGN}));
+    assert(!small.window_allocations(3, {0, 1, FRAME_ALIGN}, allocations));
+    assert(!small.window_allocations(2, {std::numeric_limits<size_t>::max(), 1, 1}, allocations));
+}
+
+static void reservation_accounting() {
     FrameReservations reservations(2, 16);
     auto frames = std::make_shared<FrameBuffers>();
     std::weak_ptr<FrameBuffers> lifetime = frames;
@@ -39,4 +50,41 @@ int main() {
     auto whole = reservations.reserve(fresh, {6, 5, 5});
     assert(whole);
     reservations.complete(whole);
+}
+
+static void reopen_device() {
+    DeviceFrameReservations devices;
+    const auto buffers = std::make_shared<FrameBuffers>();
+    auto &original = devices.for_device("device-a");
+    const auto ticket = original.reserve(buffers, {192 * 1024, 384 * 1024, 192 * 1024});
+    assert(ticket);
+    original.retire(ticket);
+
+    auto &reopened = devices.for_device("device-a");
+    assert(reopened.pending(ticket) && reopened.retired() == 1);
+    assert(devices.retired() == 1);
+    original.complete(ticket);
+    assert(!reopened.pending(ticket) && devices.retired() == 0);
+}
+
+static void overlapping_device_windows() {
+    DeviceFrameReservations devices;
+    const auto buffers = std::make_shared<FrameBuffers>();
+    constexpr std::array<size_t, 3> allocations = {192 * 1024, 384 * 1024, 192 * 1024};
+    for (const auto *id : {"device-a", "device-b", "device-c"}) {
+        auto &table = devices.for_device(id);
+        for (unsigned slot = 0; slot < 64; ++slot) assert(table.reserve(buffers, allocations));
+    }
+    auto &second_model = devices.for_device("device-a");
+    for (unsigned slot = 0; slot < 64; ++slot) assert(second_model.reserve(buffers, allocations));
+    assert(!second_model.reserve(buffers, allocations));
+    assert(devices.for_device("device-b").reserve(buffers, allocations));
+    assert(devices.for_device("device-c").reserve(buffers, allocations));
+}
+
+int main() {
+    window_sizing();
+    reservation_accounting();
+    reopen_device();
+    overlapping_device_windows();
 }

@@ -1,8 +1,8 @@
 //! Temporal filter bounds that the half-open, relational reading needs: an
-//! `after` bound on a named day is the end of that day (#3286), and a night
-//! ends at the next midnight, not at 23:59:59 (#3287). An `after` bound at
-//! the end of a named period takes that instant in (`gte`); an `after`
-//! bound at an instant leaves it out (`gt`).
+//! `after` bound on a named day is the end of that day, and a night ends
+//! at the next midnight, not at 23:59:59. An `after` bound at the end of
+//! a named period takes that instant in (`gte`); an `after` bound at an
+//! instant leaves it out (`gt`).
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -30,13 +30,20 @@ fn after_a_day_is_bounded_by_the_end_of_that_day() {
     use QueryComparisonOp::{Gt, Gte, Lt};
     let analyzer = on_2026_07_14();
     for (query, comparison, start, end) in [
-        // A named day: the bound is the next midnight (#3286).
+        // A named day: the bound is the next midnight.
         ("after yesterday", Gte, Some("2026-07-14T00:00"), None),
         ("after today", Gte, Some("2026-07-15T00:00"), None),
         ("after tomorrow", Gte, Some("2026-07-16T00:00"), None),
         ("after Monday", Gte, Some("2026-07-21T00:00"), None),
         ("after May 5", Gte, Some("2027-05-06T00:00"), None),
         ("after 1/1/2015", Gte, Some("2015-01-02T00:00"), None),
+        // A shifted calendar date is still a single day, whatever unit moved it.
+        ("after 7 days from today", Gte, Some("2026-07-22T00:00"), None),
+        ("after a week from today", Gte, Some("2026-07-22T00:00"), None),
+        ("after a week ago", Gte, Some("2026-07-08T00:00"), None),
+        ("after in a week", Gte, Some("2026-07-22T00:00"), None),
+        ("after a month from today", Gte, Some("2026-08-15T00:00"), None),
+        ("after a year from today", Gte, Some("2027-07-15T00:00"), None),
         // A period already ends where it ends.
         ("after 2016", Gte, Some("2017-01-01T00:00"), None),
         ("after next week", Gte, Some("2026-07-27T00:00"), None),
@@ -132,4 +139,25 @@ fn after_a_period_includes_its_end_and_after_an_instant_is_strict() {
     })
     .collect();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
+#[test]
+fn starting_today_keeps_its_inclusive_lower_bound() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 17).unwrap()).build().unwrap();
+    let start = local("2026-07-17T00:00");
+    for (phrase, comparison, end) in [
+        ("starting today", QueryComparisonOp::Gte, None),
+        ("today", QueryComparisonOp::Range, Some(local("2026-07-18T00:00"))),
+    ] {
+        let query = format!("reports due {phrase}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(&query[filter.span.range()], phrase);
+        assert_eq!(filter.surface, phrase);
+        assert_eq!(filter.comparison, comparison);
+        assert!(t.start_inclusive);
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), end));
+    }
 }

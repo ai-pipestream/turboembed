@@ -20,14 +20,39 @@ pub unsafe extern "C" fn turbo_runtime_create(
                 }
                 None => (None, 0),
             };
-            let mut inner =
-                Runtime { log, log_user_data: user, devices: Vec::new(), tune_cache: tuning::Cache::default() };
+            let mut inner = Runtime {
+                log,
+                log_user_data: user,
+                devices: Vec::new(),
+                probe_failures: Vec::new(),
+                tune_cache: tuning::Cache::default(),
+            };
             inner.enumerate()?;
             let rt = turbo_runtime { magic: RUNTIME_MAGIC, inner: Arc::new(inner) };
             *out = Box::into_raw(Box::new(rt));
             Ok(())
         })
     }
+}
+
+/// Builds a runtime with synthetic backend tables for tests in dependent crates.
+/// Release the returned handle with [`turbo_runtime_release`].
+///
+/// # Safety
+/// Each table must supply valid callbacks and static data following the backend ABI.
+#[cfg(feature = "internals")]
+pub unsafe fn runtime_with_test_backends(
+    backends: &[&'static backend::turbo_backend],
+) -> status::Result<*mut turbo_runtime> {
+    let mut inner = Runtime {
+        log: None,
+        log_user_data: 0,
+        devices: Vec::new(),
+        probe_failures: Vec::new(),
+        tune_cache: tuning::Cache::default(),
+    };
+    inner.enumerate_backends(backends)?;
+    Ok(Box::into_raw(Box::new(turbo_runtime { magic: RUNTIME_MAGIC, inner: Arc::new(inner) })))
 }
 
 /// # Safety
@@ -157,6 +182,13 @@ pub(super) fn select(rt: &Runtime, task: u32) -> Result<(Option<u32>, String)> {
             }
         }
     }
+    if best.is_none() {
+        for pf in &rt.probe_failures {
+            if !rt.devices.iter().any(|d| d.backend.name() == pf.backend) {
+                skipped.push(pf.error.message.clone());
+            }
+        }
+    }
     Ok(match best {
         Some((i, cap)) => {
             let d = &rt.devices[i as usize];
@@ -167,6 +199,50 @@ pub(super) fn select(rt: &Runtime, task: u32) -> Result<(Option<u32>, String)> {
         None if skipped.is_empty() => (None, "no device is listed".to_owned()),
         None => (None, format!("no device offers the task: {}", skipped.join("; "))),
     })
+}
+
+/// First runtime device index whose backend is `backend`, returning
+/// `DEVICE_UNAVAILABLE` with the backend's recorded probe failure when it listed
+/// no devices because probing failed.
+///
+/// # Safety
+/// `rt` is NULL or a live handle returned by [`turbo_runtime_create`].
+pub unsafe fn runtime_backend_device(rt: *mut turbo_runtime, backend: &str) -> status::Result<u32> {
+    let rt = unsafe { runtime(rt) }?;
+    rt.inner.backend_device(backend)
+}
+
+/// Recorded enumeration or probe failure messages for `backend` on `rt`, if any.
+///
+/// # Safety
+/// `rt` is NULL or a live handle returned by [`turbo_runtime_create`].
+pub unsafe fn runtime_probe_failure(rt: *mut turbo_runtime, backend: &str) -> status::Result<Option<String>> {
+    let rt = unsafe { runtime(rt) }?;
+    Ok(rt.inner.probe_failure(backend))
+}
+
+/// Backend name and backend ordinal recorded when the runtime enumerated
+/// device `index`. This lookup does not query the device.
+///
+/// # Safety
+/// `rt` is NULL or a live handle returned by [`turbo_runtime_create`].
+pub unsafe fn runtime_device_identity(rt: *mut turbo_runtime, index: u32) -> status::Result<(&'static str, u32)> {
+    let rt = unsafe { runtime(rt) }?;
+    let d = rt.inner.device(index)?;
+    Ok((d.backend.name(), d.ordinal))
+}
+
+/// The failure probing this ordinal, or the count error if its backend could not enumerate.
+///
+/// # Safety
+/// `rt` is NULL or a live handle returned by [`turbo_runtime_create`].
+pub unsafe fn runtime_device_probe_failure(
+    rt: *mut turbo_runtime,
+    backend: &str,
+    ordinal: u32,
+) -> status::Result<Option<String>> {
+    let rt = unsafe { runtime(rt) }?;
+    Ok(rt.inner.device_probe_failure(backend, ordinal).map(str::to_owned))
 }
 
 /// Whether cell `a` ranks above cell `b`: a higher status, or the same

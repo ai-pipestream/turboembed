@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// A backend enumeration or device probe failure recorded when a runtime is
+/// created so device lookups report why that backend listed nothing.
+pub(crate) struct ProbeFailure {
+    pub(crate) backend: &'static str,
+    // None means the count failed before any ordinal could be probed.
+    ordinal: Option<u32>,
+    pub(crate) error: Error,
+}
+
 impl Runtime {
     pub(super) fn log(&self, level: u32, message: &str) {
         if let Some(f) = self.log {
@@ -17,21 +26,29 @@ impl Runtime {
     }
 
     /// Every device each linked backend lists. A backend whose probe fails
-    /// lists nothing, and the log says why; a table of the wrong size fails
-    /// the runtime.
+    /// lists nothing, the failure is recorded and logged, and a table of the
+    /// wrong size fails the runtime.
     pub(super) fn enumerate(&mut self) -> Result<()> {
-        for b in backend::linked() {
+        self.enumerate_backends(backend::linked())
+    }
+
+    pub(crate) fn enumerate_backends(&mut self, backends: &[&'static backend::turbo_backend]) -> Result<()> {
+        for &b in backends {
             backend::check_table(b)?;
             let mut n = 0u32;
             if let Err(e) = backend::check(b, "device_count", |err| unsafe { (b.device_count)(&mut n, err) }) {
                 self.log(LOG_WARNING, &e.message);
+                self.probe_failures.push(ProbeFailure { backend: b.name(), ordinal: None, error: e });
                 continue;
             }
             let before = self.devices.len();
             for ordinal in 0..n {
                 match probe(b, ordinal) {
                     Ok(info) => self.devices.push(Device { backend: b, ordinal, info }),
-                    Err(e) => self.log(LOG_WARNING, &e.message),
+                    Err(e) => {
+                        self.log(LOG_WARNING, &e.message);
+                        self.probe_failures.push(ProbeFailure { backend: b.name(), ordinal: Some(ordinal), error: e });
+                    }
                 }
             }
             // Said for every linked backend, so a log shows where each
@@ -41,6 +58,36 @@ impl Runtime {
             self.log(LOG_INFO, &format!("the {} backend lists {listed} {unit}", b.name()));
         }
         Ok(())
+    }
+
+    /// Recorded enumeration or probe failure messages for `backend`, if any.
+    pub(crate) fn probe_failure(&self, backend: &str) -> Option<String> {
+        let msgs: Vec<&str> =
+            self.probe_failures.iter().filter(|f| f.backend == backend).map(|f| f.error.message.as_str()).collect();
+        (!msgs.is_empty()).then(|| msgs.join("; "))
+    }
+
+    pub(crate) fn device_probe_failure(&self, backend: &str, ordinal: u32) -> Option<&str> {
+        self.probe_failures
+            .iter()
+            .find(|f| f.backend == backend && (f.ordinal.is_none() || f.ordinal == Some(ordinal)))
+            .map(|f| f.error.message.as_str())
+    }
+
+    /// First runtime device index whose backend is `backend`, or `DEVICE_UNAVAILABLE`
+    /// with the backend's recorded probe failure if it listed nothing because probing failed.
+    pub(crate) fn backend_device(&self, backend: &str) -> Result<u32> {
+        if let Some(i) = self.devices.iter().position(|d| d.backend.name() == backend) {
+            return Ok(i as u32);
+        }
+        let n = self.devices.len();
+        if let Some(why) = self.probe_failure(backend) {
+            return Err(Error::new(
+                status::DEVICE_UNAVAILABLE,
+                format!("no {backend} device is listed among {n}: {why}"),
+            ));
+        }
+        Err(Error::new(status::DEVICE_NOT_FOUND, format!("no {backend} device is listed among {n}")))
     }
 
     /// The (device, task, precision) cell. The backend says what it has
@@ -263,3 +310,7 @@ mod tests {
 
 #[cfg(all(test, feature = "cpu"))]
 mod task_capability_tests;
+
+#[cfg(all(test, feature = "cpu"))]
+#[path = "runtime/probe_failure_tests.rs"]
+mod probe_failure_tests;

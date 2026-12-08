@@ -253,3 +253,88 @@ fn core_bundle_layout_supports_sealed_device_specific_artifacts_and_detects_tamp
         verify_core_bundle(&pkg.join(ENCODER_SUBDIR), &core_dir, Some(&pkg.join(ENCODER_SEAL_FILE))).err().unwrap();
     assert!(err.message.contains("encoder-seal.json"), "{err:?}");
 }
+
+#[test]
+fn gliner2_rejects_oversized_wrapped_config_before_creating_output() {
+    use turbo_relation::gliner2::tokenizer::{REPOSITORY, REVISION};
+
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-bundle-gliner2-config-{}", std::process::id())));
+    fs::create_dir(&dir).unwrap();
+    let config = dir.join("config.json");
+    let mut bytes = br#"{"counting_layer":"count_lstm_v2","metadata":""#.to_vec();
+    bytes.resize(65_536 - 2, b'x');
+    bytes.extend_from_slice(br#""}"#);
+    fs::write(&config, bytes).unwrap();
+    let out = dir.join("package");
+    let unused = dir.join("unused");
+    let err = turbo_bundle::gliner2::convert_with_policy(
+        &root().join("core/tests/fixtures/deberta/config.json"),
+        &config,
+        &unused,
+        &unused,
+        &unused,
+        (REPOSITORY, REVISION, "Apache-2.0"),
+        &out,
+        Some(&unused),
+    )
+    .unwrap_err();
+    assert!(err.contains("config.json") && err.contains("65536"), "{err}");
+    assert!(!out.exists());
+}
+
+/// Converts with only the GLiNER2 config real: every other input is missing,
+/// so a refusal of the config must come before anything else is read.
+fn convert_config_only(dir: &Path, name: &str, config: &[u8], source: (&str, &str), fast: bool) -> (String, bool) {
+    let path = dir.join(format!("{name}.json"));
+    fs::write(&path, config).unwrap();
+    let out = dir.join(name);
+    let unused = dir.join("unused");
+    let err = turbo_bundle::gliner2::convert_with_policy(
+        &root().join("core/tests/fixtures/deberta/config.json"),
+        &path,
+        &unused,
+        &unused,
+        &unused,
+        (source.0, source.1, "Apache-2.0"),
+        &out,
+        fast.then_some(unused.as_path()),
+    )
+    .unwrap_err();
+    (err, out.exists())
+}
+
+#[test]
+fn gliner2_refuses_configs_it_cannot_package_before_reading_weights() {
+    use turbo_relation::gliner2::tokenizer::{POLICY, POLICY_FIELD, REPOSITORY, REVISION};
+
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-bundle-gliner2-refuse-{}", std::process::id())));
+    fs::create_dir(&dir).unwrap();
+    let pinned = (REPOSITORY, REVISION);
+
+    // An input that already declares a policy, with or without the option.
+    let declared = format!(r#"{{"counting_layer":"count_lstm_v2","{POLICY_FIELD}":"{POLICY}"}}"#);
+    for fast in [false, true] {
+        let (err, written) = convert_config_only(&dir, &format!("declared-{fast}"), declared.as_bytes(), pinned, fast);
+        assert!(err.contains("already declares") && !written, "{err}");
+    }
+
+    // The option for another revision or repository.
+    let plain = br#"{"counting_layer":"count_lstm_v2"}"#;
+    for (k, source) in
+        [(REPOSITORY, "0000000000000000000000000000000000000000"), ("other/model", REVISION)].into_iter().enumerate()
+    {
+        let (err, written) = convert_config_only(&dir, &format!("source-{k}"), plain, source, true);
+        assert!(err.contains("unsupported source revision") && !written, "{err}");
+    }
+
+    // The deepest config the parser reads: wrapping nests it one level more.
+    let nested = |depth: usize| {
+        format!(r#"{{"counting_layer":"count_lstm_v2","metadata":{}{}}}"#, "[".repeat(depth), "]".repeat(depth))
+    };
+    let depth = (1..).take_while(|&d| serde_json::from_str::<serde_json::Value>(&nested(d)).is_ok()).last().unwrap();
+    let (err, written) = convert_config_only(&dir, "deepest", nested(depth).as_bytes(), pinned, true);
+    assert!(err.starts_with("gliner2 config.json") && err.contains("recursion") && !written, "{err}");
+    // Without the option the same config is not refused for its depth.
+    let (err, _) = convert_config_only(&dir, "deepest-raw", nested(depth).as_bytes(), pinned, false);
+    assert!(!err.starts_with("gliner2 config.json"), "{err}");
+}

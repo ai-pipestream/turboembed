@@ -157,6 +157,21 @@ fn modifiers() {
     assert_eq!(one("before around 2pm"), "before around 2pm|timerange|T14|before-approx");
     assert_eq!(one("today before 4pm"), "today before 4pm|datetimerange|2016-11-07T16|before");
     assert_eq!(one("2018 or later"), "2018 or later|daterange|2018|since");
+    assert_eq!(one("3pm or earlier"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("3pm or earlier; appointments"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("3pm or earlier appointments"), "3pm|time|T15|");
+    assert_eq!(one("today 3pm or earlier appointments"), "today 3pm|datetime|2016-11-07T15|");
+    assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
+    assert_eq!(one("at 6 or earlier"), "at 6 or earlier|timerange|T06|until");
+    none("6 or earlier");
+    // `now` is an instant, as a clock is, so it takes the suffix as it
+    // takes `or later`.
+    assert_eq!(one("now or later"), "now or later|datetimerange|PRESENT_REF|since");
+    assert_eq!(one("now or earlier"), "now or earlier|datetimerange|PRESENT_REF|until");
+    assert_eq!(
+        found("3pm or earlier today", "2016-11-07T16:12:00"),
+        ["3pm|time|T15|", "earlier today|datetimerange|2016-11-07|start"],
+    );
     assert_eq!(one("later this week"), "later this week|daterange|2016-W45|");
     assert_eq!(one("mid-November"), "mid-November|daterange|XXXX-11|mid");
     assert_eq!(one("late 1980s"), "late 1980s|daterange|(1980-01-01,1990-01-01,P10Y)|end");
@@ -164,6 +179,27 @@ fn modifiers() {
     assert_eq!(one("by the late eighties"), "by the late eighties|daterange|(XX80-01-01,XX90-01-01,P10Y)|before-end");
     assert_eq!(one("mid-2015"), "mid-2015|daterange|2015|mid");
     assert_eq!(one("end of tomorrow"), "end of tomorrow|datetime|2016-11-08T23:59:59|");
+}
+
+/// A day said after `end of the day` is the day that ends (#3481), and
+/// `late` before a day is its second half, as `later` is (#3479).
+#[test]
+fn the_end_and_the_late_part_of_a_named_day() {
+    for text in ["end of the day tomorrow", "The end of the day tomorrow", "end of day tomorrow", "eod tomorrow"] {
+        assert_eq!(one(text), format!("{text}|datetime|2016-11-08T23:59:59|"));
+    }
+    assert_eq!(one("end of the day on monday"), "end of the day on monday|datetime|XXXX-WXX-1T23:59:59|");
+    assert_eq!(one("the end of the day july 20"), "the end of the day july 20|datetime|XXXX-07-20T23:59:59|");
+    // A week is no day that ends: two mentions, as before.
+    assert_eq!(
+        found("end of the day next week", "2016-11-07T16:12:00"),
+        ["end of the day|datetime|2016-11-07T23:59:59|", "next week|daterange|2016-W46|"],
+    );
+    assert_eq!(one("late tomorrow"), "late tomorrow|datetimerange|2016-11-08|end");
+    assert_eq!(one("the late monday"), "late monday|datetimerange|XXXX-WXX-1|end");
+    assert_eq!(one("after late tomorrow"), "after late tomorrow|datetimerange|2016-11-08|after-end");
+    // A longer period keeps its end portion.
+    assert_eq!(one("late july"), "late july|daterange|XXXX-07|end");
 }
 
 #[test]

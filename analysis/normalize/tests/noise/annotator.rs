@@ -35,6 +35,7 @@ fn layer_findings(noise: &Noise) -> Vec<NoiseFinding> {
 #[test]
 fn annotator_id_and_layer() {
     assert_eq!(<NoiseScorer as Annotator>::ID, "turbo:noise");
+    assert_eq!(<NoiseScorer as Annotator>::VERSION, "2");
     assert_eq!(Noise::ID, "turbo:noise");
     assert_ne!(NoiseScorer::new().config_hash(), words(&["a"]).config_hash());
 }
@@ -160,6 +161,16 @@ fn the_layer_refuses_scores_outside_zero_to_one() {
 #[test]
 fn supplementary_punctuation_is_trimmed() {
     assert_eq!(score("\u{1E95E}bcdfg\u{1E95F}"), [f(4, 9, Damaged, 0.5)]);
+}
+
+// OpenNLP scores ASCII cores only, so testUnscoredInputs expects nothing
+// for these two. Here `é` is a vowel, so the first stays clean, and an
+// emoji adds no letter, so the five consonants of the second are damage
+// as `bcdfg` is.
+#[test]
+fn non_ascii_cores_are_scored() {
+    assert_eq!(score("bcdfg\u{E9}"), vec![]);
+    assert_eq!(score("bcdfg\u{1F600}"), [f(0, 9, Damaged, 0.5)]);
 }
 
 // ---------------------------------------------------------------------------

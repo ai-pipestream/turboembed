@@ -19,7 +19,7 @@ pub(crate) use crate::lang_model::SequentialBuilder;
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_time_trigger, is_loc_preposition,
     is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, joined_no_later,
-    with_lowercase,
+    signed_window_start, with_lowercase,
 };
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
 
@@ -202,7 +202,8 @@ impl<G: Gazetteer> QueryGeocodeAnnotator<G> {
 }
 
 impl<G: Gazetteer + Send + Sync + 'static> Annotator for QueryGeocodeAnnotator<G> {
-    const ID: &'static str = "turbo-geo:geocode";
+    const ID: &'static str = "turbo-query:geocode";
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens, Option<Stopwords>);
     type Writes = (Locations,);
 
@@ -278,6 +279,7 @@ impl QueryTimeAnnotator {
         phrases: &'static [&'static str],
         is_spanish: bool,
     ) -> Self {
+        inner = inner.with_inclusive_end_day();
         if let Some(r) = reference {
             inner = inner.with_reference(r);
         }
@@ -290,7 +292,10 @@ impl QueryTimeAnnotator {
 
 impl Annotator for QueryTimeAnnotator {
     const ID: &'static str = "turbo-query:times";
-    const VERSION: &'static str = "2";
+    /// The source fingerprint of the grammar (with the crates it depends on
+    /// by path) and of this crate, set by `build.rs`: it moves with the
+    /// wrapped [`TimeAnnotator`] and with the query time window.
+    const VERSION: &'static str = env!("TURBO_QUERY_TIME_DIGEST");
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
     type Writes = (Times,);
 
@@ -345,13 +350,47 @@ impl Annotator for QueryTimeAnnotator {
                 continue;
             }
             let (mut lo, mut hi) = (i, i + 1);
-            while lo > 0
-                && i - lo < 4
-                && is_time_ctx(text, starts[lo - 1] as usize, ends[lo - 1] as usize, is_trig[lo - 1])
+            let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+            let in_time_context = |k: usize| {
+                // Bare `final de ...` can start a time phrase. Within a
+                // search, `al final` or `el final` introduces the time noun.
+                if self.is_spanish
+                    && k > 0
+                    && token(k).eq_ignore_ascii_case("final")
+                    && !with_lowercase(token(k - 1), |w| matches!(w, "al" | "el"))
+                {
+                    return false;
+                }
+                is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
+            };
+            while lo > 0 && i - lo < 4 && in_time_context(lo - 1) {
+                lo -= 1;
+            }
+            // Keep a relation attached to a time phrase at the window boundary.
+            if lo > 0
+                && i - lo == 4
+                && with_lowercase(token(lo - 1), |w| is_time_modifier(w) && (w != "final" || in_time_context(lo - 1)))
             {
                 lo -= 1;
             }
-            while hi < n && hi - i <= 4 && is_time_ctx(text, starts[hi] as usize, ends[hi] as usize, is_trig[hi]) {
+            if !self.is_spanish {
+                // The connector can land inside the window or just before it.
+                for connector in [lo, lo.saturating_sub(1)] {
+                    if connector > 0
+                        && with_lowercase(token(connector), |w| match w {
+                            "than" => {
+                                with_lowercase(token(connector - 1), |w| matches!(w, "earlier" | "later" | "greater"))
+                            }
+                            "to" => token(connector - 1).eq_ignore_ascii_case("prior"),
+                            _ => false,
+                        })
+                    {
+                        lo = connector - 1;
+                        break;
+                    }
+                }
+            }
+            while hi < n && hi - i <= 4 && in_time_context(hi) {
                 hi += 1;
             }
             if let Some(last) = windows.last_mut()
@@ -364,14 +403,18 @@ impl Annotator for QueryTimeAnnotator {
             }
         }
 
+        let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default();
+        let windows = split_before_cues(windows, token, is_trig, self.is_spanish);
+
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
-            let (byte_lo, byte_hi) = (starts[tok_lo] as usize, ends[tok_hi - 1] as usize);
+            let byte_lo = signed_window_start(text, starts[tok_lo] as usize);
+            let byte_hi = ends[tok_hi - 1] as usize;
             // UAX #29 keeps the cue and relation in one token. Give the
             // grammar only the relation, as for a separate negation cue.
             let joined_lo = tok_lo
                 .checked_sub(1)
-                .filter(|_| !self.is_spanish && text[byte_lo..ends[tok_lo] as usize].eq_ignore_ascii_case("than"))
+                .filter(|_| !self.is_spanish && token(tok_lo).eq_ignore_ascii_case("than"))
                 .and_then(|prev| {
                     let start = starts[prev] as usize;
                     joined_no_later(&text[start..ends[prev] as usize]).map(|relation| start + relation)
@@ -382,10 +425,16 @@ impl Annotator for QueryTimeAnnotator {
                     with_lowercase(sub_text, |lower| self.phrases.binary_search(&lower).ok())
                         .map(|idx| (idx, byte_lo as u32))
                         .or_else(|| {
-                            let outer_matters = (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
-                                let w = &text[starts[k] as usize..ends[k] as usize];
-                                w.bytes().any(|b| b.is_ascii_digit()) || with_lowercase(w, is_time_modifier)
-                            });
+                            let outer_matters = byte_lo < starts[tok_lo] as usize
+                                || (tok_lo + 1..tok_hi).any(|k| {
+                                    let start = starts[k] as usize;
+                                    let sign = signed_window_start(text, start);
+                                    sign < start && sign >= ends[k - 1] as usize
+                                })
+                                || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
+                                    let w = &text[starts[k] as usize..ends[k] as usize];
+                                    w.bytes().any(|b| b.is_ascii_digit()) || with_lowercase(w, is_time_modifier)
+                                });
                             (!outer_matters).then(|| {
                                 let (t_lo, t_hi) = (starts[trig_lo] as usize, ends[trig_hi - 1] as usize);
                                 with_lowercase(&text[t_lo..t_hi], |lower| self.phrases.binary_search(&lower).ok())
@@ -405,6 +454,7 @@ impl Annotator for QueryTimeAnnotator {
             }
             let mut find_lo = tok_lo;
             if find_lo + 1 == trig_lo
+                && signed_window_start(text, starts[trig_lo] as usize) == starts[trig_lo] as usize
                 && text[starts[find_lo] as usize..ends[find_lo] as usize].eq_ignore_ascii_case("on")
                 && text.as_bytes()[starts[trig_lo] as usize].is_ascii_alphabetic()
                 && (trig_lo + 1 >= tok_hi
@@ -412,9 +462,28 @@ impl Annotator for QueryTimeAnnotator {
             {
                 find_lo = trig_lo;
             }
-            let offset = joined_lo.map_or(starts[find_lo], |start| start as u32);
-            let sub = self.inner.find(&text[offset as usize..byte_hi], view.id(), r);
+            let offset = match joined_lo {
+                Some(start) => start as u32,
+                None if find_lo == tok_lo => byte_lo as u32,
+                None => starts[find_lo],
+            };
+            // The suffix rule needs the original right boundary when the
+            // window stops at a token outside the time vocabulary.
+            let parse_end = if !self.is_spanish
+                && tok_hi < n
+                && tok_hi >= tok_lo + 2
+                && text[starts[tok_hi - 2] as usize..ends[tok_hi - 2] as usize].eq_ignore_ascii_case("or")
+                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier")
+            {
+                ends[tok_hi] as usize
+            } else {
+                byte_hi
+            };
+            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
             for (ix, raw_span) in sub.spans.iter() {
+                if offset as usize + raw_span.end as usize > byte_hi {
+                    continue;
+                }
                 let mut m = sub.get(ix);
                 m.span = Span::new(raw_span.start + offset, raw_span.end + offset);
                 out.push(m);
@@ -426,4 +495,45 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
+}
+
+/// Splits a window before a relation cue that follows a day range
+/// (`monday to friday as late as 3pm`, `del lunes al viernes a partir de
+/// las 3`), so the range and the cue each get a filter, as `no later than`
+/// does. In one window the grammar reads the range's last day with the cue
+/// (`friday as late as 3pm`) and leaves the range's start alone (`from
+/// monday`): two filters that no instant satisfies.
+fn split_before_cues<'t>(
+    windows: Vec<(usize, usize, usize, usize)>,
+    token: impl Fn(usize) -> &'t str,
+    is_trig: &[bool],
+    spanish: bool,
+) -> Vec<(usize, usize, usize, usize)> {
+    let is = |k: usize, words: &[&str]| with_lowercase(token(k), |w| words.contains(&w));
+    let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
+    let cue_at = |k: usize, hi: usize| {
+        if spanish {
+            is(k, &["posterior"]) || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+        } else {
+            is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
+        }
+    };
+    let connectors: &[&str] = if spanish { &["al", "a", "hasta"] } else { &["to", "through", "thru", "till", "until"] };
+    let triggers = |lo: usize, hi: usize| {
+        let first = (lo..hi).find(|&x| is_trig[x]).unwrap_or(lo);
+        (first, (lo..hi).rev().find(|&x| is_trig[x]).map_or(first + 1, |x| x + 1))
+    };
+    let mut out = Vec::with_capacity(windows.len());
+    for (lo, hi, trig_lo, trig_hi) in windows {
+        let cut = (lo + 1..hi).find(|&k| {
+            cue_at(k, hi) && (lo + 1..k).any(|j| is(j, connectors) && (lo..j).any(timeish) && (j + 1..k).any(timeish))
+        });
+        if let Some(k) = cut {
+            let ((a_lo, a_hi), (b_lo, b_hi)) = (triggers(lo, k), triggers(k, hi));
+            out.extend([(lo, k, a_lo, a_hi), (k, hi, b_lo, b_hi)]);
+        } else {
+            out.push((lo, hi, trig_lo, trig_hi));
+        }
+    }
+    out
 }

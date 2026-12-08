@@ -28,7 +28,7 @@ use crate::proto::vocabulary::*;
 use crate::status::to_status;
 pub(crate) use bind::{ResolvedVocabulary, VocabularyResolver};
 pub(crate) use learn::{Learner, Options};
-pub(crate) use store::{Dictionary, Store, Stored};
+pub(crate) use store::{ArtifactCache, Dictionary, Store, Stored};
 
 /// The largest dictionary upload: 256 MiB.
 pub const MAX_DICTIONARY_UPLOAD_BYTES: u64 = 256 << 20;
@@ -212,14 +212,14 @@ impl TurboVocabularyService for Vocabulary {
     ) -> Reply<DeleteVocabularyArtifactResponse> {
         let store = self.writer("DeleteVocabularyArtifact")?;
         let id = req.into_inner().artifact_id;
+        let cache = Arc::clone(&self.suggest);
         let gone = {
             let id = id.clone();
-            blocking(move || store.delete(&id).map_err(internal)).await?
+            blocking(move || store.delete(&id, || cache.evict(&id)).map_err(internal)).await?
         };
         if !gone {
             return Err(not_found(&id));
         }
-        self.suggest.evict(&id);
         Ok(Response::new(DeleteVocabularyArtifactResponse {}))
     }
 

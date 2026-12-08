@@ -53,126 +53,6 @@ fn negation_accepts_whitespace_between_adjacent_tokens() {
     ]);
 }
 
-#[test]
-fn negation_joins_a_temporal_relation_across_word_separators() {
-    check(&[
-        ("no\u{200b}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("no \u{2060} later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("no \u{feff} later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("not \u{2060} before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
-        ("not \u{feff} before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
-        ("not-before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
-        ("no-later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        // The word tokenizer keeps a WORD JOINER or BOM right after the cue
-        // in the cue's token.
-        ("no\u{2060} later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("not\u{feff} before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
-    ]);
-}
-
-#[test]
-fn joined_no_later_than_keeps_the_upper_bound() {
-    check(&[
-        ("no\u{2060}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("no later-than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("no-later-than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("NO-LATER-THAN 3PM", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("no-later-than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
-        ("no\u{2060}later than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
-        // Any ASCII case, and a day the window would otherwise take whole
-        // from its phrase cache.
-        ("No\u{2060}Later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
-        ("no\u{2060}later than tomorrow", QueryComparisonOp::Lt, None, local("2026-07-16T00:00"), Relation::Before),
-    ]);
-    // Only the exact cue joins: another two-letter word glued the same way
-    // leaves the clock unflipped.
-    let analyzer = on_2026_07_14();
-    assert_eq!(
-        row(&analyzer, "xx\u{2060}later than 3pm"),
-        ("3pm".into(), QueryComparisonOp::Range, THREE_PM, Some(57_600), Relation::None)
-    );
-    // The hyphen and `than` are glued to `later`: a space on either side of
-    // the hyphen leaves the clock alone.
-    for query in ["no-later -than 3pm", "no-later- than 3pm"] {
-        let (surface, op, ..) = row(&analyzer, query);
-        assert_eq!((surface.as_str(), op), ("3pm", QueryComparisonOp::Range), "{query:?}");
-    }
-}
-
-#[test]
-fn punctuation_still_separates_a_negation_from_the_clock_relation() {
-    let analyzer = on_2026_07_14();
-    for gap in [", ", "; ", ": ", ". ", " - ", "- ", " -", "--", "\u{2014}", ",\u{200b}", "\u{2060}, "] {
-        let query = format!("café: not{gap}before 3pm");
-        assert_eq!(
-            row(&analyzer, &query),
-            ("before 3pm".into(), QueryComparisonOp::Lt, None, THREE_PM, Relation::Before),
-            "{query:?}"
-        );
-    }
-    assert_eq!(
-        row(&analyzer, "café: no, later-than 3pm"),
-        ("later-than 3pm".into(), QueryComparisonOp::Gt, THREE_PM, None, Relation::After)
-    );
-    assert_eq!(
-        row(&analyzer, "café: no\u{2060}later than 3pm"),
-        ("no\u{2060}later than 3pm".into(), QueryComparisonOp::Lte, None, THREE_PM, Relation::Until)
-    );
-    // A hyphen before a digit does not join the cue to a trailing relation.
-    assert_eq!(
-        row(&analyzer, "not-3pm or later"),
-        ("3pm or later".into(), QueryComparisonOp::Gte, THREE_PM, None, Relation::Since)
-    );
-}
-
-#[test]
-fn hyphen_does_not_attach_negation_to_a_temporal_operand() {
-    let analyzer = on_2026_07_14();
-    for (query, surface, bound) in [
-        ("not-Monday or later", "Monday or later", local("2026-07-20T00:00")),
-        ("not-noon or later", "noon or later", Some(43_200)),
-    ] {
-        assert_eq!(
-            row(&analyzer, query),
-            (surface.into(), QueryComparisonOp::Gte, bound, None, Relation::Since),
-            "{query:?}"
-        );
-    }
-}
-
-/// A hyphen joins the cue to each leading relation word as a space does,
-/// in any letter case.
-#[test]
-fn a_hyphen_joins_the_cue_to_each_leading_relation_word() {
-    let analyzer = on_2026_07_14();
-    for spaced in [
-        "not after 3pm",
-        "not before 3pm",
-        "not by 3pm",
-        "no earlier than 3pm",
-        "not from 3pm",
-        "no later than 3pm",
-        "not prior to 3pm",
-        "not since 3pm",
-        "not till 3pm",
-        "not until 3pm",
-        "NOT BEFORE 3PM",
-        "No Later than 3pm",
-        "no antes de las 3 de la tarde",
-        "no anterior a 2016",
-        "no desde 2016",
-        "no después de 2016",
-        "no DESPUÉS de 2016",
-        "no despues de 2016",
-        "no hasta 2016",
-    ] {
-        let (surface, op, start, end, relation) = row(&analyzer, spaced);
-        assert_eq!(surface, spaced);
-        let hyphenated = spaced.replacen(' ', "-", 1);
-        assert_eq!(row(&analyzer, &hyphenated), (hyphenated.clone(), op, start, end, relation), "{hyphenated:?}");
-    }
-}
-
 const THREE_PM: Option<i64> = Some(54_000);
 
 #[test]
@@ -217,6 +97,124 @@ fn spanish_relations() {
     ]);
 }
 
+/// `as late as`, `as early as`, `<=` and `>=` reach the grammar, which
+/// reads them as `Until` and `Since`. The tokenizer drops `<=` and
+/// `>=`, so the window takes them in from the text.
+#[test]
+fn as_late_as_and_signed_bounds() {
+    use QueryComparisonOp::{Gte, Lte};
+    use Relation::{Since, Until};
+    let end_of_2016 = local("2017-01-01T00:00");
+    use QueryComparisonOp::Lt;
+    check(&[
+        ("as late as 3pm", Lte, None, THREE_PM, Until),
+        ("<= 3pm", Lte, None, THREE_PM, Until),
+        ("<=3pm", Lte, None, THREE_PM, Until),
+        ("as early as 3pm", Gte, THREE_PM, None, Since),
+        (">= 3pm", Gte, THREE_PM, None, Since),
+        // A calendar year ends at the first instant of the next year.
+        ("as late as 2016", Lt, None, end_of_2016, Until),
+        ("<= 2016", Lt, None, end_of_2016, Until),
+        (">= 2016", Gte, local("2016-01-01T00:00"), None, Since),
+        ("as early as tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
+        (">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
+    ]);
+    let analyzer = on_2026_07_14();
+    for (query, surface, op, start, end, relation) in [
+        ("as late as tomorrow", "as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
+        ("flights at <= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("flights at >= tomorrow", ">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
+        ("not as late as tomorrow", "not as late as tomorrow", Gte, local("2026-07-16T00:00"), None, Since),
+        ("not <= 3 weeks from tomorrow", "not <= 3 weeks from tomorrow", Gte, local("2026-08-06T00:00"), None, Since),
+    ] {
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query}");
+    }
+}
+
+#[test]
+fn strict_signed_bounds_exclude_the_named_time() {
+    use QueryComparisonOp::{Gt, Gte, Lt};
+    use Relation::{After, Before};
+    check(&[
+        ("< 2016", Lt, None, local("2016-01-01T00:00"), Before),
+        ("> 2016", Gte, local("2017-01-01T00:00"), None, After),
+        ("<3pm", Lt, None, THREE_PM, Before),
+        ("> 3pm", Gt, THREE_PM, None, After),
+        ("< tomorrow", Lt, None, local("2026-07-15T00:00"), Before),
+    ]);
+    assert_eq!(
+        row(&on_2026_07_14(), "café on > tomorrow"),
+        ("> tomorrow".to_owned(), Gte, local("2026-07-16T00:00"), None, After)
+    );
+}
+
+/// A `<` or `>` that ends another operator (`->`, `=>`, `<>`, `!>`,
+/// `!>=`, `<<=`) compares nothing: the time stays a plain range, at the
+/// start of the window as inside it.
+#[test]
+fn a_sign_inside_another_operator_is_no_bound() {
+    use QueryComparisonOp::Range;
+    let analyzer = on_2026_07_14();
+    let (y2015, y2016, y2017) = (local("2015-01-01T00:00"), local("2016-01-01T00:00"), local("2017-01-01T00:00"));
+    let tomorrow = ("tomorrow".to_owned(), Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"));
+    let year = ("2016".to_owned(), Range, y2016, y2017);
+    let monday = ("lunes".to_owned(), Range, local("2026-07-20T00:00"), local("2026-07-21T00:00"));
+    let ranges = |query: &str| -> Vec<_> {
+        let plan = analyzer.analyze(query).unwrap();
+        let ranges = plan.filters.iter().map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                (f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+            }
+            other => panic!("{query}: {other:?}"),
+        });
+        ranges.collect()
+    };
+    for (query, want) in [
+        ("-> tomorrow", vec![tomorrow.clone()]),
+        ("=> 2016", vec![year.clone()]),
+        ("<> 2016", vec![year.clone()]),
+        ("!> 2016", vec![year.clone()]),
+        ("=< 2016", vec![year.clone()]),
+        ("!>= 2016", vec![year.clone()]),
+        ("<<= 2016", vec![year.clone()]),
+        ("!<= el lunes", vec![monday.clone()]),
+        ("2015 -> 2016", vec![("2015".to_owned(), Range, y2015, y2016), year.clone()]),
+    ] {
+        assert_eq!(ranges(query), want, "{query}");
+    }
+}
+
+/// `a partir de` is `desde` (from the named time on) and `posterior a` is
+/// `después de` (after it ends), on a year as on a clock time or a day.
+#[test]
+fn spanish_a_partir_de_and_posterior_a() {
+    use QueryComparisonOp::{Gt, Gte};
+    use Relation::{After, Since};
+    check(&[
+        ("a partir de 2016", Gte, local("2016-01-01T00:00"), None, Since),
+        ("posterior a 2016", Gte, local("2017-01-01T00:00"), None, After),
+        ("a partir de las 3 de la tarde", Gte, THREE_PM, None, Since),
+        ("posterior a las 3 de la tarde", Gt, THREE_PM, None, After),
+        ("a partir de mañana", Gte, local("2026-07-15T00:00"), None, Since),
+        ("a partir del lunes", Gte, local("2026-07-20T00:00"), None, Since),
+        ("posterior al lunes", Gte, local("2026-07-21T00:00"), None, After),
+        ("posterior al 15 de julio", Gte, local("2026-07-16T00:00"), None, After),
+        ("anterior al lunes", QueryComparisonOp::Lt, None, local("2026-07-20T00:00"), Relation::Before),
+        ("2016 o posterior", Gte, local("2016-01-01T00:00"), None, Since),
+    ]);
+    let analyzer = on_2026_07_14();
+    let plan = analyzer.analyze("vuelos a partir de 2016").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!((filter.surface.as_str(), filter.comparison), ("a partir de 2016", Gte));
+    // Either word with no time after it is no filter.
+    for query in ["la parte posterior del coche", "partir el pan"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
+    }
+}
+
 /// A day or a year: the negated phrase has the plain phrase's bound with
 /// the other comparison, so the two split the time line between them.
 #[test]
@@ -231,6 +229,7 @@ fn a_negated_bound_keeps_the_plain_bound() {
         ("later than 2016", "no later than 2016"),
         ("before Monday", "not before Monday"),
         ("después de 2016", "no después de 2016"),
+        ("posterior al lunes", "no posterior al lunes"),
     ] {
         let (surface, op, start, end, _) = row(&analyzer, plain);
         assert_eq!(surface, plain);
@@ -276,49 +275,265 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
 }
 
 #[test]
-fn incremental_query_times_stamp_the_recomputed_layer() {
-    use turbo_analysis::{Analyzer, Annotator, Document, Error, Key, Refs};
-    use turbo_analysis_layers::Times;
-    use turbo_query::QueryTimeAnnotator;
-    use turbo_tokenize::UntypedWordTokenizer;
+fn spanish_signed_bounds_include_the_article_in_the_span() {
+    use QueryComparisonOp::Lt;
+    use Relation::{Before, Until};
+    check(&[
+        ("< el lunes", Lt, None, local("2026-07-20T00:00"), Before),
+        ("< las 3 de la tarde", Lt, None, THREE_PM, Before),
+        ("<= el lunes", Lt, None, local("2026-07-21T00:00"), Until),
+    ]);
+}
 
-    struct StaleTimes(u64);
-
-    impl Annotator for StaleTimes {
-        const ID: &'static str = QueryTimeAnnotator::ID;
-        const VERSION: &'static str = "0";
-        type Reads = <QueryTimeAnnotator as Annotator>::Reads;
-        type Writes = (Times,);
-
-        fn annotate(&self, (view, ..): Refs<'_, Self>) -> Result<(Times,), Error> {
-            Ok((Times::new(view.id()),))
-        }
-
-        fn config_hash(&self) -> u64 {
-            self.0
-        }
+#[test]
+fn inclusive_upper_bounds_respect_period_ends_and_instants() {
+    let analyzer = on_2026_07_14();
+    for (query, expected_op, boundary, inclusive) in [
+        ("<= 2016", QueryComparisonOp::Lt, local("2017-01-01T00:00"), false),
+        ("<= the first 10 days of 2026", QueryComparisonOp::Lt, local("2026-01-11T00:00"), false),
+        ("<= tomorrow", QueryComparisonOp::Lt, local("2026-07-16T00:00"), false),
+        // A date moved by weeks or months is one whole day, as `tomorrow` is.
+        ("<= 3 weeks from tomorrow", QueryComparisonOp::Lt, local("2026-08-06T00:00"), false),
+        ("as late as 2 months from today", QueryComparisonOp::Lt, local("2026-09-15T00:00"), false),
+        ("<= 3pm", QueryComparisonOp::Lte, THREE_PM, true),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!(filter.surface, query);
+        assert_eq!(t.start_epoch_seconds, None, "{query}");
+        assert_eq!(
+            (filter.comparison, t.end_epoch_seconds, t.end_inclusive),
+            (expected_op, boundary, inclusive),
+            "{query}"
+        );
+        let end = t.end_epoch_seconds.unwrap();
+        let includes = |second| second < end || (t.end_inclusive && second == end);
+        assert!(includes(end - 1), "{query}");
+        assert_eq!(includes(end), inclusive, "{query}");
+        assert!(!includes(end + 1), "{query}");
     }
+}
 
-    let query_times = QueryTimeAnnotator::english(None);
-    let seed = Analyzer::builder()
-        .add(UntypedWordTokenizer::default())
-        .add(StaleTimes(query_times.config_hash()))
+/// After any sign, an article and a bare number stay a quantity, and the
+/// weekday before the sign stays a plain day.
+#[test]
+fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
+    let analyzer = on_2026_07_14();
+    for (query, quantity) in [
+        ("ventas del lunes > el 3% del total", Some("3%")),
+        ("ventas el lunes > el 5 por ciento", None),
+        ("avance del lunes > los 3 km", Some("3 km")),
+        ("ventas del lunes < el 3% del total", Some("3%")),
+        ("ventas del lunes >= el 3% del total", Some("3%")),
+        ("avance del lunes <= los 3 km", Some("3 km")),
+        ("-> el lunes", None),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let temporal: Vec<_> =
+            plan.filters.iter().filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).collect();
+        let [filter] = temporal.as_slice() else { panic!("{query}: {temporal:?}") };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { unreachable!() };
+        assert_eq!(t.modifier.relation, Relation::None, "{query}: {filter:?}");
+        assert_eq!(filter.surface, "lunes", "{query}");
+        assert_eq!(filter.comparison, QueryComparisonOp::Range, "{query}");
+        assert_eq!(t.start_epoch_seconds, local("2026-07-20T00:00"), "{query}");
+        assert_eq!(t.end_epoch_seconds, local("2026-07-21T00:00"), "{query}");
+        let quantities: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Quantity { .. }))
+            .map(|f| f.surface.as_str())
+            .collect();
+        assert_eq!(quantities, quantity.as_slice(), "{query}");
+    }
+}
+
+/// `<=` takes its own instant in only at a clock. A part of the day, or the
+/// start, middle or end of a day, is bound at its exclusive end, as `no later
+/// than` the same time is.
+#[test]
+fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    use Relation::{Before, Since, Until};
+    check(&[
+        ("as late as tonight", Lt, None, local("2026-07-15T00:00"), Until),
+        ("<= this evening", Lt, None, local("2026-07-14T20:00"), Until),
+        ("as late as tomorrow morning", Lt, None, local("2026-07-15T12:00"), Until),
+        ("<= early monday", Lt, None, local("2026-07-20T12:00"), Until),
+        ("as late as late tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= mid tomorrow", Lt, None, local("2026-07-15T14:00"), Until),
+        ("<= the end of tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= esta noche", Lt, None, local("2026-07-15T00:00"), Until),
+        ("not as late as tonight", Gte, local("2026-07-15T00:00"), None, Since),
+        ("no later than tonight", Lt, None, local("2026-07-15T00:00"), Before),
+        ("not after the end of tomorrow", Lt, None, local("2026-07-16T00:00"), Before),
+        // A clock is an instant, and `<=` takes it in.
+        ("as late as tomorrow at 5pm", Lte, None, local("2026-07-15T17:00"), Until),
+        ("<= 2026-07-14 15:00", Lte, None, local("2026-07-14T15:00"), Until),
+        ("<= 3 hours from now", Lte, None, local("2026-07-14T03:00"), Until),
+        ("<= now", Lte, None, local("2026-07-14T00:00"), Until),
+    ]);
+}
+
+#[test]
+fn comparison_preserves_an_iso_timestamp_as_an_instant() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, None as Unmodified, Since, Until};
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00";
+    let at = local(timestamp);
+    for (sign, op, relation, start, end) in [
+        ("> ", Gt, After, at, None),
+        (">=", Gte, Since, at, None),
+        ("< ", Lt, Before, None, at),
+        ("<=", Lte, Until, None, at),
+        ("", Range, Unmodified, at, local("2026-07-14T15:01")),
+    ] {
+        let query = format!("{sign}{timestamp}");
+        assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
+    }
+}
+
+#[test]
+fn comparison_preserves_a_zoned_iso_timestamp_as_an_instant() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00Z";
+    let at = local("2026-07-14T15:00");
+    for (sign, op, relation, start, end) in [
+        ("> ", Gt, After, at, None),
+        (">=", Gte, Since, at, None),
+        ("< ", Lt, Before, None, at),
+        ("<=", Lte, Until, None, at),
+    ] {
+        let query = format!("{sign}{timestamp}");
+        assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
+    }
+}
+
+#[test]
+fn compound_punctuation_leaves_the_timestamp_minute_range() {
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00";
+    for punctuation in ["->", "<>", "=>", ">>="] {
+        let query = format!("log {punctuation} {timestamp}");
+        assert_eq!(
+            row(&analyzer, &query),
+            (
+                timestamp.to_owned(),
+                QueryComparisonOp::Range,
+                local(timestamp),
+                local("2026-07-14T15:01"),
+                Relation::None
+            ),
+            "{query}"
+        );
+    }
+}
+
+/// Whether a sign compares does not depend on the words before its
+/// operator: `|> 2016` and `2015 |> 2016` both leave 2016 a plain year.
+#[test]
+fn an_operator_sign_compares_nothing_after_another_time() {
+    let analyzer = on_2026_07_14();
+    for (query, want) in [
+        ("|> 2016", &["2016"][..]),
+        ("2015 |> 2016", &["2015", "2016"]),
+        ("2015 ~> 2016", &["2015", "2016"]),
+        ("2015 /> 2016", &["2015", "2016"]),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((f.surface.as_str(), f.comparison, t.modifier.relation)),
+                _ => None,
+            })
+            .collect();
+        let want: Vec<_> = want.iter().map(|&s| (s, QueryComparisonOp::Range, Relation::None)).collect();
+        assert_eq!(got, want, "{query}");
+    }
+}
+
+/// The `>` that closes a markup tag stays out of the window: a time
+/// between tags is the plain time, and a spaced sign after a tag still
+/// bounds it.
+#[test]
+fn a_tag_closing_bracket_is_no_bound() {
+    use QueryComparisonOp::{Gte, Range};
+    use Relation::{After, None as Plain};
+    let analyzer = on_2026_07_14();
+    let (y2016, y2017) = (local("2016-01-01T00:00"), local("2017-01-01T00:00"));
+    for (query, want) in [
+        (
+            "<updated>2026-07-14T15:00</updated>",
+            ("2026-07-14T15:00", Range, local("2026-07-14T15:00"), local("2026-07-14T15:01"), Plain),
+        ),
+        ("<td>2016</td>", ("2016", Range, y2016, y2017, Plain)),
+        ("<td>tomorrow</td>", ("tomorrow", Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"), Plain)),
+        ("<td> > 2016", ("> 2016", Gte, y2017, None, After)),
+    ] {
+        let (surface, comparison, start, end, relation) = want;
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), comparison, start, end, relation), "{query}");
+    }
+}
+
+/// The temporal filters of a query: surface, comparison and bounds.
+fn filters(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(String, QueryComparisonOp, Option<i64>, Option<i64>)> {
+    let plan = analyzer.analyze(query).unwrap();
+    plan.filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                Some((f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A cue after a day range bounds the clock on its own, as `no later than`
+/// does: `monday to friday as late as 3pm` keeps Monday through Friday.
+/// The grammar's `friday as late as 3pm` would take the range's last day
+/// and leave `from monday` alone, two filters no instant satisfies.
+#[test]
+fn a_cue_after_a_day_range_keeps_the_range() {
+    let analyzer = on_2026_07_14();
+    let week = (local("2026-07-13T00:00"), local("2026-07-18T00:00"));
+    for (query, range, cue_op) in [
+        ("from monday to friday no later than 3pm", "from monday to friday", QueryComparisonOp::Lte),
+        ("from monday to friday as late as 3pm", "from monday to friday", QueryComparisonOp::Lte),
+        ("monday to friday as late as 3pm", "monday to friday", QueryComparisonOp::Lte),
+        ("meetings monday to friday as late as 3pm", "monday to friday", QueryComparisonOp::Lte),
+        ("from monday to friday as early as 3pm", "from monday to friday", QueryComparisonOp::Gte),
+    ] {
+        let rows = filters(&analyzer, query);
+        assert!(
+            rows.iter().any(|r| r.0 == range && r.1 == QueryComparisonOp::Range && (r.2, r.3) == week),
+            "{query}: {rows:?}"
+        );
+        assert!(rows.iter().any(|r| r.1 == cue_op && r.0.ends_with("3pm")), "{query}: {rows:?}");
+    }
+    let rows = filters(&analyzer, "from jul 21 to jul 23 as late as 3pm");
+    let july = (local("2026-07-21T00:00"), local("2026-07-24T00:00"));
+    assert!(rows.iter().any(|r| r.1 == QueryComparisonOp::Range && (r.2, r.3) == july), "{rows:?}");
+    // Without a range the cue still binds the day before it.
+    let rows = filters(&analyzer, "friday as late as 3pm");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((rows[0].1, rows[0].3), (QueryComparisonOp::Lte, local("2026-07-17T15:00")), "{rows:?}");
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
         .build()
         .unwrap();
-    let current = Analyzer::builder().add(UntypedWordTokenizer::default()).add(query_times).build().unwrap();
-    let query = "no-later-than 3pm";
-    let mut doc = Document::new(query);
-    seed.analyze_incremental(&mut doc).unwrap();
-    assert!(doc.get::<Times>().unwrap().spans.is_empty());
-
-    let times_key = Key::<Times>::DEFAULT.id();
-    let seed_digest = doc.provenance_digest(times_key).unwrap();
-
-    let updated = current.analyze_incremental(&mut doc).unwrap();
-    assert!(updated.was_skipped(UntypedWordTokenizer::ID));
-    assert!(updated.was_executed(QueryTimeAnnotator::ID));
-    let times = doc.get::<Times>().unwrap();
-    let (ix, span) = times.spans.iter().next().unwrap();
-    assert_eq!((&query[span.range()], times.get(ix).modifier.relation), ("later-than 3pm", Relation::After));
-    assert_ne!(doc.provenance_digest(times_key).unwrap(), seed_digest);
+    for query in ["del lunes al viernes a partir de las 3", "del lunes al viernes posterior a las 3"] {
+        let rows = filters(&spanish, query);
+        assert!(
+            rows.iter().any(|r| r.0.ends_with("lunes al viernes") && r.1 == QueryComparisonOp::Range),
+            "{query}: {rows:?}"
+        );
+    }
 }

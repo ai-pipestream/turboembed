@@ -385,7 +385,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             };
             let choice = dates(date, now)?;
             let s = choice.future.span?.0;
-            let e = plus(s, length)?;
+            let e = window_end(s, length)?;
             if e < s {
                 return None;
             }
@@ -400,17 +400,35 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
 /// Working days from `from`, `n` of them forward or back, skipping
 /// Saturdays and Sundays: gives the first and the one past the last.
 fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
-    let step = if n > 0 { 1 } else { -1 };
-    let mut d = from;
-    let mut days = Vec::new();
-    while days.len() < n.unsigned_abs() as usize {
-        d = d.plus_days(step)?;
-        if d.day_of_week() <= 5 {
-            days.push(d);
-        }
+    let last = super::dates::shift_business_days(from, i64::from(n))?;
+    match n.cmp(&0) {
+        std::cmp::Ordering::Greater => Some((super::dates::shift_business_days(from, 1)?, last.plus_days(1)?)),
+        std::cmp::Ordering::Less => Some((last, from)),
+        std::cmp::Ordering::Equal => None,
     }
-    let (first, last) = (*days.iter().min()?, *days.iter().max()?);
-    if n > 0 { Some((first, last.plus_days(1)?)) } else { Some((first, from)) }
+}
+
+// Relative clock ranges require a duration without a working-day count.
+fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
+    if length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay) {
+        return None;
+    }
+    shift(now, length)
+}
+
+/// The end of a window of days that opens on `start` and lasts `length`.
+/// A whole number of working days counts `start` when it is a weekday and
+/// ends the day after the last of them, as `next 3 business days` does:
+/// three of them from a Wednesday end on Saturday, and from a Saturday on
+/// Thursday. Any other length ends `length` after `start`.
+fn window_end(start: Date, length: &Duration) -> Option<Date> {
+    match length.parts() {
+        &[(Unit::BusinessDay, n)] if n > 0 && n % MILLI == 0 => {
+            let remaining = i64::from(n / MILLI) - i64::from(start.day_of_week() <= 5);
+            super::dates::shift_business_days(start, remaining)?.plus_days(1)
+        }
+        _ => plus(start, length),
+    }
 }
 
 fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
@@ -422,7 +440,8 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     let grain = super::unit_grain(length.finest()?);
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let (a, b) = if back { (shift(now, length)?, now) } else { (now, shift(now, length)?) };
+        let endpoint = shift_relative_clock_range(now, length)?;
+        let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
         if b < a {
             return None;
         }
@@ -441,7 +460,13 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
                 (s, plus(s, &forward)?)
             }
         }
-        (_, &[(Unit::BusinessDay, n)]) => business_days(today, if back { -n / MILLI } else { n / MILLI })?,
+        (_, &[(Unit::BusinessDay, n)]) => {
+            if !forward.is_whole() {
+                return None;
+            }
+            let days = n / MILLI;
+            business_days(today, if back { -days } else { days })?
+        }
         _ if back => (plus(today, length)?, today),
         _ => {
             let s = today.plus_days(1)?;
@@ -463,7 +488,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     let grain = super::unit_grain(length.finest()?);
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let b = shift(now, length)?;
+        let b = shift_relative_clock_range(now, length)?;
         if b < now {
             return None;
         }
@@ -472,7 +497,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
         return Some((TimeKind::DateTimeRange, grain, moment(timex, span)));
     }
     let s = now.date();
-    let e = plus(s, length)?;
+    let e = window_end(s, length)?;
     if e < s {
         return None;
     }

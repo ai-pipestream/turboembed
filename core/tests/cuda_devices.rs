@@ -227,3 +227,12 @@ fn import_wraps_cuda_and_host_pointers_without_a_copy() {
     }
     drop(mine);
 }
+
+#[test]
+fn backend_lookup_matches_the_listed_cuda_device() {
+    let _t = turn();
+    let Some(dev) = cuda_device("backend_lookup_matches_the_listed_cuda_device") else { return };
+    let rt = Rt::new();
+    assert_eq!(unsafe { runtime_backend_device(rt.0, "cuda") }, Ok(dev));
+    assert_eq!(unsafe { runtime_probe_failure(rt.0, "cuda") }, Ok(None));
+}

@@ -1,17 +1,8 @@
 use turbo_analysis::{Analyzer, Document};
 use turbo_analysis_layers::Sentences;
-use turbo_chunker::terms::TermForm;
 
 fn sentences_of(text: &str) -> Vec<(u32, u32)> {
-    let analyzer = Analyzer::builder()
-        .add(crate::QueryTermAnnotator::new(
-            "eng",
-            "eng",
-            TermForm::Surface,
-            crate::annotators::QuerySpanDetector::new(crate::default_span_detector()),
-        ))
-        .build()
-        .unwrap();
+    let analyzer = Analyzer::builder().add(crate::QueryTokenizer::new("eng")).build().unwrap();
     let mut docs = vec![Document::new(text)];
     analyzer.run(&mut docs).remove(0).unwrap();
     docs[0].get::<Sentences>().unwrap().spans.iter().map(|(_, s)| (s.start, s.end)).collect()
@@ -119,4 +110,38 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
         ]
     );
     assert_eq!(query.temporal_filters().find(|(_, t)| t.kind == TimeKind::Time).unwrap().1.value_text, "T15-07:00");
+}
+
+#[test]
+fn ordered_step_expects_the_provenance_it_stores() {
+    use turbo_analysis::{Key, annotate::Step};
+    use turbo_analysis_layers::Money;
+    use turbo_grammar::GRAMMAR;
+    use turbo_tokenize::SimpleTokenizer;
+
+    let step = crate::OrderedStep {
+        inner: crate::QueryGrammarAnnotator::english().bound(),
+        after: Some(Key::<Sentences>::DEFAULT.id()),
+        skip_when: None,
+    };
+    let mut doc = Document::new("twenty dollars");
+    Analyzer::builder()
+        .add(turbo_sentdetect::RuleSentenceDetector::new("en"))
+        .add(SimpleTokenizer::default())
+        .build()
+        .unwrap()
+        .run(std::slice::from_mut(&mut doc))
+        .remove(0)
+        .unwrap();
+    // The scheduling-only `after` layer is on the document, as it is in the
+    // query profile, and must not enter the provenance the step expects.
+    assert!(doc.present(Key::<Sentences>::DEFAULT.id()));
+    let expected = step.expected_provenance(&doc);
+    let out = step.compute(std::slice::from_ref(&doc));
+    let mut status = [Ok(())];
+    step.store(out, std::slice::from_mut(&mut doc), &mut status);
+    assert!(status[0].is_ok());
+    let stored = doc.provenance(Key::<Money>::named(GRAMMAR).id()).unwrap();
+    assert_eq!(&expected, stored);
+    assert_eq!(step.version(), stored.version);
 }

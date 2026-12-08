@@ -2,12 +2,14 @@
  * A host fixture for the real Session::create/write/run/release path.
  * The SDK job's callback is delivered at a point chosen by the test. */
 #include "embed.h"
+#include "frame_reservations.h"
 
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <functional>
 #include <future>
+#include <string_view>
 #include <utility>
 
 using Callback = std::function<void(const hailort::AsyncInferCompletionInfo &)>;
@@ -26,6 +28,10 @@ static std::recursive_mutex runs;
 struct StatusFormattingError {};
 static unsigned activates, deactivates, dispatches;
 static hailo_status next_completion = HAILO_SUCCESS;
+// A status run_async refuses the submission with, and whether the callback
+// runs before the refusal (HailoRT runs it from the buffers it drops).
+static hailo_status refuse_with = HAILO_SUCCESS;
+static bool callback_before_refusal;
 static void finish_job() {
     assert(outstanding);
     std::exchange(outstanding, {})(hailort::AsyncInferCompletionInfo(HAILO_SUCCESS));
@@ -97,6 +103,17 @@ hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::millisecond
 Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings, Callback callback) {
     if (watch_lock) assert(!observer_can_lock_runs());
     ++dispatches;
+    if (refuse_with != HAILO_SUCCESS) {
+        if (callback_before_refusal) callback(AsyncInferCompletionInfo(HAILO_SUCCESS));
+        if (refuse_with == HAILO_INTERNAL_FAILURE) {
+            // The output queue can hold the binding when signaling fails.
+            assert(!outstanding);
+            outstanding = [bindings, callback = std::move(callback)](const AsyncInferCompletionInfo &info) {
+                callback(info);
+            };
+        }
+        return make_unexpected(refuse_with);
+    }
     if (finish_in_run) {
         const auto &output = *bindings.m_outputs.begin()->second.m_pimpl;
         if (!script.empty()) {
@@ -130,10 +147,15 @@ hailo_status AsyncInferJob::wait(std::chrono::milliseconds timeout) {
 } // namespace hailort
 
 using namespace turbo_hailo;
-static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown) {
+static FrameReservations device_frames(128, size_t{96} << 20);
+
+static std::unique_ptr<Model> open_model(bool direct, bool finish_at_shutdown,
+                                         FrameReservations &frames = device_frames,
+                                         std::recursive_mutex &lock = runs, bool reclaims = true) {
     // Set up just the SDK model boundary, without a VDevice or a HEF.
-    auto model = std::unique_ptr<Model>(new Model(runs));
+    auto model = std::unique_ptr<Model>(new Model(lock, frames));
     model->mode_ = direct ? Execution::Direct10H : Execution::Standard;
+    model->reclaims_refusals_ = !direct && reclaims;
     model->burst_ = model->queue_ = 1;
     model->configured_ = std::make_unique<hailort::ConfiguredInferModel>();
     model->configured_->m_pimpl = std::shared_ptr<hailort::ConfiguredInferModelBase>(nullptr, [finish_at_shutdown](hailort::ConfiguredInferModelBase *) {
@@ -257,7 +279,40 @@ static void run_pairs(Execution mode, std::vector<Completion> frames, const char
         assert(!status && out[2] == 10 && d2h == 12);
     }
     session.reset();
-    assert(retired_frames() == 0);
+    assert(device_frames.retired() == 0);
+}
+
+// An SDK stream supplies its logical size. Each of the three allocations
+// is rounded separately before charging the shared frame budget.
+static void session_window_capacity() {
+    auto model = open_model(false, false);
+    model->burst_ = 32;
+    model->queue_ = 64;
+    constexpr size_t half_mib = 512 * 1024;
+    model->rows_.frame_bytes = model->hidden_.frame_bytes = half_mib - 1;
+    model->bias_.frame_bytes = half_mib;
+    std::unique_ptr<Session> session;
+    assert(!Session::create(*model, 64, 1, 0, session));
+    assert(session->slots_.size() == 64);
+    for (const auto &slot : session->slots_) {
+        const auto &b = *slot->buffers;
+        assert(b.rows.allocated == half_mib && b.bias.allocated == half_mib && b.hidden.allocated == half_mib);
+    }
+    session.reset();
+
+    // One more logical byte still fits before alignment, but the full
+    // window now needs 97 MiB. A smaller batch using the same model fits.
+    ++model->bias_.frame_bytes;
+    bindings_left = 1;
+    const auto refusal = Session::create(*model, 64, 1, 0, session);
+    // The window grows with max_batch, so the refusal names that field.
+    assert(refusal.code == TURBO_E_UNSUPPORTED_OPTION && refusal.field == 1 && !session);
+    assert(refusal.message.find("64 frame sets") != std::string::npos);
+    assert(refusal.message.find("100663296 bytes") != std::string::npos);
+    assert(bindings_left == 1);
+    bindings_left = -1;
+    assert(!Session::create(*model, 2, 1, 0, session));
+    assert(session->slots_.size() == 2);
 }
 
 static void shared_teardown() {
@@ -279,22 +334,58 @@ static void shared_teardown() {
     assert(observer_can_lock_runs());
 }
 
+// Queue-full refusals recycle local Hailo-8 tickets. A refusal that can
+// leave buffers with the SDK, or any refusal behind HailoRT's server, keeps
+// its ticket across session release.
+static void refused_submissions() {
+    FrameReservations frames(3, size_t{144} << 20);
+    std::recursive_mutex lock;
+    auto standard = open_model(false, false, frames, lock);
+    refuse_with = HAILO_QUEUE_IS_FULL;
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(run_row(*standard, true, "run_async").expired() && frames.retired() == 0);
+    }
+    // A callback before the refusal has given the frame back already.
+    callback_before_refusal = true;
+    assert(run_row(*standard, true, "run_async").expired() && frames.retired() == 0);
+    callback_before_refusal = false;
+    refuse_with = HAILO_SUCCESS;
+    assert(run_row(*standard, true).expired() && frames.retired() == 0);
+
+    refuse_with = HAILO_INTERNAL_FAILURE;
+    auto queued = run_row(*standard, true, "run_async");
+    assert(outstanding && !queued.expired() && frames.retired() == 1);
+    finish_job();
+    assert(queued.expired() && frames.retired() == 0);
+
+    auto client = open_model(true, false, frames, lock);
+    refuse_with = HAILO_QUEUE_IS_FULL;
+    auto kept = run_row(*client, true, "run_async");
+    assert(!kept.expired() && frames.retired() == 1);
+    // A scheduled model that is not a local Hailo-8 (a Hailo-15, a service).
+    auto served = open_model(false, false, frames, lock, false);
+    auto also_kept = run_row(*served, true, "run_async");
+    assert(!also_kept.expired() && frames.retired() == 2);
+    refuse_with = HAILO_SUCCESS;
+    assert(run_row(*standard, true).expired() && frames.retired() == 2);
+}
+
 int main() {
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
     auto at_shutdown = run_row(*direct, false);
-    assert(!at_shutdown.expired() && retired_frames() == 1);
+    assert(!at_shutdown.expired() && device_frames.retired() == 1);
     direct.reset();
-    assert(at_shutdown.expired() && retired_frames() == 0);
+    assert(at_shutdown.expired() && device_frames.retired() == 0);
 
     auto older = open_model(true, false);
     auto after_reopen = run_row(*older, false);
     older.reset();
     auto reopened = open_model(false, false);
     assert(run_row(*reopened, true).expired());
-    assert(!after_reopen.expired() && retired_frames() == 1);
+    assert(!after_reopen.expired() && device_frames.retired() == 1);
     finish_job();
-    assert(after_reopen.expired() && retired_frames() == 0);
+    assert(after_reopen.expired() && device_frames.retired() == 0);
     assert(activates == 3 && deactivates == 3);
     // Six submissions through two slots leave the third pair to the final drain.
     const std::vector<Completion> good = {{{2, 4}}, {{2, 4}}, {{6, 8}}, {{6, 8}}, {{10, 12}}, {{10, 12}}};
@@ -302,6 +393,10 @@ int main() {
     changed.back().bytes[1]++;
     auto aborted = good;
     aborted.back().status = HAILO_STREAM_ABORT;
+    assert(std::string_view(execution_name(Execution::Standard)).empty());
+    assert(std::string_view(execution_name(Execution::Direct10H)) == "verified-direct");
+    assert(std::string_view(execution_name(Execution::Scheduled10H1)) == "verified-burst-1");
+    assert(std::string_view(execution_name(Execution::Scheduled10H32)) == "verified-burst-32");
     checked_burst(Execution::Standard, 32);
     assert(execution_mode(false, "bad") == Execution::Standard);
     assert(execution_mode(true, nullptr) == Execution::Scheduled10H32);
@@ -318,6 +413,7 @@ int main() {
         assert(activates == active_before + expected && deactivates == inactive_before + expected);
     }
 
+    session_window_capacity();
     shared_teardown();
     direct_run_unwinds();
 
@@ -331,8 +427,8 @@ int main() {
     payload = Output::good;
     for (auto released : {HAILO_STREAM_ABORT, HAILO_STREAM_NOT_ACTIVATED}) {
         next_completion = released;
-        assert(run_row(*direct_reopened, true).expired() && retired_frames() == 0);
-        assert(run_row(*reopened, true).expired() && retired_frames() == 0);
+        assert(run_row(*direct_reopened, true).expired() && device_frames.retired() == 0);
+        assert(run_row(*reopened, true).expired() && device_frames.retired() == 0);
     }
 
     auto late = run_row(*reopened, false);
@@ -341,15 +437,21 @@ int main() {
     const auto before = dispatches;
     for (unsigned i = 0; i < 127; ++i) {
         auto aborted = run_row(*reopened, true);
-        assert(!aborted.expired() && retired_frames() == i + 2);
+        assert(!aborted.expired() && device_frames.retired() == i + 2);
     }
     assert(dispatches == before + 127);
 
     next_completion = HAILO_SUCCESS;
-    auto refused = run_row(*reopened, true, "Hailo in-flight frame budget is full");
-    assert(refused.expired() && dispatches == before + 127 && retired_frames() == 128);
+    auto refused = run_row(*reopened, true, "frame budget is full");
+    assert(refused.expired() && dispatches == before + 127 && device_frames.retired() == 128);
+    FrameReservations other_frames(128, size_t{96} << 20);
+    std::recursive_mutex other_runs;
+    auto other_model = open_model(false, false, other_frames, other_runs);
+    assert(run_row(*other_model, true).expired());
+    assert(other_frames.retired() == 0 && device_frames.retired() == 128);
     finish_job();
-    assert(late.expired() && retired_frames() == 127);
+    assert(late.expired() && device_frames.retired() == 127);
     assert(run_row(*reopened, true).expired());
-    assert(dispatches == before + 128 && retired_frames() == 127);
+    assert(dispatches == before + 129 && device_frames.retired() == 127);
+    refused_submissions();
 }

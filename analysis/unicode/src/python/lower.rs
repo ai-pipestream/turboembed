@@ -29,7 +29,7 @@ fn simple_lower(c: char) -> char {
 /// precedence when a character has both properties (for example U+0345).
 fn sigma_neighbor(c: char) -> Option<bool> {
     match c {
-        // Glottal stop was Ll, and Ahom medial ra was Mn in Unicode 15.
+        // U+0295 (pharyngeal voiced fricative) was Ll, and U+1171E (Ahom medial ra) was Mn in Unicode 15.
         '\u{295}' => Some(true),
         '\u{1171e}' => None,
         // These two modifier symbols were unassigned in Unicode 15.

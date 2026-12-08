@@ -3,6 +3,7 @@
 // file's own (stack.ts) that forward the learning; nothing is stubbed.
 
 import assert from "node:assert/strict";
+import { mkdirSync, rmSync } from "node:fs";
 import { test } from "node:test";
 import { chromium, type Browser, type Page } from "playwright";
 import { Stack } from "./stack.js";
@@ -89,5 +90,90 @@ test("the collection form's fields do not run into each other", async () => {
   } finally {
     await browser.close();
     await stack.close();
+  }
+});
+
+const SERVICE = "/turbo.vocabulary.v1.TurboVocabularyService";
+
+/** Imports a plain word list of `name` alone (ids follow the bytes) and gives its artifact id from the store table. */
+async function imported(page: Page, name: string): Promise<string> {
+  await page.waitForSelector("#vocab-import:not(.off)");
+  await page.selectOption("#vocab-format", "plain-word-list");
+  await page.fill("#vocab-name", name);
+  await page.setInputFiles("#vocab-file", { name: `${name}.txt`, mimeType: "text/plain", buffer: Buffer.from(`${name}\n`) });
+  await page.click("#vocab-import button[type=submit]");
+  await page.waitForSelector(`#vocab-note:has-text("Imported ${name}")`);
+  const row = page.locator("#vocab-lists tr", { hasText: name });
+  const id = (await row.locator("td").nth(5).textContent())?.trim() ?? "";
+  assert.notEqual(id, "", `the store lists ${name} with an id`);
+  return id;
+}
+
+const dictionaryRow = (page: Page, id: string) =>
+  page.locator("#vocab-lists table").first().locator("tr", { hasText: id });
+
+/** Confirms deletion and waits for a fresh render of the dictionary table. */
+async function deleted(page: Page, id: string): Promise<void> {
+  const table = await page.locator("#vocab-lists table").first().elementHandle();
+  try {
+    const row = dictionaryRow(page, id);
+    await row.getByRole("button", { name: "Delete", exact: true }).click();
+    await row.getByRole("button", { name: "Yes", exact: true }).click();
+    await page.waitForSelector("#vocab-note.error");
+    await page.waitForFunction((old) => {
+      const current = document.querySelector("#vocab-lists table");
+      return current !== null && current !== old;
+    }, table, { timeout: 5_000 });
+  } finally {
+    await table.dispose();
+  }
+}
+
+const seeds = (page: Page) => page.locator("#vocab-seed option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+
+test("a delete that fails still refreshes the store and shows the error", async () => {
+  const stack = await Stack.start({ admin: true, allow: [`${SERVICE}/ImportDictionary`, `${SERVICE}/DeleteVocabularyArtifact`] });
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const page = await opened(browser, stack.url, "vocabulary");
+    const dictionaries = `${stack.vocabularyDir}/dictionaries`;
+
+    const gone = await imported(page, "payload-blocked");
+    const kept = await imported(page, "meta-blocked");
+    const initialSeeds = await seeds(page);
+    assert.equal(initialSeeds.includes(gone), true, "the target starts as a seed");
+    assert.equal(initialSeeds.includes(kept), true, "the control starts as a seed");
+
+    // The payload cannot be removed (a directory in its place), after the
+    // descriptor already was: the server answers INTERNAL with the
+    // artifact unlisted, and the page drops the row and the seed option.
+    rmSync(`${dictionaries}/${gone}.data`, { recursive: false, force: false });
+    mkdirSync(`${dictionaries}/${gone}.data`);
+    await deleted(page, gone);
+    assert.match((await page.textContent("#vocab-note")) ?? "", /payload cleanup failed/);
+    assert.equal(await dictionaryRow(page, gone).count(), 0, "the unlisted dictionary leaves the table");
+    assert.equal(await dictionaryRow(page, kept).count(), 1, "the other dictionary stays in the table");
+    const refreshedSeeds = await seeds(page);
+    assert.equal(refreshedSeeds.includes(gone), false, "the unlisted dictionary leaves the seed options");
+    assert.equal(refreshedSeeds.includes(kept), true, "the other dictionary stays in the seed options");
+
+    // The descriptor cannot be removed: nothing is unlisted, the row and
+    // the seed option stay, and the note shows the error.
+    rmSync(`${dictionaries}/${kept}.meta`, { recursive: false, force: false });
+    mkdirSync(`${dictionaries}/${kept}.meta`);
+    await deleted(page, kept);
+    assert.match((await page.textContent("#vocab-note")) ?? "", new RegExp(`${kept}\\.meta`));
+    assert.equal(await dictionaryRow(page, kept).count(), 1, "the dictionary stays in the redrawn table");
+    assert.equal(await dictionaryRow(page, gone).count(), 0, "the unlisted dictionary stays out of the table");
+    const retainedSeeds = await seeds(page);
+    assert.equal(retainedSeeds.includes(kept), true, "the dictionary stays in the redrawn seed options");
+    assert.equal(retainedSeeds.includes(gone), false, "the unlisted dictionary stays out of the seed options");
+  } finally {
+    try {
+      await browser?.close();
+    } finally {
+      await stack.close();
+    }
   }
 });
