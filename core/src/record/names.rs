@@ -8,13 +8,15 @@ use super::*;
 /// under both; an npu record inserts the graph format (`ngraph-lite` or
 /// `native`) after the backend, so a later driver that advertises
 /// ZE_GRAPH_FORMAT_NATIVE does not share a file with an NGRAPH_LITE
-/// record; task and precision are the enum names without their prefix;
-/// model is the last part of the model id, at most 32 bytes; manifest is
+/// record; a verified Hailo-10H record inserts its execution mode there
+/// (`verified-burst-32`, `verified-burst-1` or `verified-direct`); task
+/// and precision are the enum names without their prefix; model is the
+/// last part of the model id, at most 32 bytes; manifest is
 /// the first 8 hex of the bundle's manifest hash, commit the first 12 of
 /// the library's; `-dense` marks dense rows, so a mixed and a dense
 /// record of one commit are both kept. Batch 32 uses no batch component.
 /// Other batch sizes use `.b<batch>`. Hailo-10H mode and batch components
-/// can shorten the model slug further to fit NAME_MAX.
+/// can shorten the model slug further to fit NAME_MAX. A longer name is an error.
 pub fn file_name(r: &Record) -> Result<String, String> {
     let mut machine = slug(&r.machine.arch);
     if r.device.kind == "DEVICE_CPU" {

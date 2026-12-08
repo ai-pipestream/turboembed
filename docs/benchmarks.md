@@ -1354,7 +1354,7 @@ and after every benchmark. The Pi reported no throttling at either end.
 
 | Rows per call, precision (statistic) | Historical ms | Verified ms | Latency change | Verified p99 ms | Verified rows/s |
 |---|---:|---:|---:|---:|---:|
-| 1, Model (mean) | 5.10 | 8.37 | +64.1% | 8.65 | 119.4 |
+| 1, Model (mean) | 5.1 | 8.37 | +64.1% | 8.65 | 119.4 |
 | 32, Model (p50) | 42.85 | 74.37 | +73.6% | 75.60 | 430.9 |
 | 32, Fastest (p50) | 42.99 | 74.44 | +73.2% | 76.89 | 430.7 |
 
@@ -1427,7 +1427,8 @@ runs reached cosine 0.9999999999982 and maximum absolute difference
 this measured shape while clearing 0.93. This does not establish the
 crossover at other windows or batch sizes, or alter dispatch policy.
 
-The record tests check Hailo-8 Model/Fastest support, exclusion of the
+The record tests check Hailo-8 and verified Hailo-10H Model/Fastest support,
+the scheduler setting each Hailo-10H mode needs, exclusion of the
 historical Hailo-10H records from promotion, Exact and Hailo-8L exclusions, the inclusive I8 floor, complete
 case coverage, and padded token accounting. The opt-in `hailo_native`
 test runs the real library on a board with `TURBO_HAILO_BUNDLE` and

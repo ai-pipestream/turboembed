@@ -11415,8 +11415,15 @@ function actions(id) {
   const get = el("button", { type: "button", text: "Download" });
   get.addEventListener("click", () => void busy(get, () => stoppable2((signal) => fetchArtifact(id, signal)), stopButton()));
   const del = confirmed("Delete", `Delete ${id}?`, async () => {
-    await vocabulary.deleteVocabularyArtifact({ artifactId: id });
-    await list4();
+    const note5 = $("vocab-note");
+    say(note5, "");
+    try {
+      await vocabulary.deleteVocabularyArtifact({ artifactId: id });
+    } catch (e) {
+      say(note5, describe(e), "error");
+    } finally {
+      await list4();
+    }
   }, off(TurboVocabularyService.method.deleteVocabularyArtifact));
   return el("span", {}, get, " ", del);
 }
