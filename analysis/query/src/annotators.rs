@@ -335,8 +335,11 @@ fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize
     let is_word = |i: usize, word: &str| {
         starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(word))
     };
-    // The two-word qualifier can start at the window boundary.
-    let extra = if is_word(hi, "en") && is_word(hi + 1, "punto") { 2 } else { 1 };
+    // A two-word qualifier (`en punto`, `p. m.`) can start at the window
+    // boundary.
+    let two_words = (is_word(hi, "en") && is_word(hi + 1, "punto"))
+        || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"));
+    let extra = if two_words { 2 } else { 1 };
     starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
 }
 
