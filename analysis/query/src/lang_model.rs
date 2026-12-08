@@ -255,7 +255,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             "a" | "after" | "ago" | "al" | "an" | "and" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
                 | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
                 | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "than" | "the" | "through" | "till" | "to"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
                 | "un" | "una" | "unas" | "unos"
                 | "until" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
