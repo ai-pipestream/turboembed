@@ -1,7 +1,8 @@
 //! Unicode noise scoring for Latin, Greek, and Cyrillic, including
 //! mixed-script and case-change signals. A letter from another script
-//! makes the whole token core unscored. Common and Inherited letters
-//! are neutral.
+//! makes the whole token core unscored unless the scorer classifies it
+//! as neutral or reads it as a supported letter, such as the micro
+//! sign read as Greek mu.
 
 use turbo_unicode::normalize::{Form, normalize};
 
