@@ -307,9 +307,10 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) 
         Relation::More => false,
         _ => true,
     };
-    // A calendar period ends at the first instant of the next period.
+    // Calendar ranges, including ranges of whole days, carry an exclusive end.
     // A shifted date can have week, month or year grain but has a day TIMEX.
-    let calendar_period = m.kind == TimeKind::DateRange && m.grain > TimeGrain::Day && Date::parse(m.timex).is_none();
+    let calendar_period = m.kind == TimeKind::DateRange
+        && (m.duration_ms.is_some() || (m.grain > TimeGrain::Day && Date::parse(m.timex).is_none()));
     (start, end, start_inclusive, m.modifier.relation == Relation::Until && !until_day && !calendar_period)
 }
 

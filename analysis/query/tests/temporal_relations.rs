@@ -236,15 +236,29 @@ fn spanish_signed_bounds_include_the_article_in_the_span() {
 }
 
 #[test]
-fn inclusive_year_filter_stops_before_the_next_year() {
+fn inclusive_upper_bounds_respect_period_ends_and_instants() {
     let analyzer = on_2026_07_14();
     for (query, expected_op, boundary, inclusive) in [
         ("<= 2016", QueryComparisonOp::Lt, local("2017-01-01T00:00"), false),
+        ("<= the first 10 days of 2026", QueryComparisonOp::Lt, local("2026-01-11T00:00"), false),
+        ("<= tomorrow", QueryComparisonOp::Lt, local("2026-07-16T00:00"), false),
+        ("<= 3 weeks from tomorrow", QueryComparisonOp::Lte, local("2026-08-05T00:00"), true),
         ("<= 3pm", QueryComparisonOp::Lte, THREE_PM, true),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
-        assert_eq!((filter.comparison, t.end_epoch_seconds, t.end_inclusive), (expected_op, boundary, inclusive));
+        assert_eq!(filter.surface, query);
+        assert_eq!(t.start_epoch_seconds, None, "{query}");
+        assert_eq!(
+            (filter.comparison, t.end_epoch_seconds, t.end_inclusive),
+            (expected_op, boundary, inclusive),
+            "{query}"
+        );
+        let end = t.end_epoch_seconds.unwrap();
+        let includes = |second| second < end || (t.end_inclusive && second == end);
+        assert!(includes(end - 1), "{query}");
+        assert_eq!(includes(end), inclusive, "{query}");
+        assert!(!includes(end + 1), "{query}");
     }
 }
