@@ -253,6 +253,121 @@ fn timestamps_and_other_times_share_the_operator_rule() {
     }
 }
 
+#[test]
+fn date_free_offset_clocks_are_one_time_at_the_written_clock() {
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        for zones in [false, true] {
+            let a = if zones { grammar().with_time_zones(Region::Unspecified) } else { grammar() };
+            for (stamp, expected, grain) in [
+                ("15:00-05:00", "T15:00-05:00", TimeGrain::Minute),
+                ("15:00:00-05:00", "T15:00:00-05:00", TimeGrain::Second),
+                ("T15:00:00-05:00", "T15:00:00-05:00", TimeGrain::Second),
+                ("15:00:00+02:00", "T15:00:00+02:00", TimeGrain::Second),
+                ("15:00+02:00", "T15:00+02:00", TimeGrain::Minute),
+                ("15:00+02", "T15:00+02:00", TimeGrain::Minute),
+                ("15:00+0200", "T15:00+02:00", TimeGrain::Minute),
+                ("15:00+14:00", "T15:00+14:00", TimeGrain::Minute),
+                ("15:00Z", "T15:00Z", TimeGrain::Minute),
+                ("15:00:00Z", "T15:00:00Z", TimeGrain::Second),
+            ] {
+                for reference in [None, Some(DateTime::parse("2026-07-14T00:00").unwrap())] {
+                    let text = format!("créé ({stamp}) by job");
+                    let rows = a.find(&text, ViewId::SOURCE, reference);
+                    assert_eq!(rows.check(), Ok(()));
+                    assert_eq!(rows.len(), 1, "{text}, zones {zones}");
+                    let (i, span) = rows.spans.iter().next().unwrap();
+                    let row = rows.get(i);
+                    assert_eq!(
+                        (&text[span.range()], row.kind, row.grain, row.timex),
+                        (stamp, TimeKind::Time, grain, expected),
+                        "{text}, zones {zones}"
+                    );
+                    assert_eq!((row.start, row.end), (Some(54_000), None), "{text}");
+                    assert!(!row.ambiguous, "{text}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn dash_ranges_and_malformed_offsets_keep_their_readings() {
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        for zones in [false, true] {
+            let a = if zones { grammar().with_time_zones(Region::Unspecified) } else { grammar() };
+            // A dash whose second clock is a plain later time, stays as
+            // written overnight, or is past the largest legal offset is a
+            // range separator, and a bare hour after a dash is the range
+            // shorthand, never an offset.
+            for (text, timex) in [
+                ("15:00-16:00", "(T15:00,T16:00,PT1H)"),
+                ("07:30-09:30", "(T07:30,T09:30,PT2H)"),
+                ("23:00-01:00", "(T23:00,T01:00,PT2H)"),
+                ("15:00-5", "(T15:00,T17,PT2H)"),
+            ] {
+                let rows = a.find(text, ViewId::SOURCE, None);
+                let got: Vec<_> =
+                    rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).kind, rows.get(i).timex)).collect();
+                assert_eq!(got, [(text, TimeKind::TimeRange, timex)], "{text}, zones {zones}");
+            }
+            // A dated clock and a prose date composed with one keep the
+            // grammar's own reading; only the date-free token changed.
+            let text = "2026-07-14 15:00-05:00";
+            let rows = a.find(text, ViewId::SOURCE, None);
+            let got: Vec<_> =
+                rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).kind, rows.get(i).timex)).collect();
+            assert_eq!(
+                got,
+                [(text, TimeKind::DateTimeRange, "(2026-07-14T15:00,2026-07-14T17:00,PT2H)")],
+                "zones {zones}"
+            );
+            for malformed in ["15:00-25:00", "15:00-05:99", "15:00+14:30", "15:00+25:00", "15:00+2:00"] {
+                let text = format!("{malformed}; 18:35");
+                let rows = a.find(&text, ViewId::SOURCE, None);
+                let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
+                assert_eq!(got, [("18:35", "T18:35")], "{text}, zones {zones}");
+            }
+            let text = "15:00-05:00,18:45";
+            let rows = a.find(text, ViewId::SOURCE, None);
+            let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
+            assert_eq!(got, [("15:00-05:00", "T15:00-05:00"), ("18:45", "T18:45")], "zones {zones}");
+        }
+    }
+    let rows = TimeAnnotator::english().find(
+        "tomorrow 15:00-05:00",
+        ViewId::SOURCE,
+        Some(DateTime::parse("2026-07-14T00:00").unwrap()),
+    );
+    let got: Vec<_> = rows.spans.iter().map(|(i, _)| (rows.get(i).kind, rows.get(i).timex)).collect();
+    assert_eq!(got, [(TimeKind::DateTimeRange, "(2026-07-15T15:00,2026-07-15T17:00,PT2H)")]);
+}
+
+#[test]
+fn complete_operators_bound_a_date_free_offset_clock() {
+    use turbo_analysis_layers::Relation::{After, Before, Since, Until};
+
+    let annotator = TimeAnnotator::english();
+    for (stamp, timex) in
+        [("15:00-05:00", "T15:00-05:00"), ("15:00:00+02:00", "T15:00:00+02:00"), ("15:00Z", "T15:00Z")]
+    {
+        for (operator, relation, start, end) in [
+            ("> ", After, Some(54_000), None),
+            (">=", Since, Some(54_000), None),
+            ("< ", Before, None, Some(54_000)),
+            ("<=", Until, None, Some(54_000)),
+        ] {
+            let text = format!("créé ({operator}{stamp})");
+            let rows = annotator.find(&text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            let row = rows.get(i);
+            assert_eq!(span.range(), "créé (".len()..text.len() - 1, "{text}");
+            assert_eq!(row.kind, TimeKind::TimeRange, "{text}");
+            assert_eq!((row.modifier.relation, row.start, row.end, row.timex), (relation, start, end, timex), "{text}");
+        }
+    }
+}
+
 /// The `>` that closes a markup tag is no sign: an exported timestamp
 /// between tags stays the written instant. A `>` after a `<` that opens
 /// no tag still compares.

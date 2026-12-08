@@ -84,6 +84,10 @@ impl TimeAnnotator {
     /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
     /// Inline `Z` and numeric offsets (`+HH`, `+HHMM`, or `+HH:MM`, with
     /// either sign) are enabled by default and normalized in the TIMEX.
+    /// A date-free 24-hour clock with such a suffix (`15:00-05:00`,
+    /// `15:00:00+02:00`, `15:00Z`) is likewise one time at the written
+    /// clock; a dash that separates two clocks of a plain range
+    /// (`15:00-16:00`) still reads as a range.
     /// A leading `>`, `>=`, `<`, or `<=` is included in the span and
     /// produces a one-sided range at the written local clock, unless it
     /// ends another operator (`->`). For example, `<=2024-01-01T12:30`
@@ -107,7 +111,7 @@ impl TimeAnnotator {
     ) -> Times {
         let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
         let mut mentions = Vec::new();
-        let literals = if self.grammar.iso_datetimes() && text.as_bytes().contains(&b'T') {
+        let literals = if self.grammar.iso_datetimes() && crate::time::iso::may_contain(text) {
             crate::time::iso::parse(&mut parser, text, self.zones)
         } else {
             parser.parse(text);
