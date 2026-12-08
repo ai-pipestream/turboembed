@@ -227,10 +227,10 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
     matches!(
         lower,
-        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "dentro" | "desde"
-            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "finales" | "fines"
-            | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
+        "<" | "<=" | ">" | ">=" | "after" | "ago" | "antes" | "as" | "before" | "beginning" | "between" | "by"
+            | "dentro" | "desde" | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre"
+            | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid"
+            | "middle" | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
             | "within"
     )
 }
@@ -246,18 +246,19 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
-    if (has_digit && !is_currency_num) || tok.bytes().all(|b| matches!(b, b':' | b'/' | b'-' | b'.' | b',')) {
+    if (has_digit && !is_currency_num)
+        || tok.bytes().all(|b| matches!(b, b':' | b'/' | b'-' | b'.' | b',' | b'<' | b'>' | b'='))
+    {
         return true;
     }
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "at" | "before" | "beginning" | "between" | "by" | "con" | "cuarto" | "de" | "del"
-                | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
-                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "than" | "the" | "through" | "till" | "to"
-                | "un" | "una" | "unas" | "unos"
-                | "until" | "within" | "y"
+            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "by" | "con" | "cuarto"
+                | "de" | "del" | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este"
+                | "for" | "from" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media"
+                | "menos" | "mid" | "middle" | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "since"
+                | "start" | "than" | "the" | "through" | "till" | "to" | "un" | "una" | "unas" | "unos" | "until" | "within" | "y"
         ) || is_grammar_trigger(lower)
     })
 }

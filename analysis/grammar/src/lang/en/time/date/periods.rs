@@ -147,6 +147,11 @@ pub(in crate::lang) fn b_year_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(&v[0])?, half: h as u8 }))?
 }
 
+pub(in crate::lang) fn b_nth_half_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let h = nth(&v[0])?;
+    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: year_of(c, &v[1])?, half: h }))?
+}
+
 pub(in crate::lang) fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let y = term(&v[0]).0;
     if y % 10 != 0 {

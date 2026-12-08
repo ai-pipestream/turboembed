@@ -153,3 +153,35 @@ fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
     let plan = analyzer.analyze("vuelos desde Madrid").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
 }
+
+#[test]
+fn relations_before_determiner_prefixed_periods_keep_their_bound() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    check(&[
+        ("<= the 1990s", Lte, None, local("2000-01-01T00:00"), Until),
+        (">= the 1990s", Gte, local("1990-01-01T00:00"), None, Since),
+        ("before the 1990s", Lt, None, local("1990-01-01T00:00"), Before),
+        ("after the 1990s", Gte, local("2000-01-01T00:00"), None, After),
+        ("until the 1990s", Lt, None, local("1990-01-01T00:00"), Before),
+        ("<= the next 3 days", Lte, None, local("2026-07-18T00:00"), Until),
+        ("<= next 3 days", Lte, None, local("2026-07-18T00:00"), Until),
+        ("before the next 3 days", Lt, None, local("2026-07-15T00:00"), Before),
+        ("after the next 3 days", Gte, local("2026-07-18T00:00"), None, After),
+        ("<= the next year", Lte, None, local("2028-01-01T00:00"), Until),
+        (">= the next year", Gte, local("2027-01-01T00:00"), None, Since),
+        ("before the next year", Lt, None, local("2027-01-01T00:00"), Before),
+        ("<= the following week", Lte, None, local("2026-07-27T00:00"), Until),
+        ("before the following week", Lt, None, local("2026-07-20T00:00"), Before),
+        ("<= the past week", Lte, None, local("2026-07-13T00:00"), Until),
+        ("before the past week", Lt, None, local("2026-07-06T00:00"), Before),
+        ("as late as the first half of 2026", Lte, None, local("2026-07-01T00:00"), Until),
+        ("before the first half of 2026", Lt, None, local("2026-01-01T00:00"), Before),
+        ("after the first half of 2026", Gte, local("2026-07-01T00:00"), None, After),
+        ("no later than the end of 2026", Lt, None, local("2027-01-01T00:00"), Before),
+        ("antes de los próximos 3 días", Lt, None, local("2026-07-15T00:00"), Before),
+        ("después de los próximos 3 días", Gte, local("2026-07-18T00:00"), None, After),
+        ("hasta los próximos 3 días", Lt, None, local("2026-07-15T00:00"), Before),
+        ("<= los próximos 3 días", Lte, None, local("2026-07-18T00:00"), Until),
+    ]);
+}

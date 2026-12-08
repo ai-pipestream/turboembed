@@ -75,5 +75,20 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    assert_eq!(TimeAnnotator::VERSION, "15");
+    assert_eq!(TimeAnnotator::VERSION, "16");
+}
+
+#[test]
+fn first_and_second_half_of_year_resolve_to_halves() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let en = TimeAnnotator::english();
+    for (text, want) in [
+        ("the first half of 2026", "(2026-01-01,2026-07-01,P6M)"),
+        ("first half of 2026", "(2026-01-01,2026-07-01,P6M)"),
+        ("the second half of 2026", "(2026-07-01,2027-01-01,P6M)"),
+    ] {
+        let times = en.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
+        assert_eq!(got, [want], "{text}");
+    }
 }
