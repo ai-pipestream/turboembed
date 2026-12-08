@@ -279,6 +279,9 @@ where they choose a reading:
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
+- `the <unit> after next` (`the month after next`, `the year after next`)
+  resolves two units ahead; a bare `the week after` does not resolve to
+  this week (`TimeAnnotator` version 16).
 
 `TimeAnnotator` reads `turbo:view` and, when the pipeline has one, the
 `DocumentDate`. The reference is the document's date at midnight, else

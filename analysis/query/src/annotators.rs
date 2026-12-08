@@ -345,7 +345,7 @@ impl Annotator for QueryTimeAnnotator {
             }
             let (mut lo, mut hi) = (i, i + 1);
             while lo > 0
-                && i - lo < 4
+                && i - lo < 6
                 && is_time_ctx(text, starts[lo - 1] as usize, ends[lo - 1] as usize, is_trig[lo - 1])
             {
                 lo -= 1;
@@ -365,10 +365,12 @@ impl Annotator for QueryTimeAnnotator {
 
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
-            let (byte_lo, byte_hi) = (starts[tok_lo] as usize, ends[tok_hi - 1] as usize);
+            let floor = if tok_lo == 0 { 0 } else { ends[tok_lo - 1] as usize };
+            let raw_lo = starts[tok_lo] as usize;
+            let byte_lo = extend_leading_cmp_op(text, floor, raw_lo);
+            let byte_hi = ends[tok_hi - 1] as usize;
             let sub_text = &text[byte_lo..byte_hi];
-            let cached = doc_ref
-                .is_none()
+            let cached = (doc_ref.is_none() && byte_lo == raw_lo)
                 .then(|| {
                     with_lowercase(sub_text, |lower| self.phrases.binary_search(&lower).ok())
                         .map(|idx| (idx, byte_lo as u32))
@@ -394,16 +396,20 @@ impl Annotator for QueryTimeAnnotator {
                 }
                 continue;
             }
-            let mut find_lo = tok_lo;
-            if find_lo + 1 == trig_lo
-                && text[starts[find_lo] as usize..ends[find_lo] as usize].eq_ignore_ascii_case("on")
-                && text.as_bytes()[starts[trig_lo] as usize].is_ascii_alphabetic()
-                && (trig_lo + 1 >= tok_hi
-                    || !text[starts[trig_lo + 1] as usize..ends[trig_lo + 1] as usize].eq_ignore_ascii_case("of"))
-            {
-                find_lo = trig_lo;
-            }
-            let offset = starts[find_lo];
+            let offset = if byte_lo < raw_lo {
+                byte_lo as u32
+            } else {
+                let mut find_lo = tok_lo;
+                if find_lo + 1 == trig_lo
+                    && text[starts[find_lo] as usize..ends[find_lo] as usize].eq_ignore_ascii_case("on")
+                    && text.as_bytes()[starts[trig_lo] as usize].is_ascii_alphabetic()
+                    && (trig_lo + 1 >= tok_hi
+                        || !text[starts[trig_lo + 1] as usize..ends[trig_lo + 1] as usize].eq_ignore_ascii_case("of"))
+                {
+                    find_lo = trig_lo;
+                }
+                starts[find_lo]
+            };
             let sub = self.inner.find(&text[offset as usize..byte_hi], view.id(), r);
             for (ix, raw_span) in sub.spans.iter() {
                 let mut m = sub.get(ix);
@@ -417,4 +423,19 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
+}
+
+/// Extends a time window backward to include an immediately preceding `<`, `<=`,
+/// `>`, or `>=` comparison operator that [`turbo_tokenize::WordTokenizer`]
+/// omits from `turbo:tokens`.
+fn extend_leading_cmp_op(text: &str, floor: usize, raw_lo: usize) -> usize {
+    let prefix = text[floor..raw_lo].trim_end();
+    for op in ["<=", ">=", "<", ">"] {
+        if let Some(rest) = prefix.strip_suffix(op)
+            && rest.chars().next_back().is_none_or(|c| c.is_whitespace())
+        {
+            return floor + rest.len();
+        }
+    }
+    raw_lo
 }

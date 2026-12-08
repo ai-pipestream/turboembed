@@ -51,6 +51,13 @@ pub(in crate::lang) fn b_week_after_next(_: &[Value], c: &Ctx<'_>) -> Option<Val
     emit_date(c, DateSpec::Rel { grain: TimeGrain::Week, n: 2 })
 }
 
+pub(in crate::lang) fn b_period_after_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if unit_grain(&v[0]) == Some(TimeGrain::Day) {
+        return None;
+    }
+    period(c, &v[0], 2)
+}
+
 /// `the same week`, `that weekend`: a period the text does not place.
 pub(in crate::lang) fn b_undefined(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[0]).1 & PLURAL != 0 {
