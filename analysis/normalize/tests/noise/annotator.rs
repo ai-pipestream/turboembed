@@ -37,7 +37,8 @@ fn annotator_id_and_layer() {
     assert_eq!(<NoiseScorer as Annotator>::ID, "turbo:noise");
     // Version 0 left every core with a non-ASCII character unscored;
     // version 1 scores them, so layers stored by version 0 are redone.
-    assert_eq!(<NoiseScorer as Annotator>::VERSION, "1");
+    // Version 2 reads the Phonetic Extensions vowels as vowels.
+    assert_eq!(<NoiseScorer as Annotator>::VERSION, "2");
     assert_eq!(Noise::ID, "turbo:noise");
     assert_ne!(NoiseScorer::new().config_hash(), words(&["a"]).config_hash());
 }
