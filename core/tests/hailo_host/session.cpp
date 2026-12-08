@@ -28,6 +28,10 @@ static std::recursive_mutex runs;
 struct StatusFormattingError {};
 static unsigned activates, deactivates, dispatches;
 static hailo_status next_completion = HAILO_SUCCESS;
+// A status run_async refuses the submission with, and whether the callback
+// runs before the refusal (HailoRT runs it from the buffers it drops).
+static hailo_status refuse_with = HAILO_SUCCESS;
+static bool callback_before_refusal;
 static void finish_job() {
     assert(outstanding);
     std::exchange(outstanding, {})(hailort::AsyncInferCompletionInfo(HAILO_SUCCESS));
@@ -99,6 +103,10 @@ hailo_status ConfiguredInferModel::wait_for_async_ready(std::chrono::millisecond
 Expected<AsyncInferJob> ConfiguredInferModel::run_async(const Bindings &bindings, Callback callback) {
     if (watch_lock) assert(!observer_can_lock_runs());
     ++dispatches;
+    if (refuse_with != HAILO_SUCCESS) {
+        if (callback_before_refusal) callback(AsyncInferCompletionInfo(HAILO_SUCCESS));
+        return make_unexpected(refuse_with);
+    }
     if (finish_in_run) {
         const auto &output = *bindings.m_outputs.begin()->second.m_pimpl;
         if (!script.empty()) {
@@ -285,6 +293,33 @@ static void shared_teardown() {
     assert(observer_can_lock_runs());
 }
 
+// A submission run_async refuses fails the run and the session. On the
+// scheduled path it leaves no transfer, so its buffers go back at once, more
+// refusals than the table has tickets included; on Hailo-10H a split request
+// can fail after its first transfer launched, so they stay charged.
+static void refused_submissions() {
+    FrameReservations frames(2, size_t{96} << 20);
+    std::recursive_mutex lock;
+    auto standard = open_model(false, false, frames, lock);
+    refuse_with = HAILO_QUEUE_IS_FULL;
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(run_row(*standard, true, "run_async").expired() && frames.retired() == 0);
+    }
+    // A callback before the refusal has given the frame back already.
+    callback_before_refusal = true;
+    assert(run_row(*standard, true, "run_async").expired() && frames.retired() == 0);
+    callback_before_refusal = false;
+    refuse_with = HAILO_SUCCESS;
+    assert(run_row(*standard, true).expired() && frames.retired() == 0);
+
+    auto client = open_model(true, false, frames, lock);
+    refuse_with = HAILO_QUEUE_IS_FULL;
+    auto kept = run_row(*client, true, "run_async");
+    assert(!kept.expired() && frames.retired() == 1);
+    refuse_with = HAILO_SUCCESS;
+    assert(run_row(*standard, true).expired() && frames.retired() == 1);
+}
+
 int main() {
     auto direct = open_model(true, true);
     assert(run_row(*direct, true).expired());
@@ -367,4 +402,5 @@ int main() {
     assert(late.expired() && device_frames.retired() == 127);
     assert(run_row(*reopened, true).expired());
     assert(dispatches == before + 129 && device_frames.retired() == 127);
+    refused_submissions();
 }

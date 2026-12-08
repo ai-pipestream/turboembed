@@ -128,7 +128,14 @@ device.
   before launch). The run still fails on such a frame. A late completion
   releases the reservation even after the session and model close. A missing
   callback, or one with any other status, leaves the buffers charged across
-  device reopen. The Linux image containing the Hailo callback
+  device reopen. A submission `run_async` refuses fails the run and the
+  session. On Hailo-8 it costs nothing: in HailoRT 4.23.0 and 5.1.1 the
+  scheduled path refuses before it hands the single output to the
+  pipeline, so no transfer is live, and its reservation goes back at once.
+  On Hailo-10H the request goes to the server in one write that HailoRT
+  may split into several vDMA transfers, and a later one can fail after an
+  earlier one launched; the status does not say which, so a refused
+  Hailo-10H submission keeps its reservation like a missing callback. The Linux image containing the Hailo callback
   stays mapped until process exit once a Hailo session initializes. This
   also keeps the callback's C++ destructor callable after logical runtime
   release. If the loader cannot identify and retain the image, session

@@ -538,6 +538,16 @@ Failure Session::run(float *out, uint64_t &h2d, uint64_t &d2h) {
             completion->store(info.status);
         });
         if (!job) {
+            // On the scheduled path a refused submission has launched no
+            // transfer, and any callback it runs has run by now, so its
+            // buffers go back (complete is a no-op after that callback). A
+            // Hailo-10H request split into several transfers can fail after
+            // the first launched, and its status does not say which, so its
+            // buffers stay charged.
+            if (!model_->verify()) {
+                model_->frames().complete(s.ticket);
+                s.ticket = 0;
+            }
             fault(hailort_failed(job.status(), "run_async"));
             break;
         }
