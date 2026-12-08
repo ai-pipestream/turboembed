@@ -310,8 +310,17 @@ matched 36 of those, the equal-weight calibration matched 41, and setting
 multiple label sets, the same three variants matched 71, 87 and 89 of 113 CPU
 spans. These counts measure agreement with CPU on the same input.
 
-Keep the original head for the CPU model. Seal the calibrated head in a separate
-bundle with the matching HEF. The fit and the choice of prompt weight depend on
+Package the calibration with its HEF. Use the artifact name from the source
+encoder manifest. The packager verifies the source, preserves the checkpoint
+weights, and adds two tensors keyed by both the compiled encoder digest and the
+source head digest. CPU reads the original weights. The workbench counts either
+execution of that checkpoint as one ensemble voter.
+
+```sh
+python bundle/hailo/package_gliner_projection.py gliner-small hef-hailo10h-s64 qualified-heads.safetensors gliner-small-calibrated
+```
+
+The fit and the choice of prompt weight depend on
 the compiler output. Check exact labeled spans on held-out text and run the full
 workbench pipeline again when the HEF changes.
 

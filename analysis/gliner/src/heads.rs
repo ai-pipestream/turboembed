@@ -225,6 +225,21 @@ impl Heads {
         })
     }
 
+    pub(crate) fn apply_hailo_projection(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let file = File::parse("GLiNER Hailo projection", bytes).map_err(|e| e.message)?;
+        let weight = file.get("weight", Dtype::F32, 2).map_err(|e| e.message)?;
+        let bias = file.get("bias", Dtype::F32, 1).map_err(|e| e.message)?;
+        let (n, k) = (self.projection.n, self.projection.k);
+        if file.iter().count() != 2 || weight.shape != [n as u64, k as u64] || bias.shape != [n as u64] {
+            return Err("unexpected calibrated GLiNER projection shape or tensors".into());
+        }
+        let (w, b) = (weight.f32s(), bias.f32s());
+        finite(&w, "calibrated projection weight")?;
+        finite(&b, "calibrated projection bias")?;
+        self.projection = Dense::new(&w, b, n, k)?;
+        Ok(())
+    }
+
     pub(crate) fn lstm_device(&self) -> Device {
         self.lstm.device()
     }
