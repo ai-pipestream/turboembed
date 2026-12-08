@@ -15,7 +15,7 @@ import type { CapabilitiesResponse } from "../gen/turbo_analysis_pb.js";
 // How often the status is read again while the page is open and in view.
 const EVERY_MS = 10_000;
 
-let checking: Promise<void> | null = null;
+let checking: { controller: AbortController; done: Promise<void> } | null = null;
 
 /** Whether `e` says nothing answered, rather than an answer that refuses. */
 function unreached(e: unknown): boolean {
@@ -23,15 +23,21 @@ function unreached(e: unknown): boolean {
   return c !== Code.Unauthenticated && c !== Code.PermissionDenied;
 }
 
-async function check(): Promise<void> {
+async function check(signal: AbortSignal): Promise<void> {
   const s = $("server");
   try {
-    const [live, ready, meta] = await Promise.all([inference.serverLive({}), inference.serverReady({}), inference.serverMetadata({})]);
+    const [live, ready, meta] = await Promise.all([
+      inference.serverLive({}, { signal }),
+      inference.serverReady({}, { signal }),
+      inference.serverMetadata({}, { signal }),
+    ]);
+    if (signal.aborted) return;
     const state = ready.ready ? "ready" : live.live ? "live, still loading" : "not live";
     s.textContent = `${meta.name || "server"} ${meta.version}: ${state}`;
     s.className = ready.ready ? "muted status up" : "muted status";
     setStatus(true, ready.ready);
   } catch (e) {
+    if (signal.aborted) return;
     if (unreached(e)) {
       s.textContent = "server not reachable";
       s.className = "error status down";
@@ -47,10 +53,16 @@ async function check(): Promise<void> {
   }
 }
 
-/** Reads the status now, unless a read is already in flight. */
-function status(): Promise<void> {
-  checking ??= check().finally(() => (checking = null));
-  return checking;
+/** Polls share a read. New credentials supersede a read made with the previous token. */
+function status(credentialsChanged = false): Promise<void> {
+  if (checking && !credentialsChanged) return checking.done;
+  checking?.controller.abort();
+  const controller = new AbortController();
+  const done = check(controller.signal).finally(() => {
+    if (!controller.signal.aborted) checking = null;
+  });
+  checking = { controller, done };
+  return done;
 }
 
 /** Reads the status every few seconds while the page is in view, and when it comes back into view. */
@@ -140,7 +152,7 @@ export function init(): void {
   t.value = token();
   t.addEventListener("change", () => {
     setToken(t.value.trim());
-    void status();
+    void status(true);
     void permits().then(reload);
   });
   $("server-load").addEventListener("submit", load);

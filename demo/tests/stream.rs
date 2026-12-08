@@ -199,6 +199,7 @@ async fn document_graph_matches_between_connect_and_grpc() {
             threshold: Some(0.8),
             nested: false,
             prompts: Vec::new(),
+            ensemble: None,
         }),
         relations: Some(OpenRelationSchema {
             labels: vec![

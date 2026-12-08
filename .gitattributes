@@ -23,3 +23,8 @@ analysis/eval/records/** -text
 
 # Rerank timing receipts are paired with upstream score parity by SHA-256.
 benchmarks/rerank/*.json text eol=lf
+
+# The workbench sample texts are compiled into the demo binary and pinned
+# by size and SHA-256 in docs/licences.md (demo/tests/sample_licences.rs).
+# A clone with core.autocrlf must not rewrite their LF line ends.
+demo/static/samples/texts/** -text
