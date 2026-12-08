@@ -266,7 +266,8 @@ where they choose a reading:
   reference, `2 business days after today` names the following Tuesday.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
-  its last second.
+  its last second, with second grain, so a query filter for it covers
+  that one second (`TimeAnnotator` version 15).
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
