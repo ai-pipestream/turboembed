@@ -101,6 +101,13 @@ Use `--features levelzero-onednn` in place of `levelzero` to check the
 oneDNN path. The tests also check the device listing against the Intel
 GPUs in `/sys/class/drm`.
 
+`scripts/device-suite.sh levelzero` runs the whole device suite the
+nightly run on main does (`.github/workflows/device-nightly.yml`): the
+core with `levelzero` and again with `levelzero-onednn`, conformance at
+FASTEST, the server's tests with a model served on the GPU, and the
+analysis crates' device tests, each with `TURBO_TEST_REQUIRE_LEVELZERO=1`
+and `TURBO_TEST_DEVICE=levelzero` set.
+
 ## Tiers
 
 | Tier | Computes in | Notes |

@@ -28,7 +28,7 @@ fn read(path: &str) -> String {
 
 /// The workflow without its comment lines, so a word in a comment is not
 /// taken for a key.
-fn code(workflow: &str) -> String {
+fn uncommented(workflow: &str) -> String {
     workflow.lines().filter(|l| !l.trim_start().starts_with('#')).collect::<Vec<_>>().join("\n")
 }
 
@@ -80,7 +80,7 @@ fn key(job: &str, key: &str) -> String {
 
 #[test]
 fn the_device_suites_never_gate_a_merge() {
-    let code = code(&read(WORKFLOW));
+    let code = uncommented(&read(WORKFLOW));
     let on = top_level(&code, "on");
     for event in ["merge_group", "workflow_call", "push", "pull_request_target", "workflow_run"] {
         assert!(!on.contains(event), "{WORKFLOW} must not start on {event}:\n{on}");
@@ -97,15 +97,17 @@ fn the_device_suites_never_gate_a_merge() {
     }
     // ci.yml may describe the device suites in a comment and runs their
     // scripts' tests; it must not call them or name their runners.
-    let ci = code(&read(".github/workflows/ci.yml"));
-    for word in ["device-nightly.yml", "turbo-device", "TURBO_DEVICE_", "scripts/device-suite.sh", "scripts/device-idle.sh"] {
+    let ci = uncommented(&read(".github/workflows/ci.yml"));
+    for word in
+        ["device-nightly.yml", "turbo-device", "TURBO_DEVICE_", "scripts/device-suite.sh", "scripts/device-idle.sh"]
+    {
         assert!(!ci.contains(word), "ci.yml must not take in the device suites ({word})");
     }
 }
 
 #[test]
 fn a_device_job_runs_only_on_its_own_runners() {
-    let code = code(&read(WORKFLOW));
+    let code = uncommented(&read(WORKFLOW));
     let jobs = jobs(&code);
     for (lane, variable, label) in LANES {
         let text = job(&jobs, lane);
@@ -119,7 +121,10 @@ fn a_device_job_runs_only_on_its_own_runners() {
         assert!(!text.contains("turbo-ci") && !text.contains("TURBO_CI_LINUX"), "{lane} names the queue's runners");
         assert!(!text.contains("ubuntu-") && !text.contains("concurrency:"), "{lane}:\n{text}");
         let when = key(&text, "if");
-        assert!(when.starts_with(&format!("vars.{variable} != '' &&")), "{lane} must be skipped without {variable}: {when}");
+        assert!(
+            when.starts_with(&format!("vars.{variable} != '' &&")),
+            "{lane} must be skipped without {variable}: {when}"
+        );
         // A pull request reaches a device by the label alone, and never from a fork.
         assert!(
             when.ends_with(
@@ -131,18 +136,25 @@ fn a_device_job_runs_only_on_its_own_runners() {
         assert!(key(&text, "timeout-minutes").parse::<u32>().is_ok_and(|m| m <= 480), "{lane} has no time limit");
     }
     let on = top_level(&code, "on");
-    assert!(on.contains("  pull_request:\n    types: [labeled]"), "a pull request starts a device run by label only:\n{on}");
+    assert!(
+        on.contains("  pull_request:\n    types: [labeled]"),
+        "a pull request starts a device run by label only:\n{on}"
+    );
 }
 
 #[test]
 fn a_lane_waits_for_its_device_and_requires_it() {
-    let code = code(&read(WORKFLOW));
+    let code = uncommented(&read(WORKFLOW));
     let jobs = jobs(&code);
     let suite = read("scripts/device-suite.sh");
     for (lane, _, _) in LANES {
         let text = job(&jobs, lane);
-        let idle = text.find(&format!("run: scripts/device-idle.sh {lane}\n")).unwrap_or_else(|| panic!("{lane} does not wait"));
-        let run = text.find(&format!("run: scripts/device-suite.sh {lane}\n")).unwrap_or_else(|| panic!("{lane} runs no suite"));
+        let idle = text
+            .find(&format!("run: scripts/device-idle.sh {lane}\n"))
+            .unwrap_or_else(|| panic!("{lane} does not wait"));
+        let run = text
+            .find(&format!("run: scripts/device-suite.sh {lane}\n"))
+            .unwrap_or_else(|| panic!("{lane} runs no suite"));
         assert!(idle < run, "{lane} must wait for an idle device before its suite");
         assert!(!text.contains("continue-on-error"), "{lane} hides a failure");
         assert_eq!(
@@ -159,7 +171,7 @@ fn a_lane_waits_for_its_device_and_requires_it() {
 
 #[test]
 fn only_a_run_on_main_files_issues() {
-    let code = code(&read(WORKFLOW));
+    let code = uncommented(&read(WORKFLOW));
     let jobs = jobs(&code);
     let report = job(&jobs, "report");
     assert_eq!(key(&report, "runs-on"), "ubuntu-24.04");
@@ -180,15 +192,21 @@ fn only_a_run_on_main_files_issues() {
 #[test]
 fn the_scripts_are_tested_and_the_runners_are_documented() {
     let ci = read(".github/workflows/ci.yml");
-    for test in ["scripts/device-idle-test.sh", "scripts/device-suite-test.sh", "scripts/report-device-nightly-test.sh"] {
+    for test in ["scripts/device-idle-test.sh", "scripts/device-suite-test.sh", "scripts/report-device-nightly-test.sh"]
+    {
         assert!(ci.contains(test), "ci.yml does not run {test}");
         assert!(workspace().join(test).is_file(), "{test} is missing");
     }
     let readme = read(".github/runner/README.md");
     for (_, variable, label) in LANES {
-        assert!(readme.contains(&format!("LABELS=turbo-device,{label}")), "the runner README has no {label} device runner");
         assert!(
-            readme.contains(&format!("gh variable set {variable} --body '[\"self-hosted\", \"turbo-device\", \"{label}\"]'")),
+            readme.contains(&format!("LABELS=turbo-device,{label}")),
+            "the runner README has no {label} device runner"
+        );
+        assert!(
+            readme.contains(&format!(
+                "gh variable set {variable} --body '[\"self-hosted\", \"turbo-device\", \"{label}\"]'"
+            )),
             "the runner README does not say how to set {variable}"
         );
     }
