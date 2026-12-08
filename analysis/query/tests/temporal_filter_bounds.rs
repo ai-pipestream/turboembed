@@ -1,8 +1,8 @@
 //! Temporal filter bounds that the half-open, relational reading needs: an
-//! `after` bound on a named day is the end of that day (#3286), and a night
-//! ends at the next midnight, not at 23:59:59 (#3287). An `after` bound at
-//! the end of a named period takes that instant in (`gte`); an `after`
-//! bound at an instant leaves it out (`gt`).
+//! `after` bound on a named day is the end of that day, and a night ends
+//! at the next midnight, not at 23:59:59. An `after` bound at the end of
+//! a named period takes that instant in (`gte`); an `after` bound at an
+//! instant leaves it out (`gt`).
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -30,7 +30,7 @@ fn after_a_day_is_bounded_by_the_end_of_that_day() {
     use QueryComparisonOp::{Gt, Gte, Lt};
     let analyzer = on_2026_07_14();
     for (query, comparison, start, end) in [
-        // A named day: the bound is the next midnight (#3286).
+        // A named day: the bound is the next midnight.
         ("after yesterday", Gte, Some("2026-07-14T00:00"), None),
         ("after today", Gte, Some("2026-07-15T00:00"), None),
         ("after tomorrow", Gte, Some("2026-07-16T00:00"), None),
