@@ -168,15 +168,14 @@ fn class_of_letter(letter: char, lower: char) -> Class {
 /// decomposing to a listed vowel.
 ///
 /// Latin: ASCII `aeiouy` and the vowels with no decomposition (`æ`, `ø`,
-/// `œ`, dotless `ı`, the schwas, small capital turned E, and the IPA
-/// vowels some orthographies use). Greek: `α ε η ι ο υ ω`. Cyrillic:
-/// Russian `а е и о у ы э ю я`, Ukrainian and Belarusian `і є`,
-/// the Turkic and Mongolian `ә ө ү ұ`,
-/// Ossetian `ӕ`, the yers `ъ ь` (a vowel in Bulgarian and Old Church
-/// Slavonic, a sign between consonants in Russian), and the Old Church
-/// Slavonic vowels (yat, the yuses, izhitsa, omega, uk, yery and their
-/// iotated forms); `й` and `ў` decompose to a vowel and a breve but are
-/// consonants.
+/// `œ`, dotless `ı`, the schwas, the IPA vowels some orthographies use,
+/// the Latin small-capital vowels, and small capital turned E). Greek:
+/// `α ε η ι ο υ ω`. Cyrillic: Russian `а е и о у ы э ю я`, Ukrainian and
+/// Belarusian `і є`, the Turkic and Mongolian `ә ө ү ұ`, Ossetian `ӕ`, the
+/// yers `ъ ь` (a vowel in Bulgarian and Old Church Slavonic, a sign between
+/// consonants in Russian), and the Old Church Slavonic vowels (yat, the
+/// yuses, izhitsa, omega, uk, yery and their iotated forms); `й` and `ў`
+/// decompose to a vowel and a breve but are consonants.
 fn vowel(alphabet: Alphabet, c: char) -> bool {
     match alphabet {
         Alphabet::Latin => match c {
@@ -184,7 +183,8 @@ fn vowel(alphabet: Alphabet, c: char) -> bool {
             '\u{E6}' | '\u{F8}' | '\u{153}' | '\u{131}' | '\u{259}' | '\u{1DD}' | '\u{25B}' | '\u{254}' | '\u{268}'
             | '\u{289}' | '\u{28A}' | '\u{26A}' | '\u{28C}' | '\u{251}' | '\u{252}' | '\u{250}' | '\u{26F}'
             | '\u{275}' | '\u{28F}' | '\u{258}' | '\u{25A}' | '\u{25C}' | '\u{25D}' | '\u{25E}' | '\u{264}'
-            | '\u{276}' | '\u{1D7B}' | '\u{1D7F}' | '\u{1D8F}' | '\u{2C7B}' => true,
+            | '\u{276}' | '\u{1D00}' | '\u{1D01}' | '\u{1D07}' | '\u{1D0F}' | '\u{1D10}' | '\u{1D15}' | '\u{1D1C}'
+            | '\u{1D7B}' | '\u{1D7F}' | '\u{1D8F}' | '\u{2C7B}' => true,
             'b'..='z' => false,
             _ => decomposes_to_vowel(alphabet, c),
         },
