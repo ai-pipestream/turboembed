@@ -12,7 +12,9 @@
 //! go to `DIR/<file name>.findings`, one per line (severity, score, text),
 //! so two revisions can be compared with `diff`. Two inputs with one file
 //! name (`a/words.txt`, `b/words.txt`) are refused before any is read, as
-//! their findings would go to one file.
+//! their findings would go to one file. Use an empty output directory for
+//! each run. If an output path already exists, the command stops at that
+//! path and preserves reports already written.
 //!
 //! The measurement in docs/normalizers.md ("Noise scoring") used the test
 //! files of 43 Universal Dependencies treebanks, from the
@@ -28,6 +30,8 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::fs::File;
+use std::io::Write as _;
 use std::path::Path;
 
 use turbo_normalize::NoiseScorer;
@@ -68,7 +72,9 @@ fn main() {
         }
         if let Some(dir) = &findings_dir {
             let out = Path::new(dir).join(format!("{name}.findings"));
-            std::fs::write(&out, dump).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+            File::create_new(&out)
+                .and_then(|mut file| file.write_all(dump.as_bytes()))
+                .unwrap_or_else(|e| panic!("{}: {e}", out.display()));
         }
         println!("{name}\t{}\t{}\t{}\t{}", counts[0], counts[1], counts[2], counts[3]);
         for (total, count) in totals.iter_mut().zip(counts) {
