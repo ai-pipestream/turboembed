@@ -604,8 +604,8 @@ graph format after the backend, `ngraph-lite` or `native`, so the two
 formats do not share a file. A verified Hailo-10H record inserts its execution
 mode after the backend so each mode has its own file. `task` and `precision` are the
 enum names without their prefix, in lower case. `model` is the last part
-of the model id, at most 32 characters. A verified Hailo-10H record shortens
-this part further when needed to fit the filename limit. `manifest` is the first 8 hex of the
+of the model id, at most 32 characters, and shorter when needed to fit
+the filename limit, whatever the device. `manifest` is the first 8 hex of the
 manifest hash; `commit` the first 12 of the commit. Dense rows add
 `-dense` after the precision, so a mixed and a dense record of one
 commit have different names and both are kept. Every part is lower
