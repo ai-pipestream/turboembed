@@ -22,6 +22,7 @@ fn service() -> SearchService {
         state: Arc::new(State::new(vec![], vec![])),
         registry: Arc::new(SearchRegistry::new()),
         admin: true,
+        snapshot_writers: Default::default(),
     }
 }
 
@@ -37,7 +38,7 @@ fn cancelled_create_from_spec_releases_the_worker_before_the_index_writer() {
     let mut request = Request::new(create("new", ""));
     request.extensions_mut().insert(deadline.clone());
     let (writer_busy, contention) = tokio::sync::oneshot::channel();
-    *service.registry.create_index_writer_busy.lock().unwrap() = Some(writer_busy);
+    *service.registry.publish_writer_busy.lock().unwrap() = Some(writer_busy);
     let held = service.registry.indexes.write().unwrap();
     let result = runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(2), async {

@@ -20,8 +20,8 @@ Two more pages cover what every machine shares:
 - [bundles.md](bundles.md): getting a prebuilt bundle, or making one
   with `turbo-bundle` and its pinned containers
   (`scripts/setup/bundle-tool.sh`).
-- [release-archive.md](release-archive.md): using the prebuilt Linux
-  library instead of building.
+- [release-archive.md](release-archive.md): using the prebuilt Linux or
+  macOS library and server instead of building.
 
 ## The check scripts
 
@@ -107,13 +107,17 @@ What each tier computes in, per setup:
 | CUDA | F32 (TF32 with `TURBO_CUDA_TF32=1`) | F16 (on the tensor cores from sm_80) | F32 |
 | Intel GPU | F32 | F16 on the matrix engines when the hidden and intermediate widths are multiples of 32, else F32 | F32 |
 | Intel NPU | F16, the graph's | F16, the graph's | refused |
-| Apple Metal | F32 | F32 | F32 |
+| Apple Metal | F32 | F16 operands with F32 sums in eligible linear layers and in their attention score and value products for head widths up to 128. DeBERTa-v2 refuses FASTEST. | F32 |
 | Hailo | I8 | I8 | refused |
 
 `turbo_session_get_info` reports the dtype a session resolved to. On
 CPU, CUDA, Intel GPU and Metal a model whose weights are stored in F16
 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`, field 3) and
-computes from a widened copy at FASTEST and EXACT.
+computes from a widened copy at FASTEST and EXACT. Metal's FASTEST then
+computes such a model as it computes an F32 one: an encoder layer runs in
+F32 if any finite linear weight overflows when converted to F16 (which
+can happen with BF16 weights), and when no layer is eligible the session
+runs and reports F32.
 
 What each dtype costs in accuracy is the bound the conformance test
 holds it to, against the bundle's reference vectors (fp32, upstream
