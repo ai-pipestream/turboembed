@@ -109,46 +109,71 @@ async function imported(page: Page, name: string): Promise<string> {
   return id;
 }
 
-/** Clicks the row's Delete and Yes, and waits for the delete to finish. */
+const dictionaryRow = (page: Page, id: string) =>
+  page.locator("#vocab-lists table").first().locator("tr", { hasText: id });
+
+/** Confirms deletion and waits for a fresh render of the dictionary table. */
 async function deleted(page: Page, id: string): Promise<void> {
-  const row = page.locator("#vocab-lists tr", { hasText: id });
-  await row.locator("button", { hasText: "Delete" }).click();
-  await row.locator("button", { hasText: "Yes" }).click();
-  await page.waitForSelector("#vocab-note.error");
+  const table = await page.locator("#vocab-lists table").first().elementHandle();
+  try {
+    const row = dictionaryRow(page, id);
+    await row.getByRole("button", { name: "Delete", exact: true }).click();
+    await row.getByRole("button", { name: "Yes", exact: true }).click();
+    await page.waitForSelector("#vocab-note.error");
+    await page.waitForFunction((old) => {
+      const current = document.querySelector("#vocab-lists table");
+      return current !== null && current !== old;
+    }, table, { timeout: 5_000 });
+  } finally {
+    await table.dispose();
+  }
 }
 
 const seeds = (page: Page) => page.locator("#vocab-seed option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
 
 test("a delete that fails still refreshes the store and shows the error", async () => {
   const stack = await Stack.start({ admin: true, allow: [`${SERVICE}/ImportDictionary`, `${SERVICE}/DeleteVocabularyArtifact`] });
-  const browser = await chromium.launch();
+  let browser: Browser | undefined;
   try {
+    browser = await chromium.launch();
     const page = await opened(browser, stack.url, "vocabulary");
     const dictionaries = `${stack.vocabularyDir}/dictionaries`;
+
+    const gone = await imported(page, "payload-blocked");
+    const kept = await imported(page, "meta-blocked");
+    const initialSeeds = await seeds(page);
+    assert.equal(initialSeeds.includes(gone), true, "the target starts as a seed");
+    assert.equal(initialSeeds.includes(kept), true, "the control starts as a seed");
 
     // The payload cannot be removed (a directory in its place), after the
     // descriptor already was: the server answers INTERNAL with the
     // artifact unlisted, and the page drops the row and the seed option.
-    const gone = await imported(page, "payload-blocked");
-    assert.equal((await seeds(page)).includes(gone), true);
     rmSync(`${dictionaries}/${gone}.data`, { recursive: false, force: false });
     mkdirSync(`${dictionaries}/${gone}.data`);
     await deleted(page, gone);
     assert.match((await page.textContent("#vocab-note")) ?? "", /payload cleanup failed/);
-    await page.waitForFunction((id) => !document.querySelector("#vocab-lists")?.textContent?.includes(id), gone);
-    assert.equal((await seeds(page)).includes(gone), false, "the deleted dictionary is no longer a seed");
+    assert.equal(await dictionaryRow(page, gone).count(), 0, "the unlisted dictionary leaves the table");
+    assert.equal(await dictionaryRow(page, kept).count(), 1, "the other dictionary stays in the table");
+    const refreshedSeeds = await seeds(page);
+    assert.equal(refreshedSeeds.includes(gone), false, "the unlisted dictionary leaves the seed options");
+    assert.equal(refreshedSeeds.includes(kept), true, "the other dictionary stays in the seed options");
 
     // The descriptor cannot be removed: nothing is unlisted, the row and
     // the seed option stay, and the note shows the error.
-    const kept = await imported(page, "meta-blocked");
     rmSync(`${dictionaries}/${kept}.meta`, { recursive: false, force: false });
     mkdirSync(`${dictionaries}/${kept}.meta`);
     await deleted(page, kept);
     assert.match((await page.textContent("#vocab-note")) ?? "", new RegExp(`${kept}\\.meta`));
-    assert.equal(((await page.textContent("#vocab-lists")) ?? "").includes(kept), true, "the row stays");
-    assert.equal((await seeds(page)).includes(kept), true, "the seed option stays");
+    assert.equal(await dictionaryRow(page, kept).count(), 1, "the dictionary stays in the redrawn table");
+    assert.equal(await dictionaryRow(page, gone).count(), 0, "the unlisted dictionary stays out of the table");
+    const retainedSeeds = await seeds(page);
+    assert.equal(retainedSeeds.includes(kept), true, "the dictionary stays in the redrawn seed options");
+    assert.equal(retainedSeeds.includes(gone), false, "the unlisted dictionary stays out of the seed options");
   } finally {
-    await browser.close();
-    await stack.close();
+    try {
+      await browser?.close();
+    } finally {
+      await stack.close();
+    }
   }
 });
