@@ -1,8 +1,10 @@
 //! Zero-shot relation extraction: relations between entity mentions for
 //! relation labels the caller supplies at request time, as GLiREL frames
 //! it. A [`RelationScorer`] scores every ordered mention pair against
-//! every label in one pass over the text; this module owns what happens
-//! around the model: the candidate pairs, the label semantics (a
+//! every label in one pass over the text, or sentence by sentence when the
+//! text is over the encoder's context and pairs stay within sentences
+//! (`windows`); this module owns what happens around the model: the
+//! candidate pairs, the label semantics (a
 //! threshold per label, directed or symmetric, the entity kinds a label
 //! allows at each end) and the limits, refused by name when exceeded.
 //!
