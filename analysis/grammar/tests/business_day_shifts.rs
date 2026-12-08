@@ -60,7 +60,13 @@ fn business_day_windows_hold_their_working_days() {
     }
     // A part of a working day makes no window, and less than one makes no
     // next range.
-    for text in ["within 1.5 business days", "1.5 business days starting July 20", "next 0.5 business days"] {
+    for text in [
+        "within 1.5 business days",
+        "1.5 business days starting July 20",
+        "next 0.5 business days",
+        "next 1.5 business days",
+        "past 1.5 business days",
+    ] {
         assert_eq!(mentions(&english, text, "2026-07-15T00:00"), [], "{text}");
     }
 }
