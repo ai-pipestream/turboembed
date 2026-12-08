@@ -10,6 +10,7 @@ use turbo_analysis_layers::{Date, DateTime, Entities, NumberNotation, Times, Tok
 use turbo_chunker::terms::{IndexedTerms, TermForm, Vocabulary};
 use turbo_geo::{BundledGazetteer, Gazetteer};
 use turbo_glossary::{Case, Glossary, GlossaryAnnotator, GlossaryMatcher, TextMatcher};
+use turbo_grammar::TimeAnnotator;
 use turbo_namefind::{BuiltIn, DictionaryNameFinder, RegexNameFinder, TokenNameFinder};
 use turbo_numeric::{MoneyExtractor, TemporalExtractor};
 
@@ -17,7 +18,7 @@ use crate::annotators::{
     QueryGeocodeAnnotator, QueryGrammarAnnotator, QuerySpanDetector, QueryTimeAnnotator, SequentialBuilder,
     default_span_detector,
 };
-use crate::extract::{DICT_ENTITIES, ES_TIMES, REGEX_ENTITIES, extract_query_analysis};
+use crate::extract::{DICT_ENTITIES, ES_TIMES, NL_TIMES, REGEX_ENTITIES, extract_query_analysis};
 use crate::model::{QueryAnalysis, QueryCursorNumericAnnotator};
 
 fn shared_bundled_gazetteer() -> Arc<BundledGazetteer> {
@@ -78,6 +79,9 @@ impl QueryProfileBuilder {
 
     /// Sets the fallback language code used when a query contains no letters
     /// or an unsupported script (defaults to `"en"`).
+    ///
+    /// Use `nl` or `nld` to enable Dutch time expressions such as
+    /// `einde van morgen` in query filters.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
         self.default_language = lang.into();
         self
@@ -209,6 +213,14 @@ impl QueryProfileBuilder {
                         })
                 }),
             );
+
+        if matches!(self.default_language.as_str(), "nl" | "nld") {
+            let mut dutch = TimeAnnotator::dutch();
+            if let Some(reference) = self.reference_datetime {
+                dutch = dutch.with_reference(reference);
+            }
+            qb = qb.add(Bound::new(dutch).write(0, NL_TIMES));
+        }
 
         // Gazetteer candidate detection + population-prior geocoding.
         if let Some(installer) = self.geo_installer.take() {

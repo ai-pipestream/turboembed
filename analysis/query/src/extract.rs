@@ -21,6 +21,7 @@ use crate::model::{
 pub(crate) const REGEX_ENTITIES: &str = "regex";
 pub(crate) const DICT_ENTITIES: &str = "dict";
 pub(crate) const ES_TIMES: &str = "es";
+pub(crate) const NL_TIMES: &str = "nl";
 
 fn evidence_for<L: Layer>(doc: &Document, key: &Key<L>) -> FilterEvidence {
     let key_id = key.id();
@@ -217,7 +218,7 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         }
     }
 
-    for time_key in [Key::<Times>::DEFAULT, Key::<Times>::named(ES_TIMES)] {
+    for time_key in [Key::<Times>::DEFAULT, Key::<Times>::named(ES_TIMES), Key::<Times>::named(NL_TIMES)] {
         if let Some(times) = doc.get_key(&time_key)
             && !times.spans.is_empty()
         {
@@ -246,7 +247,11 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 let duration_ms = m.duration_ms.or_else(|| {
                     start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
                 });
-                let origin = if is_relative_time_surface(&surface) { Origin::Relative } else { Origin::Absolute };
+                let origin = if is_relative_time_surface(&surface, time_key == Key::<Times>::named(NL_TIMES)) {
+                    Origin::Relative
+                } else {
+                    Origin::Absolute
+                };
                 candidates.push((
                     1,
                     QueryFilter {
@@ -323,15 +328,19 @@ fn after_an_instant(m: &TimeMention<'_>) -> bool {
     clock || clock_moved_by_days || m.modifier.portion == Portion::Start
 }
 
-fn is_relative_time_surface(surface: &str) -> bool {
+fn is_relative_time_surface(surface: &str, dutch: bool) -> bool {
     #[rustfmt::skip]
     const RELATIVE_MARKERS: &[&str] = &[
         "ago", "ayer", "coming", "esta", "este", "hoy", "last", "mañana", "next", "now", "pasada", "pasado", "past",
         "próxima", "próximo", "this", "today", "tomorrow", "tonight", "yesterday",
     ];
-    surface
-        .split_whitespace()
-        .any(|w| crate::lang_model::with_lowercase(w, |l| RELATIVE_MARKERS.binary_search(&l).is_ok()))
+    #[rustfmt::skip]
+    const DUTCH_RELATIVE_MARKERS: &[&str] = &[
+        "eergisteren", "geleden", "gisteren", "morgen", "morgenavond", "overmorgen", "vandaag",
+        "vanavond", "vanmiddag", "vannacht", "vanochtend", "volgende", "vorige",
+    ];
+    let markers = if dutch { DUTCH_RELATIVE_MARKERS } else { RELATIVE_MARKERS };
+    surface.split_whitespace().any(|w| crate::lang_model::with_lowercase(w, |l| markers.binary_search(&l).is_ok()))
 }
 
 fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {
