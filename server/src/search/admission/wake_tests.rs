@@ -1,6 +1,6 @@
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering, Ordering::SeqCst};
-use std::sync::{Arc, Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResult, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -67,14 +67,14 @@ impl ObservedCondvar {
 
 #[derive(Debug, Default)]
 pub(super) struct Holding {
-    inner: Arc<AtomicBool>,
+    inner: std::sync::Arc<AtomicBool>,
     observe_enter: Option<EnterObservation>,
 }
 
 #[derive(Debug)]
 struct EnterObservation {
-    reads: AtomicUsize,
-    count: Arc<AtomicUsize>,
+    reads: std::sync::atomic::AtomicUsize,
+    count: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     count_at_recheck: OnceLock<usize>,
 }
 
@@ -87,7 +87,7 @@ impl Deref for Holding {
 }
 
 impl Holding {
-    pub(super) fn load(&self, order: Ordering) -> bool {
+    pub(super) fn load(&self, order: std::sync::atomic::Ordering) -> bool {
         if let Some(observe) = &self.observe_enter {
             // The initial read and spin reads keep the turn closed. End it
             // at the recheck under wake, before the caller can park.
@@ -102,26 +102,26 @@ impl Holding {
 
 #[derive(Debug, Default)]
 pub(super) struct WaiterCount {
-    inner: Arc<AtomicUsize>,
+    inner: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     observe: Option<ReleaseObservation>,
 }
 
 #[derive(Debug)]
 struct ReleaseObservation {
-    holding: Arc<AtomicBool>,
+    holding: std::sync::Arc<AtomicBool>,
     holding_at_read: OnceLock<bool>,
 }
 
 impl Deref for WaiterCount {
-    type Target = AtomicUsize;
+    type Target = std::sync::atomic::AtomicUsize;
 
-    fn deref(&self) -> &AtomicUsize {
+    fn deref(&self) -> &std::sync::atomic::AtomicUsize {
         &self.inner
     }
 }
 
 impl WaiterCount {
-    pub(super) fn load(&self, order: Ordering) -> usize {
+    pub(super) fn load(&self, order: std::sync::atomic::Ordering) -> usize {
         if let Some(observe) = &self.observe {
             observe.holding_at_read.get_or_init(|| observe.holding.load(SeqCst));
         }
@@ -150,7 +150,7 @@ fn entering_counts_the_reader_before_rechecking_holding() {
     let held_back = WaiterCount::default();
     let holding = Holding {
         observe_enter: Some(EnterObservation {
-            reads: AtomicUsize::new(0),
+            reads: std::sync::atomic::AtomicUsize::new(0),
             count: held_back.inner.clone(),
             count_at_recheck: OnceLock::new(),
         }),
