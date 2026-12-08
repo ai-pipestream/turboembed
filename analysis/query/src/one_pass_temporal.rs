@@ -1,11 +1,12 @@
-//! Temporal relation, determiner widening, and negation enrichment for
+//! Temporal comparison, determiner widening, and negation enrichment for
 //! [`crate::OnePassQueryAnalyzer`].
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Portion, Relation, TimeGrain, TimeKind};
 
+use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
-use crate::one_pass_filters::prev_tokens;
+use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
 
 /// Resolves relational comparison cues (optionally across a determiner) and
@@ -15,15 +16,24 @@ pub(crate) fn enrich_temporal(
     toks: &[Span],
     val_span: Span,
     t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
+) -> (Span, Span, QueryComparisonOp, TemporalFilter) {
+    let mut value_span = val_span;
+    if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
+        let first = toks.partition_point(|token| token.end <= val_span.start);
+        // A modified duration mention starts with the grammar's two-word comparison cue.
+        if let Some(value_start) = toks.get(first + 2).filter(|token| token.start < val_span.end) {
+            value_span.start = value_start.start;
+        }
+    }
     let (span, op, t) = relate_temporal(src, toks, val_span, t);
-    negate_temporal(src, toks, span, op, t)
+    let (span, op, t) = negate_temporal(src, toks, span, op, t);
+    (span, value_span, op, t)
 }
 
-/// A `no` or `not` right before a one-sided bound keeps the bound and
-/// flips the comparison, as for a money bound (`no more than $50`): the
-/// named time itself is in. `not before 3pm` is from 3pm on, `no later than
-/// 3pm` up to and at 3pm, `no antes del lunes` from Monday on.
+/// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
+/// and reverses direction and inclusivity. For example, `not before 3pm`
+/// includes 3pm and later times, and `not over 2 weeks` includes two weeks
+/// and shorter durations.
 fn negate_temporal(
     src: &str,
     toks: &[Span],
@@ -38,7 +48,8 @@ fn negate_temporal(
         QueryComparisonOp::Gte => QueryComparisonOp::Lt,
         _ => return (span, op, t),
     };
-    let one_sided = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
+    let one_sided = (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
+        || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
     let preceding = toks[..toks.partition_point(|token| token.end <= span.start)].last();
     match preceding {
         Some(sp)
@@ -54,6 +65,8 @@ fn negate_temporal(
                     QueryComparisonOp::Gt => Relation::After,
                     _ => Relation::Since,
                 };
+            } else if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
+                t.modifier.relation = Relation::None;
             }
             t.start_inclusive = flipped != QueryComparisonOp::Gt;
             (Span::new(sp.start, span.end), flipped, t)
@@ -100,6 +113,32 @@ fn relate_temporal(
     if let Some(op) = existing_op {
         return (val_span, op, t);
     }
+    if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
+        // Resolve these cues after date parsing so a duration can still compose with `ago`.
+        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev_tokens(src, toks, val_span.start) {
+            let relation = with_lowercase(cue, |cue| {
+                with_lowercase(connector, |connector| match (cue, connector) {
+                    ("more" | "longer", "than") | ("más" | "mas", "de") => {
+                        Some((Relation::More, QueryComparisonOp::Gt))
+                    }
+                    ("less" | "shorter", "than") | ("menos", "de") => Some((Relation::Less, QueryComparisonOp::Lt)),
+                    _ => None,
+                })
+            });
+            if let Some((relation, op)) = relation {
+                t.modifier.relation = relation;
+                t.start_inclusive = op != QueryComparisonOp::Gt;
+                return (Span::new(cue_span.start, val_span.end), op, t);
+            }
+        }
+        let (span, op) = widen_numeric_cue(src, toks, val_span);
+        if op != QueryComparisonOp::Eq {
+            t.start_inclusive = op != QueryComparisonOp::Gt;
+            return (span, op, t);
+        }
+    }
+    // A directional word or sign, also across a determiner (`<= the 1990s`),
+    // makes a one-sided bound.
     if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span.start) {
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
@@ -268,6 +307,7 @@ mod tests {
 
     type Bounds = (Option<i64>, Option<i64>);
 
+    /// The `3pm` filter with the given relation and bounds.
     fn filter(relation: Relation, (start, end): Bounds) -> TemporalFilter {
         static THREE_PM: OnceLock<TemporalFilter> = OnceLock::new();
         let mut t = THREE_PM
@@ -282,6 +322,7 @@ mod tests {
         t
     }
 
+    /// `src` is `<cue> 3pm`; the bound is on `3pm`.
     fn negate(src: &str, op: QueryComparisonOp, t: TemporalFilter) -> (Span, QueryComparisonOp, TemporalFilter) {
         let at = src.find("3pm").unwrap() as u32;
         let toks = [Span::new(0, at - 1), Span::new(at, at + 3)];
@@ -294,9 +335,11 @@ mod tests {
         for (op, relation, bounds, want_op, want_relation, want_bounds) in [
             (Lt, Relation::Before, (None, B), Gte, Relation::Since, (B, None)),
             (Lte, Relation::Until, (None, B), Gt, Relation::After, (B, None)),
+            // `after` the end of a period (inclusive) flips to `before` it.
             (Gte, Relation::After, (B, None), Lt, Relation::Before, (None, B)),
             (Gt, Relation::After, (B, None), Lte, Relation::Until, (None, B)),
             (Gte, Relation::Since, (B, None), Lt, Relation::Before, (None, B)),
+            // A bound the fallback read off a word keeps its empty relation.
             (Gt, Relation::None, (B, None), Lte, Relation::None, (None, B)),
         ] {
             for cue in ["not", "No"] {
@@ -312,6 +355,7 @@ mod tests {
     fn only_a_one_sided_bound_after_no_or_not_flips() {
         const B: Option<i64> = Some(54_000);
         for (src, op, relation, bounds) in [
+            // Another word, or a range, or a duration with no bound to move.
             ("now 3pm", Lt, Relation::Before, (None, B)),
             ("not 3pm", Range, Relation::None, (B, Some(57_600))),
             ("not 3pm", Gt, Relation::More, (None, None)),

@@ -38,13 +38,14 @@ struct PreparedPackage {
     heads: Vec<u8>,
     tokenizer: Vec<u8>,
     identity: turbo_analysis::ModelRef,
+    checkpoint_sha256: String,
     core: BundleSnapshot,
     verified: Option<VerifiedWeights>,
 }
 
 impl PreparedPackage {
     fn open(self, options: &EncoderOptions) -> Result<Model, Error> {
-        Model::open_from_snapshot(
+        let mut model = Model::open_from_snapshot(
             &self.core,
             options,
             self.config,
@@ -52,7 +53,9 @@ impl PreparedPackage {
             &self.tokenizer,
             self.identity,
             self.verified,
-        )
+        )?;
+        model.checkpoint_sha256 = Some(self.checkpoint_sha256);
+        Ok(model)
     }
 }
 
@@ -82,6 +85,10 @@ impl Drop for IncompleteExport<'_> {
 }
 
 impl Manifest {
+    fn checkpoint_sha256(&self, encoder: &PackageManifest) -> String {
+        digest(format!("{}:{}", encoder.weights_sha256, self.heads_sha256).as_bytes())
+    }
+
     /// Load the package from a single directory, using its embedded sealed
     /// core encoder bundle (`encoder-bundle/`) on the device `options` names.
     pub fn open_package_on(dir: &Path, options: &EncoderOptions) -> Result<Model, Error> {
@@ -120,12 +127,21 @@ impl Manifest {
         let Checked { manifest: m, metadata: meta, encoder_metadata, heads, tokenizer } = checked;
         let (e, core, verified) =
             prepare_core_bundle_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata.bytes, bundle, seal)?;
+        let checkpoint_sha256 = m.checkpoint_sha256(&e);
         let identity = turbo_analysis::ModelRef {
             id: e.source_repository,
             revision: e.source_revision,
             sha256: digest(format!("{}:{}", digest(&meta), core.bundle().manifest_sha256).as_bytes()),
         };
-        Ok(PreparedPackage { config: m.config, heads, tokenizer: tokenizer.bytes, identity, core, verified })
+        Ok(PreparedPackage {
+            config: m.config,
+            heads,
+            tokenizer: tokenizer.bytes,
+            identity,
+            checkpoint_sha256,
+            core,
+            verified,
+        })
     }
 
     /// Read the package metadata, heads and tokenizer and check their digests.
@@ -232,9 +248,12 @@ impl Manifest {
         let Checked { manifest: m, metadata: meta, encoder_metadata, heads, tokenizer } = checked;
         let (e, encoder) = PackageManifest::load_from_manifest(&dir.join(ENCODER_SUBDIR), &encoder_metadata.bytes)
             .map_err(|e| e.message)?;
+        let checkpoint_sha256 = m.checkpoint_sha256(&e);
         let identity =
             turbo_analysis::ModelRef { id: e.source_repository, revision: e.source_revision, sha256: digest(&meta) };
-        Model::new(encoder, m.config, &heads, &tokenizer.bytes, identity)
+        let mut model = Model::new(encoder, m.config, &heads, &tokenizer.bytes, identity)?;
+        model.checkpoint_sha256 = Some(checkpoint_sha256);
+        Ok(model)
     }
 }
 

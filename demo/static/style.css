@@ -258,6 +258,7 @@ button.reset { margin-top: 16px; font-size: 13px; }
 
 /* The document views: figures drawn in SVG, text in the page's own inks. */
 .figure { margin: 8px 0 16px; }
+#relationships-slot .figure svg { max-width: 800px; margin-inline: auto; min-width: 0; }
 .figure .scroll { overflow-x: auto; }
 svg.viz { display: block; width: 100%; min-width: 420px; height: auto; font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; }
 svg.viz text { fill: var(--text); }
@@ -314,10 +315,10 @@ details.tables { margin-top: 8px; }
 details.tables > summary { color: var(--muted); cursor: pointer; }
 #analyze-projection .row > label.grow { flex-wrap: wrap; white-space: normal; }
 svg.viz .band.plain { fill: var(--line); opacity: 1; }
-svg.viz .edge line { stroke: var(--muted); stroke-width: 1.5; }
+svg.viz .edge path { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 svg.viz .arrow { fill: var(--muted); }
 svg.viz .edge-name { fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 3; }
-svg.viz .edge.lit line { stroke: var(--text); stroke-width: 2; }
+svg.viz .edge.lit path { stroke: var(--text); stroke-width: 2; }
 svg.viz .edge.lit .edge-name { fill: var(--text); font-weight: 600; }
 svg.viz .node { cursor: pointer; outline: none; }
 svg.viz .node .hit { fill: transparent; }

@@ -29,7 +29,8 @@ test("a write off the allowlist names the flag that enables it", () => {
 });
 
 test("a missing token, a server that is away and a slow call each read plainly", () => {
-  assert.equal(explain(refusal("a bearer token is required", Code.Unauthenticated)).text, "The demo wants its bearer token. Enter it at the top of the page.");
+  assert.equal(explain(refusal("the bearer token is wrong", Code.Unauthenticated)).text, "This workbench rejected the token. Enter the token configured for this workbench.");
+  assert.equal(explain(refusal("a bearer token is required", Code.Unauthenticated)).text, "Enter the bearer token configured by the person who started this workbench.");
   assert.equal(explain(refusal("the server: tcp connect error", Code.Unavailable)).text, "The server is not reachable through the demo.");
   assert.equal(explain(refusal("", Code.DeadlineExceeded)).text, "The call took too long and was stopped.");
   assert.equal(explain(refusal("", Code.Internal)).text, "The call failed (internal).");

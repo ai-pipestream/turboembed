@@ -36,7 +36,7 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                let (span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
+                let (span, value_span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
@@ -148,7 +148,7 @@ pub(crate) fn prev_tokens<'a>(
     (p1, p2, p3)
 }
 
-fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
+pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
     if let (Some((_, w1)), Some((_, w2)), Some((sp3, w3))) = (p1, p2, p3) {
         let l1 = w1.to_ascii_lowercase();

@@ -314,6 +314,8 @@ fn dictionary_and_lstm_against_gold() {
         // ຕະ|ຫ|ລອດ (gold ຕະຫລອດ) stays wrong six times, and four gold
         // words end in a ho with no vowel (ຕາຫ, ສະຫ, ຊະຫ, ໄຄຫ) where the
         // rule has that ho lead the sonorant after it.
-        assert_eq!(lao_lstm, Score { sentences: 4613, gold: 64882, returned: 75190, correct: 44582 });
+        // Moving the cut before an S ho inside a word (#3228) changes 13
+        // sentences, each XຫY to X|ຫY, none for the worse.
+        assert_eq!(lao_lstm, Score { sentences: 4613, gold: 64882, returned: 75203, correct: 44596 });
     }
 }
