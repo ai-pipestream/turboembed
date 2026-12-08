@@ -93,6 +93,7 @@ jobs:
           cargo clippy --locked -p turbo-bench --all-targets --features grammar -- -D warnings
           cargo clippy --locked -p turbo-bench --all-targets --features lattice -- -D warnings
           cargo clippy --locked -p turbo-bench --all-targets --features lattice,grammar,postag -- -D warnings
+          cargo clippy --locked -p turbo-bench --all-targets --features serving -- -D warnings
       - name: clippy (npu)
         run: cargo clippy -p turbo --features npu --all-targets
       - name: clippy (turboquant)

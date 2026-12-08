@@ -1254,6 +1254,54 @@ The name is
 machine, backend, mode, subject and commit:
 `x86-64.cpu.throughput.lattice.ipadic.<commit12>.json`.
 
+## Serving records
+
+`turbo-bench serving` (built with `--features serving`) records what
+request batching (docs/grpc.md, "Request batching") does to the gRPC
+server's `ModelInfer` under concurrent callers: calls per second and
+latency for 1, 8 and 64 clients (`--clients`), with batching off and
+on. It is not an embed record and backs no capability cell, so it goes
+to `benchmarks/records/serving/`, which `core/build.rs` and the embed
+record tests do not read; `bench/tests/tree.rs` checks each file there
+against its name and `turbo_bench::serving::check`. The provenance is
+the embed record's: a clean, pushed commit the tool was built from,
+checked before and after the run, and a build with Cargo opt-level 0
+refuses before anything is loaded.
+
+The tool starts one `turbo-kserve` server in its own process on a
+loopback port and loads `--bundle`, an embedding bundle, twice on
+`--device`: as the model `plain`, which does not batch, and as the
+model `batched`, which has the `--batching` settings the command
+names (`--max-queue-delay-us`, default 2000;
+`--preferred-batch-sizes`; `--max-queued-rows`). Both sides so share
+the library, the device, the build and the session settings
+(`--sessions`, default 1; `--max-batch`, default the bundle's own).
+The clients are closed loops in the same process, each on its own
+connection: one text a call, the next call when the answer is back,
+every call with `x-turbo-priority: bulk`, the lane in which a call
+waits for a session on the model that does not batch. The texts are
+the non-empty lines of the `en` and `multi` goldens inputs
+(`analysis/goldens/data/inputs`) in name order, the same on every
+machine; the record carries their count, bytes and SHA-256.
+
+For each client count the two sides run in turn for `--rounds` rounds
+(default 3), the side that goes first alternating. A round is
+`--warm-seconds` (default 2) of calls that are not counted and then a
+window of `--seconds` (default 10). A call counts when it began and
+was answered inside the window. Each run of the record
+(`bench/src/serving/mod.rs`, `ServingRecord`) is its side's median
+round by calls per second and holds the calls, the window as
+measured, calls per second, the latency a client saw (mean, p50 and
+p99 in milliseconds), and the forward passes and rows the model ran
+in the window, read from the server's own
+`turbo_kserve_model_device_seconds` and `turbo_kserve_batch_size`
+counts (docs/metrics.md), with the rows per pass those divide into. A
+record with a failed call, or with a client count measured on one
+side only, is refused. The clients and the server share the
+process's cores, so on the CPU device the figures include the
+clients' own work. The name is machine, backend, mode, model and
+commit: `x86-64.cuda.serving.batching.<model>-<manifest8>.<commit12>.json`.
+
 ## Tests
 
 `bench/tests/` runs without docker or a GPU:

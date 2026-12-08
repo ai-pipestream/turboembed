@@ -19,7 +19,11 @@ fn an_opt_level_zero_cli_refuses_before_any_measurement_or_output() {
         return;
     }
     let root = common::scratch("throughput-opt-zero");
-    for (mode, enabled) in [("grammar", cfg!(feature = "grammar")), ("lattice", cfg!(feature = "lattice"))] {
+    for (mode, enabled) in [
+        ("grammar", cfg!(feature = "grammar")),
+        ("lattice", cfg!(feature = "lattice")),
+        ("serving", cfg!(feature = "serving")),
+    ] {
         let out = root.join(mode);
         let result = Command::new(env!("CARGO_BIN_EXE_turbo-bench"))
             .args([mode, "--rounds", "1", "--out"])
