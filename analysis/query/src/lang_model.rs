@@ -30,6 +30,7 @@ impl QuerySpanDetector {
 
 impl Annotator for QuerySpanDetector {
     const ID: &'static str = ScriptDetector::ID;
+    const VERSION: &'static str = ScriptDetector::VERSION;
     type Reads = (View, Option<Sentences>, Option<Tokens>);
     type Writes = (LanguageSpans, Language);
 
@@ -313,6 +314,7 @@ impl QueryGrammarAnnotator {
 
 impl Annotator for QueryGrammarAnnotator {
     const ID: &'static str = "turbo-query:grammar";
+    const VERSION: &'static str = GrammarAnnotator::VERSION;
     type Reads = (View, Tokens);
     type Writes = (Numbers, Quantities, Ordinals, Money);
 

@@ -84,6 +84,7 @@ impl QueryTermAnnotator {
 
 impl turbo_analysis::Annotator for QueryTermAnnotator {
     const ID: &'static str = turbo_langspan::ScriptDetector::ID;
+    const VERSION: &'static str = turbo_langspan::ScriptDetector::VERSION;
     type Reads = (turbo_analysis::View,);
     type Writes = (
         turbo_analysis_layers::Sentences,
