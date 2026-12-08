@@ -410,7 +410,7 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
 
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay) {
+    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
         return None;
     }
     shift(now, length)
@@ -423,7 +423,7 @@ fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTi
 /// Thursday. Any other length ends `length` after `start`.
 fn window_end(start: Date, length: &Duration) -> Option<Date> {
     match length.parts() {
-        &[(Unit::BusinessDay, n)] if n > 0 && n % MILLI == 0 => {
+        &[(Unit::BusinessDay, n)] | &[(Unit::Weekday, n)] if n > 0 && n % MILLI == 0 => {
             let remaining = i64::from(n / MILLI) - i64::from(start.day_of_week() <= 5);
             super::dates::shift_business_days(start, remaining)?.plus_days(1)
         }
@@ -460,7 +460,7 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
                 (s, plus(s, &forward)?)
             }
         }
-        (_, &[(Unit::BusinessDay, n)]) => {
+        (_, &[(Unit::BusinessDay, n)]) | (_, &[(Unit::Weekday, n)]) => {
             if !forward.is_whole() {
                 return None;
             }

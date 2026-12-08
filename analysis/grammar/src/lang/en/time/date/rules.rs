@@ -71,6 +71,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("date_the_day", DATE, &[word("the"), word("day")], |_, c| day_rel(c, 0)),
     rr("date_the_day_before", DATE, &[word("the"), word("day"), word("before")], |_, c| day_rel(c, -1)),
     rr("date_the_day_after", DATE, &[word("the"), word("day"), word("after")], |_, c| day_rel(c, 1)),
+    rr("date_day_after_next", DATE, &[word("the"), word("day"), word("after"), word("next")], |_, c| day_rel(c, 2)),
     rr("date_the_next_day", DATE, &[word("the"), word("next"), word("day")], |_, c| day_rel(c, 1)),
     rr("date_day_after_tomorrow", DATE, &[word("the"), word("day"), word("after"), word("tomorrow")], |_, c| {
         day_rel(c, 2)
@@ -159,7 +160,7 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     }),
     rr("period_the_unit", PERIOD, &[word("the"), node(UNIT)], b_period_the),
     rr("period_weekend", PERIOD, &[node(UNIT)], b_weekend),
-    rr("period_week_after_next", PERIOD, &[word("the"), word("week"), word("after"), word("next")], b_week_after_next),
+    rr("period_after_next", PERIOD, &[word("the"), node(UNIT), word("after"), word("next")], b_period_after_next),
     rr("period_same", PERIOD, &[word("same"), node(UNIT)], b_undefined),
     rr("period_that", PERIOD, &[word("that"), node(UNIT)], b_undefined),
     rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_n),
@@ -228,6 +229,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     ),
     rr("period_year_half", PERIOD, &[node(YEAR), word("h"), glued(DIG)], b_year_half),
     rr("period_year_sep_half", PERIOD, &[node(YEAR), glued_word("-"), glued_word("h"), glued(DIG)], b_year_half),
+    rr("period_nth_half", PERIOD, &[node(ORD), word("half"), word("of"), node(PERIOD)], b_nth_half_of),
+    rr("period_the_nth_half", PERIOD, &[word("the"), node(ORD), word("half"), word("of"), node(PERIOD)], b_nth_half_of),
     rr("period_decade", PERIOD, &[node(DIG), word("s")], b_decade),
     rr("period_decade_word", PERIOD, &[node(DECADEW)], b_decade_word),
     rr("period_century_decade", PERIOD, &[node(INT), node(DECADEW)], b_century_decade),
