@@ -179,3 +179,61 @@ An Intel GPU goes in as its DRM nodes, with the ids of the groups that own
 them on the host and the label `intel-gpu`:
 
     --device /dev/dri --group-add <render gid> --group-add <video gid>
+
+## Device runners
+
+The nightly device suites (.github/workflows/device-nightly.yml) load
+models on a real GPU. They run on runners of their own, one for each
+device, apart from the `turbo-ci` runners that take the merge queue:
+
+- The label `turbo-device` and the device's label (`cuda` or
+  `intel-gpu`), and never `turbo-ci`. A `turbo-ci` runner takes whatever
+  job `TURBO_CI_LINUX` sends, so a device runner carrying that label
+  would spend hours of the queue's capacity on a device run, and a queue
+  job could hold the device runner while the nightly waits.
+- One device runner for each GPU, however many `turbo-ci` runners the
+  host has. A runner takes one job at a time, which is what keeps two
+  device runs off the same card.
+- An image with the device's toolkit, since a job has no sudo: build
+  Dockerfile.cuda or Dockerfile.intel-gpu on top of the runner image and
+  name it with `RUNNER_IMAGE`.
+
+On the host with the NVIDIA GPU:
+
+    docker build -t turbo-ci-runner .github/runner
+    docker build -t turbo-ci-runner-cuda -f .github/runner/Dockerfile.cuda .github/runner
+
+    # /etc/turbo-ci/device-1.env
+    NAME=device-cuda-a
+    LABELS=turbo-device,cuda
+    RUNNER_IMAGE=turbo-ci-runner-cuda
+    DOCKER_OPTS=--cpus 8 --memory 24g --memory-swap 24g -e CARGO_BUILD_JOBS=8 --device nvidia.com/gpu=all
+
+    systemctl enable --now turbo-ci-runner@device-1
+    gh variable set TURBO_DEVICE_CUDA --body '["self-hosted", "turbo-device", "cuda"]'
+
+On the host with the Intel GPU:
+
+    docker build -t turbo-ci-runner .github/runner
+    docker build -t turbo-ci-runner-intel-gpu -f .github/runner/Dockerfile.intel-gpu .github/runner
+
+    # /etc/turbo-ci/device-1.env
+    NAME=device-intel-gpu-a
+    LABELS=turbo-device,intel-gpu
+    RUNNER_IMAGE=turbo-ci-runner-intel-gpu
+    DOCKER_OPTS=--cpus 8 --memory 24g --memory-swap 24g -e CARGO_BUILD_JOBS=8 --device /dev/dri --group-add <render gid> --group-add <video gid>
+
+    systemctl enable --now turbo-ci-runner@device-1
+    gh variable set TURBO_DEVICE_LEVELZERO --body '["self-hosted", "turbo-device", "intel-gpu"]'
+
+Give each a work volume as in "Disk" above. Deleting a variable switches
+its lane off: the nightly then skips that device, and a skipped lane is
+not a device result.
+
+A device is often shared with other work. Each lane first waits, up to
+two hours, for its device to be idle (scripts/device-idle.sh), and reads
+it again between its test commands. A lane that never found the device
+idle, or failed while another job was on it, files "nightly device suite
+did not run" instead of a bug, so keep long GPU jobs off these hosts in
+the hours after the nightly's start if a result is wanted every night.
+The readings count everything on the device, other containers included.
