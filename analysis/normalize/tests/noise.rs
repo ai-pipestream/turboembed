@@ -3,10 +3,13 @@
 //! NoiseManualExampleTest, NoiseAnnotatorTest, NoiseConcurrencyTest) come
 //! first, with OpenNLP's UTF-16 offsets written as UTF-8 byte offsets and
 //! the asset layer replaced by the `Placeholders` layer. Then the
-//! document statistics and property loops over generated text.
+//! document statistics and property loops over generated text, and the
+//! cores outside ASCII that OpenNLP leaves unscored.
 
 #[path = "noise/annotator.rs"]
 mod annotator;
+#[path = "noise/scripts.rs"]
+mod scripts;
 
 use std::collections::HashSet;
 
@@ -347,10 +350,11 @@ fn the_dictionary_is_asked_in_lowercase_first() {
     assert_eq!(words(&["xxxxxxxx"]).score("XXXXXXXX", &[]).unwrap(), vec![]);
 }
 
-// testUnscoredInputs
+// testUnscoredInputs, without its two non-ASCII cores: OpenNLP leaves
+// them unscored, here they are scored (non_ascii_cores_are_scored).
 #[test]
 fn unscored_inputs() {
-    for text in ["", " \t\n", "()[]{}", "bcdfg\u{E9}", "bcdfg\u{1F600}"] {
+    for text in ["", " \t\n", "()[]{}"] {
         assert_eq!(score(text), vec![], "{text:?}");
     }
 }

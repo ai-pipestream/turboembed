@@ -169,6 +169,60 @@ Behavior notes: `CaseFold::turkish_lowercase()` and
 `I + U+0307` folds to `i`, `I` without a dot above folds to `U+0131` (`ı`), and
 Greek final sigma (`U+03C2`) is selected at word ends.
 
+### Noise scoring (`noise/`)
+
+`NoiseScorer` (`turbo:noise`, `analysis/normalize/src/noise/`) splits a view at
+`White_Space`, trims surrounding punctuation from each token and scores each
+core of three or more characters, a character with its combining marks
+counting once. An ASCII core takes the byte rules of `token.rs`: binary-ish
+for long base64 runs, gibberish or damaged by how many structural signals it
+raises, and misspelled when a dictionary is given and one OCR confusion
+repairs it.
+
+Behavior notes: The reference scorer leaves every core with a character
+outside ASCII unscored. Here such a core is scored too (`unicode.rs`,
+`letters.rs`), so OCR garbage, random case and homoglyph damage in accented
+Latin, Greek and Cyrillic text are found:
+
+- The vowel signals (no vowel in five letters, a vowel share of at most a
+  tenth in eight, seven consonants in a row) count the letters of Latin, Greek
+  and Cyrillic. A letter with diacritics is the vowel or consonant its
+  canonical decomposition starts with; fullwidth letters and ligatures (`ﬁ`)
+  read through their compatibility decomposition. Latin adds `æ ø œ ı ə` and
+  the IPA vowels to `aeiouy`; Greek has `α ε η ι ο υ ω`; Cyrillic has the
+  Russian, Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the
+  yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
+  are consonants.
+- Four equal characters in a row count any ASCII character, as the byte rules
+  do, but outside ASCII only letters of the three alphabets: rating stars,
+  tatweels and Arabic-Indic digits are ordinary text. Letter-digit transitions
+  count digits of any script and letters of the three alphabets.
+- Two signals exist only outside ASCII. A run of letters that changes between
+  Cyrillic and Latin or Greek twice (`Мoсква` with a Latin `o`) is damage; one
+  change (`Uвх`, a voltage in Russian notation), Latin `i ï j` typed for
+  Ukrainian, Belarusian and Serbian letters, and Latin and Greek mixed in
+  science (`IκBα`) are not. Five or more case changes between neighbouring
+  letters, at least half the cased letters, in a core with a non-ASCII cased
+  letter (`ПрИвЕт`, or UTF-8 Cyrillic read as Windows-1251) are damage; an
+  ASCII core keeps the byte rules, where case counts only towards binary-ish.
+- A core holding a letter of any other script (Han, kana, Hangul, Thai,
+  Arabic, Hebrew, the Indic scripts, Armenian, Georgian and the rest) is not
+  scored: their vowels are marks, implied or written in syllables, and their
+  words need no spaces, so one whitespace token can be a whole clause with a
+  date (`2023年12月7日`) or a Latin word in it.
+- The dictionary is asked about the simple lowercase mapping of each
+  character.
+
+Over the test sets of 43 Universal Dependencies treebanks (41,281 sentences
+in Latin, Greek, Cyrillic and other scripts), the sentences with a finding go
+from 120 to 135. The new findings are two real homoglyph damages, acronyms
+and abbreviations without vowels (`РСДРП`, `млн.лв`), two German compounds
+and Czech `čtvrt`; the ASCII rules flag the same shapes on main (`HTTPS`,
+`Durchschnitt`, `zmrzl`). `analysis/normalize/tests/noise/scripts.rs` holds
+the tests, with a negative control over the Snowball word lists and stopword
+lists in this repository, and `unicode.rs` checks that its rules give the
+ASCII verdicts on ASCII cores.
+
 ## Diagnostic and extraction layers
 
 - **Spelling (`SymSpell`, `ConfusableSet`, `ContextSpellAnnotator`,
@@ -237,3 +291,5 @@ Greek final sigma (`U+03C2`) is selected at word ends.
   - `analysis/normalize/examples/normalize_whitespace_timing.rs` and
     `analysis/normalize/examples/reproduce_extracted_pdf.rs` benchmark
     `Whitespace` and PDF cleanup pipelines in MiB/s.
+  - `analysis/normalize/examples/noise_timing.rs` times `NoiseScorer` on
+    English and on Russian, Greek, Polish and Japanese text.
