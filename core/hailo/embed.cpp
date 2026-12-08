@@ -145,6 +145,16 @@ std::optional<Execution> execution_mode(bool hailo10h, const char *scheduler_bur
     return std::nullopt;
 }
 
+const char *execution_name(Execution mode) {
+    switch (mode) {
+    case Execution::Standard: return "";
+    case Execution::Direct10H: return "verified-direct";
+    case Execution::Scheduled10H1: return "verified-burst-1";
+    case Execution::Scheduled10H32: return "verified-burst-32";
+    }
+    return "";
+}
+
 uint16_t execution_burst(Execution mode) {
     return (mode == Execution::Direct10H || mode == Execution::Scheduled10H1) ? 1 : BURST;
 }
