@@ -109,13 +109,17 @@ fn as_late_as_and_signed_bounds() {
         ("as early as tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
         (">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
     ]);
-    // `tomorrow` alone is a cached phrase; the sign before it still counts.
-    // Where an `Until` day ends is left to #3328, so only the side is checked.
     let analyzer = on_2026_07_14();
-    for query in ["as late as tomorrow", "<= tomorrow", "<= monday"] {
-        let (surface, op, start, end, relation) = row(&analyzer, query);
-        assert_eq!((surface.as_str(), op, start, relation), (query, Lte, None, Until), "{query}");
-        assert!(end.is_some(), "{query}");
+    use QueryComparisonOp::Lt;
+    for (query, surface, op, start, end, relation) in [
+        ("as late as tomorrow", "as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("<= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
+        ("flights at <= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
+        ("flights at >= tomorrow", ">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
+        ("not as late as tomorrow", "not as late as tomorrow", Gte, local("2026-07-16T00:00"), None, Since),
+    ] {
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query}");
     }
     // A bare `<` or `>` stays out: the grammar reads it as `<=` or `>=`,
     // which would put 2016 itself in `< 2016`.

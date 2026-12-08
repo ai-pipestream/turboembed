@@ -375,6 +375,10 @@ impl Annotator for QueryTimeAnnotator {
                         .map(|idx| (idx, byte_lo as u32))
                         .or_else(|| {
                             let outer_matters = byte_lo < starts[tok_lo] as usize
+                                || (tok_lo + 1..tok_hi).any(|k| {
+                                    text.get(ends[k - 1] as usize..starts[k] as usize)
+                                        .is_some_and(|gap| signed_window_start(gap, gap.len()) < gap.len())
+                                })
                                 || (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
                                     let w = &text[starts[k] as usize..ends[k] as usize];
                                     w.bytes().any(|b| b.is_ascii_digit()) || with_lowercase(w, is_time_modifier)
@@ -398,6 +402,7 @@ impl Annotator for QueryTimeAnnotator {
             }
             let mut find_lo = tok_lo;
             if find_lo + 1 == trig_lo
+                && signed_window_start(text, starts[trig_lo] as usize) == starts[trig_lo] as usize
                 && text[starts[find_lo] as usize..ends[find_lo] as usize].eq_ignore_ascii_case("on")
                 && text.as_bytes()[starts[trig_lo] as usize].is_ascii_alphabetic()
                 && (trig_lo + 1 >= tok_hi
