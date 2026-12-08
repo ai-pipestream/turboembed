@@ -90,20 +90,22 @@ fn not_found(message: String) -> Failure {
 }
 
 /// The runtime index `device` names; `task` is what `select` picks for.
-/// A named device the runtime does not list is DEVICE_NOT_FOUND, and so
-/// is a typed position the runtime does not list, or one where a backend
+/// A failure probing the named device is DEVICE_UNAVAILABLE. Other missing
+/// named devices are DEVICE_NOT_FOUND, as is a typed position the runtime does not list, or one where a backend
 /// linked ahead of its device lists none, as its number has moved.
 pub fn resolve(rt: &Runtime, device: Device, task: u32) -> Result<u32, Failure> {
     match device {
         Device::Index(i) => Ok(i),
         Device::Select => rt.select(task),
-        Device::Named(n) => named(&listed(rt)?, &linked(), n, rt.probe_failure(n.backend)?.as_deref()),
+        Device::Named(n) => {
+            named(&listed(rt)?, &linked(), n, rt.device_probe_failure(n.backend, n.ordinal)?.as_deref())
+        }
         Device::Position(i) => position(&listed(rt)?, &linked(), i),
     }
 }
 
 /// [`resolve`] for a named device, given what the runtime lists, the
-/// backends linked in device order, and any recorded probe failure for `n.backend`.
+/// backends linked in device order, and the probe failure applicable to `n`.
 fn named(devices: &[Listed], linked: &[String], n: Named, probe_failure: Option<&str>) -> Result<u32, Failure> {
     if let Some(d) = devices.iter().find(|d| d.backend == n.backend && d.ordinal == n.ordinal) {
         return Ok(d.index);
@@ -112,9 +114,7 @@ fn named(devices: &[Listed], linked: &[String], n: Named, probe_failure: Option<
         let msg = format!("device {n}: the {} backend is not in this build (linked: {})", n.backend, linked.join(" "));
         return Err(not_found(msg));
     }
-    if !devices.iter().any(|d| d.backend == n.backend)
-        && let Some(why) = probe_failure
-    {
+    if let Some(why) = probe_failure {
         let msg = format!(
             "device {n}: the {} backend lists no such device ({why}); the runtime lists {}",
             n.backend,
@@ -196,6 +196,16 @@ mod tests {
         assert!(f.message.contains("device cuda:0"), "{}", f.message);
         assert!(f.message.contains(why), "{}", f.message);
         assert!(f.message.contains("the runtime lists cpu"), "{}", f.message);
+    }
+
+    #[test]
+    fn a_working_sibling_does_not_hide_the_requested_devices_failure() {
+        let devices = listing(&[("cuda", 0), ("cpu", 0)]);
+        let linked = linked(&["cuda", "cpu"]);
+        let target = Named::parse("cuda:1").unwrap();
+        let e = named(&devices, &linked, target, Some("ordinal 1 probe failed")).unwrap_err();
+        assert_eq!(e.code, TURBO_E_DEVICE_UNAVAILABLE);
+        assert!(e.message.contains("ordinal 1 probe failed"));
     }
 
     #[test]

@@ -6,6 +6,8 @@ use super::*;
 /// created so device lookups report why that backend listed nothing.
 pub(crate) struct ProbeFailure {
     pub(crate) backend: &'static str,
+    // None means the count failed before any ordinal could be probed.
+    ordinal: Option<u32>,
     pub(crate) error: Error,
 }
 
@@ -36,7 +38,7 @@ impl Runtime {
             let mut n = 0u32;
             if let Err(e) = backend::check(b, "device_count", |err| unsafe { (b.device_count)(&mut n, err) }) {
                 self.log(LOG_WARNING, &e.message);
-                self.probe_failures.push(ProbeFailure { backend: b.name(), error: e });
+                self.probe_failures.push(ProbeFailure { backend: b.name(), ordinal: None, error: e });
                 continue;
             }
             let before = self.devices.len();
@@ -45,7 +47,7 @@ impl Runtime {
                     Ok(info) => self.devices.push(Device { backend: b, ordinal, info }),
                     Err(e) => {
                         self.log(LOG_WARNING, &e.message);
-                        self.probe_failures.push(ProbeFailure { backend: b.name(), error: e });
+                        self.probe_failures.push(ProbeFailure { backend: b.name(), ordinal: Some(ordinal), error: e });
                     }
                 }
             }
@@ -63,6 +65,13 @@ impl Runtime {
         let msgs: Vec<&str> =
             self.probe_failures.iter().filter(|f| f.backend == backend).map(|f| f.error.message.as_str()).collect();
         (!msgs.is_empty()).then(|| msgs.join("; "))
+    }
+
+    pub(crate) fn device_probe_failure(&self, backend: &str, ordinal: u32) -> Option<&str> {
+        self.probe_failures
+            .iter()
+            .find(|f| f.backend == backend && (f.ordinal.is_none() || f.ordinal == Some(ordinal)))
+            .map(|f| f.error.message.as_str())
     }
 
     /// First runtime device index whose backend is `backend`, or `DEVICE_UNAVAILABLE`

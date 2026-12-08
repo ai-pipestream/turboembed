@@ -201,6 +201,19 @@ pub unsafe fn runtime_probe_failure(rt: *mut turbo_runtime, backend: &str) -> st
     Ok(rt.inner.probe_failure(backend))
 }
 
+/// The failure probing this ordinal, or the count error if its backend could not enumerate.
+///
+/// # Safety
+/// `rt` is NULL or a live handle returned by [`turbo_runtime_create`].
+pub unsafe fn runtime_device_probe_failure(
+    rt: *mut turbo_runtime,
+    backend: &str,
+    ordinal: u32,
+) -> status::Result<Option<String>> {
+    let rt = unsafe { runtime(rt) }?;
+    Ok(rt.inner.device_probe_failure(backend, ordinal).map(str::to_owned))
+}
+
 /// Whether cell `a` ranks above cell `b`: a higher status, or the same
 /// status and a lower speed_ratio, where 0 is no record and ranks below any.
 /// Neither ranking above the other is a tie.
