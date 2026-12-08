@@ -140,3 +140,24 @@ fn after_a_period_includes_its_end_and_after_an_instant_is_strict() {
     .collect();
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+#[test]
+fn starting_today_keeps_its_inclusive_lower_bound() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 17).unwrap()).build().unwrap();
+    let start = local("2026-07-17T00:00");
+    for (phrase, comparison, end) in [
+        ("starting today", QueryComparisonOp::Gte, None),
+        ("today", QueryComparisonOp::Range, Some(local("2026-07-18T00:00"))),
+    ] {
+        let query = format!("reports due {phrase}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(&query[filter.span.range()], phrase);
+        assert_eq!(filter.surface, phrase);
+        assert_eq!(filter.comparison, comparison);
+        assert!(t.start_inclusive);
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), end));
+    }
+}

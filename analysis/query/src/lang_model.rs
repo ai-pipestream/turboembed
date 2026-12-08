@@ -230,7 +230,7 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
         "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "dentro" | "desde"
             | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "finales" | "fines"
             | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
+            | "past" | "principios" | "prior" | "since" | "start" | "starting" | "through" | "till" | "to" | "until"
             | "within"
     )
 }
