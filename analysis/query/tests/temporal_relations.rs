@@ -284,8 +284,6 @@ fn spanish_signed_bounds_include_the_article_in_the_span() {
     ]);
 }
 
-/// After any sign, an article and a bare number stay a quantity, and the
-/// weekday before the sign stays a plain day.
 #[test]
 fn inclusive_upper_bounds_respect_period_ends_and_instants() {
     let analyzer = on_2026_07_14();
@@ -316,6 +314,8 @@ fn inclusive_upper_bounds_respect_period_ends_and_instants() {
     }
 }
 
+/// After any sign, an article and a bare number stay a quantity, and the
+/// weekday before the sign stays a plain day.
 #[test]
 fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
     let analyzer = on_2026_07_14();
