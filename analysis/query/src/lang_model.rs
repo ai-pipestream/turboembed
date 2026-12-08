@@ -233,7 +233,7 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
             | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
             | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
             | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
+            | "past" | "principios" | "prior" | "since" | "start" | "starting" | "through" | "till" | "to" | "until"
             | "within"
     )
 }
@@ -255,14 +255,14 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "by" | "con" | "cuarto" | "de" | "del"
+            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
                 | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
                 | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "than" | "the" | "through" | "till" | "to"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
                 | "un" | "una" | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
-                | "until" | "within" | "y"
+                | "until" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
     })
 }
