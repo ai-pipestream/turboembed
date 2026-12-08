@@ -361,14 +361,21 @@ and returns 8-bit encoder states. On Chapter I the original projection
 produced 59 spans, including 54 of the 58 CPU spans at that window size.
 The equal-weight fit kept those 54 and produced 57 spans in total.
 The warm median for the fitted GLiNER step was 2.54 s on the device
-and 2.87 s on CPU. The 64-position 10H run took 1.72 s and 2.63 s,
+and 2.86 s on CPU. The 64-position 10H run took 1.70 s and 2.63 s,
 respectively. Window length changes the CPU predictions too. On the
 32-position validation set the original projection recovered 52 of 55
 CPU spans and the fitted projection recovered 48. On the separate test
 set they recovered 49 and 50 of 54 respectively.
 
 See [the Chapter I hardware results](receipts/gliner-hailo-chapter.json)
-for the HEF digests, individual timings and ensemble comparisons.
+for the tested source commit, binary and model digests, individual timings,
+peak server memory and ensemble comparisons. To repeat the comparison in the
+workbench, serve the same package once on CPU and once on Hailo at the same
+window length. Load Chapter I, enable sentence splitting, select the labels
+and threshold from the receipt, and run each model four times. For the
+ensemble, add multilingual v2.1 and small v2.5 as voters, require two votes,
+and select GLiNER2 for relations. Compare each directed edge by its subject
+span, relation label and object span after reopening the saved graph.
 
 The fit and the choice of prompt weight depend on
 the compiler output. Check exact labeled spans on held-out text and run the full
