@@ -247,7 +247,8 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 let duration_ms = m.duration_ms.or_else(|| {
                     start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
                 });
-                let origin = if is_relative_time_surface(&surface, time_key == Key::<Times>::named(NL_TIMES)) {
+                let origin = if is_relative_time_surface(&surface, time_key.id() == Key::<Times>::named(NL_TIMES).id())
+                {
                     Origin::Relative
                 } else {
                     Origin::Absolute

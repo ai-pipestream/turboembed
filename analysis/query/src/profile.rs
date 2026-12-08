@@ -219,7 +219,7 @@ impl QueryProfileBuilder {
             if let Some(reference) = self.reference_datetime {
                 dutch = dutch.with_reference(reference);
             }
-            qb = qb.add(Bound::new(dutch).write(0, NL_TIMES));
+            qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES), None);
         }
 
         // Gazetteer candidate detection + population-prior geocoding.
