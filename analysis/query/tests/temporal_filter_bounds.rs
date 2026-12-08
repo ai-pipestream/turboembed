@@ -37,6 +37,13 @@ fn after_a_day_is_bounded_by_the_end_of_that_day() {
         ("after Monday", Gte, Some("2026-07-21T00:00"), None),
         ("after May 5", Gte, Some("2027-05-06T00:00"), None),
         ("after 1/1/2015", Gte, Some("2015-01-02T00:00"), None),
+        // A shifted calendar date is still a single day, whatever unit moved it.
+        ("after 7 days from today", Gte, Some("2026-07-22T00:00"), None),
+        ("after a week from today", Gte, Some("2026-07-22T00:00"), None),
+        ("after a week ago", Gte, Some("2026-07-08T00:00"), None),
+        ("after in a week", Gte, Some("2026-07-22T00:00"), None),
+        ("after a month from today", Gte, Some("2026-08-15T00:00"), None),
+        ("after a year from today", Gte, Some("2027-07-15T00:00"), None),
         // A period already ends where it ends.
         ("after 2016", Gte, Some("2017-01-01T00:00"), None),
         ("after next week", Gte, Some("2026-07-27T00:00"), None),
