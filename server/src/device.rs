@@ -250,3 +250,7 @@ mod tests {
         assert_eq!(Named { backend: "cpu", ordinal: 7 }.to_string(), "cpu:7");
     }
 }
+
+#[cfg(all(test, feature = "npu"))]
+#[path = "device_probe_tests.rs"]
+mod probe_tests;

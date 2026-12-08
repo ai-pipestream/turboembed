@@ -84,6 +84,13 @@ impl Runtime {
         Ok(Runtime(rt, log))
     }
 
+    #[cfg(all(test, feature = "npu"))]
+    pub(crate) unsafe fn with_test_backends(backends: &[&'static turbo::backend::turbo_backend]) -> Result<Runtime> {
+        let rt = unsafe { turbo::runtime_with_test_backends(backends) }
+            .map_err(|e| Failure::new(e.code, e.field, e.message))?;
+        Ok(Runtime(rt, crate::runtime_log::RuntimeLog::new()))
+    }
+
     /// What the library logged on this runtime.
     pub fn log(&self) -> &Log {
         &self.1

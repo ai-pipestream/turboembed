@@ -104,6 +104,7 @@ protox = "0.9"
 tonic-prost-build = { version = "0.14", default-features = false, features = ["transport"] }
 
 [dev-dependencies]
+turbo = { path = "../core", features = ["internals"] }
 turbo-grammar = { path = "../analysis/grammar" }
 prost-types = "0.14"
 turbo-encoding = { path = "../analysis/encoding" }
