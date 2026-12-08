@@ -229,3 +229,26 @@ fn complete_operators_bound_the_written_timestamp() {
         assert_eq!((row.modifier.relation, row.start, row.end), (relation, start, end), "{text}");
     }
 }
+
+/// A timestamp takes the operator rule every other time takes: a sign
+/// glued after an operator character compares nothing.
+#[test]
+fn timestamps_and_other_times_share_the_operator_rule() {
+    use turbo_analysis_layers::Relation::{self, After, None as Plain};
+
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let relations = |annotator: &TimeAnnotator, text: &str| -> Vec<Relation> {
+        let rows = annotator.find(text, ViewId::SOURCE, Some(reference));
+        rows.spans.iter().map(|(i, _)| rows.get(i).modifier.relation).collect()
+    };
+    for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
+        for time in ["2016", "2026-07-14T15:00"] {
+            for operator in ["->", "!>", "|>", "~>", "/>", "&>", "*>", "+>", "?>", "^>"] {
+                let text = format!("x {operator} {time}");
+                assert_eq!(relations(&annotator, &text), [Plain], "{text}");
+            }
+            let text = format!("x > {time}");
+            assert_eq!(relations(&annotator, &text), [After], "{text}");
+        }
+    }
+}

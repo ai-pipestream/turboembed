@@ -373,3 +373,28 @@ fn compound_punctuation_leaves_the_timestamp_minute_range() {
         );
     }
 }
+
+/// Whether a sign compares does not depend on the words before its
+/// operator: `|> 2016` and `2015 |> 2016` both leave 2016 a plain year.
+#[test]
+fn an_operator_sign_compares_nothing_after_another_time() {
+    let analyzer = on_2026_07_14();
+    for (query, want) in [
+        ("|> 2016", &["2016"][..]),
+        ("2015 |> 2016", &["2015", "2016"]),
+        ("2015 ~> 2016", &["2015", "2016"]),
+        ("2015 /> 2016", &["2015", "2016"]),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((f.surface.as_str(), f.comparison, t.modifier.relation)),
+                _ => None,
+            })
+            .collect();
+        let want: Vec<_> = want.iter().map(|&s| (s, QueryComparisonOp::Range, Relation::None)).collect();
+        assert_eq!(got, want, "{query}");
+    }
+}
