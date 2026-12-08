@@ -264,6 +264,59 @@ fn the_readme_and_docs_point_at_files_that_exist() {
     assert!(missing.is_empty(), "paths named in the documents that do not exist:\n  {}", missing.join("\n  "));
 }
 
+/// The relative targets of Markdown links (`[text](target)`) outside fenced
+/// code, without their anchor; links with a scheme and bare anchors are left out.
+fn link_targets(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        for (i, _) in line.match_indices("](") {
+            let rest = &line[i + 2..];
+            let Some(end) = rest.find(')') else { continue };
+            let target = rest[..end].split_whitespace().next().unwrap_or("");
+            let target = target.trim_start_matches('<').trim_end_matches('>');
+            let target = target.split('#').next().unwrap_or("");
+            if target.is_empty() || target.contains(':') || target.starts_with('/') {
+                continue;
+            }
+            out.push(target.to_owned());
+        }
+    }
+    out
+}
+
+#[test]
+fn the_readme_and_docs_link_to_files_that_exist() {
+    let root = workspace();
+    let mut missing = Vec::new();
+    let mut seen = 0;
+    for doc in documents() {
+        let text = std::fs::read_to_string(&doc).unwrap();
+        for p in link_targets(&text) {
+            seen += 1;
+            // A link resolves from the document's directory.
+            if !doc.parent().unwrap().join(&p).exists() {
+                missing.push(format!("{}: ]({p})", doc.strip_prefix(&root).unwrap().display()));
+            }
+        }
+    }
+    assert!(seen > 100, "only {seen} links across the documents; the scan is too narrow");
+    assert!(missing.is_empty(), "links in the documents to files that do not exist:\n  {}", missing.join("\n  "));
+}
+
+#[test]
+fn a_link_target_is_read_without_its_anchor_title_or_scheme() {
+    let text = "[a](docs/x.md#part) [b](https://e.org/y.md) [c](#top) [d](<z.md> \"t\")\n```\n[e](fenced.md)\n```\n";
+    assert_eq!(link_targets(text), ["docs/x.md", "z.md"]);
+}
+
 #[test]
 fn the_committed_text_carries_no_host_path() {
     let root = workspace();
