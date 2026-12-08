@@ -276,7 +276,7 @@ where they choose a reading:
   to and at 15:00:00. The sign is part of the mention. For a timestamp
   and for the signs above, a sign glued after any of
   `! % & * + - / < = > ? ^ | ~` compares nothing, so `|> 2016` is the
-  year 2016. `TimeAnnotator` version 18 marks this reading.
+  year 2016. `TimeAnnotator` version 24 marks this reading.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. `TimeAnnotator` version
