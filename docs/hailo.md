@@ -214,7 +214,7 @@ Dataflow Compiler 5.4.0 with
 `compiler_optimization` `"max"`, with a minimum cosine of 0.937 to the
 F32 reference vectors, over the tier's floor of 0.93. The table below
 predates frame verification. See the [verified MiniLM measurements](benchmarks.md#verified-minilm-on-hailo-10h-2026-12-07)
-for current single-call and batch-32 performance. Only the verified
+for current batch-32 performance. Only the verified
 burst-32 records back the Hailo-10H Model and Fastest capabilities.
 Historical measurements through the
 library (one session, `TURBO_PRECISION_MODEL`, mean pooling, normalized;
