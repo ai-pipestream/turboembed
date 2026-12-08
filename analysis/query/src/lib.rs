@@ -239,8 +239,23 @@ impl<S: turbo_analysis::annotate::Step> turbo_analysis::annotate::Step for Order
     fn model(&self) -> Option<turbo_analysis::ModelRef> {
         self.inner.model()
     }
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        self.inner.execution()
+    }
     fn config_hash(&self) -> u64 {
         self.inner.config_hash()
+    }
+    fn is_cacheable(&self) -> bool {
+        self.inner.is_cacheable()
+    }
+    fn locality(&self) -> turbo_analysis::Locality {
+        self.inner.locality()
+    }
+    fn cost_hint(&self) -> u32 {
+        self.inner.cost_hint()
+    }
+    fn splicers(&self) -> Vec<Option<Box<dyn turbo_analysis::LayerSplicer>>> {
+        self.inner.splicers()
     }
     fn compute(&self, docs: &[turbo_analysis::Document]) -> Box<dyn std::any::Any + Send> {
         if let [doc] = docs
