@@ -148,7 +148,86 @@ pub(crate) fn prev_tokens<'a>(
     (p1, p2, p3)
 }
 
+/// Whether `gap` joins two cue words the way a plain space does: any run
+/// of whitespace or invisible separators, or a single hyphen. Punctuation
+/// does not join.
+fn joins_cue_words(gap: &str) -> bool {
+    gap == "-" || gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
+}
+
+/// The last three words before `before_start` under [`joins_cue_words`],
+/// oldest first, each with its start. A word tokenizer token can carry
+/// invisible separators inside it (a trailing WORD JOINER, or one joining
+/// two cue words into a single token), so tokens split on those separators.
+fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
+    let idx = toks.partition_point(|s| s.end <= before_start);
+    let mut words: Vec<(u32, String)> = Vec::new();
+    let mut next_start = before_start;
+    for sp in toks[..idx].iter().rev() {
+        if words.len() >= 3 {
+            break;
+        }
+        if !joins_cue_words(&src[sp.end as usize..next_start as usize]) {
+            break;
+        }
+        let text = &src[sp.range()];
+        let mut parts: Vec<(u32, String)> = Vec::new();
+        let mut offset = 0usize;
+        for part in text.split(['\u{200b}', '\u{2060}', '\u{feff}']) {
+            if !part.is_empty() {
+                parts.push((sp.start + offset as u32, part.to_ascii_lowercase()));
+            }
+            offset += part.len();
+            if offset < text.len() {
+                offset += text[offset..].chars().next().map_or(0, char::len_utf8);
+            }
+        }
+        for part in parts.into_iter().rev() {
+            if words.len() < 3 {
+                words.push(part);
+            }
+        }
+        next_start = sp.start;
+    }
+    words.reverse();
+    words
+}
+
+/// A negated bound (`no more than`, `not over`) joined by a hyphen, an
+/// invisible separator, or whitespace of any width. The plain lookup in
+/// [`widen_numeric_cue`] only crosses short plain-whitespace gaps, so
+/// without this the negation drops and the bound keeps the opposite side.
+fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, QueryComparisonOp)> {
+    let words = prev_cue_words(src, toks, val_span.start);
+    if let [(sp3, w3), (_, w2), (_, w1)] = words.as_slice() {
+        let op = match (w3.as_str(), w2.as_str(), w1.as_str()) {
+            ("no" | "not", "less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Gte),
+            ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
+            _ => None,
+        };
+        if let Some(op) = op {
+            return Some((Span::new(*sp3, val_span.end), op));
+        }
+    }
+    if let [(sp2, w2), (_, w1)] = &words[words.len().saturating_sub(2)..] {
+        let op = match (w2.as_str(), w1.as_str()) {
+            ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
+            ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
+            ("no", "less") => Some(QueryComparisonOp::Gte),
+            ("no", "more") => Some(QueryComparisonOp::Lte),
+            _ => None,
+        };
+        if let Some(op) = op {
+            return Some((Span::new(*sp2, val_span.end), op));
+        }
+    }
+    None
+}
+
 pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
+    if let Some(negated) = widen_negated_cue(src, toks, val_span) {
+        return negated;
+    }
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
     if let (Some((_, w1)), Some((_, w2)), Some((sp3, w3))) = (p1, p2, p3) {
         let l1 = w1.to_ascii_lowercase();
