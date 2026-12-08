@@ -72,8 +72,11 @@ impl TimeAnnotator {
     /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
     /// Inline `Z` and numeric offsets (`+HH`, `+HHMM`, or `+HH:MM`, with
     /// either sign) are enabled by default and normalized in the TIMEX.
-    /// The resolved start uses the written local clock in seconds since the
-    /// local epoch. Fractional seconds and malformed literals are omitted.
+    /// A leading `>`, `>=`, `<`, or `<=` is included in the span and
+    /// produces a one-sided range at the written local clock. For example,
+    /// `<=2024-01-01T12:30` sets an inclusive upper bound at 12:30.
+    /// Bounds use seconds since the local epoch. Fractional seconds and
+    /// malformed literals are omitted.
     ///
     /// # Panics
     ///
