@@ -58,8 +58,9 @@ fn business_day_windows_hold_their_working_days() {
         let expected = [(text, TimeKind::DateRange, TimeGrain::Day, expected.to_string())];
         assert_eq!(mentions(annotator, text, reference), expected, "{text} at {reference}");
     }
-    // A part of a working day makes no window.
-    for text in ["within 1.5 business days", "1.5 business days starting July 20"] {
+    // A part of a working day makes no window, and less than one makes no
+    // next range.
+    for text in ["within 1.5 business days", "1.5 business days starting July 20", "next 0.5 business days"] {
         assert_eq!(mentions(&english, text, "2026-07-15T00:00"), [], "{text}");
     }
 }
