@@ -63,13 +63,17 @@ fn negation_joins_a_temporal_relation_across_word_separators() {
         ("not \u{feff} before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
         ("not-before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
         ("no-later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        // The word tokenizer keeps a WORD JOINER or BOM right after the cue
+        // in the cue's token.
+        ("no\u{2060} later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("not\u{feff} before 3pm", QueryComparisonOp::Gte, THREE_PM, None, Relation::Since),
     ]);
 }
 
 #[test]
 fn punctuation_still_separates_a_negation_from_the_clock_relation() {
     let analyzer = on_2026_07_14();
-    for gap in [", ", "; ", ": ", ". ", " - ", "- ", " -", "--", "\u{2014}", ",\u{200b}"] {
+    for gap in [", ", "; ", ": ", ". ", " - ", "- ", " -", "--", "\u{2014}", ",\u{200b}", "\u{2060}, "] {
         let query = format!("café: not{gap}before 3pm");
         assert_eq!(
             row(&analyzer, &query),
