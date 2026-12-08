@@ -5,6 +5,7 @@
 // X-Ray, annotation drawer, projection and wire panels.
 
 import { LayerErrorKind, LayerWireStatus, OffsetMode } from "../gen/turbo_typed_annotations_pb.js";
+import { analyzeModels } from "./analyze-models.js";
 import { checkpoints, ensembleRequest, members } from "./ensemble.js";
 import type { BundleCapabilities, DocumentWindowResponse, LayerInfo } from "../gen/turbo_analysis_pb.js";
 import type { ViewInfo } from "../gen/turbo_typed_annotations_pb.js";
@@ -24,6 +25,7 @@ let filter = new Set<string>();
 // The document's layers as the last window listed them.
 let shape: LayerInfo[] | null = null;
 let served: BundleCapabilities[] = [];
+let profiles = new Map<string, string[]>();
 let openSpanModels = new Set<string>();
 let relationModels = new Set<string>();
 
@@ -301,6 +303,12 @@ function groups(): void {
   $("analyze-relation").hidden = !openSpanModels.has(select("analyze-model").value) || relationModels.size === 0 || select("analyze-relation-model").value === "";
 }
 
+function modelOptions(): void {
+  const required = profiles.get(select("analyze-profile").value) ?? [];
+  const models = analyzeModels(served, required);
+  options(select("analyze-model"), ["", ...models], [required.includes("TASK_EMBED") ? "automatic" : "none", ...models]);
+}
+
 export function init(): void {
   const go = $("analyze-run") as HTMLButtonElement;
   go.addEventListener("click", () => void busy(go, run, $("analyze-stop") as HTMLButtonElement));
@@ -318,9 +326,9 @@ export function init(): void {
     served = c.bundles;
     openSpanModels = new Set(bundles(c, "TASK_OPEN_SPAN"));
     relationModels = new Set(bundles(c, "TASK_RELATION"));
-    const models = [...bundles(c, "TASK_EMBED"), ...openSpanModels];
+    profiles = new Map(c.profiles.map(p => [p.name, p.requiredBundles]));
     options(select("analyze-profile"), ["", ...c.profiles.map((p) => p.name)], ["default", ...c.profiles.map((p) => `${p.name} v${p.version}`)]);
-    options(select("analyze-model"), ["", ...models], ["none", ...models]);
+    modelOptions();
     options(select("analyze-relation-model"), ["", ...relationModels], ["none", ...relationModels]);
     groups();
   });
@@ -331,6 +339,7 @@ export function init(): void {
     }
     groups();
   });
+  select("analyze-profile").addEventListener("change", () => { modelOptions(); groups(); });
   select("analyze-model").addEventListener("change", groups);
   select("analyze-relation-model").addEventListener("change", groups);
   // Before the first answer, the selects say that there is no server to ask.
