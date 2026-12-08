@@ -201,6 +201,17 @@ pub unsafe fn runtime_probe_failure(rt: *mut turbo_runtime, backend: &str) -> st
     Ok(rt.inner.probe_failure(backend))
 }
 
+/// Backend name and backend ordinal recorded when the runtime enumerated
+/// device `index`. This lookup does not query the device.
+///
+/// # Safety
+/// `rt` is NULL or a live handle returned by [`turbo_runtime_create`].
+pub unsafe fn runtime_device_identity(rt: *mut turbo_runtime, index: u32) -> status::Result<(&'static str, u32)> {
+    let rt = unsafe { runtime(rt) }?;
+    let d = rt.inner.device(index)?;
+    Ok((d.backend.name(), d.ordinal))
+}
+
 /// The failure probing this ordinal, or the count error if its backend could not enumerate.
 ///
 /// # Safety

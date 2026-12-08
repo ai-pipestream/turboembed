@@ -121,6 +121,10 @@ impl Runtime {
         })
     }
 
+    pub(crate) fn device_identity(&self, index: u32) -> Result<(&'static str, u32)> {
+        unsafe { turbo::runtime_device_identity(self.0, index) }.map_err(|e| Failure::new(e.code, e.field, e.message))
+    }
+
     pub(crate) fn device_probe_failure(&self, backend: &str, ordinal: u32) -> Result<Option<String>> {
         unsafe { turbo::runtime_device_probe_failure(self.0, backend, ordinal) }
             .map_err(|e| Failure::new(e.code, e.field, e.message))
