@@ -299,10 +299,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
 }
 
 /// Whether a mention's leading `<` or `>` is the end of another operator
-/// (`->`, `=>`, `<>`, `!>`, `>>`), which compares nothing.
+/// (`->`, `=>`, `<>`, `!>`, `>>`, `|>`), which compares nothing.
 pub(crate) fn sign_in_operator(ctx: &Ctx<'_>) -> bool {
-    ctx.lexeme(ctx.start).glued
-        && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(|c| matches!(c, '-' | '=' | '!' | '<' | '>'))
+    ctx.lexeme(ctx.start).glued && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(crate::time::iso::operator_char)
 }
 
 fn is_currency(c: char) -> bool {

@@ -88,6 +88,13 @@ fn literal_end(text: &str) -> usize {
     text.len()
 }
 
+/// Whether `c`, glued before a `<` or `>`, makes that sign the end of
+/// another operator (`->`, `=>`, `<>`, `!>`, `|>`), which compares nothing.
+/// Timestamps and the grammar's own comparison rules share this test.
+pub(crate) fn operator_char(c: char) -> bool {
+    matches!(c, '!' | '%' | '&' | '*' | '+' | '-' | '/' | '<' | '=' | '>' | '?' | '^' | '|' | '~')
+}
+
 /// Finds a complete `>`, `>=`, `<`, or `<=` immediately before a time
 /// expression and returns its byte offset and relation. The input ends at
 /// the expression start and may include intervening whitespace. Keeping the
@@ -99,8 +106,7 @@ pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
     {
         if let Some(before) = prefix.strip_suffix(sign) {
             // The sign must start at an operator boundary.
-            return (!before.as_bytes().last().is_some_and(|c| b"!%&*+-/<=>?^|~".contains(c)))
-                .then_some((before.len(), relation));
+            return (!before.chars().next_back().is_some_and(operator_char)).then_some((before.len(), relation));
         }
     }
     None
