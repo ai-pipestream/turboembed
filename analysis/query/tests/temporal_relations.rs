@@ -316,3 +316,22 @@ fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
         assert_eq!(quantities, quantity.as_slice(), "{query}");
     }
 }
+
+#[test]
+fn comparison_preserves_an_iso_timestamp_as_an_instant() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, None as Unmodified, Since, Until};
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00";
+    let at = local(timestamp);
+    for (sign, op, relation, start, end) in [
+        ("> ", Gt, After, at, None),
+        (">=", Gte, Since, at, None),
+        ("< ", Lt, Before, None, at),
+        ("<=", Lte, Until, None, at),
+        ("", Range, Unmodified, at, local("2026-07-14T15:01")),
+    ] {
+        let query = format!("{sign}{timestamp}");
+        assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
+    }
+}

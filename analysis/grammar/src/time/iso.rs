@@ -3,7 +3,7 @@
 //! independent clock mentions.
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Date, DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
+use turbo_analysis_layers::{Date, DateTime, Modifier, Relation, TimeGrain, TimeKind, TimeMention, Times};
 
 use super::zone::{self, Region, Zone};
 use crate::engine::Parser;
@@ -13,6 +13,7 @@ pub(crate) struct Literal<'a> {
     local: &'a str,
     value: Option<DateTime>,
     zone: Option<Zone>,
+    relation: Relation,
 }
 
 fn identifier(c: char) -> bool {
@@ -87,6 +88,18 @@ fn literal_end(text: &str) -> usize {
     text.len()
 }
 
+fn comparison_prefix(text: &str) -> (usize, Relation) {
+    let prefix = text.trim_end();
+    for (sign, relation) in
+        [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
+    {
+        if let Some(before) = prefix.strip_suffix(sign) {
+            return (before.len(), relation);
+        }
+    }
+    (text.len(), Relation::None)
+}
+
 pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Region>) -> Vec<Literal<'a>> {
     parser.lex(text, std::iter::empty());
     let mut out = Vec::new();
@@ -138,7 +151,8 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             },
         };
         consumed = end;
-        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone });
+        let (start, relation) = comparison_prefix(&text[..start]);
+        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation });
     }
     if !breaks.is_empty() {
         parser.lex(text, breaks.into_iter());
@@ -161,13 +175,17 @@ impl Literal<'_> {
                 start = None;
             }
         }
+        let end = match self.relation {
+            Relation::Before | Relation::Until => start.take(),
+            _ => None,
+        };
         times.push(TimeMention {
             span: self.span,
-            kind: TimeKind::DateTime,
+            kind: if self.relation == Relation::None { TimeKind::DateTime } else { TimeKind::DateTimeRange },
             grain: if self.local.len() == 16 { TimeGrain::Minute } else { TimeGrain::Second },
-            modifier: Modifier::NONE,
+            modifier: Modifier::relation(self.relation),
             start,
-            end: None,
+            end,
             duration_ms: None,
             ambiguous: false,
             timex,
