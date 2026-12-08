@@ -91,9 +91,12 @@ pub(crate) fn infer_qa(
     let fill = qa.tokenizer.fill_id();
     for chunk in windows.chunks(slot.info.max_batch as usize) {
         crate::priority::check_before_exec(deadline, &loaded.metrics)?;
-        let (batch_logits, info) = slot
-            .timed(chunk.len(), || unsafe { turbo::qa::run_window_batch(slot.session.as_ptr(), fill, &qa.head, chunk) })
-            .map_err(map_err)?;
+        let (batch_logits, info) = unsafe {
+            turbo::qa::run_window_batch_observed(slot.session.as_ptr(), fill, &qa.head, chunk, |elapsed, ok| {
+                slot.series.ran(chunk.len(), elapsed, ok);
+            })
+        }
+        .map_err(map_err)?;
         win_logits.extend(batch_logits);
         last_info = Some(info);
     }

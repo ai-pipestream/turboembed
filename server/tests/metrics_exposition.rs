@@ -120,6 +120,13 @@ async fn the_scrape_parses_in_both_formats_and_matches_the_documented_families()
     let (open_type, open_body) = scrape(&s, Some(PROMETHEUS_ACCEPT)).await;
     assert_eq!(text_type, "text/plain; version=0.0.4; charset=utf-8");
     assert_eq!(open_type, "application/openmetrics-text; version=1.0.0; charset=utf-8");
+    for version in ["0.0.1", "2.0.0"] {
+        let accept = format!("application/openmetrics-text;version={version},text/plain;version=0.0.4;q=0.5");
+        let (fallback_type, fallback_body) = scrape(&s, Some(&accept)).await;
+        assert_eq!(fallback_type, text_type);
+        assert!(parse(&fallback_body, false).is_ok());
+    }
+
     let text = parse(&text_body, false).unwrap_or_else(|e| panic!("text format: {e}\n{text_body}"));
     let open = parse(&open_body, true).unwrap_or_else(|e| panic!("OpenMetrics: {e}\n{open_body}"));
 

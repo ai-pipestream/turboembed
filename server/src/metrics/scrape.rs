@@ -22,16 +22,10 @@ const MAX_REQUEST_HEAD: usize = 8192;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 
 const OPENMETRICS: &str = "application/openmetrics-text";
-const OPENMETRICS_0_0_1: &str = "application/openmetrics-text; version=0.0.1; charset=utf-8";
 
-/// The format an `Accept` header asks for, and the Content-Type that
-/// answers it. OpenMetrics wins only when the header names it with a
-/// weight above zero and no lower than what it gives the text format;
-/// no header, or one that names neither, is the text format. A scraper
-/// that asks for OpenMetrics 0.0.1 alone is told 0.0.1: the two versions
-/// read the same for what this server serves.
+/// Selects the highest-weight supported format, preferring OpenMetrics on a tie.
 pub(super) fn negotiate(accept: Option<&str>) -> (Format, &'static str) {
-    let (mut open, mut open_old, mut text) = (0.0f32, 0.0f32, 0.0f32);
+    let (mut open, mut text, mut wildcard) = (0.0f32, None::<f32>, 0.0f32);
     for range in accept.unwrap_or_default().split(',') {
         let mut params = range.split(';').map(str::trim);
         let media = params.next().unwrap_or_default().to_ascii_lowercase();
@@ -44,20 +38,18 @@ pub(super) fn negotiate(accept: Option<&str>) -> (Format, &'static str) {
                 _ => {}
             }
         }
+        if !(0.0..=1.0).contains(&q) {
+            continue;
+        }
         match (media.as_str(), version.as_deref()) {
-            (OPENMETRICS, Some("0.0.1")) => open_old = open_old.max(q),
-            (OPENMETRICS, _) => open = open.max(q),
-            ("text/plain" | "text/*" | "*/*", _) => text = text.max(q),
+            (OPENMETRICS, None | Some("1.0.0")) => open = open.max(q),
+            ("text/plain", None | Some("0.0.4")) => text = Some(text.unwrap_or(0.0).max(q)),
+            ("text/*" | "*/*", None) => wildcard = wildcard.max(q),
             _ => {}
         }
     }
-    if open > 0.0 && open >= text && open >= open_old {
-        (Format::OpenMetrics, Format::OpenMetrics.content_type())
-    } else if open_old > 0.0 && open_old >= text {
-        (Format::OpenMetrics, OPENMETRICS_0_0_1)
-    } else {
-        (Format::Text, Format::Text.content_type())
-    }
+    let format = if open > 0.0 && open >= text.unwrap_or(wildcard) { Format::OpenMetrics } else { Format::Text };
+    (format, format.content_type())
 }
 
 /// The value of the first `name` header in a request head.
@@ -165,11 +157,7 @@ mod tests {
         assert_eq!(negotiate(Some("application/openmetrics-text;q=0, text/plain")), text);
         assert_eq!(negotiate(Some("application/openmetrics-text;q=0.2, text/plain;q=0.9")), text);
         assert_eq!(negotiate(Some("application/openmetrics-text;q=junk")), text);
-        // The older version alone is answered as that version.
-        assert_eq!(
-            negotiate(Some("application/openmetrics-text;version=0.0.1,text/plain;q=0.5")),
-            (Format::OpenMetrics, OPENMETRICS_0_0_1)
-        );
+        assert_eq!(negotiate(Some("application/openmetrics-text;version=2.0.0,text/plain;version=0.0.4;q=0.5")), text);
     }
 
     #[test]

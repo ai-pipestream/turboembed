@@ -275,12 +275,9 @@ impl State {
     pub(crate) fn remove(&self, name: &str) -> api::Result<()> {
         let mut models = self.models.write().unwrap_or_else(|e| e.into_inner());
         let i = models.iter().position(|m| m.name == name).ok_or_else(|| not_found(name))?;
-        let gone = models.remove(i);
+        models.remove(i);
         drop(models);
         self.metrics.record_bundle_unload();
-        if let Some(loaded) = gone.loaded.get() {
-            self.metrics.forget_model(name, &loaded.series);
-        }
         self.notify_health();
         Ok(())
     }
@@ -386,7 +383,6 @@ impl State {
             max_ranges,
         };
         let input_placement = token_input_placement(&api::field(&device_info.backend));
-        // Listed in the scrape only once the load has succeeded.
         let series = Arc::<crate::metrics::ModelMetrics>::default();
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
@@ -442,9 +438,8 @@ impl State {
             vocabulary: m.vocabulary.clone(),
             pool,
             metrics: Arc::clone(&self.metrics),
-            series: Arc::clone(&series),
+            series,
         };
-        self.metrics.serve_model(&m.name, series);
         // The caller holds the loading mutex: no other load can have set
         // this entry's load.
         let _ = m.placement.set(placement);

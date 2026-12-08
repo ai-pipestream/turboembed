@@ -363,11 +363,12 @@ async fn run_qa_highlights(
             for chunk in windows.chunks((slot.info.max_batch as usize).max(1)) {
                 crate::priority::check_before_exec(&deadline, &loaded.metrics)?;
                 state.stream.runs.fetch_add(1, Ordering::Relaxed);
-                let (batch_logits, _) = slot
-                    .timed(chunk.len(), || unsafe {
-                        turbo::qa::run_window_batch(slot.session.as_ptr(), fill, &qa.head, chunk)
+                let (batch_logits, _) = unsafe {
+                    turbo::qa::run_window_batch_observed(slot.session.as_ptr(), fill, &qa.head, chunk, |elapsed, ok| {
+                        slot.series.ran(chunk.len(), elapsed, ok);
                     })
-                    .map_err(map_err)?;
+                }
+                .map_err(map_err)?;
                 win_logits.extend(batch_logits);
             }
             let decoded = turbo::qa::decode(ctx, &win_logits, decode_opts).map_err(map_err)?;
