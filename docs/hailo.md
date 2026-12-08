@@ -286,11 +286,19 @@ spans at the same threshold and window length. The workbench control
 The optional head calibration changes only the existing GLiNER token projection.
 Use CPU and physical Hailo encoder states captured from identical packed windows,
 in the same order. The positions JSON holds two arrays, word and prompt token
-positions, each indexed by frame. For the tested 64-position Hailo-10H encoder:
+positions, each indexed by frame. To reproduce the equal-weight calibration of
+the 64-position Hailo-10H encoder:
 
 ```
-python bundle/hailo/calibrate_gliner_projection.py heads.safetensors chip.npy teacher.npy positions.json qualified-heads.safetensors --train-frames 512 --ridge 100 --prompt-weight 16
+python bundle/hailo/calibrate_gliner_projection.py heads.safetensors chip.npy teacher.npy positions.json qualified-heads.safetensors --train-frames 512 --ridge 100 --prompt-weight 1
 ```
+
+At threshold 0.5, Chapter I of *Pride and Prejudice* returned 47 spans on CPU
+with the `person` and `location` labels. The original head on the repaired HEF
+matched 36 of those, the equal-weight calibration matched 41, and setting
+`--prompt-weight 16` matched 39. On a separate 64-window evaluation using
+multiple label sets, the same three variants matched 71, 87 and 89 of 113 CPU
+spans. These counts measure agreement with CPU on the same input.
 
 Keep the original head for the CPU model. Seal the calibrated head in a separate
 bundle with the matching HEF. The fit and the choice of prompt weight depend on
