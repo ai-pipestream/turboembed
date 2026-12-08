@@ -133,8 +133,7 @@ fn before_the_eod_uses_the_named_day() {
 }
 
 /// `fin de semana` is the weekend. With `fin` in the query window it must
-/// not become the end of this week, Thursday to Sunday (merge-mager at
-/// d74126ad).
+/// not become the end of this week, Thursday to Sunday.
 #[test]
 fn fin_de_semana_is_no_end_of_the_week() {
     let analyzer = OnePassQueryAnalyzer::builder()
