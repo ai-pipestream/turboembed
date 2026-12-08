@@ -36,7 +36,7 @@ form. There it stays small and local, and it never carries or mirrors a
 proto message. It is never a general front-end layer and never in the
 RPC path: there are no `/api/*` JSON, NDJSON or SSE routes, no serde
 derives on generated proto types and no hand-written JSON or base64
-mapping of messages; GET answers only the static page.
+mapping of messages; GET serves the static page and its assets, including the sample texts.
 
 The reason: once JSON is in, agents keep pushing it into the hot path,
 and that has forced several rewrites.
@@ -967,3 +967,20 @@ steps that check the generated code and the bundle. On a pull request
 and in the merge queue it runs when `demo/`, `server/`, the two test
 bundles, `scripts/e2e-web.sh`, `scripts/build-web.sh` or the workflow
 changed; the hourly run always runs it.
+
+## Entity voting and relationships
+
+In Analyze, load a sample passage, Chapter I of *Pride and Prejudice*, or a full
+document. Add a text under `demo/static/samples/texts/` and an entry in
+`demo/static/samples/catalog.json` to include another sample in the build.
+The passage starts at the catalog's `passage` text. An optional `chapter`
+gives its title and the last text to include.
+
+Select a GLiNER model and enable **Build an NER ensemble**. Pick the
+additional checkpoints and the minimum number of votes. The server compares
+the source encoder and NER head weights when counting voters. GLiNER small
+v2.1 on CPU and its Hailo-8 S32 and S64 builds count as one voter.
+
+Select a relation model and enter the relation labels before analyzing.
+The **Relationships** tab opens on the consensus entities. Select a voter to
+inspect its predictions, or open a saved document graph in the same tab.

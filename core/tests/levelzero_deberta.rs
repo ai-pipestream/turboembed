@@ -20,7 +20,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 use common::*;
-use deberta_common::{HEADS_32, HEADS_128, SMALL, STEEP_200, STEEP_300, Shape, TINY, fixture};
+use deberta_common::{HEADS_32, HEADS_128, SMALL, STEEP_200, STEEP_300, Shape, TINY, fixture, half_fixture};
 use turbo::*;
 
 /// The largest difference allowed from the CPU: the F32 device bound.
@@ -300,6 +300,36 @@ fn fastest_is_refused_on_a_deberta_model() {
     assert!(e.is(status::UNSUPPORTED_OPTION, "FASTEST on FAMILY_DEBERTA_V2"), "{e:?}");
     let exact = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_EXACT))).unwrap();
     assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32);
+}
+
+/// FASTEST's refusal names the precisions that run the model: MODEL or
+/// EXACT for F32 weights, and EXACT alone for F16 or BF16 ones, which MODEL
+/// refuses too, saying FASTEST is unavailable for the family. EXACT runs
+/// those in F32.
+#[test]
+fn the_refusals_name_the_precisions_that_run_the_weights() {
+    let _t = turn();
+    let Some(_) = device("the_refusals_name_the_precisions_that_run_the_weights") else { return };
+    let fastest = "precision: FASTEST on FAMILY_DEBERTA_V2: the levelzero backend runs a DeBERTa-v2 encoder in F32 \
+                   alone; ask for ";
+    let g = on_gpu(&fixture("lz-deberta-asks-F32", &TINY));
+    let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
+    assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
+    assert!(e.message.ends_with(&format!("{fastest}MODEL or EXACT")), "{e:?}");
+    for dtype in ["F16", "BF16"] {
+        let g = on_gpu(&half_fixture(&format!("lz-deberta-asks-{dtype}"), &TINY, dtype));
+        let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_FASTEST))).err().unwrap();
+        assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
+        let ask = format!("{fastest}EXACT, as MODEL refuses weights stored in {dtype}");
+        assert!(e.message.ends_with(&ask), "{e:?}");
+        let e = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_MODEL))).err().unwrap();
+        assert_eq!((e.code, e.field), (status::UNSUPPORTED_OPTION, 3), "{e:?}");
+        assert!(e.message.contains(&format!("MODEL computes in the weights' {dtype}, ")), "{e:?}");
+        assert!(e.message.contains(". Use EXACT for F32. "), "{e:?}");
+        assert!(e.message.ends_with(", and is unavailable for DeBERTa-v2"), "{e:?}");
+        let exact = Session::create(g.m, Some(&session_desc(4, 64, TURBO_PRECISION_EXACT))).unwrap();
+        assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32, "{dtype}");
+    }
 }
 
 /// Milliseconds a pass at the GLiNER-small size, the CPU at MODEL and

@@ -368,13 +368,15 @@ pub(super) fn modify(
 
 pub(super) fn resolve(p: &Point, modifier: Modifier, clip: bool, now: DateTime) -> Option<Resolved> {
     let (kind, mut ms) = moments(p, now)?;
-    let grain = grain(p)?;
+    // A calendar shift resolves to a single date regardless of its displacement unit.
+    let grain = if kind == TimeKind::Date && !p.shift.is_zero() { TimeGrain::Day } else { grain(p)? };
     let modified = modify(kind, &mut ms, modifier, clip, p.date, grain, now)?;
     // Recognizers-Text names no modifier for the end of a day (`end of
     // tomorrow` is 23:59:59) or for a clipped period (`later this week`).
     let end_of_day = kind == TimeKind::Date && modified == TimeKind::DateTime;
     let clipped = clip && matches!(grain, TimeGrain::Week | TimeGrain::Month | TimeGrain::Year);
     let shown = if end_of_day || clipped { Modifier::NONE } else { modifier };
+    let grain = if end_of_day { TimeGrain::Second } else { grain };
     let mut r = finish(modified, grain, shown, &ms);
     // A decade without its century (`the eighties`) means the last one
     // that starts by the reference far more often than the next.

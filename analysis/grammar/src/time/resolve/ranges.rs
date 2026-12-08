@@ -408,6 +408,14 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
     }
 }
 
+// Relative clock ranges require a duration without a working-day count.
+fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
+    if length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay) {
+        return None;
+    }
+    shift(now, length)
+}
+
 fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
     let back = length.parts().first()?.1 < 0;
     let forward = if back { length.negated() } else { *length };
@@ -417,11 +425,8 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
     let grain = super::unit_grain(length.finest()?);
     let one = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        // A business-day count does not define a clock-based range.
-        if length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay) {
-            return None;
-        }
-        let (a, b) = if back { (shift(now, length)?, now) } else { (now, shift(now, length)?) };
+        let endpoint = shift_relative_clock_range(now, length)?;
+        let (a, b) = if back { (endpoint, now) } else { (now, endpoint) };
         if b < a {
             return None;
         }
@@ -462,7 +467,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
     let grain = super::unit_grain(length.finest()?);
     let moment = |timex, span| vec![Moment { timex, span: Some(span), future: true, first: true }];
     if length.parts().iter().any(|(u, _)| u.is_clock()) {
-        let b = shift(now, length)?;
+        let b = shift_relative_clock_range(now, length)?;
         if b < now {
             return None;
         }

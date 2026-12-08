@@ -7,6 +7,7 @@ import * as analyze from "./tabs/analyze.js";
 import * as collections from "./tabs/collections.js";
 import * as drawer from "./tabs/drawer.js";
 import * as embed from "./tabs/embed.js";
+import * as samples from "./tabs/samples.js";
 import * as entities from "./tabs/entities.js";
 import * as hints from "./tabs/hints.js";
 import * as models from "./tabs/models.js";
@@ -28,6 +29,7 @@ const stops: Record<string, () => void> = {
 };
 
 function show(name: string): void {
+  entities.place(name === "relationships");
   for (const [tab, stop] of Object.entries(stops)) if (tab !== name) stop();
   for (const b of document.querySelectorAll<HTMLButtonElement>("nav.tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === name));
   for (const p of document.querySelectorAll<HTMLElement>("section.panel")) p.hidden = p.id !== `tab-${name}`;
@@ -68,6 +70,7 @@ async function start(): Promise<void> {
   embed.init();
   semantic.init();
   analyze.init();
+  void samples.init();
   xray.init();
   drawer.init();
   projection.init();

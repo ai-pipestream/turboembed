@@ -4,6 +4,7 @@
 // to check the server re-exports the same bytes; and a graph file opened
 // from disk, saved, or handed to the other panels.
 
+import { latest } from "../latest.js";
 import { busy } from "../act.js";
 import { $, download, el, input, lazy, say, size } from "../dom.js";
 import { doc, hasVectors, onDoc, setDoc } from "../doc.js";
@@ -62,16 +63,17 @@ async function roundTrip(): Promise<void> {
 }
 
 /** Reads a graph file, has the server import it, and holds it for every panel. */
-async function open(): Promise<void> {
-  const f = input("wire-file").files?.[0];
-  if (!f) return;
+const freshImport = latest();
+async function open(f: File, status: HTMLElement): Promise<void> {
+  const current = freshImport();
   try {
     const graph = new Uint8Array(await f.arrayBuffer());
     const r = await analysis.roundTripDocumentGraph({ graph });
+    if (!current()) return;
     setDoc({ graph, views: r.views, source: r.sourceText, vectors: hasVectors(r.layers) });
-    say(note(), `Opened ${f.name}: ${r.layers.length} layers, ${r.views.length} views.`);
+    say(status, `Opened ${f.name}: ${r.layers.length} layers, ${r.views.length} views.`);
   } catch (e) {
-    say(note(), explain(e));
+    if (current()) say(status, explain(e));
   }
 }
 
@@ -80,7 +82,14 @@ export function init(): void {
   onDoc(() => again());
   const go = $("wire-roundtrip") as HTMLButtonElement;
   go.addEventListener("click", () => void busy(go, roundTrip));
-  $("wire-file").addEventListener("change", () => void open());
+  for (const id of ["wire", "relationships"]) {
+    const field = input(id + "-file");
+    field.addEventListener("change", () => {
+      const file = field.files?.[0];
+      field.value = "";
+      if (file) void open(file, $(id + "-note"));
+    });
+  }
   $("wire-save").addEventListener("click", () => {
     const d = doc();
     if (d) download("document.graph", [d.graph as Uint8Array<ArrayBuffer>], "application/octet-stream");
