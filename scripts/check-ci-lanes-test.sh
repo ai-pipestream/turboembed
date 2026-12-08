@@ -33,11 +33,11 @@ check() {
 }
 for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" lint success pass
-  for lane in shortcuts changes lint windows-lint; do check "$event" "$lane" skipped fail; done
+  for lane in shortcuts changes lint; do check "$event" "$lane" skipped fail; done
   check "$event" gate-tests cancelled fail
 done
 for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skipped fail; done
-for lane in test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
+for lane in test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check merge_group "$lane" skipped pass
 done
 for event in schedule workflow_dispatch; do
@@ -45,7 +45,7 @@ for event in schedule workflow_dispatch; do
     if [[ " ${second[*]} " == *" $lane "* ]]; then check "$event" "$lane" skipped pass; else check "$event" "$lane" skipped fail; fi
   done
 done
-for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
+for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
 check pull_request test failure fail
@@ -57,7 +57,9 @@ check pull_request bench-throughput skipped fail '{"packages":"[\"turbo-bench\"]
 check pull_request proto skipped fail '{"lanes":"[\"proto\"]"}'
 check pull_request java-jni skipped fail '{"lanes":"[\"java\"]"}'
 check pull_request static-parity skipped fail '{"lanes":"[\"static\"]"}'
-check pull_request windows-cuda skipped fail '{"windows":"true"}'
+# Windows lanes are hourly only: a pull request or the queue never requires
+# them, even when the change selects Windows.
+for event in pull_request merge_group; do check "$event" windows-cuda skipped pass '{"windows":"true"}'; done
 check merge_group backends-linux skipped pass
 check merge_group backends-linux skipped fail '{"linux":"true"}'
 for flag in true false; do
@@ -85,44 +87,30 @@ for output in '{"lanes":"null"}' '{"packages":"null"}' '{"ordinary":"123"}' '{"f
 done
 check push lint success fail
 
-# The shortcuts (docs/ci-shortcuts.md). shortcut <kind> <JSON list> sets
-# the shortcuts job's output for check's fixture.
-shortcut() {
-  jq -nc --arg kind "$1" --arg list "$2" '".shortcuts.outputs[\($kind | tojson)] = \($list | tojson)
-    | .shortcuts.outputs.reused_from = \"7 8\" | .shortcuts.outputs.waived_by = \"12:someone\""' | jq -r .
+# Reuse (docs/ci-shortcuts.md). reused <JSON list> sets the shortcuts
+# job's output for check's fixture.
+reused() {
+  jq -nc --arg list "$1" '".shortcuts.outputs.reused = \($list | tojson) | .shortcuts.outputs.reused_from = \"7 8\""' | jq -r .
 }
-# Reuse: the queue only, and only the lanes the config allows.
-for lane in lint windows-lint gate-tests; do
-  check merge_group "$lane" skipped pass '{}' "$(shortcut reused "[\"$lane\"]")"
-  check merge_group "$lane" failure fail '{}' "$(shortcut reused "[\"$lane\"]")"
+# The queue only, and only the lanes the config allows.
+for lane in lint gate-tests; do
+  check merge_group "$lane" skipped pass '{}' "$(reused "[\"$lane\"]")"
+  check merge_group "$lane" failure fail '{}' "$(reused "[\"$lane\"]")"
   for event in pull_request schedule workflow_dispatch; do
-    check "$event" "$lane" skipped fail '{}' "$(shortcut reused "[\"$lane\"]")"
+    check "$event" "$lane" skipped fail '{}' "$(reused "[\"$lane\"]")"
   done
 done
-check merge_group backends-linux skipped pass '{"linux":"true"}' "$(shortcut reused '["backends-linux"]')"
-check merge_group backends-linux skipped fail '{"linux":"true"}' "$(shortcut reused '["lint"]')"
+check merge_group backends-linux skipped pass '{"linux":"true"}' "$(reused '["backends-linux"]')"
+check merge_group backends-linux skipped fail '{"linux":"true"}' "$(reused '["lint"]')"
+for lane in proto bench-throughput changes shortcuts windows-lint; do
+  check merge_group "$lane" failure fail '{}' "$(reused "[\"$lane\"]")"
+done
 for lane in proto bench-throughput changes shortcuts; do
-  check merge_group "$lane" skipped fail '{}' "$(shortcut reused "[\"$lane\"]")"
-done
-check merge_group lint skipped fail '{}' "$(shortcut reused '["windows-cuda"]')"
-check merge_group lint skipped fail '{}' "$(shortcut waived '["lint"]')"
-# The waiver: pull requests and the queue, hosted Windows lanes only.
-for event in pull_request merge_group; do
-  check "$event" windows-lint skipped pass '{}' "$(shortcut waived '["windows-lint","windows-cuda"]')"
-  check "$event" windows-lint failure fail '{}' "$(shortcut waived '["windows-lint","windows-cuda"]')"
-  check "$event" windows-lint skipped fail '{}' "$(shortcut waived '["windows-cuda"]')"
-  check "$event" lint skipped fail '{}' "$(shortcut waived '["windows-lint","lint"]')"
-  check "$event" lint success fail '{}' "$(shortcut waived '["backends-linux"]')"
-done
-check pull_request windows-cuda skipped pass '{"windows":"true"}' "$(shortcut waived '["windows-cuda"]')"
-for event in schedule workflow_dispatch; do
-  check "$event" windows-lint skipped fail '{}' "$(shortcut waived '["windows-lint"]')"
-  check "$event" lint success fail '{}' "$(shortcut waived '["windows-lint"]')"
+  check merge_group "$lane" skipped fail '{}' "$(reused "[\"$lane\"]")"
 done
 # A list the checker cannot read fails, even with every lane passed.
 for list in 'not JSON' '{"a":1}' '[1]' 'null'; do
-  check merge_group lint success fail '{}' "$(shortcut reused "$list")"
-  check pull_request lint success fail '{}' "$(shortcut waived "$list")"
+  check merge_group lint success fail '{}' "$(reused "$list")"
 done
 
 # backends-macos with no runner (#3104): the second attempt's result is
@@ -221,6 +209,20 @@ if [[ "$macos_if" != "$expected_if" ]]; then
   echo "backends-macos must run only on the hourly run and by hand; its condition in ci.yml is: $macos_if" >&2
   exit 1
 fi
+
+# The Windows lanes are hourly only, like backends-macos: check waits on
+# every job in its needs, so a gated run that started one would wait on a
+# hosted Windows runner again.
+job_if() {
+  awk -v job="  $1:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit} f && /^    if: / {sub(/^    if: /, ""); print; exit}' "$workflow"
+}
+hourly="(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
+for job in windows-lint windows-test windows-fuzz windows-core windows-cuda; do
+  if [[ $(job_if "$job") != "$hourly"* ]]; then
+    echo "$job must run only on the hourly run and by hand; its condition in ci.yml is: $(job_if "$job")" >&2
+    exit 1
+  fi
+done
 
 # Whether a job never got a runner, on listings shaped as the API gives
 # them: run 46749214678 (no runner), 46960068588 (passed) and 46897031685

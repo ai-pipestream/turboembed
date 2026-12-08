@@ -1,11 +1,20 @@
 # CI shortcuts
 
-Two ways a CI run skips a lane instead of running it again. The
-`shortcuts` job in `.github/workflows/ci.yml` decides both at the start of
-the run with `scripts/ci-shortcuts.sh`, and `check` prints each lane it
-counted through a shortcut and where the result came from. The lanes and
-people are listed in `.github/ci-shortcuts.json`, and the tree test
+A merge queue run skips a lane instead of running it again when an earlier
+run already passed it on the same tree. The `shortcuts` job in
+`.github/workflows/ci.yml` decides this at the start of the run with
+`scripts/ci-shortcuts.sh`, and `check` prints each lane it counted this
+way and the runs its result came from. The lanes are listed in
+`.github/ci-shortcuts.json`, and the tree test
 `bench/tests/tree/ci_shortcuts.rs` checks that list against the workflow.
+
+## What gates a merge
+
+The merge queue runs the Linux lanes only: `changes`, `shortcuts`, `lint`,
+`proto`, `bench-throughput`, `gate-tests`, and `backends-linux` when the
+change touches what it builds. The Windows and macOS lanes run on the
+hourly run on main and when started by hand. A break there opens or
+comments on a tracked issue; it does not hold a merge.
 
 ## Reuse on the same tree
 
@@ -22,7 +31,7 @@ run looks at:
 
 A run counts only when its notice names this run's tree. Equal trees mean
 the same workflow file, scripts and code. The reusable lanes are `lint`,
-`windows-lint`, `gate-tests` and `backends-linux`: their steps, and the
+`gate-tests` and `backends-linux`: their steps, and the
 scripts those steps call, read nothing from the event, the base or
 another job, so a pass on one event stands for the other. The tree test
 fails when a step of a reusable lane starts to read any of them. Lanes
@@ -32,20 +41,3 @@ run on main takes no shortcut, so it still runs every lane on what
 merged.
 
 When the API cannot answer, the run takes no shortcut and every lane runs.
-
-## The ci:just-merge label
-
-For a hosted runner that does not come. The label waives the hosted
-Windows lanes (`windows-lint`, `windows-cuda`) on a pull request and on
-any queue group in which every pull request carries it. It counts only
-when the last person to add it is listed under `waivers`. Every other
-lane still has to pass, and the hourly run still runs the waived lanes,
-so a Windows break shows up there as a tracked issue. The macOS lane does
-not gate pull requests or the queue, so it needs no waiver.
-
-The decision is made when a run starts. After adding the label to a pull
-request whose run is waiting on a runner, re-run all jobs of that run. For
-a queued pull request, remove it from the queue and queue it again.
-
-For anything the label does not cover, a repository admin can merge
-through the ruleset's bypass, if the ruleset lists one.

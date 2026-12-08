@@ -1,15 +1,13 @@
-//! The CI shortcuts (docs/ci-shortcuts.md) skip a lane only where that is
-//! safe. `.github/ci-shortcuts.json` names the lanes; this checks them
-//! against `.github/workflows/ci.yml`:
+//! Lane reuse in the merge queue (docs/ci-shortcuts.md) skips only lanes
+//! that are safe to skip. `.github/ci-shortcuts.json` names them; this
+//! checks them against `.github/workflows/ci.yml`:
 //!
 //! - a reusable lane's result on one run stands for another run on the
 //!   same tree: its steps and the scripts they call read nothing from the
 //!   event, the base or another job, and it is one job named by its id
 //!   (no matrix, no `name:`), so the jobs API lists it under that name;
-//! - a waivable lane is a hosted Windows or macOS lane, the lanes that
-//!   wait on GitHub's runners, never a Linux correctness lane;
-//! - every listed lane skips on its own list and needs the shortcuts job,
-//!   no unlisted lane reads a list, and check needs them all.
+//! - every listed lane skips on the reused list and needs the shortcuts
+//!   job, no unlisted lane reads the list, and check needs them all.
 
 use std::collections::BTreeMap;
 
@@ -100,45 +98,36 @@ fn findings(workflow: &str, config: &serde_json::Value, read: &dyn Fn(&str) -> O
     let jobs = jobs(workflow);
     let job = |id: &str| jobs.iter().find(|j| j.id == id);
     let reusable = list(config, "reusable");
-    let waivable = list(config, "waivable");
-    for key in ["label", "waivers", "reusable", "waivable"] {
-        let empty = match &config[key] {
-            serde_json::Value::String(s) => s.is_empty(),
-            serde_json::Value::Array(a) => a.is_empty() || a.iter().any(|v| !v.is_string()),
-            _ => true,
-        };
-        if empty {
-            found.push(format!("ci-shortcuts.json: {key} is missing or empty"));
-        }
+    let listed = config["reusable"].as_array().is_some_and(|a| !a.is_empty() && a.iter().all(|v| v.is_string()));
+    if !listed {
+        found.push("ci-shortcuts.json: reusable is missing or empty".into());
     }
     let check_needs = job("check").and_then(|j| j.keys.get("needs")).cloned().unwrap_or_default();
     let in_check = |id: &str| check_needs.trim_matches(['[', ']']).split(',').any(|n| n.trim() == id);
     if !in_check("shortcuts") {
         found.push("check does not need shortcuts".into());
     }
-    for (kinds, output) in [(&reusable, "reused"), (&waivable, "waived")] {
-        let skip = |id: &str| format!("!contains(fromJSON(needs.shortcuts.outputs.{output} || '[]'), '{id}')");
-        for &id in kinds.iter() {
-            let Some(j) = job(id) else {
-                found.push(format!("{id}: listed as {output} but no such job"));
-                continue;
-            };
-            if !in_check(id) {
-                found.push(format!("{id}: check does not need it"));
-            }
-            let needs = j.keys.get("needs").map(String::as_str).unwrap_or("");
-            if !needs.trim_matches(['[', ']']).split(',').any(|n| n.trim() == "shortcuts") {
-                found.push(format!("{id}: does not need shortcuts"));
-            }
-            if !j.keys.get("if").is_some_and(|c| c.contains(&skip(id))) {
-                found.push(format!("{id}: its if: does not skip on {}", skip(id)));
-            }
+    let skip = |id: &str| format!("!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), '{id}')");
+    for &id in &reusable {
+        let Some(j) = job(id) else {
+            found.push(format!("{id}: listed as reused but no such job"));
+            continue;
+        };
+        if !in_check(id) {
+            found.push(format!("{id}: check does not need it"));
         }
-        for j in &jobs {
-            let text = format!("needs.shortcuts.outputs.{output}");
-            if j.lines.iter().any(|l| l.contains(&text)) && !kinds.contains(&j.id) {
-                found.push(format!("{}: reads the {output} list but is not listed", j.id));
-            }
+        let needs = j.keys.get("needs").map(String::as_str).unwrap_or("");
+        if !needs.trim_matches(['[', ']']).split(',').any(|n| n.trim() == "shortcuts") {
+            found.push(format!("{id}: does not need shortcuts"));
+        }
+        if !j.keys.get("if").is_some_and(|c| c.contains(&skip(id))) {
+            found.push(format!("{id}: its if: does not skip on {}", skip(id)));
+        }
+    }
+    for j in &jobs {
+        let text = "needs.shortcuts.outputs.reused";
+        if j.lines.iter().any(|l| l.contains(text)) && !reusable.contains(&j.id) {
+            found.push(format!("{}: reads the reused list but is not listed", j.id));
         }
     }
     for &id in &reusable {
@@ -180,13 +169,6 @@ fn findings(workflow: &str, config: &serde_json::Value, read: &dyn Fn(&str) -> O
             }
         }
     }
-    for &id in &waivable {
-        let Some(j) = job(id) else { continue };
-        let runner = j.keys.get("runs-on").map(String::as_str).unwrap_or("");
-        if !(runner.starts_with("windows-") || runner.starts_with("macos-")) {
-            found.push(format!("{id}: waivable lanes run on a hosted Windows or macOS image, not {runner:?}"));
-        }
-    }
     found
 }
 
@@ -215,18 +197,20 @@ const SAMPLE: &str = "jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: scripts/clean.sh
-  win:
+  linux:
     needs: [changes, shortcuts]
     if: >-
-      needs.changes.outputs.windows == 'true' &&
-      !contains(fromJSON(needs.shortcuts.outputs.waived || '[]'), 'win')
-    runs-on: windows-2022
+      needs.changes.outputs.linux == 'true' &&
+      !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'linux')
+    runs-on: ubuntu-24.04
+    steps:
+      - run: cargo clippy
   check:
-    needs: [shortcuts, lint, win]
+    needs: [shortcuts, lint, linux]
 ";
 
-fn sample(workflow: &str, reusable: &[&str], waivable: &[&str], scripts: &[(&str, &str)]) -> Vec<String> {
-    let config = serde_json::json!({"label": "l", "waivers": ["w"], "reusable": reusable, "waivable": waivable});
+fn sample(workflow: &str, reusable: &[&str], scripts: &[(&str, &str)]) -> Vec<String> {
+    let config = serde_json::json!({ "reusable": reusable });
     let scripts: Vec<(String, String)> = scripts.iter().map(|(p, b)| (p.to_string(), b.to_string())).collect();
     findings(workflow, &config, &move |path| scripts.iter().find(|(p, _)| p == path).map(|(_, b)| b.clone()))
 }
@@ -234,38 +218,39 @@ fn sample(workflow: &str, reusable: &[&str], waivable: &[&str], scripts: &[(&str
 #[test]
 fn the_shortcut_rules_fire_on_each_unsafe_change() {
     let clean = [("scripts/clean.sh", "cargo test\n")];
-    assert_eq!(sample(SAMPLE, &["lint"], &["win"], &clean), Vec::<String>::new());
+    let both = ["lint", "linux"];
+    assert_eq!(sample(SAMPLE, &both, &clean), Vec::<String>::new());
     let has = |found: Vec<String>, text: &str| {
         assert!(found.iter().any(|f| f.contains(text)), "expected a finding with {text:?}, got {found:?}");
     };
     // A reusable lane whose step reads the event or another job.
     let event = SAMPLE.replace("- run: scripts/clean.sh", "- run: echo ${{ github.event_name }}");
-    has(sample(&event, &["lint"], &["win"], &clean), "lint: reads github.event");
+    has(sample(&event, &both, &clean), "lint: reads github.event");
     let other = SAMPLE.replace("- run: scripts/clean.sh", "- run: echo ${{ needs.changes.outputs.lanes }}");
-    has(sample(&other, &["lint"], &["win"], &clean), "lint: reads needs.");
+    has(sample(&other, &both, &clean), "lint: reads needs.");
+    // The job-level if: may read other jobs; a step's may not.
+    let step_if = SAMPLE
+        .replace("      - run: cargo clippy", "      - if: needs.changes.outputs.linux\n        run: cargo clippy");
+    has(sample(&step_if, &both, &clean), "linux: reads needs.");
     // A script it calls that reads the event or the base.
-    has(sample(SAMPLE, &["lint"], &["win"], &[("scripts/clean.sh", "git diff origin/main\n")]), "reads origin/");
-    has(sample(SAMPLE, &["lint"], &["win"], &[("scripts/clean.sh", "echo $GITHUB_EVENT_NAME\n")]), "GITHUB_EVENT");
-    has(sample(SAMPLE, &["lint"], &["win"], &[]), "not a committed file");
-    // A lane that skips on no list, or is listed without a job.
+    has(sample(SAMPLE, &both, &[("scripts/clean.sh", "git diff origin/main\n")]), "reads origin/");
+    has(sample(SAMPLE, &both, &[("scripts/clean.sh", "echo $GITHUB_EVENT_NAME\n")]), "GITHUB_EVENT");
+    has(sample(SAMPLE, &both, &[]), "not a committed file");
+    // A lane that does not skip on the list, or is listed without a job.
     let no_skip = SAMPLE.replace("!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')", "true");
-    has(sample(&no_skip, &["lint"], &["win"], &clean), "lint: its if: does not skip");
-    has(sample(SAMPLE, &["lint", "proto"], &["win"], &clean), "proto: listed as reused but no such job");
-    has(sample(SAMPLE, &[], &["win"], &clean), "lint: reads the reused list but is not listed");
+    has(sample(&no_skip, &both, &clean), "lint: its if: does not skip");
+    has(sample(SAMPLE, &["lint", "linux", "proto"], &clean), "proto: listed as reused but no such job");
+    has(sample(SAMPLE, &["linux"], &clean), "lint: reads the reused list but is not listed");
+    let no_needs = SAMPLE.replace("needs: [changes, shortcuts]", "needs: changes");
+    has(sample(&no_needs, &both, &clean), "linux: does not need shortcuts");
     // A matrix lane is listed under another name by the jobs API.
     let named =
         SAMPLE.replace("  lint:\n    needs: shortcuts\n", "  lint:\n    name: lint (shard 1)\n    needs: shortcuts\n");
-    has(sample(&named, &["lint"], &["win"], &clean), "lint: reusable lanes have no name:");
-    // A waiver for a Linux lane.
-    let linux = SAMPLE.replace("runs-on: windows-2022", "runs-on: ubuntu-24.04");
-    has(sample(&linux, &["lint"], &["win"], &clean), "win: waivable lanes run on a hosted Windows or macOS image");
+    has(sample(&named, &both, &clean), "lint: reusable lanes have no name:");
     // check stops waiting on a listed lane or the shortcuts job.
-    let unchecked = SAMPLE.replace("needs: [shortcuts, lint, win]", "needs: [lint]");
-    let found = sample(&unchecked, &["lint"], &["win"], &clean);
+    let unchecked = SAMPLE.replace("needs: [shortcuts, lint, linux]", "needs: [lint]");
+    let found = sample(&unchecked, &both, &clean);
     has(found.clone(), "check does not need shortcuts");
-    has(found, "win: check does not need it");
-    let config_empty = serde_json::json!({"label": "", "waivers": [], "reusable": ["lint"], "waivable": ["win"]});
-    let found = findings(SAMPLE, &config_empty, &|_| Some(String::new()));
-    has(found.clone(), "label is missing or empty");
-    has(found, "waivers is missing or empty");
+    has(found, "linux: check does not need it");
+    has(sample(SAMPLE, &[], &clean), "reusable is missing or empty");
 }
