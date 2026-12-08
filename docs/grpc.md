@@ -154,14 +154,15 @@ turbo-kserve --listen 0.0.0.0:8081 \
 
 ### Device names and indices
 
-A named device loads there or not at all. `device=cuda:0` is the first
-device the cuda backend lists; when the runtime lists no such device,
-because the backend is not in the build, the driver is missing or too
-old, or the device node is not there, the model is refused with
-`TURBO_E_DEVICE_NOT_FOUND` naming what the runtime does list, and the
-server exits at startup. It never loads on another device.
+A named device loads only on the requested backend and ordinal.
+`device=cuda:0` requests CUDA ordinal 0. An unlinked backend, a backend
+that reports zero devices, or a known out-of-range ordinal returns
+`TURBO_E_DEVICE_NOT_FOUND` (gRPC `FailedPrecondition`). If the device count
+fails, or probing the requested ordinal fails, the error carries the
+backend diagnostic as `TURBO_E_DEVICE_UNAVAILABLE` (gRPC `Unavailable`).
+A refusal at startup stops the server from starting.
 `LoadBundle` takes the same choice as `device_name`, a backend
-(`DEVICE_BACKEND_*`) and an ordinal. A named CPU requires ordinal 0.
+(`DEVICE_BACKEND_*`) and an ordinal. The CPU device has ordinal 0.
 
 Loading a sealed GLiNER or GLiNER2 relation package on a listed device
 requires a matching encoder artifact. A missing artifact returns
@@ -171,8 +172,8 @@ runtime errors can still stop the load. A package with neither
 
 For these packages, the loader refuses `PRECISION_FASTEST` with
 `TURBO_E_UNSUPPORTED_OPTION` before device lookup. With a valid selector
-and supported precision, lookup returns `TURBO_E_DEVICE_NOT_FOUND` for
-an unlisted named device or an out-of-range or detectably shifted index.
+and supported precision, named lookup uses the same status rules above.
+An out-of-range or detectably shifted index returns `TURBO_E_DEVICE_NOT_FOUND`.
 See [Load GLiNER packages](grpc-analysis.md#load-gliner-packages) for
 automatic selection.
 
