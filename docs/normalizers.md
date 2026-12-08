@@ -184,6 +184,11 @@ outside ASCII unscored. Here such a core is scored too (`unicode.rs`,
 `letters.rs`), so OCR garbage, random case and homoglyph damage in accented
 Latin, Greek and Cyrillic text are found:
 
+- Each character with its combining marks is read in its composed form (NFC),
+  so every canonically equivalent spelling of a word gets one verdict: `í` or
+  `i` with U+0301, `İ` or `I` with U+0307, a dot below and an acute in either
+  order. Findings keep the byte spans of the text as written.
+
 - The vowel signals (no vowel in five letters, a vowel share of at most a
   tenth in eight, seven consonants in a row) count the letters of Latin, Greek
   and Cyrillic. A letter with diacritics is the vowel or consonant its
@@ -199,12 +204,14 @@ Latin, Greek and Cyrillic text are found:
   count digits of any script and letters of the three alphabets.
 - Two signals exist only outside ASCII. A run of letters that changes between
   Cyrillic and Latin or Greek twice (`Мoсква` with a Latin `o`) is damage; one
-  change (`Uвх`, a voltage in Russian notation), Latin `i ï j` typed for
-  Ukrainian, Belarusian and Serbian letters, and Latin and Greek mixed in
-  science (`IκBα`) are not. Five or more case changes between neighbouring
-  letters, at least half the cased letters, in a core with a non-ASCII cased
-  letter (`ПрИвЕт`, or UTF-8 Cyrillic read as Windows-1251) are damage; an
-  ASCII core keeps the byte rules, where case counts only towards binary-ish.
+  change (`Uвх`, a voltage in Russian notation), Latin `i j` typed for
+  Ukrainian, Belarusian and Serbian letters (with or without marks: `ï`, a
+  stressed `í`), and Latin and Greek mixed in science (`IκBα`) are not. Five
+  or more case changes between neighbouring letters, at least half the cased
+  letters, are damage (`ПрИвЕт`, or UTF-8 Cyrillic read as Windows-1251); a
+  change counts only when one of the two letters is outside ASCII, so a
+  chemical formula after a Greek prefix (`α-CuInSe₂`) stays clean, as an ASCII
+  core keeps the byte rules, where case counts only towards binary-ish.
 - A core holding a letter of any other script (Han, kana, Hangul, Thai,
   Arabic, Hebrew, the Indic scripts, Armenian, Georgian and the rest) is not
   scored: their vowels are marks, implied or written in syllables, and their

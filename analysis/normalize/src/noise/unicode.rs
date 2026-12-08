@@ -11,16 +11,17 @@ use turbo_normalize_layers::NoiseSeverity;
 use turbo_unicode::casemap;
 
 use super::Dictionary;
-use super::letters::{Alphabet, Case, Class, Unit, shared, units};
+use super::letters::{Alphabet, Case, Class, Unit, each_unit, shared};
 use super::token::{
     CONSONANT_RUN_SIGNAL, INTERLEAVE_MIN_LENGTH, INTERLEAVE_SIGNAL, LOW_VOWEL_MIN_LETTERS, LOW_VOWEL_RATIO,
     MIN_CORE_LENGTH, REPEAT_RUN_SIGNAL, VOWELLESS_MIN_LETTERS, misspelled, verdict,
 };
 
-/// Case changes between neighbouring letters that raise a signal in a
-/// core with a non-ASCII cased letter, when at least half its cased
-/// letters change case. ASCII cores keep OpenNLP's rules, where case
-/// counts only towards binary-ish.
+/// Case changes between neighbouring letters, one of them outside ASCII,
+/// that raise a signal when at least half the core's cased letters
+/// change case. A change between two ASCII letters is not counted (a
+/// chemical formula such as `α-CuInSe₂`), as ASCII cores keep OpenNLP's
+/// rules, where case counts only towards binary-ish.
 const CASE_FLIP_SIGNAL: u32 = 5;
 /// Changes between Cyrillic and Latin or Greek within one run of letters
 /// that raise a signal: two put letters of one script inside a word of
@@ -48,7 +49,7 @@ pub(super) fn score(
 
 /// The counts behind the signals, kept in one pass.
 #[derive(Default)]
-struct Tally<'a> {
+struct Tally {
     units: usize,
     letters: u32,
     vowels: u32,
@@ -56,37 +57,39 @@ struct Tally<'a> {
     max_consonant_run: u32,
     repeat_run: u32,
     max_repeat_run: u32,
-    /// The last unit a repeat can continue: its lowercase character and
-    /// marks.
-    last: Option<(char, &'a str)>,
+    /// The last unit a repeat can continue: its lowercase character, and
+    /// its marks in `last_marks`.
+    last: Option<char>,
+    last_marks: String,
     interleave: u32,
     last_digit: bool,
     last_letter: bool,
     cased: u32,
-    non_ascii_cased: bool,
     case_flips: u32,
-    last_case: Option<Case>,
+    /// The case of the last unit, and whether it is outside ASCII.
+    last_case: Option<(Case, bool)>,
     /// The alphabet of the last letter in the current run of letters.
     alphabet: Option<Alphabet>,
     switches: u32,
     mixed: bool,
 }
 
-impl<'a> Tally<'a> {
+impl Tally {
     /// The counts of `core`, or `None` when it has fewer than three units
     /// or a letter of a script outside Latin, Greek, Cyrillic and Common.
-    fn of(core: &'a str) -> Option<Tally<'a>> {
+    fn of(core: &str) -> Option<Tally> {
         let mut tally = Tally::default();
-        for unit in units(core) {
-            if unit.class == Class::Foreign {
-                return None;
+        let examined = each_unit(core, |unit| {
+            let examine = unit.class != Class::Foreign;
+            if examine {
+                tally.add(unit);
             }
-            tally.add(unit);
-        }
-        (tally.units >= MIN_CORE_LENGTH).then_some(tally)
+            examine
+        });
+        (examined && tally.units >= MIN_CORE_LENGTH).then_some(tally)
     }
 
-    fn add(&mut self, unit: Unit<'a>) {
+    fn add(&mut self, unit: Unit<'_>) {
         self.units += 1;
         let letter = matches!(unit.class, Class::Vowel(_) | Class::Consonant(_));
         let digit = unit.class == Class::Digit;
@@ -108,19 +111,14 @@ impl<'a> Tally<'a> {
         }
         self.last_digit = digit;
         self.last_letter = letter;
-        // Any ASCII character repeats, as in OpenNLP. Outside ASCII only
-        // letters do: a run of rating stars, tatweels or non-ASCII digits
-        // is ordinary text.
-        let key = (unit.c.is_ascii() || letter).then_some((unit.lower, unit.marks));
-        self.repeat_run = if key.is_some() && key == self.last { self.repeat_run + 1 } else { 1 };
-        self.max_repeat_run = self.max_repeat_run.max(self.repeat_run);
-        self.last = key;
+        let non_ascii = unit.non_ascii();
         if let Some(case) = unit.case {
             self.cased += 1;
-            self.non_ascii_cased |= !unit.c.is_ascii() || !unit.marks.is_empty();
-            self.case_flips += u32::from(self.last_case.is_some_and(|last| last != case));
+            let flip =
+                self.last_case.is_some_and(|(last, last_non_ascii)| last != case && (non_ascii || last_non_ascii));
+            self.case_flips += u32::from(flip);
         }
-        self.last_case = unit.case;
+        self.last_case = unit.case.map(|case| (case, non_ascii));
         match unit.class {
             Class::Vowel(_) | Class::Consonant(_) if shared(unit.c) => {}
             Class::Vowel(a) | Class::Consonant(a) => {
@@ -137,6 +135,18 @@ impl<'a> Tally<'a> {
                 self.switches = 0;
             }
         }
+        // Any ASCII character repeats, as in OpenNLP. Outside ASCII only
+        // letters do: a run of rating stars, tatweels or non-ASCII digits
+        // is ordinary text.
+        let repeats = unit.c.is_ascii() || letter;
+        let same = repeats && self.last == Some(unit.lower) && self.last_marks == unit.marks;
+        self.repeat_run = if same { self.repeat_run + 1 } else { 1 };
+        self.max_repeat_run = self.max_repeat_run.max(self.repeat_run);
+        self.last = repeats.then_some(unit.lower);
+        if repeats && !same {
+            self.last_marks.clear();
+            self.last_marks.push_str(unit.marks);
+        }
     }
 
     /// OpenNLP's five signals, then a Cyrillic word with Latin or Greek
@@ -145,8 +155,7 @@ impl<'a> Tally<'a> {
         let low_vowels = self.letters >= LOW_VOWEL_MIN_LETTERS
             && self.vowels > 0
             && f64::from(self.vowels) / f64::from(self.letters) <= LOW_VOWEL_RATIO;
-        let case_changes =
-            self.non_ascii_cased && self.case_flips >= CASE_FLIP_SIGNAL && 2 * self.case_flips >= self.cased;
+        let case_changes = self.case_flips >= CASE_FLIP_SIGNAL && 2 * self.case_flips >= self.cased;
         u32::from(self.letters >= VOWELLESS_MIN_LETTERS && self.vowels == 0)
             + u32::from(low_vowels)
             + u32::from(self.max_consonant_run >= CONSONANT_RUN_SIGNAL)

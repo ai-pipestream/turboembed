@@ -154,6 +154,13 @@ fn frequent_case_changes_among_non_ascii_letters_are_damage() {
         // ASCII keeps OpenNLP's verdict: case is only a binary-ish test there.
         "AbAbAb",
         "AbAbAbAbAbAbAbAbAbAbAbA",
+        // Changes between two ASCII letters do not count, so a Greek
+        // prefix or a subscript digit leaves a chemical formula clean.
+        "\u{3B1}-CuInSe\u{2082}",
+        "\u{3B1}CuInSe\u{2082}",
+        "CuInSe\u{2082}",
+        "\u{3B1}-NaCl",
+        "\u{3B2}-MnO\u{2082}CuInSeGaAs",
     ];
     for token in clean {
         assert_eq!(alone(token), None, "{token}");
@@ -334,5 +341,79 @@ fn decomposed_and_composed_words_score_alike() {
     for word in CLEAN_WORDS.iter().chain(&noise) {
         let decomposed = nfd(word);
         assert_eq!(alone(&decomposed), alone(word), "{word} as {decomposed:?}");
+    }
+}
+
+/// A unit is read in its composed form, so every canonically equivalent
+/// spelling of a word gets one verdict: composed, decomposed, and with
+/// its marks in either order.
+#[test]
+fn canonically_equivalent_spellings_get_one_verdict() {
+    type Verdict = Option<(NoiseSeverity, f64)>;
+    let cases: [(&[&str], Verdict); 4] = [
+        // Latin i with an acute inside a Ukrainian word is the shared
+        // letter i, composed or not.
+        (&["\u{43C}\u{ED}\u{441}\u{442}\u{43E}", "\u{43C}i\u{301}\u{441}\u{442}\u{43E}"], None),
+        // The dotted capital I lowercases to i, composed or not, so this is
+        // a run of four as `IIIi` is.
+        (&["\u{130}\u{130}\u{130}i", "I\u{307}I\u{307}I\u{307}i"], Some((Damaged, 0.5))),
+        // A dot below and an acute in either order are one letter.
+        (
+            &[
+                "e\u{323}\u{301}e\u{301}\u{323}e\u{323}\u{301}e\u{301}\u{323}",
+                "\u{1EB9}\u{301}\u{1EB9}\u{301}\u{1EB9}\u{301}\u{1EB9}\u{301}",
+                "\u{E9}\u{323}\u{E9}\u{323}\u{E9}\u{323}\u{E9}\u{323}",
+            ],
+            Some((Damaged, 0.5)),
+        ),
+        // A breve after a dot below still makes `й`, a consonant: no vowel
+        // in five letters.
+        (
+            &[
+                "\u{439}\u{323}\u{43A}\u{45E}\u{43D}\u{432}",
+                "\u{438}\u{323}\u{306}\u{43A}\u{45E}\u{43D}\u{432}",
+                "\u{438}\u{306}\u{323}\u{43A}\u{443}\u{306}\u{43D}\u{432}",
+            ],
+            Some((Damaged, 0.5)),
+        ),
+    ];
+    for (spellings, expected) in cases {
+        for spelling in spellings {
+            assert_eq!(alone(spelling), expected, "{spelling:?}");
+        }
+    }
+}
+
+/// Random words of Latin, Greek and Cyrillic letters, composed and bare,
+/// with marks that compose with some of them and not others: the word,
+/// its NFC and its NFD get one verdict.
+#[test]
+fn random_spellings_score_as_their_normal_forms() {
+    const LETTERS: &[char] = &[
+        'a', 'e', 'i', 'o', 'u', 'b', 'c', 'n', 's', 'I', 'E', 'S', '\u{E9}', '\u{C9}', '\u{ED}', '\u{EF}', '\u{130}',
+        '\u{131}', '\u{1EB9}', '\u{10D}', '\u{3B1}', '\u{3B9}', '\u{3BA}', '\u{3AC}', '\u{430}', '\u{438}', '\u{439}',
+        '\u{456}', '\u{457}', '\u{43A}', '\u{41A}', '\u{423}', '\u{45E}',
+    ];
+    const MARKS: &[char] = &['\u{301}', '\u{306}', '\u{307}', '\u{308}', '\u{323}', '\u{331}', '\u{342}'];
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |n: usize| {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        (state.wrapping_mul(0x2545_F491_4F6C_DD1D) % n as u64) as usize
+    };
+    for _ in 0..20_000 {
+        let mut word = String::new();
+        for _ in 0..3 + next(8) {
+            word.push(LETTERS[next(LETTERS.len())]);
+            for _ in 0..[0, 0, 0, 1, 1, 2][next(6)] {
+                word.push(MARKS[next(MARKS.len())]);
+            }
+        }
+        let mut composed = String::new();
+        normalize(Form::Nfc, &word, &mut composed);
+        let verdict = alone(&word);
+        assert_eq!(alone(&composed), verdict, "{word:?} as {composed:?}");
+        assert_eq!(alone(&nfd(&word)), verdict, "{word:?} as {:?}", nfd(&word));
     }
 }

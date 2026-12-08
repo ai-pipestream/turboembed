@@ -2,12 +2,15 @@
 //! consonant of an alphabet that writes its vowels as letters (Latin,
 //! Greek, Cyrillic), a letter that carries no such knowledge, a digit, or
 //! anything else, with its case. A core is read in units: one character
-//! and the combining marks after it, so a decomposed `e` + U+0301 reads
-//! as the one letter `é` does.
+//! and the combining marks after it, each read in its composed form
+//! (NFC), so every canonically equivalent spelling of a unit, `é` or `e`
+//! + U+0301, `ẹ́` with its marks in either order, is the same unit.
 
 use turbo_unicode::casemap;
 use turbo_unicode::category::{GeneralCategory, general_category};
-use turbo_unicode::normalize::{canonical_decomposition, compatibility_decomposition, compose};
+use turbo_unicode::normalize::{
+    Form, QuickCheck, canonical_decomposition, compatibility_decomposition, normalize, quick_check,
+};
 use turbo_unicode::script::{Script, script};
 
 /// The alphabets whose vowels are letters, so the vowel signals apply.
@@ -48,7 +51,10 @@ pub(super) enum Case {
     Lower,
 }
 
-/// One character with the combining marks (`Mn`, `Mc`, `Me`) after it.
+/// One character with the combining marks (`Mn`, `Mc`, `Me`) after it,
+/// in its composed form: `c` is the first character of the unit's NFC
+/// and `marks` the rest, the marks that compose with nothing, in
+/// canonical order.
 #[derive(Copy, Clone, Debug)]
 pub(super) struct Unit<'a> {
     pub c: char,
@@ -59,12 +65,23 @@ pub(super) struct Unit<'a> {
     pub case: Option<Case>,
 }
 
-/// Splits `core` into units.
-pub(super) fn units(core: &str) -> impl Iterator<Item = Unit<'_>> {
+impl Unit<'_> {
+    /// Whether the unit is outside ASCII: a non-ASCII character, or an
+    /// ASCII one with a mark that composes with nothing.
+    pub fn non_ascii(&self) -> bool {
+        !self.c.is_ascii() || !self.marks.is_empty()
+    }
+}
+
+/// Calls `f` with each unit of `core` in turn until it returns `false`,
+/// and returns whether it saw them all. A unit lives for one call, as
+/// the marks of a unit whose spelling is not NFC are in a buffer reused
+/// for the next.
+pub(super) fn each_unit(core: &str, mut f: impl FnMut(Unit<'_>) -> bool) -> bool {
     // Each character with its general category, `None` for ASCII.
     let mut chars = core.char_indices().map(|(at, c)| (at, c, (!c.is_ascii()).then(|| general_category(c)))).peekable();
-    std::iter::from_fn(move || {
-        let (at, c, category) = chars.next()?;
+    let mut composed = String::new();
+    while let Some((at, c, category)) = chars.next() {
         let start = at + c.len_utf8();
         let mut end = start;
         while let Some(&(mark_at, mark, Some(mark_category))) = chars.peek() {
@@ -74,12 +91,29 @@ pub(super) fn units(core: &str) -> impl Iterator<Item = Unit<'_>> {
             end = mark_at + mark.len_utf8();
             chars.next();
         }
-        let marks = &core[start..end];
-        Some(match category {
-            None => ascii(c, marks),
-            Some(category) => classify(c, category, marks),
-        })
-    })
+        // A lone character is its own NFC unless its quick check is No.
+        let unit = match category {
+            None if start == end => ascii(c, ""),
+            Some(category) if start == end && quick_check(Form::Nfc, c) != QuickCheck::No => classify(c, category, ""),
+            _ => read_composed(&core[at..end], &mut composed),
+        };
+        if !f(unit) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The unit `text` (a character and its marks) read in NFC, which
+/// `composed` holds afterwards.
+fn read_composed<'a>(text: &str, composed: &'a mut String) -> Unit<'a> {
+    composed.clear();
+    normalize(Form::Nfc, text, composed);
+    let composed: &'a str = composed;
+    let mut chars = composed.chars();
+    let c = chars.next().expect("NFC of a character is not empty");
+    let marks = chars.as_str();
+    if c.is_ascii() { ascii(c, marks) } else { classify(c, general_category(c), marks) }
 }
 
 #[inline]
@@ -105,12 +139,7 @@ fn classify(c: char, category: GeneralCategory, marks: &str) -> Unit<'_> {
     let lower = if case == Some(Case::Upper) { casemap::lower(c) } else { c };
     let class = match category {
         Nd => Class::Digit,
-        // Read a letter with its first mark composed, so a decomposed `й`
-        // (`и` and a breve) is the consonant the composed one is.
-        Lu | Ll | Lt | Lm | Lo => match marks.chars().next().and_then(|m| compose(c, m)) {
-            Some(letter) => class_of_letter(letter, casemap::lower(letter)),
-            None => class_of_letter(c, lower),
-        },
+        Lu | Ll | Lt | Lm | Lo => class_of_letter(c, lower),
         _ => Class::Other,
     };
     Unit { c, lower, marks, class, case }
@@ -180,22 +209,14 @@ fn decomposes_to_vowel(alphabet: Alphabet, c: char) -> bool {
 }
 
 /// Whether `c` is a letter that Cyrillic orthographies share with Latin:
-/// Ukrainian and Belarusian `і ї` and Serbian and Macedonian `ј` with
-/// their capitals, and the Latin `i ï j` that are often typed for them.
-/// It does not change the script of a run of letters.
+/// Ukrainian and Belarusian `і` and Serbian and Macedonian `ј` with their
+/// capitals, the Latin `i j` that are often typed for them, and any of
+/// these with marks (`ї`, `ï`, a stressed `í`). It does not change the
+/// script of a run of letters.
 pub(super) fn shared(c: char) -> bool {
-    matches!(
-        c,
-        'i' | 'I'
-            | 'j'
-            | 'J'
-            | '\u{EF}'
-            | '\u{CF}'
-            | '\u{456}'
-            | '\u{406}'
-            | '\u{457}'
-            | '\u{407}'
-            | '\u{458}'
-            | '\u{408}'
-    )
+    let mut base = c;
+    while let Some(parts) = canonical_decomposition(base) {
+        base = parts[0];
+    }
+    matches!(base, 'i' | 'I' | 'j' | 'J' | '\u{456}' | '\u{406}' | '\u{458}' | '\u{408}')
 }
