@@ -512,7 +512,10 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time.
+las siete` is a day and a time. After `<`, `>`, `<=` or `>=` an article
+may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`),
+but not before a bare number: in `ventas del lunes > el 3%` Monday stays
+a plain day and `3%` a quantity.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a

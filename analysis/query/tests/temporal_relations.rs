@@ -149,9 +149,9 @@ fn strict_signed_bounds_exclude_the_named_time() {
     );
 }
 
-/// A `<` or `>` that ends another operator (`->`, `=>`, `<>`, `!>`)
-/// compares nothing: the time stays a plain range, at the start of the
-/// window as inside it.
+/// A `<` or `>` that ends another operator (`->`, `=>`, `<>`, `!>`,
+/// `!>=`, `<<=`) compares nothing: the time stays a plain range, at the
+/// start of the window as inside it.
 #[test]
 fn a_sign_inside_another_operator_is_no_bound() {
     use QueryComparisonOp::Range;
@@ -159,6 +159,7 @@ fn a_sign_inside_another_operator_is_no_bound() {
     let (y2015, y2016, y2017) = (local("2015-01-01T00:00"), local("2016-01-01T00:00"), local("2017-01-01T00:00"));
     let tomorrow = ("tomorrow".to_owned(), Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"));
     let year = ("2016".to_owned(), Range, y2016, y2017);
+    let monday = ("lunes".to_owned(), Range, local("2026-07-20T00:00"), local("2026-07-21T00:00"));
     let ranges = |query: &str| -> Vec<_> {
         let plan = analyzer.analyze(query).unwrap();
         let ranges = plan.filters.iter().map(|f| match &f.payload {
@@ -175,6 +176,9 @@ fn a_sign_inside_another_operator_is_no_bound() {
         ("<> 2016", vec![year.clone()]),
         ("!> 2016", vec![year.clone()]),
         ("=< 2016", vec![year.clone()]),
+        ("!>= 2016", vec![year.clone()]),
+        ("<<= 2016", vec![year.clone()]),
+        ("!<= el lunes", vec![monday.clone()]),
         ("2015 -> 2016", vec![("2015".to_owned(), Range, y2015, y2016), year.clone()]),
     ] {
         assert_eq!(ranges(query), want, "{query}");
@@ -276,6 +280,8 @@ fn spanish_signed_bounds_include_the_article_in_the_span() {
     ]);
 }
 
+/// After any sign, an article and a bare number stay a quantity, and the
+/// weekday before the sign stays a plain day.
 #[test]
 fn inclusive_upper_bounds_respect_period_ends_and_instants() {
     let analyzer = on_2026_07_14();
@@ -309,11 +315,14 @@ fn inclusive_upper_bounds_respect_period_ends_and_instants() {
 #[test]
 fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
     let analyzer = on_2026_07_14();
-    for (query, surface) in [
-        ("ventas del lunes > el 3% del total", "lunes"),
-        ("ventas el lunes > el 5 por ciento", "lunes"),
-        ("avance del lunes > los 3 km", "lunes"),
-        ("-> el lunes", "lunes"),
+    for (query, quantity) in [
+        ("ventas del lunes > el 3% del total", Some("3%")),
+        ("ventas el lunes > el 5 por ciento", None),
+        ("avance del lunes > los 3 km", Some("3 km")),
+        ("ventas del lunes < el 3% del total", Some("3%")),
+        ("ventas del lunes >= el 3% del total", Some("3%")),
+        ("avance del lunes <= los 3 km", Some("3 km")),
+        ("-> el lunes", None),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let temporal: Vec<_> =
@@ -321,10 +330,17 @@ fn spanish_comparison_punctuation_does_not_turn_quantities_into_clocks() {
         let [filter] = temporal.as_slice() else { panic!("{query}: {temporal:?}") };
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { unreachable!() };
         assert_eq!(t.modifier.relation, Relation::None, "{query}: {filter:?}");
-        assert_eq!(filter.surface, surface, "{query}");
+        assert_eq!(filter.surface, "lunes", "{query}");
         assert_eq!(filter.comparison, QueryComparisonOp::Range, "{query}");
         assert_eq!(t.start_epoch_seconds, local("2026-07-20T00:00"), "{query}");
         assert_eq!(t.end_epoch_seconds, local("2026-07-21T00:00"), "{query}");
+        let quantities: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Quantity { .. }))
+            .map(|f| f.surface.as_str())
+            .collect();
+        assert_eq!(quantities, quantity.as_slice(), "{query}");
     }
 }
 
