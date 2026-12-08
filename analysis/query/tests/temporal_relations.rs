@@ -337,6 +337,24 @@ fn comparison_preserves_an_iso_timestamp_as_an_instant() {
 }
 
 #[test]
+fn comparison_preserves_a_zoned_iso_timestamp_as_an_instant() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    use Relation::{After, Before, Since, Until};
+    let analyzer = on_2026_07_14();
+    let timestamp = "2026-07-14T15:00Z";
+    let at = local("2026-07-14T15:00");
+    for (sign, op, relation, start, end) in [
+        ("> ", Gt, After, at, None),
+        (">=", Gte, Since, at, None),
+        ("< ", Lt, Before, None, at),
+        ("<=", Lte, Until, None, at),
+    ] {
+        let query = format!("{sign}{timestamp}");
+        assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
+    }
+}
+
+#[test]
 fn compound_punctuation_leaves_the_timestamp_minute_range() {
     let analyzer = on_2026_07_14();
     let timestamp = "2026-07-14T15:00";
