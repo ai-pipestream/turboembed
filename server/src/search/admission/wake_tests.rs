@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, LockResult, MutexGuard, OnceLock, WaitTimeoutResul
 use std::thread;
 use std::time::Duration;
 
-use super::{Admission, Counted};
+use super::{Admission, Counted, SPINS};
 use crate::search::{admission_tests::create_new, registry::SearchRegistry};
 
 const WATCHDOG: Duration = Duration::from_secs(10);
@@ -65,17 +65,50 @@ impl ObservedCondvar {
     }
 }
 
-pub(super) type Holding = Arc<AtomicBool>;
+#[derive(Debug, Default)]
+pub(super) struct Holding {
+    inner: Arc<AtomicBool>,
+    observe_enter: Option<EnterObservation>,
+}
+
+#[derive(Debug)]
+struct EnterObservation {
+    reads: AtomicUsize,
+    count: Arc<AtomicUsize>,
+    count_at_recheck: OnceLock<usize>,
+}
+
+impl Deref for Holding {
+    type Target = AtomicBool;
+
+    fn deref(&self) -> &AtomicBool {
+        &self.inner
+    }
+}
+
+impl Holding {
+    pub(super) fn load(&self, order: Ordering) -> bool {
+        if let Some(observe) = &self.observe_enter {
+            // The initial read and spin reads keep the turn closed. End it
+            // at the recheck under wake, before the caller can park.
+            if observe.reads.fetch_add(1, SeqCst) == SPINS + 1 {
+                observe.count_at_recheck.set(observe.count.load(SeqCst)).unwrap();
+                self.inner.store(false, SeqCst);
+            }
+        }
+        self.inner.load(order)
+    }
+}
 
 #[derive(Debug, Default)]
 pub(super) struct WaiterCount {
-    inner: AtomicUsize,
+    inner: Arc<AtomicUsize>,
     observe: Option<ReleaseObservation>,
 }
 
 #[derive(Debug)]
 struct ReleaseObservation {
-    holding: Holding,
+    holding: Arc<AtomicBool>,
     holding_at_read: OnceLock<bool>,
 }
 
@@ -98,9 +131,10 @@ impl WaiterCount {
 
 #[test]
 fn turn_release_clears_holding_before_reading_the_waiter_count() {
-    let holding = Holding::new(AtomicBool::new(true));
+    let holding = Holding::default();
+    holding.store(true, SeqCst);
     let held_back = WaiterCount {
-        observe: Some(ReleaseObservation { holding: holding.clone(), holding_at_read: OnceLock::new() }),
+        observe: Some(ReleaseObservation { holding: holding.inner.clone(), holding_at_read: OnceLock::new() }),
         ..WaiterCount::default()
     };
     let admission = Admission { holding, held_back, ..Admission::default() };
@@ -109,6 +143,26 @@ fn turn_release_clears_holding_before_reading_the_waiter_count() {
     let observation = admission.held_back.observe.as_ref().unwrap();
     assert_eq!(observation.holding_at_read.get(), Some(&false));
     assert!(!admission.opened.broadcast.load(SeqCst));
+}
+
+#[test]
+fn entering_counts_the_reader_before_rechecking_holding() {
+    let held_back = WaiterCount::default();
+    let holding = Holding {
+        observe_enter: Some(EnterObservation {
+            reads: AtomicUsize::new(0),
+            count: held_back.inner.clone(),
+            count_at_recheck: OnceLock::new(),
+        }),
+        ..Holding::default()
+    };
+    let admission = Admission { holding, held_back, ..Admission::default() };
+    admission.holding.store(true, SeqCst);
+    let _pass = admission.enter();
+
+    let observation = admission.holding.observe_enter.as_ref().unwrap();
+    assert_eq!(observation.count_at_recheck.get(), Some(&1));
+    assert_eq!(admission.held_back.load(SeqCst), 0);
 }
 
 #[test]
