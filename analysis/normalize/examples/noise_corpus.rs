@@ -10,7 +10,9 @@
 //! word forms joined by spaces); any other file as one word per line (the
 //! first tab-separated field). With `--findings DIR`, each file's findings
 //! go to `DIR/<file name>.findings`, one per line (severity, score, text),
-//! so two revisions can be compared with `diff`.
+//! so two revisions can be compared with `diff`. Two inputs with one file
+//! name (`a/words.txt`, `b/words.txt`) are refused before any is read, as
+//! their findings would go to one file.
 //!
 //! The measurement in docs/normalizers.md ("Noise scoring") used the test
 //! files of 43 Universal Dependencies treebanks, from the
@@ -24,6 +26,7 @@
 //! vi_vtb zh_gsd (each `<code>-ud-test.conllu`), and the word lists under
 //! `analysis/stem/tests/inputs/` and `analysis/stopword/data/`.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -40,11 +43,15 @@ fn main() {
         Some(_) => panic!("--findings needs a directory"),
         None => None,
     };
+    let names = if findings_dir.is_some() {
+        findings_names(&args).unwrap_or_else(|e| panic!("{e}"))
+    } else {
+        args.iter().map(|path| file_name(path)).collect()
+    };
     let scorer = NoiseScorer::new();
     let mut totals = [0usize; 4];
     println!("file\tunits\tflagged_units\tfindings\tnon_ascii_findings");
-    for path in &args {
-        let name = Path::new(path).file_name().map_or(path.clone(), |n| n.to_string_lossy().into_owned());
+    for (path, name) in args.iter().zip(&names) {
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let units = if path.ends_with(".conllu") { sentences(&text) } else { words(&text) };
         let mut counts = [units.len(), 0, 0, 0];
@@ -69,6 +76,27 @@ fn main() {
         }
     }
     println!("total\t{}\t{}\t{}\t{}", totals[0], totals[1], totals[2], totals[3]);
+}
+
+/// The file name of `path`, or `path` itself when it has none.
+fn file_name(path: &str) -> String {
+    Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The file name of each input, which names its findings file, or an
+/// error naming two inputs that share one.
+fn findings_names(paths: &[String]) -> Result<Vec<String>, String> {
+    let mut first = HashMap::new();
+    paths
+        .iter()
+        .map(|path| {
+            let name = file_name(path);
+            match first.insert(name.clone(), path) {
+                Some(earlier) => Err(format!("{earlier} and {path} would both write {name}.findings")),
+                None => Ok(name),
+            }
+        })
+        .collect()
 }
 
 /// The sentences of a CoNLL-U file: the `# text =` line of each block,
@@ -106,4 +134,20 @@ fn words(text: &str) -> Vec<String> {
         .filter(|word| !word.is_empty())
         .map(str::to_string)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::findings_names;
+
+    #[test]
+    fn inputs_sharing_a_file_name_are_refused() {
+        let paths = ["a/words.txt", "b/words.txt"].map(String::from);
+        assert_eq!(
+            findings_names(&paths),
+            Err("a/words.txt and b/words.txt would both write words.txt.findings".into())
+        );
+        let paths = ["a/words.txt", "a/other.txt", "words"].map(String::from);
+        assert_eq!(findings_names(&paths), Ok(vec!["words.txt".into(), "other.txt".into(), "words".into()]));
+    }
 }
