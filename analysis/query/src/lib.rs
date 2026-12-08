@@ -28,6 +28,7 @@ mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
 mod spanish_clock;
+mod time_annotator;
 mod units;
 
 pub use annotators::{GazetteerCandidateAnnotator, QueryGrammarAnnotator, QueryTimeAnnotator, default_span_detector};
