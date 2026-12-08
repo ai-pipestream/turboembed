@@ -37,9 +37,9 @@ pub(crate) struct Admission {
     turn_taken: AtomicBool,
     /// True from the moment the publication with the turn first sleeps for
     /// the writers until its turn ends: callers that arrive are held back.
-    holding: AtomicBool,
+    holding: Holding,
     /// Callers sleeping, or about to sleep, on `opened`.
-    held_back: AtomicUsize,
+    held_back: WaiterCount,
     /// Guards the two wake-ups below.
     wake: Mutex<()>,
     /// A pass that ends while callers are held back wakes the publication.
@@ -52,7 +52,12 @@ pub(crate) struct Admission {
 #[cfg(test)]
 mod wake_tests;
 #[cfg(test)]
-use wake_tests::ObservedCondvar as Condvar;
+use wake_tests::{Holding, ObservedCondvar as Condvar, WaiterCount};
+
+#[cfg(not(test))]
+type Holding = AtomicBool;
+#[cfg(not(test))]
+type WaiterCount = AtomicUsize;
 
 /// A pass. Declared before its holder's registry guards, it is dropped after
 /// them and wakes a publication that sleeps until they are released.

@@ -823,14 +823,13 @@ GPU tests run on a Windows machine with an NVIDIA card.
 
 ### DeBERTa-v2
 
-For `FAMILY_DEBERTA_V2`, MODEL requires F32 weights. EXACT accepts F32, F16,
-and BF16 weights and computes in F32. An unsupported MODEL weight type or
-a FASTEST request returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
-MODEL also returns this error when
-`TURBO_CUDA_TF32=1` selects TF32 on a device with compute capability 8.0 or
-newer. EXACT uses F32 FMAs regardless of this setting.
-
-Head widths go up to 128. The model loads as a BERT does, its layers after the
+A `FAMILY_DEBERTA_V2` model runs in F32. MODEL requires weights stored in F32.
+EXACT accepts F32, F16, and BF16 weights and computes in F32.
+FASTEST returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
+MODEL also returns this error when `TURBO_CUDA_TF32=1` selects TF32
+on a device with compute capability 8.0 or newer.
+Head
+widths go up to 128. The model loads as a BERT does, its layers after the
 six `TURBO_DEBERTA_*` tensors. The first session makes the relative
 table LayerNormed and each layer's fused Q, K and V projection of it, once
 for the model. A session holds the bucket of every distance a row of its

@@ -392,10 +392,9 @@ a layer: own <ms> ms, onednn <ms> ms)`.
 
 ### DeBERTa-v2
 
-For `FAMILY_DEBERTA_V2`, MODEL requires F32 weights. EXACT accepts F32, F16,
-and BF16 weights and computes in F32. An unsupported MODEL weight type or
-a FASTEST request returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
-
+A `FAMILY_DEBERTA_V2` model runs in F32. MODEL requires weights stored in F32.
+EXACT accepts F32, F16, and BF16 weights and computes in F32.
+FASTEST returns `TURBO_E_UNSUPPORTED_OPTION` on field 3.
 The CPU encoder (`core/src/deberta`) is the reference. The first
 session makes, beside the fused projections, the relative table
 LayerNormed and each layer's query, key and value projection of it
