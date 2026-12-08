@@ -111,3 +111,46 @@ test("a graph with no entity layer says how to get one", async () => {
     await browser.close();
   }
 });
+
+test("Relationships reopens a saved graph and keeps it when a later import fails", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(BASE + "/#relationships");
+    await page.waitForSelector("#relationships-slot #entities-out p");
+    const file = page.locator("#relationships-file");
+    await file.setInputFiles(process.env.TURBO_E2E_RELATION_GRAPH!);
+    const edges = page.locator("#relationships-slot .edge");
+    await edges.first().waitFor();
+    const expected = await edges.count();
+    await file.setInputFiles({ name: "broken.graph", mimeType: "application/octet-stream", buffer: Buffer.from("invalid") });
+    await page.waitForSelector("#relationships-note.error");
+    assert.equal(await edges.count(), expected);
+    await page.click("[data-tab=analyze]");
+    assert.equal(await page.locator("#analyze-entities .edge").count(), expected);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the sample picker loads an excerpt, Chapter I and the full book", async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(BASE + "/#analyze");
+    await page.selectOption("#sample-document", "pride_and_prejudice.txt");
+    await page.click("#sample-load");
+    await page.waitForFunction(() => (document.querySelector("#analyze-text") as HTMLTextAreaElement).value.startsWith("It is a truth"));
+    await page.selectOption("#sample-length", "chapter");
+    await page.click("#sample-load");
+    await page.waitForFunction(() => (document.querySelector("#analyze-text") as HTMLTextAreaElement).value.endsWith("visiting and news."));
+    const chapter = await page.inputValue("#analyze-text");
+    assert.equal(chapter.startsWith("It is a truth universally acknowledged") && chapter.includes("Lady Lucas"), true);
+    await page.selectOption("#sample-length", "full");
+    await page.click("#sample-load");
+    await page.waitForFunction(() => (document.querySelector("#analyze-text") as HTMLTextAreaElement).value.length > 700000);
+    assert.ok((await page.inputValue("#analyze-text")).length > chapter.length);
+  } finally {
+    await browser.close();
+  }
+});

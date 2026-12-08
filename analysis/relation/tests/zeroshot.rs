@@ -284,3 +284,41 @@ fn a_limit_reaches_the_analyzer_as_counts_only() {
         }
     );
 }
+
+#[test]
+fn over_context_sentence_scores_retain_document_entity_indices() {
+    use turbo_analysis::ModelRef;
+    use turbo_relation::{RelationScorer, zeroshot::Mention};
+    struct Limited;
+    impl RelationScorer for Limited {
+        fn model_ref(&self) -> Option<ModelRef> {
+            None
+        }
+        fn max_labels(&self) -> usize {
+            10
+        }
+        fn max_mentions(&self) -> usize {
+            10
+        }
+        fn score(
+            &self,
+            text: &str,
+            mentions: &[Mention<'_>],
+            pairs: &[(u32, u32)],
+            labels: &[&str],
+            out: &mut Vec<f32>,
+        ) -> Result<(), RelationError> {
+            let size = text.len() + 2 * labels.len();
+            if size > 34 {
+                return Err(RelationError::OverLimit { limit: "encoder max_sequence", max: 34, got: size });
+            }
+            LexicalRelationScorer.score(text, mentions, pairs, labels, out)
+        }
+    }
+    let (doc, e, s) = fixture();
+    let config = ZeroShotRelationConfig::new(labels());
+    let ann = ZeroShotRelationAnnotator::new(config.clone(), Limited).unwrap();
+    let view = doc.get::<View>().unwrap();
+    assert_eq!(rows(&ann.extract(view, &e, Some(&s)).unwrap().0), rows(&extract(config, true)));
+    assert!(matches!(ann.extract(view, &e, None), Err(RelationError::OverLimit { .. })));
+}

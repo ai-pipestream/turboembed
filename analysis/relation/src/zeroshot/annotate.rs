@@ -95,7 +95,13 @@ impl<S: RelationScorer> ZeroShotRelationAnnotator<S> {
         let names: Vec<&str> = labels.iter().map(|l| l.name.as_str()).collect();
         let mut out = Vec::with_capacity(pairs.len() * names.len());
         if !pairs.is_empty() {
-            self.scorer.score(view.text(), &mentions, &pairs, &names, &mut out)?;
+            let result = self.scorer.score(view.text(), &mentions, &pairs, &names, &mut out);
+            match (result, sentences.filter(|_| self.config.within_sentence)) {
+                (Err(RelationError::OverLimit { limit: "encoder max_sequence", .. }), Some(sentences)) => {
+                    super::windows::score(&self.scorer, view.text(), &mentions, &pairs, &names, sentences, &mut out)?;
+                }
+                (result, _) => result?,
+            }
         }
         if out.len() != pairs.len() * names.len() {
             return Err(RelationError::BadScorerOutput(format!(
@@ -334,6 +340,10 @@ impl<S: RelationScorer + 'static> Annotator for ZeroShotRelationAnnotator<S> {
 
     fn config_hash(&self) -> u64 {
         self.hash
+    }
+
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        self.scorer.execution()
     }
 
     fn model(&self) -> Option<ModelRef> {

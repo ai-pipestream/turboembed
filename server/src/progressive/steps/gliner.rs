@@ -43,17 +43,22 @@ pub(super) fn open(state: Option<&State>, name: &str) -> Result<GlinerTarget, Fa
 }
 
 pub(super) struct GlinerStep {
+    instance: &'static str,
     annotator: GlinerAnnotator,
     telemetry: Option<DeviceQueue>,
 }
 
 impl GlinerStep {
-    pub(super) fn new(target: GlinerTarget, schema: ExtractionSchema) -> Self {
-        Self { annotator: GlinerAnnotator::new(target.model, schema), telemetry: target.telemetry }
+    pub(super) fn new(target: GlinerTarget, schema: ExtractionSchema, instance: &'static str) -> Self {
+        Self { instance, annotator: GlinerAnnotator::new(target.model, schema), telemetry: target.telemetry }
     }
 
-    fn keys() -> [KeyId; 3] {
-        [Key::<Entities>::DEFAULT.id(), Key::<Decisions>::DEFAULT.id(), Key::<Evidence<Entities>>::DEFAULT.id()]
+    fn keys(&self) -> [KeyId; 3] {
+        [
+            Key::<Entities>::named(self.instance).id(),
+            Key::<Decisions>::named(self.instance).id(),
+            Key::<Evidence<Entities>>::named(self.instance).id(),
+        ]
     }
 }
 
@@ -75,11 +80,11 @@ impl Step for GlinerStep {
     }
 
     fn writes(&self) -> Vec<KeyId> {
-        Self::keys().to_vec()
+        self.keys().to_vec()
     }
 
     fn anchors(&self) -> Vec<AnchorUse> {
-        let entities = Key::<Entities>::DEFAULT.id();
+        let entities = Key::<Entities>::named(self.instance).id();
         vec![AnchorUse::None, AnchorUse::To(entities), AnchorUse::To(entities)]
     }
 
@@ -127,19 +132,20 @@ impl Step for GlinerStep {
             // the document's status carries it.
             let failure = match result {
                 Ok((entities, decisions)) => (|| {
-                    doc.add(&Key::<Entities>::DEFAULT, entities, provenance.clone())?;
-                    doc.add(&Key::<Decisions>::DEFAULT, decisions, provenance.clone())?;
-                    let evidence = GlinerAnnotator::evidence(doc, Key::DEFAULT, Key::DEFAULT)?;
-                    doc.add(&Key::<Evidence<Entities>>::DEFAULT, evidence, provenance.clone())
+                    doc.add(&Key::<Entities>::named(self.instance), entities, provenance.clone())?;
+                    doc.add(&Key::<Decisions>::named(self.instance), decisions, provenance.clone())?;
+                    let evidence =
+                        GlinerAnnotator::evidence(doc, Key::named(self.instance), Key::named(self.instance))?;
+                    doc.add(&Key::<Evidence<Entities>>::named(self.instance), evidence, provenance.clone())
                 })()
                 .err(),
                 Err(Error::Skipped(why)) => {
-                    Self::keys().into_iter().try_for_each(|key| doc.skip(key, why.clone(), provenance.clone())).err()
+                    self.keys().into_iter().try_for_each(|key| doc.skip(key, why.clone(), provenance.clone())).err()
                 }
                 Err(error) => Some(error),
             };
             if let Some(error) = failure {
-                for key in Self::keys() {
+                for key in self.keys() {
                     if !doc.has(key) {
                         let _ = doc.fail(key, error.clone(), provenance.clone());
                     }

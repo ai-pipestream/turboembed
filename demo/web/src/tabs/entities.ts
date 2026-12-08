@@ -1,3 +1,4 @@
+import { comparison, isVoter, voterName } from "./ensemble.js";
 // The entity views in Analyze, from InspectDocumentGraph's typed layers:
 // the entities as a graph (a node per entity, sized by its mentions,
 // coloured by its kind, with the relations between them as labelled
@@ -5,7 +6,7 @@
 // mention along the document, under the chunks).
 
 import { LayerWireStatus, OffsetMode, type TypedDocumentResult, type TypedLayer } from "../gen/turbo_typed_annotations_pb.js";
-import { $, count, el, failed, lazy, options, table } from "../dom.js";
+import { $, count, el, failed, options, table } from "../dom.js";
 import { doc, onDoc } from "../doc.js";
 import { latest } from "../latest.js";
 import { analysis, explain } from "../rpc.js";
@@ -25,15 +26,19 @@ const keyOf = (l: TypedLayer): string => `${l.id}#${l.instance}`;
 const nameOf = (l: TypedLayer): string => `${l.id}${l.instance ? ` (${l.instance})` : ""}`;
 const has = (l: TypedLayer, kind: string): boolean => l.status === LayerWireStatus.OK && l.annotations.some((a) => a.value.case === kind);
 
+function indexesEntities(l: TypedLayer, entities: TypedLayer): boolean {
+  if (!l.indexesLayer.length) return entities.id === "turbo:entities" && !entities.instance;
+  return l.indexesLayer.some(b => b.layer === entities.id && b.instance === entities.instance);
+}
+
 /** The relations that index into `entities`: its relation layers, else its edge layers. */
 function relationsOf(r: TypedDocumentResult, entities: TypedLayer): Relation[] {
-  const into = (l: TypedLayer): boolean => l.indexesLayer.length === 0 || l.indexesLayer.some((b) => b.layer === entities.id && b.instance === entities.instance);
   const out: Relation[] = [];
-  for (const l of r.layers.filter((x) => has(x, "relation") && into(x))) {
+  for (const l of r.layers.filter((x) => has(x, "relation") && indexesEntities(x, entities))) {
     for (const a of l.annotations) if (a.value.case === "relation") out.push({ subject: a.value.value.subjectEntity, object: a.value.value.objectEntity, kind: a.value.value.kind, score: a.probability });
   }
   if (out.length) return out;
-  for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && into(x))) {
+  for (const l of r.layers.filter((x) => has(x, "edge") && x.indexesLayer.length > 0 && indexesEntities(x, entities))) {
     for (const a of l.annotations) if (a.value.case === "edge") out.push({ subject: a.value.value.fromIndex, object: a.value.value.toIndex, kind: a.value.value.kind, score: a.value.value.score });
   }
   return out;
@@ -55,17 +60,29 @@ function constellation(v: Seen, info: HTMLElement, light: (e: number | null) => 
     svg.append(l);
     return l;
   });
+  // Route multiple labels and reverse predictions between the same nodes on
+  // separate curves, retaining the direction of each prediction.
+  const pairKey = (e: Edge) => `${Math.min(e.from, e.to)}/${Math.max(e.from, e.to)}`;
+  const totals = new Map<string, number>(), used = new Map<string, number>();
+  for (const edge of v.edges) totals.set(pairKey(edge), (totals.get(pairKey(edge)) ?? 0) + 1);
   const lines = v.edges.map((e) => {
     const [ax, ay] = at[e.from];
     const [bx, by] = at[e.to];
     const d = Math.max(1, Math.hypot(bx - ax, by - ay));
     // From rim to rim, so the arrow head is not under the node.
     const [ra, rb] = [size(v.entities[e.from]) + 2, size(v.entities[e.to]) + 4];
+    const key = pairKey(e), lane = used.get(key) ?? 0;
+    used.set(key, lane + 1);
+    const bend = (lane - ((totals.get(key) ?? 1) - 1) / 2) * 46 * (e.from < e.to ? 1 : -1);
+    const cx = (ax + bx) / 2 - (by - ay) / d * bend, cy = (ay + by) / 2 + (bx - ax) / d * bend;
+    const da = Math.max(1, Math.hypot(cx - ax, cy - ay)), db = Math.max(1, Math.hypot(cx - bx, cy - by));
+    const x1 = ax + (cx - ax) * ra / da, y1 = ay + (cy - ay) * ra / da;
+    const x2 = bx + (cx - bx) * rb / db, y2 = by + (cy - by) * rb / db;
     const g = s(
       "g",
       { class: "edge" },
-      s("line", { x1: n(ax + ((bx - ax) / d) * ra), y1: n(ay + ((by - ay) / d) * ra), x2: n(bx - ((bx - ax) / d) * rb), y2: n(by - ((by - ay) / d) * rb), "marker-end": "url(#arrow)" }),
-      s("text", { x: n((ax + bx) / 2), y: n((ay + by) / 2 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
+      s("path", { d: `M${n(x1)},${n(y1)} Q${n(cx)},${n(cy)} ${n(x2)},${n(y2)}`, "marker-end": "url(#arrow)" }),
+      s("text", { x: n((x1 + 2 * cx + x2) / 4), y: n((y1 + 2 * cy + y2) / 4 - 4), class: "edge-name", "text-anchor": "middle" }, e.kind),
       s("title", {}, `${v.entities[e.from].name} ${e.kind} ${v.entities[e.to].name}${e.score === undefined ? "" : `, score ${e.score.toFixed(3)}`}${e.support > 1 ? `, found ${e.support} times` : ""}`),
     );
     svg.append(g);
@@ -151,15 +168,16 @@ function strips(v: Seen, info: HTMLElement, light: (e: number | null) => void, o
 }
 
 function show(r: TypedDocumentResult): void {
-  const layers = r.layers.filter((l) => has(l, "entity"));
+  const ensemble = r.layers.some(isVoter);
+  const layers = r.layers.filter((l) => has(l, "entity") || (ensemble && l.id === "turbo:entities" && l.status === LayerWireStatus.OK));
   const keep = picker().value;
-  options(picker(), layers.map(keyOf), layers.map((l) => `${nameOf(l)} ${l.annotations.length}`), "no entity layer");
+  options(picker(), layers.map(keyOf), layers.map((l) => `${isVoter(l) ? voterName(r, l) : ensemble && l.id === "turbo:entities" && !l.instance ? "turbo:entities · consensus" : nameOf(l)} ${l.annotations.length}`), "no entity layer");
   $("entities-pick").hidden = layers.length < 2;
   if (!layers.length) {
     return void box().replaceChildren(el("p", { class: "muted", text: "No entities in this graph. Analyze with an open-span model and labels, or with a profile that has an entity step (default-v1 finds place names)." }));
   }
   // The layer picked before, else the one with the most to show.
-  const layer = layers.find((l) => keyOf(l) === keep) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
+  const layer = layers.find((l) => keyOf(l) === keep) ?? (ensemble ? layers.find((l) => l.id === "turbo:entities" && !l.instance) : undefined) ?? [...layers].sort((a, b) => b.annotations.length - a.annotations.length)[0];
   picker().value = keyOf(layer);
   // Positions in `mentions` are positions in the layer, which relations index.
   const mentions: Mention[] = layer.annotations.map((a) => {
@@ -192,10 +210,16 @@ function show(r: TypedDocumentResult): void {
     edges.length ? el("span", { class: "swatch arrow-key" }, el("i", {}), " a relation, from subject to object") : null,
     pairs.length ? el("span", { class: "swatch together-key" }, el("i", {}), " mentioned in the same sentence") : null,
   );
+  const relationLayer = r.layers.find(l => l.id === "turbo:relations" && l.status === LayerWireStatus.OK && indexesEntities(l, layer));
+  const provenance = relationLayer && r.provenance.find(p => p.layer === relationLayer.id && p.instance === relationLayer.instance);
+  const model = provenance && r.models.find(m => m.modelRef === provenance.modelRef);
+  const votes = comparison(r);
   box().replaceChildren(
-    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
+    el("p", { class: "muted", text: `${count(all.entities.length, "entity", "entities")} from ${count(mentions.length, "mention")} in ${nameOf(layer)}${edgesAll.length ? `, ${count(edgesAll.length, "relation")}` : relationLayer ? ", 0 relations" : "; no relation layer indexes it, so there are no arrows (a relation model adds them)"}.${all.entities.length > MOST ? ` The ${MOST} most mentioned are drawn.` : ""}` }),
+    ...(model?.bundle ? [el("p", { id: "entities-relation-model", class: "muted", text: `Relation model: ${model.bundle.id}${model.execution?.device ? " · " + model.execution.device + " encoder" : ""}` })] : []),
     el("h3", { text: "Entity constellation" }),
     el("div", { class: "figure" }, constellation(seen, info, light, onLight), legend),
+    ...(votes ? [votes] : []),
     el("h3", { text: "Mention strips" }),
     el("div", { class: "figure" }, strips(seen, info, light, onLight), info),
     el(
@@ -216,7 +240,10 @@ const freshRender = latest();
 async function render(): Promise<void> {
   const mine = freshRender();
   const d = doc();
-  if (!d) return void box().replaceChildren(el("p", { class: "muted", text: "Analyze a document first." }));
+  last = null;
+  $("entities-pick").hidden = true;
+  if (!d) return void box().replaceChildren(el("p", { class: "muted", text: "Analyze a document or open a saved graph to see its entities." }));
+  box().replaceChildren(el("p", { class: "muted", text: "Reading the document graph…" }));
   try {
     const r = await analysis.inspectDocumentGraph({ docId: "page", graph: d.graph, view: 0, offsets: OffsetMode.UTF16 });
     if (!mine()) return;
@@ -229,8 +256,25 @@ async function render(): Promise<void> {
   }
 }
 
+let rendered: ReturnType<typeof doc> | undefined;
+
+function refresh(): void {
+  const visible = $("entity-views").parentElement?.id === "relationships-slot" || ($("analyze-entities") as HTMLDetailsElement).open;
+  if (visible && rendered !== doc()) {
+    rendered = doc();
+    void render();
+  }
+}
+
+export function place(dedicated: boolean): void {
+  const dest = $(dedicated ? "relationships-slot" : "analyze-entities-slot");
+  const view = $("entity-views");
+  if (view.parentElement !== dest) dest.append(view);
+  refresh();
+}
+
 export function init(): void {
-  const again = lazy($("analyze-entities") as HTMLDetailsElement, () => void render());
-  onDoc(() => again());
+  $("analyze-entities").addEventListener("toggle", refresh);
+  onDoc(refresh);
   picker().addEventListener("change", () => last && show(last));
 }
