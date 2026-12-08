@@ -78,6 +78,10 @@ fn joined_no_later_than_keeps_the_upper_bound() {
         ("NO-LATER-THAN 3PM", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
         ("no-later-than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
         ("no\u{2060}later than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
+        // Any ASCII case, and a day the window would otherwise take whole
+        // from its phrase cache.
+        ("No\u{2060}Later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no\u{2060}later than tomorrow", QueryComparisonOp::Lt, None, local("2026-07-16T00:00"), Relation::Before),
     ]);
     // Only the exact cue joins: another two-letter word glued the same way
     // leaves the clock unflipped.
@@ -86,6 +90,12 @@ fn joined_no_later_than_keeps_the_upper_bound() {
         row(&analyzer, "xx\u{2060}later than 3pm"),
         ("3pm".into(), QueryComparisonOp::Range, THREE_PM, Some(57_600), Relation::None)
     );
+    // The hyphen and `than` are glued to `later`: a space on either side of
+    // the hyphen leaves the clock alone.
+    for query in ["no-later -than 3pm", "no-later- than 3pm"] {
+        let (surface, op, ..) = row(&analyzer, query);
+        assert_eq!((surface.as_str(), op), ("3pm", QueryComparisonOp::Range), "{query:?}");
+    }
 }
 
 #[test]
