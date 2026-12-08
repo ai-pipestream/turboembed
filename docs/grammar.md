@@ -283,6 +283,13 @@ where they choose a reading:
   Saturday on Thursday, and `5 business days starting` a Monday ends on
   the Saturday, as `next 5 business days` from the Sunday before does.
   (`TimeAnnotator` version 21.)
+- In Spanish, `posterior al` and `anterior al` bound a date as
+  `posterior a` and `anterior a` do: `posterior al lunes` is after
+  Monday and `anterior al lunes` is before it. In a query, a cue after a
+  day range bounds the clock on its own, as `no later than` does:
+  `monday to friday as late as 3pm` and `del lunes al viernes a partir de
+  las 3` keep the range and add the bound. `TimeAnnotator` version 40
+  marks these readings.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound when the suffix is followed by punctuation or the end of the
   input. This includes contextual hours such as `at 6 or earlier`, dated
