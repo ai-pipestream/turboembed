@@ -35,6 +35,26 @@ pub unsafe extern "C" fn turbo_runtime_create(
     }
 }
 
+/// Builds a runtime with synthetic backend tables for tests in dependent crates.
+/// Release the returned handle with [`turbo_runtime_release`].
+///
+/// # Safety
+/// Each table must supply valid callbacks and static data following the backend ABI.
+#[cfg(feature = "internals")]
+pub unsafe fn runtime_with_test_backends(
+    backends: &[&'static backend::turbo_backend],
+) -> status::Result<*mut turbo_runtime> {
+    let mut inner = Runtime {
+        log: None,
+        log_user_data: 0,
+        devices: Vec::new(),
+        probe_failures: Vec::new(),
+        tune_cache: tuning::Cache::default(),
+    };
+    inner.enumerate_backends(backends)?;
+    Ok(Box::into_raw(Box::new(turbo_runtime { magic: RUNTIME_MAGIC, inner: Arc::new(inner) })))
+}
+
 /// # Safety
 /// Pointers are NULL or valid for the call, as turbo.h says.
 #[unsafe(no_mangle)]
@@ -199,6 +219,17 @@ pub unsafe fn runtime_backend_device(rt: *mut turbo_runtime, backend: &str) -> s
 pub unsafe fn runtime_probe_failure(rt: *mut turbo_runtime, backend: &str) -> status::Result<Option<String>> {
     let rt = unsafe { runtime(rt) }?;
     Ok(rt.inner.probe_failure(backend))
+}
+
+/// Backend name and backend ordinal recorded when the runtime enumerated
+/// device `index`. This lookup does not query the device.
+///
+/// # Safety
+/// `rt` is NULL or a live handle returned by [`turbo_runtime_create`].
+pub unsafe fn runtime_device_identity(rt: *mut turbo_runtime, index: u32) -> status::Result<(&'static str, u32)> {
+    let rt = unsafe { runtime(rt) }?;
+    let d = rt.inner.device(index)?;
+    Ok((d.backend.name(), d.ordinal))
 }
 
 /// The failure probing this ordinal, or the count error if its backend could not enumerate.
