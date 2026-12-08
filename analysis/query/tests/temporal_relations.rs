@@ -401,10 +401,12 @@ fn standalone_spanish_clock_uses_the_original_sign_context() {
         ("turno <=\r\nlas 15:00", "15:00", Range),
         ("> las\u{2028}15:00", "15:00", Range),
         ("mensaje\r\n  > las 15:00", "15:00", Range),
+        ("mensaje\n> > las 15:00", "15:00", Range),
         ("café 🚆: > las 15:00", "> las 15:00", Gt),
         (">=\tlas 15:00", ">=\tlas 15:00", Gte),
         ("<las 15:00", "<las 15:00", Lt),
         ("aviso\nturno <= las 15:00", "<= las 15:00", Lte),
+        ("aviso\n>= las 15:00", ">= las 15:00", Gte),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{query:?}: {:?}", plan.filters) };
