@@ -275,9 +275,12 @@ where they choose a reading:
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
-- Business-day shifts skip Saturdays and Sundays. With a Friday
-  reference, `2 business days after today` names the following Tuesday.
-  A window of business days holds that many working days, counting its
+- Business-day shifts skip Saturdays and Sundays, and weekday amounts
+  count the same working days: `2 weekdays after today` reads as
+  `2 business days after today` does, keeping the `WD` TIMEX letters.
+  With a Friday reference, `2 business days after today` names the
+  following Tuesday. Recurrences such as `every weekday` name the days
+  themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a
   Saturday on Thursday, and `5 business days starting` a Monday ends on
@@ -751,12 +754,13 @@ hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
 `TimeAnnotator::VERSION`, a source fingerprint, gives the current version. No external dependency
 is added.
 
-Relative business-day ranges require whole counts. For example,
-`next 1.5 business days` does not resolve to a date range.
+Relative business-day and weekday-amount ranges require whole counts.
+For example, `next 1.5 business days` and `next 1.5 weekdays` do not
+resolve to a date range.
 
-`next`, `past`, and `within` expressions that mix business days with clock
-units, such as `within the next 2 business days and 1 hour`, do not resolve
-to a range.
+`next`, `past`, and `within` expressions that mix business days or
+weekday amounts with clock units, such as
+`within the next 2 business days and 1 hour`, do not resolve to a range.
 
 ### Specification status
 
