@@ -294,7 +294,10 @@ const WORD_LISTS: [&str; 19] = [
 /// signal and no run of seven consonants.
 #[test]
 fn ipa_vowels_are_vowels() {
-    let vowels = ['\u{258}', '\u{25A}', '\u{25C}', '\u{25D}', '\u{25E}', '\u{264}', '\u{276}', '\u{259}', '\u{268}'];
+    let vowels = [
+        '\u{258}', '\u{25A}', '\u{25C}', '\u{25D}', '\u{25E}', '\u{264}', '\u{276}', '\u{259}', '\u{268}', '\u{1D7B}',
+        '\u{1D7F}', '\u{1D8F}',
+    ];
     for v in vowels {
         assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
         assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
