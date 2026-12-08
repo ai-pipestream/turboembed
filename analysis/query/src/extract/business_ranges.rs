@@ -33,6 +33,12 @@ fn direction(word: &str) -> bool {
         .any(|w| word.eq_ignore_ascii_case(w))
 }
 
+// A word that can head a mixed range the resolver rejects: a direction
+// word, or `within` heading a `Range::Within` stretch.
+fn range_head(word: &str) -> bool {
+    direction(word) || word.eq_ignore_ascii_case("within")
+}
+
 fn is_duration_filter(filter: &QueryFilter) -> bool {
     match &filter.kind {
         FilterKind::Temporal(time) => time.kind == TimeKind::Duration,
@@ -111,7 +117,7 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
         while i < starts.len() && grammar_token(word(i)) {
             i += 1;
         }
-        if !(lo..i).any(|k| direction(word(k))) {
+        if !(lo..i).any(|k| range_head(word(k))) {
             continue;
         }
         // Keep grammar prefixes such as "within the" and one preceding token
@@ -124,14 +130,17 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
         mentions.clear();
         parser.select(clause, Output::Time, &mut mentions);
         for m in &mentions {
-            if let Some(TimeValue::Range { range: Range::Next { length, .. }, .. }) = parser.times().get(&m.value)
+            if let Some(TimeValue::Range { range: Range::Next { length, .. } | Range::Within { length }, .. }) =
+                parser.times().get(&m.value)
                 && length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay)
                 && length.parts().iter().any(|(unit, _)| unit.is_clock())
             {
                 let span = doc.to_source(view, Span::new(offset + m.start, offset + m.end));
                 let source = &doc.source()[span.range()];
                 let head = source.split_whitespace().next().unwrap_or_default();
-                if direction(head) && !source.contains('\u{2029}') && !source.lines().any(|line| line.trim().is_empty())
+                if range_head(head)
+                    && !source.contains('\u{2029}')
+                    && !source.lines().any(|line| line.trim().is_empty())
                 {
                     rejected.push(span);
                 }

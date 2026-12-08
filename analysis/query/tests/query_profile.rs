@@ -542,7 +542,8 @@ fn mixed_business_range_verification_preserves_grammar_context() {
     let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 17).unwrap());
     for (query, expected) in [
         ("will last 2 business days and 1 hour", Some("1 hour")),
-        ("within the next 2 business days and 1 hour", Some("1 hour")),
+        ("within the next 2 business days and 1 hour", None),
+        ("within 2 business days and 1 hour", None),
         ("next 2business days and 1 hour", None),
         ("next 2working days and 1 hour; allow 1 hour", Some("1 hour")),
     ] {

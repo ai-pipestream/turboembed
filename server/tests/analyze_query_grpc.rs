@@ -320,7 +320,8 @@ async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
     for (day, query, expected) in [
         ("2026-07-17", "next 2 business days and 1 hour", vec![]),
         ("2026-07-17", "will last 2 business days and 1 hour", vec!["1 hour"]),
-        ("2026-07-17", "within the next 2 business days and 1 hour", vec!["1 hour"]),
+        ("2026-07-17", "within the next 2 business days and 1 hour", vec![]),
+        ("2026-07-17", "within 2 business days and 1 hour", vec![]),
         ("2026-07-17", "next 2business days and 1 hour", vec![]),
         ("2026-07-17", "next 2working days and 1 hour; allow 1 hour", vec!["1 hour"]),
         ("2026-07-20", "past 2 business days and 1 hour", vec![]),
