@@ -309,3 +309,57 @@ async fn analyze_query_end_to_end_offsets_synonyms_filters_and_query_prompt_pari
 
     server.stop().await;
 }
+
+#[tokio::test]
+async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
+    use turbo_kserve::proto::result::query_structured_filter_proto::Payload;
+    let server = Server::start("127.0.0.1:0".parse().unwrap(), vec![], MAX, Serve { admin: true, ..Serve::default() })
+        .await
+        .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    for (day, query, expected) in [
+        ("2026-07-17", "next 2 business days and 1 hour", vec![]),
+        ("2026-07-20", "past 2 business days and 1 hour", vec![]),
+        ("2026-07-20", "past a few business days and 1 hour", vec![]),
+        ("2026-07-17", "next 2 working days and 1 min", vec![]),
+        ("2026-07-17", "next 2 business days and 1 hr", vec![]),
+        ("2026-07-17", "café: next 2 business days and 1 hour; meet at 3pm", vec!["3pm"]),
+        ("2026-07-17", "next two working days and thirty minutes; meet at 3pm", vec!["3pm"]),
+        ("2026-07-20", "at 3pm; past 2 business days and 1 hour", vec!["3pm"]),
+        ("2026-07-17", "next 2 days and 1 hour", vec!["next 2 days and 1 hour"]),
+        ("2026-07-17", "next 1 hour", vec!["next 1 hour"]),
+        ("2026-07-17", "on Monday; allow 1 hour", vec!["on Monday", "1 hour"]),
+        ("2026-07-17", "next 2 business days; allow 1 hour", vec!["1 hour"]),
+        ("2026-07-17", "next 2 business days. 1 hour", vec!["1 hour"]),
+        ("2026-07-17", "next 2 business days\r\n\r\n1 hour", vec!["1 hour"]),
+        ("2026-07-17", "next 2 business days and 1 hour. 1 hour", vec!["1 hour"]),
+        ("2026-07-17", "next 2 business days and meet at 3pm", vec!["3pm"]),
+    ] {
+        let response = client
+            .analyze_query(AnalyzeQueryRequest {
+                query: query.into(),
+                default_language: "en".into(),
+                reference_date_iso: day.into(),
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let temporal: Vec<_> = response
+            .filters
+            .iter()
+            .map(|f| {
+                let Some(Payload::Temporal(time)) = &f.payload else { panic!("unexpected filter for {query}: {f:?}") };
+                let surface = &query[f.span_start as usize..f.span_end as usize];
+                assert_eq!(surface, f.surface);
+                if surface == "3pm" {
+                    assert_eq!(time.value_text, "T15");
+                }
+                assert_eq!(Some(f.span_start as usize), query.rfind(surface));
+                surface
+            })
+            .collect();
+        assert_eq!(temporal, expected, "{query}");
+    }
+    server.stop().await;
+}

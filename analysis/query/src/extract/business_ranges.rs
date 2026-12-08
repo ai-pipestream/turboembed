@@ -1,0 +1,99 @@
+//! Discard a window-local duration only when the English grammar selects it
+//! as part of a mixed business-day and clock range that cannot be resolved.
+
+use std::{collections::HashSet, sync::LazyLock};
+
+use turbo_analysis::{Document, Span};
+use turbo_analysis_layers::{TimeKind, Tokens};
+use turbo_grammar::time::{TimeValue, Unit, spec::Range};
+use turbo_grammar::{ENGLISH_TIMES, Grammar, Output, Parser, engine::Item};
+
+use crate::lang_model::with_lowercase;
+use crate::model::{FilterKind, QueryFilter};
+
+fn is_duration(f: &QueryFilter) -> bool {
+    matches!(&f.kind, FilterKind::Temporal(t) if t.kind == TimeKind::Duration)
+}
+
+// The query trigger inventory intentionally omits words such as "few". Bound
+// the verification parse with the grammar's own terminals and literal words.
+fn grammar_token(token: &str) -> bool {
+    static LITERALS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+        ENGLISH_TIMES
+            .rules()
+            .iter()
+            .flat_map(|r| r.items)
+            .filter_map(|item| match item {
+                Item::Word { text, .. } => Some(*text),
+                Item::Node { .. } => None,
+            })
+            .collect()
+    });
+    token.bytes().any(|b| b.is_ascii_digit())
+        || with_lowercase(token, |w| !ENGLISH_TIMES.lexicon().lookup(w).is_empty() || LITERALS.contains(w))
+}
+
+pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFilter>) {
+    if !filters.iter().any(is_duration) {
+        return;
+    }
+    let Some(tokens) = doc.get::<Tokens>() else { return };
+    let view = tokens.spans.view();
+    let text = doc.text(view);
+    let (starts, ends) = tokens.spans.columns();
+    let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
+    let business = |w: &str| w.eq_ignore_ascii_case("business") || w.eq_ignore_ascii_case("working");
+
+    let mut parser = None;
+    let mut mentions = Vec::new();
+    let mut rejected = Vec::new();
+    let mut i = 0;
+    while i < starts.len() {
+        if !business(word(i)) {
+            i += 1;
+            continue;
+        }
+        let mut lo = i;
+        while lo > 0 && grammar_token(word(lo - 1)) {
+            lo -= 1;
+        }
+        i += 1;
+        while i < starts.len() && grammar_token(word(i)) {
+            i += 1;
+        }
+        let Some(first) =
+            (lo..i).find(|&k| word(k).eq_ignore_ascii_case("next") || word(k).eq_ignore_ascii_case("past"))
+        else {
+            continue;
+        };
+        let offset = starts[first];
+        let clause = &text[offset as usize..ends[i - 1] as usize];
+        let parser = parser.get_or_insert_with(|| Parser::new(&ENGLISH_TIMES));
+        parser.parse(clause);
+        mentions.clear();
+        parser.select(clause, Output::Time, &mut mentions);
+        for m in &mentions {
+            if let Some(TimeValue::Range { range: Range::Next { length, .. }, .. }) = parser.times().get(&m.value)
+                && length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay)
+                && length.parts().iter().any(|(unit, _)| unit.is_clock())
+            {
+                let span = doc.to_source(view, Span::new(offset + m.start, offset + m.end));
+                let source = &doc.source()[span.range()];
+                let direction = source.split_whitespace().next().unwrap_or_default();
+                if (direction.eq_ignore_ascii_case("next") || direction.eq_ignore_ascii_case("past"))
+                    && !source.contains('\u{2029}')
+                    && !source.lines().any(|line| line.trim().is_empty())
+                {
+                    rejected.push(span);
+                }
+            }
+        }
+    }
+
+    // Run after competing filters were resolved. Otherwise a measure such as
+    // "1 hour" could immediately reappear as a quantity at the same offsets.
+    filters.retain(|f| {
+        let i = rejected.partition_point(|r| r.end <= f.span.start);
+        !(is_duration(f) && rejected.get(i).is_some_and(|r| r.contains(f.span)))
+    });
+}
