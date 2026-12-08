@@ -401,8 +401,10 @@ fn hailo_projection_requires_both_digests_and_verified_contents() {
     let load = |backend: &str, encoder: &str, base: &[u8]| crate::hailo_projection::read(&b, backend, encoder, base);
     assert_eq!(load("hailo", &hef, heads).unwrap().unwrap(), data);
     assert!(load("cpu", &hef, heads).unwrap().is_none());
-    assert!(load("hailo", &digest(b"other encoder"), heads).unwrap().is_none());
-    assert!(load("hailo", &hef, b"other heads").unwrap().is_none());
+    // The bundle carries projections, so a mismatch refuses rather than
+    // silently running with the uncalibrated projection.
+    assert!(load("hailo", &digest(b"other encoder"), heads).is_err());
+    assert!(load("hailo", &hef, b"other heads").is_err());
     fs::write(dir.join(path), b"wrong blob bytes").unwrap();
     assert!(load("hailo", &hef, heads).is_err());
 }

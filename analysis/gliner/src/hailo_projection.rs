@@ -8,13 +8,16 @@ pub(super) fn read(bundle: &Bundle, backend: &str, artifact: &str, heads: &[u8])
     if backend != "hailo" {
         return Ok(None);
     }
-    let prefix = format!("hailo/gliner-projections/{artifact}/");
-    if !bundle.manifest.files.iter().any(|f| f.path.starts_with(&prefix)) {
+    if !bundle.manifest.files.iter().any(|f| f.path.starts_with("hailo/gliner-projections/")) {
         return Ok(None);
     }
+    // The bundle carries calibrated projections, so running this encoder
+    // without its own would silently use the uncalibrated projection.
+    // Refuse instead of degrading.
+    let prefix = format!("hailo/gliner-projections/{artifact}/");
     let path = format!("{prefix}{}.safetensors", sha256_hex(heads));
     let Some(entry) = bundle.manifest.files.iter().find(|f| f.path == path) else {
-        return Ok(None);
+        return Err(invalid("bundle carries GLiNER Hailo projections but none for this encoder and heads"));
     };
     if entry.size > 256 << 20 {
         return Err(invalid("GLiNER Hailo projection exceeds the head size limit"));
