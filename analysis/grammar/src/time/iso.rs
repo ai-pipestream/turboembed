@@ -74,8 +74,8 @@ fn calendar_prefix(b: &[u8]) -> bool {
         })
 }
 
-// A bare digit run after a signed offset can be a malformed fraction. Only
-// a written date or clock supplies a separate temporal item after the comma.
+// After a fraction or signed offset, only a written date or clock
+// establishes the comma as a list delimiter.
 fn list_item(text: &str) -> bool {
     let end = if text.get(..10).and_then(Date::parse).is_some() {
         10
@@ -107,6 +107,7 @@ fn list_item(text: &str) -> bool {
 
 fn literal_end(text: &str) -> usize {
     let mut signed_offset = false;
+    let mut fraction = false;
     for (at, c) in text.char_indices() {
         if matches!(c, '+' | '-') {
             signed_offset = true;
@@ -122,10 +123,13 @@ fn literal_end(text: &str) -> usize {
             if c == ':' {
                 continue;
             }
-            if c == ',' && signed_offset && list_item(&text[at + 1..]) {
+            if c == ',' && (fraction || signed_offset) && (calendar_prefix(after) || list_item(&text[at + 1..])) {
                 return at;
             }
-            if matches!(c, '.' | ',') && (at == 5 || at == 8 || signed_offset) && !calendar_prefix(after) {
+            if matches!(c, '.' | ',')
+                && (fraction || ((signed_offset || matches!(at, 5 | 8)) && !calendar_prefix(after)))
+            {
+                fraction |= !signed_offset;
                 continue;
             }
         }
@@ -211,14 +215,6 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
                 Some((value, fraction)) => (Some(value), fraction),
                 None => (None, Fraction::None),
             };
-        // A second fraction separator straight after a fraction with no
-        // zone (`15:00:00.1.2`) is one malformed literal, not a valid
-        // prefix. With a written offset the separator stays inside the
-        // candidate and the offset check below refuses it.
-        if fraction != Fraction::None && clock_end == len && matches!(&text.as_bytes()[end..], [b'.', b'0'..=b'9', ..])
-        {
-            value = None;
-        }
         let zone = match &tail[clock_end..] {
             "" => region.filter(|_| value.is_some()).and_then(|r| zone::on_line(text, end, r)).map(|z| {
                 end = z.end;

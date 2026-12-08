@@ -298,12 +298,10 @@ where they choose a reading:
   year 2016. The `>` that closes a markup tag is no sign either:
   `<updated>2026-07-14T15:00Z</updated>` is the plain instant, and a
   query window leaves that `>` out, so `<td>2016</td>` is the year.
-  `TimeAnnotator` version 42 marks this reading. A fractional second
-  keeps its sign the same way: `> 2026-07-14T15:00:00.123Z` is after
-  15:00:00, the fraction kept in the TIMEX (a comma fraction written
-  with a dot) and the bound at the whole second, never the whole day;
-  a fraction of a minute reads at its whole seconds
-  (`2026-07-14T09:30,5Z` is 09:30:30).
+  A fractional second uses the whole second as the bound, so
+  `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
+  the fraction and uses a dot as its separator. A fractional minute
+  is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

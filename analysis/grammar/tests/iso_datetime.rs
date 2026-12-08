@@ -114,6 +114,33 @@ fn decimal_inline_offsets_are_reserved() {
 }
 
 #[test]
+fn malformed_fraction_continuations_are_reserved() {
+    for stamp in [
+        "2024-01-01T12:00:00.1,2",
+        "2024-01-01T12:00:00.1Z.2",
+        "2024-01-01T12:00:00.1Z,2",
+        "2024-01-01T12:00,1.2",
+        "2024-01-01T12:00,1+02:00.2",
+    ] {
+        assert_malformed_timestamp_is_reserved(stamp);
+    }
+}
+
+#[test]
+fn a_fractional_timestamp_can_precede_a_comma_delimited_clock_or_date() {
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        for stamp in ["2024-01-01T12:00:00.1", "2024-01-01T12:00:00.1Z", "2024-01-01T12:00:00.1+02:00"] {
+            for next in ["18:45", "2024-01-02", "2024-01-02T12:00:00.2Z"] {
+                let text = format!("{stamp},{next}");
+                let rows = grammar().find(&text, ViewId::SOURCE, None);
+                let spans: Vec<_> = rows.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+                assert_eq!(spans, [stamp, next], "{text}");
+            }
+        }
+    }
+}
+
+#[test]
 fn colon_after_t_is_reserved() {
     assert_malformed_timestamp_is_reserved("2024-01-01T:12:00:00");
 }
