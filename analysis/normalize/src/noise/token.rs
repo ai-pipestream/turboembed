@@ -1,14 +1,17 @@
 //! The per-token rules of OpenNLP's `StructuralNoiseScorer`: surrounding
-//! punctuation, the encoded-binary test, the four structural signals and
-//! the OCR confusion repair. The constants are OpenNLP's.
+//! punctuation, the encoded-binary test, the structural signals and the
+//! OCR confusion repair. The constants are OpenNLP's. An ASCII core takes
+//! OpenNLP's rules here, byte by byte; a core with any other character
+//! takes the same signals read in Unicode letters (`unicode`).
 
 use turbo_normalize_layers::NoiseSeverity;
 use turbo_unicode::category::{GeneralCategory, general_category};
 
 use super::Dictionary;
+use super::unicode;
 
 /// Cores shorter than this are not examined.
-const MIN_CORE_LENGTH: usize = 3;
+pub(super) const MIN_CORE_LENGTH: usize = 3;
 /// The shortest core that can be binary-ish.
 const BINARYISH_MIN_LENGTH: usize = 24;
 /// The core length at which the binary-ish score reaches 1.
@@ -18,19 +21,19 @@ const BINARYISH_MIN_CASE_FLIPS: u32 = 12;
 /// Adjacent case changes that make a core with digits binary-ish.
 const BINARYISH_MIN_ALNUM_CASE_FLIPS: u32 = 8;
 /// Consecutive consonants that raise a signal.
-const CONSONANT_RUN_SIGNAL: u32 = 7;
+pub(super) const CONSONANT_RUN_SIGNAL: u32 = 7;
 /// Consecutive equal characters that raise a signal.
-const REPEAT_RUN_SIGNAL: u32 = 4;
+pub(super) const REPEAT_RUN_SIGNAL: u32 = 4;
 /// The largest share of vowels among letters that raises a signal.
-const LOW_VOWEL_RATIO: f64 = 0.10;
+pub(super) const LOW_VOWEL_RATIO: f64 = 0.10;
 /// Letters a vowelless core needs to raise a signal.
-const VOWELLESS_MIN_LETTERS: u32 = 5;
+pub(super) const VOWELLESS_MIN_LETTERS: u32 = 5;
 /// Letters a core needs for the vowel share test.
-const LOW_VOWEL_MIN_LETTERS: u32 = 8;
+pub(super) const LOW_VOWEL_MIN_LETTERS: u32 = 8;
 /// Letter-digit transitions that raise a signal.
-const INTERLEAVE_SIGNAL: u32 = 4;
+pub(super) const INTERLEAVE_SIGNAL: u32 = 4;
 /// Core length needed for the transition test.
-const INTERLEAVE_MIN_LENGTH: usize = 8;
+pub(super) const INTERLEAVE_MIN_LENGTH: usize = 8;
 /// Signals that make gibberish.
 const GIBBERISH_MIN_SIGNALS: u32 = 2;
 /// Signals at which the gibberish score reaches 1.
@@ -83,7 +86,16 @@ pub(crate) fn score(
     dictionary: Option<&dyn Dictionary>,
     lower: &mut String,
 ) -> Option<(NoiseSeverity, f64)> {
-    if core.len() < MIN_CORE_LENGTH || !core.is_ascii() {
+    if core.is_ascii() { score_ascii(core, dictionary, lower) } else { unicode::score(core, dictionary, lower) }
+}
+
+/// Scores an ASCII core.
+pub(super) fn score_ascii(
+    core: &str,
+    dictionary: Option<&dyn Dictionary>,
+    lower: &mut String,
+) -> Option<(NoiseSeverity, f64)> {
+    if core.len() < MIN_CORE_LENGTH {
         return None;
     }
     if let Some(d) = dictionary {
@@ -130,11 +142,12 @@ fn binaryish(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
     binary.then(|| (NoiseSeverity::Binaryish, (core.len() as f64 / BINARYISH_SATURATION_LENGTH).min(1.0)))
 }
 
-/// Counts the structural signals of a core, read in lowercase: no vowels
-/// in five or more letters, a vowel share of at most a tenth in eight or
-/// more letters, seven consonants in a row, four equal characters in a
-/// row, four letter-digit transitions in eight or more characters.
-fn structural(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
+/// Counts the structural signals of an ASCII core, read in lowercase: no
+/// vowels in five or more letters, a vowel share of at most a tenth in
+/// eight or more letters, seven consonants in a row, four equal
+/// characters in a row, four letter-digit transitions in eight or more
+/// characters.
+pub(super) fn structural(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
     let mut letters = 0;
     let mut vowels = 0;
     let mut consonant_run = 0;
@@ -177,6 +190,11 @@ fn structural(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
         + u32::from(max_consonant_run >= CONSONANT_RUN_SIGNAL)
         + u32::from(max_repeat_run >= REPEAT_RUN_SIGNAL)
         + u32::from(core.len() >= INTERLEAVE_MIN_LENGTH && interleave >= INTERLEAVE_SIGNAL);
+    verdict(signals)
+}
+
+/// Gibberish from two signals on, damage from one.
+pub(super) fn verdict(signals: u32) -> Option<(NoiseSeverity, f64)> {
     if signals >= GIBBERISH_MIN_SIGNALS {
         Some((NoiseSeverity::Gibberish, (f64::from(signals) / GIBBERISH_SATURATION_SIGNALS).min(1.0)))
     } else if signals > 0 {
@@ -189,8 +207,10 @@ fn structural(core: &[u8]) -> Option<(NoiseSeverity, f64)> {
 /// Whether one OCR substitution at one place turns the lowercase core
 /// into a dictionary word. Substitutions are tried in table order, each
 /// at every place it matches from the left.
-fn misspelled(lower: &str, dictionary: &dyn Dictionary) -> Option<(NoiseSeverity, f64)> {
+pub(super) fn misspelled(lower: &str, dictionary: &dyn Dictionary) -> Option<(NoiseSeverity, f64)> {
+    let non_ascii = !lower.is_ascii();
     let mut candidate = String::with_capacity(lower.len() + 1);
+    let mut composed = String::new();
     for (from, to) in CONFUSIONS {
         let mut search = 0;
         while let Some(found) = lower[search..].find(from) {
@@ -199,7 +219,13 @@ fn misspelled(lower: &str, dictionary: &dyn Dictionary) -> Option<(NoiseSeverity
             candidate.push_str(&lower[..at]);
             candidate.push_str(to);
             candidate.push_str(&lower[at + from.len()..]);
-            if dictionary.contains(&candidate) {
+            let key = if non_ascii && unicode::needs_dictionary_form(&candidate) {
+                unicode::dictionary_form(&candidate, &mut composed);
+                &composed
+            } else {
+                &candidate
+            };
+            if dictionary.contains(key) {
                 return Some((NoiseSeverity::Misspelled, MISSPELLED_SCORE));
             }
             search = at + 1;

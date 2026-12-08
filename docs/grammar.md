@@ -268,7 +268,7 @@ where they choose a reading:
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
   glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
-  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 23
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 25
   marks this reading.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
@@ -278,13 +278,18 @@ where they choose a reading:
   hour are a clock only where the clause ends: `> las 3` is after 3:00,
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
-  does with no sign. `TimeAnnotator` version 19 marks this reading.
+  does with no sign. `TimeAnnotator` version 26 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
+- A date moved by days, weeks, months or years is one day, with day
+  grain: `2 weeks after today` and `a year from Feb 29 2028` each name
+  one day. A moved clock keeps the grain of the duration's finest unit:
+  `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
+  reading.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
