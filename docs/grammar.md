@@ -250,6 +250,10 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
+- In Spanish, `posterior al` and `anterior al` bound a date as
+  `posterior a` and `anterior a` do: `posterior al lunes` is after
+  Monday and `anterior al lunes` is before it. `TimeAnnotator` version
+  16 marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
