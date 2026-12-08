@@ -43,7 +43,7 @@ async fn ensemble_preserves_named_predictions_and_native_votes() {
         ("alias", 2, tonic::Code::InvalidArgument, "duplicate entity voter: alias"),
         ("sealed", 2, tonic::Code::InvalidArgument, "duplicate entity voter: sealed"),
         ("gliner", 1, tonic::Code::InvalidArgument, "duplicate entity voter: gliner"),
-        ("absent", 1, tonic::Code::NotFound, "absent"),
+        ("absent", 1, tonic::Code::NotFound, "no model absent is served here"),
     ] {
         let message = refusal_with(&mut client, make(member, votes), code).await;
         assert!(message.contains(expected), "{member} ({votes}): expected {expected:?} in {message:?}");
