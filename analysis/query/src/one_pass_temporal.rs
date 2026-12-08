@@ -3,6 +3,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Relation, TimeKind};
 
+use crate::lang_model::with_lowercase;
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
@@ -14,15 +15,24 @@ pub(crate) fn enrich_temporal(
     toks: &[Span],
     val_span: Span,
     t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
+) -> (Span, Span, QueryComparisonOp, TemporalFilter) {
+    let mut value_span = val_span;
+    if t.kind == TimeKind::Duration && matches!(t.modifier.relation, Relation::More | Relation::Less) {
+        let first = toks.partition_point(|token| token.end <= val_span.start);
+        // A modified duration mention starts with the grammar's two-word comparison cue.
+        if let Some(value_start) = toks.get(first + 2).filter(|token| token.start < val_span.end) {
+            value_span.start = value_start.start;
+        }
+    }
     let (span, op, t) = relate_temporal(src, toks, val_span, t);
-    negate_temporal(src, toks, span, op, t)
+    let (span, op, t) = negate_temporal(src, toks, span, op, t);
+    (span, value_span, op, t)
 }
 
-/// A `no` or `not` right before a one-sided bound or a bounded duration keeps
-/// the bound and flips the comparison, as for a money bound (`no more than
-/// $50`): the named value itself is in. `not before 3pm` is from 3pm on, `no
-/// later than 3pm` up to and at 3pm, `no antes del lunes` from Monday on.
+/// An adjacent `no` or `not` keeps the threshold of a one-sided comparison
+/// and reverses direction and inclusivity. For example, `not before 3pm`
+/// includes 3pm and later times, and `not over 2 weeks` includes two weeks
+/// and shorter durations.
 fn negate_temporal(
     src: &str,
     toks: &[Span],
@@ -87,6 +97,21 @@ fn relate_temporal(
         return (val_span, op, t);
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
+        // Resolve these cues after date parsing so a duration can still compose with `ago`.
+        if let (Some((_, connector)), Some((cue_span, cue)), _) = prev_tokens(src, toks, val_span.start) {
+            let relation = with_lowercase(cue, |cue| {
+                with_lowercase(connector, |connector| match (cue, connector) {
+                    ("more", "than") | ("más" | "mas", "de") => Some((Relation::More, QueryComparisonOp::Gt)),
+                    ("less", "than") | ("menos", "de") => Some((Relation::Less, QueryComparisonOp::Lt)),
+                    _ => None,
+                })
+            });
+            if let Some((relation, op)) = relation {
+                t.modifier.relation = relation;
+                t.start_inclusive = op != QueryComparisonOp::Gt;
+                return (Span::new(cue_span.start, val_span.end), op, t);
+            }
+        }
         let (span, op) = widen_numeric_cue(src, toks, val_span);
         if op != QueryComparisonOp::Eq {
             t.start_inclusive = op != QueryComparisonOp::Gt;

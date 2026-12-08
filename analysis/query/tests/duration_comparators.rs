@@ -58,3 +58,29 @@ fn non_adjacent_negation_leaves_duration_comparator_unchanged() {
         ("more than 4 days", QueryComparisonOp::Gt, Some(4 * DAY_MS))
     );
 }
+
+#[test]
+fn a_duration_comparison_keeps_an_inner_value_span() {
+    for (query, value) in [
+        ("more than 4 days", "4 days"),
+        ("over two years", "two years"),
+        ("no más de 4 días", "4 días"),
+        ("menos de 3 horas", "3 horas"),
+    ] {
+        let plan = analyzer().analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(&query[filter.span.range()], query);
+        assert_eq!(&query[filter.value_span.range()], value, "{query}");
+    }
+}
+
+#[test]
+fn a_relative_date_keeps_its_duration_and_anchor() {
+    let plan = analyzer().analyze("more than 4 days ago").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+    assert_eq!(filter.surface, "4 days ago");
+    assert_eq!(t.kind, TimeKind::DateRange);
+    assert_eq!(t.value_text, "2026-07-10");
+    assert_eq!(t.start_epoch_seconds, Some(1_783_641_600));
+}

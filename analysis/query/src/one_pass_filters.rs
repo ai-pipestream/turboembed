@@ -36,7 +36,7 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                let (span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
+                let (span, value_span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
