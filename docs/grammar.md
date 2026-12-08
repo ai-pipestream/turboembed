@@ -751,6 +751,13 @@ hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
 `TimeAnnotator::VERSION`, a source fingerprint, gives the current version. No external dependency
 is added.
 
+Relative business-day ranges require whole counts. For example,
+`next 1.5 business days` does not resolve to a date range.
+
+`next`, `past`, and `within` expressions that mix business days with clock
+units, such as `within the next 2 business days and 1 hour`, do not resolve
+to a range.
+
 ### Specification status
 
 Re-running the existing DateTimeModel suite gives 927/970 English,
