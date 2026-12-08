@@ -368,8 +368,8 @@ impl Annotator for QueryTimeAnnotator {
                     && is_signed_clock_article(text, starts[i - 1] as usize, ends[i - 1] as usize))
         };
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
-        for i in 0..n {
-            if !is_trig[i] {
+        for (i, &trig) in is_trig.iter().enumerate().take(n) {
+            if !trig {
                 continue;
             }
             let (mut lo, mut hi) = (i, i + 1);
