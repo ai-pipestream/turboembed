@@ -261,7 +261,7 @@ impl Encoder {
         };
         match d {
             Device::Cpu => find("cpu", &|i| i.kind == TURBO_DEVICE_CPU),
-            Device::Backend(name) => find(name, &|i| field(&i.backend) == *name),
+            Device::Backend(name) => unsafe { turbo::runtime_backend_device(self.rt, name) },
             Device::Index(i) if *i < n => Ok(*i),
             Device::Index(i) => Err(Error::new(DEVICE_NOT_FOUND, format!("device {i}: the runtime lists {n}"))),
             Device::Select => {
