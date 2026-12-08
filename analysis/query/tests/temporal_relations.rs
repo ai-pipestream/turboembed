@@ -140,6 +140,38 @@ fn strict_signed_bounds_exclude_the_named_time() {
     );
 }
 
+/// A `<` or `>` that ends another operator (`->`, `=>`, `<>`, `!>`)
+/// compares nothing: the time stays a plain range, at the start of the
+/// window as inside it.
+#[test]
+fn a_sign_inside_another_operator_is_no_bound() {
+    use QueryComparisonOp::Range;
+    let analyzer = on_2026_07_14();
+    let (y2015, y2016, y2017) = (local("2015-01-01T00:00"), local("2016-01-01T00:00"), local("2017-01-01T00:00"));
+    let tomorrow = ("tomorrow".to_owned(), Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"));
+    let year = ("2016".to_owned(), Range, y2016, y2017);
+    let ranges = |query: &str| -> Vec<_> {
+        let plan = analyzer.analyze(query).unwrap();
+        let ranges = plan.filters.iter().map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                (f.surface.clone(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+            }
+            other => panic!("{query}: {other:?}"),
+        });
+        ranges.collect()
+    };
+    for (query, want) in [
+        ("-> tomorrow", vec![tomorrow.clone()]),
+        ("=> 2016", vec![year.clone()]),
+        ("<> 2016", vec![year.clone()]),
+        ("!> 2016", vec![year.clone()]),
+        ("=< 2016", vec![year.clone()]),
+        ("2015 -> 2016", vec![("2015".to_owned(), Range, y2015, y2016), year.clone()]),
+    ] {
+        assert_eq!(ranges(query), want, "{query}");
+    }
+}
+
 /// `a partir de` is `desde` (from the named time on) and `posterior a` is
 /// `después de` (after it ends), on a year as on a clock time or a day.
 #[test]
