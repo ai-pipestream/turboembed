@@ -29,7 +29,8 @@ pub(crate) fn enrich_temporal(
     (span, value_span, op, t)
 }
 
-/// A hyphen attaches `no` or `not` only to a leading relation word.
+/// A hyphen attaches `no` or `not` only to a leading relation word, a
+/// date relation (`not-before`) or a duration one (`no-more than`).
 /// A date or time can also start a phrase with a trailing relation.
 fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
@@ -46,12 +47,19 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
                     | "before"
                     | "by"
                     | "earlier"
+                    | "fewer"
                     | "from"
                     | "greater"
                     | "later"
+                    | "less"
+                    | "longer"
+                    | "more"
+                    | "over"
                     | "prior"
+                    | "shorter"
                     | "since"
                     | "till"
+                    | "under"
                     | "until"
                     | "antes"
                     | "anterior"
