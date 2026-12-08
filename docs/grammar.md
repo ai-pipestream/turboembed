@@ -572,7 +572,8 @@ charts can still grow with input length and grammar ambiguity.
 `Parser::select` must receive the original source text. Incompatible UTF-8
 byte lengths yield no additional mentions; candidate endpoints are checked
 for UTF-8 boundaries before the selection callback reads the context. The
-grammar and time annotators record version `2` for these parser semantics.
+grammar and time annotator versions (`GrammarAnnotator::VERSION`,
+`TimeAnnotator::VERSION`) cover these parser semantics.
 
 Decimal normalization returns `None` if reducing the scale would underflow.
 The existing unresolved-date convention, including `Feb 30`, is unchanged.
@@ -664,8 +665,9 @@ UTC epoch seconds.
 A time-only value has no absolute date. Range durations remain local-clock
 durations, so a range crossing a daylight-saving transition can differ
 from elapsed UTC duration. Zone policy and region enter the configuration
-hash; the annotator version is 5, identifying contextual ranges and PT
-recognition separately from version 4. No external dependency is added.
+hash. `TimeAnnotator` version 5 added contextual ranges and PT recognition;
+`TimeAnnotator::VERSION` gives the current version. No external dependency
+is added.
 
 ### Specification status
 
