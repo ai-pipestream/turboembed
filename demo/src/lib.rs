@@ -114,6 +114,11 @@ impl Demo {
         };
         let router = Router::new()
             .route("/", get(|| async { asset("text/html; charset=utf-8", INDEX) }))
+            .route(
+                "/samples/catalog.json",
+                get(|| async { asset("application/json", include_str!("../static/samples/catalog.json")) }),
+            )
+            .route("/samples/texts/{name}", get(sample))
             .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", SCRIPT) }))
             .route("/style.css", get(|| async { asset("text/css; charset=utf-8", STYLE) }))
             .route(connect::DESCRIBE, post(connect::describe).options(preflight).fallback(only_post))
@@ -164,6 +169,10 @@ impl Drop for Demo {
     fn drop(&mut self) {
         self.stop.send_replace(true);
     }
+}
+
+async fn sample(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    include!(concat!(env!("OUT_DIR"), "/sample_routes.rs"))
 }
 
 fn asset(kind: &'static str, body: &'static str) -> Response {
