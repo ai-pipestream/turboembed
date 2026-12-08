@@ -275,7 +275,7 @@ where they choose a reading:
   the time opens a comparison instead of closing a bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
   A standalone query such as `> 2016` still compares the year.
-  `TimeAnnotator` version 13 marks this reading.
+  `TimeAnnotator` version 28 marks this reading.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
