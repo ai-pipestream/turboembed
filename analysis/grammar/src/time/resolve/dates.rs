@@ -356,6 +356,16 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
                 span: Some((start, start.plus_weeks(1)?)),
             }))
         }
+        DateSpec::WeekDay { year, week, weekday } => {
+            let y = match year {
+                YearRef::Any => ry,
+                _ => year.year(ry)?,
+            };
+            let start = iso_week_start(y, week)?;
+            let (year, week) = start.iso_week();
+            let d = start.plus_days(i64::from(weekday) - 1)?;
+            Some(Choice::one(day(d, TimexDate::WeekDay { year, week, weekday })))
+        }
         DateSpec::MonthWeek { year, month, week } => {
             let (ms, ty) = months(year, month, today)?;
             let at = |(y, m): (i32, u8)| -> Option<Dated> {

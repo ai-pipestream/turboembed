@@ -1,0 +1,52 @@
+//! An ISO week date in a query filters on that week: a sign before it
+//! binds at the week's edges, never at its year's.
+
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn local(s: &str) -> i64 {
+    DateTime::parse(s).unwrap().local_seconds()
+}
+
+fn analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+fn filter(query: &str) -> (String, QueryComparisonOp, Option<i64>, Option<i64>) {
+    let plan = analyzer().analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+    assert!(plan.residual_terms.is_empty(), "{query}: {:?}", plan.residual_terms);
+    (filter.surface.clone(), filter.comparison, t.start_epoch_seconds, t.end_epoch_seconds)
+}
+
+#[test]
+fn iso_week_dates_filter_on_the_week() {
+    for (query, op, start, end) in [
+        ("2026-W29", QueryComparisonOp::Range, Some("2026-07-13T00:00"), Some("2026-07-20T00:00")),
+        ("> 2026-W29", QueryComparisonOp::Gte, Some("2026-07-20T00:00"), None),
+        (">= 2026-W29", QueryComparisonOp::Gte, Some("2026-07-13T00:00"), None),
+        ("< 2026-W29", QueryComparisonOp::Lt, None, Some("2026-07-13T00:00")),
+        ("<= 2026-W29", QueryComparisonOp::Lt, None, Some("2026-07-20T00:00")),
+        ("2026-W29-2", QueryComparisonOp::Range, Some("2026-07-14T00:00"), Some("2026-07-15T00:00")),
+        ("> 2026-W29-2", QueryComparisonOp::Gte, Some("2026-07-15T00:00"), None),
+    ] {
+        assert_eq!(filter(query), (query.to_owned(), op, start.map(local), end.map(local)), "{query}");
+    }
+}
+
+#[test]
+fn a_plain_year_still_filters_on_the_year() {
+    assert_eq!(
+        filter("2026"),
+        ("2026".to_owned(), QueryComparisonOp::Range, Some(local("2026-01-01T00:00")), Some(local("2027-01-01T00:00")))
+    );
+    assert_eq!(filter("> 2026"), ("> 2026".to_owned(), QueryComparisonOp::Gte, Some(local("2027-01-01T00:00")), None));
+}
+
+#[test]
+fn a_week_no_year_has_makes_no_filter() {
+    for query in ["2026-W54", "> 2026-W54"] {
+        let plan = analyzer().analyze(query).unwrap();
+        assert_eq!(plan.filters.len(), 0, "{query}: {:?}", plan.filters);
+    }
+}
