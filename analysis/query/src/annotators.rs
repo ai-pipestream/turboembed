@@ -288,31 +288,23 @@ impl QueryTimeAnnotator {
     }
 }
 
-/// Keep one word of right context after the operand in a signed Spanish
-/// window. A spelled hour can be the first word outside the normal window.
+fn is_signed_clock_article(text: &str, start: usize, end: usize) -> bool {
+    let word = &text[start..end];
+    (word.eq_ignore_ascii_case("la") || word.eq_ignore_ascii_case("las")) && signed_window_start(text, start) < start
+}
+
+/// Include the first following word and intervening punctuation so the
+/// grammar can tell a clause boundary from a noun following the hour.
 fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    let word = |i: usize| &text[starts[i] as usize..ends[i] as usize];
-    let Some(article) = (lo..hi).rev().find(|&i| {
-        if !word(i).eq_ignore_ascii_case("la") && !word(i).eq_ignore_ascii_case("las") {
-            return false;
-        }
-        let prefix = text[..starts[i] as usize].trim_end();
-        prefix.strip_suffix('=').unwrap_or(prefix).trim_end().ends_with(['<', '>'])
-    }) else {
+    if !(lo..hi).any(|i| is_signed_clock_article(text, starts[i] as usize, ends[i] as usize)) {
         return ends[hi - 1] as usize;
+    }
+    let is_word = |i: usize, word: &str| {
+        starts.get(i).is_some_and(|&start| text[start as usize..ends[i] as usize].eq_ignore_ascii_case(word))
     };
-    let next = hi.max(article + 2);
-    // "en punto" completes the clock; "en stock" does not.
-    let extra = if next + 1 < starts.len()
-        && word(next).eq_ignore_ascii_case("en")
-        && word(next + 1).eq_ignore_ascii_case("punto")
-    {
-        2
-    } else {
-        1
-    };
-    // Include punctuation before the following token (or at end of input).
-    starts.get(next + extra).map_or(text.len(), |&start| start as usize)
+    // The two-word qualifier can start at the window boundary.
+    let extra = if is_word(hi, "en") && is_word(hi + 1, "punto") { 2 } else { 1 };
+    starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
 }
 
 impl Annotator for QueryTimeAnnotator {
@@ -365,19 +357,26 @@ impl Annotator for QueryTimeAnnotator {
             return Ok((Times::new(view.id()),));
         }
 
+        let in_time_context = |i: usize| {
+            let start = starts[i] as usize;
+            // The first word after a signed article can spell the hour.
+            // Keep it in the window so its qualifiers and units can join it.
+            is_time_ctx(text, start, ends[i] as usize, is_trig[i])
+                || (self.is_spanish
+                    && i > 0
+                    && text[ends[i - 1] as usize..start].trim().is_empty()
+                    && is_signed_clock_article(text, starts[i - 1] as usize, ends[i - 1] as usize))
+        };
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
         for i in 0..n {
             if !is_trig[i] {
                 continue;
             }
             let (mut lo, mut hi) = (i, i + 1);
-            while lo > 0
-                && i - lo < 4
-                && is_time_ctx(text, starts[lo - 1] as usize, ends[lo - 1] as usize, is_trig[lo - 1])
-            {
+            while lo > 0 && i - lo < 4 && in_time_context(lo - 1) {
                 lo -= 1;
             }
-            while hi < n && hi - i <= 4 && is_time_ctx(text, starts[hi] as usize, ends[hi] as usize, is_trig[hi]) {
+            while hi < n && hi - i <= 4 && in_time_context(hi) {
                 hi += 1;
             }
             if let Some(last) = windows.last_mut()

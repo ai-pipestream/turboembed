@@ -282,3 +282,38 @@ fn signed_bare_hour_before_an_hour_word_or_another_comparison() {
         );
     }
 }
+
+#[test]
+fn signed_spanish_spelled_clock_qualifiers() {
+    check(&[
+        ("lunes > las tres y media", QueryComparisonOp::Gt, local("2026-07-20T03:30"), None, Relation::After),
+        ("lunes > las tres de la tarde", QueryComparisonOp::Gt, local("2026-07-20T15:00"), None, Relation::After),
+    ]);
+}
+
+#[test]
+fn signed_spanish_hour_quantity_with_context() {
+    let analyzer = on_2026_07_14();
+    for (query, duration) in
+        [("lunes > las tres horas de espera", "tres horas"), ("lunes > las 3 horas de espera", "3 horas")]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        assert_eq!(plan.filters.len(), 2, "{query}: {:?}", plan.filters);
+        let day = &plan.filters[0];
+        let amount = &plan.filters[1];
+        assert_eq!((day.surface.as_str(), day.comparison), ("lunes", QueryComparisonOp::Range), "{query}");
+        assert!(
+            matches!(&day.payload, StructuredFilterPayload::Temporal(t)
+            if t.start_epoch_seconds == local("2026-07-20T00:00")
+                && t.end_epoch_seconds == local("2026-07-21T00:00")),
+            "{query}"
+        );
+        assert_eq!(amount.surface, duration, "{query}");
+        assert!(
+            matches!(&amount.payload, StructuredFilterPayload::Temporal(t)
+            if t.duration_ms == Some(10_800_000)
+                && t.start_epoch_seconds.is_none() && t.end_epoch_seconds.is_none()),
+            "{query}"
+        );
+    }
+}
