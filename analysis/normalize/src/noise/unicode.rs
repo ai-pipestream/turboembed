@@ -1,8 +1,8 @@
 //! The structural signals of a core with a character outside ASCII,
 //! which OpenNLP leaves unscored. They are OpenNLP's signals read in
 //! units (`letters`): letters, vowels and consonants are those of Latin,
-//! Greek and Cyrillic, and repeats count ASCII characters and those
-//! letters. Two signals exist only here: a run of Cyrillic letters with
+//! Greek and Cyrillic, and repeats count ASCII characters but digits and
+//! those letters. Two signals exist only here: a run of Cyrillic letters with
 //! Latin or Greek letters inside it (or the reverse), and frequent case
 //! changes. A core with a letter of another script is not examined. No
 //! core here is binary-ish: base64 is ASCII, and a core whose NFC is
@@ -14,9 +14,9 @@ use turbo_unicode::normalize::{Form, is_normalized, normalize};
 use turbo_unicode::props::{case_ignorable, cased};
 
 use super::Dictionary;
-use super::letters::{Alphabet, Case, Class, Unit, each_unit, shared};
+use super::letters::{Alphabet, Case, Class, Unit, each_unit, is_w, shared};
 use super::token::{
-    CONSONANT_RUN_SIGNAL, INTERLEAVE_MIN_LENGTH, INTERLEAVE_SIGNAL, LOW_VOWEL_MIN_LETTERS, LOW_VOWEL_RATIO,
+    CONSONANT_RUN_SIGNAL, INTERLEAVE_MIN_LENGTH, INTERLEAVE_SIGNAL, LOW_VOWEL_MIN_LETTERS, LOW_VOWEL_RATIO, LetterRun,
     MIN_CORE_LENGTH, REPEAT_RUN_SIGNAL, VOWELLESS_MIN_LETTERS, misspelled, score_ascii, verdict,
 };
 
@@ -126,6 +126,11 @@ struct Tally {
     non_ascii: bool,
     letters: u32,
     vowels: u32,
+    /// The current run of letters, for the vowel signals.
+    run: LetterRun,
+    /// Whether a finished run raised each vowel signal.
+    run_vowelless: bool,
+    run_low_vowels: bool,
     consonant_run: u32,
     max_consonant_run: u32,
     repeat_run: u32,
@@ -159,6 +164,9 @@ impl Tally {
             }
             examine
         });
+        let (v, l) = tally.run.finish();
+        tally.run_vowelless |= v;
+        tally.run_low_vowels |= l;
         (examined && tally.units >= MIN_CORE_LENGTH).then_some(tally)
     }
 
@@ -172,14 +180,21 @@ impl Tally {
             Class::Vowel(_) => {
                 self.letters += 1;
                 self.vowels += 1;
+                self.run.add(true, false, unit.case == Some(Case::Upper), unit.case == Some(Case::Lower));
                 self.consonant_run = 0;
             }
             Class::Consonant(_) => {
                 self.letters += 1;
+                self.run.add(false, is_w(unit.lower), unit.case == Some(Case::Upper), unit.case == Some(Case::Lower));
                 self.consonant_run += 1;
                 self.max_consonant_run = self.max_consonant_run.max(self.consonant_run);
             }
-            _ => self.consonant_run = 0,
+            _ => {
+                let (v, l) = self.run.finish();
+                self.run_vowelless |= v;
+                self.run_low_vowels |= l;
+                self.consonant_run = 0;
+            }
         }
         if (letter && self.last_digit) || (digit && self.last_letter) {
             self.interleave += 1;
@@ -219,10 +234,11 @@ impl Tally {
                 self.switches = 0;
             }
         }
-        // Any ASCII character repeats, as in OpenNLP. Outside ASCII only
+        // Any ASCII character but a digit repeats. Outside ASCII only
         // letters do: a run of rating stars, tatweels, non-ASCII digits or
-        // keycap emoji (a digit with marks) is ordinary text.
-        let repeats = !non_ascii || letter;
+        // keycap emoji (a digit with marks) is ordinary text, and a run
+        // of zeros in a number is too.
+        let repeats = (!non_ascii || letter) && unit.class != Class::Digit;
         let same = repeats && self.last == Some(unit.lower) && self.last_marks == unit.marks;
         self.repeat_run = if same { self.repeat_run + 1 } else { 1 };
         self.max_repeat_run = self.max_repeat_run.max(self.repeat_run);
@@ -236,11 +252,13 @@ impl Tally {
     /// OpenNLP's five signals, then a Cyrillic word with Latin or Greek
     /// letters inside it, then frequent case changes.
     fn signals(&self) -> u32 {
+        let vowelless = self.letters >= VOWELLESS_MIN_LETTERS && self.vowels == 0 && self.run_vowelless;
         let low_vowels = self.letters >= LOW_VOWEL_MIN_LETTERS
             && self.vowels > 0
-            && f64::from(self.vowels) / f64::from(self.letters) <= LOW_VOWEL_RATIO;
+            && f64::from(self.vowels) / f64::from(self.letters) <= LOW_VOWEL_RATIO
+            && self.run_low_vowels;
         let case_changes = self.case_flips >= CASE_FLIP_SIGNAL && 2 * self.case_flips >= self.cased;
-        u32::from(self.letters >= VOWELLESS_MIN_LETTERS && self.vowels == 0)
+        u32::from(vowelless)
             + u32::from(low_vowels)
             + u32::from(self.max_consonant_run >= CONSONANT_RUN_SIGNAL)
             + u32::from(self.max_repeat_run >= REPEAT_RUN_SIGNAL)
