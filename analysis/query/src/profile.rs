@@ -215,11 +215,8 @@ impl QueryProfileBuilder {
             );
 
         if matches!(self.default_language.as_str(), "nl" | "nld") {
-            let mut dutch = TimeAnnotator::dutch();
-            if let Some(reference) = self.reference_datetime {
-                dutch = dutch.with_reference(reference);
-            }
-            qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES), None);
+            let dutch = TimeAnnotator::dutch_with_relative_spans(self.reference_datetime);
+            qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES).write(1, NL_TIMES), None);
         }
 
         // Gazetteer candidate detection + population-prior geocoding.

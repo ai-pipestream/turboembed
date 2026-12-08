@@ -9,6 +9,7 @@ use turbo_analysis_layers::{
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
+use turbo_grammar::times::RelativeTimeSpans;
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 use turbo_stopword::Stopwords;
 
@@ -196,7 +197,7 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             let duration_ms =
                 start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000));
             candidates.push((
-                0,
+                1,
                 QueryFilter {
                     span,
                     surface,
@@ -222,6 +223,8 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         if let Some(times) = doc.get_key(&time_key)
             && !times.spans.is_empty()
         {
+            let dutch = time_key.name == NL_TIMES;
+            let relative_spans = dutch.then(|| doc.get_key(&Key::<RelativeTimeSpans>::named(NL_TIMES))).flatten();
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -247,14 +250,16 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 let duration_ms = m.duration_ms.or_else(|| {
                     start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
                 });
-                let origin = if is_relative_time_surface(&surface, time_key.id() == Key::<Times>::named(NL_TIMES).id())
-                {
-                    Origin::Relative
+                let relative = if dutch {
+                    relative_spans.is_some_and(|spans| spans.contains(view, raw_span))
                 } else {
-                    Origin::Absolute
+                    is_relative_time_surface(&surface)
                 };
+                let origin = if relative { Origin::Relative } else { Origin::Absolute };
+                // For the same span, prefer a resolved Dutch date over a generic numeric reading.
+                let priority = if dutch && m.kind == TimeKind::Date && m.start.is_some() { 0 } else { 2 };
                 candidates.push((
-                    1,
+                    priority,
                     QueryFilter {
                         span,
                         surface,
@@ -329,21 +334,16 @@ fn after_an_instant(m: &TimeMention<'_>) -> bool {
     clock || clock_moved_by_days || m.modifier.portion == Portion::Start
 }
 
-fn is_relative_time_surface(surface: &str, dutch: bool) -> bool {
+fn is_relative_time_surface(surface: &str) -> bool {
     #[rustfmt::skip]
     const RELATIVE_MARKERS: &[&str] = &[
         "ago", "ayer", "coming", "esta", "este", "hoy", "last", "mañana", "next", "now", "pasada", "pasado", "past",
         "próxima", "próximo", "this", "today", "tomorrow", "tonight", "yesterday",
     ];
-    #[rustfmt::skip]
-    const DUTCH_RELATIVE_MARKERS: &[&str] = &[
-        "aanstaande", "afgelopen", "deze", "dit", "eergisteren", "geleden", "gisteren", "huidige", "komende",
-        "laatst", "laatste", "later", "momenteel", "morgen", "morgenavond", "nu", "over", "overmorgen", "vanavond",
-        "vandaag", "vanmiddag", "vannacht", "vanochtend", "volgend", "volgende", "voorlaatste", "vorig", "vorige",
-    ];
-    let markers = if dutch { DUTCH_RELATIVE_MARKERS } else { RELATIVE_MARKERS };
-    debug_assert!(markers.is_sorted(), "binary_search needs the markers in byte order");
-    surface.split_whitespace().any(|w| crate::lang_model::with_lowercase(w, |l| markers.binary_search(&l).is_ok()))
+    debug_assert!(RELATIVE_MARKERS.is_sorted(), "binary_search needs the markers in byte order");
+    surface
+        .split_whitespace()
+        .any(|w| crate::lang_model::with_lowercase(w, |l| RELATIVE_MARKERS.binary_search(&l).is_ok()))
 }
 
 fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {

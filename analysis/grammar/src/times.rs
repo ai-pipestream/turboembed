@@ -10,7 +10,7 @@
 
 use std::sync::Mutex;
 
-use turbo_analysis::{Annotator, Error, Refs, Span, View, ViewId};
+use turbo_analysis::{Annotator, Error, Layer, Refs, Span, Spans, TextSpans, View, ViewId};
 use turbo_analysis_layers::{Date, DateTime, DocumentDate, TimeMention, Times};
 
 use crate::engine::{Grammar, Output, Parser};
@@ -79,6 +79,16 @@ impl TimeAnnotator {
     ///
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn find(&self, text: &str, view: ViewId, reference: Option<DateTime>) -> Times {
+        self.find_with(text, view, reference, |_| {})
+    }
+
+    fn find_with(
+        &self,
+        text: &str,
+        view: ViewId,
+        reference: Option<DateTime>,
+        mut relative_span: impl FnMut(Span),
+    ) -> Times {
         let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
         let mut mentions = Vec::new();
         let literals = if self.grammar.iso_datetimes() && text.as_bytes().contains(&b'T') {
@@ -122,16 +132,19 @@ impl TimeAnnotator {
                 literal.push(&mut times, &mut timex);
             }
             let Some(value) = parser.times().get(&m.value) else { continue };
-            let open = reference.is_none() && depends_on_reference(&value);
+            let relative = depends_on_reference(&value);
             let Some(r) = resolve(&value, now) else { continue };
             // Match selection: only an explicit clock can consume a zone.
             let zone = self.zones.and_then(|region| crate::time::zone::for_clock(text, m.start, m.end, value, region));
             let offsets = zone.and_then(|z| crate::time::zone::Offsets::for_resolution(&r, z.zone, reference));
             // An explicit city zone without a resolvable date or during
             // a DST gap/fold stays unresolved, never a guessed offset.
-            let unresolved = open || zone.is_some() && offsets.is_none();
+            let unresolved = (relative && reference.is_none()) || (zone.is_some() && offsets.is_none());
             let end = zone.map_or(m.end, |z| z.end as u32);
-            push(&mut times, Span::new(m.start, end), &r, unresolved, offsets, &mut timex);
+            let span = Span::new(m.start, end);
+            if push(&mut times, span, &r, unresolved, offsets, &mut timex).is_some() && relative {
+                relative_span(span);
+            }
         }
         for literal in literals {
             literal.push(&mut times, &mut timex);
@@ -145,6 +158,75 @@ impl TimeAnnotator {
         }
         times
     }
+
+    /// Runs the Dutch grammar and marks the mentions that depend on a reference date-time.
+    pub fn dutch_with_relative_spans(reference: Option<DateTime>) -> TimeAnnotatorWithRelativeSpans {
+        let mut annotator = Self::dutch();
+        annotator.reference = reference;
+        TimeAnnotatorWithRelativeSpans(annotator)
+    }
+
+    fn annotate_with(
+        &self,
+        view: &View,
+        document: Option<&DocumentDate>,
+        relative_span: impl FnMut(Span),
+    ) -> Result<Times, Error> {
+        let text = view.text();
+        if u32::try_from(text.len()).is_err() {
+            return Err(Error::Annotator {
+                annotator: Self::ID,
+                detail: format!("a text of {} bytes is past the u32 offset range", text.len()),
+            });
+        }
+        let reference = document.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
+        Ok(self.find_with(text, view.id(), reference, relative_span))
+    }
+}
+
+/// Spans of reference-dependent mentions in the time annotator's input view.
+pub struct RelativeTimeSpans(Spans<Self>);
+
+impl RelativeTimeSpans {
+    /// Whether the annotator marked this exact mention as reference-dependent.
+    pub fn contains(&self, view: ViewId, span: Span) -> bool {
+        let (starts, ends) = self.0.columns();
+        view == self.0.view() && starts.binary_search(&span.start).is_ok_and(|i| ends[i] == span.end)
+    }
+}
+
+impl Layer for RelativeTimeSpans {
+    const ID: &'static str = "turbo-grammar:relative-time-spans";
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn text_spans(&self) -> Option<TextSpans<'_>> {
+        Some(self.0.text_spans())
+    }
+}
+
+/// The Dutch time annotator with a companion layer of reference-dependent mentions.
+pub struct TimeAnnotatorWithRelativeSpans(TimeAnnotator);
+
+impl Annotator for TimeAnnotatorWithRelativeSpans {
+    const VERSION: &'static str = TimeAnnotator::VERSION;
+    const ID: &'static str = "turbo-grammar:times-with-relative-spans";
+    type Reads = <TimeAnnotator as Annotator>::Reads;
+    type Writes = (Times, RelativeTimeSpans);
+
+    fn annotate(&self, (view, document): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+        let mut spans = Spans::new(view.id());
+        let times = self.0.annotate_with(view, document, |span| {
+            spans.push(span);
+        })?;
+        Ok((times, RelativeTimeSpans(spans)))
+    }
+
+    fn config_hash(&self) -> u64 {
+        self.0.config_hash()
+    }
 }
 
 /// Writes a mention's preferred reading; with `open`, only what it is.
@@ -155,9 +237,9 @@ fn push(
     open: bool,
     offsets: Option<crate::time::zone::Offsets>,
     timex: &mut String,
-) {
+) -> Option<()> {
     use std::fmt::Write as _;
-    let Some(alt) = r.alternatives.get(r.preferred) else { return };
+    let alt = r.alternatives.get(r.preferred)?;
     timex.clear();
     let (mut start, mut end, mut duration_ms) = (None, None, None);
     if !open {
@@ -190,6 +272,7 @@ fn push(
         ambiguous: r.alternatives.len() > 1,
         timex,
     });
+    Some(())
 }
 
 impl Annotator for TimeAnnotator {
@@ -199,15 +282,7 @@ impl Annotator for TimeAnnotator {
     type Writes = (Times,);
 
     fn annotate(&self, (view, document): Refs<'_, Self>) -> Result<(Times,), Error> {
-        let text = view.text();
-        if u32::try_from(text.len()).is_err() {
-            return Err(Error::Annotator {
-                annotator: Self::ID,
-                detail: format!("a text of {} bytes is past the u32 offset range", text.len()),
-            });
-        }
-        let reference = document.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
-        Ok((self.find(text, view.id(), reference),))
+        Ok((self.annotate_with(view, document, |_| {})?,))
     }
 
     /// FNV-1a over the grammar, reference and optional zone policy.
