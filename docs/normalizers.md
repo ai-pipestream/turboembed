@@ -220,14 +220,19 @@ Latin, Greek and Cyrillic text are found:
   of no script, is read as the Greek `μ` it decomposes to, so Windows-1251
   mojibake (`РџСЂРёРІРµС‚`, where `µ` is the trail byte of `е`) changes script
   too.
-- A core holding a letter of any other script (Han, kana, Hangul, Thai,
-  Arabic, Hebrew, the Indic scripts, Armenian, Georgian and the rest) is not
-  scored. Most of these write vowels as marks, imply them or write syllables,
-  and some need no spaces, so one whitespace token can be a whole clause with
-  a date (`2023年12月7日`) or a Latin word in it. Armenian and Georgian write
-  vowels as letters, but Georgian words open with long consonant clusters
-  (`გვფრცქვნი`, eight consonants), and neither has vowel tables or a
-  measurement here, so they stay unscored too.
+- The scorer skips the entire core if it contains a letter outside Latin,
+  Greek, Cyrillic, Common, or Inherited after letter mapping. Common and
+  Inherited letters are neutral. For example, the modifier apostrophe `ʼ`
+  (U+02BC) leaves the case-change count between neighboring letters intact.
+  The micro sign `µ` is classified as Greek `μ` before the script filter.
+  So a core with a letter of Han, kana, Hangul, Thai, Arabic, Hebrew, the
+  Indic scripts, Armenian, Georgian or the rest is not scored. Most of these
+  write vowels as marks, imply them or write syllables, and some need no
+  spaces, so one whitespace token can be a whole clause with a date
+  (`2023年12月7日`, skipped for its Han letters) or a Latin word in it.
+  Armenian and Georgian write vowels as letters, but Georgian words open with
+  long consonant clusters (`გვფრცქვნი`, eight consonants), and neither has
+  vowel tables or a measurement here, so they stay unscored too.
 - The dictionary is asked about the NFC of the simple lowercase mapping of each
   character of the core's NFC, for suppression and for OCR repairs alike, so
   `čtvrt` and `c` with U+030C find the same entry. Each sigma takes the form
