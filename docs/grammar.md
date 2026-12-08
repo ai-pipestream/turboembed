@@ -252,7 +252,10 @@ where they choose a reading:
   `TimeAnnotator` version 8 marks this reading.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
-  start of 2017. Use `<=` or `>=` to include the named time.
+  start of 2017. Use `<=` or `>=` to include the named time. A sign
+  glued after another operator sign (`->`, `=>`, `<>`, `!>`) compares
+  nothing: `2015 -> 2016` is two years. `TimeAnnotator` version 11
+  marks this reading.
 - `around` keeps the point and marks it approximate; `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second.
