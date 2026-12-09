@@ -247,6 +247,10 @@ fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
 /// después`). `A las 10 horas luego iremos` keeps the clock.
 fn counts_hours(ctx: &Ctx<'_>) -> bool {
     let Some(a) = ctx.after() else { return false };
+    let gap = &ctx.text[ctx.lexeme(a - 1).end as usize..ctx.lexeme(a).start as usize];
+    if !gap.chars().all(crate::time::comparison::horizontal_space) {
+        return false;
+    }
     let next = (a + 1 < ctx.lexed.len()).then_some(a + 1);
     let next_is = |words: &[&str]| next.is_some_and(|n| words.contains(&ctx.word(n)));
     match ctx.word(a) {

@@ -12,6 +12,7 @@ mod ceiling;
 pub mod config;
 pub mod deadline;
 pub mod device;
+pub mod edge;
 pub mod format;
 mod health;
 mod infer;
@@ -83,6 +84,7 @@ pub struct Server {
     task: JoinHandle<std::result::Result<(), tonic::transport::Error>>,
     metrics_stop: Option<oneshot::Sender<()>>,
     metrics_task: Option<JoinHandle<()>>,
+    http: Option<edge::Listener>,
     sink: Option<Arc<SinkForwarder>>,
 }
 
@@ -136,6 +138,10 @@ pub struct Serve {
     pub tls: Option<TlsConfig>,
     pub auth: Option<AuthConfig>,
     pub metrics_listen: Option<SocketAddr>,
+    /// Where the external HTTP/JSON edge listens (`--http-listen`,
+    /// docs/http-json.md): the OpenAI-style routes, each an adapter over a
+    /// gRPC call, under this server's TLS and bearer tokens. Off when `None`.
+    pub http_listen: Option<SocketAddr>,
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, docs/grpc.md, Request batching); none is no
     /// batching.
@@ -235,6 +241,13 @@ impl Server {
             }
             None => (None, None, None),
         };
+        let http = match serve.http_listen {
+            Some(listen) => {
+                let edge = edge::Edge::new(state.clone(), serve.auth.clone(), max_message_bytes, ceiling);
+                Some(edge::start(listen, edge, serve.tls.as_ref()).await?)
+            }
+            None => None,
+        };
         // The forwarder spawns its drain, so it starts after every step that
         // can refuse the start: a refused start leaves no task behind.
         if let Some(s) = &serve.sink
@@ -325,6 +338,7 @@ impl Server {
             task,
             metrics_stop,
             metrics_task,
+            http,
             sink,
         })
     }
@@ -361,6 +375,12 @@ impl Server {
     /// is configured.
     pub fn metrics_addr(&self) -> Option<SocketAddr> {
         self.metrics_addr
+    }
+
+    /// The bound address of the HTTP/JSON edge when `--http-listen` is
+    /// configured.
+    pub fn http_addr(&self) -> Option<SocketAddr> {
+        self.http.as_ref().map(|h| h.addr)
     }
 
     /// Renders the server's Prometheus metrics in text exposition format (`0.0.4`).
@@ -511,10 +531,16 @@ impl Server {
         if let Some(s) = self.metrics_stop.take() {
             let _ = s.send(());
         }
-        let clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
+        if let Some(h) = &mut self.http {
+            h.close();
+        }
+        let mut clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
         if !clean {
             self.task.abort();
             let _ = (&mut self.task).await;
+        }
+        if let Some(h) = self.http.take() {
+            clean &= h.finish(grace).await;
         }
         if let Some(m) = self.metrics_task.take() {
             let _ = m.await;

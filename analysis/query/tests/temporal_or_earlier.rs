@@ -138,3 +138,28 @@ fn clock_or_earlier_keeps_bound_before_coordinating_conjunction() {
     let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
     assert_eq!((filter.surface.as_str(), filter.comparison), ("3pm or earlier", QueryComparisonOp::Lte));
 }
+
+#[test]
+fn suffix_lookahead_cannot_emit_a_time_from_the_next_token() {
+    use turbo_analysis_layers::Times;
+    use turbo_query::QueryAnalysisProfile;
+
+    // Each tail is a single query token. The grammar can extend "earlier"
+    // into the possessive, or start a separate date inside the filename.
+    let profile = QueryAnalysisProfile::new();
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for tail in ["tomorrow’s", "report.today"] {
+        let query = format!("café 3pm or earlier {tail} notes; Friday");
+        let (doc, _) = profile.analyze_document(&query).unwrap();
+        let times = doc.get::<Times>().unwrap();
+        let surfaces: Vec<_> = times.spans.iter().map(|(_, span)| &query[span.range()]).collect();
+        assert_eq!(surfaces, ["3pm", "Friday"], "{query}");
+
+        let plan = analyzer.analyze(&query).unwrap();
+        let [clock, date] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!((&query[clock.span.range()], clock.comparison), ("3pm", QueryComparisonOp::Range));
+        assert_eq!(&query[date.span.range()], "Friday");
+        assert!(plan.free_text.contains(tail), "{query}: {:?}", plan.free_text);
+    }
+}
