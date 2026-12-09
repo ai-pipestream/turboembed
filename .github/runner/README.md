@@ -5,8 +5,20 @@ runners by setting the repository variable `TURBO_CI_LINUX` to their labels.
 
     gh variable set TURBO_CI_LINUX --body '["self-hosted", "turbo-ci"]'
 
-Deleting that variable sends those jobs to hosted Ubuntu. The common lint
-checks, merge queue and hourly suite use GitHub-hosted runners.
+With it set, the merge queue's and the hourly run's `lint`,
+`bench-throughput`, `gate-tests` and `check` run here too, as do the
+hourly test, fuzz and feature lanes. Deleting that variable sends all of
+them back to hosted Ubuntu.
+
+`proto` and `backends-linux` need Maven, Python, the libraries of
+Playwright's headless Chromium, the CUDA toolkit and clang 20, which this
+image carries from the change that added this paragraph. Once every host
+with these labels runs a rebuilt image (see Starting runners), send them
+here in the queue and the hourly run with:
+
+    gh variable set TURBO_CI_LINUX_FULL --body '["self-hosted", "turbo-ci"]'
+
+Until then, or after deleting it, they stay on hosted Ubuntu.
 
 ## Model training runs
 

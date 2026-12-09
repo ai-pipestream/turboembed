@@ -244,6 +244,22 @@ for job in test fuzz features; do
   fi
 done
 
+# proto and backends-linux go to TURBO_CI_LINUX_FULL off pull requests, and
+# that image's CUDA toolkit is the one backends-linux builds against.
+for job in proto backends-linux; do
+  if [[ $(job_runner "$job") != "\${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}" ]]; then
+    echo "$job must run on TURBO_CI_LINUX_FULL in the queue and the hourly run only; ci.yml has: $(job_runner "$job")" >&2
+    exit 1
+  fi
+done
+dockerfile="$(dirname "$0")/../.github/runner/Dockerfile"
+image_cuda=$(sed -n 's/^ARG CUDA_PACKAGE=//p' "$dockerfile")
+lane_cuda=$(awk '$0 == "  backends-linux:" {f=1; next} f && /^  [^ ]/ {exit} f && /CUDA_PACKAGE: / {gsub(/[" ]/, ""); sub(/CUDA_PACKAGE:/, ""); print; exit}' "$workflow")
+if [[ -z $image_cuda || $image_cuda != "$lane_cuda" ]]; then
+  echo "the runner image installs CUDA ${image_cuda:-nothing}, backends-linux builds against ${lane_cuda:-nothing}" >&2
+  exit 1
+fi
+
 # Whether a job never got a runner, on listings shaped as the API gives
 # them: run 46749214678 (no runner), 46960068588 (passed) and 46897031685
 # (cancelled after it started).
