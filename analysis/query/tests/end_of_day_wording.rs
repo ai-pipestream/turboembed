@@ -95,6 +95,10 @@ fn spanish_portion_words_reach_the_grammar() {
     ] {
         assert_eq!(row("es", query), tomorrow, "{query}");
     }
+    for query in ["al final del día de mañana", "al final del dia mañana"] {
+        assert_eq!(row("es", query), tomorrow, "{query}");
+    }
+    assert_eq!(row("es", "al final del día de hoy"), last_second("2026-07-14", "2026-07-15"));
     assert_eq!(row("es", "al final de hoy"), last_second("2026-07-14", "2026-07-15"));
     assert_eq!(row("es", "al final del lunes"), last_second("2026-07-20", "2026-07-21"));
     for (query, start, end) in [

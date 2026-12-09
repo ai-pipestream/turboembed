@@ -18,8 +18,8 @@ use crate::value::Value;
 
 use super::clock::part_meridiem;
 use super::{
-    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART, PARTD, PERIOD, PLURAL,
-    RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
+    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, END_DAY, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART, PARTD, PERIOD,
+    PLURAL, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
 /// Two bounds; a day of an open year does not run to a bare year:
@@ -349,18 +349,18 @@ pub(super) static RULES: &[Rule] = &[
         &[word("het"), word("einde"), word("van"), word("de"), node(UNIT)],
         en::b_end_of_unit,
     ),
-    rr("moded_end_of_day", MODED, &[word("eind"), word("van"), word("de"), word("dag")], en::b_end_of_day),
+    rr("end_day", END_DAY, &[word("eind"), word("van"), word("de"), word("dag")], en::b_empty),
+    rr("end_day_einde", END_DAY, &[word("einde"), word("van"), word("de"), word("dag")], en::b_empty),
+    rr("moded_end_of_day", MODED, &[node(END_DAY)], en::b_end_of_day),
+    rr("moded_end_of_day_het", MODED, &[word("het"), node(END_DAY)], en::b_end_of_day),
+    rr("moded_end_of_day_aan", MODED, &[word("aan"), opt_word("het"), node(END_DAY)], en::b_end_of_day),
+    rr("moded_end_of_day_date", MODED, &[node(END_DAY), node(DPOINT)], en::b_end_of_day_date),
+    rr("moded_end_of_day_het_date", MODED, &[word("het"), node(END_DAY), node(DPOINT)], en::b_end_of_day_date),
     rr(
-        "moded_end_of_day_het",
+        "moded_end_of_day_aan_date",
         MODED,
-        &[word("het"), word("eind"), word("van"), word("de"), word("dag")],
-        en::b_end_of_day,
-    ),
-    rr(
-        "moded_end_of_day_aan",
-        MODED,
-        &[word("aan"), opt_word("het"), word("eind"), word("van"), word("de"), word("dag")],
-        en::b_end_of_day,
+        &[word("aan"), opt_word("het"), node(END_DAY), node(DPOINT)],
+        en::b_end_of_day_date,
     ),
     rr("moded_earlier", MODED, &[word("eerder"), node(DPOINT)], en::b_earlier),
     rr("moded_later", MODED, &[word("later"), node(DPOINT)], en::b_later),
