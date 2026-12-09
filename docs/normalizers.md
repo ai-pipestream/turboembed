@@ -171,7 +171,7 @@ Greek final sigma (`U+03C2`) is selected at word ends.
 
 ### Noise scoring (`noise/`)
 
-`NoiseScorer` (`turbo:noise`, version 3, `analysis/normalize/src/noise/`) splits a view at
+`NoiseScorer` (`turbo:noise`, version 5, `analysis/normalize/src/noise/`) splits a view at
 `White_Space`, trims surrounding punctuation from each token and scores each
 core of three or more characters, a character with its combining marks
 counting once. An ASCII core takes the byte rules of `token.rs`: binary-ish
@@ -207,11 +207,12 @@ Latin, Greek and Cyrillic text are found:
   (`Durchschnitt`) keep their verdict: no rule here tells them from
   consonant garbage of the same shape, a dictionary does. A letter with diacritics is the vowel or consonant its
   canonical decomposition starts with; fullwidth letters and ligatures (`ﬁ`)
-  read through their compatibility decomposition. Latin adds `æ ø œ ı ə` and
-  the IPA vowels to `aeiouy`; Greek has `α ε η ι ο υ ω`; Cyrillic has the
-  Russian, Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the
-  yers `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў`
-  are consonants.
+  read through their compatibility decomposition. Latin adds `æ ø œ ı ə`,
+  the IPA vowels, the Latin small-capital vowels and small capital turned E
+  (`ⱻ`) to `aeiouy`; Greek has `α ε η ι ο υ ω`; Cyrillic has the Russian,
+  Ukrainian, Belarusian, Turkic and Old Church Slavonic vowels and the yers
+  `ъ ь` (vowels in Bulgarian and Old Church Slavonic), while `й` and `ў` are
+  consonants.
 - Four equal characters in a row count any ASCII character but a digit
   without marks (`10000` is a number, `------` still counts), but outside
   ASCII only letters of the three alphabets:

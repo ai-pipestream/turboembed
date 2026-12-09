@@ -32,9 +32,10 @@ class FrameReservations {
   public:
     FrameReservations(size_t max_jobs, size_t max_bytes) : jobs_(max_jobs), max_bytes_(max_bytes) {}
 
-    // Size the three actual allocations, including a block for an empty stream.
+    // Size the actual allocations, including a block for an empty stream.
     // Use the total capacity here. Only reserve() charges outstanding jobs.
-    bool window_allocations(size_t slots, const std::array<size_t, 3> &sizes, std::array<size_t, 3> &allocations) const {
+    template <size_t N>
+    bool window_allocations(size_t slots, const std::array<size_t, N> &sizes, std::array<size_t, N> &allocations) const {
         if (slots == 0 || slots > jobs_.size()) return false;
         size_t remaining = max_bytes_ / slots;
         for (size_t i = 0; i < sizes.size(); ++i) {
@@ -46,7 +47,8 @@ class FrameReservations {
         return true;
     }
 
-    uint64_t reserve(const std::shared_ptr<FrameBuffers> &buffers, const std::array<size_t, 3> &allocations) {
+
+    uint64_t reserve(const std::shared_ptr<FrameBuffers> &buffers, const std::array<size_t, 4> &allocations) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (active_ == jobs_.size()) return 0;
         size_t charge = 0;
