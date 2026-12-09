@@ -1,7 +1,7 @@
 //! Regression tests for #3510: comparison signs on durations, quantities and
 //! money, Spanish duration cue phrases, and Spanish number-word durations.
 
-use turbo_analysis_layers::{DAY_SECONDS, TimeKind};
+use turbo_analysis_layers::{DAY_SECONDS, Relation, TimeKind};
 use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 const DAY_MS: i64 = DAY_SECONDS * 1_000;
@@ -101,5 +101,22 @@ fn spanish_duration_cues_and_number_words() {
             (query, want_op, TimeKind::Duration, Some(want_ms)),
             "{query}"
         );
+    }
+}
+
+/// A sign before a duration names the relation; a cue word leaves it unset.
+#[test]
+fn a_signed_duration_keeps_its_relation() {
+    let analyzer = OnePassQueryAnalyzer::builder().build().unwrap();
+    for (query, want) in [
+        ("< 3 hours", Relation::Less),
+        ("<= 2 days", Relation::Until),
+        ("> 1 week", Relation::More),
+        (">= 30 minutes", Relation::Since),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!(t.modifier.relation, want, "{query}");
     }
 }
