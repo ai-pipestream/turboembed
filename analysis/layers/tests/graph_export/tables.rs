@@ -195,7 +195,9 @@ fn times() -> Times {
         start: vec![None; n],
         end: vec![None; n],
         duration_ms: (0..n as i64).map(|i| (i % 3 == 0).then_some(i * 1000)).collect(),
-        flags: (0..n).map(|i| turbo_analysis_layers::TimeFlags { ambiguous: i % 2 == 1, relative: false }).collect(),
+        flags: (0..n)
+            .map(|i| turbo_analysis_layers::TimeFlags { ambiguous: i % 2 == 1, relative: i % 4 >= 2 })
+            .collect(),
         timex: strs(&["P1D"; 14]),
     }
 }

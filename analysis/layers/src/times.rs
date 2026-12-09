@@ -313,6 +313,7 @@ impl Times {
 
 impl Layer for Times {
     const ID: &'static str = "turbo:times";
+    const SCHEMA: u16 = 2;
     positional!(Times);
 
     fn check(&self) -> Result<(), String> {
