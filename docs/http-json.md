@@ -118,7 +118,8 @@ model object, or a 404 for a name the list does not have. A name with a
 
 | Header | Meaning |
 |---|---|
-| `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every path of the listener. |
+| `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every API path of the listener. `GET /livez` and `GET /readyz` (and `GET /readyz?model=NAME`) are exempt and answer plain text with no model data. |
+| `traceparent` | Optional W3C trace context forwarded to `ModelInfer` when OTLP trace export is enabled ([grpc.md](grpc.md)). |
 | `x-turbo-priority: interactive` or `bulk` | The priority lane the request waits in for a session, as on gRPC ([grpc.md](grpc.md)). Without it a request does not wait: a model with every session busy answers 429 at once. |
 | `grpc-timeout` | The request's deadline, in gRPC's own spelling (`500m` is 500 milliseconds, `2S` two seconds). A request still waiting or running when it passes is cut and answered 504. |
 

@@ -175,10 +175,13 @@ fn infer(
     req: ModelInferRequest,
     held: Held,
     deadline: &Deadline,
+    parent_span: Option<&crate::otel::SpanParent>,
 ) -> std::result::Result<ModelInferResponse, (Failure, &'static [&'static str])> {
     check_before_exec(deadline, &loaded.metrics).map_err(|f| (f, &[][..]))?;
     match loaded.task {
-        TURBO_TASK_EMBED => infer_embed(served, loaded, req, held, deadline).map_err(|f| (f, &EMBED_OPTIONS[..])),
+        TURBO_TASK_EMBED => {
+            infer_embed(served, loaded, req, held, deadline, parent_span).map_err(|f| (f, &EMBED_OPTIONS[..]))
+        }
         TURBO_TASK_RERANK => {
             crate::tasks::infer_rerank(served, loaded, req, held, deadline).map_err(|f| (f, &RERANK_OPTIONS[..]))
         }
@@ -205,6 +208,7 @@ fn infer_embed(
     req: ModelInferRequest,
     held: Held,
     deadline: &Deadline,
+    parent_span: Option<&crate::otel::SpanParent>,
 ) -> Result<ModelInferResponse> {
     let plan = infer::plan(&req)?;
     if let Rows::Raw { batch, seq, .. } = plan.rows {
@@ -224,6 +228,7 @@ fn infer_embed(
         opts.int8_ranges = r.for_width(width)?;
     }
     let opts = &opts;
+    let tok_span = parent_span.map(|p| p.child("tokenization"));
     match &plan.rows {
         Rows::Texts(texts, _) => slot.session.write_text(texts, opts)?,
         Rows::Typed { batch, seq, ids, mask, types } => {
@@ -259,9 +264,18 @@ fn infer_embed(
         Rows::Typed { mask, .. } => respond::Rows::Tokens(row_tokens::mask_tokens(mask)),
         Rows::Raw { mask, .. } => respond::Rows::Tokens(row_tokens::raw_mask_tokens(mask)),
     };
+    drop(tok_span);
     check_before_exec(deadline, &loaded.metrics)?;
+    let mut exec_span = parent_span.map(|p| p.child("device_execution"));
+    if let Some(s) = &mut exec_span {
+        s.attr_str("device.backend", loaded.device_label.backend);
+        s.attr_str("device.name", loaded.device_label.device.to_string());
+        s.attr_int("batch.size", batch_len as i64);
+    }
     let result = slot.run(batch_len)?;
+    drop(exec_span);
     deadline.check_alive()?;
+    let enc_span = parent_span.map(|p| p.child("result_encoding"));
     let first = result.info()?;
     let data = match first.placement {
         TURBO_PLACE_HOST | TURBO_PLACE_PINNED | TURBO_PLACE_SHARED => {
@@ -273,7 +287,9 @@ fn infer_embed(
     };
     let info = result.info()?;
     let vectors = Vectors { data, _result: result, _held: held };
-    respond::embed(served, loaded, req.id.clone(), &info, rows, Bytes::from_owner(vectors))
+    let out = respond::embed(served, loaded, req.id.clone(), &info, rows, Bytes::from_owner(vectors));
+    drop(enc_span);
+    out
 }
 
 pub(crate) fn tensor(name: &str, datatype: &str, shape: &[i64]) -> TensorMetadata {
@@ -368,46 +384,84 @@ impl GrpcInferenceService for Inference {
     }
 
     async fn model_infer(&self, req: Request<ModelInferRequest>) -> Reply<ModelInferResponse> {
-        let priority = Priority::from_metadata(req.metadata())?;
-        let deadline = Deadline::from_request(&req)?;
-        if deadline.is_expired() {
-            self.state.metrics.record_cancelled_before_exec();
-            return Err(deadline_status());
-        }
-        let state = self.state.clone();
-        let req = req.into_inner();
-        let (served, loaded) = state.ready(&req.model_name, &req.model_version).map_err(|f| to_status(&f, &[]))?;
-        if loaded.task == TURBO_TASK_EMBED {
-            validate_embed_request(&loaded, &req).map_err(|f| to_status(&f, &EMBED_OPTIONS[..]))?;
-        }
-        if let Some(joins) = crate::batching::admits(&loaded, &req, priority) {
-            let out = crate::batching::submit(&served, &loaded, joins, req, &deadline).await;
+        let mut server_span = self.state.tracer.as_ref().map(|t| {
+            let parent = crate::otel::from_metadata(req.metadata());
+            t.start_server(parent, "inference.GRPCInferenceService/ModelInfer")
+        });
+        let reply: Reply<ModelInferResponse> = async {
+            let priority = Priority::from_metadata(req.metadata())?;
+            let deadline = Deadline::from_request(&req)?;
             if deadline.is_expired() {
+                self.state.metrics.record_cancelled_before_exec();
                 return Err(deadline_status());
             }
-            let fields = if loaded.task == TURBO_TASK_RERANK { &RERANK_OPTIONS[..] } else { &EMBED_OPTIONS[..] };
-            return out.map(Response::new).map_err(|f| to_status(&f, fields));
-        }
-        let held = match loaded.take_or_acquire_async(priority, &deadline).await {
-            Ok(held) => held,
-            Err(f) => {
+            let state = self.state.clone();
+            let req = req.into_inner();
+            let (served, loaded) = state.ready(&req.model_name, &req.model_version).map_err(|f| to_status(&f, &[]))?;
+            if let Some(s) = &mut server_span {
+                s.attr_str("model.name", served.name.clone());
+                s.attr_str("model.revision", loaded.revision.clone());
+                s.attr_str("device.backend", loaded.device_label.backend);
+                s.attr_str("device.name", loaded.device_label.device.to_string());
+                s.attr_str("device.precision", names::precision(loaded.slots[0].info.precision));
+            }
+            if loaded.task == TURBO_TASK_EMBED {
+                validate_embed_request(&loaded, &req).map_err(|f| to_status(&f, &EMBED_OPTIONS[..]))?;
+            }
+            if let Some(joins) = crate::batching::admits(&loaded, &req, priority) {
+                let out = crate::batching::submit(&served, &loaded, joins, req, &deadline).await;
                 if deadline.is_expired() {
                     return Err(deadline_status());
                 }
-                return Err(to_status(&f, &[]));
+                let fields = if loaded.task == TURBO_TASK_RERANK { &RERANK_OPTIONS[..] } else { &EMBED_OPTIONS[..] };
+                return out.map(Response::new).map_err(|f| to_status(&f, fields));
             }
-        };
-        let worker_deadline = deadline.clone();
-        // The run blocks; a request whose client goes away keeps its
-        // session until the run ends and the result is released.
-        let out =
-            tokio::task::spawn_blocking(move || infer(&served, &loaded, req, held, &worker_deadline)).await.map_err(
-                |e| to_status(&Failure::new(TURBO_E_INTERNAL, 0, format!("the request's task failed: {e}")), &[]),
-            )?;
-        if deadline.is_expired() {
-            return Err(deadline_status());
+            let queue_span = server_span.as_ref().map(|p| p.child("priority_queue_wait"));
+            let acq_span = server_span.as_ref().map(|p| p.child("session_acquire"));
+            let held = match loaded.take_or_acquire_async(priority, &deadline).await {
+                Ok(held) => {
+                    drop(acq_span);
+                    drop(queue_span);
+                    held
+                }
+                Err(f) => {
+                    drop(acq_span);
+                    drop(queue_span);
+                    if deadline.is_expired() {
+                        return Err(deadline_status());
+                    }
+                    return Err(to_status(&f, &[]));
+                }
+            };
+            let worker_deadline = deadline.clone();
+            let span_parent = server_span.as_ref().map(crate::otel::ActiveSpan::as_parent);
+            // The run blocks; a request whose client goes away keeps its
+            // session until the run ends and the result is released.
+            let out = tokio::task::spawn_blocking(move || {
+                infer(&served, &loaded, req, held, &worker_deadline, span_parent.as_ref())
+            })
+            .await
+            .map_err(|e| {
+                to_status(&Failure::new(TURBO_E_INTERNAL, 0, format!("the request's task failed: {e}")), &[])
+            })?;
+            if deadline.is_expired() {
+                return Err(deadline_status());
+            }
+            out.map(Response::new).map_err(|(f, fields)| to_status(&f, fields))
         }
-        out.map(Response::new).map_err(|(f, fields)| to_status(&f, fields))
+        .await;
+        if let Err(status) = &reply
+            && let Some(s) = &mut server_span
+        {
+            if let Some(tc) = status.metadata().get("turbo-code").and_then(|v| v.to_str().ok()) {
+                s.attr_str("turbo.code", tc.to_owned());
+            }
+            s.set_error(status.code().description());
+        }
+        if let Some(s) = server_span {
+            s.finish();
+        }
+        reply
     }
 }
 

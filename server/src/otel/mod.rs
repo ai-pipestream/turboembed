@@ -1,0 +1,383 @@
+//! Optional OpenTelemetry trace export over OTLP (gRPC and HTTP/protobuf),
+//! off by default. Honors W3C `traceparent` on incoming gRPC metadata and
+//! HTTP headers, and never attaches request text or vectors to any span.
+
+mod export;
+pub mod proto;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::http::HeaderMap;
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+use tonic::metadata::MetadataMap;
+
+pub(crate) use self::proto::{SPAN_KIND_INTERNAL, SPAN_KIND_SERVER};
+
+/// Standard W3C trace context header / gRPC metadata key.
+pub(crate) const TRACEPARENT_HEADER: &str = "traceparent";
+
+/// OTLP wire protocol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OtlpProtocol {
+    Grpc,
+    HttpProtobuf,
+}
+
+impl OtlpProtocol {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "grpc" => Ok(Self::Grpc),
+            "http/protobuf" | "http" => Ok(Self::HttpProtobuf),
+            other => Err(format!("unknown OTLP protocol {other:?}; expected `grpc` or `http/protobuf`")),
+        }
+    }
+}
+
+/// Configuration for optional OTLP trace export.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtlpConfig {
+    pub endpoint: String,
+    pub protocol: OtlpProtocol,
+    pub service_name: String,
+}
+
+impl OtlpConfig {
+    /// Resolves OTLP configuration from CLI flags and standard
+    /// `OTEL_EXPORTER_OTLP_*` / `OTEL_SERVICE_NAME` environment variables.
+    /// Returns `Ok(None)` when no endpoint is set.
+    pub fn resolve(
+        flag_endpoint: Option<String>,
+        flag_protocol: Option<String>,
+        env: impl Fn(&str) -> Option<String>,
+    ) -> Result<Option<Self>, String> {
+        let endpoint = flag_endpoint
+            .or_else(|| env("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
+            .or_else(|| env("OTEL_EXPORTER_OTLP_ENDPOINT"))
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let Some(endpoint) = endpoint else {
+            return Ok(None);
+        };
+        if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+            return Err(format!("OTLP endpoint {endpoint:?} must start with http:// or https://"));
+        }
+        let raw_proto = flag_protocol
+            .or_else(|| env("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"))
+            .or_else(|| env("OTEL_EXPORTER_OTLP_PROTOCOL"))
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let protocol = match raw_proto {
+            Some(p) => OtlpProtocol::parse(&p)?,
+            None => OtlpProtocol::HttpProtobuf,
+        };
+        let service_name = env("OTEL_SERVICE_NAME")
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "turbo-kserve".to_owned());
+        Ok(Some(Self { endpoint, protocol, service_name }))
+    }
+}
+
+/// Parsed W3C `traceparent` context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TraceContext {
+    pub(crate) trace_id: [u8; 16],
+    pub(crate) parent_span_id: [u8; 8],
+    pub(crate) sampled: bool,
+}
+
+/// Parses a W3C `traceparent` value (`00-<32-hex>-<16-hex>-<2-hex>`).
+pub(crate) fn parse_traceparent(raw: &str) -> Option<TraceContext> {
+    let mut parts = raw.trim().split('-');
+    let version = parts.next()?;
+    let trace_hex = parts.next()?;
+    let span_hex = parts.next()?;
+    let flags_hex = parts.next()?;
+    if parts.next().is_some()
+        || version != "00"
+        || trace_hex.len() != 32
+        || span_hex.len() != 16
+        || flags_hex.len() != 2
+    {
+        return None;
+    }
+    let trace_id = decode_hex::<16>(trace_hex)?;
+    let parent_span_id = decode_hex::<8>(span_hex)?;
+    let [flags] = decode_hex::<1>(flags_hex)?;
+    if trace_id.iter().all(|&b| b == 0) || parent_span_id.iter().all(|&b| b == 0) {
+        return None;
+    }
+    Some(TraceContext { trace_id, parent_span_id, sampled: (flags & 1) != 0 })
+}
+
+pub(crate) fn from_metadata(md: &MetadataMap) -> Option<TraceContext> {
+    md.get(TRACEPARENT_HEADER).and_then(|v| v.to_str().ok()).and_then(parse_traceparent)
+}
+
+#[allow(dead_code)]
+pub(crate) fn from_headers(headers: &HeaderMap) -> Option<TraceContext> {
+    headers.get(TRACEPARENT_HEADER).and_then(|v| v.to_str().ok()).and_then(parse_traceparent)
+}
+
+fn decode_hex<const N: usize>(s: &str) -> Option<[u8; N]> {
+    let bytes = s.as_bytes();
+    if bytes.len() != N * 2 {
+        return None;
+    }
+    let mut out = [0u8; N];
+    for i in 0..N {
+        let hi = hex_nibble(bytes[2 * i])?;
+        let lo = hex_nibble(bytes[2 * i + 1])?;
+        out[i] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum AttrVal {
+    Str(String),
+    Int(i64),
+    #[allow(dead_code)]
+    Bool(bool),
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct SpanRecord {
+    pub(crate) trace_id: [u8; 16],
+    pub(crate) span_id: [u8; 8],
+    pub(crate) parent_span_id: Option<[u8; 8]>,
+    pub(crate) name: &'static str,
+    pub(crate) kind: i32,
+    pub(crate) start_unix_ns: u64,
+    pub(crate) end_unix_ns: u64,
+    pub(crate) attrs: Vec<(&'static str, AttrVal)>,
+    pub(crate) error: Option<String>,
+}
+
+/// Non-blocking OTLP tracer held on [`crate::state::State`] when enabled.
+pub(crate) struct Tracer {
+    tx: mpsc::Sender<SpanRecord>,
+}
+
+/// Handle owned by [`crate::Server`] to flush pending spans on stop.
+pub(crate) struct TracerHandle {
+    task: JoinHandle<()>,
+}
+
+impl Tracer {
+    pub(crate) fn start(config: OtlpConfig) -> (Arc<Self>, TracerHandle) {
+        let (tx, rx) = mpsc::channel(1024);
+        let task = tokio::spawn(export::run_exporter(config, rx));
+        (Arc::new(Self { tx }), TracerHandle { task })
+    }
+
+    /// Begins a server span for one RPC, honoring an incoming `traceparent`.
+    pub(crate) fn start_server(self: &Arc<Self>, parent: Option<TraceContext>, name: &'static str) -> ActiveSpan {
+        let (trace_id, parent_span_id) = match parent {
+            Some(ctx) => (ctx.trace_id, Some(ctx.parent_span_id)),
+            None => (next_trace_id(), None),
+        };
+        ActiveSpan {
+            tracer: Arc::clone(self),
+            trace_id,
+            span_id: next_span_id(),
+            parent_span_id,
+            name,
+            kind: SPAN_KIND_SERVER,
+            start_unix_ns: now_unix_ns(),
+            attrs: Vec::new(),
+            error: None,
+            finished: false,
+        }
+    }
+
+    fn emit(&self, record: SpanRecord) {
+        let _ = self.tx.try_send(record);
+    }
+}
+
+impl TracerHandle {
+    pub(crate) async fn finish(self) {
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.task).await;
+    }
+}
+
+/// One in-flight span; emits on drop if not explicitly finished.
+pub(crate) struct ActiveSpan {
+    tracer: Arc<Tracer>,
+    trace_id: [u8; 16],
+    span_id: [u8; 8],
+    parent_span_id: Option<[u8; 8]>,
+    name: &'static str,
+    kind: i32,
+    start_unix_ns: u64,
+    attrs: Vec<(&'static str, AttrVal)>,
+    error: Option<String>,
+    finished: bool,
+}
+
+/// Lightweight parent context that can be cloned into a blocking task
+/// to emit child spans while the parent span stays in the async handler.
+#[derive(Clone)]
+pub(crate) struct SpanParent {
+    tracer: Arc<Tracer>,
+    trace_id: [u8; 16],
+    span_id: [u8; 8],
+}
+
+impl SpanParent {
+    pub(crate) fn child(&self, name: &'static str) -> ActiveSpan {
+        ActiveSpan {
+            tracer: Arc::clone(&self.tracer),
+            trace_id: self.trace_id,
+            span_id: next_span_id(),
+            parent_span_id: Some(self.span_id),
+            name,
+            kind: SPAN_KIND_INTERNAL,
+            start_unix_ns: now_unix_ns(),
+            attrs: Vec::new(),
+            error: None,
+            finished: false,
+        }
+    }
+}
+
+impl ActiveSpan {
+    pub(crate) fn as_parent(&self) -> SpanParent {
+        SpanParent { tracer: Arc::clone(&self.tracer), trace_id: self.trace_id, span_id: self.span_id }
+    }
+
+    pub(crate) fn child(&self, name: &'static str) -> ActiveSpan {
+        self.as_parent().child(name)
+    }
+
+    pub(crate) fn attr_str(&mut self, key: &'static str, value: impl Into<String>) {
+        self.attrs.push((key, AttrVal::Str(value.into())));
+    }
+
+    pub(crate) fn attr_int(&mut self, key: &'static str, value: i64) {
+        self.attrs.push((key, AttrVal::Int(value)));
+    }
+
+    pub(crate) fn set_error(&mut self, message: impl Into<String>) {
+        self.error = Some(message.into());
+    }
+
+    pub(crate) fn finish(mut self) {
+        self.emit_now();
+    }
+
+    fn emit_now(&mut self) {
+        if self.finished {
+            return;
+        }
+        self.finished = true;
+        let end_unix_ns = now_unix_ns().max(self.start_unix_ns);
+        self.tracer.emit(SpanRecord {
+            trace_id: self.trace_id,
+            span_id: self.span_id,
+            parent_span_id: self.parent_span_id,
+            name: self.name,
+            kind: self.kind,
+            start_unix_ns: self.start_unix_ns,
+            end_unix_ns,
+            attrs: std::mem::take(&mut self.attrs),
+            error: self.error.take(),
+        });
+    }
+}
+
+impl Drop for ActiveSpan {
+    fn drop(&mut self) {
+        self.emit_now();
+    }
+}
+
+fn now_unix_ns() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos().min(u64::MAX as u128) as u64)
+}
+
+static ID_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn next_span_id() -> [u8; 8] {
+    let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
+    let mix = splitmix64(seq ^ now_unix_ns());
+    let val = if mix == 0 { 1 } else { mix };
+    val.to_be_bytes()
+}
+
+fn next_trace_id() -> [u8; 16] {
+    let a = next_span_id();
+    let b = next_span_id();
+    let mut out = [0u8; 16];
+    out[..8].copy_from_slice(&a);
+    out[8..].copy_from_slice(&b);
+    out
+}
+
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_traceparent_accepts_valid_and_rejects_malformed() {
+        let valid = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        let ctx = parse_traceparent(valid).unwrap();
+        assert!(ctx.sampled);
+        assert_eq!(ctx.trace_id[0], 0x4b);
+        assert_eq!(ctx.parent_span_id[7], 0xb7);
+
+        let unsampled = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00";
+        assert!(!parse_traceparent(unsampled).unwrap().sampled);
+
+        for bad in [
+            "",
+            "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+            "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+            "00-short-00f067aa0ba902b7-01",
+        ] {
+            assert!(parse_traceparent(bad).is_none(), "expected {bad:?} to be rejected");
+        }
+    }
+
+    #[test]
+    fn otlp_config_resolves_flags_over_env_and_defaults_off() {
+        let none = OtlpConfig::resolve(None, None, |_| None).unwrap();
+        assert_eq!(none, None);
+
+        let env_cfg = OtlpConfig::resolve(None, None, |k| match k {
+            "OTEL_EXPORTER_OTLP_ENDPOINT" => Some("http://127.0.0.1:4318".into()),
+            "OTEL_EXPORTER_OTLP_PROTOCOL" => Some("grpc".into()),
+            "OTEL_SERVICE_NAME" => Some("my-embed".into()),
+            _ => None,
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(env_cfg.endpoint, "http://127.0.0.1:4318");
+        assert_eq!(env_cfg.protocol, OtlpProtocol::Grpc);
+        assert_eq!(env_cfg.service_name, "my-embed");
+
+        let err = OtlpConfig::resolve(Some("ftp://bad".into()), None, |_| None).unwrap_err();
+        assert!(err.contains("http://"), "{err}");
+    }
+}

@@ -21,9 +21,11 @@ pub mod inspect;
 mod kserve;
 pub mod metrics;
 pub mod offsets;
+pub mod otel;
 pub mod pii_policy;
 pub mod priority;
 pub mod probe;
+mod probes;
 pub mod progressive;
 mod reflection;
 pub mod release;
@@ -86,6 +88,7 @@ pub struct Server {
     metrics_task: Option<JoinHandle<()>>,
     http: Option<edge::Listener>,
     sink: Option<Arc<SinkForwarder>>,
+    tracer: Option<otel::TracerHandle>,
 }
 
 /// What the server serves beyond inference and analysis. `admin` is the
@@ -152,6 +155,9 @@ pub struct Serve {
     /// dictionary references through the vocabulary store, and a bad
     /// reference fails start.
     pub pii_policies: pii_policy::PolicyFiles,
+    /// Optional OTLP trace export configuration (`--otlp-endpoint` or
+    /// `OTEL_EXPORTER_OTLP_*`); off when `None`.
+    pub otlp: Option<otel::OtlpConfig>,
 }
 
 impl Server {
@@ -204,11 +210,19 @@ impl Server {
             resolver = resolver.named_only_encryption();
         }
         let policies = pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?;
+        let (tracer, tracer_handle) = match serve.otlp.clone() {
+            Some(cfg) => {
+                let (t, h) = otel::Tracer::start(cfg);
+                (Some(t), Some(h))
+            }
+            None => (None, None),
+        };
         let state = Arc::new(
             State::new(names, models)
                 .with_pii_policies(policies, resolver.shared())
                 .with_vocabulary(store.clone())
-                .with_batching(serve.batching.clone()),
+                .with_batching(serve.batching.clone())
+                .with_tracer(tracer),
         );
         let ceiling = serve.max_stream_bytes.unwrap_or(config::DEFAULT_MAX_STREAM_BYTES);
         let max_reply_bytes = config::max_reply_bytes(max_message_bytes);
@@ -340,6 +354,7 @@ impl Server {
             metrics_task,
             http,
             sink,
+            tracer: tracer_handle,
         })
     }
 
@@ -546,6 +561,11 @@ impl Server {
             let _ = m.await;
         }
         let sink = self.close_sink(std::time::Duration::from_secs(10)).await;
+        let tracer = self.tracer.take();
+        drop(self);
+        if let Some(t) = tracer {
+            t.finish().await;
+        }
         Stopped { clean, sink }
     }
 }

@@ -74,6 +74,9 @@ pub struct Args {
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, repeatable); none is no batching.
     pub batching: Vec<BatchingConfig>,
+    /// Optional OTLP trace export configuration (`--otlp-endpoint` /
+    /// `OTEL_EXPORTER_OTLP_*`); off when `None`.
+    pub otlp: Option<crate::otel::OtlpConfig>,
 }
 
 /// `--max-message-bytes` when absent: 64 MiB.
@@ -195,6 +198,7 @@ impl Args {
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Args, String> {
         let (mut listen, mut metrics_listen, mut http_listen) = (None, None, None);
+        let (mut otlp_endpoint, mut otlp_protocol) = (None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
         let (mut admin, mut zoo, mut search_snapshot_sync) = (None, None, None);
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
@@ -279,6 +283,8 @@ impl Args {
                         return Err("--http-listen given twice".into());
                     }
                 }
+                "--otlp-endpoint" => once(&flag, value()?, &mut otlp_endpoint)?,
+                "--otlp-protocol" => once(&flag, value()?, &mut otlp_protocol)?,
                 "--max-message-bytes" => {
                     let v = value()?;
                     let n: usize = v.parse().map_err(|_| refused("--max-message-bytes", &v, "a byte count"))?;
@@ -398,6 +404,7 @@ impl Args {
         let listen = listen.ok_or("--listen is required")?;
         names_with(&models, admin || zoo)?;
         let batching = batching::resolve(batching, &env)?;
+        let otlp = crate::otel::OtlpConfig::resolve(otlp_endpoint, otlp_protocol, &env)?;
         Ok(Args {
             listen,
             models,
@@ -424,6 +431,7 @@ impl Args {
             http_listen,
             pii_policies,
             batching,
+            otlp,
         })
     }
 }

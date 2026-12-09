@@ -129,6 +129,8 @@ pub(crate) struct State {
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
     /// The `--batching` settings a model's load reads its own from.
     batching: Vec<crate::config::BatchingConfig>,
+    /// Optional OTLP trace exporter (`None` when tracing is off).
+    pub(crate) tracer: Option<Arc<crate::otel::Tracer>>,
 }
 
 pub(crate) fn not_found(name: &str) -> Failure {
@@ -177,7 +179,14 @@ impl State {
             vocabulary_resolver: Arc::default(),
             query_analyzers: Default::default(),
             batching: Vec::new(),
+            tracer: None,
         }
+    }
+
+    /// Attaches an OTLP trace exporter when tracing is enabled.
+    pub(crate) fn with_tracer(mut self, tracer: Option<Arc<crate::otel::Tracer>>) -> Self {
+        self.tracer = tracer;
+        self
     }
 
     /// This state batching ModelInfer calls as `batching` says.

@@ -112,22 +112,27 @@ async fn answer(mut stream: TcpStream, state: Arc<State>, head_timeout: Duration
     let mut parts = head.lines().next().unwrap_or("").split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
-    let path_only = path.split('?').next().unwrap_or(path);
+    let (path_only, query) = match path.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (path, None),
+    };
     let (status, content_type, body) = if method != "GET" && method != "HEAD" {
-        ("405 Method Not Allowed", PLAIN, "method not allowed\n".to_owned())
+        ("405 Method Not Allowed".to_owned(), PLAIN, "method not allowed\n".to_owned())
+    } else if let Some(probe) = crate::probes::check(&state, path_only, query) {
+        (probe.status_line(), crate::probes::PLAIN, probe.body.to_owned())
     } else if path_only == "/metrics" {
         let (format, content_type) = negotiate(header(&head, "accept"));
         // The scrape probes each device's memory, a driver call: off
         // the async workers.
         let rendered = tokio::task::spawn_blocking(move || state.metrics.render(&state, format)).await;
         match rendered {
-            Ok(body) => ("200 OK", content_type, body),
-            Err(_) => ("500 Internal Server Error", PLAIN, "the scrape failed\n".to_owned()),
+            Ok(body) => ("200 OK".to_owned(), content_type, body),
+            Err(_) => ("500 Internal Server Error".to_owned(), PLAIN, "the scrape failed\n".to_owned()),
         }
     } else {
-        ("404 Not Found", PLAIN, "not found\n".to_owned())
+        ("404 Not Found".to_owned(), PLAIN, "not found\n".to_owned())
     };
-    reply(stream, status, content_type, &body, method != "HEAD").await;
+    reply(stream, &status, content_type, &body, method != "HEAD").await;
 }
 
 /// Starts the HTTP `/metrics` listener on `listen`, returning the bound address,
