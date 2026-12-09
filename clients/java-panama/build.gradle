@@ -1,0 +1,20 @@
+description = 'In-process Java 25+ Panama Foreign Function and Memory (FFM) binding over libturbo C ABI with OpenNLP-style adapters.'
+
+dependencies {
+    api project(':turboembed-api')
+    testImplementation project(':turboembed-conformance')
+    testImplementation libs.junit.jupiter.api
+    testRuntimeOnly libs.junit.jupiter.engine
+    testRuntimeOnly libs.junit.platform.launcher
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    // Restricted FFM calls are this module's purpose, not a warning.
+    options.compilerArgs += ['-Xlint:all,-restricted', '-Werror']
+}
+
+tasks.named('test', Test) {
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+    rootProject.bridgeTestProperties(it, 'panama')
+}

@@ -1,0 +1,31 @@
+// The Java clients' Gradle build (issue #2451). Each project carries the
+// published artifact id; the module directories keep their names.
+pluginManagement {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'turboembed-java'
+
+include 'turboembed-api'
+project(':turboembed-api').projectDir = file('java-api')
+
+include 'turboembed-conformance'
+project(':turboembed-conformance').projectDir = file('java-conformance')
+
+include 'turboembed-jni'
+project(':turboembed-jni').projectDir = file('java-jni')
+
+include 'turboembed-grpc'
+project(':turboembed-grpc').projectDir = file('java')
+
+// The Panama bridge compiles against Java 25's Foreign Function and Memory
+// API, so it joins the build only when Gradle runs on Java 25 or newer, as
+// the old Maven reactor's JDK-activated profile did. CI runs the JNI tests
+// on Java 21 and the Panama tests on Java 25.
+if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_25)) {
+    include 'turboembed-panama'
+    project(':turboembed-panama').projectDir = file('java-panama')
+}
