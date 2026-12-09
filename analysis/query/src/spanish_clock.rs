@@ -1,16 +1,52 @@
-//! Helpers for Spanish symbolic clock windows (`> las 3`, `<= la una`, `en punto`, `p. m.`).
+//! Signed Spanish clocks in a query window: `> las 3`, `<= las 15:00`.
+//! The helpers find the sign before a clock article, decide whether a
+//! colon clock after it opens a window of its own, and say how far past
+//! the window the grammar must read to see where the clause ends.
 
 use crate::lang_model::signed_window_start;
 
-pub(crate) fn is_signed_clock_article(text: &str, start: usize, end: usize) -> bool {
+fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
     let word = &text[start..end];
-    (word.eq_ignore_ascii_case("la") || word.eq_ignore_ascii_case("las")) && signed_window_start(text, start) < start
+    if !word.eq_ignore_ascii_case("la") && !word.eq_ignore_ascii_case("las") {
+        return None;
+    }
+    let sign = signed_window_start(text, start);
+    (sign < start).then_some(sign)
+}
+
+pub(crate) fn preceding_clock_sign(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize> {
+    let prev = i.checked_sub(1)?;
+    if !text[ends[prev] as usize..starts[i] as usize].trim().is_empty() {
+        return None;
+    }
+    clock_article_sign(text, starts[prev] as usize, ends[prev] as usize)
+}
+
+/// Only a complete operator on the clock's line can open a standalone window.
+/// A bare `>` after a line break and indentation is a continuation-line quote.
+pub(crate) fn standalone_clock_sign(text: &str, sign: usize, clock: usize) -> bool {
+    let before = &text[..sign];
+    let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
+    if before.as_bytes().last().is_some_and(|c| b"!%&*+-/<=>?^|~".contains(c)) || text[sign..clock].contains(line_break)
+    {
+        return false;
+    }
+    if text[sign..clock].starts_with('>') && !text[sign..clock].starts_with(">=") {
+        let horizontal_or_quote = |c: char| c == '>' || (c.is_whitespace() && !line_break(c));
+        return !before.trim_end_matches(horizontal_or_quote).ends_with(line_break);
+    }
+    true
+}
+
+pub(crate) fn starts_colon_clock(text: &str) -> bool {
+    let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
+    hour_len > 0 && matches!(text.as_bytes().get(hour_len..), Some([b':', b'0'..=b'9', ..]))
 }
 
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    if !(lo..hi).any(|i| is_signed_clock_article(text, starts[i] as usize, ends[i] as usize)) {
+    if !(lo..hi).any(|i| clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()) {
         return ends[hi - 1] as usize;
     }
     let is_word = |i: usize, word: &str| {

@@ -300,7 +300,11 @@ where they choose a reading:
   `! % & * + - / < = > ? ^ | ~` compares nothing, so `|> 2016` is the
   year 2016. The `>` that closes a markup tag is no sign either:
   `<updated>2026-07-14T15:00Z</updated>` is the plain instant, and a
-  query window leaves that `>` out, so `<td>2016</td>` is the year.
+  query window leaves that `>` out, so `<td>2016</td>` is the year. In a
+  document the same holds for every signed reading: `<b>2016</b>`,
+  `<td>monday</td>` and the Spanish `<td>las 3</td>` and
+  `<b>las 15:00</b>` are the plain year, day and clocks, while a sign set
+  off from the tag still compares (`<b>x</b> > 2016`).
   `TimeAnnotator` version 42 marks this reading.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
@@ -314,8 +318,9 @@ where they choose a reading:
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
   does with no sign. A query also carries a sign across an article to a
-  period (`<= los próximos 3 días`, `> el lunes`), while before a Spanish
-  clock or amount this reading decides.
+  period (`<= los próximos 3 días`, `> el lunes`), but before a Spanish
+  clock or amount this reading decides: `> los 15:00`, a `>` on the line
+  above `las 15:00` and `> las 3 horas de espera` bound nothing.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
   bound when the suffix is followed by punctuation or the end of the
   input. This includes contextual hours such as `at 6 or earlier`, dated

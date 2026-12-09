@@ -160,7 +160,8 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
 
 /// After a comparison sign, an unqualified hour needs a clock article and
 /// a clause boundary. Otherwise the number can belong to a following noun.
-/// A sign that ends another operator (`->`, `=>`) compares nothing, as in
+/// A sign that ends another operator (`->`, `=>`) or closes a markup tag
+/// (`<td>`) compares nothing, as in
 /// [`crate::lang::en::time::sign_in_operator`].
 fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     let Some(sign) = article.checked_sub(1) else { return true };

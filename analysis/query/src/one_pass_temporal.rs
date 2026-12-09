@@ -237,7 +237,9 @@ fn find_directional_cue(src: &str, toks: &[Span], val_start: u32, value: TimeKin
     let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start)?;
     // The Spanish grammar reads a sign before an article and a clock
     // itself (`> las 15:00`), and leaves an hour count after one alone
-    // (`> las 3 horas de espera`).
+    // (`> las 3 horas de espera`). Where it left the clock or the count
+    // plain, the sign bounds nothing: not after `los` or `el`, not from
+    // the line above, and not as a quote mark on a continuation line.
     let signed = src[at as usize..].starts_with(['<', '>']);
     (!(signed && spanish && matches!(value, TimeKind::Time | TimeKind::Duration))).then_some((at, kind))
 }
