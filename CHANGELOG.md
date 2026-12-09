@@ -293,6 +293,12 @@ commit before them must be regenerated where a line says
   calls per second with batching off and on (docs/grpc.md, Request
   batching) (#3585).
 
+- `turbo-bench sessions` records the server's `AnalyzeDocumentProgressive`
+  documents per second and latency with a `turbo:gliner` step under 1, 2
+  and 4 concurrent streams, a GLiNER package served with one encoder
+  session and with several, with the device memory each load took and
+  the host's load (docs/benchmarks.md, "Session records") (#3684).
+
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
   a device. All modes verify duplicate frames. The runtime excludes
