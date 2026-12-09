@@ -75,13 +75,26 @@ enum Route {
     Models,
     /// The percent-decoded name under `/v1/models/`.
     Model(String),
+    /// An OpenAI generation or media route this server does not serve
+    /// (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`,
+    /// `/v1/audio/*`, `/v1/images/*`).
+    UnsupportedOpenAi,
     /// A route's path with a method it does not take, and the one it does.
     WrongMethod(&'static str),
     Unknown,
 }
 
+fn is_unsupported_openai(path: &str) -> bool {
+    matches!(path, "/v1/chat/completions" | "/v1/completions" | "/v1/responses")
+        || path.strip_prefix("/v1/audio/").is_some_and(|rest| !rest.is_empty())
+        || path.strip_prefix("/v1/images/").is_some_and(|rest| !rest.is_empty())
+}
+
 impl Route {
     fn of(method: &Method, path: &str) -> Route {
+        if is_unsupported_openai(path) {
+            return Route::UnsupportedOpenAi;
+        }
         let model = path.strip_prefix(MODELS).and_then(|rest| rest.strip_prefix('/')).filter(|id| !id.is_empty());
         let (route, takes) = match (path, model) {
             (EMBEDDINGS, _) => (Route::Embeddings, Method::POST),
@@ -108,7 +121,7 @@ impl Route {
         match self {
             Route::Embeddings => MODEL_INFER,
             Route::Models | Route::Model(_) => CAPABILITIES,
-            Route::WrongMethod(_) | Route::Unknown => "",
+            Route::UnsupportedOpenAi | Route::WrongMethod(_) | Route::Unknown => "",
         }
     }
 }
@@ -149,6 +162,10 @@ impl Edge {
             Route::Embeddings => self.embeddings(&parts.headers, body, &mut gone).await,
             Route::Models => self.capabilities().map(|caps| models::list(&caps)),
             Route::Model(id) => self.capabilities().and_then(|caps| models::one(&caps, &id)),
+            Route::UnsupportedOpenAi => Err(Refusal::not_implemented(format!(
+                "{} is not implemented: text generation, chat completions and media endpoints are not served by turbo-kserve (see README.md, Scope and non-goals, and docs/http-json.md); supported routes are POST {EMBEDDINGS} and GET {MODELS}",
+                parts.uri.path()
+            ))),
             Route::WrongMethod(takes) => Err(Refusal::method(takes)),
             Route::Unknown => Err(Refusal::not_found(format!(
                 "no route {} {}; the routes are POST {EMBEDDINGS} and GET {MODELS}",

@@ -62,14 +62,18 @@ async fn bearer_tokens_gate_the_routes_as_they_gate_grpc() {
         let embed = post_with(addr, EMBEDDINGS, &headers, &hello()).await;
         let list = call(addr, "GET", MODELS, &headers, None).await;
         let unknown = call(addr, "GET", "/v1/nothing", &headers, None).await;
+        let unsupported = post_with(addr, "/v1/chat/completions", &headers, &hello()).await;
         let wrong_method = call(addr, "GET", EMBEDDINGS, &headers, None).await;
         if opens {
-            assert_eq!((embed.status, list.status, unknown.status, wrong_method.status), (200, 200, 404, 405));
+            assert_eq!(
+                (embed.status, list.status, unknown.status, unsupported.status, wrong_method.status),
+                (200, 200, 404, 501, 405)
+            );
             continue;
         }
         let status = grpc.unwrap_err();
         assert_eq!(status.code(), Code::Unauthenticated);
-        for reply in [&embed, &list, &unknown, &wrong_method] {
+        for reply in [&embed, &list, &unknown, &unsupported, &wrong_method] {
             assert_eq!(refused_as(reply), says(401, "authentication_error", "UNAUTHENTICATED"), "{token:?}");
             assert_eq!(reply.header("www-authenticate"), Some("Bearer"));
             assert_eq!(reply.error().2, status.message());
@@ -266,6 +270,47 @@ async fn an_unloaded_model_is_503_and_requests_are_counted_as_their_calls() {
         ("_OTHER", "NOT_FOUND", 0),
     ] {
         assert_eq!(counted(&s, call, code), count, "{call} {code}");
+    }
+    s.stop().await;
+}
+
+/// Unsupported OpenAI generation and media routes return 501 Not Implemented
+/// with an OpenAI-shaped error body pointing to the scope docs, while
+/// unknown paths stay 404 and generation-only fields on `/v1/embeddings`
+/// keep the named-field 400 refusal.
+#[tokio::test]
+async fn unsupported_openai_routes_return_501_and_unknown_paths_stay_404() {
+    let (s, _c, addr) = tiny_edge(1).await;
+    let payload = json!({ "model": NAME, "messages": [{ "role": "user", "content": "hi" }] });
+    for path in [
+        "/v1/chat/completions",
+        "/v1/completions",
+        "/v1/responses",
+        "/v1/audio/transcriptions",
+        "/v1/audio/speech",
+        "/v1/images/generations",
+        "/v1/images/edits",
+    ] {
+        let reply = post(addr, path, &payload).await;
+        assert_eq!(refused_as(&reply), says(501, "server_error", "UNIMPLEMENTED"), "{path}");
+        let msg = reply.error().2;
+        assert!(msg.contains("not served"), "{path}: {msg}");
+        assert!(msg.contains("Scope and non-goals"), "{path}: {msg}");
+        assert!(msg.contains("docs/http-json.md"), "{path}: {msg}");
+    }
+    for path in ["/v1/unknown", "/v1/audio/", "/v1/images/", "/v1/audiox", "/v1/imagesx", "/v1/chat/completions/extra"]
+    {
+        let reply = post(addr, path, &payload).await;
+        assert_eq!(refused_as(&reply), says(404, "invalid_request_error", "NOT_FOUND"), "{path}");
+    }
+    for (body, field) in [
+        (r#"{"model":"tiny-bert-bundle","input":"a","temperature":0.7}"#, "field `temperature`"),
+        (r#"{"model":"tiny-bert-bundle","input":"a","max_tokens":16}"#, "field `max_tokens`"),
+        (r#"{"model":"tiny-bert-bundle","input":"a","stream":true}"#, "field `stream`"),
+    ] {
+        let reply = call(addr, "POST", EMBEDDINGS, &[JSON], Some(body.as_bytes())).await;
+        assert_eq!(refused_as(&reply), says(400, "invalid_request_error", "INVALID_ARGUMENT"), "{body}");
+        assert!(reply.error().2.contains(field), "{body}: {:?}", reply.error());
     }
     s.stop().await;
 }

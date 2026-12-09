@@ -45,6 +45,19 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 | `POST /v1/embeddings` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)) |
 | `GET /v1/models`, `GET /v1/models/{name}` | `turbo.result.v1.AnalysisService/Capabilities` ([grpc-analysis.md](grpc-analysis.md)) |
 
+### Unsupported OpenAI routes
+
+Text generation, chat completions and media endpoints are out of scope
+for `turbo-kserve` ([README.md](../README.md), Scope and non-goals;
+[integration.md](integration.md)). Requests to `/v1/chat/completions`,
+`/v1/completions`, `/v1/responses`, `/v1/audio/*` and `/v1/images/*`
+answer `501 Not Implemented` with an OpenAI error object
+(`type: "server_error"`, `code: "UNIMPLEMENTED"`) stating that
+generation is not served and pointing to the scope documentation.
+Unknown paths still answer `404 Not Found`. Sending a generation-only
+field (such as `temperature`, `max_tokens` or `stream`) to
+`POST /v1/embeddings` is refused by name with `400 Bad Request`.
+
 ## POST /v1/embeddings
 
 The request is an OpenAI embeddings request. It must be sent as
@@ -166,6 +179,7 @@ cannot mend is a 4xx.
 | 415 | `invalid_request_error` | The body was not sent as `application/json` |
 | 429 | `rate_limit_error` | `TURBO_E_BUSY`: every session is held, or the model's queue is full. Sent with `Retry-After: 1`. gRPC answers it `UNAVAILABLE`. |
 | 500 | `server_error` | `INTERNAL`, `UNKNOWN`, `DATA_LOSS` |
+| 501 | `server_error` | `UNIMPLEMENTED`: unsupported OpenAI generation or media routes (`/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/audio/*`, `/v1/images/*`) |
 | 503 | `server_error` | `FAILED_PRECONDITION` and `UNAVAILABLE`: the model is not loaded yet, or a device is away |
 | 504 | `server_error` | `DEADLINE_EXCEEDED`: the request's `grpc-timeout` passed |
 
