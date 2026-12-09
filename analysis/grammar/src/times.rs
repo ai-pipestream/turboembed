@@ -93,6 +93,10 @@ impl TimeAnnotator {
     /// second; a fraction of a minute reads as its whole seconds.
     /// Malformed literals are omitted.
     ///
+    /// A symbolic comparison allows only spaces and tabs between the sign and
+    /// its operand, also inside a spaced `> =` or `< =`. Continuation-line
+    /// quote markers and enclosing angle brackets leave the timestamp unsigned.
+    ///
     /// # Panics
     ///
     /// When `text` is longer than `u32::MAX` bytes.

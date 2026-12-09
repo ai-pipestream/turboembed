@@ -78,7 +78,7 @@ fn calendar_prefix(b: &[u8]) -> bool {
 /// same-line spaces and an optional internal dot. A query token can
 /// end before the final period of `p.m.`.
 pub fn meridiem_suffix_len(text: &str) -> usize {
-    let gap = |c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    let gap = super::comparison::horizontal_space;
     let tail = text.trim_start_matches(gap);
     let Some(rest) = tail.strip_prefix(['a', 'A', 'p', 'P']) else { return 0 };
     let rest = rest.strip_prefix('.').map_or(rest, |s| s.trim_start_matches(gap));
@@ -166,19 +166,42 @@ pub(crate) fn operator_char(c: char) -> bool {
 
 /// Finds a complete `>`, `>=`, `<`, or `<=` immediately before a time
 /// expression and returns its byte offset and relation. The input ends at
-/// the expression start and may include intervening whitespace. Keeping the
+/// the expression start and may include horizontal whitespace. Keeping the
 /// original prefix prevents punctuation such as `->` from being split.
 pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
-    let prefix = text.trim_end();
+    let prefix = text.trim_end_matches(super::comparison::horizontal_space);
+    // A spaced two-character operator (`> =`, `< =`) on one line compares
+    // like its glued form, except that a spaced line-initial `>` still
+    // starts a quote. The grammar reads these the same way, so the query
+    // window must widen to the sign for both spellings.
+    if let Some(head) = prefix.strip_suffix('=') {
+        let head = head.trim_end_matches(super::comparison::horizontal_space);
+        if head.len() < prefix.len() - 1 {
+            for (sign, relation) in [('>', Relation::Since), ('<', Relation::Until)] {
+                if let Some(before) = head.strip_suffix(sign) {
+                    if sign == '>' && (closes_tag(before) || super::comparison::quote_prefix(before)) {
+                        return None;
+                    }
+                    return (!before.chars().next_back().is_some_and(operator_char))
+                        .then_some((before.len(), relation));
+                }
+            }
+        }
+    }
     for (sign, relation) in
         [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
     {
         if let Some(before) = prefix.strip_suffix(sign) {
             // The sign must start at an operator boundary, and a `>` that
             // closes a markup tag (`<updated>`, `</td>`) compares nothing.
+            // The cheap tag test runs first: only a `>` it lets through
+            // is tried as a quote marker or the end of a bracketed time.
             let operator = before.chars().next_back().is_some_and(operator_char);
             let tag = sign.starts_with('>') && closes_tag(before);
-            return (!operator && !tag).then_some((before.len(), relation));
+            if operator || tag || (sign == ">" && super::comparison::is_closing_or_quote(before)) {
+                return None;
+            }
+            return Some((before.len(), relation));
         }
     }
     None
@@ -256,7 +279,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             },
         };
         consumed = end;
-        let (start, relation) = comparison_prefix(&text[..start]).unwrap_or((start, Relation::None));
+        let (start, relation) = super::comparison_sign(text, start, end).unwrap_or((start, Relation::None));
         out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation, fraction });
     }
     if !breaks.is_empty() {
