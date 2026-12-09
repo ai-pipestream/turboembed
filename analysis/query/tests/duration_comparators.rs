@@ -257,3 +257,19 @@ fn shifted_clock_bounds_are_strict_at_the_instant() {
         assert_eq!(t.origin, turbo_analysis_layers::Origin::Relative);
     }
 }
+
+#[test]
+fn comparisons_do_not_join_a_different_line_or_skip_an_address() {
+    let analyzer = analyzer();
+    for text in [
+        "more\nthan 3 days ago",
+        "less than\r\n3 days later",
+        "más\u{2028}de 3 días",
+        "more than http://example.org 3 days ago",
+    ] {
+        let plan = analyzer.analyze(text).unwrap();
+        let f = plan.filters.iter().find(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).unwrap();
+        assert!(f.surface.starts_with("3 "), "{text:?}: {f:?}");
+        assert!(matches!(f.comparison, QueryComparisonOp::Eq | QueryComparisonOp::Range), "{text:?}: {f:?}");
+    }
+}
