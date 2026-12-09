@@ -16,6 +16,7 @@
 //! `x-turbo-priority` lanes and `grpc-timeout` deadlines, and it is
 //! counted in the metrics as that call.
 
+mod cohere_embed;
 mod embeddings;
 mod error;
 mod json;
@@ -51,13 +52,16 @@ use crate::tls::TlsConfig;
 /// `POST`: an OpenAI embeddings request, answered by ModelInfer.
 pub const EMBEDDINGS: &str = "/v1/embeddings";
 
+/// `POST`: a Cohere v2 embed request, answered by ModelInfer.
+pub const COHERE_EMBED: &str = "/v2/embed";
+
 /// `GET`: the OpenAI model list, read from Capabilities. `GET` of a name
 /// under it answers that one model.
 pub const MODELS: &str = "/v1/models";
 
 /// Every route the edge answers. The tree check that nothing in the
 /// workspace calls the edge reads this list.
-pub const ROUTES: [&str; 2] = [EMBEDDINGS, MODELS];
+pub const ROUTES: [&str; 3] = [EMBEDDINGS, COHERE_EMBED, MODELS];
 
 /// The gRPC calls the routes make: what a request's bearer token is
 /// checked for, and what it is counted as.
@@ -72,6 +76,7 @@ const BODY_IDLE: Duration = Duration::from_secs(30);
 /// What a request asks for.
 enum Route {
     Embeddings,
+    CohereEmbed,
     Models,
     /// The percent-decoded name under `/v1/models/`.
     Model(String),
@@ -85,6 +90,7 @@ impl Route {
         let model = path.strip_prefix(MODELS).and_then(|rest| rest.strip_prefix('/')).filter(|id| !id.is_empty());
         let (route, takes) = match (path, model) {
             (EMBEDDINGS, _) => (Route::Embeddings, Method::POST),
+            (COHERE_EMBED, _) => (Route::CohereEmbed, Method::POST),
             (MODELS, _) => (Route::Models, Method::GET),
             (_, Some(id)) => match models::percent_decode(id) {
                 Some(id) => (Route::Model(id), Method::GET),
@@ -106,7 +112,7 @@ impl Route {
     /// server has any.
     fn grpc_path(&self) -> &'static str {
         match self {
-            Route::Embeddings => MODEL_INFER,
+            Route::Embeddings | Route::CohereEmbed => MODEL_INFER,
             Route::Models | Route::Model(_) => CAPABILITIES,
             Route::WrongMethod(_) | Route::Unknown => "",
         }
@@ -147,11 +153,12 @@ impl Edge {
         let mut gone = Gone { edge: self, call, start, deadline: None, answered: false };
         let out = match route {
             Route::Embeddings => self.embeddings(&parts.headers, body, &mut gone).await,
+            Route::CohereEmbed => self.cohere_embed(&parts.headers, body, &mut gone).await,
             Route::Models => self.capabilities().map(|caps| models::list(&caps)),
             Route::Model(id) => self.capabilities().and_then(|caps| models::one(&caps, &id)),
             Route::WrongMethod(takes) => Err(Refusal::method(takes)),
             Route::Unknown => Err(Refusal::not_found(format!(
-                "no route {} {}; the routes are POST {EMBEDDINGS} and GET {MODELS}",
+                "no route {} {}; the routes are POST {EMBEDDINGS}, POST {COHERE_EMBED} and GET {MODELS}",
                 parts.method,
                 parts.uri.path()
             ))),
@@ -192,6 +199,35 @@ impl Edge {
         }
         // Writing a large batch's numbers takes a while: off the async workers.
         tokio::task::spawn_blocking(move || embeddings::render(&answer, encoding))
+            .await
+            .map_err(|e| Refusal::internal(format!("the answer's task failed: {e}")))?
+    }
+
+    async fn cohere_embed(&self, headers: &HeaderMap, body: Body, gone: &mut Gone<'_>) -> Result<String, Refusal> {
+        let body = self.read_body(headers, body).await?;
+        let request = cohere_embed::parse(&body)?;
+        drop(body);
+        let caps = self.capabilities().ok();
+        let bundle = caps.as_ref().and_then(|c| c.bundles.iter().find(|b| b.name == request.model));
+        let warning = cohere_embed::input_type_warning(request.input_type, bundle.map(|b| b.roles.as_slice()));
+        let int8_width = match request.output_dimension {
+            Some(d) if d > 0 => usize::try_from(d).ok(),
+            _ => bundle.and_then(|b| b.widths.first().copied()).map(|w| w as usize),
+        };
+        let mut answers = Vec::new();
+        for mode in request.quant_modes() {
+            let infer = request.to_infer(mode, int8_width);
+            if infer.encoded_len() > self.max_request_bytes {
+                return Err(Refusal::too_large("the request as a ModelInfer message", self.max_request_bytes));
+            }
+            let answer = self.model_infer(headers, infer, gone).await?;
+            if answer.encoded_len() > self.max_reply_bytes {
+                return Err(Refusal::reply_too_large(self.max_reply_bytes));
+            }
+            answers.push(cohere_embed::extract_pass(mode, &answer)?);
+            drop(answer);
+        }
+        tokio::task::spawn_blocking(move || cohere_embed::render(&request, &answers, warning.as_deref()))
             .await
             .map_err(|e| Refusal::internal(format!("the answer's task failed: {e}")))?
     }

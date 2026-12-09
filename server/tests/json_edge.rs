@@ -7,6 +7,8 @@
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;
+#[path = "json_edge/cohere_embed.rs"]
+mod cohere_embed;
 #[path = "json_edge/guards.rs"]
 mod guards;
 #[path = "json_edge/http.rs"]
@@ -23,6 +25,7 @@ use std::net::SocketAddr;
 use kserve::*;
 
 pub const EMBEDDINGS: &str = turbo_kserve::edge::EMBEDDINGS;
+pub const COHERE_EMBED: &str = turbo_kserve::edge::COHERE_EMBED;
 pub const MODELS: &str = turbo_kserve::edge::MODELS;
 
 /// `serve` with the edge listening on a free loopback port.

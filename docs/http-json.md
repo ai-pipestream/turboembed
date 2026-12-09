@@ -43,6 +43,7 @@ These routes are an edge, not a second API ([AGENTS.md](../AGENTS.md)).
 | Route | gRPC call it makes |
 |---|---|
 | `POST /v1/embeddings` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)) |
+| `POST /v2/embed` | `inference.GRPCInferenceService/ModelInfer` ([kserve.md](kserve.md)) |
 | `GET /v1/models`, `GET /v1/models/{name}` | `turbo.result.v1.AnalysisService/Capabilities` ([grpc-analysis.md](grpc-analysis.md)) |
 
 ## POST /v1/embeddings
@@ -92,6 +93,40 @@ gathers these requests with its gRPC ones.
 
 The route serves float32 answers. Quantized vectors, prompt roles,
 pooling and the other `ModelInfer` parameters are on the gRPC call.
+
+## POST /v2/embed
+
+The request is a Cohere v2 embed request (`Content-Type: application/json`).
+
+| Field | Meaning | In the `ModelInfer` request |
+|---|---|---|
+| `model` | Required. The served model's name, as `GET /v1/models` lists it. | `model_name` |
+| `texts` | Required. Non-empty array of strings. | `texts` |
+| `input_type` | Optional: `"search_document"`, `"search_query"`, `"classification"`, or `"clustering"`. | `prompt_role` (`PROMPT_DOCUMENT`, `PROMPT_QUERY`, or `PROMPT_NONE`). Never invents a prefix; if the bundle declares no matching prefix, the field is ignored and `meta.warnings` says so. |
+| `embedding_types` | Optional non-empty array of `"float"`, `"int8"`, `"uint8"`, `"binary"`, `"ubinary"`, `"base64"`. Defaults to `["float"]`. | `quantization`: `QUANTIZE_NONE` (`float`, `base64`), `QUANTIZE_INT8` with unit-sphere `[-1.0, 1.0]` `int8_ranges` (`int8`, and `uint8` as `byte ^ 0x80`), `QUANTIZE_UBINARY` (`ubinary`, and `binary` as signed `i8`). |
+| `truncate` | Optional: `"NONE"`, `"START"`, or `"END"`. | `truncate`: `TRUNCATE_NONE`, `TRUNCATE_LEFT`, or `TRUNCATE_RIGHT` (absent uses `TRUNCATE_MODEL`). |
+| `output_dimension` | Optional integer Matryoshka width declared by the model. | `output_dim` |
+
+Any other field is refused by name with a 400. The answer carries `id`,
+`embeddings` keyed by each requested type, `texts`, and `meta`
+(`api_version`, `billed_units.input_tokens`, `truncated_rows`, and `warnings`
+when `input_type` was ignored):
+
+```json
+{
+  "id": "embed-1",
+  "embeddings": {
+    "float": [[0.0123, -0.0456]],
+    "int8": [[1, -6]]
+  },
+  "texts": ["first text"],
+  "meta": {
+    "api_version": {"version": "2"},
+    "billed_units": {"input_tokens": 4},
+    "truncated_rows": 0
+  }
+}
+```
 
 ## GET /v1/models
 
