@@ -34,7 +34,6 @@ on:
       - "testdata/tiny-bert-bundle/**"
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
-      - "scripts/maven-ci.sh"
       - "scripts/ci-runner-abandoned*.sh"
       - "scripts/check-release-macos*.sh"
 
@@ -704,12 +703,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # The same reactor and key as ci.yml's proto job (issue #2587).
-      - uses: actions/cache@v4
+      # The clients' Gradle wrapper builds the Java stubs (#2478), set up
+      # as in ci.yml's proto job. A release reads the cache main saved and
+      # saves none of its own.
+      - uses: gradle/actions/setup-gradle@v6
         with:
-          path: ~/.m2/repository
-          key: maven-proto-stubs-${{ runner.os }}-${{ hashFiles('clients/java/pom.xml', 'scripts/maven-ci.sh') }}
-          restore-keys: maven-proto-stubs-${{ runner.os }}-
+          cache-provider: basic
+          cache-read-only: true
       # uv provides the build Python and the oldest one the wheel declares.
       - uses: astral-sh/setup-uv@v7
       - name: build the server, package protos and client stubs, and smoke-test Java and Python clients
@@ -732,17 +732,13 @@ jobs:
             crate_version="$(sed -n 's/^version = "\(.*\)"/\1/p' core/Cargo.toml | head -1)"
             release_tag="v${crate_version}"
           fi
-          bash scripts/package-proto-stubs.sh "$release_tag" "$PWD/proto-stubs-dist" 127.0.0.1:18089
+          TURBO_GRADLE_CENTRAL_MIRROR=1 bash scripts/package-proto-stubs.sh "$release_tag" "$PWD/proto-stubs-dist" 127.0.0.1:18089
           ls -la proto-stubs-dist
       - uses: actions/upload-artifact@v4
         with:
           name: proto-and-stubs
           path: proto-stubs-dist/*
           if-no-files-found: error
-      # actions/cache saves the Maven cache after the job's ordinary steps.
-      - name: keep transient Maven misses out of the saved cache
-        if: always()
-        run: scripts/maven-ci.sh clean-cache
 
   publish:
     if: >-

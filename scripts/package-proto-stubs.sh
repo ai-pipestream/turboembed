@@ -18,14 +18,20 @@ fi
 VERSION="${CLEAN_TAG#v}"
 CLEAN_TAG="v${VERSION}"
 
-# The Java pins live in clients/java/pom.xml (protoc and protobuf-java share
-# protobuf.version); the Python generator pins are here. The wheel's
-# Requires-Dist floors are read back from the generated code (build_wheel.py).
-pom_property() {
-  sed -n "s|.*<$1>\(.*\)</$1>.*|\1|p" "$ROOT/clients/java/pom.xml" | head -1
+# The Java pins live in the clients' Gradle version catalog (protoc and
+# protobuf-java share `protobuf`; protoc-gen-grpc-java and grpc-java share
+# `grpc`); the Python generator pins are here. The wheel's Requires-Dist
+# floors are read back from the generated code (build_wheel.py).
+CATALOG="$ROOT/clients/gradle/libs.versions.toml"
+catalog_version() {
+  sed -n "/^\[versions\]/,/^\[/s|^$1 = \"\(.*\)\"\$|\1|p" "$CATALOG"
 }
-GRPC_JAVA_VERSION="$(pom_property grpc.version)"
-PROTOC_VERSION="$(pom_property protobuf.version)"
+GRPC_JAVA_VERSION="$(catalog_version grpc)"
+PROTOC_VERSION="$(catalog_version protobuf)"
+if [[ -z "$GRPC_JAVA_VERSION" || -z "$PROTOC_VERSION" ]]; then
+  echo "error: $CATALOG pins no grpc or protobuf version" >&2
+  exit 1
+fi
 GRPCIO_PYTHON_VERSION="1.85.0"
 PROTOBUF_PYTHON_VERSION="7.36.2"
 # The build interpreter, and the oldest one the wheel declares, which the
@@ -49,25 +55,23 @@ tar -C "$WORK_DIR" -czf "$OUT_DIR/${PROTO_ARCHIVE_DIR}.tar.gz" "$PROTO_ARCHIVE_D
 (cd "$OUT_DIR" && sha256sum "${PROTO_ARCHIVE_DIR}.tar.gz" > "${PROTO_ARCHIVE_DIR}.tar.gz.sha256")
 
 # 2. Java Maven stub artifact: turboembed-grpc-<version>.jar, -sources.jar, .pom + .sha256
-JAVA_BUILD_DIR="$WORK_DIR/java-build"
-mkdir -p "$JAVA_BUILD_DIR"
-sed "s|<version>0.1.0</version>|<version>${VERSION}</version>|" \
-  "$ROOT/clients/java/pom.xml" > "$JAVA_BUILD_DIR/pom.xml"
-bash "$ROOT/scripts/maven-ci.sh" resolve \
-  -f "$JAVA_BUILD_DIR/pom.xml" \
-  -Dproto.source.dir="$ROOT/server/proto" \
-  -Dlicense.source.dir="$ROOT"
-mvn -B -ntp -o -f "$JAVA_BUILD_DIR/pom.xml" \
-  -Dproto.source.dir="$ROOT/server/proto" \
-  -Dlicense.source.dir="$ROOT" \
-  "$(bash "$ROOT/scripts/maven-ci.sh" dependency-plugin):build-classpath" -DincludeScope=test -Dmdep.outputFile="$WORK_DIR/java-runtime.cp"
+# The clients' Gradle build (clients/java, project :turboembed-grpc) stages
+# them in clients/java/build/proto-stubs, with the classpath the smoke
+# programs run on beside the jar. TURBO_GRADLE_CENTRAL_MIRROR=1 resolves
+# through clients/gradle/central-mirror.init.gradle, as every CI Gradle
+# step does.
+GRADLE_ARGS=(--console=plain "-PpublishVersion=${VERSION}")
+if [[ "${TURBO_GRADLE_CENTRAL_MIRROR:-}" == 1 ]]; then
+  GRADLE_ARGS+=(-I gradle/central-mirror.init.gradle)
+fi
+(cd "$ROOT/clients" && ./gradlew "${GRADLE_ARGS[@]}" :turboembed-grpc:stageStubs)
+STAGED_DIR="$ROOT/clients/java/build/proto-stubs"
+cp "$STAGED_DIR/smoke.classpath" "$WORK_DIR/java-runtime.cp"
 
 JAR_NAME="turboembed-grpc-${VERSION}.jar"
 SOURCES_JAR_NAME="turboembed-grpc-${VERSION}-sources.jar"
 POM_NAME="turboembed-grpc-${VERSION}.pom"
-cp "$JAVA_BUILD_DIR/target/${JAR_NAME}" "$OUT_DIR/$JAR_NAME"
-cp "$JAVA_BUILD_DIR/target/${SOURCES_JAR_NAME}" "$OUT_DIR/$SOURCES_JAR_NAME"
-cp "$JAVA_BUILD_DIR/pom.xml" "$OUT_DIR/$POM_NAME"
+cp "$STAGED_DIR/$JAR_NAME" "$STAGED_DIR/$SOURCES_JAR_NAME" "$STAGED_DIR/$POM_NAME" "$OUT_DIR/"
 (
   cd "$OUT_DIR"
   sha256sum "$JAR_NAME" > "${JAR_NAME}.sha256"
@@ -98,8 +102,13 @@ WHEEL_NAME="$(basename "$WHEEL_PATH")"
   echo "python wheel: ${WHEEL_NAME} (grpcio-tools ${GRPCIO_PYTHON_VERSION}, protobuf ${PROTOBUF_PYTHON_VERSION}; requires $(unzip -p "$OUT_DIR/$WHEEL_NAME" '*.dist-info/METADATA' | sed -n 's/^Requires-Dist: //p' | paste -sd ' '))"
 } > "$OUT_DIR/proto-stubs.BUILD"
 
-# 5. Optional end-to-end smoke check against a running turbo-kserve instance
+# 5. Optional checks: the Java artifact against its package contract, and
+# end-to-end smoke clients against a running turbo-kserve instance
 if [[ -n "$SMOKE_ADDR" ]]; then
+  # File names and sums, the consumer POM, Java 17 classes and a stub for
+  # every service (server/tests/proto_stubs_package.rs).
+  TURBO_TEST_PROTO_STUBS_DIST="$OUT_DIR" \
+    cargo test --locked --manifest-path "$ROOT/Cargo.toml" -p turbo-kserve --test proto_stubs_package
   DOCLING_DATA="$ROOT/examples/docling/data"
   # 5a. Compile and run the minimal Java client ONLY against the packaged stub JAR
   JAVA_SMOKE_CLASSES="$WORK_DIR/java-smoke-classes"

@@ -3,9 +3,10 @@
 //! here runs in every lint job, where the Java lane itself runs only when
 //! a pull request touches the clients:
 //!
-//! - no Maven build is left under `clients/` but the stub packaging's
-//!   `clients/java/pom.xml`, which #2478 moves to Gradle, and that pom pins
-//!   the same protoc and grpc-java as the catalog;
+//! - no Maven build is left under `clients/`, and the release's stub
+//!   packaging builds with the Gradle wrapper (#2478): no workflow or script
+//!   runs Maven or reads a POM from `clients/`, and the steps that package
+//!   the stubs resolve through the Central mirror too;
 //! - every module directory `clients/settings.gradle` names has its build;
 //! - the wrapper downloads a Gradle distribution named by its checksum;
 //! - plugins resolve from the Gradle Plugin Portal alone, and every Gradle
@@ -18,12 +19,6 @@
 //!   every bridge test before.
 
 use crate::common::workspace;
-
-/// The Maven builds still committed under `clients/`, each with the issue
-/// that retires it.
-const MAVEN_BUILDS_LEFT: [&str; 1] = [
-    "clients/java/pom.xml", // #2478
-];
 
 const CATALOG: &str = "clients/gradle/libs.versions.toml";
 const WRAPPER: &str = "clients/gradle/wrapper/gradle-wrapper.properties";
@@ -48,38 +43,68 @@ fn committed(path: &str) -> bool {
     tracked(path) == [path]
 }
 
-/// The value of `key = "value"` in the catalog's `[versions]` table.
-fn catalog_version(catalog: &str, key: &str) -> String {
-    let versions = catalog.split("\n[").find(|t| t.starts_with("versions]")).expect("a [versions] table");
-    let line = versions
-        .lines()
-        .find(|l| l.split('=').next().is_some_and(|k| k.trim() == key))
-        .unwrap_or_else(|| panic!("{CATALOG} pins no {key}"));
-    line.split_once('=').unwrap().1.trim().trim_matches('"').to_owned()
+#[test]
+fn no_maven_build_is_left_in_the_java_clients() {
+    let poms = tracked(":(glob)clients/**/pom.xml");
+    assert!(poms.is_empty(), "Maven builds under clients/ besides the Gradle build: {poms:?}");
 }
 
-/// The text of `<tag>...</tag>`, the first time the pom has it.
-fn pom_property(pom: &str, tag: &str) -> String {
-    let open = format!("<{tag}>");
-    let start = pom.find(&open).unwrap_or_else(|| panic!("no <{tag}>")) + open.len();
-    let end = start + pom[start..].find("</").unwrap();
-    pom[start..end].trim().to_owned()
+/// The packaging script and the two jobs that run it: `ci.yml`'s proto
+/// job and `release.yml`'s proto-and-stubs job.
+const PACKAGING: &str = "scripts/package-proto-stubs.sh";
+const PACKAGING_JOBS: [(&str, &str); 2] =
+    [(".github/workflows/ci.yml", "\n  proto:\n"), (".github/workflows/release.yml", "\n  proto-and-stubs:\n")];
+
+/// The job whose header line is `header`, up to the next job: the next
+/// line indented by exactly two spaces that is not a comment.
+fn job<'a>(workflow: &'a str, header: &str) -> &'a str {
+    let start = workflow.find(header).unwrap_or_else(|| panic!("no job {header:?}")) + 1;
+    let rest = &workflow[start..];
+    let mut end = 0;
+    for (i, line) in rest.split_inclusive('\n').enumerate() {
+        let next_job = line.starts_with("  ") && !line.starts_with("   ") && !line[2..].starts_with('#');
+        if i > 0 && next_job {
+            break;
+        }
+        end += line.len();
+    }
+    &rest[..end]
 }
 
 #[test]
-fn no_maven_build_is_left_in_the_java_clients_but_the_stub_packaging() {
-    let poms = tracked(":(glob)clients/**/pom.xml");
-    assert_eq!(poms, MAVEN_BUILDS_LEFT, "Maven builds under clients/ besides the Gradle build");
-    let catalog = read(CATALOG);
-    for pom in MAVEN_BUILDS_LEFT {
-        let text = read(pom);
-        for (key, property) in [("protobuf", "protobuf.version"), ("grpc", "grpc.version")] {
-            assert_eq!(
-                catalog_version(&catalog, key),
-                pom_property(&text, property),
-                "{CATALOG} {key} and {pom} {property} pin different generators"
-            );
+fn the_stub_packaging_builds_with_the_gradle_wrapper() {
+    let script = read(PACKAGING);
+    let gradle: Vec<&str> = script.lines().filter(|l| l.contains("./gradlew")).collect();
+    let [step] = gradle[..] else { panic!("{PACKAGING} runs Gradle in {} lines, not one", gradle.len()) };
+    assert!(step.contains(":turboembed-grpc:stageStubs"), "{PACKAGING} does not stage the stubs:\n{step}");
+    assert!(script.contains("\"-PpublishVersion=${VERSION}\""), "{PACKAGING} does not set the tag's version");
+    assert!(script.contains("-I gradle/central-mirror.init.gradle"), "{PACKAGING} cannot use the Central mirror");
+    assert!(script.contains(CATALOG), "{PACKAGING} does not read the catalog's pins");
+    let build = read("clients/java/build.gradle");
+    assert!(build.contains("tasks.register('stageStubs', Sync)"), "clients/java/build.gradle stages no stubs");
+
+    // Nothing runs Maven or reads a POM from clients/ any more.
+    let mut sources = vec![PACKAGING.to_owned()];
+    sources.extend(tracked(":(glob).github/workflows/*.yml"));
+    sources.extend(tracked(":(glob)scripts/*.sh"));
+    for source in &sources {
+        let text = read(source);
+        for word in ["mvn ", "maven-ci", ".m2/repository", "clients/java/pom.xml"] {
+            assert!(!text.contains(word), "{source} still names {word:?}");
         }
+    }
+
+    for (workflow, header) in PACKAGING_JOBS {
+        let text = read(workflow);
+        let job = job(&text, header);
+        let runs: Vec<&str> = job.lines().filter(|l| l.contains("bash scripts/package-proto-stubs.sh")).collect();
+        let [run] = runs[..] else { panic!("{workflow} {header:?} packages the stubs in {} lines", runs.len()) };
+        assert!(
+            run.trim_start().starts_with("TURBO_GRADLE_CENTRAL_MIRROR=1 bash "),
+            "{workflow} packages the stubs without the Central mirror:\n{run}"
+        );
+        assert!(job.contains("uses: gradle/actions/setup-gradle@"), "{workflow} {header:?} does not set up Gradle");
+        assert!(job.contains("cache-provider: basic"), "{workflow} {header:?} uses Gradle's proprietary cache");
     }
 }
 
