@@ -275,7 +275,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
-        "moded_gt" | "moded_lt" | "moded_ge" | "moded_le" => !sign_in_operator(ctx),
+        // An `=` after `<` or `>` belongs to that sign. Where the sign
+        // compares nothing, the year alone is the mention, as in a query.
+        "period_eq_year" => ctx.before().is_none_or(|p| !matches!(ctx.punct(p), Some('<' | '>'))),
+        "moded_gt" | "moded_lt" | "moded_ge" | "moded_le" => crate::time::comparison::is_time_comparison(ctx),
         // `at the end of 2000` is `the end of 2000` without its article.
         "moded_end_of_the" | "moded_beginning_of_the" | "moded_middle_of_the" | "moded_start_of_the" => {
             !matches!(before, Some("at" | "from")) && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")

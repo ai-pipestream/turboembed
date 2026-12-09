@@ -286,6 +286,24 @@ where they choose a reading:
   Saturday on Thursday, and `5 business days starting` a Monday ends on
   the Saturday, as `next 5 business days` from the Sunday before does.
   (`TimeAnnotator` version 21.)
+- A symbolic comparison binds its operand across spaces, tabs and other
+  horizontal whitespace only, so
+  a line break or an address between them (`> http://x.example/y 2016`)
+  leaves the time unsigned. `> =` and `< =` with a space inside are `>=`
+  and `<=`, also before a timestamp. A `>` that starts a later line, bare
+  or spaced from its `=`, is a quote marker, as in quoted e-mail, so the
+  time after it is unsigned; a glued `>=` there still compares. A `<` and
+  a bare `>` around the time (`<2016>`, `<tomorrow/release>`) leave it
+  unsigned too, but `<=` keeps its bound and a `>=` or `> =` right after
+  the time opens a comparison instead of closing a bracket: `<=2016>` is
+  up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
+  A bracket of several words closes only around one whole time of at
+  most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
+  prose between two signs (`limit <2016 and count> 2017`) keeps both
+  bounds. A field that starts like a markup tag is a tag (below). A
+  query reads each of these as a document does, also when its time
+  window starts inside the bracket or the tag.
+  A standalone query such as `> 2016` still compares the year.
 - In English and Spanish, `<` and `>` exclude the named time. For
   example, `< 2016` ends at the start of 2016 and `> 2016` starts at the
   start of 2017. Use `<=` or `>=` to include the named time. A sign
