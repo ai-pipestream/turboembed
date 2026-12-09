@@ -797,9 +797,9 @@ jobs:
         run: |
           cargo build --locked -p turbo
           nm -D --defined-only target/debug/libturbo.so | grep -c " Java_ai_pipestream_turboembed_jni_TurboJni_"
-      - name: shared API, conformance and JNI tests on Java 21
+      - name: shared API, conformance, JNI and Spring AI tests on Java 21
         working-directory: clients
-        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test :turboembed-spring-ai:test
       # The generated gRPC stubs (Java 17 target) and their smoke programs
       # compile; package-proto-stubs.sh in the proto job runs them.
       - name: the gRPC stub module builds
@@ -809,9 +809,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: shared API, conformance and Panama tests on Java 25
+      - name: shared API, conformance, Spring AI and Panama tests on Java 25
         working-directory: clients
-        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-panama:test
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-spring-ai:test :turboembed-panama:test
       - name: the Android targets compile
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
