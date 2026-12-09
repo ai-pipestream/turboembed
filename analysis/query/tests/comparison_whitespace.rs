@@ -28,9 +28,16 @@ fn wide_gaps_keep_the_comparison_and_the_inner_value() {
 }
 
 #[test]
-fn punctuation_and_intervening_words_break_the_comparison() {
+fn line_breaks_punctuation_and_intervening_words_break_the_comparison() {
     let analyzer = OnePassQueryAnalyzer::builder().build().unwrap();
-    for query in ["under     , $50", "at     ; least $50", "over     budget $50"] {
+    for query in [
+        "under     , $50",
+        "at     ; least $50",
+        "over     budget $50",
+        "under \n\n     $50",
+        "at\r\nleast $50",
+        "under\u{2029}$50",
+    ] {
         let plan = analyzer.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         assert_eq!(filter.comparison, QueryComparisonOp::Eq, "{query}");

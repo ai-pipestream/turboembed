@@ -133,7 +133,9 @@ pub(crate) fn prev_tokens<'a>(
     let preceding = |offset: usize, end: u32| -> PrevToken<'a> {
         let sp = toks[idx.checked_sub(offset)?];
         let gap = &src[sp.end as usize..end as usize];
-        gap.chars().all(char::is_whitespace).then_some((sp, &src[sp.range()]))
+        gap.chars()
+            .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
+            .then_some((sp, &src[sp.range()]))
     };
     let p1 = preceding(1, before_start);
     let p2 = p1.and_then(|(sp, _)| preceding(2, sp.start));
