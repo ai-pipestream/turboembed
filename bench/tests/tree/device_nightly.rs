@@ -147,7 +147,7 @@ fn a_lane_waits_for_its_device_and_requires_it() {
     let code = uncommented(&read(WORKFLOW));
     let jobs = jobs(&code);
     let suite = read("scripts/device-suite.sh");
-    for (lane, _, _) in LANES {
+    for (lane, variable, _) in LANES {
         let text = job(&jobs, lane);
         let idle = text
             .find(&format!("run: scripts/device-idle.sh {lane}\n"))
@@ -162,6 +162,9 @@ fn a_lane_waits_for_its_device_and_requires_it() {
             "outcome: ${{ steps.suite.outputs.outcome || steps.idle.outputs.outcome }}",
             "{lane} must hand its outcome to the report"
         );
+        // Memory the device holds at rest differs by host: the cap comes from a repository variable.
+        let cap = format!("DEVICE_IDLE_MAX_MEM_PCT: ${{{{ vars.{variable}_IDLE_MEM_PCT }}}}");
+        assert!(key(&text, "env").contains(&cap), "{lane} must take its memory cap from the variable ({cap})");
         let require = format!("export TURBO_TEST_REQUIRE_{}=1", lane.to_uppercase());
         assert!(suite.contains(&require), "scripts/device-suite.sh must require the {lane} device ({require})");
     }
@@ -208,6 +211,10 @@ fn the_scripts_are_tested_and_the_runners_are_documented() {
                 "gh variable set {variable} --body '[\"self-hosted\", \"turbo-device\", \"{label}\"]'"
             )),
             "the runner README does not say how to set {variable}"
+        );
+        assert!(
+            readme.contains(&format!("{variable}_IDLE_MEM_PCT")),
+            "the runner README does not name {variable}_IDLE_MEM_PCT"
         );
     }
     for image in ["Dockerfile.cuda", "Dockerfile.intel-gpu"] {

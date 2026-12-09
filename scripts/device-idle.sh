@@ -22,6 +22,12 @@
 # percent of memory in use, DEVICE_IDLE_EVERY seconds apart. After
 # DEVICE_IDLE_TRIES readings without that, the script gives up.
 #
+# The memory cap is 40 percent when DEVICE_IDLE_MAX_MEM_PCT is unset or
+# empty. A card holds memory at rest (a desktop session, servers that
+# stay loaded and do no work: 28 percent of a 16 GB card on the first
+# host this ran on), and that must not read as another job; a host with
+# more at rest raises the cap.
+#
 # --once takes one reading and waits for nothing: what the suite asks
 # between its commands, when no test of its own is on the device.
 #
@@ -39,7 +45,13 @@ samples=${DEVICE_IDLE_SAMPLES:-6}
 every=${DEVICE_IDLE_EVERY:-10}
 tries=${DEVICE_IDLE_TRIES:-720}
 max_util=${DEVICE_IDLE_MAX_UTIL:-10}
-max_mem=${DEVICE_IDLE_MAX_MEM_PCT:-25}
+max_mem=${DEVICE_IDLE_MAX_MEM_PCT:-40}
+case "$max_mem" in
+  '' | *[!0-9]*)
+    echo "device-idle: DEVICE_IDLE_MAX_MEM_PCT is not a whole percent: $max_mem" >&2
+    exit 2
+    ;;
+esac
 sysfs=${DEVICE_IDLE_SYSFS:-/sys}
 window=${DEVICE_IDLE_WINDOW:-1}
 

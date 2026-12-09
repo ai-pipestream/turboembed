@@ -244,5 +244,19 @@ device takes precedence and is tracked as a bug. The readings count work
 from other containers. A service that holds an Intel GPU without working
 it reads as idle.
 
+On the NVIDIA GPU a reading is also busy when more than 40 percent of
+the card's memory is in use, since a job can hold memory while it does
+no work for a moment. A desktop session and servers that stay loaded
+hold memory at rest too, and that must stay under the cap or every
+reading says another job is there: a failing command then never gets its
+second run, and the lane ends as "did not run". On a host that holds
+more at rest, raise the cap for its lane:
+
+    gh variable set TURBO_DEVICE_CUDA_IDLE_MEM_PCT --body 55
+
+TURBO_DEVICE_LEVELZERO_IDLE_MEM_PCT is the same for the Intel lane, where
+it has no effect today: the Intel drivers publish no device-wide memory
+figure, so that reading is the engines' alone.
+
 A lane's whole server test set needs about 75 GB of the runner's work
 volume, so give a device runner 100 GB or more.
