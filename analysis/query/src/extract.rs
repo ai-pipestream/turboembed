@@ -19,6 +19,8 @@ use crate::model::{
     resolve_temporal_value_range,
 };
 
+mod business_ranges;
+
 pub(crate) const REGEX_ENTITIES: &str = "regex";
 pub(crate) const DICT_ENTITIES: &str = "dict";
 pub(crate) const ES_TIMES: &str = "es";
@@ -54,6 +56,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
 
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
+    business_ranges::remove_rejected_suffixes(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
 
