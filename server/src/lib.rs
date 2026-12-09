@@ -5,6 +5,7 @@
 pub mod analysis;
 pub mod api;
 pub mod auth;
+mod batching;
 pub mod capabilities;
 pub mod catalog;
 mod ceiling;
@@ -135,6 +136,10 @@ pub struct Serve {
     pub tls: Option<TlsConfig>,
     pub auth: Option<AuthConfig>,
     pub metrics_listen: Option<SocketAddr>,
+    /// Which models gather concurrent `ModelInfer` calls into one device
+    /// batch (`--batching`, docs/grpc.md, Request batching); none is no
+    /// batching.
+    pub batching: Vec<config::BatchingConfig>,
     /// The encoded redaction policies `turbo-pii:redact` serves by name
     /// (`--pii-policy`), converted at start: their key references resolve
     /// through `pii_release`'s token keys or the encryption keys, their
@@ -166,6 +171,7 @@ impl Server {
             return Err("prefetch needs a model catalog".into());
         }
         let names = config::names_with(&models, serve.admin || serve.zoo)?;
+        config::distinct_batching(&serve.batching)?;
         let builder = tls::configure_server(tonic::transport::Server::builder(), serve.tls.as_ref())?;
         let listener = TcpListener::bind(listen).await.map_err(|e| format!("listen on {listen}: {e}"))?;
         let addr = listener.local_addr().map_err(|e| format!("listen on {listen}: {e}"))?;
@@ -193,7 +199,10 @@ impl Server {
         }
         let policies = pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?;
         let state = Arc::new(
-            State::new(names, models).with_pii_policies(policies, resolver.shared()).with_vocabulary(store.clone()),
+            State::new(names, models)
+                .with_pii_policies(policies, resolver.shared())
+                .with_vocabulary(store.clone())
+                .with_batching(serve.batching.clone()),
         );
         let ceiling = serve.max_stream_bytes.unwrap_or(config::DEFAULT_MAX_STREAM_BYTES);
         let max_reply_bytes = config::max_reply_bytes(max_message_bytes);
@@ -374,6 +383,19 @@ impl Server {
         loaded.take()
     }
 
+    /// Asks for a session of `model` in `priority`'s lane, as a call with
+    /// an `x-turbo-priority` header does, and holds it until the value
+    /// the future ends in is dropped. The ask has no deadline and joins
+    /// its lane when the future is first polled.
+    pub fn hold_in_lane(
+        &self,
+        model: &str,
+        priority: Priority,
+    ) -> api::Result<impl Future<Output = api::Result<Held>> + Send + 'static> {
+        let (_, loaded) = self.state.ready(model, "")?;
+        Ok(async move { loaded.acquire_async(priority, &deadline::Deadline::none()).await })
+    }
+
     /// Where each of `steps`' word-BiLSTM adapters runs in the head group
     /// a progressive call over `model` decodes with (#2610): the group the
     /// model's progressive cache holds, opened through the cache as the
@@ -389,6 +411,13 @@ impl Server {
         let group =
             served.progressive.head_group(&loaded, &eo, &steps, "progressive_lstm_devices", Default::default())?;
         Ok(group.lstm_devices())
+    }
+
+    /// The rows `model`'s request batching holds queued, not yet sealed
+    /// into a batch; 0 for a model that does not batch.
+    pub fn batching_queued_rows(&self, model: &str) -> api::Result<usize> {
+        let (_, loaded) = self.state.ready(model, "")?;
+        Ok(loaded.batcher.as_ref().map_or(0, batching::Batcher::queued_rows))
     }
 
     /// Current `(interactive_queued, bulk_queued)` waiter counts for `model`.

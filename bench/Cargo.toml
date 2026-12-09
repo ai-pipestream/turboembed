@@ -22,6 +22,12 @@ turbo-postag = { path = "../analysis/postag", optional = true }
 turbo-tokenize = { path = "../analysis/tokenize", optional = true }
 # Reads a part-of-speech bundle for `turbo-bench tag` (bundle/src/postag.rs).
 turbo-bundle = { path = "../bundle", optional = true }
+# The gRPC server `turbo-bench serving` measures in its own process, and
+# the client and runtime it calls it with (the serving feature); all three
+# are the server's own dependencies.
+turbo-kserve = { path = "../server", default-features = false, optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "time"], optional = true }
+tonic = { version = "0.14", default-features = false, features = ["transport", "channel"], optional = true }
 
 [features]
 # Links the BiLSTM-CRF part-of-speech tagger for `turbo-bench postag`
@@ -32,6 +38,9 @@ postag = ["dep:turbo-analysis", "dep:turbo-postag", "dep:turbo-bundle"]
 lattice = ["dep:turbo-analysis", "dep:turbo-analysis-layers", "dep:turbo-tokenize"]
 # Links the number, unit and time grammars for `turbo-bench grammar`.
 grammar = ["dep:turbo-analysis", "dep:turbo-analysis-layers", "dep:turbo-grammar"]
+# Links the gRPC server for `turbo-bench serving`
+# (docs/benchmarks.md, "Serving records").
+serving = ["dep:turbo-kserve", "dep:tokio", "dep:tonic"]
 # Links the CUDA backend into the library the tool measures (docs/cuda.md).
 cuda = ["turbo/cuda"]
 # cuBLAS in that library as well, for a record with TURBO_CUDA_CUBLAS set.

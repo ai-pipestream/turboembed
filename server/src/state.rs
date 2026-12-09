@@ -80,6 +80,9 @@ pub(crate) struct Loaded {
     pub(crate) metrics: Arc<Metrics>,
     /// This model's own series, under its served name (#3240).
     pub(crate) series: Arc<crate::metrics::ModelMetrics>,
+    /// Gathers concurrent ModelInfer calls into one batch when the
+    /// model's `--batching` settings ask for it (docs/grpc.md).
+    pub(crate) batcher: Option<crate::batching::Batcher>,
 }
 
 /// A model the server serves: its name, its configuration, and its load
@@ -124,6 +127,8 @@ pub(crate) struct State {
     pub(crate) vocabulary_resolver: Arc<crate::vocabulary::VocabularyResolver>,
     /// The analyzers AnalyzeQuery has built, by profile.
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
+    /// The `--batching` settings a model's load reads its own from.
+    batching: Vec<crate::config::BatchingConfig>,
 }
 
 pub(crate) fn not_found(name: &str) -> Failure {
@@ -171,7 +176,14 @@ impl State {
             pii_resolver: Arc::default(),
             vocabulary_resolver: Arc::default(),
             query_analyzers: Default::default(),
+            batching: Vec::new(),
         }
+    }
+
+    /// This state batching ModelInfer calls as `batching` says.
+    pub(crate) fn with_batching(mut self, batching: Vec<crate::config::BatchingConfig>) -> Self {
+        self.batching = batching;
+        self
     }
 
     /// This state resolving vocabulary artifacts against `store`.
@@ -420,6 +432,8 @@ impl State {
         .map_err(fail("turbo_session_get_info", &[]))?;
         let device_label = placement.label;
         let pool = SessionPool::new(slots.len());
+        let batching = crate::config::BatchingConfig::for_model(&self.batching, &m.name);
+        let batcher = crate::batching::Batcher::new(batching, slots[0].info.max_batch);
         let loaded = Loaded {
             slots,
             bundle: c.bundle.clone(),
@@ -439,6 +453,7 @@ impl State {
             pool,
             metrics: Arc::clone(&self.metrics),
             series,
+            batcher,
         };
         // The caller holds the loading mutex: no other load can have set
         // this entry's load.

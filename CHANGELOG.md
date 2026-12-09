@@ -281,6 +281,18 @@ commit before them must be regenerated where a line says
   1.0 when the scraper's `Accept` header prefers it. Every family is in
   docs/metrics.md (#3559).
 
+- Request batching for `ModelInfer`: `--batching` (or
+  `TURBO_KSERVE_BATCHING`) gathers concurrent text embedding and rerank
+  calls for a model into one forward pass, waiting at most
+  `max_queue_delay_us` for more rows, with `preferred_batch_sizes` and
+  `max_queued_rows` as options. Answers are the unbatched ones bit for
+  bit; a call's deadline and the `x-turbo-priority` lanes still decide
+  who runs first, and a call with no header on a batching model waits
+  with the `bulk` calls. Off unless set. `/metrics` adds
+  `turbo_kserve_model_batch_requests`, and `turbo-bench serving` records
+  calls per second with batching off and on (docs/grpc.md, Request
+  batching) (#3585).
+
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
   a device. All modes verify duplicate frames. The runtime excludes
