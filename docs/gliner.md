@@ -90,7 +90,11 @@ for core conformance testing.
 `GLINER_ENCODER_BUNDLE`, `TURBO_TEST_DEVICE`) holds the device to the
 package on the CPU (packed ids identical, every logit and row within 1e-4, decoded
 entities alike but for candidates within that of the threshold) and times
-`score_packed` on both, interleaved.
+`score_packed` on both, interleaved. Its third test opens the package's own
+`encoder-bundle/` on the device with eight rows a run and with one, and
+holds nine inputs of several lengths scored eight a run to the same
+inputs scored one a run: every logit within 1e-4 and the decoded
+entities the same, with the same allowance at the threshold.
 
 Receipts of 2026-10-26, at commit `beb41c4369022f7a05b59060095f904fde21210f`,
 release builds, the converted package against the same package over the
