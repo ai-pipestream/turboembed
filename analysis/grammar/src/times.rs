@@ -200,6 +200,21 @@ impl TimeAnnotator {
         times
     }
 
+    /// Finds temporal mentions in `text` alongside the exact spans whose
+    /// resolution depends on a reference date-time.
+    pub fn find_with_relative_spans(
+        &self,
+        text: &str,
+        view: ViewId,
+        reference: Option<DateTime>,
+    ) -> (Times, RelativeTimeSpans) {
+        let mut spans = Spans::new(view);
+        let times = self.find_with(text, view, reference, |span| {
+            spans.push(span);
+        });
+        (times, RelativeTimeSpans(spans))
+    }
+
     /// Runs the Dutch grammar and marks the mentions that depend on a reference date-time.
     pub fn dutch_with_relative_spans(reference: Option<DateTime>) -> TimeAnnotatorWithRelativeSpans {
         let mut annotator = Self::dutch();
@@ -229,6 +244,11 @@ impl TimeAnnotator {
 pub struct RelativeTimeSpans(Spans<Self>);
 
 impl RelativeTimeSpans {
+    /// Wraps the sorted spans of reference-dependent mentions.
+    pub fn new(spans: Spans<Self>) -> Self {
+        Self(spans)
+    }
+
     /// Whether the annotator marked this exact mention as reference-dependent.
     pub fn contains(&self, view: ViewId, span: Span) -> bool {
         let (starts, ends) = self.0.columns();

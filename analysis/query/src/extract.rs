@@ -238,7 +238,12 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             && !times.spans.is_empty()
         {
             let dutch = time_key.name == NL_TIMES;
-            let relative_spans = dutch.then(|| doc.get_key(&Key::<RelativeTimeSpans>::named(NL_TIMES))).flatten();
+            let relative_key = if time_key.name.is_empty() {
+                Key::<RelativeTimeSpans>::DEFAULT
+            } else {
+                Key::<RelativeTimeSpans>::named(time_key.name)
+            };
+            let relative_spans = doc.get_key(&relative_key);
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -264,10 +269,9 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 let duration_ms = m.duration_ms.or_else(|| {
                     start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
                 });
-                let relative = if dutch {
-                    relative_spans.is_some_and(|spans| spans.contains(view, raw_span))
-                } else {
-                    is_relative_time_surface(&surface)
+                let relative = match relative_spans {
+                    Some(spans) => spans.contains(view, raw_span),
+                    None => is_relative_time_surface(&surface),
                 };
                 let origin = if relative { Origin::Relative } else { Origin::Absolute };
                 // For the same span, prefer a resolved Dutch date, with or without
