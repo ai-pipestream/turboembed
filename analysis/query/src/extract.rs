@@ -9,6 +9,7 @@ use turbo_analysis_layers::{
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
+use turbo_grammar::times::RelativeTimeSpans;
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 use turbo_stopword::Stopwords;
 
@@ -21,6 +22,7 @@ use crate::model::{
 pub(crate) const REGEX_ENTITIES: &str = "regex";
 pub(crate) const DICT_ENTITIES: &str = "dict";
 pub(crate) const ES_TIMES: &str = "es";
+pub(crate) const NL_TIMES: &str = "nl";
 
 fn evidence_for<L: Layer>(doc: &Document, key: &Key<L>) -> FilterEvidence {
     let key_id = key.id();
@@ -195,7 +197,7 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             let duration_ms =
                 start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000));
             candidates.push((
-                0,
+                1,
                 QueryFilter {
                     span,
                     surface,
@@ -218,10 +220,12 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         }
     }
 
-    for time_key in [Key::<Times>::DEFAULT, Key::<Times>::named(ES_TIMES)] {
+    for time_key in [Key::<Times>::DEFAULT, Key::<Times>::named(ES_TIMES), Key::<Times>::named(NL_TIMES)] {
         if let Some(times) = doc.get_key(&time_key)
             && !times.spans.is_empty()
         {
+            let dutch = time_key.name == NL_TIMES;
+            let relative_spans = dutch.then(|| doc.get_key(&Key::<RelativeTimeSpans>::named(NL_TIMES))).flatten();
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -247,9 +251,18 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 let duration_ms = m.duration_ms.or_else(|| {
                     start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
                 });
-                let origin = if is_relative_time_surface(&surface) { Origin::Relative } else { Origin::Absolute };
+                let relative = if dutch {
+                    relative_spans.is_some_and(|spans| spans.contains(view, raw_span))
+                } else {
+                    is_relative_time_surface(&surface)
+                };
+                let origin = if relative { Origin::Relative } else { Origin::Absolute };
+                // For the same span, prefer a resolved Dutch date, with or without
+                // a clock, over a generic numeric reading.
+                let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
+                let priority = if dutch && dated && m.start.is_some() { 0 } else { 2 };
                 candidates.push((
-                    1,
+                    priority,
                     QueryFilter {
                         span,
                         surface,
@@ -336,8 +349,9 @@ fn is_relative_time_surface(surface: &str) -> bool {
     #[rustfmt::skip]
     const RELATIVE_MARKERS: &[&str] = &[
         "ago", "ayer", "coming", "esta", "este", "hoy", "last", "mañana", "next", "now", "pasada", "pasado", "past",
-        "próxima", "próximo", "this", "today", "tomorrow", "tonight", "yesterday",
+        "próxima", "próximo", "this", "today", "tomorrow", "tonight", "within", "yesterday",
     ];
+    debug_assert!(RELATIVE_MARKERS.is_sorted(), "binary_search needs the markers in byte order");
     surface
         .split_whitespace()
         .any(|w| crate::lang_model::with_lowercase(w, |l| RELATIVE_MARKERS.binary_search(&l).is_ok()))

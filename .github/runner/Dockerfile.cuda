@@ -1,0 +1,29 @@
+# The device runner for the nightly CUDA suite
+# (.github/workflows/device-nightly.yml): the CI runner's image with the
+# CUDA toolkit the cuda and cuda-cublas builds need, as ci.yml's
+# backends-linux lane installs it on a hosted runner. The jobs have no
+# sudo, so the toolkit is in the image. The NVIDIA driver's libraries and
+# nvidia-smi are not: the Container Toolkit puts the host's in when the
+# runner starts with the GPU (README.md, "Device runners").
+#
+#   docker build -t turbo-ci-runner .github/runner
+#   docker build -t turbo-ci-runner-cuda -f .github/runner/Dockerfile.cuda .github/runner
+ARG BASE=turbo-ci-runner
+FROM ${BASE}
+
+ARG CUDA_VERSION=12.8
+ARG CUDA_PACKAGE=12-8
+
+USER root
+RUN cd /tmp \
+ && curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 \
+      https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb \
+ && dpkg -i cuda-keyring_1.1-1_all.deb && rm cuda-keyring_1.1-1_all.deb \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      cuda-nvcc-${CUDA_PACKAGE} cuda-cudart-dev-${CUDA_PACKAGE} cuda-cccl-${CUDA_PACKAGE} \
+      libcublas-dev-${CUDA_PACKAGE} \
+ && rm -rf /var/lib/apt/lists/*
+USER runner
+
+ENV TURBO_CUDA_ROOT=/usr/local/cuda-${CUDA_VERSION}
