@@ -156,6 +156,7 @@ impl Annotator for QueryTimeAnnotator {
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
                     || after_signed_article(k)
+                    || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (self.is_spanish
                         && k >= 3
                         && word(k, "punto")
