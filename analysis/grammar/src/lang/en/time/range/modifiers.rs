@@ -1,3 +1,5 @@
+use crate::time::duration::Unit;
+
 use super::*;
 
 // Stretches from the reference.
@@ -53,6 +55,19 @@ pub(in crate::lang) fn b_next_unit(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_within(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::range(Range::Within { length: duration_of(c, v.last()?)? }))
+}
+
+/// Keep the explicit conjunction in one range so resolution can reject the mixed units.
+pub(in crate::lang) fn b_within_clock_working_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let [.., clock, days] = v else { return None };
+    let clock = duration_of(c, clock)?;
+    let days = duration_of(c, days)?;
+    if !clock.parts().iter().all(|(unit, _)| unit.is_clock())
+        || !matches!(days.parts(), [(Unit::BusinessDay | Unit::Weekday, _)])
+    {
+        return None;
+    }
+    emit(c, TimeValue::range(Range::Within { length: clock.plus(&days)? }))
 }
 
 /// `2 weeks starting May 20th`, `for 3 days from today`.

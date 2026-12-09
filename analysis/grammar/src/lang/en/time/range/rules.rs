@@ -107,6 +107,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("range_within", RANGE, &[word("within"), node(DUR)], b_within),
     rr("range_within_next", RANGE, &[word("within"), opt_word("the"), word("next"), node(DUR)], b_within),
     rr(
+        "range_within_clock_working_days",
+        RANGE,
+        &[word("within"), node(DUR), word("and"), node(DUR)],
+        b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days",
+        RANGE,
+        &[word("within"), opt_word("the"), word("next"), node(DUR), word("and"), node(DUR)],
+        b_within_clock_working_days,
+    ),
+    rr(
         "range_within_next_unit_dur",
         RANGE,
         &[word("within"), opt_word("the"), word("next"), node(UNIT), word("and"), node(DUR)],

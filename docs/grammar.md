@@ -779,6 +779,8 @@ resolve to a date range.
 `next`, `past`, and `within` expressions that mix business days or
 weekday amounts with clock units, such as
 `within the next 2 business days and 1 hour`, do not resolve to a range.
+A clock-first within expression such as `within one hour and two business days`
+also produces no time annotation or time filter.
 
 ### Specification status
 

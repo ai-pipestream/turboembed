@@ -39,3 +39,20 @@ fn business_day_and_calendar_clock_ranges_keep_their_endpoints() {
         assert_eq!(mentions, [(text, kind, timex)]);
     }
 }
+
+#[test]
+fn within_rejects_clock_first_working_day_conjunctions() {
+    let reference = DateTime::parse("2026-07-17T00:00");
+    for (annotator, text) in [
+        (TimeAnnotator::english(), "within one hour and two business days"),
+        (TimeAnnotator::english(), "within the next 30 minutes and 2 weekdays"),
+        (TimeAnnotator::dutch(), "binnen een uur en twee werkdagen"),
+        (TimeAnnotator::dutch(), "binnen de komende 1 uur en 2 weekdagen"),
+        (TimeAnnotator::spanish(), "dentro de una hora y un hábil"),
+        (TimeAnnotator::spanish(), "dentro de próximo 1 hora y 1 hábil"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, reference);
+        let mentions: Vec<_> = rows.spans.iter().map(|(i, span)| (&text[span.range()], rows.get(i).timex)).collect();
+        assert!(mentions.is_empty(), "{text}: {mentions:?}");
+    }
+}

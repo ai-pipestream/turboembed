@@ -244,6 +244,18 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_next_units", RANGE, &[node(RELW), node(UNIT)], b_next_units),
     rr("range_within", RANGE, &[word("binnen"), node(DUR)], en::b_within),
     rr("range_within_next", RANGE, &[word("binnen"), word("de"), node(RELW), node(DUR)], en::b_within),
+    rr(
+        "range_within_clock_working_days",
+        RANGE,
+        &[word("binnen"), node(DUR), word("en"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days",
+        RANGE,
+        &[word("binnen"), word("de"), node(RELW), node(DUR), word("en"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
     rr("range_in_future", RANGE, &[node(DUR), word("in"), word("de"), word("toekomst")], b_in_future),
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("voor"), node(DPOINT)], en::b_before),
