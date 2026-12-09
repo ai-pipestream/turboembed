@@ -313,3 +313,19 @@ fn a_skipped_address_or_line_break_cannot_join_an_hour_to_its_unit() {
     }
     assert_mention(&annotator, "a las 14\th", "14\th", TimeKind::Time, "T14");
 }
+
+/// A clock and the date on the next line are one date and time.
+#[test]
+fn spanish_clock_takes_the_date_on_the_next_line() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2016-11-07T00:00").unwrap());
+    for (text, span, timex) in [
+        ("a las 9:30\ndel 5 de mayo", "9:30\ndel 5 de mayo", "XXXX-05-05T09:30"),
+        ("a las 9:30 del\n5 de mayo", "9:30 del\n5 de mayo", "XXXX-05-05T09:30"),
+        ("a las 23 horas\ndel 5 de mayo", "23 horas\ndel 5 de mayo", "XXXX-05-05T23"),
+        ("a las 20 h de la noche de\n05/05/2026", "20 h de la noche de\n05/05/2026", "2026-05-05T20"),
+        ("a las 14h\ndel martes", "14h\ndel martes", "XXXX-WXX-2T14"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, TimeKind::DateTime, timex);
+    }
+}

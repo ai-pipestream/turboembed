@@ -62,14 +62,45 @@ fn event_counts_and_unqualified_hours_remain_durations() {
     }
 }
 
+/// The value of each filter, without its span.
+fn values(analyzer: &OnePassQueryAnalyzer, query: &str) -> Vec<(TimeKind, Option<i64>, Option<i64>)> {
+    let plan = analyzer.analyze(query).unwrap();
+    plan.filters
+        .iter()
+        .map(|f| {
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+            (t.kind, t.start_epoch_seconds, t.end_epoch_seconds)
+        })
+        .collect()
+}
+
 #[test]
-fn a_joined_clock_does_not_take_an_anchor_on_another_line() {
+fn a_joined_clock_reads_as_its_spaced_twin_across_a_line_break() {
     let analyzer = analyzer();
     for gap in ["\n", "\r\n", "\u{2028}", " https://x.example "] {
-        let query = format!("a las 14h{gap}del martes");
-        let plan = analyzer.analyze(&query).unwrap();
-        let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
-        assert_eq!(surfaces, ["14h", "martes"], "{query:?}");
+        let joined = format!("a las 14h{gap}del martes");
+        let spaced = format!("a las 14 h{gap}del martes");
+        assert_eq!(values(&analyzer, &joined), values(&analyzer, &spaced), "{joined:?}");
+    }
+    // A clock and a date on the next line still make one date and time.
+    let may_5 = |h: i64, m: i64| DateTime::parse("2027-05-05T00:00").unwrap().local_seconds() + h * 3600 + m * 60;
+    for (query, start, end) in [
+        ("a las 14 horas\ndel 5 de mayo", may_5(14, 0), may_5(15, 0)),
+        ("a las 23 horas\ndel 5 de mayo", may_5(23, 0), may_5(24, 0)),
+        ("a las 9h de\n5 de mayo de 2026", may_5(9, 0) - 365 * 86400, may_5(10, 0) - 365 * 86400),
+        ("a las 20 h de la noche de\n05/05/2026", may_5(20, 0) - 365 * 86400, may_5(21, 0) - 365 * 86400),
+    ] {
+        assert_eq!(values(&analyzer, query), [(TimeKind::DateTime, Some(start), Some(end))], "{query:?}");
+    }
+    let monday = DateTime::parse("2026-07-20T14:00").unwrap().local_seconds();
+    let query = "a las 14 horas\npróximo lunes";
+    assert_eq!(values(&analyzer, query), [(TimeKind::DateTime, Some(monday), Some(monday + 3600))], "{query:?}");
+}
+
+#[test]
+fn a_joined_clock_does_not_take_an_unrelated_phrase_on_another_line() {
+    let analyzer = analyzer();
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example "] {
         let query = format!("a las 14h{gap}tras la dosis");
         let plan = analyzer.analyze(&query).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
