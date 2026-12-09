@@ -63,10 +63,11 @@ fn b_same(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     Some(v[0])
 }
 
-/// A part of the day standing alone: rejects plurals, genitives, and
-/// `morgen` (which alone means tomorrow).
+/// A part of the day standing alone: `avond`, `'s avonds` without the
+/// `'s` (`avonds`). Rejects plurals (in `en::b_part`) and `morgen`, which
+/// alone means tomorrow.
 fn b_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    (term(&v[0]).1 == 0).then(|| en::b_part(v, c))?
+    (term(&v[0]).1 & AMBIG == 0).then(|| en::b_part(v, c))?
 }
 
 /// A part of the day after `'s`, in its `-s` form: `'s avonds`.

@@ -173,3 +173,16 @@ fn voor_de_nacht_takes_no_before_relation() {
         ("voor vannacht", &["voor vannacht|datetimerange|2021-06-15TNI|before"]),
     ]);
 }
+
+#[test]
+fn genitive_parts_of_the_day_alone_stay_parts_of_the_day() {
+    check(&[
+        ("morgens", &["morgens|timerange|TMO|"]),
+        ("ochtends", &["ochtends|timerange|TMO|"]),
+        ("middags", &["middags|timerange|TAF|"]),
+        ("avonds", &["avonds|timerange|TEV|"]),
+        ("nachts", &["nachts|timerange|TNI|"]),
+        ("ik werk avonds", &["avonds|timerange|TEV|"]),
+        ("morgens om 8 uur", &["morgens om 8 uur|time|T08|"]),
+    ]);
+}
