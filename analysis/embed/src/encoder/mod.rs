@@ -16,7 +16,7 @@ mod info;
 mod session_run;
 pub use info::{Device, EncoderInfo, EncoderOptions, Precision, SessionPlacement};
 use info::{build_encoder_info, dtype_name, session_desc_for};
-pub use session_run::{SessionRun, SessionRunStatus};
+pub use session_run::{SessionRun, SessionRunStatus, SessionRuns};
 
 /// A borrowed `turbo_session` handle returned to its pool when dropped.
 pub trait PooledSession {
@@ -30,6 +30,25 @@ pub trait SessionSource: Send + Sync {
     fn acquire(&self, min_ranges: u32) -> Result<Box<dyn PooledSession + '_>, Error>;
 }
 
+/// The runtime, context and model that an opened encoder and its
+/// [`siblings`](Encoder::sibling) run on, released once when the last of
+/// them is dropped.
+struct Loaded {
+    rt: *mut turbo_runtime,
+    ctx: *mut turbo_context,
+    model: *mut turbo_model,
+}
+
+impl Drop for Loaded {
+    fn drop(&mut self) {
+        unsafe {
+            turbo_model_release(self.model);
+            turbo_context_release(self.ctx);
+            turbo_runtime_release(self.rt);
+        }
+    }
+}
+
 /// A loaded model and one session on it, or a pooled session source over a
 /// pre-loaded model. A session has one owner at a time, as the C interface
 /// says; `&mut self` or the leased [`PooledSession`] holds it to that.
@@ -38,6 +57,11 @@ pub struct Encoder {
     ctx: *mut turbo_context,
     model: *mut turbo_model,
     session: *mut turbo_session,
+    /// Set once the encoder is open: the model is then shared with its
+    /// siblings and released by the last of them. While it is None the
+    /// pointers above are this encoder's alone (a half-made encoder), or
+    /// NULL (a pooled one).
+    loaded: Option<std::sync::Arc<Loaded>>,
     pool: Option<std::sync::Arc<dyn SessionSource>>,
     info: EncoderInfo,
     device: turbo_device_info,
@@ -51,19 +75,22 @@ pub struct Encoder {
     runs: (usize, usize),
 }
 
-// SAFETY: the runtime, context and model may be used from any thread, and
-// the session from one owner at a time, which `&mut self` on every call
-// that uses it makes so.
+// SAFETY: the runtime, context and model may be used from any thread, by
+// one encoder or by several siblings at once, and the session from one
+// owner at a time, which `&mut self` on every call that uses it makes so.
 unsafe impl Send for Encoder {}
 
 impl Drop for Encoder {
     fn drop(&mut self) {
-        // Each release takes NULL, so a half-made encoder drops too.
-        unsafe {
-            turbo_session_release(self.session);
-            turbo_model_release(self.model);
-            turbo_context_release(self.ctx);
-            turbo_runtime_release(self.rt);
+        // The session goes before its model. Each release takes NULL, so a
+        // half-made encoder drops too.
+        unsafe { turbo_session_release(self.session) };
+        if self.loaded.is_none() {
+            unsafe {
+                turbo_model_release(self.model);
+                turbo_context_release(self.ctx);
+                turbo_runtime_release(self.rt);
+            }
         }
     }
 }
@@ -83,6 +110,7 @@ impl Encoder {
             ctx: ptr::null_mut(),
             model: ptr::null_mut(),
             session: ptr::null_mut(),
+            loaded: None,
             pool,
             info: EncoderInfo {
                 dim: 0,
@@ -169,6 +197,46 @@ impl Encoder {
         e.info = build_encoder_info(&m, &s, index, &device, max_ranges, o.precision);
         e.device = device;
         e.model_info = m;
+        e.loaded = Some(std::sync::Arc::new(Loaded { rt: e.rt, ctx: e.ctx, model: e.model }));
+        Ok(e)
+    }
+
+    /// Another session on this encoder's loaded model, made as this one's
+    /// was: the same device, limits and precision, and the weights loaded
+    /// once. The two run at the same time, each with its own owner. A
+    /// pooled encoder has no model of its own to make one on.
+    pub fn sibling(&self) -> Result<Encoder, Error> {
+        let Some(loaded) = &self.loaded else {
+            return Err(Error::new(UNSUPPORTED, "a pooled encoder takes its sessions from its pool"));
+        };
+        let mut e = Self::blank(self.layers, None);
+        let mut err = turbo_error::empty();
+        check(unsafe { turbo_session_create(self.model, &self.desc, &mut e.session, &mut err) }, &err)?;
+        let mut s: turbo_session_info = unsafe { std::mem::zeroed() };
+        s.struct_size = size_of::<turbo_session_info>() as u32;
+        check(unsafe { turbo_session_get_info(e.session, &mut s, &mut err) }, &err)?;
+        let i = &self.info;
+        if (s.max_batch, s.max_seq, s.compute_dtype) != (i.max_batch, i.max_seq, i.compute_dtype) {
+            return Err(Error::new(
+                INTERNAL,
+                format!(
+                    "a second session of {} rows of {} tokens at {}, for {} of {} at {}",
+                    s.max_batch,
+                    s.max_seq,
+                    dtype_name(s.compute_dtype),
+                    i.max_batch,
+                    i.max_seq,
+                    dtype_name(i.compute_dtype)
+                ),
+            ));
+        }
+        (e.rt, e.ctx, e.model) = (self.rt, self.ctx, self.model);
+        e.loaded = Some(std::sync::Arc::clone(loaded));
+        e.info = self.info.clone();
+        e.device = self.device.clone();
+        e.model_info = self.model_info;
+        e.desc = self.desc;
+        e.every_layer = self.every_layer;
         Ok(e)
     }
 
