@@ -144,44 +144,44 @@ fn the_default_server_build_is_the_full_one() {
 /// Where the light build lists the variables it refuses at start.
 const REFUSALS: &str = "server/src/config/lite.rs";
 
-/// The `TURBO_KSERVE_*` variables the light build does not refuse: it
-/// reads each as the full build does. A new variable goes here when the
-/// light build serves what it configures, and in `VARIABLES` of
-/// `server/src/config/lite.rs` when it does not; one that is in neither
-/// would be accepted and ignored by a light server.
+/// The `TURBO_KSERVE_*` variables the light build does not refuse, each
+/// without that prefix: it reads each as the full build does. A new
+/// variable goes here when the light build serves what it configures, and
+/// in `VARIABLES` of `server/src/config/lite.rs` when it does not; one that
+/// is in neither would be accepted and ignored by a light server.
 const LITE_KEEPS: [&str; 32] = [
-    "TURBO_KSERVE_ADMIN",
-    "TURBO_KSERVE_ADMIN_BEARER_TOKENS",
-    "TURBO_KSERVE_BATCHING",
-    "TURBO_KSERVE_BEARER_TOKENS",
-    "TURBO_KSERVE_BUILD_COMMIT",
-    "TURBO_KSERVE_BUNDLE_DEVICE",
-    "TURBO_KSERVE_BUNDLE_DIR",
-    "TURBO_KSERVE_CATALOG_DATA",
-    "TURBO_KSERVE_CATALOG_DIR",
-    "TURBO_KSERVE_CATALOG_INDEX",
-    "TURBO_KSERVE_CATALOG_PREFETCH",
-    "TURBO_KSERVE_CATALOG_STORE",
-    "TURBO_KSERVE_DRIVE_CLIENT_ID",
-    "TURBO_KSERVE_DRIVE_CLIENT_SECRET",
-    "TURBO_KSERVE_DRIVE_REDIRECT",
-    "TURBO_KSERVE_HEALTH_TLS",
-    "TURBO_KSERVE_HEALTH_TLS_CA",
-    "TURBO_KSERVE_HEALTH_TLS_CERT",
-    "TURBO_KSERVE_HEALTH_TLS_KEY",
-    "TURBO_KSERVE_HEALTH_TLS_NAME",
-    "TURBO_KSERVE_HTTP_LISTEN",
-    "TURBO_KSERVE_LISTEN",
-    "TURBO_KSERVE_MAX_MESSAGE_BYTES",
-    "TURBO_KSERVE_MAX_STREAM_BYTES",
-    "TURBO_KSERVE_METRICS_LISTEN",
-    "TURBO_KSERVE_MODELS",
-    "TURBO_KSERVE_PII_OUTPUT_ALLOW",
-    "TURBO_KSERVE_TLS",
-    "TURBO_KSERVE_TLS_CERT",
-    "TURBO_KSERVE_TLS_CLIENT_CA",
-    "TURBO_KSERVE_TLS_KEY",
-    "TURBO_KSERVE_ZOO",
+    "ADMIN",
+    "ADMIN_BEARER_TOKENS",
+    "BATCHING",
+    "BEARER_TOKENS",
+    "BUILD_COMMIT",
+    "BUNDLE_DEVICE",
+    "BUNDLE_DIR",
+    "CATALOG_DATA",
+    "CATALOG_DIR",
+    "CATALOG_INDEX",
+    "CATALOG_PREFETCH",
+    "CATALOG_STORE",
+    "DRIVE_CLIENT_ID",
+    "DRIVE_CLIENT_SECRET",
+    "DRIVE_REDIRECT",
+    "HEALTH_TLS",
+    "HEALTH_TLS_CA",
+    "HEALTH_TLS_CERT",
+    "HEALTH_TLS_KEY",
+    "HEALTH_TLS_NAME",
+    "HTTP_LISTEN",
+    "LISTEN",
+    "MAX_MESSAGE_BYTES",
+    "MAX_STREAM_BYTES",
+    "METRICS_LISTEN",
+    "MODELS",
+    "PII_OUTPUT_ALLOW",
+    "TLS",
+    "TLS_CERT",
+    "TLS_CLIENT_CA",
+    "TLS_KEY",
+    "ZOO",
 ];
 
 /// Every `TURBO_KSERVE_NAME` written in `text`. A name ending in `_` is a
@@ -221,7 +221,7 @@ fn every_server_variable_is_refused_or_kept_by_the_light_build() {
     assert!(read > 100 && named.len() >= 50, "{read} server sources name {} variables", named.len());
     let refused = refused(&std::fs::read_to_string(root.join(REFUSALS)).unwrap());
     assert!(refused.len() >= 19, "{refused:?}");
-    let keeps: BTreeSet<String> = LITE_KEEPS.iter().map(|k| k.to_string()).collect();
+    let keeps: BTreeSet<String> = LITE_KEEPS.iter().map(|k| format!("TURBO_KSERVE_{k}")).collect();
     let both: Vec<&String> = keeps.intersection(&refused).collect();
     assert!(both.is_empty(), "both kept and refused by the light build: {both:?}");
     let neither: Vec<&String> = named.iter().filter(|n| !keeps.contains(*n) && !refused.contains(*n)).collect();
