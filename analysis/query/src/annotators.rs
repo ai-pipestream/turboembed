@@ -4,8 +4,8 @@
 //! - [`GazetteerCandidateAnnotator`]: fast multi-token gazetteer phrase
 //!   matcher producing candidate location entities for [`turbo_geo::GeocodeAnnotator`].
 //! - [`QueryGrammarAnnotator`] and [`QueryTimeAnnotator`]: trigger-gated
-//!   wrappers around [`turbo_grammar::GrammarAnnotator`] and [`TimeAnnotator`] that skip
-//!   chart parsing when no grammar/time lexical triggers are present.
+//!   wrappers around [`turbo_grammar::GrammarAnnotator`] and [`turbo_grammar::TimeAnnotator`] that
+//!   skip chart parsing when no grammar/time lexical triggers are present.
 
 use std::sync::Arc;
 
