@@ -5,7 +5,9 @@
 //! TURBO_TEST_DEVICE names (`levelzero`, `cuda`, `metal`; the CPU when it
 //! is not set) at the precision TURBO_TEST_PRECISION names (model, or
 //! exact). Each vector, probability and logit within 1e-4 of the CPU's at
-//! f32 and 1e-2 at f16, the predicted tags the same, and the NLI label
+//! f32 and 1e-2 at f16, the predicted tags the same on every label whose
+//! CPU probability is farther than that bound from the label's threshold
+//! (each label still compared with and without its tag), and the NLI label
 //! the same for each pair whose CPU margin is over twice the bound, those
 //! pairs picking at least two labels. With
 //! TURBO_TEST_REQUIRE_CUDA, TURBO_TEST_REQUIRE_LEVELZERO or
@@ -17,7 +19,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use turbo_analysis::{Analyzer, Document, Execution, Key, Provenance, Span, Spans, TagSet, ViewId};
+use turbo_analysis::{Analyzer, Document, Execution, Key, Provenance, Span, Spans, Tag, TagSet, ViewId};
 use turbo_analysis_embed::dense::*;
 use turbo_analysis_embed::heads::HiddenActivation;
 use turbo_analysis_embed::{
@@ -83,6 +85,50 @@ fn close(want: &[f64], got: &[f64], bound: f64, what: &str, worst: &mut f64) {
         assert!(d <= bound, "{what}[{i}]: {g} against {w}");
         *worst = worst.max(d);
     }
+}
+
+/// The labels of one sentence the bound can decide: those whose CPU
+/// probability is farther than `bound` from the label's threshold. The
+/// thresholds are calibrated on the very vectors the test then checks, so
+/// each sits exactly on one sentence's CPU probability, and a device
+/// within the bound lands on either side of it (#3571: 9.8e-10 under, on
+/// an Arc Pro B70 with kernels built by clang 20).
+fn decided(cpu: &[f64], thresholds: &[f64], bound: f64) -> Vec<usize> {
+    assert_eq!(cpu.len(), thresholds.len(), "one threshold for each label");
+    (0..cpu.len()).filter(|&l| (cpu[l] - thresholds[l]).abs() > bound).collect()
+}
+
+/// Whether the device's tags are the CPU's on every decided label, else
+/// the first label that differs.
+fn same_decided_tags(cpu: &[Tag], device: &[Tag], decided: &[usize]) -> Result<(), String> {
+    for &l in decided {
+        let tag = Tag(l as u16);
+        if cpu.contains(&tag) != device.contains(&tag) {
+            return Err(format!("label {l}: the CPU gives {cpu:?}, the device {device:?}"));
+        }
+    }
+    Ok(())
+}
+
+/// The readings of #3571, sentence 4: the device is within 1e-8 of the
+/// CPU and one tag short, on a label whose threshold is the CPU's own
+/// probability. That label is not decided; a flip on any other label is
+/// still a failure.
+#[test]
+fn a_tag_is_compared_only_where_the_bound_decides_it() {
+    let cpu = [0.98969710281331, 0.99332763627091, 0.0018425028088227833];
+    let thresholds = [0.98969710281331, 0.99332763627091, 0.9930725751920444];
+    assert_eq!(decided(&cpu, &thresholds, 1e-4), [2], "labels 0 and 1 sit on their thresholds");
+    let (on_cpu, on_device) = ([Tag(0), Tag(1)], [Tag(0)]);
+    assert_eq!(same_decided_tags(&on_cpu, &on_device, &[2]), Ok(()));
+    // Away from its threshold, every label is decided, and the same pair of tag sets differs.
+    let clear = [0.9915084346300986, 0.9963032429690066, 0.0018425028088227833];
+    assert_eq!(decided(&clear, &thresholds, 1e-4), [0, 1, 2]);
+    let flipped = same_decided_tags(&on_cpu, &on_device, &[0, 1, 2]).unwrap_err();
+    assert!(flipped.starts_with("label 1:"), "{flipped}");
+    assert!(same_decided_tags(&[], &[Tag(2)], &[2]).is_err(), "a tag only the device gives");
+    // A probability exactly the bound from its threshold is not decided.
+    assert_eq!(decided(&[0.5, 0.75], &[0.25, 0.75], 0.25), [] as [usize; 0]);
 }
 
 const CORPUS: [(&str, [f64; 3]); 8] = [
@@ -171,12 +217,31 @@ fn a_dense_classifier_reads_device_vectors_as_the_cpus() {
             OutputKind::Sigmoid => model.calibrate_thresholds(&want, &gold, &ThresholdCalibrator::default()).unwrap(),
             _ => model,
         };
+        // For each label, the sentences it was compared on: without the tag, with it.
+        let mut compared = [[0usize; 2]; 3];
         for (i, (w, g)) in want.data.chunks(want.dim as usize).zip(got.data.chunks(got.dim as usize)).enumerate() {
             let as64 = |v: &[f32]| v.iter().map(|&x| x as f64).collect::<Vec<_>>();
             close(&as64(w), &as64(g), bound, &format!("sentence {i} vector"), &mut worst.0);
             let (pw, pg) = (model.probabilities(w).unwrap(), model.probabilities(g).unwrap());
             close(&pw, &pg, bound, &format!("{output:?} sentence {i} probabilities"), &mut worst.1);
-            assert_eq!(model.predicted_tags(w).unwrap(), model.predicted_tags(g).unwrap(), "sentence {i} tags");
+            let (tw, tg) = (model.predicted_tags(w).unwrap(), model.predicted_tags(g).unwrap());
+            if output == OutputKind::Softmax {
+                assert_eq!(tw, tg, "sentence {i} tags");
+                continue;
+            }
+            let labels = decided(&pw, model.thresholds(), bound);
+            same_decided_tags(&tw, &tg, &labels).unwrap_or_else(|e| panic!("sentence {i} tags: {e}"));
+            for l in labels {
+                compared[l][usize::from(tw.contains(&Tag(l as u16)))] += 1;
+            }
+        }
+        // The labels left out must not empty the check: each label is still
+        // compared on a sentence that carries it and on one that does not.
+        if output == OutputKind::Sigmoid {
+            assert!(
+                compared.iter().all(|c| c[0] > 0 && c[1] > 0),
+                "labels compared without and with the tag: {compared:?}"
+            );
         }
     }
     println!(

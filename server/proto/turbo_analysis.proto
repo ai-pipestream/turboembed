@@ -1374,6 +1374,8 @@ message OpenSpanSchema
   repeated string prompts = 4;
   // The selected model casts the first vote. The default entity layer holds consensus.
   EntityEnsemble ensemble = 5;
+  // Allow a long sentence to span encoder windows. All document token offsets are preserved.
+  bool token_windows = 6;
 }
 
 message EntityEnsemble

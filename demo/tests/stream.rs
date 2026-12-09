@@ -198,6 +198,7 @@ async fn document_graph_matches_between_connect_and_grpc() {
             labels: vec!["person".into(), "organization".into(), "location".into()],
             threshold: Some(0.8),
             nested: false,
+            token_windows: false,
             prompts: Vec::new(),
             ensemble: None,
         }),

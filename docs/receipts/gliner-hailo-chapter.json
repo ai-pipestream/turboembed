@@ -1,0 +1,235 @@
+{
+  "tested_commit": "4f2bd5bc8d52fe3ca46a69ea8ab0ca31308b26ad",
+  "checkpoint": "urchade/gliner_small-v2.1",
+  "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+  "sample": "Pride and Prejudice, Chapter I",
+  "input_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "labels": [
+    "person",
+    "location"
+  ],
+  "threshold": 0.5,
+  "procedure": "Chromium workbench with token_windows enabled. Saved Chapter I graphs reopened and re-exported byte for byte. Selecting both CPU and Hailo copies of small v2.1 produced a duplicate voter error.",
+  "timing": "GLiNER step in ms, first run then three warm runs",
+  "browser_timing": "Milliseconds from clicking Analyze to decoding the inspected graph in Chromium over an SSH forward. First run, then three warm runs.",
+  "memory": "Peak resident set of the server process at the end of each run, including the CPU control and all loaded models, in KiB.",
+  "ensemble": {
+    "votes": 2,
+    "other_models_on_cpu": [
+      "urchade/gliner_multi-v2.1",
+      "gliner-community/gliner_small-v2.5"
+    ],
+    "relations_on_cpu": "fastino/gliner2-base-v1",
+    "relation_labels": [
+      "sibling of",
+      "spouse of",
+      "lives in"
+    ]
+  },
+  "firmware": {
+    "Hailo-8": "4.23.0",
+    "Hailo-10H": "5.1.1"
+  },
+  "hailort_version": {
+    "Hailo-8": "4.23.0",
+    "Hailo-10H": "5.1.1"
+  },
+  "binaries_sha256": {
+    "Hailo-10H": {
+      "turbo-kserve": "e7aee62b2d1c71c9f7ccb9418fb18fd3ffee605b036f78bdf2cd6041996e2f7d",
+      "turbo-kserve-demo": "1f215dae53dbd58e05d4a43d2a8b3e7a8bfbd74f050a7493e0c488c3b07320a8"
+    },
+    "Hailo-8": {
+      "turbo-kserve": "1d9bf968c1c3d06539bb9cd37059e7cc99fa4336cd4961e226c06f82accec353",
+      "turbo-kserve-demo": "1f215dae53dbd58e05d4a43d2a8b3e7a8bfbd74f050a7493e0c488c3b07320a8"
+    }
+  },
+  "hef_sha256": {
+    "hailo8_s64": "6b13115a51823927dff678b63df099902049769570742137bf5f2263a2553ca6",
+    "hailo10h_s64": "ce4f86c269becc6539c50591a117def210a7d0a09f318bd8bb96515dd5aba462",
+    "hailo10h_s32": "ffe42906b8c675590394060fec9f36c6a7e1b19eab62c583c3a3b3cb349544db"
+  },
+  "encoder_seal_sha256": {
+    "hailo10h_s32": "412cedea56b6ce882f38b3ab18c218ef6077e81619269ed536564202d2f136f4",
+    "hailo10h_s64": "2bd8eff1ffbaec1ae23e305db667be14dfa7874718790b258285a2cf4e46ae7d",
+    "hailo8_s64": "df846a516296de208e2a237b0fa4705825002617e1bcd7d3c54699b604ddfa2a"
+  },
+  "measurements": {
+    "hailo8_s64_pi5": {
+      "cpu": 47,
+      "device": 38,
+      "exact": 34,
+      "f1": 0.8,
+      "cpu_ms": [
+        2583.53,
+        2694,
+        2597.49,
+        2592.69
+      ],
+      "device_ms": [
+        2363.75,
+        2254.88,
+        2257.69,
+        2274.84
+      ],
+      "ensemble": {
+        "cpu_consensus": 23,
+        "device_consensus": 25,
+        "same_consensus": 23,
+        "cpu_edges": 5,
+        "device_edges": 5,
+        "same_edges": 5
+      },
+      "browser_ms": {
+        "cpu": [
+          2650.24,
+          2748.13,
+          2650.33,
+          2649.46
+        ],
+        "device": [
+          2434.78,
+          2317.18,
+          2305.29,
+          2317.29
+        ]
+      },
+      "peak_server_rss_kib": {
+        "single": 3898864,
+        "ensemble": 5801152
+      }
+    },
+    "hailo8_s64_cm5": {
+      "cpu": 47,
+      "device": 38,
+      "exact": 34,
+      "f1": 0.8,
+      "cpu_ms": [
+        2596.65,
+        2597.33,
+        2584.49,
+        2594.97
+      ],
+      "device_ms": [
+        2285.91,
+        2263.95,
+        2274.56,
+        2259.24
+      ],
+      "ensemble": {
+        "cpu_consensus": 23,
+        "device_consensus": 25,
+        "same_consensus": 23,
+        "cpu_edges": 5,
+        "device_edges": 5,
+        "same_edges": 5
+      },
+      "browser_ms": {
+        "cpu": [
+          2750.33,
+          2739.5,
+          2737.25,
+          2742.54
+        ],
+        "device": [
+          2444.44,
+          2430.2,
+          2425.01,
+          2394.9
+        ]
+      },
+      "peak_server_rss_kib": {
+        "single": 3899392,
+        "ensemble": 5800896
+      }
+    },
+    "hailo10h_s64_pi5": {
+      "cpu": 47,
+      "device": 46,
+      "exact": 41,
+      "f1": 0.8817,
+      "cpu_ms": [
+        2613.51,
+        2602.46,
+        2828.13,
+        2626.32
+      ],
+      "device_ms": [
+        1723.74,
+        1701.68,
+        1701.59,
+        1699.6
+      ],
+      "ensemble": {
+        "cpu_consensus": 23,
+        "device_consensus": 24,
+        "same_consensus": 23,
+        "cpu_edges": 5,
+        "device_edges": 5,
+        "same_edges": 5
+      },
+      "browser_ms": {
+        "cpu": [
+          2682.54,
+          2649.14,
+          2882.06,
+          2670.83
+        ],
+        "device": [
+          1793.82,
+          1754.24,
+          1763.08,
+          1742.26
+        ]
+      },
+      "peak_server_rss_kib": {
+        "single": 3800512,
+        "ensemble": 5451952
+      }
+    },
+    "hailo10h_s32_pi5": {
+      "cpu": 58,
+      "device": 57,
+      "exact": 54,
+      "f1": 0.9391,
+      "cpu_ms": [
+        2920.7,
+        2868.43,
+        2857.99,
+        2860.41
+      ],
+      "device_ms": [
+        2554.11,
+        2532.8,
+        2536.5,
+        2537.75
+      ],
+      "ensemble": {
+        "cpu_consensus": 26,
+        "device_consensus": 25,
+        "same_consensus": 25,
+        "cpu_edges": 6,
+        "device_edges": 6,
+        "same_edges": 6
+      },
+      "browser_ms": {
+        "cpu": [
+          2990.29,
+          2926.45,
+          2905.53,
+          2911.04
+        ],
+        "device": [
+          2635.5,
+          2591.47,
+          2591.08,
+          2590.02
+        ]
+      },
+      "peak_server_rss_kib": {
+        "single": 3837824,
+        "ensemble": 5739440
+      }
+    }
+  }
+}

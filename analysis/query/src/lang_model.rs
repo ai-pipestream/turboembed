@@ -238,16 +238,23 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
-/// Whether a lowercased Spanish token is an article, a demonstrative or
-/// `mismo`, which can change what the time word after it means: `mañana`
-/// alone is tomorrow, `la mañana`, `esa mañana` and `esa misma mañana` are
-/// a morning, and `cada mañana` every morning (#3534).
+/// Byte offset of the relation inside a token joined by WORD JOINER.
+pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
+    const RELATION_START: usize = "no\u{2060}".len();
+    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+}
+
+/// Whether a lowercased Spanish token is an article, a demonstrative,
+/// `buena` or `mismo`, which can change what the time word after it means:
+/// `mañana` alone is tomorrow, `la mañana`, `esa mañana`, `buena mañana`
+/// and `esa misma mañana` are a morning, and `cada mañana` every morning
+/// (#3534, #3536).
 #[rustfmt::skip]
 pub(crate) fn is_es_determiner(lower: &str) -> bool {
     matches!(
         lower,
-        "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las" | "los"
-            | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
+        "buena" | "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las"
+            | "los" | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
     )
 }
 
@@ -310,8 +317,8 @@ pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, 
 
 /// Include a comparison sign just before the time window. The word
 /// tokenizer omits these signs, but the grammar uses them to set the bound.
-/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `|>`, `>>=`)
-/// stays out: the grammar does not read it as a comparison.
+/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `|>`, `>>=`,
+/// `!>=`, `<<=`) stays out: the grammar does not read it as a comparison.
 pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
     text.get(..start).and_then(turbo_grammar::time::comparison_prefix).map_or(start, |(at, _)| at)
 }
