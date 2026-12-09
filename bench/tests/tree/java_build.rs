@@ -8,10 +8,11 @@
 //!   the same protoc and grpc-java as the catalog;
 //! - every module directory `clients/settings.gradle` names has its build;
 //! - the wrapper downloads a Gradle distribution named by its checksum;
-//! - plugins resolve from the Gradle Plugin Portal alone, and every Gradle
-//!   step in CI puts the Maven Central mirror first, since Central answers
-//!   GitHub-hosted runners with HTTP 429 at times (a 429 on the protobuf
-//!   plugin's marker failed the first CI run of this build);
+//! - plugins resolve from the Gradle Plugin Portal, and every Gradle step in
+//!   CI puts the Maven Central mirror ahead of the plugin and the dependency
+//!   repositories, since Central answers GitHub-hosted runners with HTTP 429
+//!   at times (a 429 on the protobuf plugin's marker failed the first CI run
+//!   of this build, and the portal redirects plugin dependencies to Central);
 //! - every repository-relative path a Java source names as a string, such
 //!   as the build file the test data locators take as the mark of the
 //!   repository root, is a committed file. Renaming that build file broke
@@ -127,7 +128,18 @@ fn plugins_come_from_the_portal_and_ci_resolves_through_the_central_mirror() {
     assert_eq!(listed, ["gradlePluginPortal()"], "plugin repositories in clients/settings.gradle");
 
     assert!(committed(MIRROR), "{MIRROR} is not committed");
-    assert!(read(MIRROR).contains("https://maven-central.storage-download.googleapis.com/maven2/"));
+    let mirror = read(MIRROR);
+    assert!(mirror.contains("https://maven-central.storage-download.googleapis.com/maven2/"));
+    // The portal redirects to Central for the plugins' own dependencies, so
+    // the mirror goes ahead of the plugin repositories too.
+    for repositories in
+        ["settings.pluginManagement.repositories", "settings.dependencyResolutionManagement.repositories"]
+    {
+        assert!(
+            mirror.contains(&format!("mirror({repositories})")),
+            "{MIRROR} does not put the mirror ahead of {repositories}"
+        );
+    }
     let workflow = read(".github/workflows/ci.yml");
     let steps: Vec<&str> = workflow.lines().filter(|l| l.contains("./gradlew")).collect();
     assert!(steps.len() >= 3, "ci.yml runs Gradle in {} steps", steps.len());
