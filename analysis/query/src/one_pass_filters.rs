@@ -116,7 +116,7 @@ pub(crate) fn build_structured_filters(
     Ok(out)
 }
 
-fn source_word_spans(doc: &Document) -> Vec<Span> {
+pub(crate) fn source_word_spans(doc: &Document) -> Vec<Span> {
     let Some(tokens) = doc.get::<Tokens>() else { return Vec::new() };
     let view = tokens.spans.view();
     tokens.spans.iter().map(|(_, s)| doc.to_source(view, s)).collect()

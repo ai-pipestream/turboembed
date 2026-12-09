@@ -25,7 +25,11 @@ pub(crate) fn enrich_temporal(
             value_span.start = value_start.start;
         }
     }
+    let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
     let (span, op, t) = relate_temporal(src, toks, val_span, t);
+    if already_bounded {
+        return (span, value_span, op, t);
+    }
     let (span, op, t) = negate_temporal(src, toks, span, op, t);
     (span, value_span, op, t)
 }
@@ -79,7 +83,7 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
 /// and reverses direction and inclusivity. For example, `not before 3pm`
 /// includes 3pm and later times, and `not over 2 weeks` includes two weeks
 /// and shorter durations.
-fn negate_temporal(
+pub(crate) fn negate_temporal(
     src: &str,
     toks: &[Span],
     span: Span,
@@ -140,13 +144,8 @@ enum BoundaryKind {
     After,
 }
 
-fn relate_temporal(
-    src: &str,
-    toks: &[Span],
-    val_span: Span,
-    mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
-    let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+pub(crate) fn existing_temporal_op(src: &str, val_span: Span, t: &TemporalFilter) -> Option<QueryComparisonOp> {
+    match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
         (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
@@ -159,8 +158,16 @@ fn relate_temporal(
         }
         (None, Some(_), _) => Some(QueryComparisonOp::Lt),
         _ => None,
-    };
-    if let Some(op) = existing_op {
+    }
+}
+
+fn relate_temporal(
+    src: &str,
+    toks: &[Span],
+    val_span: Span,
+    mut t: TemporalFilter,
+) -> (Span, QueryComparisonOp, TemporalFilter) {
+    if let Some(op) = existing_temporal_op(src, val_span, &t) {
         return (val_span, op, t);
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
