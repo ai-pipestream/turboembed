@@ -130,21 +130,14 @@ pub(crate) fn prev_tokens<'a>(
     before_start: u32,
 ) -> (PrevToken<'a>, PrevToken<'a>, PrevToken<'a>) {
     let idx = toks.partition_point(|s| s.end <= before_start);
-    let p1 = idx.checked_sub(1).and_then(|i| {
-        let sp = toks[i];
-        (before_start.saturating_sub(sp.end) <= 4
-            && src[sp.end as usize..before_start as usize].chars().all(char::is_whitespace))
-        .then_some((sp, &src[sp.range()]))
-    });
-    let prev_of = |next: PrevToken<'a>, offset: usize| -> PrevToken<'a> {
-        let (sp_next, _) = next?;
+    let preceding = |offset: usize, end: u32| -> PrevToken<'a> {
         let sp = toks[idx.checked_sub(offset)?];
-        (sp_next.start.saturating_sub(sp.end) <= 4
-            && src[sp.end as usize..sp_next.start as usize].chars().all(char::is_whitespace))
-        .then_some((sp, &src[sp.range()]))
+        let gap = &src[sp.end as usize..end as usize];
+        gap.chars().all(char::is_whitespace).then_some((sp, &src[sp.range()]))
     };
-    let p2 = prev_of(p1, 2);
-    let p3 = prev_of(p2, 3);
+    let p1 = preceding(1, before_start);
+    let p2 = p1.and_then(|(sp, _)| preceding(2, sp.start));
+    let p3 = p2.and_then(|(sp, _)| preceding(3, sp.start));
     (p1, p2, p3)
 }
 
@@ -197,9 +190,8 @@ fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, Stri
 }
 
 /// A negated bound (`no more than`, `not over`) joined by a hyphen, an
-/// invisible separator, or whitespace of any width. The plain lookup in
-/// [`widen_numeric_cue`] only crosses short plain-whitespace gaps, so
-/// without this the negation drops and the bound keeps the opposite side.
+/// invisible separator, or whitespace of any width. A separator can
+/// also join the negation and its cue inside a single token.
 fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, QueryComparisonOp)> {
     let words = prev_cue_words(src, toks, val_span.start);
     if let [(sp3, w3), (_, w2), (_, w1)] = words.as_slice() {
