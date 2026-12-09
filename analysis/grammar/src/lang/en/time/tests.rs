@@ -136,6 +136,29 @@ fn sets() {
 }
 
 #[test]
+fn weekly_schedules_keep_their_weekday_and_clock() {
+    for (text, expected) in [
+        ("every week on Tuesday at 3pm", "XXXX-WXX-2T15"),
+        ("weekly on Friday at noon", "XXXX-WXX-5T12"),
+        ("each week on Monday", "XXXX-WXX-1"),
+        ("once a week on Sunday", "XXXX-WXX-7"),
+        ("weekly on Wednesdays", "XXXX-WXX-3"),
+    ] {
+        assert_eq!(one(text), format!("{text}|set|{expected}|"));
+    }
+    for text in ["weekly\non Tuesday", "weekly on https://example.org/ Tuesday"] {
+        assert_eq!(found(text, "2024-01-08T12:00"), ["weekly|set|P1W|", "Tuesday|date|XXXX-WXX-2|"]);
+    }
+    for (period, timex) in [("every other week", "P2W"), ("every month", "P1M"), ("daily", "P1D")] {
+        let text = format!("{period} on Tuesday");
+        assert_eq!(
+            found(&text, "2024-01-08T12:00"),
+            [format!("{period}|set|{timex}|"), "Tuesday|date|XXXX-WXX-2|".to_owned()]
+        );
+    }
+}
+
+#[test]
 fn ranges() {
     assert_eq!(one("from 2014 to 2018"), "from 2014 to 2018|daterange|(2014-01-01,2018-01-01,P4Y)|");
     assert_eq!(one("from May to Oct 2020"), "from May to Oct 2020|daterange|(2020-05-01,2020-10-01,P5M)|");
