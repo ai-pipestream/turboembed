@@ -96,7 +96,8 @@ def select(paths, packages, root):
                 "server/", "demo/", "clients/python/", "docs/grpc-quickstart.md", ".github/actions/setup-buf/",
                 "scripts/package-proto-stubs.", "scripts/build-web.", "scripts/e2e-web.", "scripts/generate-web-stubs.")):
             lanes.add("proto")
-        elif path.startswith(("clients/java", "clients/pom.xml", "scripts/maven-ci")):
+        elif path.startswith(("clients/java", "clients/pom.xml", "scripts/maven-ci",
+                              "clients/build.gradle", "clients/settings.gradle", "clients/gradle")):
             lanes.update(("java", "proto"))
         elif path.startswith(".github/actions/apt-install/"):
             lanes.add("backend-linux")

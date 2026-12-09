@@ -129,7 +129,7 @@ impl Annotator for QueryTimeAnnotator {
                         && starts_colon_clock(&text[s..])
                         && preceding_clock_sign(text, starts, ends, idx)
                             .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
-                    || (tok.eq_ignore_ascii_case("h") && crate::spanish_clock::spaced_hour(text, starts, ends, idx))
+                    || (tok.ends_with(['h', 'H']) && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
             };
@@ -322,16 +322,27 @@ impl Annotator for QueryTimeAnnotator {
                 None if find_lo == tok_lo => byte_lo as u32,
                 None => starts[find_lo],
             };
+            // `Siguientes` already opens a time window. Its event can
+            // start just outside the window in `siguientes a la cirugía`.
+            let event_anchor = self.is_spanish
+                && (tok_lo..tok_hi).rev().take(3).any(|i| {
+                    i > tok_lo
+                        && (word(i, "siguiente") || word(i, "siguientes"))
+                        && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
+                });
             // A signed Spanish window is parsed a word past its end, and
             // the suffix rule needs the original right boundary when the
             // window stops at a token outside the time vocabulary.
-            let parse_end = if self.is_spanish && word(tok_hi - 1, "h") {
+            let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
+            let parse_end = if self.is_spanish && ends_in_h {
                 // The next two words can make this a duration: `tras la
                 // dosis`, `diarias` or `luego de`. Keep the original window
                 // for emission so the extra context cannot add a filter.
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if self.is_spanish && sub_text.contains(['<', '>']) {
                 spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+            } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
+                ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
                 && tok_hi < n
                 && tok_hi >= tok_lo + 2

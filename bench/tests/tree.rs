@@ -17,8 +17,10 @@
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
 //! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
-//! (tree/grpc_quickstart.rs). The light server build links only the crates
-//! it is listed with (tree/kserve_lite.rs).
+//! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
+//! Gradle Wrapper and one version catalog (tree/java_build.rs). The light
+//! server build links only the crates it is listed with
+//! (tree/kserve_lite.rs).
 
 #[path = "tree/ci_shortcuts.rs"]
 mod ci_shortcuts;
@@ -41,6 +43,8 @@ mod grpc_doc_names;
 mod grpc_quickstart;
 #[path = "tree/issue_refs.rs"]
 mod issue_refs;
+#[path = "tree/java_build.rs"]
+mod java_build;
 #[path = "tree/json_edge.rs"]
 mod json_edge;
 #[path = "tree/kserve_lite.rs"]

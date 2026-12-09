@@ -81,20 +81,29 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
     starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
 }
 
-/// A single letter opens a window only in an explicit `a la(s) N h`
-/// construction. The grammar decides whether the count names a time or
-/// measures a duration.
-pub(crate) fn spaced_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
-    if i < 3 {
+/// The query tokenizer keeps the digits in `14h` with the letter.
+pub(crate) fn joined_hour(token: &str) -> bool {
+    matches!(token.as_bytes(), [b'0'..=b'9', b'h' | b'H'] | [b'0'..=b'9', b'0'..=b'9', b'h' | b'H'])
+}
+
+/// Open a window for `a la(s) N h` or `a la(s) Nh`. Only the grammar
+/// can tell whether the hour counts from an event.
+pub(crate) fn hour_abbreviation(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
+    let hour = if joined_hour(token(i)) {
+        i
+    } else if i > 0 && token(i).eq_ignore_ascii_case("h") && token(i - 1).bytes().all(|b| b.is_ascii_digit()) {
+        i - 1
+    } else {
+        return false;
+    };
+    if hour < 2 {
         return false;
     }
-    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
-    let digits = token(i - 1);
-    let article = token(i - 2);
-    digits.bytes().all(|b| b.is_ascii_digit())
-        && (article.eq_ignore_ascii_case("la") || article.eq_ignore_ascii_case("las"))
-        && token(i - 3).eq_ignore_ascii_case("a")
-        && (i - 3..i).all(|j| {
+    let article = token(hour - 1);
+    (article.eq_ignore_ascii_case("la") || article.eq_ignore_ascii_case("las"))
+        && token(hour - 2).eq_ignore_ascii_case("a")
+        && (hour - 2..i).all(|j| {
             let gap = &text[ends[j] as usize..starts[j + 1] as usize];
             !gap.is_empty()
                 && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
