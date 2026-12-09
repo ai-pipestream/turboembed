@@ -4,6 +4,11 @@
 //! `turbo-kserve --no-default-features --features kserve-lite` with the
 //! features each crate gets in that build, which `cargo metadata` does not
 //! tell (it resolves the whole workspace as one build).
+//!
+//! The light build also refuses the settings of the services it does not
+//! serve. Every `TURBO_KSERVE_*` variable the server's source names must
+//! be one it refuses or one listed here as kept, so a new full-only
+//! variable cannot be accepted and ignored by a light server.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -134,4 +139,108 @@ fn the_default_server_build_is_the_full_one() {
     assert_eq!(default, ["full", "catalog-http", "tls"]);
     let lite = names(&features, "kserve-lite");
     assert_eq!(lite, ["catalog-http", "tls"]);
+}
+
+/// Where the light build lists the variables it refuses at start.
+const REFUSALS: &str = "server/src/config/lite.rs";
+
+/// The `TURBO_KSERVE_*` variables the light build does not refuse: it
+/// reads each as the full build does. A new variable goes here when the
+/// light build serves what it configures, and in `VARIABLES` of
+/// `server/src/config/lite.rs` when it does not; one that is in neither
+/// would be accepted and ignored by a light server.
+const LITE_KEEPS: [&str; 32] = [
+    "TURBO_KSERVE_ADMIN",
+    "TURBO_KSERVE_ADMIN_BEARER_TOKENS",
+    "TURBO_KSERVE_BATCHING",
+    "TURBO_KSERVE_BEARER_TOKENS",
+    "TURBO_KSERVE_BUILD_COMMIT",
+    "TURBO_KSERVE_BUNDLE_DEVICE",
+    "TURBO_KSERVE_BUNDLE_DIR",
+    "TURBO_KSERVE_CATALOG_DATA",
+    "TURBO_KSERVE_CATALOG_DIR",
+    "TURBO_KSERVE_CATALOG_INDEX",
+    "TURBO_KSERVE_CATALOG_PREFETCH",
+    "TURBO_KSERVE_CATALOG_STORE",
+    "TURBO_KSERVE_DRIVE_CLIENT_ID",
+    "TURBO_KSERVE_DRIVE_CLIENT_SECRET",
+    "TURBO_KSERVE_DRIVE_REDIRECT",
+    "TURBO_KSERVE_HEALTH_TLS",
+    "TURBO_KSERVE_HEALTH_TLS_CA",
+    "TURBO_KSERVE_HEALTH_TLS_CERT",
+    "TURBO_KSERVE_HEALTH_TLS_KEY",
+    "TURBO_KSERVE_HEALTH_TLS_NAME",
+    "TURBO_KSERVE_HTTP_LISTEN",
+    "TURBO_KSERVE_LISTEN",
+    "TURBO_KSERVE_MAX_MESSAGE_BYTES",
+    "TURBO_KSERVE_MAX_STREAM_BYTES",
+    "TURBO_KSERVE_METRICS_LISTEN",
+    "TURBO_KSERVE_MODELS",
+    "TURBO_KSERVE_PII_OUTPUT_ALLOW",
+    "TURBO_KSERVE_TLS",
+    "TURBO_KSERVE_TLS_CERT",
+    "TURBO_KSERVE_TLS_CLIENT_CA",
+    "TURBO_KSERVE_TLS_KEY",
+    "TURBO_KSERVE_ZOO",
+];
+
+/// Every `TURBO_KSERVE_NAME` written in `text`. A name ending in `_` is a
+/// family written as a prefix (`TURBO_KSERVE_SINK_*`), not a variable.
+pub fn variables(text: &str) -> BTreeSet<String> {
+    const PREFIX: &str = "TURBO_KSERVE_";
+    let mut out = BTreeSet::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(PREFIX) {
+        let name = &rest[at..];
+        let end =
+            name.find(|c: char| !(c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')).unwrap_or(name.len());
+        if end > PREFIX.len() && !name[..end].ends_with('_') {
+            out.insert(name[..end].to_owned());
+        }
+        rest = &name[end.max(PREFIX.len())..];
+    }
+    out
+}
+
+/// The names in the `VARIABLES` list of the light build's refusals.
+pub fn refused(lite: &str) -> BTreeSet<String> {
+    let list = lite.split_once("const VARIABLES").expect("config/lite.rs lists VARIABLES").1;
+    variables(list.split_once("];").expect("the list ends").0)
+}
+
+#[test]
+fn every_server_variable_is_refused_or_kept_by_the_light_build() {
+    let root = crate::common::workspace();
+    let files = crate::common::git(&root, &["ls-files", "--", "server/src"]);
+    let mut named = BTreeSet::new();
+    let mut read = 0;
+    for path in files.lines().filter(|p| p.ends_with(".rs")) {
+        named.extend(variables(&std::fs::read_to_string(root.join(path)).unwrap()));
+        read += 1;
+    }
+    assert!(read > 100 && named.len() >= 50, "{read} server sources name {} variables", named.len());
+    let refused = refused(&std::fs::read_to_string(root.join(REFUSALS)).unwrap());
+    assert!(refused.len() >= 19, "{refused:?}");
+    let keeps: BTreeSet<String> = LITE_KEEPS.iter().map(|k| k.to_string()).collect();
+    let both: Vec<&String> = keeps.intersection(&refused).collect();
+    assert!(both.is_empty(), "both kept and refused by the light build: {both:?}");
+    let neither: Vec<&String> = named.iter().filter(|n| !keeps.contains(*n) && !refused.contains(*n)).collect();
+    assert!(
+        neither.is_empty(),
+        "the server names {neither:?}, which the light build neither refuses ({REFUSALS}, VARIABLES) nor is listed \
+         as reading (LITE_KEEPS): a light server would accept and ignore a full-only setting"
+    );
+    let stale: Vec<&String> = keeps.difference(&named).collect();
+    assert!(stale.is_empty(), "LITE_KEEPS names what no server source does: {stale:?}");
+}
+
+#[test]
+fn the_variable_scan_reads_names_and_skips_family_prefixes() {
+    let text = "env(\"TURBO_KSERVE_LISTEN\") or TURBO_KSERVE_TLS_CERT, every TURBO_KSERVE_SINK_* and TURBO_KSERVE_";
+    let found: Vec<String> = variables(text).into_iter().collect();
+    assert_eq!(found, ["TURBO_KSERVE_LISTEN", "TURBO_KSERVE_TLS_CERT"]);
+    let list = "const FLAGS: [&str; 1] = [\"TURBO_KSERVE_A\"];\nconst VARIABLES: [&str; 2] = [\n    \
+                \"TURBO_KSERVE_SINK_ENDPOINT\",\n    \"TURBO_KSERVE_PII_GRANTS\",\n];\nfn f() { \"TURBO_KSERVE_B\" }";
+    let found: Vec<String> = refused(list).into_iter().collect();
+    assert_eq!(found, ["TURBO_KSERVE_PII_GRANTS", "TURBO_KSERVE_SINK_ENDPOINT"]);
 }
