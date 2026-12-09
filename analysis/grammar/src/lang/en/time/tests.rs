@@ -136,6 +136,29 @@ fn sets() {
 }
 
 #[test]
+fn weekly_schedules_keep_their_weekday_and_clock() {
+    for (text, expected) in [
+        ("every week on Tuesday at 3pm", "XXXX-WXX-2T15"),
+        ("weekly on Friday at noon", "XXXX-WXX-5T12"),
+        ("each week on Monday", "XXXX-WXX-1"),
+        ("once a week on Sunday", "XXXX-WXX-7"),
+        ("weekly on Wednesdays", "XXXX-WXX-3"),
+    ] {
+        assert_eq!(one(text), format!("{text}|set|{expected}|"));
+    }
+    for text in ["weekly\non Tuesday", "weekly on https://example.org/ Tuesday"] {
+        assert_eq!(found(text, "2024-01-08T12:00"), ["weekly|set|P1W|", "Tuesday|date|XXXX-WXX-2|"]);
+    }
+    for (period, timex) in [("every other week", "P2W"), ("every month", "P1M"), ("daily", "P1D")] {
+        let text = format!("{period} on Tuesday");
+        assert_eq!(
+            found(&text, "2024-01-08T12:00"),
+            [format!("{period}|set|{timex}|"), "Tuesday|date|XXXX-WXX-2|".to_owned()]
+        );
+    }
+}
+
+#[test]
 fn ranges() {
     assert_eq!(one("from 2014 to 2018"), "from 2014 to 2018|daterange|(2014-01-01,2018-01-01,P4Y)|");
     assert_eq!(one("from May to Oct 2020"), "from May to Oct 2020|daterange|(2020-05-01,2020-10-01,P5M)|");
@@ -159,6 +182,15 @@ fn modifiers() {
     assert_eq!(one("2018 or later"), "2018 or later|daterange|2018|since");
     assert_eq!(one("3pm or earlier"), "3pm or earlier|timerange|T15|until");
     assert_eq!(one("3pm or earlier; appointments"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("before 3pm or earlier"), "before 3pm|timerange|T15|before");
+    assert_eq!(
+        found("3pm or earlier and 5pm or later", "2016-11-07T16:12:00"),
+        ["3pm or earlier|timerange|T15|until", "5pm or later|timerange|T17|since"],
+    );
+    assert_eq!(
+        found("3pm or earlier or 5pm or later", "2016-11-07T16:12:00"),
+        ["3pm or earlier|timerange|T15|until", "5pm or later|timerange|T17|since"],
+    );
     assert_eq!(one("3pm or earlier appointments"), "3pm|time|T15|");
     assert_eq!(one("today 3pm or earlier appointments"), "today 3pm|datetime|2016-11-07T15|");
     assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
@@ -194,6 +226,23 @@ fn the_end_and_the_late_part_of_a_named_day() {
     assert_eq!(
         found("end of the day next week", "2016-11-07T16:12:00"),
         ["end of the day|datetime|2016-11-07T23:59:59|", "next week|daterange|2016-W46|"],
+    );
+    // A part of the day keeps its day instead of being stranded without one.
+    assert_eq!(
+        found("end of the day on monday morning", "2026-07-14T00:00:00"),
+        ["end of the day|datetime|2026-07-14T23:59:59|", "monday morning|datetimerange|XXXX-WXX-1TMO|"],
+    );
+    assert_eq!(
+        found("end of the day tomorrow evening", "2026-07-14T00:00:00"),
+        ["end of the day|datetime|2026-07-14T23:59:59|", "tomorrow evening|datetimerange|2026-07-15TEV|"],
+    );
+    assert_eq!(
+        found("eod tomorrow in the morning", "2026-07-14T00:00:00"),
+        ["eod|datetime|2026-07-14T23:59:59|", "tomorrow in the morning|datetimerange|2026-07-15TMO|"],
+    );
+    assert_eq!(
+        found("end of the day on monday, morning", "2026-07-14T00:00:00"),
+        ["end of the day on monday|datetime|XXXX-WXX-1T23:59:59|", "morning|timerange|TMO|"],
     );
     assert_eq!(one("late tomorrow"), "late tomorrow|datetimerange|2016-11-08|end");
     assert_eq!(one("the late monday"), "late monday|datetimerange|XXXX-WXX-1|end");

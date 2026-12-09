@@ -113,3 +113,30 @@ fn a_joined_negation_bounds_a_duration_as_the_spaced_one_does() {
         }
     }
 }
+
+#[test]
+fn duration_inclusivity_agrees_with_the_comparison() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let analyzer = analyzer();
+    for (cue, op) in [
+        ("at most", Lte),
+        ("up to", Lte),
+        ("maximum", Lte),
+        ("no more than", Lte),
+        ("not over", Lte),
+        ("<=", Lte),
+        ("under", Lt),
+        ("less than", Lt),
+        ("at least", Gte),
+        ("over", Gt),
+    ] {
+        let query = format!("{cue} 2 days");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!(filter.surface, query);
+        assert_eq!(&query[filter.value_span.range()], "2 days", "{query}");
+        assert_eq!((t.kind, t.duration_ms), (TimeKind::Duration, Some(2 * DAY_MS)), "{query}");
+        assert_eq!((filter.comparison, t.start_inclusive, t.end_inclusive), (op, op != Gt, op == Lte), "{query}");
+    }
+}

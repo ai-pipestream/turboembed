@@ -103,6 +103,7 @@ fn negation_joined_inside_a_token_preserves_the_relation() {
         ("no\u{2060}antes de las 3 de la tarde", Gte, THREE_PM, None, Since),
         ("earlier-than 3pm", Lt, None, THREE_PM, Before),
         ("no-earlier-than 3pm", Gte, THREE_PM, None, Since),
+        ("no\u{2060}earlier-than 3pm", Gte, THREE_PM, None, Since),
     ]);
     let analyzer = on_2026_07_14();
     assert_eq!(row(&analyzer, "no\u{2060}later today"), row(&analyzer, "no later today"));
@@ -114,8 +115,15 @@ fn negation_joined_inside_a_token_preserves_the_relation() {
             "{prefix}"
         );
     }
-    for query in ["no-earlier- than 3pm", "earlier -than 3pm", "not\u{2060}beforehand 3pm", "nobody\u{feff}before 3pm"]
-    {
+    for query in [
+        "earlier- than 3pm",
+        "not\u{2060}before, 3pm",
+        "xx\u{2060}before 3pm",
+        "no-earlier- than 3pm",
+        "earlier -than 3pm",
+        "not\u{2060}beforehand 3pm",
+        "nobody\u{feff}before 3pm",
+    ] {
         let (surface, op, ..) = row(&analyzer, query);
         assert_eq!((surface.as_str(), op), ("3pm", QueryComparisonOp::Range), "{query:?}");
     }

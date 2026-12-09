@@ -75,7 +75,9 @@ pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
 /// `'s`, with a straight or a curly apostrophe.
 pub(crate) const APOS: Dim = Dim(NUMBER_DIMS + 38);
-const DIMS: u16 = NUMBER_DIMS + 39;
+/// `eind van de dag` or `einde van de dag`.
+pub(crate) const END_DAY: Dim = Dim(NUMBER_DIMS + 39);
+const DIMS: u16 = NUMBER_DIMS + 40;
 
 /// The `-s` form of a part of the day, said after `'s`: `'s avonds`.
 pub(crate) const GENITIVE: u8 = 1 << 6;
@@ -116,7 +118,7 @@ fn split_day_part(lexicon: &Lexicon, word: &str, cuts: &mut Vec<u32>) {
     let day = |w: &str| {
         w == "van" || lexicon.lookup(w).iter().any(|e| (e.dim == WEEKDAY || e.dim == DAYWORD) && e.flags & PLURAL == 0)
     };
-    let part = |w: &str| w == "morgen" || lexicon.lookup(w).iter().any(|e| e.dim == PART && e.flags == 0);
+    let part = |w: &str| lexicon.lookup(w).iter().any(|e| e.dim == PART && e.flags & (PLURAL | GENITIVE) == 0);
     if let Some(i) = (2..word.len().saturating_sub(3)).find(|&i| day(&word[..i]) && part(&word[i..])) {
         cuts.push(i as u32);
     }
@@ -302,6 +304,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "moded_before" => {
             !matches!(before, Some("plan" | "meeting" | "boeking" | "reservering" | "afspraak"))
                 || matches!(ctx.word(ctx.start + 1), "dec" | "volgende")
+        }
+        "moded_from" => {
+            not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
         }
         "moded_until" => before != Some("terug"),
         "moded_the_start" => before != Some("aan"),

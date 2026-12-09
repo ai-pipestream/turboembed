@@ -161,3 +161,24 @@ fn starting_today_keeps_its_inclusive_lower_bound() {
         assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), end));
     }
 }
+
+#[test]
+fn a_weekly_schedule_keeps_one_recurring_filter() {
+    let analyzer = on_2026_07_14();
+    for (schedule, timex) in [
+        ("every week on Tuesday at 3pm", "XXXX-WXX-2T15"),
+        ("weekly on Friday at noon", "XXXX-WXX-5T12"),
+        ("each week on Monday", "XXXX-WXX-1"),
+        ("once a week on Sunday", "XXXX-WXX-7"),
+    ] {
+        let query = format!("réunion: {schedule}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(&query[filter.span.range()], schedule);
+        assert_eq!(filter.surface, schedule);
+        assert_eq!(t.kind, turbo_analysis_layers::TimeKind::Set);
+        assert_eq!(t.value_text, timex);
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms), (None, None, None));
+    }
+}
