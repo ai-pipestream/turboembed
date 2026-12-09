@@ -23,9 +23,9 @@ fi
 case "$event" in
   merge_group)
     required+=(proto bench-throughput gate-tests)
-    for os in linux macos; do
-      if [[ $(change_output "$os") == true ]]; then required+=("backends-$os"); fi
-    done
+    # backends-macos is an eval lane on the hourly run only: it never gates
+    # the queue or a pull request.
+    if [[ $(change_output linux) == true ]]; then required+=(backends-linux); fi
     ;;
   schedule | workflow_dispatch) required+=(proto bench-throughput gate-tests test fuzz features java-jni parity static-parity
                        windows-test windows-fuzz windows-core backends-linux backends-macos windows-cuda) ;;
@@ -47,9 +47,7 @@ case "$event" in
     if selected lanes proto; then required+=(proto); fi
     if selected lanes java; then required+=(java-jni); fi
     if selected lanes static; then required+=(static-parity); fi
-    for os in linux macos; do
-      if selected lanes "backend-$os"; then required+=("backends-$os"); fi
-    done
+    if selected lanes backend-linux; then required+=(backends-linux); fi
     if [[ $(change_output windows) == true ]]; then required+=(windows-cuda); fi
     ;;
   *) echo "Unknown CI event: $event" >&2; exit 1 ;;

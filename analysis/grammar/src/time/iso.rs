@@ -3,7 +3,7 @@
 //! independent clock mentions.
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Date, DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
+use turbo_analysis_layers::{Date, DateTime, Modifier, Relation, TimeGrain, TimeKind, TimeMention, Times};
 
 use super::zone::{self, Region, Zone};
 use crate::engine::Parser;
@@ -13,6 +13,7 @@ pub(crate) struct Literal<'a> {
     local: &'a str,
     value: Option<DateTime>,
     zone: Option<Zone>,
+    relation: Relation,
 }
 
 fn identifier(c: char) -> bool {
@@ -87,6 +88,52 @@ fn literal_end(text: &str) -> usize {
     text.len()
 }
 
+/// Whether `c`, glued before a `<` or `>`, makes that sign the end of
+/// another operator (`->`, `=>`, `<>`, `!>`, `|>`), which compares nothing.
+/// Timestamps and the grammar's own comparison rules share this test.
+pub(crate) fn operator_char(c: char) -> bool {
+    matches!(c, '!' | '%' | '&' | '*' | '+' | '-' | '/' | '<' | '=' | '>' | '?' | '^' | '|' | '~')
+}
+
+/// Finds a complete `>`, `>=`, `<`, or `<=` immediately before a time
+/// expression and returns its byte offset and relation. The input ends at
+/// the expression start and may include intervening whitespace. Keeping the
+/// original prefix prevents punctuation such as `->` from being split.
+pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
+    let prefix = text.trim_end();
+    for (sign, relation) in
+        [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
+    {
+        if let Some(before) = prefix.strip_suffix(sign) {
+            // The sign must start at an operator boundary, and a `>` that
+            // closes a markup tag (`<updated>`, `</td>`) compares nothing.
+            let operator = before.chars().next_back().is_some_and(operator_char);
+            let tag = sign.starts_with('>') && closes_tag(before);
+            return (!operator && !tag).then_some((before.len(), relation));
+        }
+    }
+    None
+}
+
+/// Whether `before`, the text up to a `>`, ends inside an open markup tag:
+/// its last `<` starts a tag name (`<td`, `</td`, `<time datetime="x"`)
+/// and no `>` follows it. A tag is short, so the look back stops after 256
+/// characters, and a long text without a `<` costs no more than that.
+pub(crate) fn closes_tag(before: &str) -> bool {
+    for (at, c) in before.char_indices().rev().take(256) {
+        match c {
+            '>' => return false,
+            '<' => {
+                let name = &before[at + 1..];
+                let name = name.strip_prefix('/').unwrap_or(name);
+                return name.starts_with(|c: char| c.is_ascii_alphabetic());
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Region>) -> Vec<Literal<'a>> {
     parser.lex(text, std::iter::empty());
     let mut out = Vec::new();
@@ -138,7 +185,8 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             },
         };
         consumed = end;
-        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone });
+        let (start, relation) = comparison_prefix(&text[..start]).unwrap_or((start, Relation::None));
+        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation });
     }
     if !breaks.is_empty() {
         parser.lex(text, breaks.into_iter());
@@ -161,13 +209,17 @@ impl Literal<'_> {
                 start = None;
             }
         }
+        let end = match self.relation {
+            Relation::Before | Relation::Until => start.take(),
+            _ => None,
+        };
         times.push(TimeMention {
             span: self.span,
-            kind: TimeKind::DateTime,
+            kind: if self.relation == Relation::None { TimeKind::DateTime } else { TimeKind::DateTimeRange },
             grain: if self.local.len() == 16 { TimeGrain::Minute } else { TimeGrain::Second },
-            modifier: Modifier::NONE,
+            modifier: Modifier::relation(self.relation),
             start,
-            end: None,
+            end,
             duration_ms: None,
             ambiguous: false,
             timex,

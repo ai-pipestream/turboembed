@@ -9,18 +9,15 @@
 
 use std::sync::Arc;
 
-use turbo_analysis::{Annotator, Bound, Error, Ix, IxRange, Refs, Span, Spans, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Entities, Language, Tag, TagSet, Times, Tokens};
+use turbo_analysis::{Annotator, Bound, Error, IxRange, Refs, Span, Spans, View};
+use turbo_analysis_layers::{Entities, Tag, TagSet, Tokens};
 use turbo_geo::{DEFAULT_LOCATION_TYPE, Entry, Gazetteer, GeoResolution, Locations, by_prior_view};
-use turbo_grammar::TimeAnnotator;
 use turbo_stopword::Stopwords;
 
 pub(crate) use crate::lang_model::SequentialBuilder;
-use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_time_trigger, is_loc_preposition,
-    is_non_place_word, is_numeric_time_token, is_place_connector, is_time_ctx, is_time_modifier, with_lowercase,
-};
 pub use crate::lang_model::{QueryGrammarAnnotator, QuerySpanDetector, default_span_detector};
+use crate::lang_model::{is_loc_preposition, is_non_place_word, is_place_connector, with_lowercase};
+pub use crate::time_annotator::QueryTimeAnnotator;
 
 /// Scans 1-to-4 token phrases against a [`Gazetteer`] and emits candidate
 /// `"location"` entities in `turbo:entities` for [`turbo_geo::GeocodeAnnotator`].
@@ -201,7 +198,8 @@ impl<G: Gazetteer> QueryGeocodeAnnotator<G> {
 }
 
 impl<G: Gazetteer + Send + Sync + 'static> Annotator for QueryGeocodeAnnotator<G> {
-    const ID: &'static str = "turbo-geo:geocode";
+    const ID: &'static str = "turbo-query:geocode";
+    const VERSION: &'static str = "1";
     type Reads = (View, Tokens, Option<Stopwords>);
     type Writes = (Locations,);
 
@@ -228,193 +226,5 @@ impl<G: Gazetteer + Send + Sync + 'static> Annotator for QueryGeocodeAnnotator<G
 
     fn config_hash(&self) -> u64 {
         self.candidates.config_hash()
-    }
-}
-
-fn build_common_phrases(
-    inner: &TimeAnnotator,
-    phrases: &'static [&'static str],
-    reference: Option<DateTime>,
-) -> (Box<[(u32, u32)]>, Times) {
-    let mut ranges = Vec::with_capacity(phrases.len());
-    let mut out = Times::new(turbo_analysis::ViewId::SOURCE);
-    for &p in phrases {
-        let start = out.spans.len() as u32;
-        let times = inner.find(p, turbo_analysis::ViewId::SOURCE, reference);
-        for (ix, _) in times.spans.iter() {
-            out.push(times.get(ix));
-        }
-        let end = out.spans.len() as u32;
-        ranges.push((start, end));
-    }
-    (ranges.into_boxed_slice(), out)
-}
-
-/// Query wrapper around [`TimeAnnotator`] with pre-warmed parser state and
-/// forwarded configuration hash covering both the grammar language and reference [`DateTime`].
-pub struct QueryTimeAnnotator {
-    inner: TimeAnnotator,
-    reference: Option<DateTime>,
-    phrases: &'static [&'static str],
-    phrase_ranges: Box<[(u32, u32)]>,
-    common_phrases: Times,
-    is_spanish: bool,
-    config_hash: u64,
-}
-
-impl QueryTimeAnnotator {
-    pub fn english(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::english(), reference, COMMON_EN_TIME_PHRASES, false)
-    }
-
-    pub fn spanish(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::spanish(), reference, COMMON_ES_TIME_PHRASES, true)
-    }
-
-    fn build(
-        mut inner: TimeAnnotator,
-        reference: Option<DateTime>,
-        phrases: &'static [&'static str],
-        is_spanish: bool,
-    ) -> Self {
-        if let Some(r) = reference {
-            inner = inner.with_reference(r);
-        }
-        let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
-        let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
-        let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Self { inner, reference, phrases, phrase_ranges, common_phrases, is_spanish, config_hash }
-    }
-}
-
-impl Annotator for QueryTimeAnnotator {
-    const ID: &'static str = "turbo-query:times";
-    const VERSION: &'static str = TimeAnnotator::VERSION;
-    type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
-    type Writes = (Times,);
-
-    fn annotate(&self, (view, tokens, lang, doc_date): Refs<'_, Self>) -> Result<(Times,), Error> {
-        let text = view.text();
-        if u32::try_from(text.len()).is_err() {
-            return Err(Error::Annotator {
-                annotator: Self::ID,
-                detail: format!("a text of {} bytes is past the u32 offset range", text.len()),
-            });
-        }
-        let (starts, ends) = tokens.spans.columns();
-        let n = starts.len();
-        if n == 0 {
-            return Ok((Times::new(view.id()),));
-        }
-        let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
-        let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
-        let r = doc_ref.or(self.reference);
-
-        let mut stack_trig = [false; 64];
-        let mut heap_trig = Vec::new();
-        let is_trig: &mut [bool] = if n <= 64 {
-            &mut stack_trig[..n]
-        } else {
-            heap_trig.resize(n, false);
-            &mut heap_trig
-        };
-        let mut any_trigger = false;
-        for (idx, (&s, &e)) in starts.iter().zip(ends).enumerate() {
-            let (s, e) = (s as usize, e as usize);
-            let Some(tok) = text.get(s..e) else { continue };
-            let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
-            let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
-            let num_time =
-                !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
-            let trig = if self.is_spanish {
-                is_es_time_trigger(tok, sole_english)
-            } else {
-                num_time || is_en_time_trigger(tok)
-            };
-            any_trigger |= trig;
-            is_trig[idx] = trig;
-        }
-        if !any_trigger {
-            return Ok((Times::new(view.id()),));
-        }
-
-        let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
-        for i in 0..n {
-            if !is_trig[i] {
-                continue;
-            }
-            let (mut lo, mut hi) = (i, i + 1);
-            while lo > 0
-                && i - lo < 4
-                && is_time_ctx(text, starts[lo - 1] as usize, ends[lo - 1] as usize, is_trig[lo - 1])
-            {
-                lo -= 1;
-            }
-            while hi < n && hi - i <= 4 && is_time_ctx(text, starts[hi] as usize, ends[hi] as usize, is_trig[hi]) {
-                hi += 1;
-            }
-            if let Some(last) = windows.last_mut()
-                && lo <= last.1
-            {
-                last.1 = last.1.max(hi);
-                last.3 = i + 1;
-            } else {
-                windows.push((lo, hi, i, i + 1));
-            }
-        }
-
-        let mut out = Times::new(view.id());
-        for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
-            let (byte_lo, byte_hi) = (starts[tok_lo] as usize, ends[tok_hi - 1] as usize);
-            let sub_text = &text[byte_lo..byte_hi];
-            let cached = doc_ref
-                .is_none()
-                .then(|| {
-                    with_lowercase(sub_text, |lower| self.phrases.binary_search(&lower).ok())
-                        .map(|idx| (idx, byte_lo as u32))
-                        .or_else(|| {
-                            let outer_matters = (tok_lo..trig_lo).chain(trig_hi..tok_hi).any(|k| {
-                                let w = &text[starts[k] as usize..ends[k] as usize];
-                                w.bytes().any(|b| b.is_ascii_digit()) || with_lowercase(w, is_time_modifier)
-                            });
-                            (!outer_matters).then(|| {
-                                let (t_lo, t_hi) = (starts[trig_lo] as usize, ends[trig_hi - 1] as usize);
-                                with_lowercase(&text[t_lo..t_hi], |lower| self.phrases.binary_search(&lower).ok())
-                                    .map(|idx| (idx, t_lo as u32))
-                            })?
-                        })
-                })
-                .flatten();
-            if let Some((idx, offset)) = cached {
-                let (p_start, p_end) = self.phrase_ranges[idx];
-                for raw_ix in p_start..p_end {
-                    let mut m = self.common_phrases.get(Ix::new(raw_ix));
-                    m.span = Span::new(m.span.start + offset, m.span.end + offset);
-                    out.push(m);
-                }
-                continue;
-            }
-            let mut find_lo = tok_lo;
-            if find_lo + 1 == trig_lo
-                && text[starts[find_lo] as usize..ends[find_lo] as usize].eq_ignore_ascii_case("on")
-                && text.as_bytes()[starts[trig_lo] as usize].is_ascii_alphabetic()
-                && (trig_lo + 1 >= tok_hi
-                    || !text[starts[trig_lo + 1] as usize..ends[trig_lo + 1] as usize].eq_ignore_ascii_case("of"))
-            {
-                find_lo = trig_lo;
-            }
-            let offset = starts[find_lo];
-            let sub = self.inner.find(&text[offset as usize..byte_hi], view.id(), r);
-            for (ix, raw_span) in sub.spans.iter() {
-                let mut m = sub.get(ix);
-                m.span = Span::new(raw_span.start + offset, raw_span.end + offset);
-                out.push(m);
-            }
-        }
-        Ok((out,))
-    }
-
-    fn config_hash(&self) -> u64 {
-        self.config_hash
     }
 }

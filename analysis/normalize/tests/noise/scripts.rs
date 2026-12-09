@@ -1,9 +1,8 @@
-//! Noise outside ASCII: the signals read accented Latin, Greek
-//! and Cyrillic letters, a Cyrillic word with Latin or Greek letters
-//! inside it and frequent case changes among non-ASCII letters raise
-//! signals of their own, and a core with a letter of a script whose
-//! vowels are not letters is never examined. OpenNLP scores ASCII cores
-//! only (docs/normalizers.md, "Noise scoring").
+//! Unicode noise scoring for Latin, Greek, and Cyrillic, including
+//! mixed-script and case-change signals. A letter from another script
+//! makes the whole token core unscored unless the scorer classifies it
+//! as neutral or reads it as a supported letter, such as the micro
+//! sign read as Greek mu.
 
 use turbo_unicode::normalize::{Form, normalize};
 
@@ -63,6 +62,30 @@ fn cyrillic_noise_is_found() {
     for (token, expected) in cases {
         assert_eq!(alone(token), expected, "{token}");
     }
+}
+
+#[test]
+fn acronyms_abbreviations_and_welsh_w_are_clean_in_every_script() {
+    let clean = [
+        // All-capital acronyms without vowels: РСДРП, ВЛКСМ.
+        "\u{420}\u{421}\u{414}\u{420}\u{41F}",
+        "\u{412}\u{41B}\u{41A}\u{421}\u{41C}",
+        // Dotted and hyphenated abbreviations, judged per letter run:
+        // млн.лв, млрд.лв, КХП-БНФ.
+        "\u{43C}\u{43B}\u{43D}.\u{43B}\u{432}",
+        "\u{43C}\u{43B}\u{440}\u{434}.\u{43B}\u{432}",
+        "\u{41A}\u{425}\u{41F}-\u{411}\u{41D}\u{424}",
+        // Welsh ŵ is the vowel: crŵth.
+        "cr\u{175}th",
+    ];
+    for token in clean {
+        assert_eq!(alone(token), None, "{token}");
+    }
+    // The lowercase acronym letters are still vowelless (рсдрп), and
+    // Czech syllabic r (čtvrt) keeps its verdict: no rule here tells it
+    // from consonant garbage, a dictionary does.
+    assert_eq!(alone("\u{440}\u{441}\u{434}\u{440}\u{43F}"), Some((Damaged, 0.5)));
+    assert_eq!(alone("\u{10D}tvrt"), Some((Damaged, 0.5)));
 }
 
 #[test]
@@ -294,10 +317,33 @@ const WORD_LISTS: [&str; 19] = [
 /// signal and no run of seven consonants.
 #[test]
 fn ipa_vowels_are_vowels() {
-    let vowels = ['\u{258}', '\u{25A}', '\u{25C}', '\u{25D}', '\u{25E}', '\u{264}', '\u{276}', '\u{259}', '\u{268}'];
+    let vowels = [
+        '\u{258}', '\u{25A}', '\u{25C}', '\u{25D}', '\u{25E}', '\u{264}', '\u{276}', '\u{259}', '\u{268}', '\u{1D7B}',
+        '\u{1D7F}', '\u{1D8F}',
+    ];
     for v in vowels {
         assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
         assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
+    }
+}
+
+/// Latin small-capital vowels in Phonetic Extensions (U+1D00..=U+1D2B)
+/// class as vowels, so small-caps words stay clean.
+#[test]
+fn small_capital_vowels_are_vowels() {
+    let vowels = ['\u{1D00}', '\u{1D01}', '\u{1D07}', '\u{1D0F}', '\u{1D10}', '\u{1D15}', '\u{1D1C}'];
+    for v in vowels {
+        assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
+        assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
+    }
+    let small_caps_words = [
+        // ʜᴇʟʟᴏ, ᴡᴏʀʟᴅ, ꜱᴛʀᴇɴɢᴛʜ
+        "\u{29C}\u{1D07}\u{29F}\u{29F}\u{1D0F}",
+        "\u{1D21}\u{1D0F}\u{280}\u{29F}\u{1D05}",
+        "\u{A731}\u{1D1B}\u{280}\u{1D07}\u{274}\u{262}\u{1D1B}\u{29C}",
+    ];
+    for word in small_caps_words {
+        assert_eq!(alone(word), None, "{word}");
     }
 }
 
@@ -315,7 +361,7 @@ fn snowball_words_and_stopwords_are_clean() {
 }
 
 #[test]
-fn scripts_without_vowel_letters_are_never_flagged() {
+fn unsupported_script_cores_and_standalone_unicode_fixtures_are_clean() {
     let texts = [
         // Repeated ideographs, kana prolonged sound marks, dates and Latin
         // words without spaces in Chinese, Japanese and Korean.

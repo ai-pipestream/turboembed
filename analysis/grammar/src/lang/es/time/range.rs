@@ -53,6 +53,12 @@ fn b_end_of_unit(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_end_of_unit(&v[v.len() - 1..], c)
 }
 
+/// Whether `fin de ...` names an end: `fin de mes`, `fin de 2024`. `fin
+/// de semana` is the weekend, not the end of this week.
+fn not_weekend(c: &Ctx<'_>) -> bool {
+    !(c.end - c.start == 3 && c.word(c.start + 1) == "de" && c.word(c.start + 2) == "semana")
+}
+
 /// Whether a clock range says its bounds alike: `a las` in the middle
 /// (`5 a las 7`) wants `las` or a `de` before the start, as in `de las 5
 /// a las 7`; otherwise the `a las` starts a time of its own.
@@ -93,6 +99,16 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `más tarde de este mes` is its end; `más tarde de las diez`, after.
 fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_later(v, c).or_else(|| en::b_after(v, c))
+}
+
+/// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
+/// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
+/// `> las 3 en stock` and `> el 3%` compare nothing.
+fn signed_bare(v: &[Value], c: &Ctx<'_>, article: usize, bound: crate::engine::Build) -> Option<Value> {
+    if !super::symbolic_bare_allowed(c, c.start + article) {
+        return None;
+    }
+    bound(v, c)
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
@@ -195,6 +211,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_despues", MODED, &[word("despues"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior", MODED, &[word("posterior"), node(DE), node(ADPOINT)], en::b_after),
     rr("moded_posterior_a", MODED, &[word("posterior"), word("a"), node(ADPOINT)], en::b_after),
+    rr("moded_posterior_al", MODED, &[word("posterior"), word("al"), node(ADPOINT)], en::b_after),
+    rr("moded_anterior_al", MODED, &[word("anterior"), word("al"), node(ADPOINT)], en::b_before),
     rr("moded_mas_tarde_de", MODED, &[word("mas"), word("tarde"), node(DE), node(ADPOINT)], b_later_or_after),
     rr("moded_desde", MODED, &[word("desde"), node(ADPOINT)], en::b_since),
     rr("moded_a_partir", MODED, &[word("a"), word("partir"), node(DE), node(ADPOINT)], en::b_since),
@@ -208,8 +226,22 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_tan_tarde", MODED, &[word("tan"), word("tarde"), word("como"), node(ADPOINT)], en::b_until),
     rr("moded_comenzando", MODED, &[word("comenzando"), opt_word("el"), node(ADPOINT)], en::b_after),
     rr("moded_empezando", MODED, &[word("empezando"), opt_word("el"), node(ADPOINT)], en::b_after),
-    rr("moded_ge", MODED, &[word(">"), opt_word("="), node(DPOINT)], en::b_since),
-    rr("moded_le", MODED, &[word("<"), opt_word("="), node(DPOINT)], en::b_until),
+    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], en::b_since),
+    rr("moded_ge_art", MODED, &[word(">"), word("="), node(ART), node(DPOINT)], en::b_since),
+    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], en::b_until),
+    rr("moded_le_art", MODED, &[word("<"), word("="), node(ART), node(DPOINT)], en::b_until),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], en::b_after),
+    rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], en::b_after),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], en::b_before),
+    rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], en::b_before),
+    rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 2, en::b_since)
+    }),
+    rr("moded_le_art_bare", MODED, &[word("<"), word("="), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 2, en::b_until)
+    }),
+    rr("moded_gt_art_bare", MODED, &[word(">"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_after)),
+    rr("moded_lt_art_bare", MODED, &[word("<"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_before)),
     rr("moded_y_mas_tarde", MODED, &[node(DPOINT), word("y"), word("mas"), word("tarde")], en::b_since_after),
     rr("moded_o_mas_tarde", MODED, &[node(DPOINT), word("o"), word("mas"), word("tarde")], en::b_since_after),
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),
@@ -228,7 +260,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_finales", MODED, &[word("finales"), node(DE), node(ADPOINT)], en::b_end),
     rr("moded_ultimos", MODED, &[word("ultimos"), node(DE), node(ADPOINT)], en::b_end),
     rr("moded_final", MODED, &[word("final"), node(DE), node(ADPOINT)], en::b_end),
-    rr("moded_fin", MODED, &[word("fin"), node(DE), node(ADPOINT)], en::b_end),
+    rr("moded_fin", MODED, &[word("fin"), node(DE), node(ADPOINT)], |v, c| not_weekend(c).then(|| en::b_end(v, c))?),
     rr("moded_al_final", MODED, &[word("al"), word("final"), node(DE), node(ADPOINT)], b_end_of_day_al),
     rr("moded_al_fin", MODED, &[word("al"), word("fin"), node(DE), node(ADPOINT)], b_end_of_day_al),
     rr("moded_mas_tarde", MODED, &[word("mas"), word("tarde"), node(DPOINT)], en::b_later),
@@ -243,7 +275,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_principios_unit", MODED, &[word("principios"), node(DE), node(UNIT)], b_start_of_unit),
     rr("moded_inicio_unit", MODED, &[word("inicio"), node(DE), node(UNIT)], b_start_of_unit),
     rr("moded_comienzos_unit", MODED, &[word("comienzos"), node(DE), node(UNIT)], b_start_of_unit),
-    rr("moded_fin_unit", MODED, &[word("fin"), node(DE), node(UNIT)], b_end_of_unit),
+    rr("moded_fin_unit", MODED, &[word("fin"), node(DE), node(UNIT)], |v, c| {
+        not_weekend(c).then(|| b_end_of_unit(v, c))?
+    }),
     rr("moded_final_unit", MODED, &[word("final"), node(DE), node(UNIT)], b_end_of_unit),
     rr("moded_finales_unit", MODED, &[word("finales"), node(DE), node(UNIT)], b_end_of_unit),
     rr("moded_final_de_la_unit", MODED, &[word("final"), node(DE), node(ART), node(UNIT)], b_end_of_unit),

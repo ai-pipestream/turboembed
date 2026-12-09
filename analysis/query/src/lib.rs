@@ -24,8 +24,11 @@ mod lang_model;
 pub mod model;
 pub mod one_pass;
 mod one_pass_filters;
+mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
+mod spanish_clock;
+mod time_annotator;
 mod units;
 
 pub use annotators::{GazetteerCandidateAnnotator, QueryGrammarAnnotator, QueryTimeAnnotator, default_span_detector};
@@ -47,54 +50,21 @@ pub use turbo_chunker::terms::TermForm;
 pub use turbo_glossary::{Case, Glossary};
 pub use turbo_namefind::{BuiltIn, DictionaryNameFinder, Pattern, RegexNameFinder};
 
-pub(crate) struct QueryTermAnnotator {
+pub(crate) struct QueryTokenizer {
     sent: turbo_sentdetect::RuleSentenceDetector,
     tok: turbo_tokenize::WordTokenizer,
-    span_detector: crate::annotators::QuerySpanDetector,
-    inner: turbo_stem::TermAnnotator,
-    fallback_stemmer: Option<turbo_stem::snowball::SnowballStemmer>,
-    term_form: TermForm,
-    stopwords: turbo_stopword::StopwordAnnotator,
 }
 
-impl QueryTermAnnotator {
-    pub(crate) fn new(
-        sent_lang: &str,
-        default_lang: &str,
-        term_form: TermForm,
-        span_detector: crate::annotators::QuerySpanDetector,
-    ) -> Self {
-        let fallback_stemmer = turbo_stem::NormalizationProfiles::for_language(default_lang)
-            .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm()));
-        let fallback_sw = turbo_stopword::StopwordLanguage::from_code(default_lang)
-            .unwrap_or(turbo_stopword::StopwordLanguage::English);
-        Self {
-            sent: turbo_sentdetect::RuleSentenceDetector::new(sent_lang),
-            tok: turbo_tokenize::WordTokenizer::new(),
-            span_detector,
-            inner: turbo_stem::TermAnnotator::by_language(Some(default_lang.to_owned())),
-            fallback_stemmer,
-            term_form,
-            stopwords: turbo_stopword::StopwordAnnotator::new(turbo_stopword::ListChoice::Detected {
-                fallback: Some(fallback_sw),
-            }),
-        }
+impl QueryTokenizer {
+    pub(crate) fn new(sent_lang: &str) -> Self {
+        Self { sent: turbo_sentdetect::RuleSentenceDetector::new(sent_lang), tok: turbo_tokenize::WordTokenizer::new() }
     }
 }
 
-impl turbo_analysis::Annotator for QueryTermAnnotator {
-    const ID: &'static str = turbo_langspan::ScriptDetector::ID;
+impl turbo_analysis::Annotator for QueryTokenizer {
+    const ID: &'static str = "turbo-query:tokenizer";
     type Reads = (turbo_analysis::View,);
-    type Writes = (
-        turbo_analysis_layers::Sentences,
-        turbo_analysis_layers::Tokens,
-        turbo_analysis_layers::LanguageSpans,
-        turbo_analysis_layers::Language,
-        turbo_analysis_layers::Terms,
-        turbo_chunker::terms::Vocabulary,
-        turbo_chunker::terms::IndexedTerms,
-        turbo_stopword::Stopwords,
-    );
+    type Writes = (turbo_analysis_layers::Sentences, turbo_analysis_layers::Tokens);
 
     fn annotate(&self, (view,): turbo_analysis::Refs<'_, Self>) -> Result<Self::Writes, turbo_analysis::Error> {
         let text = view.text();
@@ -111,8 +81,57 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
             self.sent.annotate((view,))?.0
         };
         let (tokens, _) = self.tok.annotate((view, Some(&sentences)))?;
-        let (lang_spans, lang) = self.span_detector.annotate((view, Some(&sentences), Some(&tokens)))?;
-        let language = lang.best().filter(|(code, _)| *code != "und").map(|_| &lang);
+        Ok((sentences, tokens))
+    }
+
+    fn config_hash(&self) -> u64 {
+        let mut hash = turbo_analysis::Fnv1a::new();
+        hash.u64(self.sent.config_hash());
+        hash.u64(self.tok.config_hash());
+        hash.finish()
+    }
+}
+
+pub(crate) struct QueryTermAnnotator {
+    inner: turbo_stem::TermAnnotator,
+    fallback_stemmer: Option<turbo_stem::snowball::SnowballStemmer>,
+    term_form: TermForm,
+    stopwords: turbo_stopword::StopwordAnnotator,
+}
+
+impl QueryTermAnnotator {
+    pub(crate) fn new(default_lang: &str, term_form: TermForm) -> Self {
+        let fallback_stemmer = turbo_stem::NormalizationProfiles::for_language(default_lang)
+            .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm()));
+        let fallback_sw = turbo_stopword::StopwordLanguage::from_code(default_lang)
+            .unwrap_or(turbo_stopword::StopwordLanguage::English);
+        Self {
+            inner: turbo_stem::TermAnnotator::by_language(Some(default_lang.to_owned())),
+            fallback_stemmer,
+            term_form,
+            stopwords: turbo_stopword::StopwordAnnotator::new(turbo_stopword::ListChoice::Detected {
+                fallback: Some(fallback_sw),
+            }),
+        }
+    }
+}
+
+impl turbo_analysis::Annotator for QueryTermAnnotator {
+    const ID: &'static str = "turbo-query:terms";
+    type Reads = (turbo_analysis::View, turbo_analysis_layers::Tokens, turbo_analysis_layers::Language);
+    type Writes = (
+        turbo_analysis_layers::Terms,
+        turbo_chunker::terms::Vocabulary,
+        turbo_chunker::terms::IndexedTerms,
+        turbo_stopword::Stopwords,
+    );
+
+    fn annotate(
+        &self,
+        (view, tokens, lang): turbo_analysis::Refs<'_, Self>,
+    ) -> Result<Self::Writes, turbo_analysis::Error> {
+        let text = view.text();
+        let language = lang.best().filter(|(code, _)| *code != "und").map(|_| lang);
         let terms = if text.is_ascii() && text.len() <= 512 && tokens.spans.view() == view.id() {
             let stemmer = match language.and_then(turbo_analysis_layers::Language::best) {
                 Some(("eng", _)) => {
@@ -155,19 +174,16 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
             }
             turbo_analysis_layers::Terms { surface, folded, stem: stem_col, lemma: None }
         } else {
-            self.inner.annotate((view, &tokens, language, None, None))?.0
+            self.inner.annotate((view, tokens, language, None, None))?.0
         };
         let (vocab, indexed) =
-            turbo_chunker::terms::NormalizedTermIndexer { form: self.term_form }.annotate((&terms, &tokens))?;
-        let (stopwords,) = self.stopwords.annotate((view, &tokens, language))?;
-        Ok((sentences, tokens, lang_spans, lang, terms, vocab, indexed, stopwords))
+            turbo_chunker::terms::NormalizedTermIndexer { form: self.term_form }.annotate((&terms, tokens))?;
+        let (stopwords,) = self.stopwords.annotate((view, tokens, language))?;
+        Ok((terms, vocab, indexed, stopwords))
     }
 
     fn config_hash(&self) -> u64 {
         [
-            self.sent.config_hash(),
-            self.tok.config_hash(),
-            self.span_detector.config_hash(),
             self.inner.config_hash(),
             turbo_chunker::terms::NormalizedTermIndexer { form: self.term_form }.config_hash(),
             self.stopwords.config_hash(),
@@ -190,6 +206,12 @@ struct OrderedStep<S> {
 impl<S: turbo_analysis::annotate::Step> turbo_analysis::annotate::Step for OrderedStep<S> {
     fn id(&self) -> &'static str {
         self.inner.id()
+    }
+    fn version(&self) -> &'static str {
+        self.inner.version()
+    }
+    fn expected_provenance(&self, doc: &turbo_analysis::Document) -> turbo_analysis::Provenance {
+        self.inner.expected_provenance(doc)
     }
     fn reads(&self) -> Vec<turbo_analysis::KeyId> {
         let mut r = self.inner.reads();
@@ -215,8 +237,26 @@ impl<S: turbo_analysis::annotate::Step> turbo_analysis::annotate::Step for Order
     fn anchors(&self) -> Vec<turbo_analysis::annotate::AnchorUse> {
         self.inner.anchors()
     }
+    fn model(&self) -> Option<turbo_analysis::ModelRef> {
+        self.inner.model()
+    }
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        self.inner.execution()
+    }
     fn config_hash(&self) -> u64 {
         self.inner.config_hash()
+    }
+    fn is_cacheable(&self) -> bool {
+        self.inner.is_cacheable()
+    }
+    fn locality(&self) -> turbo_analysis::Locality {
+        self.inner.locality()
+    }
+    fn cost_hint(&self) -> u32 {
+        self.inner.cost_hint()
+    }
+    fn splicers(&self) -> Vec<Option<Box<dyn turbo_analysis::LayerSplicer>>> {
+        self.inner.splicers()
     }
     fn compute(&self, docs: &[turbo_analysis::Document]) -> Box<dyn std::any::Any + Send> {
         if let [doc] = docs

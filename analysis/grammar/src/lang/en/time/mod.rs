@@ -271,10 +271,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // `2018 or later`, a bound that ends the clause.
+        // A suffix bound such as `2018 or later` ends the clause.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
             ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
+        "moded_gt" | "moded_lt" | "moded_ge" | "moded_le" => !sign_in_operator(ctx),
         // `at the end of 2000` is `the end of 2000` without its article.
         "moded_end_of_the" | "moded_beginning_of_the" | "moded_middle_of_the" | "moded_start_of_the" => {
             !matches!(before, Some("at" | "from")) && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")
@@ -289,12 +290,27 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "range_next_n" | "range_next_dur" | "range_next_unit" if ctx.word(ctx.start) == "last" => {
             !before.is_some_and(|b| VERB_CUES.contains(&b))
         }
-        // `the year of 2008` is the year 2008.
-        "period_the_unit" => after != Some("of"),
+        // `the year of 2008` is the year 2008; `the week after` is not this week.
+        "period_the_unit" => !matches!(after, Some("of" | "after")),
         // A year in words needs `in`: `in nineteen ninety six`.
         "period_year_spelled" => before == Some("in"),
         _ => true,
     }
+}
+
+/// Whether a mention's leading `<` or `>` is the end of another operator
+/// (`->`, `=>`, `<>`, `!>`, `>>`, `|>`) or the `>` that closes a markup
+/// tag (`<td>`, `</b>`, `<br>`), which compares nothing.
+pub(crate) fn sign_in_operator(ctx: &Ctx<'_>) -> bool {
+    (ctx.lexeme(ctx.start).glued
+        && ctx.before().and_then(|p| ctx.punct(p)).is_some_and(crate::time::iso::operator_char))
+        || closes_tag(ctx, ctx.start)
+}
+
+/// Whether the lexeme at `sign` is the `>` that closes a markup tag, as
+/// [`crate::time::comparison_prefix`] reads it for a timestamp.
+pub(crate) fn closes_tag(ctx: &Ctx<'_>, sign: usize) -> bool {
+    ctx.is_punct(sign, '>') && crate::time::iso::closes_tag(&ctx.text[..ctx.lexeme(sign).start as usize])
 }
 
 fn is_currency(c: char) -> bool {

@@ -385,7 +385,7 @@ fn for_length(start: &Point, length: &Duration, now: DateTime) -> Option<(TimeKi
             };
             let choice = dates(date, now)?;
             let s = choice.future.span?.0;
-            let e = plus(s, length)?;
+            let e = window_end(s, length)?;
             if e < s {
                 return None;
             }
@@ -410,10 +410,25 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
 
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay) {
+    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
         return None;
     }
     shift(now, length)
+}
+
+/// The end of a window of days that opens on `start` and lasts `length`.
+/// A whole number of working days counts `start` when it is a weekday and
+/// ends the day after the last of them, as `next 3 business days` does:
+/// three of them from a Wednesday end on Saturday, and from a Saturday on
+/// Thursday. Any other length ends `length` after `start`.
+fn window_end(start: Date, length: &Duration) -> Option<Date> {
+    match length.parts() {
+        &[(Unit::BusinessDay, n)] | &[(Unit::Weekday, n)] if n > 0 && n % MILLI == 0 => {
+            let remaining = i64::from(n / MILLI) - i64::from(start.day_of_week() <= 5);
+            super::dates::shift_business_days(start, remaining)?.plus_days(1)
+        }
+        _ => plus(start, length),
+    }
 }
 
 fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<Moment>)> {
@@ -445,7 +460,13 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
                 (s, plus(s, &forward)?)
             }
         }
-        (_, &[(Unit::BusinessDay, n)]) => business_days(today, if back { -n / MILLI } else { n / MILLI })?,
+        (_, &[(Unit::BusinessDay, n)]) | (_, &[(Unit::Weekday, n)]) => {
+            if !forward.is_whole() {
+                return None;
+            }
+            let days = n / MILLI;
+            business_days(today, if back { -days } else { days })?
+        }
         _ if back => (plus(today, length)?, today),
         _ => {
             let s = today.plus_days(1)?;
@@ -476,7 +497,7 @@ fn within(length: &Duration, now: DateTime) -> Option<(TimeKind, TimeGrain, Vec<
         return Some((TimeKind::DateTimeRange, grain, moment(timex, span)));
     }
     let s = now.date();
-    let e = plus(s, length)?;
+    let e = window_end(s, length)?;
     if e < s {
         return None;
     }
