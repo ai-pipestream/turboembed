@@ -231,7 +231,7 @@ job_runner() {
   awk -v job="  $1:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit} f && /^    runs-on: / {sub(/^    runs-on: /, ""); print; exit}' "$workflow"
 }
 self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
-for job in lint bench-throughput gate-tests; do
+for job in lint bench-throughput gate-tests check; do
   if [[ $(job_runner "$job") != "\${{ github.event_name != 'pull_request' && $self_hosted" ]]; then
     echo "$job must run on TURBO_CI_LINUX in the queue and the hourly run only; ci.yml has: $(job_runner "$job")" >&2
     exit 1

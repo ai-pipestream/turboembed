@@ -895,9 +895,12 @@ jobs:
   check:
     if: "!cancelled() || github.event_name != 'pull_request'"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
-    # Hosted: it takes seconds, and on the self-hosted runners it would
-    # wait behind the queue of test jobs.
-    runs-on: ubuntu-24.04
+    # It takes seconds and needs only bash, jq and git. In the queue and the
+    # hourly run it goes to our runners, since a queue check once sat over
+    # an hour waiting for a hosted runner after every lane had passed.
+    # Pull requests keep it hosted, where it does not wait behind their own
+    # test jobs on our runners.
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - name: every required lane passed
