@@ -141,3 +141,25 @@ fn fin_de_semana_is_no_end_of_the_week() {
     assert_eq!(one("fin de la semana"), "fin de la semana|daterange|2024-W20|end");
     assert_eq!(one("fin de mañana"), "fin de mañana|datetime|2024-05-16T23:59:59|");
 }
+
+#[test]
+fn end_of_day_takes_the_named_day() {
+    for (text, day) in [
+        ("al final del dia mañana", "2024-05-16"),
+        ("al final del día de hoy", "2024-05-15"),
+        ("al final del día de mañana", "2024-05-16"),
+        ("al final del día de ayer", "2024-05-14"),
+        ("al final del día del lunes", "XXXX-WXX-1"),
+        ("al final del día", "2024-05-15"),
+    ] {
+        assert_eq!(one(text), format!("{text}|datetime|{day}T23:59:59|"));
+    }
+    assert_eq!(
+        found("al final del día de julio", AT),
+        ["al final del día|datetime|2024-05-15T23:59:59|", "julio|daterange|XXXX-07|"]
+    );
+    for text in ["el día de mañana", "del día de mañana"] {
+        assert_eq!(one(text), format!("{text}|date|2024-05-16|"));
+    }
+    assert_eq!(one("el día de la mañana"), "el día de la mañana|datetimerange|2024-05-15TMO|");
+}

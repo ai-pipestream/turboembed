@@ -67,6 +67,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("date_weekday_date", DATE, &[node(WEEKDAY), opt_word(","), node(DATE)], en::b_weekday_date),
     rr("date_dayword", DATE, &[node(DAYWORD)], en::b_dayword),
     rr("date_pasado_manana", DATE, &[word("pasado"), word("mañana")], |_, c| en::day_rel(c, 2)),
+    rr("date_el_dia_de", DATE, &[word("el"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
+    rr("date_del_dia_de", DATE, &[word("del"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
     rr("date_el_dia", DATE, &[word("el"), node(UNIT)], |v, c| {
         (term(&v[0]) == (words::unit(words::DAY, 1), 0)).then(|| en::day_rel(c, 0))?
     }),

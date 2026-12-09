@@ -34,12 +34,6 @@ fn b_n_unit_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_n_next(&[v[0], v[2], v[1]], c)
 }
 
-/// The end of a day said with `al`: `al final de mañana`.
-fn b_end_of_day_al(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    date_of(c, v.last()?).filter(|d| d.is_day())?;
-    en::b_end(v, c)
-}
-
 /// `principios de año`, `inicio de mes`: a part of the reference's own
 /// period.
 fn b_start_of_unit(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -261,8 +255,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_ultimos", MODED, &[word("ultimos"), node(DE), node(ADPOINT)], en::b_end),
     rr("moded_final", MODED, &[word("final"), node(DE), node(ADPOINT)], en::b_end),
     rr("moded_fin", MODED, &[word("fin"), node(DE), node(ADPOINT)], |v, c| not_weekend(c).then(|| en::b_end(v, c))?),
-    rr("moded_al_final", MODED, &[word("al"), word("final"), node(DE), node(ADPOINT)], b_end_of_day_al),
-    rr("moded_al_fin", MODED, &[word("al"), word("fin"), node(DE), node(ADPOINT)], b_end_of_day_al),
+    rr("moded_al_final", MODED, &[word("al"), word("final"), node(DE), node(ADPOINT)], en::b_end_of_day_date),
+    rr("moded_al_fin", MODED, &[word("al"), word("fin"), node(DE), node(ADPOINT)], en::b_end_of_day_date),
     rr("moded_mas_tarde", MODED, &[word("mas"), word("tarde"), node(DPOINT)], en::b_later),
     rr("moded_mas_temprano", MODED, &[word("mas"), word("temprano"), node(DPOINT)], en::b_earlier),
     rr("moded_mas_temprano_de", MODED, &[word("mas"), word("temprano"), node(DE), node(ADPOINT)], en::b_earlier),
@@ -282,6 +276,18 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_finales_unit", MODED, &[word("finales"), node(DE), node(UNIT)], b_end_of_unit),
     rr("moded_final_de_la_unit", MODED, &[word("final"), node(DE), node(ART), node(UNIT)], b_end_of_unit),
     rr("moded_end_of_day", MODED, &[word("al"), word("final"), word("del"), word("dia")], en::b_end_of_day),
+    rr(
+        "moded_end_of_day_date",
+        MODED,
+        &[word("al"), word("final"), word("del"), word("dia"), node(ADPOINT)],
+        en::b_end_of_day_date,
+    ),
+    rr(
+        "moded_end_of_day_de_date",
+        MODED,
+        &[word("al"), word("final"), word("del"), word("dia"), node(DE), node(ADPOINT)],
+        en::b_end_of_day_date,
+    ),
     rr("moded_fin_de_dia", MODED, &[word("fin"), word("de"), word("dia")], en::b_end_of_day),
     rr("moded_el_fin_de_dia", MODED, &[word("el"), word("fin"), word("de"), word("dia")], en::b_end_of_day),
 ];

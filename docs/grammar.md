@@ -383,6 +383,10 @@ where they choose a reading:
   portion (`late july`). Spanish `fin de semana` is the weekend, never
   the end of this week; `fin de mes` and `fin de la semana` stay ends.
   (`TimeAnnotator` version 29.)
+- Spanish `al final del día de mañana` and Dutch `aan het einde van de
+  dag morgen` name the last second of tomorrow. Spanish `el día de
+  mañana` and `del día de mañana` refer to tomorrow, while `de la
+  mañana` names the morning.
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
