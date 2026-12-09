@@ -104,6 +104,14 @@ impl Annotator for QueryTimeAnnotator {
             heap_trig.resize(n, false);
             &mut heap_trig
         };
+        let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+        let is_clock_en_punto = |k: usize| {
+            k >= 2
+                && word(k, "punto")
+                && word(k - 1, "en")
+                && (text[starts[k - 2] as usize..ends[k - 2] as usize].parse::<u8>().is_ok_and(|h| h <= 24)
+                    || (k >= 3 && (word(k - 3, "la") || word(k - 3, "las"))))
+        };
         let mut any_trigger = false;
         for (idx, (&s, &e)) in starts.iter().zip(ends).enumerate() {
             let (s, e) = (s as usize, e as usize);
@@ -114,6 +122,7 @@ impl Annotator for QueryTimeAnnotator {
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
+                    || is_clock_en_punto(idx)
                     || (has_digit
                         && starts_colon_clock(&text[s..])
                         && preceding_clock_sign(text, starts, ends, idx)
@@ -130,7 +139,6 @@ impl Annotator for QueryTimeAnnotator {
 
         // The word right after a signed `la` or `las` can spell the hour.
         let after_signed_article = |i: usize| self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some();
-        let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
         for (i, &trigger) in is_trig.iter().enumerate() {
             if !trigger {
@@ -149,15 +157,15 @@ impl Annotator for QueryTimeAnnotator {
                     return false;
                 }
                 // Keep the hour in the window so its qualifiers and units
-                // can join it, and keep `en punto` after it so a part of
-                // the day can follow (`> las 3 en punto de la tarde`).
+                // can join it, including a spelled hour before `en punto`
+                // (`a las tres en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || after_signed_article(k)
                     || (self.is_spanish
-                        && k >= 3
-                        && word(k, "punto")
-                        && word(k - 1, "en")
-                        && after_signed_article(k - 2))
+                        && k > 0
+                        && k + 2 < n
+                        && (word(k - 1, "la") || word(k - 1, "las"))
+                        && is_clock_en_punto(k + 2))
             };
             while lo > 0
                 && i - lo < 4
