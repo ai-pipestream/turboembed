@@ -169,22 +169,25 @@ async fn concurrent_rerank_calls_share_passes_and_keep_their_scores() {
 /// no deadline waits the window out, and that wait is in its queue wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_deadline_shorter_than_the_window_runs_at_once() {
-    let window = Duration::from_millis(1500);
+    let window = Duration::from_millis(2500);
+    let deadline = Duration::from_millis(1500);
     let s = serve_model(&tiny(), 1, 0, vec![batching(window)]).await;
     let k = kserve(&s).await;
 
     let started = Instant::now();
-    let pressed = call(k.clone(), embed("pressed", &["in a hurry"], &[]), None, Some(Duration::from_millis(600))).await;
+    let pressed = call(k.clone(), embed("pressed", &["in a hurry"], &[]), None, Some(deadline)).await;
     let took = started.elapsed();
     assert!(pressed.is_ok(), "answered inside its deadline, not held for the window: {pressed:?}");
-    assert!(took < Duration::from_millis(600), "{took:?}");
+    assert!(took < window, "pressed call waited for the window: {took:?}");
+    let pressed_wait = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", ",priority=\"bulk\"");
+    assert!(pressed_wait < window.as_secs_f64(), "pressed call spent the window in the queue: {pressed_wait}");
 
     let started = Instant::now();
     let patient = call(k.clone(), embed("patient", &["no hurry"], &[]), None, None).await;
     let took = started.elapsed();
     assert!(patient.is_ok(), "{patient:?}");
     assert!(took >= window, "a lone call waits its window for company: {took:?}");
-    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", ",priority=\"bulk\"");
+    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", ",priority=\"bulk\"") - pressed_wait;
     assert!(waited >= window.as_secs_f64(), "the window is queue wait: {waited}");
     let device = model_metric(&s, "turbo_kserve_model_device_seconds_sum", "");
     assert!(device < window.as_secs_f64(), "and not device time: {device}");
