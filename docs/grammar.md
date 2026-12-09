@@ -395,7 +395,8 @@ where they choose a reading:
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
 - `the <unit> after next` (`the day after next`, `the month after next`,
-  `the year after next`) resolves two units ahead; a bare `the week after`
+  `the year after next`) resolves two units ahead. `Day after next` also
+  means two days from today. A bare `the week after`
   does not resolve to this week. In queries, `< the month after next`
   ends before that month starts, and `<= the month after next` includes the
   named month up to its exclusive end. `>` starts at that exclusive end, and
