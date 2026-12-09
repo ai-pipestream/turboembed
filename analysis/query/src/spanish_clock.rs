@@ -5,6 +5,24 @@
 
 use crate::lang_model::signed_window_start;
 
+/// An abbreviated hour in a clock range, as in `entre las 9 h y las 14 h`.
+pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
+    let Some(digits) = token(i).strip_suffix(['h', 'H']) else { return false };
+    let Some(hour) = i.checked_sub(usize::from(digits.is_empty())) else { return false };
+    let digits = if hour == i { digits } else { token(hour) };
+    hour >= 2
+        && (1..=2).contains(&digits.len())
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (token(hour - 1).eq_ignore_ascii_case("la") || token(hour - 1).eq_ignore_ascii_case("las"))
+        && ["de", "desde", "entre", "hasta", "y"].iter().any(|w| token(hour - 2).eq_ignore_ascii_case(w))
+        && (hour - 2..i).all(|j| {
+            let gap = &text[ends[j] as usize..starts[j + 1] as usize];
+            !gap.is_empty()
+                && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+        })
+}
+
 pub(crate) fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
     let word = &text[start..end];
     if !word.eq_ignore_ascii_case("la") && !word.eq_ignore_ascii_case("las") {

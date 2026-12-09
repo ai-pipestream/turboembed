@@ -1,0 +1,67 @@
+use turbo_analysis_layers::TimeKind;
+use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+fn analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn each_hour_range_yields_one_half_open_filter() {
+    let analyzer = analyzer();
+    let tuesday = DateTime::parse("2026-07-14T00:00").unwrap().local_seconds();
+    for (phrase, kind, day) in [
+        ("de las 9 horas a las 14 horas", TimeKind::TimeRange, 0),
+        ("desde las 9 horas hasta las 14 horas", TimeKind::TimeRange, 0),
+        ("entre las 9 horas y las 14 horas", TimeKind::TimeRange, 0),
+        ("entre las 9 h y las 14 h", TimeKind::TimeRange, 0),
+        ("de las 9h a las 14h", TimeKind::TimeRange, 0),
+        ("martes de las 9 horas a las 14 horas", TimeKind::DateTimeRange, tuesday),
+        ("de las 9 horas a las 14 horas del martes", TimeKind::DateTimeRange, tuesday),
+    ] {
+        let query = format!("atención {phrase}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.comparison, QueryComparisonOp::Range, "{query}");
+        assert_eq!(&query[f.span.range()], phrase, "{query}");
+        assert_eq!(f.surface, phrase, "{query}");
+        assert_eq!(t.kind, kind, "{query}");
+        assert_eq!(
+            (t.start_epoch_seconds, t.end_epoch_seconds),
+            (Some(day + 9 * 3600), Some(day + 14 * 3600)),
+            "{query}"
+        );
+        assert_eq!(t.duration_ms, Some(18_000_000), "{query}");
+        assert!(t.start_inclusive && !t.end_inclusive, "{query}");
+        assert_eq!(plan.free_text, "atención", "{query}");
+    }
+}
+
+#[test]
+fn a_change_in_waiting_time_keeps_both_lengths() {
+    let analyzer = analyzer();
+    for query in ["pasó de las 9 horas a las 14 horas de espera", "pasó de las 9 horas a las 14 horas diarias"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert_eq!(plan.filters.len(), 2);
+        for (f, hours) in plan.filters.iter().zip([9, 14]) {
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+            assert_eq!(f.surface, format!("{hours} horas"));
+            assert_eq!((t.kind, t.duration_ms), (TimeKind::Duration, Some(hours * 3_600_000)));
+        }
+    }
+}
+
+#[test]
+fn a_range_does_not_bridge_a_line_break_or_a_url() {
+    let analyzer = analyzer();
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example "] {
+        let text = format!("de las 9 horas{gap}a las 14 horas");
+        let plan = analyzer.analyze(&text).unwrap();
+        let spans: Vec<_> = plan.filters.iter().map(|f| &text[f.span.range()]).collect();
+        assert_eq!(spans, ["9 horas", "14 horas"], "{text:?}");
+    }
+}

@@ -247,6 +247,10 @@ fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
 /// después`). `A las 10 horas luego iremos` keeps the clock.
 fn counts_hours(ctx: &Ctx<'_>) -> bool {
     let Some(a) = ctx.after() else { return false };
+    let gap = &ctx.text[ctx.lexeme(a - 1).end as usize..ctx.lexeme(a).start as usize];
+    if !gap.chars().all(crate::time::comparison::horizontal_space) {
+        return false;
+    }
     let next = (a + 1 < ctx.lexed.len()).then_some(a + 1);
     let next_is = |words: &[&str]| next.is_some_and(|n| words.contains(&ctx.word(n)));
     match ctx.word(a) {
@@ -408,6 +412,9 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 && ctx.word(ctx.end) == "el"
                 && SPANISH_TIMES.lexicon().lookup(ctx.word(ctx.end + 1)).iter().any(|e| e.dim == WEEKDAY))
         }
+        // A waiting time can change from 9 to 14 hours. A day or part
+        // of a day after `de` is already part of a longer range.
+        _ if node.dim == TRANGE && range::both_hour_bounds(ctx) => !counts_hours(ctx),
         "range_art_next_n" => matches!(ctx.word(ctx.end - 1), "decadas" | "decenios"),
         "moded_ultimos" => before == Some("los"),
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),

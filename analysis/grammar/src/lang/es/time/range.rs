@@ -9,12 +9,12 @@ use turbo_analysis_layers::{Portion, TimeGrain};
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range as en;
-use crate::lang::en::time::{date_of, r};
-use crate::time::spec::{DateSpec, YearRef};
+use crate::lang::en::time::{date_of, emit_clock, r, term};
+use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, YearRef};
 use crate::value::Value;
 
 use super::{
-    ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH,
+    ADPOINT, AMOUNT, ART, ATPOINT, BARE, CLOCK, DATE, DE, DIG, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTH,
     MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
@@ -59,10 +59,39 @@ fn not_weekend(c: &Ctx<'_>) -> bool {
     !(c.end - c.start == 3 && c.word(c.start + 1) == "de" && c.word(c.start + 2) == "semana")
 }
 
+fn hour_unit(word: &str) -> bool {
+    matches!(word, "hora" | "horas" | "h")
+}
+
+/// The article and unit make a range endpoint. Outside a range this
+/// reading cannot turn `de las 9 horas de viaje` into a clock.
+fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !matches!(c.word(c.start), "la" | "las")
+        || !matches!(c.word(c.before()?), "de" | "desde" | "entre" | "a" | "hasta" | "y")
+        || crate::lang::en::time::clock::dig_len(&v[1]) > 2
+        || term(&v[1]).0 > 23
+    {
+        return None;
+    }
+    emit_clock(c, Clock::new(term(&v[1]).0 as u8, 0, 0, Shown::Hour, Meridiem::Day)?)
+}
+
+/// A comparison or range cannot stop just before the unit in `las 9 horas`.
+fn unit_follows(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|i| hour_unit(c.word(i)))
+}
+
+pub(super) fn both_hour_bounds(c: &Ctx<'_>) -> bool {
+    hour_unit(c.word(c.end - 1)) && (c.start..c.end - 1).any(|i| hour_unit(c.word(i)))
+}
+
 /// Whether a clock range says its bounds alike: `a las` in the middle
 /// (`5 a las 7`) wants `las` or a `de` before the start, as in `de las 5
 /// a las 7`; otherwise the `a las` starts a time of its own.
 fn paired(c: &Ctx<'_>) -> bool {
+    if !crate::time::comparison::horizontal_gaps(c, c.start) {
+        return false;
+    }
     if matches!(c.word(c.start), "las" | "la" | "de" | "desde" | "entre") || super::after_article(c) {
         return true;
     }
@@ -132,12 +161,17 @@ pub(super) static RULES: &[Rule] = &[
     rr("dpoint_partd", DPOINT, &[node(PARTD)], en::b_point),
     rr("dpoint_edge", DPOINT, &[node(MODED)], en::b_edge_point),
     rr("tpoint_clock", TPOINT, &[node(CLOCK)], en::b_tpoint),
-    rr("tpoint_bare", TPOINT, &[node(BARE)], en::b_tpoint),
+    rr("tpoint_bare", TPOINT, &[node(BARE)], |v, c| (!unit_follows(c)).then(|| en::b_tpoint(v, c))?),
     rr("adpoint", ADPOINT, &[node(DPOINT)], en::b_point),
     rr("adpoint_art", ADPOINT, &[node(ART), node(DPOINT)], |v, c| en::b_point(&v[1..], c)),
-    rr("adpoint_art_bare", ADPOINT, &[node(ART), node(BARE)], |v, c| en::b_point(&v[1..], c)),
+    rr("adpoint_art_bare", ADPOINT, &[node(ART), node(BARE)], |v, c| {
+        (!unit_follows(c)).then(|| en::b_point(&v[1..], c))?
+    }),
     rr("atpoint", ATPOINT, &[node(TPOINT)], en::b_tpoint),
     rr("atpoint_art", ATPOINT, &[node(ART), node(TPOINT)], |v, c| en::b_tpoint(&v[1..], c)),
+    rr("atpoint_hora", ATPOINT, &[node(ART), node(DIG), word("hora")], b_hour_bound),
+    rr("atpoint_horas", ATPOINT, &[node(ART), node(DIG), word("horas")], b_hour_bound),
+    rr("atpoint_h", ATPOINT, &[node(ART), node(DIG), word("h")], b_hour_bound),
     // Date ranges.
     rr("range", RANGE, &[node(DPOINT), node(TO), node(ADPOINT)], b_range),
     rr("range_de", RANGE, &[word("de"), node(ADPOINT), node(TO), node(ADPOINT)], b_range),

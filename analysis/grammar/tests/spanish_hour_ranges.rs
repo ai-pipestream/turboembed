@@ -1,0 +1,64 @@
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::{DateTime, TimeKind};
+use turbo_grammar::TimeAnnotator;
+
+#[test]
+fn hour_units_belong_to_both_bounds_of_a_clock_range() {
+    let annotator = TimeAnnotator::spanish();
+    for (phrase, timex) in [
+        ("de las 9 horas a las 14 horas", "(T09,T14,PT5H)"),
+        ("desde las 9 horas hasta las 14 horas", "(T09,T14,PT5H)"),
+        ("entre las 9 horas y las 14 horas", "(T09,T14,PT5H)"),
+        ("de las 09 horas a las 11 horas", "(T09,T11,PT2H)"),
+        ("de la 1 hora a las 14 horas", "(T01,T14,PT13H)"),
+        ("desde las 00 horas hasta las 5 horas", "(T00,T05,PT5H)"),
+        ("de las 22 horas a las 2 horas", "(T22,T02,PT4H)"),
+        ("entre las 9\u{a0}h y las 14 h", "(T09,T14,PT5H)"),
+    ] {
+        let text = format!("Atención: {phrase}.");
+        let times = annotator.find(&text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, [(phrase, TimeKind::TimeRange, timex)], "{text}");
+    }
+}
+
+#[test]
+fn a_weekday_dates_the_full_range_in_either_order() {
+    let annotator = TimeAnnotator::spanish();
+    for text in ["martes de las 9 horas a las 14 horas", "de las 9 horas a las 14 horas del martes"] {
+        let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T12:00"));
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, [(text, TimeKind::DateTimeRange, "(XXXX-WXX-2T09,XXXX-WXX-2T14,PT5H)")], "{text}");
+    }
+}
+
+#[test]
+fn travel_and_waiting_times_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, expected) in [
+        ("después de las 9 horas de viaje", vec!["9 horas"]),
+        ("durante las 9 horas", vec!["9 horas"]),
+        ("pasó de las 9 horas a las 14 horas de espera", vec!["9 horas", "14 horas"]),
+        ("entre las 9 horas y las 14 horas de espera", vec!["9 horas", "14 horas"]),
+        ("desde las 9 horas hasta las 14 horas de espera", vec!["9 horas", "14 horas"]),
+        ("de las 9 horas a las 24 horas", vec!["9 horas", "24 horas"]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let spans: Vec<_> = times.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+        assert_eq!(spans, expected, "{text}");
+        assert!(times.kind.iter().all(|&k| k == TimeKind::Duration), "{text}: {:?}", times.kind);
+    }
+}
+
+#[test]
+fn a_range_needs_both_bounds_on_the_same_line() {
+    let annotator = TimeAnnotator::spanish();
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example "] {
+        let text = format!("de las 9 horas{gap}a las 14 horas");
+        let times = annotator.find(&text, ViewId::SOURCE, None);
+        let spans: Vec<_> = times.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+        assert_eq!(spans, ["9 horas", "14 horas"], "{text:?}");
+    }
+}
