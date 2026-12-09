@@ -56,6 +56,12 @@ names a counter family without its `_total` and the build family
 without its `_info` in the `# TYPE` line, writes whole histogram bounds
 with a decimal point (`le="1.0"`), and ends with `# EOF`.
 
+The lines of a request may end in CR LF or in a bare line feed, as a
+hand-typed `printf 'GET /metrics HTTP/1.1\n\n' | nc` sends them. A
+client that starts a request and does not end its head with a blank
+line within 10 seconds is answered `408 Request Timeout`; one that
+connects and sends nothing is closed without an answer.
+
 ## Families
 
 | Family | Type | Labels | Meaning |
@@ -105,6 +111,13 @@ The duration histograms share one set of bounds, in seconds: 0.0005,
 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10.
 `turbo_kserve_batch_size` and `turbo_kserve_model_batch_requests` count
 in powers of two from 1 to 256.
+
+The `turbo_kserve_model_*` series exist for the models that run through
+a session pool. A GLiNER or GLiNER2 package model holds no pool, so it
+has none of them, under any `model` value: its encoder session shows in
+the `turbo_kserve_device_*` session gauges, its calls in
+`turbo_kserve_rpc_duration_seconds`, and the package itself in
+`turbo_kserve_loaded_bundles`.
 
 ## Reading queue wait against device time
 
