@@ -114,7 +114,10 @@ if [[ -n "$SMOKE_ADDR" ]]; then
   JAVA_SMOKE_CLASSES="$WORK_DIR/java-smoke-classes"
   mkdir -p "$JAVA_SMOKE_CLASSES"
   RUNTIME_CP="$(cat "$WORK_DIR/java-runtime.cp")"
-  javac --release 17 \
+  # The sources are UTF-8 (DocumentSmoke's text is not ASCII). Java 17's
+  # javac reads the locale's encoding unless told, and the Gradle build
+  # sets UTF-8 for its own compiles.
+  javac --release 17 -encoding UTF-8 \
     -cp "$OUT_DIR/$JAR_NAME:$RUNTIME_CP" \
     -d "$JAVA_SMOKE_CLASSES" \
     "$ROOT/clients/java/src/test/java/ai/pipestream/turboembed/ClientSmoke.java" \

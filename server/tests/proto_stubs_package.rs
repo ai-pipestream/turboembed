@@ -77,6 +77,8 @@ fn pom_value(pom: &str, name: &str) -> String {
 
 /// Unpacks `jar` into `into` and returns every file in it, relative.
 fn unpack(jar: &Path, into: &Path) -> BTreeSet<String> {
+    // unzip makes the last directory of -d alone.
+    fs::create_dir_all(into).unwrap();
     let status = Command::new("unzip").args(["-q", "-o"]).arg(jar).arg("-d").arg(into).status().expect("unzip runs");
     assert!(status.success(), "unzip {}: {status}", jar.display());
     let mut files = BTreeSet::new();
@@ -173,20 +175,22 @@ fn the_packaged_java_stub_artifact_meets_its_contract() {
     let (classes_dir, sources_dir) = (scratch.join("classes"), scratch.join("sources"));
     let classes = unpack(&dist.join(&jar), &classes_dir);
     let source_files = unpack(&dist.join(&sources), &sources_dir);
-    for (files, dir, kind) in [(&classes, &classes_dir, "class"), (&source_files, &sources_dir, "java")] {
+    for (files, dir, ext, kind) in
+        [(&classes, &classes_dir, "class", "jar"), (&source_files, &sources_dir, "java", "sources jar")]
+    {
         for legal in ["LICENSE", "NOTICE"] {
             let packaged = fs::read(dir.join("META-INF").join(legal)).unwrap_or_else(|e| panic!("{legal}: {e}"));
-            assert_eq!(packaged, fs::read(root().join(legal)).unwrap(), "META-INF/{legal} in the {kind} jar");
+            assert_eq!(packaged, fs::read(root().join(legal)).unwrap(), "META-INF/{legal} in the {kind}");
         }
         for entry in fs::read_dir(root().join("server/proto")).unwrap() {
             let name = entry.unwrap().file_name().into_string().unwrap();
             if name.ends_with(".proto") {
-                assert!(files.contains(&name), "the {kind} jar lacks {name}");
+                assert!(files.contains(&name), "the {kind} lacks {name}");
             }
         }
         for (package, service) in services() {
-            let stub = format!("{package}/{service}Grpc.{kind}");
-            assert!(files.contains(&stub), "the {kind} jar lacks {stub}");
+            let stub = format!("{package}/{service}Grpc.{ext}");
+            assert!(files.contains(&stub), "the {kind} lacks {stub}");
         }
     }
     let class_files: Vec<&String> = classes.iter().filter(|f| f.ends_with(".class")).collect();
