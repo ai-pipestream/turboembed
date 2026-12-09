@@ -335,6 +335,11 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+- In queries, a WORD JOINER (U+2060) or BOM (U+FEFF) between `no` or
+  `not` and a relation word has the same effect as a space. English
+  `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
+  includes 15:00 and later times. Both sides of the hyphen must touch
+  their words.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

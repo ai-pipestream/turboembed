@@ -131,7 +131,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
-    rr("moded_earlier_than", MODED, &[word("earlier"), word("than"), node(DPOINT)], b_before),
+    rr(
+        "moded_earlier_than",
+        MODED,
+        &[word("earlier"), opt_glued_word("-"), word("than"), node(DPOINT)],
+        super::modifiers::b_earlier_than,
+    ),
     rr("moded_by", MODED, &[word("by"), node(DPOINT)], b_before),
     // `no later than`, and with a hyphen in either gap: `no-later-than`.
     rr(

@@ -238,10 +238,53 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
-/// Byte offset of the relation inside a token joined by WORD JOINER.
-pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
-    const RELATION_START: usize = "no\u{2060}".len();
-    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+/// Byte offset of the relation when UAX #29 retains a negation and
+/// its relation in one token across WORD JOINER or BOM characters.
+pub(crate) fn joined_negation(token: &str) -> Option<usize> {
+    let separators = ['\u{2060}', '\u{feff}'];
+    if !token.starts_with(['n', 'N']) {
+        return None;
+    }
+    let split = token.find(separators)?;
+    let cue = &token[..split];
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return None;
+    }
+    let relation = token[split..].trim_start_matches(separators);
+    is_negatable_relation(relation).then_some(token.len() - relation.len())
+}
+
+pub(crate) fn is_negatable_relation(word: &str) -> bool {
+    with_lowercase(word, |word| {
+        matches!(
+            word,
+            "after"
+                | "before"
+                | "by"
+                | "earlier"
+                | "fewer"
+                | "from"
+                | "greater"
+                | "later"
+                | "less"
+                | "longer"
+                | "more"
+                | "over"
+                | "prior"
+                | "shorter"
+                | "since"
+                | "till"
+                | "under"
+                | "until"
+                | "antes"
+                | "anterior"
+                | "desde"
+                | "después"
+                | "despues"
+                | "hasta"
+                | "posterior"
+        )
+    })
 }
 
 /// Whether a lowercased Spanish token is an article, a demonstrative,

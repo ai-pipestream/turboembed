@@ -6,7 +6,7 @@ use turbo_grammar::TimeAnnotator;
 
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
-    is_numeric_time_token, is_time_ctx, is_time_modifier, joined_no_later, signed_window_start, splits_weekend,
+    is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start, splits_weekend,
     with_lowercase,
 };
 use crate::spanish_clock::{
@@ -114,6 +114,7 @@ impl Annotator for QueryTimeAnnotator {
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
+                    || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
                     || (has_digit
                         && starts_colon_clock(&text[s..])
                         && preceding_clock_sign(text, starts, ends, idx)
@@ -225,13 +226,8 @@ impl Annotator for QueryTimeAnnotator {
             }
             // UAX #29 keeps the cue and relation in one token. Give the
             // grammar only the relation, as for a separate negation cue.
-            let joined_lo = tok_lo
-                .checked_sub(1)
-                .filter(|_| !self.is_spanish && token(tok_lo).eq_ignore_ascii_case("than"))
-                .and_then(|prev| {
-                    let start = starts[prev] as usize;
-                    joined_no_later(&text[start..ends[prev] as usize]).map(|relation| start + relation)
-                });
+            let joined_at = |idx: usize| joined_negation(token(idx)).map(|relation| starts[idx] as usize + relation);
+            let joined_lo = joined_at(tok_lo).or_else(|| tok_lo.checked_sub(1).and_then(joined_at));
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
