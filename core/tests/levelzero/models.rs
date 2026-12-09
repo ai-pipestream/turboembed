@@ -122,7 +122,8 @@ fn half_weights_compute_in_f32_from_one_shared_copy() {
         let why = format!(
             "precision: MODEL computes in the weights' {dtype}, and the levelzero backend computes MODEL in F32 \
              only. Use EXACT for F32. FASTEST uses F16 linear layers when the hidden and intermediate widths are \
-             multiples of 32, runs in F32 otherwise, and is unavailable for DeBERTa-v2"
+             multiples of 32 and no finite linear weight rounds to F16 infinity, runs in F32 otherwise, and is unavailable for \
+             DeBERTa-v2"
         );
         assert!(e.message.ends_with(&why), "{dtype}: {e:?}");
         assert!(unsafe { model_converted_weights(l.m) }.is_none(), "a refused session makes no copy");
@@ -147,6 +148,94 @@ fn half_weights_compute_in_f32_from_one_shared_copy() {
             let cos = cosine(g, &c);
             assert!(cos >= 0.9999, "{dtype} row {r}: cosine {cos} with the cpu");
         }
+    }
+}
+
+unsafe extern "C" fn collect_warning(user_data: *mut c_void, level: u32, message: turbo_text) {
+    if level != 1 || user_data.is_null() {
+        return;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(message.ptr.cast::<u8>(), message.len as usize) };
+    let msg = String::from_utf8_lossy(bytes).into_owned();
+    unsafe { &*(user_data as *const Mutex<Vec<String>>) }.lock().unwrap_or_else(|p| p.into_inner()).push(msg);
+}
+
+/// FASTEST selects F32 for overflowing BF16 weights and F16 for an
+/// F32 weight just above the largest finite F16 value that rounds down.
+#[test]
+fn fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16() {
+    let _t = turn();
+    let Some(_) = gpu_device("fastest_falls_back_to_f32_when_a_linear_weight_overflows_f16") else { return };
+    for (case, dtype, weight, want_dtype) in [
+        ("ordinary", "BF16", 0.03_f32, TURBO_DTYPE_F16),
+        ("rounds-down", "F32", 65_505.0, TURBO_DTYPE_F16),
+        ("overflow", "BF16", 100_000.0, TURBO_DTYPE_F32),
+    ] {
+        let mut tensors = bert_weights(2, 32, 64, 0, 0.03);
+        for t in &mut tensors {
+            if t.name == "encoder.layer.1.output.dense.weight" {
+                // In the transposed [64, 32] layout these land at indices
+                // 0 and 1024, in separate 256-item work-groups.
+                for index in [0, 32] {
+                    t.data[index * 4..][..4].copy_from_slice(&weight.to_le_bytes());
+                }
+            }
+            if dtype == "BF16" {
+                t.dtype = dtype;
+                t.data = t
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|&c| to_bf16(f32::from_le_bytes(c)).to_le_bytes())
+                    .collect();
+            }
+        }
+
+        let mut manifest = model_manifest();
+        manifest["architecture"]["hidden"] = json!(32);
+        manifest["architecture"]["intermediate"] = json!(64);
+        manifest["embed"]["dim"] = json!(32);
+        let mut f = Fixture::new(&format!("levelzero-xmx-{case}"), manifest);
+        f.weights("weights/model.safetensors", &tensors);
+        f.write();
+
+        let warnings = Mutex::new(Vec::<String>::new());
+        let rt_desc = turbo_runtime_desc {
+            struct_size: size_of::<turbo_runtime_desc>() as u32,
+            reserved: 0,
+            log: Some(collect_warning),
+            log_user_data: (&raw const warnings as *const Mutex<Vec<String>>).cast_mut().cast(),
+        };
+        let mut raw_rt = ptr::null_mut();
+        assert_eq!(unsafe { turbo_runtime_create(&rt_desc, &mut raw_rt, null_err()) }, 0);
+        let rt = Rt(raw_rt);
+        let ctx = context(&rt, gpu(rt.0));
+        let mut model = ptr::null_mut();
+        let mut err = new_error();
+        let rc = unsafe { turbo_model_load(ctx.0, text(f.dir.to_str().unwrap()), &mut model, &mut err) };
+        assert_eq!(rc, 0, "{:?}", failure(rc, &err));
+        let loaded = Loaded::model(model);
+
+        let exact = Session::create(loaded.m, Some(&session_desc(0, 0, TURBO_PRECISION_EXACT))).unwrap();
+        let copy = unsafe { model_converted_weights(loaded.m) };
+        assert_eq!(copy.is_some(), dtype == "BF16", "{case}");
+        assert_eq!(exact.info().compute_dtype, TURBO_DTYPE_F32);
+
+        for _ in 0..2 {
+            let fastest = Session::create(loaded.m, Some(&session_desc(0, 0, TURBO_PRECISION_FASTEST))).unwrap();
+            assert_eq!(unsafe { model_converted_weights(loaded.m) }, copy, "{case}: F32 copy");
+            assert_eq!(fastest.info().compute_dtype, want_dtype, "{case}");
+            let got = fastest.embed(&TEXTS, None).unwrap();
+            assert!(got.iter().flatten().all(|v| v.is_finite()), "{case}: non-finite output");
+            if want_dtype == TURBO_DTYPE_F32 {
+                assert_eq!(got, exact.embed(&TEXTS, None).unwrap(), "{case}: F32 vectors");
+            }
+        }
+
+        let logged = warnings.lock().unwrap_or_else(|p| p.into_inner());
+        let overflow_warnings = logged.iter().filter(|w| w.contains("rounds to F16 infinity") && w.contains("F32"));
+        assert_eq!(overflow_warnings.count(), usize::from(want_dtype == TURBO_DTYPE_F32), "{case}: {logged:?}");
     }
 }
 

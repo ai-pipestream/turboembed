@@ -4,7 +4,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Relation, TimeKind};
 
-use crate::lang_model::with_lowercase;
+use crate::lang_model::{joined_no_later, with_lowercase};
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
@@ -95,7 +95,15 @@ fn negate_temporal(
     };
     let one_sided = (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
         || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
-    let preceding = toks[..toks.partition_point(|token| token.end <= span.start)].last();
+    // UAX #29 keeps `no` and `later` in one token across a WORD JOINER,
+    // and the time span starts inside it: the cue is the token's `no`.
+    let idx = toks.partition_point(|token| token.end <= span.start);
+    let joined = toks.get(idx).filter(|token| {
+        token.start < span.start
+            && joined_no_later(&src[token.range()])
+                .is_some_and(|offset| token.start as usize + offset == span.start as usize)
+    });
+    let preceding = joined.map(|token| Span::new(token.start, token.start + 2)).or_else(|| toks[..idx].last().copied());
     match preceding {
         Some(sp)
             if one_sided
@@ -197,7 +205,7 @@ fn relate_temporal(
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound.
-    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span.start) {
+    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span.start, t.kind) {
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
     }
@@ -219,19 +227,29 @@ fn relate_temporal(
     (val_span, cmp, t)
 }
 
-fn find_directional_cue(src: &str, toks: &[Span], val_start: u32) -> Option<(u32, BoundaryKind)> {
+fn find_directional_cue(src: &str, toks: &[Span], val_start: u32, value: TimeKind) -> Option<(u32, BoundaryKind)> {
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
     if let Some(found) = match_directional_cue(src, prefix, val_start) {
         return Some(found);
     }
     let det = prefix.last()?;
-    if src[det.end as usize..val_start as usize].chars().all(char::is_whitespace)
-        && matches!(src[det.range()].to_ascii_lowercase().as_str(), "the" | "el" | "la" | "los" | "las")
-    {
-        return match_directional_cue(src, &prefix[..prefix.len() - 1], det.start);
+    if !src[det.end as usize..val_start as usize].chars().all(char::is_whitespace) {
+        return None;
     }
-    None
+    let spanish = match src[det.range()].to_ascii_lowercase().as_str() {
+        "the" => false,
+        "el" | "la" | "los" | "las" => true,
+        _ => return None,
+    };
+    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start)?;
+    // The Spanish grammar reads a sign before an article and a clock
+    // itself (`> las 15:00`), and leaves an hour count after one alone
+    // (`> las 3 horas de espera`). Where it left the clock or the count
+    // plain, the sign bounds nothing: not after `los` or `el`, not from
+    // the line above, and not as a quote mark on a continuation line.
+    let signed = src[at as usize..].starts_with(['<', '>']);
+    (!(signed && spanish && matches!(value, TimeKind::Time | TimeKind::Duration))).then_some((at, kind))
 }
 
 fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32) -> Option<(u32, BoundaryKind)> {
