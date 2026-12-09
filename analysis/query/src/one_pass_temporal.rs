@@ -184,6 +184,7 @@ fn relate_temporal(
         let (span, op) = widen_numeric_cue(src, toks, val_span);
         if op != QueryComparisonOp::Eq {
             t.start_inclusive = op != QueryComparisonOp::Gt;
+            t.end_inclusive = op == QueryComparisonOp::Lte;
             return (span, op, t);
         }
         let idx = toks.partition_point(|s| s.end <= val_span.start);
