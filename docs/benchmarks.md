@@ -1357,8 +1357,9 @@ CPUs and its load averages read before the first round and after the
 last, so a run on a machine doing other work shows it. A record with a
 failed call, or with a stream count not measured on every side, is
 refused. The streams and the server share the process's cores. The name
-is machine, backend, mode, model and commit:
-`x86-64.cuda.sessions.gliner-sessions.<model>-<manifest8>.<commit12>.json`.
+is machine, backend, mode, the sessions' `max_batch`, model and commit,
+so records of one package at two batch limits lie side by side:
+`x86-64.cuda.sessions.gliner-sessions.b<max_batch>.<model>-<manifest8>.<commit12>.json`.
 
 ## Tests
 

@@ -92,12 +92,12 @@ fn a_whole_record_passes_and_is_named_for_its_contents() {
     assert_eq!(check(&r), Ok(()));
     assert_eq!(
         file_name(&r),
-        "x86-64-avx512.cuda.sessions.gliner-sessions.gliner-small-v2-1-4e091416.0123456789ab.json"
+        "x86-64-avx512.cuda.sessions.gliner-sessions.b4.gliner-small-v2-1-4e091416.0123456789ab.json"
     );
     let mut cpu = sample();
     (cpu.device.backend, cpu.device.kind) = ("cpu".into(), "DEVICE_CPU".into());
     let name = file_name(&cpu);
-    assert!(name.starts_with("x86-64-avx512-") && name.contains(".cpu.sessions.gliner-sessions."), "{name}");
+    assert!(name.starts_with("x86-64-avx512-") && name.contains(".cpu.sessions.gliner-sessions.b4."), "{name}");
     let json = String::from_utf8(crate::record_bytes(&r).unwrap()).unwrap();
     assert_eq!(serde_json::from_str::<SessionsRecord>(&json).unwrap(), r);
 }

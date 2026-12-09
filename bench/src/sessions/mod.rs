@@ -145,8 +145,10 @@ pub struct Run {
     pub latency_ms: Latency,
 }
 
-/// The record's file name: machine, backend, mode, model and commit.
-/// The machine is named as an embed record names it.
+/// The record's file name: machine, backend, mode, the sessions'
+/// `max_batch`, model and commit, so records of one package at two batch
+/// limits lie side by side. The machine is named as an embed record
+/// names it.
 pub fn file_name(r: &SessionsRecord) -> String {
     let mut machine = slug(&r.machine.arch);
     if r.device.kind == "DEVICE_CPU" {
@@ -155,9 +157,10 @@ pub fn file_name(r: &SessionsRecord) -> String {
     let mut model = slug(r.package.model_id.rsplit('/').next().unwrap_or(""));
     model.truncate(32);
     format!(
-        "{machine}.{}.sessions.{}.{}-{}.{}.json",
+        "{machine}.{}.sessions.{}.b{}.{}-{}.{}.json",
         slug(&r.device.backend),
         slug(&r.mode),
+        r.max_batch,
         model.trim_end_matches('-'),
         r.package.manifest_sha256.get(..8).unwrap_or(""),
         r.library.commit.get(..12).unwrap_or("")
