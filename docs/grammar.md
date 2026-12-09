@@ -273,8 +273,11 @@ where they choose a reading:
   keeps the abbreviation with the clock in `el martes a las 14 h` and
   `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
   query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
-  from the abbreviation. `dura 14 horas` and `a las 24 horas`
-  give the durations `PT14H` and `PT24H`. Hours counted relative to an
+  from the abbreviation. `dura 14 horas` and a bare `a las 24 horas`
+  give the durations `PT14H` and `PT24H`, while `a las 24h`, `a las 24 h`
+  and `a las 24 horas` before a date or part of the day (`del 15 de mayo
+  de 2026`, `del lunes`, `de la noche`) read as `T24` (the end of that
+  day, next day's `00:00`). Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
   `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
@@ -285,8 +288,9 @@ where they choose a reading:
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. An elapsed zero, as in `a las 0 horas de
-  nacer`, produces no time filter. Without an event or rate, `a las 0 h`
-  names midnight.
+  nacer`, produces no time filter. Without an event or rate, or before a
+  month, holiday or season (`a las 0h de mayo`, `de navidad`, `de verano`),
+  `a las 0 h`, `a las 0h` and `a las 0 horas` name midnight (`T00`).
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.

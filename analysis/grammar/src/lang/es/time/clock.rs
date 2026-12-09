@@ -5,14 +5,17 @@
 
 use turbo_analysis_layers::Modifier;
 
-use crate::engine::{Ctx, Item, Rule, glued, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Kind, Node, Rule, glued, glued_word, node, opt_word, word};
 use crate::lang::en::time::clock as en;
 use crate::lang::en::time::{clock_of, emit_clock, r, term};
 use crate::time::spec::{Clock, Meridiem, Part, Shown};
 use crate::value::Value;
 
 use super::super::{INT, NUMERAL};
-use super::{AMPM, ART, BARE, CLOCK, DE, DIG, OF_PART, PART, PARTD, after_article, counted_clock};
+use super::{
+    AMBIG, AMPM, ART, BARE, CLOCK, DE, DIG, HOLIDAY, MONTH, OF_PART, PART, PARTD, SEASON, SPANISH_TIMES, after_article,
+    counted_clock, counts_hours,
+};
 
 /// An hour in one or two digits; `00` alone names no hour.
 fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -31,17 +34,68 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
 }
 
+/// Whether a date or part of the day may follow `a las 24h` / `24 h` / `24 horas`.
+fn hour_24_follows(c: &Ctx<'_>) -> bool {
+    let Some(a) = c.after() else { return false };
+    matches!(c.word(a), "de" | "del" | "el" | "a" | ",")
+        || c.lexeme(a).kind == Kind::Numeral
+        || !SPANISH_TIMES.lexicon().lookup(c.word(a)).is_empty()
+}
+
+/// Whether `de` or `del` after an hour names a month, holiday or season
+/// (`de mayo`, `de navidad`, `de verano`, `de enero de 2027`), which stays
+/// beside the clock rather than counting elapsed hours from an event.
+fn de_calendar_period(c: &Ctx<'_>) -> bool {
+    let Some(a) = c.after() else { return false };
+    if !matches!(c.word(a), "de" | "del") {
+        return false;
+    }
+    let mut i = a + 1;
+    if i < c.lexed.len() && matches!(c.word(i), "el" | "la" | "los" | "las") {
+        i += 1;
+    }
+    if i >= c.lexed.len() {
+        return false;
+    }
+    if c.word(i) == "año" && i + 1 < c.lexed.len() && c.word(i + 1) == "nuevo" {
+        return true;
+    }
+    SPANISH_TIMES
+        .lexicon()
+        .lookup(c.word(i))
+        .iter()
+        .any(|e| matches!(e.dim, MONTH | HOLIDAY | SEASON) && e.flags & AMBIG == 0)
+}
+
+/// Whether an hour-word clock stands on its own: hour 24 must combine with a
+/// date or day part, and counted hours stay durations unless `de` introduces
+/// a month, holiday or season.
+pub(super) fn keep_hour_word(node: &Node, c: &Ctx<'_>) -> bool {
+    if clock_of(c, &node.value).is_some_and(|k| k.hour == 24) {
+        return false;
+    }
+    !counts_hours(c) || de_calendar_period(c)
+}
+
 /// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la` or
-/// `a las`: `a las 14 horas` is 14:00, but `a las 24 horas` counts a day.
+/// `a las`: `a las 14 horas` is 14:00, while `a las 24 horas` alone counts a
+/// day. Hour 24 still builds a clock (`T24`, end of day) when a date or part
+/// of the day may follow; `keep` drops a standalone hour 24.
 /// Where an event or a rate follows (`a las 2 horas de nacer`) the hours
 /// are counted and no clock is made, unless a date, a day part or a
 /// reading before `a las` could take it in; the grammar's `keep` then
 /// drops the clock alone.
 fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let i = c.start;
-    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") || term(&v[0]).0 > 23 || counted_clock(c)
-    {
+    let h = term(&v[0]).0;
+    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") || h > 24 || counted_clock(c) {
         return None;
+    }
+    if h == 24 {
+        if !hour_24_follows(c) {
+            return None;
+        }
+        return emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?);
     }
     en::b_bare_dig(v, c)
 }
