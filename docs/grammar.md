@@ -238,6 +238,11 @@ where they choose a reading:
   after the reference; the later reading is preferred. A decade without
   its century (`the eighties`) prefers the last one that starts by the
   reference.
+- A range between two month-and-day dates without years prefers a reading
+  that starts in the reference year, if one exists. Otherwise it prefers
+  the future reading. With a July 14, 2026 reference, `July 1 to July 10`
+  selects July 2026. The query filter includes July 10 and ends at midnight
+  at the start of July 11.
 - `may`, `sun` and a few other words with a common sense need a cue to
   be a date (`in May`, `on Sun`); `last` after `will` or `to` is a verb.
 - Bare `to date` needs an adverbial context: a clause boundary or a
@@ -279,8 +284,10 @@ where they choose a reading:
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.
   With a Friday reference, `2 business days after today` names the
-  following Tuesday. Recurrences such as `every weekday` name the days
-  themselves and do not count. A window of business days holds that many working days, counting its
+  following Tuesday. `next` or `following` (with an optional leading
+  `the`) before `business day` or `working day` resolves as
+  `1 business day after today`. Recurrences such as `every weekday` name
+  the days themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a
   Saturday on Thursday, and `5 business days starting` a Monday ends on
