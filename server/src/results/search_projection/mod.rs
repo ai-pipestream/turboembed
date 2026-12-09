@@ -15,7 +15,9 @@ pub mod columns;
 pub mod entities;
 mod gate;
 mod identity;
+mod quality_views;
 pub mod validate;
+mod validate_quality;
 
 use std::any::TypeId;
 use std::collections::HashMap;
@@ -54,6 +56,23 @@ struct ProvKey {
     model_id: String,
     model_rev: String,
     model_sha: String,
+}
+
+impl ProvKey {
+    fn of(prov: &Provenance) -> ProvKey {
+        let (model_id, model_rev, model_sha) = match &prov.model {
+            Some(m) => (m.id.clone(), m.revision.clone(), m.sha256.clone()),
+            None => (String::new(), String::new(), String::new()),
+        };
+        ProvKey {
+            annotator: prov.annotator.to_owned(),
+            version: prov.version.to_owned(),
+            config_hash: prov.config,
+            model_id,
+            model_rev,
+            model_sha,
+        }
+    }
 }
 
 pub(crate) struct SearchProjCx<'a> {
@@ -100,19 +119,18 @@ impl<'a> SearchProjCx<'a> {
         self.kept_key(&Key::<L>::DEFAULT)
     }
 
+    /// The gate itself, for a column that labels what it reads (#2416).
+    pub(crate) fn gate(&self) -> &gate::Gate {
+        &self.gate
+    }
+
+    /// The `models` entry registered for `prov`; empty when none was.
+    pub(crate) fn model_ref(&self, prov: &Provenance) -> String {
+        self.model_map.get(&ProvKey::of(prov)).cloned().unwrap_or_default()
+    }
+
     pub(crate) fn register_provenance(&mut self, prov: &Provenance) -> String {
-        let (model_id, model_rev, model_sha) = match &prov.model {
-            Some(m) => (m.id.clone(), m.revision.clone(), m.sha256.clone()),
-            None => (String::new(), String::new(), String::new()),
-        };
-        let key = ProvKey {
-            annotator: prov.annotator.to_owned(),
-            version: prov.version.to_owned(),
-            config_hash: prov.config,
-            model_id,
-            model_rev,
-            model_sha,
-        };
+        let key = ProvKey::of(prov);
         if let Some(existing) = self.model_map.get(&key) {
             return existing.clone();
         }
@@ -221,7 +239,7 @@ pub fn document_to_search_projection_bound(
     let numeric_temporal = columns::project_numeric_temporal(&cx)?;
     let geo_locations = columns::project_geo(&cx)?;
     let categories_sentiment = columns::project_categories_sentiment(&cx)?;
-    let quality = columns::project_quality(&cx)?;
+    let quality = columns::project_quality(&cx, &exported)?;
     let entities = entities::project_entities(&cx)?;
     let document_sketch = cx.kept::<Sketches<View>>().and_then(|s| sketch_row(s, 0));
 
