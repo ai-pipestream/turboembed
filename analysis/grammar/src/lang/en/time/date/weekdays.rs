@@ -78,6 +78,20 @@ pub(in crate::lang) fn day_rel(c: &Ctx<'_>, n: i16) -> Option<Value> {
     emit_date(c, DateSpec::Rel { grain: TimeGrain::Day, n })
 }
 
+/// `next business day`, `the following working day`: one working day after
+/// today, skipping weekends.
+pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if term(&v[0]).1 != rel::NEXT {
+        return None;
+    }
+    let (unit, flags) = term(&v[1]);
+    if unit != lexicon::unit(lexicon::BUSINESS_DAY, 1) || flags != 0 {
+        return None;
+    }
+    let d = crate::time::duration::Duration::of(crate::time::duration::Unit::BusinessDay, crate::time::duration::MILLI);
+    crate::lang::en::time::compose::from_now(c, d)
+}
+
 pub(in crate::lang) fn b_rel_month_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let months = match v.get(1) {
         Some(r) => weeks(r),

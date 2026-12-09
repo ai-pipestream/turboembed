@@ -73,6 +73,43 @@ pub(in crate::lang) fn b_undefined(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::Point { point, modifier: Modifier::portion(Portion::Undefined), clip: false })
 }
 
+/// The year and week of an ISO week date: a four-digit year and a
+/// two-digit week.
+fn iso_week_parts(year: &Value, week: &Value) -> Option<(YearRef, u8)> {
+    let y = term(year).0;
+    if dig_len(year) != 4 || dig_zero(year) || !(1000..3000).contains(&y) || dig_len(week) != 2 {
+        return None;
+    }
+    let w = term(week).0;
+    ((1..=53).contains(&w)).then_some((YearRef::Abs(y as i16), w as u8))
+}
+
+/// `2026-W29`: an ISO week date is that week, not its year. A glued
+/// weekday tail (`-2`) belongs to the weekday form, valid or not.
+pub(in crate::lang) fn b_iso_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let glued = |i: usize| c.lexed.lexemes.get(i).is_some_and(|l| l.glued);
+    if glued(c.end)
+        && c.is_punct(c.end, '-')
+        && glued(c.end + 1)
+        && c.lexeme(c.end + 1).kind == Kind::Numeral
+        && c.raw(c.end + 1).len() == 1
+    {
+        return None;
+    }
+    let (year, week) = iso_week_parts(&v[0], &v[1])?;
+    emit_date(c, DateSpec::Week { year, week })
+}
+
+/// `2026-W29-2`: the written weekday of an ISO week date.
+pub(in crate::lang) fn b_iso_week_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (year, week) = iso_week_parts(&v[0], &v[1])?;
+    let weekday = term(&v[2]).0;
+    if dig_len(&v[2]) != 1 || !(1..=7).contains(&weekday) {
+        return None;
+    }
+    emit_date(c, DateSpec::WeekDay { year, week, weekday: weekday as u8 })
+}
+
 pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let w = small(&v[0])?;
     let year = match v.get(1) {

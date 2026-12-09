@@ -82,10 +82,15 @@ impl QueryProfileBuilder {
     /// Sets the fallback language code used when a query contains no letters
     /// or an unsupported script (defaults to `"en"`).
     ///
-    /// Use `nl` or `nld` to enable Dutch time expressions such as
+    /// ISO 639-2/B codes (`dut`, `fre`, `ger`, `gre`, `rum`) are normalized to
+    /// their ISO 639-3 counterparts (`nld`, `fra`, `deu`, `ell`, `ron`).
+    /// Languages without a Snowball stemmer fall back from [`TermForm::Stem`]
+    /// to [`TermForm::Folded`].
+    ///
+    /// Use `nl`, `nld`, or `dut` to enable Dutch time expressions such as
     /// `einde van morgen` in query filters.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
-        self.default_language = lang.into();
+        self.default_language = crate::lang_model::normalize_language_code(&lang.into());
         self
     }
 
@@ -355,11 +360,11 @@ fn install_lexical_backbone(
     span_detector: QuerySpanDetector,
 ) -> SequentialBuilder {
     let sent_lang = match default_lang {
-        "de" | "deu" | "ger" => "de",
+        "de" | "deu" => "de",
         "es" | "spa" => "es",
-        "fr" | "fra" | "fre" => "fr",
+        "fr" | "fra" => "fr",
         "it" | "ita" => "it",
-        "nl" | "nld" | "dut" => "nl",
+        "nl" | "nld" => "nl",
         "pt" | "por" => "pt",
         "ru" | "rus" => "ru",
         _ => "en",

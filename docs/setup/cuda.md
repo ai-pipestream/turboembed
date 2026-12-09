@@ -99,6 +99,12 @@ TURBO_TEST_BUNDLE=models/bundles/bge-small-en-v1.5 \
 cargo test -p turbo --features cuda,cuda-cublas
 ```
 
+`scripts/device-suite.sh cuda` runs the whole device suite the nightly
+run on main does (`.github/workflows/device-nightly.yml`): the core with
+`cuda,cuda-cublas`, conformance at FASTEST, the server's tests with a
+model served on the GPU, and the analysis crates' device tests, each
+with `TURBO_TEST_REQUIRE_CUDA=1` and `TURBO_TEST_DEVICE=cuda` set.
+
 ## Tiers
 
 | Tier | Computes in | Notes |

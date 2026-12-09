@@ -19,6 +19,8 @@ use crate::model::{
     resolve_temporal_value_range,
 };
 
+mod business_ranges;
+
 pub(crate) const REGEX_ENTITIES: &str = "regex";
 pub(crate) const DICT_ENTITIES: &str = "dict";
 pub(crate) const ES_TIMES: &str = "es";
@@ -54,6 +56,7 @@ pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Er
 
     let entity_filters = extract_entities(doc, &filters);
     filters.extend(entity_filters);
+    business_ranges::remove_rejected_suffixes(doc, &mut filters);
 
     filters.sort_by_key(|f| (f.span.start, f.span.end));
 
@@ -188,6 +191,16 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         let ev = evidence_for(doc, &temp_key);
         let view = temporals.spans.view();
         for (ix, raw_span) in temporals.spans.iter() {
+            // A date prefix is never an independent day filter inside a
+            // timestamp. The time grammar owns the complete literal, even
+            // when a malformed fractional tail prevents resolution.
+            if raw_span.end - raw_span.start == 10
+                && turbo_analysis_layers::Date::parse(&doc.text(view)[raw_span.range()]).is_some()
+                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix('T')
+                && tail.strip_prefix(':').unwrap_or(tail).starts_with(|c: char| c.is_ascii_digit())
+            {
+                continue;
+            }
             let mention = temporals.get(ix);
             let (span, surface) = source_span_and_surface(doc, view, raw_span);
             if is_subspan_of_money_or_quantity(doc, span) {
@@ -348,7 +361,7 @@ fn after_an_instant(m: &TimeMention<'_>) -> bool {
 fn is_relative_time_surface(surface: &str) -> bool {
     #[rustfmt::skip]
     const RELATIVE_MARKERS: &[&str] = &[
-        "ago", "ayer", "coming", "esta", "este", "hoy", "last", "mañana", "next", "now", "pasada", "pasado", "past",
+        "ago", "ayer", "coming", "esta", "este", "following", "hoy", "last", "mañana", "next", "now", "pasada", "pasado", "past",
         "próxima", "próximo", "this", "today", "tomorrow", "tonight", "within", "yesterday",
     ];
     debug_assert!(RELATIVE_MARKERS.is_sorted(), "binary_search needs the markers in byte order");

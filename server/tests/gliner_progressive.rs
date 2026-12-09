@@ -96,6 +96,7 @@ fn request(text: &str, with_gliner: bool) -> AnalyzePipelineRequest {
             threshold: Some(0.0),
             nested: false,
             prompts: Vec::new(),
+            token_windows: false,
             ensemble: None,
         }),
         ..Default::default()
@@ -136,6 +137,7 @@ async fn over_skipped_tokens(also: Option<turbo_analysis::KeyId>) -> DocumentGra
                 threshold: None,
                 nested: false,
                 prompts: Vec::new(),
+                token_windows: false,
                 ensemble: None,
             }),
             ..Default::default()
@@ -342,6 +344,7 @@ async fn case_fold_projects_tokens_and_gliner_validates_its_schema() {
         threshold: None,
         nested: false,
         prompts: Vec::new(),
+        token_windows: false,
         ensemble: None,
     });
     let error = client.analyze_document_progressive(unexpected).await.unwrap_err();
@@ -396,6 +399,7 @@ async fn real_package_builds_the_complete_analysis_graph() {
                 threshold: Some(0.8),
                 nested: false,
                 prompts: Vec::new(),
+                token_windows: false,
                 ensemble: None,
             }),
             pii_output: Some(PiiOutputOptions { full_text: true, ..Default::default() }),

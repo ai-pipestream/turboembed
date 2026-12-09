@@ -14,6 +14,52 @@ pub(crate) struct Literal<'a> {
     value: Option<DateTime>,
     zone: Option<Zone>,
     relation: Relation,
+    fraction: Fraction,
+}
+
+/// Which written field a `.` or `,` fraction belongs to. Bounds are
+/// whole local seconds, so a fraction never adds precision below one
+/// second: a fraction of a second bounds at its whole second, as
+/// `DateTime::parse` reads one, and a fraction of a minute reads as
+/// its whole seconds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fraction {
+    None,
+    Second,
+    Minute,
+}
+
+/// The whole seconds in a fraction of a minute: the floor of
+/// `0.digits * 60`, computed digit by digit so any number of written
+/// digits stays exact.
+fn minute_fraction_seconds(digits: &[u8]) -> i64 {
+    let mut carry = 0i64;
+    for &d in digits.iter().rev() {
+        carry = (i64::from(d - b'0') * 60 + carry) / 10;
+    }
+    carry
+}
+
+/// The instant a written clock names, at whole-second grain, and the
+/// field its fraction belongs to when it has one. `local` is the whole
+/// `yyyy-MM-ddTHH:mm[:ss]` text the clock ends.
+fn clock_value(local: &str, clock: &[u8]) -> Option<(DateTime, Fraction)> {
+    if clock.len() == 5 {
+        return DateTime::parse(local).map(|v| (v, Fraction::None));
+    }
+    // A two-digit fraction of a minute is as long as `HH:mm:ss`, so the
+    // separator after the minutes, not the length, picks the form.
+    if clock.len() > 6 && matches!(clock[5], b'.' | b',') && clock[6..].iter().all(u8::is_ascii_digit) {
+        let extra = minute_fraction_seconds(&clock[6..]);
+        return DateTime::parse(&local[..16]).and_then(|v| v.plus_seconds(extra)).map(|v| (v, Fraction::Minute));
+    }
+    if clock.len() == 8 {
+        return DateTime::parse(local).map(|v| (v, Fraction::None));
+    }
+    if clock.len() > 9 && matches!(clock[8], b'.' | b',') && clock[9..].iter().all(u8::is_ascii_digit) {
+        return DateTime::parse(&local[..19]).map(|v| (v, Fraction::Second));
+    }
+    None
 }
 
 fn identifier(c: char) -> bool {
@@ -28,14 +74,30 @@ fn calendar_prefix(b: &[u8]) -> bool {
         })
 }
 
-// A bare digit run after a signed offset can be a malformed fraction. Only
-// a written date or clock supplies a separate temporal item after the comma.
+/// Byte length of a clock's AM or PM suffix through the M, including
+/// same-line spaces and an optional internal dot. A query token can
+/// end before the final period of `p.m.`.
+pub fn meridiem_suffix_len(text: &str) -> usize {
+    let gap = super::comparison::horizontal_space;
+    let tail = text.trim_start_matches(gap);
+    let Some(rest) = tail.strip_prefix(['a', 'A', 'p', 'P']) else { return 0 };
+    let rest = rest.strip_prefix('.').map_or(rest, |s| s.trim_start_matches(gap));
+    let Some(after) = rest.strip_prefix(['m', 'M']) else { return 0 };
+    if after.starts_with(identifier) { 0 } else { text.len() - after.len() }
+}
+
+// After a fraction or signed offset, only a written date or clock
+// establishes the comma as a list delimiter.
 fn list_item(text: &str) -> bool {
     let end = if text.get(..10).and_then(Date::parse).is_some() {
         10
     } else {
         let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
         let (hour, rest) = text.split_at(hour_len);
+        let twelve_hour = hour.parse::<u8>().is_ok_and(|h| (1..=12).contains(&h));
+        if twelve_hour && meridiem_suffix_len(rest) != 0 {
+            return true;
+        }
         let Some(tail) = rest.strip_prefix(':') else {
             return false;
         };
@@ -54,6 +116,9 @@ fn list_item(text: &str) -> bool {
             }
             end += 3;
         }
+        if twelve_hour && meridiem_suffix_len(&text[end..]) != 0 {
+            return true;
+        }
         end
     };
     !text[end..].chars().next().is_some_and(identifier)
@@ -61,6 +126,7 @@ fn list_item(text: &str) -> bool {
 
 fn literal_end(text: &str) -> usize {
     let mut signed_offset = false;
+    let mut fraction = false;
     for (at, c) in text.char_indices() {
         if matches!(c, '+' | '-') {
             signed_offset = true;
@@ -76,10 +142,13 @@ fn literal_end(text: &str) -> usize {
             if c == ':' {
                 continue;
             }
-            if c == ',' && signed_offset && list_item(&text[at + 1..]) {
+            if c == ',' && (fraction || signed_offset) && (calendar_prefix(after) || list_item(&text[at + 1..])) {
                 return at;
             }
-            if matches!(c, '.' | ',') && (at == 5 || at == 8 || signed_offset) && !calendar_prefix(after) {
+            if matches!(c, '.' | ',')
+                && (fraction || ((signed_offset || matches!(at, 5 | 8)) && !calendar_prefix(after)))
+            {
+                fraction |= !signed_offset;
                 continue;
             }
         }
@@ -97,19 +166,42 @@ pub(crate) fn operator_char(c: char) -> bool {
 
 /// Finds a complete `>`, `>=`, `<`, or `<=` immediately before a time
 /// expression and returns its byte offset and relation. The input ends at
-/// the expression start and may include intervening whitespace. Keeping the
+/// the expression start and may include horizontal whitespace. Keeping the
 /// original prefix prevents punctuation such as `->` from being split.
 pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
-    let prefix = text.trim_end();
+    let prefix = text.trim_end_matches(super::comparison::horizontal_space);
+    // A spaced two-character operator (`> =`, `< =`) on one line compares
+    // like its glued form, except that a spaced line-initial `>` still
+    // starts a quote. The grammar reads these the same way, so the query
+    // window must widen to the sign for both spellings.
+    if let Some(head) = prefix.strip_suffix('=') {
+        let head = head.trim_end_matches(super::comparison::horizontal_space);
+        if head.len() < prefix.len() - 1 {
+            for (sign, relation) in [('>', Relation::Since), ('<', Relation::Until)] {
+                if let Some(before) = head.strip_suffix(sign) {
+                    if sign == '>' && (closes_tag(before) || super::comparison::quote_prefix(before)) {
+                        return None;
+                    }
+                    return (!before.chars().next_back().is_some_and(operator_char))
+                        .then_some((before.len(), relation));
+                }
+            }
+        }
+    }
     for (sign, relation) in
         [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
     {
         if let Some(before) = prefix.strip_suffix(sign) {
             // The sign must start at an operator boundary, and a `>` that
             // closes a markup tag (`<updated>`, `</td>`) compares nothing.
+            // The cheap tag test runs first: only a `>` it lets through
+            // is tried as a quote marker or the end of a bracketed time.
             let operator = before.chars().next_back().is_some_and(operator_char);
             let tag = sign.starts_with('>') && closes_tag(before);
-            return (!operator && !tag).then_some((before.len(), relation));
+            if operator || tag || (sign == ">" && super::comparison::is_closing_or_quote(before)) {
+                return None;
+            }
+            return Some((before.len(), relation));
         }
     }
     None
@@ -119,7 +211,7 @@ pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
 /// its last `<` starts a tag name (`<td`, `</td`, `<time datetime="x"`)
 /// and no `>` follows it. A tag is short, so the look back stops after 256
 /// characters, and a long text without a `<` costs no more than that.
-fn closes_tag(before: &str) -> bool {
+pub(crate) fn closes_tag(before: &str) -> bool {
     for (at, c) in before.char_indices().rev().take(256) {
         match c {
             '>' => return false,
@@ -156,14 +248,16 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
         }
         let len = literal_end(tail);
         let tail = &tail[..len];
-        let clock = tail.find(['Z', '+', '-']).unwrap_or(len);
-        let local = &text[start..at + 1 + clock];
+        let clock_end = tail.find(['Z', '+', '-']).unwrap_or(len);
+        let local = &text[start..at + 1 + clock_end];
         let mut end = at + 1 + len;
-        let mut value = (!text[..start].chars().next_back().is_some_and(|c| identifier(c) || matches!(c, '+' | '-'))
-            && matches!(clock, 5 | 8))
-        .then(|| DateTime::parse(local))
-        .flatten();
-        let zone = match &tail[clock..] {
+        let standalone = !text[..start].chars().next_back().is_some_and(|c| identifier(c) || matches!(c, '+' | '-'));
+        let (mut value, fraction) =
+            match standalone.then(|| clock_value(local, &tail.as_bytes()[..clock_end])).flatten() {
+                Some((value, fraction)) => (Some(value), fraction),
+                None => (None, Fraction::None),
+            };
+        let zone = match &tail[clock_end..] {
             "" => region.filter(|_| value.is_some()).and_then(|r| zone::on_line(text, end, r)).map(|z| {
                 end = z.end;
                 z.zone
@@ -185,8 +279,8 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             },
         };
         consumed = end;
-        let (start, relation) = comparison_prefix(&text[..start]).unwrap_or((start, Relation::None));
-        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation });
+        let (start, relation) = super::comparison_sign(text, start, end).unwrap_or((start, Relation::None));
+        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation, fraction });
     }
     if !breaks.is_empty() {
         parser.lex(text, breaks.into_iter());
@@ -199,7 +293,21 @@ impl Literal<'_> {
     pub fn push(&self, times: &mut Times, timex: &mut String) {
         let Some(value) = self.value else { return };
         timex.clear();
-        timex.push_str(self.local);
+        match self.fraction {
+            // A fraction of a minute is written out at its whole
+            // seconds; a fraction of a second stays in the TIMEX, its
+            // separator normalized to a dot.
+            Fraction::Minute => {
+                use std::fmt::Write as _;
+                write!(timex, "{value}").expect("writing to String");
+            }
+            Fraction::Second if self.local.as_bytes()[19] == b',' => {
+                timex.push_str(&self.local[..19]);
+                timex.push('.');
+                timex.push_str(&self.local[20..]);
+            }
+            Fraction::None | Fraction::Second => timex.push_str(self.local),
+        }
         let mut start = Some(value.local_seconds());
         if let Some(zone) = self.zone {
             if let Some(offset) = zone::offset_for(zone, Some(value)) {
@@ -224,5 +332,24 @@ impl Literal<'_> {
             ambiguous: false,
             timex,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::minute_fraction_seconds;
+
+    #[test]
+    fn a_fraction_of_a_minute_floors_to_whole_seconds_exactly() {
+        for (digits, seconds) in
+            [(b"5".as_slice(), 30), (b"25", 15), (b"1", 6), (b"05", 3), (b"123", 7), (b"999", 59), (b"0", 0)]
+        {
+            assert_eq!(minute_fraction_seconds(digits), seconds, "{}", String::from_utf8_lossy(digits));
+        }
+        // More digits than any integer type holds still floor exactly:
+        // 0.016666...7 of a minute is just over one second, and the
+        // same digits ending in 6 stay just under it.
+        assert_eq!(minute_fraction_seconds(b"016666666666666666666666666667"), 1);
+        assert_eq!(minute_fraction_seconds(b"016666666666666666666666666666"), 0);
     }
 }

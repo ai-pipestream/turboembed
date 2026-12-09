@@ -47,6 +47,7 @@ static void reservation_accounting() {
     reservations.complete(pending);
     assert(lifetime.expired() && reservations.retired() == 0);
     reservations.complete(second);
+    assert(!reservations.reserve(fresh, {6, 5, 1, 5}));
     auto whole = reservations.reserve(fresh, {6, 5, 5});
     assert(whole);
     reservations.complete(whole);
@@ -70,7 +71,7 @@ static void reopen_device() {
 static void overlapping_device_windows() {
     DeviceFrameReservations devices;
     const auto buffers = std::make_shared<FrameBuffers>();
-    constexpr std::array<size_t, 3> allocations = {192 * 1024, 384 * 1024, 192 * 1024};
+    constexpr std::array<size_t, 4> allocations = {192 * 1024, 384 * 1024, 0, 192 * 1024};
     for (const auto *id : {"device-a", "device-b", "device-c"}) {
         auto &table = devices.for_device(id);
         for (unsigned slot = 0; slot < 64; ++slot) assert(table.reserve(buffers, allocations));
