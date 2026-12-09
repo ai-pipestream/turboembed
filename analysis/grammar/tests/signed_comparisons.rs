@@ -82,3 +82,58 @@ fn a_tag_closing_bracket_is_no_comparison_sign() {
     }
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
+
+#[test]
+fn unicode_le_and_ge_signs_bound_english_and_spanish_times() {
+    use turbo_analysis_layers::Relation::{None as Plain, Since, Until};
+
+    let reference = Some(DateTime::parse("2026-07-14T00:00").unwrap());
+    let (english, spanish) = (TimeAnnotator::english(), TimeAnnotator::spanish());
+    let mut misses = Vec::new();
+    for (annotator, text, want) in [
+        (&english, "≤ 2016", &[("≤ 2016", Until)][..]),
+        (&english, "≤2016", &[("≤2016", Until)]),
+        (&english, "≥ 2016", &[("≥ 2016", Since)]),
+        (&english, "≥2016", &[("≥2016", Since)]),
+        (&english, "⩽ tomorrow", &[("⩽ tomorrow", Until)]),
+        (&english, "⩾ 3pm", &[("⩾ 3pm", Since)]),
+        (&english, "≤ 2026-07-14T15:00", &[("≤ 2026-07-14T15:00", Until)]),
+        (&english, "≥2026-07-14T15:00", &[("≥2026-07-14T15:00", Since)]),
+        (&english, "<b> ≥ 2016", &[("≥ 2016", Since)]),
+        (&english, "<td> ≤ 2016", &[("≤ 2016", Until)]),
+        (&english, "≤2016>", &[("≤2016", Until)]),
+        (&english, "≥2016>", &[("≥2016", Since)]),
+        (&spanish, "≤ 2016", &[("≤ 2016", Until)]),
+        (&spanish, "≥ mañana", &[("≥ mañana", Since)]),
+        (&spanish, "≤ el lunes", &[("≤ el lunes", Until)]),
+        (&spanish, "≥ el lunes", &[("≥ el lunes", Since)]),
+        (&spanish, "≤ las 3", &[("≤ las 3", Until)]),
+        (&spanish, "⩾ las 9:30", &[("⩾ las 9:30", Since)]),
+        (&spanish, "lunes ≥ las 3 y ≤ las 5", &[("lunes ≥ las 3", Since), ("≤ las 5", Until)]),
+        // Glued operators, line breaks, and markup adjacency stay plain.
+        (&english, "!≤ 2016", &[("2016", Plain)]),
+        (&english, "≤≤ 2016", &[("2016", Plain)]),
+        (&english, "-≥ 2016", &[("2016", Plain)]),
+        (&english, "<td>≤ 2016", &[("2016", Plain)]),
+        (&english, "≤\n2016", &[("2016", Plain)]),
+        (&spanish, "!≥ las 3", &[("3", Plain)]),
+        (&spanish, "≤≤ el lunes", &[("lunes", Plain)]),
+        (&spanish, "≤\nlas 3", &[("3", Plain)]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, reference);
+        let got: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        if got != want {
+            misses.push(format!("{text:?}: got {got:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+
+    assert_eq!(turbo_grammar::time::comparison_prefix("x ≤ "), Some((2, Until)));
+    assert_eq!(turbo_grammar::time::comparison_prefix("x ≥ "), Some((2, Since)));
+    assert_eq!(turbo_grammar::time::comparison_prefix("x ⩽ "), Some((2, Until)));
+    assert_eq!(turbo_grammar::time::comparison_prefix("x ⩾ "), Some((2, Since)));
+    assert_eq!(turbo_grammar::time::comparison_prefix("!≤ "), None);
+    assert_eq!(turbo_grammar::time::comparison_prefix("≤≤ "), None);
+    assert_eq!(turbo_grammar::time::comparison_prefix("≥< "), None);
+}
