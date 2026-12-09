@@ -403,6 +403,10 @@ where they choose a reading:
   one day. A moved clock keeps the grain of the duration's finest unit:
   `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
   reading.
+- `weekly on Friday` and `each week on Friday` name the same recurring
+  weekday as `every Friday`. A clock belongs to the schedule, so `every
+  week on Tuesday at 3pm` gives one set (`XXXX-WXX-2T15`) without an
+  occurrence date. A multiweek interval keeps its count separately.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
