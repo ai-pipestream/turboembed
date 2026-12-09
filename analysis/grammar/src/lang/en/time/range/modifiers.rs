@@ -106,6 +106,12 @@ pub(super) fn b_no_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     b_before(v, c)
 }
 
+/// `earlier than 3pm`, `earlier-than 3pm`.
+pub(super) fn b_earlier_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
+    b_before(v, c)
+}
+
 /// `later than 3pm`, `later-than 3pm`.
 pub(super) fn b_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, c.start)?;

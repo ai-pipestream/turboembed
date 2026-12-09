@@ -4,7 +4,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Relation, TimeKind};
 
-use crate::lang_model::{joined_no_later, with_lowercase};
+use crate::lang_model::{is_temporal_negation_relation, joined_negation_relation, with_lowercase};
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
@@ -41,36 +41,7 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     }
     if gap == "-" {
         let word = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-        return with_lowercase(word, |word| {
-            matches!(
-                word,
-                "after"
-                    | "before"
-                    | "by"
-                    | "earlier"
-                    | "fewer"
-                    | "from"
-                    | "greater"
-                    | "later"
-                    | "less"
-                    | "longer"
-                    | "more"
-                    | "over"
-                    | "prior"
-                    | "shorter"
-                    | "since"
-                    | "till"
-                    | "under"
-                    | "until"
-                    | "antes"
-                    | "anterior"
-                    | "desde"
-                    | "después"
-                    | "despues"
-                    | "hasta"
-                    | "posterior"
-            )
-        });
+        return with_lowercase(word, is_temporal_negation_relation);
     }
     gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
 }
@@ -95,15 +66,18 @@ fn negate_temporal(
     };
     let one_sided = (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
         || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
-    // UAX #29 keeps `no` and `later` in one token across a WORD JOINER,
-    // and the time span starts inside it: the cue is the token's `no`.
+    // UAX #29 keeps `no` or `not` and the relation in one token across a
+    // WORD JOINER or BOM, and the time span starts inside it.
     let idx = toks.partition_point(|token| token.end <= span.start);
-    let joined = toks.get(idx).filter(|token| {
-        token.start < span.start
-            && joined_no_later(&src[token.range()])
-                .is_some_and(|offset| token.start as usize + offset == span.start as usize)
+    let joined = toks.get(idx).and_then(|token| {
+        if token.start >= span.start {
+            return None;
+        }
+        let (cue_end, relation_start) = joined_negation_relation(&src[token.range()])?;
+        (token.start as usize + relation_start == span.start as usize)
+            .then_some(Span::new(token.start, token.start + cue_end as u32))
     });
-    let preceding = joined.map(|token| Span::new(token.start, token.start + 2)).or_else(|| toks[..idx].last().copied());
+    let preceding = joined.or_else(|| toks[..idx].last().copied());
     match preceding {
         Some(sp)
             if one_sided
@@ -282,10 +256,12 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
     let n = prefix.len();
     let tok_ws = |i: usize, next_start: u32| -> Option<(u32, String)> {
         let sp = prefix[i];
-        src[sp.end as usize..next_start as usize]
-            .chars()
-            .all(char::is_whitespace)
-            .then(|| (sp.start, src[sp.range()].to_lowercase()))
+        src[sp.end as usize..next_start as usize].chars().all(char::is_whitespace).then(|| {
+            let raw = &src[sp.range()];
+            let (start, word) =
+                joined_negation_relation(raw).map_or((sp.start, raw), |(_, rel)| (sp.start + rel as u32, &raw[rel..]));
+            (start, word.to_lowercase())
+        })
     };
     let (s1, w1) = idx_checked(n, 1).and_then(|i| tok_ws(i, anchor))?;
     if let Some((s2, w2)) = idx_checked(n, 2).and_then(|i| tok_ws(i, s1)) {

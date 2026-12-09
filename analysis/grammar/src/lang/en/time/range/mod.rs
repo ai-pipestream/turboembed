@@ -37,7 +37,7 @@ pub(in crate::lang) use modifiers::{
     b_mid, b_more_after, b_more_before, b_n_next, b_next_dur, b_next_n, b_next_unit, b_since, b_since_after, b_start,
     b_until, b_within, direction, next, this_period,
 };
-use modifiers::{b_later_than, b_no_later_than};
+use modifiers::{b_earlier_than, b_later_than, b_no_later_than};
 
 mod rules;
 pub(super) use rules::RULES;

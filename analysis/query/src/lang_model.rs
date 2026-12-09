@@ -238,10 +238,54 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
-/// Byte offset of the relation inside a token joined by WORD JOINER.
-pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
-    const RELATION_START: usize = "no\u{2060}".len();
-    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+/// Whether `lower` is a leading temporal relation word that `no` or `not`
+/// can attach to across a hyphen, WORD JOINER, or BOM.
+pub(crate) fn is_temporal_negation_relation(lower: &str) -> bool {
+    matches!(
+        lower,
+        "after"
+            | "before"
+            | "by"
+            | "earlier"
+            | "fewer"
+            | "from"
+            | "greater"
+            | "later"
+            | "less"
+            | "longer"
+            | "more"
+            | "over"
+            | "prior"
+            | "shorter"
+            | "since"
+            | "till"
+            | "under"
+            | "until"
+            | "antes"
+            | "anterior"
+            | "desde"
+            | "después"
+            | "despues"
+            | "hasta"
+            | "posterior"
+    )
+}
+
+/// Splits a token whose `no` or `not` cue is joined to a temporal relation
+/// word by one or more WORD JOINER (`U+2060`) or BOM (`U+FEFF`) characters.
+/// Returns `(cue_end, relation_start)` as byte offsets within `token`.
+pub(crate) fn joined_negation_relation(token: &str) -> Option<(usize, usize)> {
+    let first_sep = token.find(['\u{2060}', '\u{feff}'])?;
+    let cue = &token[..first_sep];
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return None;
+    }
+    let relation = token[first_sep..].trim_start_matches(['\u{2060}', '\u{feff}']);
+    if relation.is_empty() {
+        return None;
+    }
+    let relation_start = token.len() - relation.len();
+    with_lowercase(relation, is_temporal_negation_relation).then_some((first_sep, relation_start))
 }
 
 /// Whether a lowercased Spanish token is an article, a demonstrative,

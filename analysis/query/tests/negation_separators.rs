@@ -211,3 +211,30 @@ fn incremental_query_times_stamp_the_recomputed_layer() {
     assert_eq!((&query[span.range()], times.get(ix).modifier.relation), ("later-than 3pm", Relation::After));
     assert_ne!(doc.provenance_digest(times_key).unwrap(), seed_digest);
 }
+
+#[test]
+fn joined_cues_and_earlier_than_match_their_spaced_forms() {
+    let analyzer = on_2026_07_14();
+    for (joined, spaced) in [
+        ("not\u{2060}later than 3pm", "not later than 3pm"),
+        ("not\u{2060}before 3pm", "not before 3pm"),
+        ("no\u{2060}earlier than 3pm", "no earlier than 3pm"),
+        ("no\u{feff}later than 3pm", "no later than 3pm"),
+        ("no\u{2060}\u{2060}later than 3pm", "no later than 3pm"),
+        ("no\u{2060}antes de las 3 de la tarde", "no antes de las 3 de la tarde"),
+        ("no\u{2060}después de 2016", "no después de 2016"),
+        ("earlier-than 3pm", "earlier than 3pm"),
+        ("no-earlier-than 3pm", "no earlier than 3pm"),
+        ("no\u{2060}earlier-than 3pm", "no earlier than 3pm"),
+    ] {
+        let (_, op, start, end, relation) = row(&analyzer, spaced);
+        assert_eq!(row(&analyzer, joined), (joined.to_owned(), op, start, end, relation), "{joined:?}");
+    }
+    // `no<U+2060>later today` reads `later today` (12:00 to midnight), as spaced `no later today` does.
+    assert_eq!(row(&analyzer, "no\u{2060}later today"), row(&analyzer, "no later today"));
+    // Punctuation or a spaced hyphen still breaks the relation.
+    for query in ["earlier- than 3pm", "earlier -than 3pm", "not\u{2060}before, 3pm", "xx\u{2060}before 3pm"] {
+        let (surface, op, ..) = row(&analyzer, query);
+        assert_eq!((surface.as_str(), op), ("3pm", QueryComparisonOp::Range), "{query:?}");
+    }
+}

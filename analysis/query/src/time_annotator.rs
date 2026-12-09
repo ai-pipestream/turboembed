@@ -6,8 +6,8 @@ use turbo_grammar::TimeAnnotator;
 
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
-    is_numeric_time_token, is_time_ctx, is_time_modifier, joined_no_later, signed_window_start, splits_weekend,
-    with_lowercase,
+    is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation_relation, signed_window_start,
+    splits_weekend, with_lowercase,
 };
 use crate::spanish_clock::{
     preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
@@ -194,6 +194,12 @@ impl Annotator for QueryTimeAnnotator {
                     }
                 }
             }
+            if lo > 1
+                && with_lowercase(token(lo - 1), |w| matches!(w, "de" | "del" | "a" | "al" | "than" | "to"))
+                && joined_negation_relation(token(lo - 2)).is_some()
+            {
+                lo -= 1;
+            }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
             // of a clause from `> las 5 personas`.
@@ -225,13 +231,16 @@ impl Annotator for QueryTimeAnnotator {
             }
             // UAX #29 keeps the cue and relation in one token. Give the
             // grammar only the relation, as for a separate negation cue.
-            let joined_lo = tok_lo
-                .checked_sub(1)
-                .filter(|_| !self.is_spanish && token(tok_lo).eq_ignore_ascii_case("than"))
-                .and_then(|prev| {
-                    let start = starts[prev] as usize;
-                    joined_no_later(&text[start..ends[prev] as usize]).map(|relation| start + relation)
-                });
+            let joined_lo = tok_lo.checked_sub(1).and_then(|prev| {
+                let gap = &text[ends[prev] as usize..starts[tok_lo] as usize];
+                let adjacent = gap == "-"
+                    || gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'));
+                if !adjacent {
+                    return None;
+                }
+                let start = starts[prev] as usize;
+                joined_negation_relation(&text[start..ends[prev] as usize]).map(|(_, relation)| start + relation)
+            });
             let sub_text = &text[byte_lo..byte_hi];
             let cached = (doc_ref.is_none() && joined_lo.is_none())
                 .then(|| {
