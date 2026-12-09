@@ -217,6 +217,11 @@ async fn a_wait_for_a_session_is_counted_apart_from_the_forward_pass() {
     let late = within("a call past its deadline", NO_ANSWER, k.model_infer(late)).await;
     assert!(matches!(late.unwrap_err().code(), Code::DeadlineExceeded | Code::Cancelled));
 
+    // The expired call's client hears before the server gives up its
+    // place in the lane: wait for that, so the depth below counts the
+    // queued call alone and the hold is timed from after it asked.
+    wait_for("the expired call to leave the lane", NO_ANSWER, || s.priority_queue_depths(NAME).unwrap().0 == 0).await;
+
     // Granted after a wait the test controls: 150 ms behind the hold.
     let mut waiter = kserve(&s).await;
     let call = tokio::spawn(async move { waiter.model_infer(interactive(&[b"waits"])).await });
@@ -251,8 +256,12 @@ async fn a_wait_for_a_session_is_counted_apart_from_the_forward_pass() {
     let device = value(&text, "turbo_kserve_model_device_seconds_sum", &model);
     assert_eq!(value(&text, "turbo_kserve_model_queue_wait_seconds_count", &lane), 1.0);
     assert_eq!(value(&text, "turbo_kserve_model_device_seconds_count", &model), 1.0);
-    // The scrape rounds seconds to six decimal places.
-    assert!(waited + 0.000_000_5 >= held_while_queued, "the queued call waited {waited} s");
+    // The scrape rounds seconds to six decimal places: one unit of the
+    // last place is allowed.
+    assert!(
+        waited + 0.000_001 >= held_while_queued,
+        "the queued call waited {waited} s behind a hold of {held_while_queued} s"
+    );
     assert!(device < waited, "device time {device} s is not the {waited} s wait");
     let under_100ms = [("model", NAME), ("priority", "interactive"), ("le", "0.1")];
     assert_eq!(value(&text, "turbo_kserve_model_queue_wait_seconds_bucket", &under_100ms), 0.0);

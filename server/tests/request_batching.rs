@@ -171,9 +171,15 @@ async fn a_call_out_of_time_in_the_queue_never_runs() {
     let s = serve_model(&tiny(), 1, 0, vec![batching(Duration::from_millis(20))]).await;
     let k = kserve(&s).await;
     let held = s.hold(NAME).unwrap();
-    let late = call(k.clone(), embed("late", &["too late"], &[]), Some("bulk"), Some(Duration::from_millis(200))).await;
+    let timeout = Duration::from_millis(200);
+    let late = call(k.clone(), embed("late", &["too late"], &[]), Some("bulk"), Some(timeout)).await;
     // gRPC's own timeout and the server's deadline race to say so.
     assert!(matches!(late.unwrap_err().0, Code::DeadlineExceeded | Code::Cancelled));
+    // The client's timer started before the call reached the server, so
+    // the client can hear first, while the server still counts the call
+    // as waited for. One more timeout from here the server's deadline,
+    // which began no later than now, has passed for certain.
+    tokio::time::sleep(timeout).await;
     drop(held);
     wait_for("the dead call to be dropped", NO_ANSWER, || cancelled_before_exec(&s) == 1).await;
     wait_for("the queue to empty", NO_ANSWER, || s.batching_queued_rows(NAME).unwrap() == 0).await;
