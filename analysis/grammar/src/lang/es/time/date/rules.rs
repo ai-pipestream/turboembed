@@ -146,6 +146,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_art_que_viene", PERIOD, &[node(ART), node(UNIT), word("que"), word("viene")], |v, c| {
         b_period_next(&v[1..], c)
     }),
+    rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
+    rr("period_el_weekend", PERIOD, &[word("el"), node(UNIT)], en::b_weekend),
     rr("period_the_unit", PERIOD, &[node(UNIT)], b_period_the),
     rr("period_same", PERIOD, &[word("mismo"), node(UNIT)], en::b_undefined),
     rr("period_same_f", PERIOD, &[word("misma"), node(UNIT)], en::b_undefined),
