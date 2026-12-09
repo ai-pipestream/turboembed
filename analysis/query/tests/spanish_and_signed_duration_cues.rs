@@ -147,3 +147,48 @@ fn a_spelled_hour_keeps_its_meridiem() {
         }
     }
 }
+
+/// A spelled hour said with `horas` after `las` is a clock the grammar does
+/// not read, so it gives no duration; spelled durations keep theirs.
+#[test]
+fn a_spelled_clock_hour_in_horas_is_no_duration() {
+    let analyzer = es_analyzer();
+    let durations = |query: &str| -> Vec<String> {
+        let plan = analyzer.analyze(query).unwrap();
+        plan.filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) if t.kind == TimeKind::Duration => Some(t.value_text.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for query in [
+        "a las quince horas del lunes",
+        "hasta las trece horas",
+        "a las dos horas de la tarde",
+        "cierra a las veinte horas",
+        "antes de las nueve horas",
+        "las quince horas",
+        "el tren de las doce hrs",
+    ] {
+        assert!(durations(query).is_empty(), "{query}: {:?}", durations(query));
+    }
+    for (query, want) in [
+        ("vuelos de quince horas", "PT15H"),
+        ("durante las trece horas", "PT13H"),
+        ("menos de tres horas", "PT3H"),
+    ] {
+        assert_eq!(durations(query), [want], "{query}");
+    }
+}
+
+/// A negation before a sign leaves the value plain, as main reads it.
+#[test]
+fn a_negated_sign_is_no_bound() {
+    let analyzer = en_analyzer();
+    for query in ["not < $50", "not <$50", "not > 10 kg"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.iter().all(|f| f.comparison == QueryComparisonOp::Eq), "{query}: {:?}", plan.filters);
+    }
+}

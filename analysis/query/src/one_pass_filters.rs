@@ -277,6 +277,12 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
     if let Some((at, relation)) =
         turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
         && at >= floor
+        // A negated sign (`not < $50`) is left as a plain value, as a
+        // negated word cue with no flip of its own is.
+        && !toks[..toks.partition_point(|t| t.end as usize <= at)].last().is_some_and(|t| {
+            let w = &src[t.range()];
+            w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")
+        })
     {
         let op = match relation {
             Relation::Until => QueryComparisonOp::Lte,

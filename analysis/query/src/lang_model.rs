@@ -286,16 +286,84 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "un" | "una" | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
-                // Spanish cardinal number words for durations (`dos horas`, `tres días`).
-                | "cero" | "uno" | "dos" | "tres" | "cuatro" | "cinco" | "seis" | "siete" | "ocho" | "nueve"
-                | "diez" | "once" | "doce" | "trece" | "catorce" | "quince" | "dieciseis" | "dieciséis" | "diecisiete"
-                | "dieciocho" | "diecinueve" | "veinte" | "veintiun" | "veintiún" | "veintiuno" | "veintiuna"
-                | "veintidos" | "veintidós" | "veintitres" | "veintitrés" | "veinticuatro" | "veinticinco"
-                | "veintiseis" | "veintiséis" | "veintisiete" | "veintiocho" | "veintinueve"
-                | "treinta" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa" | "cien" | "ciento"
                 | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
+            || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
+    })
+}
+
+/// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
+fn is_es_number_word(lower: &str) -> bool {
+    matches!(
+        lower,
+        "cero"
+            | "uno"
+            | "dos"
+            | "tres"
+            | "cuatro"
+            | "cinco"
+            | "seis"
+            | "siete"
+            | "ocho"
+            | "nueve"
+            | "diez"
+            | "once"
+            | "doce"
+            | "trece"
+            | "catorce"
+            | "quince"
+            | "dieciseis"
+            | "dieciséis"
+            | "diecisiete"
+            | "dieciocho"
+            | "diecinueve"
+            | "veinte"
+            | "veintiun"
+            | "veintiún"
+            | "veintiuno"
+            | "veintiuna"
+            | "veintidos"
+            | "veintidós"
+            | "veintitres"
+            | "veintitrés"
+            | "veinticuatro"
+            | "veinticinco"
+            | "veintiseis"
+            | "veintiséis"
+            | "veintisiete"
+            | "veintiocho"
+            | "veintinueve"
+            | "treinta"
+            | "cuarenta"
+            | "cincuenta"
+            | "sesenta"
+            | "setenta"
+            | "ochenta"
+            | "noventa"
+            | "cien"
+            | "ciento"
+    )
+}
+
+/// Whether the number word at `s..e` is the hour of a clock said with
+/// `horas` or its abbreviations: `a las quince horas`, `hasta las trece horas`. The grammar has
+/// no spelled clock in `horas`, so the word stays out of the window rather
+/// than give a duration of that many hours.
+fn spelled_clock_hour(text: &str, s: usize, e: usize) -> bool {
+    let next = text[e..].split_whitespace().next().unwrap_or_default();
+    if !with_lowercase(next, |n| matches!(n, "hora" | "horas" | "h" | "hr" | "hrs" | "hs")) {
+        return false;
+    }
+    let mut before = text[..s].split_whitespace().rev();
+    let Some(article) = before.next() else { return false };
+    if !(article.eq_ignore_ascii_case("la") || article.eq_ignore_ascii_case("las")) {
+        return false;
+    }
+    // `las quince horas` opening the query, or after a clock cue; `durante
+    // las trece horas` stays a duration.
+    before.next().is_none_or(|cue| {
+        with_lowercase(cue, |cue| matches!(cue, "a" | "de" | "hasta" | "desde" | "sobre" | "hacia" | "para" | "son"))
     })
 }
 
