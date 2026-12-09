@@ -9,7 +9,7 @@ use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, T
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
-use super::{Instant, Moment, Resolved, Span, finish};
+use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod yearless;
 
@@ -20,7 +20,29 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
     };
-    Some(finish(kind, grain, modifier, &ms))
+    let mut resolved = finish(kind, grain, modifier, &ms);
+    // A day range with no year on either bound counts in the
+    // reference's year: when that reading is entirely past it stays
+    // there instead of rolling to next year. The alternatives and
+    // their pairing do not change, only which one is preferred, and
+    // a reading that starts in another year (a December-to-January
+    // range seen from January, a leap-day range in a non-leap year)
+    // keeps the future preference.
+    if let Range::Between { start, end, .. } = r
+        && yearless_day(start)
+        && yearless_day(end)
+        && let Some(i) = resolved.alternatives.iter().position(|a| {
+            matches!(a.value, Resolution::Range { start: Some(Instant::Date(d)), .. } if d.year() == now.date().year())
+        })
+    {
+        resolved.preferred = i;
+    }
+    Some(resolved)
+}
+
+/// Whether a point names a month and day with no year (`July 10`).
+fn yearless_day(p: &Point) -> bool {
+    matches!(p.date, DateSpec::Cal { year: YearRef::Any, month: 1..=12, day: 1..=31, .. })
 }
 
 /// A duration of `seconds` in hours, minutes and seconds: `PT2H30M`.
