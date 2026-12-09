@@ -253,3 +253,18 @@ fn dutch_voor_de_nacht_takes_no_before_relation_while_dated_voor_does() {
         assert_eq!(jul_time.end_epoch_seconds, en_jul.end_epoch_seconds, "{lang}");
     }
 }
+
+#[test]
+fn dutch_vanaf_accepts_an_opening_hour_or_an_hour_range() {
+    for lang in ["nl", "nld"] {
+        let (surface, free_text, op, time) = single_temporal(lang, "open vanaf 10");
+        assert_eq!((surface.as_str(), free_text.as_str()), ("vanaf 10", "open"));
+        assert_eq!((op, time.modifier.relation), (QueryComparisonOp::Gte, Relation::Since));
+        assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), (Some(36_000), None));
+        let (surface, free_text, op, time) = single_temporal(lang, "vanaf 10 tot 12");
+        assert_eq!((surface.as_str(), free_text.as_str()), ("vanaf 10 tot 12", ""));
+        assert_eq!(op, QueryComparisonOp::Range);
+        assert_eq!((time.start_epoch_seconds, time.end_epoch_seconds), (Some(36_000), Some(43_200)));
+        assert_eq!(time.duration_ms, Some(7_200_000));
+    }
+}
