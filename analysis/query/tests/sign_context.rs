@@ -28,6 +28,9 @@ fn a_window_inside_a_bracket_or_tag_does_not_sign_the_next_time() {
         ),
         // The only window that holds the year starts inside the tag.
         ("<td class=\"c 5\">2016</td>", &[("2016", Range)]),
+        ("<td> = 2016", &[("2016", Range)]),
+        ("<td> = 2026-07-14T15:00", &[("2026-07-14T15:00", Range)]),
+        ("<2016> = 2017", &[("<2016", Lt), ("> = 2017", Gte)]),
         // A `<` whose time ends at a glued closing bracket bounds nothing.
         ("<tomorrow>", &[("tomorrow", Range)]),
         ("<tomorrow/release>", &[("tomorrow", Range)]),

@@ -23,6 +23,8 @@ fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
     for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
         for (text, want) in [
             ("> = 2019", &[("> = 2019", Since)][..]),
+            ("<td> = 2016", &[("2016", Plain)]),
+            ("<td> = 2026-07-14T15:00", &[("2026-07-14T15:00", Plain)]),
             ("< =2019", &[("< =2019", Until)]),
             ("x >\t= 2019", &[(">\t= 2019", Since)]),
             ("> = 2026-07-14T15:00", &[("> = 2026-07-14T15:00", Since)]),
@@ -52,6 +54,7 @@ fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
         (">\n= ", None),
         ("> =\n", None),
         ("!> = ", None),
+        ("<td> = ", None),
         ("x = ", None),
     ] {
         assert_eq!(comparison_prefix(prefix), want, "{prefix:?}");
