@@ -194,6 +194,12 @@ impl Metrics {
     pub(crate) fn render(&self, state: &State) -> String {
         let mut out = String::with_capacity(4096);
 
+        let commit = outcomes::escaped(option_env!("TURBO_KSERVE_BUILD_COMMIT").unwrap_or("unknown"));
+        let version = env!("CARGO_PKG_VERSION");
+        let _ = writeln!(out, "# HELP turbo_kserve_build_info The server build: its crate version and source commit.");
+        let _ = writeln!(out, "# TYPE turbo_kserve_build_info gauge");
+        let _ = writeln!(out, "turbo_kserve_build_info{{version=\"{version}\",commit=\"{commit}\"}} 1");
+
         let _ = writeln!(
             out,
             "# HELP turbo_kserve_rpc_requests_total Total gRPC requests completed by service, method, and status code."

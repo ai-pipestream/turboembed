@@ -265,6 +265,15 @@ async fn prometheus_metrics_endpoint_exposes_all_server_metric_families() {
         "missing Prometheus content-type header: {raw}"
     );
 
+    let version = env!("CARGO_PKG_VERSION");
+    let commit = option_env!("TURBO_KSERVE_BUILD_COMMIT")
+        .unwrap_or("unknown")
+        .replace('\\', "\\\\")
+        .replace('"', r#"\""#)
+        .replace('\n', "\\n");
+    let expected = format!("turbo_kserve_build_info{{version=\"{version}\",commit=\"{commit}\"}} 1");
+    assert!(raw.lines().any(|line| line == expected), "missing build-info sample: {raw}");
+
     // The bundles were loaded on the CPU, whose runtime index is 0 only
     // in a build with no GPU backend.
     let device = cpu();

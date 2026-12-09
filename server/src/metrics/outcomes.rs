@@ -48,7 +48,7 @@ fn code_name(code: i32) -> &'static str {
 
 /// A label value with `\` and `"` escaped, and a line break written as
 /// `\n`, as the text exposition format says.
-fn escaped(v: &str) -> String {
+pub(super) fn escaped(v: &str) -> String {
     v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
 }
 

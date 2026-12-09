@@ -374,6 +374,7 @@ interface. It exposes these metrics:
 | `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
 | `turbo_kserve_batch_size` | histogram | none | Inference batch size distribution. |
 | `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
+| `turbo_kserve_build_info` | gauge | `version`, `commit` | Always 1. Release artifacts report their source commit SHA. Local builds report `unknown` unless built with `TURBO_KSERVE_BUILD_COMMIT`. |
 | `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
 | `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
 | `turbo_kserve_device_poisoned_package_sessions` | gauge | `device`, `backend`, `kind` | Loaded GLiNER and GLiNER2 core encoder sessions whose run mutex has been poisoned. They still count as either active or idle. |
