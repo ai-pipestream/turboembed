@@ -481,6 +481,37 @@ fitting the projection on 512 frames and selecting on 64, it matched 37
 of 51 CPU spans on the remaining 64 frames. Multilingual alone matched
 47 of 57 CPU spans in Chapter I. Keep this build out of automatic selection.
 
+#### Why the 10H graph lost an edge
+
+The 10H run had four fewer mentions overall. Seven CPU mentions disappeared
+and three appeared only on the device. The missing spans were both instances
+of “neighbourhood”, “Michaelmas”, “she” and three instances of “you”.
+The new spans were two instances of “I” and one of “he”.
+
+The first “neighbourhood” starts at UTF-16 offset 206. All three CPU
+voters called it a location. On the 10H, small v2.1 scored the location
+0.5735, small v2.5 scored it 0.4665, and multilingual returned a person
+prediction at 0.1906 in a diagnostic run at 0.10. Only one location vote
+cleared 0.50. GLiNER2 therefore had no endpoint for the missing edge.
+The [individual votes](receipts/gliner-multi-v21-hailo10h-diagnostics.json)
+include the other nine differences. The lower diagnostic threshold
+retained the labels, boundaries and scores of all original voter predictions.
+
+Changing only the NER threshold to 0.45 in the workbench recovered all
+six CPU edges. The [0.45 graph](receipts/gliner-multi-v21-hailo10h/threshold-045-chapter-i.graph)
+has 56 mentions, with 51 exact CPU matches and five extra mentions. The
+CPU reference remains at 0.50. The relation threshold stays at 0.50.
+
+A [second calibration](receipts/gliner-multi-v21-hailo10h/larger-fit-chapter-i.graph)
+used 2,048 training frames and separate 192-frame validation and test
+splits from *Alice in Wonderland* and the US Constitution. The 10H
+repeated all 2,432 frames byte for byte. No projection blend in the
+validation sweep beat the refined projection. It recovered 63 of 89 CPU
+spans on the test split, versus 64 for the prior projection, which had
+sampled from both books without the same regional split. Neither fit
+used Chapter I. At 0.50 the new ensemble matched 46 CPU mentions and
+five edges in 9.98 s (warm median). Keep the prior projection for trials.
+
 ## Device or CPU
 
 A Hailo-8 has no memory of its own, so a frame of one row pays for

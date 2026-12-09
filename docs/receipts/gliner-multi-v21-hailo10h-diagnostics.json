@@ -1,0 +1,1008 @@
+{
+  "voter_order": [
+    "small v2.1",
+    "small v2.5",
+    "multilingual v2.1"
+  ],
+  "offsets": "UTF-16 half-open. Each vote gives start, end, label and score. Empty lists mean no overlapping prediction was returned.",
+  "cpu_threshold": 0.5,
+  "hailo_threshold": 0.5,
+  "hailo_diagnostic_threshold": 0.1,
+  "cpu_only": [
+    {
+      "span": [
+        206,
+        219,
+        "location",
+        "neighbourhood"
+      ],
+      "cpu": [
+        [
+          [
+            206,
+            219,
+            "location",
+            0.62844
+          ]
+        ],
+        [
+          [
+            206,
+            219,
+            "location",
+            0.57767
+          ]
+        ],
+        [
+          [
+            206,
+            219,
+            "location",
+            0.85351
+          ]
+        ]
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            206,
+            219,
+            "location",
+            0.57348
+          ]
+        ],
+        [
+          [
+            206,
+            219,
+            "location",
+            0.46654
+          ]
+        ],
+        [
+          [
+            206,
+            219,
+            "person",
+            0.19058
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        1214,
+        1224,
+        "person",
+        "Michaelmas"
+      ],
+      "cpu": [
+        [],
+        [
+          [
+            1214,
+            1224,
+            "person",
+            0.62889
+          ]
+        ],
+        [
+          [
+            1214,
+            1224,
+            "person",
+            0.7172
+          ]
+        ]
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            1214,
+            1224,
+            "location",
+            0.10925
+          ]
+        ],
+        [
+          [
+            1214,
+            1224,
+            "location",
+            0.2919
+          ]
+        ],
+        [
+          [
+            1214,
+            1224,
+            "location",
+            0.80482
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        2251,
+        2254,
+        "person",
+        "she"
+      ],
+      "cpu": [
+        [
+          [
+            2251,
+            2254,
+            "person",
+            0.50831
+          ]
+        ],
+        [
+          [
+            2251,
+            2254,
+            "person",
+            0.56222
+          ]
+        ],
+        []
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            2251,
+            2254,
+            "person",
+            0.58942
+          ]
+        ],
+        [
+          [
+            2251,
+            2254,
+            "person",
+            0.49754
+          ]
+        ],
+        [
+          [
+            2251,
+            2254,
+            "person",
+            0.16782
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        2799,
+        2802,
+        "person",
+        "you"
+      ],
+      "cpu": [
+        [
+          [
+            2799,
+            2802,
+            "person",
+            0.70873
+          ]
+        ],
+        [],
+        [
+          [
+            2799,
+            2802,
+            "person",
+            0.76199
+          ]
+        ]
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            2799,
+            2802,
+            "person",
+            0.57739
+          ]
+        ],
+        [
+          [
+            2799,
+            2802,
+            "person",
+            0.25234
+          ]
+        ],
+        [
+          [
+            2799,
+            2802,
+            "person",
+            0.33145
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        3565,
+        3568,
+        "person",
+        "You"
+      ],
+      "cpu": [
+        [
+          [
+            3565,
+            3568,
+            "person",
+            0.52262
+          ]
+        ],
+        [],
+        [
+          [
+            3565,
+            3568,
+            "person",
+            0.82408
+          ]
+        ]
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            3565,
+            3568,
+            "person",
+            0.39017
+          ]
+        ],
+        [
+          [
+            3565,
+            3568,
+            "person",
+            0.1045
+          ]
+        ],
+        [
+          [
+            3565,
+            3568,
+            "person",
+            0.84172
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        3829,
+        3832,
+        "person",
+        "you"
+      ],
+      "cpu": [
+        [
+          [
+            3829,
+            3832,
+            "person",
+            0.59309
+          ]
+        ],
+        [],
+        [
+          [
+            3829,
+            3832,
+            "person",
+            0.52572
+          ]
+        ]
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            3829,
+            3832,
+            "person",
+            0.59317
+          ]
+        ],
+        [],
+        [
+          [
+            3829,
+            3832,
+            "person",
+            0.46097
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        3920,
+        3933,
+        "location",
+        "neighbourhood"
+      ],
+      "cpu": [
+        [
+          [
+            3920,
+            3933,
+            "location",
+            0.64559
+          ]
+        ],
+        [
+          [
+            3920,
+            3933,
+            "location",
+            0.53204
+          ]
+        ],
+        [
+          [
+            3920,
+            3933,
+            "location",
+            0.59112
+          ]
+        ]
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            3920,
+            3933,
+            "location",
+            0.69154
+          ]
+        ],
+        [
+          [
+            3920,
+            3933,
+            "location",
+            0.48218
+          ]
+        ],
+        [
+          [
+            3920,
+            3933,
+            "person",
+            0.18291
+          ]
+        ]
+      ]
+    }
+  ],
+  "hailo_only": [
+    {
+      "span": [
+        749,
+        750,
+        "person",
+        "I"
+      ],
+      "cpu": [
+        [],
+        [
+          [
+            749,
+            750,
+            "person",
+            0.50565
+          ]
+        ],
+        []
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            749,
+            750,
+            "person",
+            0.54163
+          ]
+        ],
+        [
+          [
+            749,
+            750,
+            "person",
+            0.55365
+          ]
+        ],
+        [
+          [
+            749,
+            750,
+            "person",
+            0.21107
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        1864,
+        1865,
+        "person",
+        "I"
+      ],
+      "cpu": [
+        [],
+        [
+          [
+            1864,
+            1865,
+            "person",
+            0.55919
+          ]
+        ],
+        []
+      ],
+      "hailo_diagnostic": [
+        [],
+        [
+          [
+            1864,
+            1865,
+            "person",
+            0.56441
+          ]
+        ],
+        [
+          [
+            1864,
+            1865,
+            "person",
+            0.51535
+          ]
+        ]
+      ]
+    },
+    {
+      "span": [
+        2996,
+        2998,
+        "person",
+        "he"
+      ],
+      "cpu": [
+        [],
+        [],
+        []
+      ],
+      "hailo_diagnostic": [
+        [
+          [
+            2996,
+            2998,
+            "person",
+            0.51932
+          ]
+        ],
+        [
+          [
+            2996,
+            2998,
+            "person",
+            0.1361
+          ]
+        ],
+        [
+          [
+            2996,
+            2998,
+            "person",
+            0.50446
+          ]
+        ]
+      ]
+    }
+  ],
+  "source_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "server_source": "9466fcf8daa19dc56d2b4b4db0454bd4576164a6",
+  "base_receipt": "gliner-multi-v21-hailo10h-chapter.json",
+  "notes": "All comparisons use the original 0.5 CPU graph, 32 positions, quorum two and GLiNER2 on CPU at 0.5. A lower threshold on the 10H is a sensitivity test. The larger fit uses the original threshold.",
+  "threshold-045": {
+    "threshold": 0.45,
+    "graph_sha256": "e2067bfc2dc8879f4ad4328b52c1a72968fedd9bd6acf61af518370bc69a16b4",
+    "spans": {
+      "cpu": 54,
+      "hailo": 56,
+      "common": 51,
+      "cpu_only": [
+        [
+          1214,
+          1224,
+          "person",
+          "Michaelmas"
+        ],
+        [
+          2799,
+          2802,
+          "person",
+          "you"
+        ],
+        [
+          3565,
+          3568,
+          "person",
+          "You"
+        ]
+      ],
+      "hailo_only": [
+        [
+          749,
+          750,
+          "person",
+          "I"
+        ],
+        [
+          1864,
+          1865,
+          "person",
+          "I"
+        ],
+        [
+          2996,
+          2998,
+          "person",
+          "he"
+        ],
+        [
+          3028,
+          3029,
+          "person",
+          "I"
+        ],
+        [
+          3353,
+          3355,
+          "person",
+          "he"
+        ]
+      ],
+      "agreement_f1": 0.92727
+    },
+    "edges": {
+      "cpu": 6,
+      "hailo": 6,
+      "common": 6,
+      "cpu_only": [],
+      "hailo_only": [],
+      "agreement_f1": 1.0
+    },
+    "click_to_graph_ms": [
+      10737.72
+    ]
+  },
+  "larger-fit": {
+    "threshold": 0.5,
+    "graph_sha256": "a6ead1dd18e4223da4cbbe325b2c51459efa8a8b7cbd246410dd0a5d636591c9",
+    "spans": {
+      "cpu": 54,
+      "hailo": 49,
+      "common": 46,
+      "cpu_only": [
+        [
+          206,
+          219,
+          "location",
+          "neighbourhood"
+        ],
+        [
+          1214,
+          1224,
+          "person",
+          "Michaelmas"
+        ],
+        [
+          2251,
+          2254,
+          "person",
+          "she"
+        ],
+        [
+          2799,
+          2802,
+          "person",
+          "you"
+        ],
+        [
+          2931,
+          2934,
+          "person",
+          "you"
+        ],
+        [
+          3565,
+          3568,
+          "person",
+          "You"
+        ],
+        [
+          3829,
+          3832,
+          "person",
+          "you"
+        ],
+        [
+          3920,
+          3933,
+          "location",
+          "neighbourhood"
+        ]
+      ],
+      "hailo_only": [
+        [
+          749,
+          750,
+          "person",
+          "I"
+        ],
+        [
+          1864,
+          1865,
+          "person",
+          "I"
+        ],
+        [
+          2996,
+          2998,
+          "person",
+          "he"
+        ]
+      ],
+      "agreement_f1": 0.8932
+    },
+    "edges": {
+      "cpu": 6,
+      "hailo": 5,
+      "common": 5,
+      "cpu_only": [
+        [
+          [
+            171,
+            174,
+            "man"
+          ],
+          "lives in",
+          [
+            206,
+            219,
+            "neighbourhood"
+          ]
+        ]
+      ],
+      "hailo_only": [],
+      "agreement_f1": 0.90909
+    },
+    "click_to_graph_ms": [
+      10401.95,
+      9984.03,
+      10078.64,
+      9919.57
+    ],
+    "warm_median_ms": 9984.03,
+    "hef_sha256": "bc52879a869662d5e8c25d961e4e6d38a299b909d55a8bdb2c2c988f23153e9b",
+    "states_sha256": "3b596144c348f2656f0967d70fa6f7653c3d878f45c4247ea1ad4c11d51ffe09",
+    "training_frames": 2048,
+    "validation_frames": 192,
+    "test_frames": 192,
+    "seed": 810387,
+    "projection_sha256": "cf5952b6b205176546afb53461a777a057ec6aa30db05b021e24be11ce1c2384",
+    "original_projection_results": {
+      "validation": {
+        "common": 81,
+        "found": 96,
+        "reference": 109,
+        "f1": 0.7902439024390244
+      },
+      "test": {
+        "common": 64,
+        "found": 80,
+        "reference": 89,
+        "f1": 0.757396449704142
+      }
+    },
+    "refinement": {
+      "original": {
+        "common": 1,
+        "found": 1,
+        "reference": 109,
+        "f1": 0.01818181818181818
+      },
+      "validation": [
+        {
+          "common": 66,
+          "found": 80,
+          "reference": 109,
+          "f1": 0.6984126984126984
+        },
+        {
+          "common": 76,
+          "found": 92,
+          "reference": 109,
+          "f1": 0.7562189054726368
+        },
+        {
+          "common": 81,
+          "found": 96,
+          "reference": 109,
+          "f1": 0.7902439024390244
+        },
+        {
+          "common": 81,
+          "found": 96,
+          "reference": 109,
+          "f1": 0.7902439024390244
+        },
+        {
+          "common": 77,
+          "found": 90,
+          "reference": 109,
+          "f1": 0.7738693467336684
+        }
+      ],
+      "selected_from": "epoch-2",
+      "selected": {
+        "common": 81,
+        "found": 96,
+        "reference": 109,
+        "f1": 0.7902439024390244
+      },
+      "test": {
+        "common": 63,
+        "found": 80,
+        "reference": 89,
+        "f1": 0.7455621301775148
+      }
+    },
+    "validation_sweep": {
+      "selected": {
+        "candidate": "selected",
+        "amount": 1.0,
+        "validation": {
+          "common": 81,
+          "found": 96,
+          "reference": 109,
+          "f1": 0.7902439024390244
+        }
+      },
+      "test": {
+        "common": 63,
+        "found": 80,
+        "reference": 89,
+        "f1": 0.7455621301775148
+      },
+      "trials": [
+        {
+          "candidate": "selected",
+          "amount": 1.0,
+          "validation": {
+            "common": 81,
+            "found": 96,
+            "reference": 109,
+            "f1": 0.7902439024390244
+          }
+        },
+        {
+          "candidate": "ridge",
+          "amount": 0.25,
+          "validation": {
+            "common": 77,
+            "found": 94,
+            "reference": 109,
+            "f1": 0.7586206896551724
+          }
+        },
+        {
+          "candidate": "ridge",
+          "amount": 0.5,
+          "validation": {
+            "common": 71,
+            "found": 86,
+            "reference": 109,
+            "f1": 0.7282051282051282
+          }
+        },
+        {
+          "candidate": "ridge",
+          "amount": 0.75,
+          "validation": {
+            "common": 68,
+            "found": 83,
+            "reference": 109,
+            "f1": 0.7083333333333334
+          }
+        },
+        {
+          "candidate": "ridge",
+          "amount": 1.0,
+          "validation": {
+            "common": 66,
+            "found": 80,
+            "reference": 109,
+            "f1": 0.6984126984126984
+          }
+        },
+        {
+          "candidate": "ridge10",
+          "amount": 0.25,
+          "validation": {
+            "common": 76,
+            "found": 93,
+            "reference": 109,
+            "f1": 0.7524752475247525
+          }
+        },
+        {
+          "candidate": "ridge10",
+          "amount": 0.5,
+          "validation": {
+            "common": 69,
+            "found": 85,
+            "reference": 109,
+            "f1": 0.711340206185567
+          }
+        },
+        {
+          "candidate": "ridge10",
+          "amount": 0.75,
+          "validation": {
+            "common": 68,
+            "found": 84,
+            "reference": 109,
+            "f1": 0.7046632124352331
+          }
+        },
+        {
+          "candidate": "ridge10",
+          "amount": 1.0,
+          "validation": {
+            "common": 66,
+            "found": 80,
+            "reference": 109,
+            "f1": 0.6984126984126984
+          }
+        },
+        {
+          "candidate": "ridge1000",
+          "amount": 0.25,
+          "validation": {
+            "common": 77,
+            "found": 92,
+            "reference": 109,
+            "f1": 0.7661691542288557
+          }
+        },
+        {
+          "candidate": "ridge1000",
+          "amount": 0.5,
+          "validation": {
+            "common": 71,
+            "found": 86,
+            "reference": 109,
+            "f1": 0.7282051282051282
+          }
+        },
+        {
+          "candidate": "ridge1000",
+          "amount": 0.75,
+          "validation": {
+            "common": 69,
+            "found": 83,
+            "reference": 109,
+            "f1": 0.71875
+          }
+        },
+        {
+          "candidate": "ridge1000",
+          "amount": 1.0,
+          "validation": {
+            "common": 66,
+            "found": 79,
+            "reference": 109,
+            "f1": 0.7021276595744681
+          }
+        },
+        {
+          "candidate": "ridge5000",
+          "amount": 0.25,
+          "validation": {
+            "common": 75,
+            "found": 90,
+            "reference": 109,
+            "f1": 0.7537688442211056
+          }
+        },
+        {
+          "candidate": "ridge5000",
+          "amount": 0.5,
+          "validation": {
+            "common": 73,
+            "found": 87,
+            "reference": 109,
+            "f1": 0.7448979591836735
+          }
+        },
+        {
+          "candidate": "ridge5000",
+          "amount": 0.75,
+          "validation": {
+            "common": 68,
+            "found": 81,
+            "reference": 109,
+            "f1": 0.7157894736842105
+          }
+        },
+        {
+          "candidate": "ridge5000",
+          "amount": 1.0,
+          "validation": {
+            "common": 59,
+            "found": 72,
+            "reference": 109,
+            "f1": 0.6519337016574586
+          }
+        },
+        {
+          "candidate": "prompt3",
+          "amount": 0.25,
+          "validation": {
+            "common": 77,
+            "found": 93,
+            "reference": 109,
+            "f1": 0.7623762376237624
+          }
+        },
+        {
+          "candidate": "prompt3",
+          "amount": 0.5,
+          "validation": {
+            "common": 72,
+            "found": 88,
+            "reference": 109,
+            "f1": 0.7309644670050761
+          }
+        },
+        {
+          "candidate": "prompt3",
+          "amount": 0.75,
+          "validation": {
+            "common": 70,
+            "found": 84,
+            "reference": 109,
+            "f1": 0.7253886010362695
+          }
+        },
+        {
+          "candidate": "prompt3",
+          "amount": 1.0,
+          "validation": {
+            "common": 68,
+            "found": 82,
+            "reference": 109,
+            "f1": 0.7120418848167539
+          }
+        }
+      ]
+    },
+    "corpus": "Alice in Wonderland and US Constitution. Each book split by token position at 80% and 90% before sampling. Earlier projection used both books without a region split. Chapter I was excluded throughout."
+  }
+}
