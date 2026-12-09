@@ -124,6 +124,7 @@ impl Annotator for QueryTimeAnnotator {
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                    || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
                     || (has_digit
                         && starts_colon_clock(&text[s..])
