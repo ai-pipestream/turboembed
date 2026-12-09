@@ -220,6 +220,20 @@ fn signed_spanish_bare_hours_keep_their_strictness() {
     ]);
 }
 
+/// A bare hour after `>` with nothing or `en punto` after it is a clock,
+/// whether the hour is a digit or a word. A merge of main into the branch
+/// that added these rows dropped them from `temporal_relations.rs`.
+#[test]
+fn a_signed_spanish_hour_on_the_dot_is_a_clock() {
+    use QueryComparisonOp::Gt;
+    use Relation::After;
+    check(&[
+        ("lunes > las 3", Gt, local("2026-07-20T03:00"), None, After),
+        ("lunes > las tres en punto", Gt, local("2026-07-20T03:00"), None, After),
+        ("lunes > las 3 en punto", Gt, local("2026-07-20T03:00"), None, After),
+    ]);
+}
+
 /// `en punto` stays with the hour, so a part of the day after it sets the
 /// half of the day, and the filter covers the whole expression.
 #[test]

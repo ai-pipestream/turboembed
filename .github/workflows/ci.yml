@@ -269,11 +269,16 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: false
+      # docs/grpc-quickstart.md as a reader runs it, with the real grpcurl
+      # (server/tests/grpc_quickstart_doc.rs). The test skips its live part
+      # where no archive is named, so this step names one
+      # (bench/tests/tree/grpc_quickstart.rs).
       - name: Run the published grpcurl examples against packaged protos
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.3
-          PATH="$PWD/target/debug:$RUNNER_TEMP/bin:$PATH" python3 scripts/test-grpc-quickstart.py \
-            "$RUNNER_TEMP/proto-stubs-dist/turboembed-proto-v0.1.0.tar.gz" testdata/tiny-bert-bundle
+          PATH="$RUNNER_TEMP/bin:$PATH" \
+            TURBO_TEST_GRPC_QUICKSTART_ARCHIVE="$RUNNER_TEMP/proto-stubs-dist/turboembed-proto-v0.1.0.tar.gz" \
+            cargo test --locked -p turbo-kserve --test grpc_quickstart_doc
       # The demo page itself in a browser against the real server (issue
       # #2149, docs/demo.md): layout at two widths, the tab keys and the
       # catalog filter. It reuses this job's Node and its build of
