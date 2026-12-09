@@ -71,3 +71,14 @@ fn a_letter_or_a_separate_clause_cannot_complete_a_clock() {
     assert_eq!(surfaces, ["14 h", "mañana"]);
     assert_eq!(plan.free_text, "informe");
 }
+
+#[test]
+fn a_clock_unit_on_another_line_does_not_extend_the_filter() {
+    let analyzer = analyzer();
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example "] {
+        let query = format!("a las 14{gap}h");
+        for filter in analyzer.analyze(&query).unwrap().filters {
+            assert!(!filter.surface.contains(gap), "{query:?}: {filter:?}");
+        }
+    }
+}

@@ -271,7 +271,8 @@ where they choose a reading:
 - In Spanish, `a las 14 horas` and `a las 14 h` give the time of day
   `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
   keeps the abbreviation with the clock in `el martes a las 14 h` and
-  `a las 14 h del martes`. `dura 14 horas` and `a las 24 horas`
+  `a las 14 h del martes`. A line break or address separates the hour
+  from the abbreviation. `dura 14 horas` and `a las 24 horas`
   give the durations `PT14H` and `PT24H`. Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
@@ -341,6 +342,11 @@ where they choose a reading:
   `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
   the fraction and uses a dot as its separator. A fractional minute
   is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
+- In queries, a WORD JOINER (U+2060) or BOM (U+FEFF) between `no` or
+  `not` and a relation word has the same effect as a space. English
+  `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
+  includes 15:00 and later times. Both sides of the hyphen must touch
+  their words.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
@@ -406,7 +412,8 @@ where they choose a reading:
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A clock belongs to the schedule, so `every
   week on Tuesday at 3pm` gives one set (`XXXX-WXX-2T15`) without an
-  occurrence date. A multiweek interval keeps its count separately.
+  occurrence date. A line break or address between the weekday and
+  the clock keeps them separate. A multiweek interval keeps its count separately.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).

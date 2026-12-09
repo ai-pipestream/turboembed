@@ -91,24 +91,26 @@ fn a_relative_date_keeps_its_duration_and_anchor() {
     assert_eq!(t.start_epoch_seconds, Some(1_783_641_600));
 }
 
-/// A hyphen joins `no` or `not` to a duration comparison word as a space
-/// does, so both spellings give the same bound.
+/// A hyphen, WORD JOINER or BOM joins a negation to the duration cue.
 #[test]
-fn a_hyphenated_negation_bounds_a_duration_as_the_spaced_one_does() {
-    for (hyphenated, spaced) in [
-        ("not-over 2 weeks", "not over 2 weeks"),
-        ("not-under 2 weeks", "not under 2 weeks"),
-        ("no-more than 4 days", "no more than 4 days"),
-        ("not-more than 4 days", "not more than 4 days"),
-        ("no-less than 3 days", "no less than 3 days"),
-        ("no-fewer than 3 hours", "no fewer than 3 hours"),
-        ("no-longer than 2 hours", "no longer than 2 hours"),
-        ("not-shorter than 30 minutes", "not shorter than 30 minutes"),
+fn a_joined_negation_bounds_a_duration_as_the_spaced_one_does() {
+    for spaced in [
+        "not over 2 weeks",
+        "not under 2 weeks",
+        "no more than 4 days",
+        "not more than 4 days",
+        "no less than 3 days",
+        "no fewer than 3 hours",
+        "no longer than 2 hours",
+        "not shorter than 30 minutes",
     ] {
-        let (surface, op, ms, relation, inclusive) = duration_row(hyphenated);
         let want = duration_row(spaced);
-        assert_eq!(surface, hyphenated);
-        assert_eq!((op, ms, relation, inclusive), (want.1, want.2, want.3, want.4), "{hyphenated}");
+        for gap in ["-", "\u{2060}", "\u{feff}"] {
+            let joined = spaced.replacen(' ', gap, 1);
+            let (surface, op, ms, relation, inclusive) = duration_row(&joined);
+            assert_eq!(surface, joined);
+            assert_eq!((op, ms, relation, inclusive), (want.1, want.2, want.3, want.4), "{joined}");
+        }
     }
 }
 

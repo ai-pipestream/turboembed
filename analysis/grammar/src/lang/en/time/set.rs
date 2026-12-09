@@ -114,13 +114,7 @@ fn b_weekly_on(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if interval.parts() != [(Unit::Week, MILLI)] {
         return None;
     }
-    // A skipped URL or a line boundary separates two mentions.
-    for pair in c.lexed.lexemes[c.start..c.end].windows(2) {
-        let gap = &c.text[pair[0].end as usize..pair[1].start as usize];
-        if !gap.chars().all(crate::time::comparison::horizontal_space) {
-            return None;
-        }
-    }
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     b_every_weekday(&v[1..], c)
 }
 
@@ -148,6 +142,7 @@ pub(crate) fn with_clock(c: &Ctx<'_>, set: &Value, clock: &Value) -> Option<Valu
 }
 
 pub(crate) fn b_set_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     with_clock(c, &v[0], &v[1])
 }
 
@@ -157,6 +152,7 @@ pub(crate) fn b_clock_set(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_weekdays_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let (wd, flags) = term(&v[0]);
     if flags & PLURAL == 0 {
         return None;

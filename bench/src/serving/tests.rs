@@ -121,3 +121,32 @@ fn every_client_count_is_measured_once_on_both_sides() {
         "ascending",
     );
 }
+
+#[test]
+fn passes_and_rows_use_the_same_batch_histogram_at_each_boundary() {
+    // A plain call completes between rendering device time and batch size
+    // in the first scrape. No call completes between them in the second.
+    let before = r#"turbo_kserve_model_device_seconds_count{model="plain"} 9
+turbo_kserve_batch_size_sum{model="batched"} 24
+turbo_kserve_batch_size_count{model="batched"} 4
+turbo_kserve_batch_size_sum{model="plain"} 10
+turbo_kserve_batch_size_count{model="plain"} 10"#;
+    let after = r#"turbo_kserve_model_device_seconds_count{model="plain"} 13
+turbo_kserve_batch_size_sum{model="plain"} 13
+turbo_kserve_batch_size_count{model="plain"} 13"#;
+    let start = counters(before, "plain").unwrap();
+    let end = counters(after, "plain").unwrap();
+    assert_eq!((end.0 - start.0, end.1 - start.1), (3, 3));
+    assert_eq!(counters(before, "batched").unwrap(), (4, 24));
+}
+
+#[test]
+fn a_loaded_model_needs_both_batch_samples_even_before_its_first_call() {
+    let count = r#"turbo_kserve_batch_size_count{model="plain"} 0"#;
+    let sum = r#"turbo_kserve_batch_size_sum{model="plain"} 0"#;
+    assert_eq!(counters(&format!("{sum}\n{count}"), "plain").unwrap(), (0, 0));
+    assert!(counters(sum, "plain").unwrap_err().contains("batch_size_count"));
+    assert!(counters(count, "plain").unwrap_err().contains("batch_size_sum"));
+    let invalid = format!("{count}\nturbo_kserve_batch_size_sum{{model=\"plain\"}} NaN");
+    assert!(counters(&invalid, "plain").unwrap_err().contains("NaN"));
+}
