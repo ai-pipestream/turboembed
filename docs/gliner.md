@@ -16,9 +16,10 @@ registered checkpoints from their publisher after the user accepts the dataset
 page's terms, and never bundles them (decision 2026-10-28). See `docs/licences.md`.
 No encoder attention or matrix-multiplication loop is changed here.
 
-`turbo-kserve` loads GLiNER and GLiNER2 packages on CPU, CUDA and Level Zero
-from a single `bundle=` path using the package's embedded `encoder-bundle/`
-subdirectory; see [Device and precision in the server](#device-and-precision-in-the-server)
+`turbo-kserve` loads GLiNER and GLiNER2 packages on CPU, CUDA, Level Zero,
+Metal and Hailo from a single `bundle=` path using the package's embedded
+`encoder-bundle/` subdirectory; see
+[Device and precision in the server](#device-and-precision-in-the-server)
 and [Progressive serving](#progressive-serving). Legacy packages without
 `encoder-bundle/` continue to run on the CPU encoder only.
 
@@ -343,31 +344,116 @@ long-document windows, and schema refusals without downloading a checkpoint.
 
 ### Device and precision in the server
 
-`turbo-kserve` serves GLiNER and GLiNER2 packages from a single `--model`
-`bundle=` path across CPU, CUDA and Level Zero when the package carries its
-sealed `encoder-bundle/` subdirectory. Name a package with `--model`, for
-example `--model bundle=/models/gliner,device=cuda:0,sessions=1`,
+`turbo-kserve` serves GLiNER (`gliner.json`) and GLiNER2 (`added_tokens.json`
+with `deberta.json` under `encoder/`) packages from a single `--model`
+`bundle=` path
+across CPU, CUDA, Level Zero, Metal and Hailo when the package carries its
+sealed `encoder-bundle/` subdirectory. GLiREL packages are library-only and
+are not loaded by `turbo-kserve`
+([glirel-relations.md](glirel-relations.md#on-a-device-library-only)). Name a
+package with `--model`, for example
+`--model bundle=/models/gliner,device=cuda:0,sessions=1`,
 `--model bundle=/models/gliner,device=select,sessions=1`, or load it with
 `LoadBundle`. `--bundle-dir` does not find these packages: it serves only
 directories with a top-level `manifest.json`, which they do not have.
 
+#### `--model` configuration keys
+
+| Key | Behavior for GLiNER and GLiNER2 packages |
+|---|---|
+| `bundle` | Required path to the converted package directory (`gliner.json` or GLiNER2 directory). |
+| `name` | Optional logical model name; defaults to the package directory basename. |
+| `device` | Required target: `cpu`, `cuda[:N]`, `levelzero[:N]`, `metal[:N]`, `hailo[:N]`, `select`, or a runtime device index. |
+| `precision` | `PRECISION_MODEL` (default) or `PRECISION_EXACT`. `PRECISION_FASTEST` is refused with `TURBO_E_UNSUPPORTED_OPTION`. |
+| `max_seq` | Maximum encoder sequence length (`0` uses the encoder's configured limit). |
+| `sessions` | Required integer `>= 1`, validated at startup. |
+
 When `encoder-bundle/` (or `encoder-seal.json`) is present:
 
-- `device=cpu`, `device=cuda[:N]`, `device=levelzero[:N]`, `device=metal[:N]`
-  and `device=select` open the embedded `encoder-bundle/` through the
-  backend table at `PRECISION_MODEL` or `PRECISION_EXACT`, checking
+- `device=cpu`, `device=cuda[:N]`, `device=levelzero[:N]`, `device=metal[:N]`,
+  `device=hailo[:N]` and `device=select` open the embedded `encoder-bundle/`
+  through the backend table at `PRECISION_MODEL` or `PRECISION_EXACT`, checking
   the required `encoder-seal.json` and matching encoder configuration and
   weights against `encoder/`. A missing seal refuses the load.
-- `device=select` picks the best linked backend with a matching sealed
-  artifact and device, falling back to CPU only when no listed accelerator
-  has both a device and an artifact (never on weight-tamper or seal
-  integrity failures).
+- `device=select` ranks all non-CPU devices that advertise embedding support
+  at the requested precision and picks the first whose backend has a matching
+  sealed artifact, falling back to CPU only when no listed accelerator has both
+  a device and an artifact (never on weight-tamper or seal integrity failures).
 - Requesting a named device whose backend has no sealed artifact in the
   package refuses with `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
+- Requesting `device=npu[:N]` is refused with `TURBO_E_UNSUPPORTED` because the
+  Intel NPU backend does not have a `FAMILY_DEBERTA_V2` encoder yet.
 
 Legacy packages without `encoder-bundle/` or `encoder-seal.json` continue
 to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
 refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
+
+#### What runs where
+
+| Backend | Encoder precision | DeBERTa-v3 encoder | GLiNER BiLSTM | Heads and decoding |
+|---|---|---|---|---|
+| `cpu` | F32 | Host CPU | Host CPU | Host CPU |
+| `cuda` | F32 | CUDA GPU | CUDA GPU | Host CPU |
+| `levelzero` | F32 | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
+| `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
+| `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
+| `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED`) | Host CPU | Host CPU |
+
+#### Serving examples
+
+First convert and verify a package (see [Conversion](#conversion) below):
+
+```sh
+turbo-bundle gliner-convert config.json gliner_config.json pytorch_model.bin spm.model \
+    urchade/gliner_small-v2.1 4e091416cf7c3481db542c2a3d26156916f3a47f Apache-2.0 /models/gliner
+turbo-bundle gliner-verify /models/gliner
+```
+
+Start `turbo-kserve` with the feature flag and `--model` device for the target
+backend (use `device=select` to pick the highest-ranked accelerator with a
+matching artifact and fall back to CPU):
+
+```sh
+# CPU
+cargo run --release -p turbo-kserve -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=cpu,sessions=1
+
+# CUDA
+cargo run --release -p turbo-kserve --features cuda -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=cuda:0,sessions=1
+
+# Intel GPU (Level Zero)
+cargo run --release -p turbo-kserve --features levelzero -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=levelzero:0,sessions=1
+
+# Apple Metal
+cargo run --release -p turbo-kserve --features metal -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=metal:0,sessions=1
+
+# Hailo-10H (requires a sealed Hailo HEF artifact in encoder-bundle/)
+cargo run --release -p turbo-kserve --features hailo -- \
+    --listen 127.0.0.1:8081 --model bundle=/models/gliner,device=hailo:0,sessions=1,max_seq=128
+```
+
+Send one `AnalyzeDocumentProgressive` request with `turbo:gliner` and inspect
+resolved placement from `Capabilities`:
+
+```sh
+grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
+    -d '{"doc_id": "d1",
+         "text": "Ada Lovelace worked on the Analytical Engine in London.",
+         "model": "gliner",
+         "steps": ["turbo:gliner"],
+         "open_span": {"labels": ["person", "location"], "threshold": 0.5}}' \
+    127.0.0.1:8081 turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive
+
+grpcurl -plaintext -import-path server/proto -proto turbo_analysis.proto \
+    -d '{}' \
+    127.0.0.1:8081 turbo.result.v1.AnalysisService/Capabilities
+```
+
+`Capabilities` reports the active backend, device name, precision and
+`compute_dtype` under `bundles[].placement` for the served `gliner` model.
 
 GLiNER head-only tuning keeps the encoder unchanged and copies an existing
 embedded bundle and seal. The export checks the copied native weights and,

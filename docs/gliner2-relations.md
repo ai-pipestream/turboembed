@@ -107,9 +107,9 @@ other configuration is refused by name.
 ## On a device and in the server
 
 `turbo-kserve` serves GLiNER2 packages from a single `--model bundle=` path
-across CPU, CUDA and Level Zero when `encoder-bundle/` is present; legacy
-packages without `encoder-bundle/` run on the CPU encoder at F32 and refuse
-other devices. See
+across CPU, CUDA, Level Zero, Metal and Hailo when `encoder-bundle/` is
+present; legacy packages without `encoder-bundle/` run on the CPU encoder at
+F32 and refuse other devices. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
 In the Rust library API, `Gliner2Relations::open_package_on` opens the
