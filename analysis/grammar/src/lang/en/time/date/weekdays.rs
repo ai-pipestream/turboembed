@@ -35,6 +35,7 @@ pub(in crate::lang) fn b_wd_this_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
 }
 
 pub(in crate::lang) fn b_wd_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     emit_date(c, DateSpec::WeekdayDay { weekday: weekday(&v[0])?, day: term(&v[1]).0 as u8, this_month: false })
 }
 

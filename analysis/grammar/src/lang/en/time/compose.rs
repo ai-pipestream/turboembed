@@ -58,6 +58,7 @@ pub(crate) fn b_clock_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// A date and an hour with minutes, which stands as a time with no `at`:
 /// `march eighteenth nine thirty`.
 pub(crate) fn b_date_bare_minutes(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let k = clock_of(c, &v[1])?;
     (k.shown != Shown::Hour).then(|| at(c, day_of(c, &v[0])?, k))?
 }

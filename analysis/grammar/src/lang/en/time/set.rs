@@ -152,6 +152,7 @@ pub(crate) fn b_clock_set(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_weekdays_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let (wd, flags) = term(&v[0]);
     if flags & PLURAL == 0 {
         return None;

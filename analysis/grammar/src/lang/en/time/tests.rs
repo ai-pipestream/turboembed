@@ -148,10 +148,25 @@ fn weekly_schedules_keep_their_weekday_and_clock() {
         assert_eq!(one(text), format!("{text}|set|{expected}|"));
     }
     for gap in ["\n", "\r\n", "\u{2028}", " https://x.example/ "] {
-        for text in [format!("weekly on Tuesday{gap}at 3pm"), format!("weekly on Tuesday at{gap}3pm")] {
+        for (day, tail) in [
+            ("Tuesday", "at 3pm"),
+            ("Tuesdays", "at 3:30pm"),
+            ("Tuesday", "14:30"),
+            ("Tuesday", "3.45"),
+            ("Tuesday", "nine thirty"),
+            ("Tuesday", "3:30pm"),
+        ] {
+            let text = format!("weekly on {day}{gap}{tail}");
             let rows = found(&text, "2024-01-08T12:00");
-            assert_eq!(rows.first().unwrap(), "weekly on Tuesday|set|XXXX-WXX-2|", "{text:?}");
-            assert_eq!(rows.last().unwrap(), "3pm|time|T15|", "{text:?}");
+            assert_eq!(rows[0], format!("weekly on {day}|set|XXXX-WXX-2|"), "{text:?}: {rows:?}");
+            assert!(rows.iter().all(|row| !row.contains(gap)), "{text:?}: {rows:?}");
+        }
+        for day in ["Tuesday", "Tuesdays"] {
+            let text = format!("weekly on {day} at{gap}3pm");
+            assert_eq!(
+                found(&text, "2024-01-08T12:00"),
+                [format!("weekly on {day}|set|XXXX-WXX-2|"), "3pm|time|T15|".to_owned()]
+            );
         }
     }
     for text in ["weekly\non Tuesday", "weekly on https://example.org/ Tuesday"] {

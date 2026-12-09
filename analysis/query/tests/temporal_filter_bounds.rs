@@ -188,7 +188,14 @@ fn a_weekly_schedule_keeps_one_recurring_filter() {
 fn a_line_break_or_address_separates_a_clock_from_a_schedule() {
     let analyzer = on_2026_07_14();
     for gap in ["\n", "\r\n", "\u{2028}", " https://x.example/ "] {
-        for query in [format!("weekly on Tuesday{gap}at 3pm"), format!("weekly on Tuesday at{gap}3pm")] {
+        for (day, tail) in [
+            ("Tuesday", format!("{gap}at 3pm")),
+            ("Tuesday", format!(" at{gap}3pm")),
+            ("Tuesdays", format!("{gap}at 3pm")),
+            ("Tuesdays", format!(" at{gap}3pm")),
+        ] {
+            let schedule = format!("weekly on {day}");
+            let query = format!("{schedule}{tail}");
             let plan = analyzer.analyze(&query).unwrap();
             let times: Vec<_> = plan
                 .filters
@@ -198,7 +205,7 @@ fn a_line_break_or_address_separates_a_clock_from_a_schedule() {
                     Some((filter.surface.as_str(), t.value_text.as_str()))
                 })
                 .collect();
-            assert_eq!(times, [("weekly on Tuesday", "XXXX-WXX-2"), ("3pm", "T15")], "{query:?}");
+            assert_eq!(times, [(schedule.as_str(), "XXXX-WXX-2"), ("3pm", "T15")], "{query:?}");
         }
     }
 }
