@@ -452,6 +452,27 @@ fn tls_and_metrics_come_from_flags_or_environment() {
     assert!(args(&format!("{base} --metrics-listen 127.0.0.1:1 --metrics-listen 127.0.0.1:2")).is_err());
 }
 
+/// The HTTP/JSON edge is off unless its flag or variable names a listener.
+#[test]
+fn the_http_listener_is_off_until_a_flag_or_the_environment_names_it() {
+    let base = "--listen 127.0.0.1:0 --model bundle=/b/a,device=0,sessions=1";
+    assert_eq!(args(base).unwrap().http_listen, None);
+    let a = args(&format!("{base} --http-listen 127.0.0.1:8080")).unwrap();
+    assert_eq!(a.http_listen, Some("127.0.0.1:8080".parse().unwrap()));
+    assert_eq!(a.metrics_listen, None);
+    let env = |k: &str| (k == ENV_HTTP_LISTEN).then(|| "127.0.0.1:8081".to_string());
+    let parsed = Args::parse_with(base.split_whitespace().map(String::from), env).unwrap();
+    assert_eq!(parsed.http_listen, Some("127.0.0.1:8081".parse().unwrap()));
+    let flagged = format!("{base} --http-listen=127.0.0.1:8082");
+    let parsed = Args::parse_with(flagged.split_whitespace().map(String::from), env).unwrap();
+    assert_eq!(parsed.http_listen, Some("127.0.0.1:8082".parse().unwrap()));
+    assert!(args(&format!("{base} --http-listen nowhere")).is_err());
+    assert_eq!(
+        args(&format!("{base} --http-listen 127.0.0.1:1 --http-listen 127.0.0.1:2")).unwrap_err(),
+        "--http-listen given twice"
+    );
+}
+
 #[test]
 fn bearer_token_files_load_and_validate() {
     let dir =

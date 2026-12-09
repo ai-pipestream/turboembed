@@ -18,6 +18,7 @@ fn filter_bounds_of_a_clock_a_day_and_a_duration() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
         timex: "",
     };
     assert_eq!(super::filter_bounds(&m), (Some(at), None, false, false));

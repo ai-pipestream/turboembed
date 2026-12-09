@@ -870,6 +870,52 @@ hold the source text, and a length tells two values apart when the
 rewrite does not keep it. Versions, the binding and the digest and
 length of the rewrite view the answer is on are kept.
 
+Its quality figures are labelled by the text they were measured on.
+`quality.views` lists one `SearchViewQuality` per view, by
+ascending `view_id`: the source view, labelled `ORIGINAL`, and the
+answer's target view always, then every other view a `turbo:noise`,
+`turbo:artifacts` or `turbo:text_quality` instance sits on, each
+labelled `REWRITTEN`. The measured view is the one the layer instance
+sits on, never the target view, so the same document answers with the
+same `quality.views` on any target. Each entry of `measurements` is one
+layer instance, in one of four states:
+
+| `state` | Meaning | What it carries |
+| --- | --- | --- |
+| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure. |
+| `WITHHELD` | An instance exists and the PII disclosure holds it back. | Its layer and instance name only. |
+| `FAILED` | The instance was skipped or failed. | `provenance`, `lineage_views`, the sanitized `error`. |
+| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures of its `kind`; a zero is a measured zero. |
+
+Original figures leave only with the source text: on a document holding
+PII that is `pii_output.full_text`, which the server's policy must
+allow. Asking for a rewrite view never grants them. Under
+`rewritten_text` alone every measurement whose `lineage_views` would
+name a view with withheld text is `WITHHELD`, whether it was measured
+clean, measured dirty or failed. That covers the original's own
+measurements, a copy of one projected onto the rewrite view, and a
+rewrite-view measurement made with a source layer. A measurement made
+from the rewrite view alone is given, without the three digests of its
+`provenance`, since each chains the source text digest; the entry's
+`text_sha256` is the listed view's own and empty when that text is
+withheld. `lineage_views` holds exactly the entry's `view_id` for a
+measurement of that view's text alone. Any longer list marks a figure
+that came from another view, and is not a fresh measurement of this
+one. When a view has no instance of a kind the answer says
+`UNASSESSED`. It never fills the gap from the other view.
+
+`quality` fields 1 to 9 are the earlier single summary and keep their
+meaning: the default instances' figures, whichever view each was
+measured on, with no label, and `UNASSESSED` with zero figures for a
+withheld one. A consumer that must know which text a figure describes
+reads `quality.views` and ignores them. These are heuristic signals
+about the measured text, not a calibrated accuracy measure, and the
+figures of two views are two measurements: a rewrite changes ratios,
+readability, lexical diversity and the noise and artifact counts.
+`validate_search_projection` (`RoundTripSearchProjection`, the sink)
+holds a message to all of this. The projection reads the instances a
+document holds: a view no step measured is `UNASSESSED`.
+
 `PiiOutputOptions` on the request (`pii_output`) turns on more:
 
 - `rewritten_text`: the text of the requested view when that view is a
