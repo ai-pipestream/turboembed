@@ -34,6 +34,26 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_range(v, c)
 }
 
+/// A bare hour after `vanaf` can end a clause or open an hour range.
+/// A following noun makes the number a count (`vanaf 5 kinderen`).
+fn ends_opening_hours(c: &Ctx<'_>) -> bool {
+    c.after().is_none_or(|i| {
+        matches!(c.punct(i), Some('.' | ',' | ';' | '!' | '?' | ')'))
+            && (i + 1 == c.lexed.len() || !c.lexeme(i + 1).glued)
+    })
+}
+
+fn b_from_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    ends_opening_hours(c).then(|| en::b_since(v, c))?
+}
+
+fn b_opening_hours(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !ends_opening_hours(c) {
+        return None;
+    }
+    en::clock_range(c, DateSpec::None, clock_of(c, &v[0])?, clock_of(c, v.last()?)?)
+}
+
 /// Two hours, the second in `uur`, read as they are said: `tussen 3 en 5
 /// uur`, `van 9 tot 11 uur`.
 fn b_hour_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -227,6 +247,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_year", RANGE, &[node(RANGE), word("in"), node(YEAR)], b_range_year),
     rr("range_year_van", RANGE, &[node(RANGE), word("van"), node(YEAR)], b_range_year),
     // Clock ranges.
+    rr("opening_hours", TRANGE, &[word("vanaf"), node(BARE), word("tot"), node(TPOINT)], b_opening_hours),
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(TPOINT)], en::b_trange),
     rr("trange_from", TRANGE, &[word("van"), node(TPOINT), node(TO), node(TPOINT)], en::b_trange),
     rr("trange_between", TRANGE, &[word("tussen"), node(TPOINT), word("en"), node(TPOINT)], en::b_trange),
@@ -273,6 +294,7 @@ pub(super) static RULES: &[Rule] = &[
         en::b_after,
     ),
     rr("moded_since", MODED, &[word("sinds"), node(DPOINT)], en::b_since),
+    rr("moded_from_hour", MODED, &[word("vanaf"), node(BARE)], b_from_hour),
     rr("moded_from", MODED, &[word("vanaf"), node(DPOINT)], en::b_since),
     rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
     rr("moded_as_early_as_al", MODED, &[word("al"), word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),

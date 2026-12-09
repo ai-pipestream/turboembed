@@ -186,3 +186,24 @@ fn genitive_parts_of_the_day_alone_stay_parts_of_the_day() {
         ("morgens om 8 uur", &["morgens om 8 uur|time|T08|"]),
     ]);
 }
+
+#[test]
+fn vanaf_accepts_bare_hours_at_a_clause_boundary() {
+    check(&[
+        ("open vanaf 10", &["vanaf 10|timerange|T10|since"]),
+        ("Geopend vanaf 9.", &["vanaf 9|timerange|T09|since"]),
+        ("vanaf 10 tot 12", &["vanaf 10 tot 12|timerange|(T10,T12,PT2H)|"]),
+        ("vanaf 9 tot 11 uur", &["vanaf 9 tot 11 uur|timerange|(T09,T11,PT2H)|"]),
+        ("vanaf 5 kinderen", &[]),
+        ("vanaf 18 jaar", &["18 jaar|duration|P18Y|"]),
+        ("vanaf 5 minuten", &["5 minuten|duration|PT5M|"]),
+        ("vanaf 15.00 euro", &[]),
+        ("vanaf 9 tot 11 leerlingen", &[]),
+        ("vanaf 12%", &[]),
+        ("vanaf 10/11", &["vanaf 10/11|daterange|XXXX-11-10|since"]),
+        ("vanaf 10,50 euro", &[]),
+        ("vanaf 25", &[]),
+        ("vanaf tien", &["vanaf tien|timerange|T10|since"]),
+        ("3 minuten vanaf 10", &["3 minuten|duration|PT3M|"]),
+    ]);
+}

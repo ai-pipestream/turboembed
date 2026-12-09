@@ -303,7 +303,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             !matches!(before, Some("plan" | "meeting" | "boeking" | "reservering" | "afspraak"))
                 || matches!(ctx.word(ctx.start + 1), "dec" | "volgende")
         }
-        "moded_from" => {
+        "moded_from" | "moded_from_hour" | "opening_hours" => {
             not_amount && !matches!(before, Some("minuut" | "minuten" | "min" | "seconde" | "seconden" | "sec"))
         }
         "moded_until" => before != Some("terug"),
