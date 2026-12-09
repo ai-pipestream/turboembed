@@ -274,7 +274,8 @@ where they choose a reading:
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
   `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
-  `posteriores al ingreso`, `antes del despegue`, `antes` at the end of
+  `posteriores al ingreso`, `anteriores a la cirugía`, `siguientes al parto`,
+  `antes del despegue`, `antes` at the end of
   a phrase (`a las 6 horas antes.`) and a number said in words after `de`
   (`a las 6 horas de una cirugía`). A day part or a date after `de` still
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14

@@ -31,6 +31,12 @@ fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `5 próximos años`, `2 días siguientes`: a count, a unit and the
 /// relative word in either order.
 fn b_n_unit_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // An explicit anchor displaces the reference time. Keep the duration.
+    if matches!(c.word(c.end - 1), "anterior" | "anteriores" | "siguiente" | "siguientes")
+        && super::event_follows(c, c.end - 1)
+    {
+        return None;
+    }
     en::b_n_next(&[v[0], v[2], v[1]], c)
 }
 
