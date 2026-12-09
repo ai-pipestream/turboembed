@@ -229,12 +229,12 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
     matches!(
         lower,
-        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "comienzos" | "dentro" | "desde"
-            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
-            | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
-            | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "que" | "since" | "start" | "starting" | "through" | "till" | "to" | "until" | "viene"
-            | "within"
+        "after" | "ago" | "antes" | "around" | "before" | "beginning" | "between" | "by" | "circa" | "comenzando"
+            | "comienzos" | "como" | "dentro" | "desde" | "después" | "despues" | "during" | "earlier" | "early"
+            | "empezando" | "end" | "entre" | "eod" | "fin" | "final" | "finales" | "fines" | "from" | "greater"
+            | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later" | "mas" | "más" | "mediados"
+            | "mid" | "middle" | "past" | "principios" | "prior" | "pronto" | "que" | "since" | "start" | "starting"
+            | "tan" | "temprano" | "through" | "till" | "to" | "until" | "viene" | "within"
     )
 }
 
@@ -277,11 +277,14 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
-                | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
-                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "que" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
-                | "un" | "una" | "unas" | "unos"
+            "a" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
+                | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
+                | "desde" | "during" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
+                | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
+                | "late" | "later" | "los" | "mas" | "más" | "media" | "menos" | "mid" | "middle" | "o" | "oclock"
+                | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since" | "start"
+                | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "till" | "to" | "un" | "una"
+                | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"

@@ -68,6 +68,8 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
                     | "después"
                     | "despues"
                     | "hasta"
+                    | "mas"
+                    | "más"
                     | "posterior"
             )
         });
@@ -153,6 +155,8 @@ fn relate_temporal(
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
         (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
         (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
+        (Some(_), Some(_), Relation::Approx) => Some(QueryComparisonOp::Range),
+        (_, _, Relation::Approx) => Some(QueryComparisonOp::Eq),
         (Some(_), None, _) => {
             let low = src[val_span.range()].to_ascii_lowercase();
             Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
