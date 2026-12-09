@@ -180,6 +180,7 @@
       ]
     }
   },
+  "notice": "This model was fine-tuned on data that includes MS MARCO, whose terms allow non-commercial use only, and cMedQA2, which its authors release for non-commercial research only (FlagEmbedding research/reranker/README.md); check them before using the model commercially.",
   "upstream": [
     {
       "path": "config.json",
