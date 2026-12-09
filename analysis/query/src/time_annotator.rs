@@ -369,7 +369,9 @@ fn split_before_cues<'t>(
     let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
     let cue_at = |k: usize, hi: usize| {
         if spanish {
-            is(k, &["posterior"]) || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+            is(k, &["posterior"])
+                || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+                || is(k, &["antes", "después", "despues"]) && k + 1 < hi && is(k + 1, &["de", "del"])
         } else {
             is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
         }
