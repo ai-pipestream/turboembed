@@ -118,7 +118,7 @@ pub(crate) fn gliner_capabilities(
         widths: Vec::new(),
         context_limit: model.context_limit() as u32,
         truncate_limit: 0,
-        batch_limit: 1,
+        batch_limit: model.batch_limit() as u32,
         schema: Some(SchemaLimits {
             max_entity_types: turbo_gliner::MAX_LABELS as u32,
             max_classification_tasks: 0,
