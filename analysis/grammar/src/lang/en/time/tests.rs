@@ -139,12 +139,20 @@ fn sets() {
 fn weekly_schedules_keep_their_weekday_and_clock() {
     for (text, expected) in [
         ("every week on Tuesday at 3pm", "XXXX-WXX-2T15"),
+        ("weekly on Tuesday\u{a0}at\t3pm", "XXXX-WXX-2T15"),
         ("weekly on Friday at noon", "XXXX-WXX-5T12"),
         ("each week on Monday", "XXXX-WXX-1"),
         ("once a week on Sunday", "XXXX-WXX-7"),
         ("weekly on Wednesdays", "XXXX-WXX-3"),
     ] {
         assert_eq!(one(text), format!("{text}|set|{expected}|"));
+    }
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example/ "] {
+        for text in [format!("weekly on Tuesday{gap}at 3pm"), format!("weekly on Tuesday at{gap}3pm")] {
+            let rows = found(&text, "2024-01-08T12:00");
+            assert_eq!(rows.first().unwrap(), "weekly on Tuesday|set|XXXX-WXX-2|", "{text:?}");
+            assert_eq!(rows.last().unwrap(), "3pm|time|T15|", "{text:?}");
+        }
     }
     for text in ["weekly\non Tuesday", "weekly on https://example.org/ Tuesday"] {
         assert_eq!(found(text, "2024-01-08T12:00"), ["weekly|set|P1W|", "Tuesday|date|XXXX-WXX-2|"]);

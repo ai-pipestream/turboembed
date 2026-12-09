@@ -96,6 +96,7 @@ pub(crate) fn spaced_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) ->
         && token(i - 3).eq_ignore_ascii_case("a")
         && (i - 3..i).all(|j| {
             let gap = &text[ends[j] as usize..starts[j + 1] as usize];
-            !gap.is_empty() && gap.trim().is_empty()
+            !gap.is_empty()
+                && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
         })
 }

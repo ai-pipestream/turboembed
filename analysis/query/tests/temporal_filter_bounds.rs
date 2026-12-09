@@ -167,6 +167,7 @@ fn a_weekly_schedule_keeps_one_recurring_filter() {
     let analyzer = on_2026_07_14();
     for (schedule, timex) in [
         ("every week on Tuesday at 3pm", "XXXX-WXX-2T15"),
+        ("weekly on Tuesday\u{a0}at\t3pm", "XXXX-WXX-2T15"),
         ("weekly on Friday at noon", "XXXX-WXX-5T12"),
         ("each week on Monday", "XXXX-WXX-1"),
         ("once a week on Sunday", "XXXX-WXX-7"),
@@ -180,5 +181,24 @@ fn a_weekly_schedule_keeps_one_recurring_filter() {
         assert_eq!(t.kind, turbo_analysis_layers::TimeKind::Set);
         assert_eq!(t.value_text, timex);
         assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms), (None, None, None));
+    }
+}
+
+#[test]
+fn a_line_break_or_address_separates_a_clock_from_a_schedule() {
+    let analyzer = on_2026_07_14();
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example/ "] {
+        for query in [format!("weekly on Tuesday{gap}at 3pm"), format!("weekly on Tuesday at{gap}3pm")] {
+            let plan = analyzer.analyze(&query).unwrap();
+            let times: Vec<_> = plan
+                .filters
+                .iter()
+                .filter_map(|filter| {
+                    let StructuredFilterPayload::Temporal(t) = &filter.payload else { return None };
+                    Some((filter.surface.as_str(), t.value_text.as_str()))
+                })
+                .collect();
+            assert_eq!(times, [("weekly on Tuesday", "XXXX-WXX-2"), ("3pm", "T15")], "{query:?}");
+        }
     }
 }

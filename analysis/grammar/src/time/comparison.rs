@@ -17,6 +17,12 @@ fn space_gap(text: &str, end: u32, next: u32) -> bool {
     text[end as usize..next as usize].chars().all(horizontal_space)
 }
 
+/// All intervening bytes must be horizontal whitespace. The lexer can
+/// skip addresses and line breaks between otherwise adjacent lexemes.
+pub(crate) fn horizontal_gaps(c: &crate::engine::Ctx<'_>, start: usize) -> bool {
+    c.lexed.lexemes[start..c.end].windows(2).all(|pair| space_gap(c.text, pair[0].end, pair[1].start))
+}
+
 pub(crate) fn horizontal_space(c: char) -> bool {
     c.is_whitespace() && !line_break(c)
 }

@@ -271,7 +271,8 @@ where they choose a reading:
 - In Spanish, `a las 14 horas` and `a las 14 h` give the time of day
   `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
   keeps the abbreviation with the clock in `el martes a las 14 h` and
-  `a las 14 h del martes`. `dura 14 horas` and `a las 24 horas`
+  `a las 14 h del martes`. A line break or address separates the hour
+  from the abbreviation. `dura 14 horas` and `a las 24 horas`
   give the durations `PT14H` and `PT24H`. Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
@@ -406,7 +407,8 @@ where they choose a reading:
 - `weekly on Friday` and `each week on Friday` name the same recurring
   weekday as `every Friday`. A clock belongs to the schedule, so `every
   week on Tuesday at 3pm` gives one set (`XXXX-WXX-2T15`) without an
-  occurrence date. A multiweek interval keeps its count separately.
+  occurrence date. A line break or address between the weekday and
+  the clock keeps them separate. A multiweek interval keeps its count separately.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
