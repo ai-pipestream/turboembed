@@ -181,13 +181,15 @@ fn fin_de_semana_que_viene_is_next_weekend() {
             ("el fin de semana que viene", "el fin de semana que viene", Range, sat, mon, RelNone),
             ("<= el fin de semana que viene", "<= el fin de semana que viene", Lt, None, mon, Until),
             ("el próximo fin de semana", "el próximo fin de semana", Range, sat, mon, RelNone),
+            ("fin de semana", "fin de semana", Range, this_sat, this_mon, RelNone),
+            ("el fin de semana", "el fin de semana", Range, this_sat, this_mon, RelNone),
+            ("<= el fin de semana", "<= el fin de semana", Lt, None, this_mon, Until),
             ("este fin de semana", "este fin de semana", Range, this_sat, this_mon, RelNone),
             ("la semana que viene", "la semana que viene", Range, this_mon, mon, RelNone),
         ],
     );
-    // The grammar has no plural weekend, nor a bare one yet: no filter
-    // beats next week or the end of this week.
-    for query in ["fines de semana que viene", "fin de semana", "el fin de semana"] {
+    // A plural weekend cannot supply the singular unit in `que viene`.
+    for query in ["fines de semana que viene", "fines de semana"] {
         let plan = es.analyze(query).unwrap();
         assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
     }

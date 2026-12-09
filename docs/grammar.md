@@ -386,8 +386,10 @@ where they choose a reading:
   month after it stays a mention of its own. `late` before a day is the
   day's second half, 12:00 to midnight, as `later` is: `late tomorrow`
   is not `end of tomorrow`. `late` before a longer period keeps its end
-  portion (`late july`). Spanish `fin de semana` is the weekend, never
-  the end of this week; `fin de mes` and `fin de la semana` stay ends.
+  portion (`late july`). Spanish `fin de semana` and `el fin de semana`
+  cover Saturday and Sunday of the reference week, including when the
+  reference falls on the weekend. `Fin de mes` and `fin de la semana`
+  give the end portion of the month and week respectively.
   (`TimeAnnotator` version 29.)
 - Spanish `al final del día de mañana` and Dutch `aan het einde van de
   dag morgen` name the last second of tomorrow. Spanish `el día de
