@@ -81,7 +81,7 @@ pub(crate) fn extend_clock_tail(
     hi: usize,
     spanish: bool,
 ) -> usize {
-    if !(lo..hi).any(|j| token_has_digit(text, starts, ends, j)) {
+    if !(lo..hi).any(|j| token_has_digit(text, starts, ends, j) || token_is_spelled_hour(text, starts, ends, j)) {
         return hi;
     }
     let mut new_hi = hi;

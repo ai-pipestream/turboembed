@@ -130,6 +130,8 @@ fn a_spelled_hour_keeps_its_meridiem() {
             ("lunes a las tres pm", "XXXX-WXX-1T15"),
             ("vuelos a Madrid el martes a las tres p.m.", "XXXX-WXX-2T15"),
             ("citas del 5 de mayo a las tres p. m.", "XXXX-05-05T15"),
+            ("lunes a las tres p. m.", "XXXX-WXX-1T15"),
+            ("vuelos a Madrid el martes a las tres p. m.", "XXXX-WXX-2T15"),
             ("lunes a las 3 p.m.", "XXXX-WXX-1T15"),
         ] {
             let plan = analyzer.analyze(query).unwrap();
