@@ -200,6 +200,9 @@ fn rule_name(rules: &[Rule], node: &Node) -> &'static str {
 
 /// Whether a candidate stands as a mention in its context.
 fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
+    if ctx.has_paragraph_break() {
+        return false;
+    }
     let before = ctx.before().map(|p| ctx.word(p));
     let after = ctx.after().map(|a| ctx.word(a));
     // Not inside a run of numbers joined by hyphens or slashes: a phone

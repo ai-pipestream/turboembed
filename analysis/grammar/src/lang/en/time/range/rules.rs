@@ -112,6 +112,9 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         RANGE,
         &[word("within"), opt_word("the"), word("next"), node(UNIT), word("and"), node(DUR)],
         |v, c| {
+            if c.has_paragraph_break() {
+                return None;
+            }
             let d = length(i64::from(MILLI), &v[0])?.plus(&duration_of(c, &v[1])?)?;
             emit(c, TimeValue::range(Range::Within { length: d }))
         },
