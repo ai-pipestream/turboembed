@@ -47,6 +47,12 @@ impl TimeAnnotator {
         TimeAnnotator::new(&crate::lang::es::SPANISH_TIMES)
     }
 
+    /// In queries, Spanish "starting" cues include the start of the named time.
+    /// The document annotator retains the Recognizers-Text `after` modifier.
+    pub fn spanish_for_queries() -> TimeAnnotator {
+        TimeAnnotator::new(&crate::lang::es::time::SPANISH_QUERY_TIMES)
+    }
+
     pub fn dutch() -> TimeAnnotator {
         TimeAnnotator::new(&crate::lang::nl::DUTCH_TIMES)
     }

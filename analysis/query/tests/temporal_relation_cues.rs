@@ -66,11 +66,25 @@ fn spanish_relation_cues_reach_temporal_filters() {
         ("tan temprano como el lunes", Gte, local("2026-07-20T00:00"), None, Since),
         ("2016 y mas tarde", Gte, local("2016-01-01T00:00"), None, Since),
         ("2016 y más tarde", Gte, local("2016-01-01T00:00"), None, Since),
-        ("comenzando el lunes", Gte, local("2026-07-21T00:00"), None, After),
-        ("empezando el lunes", Gte, local("2026-07-21T00:00"), None, After),
         ("mas tarde que mañana", Gte, local("2026-07-16T00:00"), None, After),
         ("no mas tarde que mañana", Lt, None, local("2026-07-16T00:00"), Before),
         ("no más tarde que las 3 de la tarde", Lte, None, THREE_PM, Until),
+    ]);
+}
+
+#[test]
+fn spanish_starting_includes_the_start_of_the_named_time() {
+    use QueryComparisonOp::Gte;
+    use Relation::Since;
+
+    check(&[
+        ("comenzando el lunes", Gte, local("2026-07-20T00:00"), None, Since),
+        ("Empezando el lunes", Gte, local("2026-07-20T00:00"), None, Since),
+        ("comenzando mañana", Gte, local("2026-07-15T00:00"), None, Since),
+        ("empezando mañana", Gte, local("2026-07-15T00:00"), None, Since),
+        ("comenzando el 7-ene", Gte, local("2027-01-07T00:00"), None, Since),
+        ("empezando el próximo mes", Gte, local("2026-08-01T00:00"), None, Since),
+        ("comenzando las 3 de la tarde", Gte, THREE_PM, None, Since),
     ]);
 }
 

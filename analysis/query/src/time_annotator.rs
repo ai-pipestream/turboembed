@@ -51,7 +51,7 @@ impl QueryTimeAnnotator {
     }
 
     pub fn spanish(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::spanish(), reference, COMMON_ES_TIME_PHRASES, true)
+        Self::build(TimeAnnotator::spanish_for_queries(), reference, COMMON_ES_TIME_PHRASES, true)
     }
 
     fn build(
