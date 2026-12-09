@@ -79,7 +79,12 @@ device.
   quantization; a HEF whose streams are not these is
   `TURBO_E_BUNDLE_INVALID`, naming the stream. A HEF compiled for
   another architecture fails in HailoRT, as `TURBO_E_RUNTIME` with its
-  status.
+  status. For GLiNER small v2.1, the DeBERTa encoder also takes
+  `input_layer3`. Each token's live flag fills
+  `max(hidden, heads * fixed_seq)` lanes. Padding and interior masked
+  tokens have flag zero. The NPU returns the final encoder states for the
+  prompt and word positions. The Pi runs GLiNER's projection, recurrent
+  layer, span scoring and decoding.
 - **Sessions.** Frame slots, their bindings, and the session's copy of
   the rows are allocated when the session is made. For each frame,
   the embedding of each token is gathered from the table on the host and
@@ -270,6 +275,111 @@ rows a second climb with the batch. Through the library (one session,
 The two give the same vectors to the last digit the conformance suite
 reports: the setting moves layers between the device's resources and
 changes no weight or quantization.
+
+### GLiNER small v2.1 encoder
+
+Use packed GLiNER prompt and passage IDs in the calibration JSONL, one
+`{"ids": [...]}` per line. Use the checkpoint's encoder bundle as input.
+Run the export in the GLiNER reference environment and compile the result
+in the target's DFC environment.
+
+```sh
+python bundle/hailo/export_deberta.py "$bundle" calibration.jsonl encoder.onnx --seq 64 --frames frames.npz
+python bundle/hailo/compile_deberta.py encoder.onnx frames.npz hailo10h build
+```
+
+The export compares the lowered encoder to the original on each passage.
+The compiler checks the simplified ONNX and Hailo's floating-point graph
+against the saved reference states before quantization. Score the resulting
+HEF with the original GLiNER head on the target device. Compare labeled
+spans at the same threshold and window length. The workbench control
+**Allow NER windows to split long sentences** sends
+`OpenSpanSchema.token_windows` and preserves document offsets across windows.
+
+On a Hailo machine, capture each packed frame twice before fitting a head.
+Pass float32 word rows with shape `[frames, seq, hidden]` and a binary
+`[frames, seq]` mask in the same order as the CPU reference. The capture
+activates the device, checks each HailoRT completion, and publishes the file
+only after the repeated frames match. Keep the generated `chip.npy.json`
+receipt beside `chip.npy`. It records the HEF and states digests and is
+required by both fitting commands.
+
+```sh
+python bundle/hailo/capture_deberta.py model.hef rows.npy mask.npy chip.npy
+```
+
+The optional head calibration changes only the existing GLiNER token projection.
+Use CPU and physical Hailo encoder states captured from identical packed windows,
+in the same order. The positions JSON holds two arrays, word and prompt token
+positions, each indexed by frame. To reproduce the equal-weight calibration of
+the 64-position Hailo-10H encoder:
+
+```
+python bundle/hailo/calibrate_gliner_projection.py heads.safetensors chip.npy teacher.npy positions.json qualified-heads.safetensors --train-frames 512 --ridge 100 --prompt-weight 1
+```
+
+At threshold 0.5, Chapter I of *Pride and Prejudice* returned 47 spans on CPU
+with the `person` and `location` labels. The original head on the repaired HEF
+matched 36 of those, the equal-weight calibration matched 41, and setting
+`--prompt-weight 16` matched 39. On a separate 64-window evaluation using
+multiple label sets, the same three variants matched 71, 87 and 89 of 113 CPU
+spans. These counts measure agreement with CPU on the same input.
+
+Package the calibration with its HEF. Use the artifact name from the source
+encoder manifest. The packager verifies the source, preserves the checkpoint
+weights, and adds two tensors keyed by both the compiled encoder digest and the
+source head digest. Packaging rejects a fit whose recorded digests differ
+from the selected HEF or source heads. CPU reads the original weights. The workbench counts either
+execution of that checkpoint as one ensemble voter.
+
+```sh
+python bundle/hailo/package_gliner_projection.py gliner-small hef-hailo10h-s64 qualified-heads.safetensors gliner-small-calibrated
+```
+
+For GLiNER small v2.1, offline refinement trains the projection against CPU
+span scores while keeping the recurrent and span heads frozen. The trial
+used 512 training windows, 64 for epoch selection and 64 for evaluation.
+All came from *Alice in Wonderland* and the US Constitution.
+
+```sh
+python bundle/hailo/refine_gliner_projection.py heads.safetensors qualified-heads.safetensors chip.npy teacher.npy positions.json refined-heads.safetensors --train-end 512 --validation-end 576
+```
+
+Both Hailo-8 boards reproduced 24 of the 47 CPU spans in Chapter I with
+the original projection, 32 after the equal-weight fit and 34 after
+refinement. The boards agreed on offsets, labels and scores for all 38
+spans they returned. On the evaluation windows, Hailo-8 recovered 85 of
+113 CPU spans after refinement, up from 75. The refined Hailo-10H model
+recovered 94 of 113. In Chapter I it returned 51 spans, including 41
+exact CPU matches. The equal-weight fit returned 46 with the same 41
+matches.
+
+For a 32-position Hailo-10H encoder, add `--feed-forward-16` to
+`compile_deberta.py`. It requests 16-bit weights and activations for
+the 12 feed-forward projections. The resulting HEF uses 15 contexts
+and returns 8-bit encoder states. On Chapter I the original projection
+produced 59 spans, including 54 of the 58 CPU spans at that window size.
+The equal-weight fit kept those 54 and produced 57 spans in total.
+The warm median for the fitted GLiNER step was 2.54 s on the device
+and 2.86 s on CPU. The 64-position 10H run took 1.70 s and 2.63 s,
+respectively. Window length changes the CPU predictions too. On the
+32-position validation set the original projection recovered 52 of 55
+CPU spans and the fitted projection recovered 48. On the separate test
+set they recovered 49 and 50 of 54 respectively.
+
+See [the Chapter I hardware results](receipts/gliner-hailo-chapter.json)
+for the tested source commit, binary and model digests, individual timings,
+peak server memory and ensemble comparisons. To repeat the comparison in the
+workbench, serve the same package once on CPU and once on Hailo at the same
+window length. Load Chapter I, enable sentence splitting, select the labels
+and threshold from the receipt, and run each model four times. For the
+ensemble, add multilingual v2.1 and small v2.5 as voters, require two votes,
+and select GLiNER2 for relations. Compare each directed edge by its subject
+span, relation label and object span after reopening the saved graph.
+
+The fit and the choice of prompt weight depend on
+the compiler output. Check exact labeled spans on held-out text and run the full
+workbench pipeline again when the HEF changes.
 
 ## Device or CPU
 

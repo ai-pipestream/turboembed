@@ -142,6 +142,13 @@ pub enum DateSpec {
         year: YearRef,
         week: u8,
     },
+    /// A day in an ISO week, such as `2026-W29-2`. The week must exist
+    /// in the given year, and the weekday is 1 (Monday) through 7 (Sunday).
+    WeekDay {
+        year: YearRef,
+        week: u8,
+        weekday: u8,
+    },
     /// Week `week` of a month, 0 for its last, counting the weeks that
     /// hold the month's Thursdays: `the last week of July`.
     MonthWeek {
@@ -266,6 +273,7 @@ impl DateSpec {
                 }
             }
             DateSpec::WeekdayDay { .. }
+            | DateSpec::WeekDay { .. }
             | DateSpec::WeekdayRel { .. }
             | DateSpec::WeekdayPast { .. }
             | DateSpec::NthWeekday { .. }

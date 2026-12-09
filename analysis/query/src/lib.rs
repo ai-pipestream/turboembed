@@ -27,6 +27,8 @@ mod one_pass_filters;
 mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
+mod spanish_clock;
+mod time_annotator;
 mod units;
 
 pub use annotators::{GazetteerCandidateAnnotator, QueryGrammarAnnotator, QueryTimeAnnotator, default_span_detector};
@@ -90,6 +92,10 @@ impl turbo_analysis::Annotator for QueryTokenizer {
     }
 }
 
+pub(crate) fn effective_term_form(form: TermForm, terms: &turbo_analysis_layers::Terms) -> TermForm {
+    if form == TermForm::Stem && terms.stem.is_none() { TermForm::Folded } else { form }
+}
+
 pub(crate) struct QueryTermAnnotator {
     inner: turbo_stem::TermAnnotator,
     fallback_stemmer: Option<turbo_stem::snowball::SnowballStemmer>,
@@ -136,7 +142,8 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
                     Some(turbo_stem::snowball::SnowballStemmer::new(turbo_stem::snowball::SnowballAlgorithm::English))
                 }
                 Some((code, _)) => turbo_stem::NormalizationProfiles::for_language(code)
-                    .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm())),
+                    .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm()))
+                    .or(self.fallback_stemmer),
                 None => self.fallback_stemmer,
             };
             let (starts, ends) = tokens.spans.columns();
@@ -174,8 +181,8 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
         } else {
             self.inner.annotate((view, tokens, language, None, None))?.0
         };
-        let (vocab, indexed) =
-            turbo_chunker::terms::NormalizedTermIndexer { form: self.term_form }.annotate((&terms, tokens))?;
+        let form = effective_term_form(self.term_form, &terms);
+        let (vocab, indexed) = turbo_chunker::terms::NormalizedTermIndexer { form }.annotate((&terms, tokens))?;
         let (stopwords,) = self.stopwords.annotate((view, tokens, language))?;
         Ok((terms, vocab, indexed, stopwords))
     }
@@ -238,8 +245,23 @@ impl<S: turbo_analysis::annotate::Step> turbo_analysis::annotate::Step for Order
     fn model(&self) -> Option<turbo_analysis::ModelRef> {
         self.inner.model()
     }
+    fn execution(&self) -> Option<turbo_analysis::Execution> {
+        self.inner.execution()
+    }
     fn config_hash(&self) -> u64 {
         self.inner.config_hash()
+    }
+    fn is_cacheable(&self) -> bool {
+        self.inner.is_cacheable()
+    }
+    fn locality(&self) -> turbo_analysis::Locality {
+        self.inner.locality()
+    }
+    fn cost_hint(&self) -> u32 {
+        self.inner.cost_hint()
+    }
+    fn splicers(&self) -> Vec<Option<Box<dyn turbo_analysis::LayerSplicer>>> {
+        self.inner.splicers()
     }
     fn compute(&self, docs: &[turbo_analysis::Document]) -> Box<dyn std::any::Any + Send> {
         if let [doc] = docs

@@ -97,3 +97,22 @@ fn mixed_business_day_and_clock_within_ranges_emit_no_temporal_filter() {
         assert_eq!(temporal.end_epoch_seconds, DateTime::parse(end).map(DateTime::local_seconds), "{query}");
     }
 }
+
+#[test]
+fn following_working_day_filters_are_relative() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 17).unwrap()).build().unwrap();
+    let monday = DateTime::parse("2026-07-20T00:00").map(DateTime::local_seconds);
+    let tuesday = DateTime::parse("2026-07-21T00:00").map(DateTime::local_seconds);
+    for (query, comparison, start, end) in [
+        ("the following working day", QueryComparisonOp::Range, monday, tuesday),
+        ("before the following working day", QueryComparisonOp::Lt, None, monday),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!((filter.surface.as_str(), filter.comparison), (query, comparison));
+        assert_eq!((temporal.start_epoch_seconds, temporal.end_epoch_seconds), (start, end));
+        assert_eq!(temporal.origin, Origin::Relative, "{query}");
+    }
+}

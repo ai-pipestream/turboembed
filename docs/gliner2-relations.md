@@ -46,11 +46,19 @@ inference path (`fastino-ai/GLiNER2` at
 As a scorer, a pair of mentions scores, under a label, the best over
 the label's instances of the lower of its head span's and its tail
 span's scores. A mention that is not a run of whole words no longer than
-the checkpoint's `max_width` (8) scores 0. The input is limited to the
-encoder's `max_sequence` (512 subwords) and fails with that limit named.
-When the request keeps pairs within a sentence, the relation step then
-scores the document one sentence at a time, splitting a sentence's labels
-in halves while they still overflow (docs/grpc-analysis.md).
+the checkpoint's `max_width` (8) scores 0. Each scorer pass checks the full
+prompt (text, labels, and special tokens) against the encoder's
+`max_sequence` (512 subwords for this checkpoint) and returns
+`RelationError::OverLimit` (`encoder max_sequence`) if it is too long.
+
+`ZeroShotRelationAnnotator` skips scoring when no candidate pairs qualify.
+When `within_sentence` is true and a `Sentences` layer is present, an
+overflow triggers retries only for sentences with candidate pairs. If a
+sentence prompt is still too long, the annotator recursively halves its
+label list. The overflow fails the step with `OverLimit` (`TURBO_E_CAPACITY`
+in the gRPC step failure) if sentence retries are unavailable or if a
+one-label sentence prompt still exceeds the limit. A split-label prompt can
+score a pair differently from one pass with all labels.
 
 ## Conversion, packaging and loading
 

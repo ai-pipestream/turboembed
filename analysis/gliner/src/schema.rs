@@ -20,6 +20,7 @@ pub struct ExtractionSchema {
     prompts: Vec<String>,
     threshold: f32,
     mode: Decode,
+    pub(crate) token_windows: bool,
 }
 impl ExtractionSchema {
     pub fn new(labels: Vec<String>, threshold: f32, mode: Decode) -> Result<Self, String> {
@@ -66,7 +67,13 @@ impl ExtractionSchema {
                 }
             }
         }
-        Ok(Self { labels, prompts, threshold, mode })
+        Ok(Self { labels, prompts, threshold, mode, token_windows: false })
+    }
+
+    /// Allow the document annotator to pack tokens across sentence boundaries.
+    pub fn with_token_windows(mut self, enabled: bool) -> Self {
+        self.token_windows = enabled;
+        self
     }
 
     pub fn labels(&self) -> &[String] {

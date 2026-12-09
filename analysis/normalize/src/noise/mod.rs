@@ -308,7 +308,7 @@ impl Annotator for NoiseScorer {
     const ID: &'static str = "turbo:noise";
     /// Incremental analysis recomputes the noise layer when its stored
     /// annotator version differs from this one.
-    const VERSION: &'static str = "3";
+    const VERSION: &'static str = "5";
     type Reads = (View, Option<Placeholders>);
     type Writes = (Noise,);
 

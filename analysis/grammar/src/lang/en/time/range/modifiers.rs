@@ -90,6 +90,28 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::After)
 }
 
+/// The lexeme after the cue word at `at`, past a hyphen when one follows
+/// it. The rule's item takes only a hyphen glued to the cue word; the word
+/// after the hyphen must be glued to it too, so `later- than` is no cue.
+fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
+    if !c.is_punct(at + 1, '-') {
+        return Some(at + 1);
+    }
+    c.lexeme(at + 2).glued.then_some(at + 2)
+}
+
+/// `no later than 3pm`, `no-later-than 3pm`, `no later-than 3pm`.
+pub(super) fn b_no_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
+    b_before(v, c)
+}
+
+/// `later than 3pm`, `later-than 3pm`.
+pub(super) fn b_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
+    b_after(v, c)
+}
+
 pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Since)
 }

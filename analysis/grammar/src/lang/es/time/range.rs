@@ -101,6 +101,16 @@ fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_later(v, c).or_else(|| en::b_after(v, c))
 }
 
+/// `> las 3`: after a sign, `la` or `las` and a bare hour are a clock
+/// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
+/// `> las 3 en stock` and `> el 3%` compare nothing.
+fn signed_bare(v: &[Value], c: &Ctx<'_>, article: usize, bound: crate::engine::Build) -> Option<Value> {
+    if !super::symbolic_bare_allowed(c, c.start + article) {
+        return None;
+    }
+    bound(v, c)
+}
+
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
@@ -224,6 +234,14 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], en::b_after),
     rr("moded_lt", MODED, &[word("<"), node(DPOINT)], en::b_before),
     rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], en::b_before),
+    rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 2, en::b_since)
+    }),
+    rr("moded_le_art_bare", MODED, &[word("<"), word("="), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 2, en::b_until)
+    }),
+    rr("moded_gt_art_bare", MODED, &[word(">"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_after)),
+    rr("moded_lt_art_bare", MODED, &[word("<"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_before)),
     rr("moded_y_mas_tarde", MODED, &[node(DPOINT), word("y"), word("mas"), word("tarde")], en::b_since_after),
     rr("moded_o_mas_tarde", MODED, &[node(DPOINT), word("o"), word("mas"), word("tarde")], en::b_since_after),
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),

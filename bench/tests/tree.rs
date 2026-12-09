@@ -13,13 +13,18 @@
 //! function is written twice inside one crate, committed Rust files stay under
 //! 600 lines, the gRPC pages use the names from the protos, and the checked
 //! user guides contain no issue references. The `x-turbo-priority` text in
-//! CHANGELOG.md and docs/grpc.md matches the server's handlers.
+//! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
+//! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
 
+#[path = "tree/ci_shortcuts.rs"]
+mod ci_shortcuts;
 mod common;
 #[path = "tree/cut_reports.rs"]
 mod cut_reports;
 #[path = "tree/dependencies.rs"]
 mod dependencies;
+#[path = "tree/device_nightly.rs"]
+mod device_nightly;
 #[path = "tree/duplicates.rs"]
 mod duplicates;
 #[path = "tree/eval_records.rs"]

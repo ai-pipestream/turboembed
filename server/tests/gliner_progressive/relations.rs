@@ -61,6 +61,7 @@ async fn entities_and_neural_relations_share_one_graph() {
                 threshold: Some(0.8),
                 nested: false,
                 prompts: Vec::new(),
+                token_windows: false,
                 ensemble: None,
             }),
             relations: Some(OpenRelationSchema {
