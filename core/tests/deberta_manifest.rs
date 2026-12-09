@@ -113,3 +113,41 @@ fn a_deberta_architecture_is_at_most_the_encoders_longest_sequence() {
     m["architecture"]["max_positions"] = 8192.into();
     assert!(refusal(&m).contains("architecture.max_positions: 8192"));
 }
+
+#[test]
+fn two_hailo_files_are_an_ordered_s32_multilingual_encoder() {
+    let mut m = deberta();
+    let a = &mut m["architecture"];
+    a["layers"] = 12.into();
+    a["hidden"] = 768.into();
+    a["heads"] = 12.into();
+    a["intermediate"] = 3072.into();
+    m["embed"]["dim"] = 768.into();
+    for name in ["prefix.hef", "suffix.hef"] {
+        let mut file = m["files"][0].clone();
+        file["path"] = name.into();
+        m["files"].as_array_mut().unwrap().push(file);
+    }
+    m["artifacts"].as_array_mut().unwrap().push(json!({
+        "name": "multilingual-s32", "format": "FORMAT_HEF_PAIR", "target": "hailo8",
+        "backends": ["hailo"], "files": ["prefix.hef", "suffix.hef"], "fixed_seq": 32, "fixed_batch": 1,
+        "compute_dtype": "DTYPE_I8", "graph_input": "INPUT_EMBEDDINGS",
+        "graph_output": "OUTPUT_HIDDEN_STATES", "host_weights": "weights-f32"
+    }));
+    Manifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap();
+    for (key, value) in [
+        ("files", json!(["prefix.hef"])),
+        ("files", json!(["prefix.hef", "prefix.hef"])),
+        ("target", json!("hailo10h")),
+        ("fixed_seq", json!(64)),
+        ("fixed_batch", json!(2)),
+        ("compute_dtype", json!("DTYPE_F32")),
+        ("backends", json!(["cpu"])),
+    ] {
+        let mut changed = m.clone();
+        changed["artifacts"][1][key] = value;
+        assert!(refusal(&changed).contains("two distinct ordered Hailo-8 HEFs"), "{key}");
+    }
+    m["architecture"]["layers"] = 6.into();
+    assert!(refusal(&m).contains("two distinct ordered Hailo-8 HEFs"));
+}

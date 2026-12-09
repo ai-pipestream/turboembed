@@ -55,7 +55,7 @@ pub struct Model {
     identity: ModelRef,
     checkpoint_sha256: Option<String>,
     calibrated_projection_sha256: Option<String>,
-    centered_rescore: bool,
+    window_policy: hailo_projection::WindowPolicy,
     lora: Option<lora::State>,
 }
 /// Where the encoder runs: the CPU encoder itself, or a core bundle through
@@ -112,11 +112,11 @@ impl Model {
             hailo_projection::read(snapshot.bundle(), &table.execution.backend, &table.artifact_sha256, heads)?;
         let mut model = Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
             .map_err(turbo::status::invalid)?;
-        if let Some((bytes, centered)) = calibrated {
-            if centered && model.context_limit() != 32 {
+        if let Some((bytes, policy)) = calibrated {
+            if policy != hailo_projection::WindowPolicy::Direct && model.context_limit() != 32 {
                 return Err(turbo::status::invalid("centered GLiNER projection requires a 32-position session"));
             }
-            model.centered_rescore = centered;
+            model.window_policy = policy;
             model.heads.apply_hailo_projection(&bytes).map_err(turbo::status::invalid)?;
             model.calibrated_projection_sha256 = Some(turbo::bundle::sha256_hex(&bytes));
         }
@@ -150,7 +150,7 @@ impl Model {
             identity,
             checkpoint_sha256: None,
             calibrated_projection_sha256: None,
-            centered_rescore: false,
+            window_policy: hailo_projection::WindowPolicy::Direct,
             lora: None,
         })
     }

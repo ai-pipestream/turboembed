@@ -32,6 +32,8 @@ pub enum Format {
     OpenvinoIr,
     #[serde(rename = "FORMAT_HEF")]
     Hef,
+    #[serde(rename = "FORMAT_HEF_PAIR")]
+    HefPair,
     #[serde(rename = "FORMAT_GGUF")]
     Gguf,
     #[serde(rename = "FORMAT_ONNX")]
@@ -61,6 +63,7 @@ impl Format {
             Format::Safetensors => TURBO_FORMAT_SAFETENSORS,
             Format::OpenvinoIr => TURBO_FORMAT_OPENVINO_IR,
             Format::Hef => TURBO_FORMAT_HEF,
+            Format::HefPair => TURBO_FORMAT_HEF_PAIR,
             Format::Gguf => TURBO_FORMAT_GGUF,
             Format::Onnx => TURBO_FORMAT_ONNX,
         }

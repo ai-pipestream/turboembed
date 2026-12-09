@@ -16,6 +16,8 @@ pub(super) fn score(
     prefix.words.clear();
     let mut pieces = Vec::new();
     let mut proposals = BTreeSet::new();
+    let confirm_ties = model.window_policy == crate::hailo_projection::WindowPolicy::ConfirmTies;
+    let mut original = BTreeMap::new();
     let mut kept = Vec::with_capacity(windows.len());
     for w in windows {
         let p = &w.packed;
@@ -30,6 +32,9 @@ pub(super) fn score(
                 c.start += w.tokens.start;
                 c.end += w.tokens.start;
                 proposals.insert((c.start, c.end));
+                if confirm_ties && c.score >= schema.threshold() {
+                    original.insert((c.start, c.end, c.label), (w.tokens.start, c.clone()));
+                }
                 if c.score >= 1.0 - (1.0 - schema.threshold()) * 0.25 {
                     confident.push(c);
                 }
@@ -49,6 +54,7 @@ pub(super) fn score(
         used -= pieces[left].len();
     }
     let mut groups: BTreeMap<usize, BTreeSet<(usize, usize)>> = BTreeMap::new();
+    let mut confirmation = BTreeSet::new();
     for (a, b) in proposals {
         let source = windows.partition_point(|w| w.tokens.end <= a);
         if kept[source].iter().any(|c| conflicts(a, b, c.start, c.end, schema.mode())) {
@@ -56,6 +62,13 @@ pub(super) fn score(
         }
         let left = owner(&ends, a, b, budget).ok_or("no window for proposed span")?;
         groups.entry(left).or_default().insert((a - left, b - left));
+        if confirm_ties
+            && original.range((a, b, 0)..=(a, b, usize::MAX)).next().is_some()
+            && let Some(other) = alternative(&ends, a, b, left, windows[source].tokens.start)
+        {
+            groups.entry(other).or_default().insert((a - other, b - other));
+            confirmation.insert((other, a, b));
+        }
     }
     let mut scores = vec![Vec::new(); windows.len()];
     for (left, targets) in groups {
@@ -71,6 +84,16 @@ pub(super) fn score(
                 c.end += left;
                 // Proposals never cross the original window boundary. Decoding
                 // independently there bounds overlap comparisons on long documents.
+                if confirmation.contains(&(left, c.start, c.end)) {
+                    let Some((first, prior)) = original.get(&(c.start, c.end, c.label)) else { continue };
+                    if *first == left {
+                        continue;
+                    }
+                    if prior.logit < c.logit {
+                        c.logit = prior.logit;
+                        c.score = prior.score;
+                    }
+                }
                 let source = windows.partition_point(|w| w.tokens.end <= c.start);
                 scores[source].push(c);
             }
@@ -105,9 +128,25 @@ fn owner(ends: &[usize], a: usize, b: usize, budget: usize) -> Option<usize> {
     best.map(|(_, left)| left)
 }
 
+// A second score can confirm the original only in a distinct, equally
+// balanced window. Keep the first such tie so evaluation order is stable.
+fn alternative(ends: &[usize], a: usize, b: usize, first: usize, original: usize) -> Option<usize> {
+    let balance = (a - first).min(ends[first] - b);
+    (first + 1..=a).find(|&left| left != original && ends[left] >= b && (a - left).min(ends[left] - b) == balance)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn confirmation_requires_an_equally_balanced_window_distinct_from_the_original() {
+        let ends = [4, 5, 6, 7, 8, 8, 8, 8];
+        assert_eq!(owner(&ends, 3, 4, 4), Some(1));
+        assert_eq!(alternative(&ends, 3, 4, 1, 0), Some(2));
+        assert_eq!(alternative(&ends, 3, 4, 1, 2), None);
+        assert_eq!(alternative(&ends, 0, 1, 0, 0), None);
+    }
+
     #[test]
     fn strong_spans_keep_their_boundaries_under_both_decode_modes() {
         use crate::Decode::{Flat, Nested};

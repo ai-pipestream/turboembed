@@ -274,13 +274,18 @@ fn incremental_cache_distinguishes_effective_encoder_and_projection() {
 fn centered_windows_keep_single_window_predictions_and_source_coordinates() {
     let plain = boundaries::model();
     let mut centered = boundaries::model();
-    std::sync::Arc::get_mut(&mut centered).unwrap().centered_rescore = true;
+    std::sync::Arc::get_mut(&mut centered).unwrap().window_policy = crate::hailo_projection::WindowPolicy::Centered;
+    let mut confirmed = boundaries::model();
+    std::sync::Arc::get_mut(&mut confirmed).unwrap().window_policy = crate::hailo_projection::WindowPolicy::ConfirmTies;
     let words: Vec<_> = ["Zoë", "🙂", "a", "b"].into_iter().cycle().take(80).collect();
     for mode in [Decode::Flat, Decode::Nested] {
         for (count, threshold) in [(0, 0.0), (4, 0.0), (80, 0.0), (80, 1.0)] {
             let s = ExtractionSchema::new(vec!["person".into(), "place".into()], threshold, mode).unwrap();
             let direct = GlinerAnnotator::new(plain.clone(), s.clone().with_token_windows(true));
             let rescore = GlinerAnnotator::new(centered.clone(), s.clone().with_token_windows(true));
+            let tied = GlinerAnnotator::new(confirmed.clone(), s.clone().with_token_windows(true));
+            assert_ne!(tied.config_hash(), rescore.config_hash());
+            assert_ne!(tied.config_hash(), direct.config_hash());
             assert_ne!(direct.config_hash(), rescore.config_hash());
             assert_eq!(direct.model(), rescore.model());
             assert_eq!(
@@ -294,6 +299,9 @@ fn centered_windows_keep_single_window_predictions_and_source_coordinates() {
             let (entities, decisions) = run(&rescore);
             if count <= 4 {
                 let (standard, original) = run(&direct);
+                let (same, same_decisions) = run(&tied);
+                assert_eq!(same.content_hash(), standard.content_hash());
+                assert_eq!(same_decisions.logits, original.logits);
                 assert_eq!(entities.content_hash(), standard.content_hash());
                 assert_eq!(decisions.logits, original.logits);
             }

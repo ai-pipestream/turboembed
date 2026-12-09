@@ -4,6 +4,7 @@ Use the frames written by export_deberta.py --frames. Every calibration
 example is checked against the original encoder before quantization.
 """
 import argparse
+import json
 import os
 from pathlib import Path
 
@@ -15,7 +16,36 @@ from onnxsim import simplify
 from hef_compile import MODEL_SCRIPT
 
 
-def translate(model, frames, target, directory):
+def segment_script(stage, layers, wide=False):
+    indices = set()
+    final = []
+    projections = {}
+    for name, layer in layers.items():
+        for source in layer.get("original_names", ()):
+            block, _, op = source.removeprefix("/layers.").partition("/")
+            # The shared attention mask in the suffix retains a block-zero name.
+            if source.startswith("/layers.") and block.isdecimal() and op == "Softmax" and layer["type"] == "softmax":
+                indices.add(int(block))
+            if wide and source.startswith("/layers.") and block.isdecimal() and layer["type"] == "conv" and op in (
+                    "intermediate/dense/MatMul", "feed_forward/dense/MatMul"):
+                key = (int(block), op)
+                if key in projections:
+                    raise ValueError(f"duplicate six-block projection {source}")
+                projections[key] = name.rsplit("/", 1)[-1]
+            if source == "/layers.11/Softmax" and layer["type"] == "softmax":
+                final.append(name.rsplit("/", 1)[-1])
+    expected = {"prefix": set(range(6)), "suffix": set(range(6, 12))}
+    if indices != expected[stage] or len(final) != int(stage == "suffix"):
+        raise ValueError(f"expected the six {stage} blocks and their original softmax names")
+    if wide and (len(set(projections.values())) != 12 or {i for i, _ in projections} != expected[stage]):
+        raise ValueError("expected both feed-forward projections in every compiled block")
+    names = [f"ew_sub_{name}" for name in final] + list(projections.values())
+    return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names] + [
+        "context_switch_param(mode=enabled, slotter_chances=6)"
+    ]
+
+
+def translate(model, frames, target, directory, segment=None):
     from hailo_sdk_client import ClientRunner
     from hailo_sdk_client.exposed_definitions import Dims
 
@@ -31,13 +61,26 @@ def translate(model, frames, target, directory):
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
     session = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+    diagnostics = []
     for i in range(count):
         feed = {key: frames[key][i : i + 1] for key in inputs}
         (actual,) = session.run(None, feed)
         reference = frames["reference"][i : i + 1]
         if actual.shape != reference.shape or not np.isfinite(reference).all():
             raise ValueError(f"invalid reference or output shape for frame {i}")
-        np.testing.assert_allclose(actual, reference, rtol=1e-4, atol=1e-4, equal_nan=False)
+        if segment == "suffix":
+            # This explicit experiment has a double-precision reference. Record
+            # every failure of the usual per-component criterion as well.
+            delta = np.abs(actual - reference)
+            relative = np.linalg.norm(delta, axis=-1) / np.maximum(1e-9, np.linalg.norm(reference, axis=-1))
+            if not np.isfinite(relative).all() or relative.max() >= 1e-4:
+                raise ValueError(f"experimental suffix failed relative row comparison at frame {i}")
+            diagnostics.append([float(delta.max()), float(relative.max()),
+                                int((delta > 1e-4 + 1e-4 * np.abs(reference)).sum())])
+        else:
+            np.testing.assert_allclose(actual, reference, rtol=1e-4, atol=1e-4, equal_nan=False)
+    if diagnostics:
+        (directory / "ort-drift.json").write_text(json.dumps(diagnostics) + "\n")
     runner = ClientRunner(hw_arch=target)
     image = [Dims.BATCH, Dims.WIDTH, Dims.CHANNELS]
     runner.translate_onnx_model(str(path), "encoder", net_input_format={
@@ -83,14 +126,16 @@ def feed_forward_script(layers):
     ]
 
 
-def compile_model(model, frames_path, target, directory, feed_forward_16=False):
-    if feed_forward_16 and target != "hailo10h":
+def compile_model(model, frames_path, target, directory, feed_forward_16=False, segment=None):
+    if segment and (segment not in {"prefix", "suffix"} or target != "hailo8"):
+        raise ValueError("the experimental six-block stages require a Hailo-8")
+    if feed_forward_16 and not segment and target != "hailo10h":
         raise ValueError("the mixed 16-bit recipe requires a Hailo-10H target")
     os.environ.setdefault("USER", "turbo")
     directory.mkdir(parents=True, exist_ok=False)
     with np.load(frames_path, allow_pickle=False) as archive:
         frames = dict(archive)
-    runner = translate(model, frames, target, directory)
+    runner = translate(model, frames, target, directory, segment)
     rows, bias, live = (frames[key] for key in ("word_rows", "attn_bias", "token_live"))
     count, seq, hidden = rows.shape
     inputs = {
@@ -107,7 +152,9 @@ def compile_model(model, frames_path, target, directory, feed_forward_16=False):
         raise ValueError(f"unexpected DFC hidden-state shape {actual.shape}")
     np.testing.assert_allclose(actual[:, 0], frames["reference"], rtol=1e-3, atol=1e-3, equal_nan=False)
     lines = [line.format(calibset=count) for line in MODEL_SCRIPT]
-    if feed_forward_16:
+    if segment:
+        lines.extend(segment_script(segment, runner.get_hn_dict()["layers"], feed_forward_16))
+    elif feed_forward_16:
         lines.extend(feed_forward_script(runner.get_hn_dict()["layers"]))
     script = "\n".join(lines)
     (directory / "model.alls").write_text(script)
@@ -125,7 +172,10 @@ if __name__ == "__main__":
     parser.add_argument("target", choices=["hailo8", "hailo10h"])
     parser.add_argument("output_directory", type=Path, help="new directory for intermediate stages and HEF")
     parser.add_argument("--feed-forward-16", action="store_true",
-                        help="use 16-bit feed-forward projections on Hailo-10H and the final softmax "
+                        help="widen feed-forward projections on Hailo-10H or a split Hailo-8 stage, and the final softmax "
                              "subtraction for the twelve-block multilingual encoder")
+    parser.add_argument("--experimental-hailo8-segment", choices=("prefix", "suffix"),
+                        help="compile a stage from split_deberta_h8.py, without qualifying the checkpoint")
     args = parser.parse_args()
-    compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16)
+    compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16,
+                  args.experimental_hailo8_segment)

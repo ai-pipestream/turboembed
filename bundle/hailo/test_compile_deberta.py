@@ -1,7 +1,7 @@
 """Check mixed-precision placement on the DFC's DeBERTa layer names."""
 import unittest
 
-from compile_deberta import feed_forward_script
+from compile_deberta import feed_forward_script, segment_script
 
 
 def encoder(blocks):
@@ -48,6 +48,22 @@ class FeedForwardTest(unittest.TestCase):
         layers["encoder/conv18"] = layers["encoder/conv17"]
         with self.assertRaisesRegex(ValueError, "duplicate"):
             feed_forward_script(layers)
+
+
+class SegmentTest(unittest.TestCase):
+    def test_only_suffix_widens_its_final_subtraction(self):
+        layers = {f"encoder/softmax{k + 1}": {"type": "softmax", "original_names": [f"/layers.{j}/Softmax"]}
+                  for k, j in enumerate(range(6, 12))}
+        layers["encoder/slice"] = {"type": "slice", "original_names": ["/layers.0/Slice"]}
+        self.assertEqual(segment_script("suffix", layers)[0],
+                         "quantization_param(ew_sub_softmax6, precision_mode=a16_w16)")
+        with self.assertRaisesRegex(ValueError, "prefix blocks"):
+            segment_script("prefix", layers)
+        with self.assertRaisesRegex(ValueError, "both feed-forward"):
+            segment_script("suffix", layers, wide=True)
+        del layers["encoder/softmax4"]
+        with self.assertRaisesRegex(ValueError, "suffix blocks"):
+            segment_script("suffix", layers)
 
 
 if __name__ == "__main__":

@@ -168,13 +168,19 @@ impl Annotator for GlinerAnnotator {
             Engine::Deberta(m) => (serde_json::to_vec(m.config()).expect("finite validated config"), m.identity()),
             Engine::OpenSpan { model, .. } => (model.config_bytes().to_vec(), model.identity()),
         };
-        let centered = self.schema.token_windows && matches!(&self.engine, Engine::Deberta(m) if m.centered_rescore);
+        let centered = self.schema.token_windows
+            && matches!(&self.engine, Engine::Deberta(m) if m.window_policy != crate::hailo_projection::WindowPolicy::Direct);
+        let confirm = self.schema.token_windows
+            && matches!(&self.engine, Engine::Deberta(m) if m.window_policy == crate::hailo_projection::WindowPolicy::ConfirmTies);
         let schema_hash = config_hash(
             &config,
             self.schema.labels(),
             self.schema.prompts(),
             self.schema.threshold(),
-            self.schema.mode() as u8 | (u8::from(self.schema.token_windows) << 1) | (u8::from(centered) << 2),
+            self.schema.mode() as u8
+                | (u8::from(self.schema.token_windows) << 1)
+                | (u8::from(centered) << 2)
+                | (u8::from(confirm) << 3),
             identity,
         );
         let Engine::Deberta(model) = &self.engine else { return schema_hash };
@@ -246,7 +252,10 @@ impl GlinerAnnotator {
                 decisions.logits.push(c.logit);
             }
         };
-        if model.centered_rescore && self.schema.token_windows && windows.len() > 1 {
+        if model.window_policy != crate::hailo_projection::WindowPolicy::Direct
+            && self.schema.token_windows
+            && windows.len() > 1
+        {
             emit(0, crate::centered::score(model, &self.schema, &windows, work).map_err(fail)?);
         } else {
             for w in windows {
