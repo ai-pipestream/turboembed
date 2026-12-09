@@ -36,7 +36,10 @@ fn direction(word: &str) -> bool {
 // A word that can head a mixed range the resolver rejects: a direction
 // word, or `within` heading a `Range::Within` stretch.
 fn range_head(word: &str) -> bool {
-    direction(word) || word.eq_ignore_ascii_case("within")
+    // The grammar splits "next2" at the digit even when the query
+    // tokenizer keeps the direction and amount together.
+    let head = word.split(|c: char| c.is_ascii_digit()).next().unwrap_or_default();
+    direction(head) || head.eq_ignore_ascii_case("within")
 }
 
 fn is_duration_filter(filter: &QueryFilter) -> bool {
@@ -67,8 +70,11 @@ fn is_duration_filter(filter: &QueryFilter) -> bool {
 fn business_day_cue(token: &str) -> bool {
     // The word tokenizer can keep an amount attached to the unit cue.
     // The grammar verifies the split and the full range before any removal.
-    let word = token.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ','));
-    word.eq_ignore_ascii_case("business") || word.eq_ignore_ascii_case("working")
+    let word = token.rsplit(|c: char| c.is_ascii_digit()).next().unwrap_or_default();
+    word.eq_ignore_ascii_case("business")
+        || word.eq_ignore_ascii_case("working")
+        || word.eq_ignore_ascii_case("weekday")
+        || word.eq_ignore_ascii_case("weekdays")
 }
 
 // The query trigger inventory intentionally omits words such as "few". Bound
@@ -132,7 +138,7 @@ pub(super) fn remove_rejected_suffixes(doc: &Document, filters: &mut Vec<QueryFi
         for m in &mentions {
             if let Some(TimeValue::Range { range: Range::Next { length, .. } | Range::Within { length }, .. }) =
                 parser.times().get(&m.value)
-                && length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay)
+                && length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday))
                 && length.parts().iter().any(|(unit, _)| unit.is_clock())
             {
                 let span = doc.to_source(view, Span::new(offset + m.start, offset + m.end));

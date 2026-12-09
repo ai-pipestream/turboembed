@@ -544,6 +544,11 @@ fn mixed_business_range_verification_preserves_grammar_context() {
         ("will last 2 business days and 1 hour", Some("1 hour")),
         ("within the next 2 business days and 1 hour", None),
         ("within 2 business days and 1 hour", None),
+        ("next2 business days and 1 hour", None),
+        ("within2 business days and 1 hour", None),
+        ("within 2 weekdays and 1 hour", None),
+        ("next 1 weekday and 1 hour", None),
+        ("next2weekdays and 1 hour", None),
         ("next 2business days and 1 hour", None),
         ("next 2working days and 1 hour; allow 1 hour", Some("1 hour")),
     ] {
