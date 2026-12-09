@@ -13,13 +13,20 @@
 //! function is written twice inside one crate, committed Rust files stay under
 //! 600 lines, the gRPC pages use the names from the protos, and the checked
 //! user guides contain no issue references. The `x-turbo-priority` text in
-//! CHANGELOG.md and docs/grpc.md matches the server's handlers.
+//! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
+//! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
+//! The proto job runs the gRPC quick start replay with a packaged archive
+//! (tree/grpc_quickstart.rs).
 
+#[path = "tree/ci_shortcuts.rs"]
+mod ci_shortcuts;
 mod common;
 #[path = "tree/cut_reports.rs"]
 mod cut_reports;
 #[path = "tree/dependencies.rs"]
 mod dependencies;
+#[path = "tree/device_nightly.rs"]
+mod device_nightly;
 #[path = "tree/duplicates.rs"]
 mod duplicates;
 #[path = "tree/eval_records.rs"]
@@ -28,6 +35,8 @@ mod eval_records;
 mod front_end;
 #[path = "tree/grpc_doc_names.rs"]
 mod grpc_doc_names;
+#[path = "tree/grpc_quickstart.rs"]
+mod grpc_quickstart;
 #[path = "tree/issue_refs.rs"]
 mod issue_refs;
 #[path = "tree/line_limit.rs"]

@@ -269,6 +269,18 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `/metrics` serves per-model series: session asks by priority lane and
+  outcome (`turbo_kserve_model_session_requests_total`), the wait for a
+  session (`turbo_kserve_model_queue_wait_seconds`) apart from each
+  forward pass's device time (`turbo_kserve_model_device_seconds`), the
+  session hold, and forward pass failures. It also serves
+  `process_cpu_seconds_total`, `process_resident_memory_bytes`,
+  `process_start_time_seconds`, `turbo_kserve_build_info`, and device
+  memory (`turbo_kserve_device_memory_total_bytes`,
+  `turbo_kserve_device_memory_used_bytes`), and answers in OpenMetrics
+  1.0 when the scraper's `Accept` header prefers it. Every family is in
+  docs/metrics.md (#3559).
+
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
   a device. All modes verify duplicate frames. The runtime excludes
@@ -679,6 +691,15 @@ In what a release holds:
   (#3185).
 
 ### Changed
+
+- The gRPC call series of `/metrics` are labelled by the OpenTelemetry
+  RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
+  `package.Service/Method`, `_OTHER` for a path the protos do not
+  define) and `rpc_status_code`, in place of `service`, `method` and
+  `code`. `turbo_kserve_rpc_duration_seconds` carries the status code
+  too, and `turbo_kserve_batch_size` a `model` label. The metric names
+  are unchanged; a dashboard or alert that selects on the old labels
+  needs the new ones (docs/metrics.md, Changed label names) (#3559).
 
 - Hailo-10H verifies duplicate frames before pooling (#3186). Direct
   MiniLM S128 batches of 32 took 236 ms with verification versus

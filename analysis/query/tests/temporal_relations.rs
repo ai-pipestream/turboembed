@@ -150,6 +150,41 @@ fn strict_signed_bounds_exclude_the_named_time() {
     );
 }
 
+/// `> =` and `< =` reach the window as `>=` and `<=` do. A spaced `>` at
+/// the start of a quoted line, and a sign with an address before its time,
+/// leave the time a plain range; a glued `>=` there still compares.
+#[test]
+fn spaced_inclusive_signs_reach_the_window() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    use Relation::{None as Plain, Since, Until};
+    let (y2016, y2017) = (local("2016-01-01T00:00"), local("2017-01-01T00:00"));
+    check(&[
+        ("> = 2016", Gte, y2016, None, Since),
+        ("< =2016", Lt, None, y2017, Until),
+        (">\t= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
+    ]);
+    let analyzer = on_2026_07_14();
+    for (query, surface, op, start, end, relation) in [
+        ("flights > = 2016", "> = 2016", Gte, y2016, None, Since),
+        ("mail\n> = 2016", "2016", Range, y2016, y2017, Plain),
+        ("mail\n>=2016", ">=2016", Gte, y2016, None, Since),
+        ("status > http://x.example/y 2016", "2016", Range, y2016, y2017, Plain),
+    ] {
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query:?}");
+    }
+}
+
+/// A window that reaches through a glued closing bracket keeps only the
+/// mentions that end within its own tokens: in `<tomorrow/release/2016>`
+/// the year belongs to its own window, once.
+#[test]
+fn a_bracket_extended_window_keeps_its_own_mentions() {
+    use QueryComparisonOp::Range;
+    let plan = on_2026_07_14().analyze("<tomorrow/release/2016>").unwrap();
+    let got: Vec<_> = plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect();
+    assert_eq!(got, [("tomorrow", Range), ("2016", Range)]);
+}
+
 /// A `<` or `>` that ends another operator (`->`, `=>`, `<>`, `!>`,
 /// `!>=`, `<<=`) compares nothing: the time stays a plain range, at the
 /// start of the window as inside it.
@@ -413,6 +448,9 @@ fn comparison_preserves_a_zoned_iso_timestamp_as_an_instant() {
     }
 }
 
+#[path = "temporal_relations/fractional.rs"]
+mod fractional;
+
 #[test]
 fn compound_punctuation_leaves_the_timestamp_minute_range() {
     let analyzer = on_2026_07_14();
@@ -529,11 +567,27 @@ fn a_cue_after_a_day_range_keeps_the_range() {
         .with_reference_date(Date::new(2026, 7, 14).unwrap())
         .build()
         .unwrap();
-    for query in ["del lunes al viernes a partir de las 3", "del lunes al viernes posterior a las 3"] {
+    for (query, cue_op, suffix) in [
+        ("del lunes al viernes a partir de las 3", QueryComparisonOp::Gte, "las 3"),
+        ("del lunes al viernes posterior a las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
+        ("del lunes al viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes despues de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("de lunes a viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
+        ("del lunes hasta el viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes antes del mediodía", QueryComparisonOp::Lt, "mediodía"),
+    ] {
         let rows = filters(&spanish, query);
-        assert!(
-            rows.iter().any(|r| r.0.ends_with("lunes al viernes") && r.1 == QueryComparisonOp::Range),
-            "{query}: {rows:?}"
-        );
+        assert!(rows.iter().any(|r| r.1 == QueryComparisonOp::Range && (r.2, r.3) == week), "{query}: {rows:?}");
+        assert!(rows.iter().any(|r| r.1 == cue_op && r.0.ends_with(suffix)), "{query}: {rows:?}");
+    }
+    for (query, op, bound) in [
+        ("viernes antes de las 3", QueryComparisonOp::Lt, (None, local("2026-07-17T03:00"))),
+        ("viernes después de las 3", QueryComparisonOp::Gt, (local("2026-07-17T03:00"), None)),
+        ("viernes despues de las 3", QueryComparisonOp::Gt, (local("2026-07-17T03:00"), None)),
+    ] {
+        let rows = filters(&spanish, query);
+        assert_eq!(rows.len(), 1, "{query}: {rows:?}");
+        assert_eq!((rows[0].1, rows[0].2, rows[0].3), (op, bound.0, bound.1), "{query}: {rows:?}");
     }
 }

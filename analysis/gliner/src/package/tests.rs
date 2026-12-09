@@ -380,3 +380,31 @@ fn heads_export_keeps_one_weights_file_for_the_encoder_and_its_bundle() {
     )
     .unwrap();
 }
+
+#[test]
+fn hailo_projection_requires_both_digests_and_verified_contents() {
+    let pkg = fixture("hailo-projection");
+    let dir = pkg.join(CORE_BUNDLE_SUBDIR);
+    let heads = b"source heads";
+    let hef = digest(b"compiled encoder");
+    let path = format!("hailo/gliner-projections/{hef}/{}.safetensors", digest(heads));
+    let data = b"projection bytes";
+    fs::create_dir_all(dir.join(&path).parent().unwrap()).unwrap();
+    fs::write(dir.join(&path), data).unwrap();
+    let mp = dir.join("manifest.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&mp).unwrap()).unwrap();
+    manifest["files"].as_array_mut().unwrap().push(serde_json::json!({
+        "path": path, "sha256": digest(data), "size": data.len()
+    }));
+    fs::write(&mp, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let b = turbo::bundle::Bundle::open(&dir).unwrap();
+    let load = |backend: &str, encoder: &str, base: &[u8]| crate::hailo_projection::read(&b, backend, encoder, base);
+    assert_eq!(load("hailo", &hef, heads).unwrap().unwrap(), data);
+    assert!(load("cpu", &hef, heads).unwrap().is_none());
+    // The bundle carries projections, so a mismatch refuses rather than
+    // silently running with the uncalibrated projection.
+    assert!(load("hailo", &digest(b"other encoder"), heads).is_err());
+    assert!(load("hailo", &hef, b"other heads").is_err());
+    fs::write(dir.join(path), b"wrong blob bytes").unwrap();
+    assert!(load("hailo", &hef, heads).is_err());
+}

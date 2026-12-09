@@ -128,6 +128,13 @@ pub(crate) static RULES: &[Rule] = &[
         en::b_nth_month(&[v[0], v[2]], c)
     }),
     // Periods.
+    rr("period_iso_week", PERIOD, &[node(DIG), glued_word("-"), glued_word("w"), glued(DIG)], en::b_iso_week),
+    rr(
+        "date_iso_week_day",
+        DATE,
+        &[node(DIG), glued_word("-"), glued_word("w"), glued(DIG), glued_word("-"), glued(DIG)],
+        en::b_iso_week_day,
+    ),
     rr("period_year", PERIOD, &[node(YEAR)], en::b_period_year),
     rr("period_year_word", PERIOD, &[word("año"), node(YEAR)], en::b_year_word),
     rr("period_del_year_word", PERIOD, &[word("del"), word("año"), node(YEAR)], en::b_year_word),

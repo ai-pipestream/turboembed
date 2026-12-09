@@ -42,6 +42,8 @@ pub enum TimexDate {
     Weekday(u8),
     /// `2018-W27`.
     Week { year: i32, week: u8 },
+    /// `2026-W29-2`.
+    WeekDay { year: i32, week: u8, weekday: u8 },
     /// `2016-12-W05`, `XXXX-07-W03`.
     MonthWeek { year: TimexYear, month: u8, week: u8 },
     /// `XXXX-09-WXX-1-#1`: the first Monday of September.
@@ -89,6 +91,10 @@ impl fmt::Display for TimexDate {
             TimexDate::Week { year, week } => {
                 write_year(f, year)?;
                 write!(f, "-W{week:02}")
+            }
+            TimexDate::WeekDay { year, week, weekday } => {
+                write_year(f, year)?;
+                write!(f, "-W{week:02}-{weekday}")
             }
             TimexDate::MonthWeek { year, month, week } => write!(f, "{year}-{month:02}-W{week:02}"),
             TimexDate::NthWeekday { month, weekday, n } => write!(f, "XXXX-{month:02}-WXX-{weekday}-#{n}"),

@@ -95,7 +95,7 @@ itself.
 | `--bearer-token-file PATH` | File holding a bearer token authorizing read/inference RPCs (trimmed); repeat for multiple files. | Off. |
 | `--admin-bearer-token TOKEN` | Constant-time SHA-256 bearer token authorizing both read/inference and state-mutating admin RPCs; repeat for multiple tokens. | Off. |
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
-| `--metrics-listen ADDR:PORT` | Serve Prometheus metrics in text exposition format (`0.0.4`) on `GET /metrics` over HTTP. | Off. |
+| `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
 | `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--model` or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
@@ -359,41 +359,13 @@ Pass `--tls-cert FILE` and `--tls-key FILE` (`TURBO_KSERVE_TLS_CERT` and
 certificate signed by a CA in `FILE`.
 
 Pass `--metrics-listen ADDR:PORT` (`TURBO_KSERVE_METRICS_LISTEN`) to
-expose Prometheus metrics in text exposition format (`0.0.4`) on `GET
-/metrics`. This separate listener is plaintext and unauthenticated, even
-when the gRPC listener uses TLS. Bind it to loopback or a trusted internal
-interface. It exposes these metrics:
-
-| Metric | Type | Labels | Meaning |
-|---|---|---|---|
-| `turbo_kserve_rpc_requests_total` | counter | `service`, `method`, `code` | Completed gRPC calls by service, method, and gRPC status code. |
-| `turbo_kserve_rpc_duration_seconds` | histogram | `service`, `method` | gRPC request latency in seconds. |
-| `turbo_kserve_inflight_streams` | gauge | none | Active streaming RPCs (`AnalyzeStream` and `AnalyzeDocumentProgressive`). |
-| `turbo_kserve_inflight_documents` | gauge | none | Documents currently executing across unary and streaming calls. |
-| `turbo_kserve_queued_documents` | gauge | none | Stream documents admitted and awaiting completion. |
-| `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
-| `turbo_kserve_batch_size` | histogram | none | Inference batch size distribution. |
-| `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
-| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
-| `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
-| `turbo_kserve_device_poisoned_package_sessions` | gauge | `device`, `backend`, `kind` | Loaded GLiNER and GLiNER2 core encoder sessions whose run mutex has been poisoned. They still count as either active or idle. |
-| `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
-| `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
-| `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles, GLiNER and GLiNER2 packages included. |
-| `turbo_kserve_cancelled_before_exec_total` | counter | none | Calls cancelled or expired (`grpc-timeout`) before touching a device session. An `AnalyzeStream` call counts once when it ends with documents no session was given, whatever ended it: its deadline, the client's cancel, input that fails, the client gone, or the server's own failure (a batch task that failed, a reader that was lost). |
-| `turbo_kserve_documents_total` | counter | `method`, `outcome`, `turbo_code` | Documents answered inside an `AnalyzeStream` call: `outcome` is `ok` or `failed`, and `turbo_code` the failure's status name (`TURBO_OK` for a result). A stream whose every document failed is still one OK call in `turbo_kserve_rpc_requests_total`, so alert on this one. |
-| `turbo_kserve_steps_total` | counter | `step`, `outcome`, `turbo_code` | `AnalyzeDocumentProgressive` steps: `ok`, `failed` with its status, or `skipped`: a step it depends on failed, carrying that failure's status, or the step stored skipped outputs on its own, with `TURBO_OK`. Each step is counted once per call. |
-| `turbo_kserve_sink_offered_total` | counter | none | Completed documents offered to the sink queue. The `turbo_kserve_sink_*` series exist only with `--sink-endpoint` ([grpc-sink.md](grpc-sink.md)). |
-| `turbo_kserve_sink_forwarded_total` | counter | none | Documents sent on a sink call that is open or acknowledged them as received. |
-| `turbo_kserve_sink_accepted_total` | counter | none | Documents the sink's summaries counted accepted. |
-| `turbo_kserve_sink_rejected_total` | counter | none | Documents the sink's summaries counted rejected. |
-| `turbo_kserve_sink_dropped_total` | counter | none | Documents dropped because the sink queue was full. |
-| `turbo_kserve_sink_refused_total` | counter | none | Document graphs refused before the sink queue. |
-| `turbo_kserve_sink_unconfirmed_total` | counter | none | Documents sent on a sink call that ended without acknowledging them. |
-| `turbo_kserve_sink_abandoned_total` | counter | none | Documents left in the sink queue when a stop ended the drain. |
-| `turbo_kserve_sink_failed_calls_total` | counter | none | Sink calls that ended in an error. |
-| `turbo_kserve_sink_queued_items` | gauge | none | Documents waiting in the sink queue. |
-| `turbo_kserve_sink_queued_bytes` | gauge | none | Encoded bytes waiting in the sink queue. |
+serve metrics on `GET /metrics`, in the Prometheus text format or, to a
+scraper that asks for it, OpenMetrics. This separate listener is
+plaintext and unauthenticated, even when the gRPC listener uses TLS.
+Bind it to loopback or a trusted internal interface. Every family, its
+labels, and the convention they follow are in [metrics.md](metrics.md):
+gRPC calls by method and status, and per served model the wait for a
+session apart from the device time of each forward pass.
 
 Bearer token authentication (`--bearer-token` / `--bearer-token-file` /
 `--admin-bearer-token` / `--admin-bearer-token-file` or
