@@ -3,7 +3,7 @@
 //! the present (`now`); and points moved by a duration: `in 5 minutes`,
 //! `2 days ago`, `3 days after January 12th`.
 
-use turbo_analysis_layers::{Modifier, Portion, TimeGrain};
+use turbo_analysis_layers::{Modifier, Portion, Relation, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::time::TimeValue;
@@ -176,28 +176,40 @@ pub(crate) fn today() -> DateSpec {
     DateSpec::Rel { grain: TimeGrain::Day, n: 0 }
 }
 
-/// The reference moved by `d`: a clock duration from now, a longer one
-/// from today.
-pub(crate) fn from_now(c: &Ctx<'_>, d: Duration) -> Option<Value> {
+/// A comparison on elapsed time reverses direction for a past shift.
+/// A clock measures from now, a calendar duration from today.
+fn from_now(c: &Ctx<'_>, value: &Value, past: bool) -> Option<Value> {
+    let TimeValue::Duration { length, modifier } = tval(c, value)? else { return None };
+    let d = if past { length.negated() } else { length };
     let clock = d.parts().iter().any(|(u, _)| u.is_clock());
     let point = if clock {
         Point { time: TimeOfDay::Now, shift: d, ..Point::default() }
     } else {
         Point { date: today(), shift: d, ..Point::default() }
     };
-    emit_point(c, point)
+    if modifier.is_none() {
+        return emit_point(c, point);
+    }
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    let relation = match (modifier.relation, past) {
+        (Relation::More, true) | (Relation::Less, false) => Relation::Before,
+        (Relation::Less, true) if !clock => Relation::Since,
+        (Relation::Less, true) | (Relation::More, false) => Relation::After,
+        _ => return None,
+    };
+    emit(c, TimeValue::Point { point, modifier: Modifier::relation(relation), clip: false })
 }
 
 pub(crate) fn b_in(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    from_now(c, duration_of(c, v.last()?)?)
+    from_now(c, v.last()?, false)
 }
 
 pub(crate) fn b_later(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    from_now(c, duration_of(c, &v[0])?)
+    from_now(c, &v[0], false)
 }
 
 pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    from_now(c, duration_of(c, &v[0])?.negated())
+    from_now(c, &v[0], true)
 }
 
 /// A point moved from another: `3 days after January 12th`, `two weeks

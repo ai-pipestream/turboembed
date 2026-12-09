@@ -327,7 +327,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             lower,
             "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
                 | "dentro" | "desde" | "during" | "each" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
-                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
+                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "less" | "los" | "mas" | "media" | "menos" | "mid" | "middle" | "more" | "más"
                 | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "que" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
                 | "un" | "una" | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
