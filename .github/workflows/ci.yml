@@ -37,17 +37,50 @@ env:
 # queue gate. A pull request run cancelled by a newer push leaves its
 # check cancelled instead of reporting through a runner.
 #
-# merge_group is the fast hosted gate: fmt, clippy, headers, proto, the
-# throughput build tests, repository tree and workspace lib tests, windows-lint,
-# and path-selected Linux backend checks. The macOS backend lane runs only
-# on the hourly run, as an eval that never holds a merge. PRs run lint and tree
-# checks plus tests selected by scripts/pr-tests.py. The hourly run on
-# main covers every CI lane, including the four Windows test shards.
-# Trusted PR package tests can use TURBO_CI_LINUX. The common lint job,
-# merge gate, hourly suite, and fork PRs use hosted runners.
+# merge_group is the fast Linux gate: fmt, clippy, headers, proto, the
+# throughput build tests, repository tree and workspace lib tests, and
+# path-selected Linux backend checks. The Windows and macOS lanes run only
+# on the hourly run, where a break opens a tracked issue: hosted Windows
+# and macOS runners are the slowest to come, and no merge waits on them.
+# PRs run lint and tree checks plus tests selected by scripts/pr-tests.py.
+# The hourly run on main covers every CI lane.
+# With TURBO_CI_LINUX set, our self-hosted runners take the Linux lanes
+# that only need Rust and a C compiler: lint, bench-throughput and
+# gate-tests in the queue and the hourly run, and the test, fuzz and
+# feature lanes on trusted pull requests and the hourly run. They have no
+# cap on jobs at once, where GitHub's hosted runners are shared by the
+# whole organization. Lanes that install system packages or need Java,
+# Docker or a browser (proto, backends-linux, java-jni, static-parity),
+# the short changes, shortcuts and check jobs, pull request lint, and
+# fork pull requests stay on hosted runners.
 jobs:
-  lint:
+  # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
+  # already tested tree passed before.
+  shortcuts:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    outputs:
+      reused: ${{ steps.decide.outputs.reused }}
+      reused_from: ${{ steps.decide.outputs.reused_from }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: what this run may skip
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          BASE_REF: ${{ github.event.merge_group.base_ref }}
+        run: scripts/ci-shortcuts.sh "$GITHUB_EVENT_NAME"
+
+  lint:
+    needs: shortcuts
+    if: "!contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'lint')"
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -291,7 +324,7 @@ jobs:
   bench-throughput:
     needs: changes
     if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-bench')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -318,7 +351,7 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && needs.changes.outputs.shards == '[1]' && 'changed crate tests' || format('test (shard {0}/4)', matrix.shard) }}
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.ordinary == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
@@ -381,7 +414,7 @@ jobs:
     name: test (turbo-fuzz)
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-fuzz')
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -399,7 +432,7 @@ jobs:
   features:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || needs.changes.outputs.features == 'true'
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork != true && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     env:
       CORE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo') }}
       SERVER: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.packages || '[]'), 'turbo-kserve') }}
@@ -571,6 +604,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if ! git diff --quiet "$BASE...HEAD" -- .github/workflows/ci.yml scripts/check-ci-lanes.sh scripts/check-ci-lanes-test.sh \
+              .github/ci-shortcuts.json scripts/ci-shortcuts.sh scripts/ci-shortcuts-test.sh \
               scripts/ci-runner-abandoned.sh scripts/ci-runner-abandoned-api-test.sh scripts/ci-runner-abandoned-condition-test.sh; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -578,6 +612,8 @@ jobs:
         run: scripts/backend-lanes-test.sh
       - name: the required-lane check gives the right answer on known results
         run: scripts/check-ci-lanes-test.sh
+      - name: the shortcut decision gives the right answer on known API answers
+        run: scripts/ci-shortcuts-test.sh
       - name: which backend lanes the change needs
         id: lanes
         env:
@@ -589,10 +625,11 @@ jobs:
           cat lanes.txt >> "$GITHUB_OUTPUT"
 
   backends-linux:
-    needs: changes
+    needs: [changes, shortcuts]
     if: >-
-      (github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux')) ||
-      (github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true')
+      ((github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux')) ||
+      (github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true')) &&
+      !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'backends-linux')
     runs-on: ubuntu-24.04
     env:
       CUDA_VERSION: "12.8"
@@ -835,10 +872,10 @@ jobs:
   # Run both repository tree suites on the combined queue commit. Other
   # integration tests, fuzz, and feature lanes stay on PRs and the hourly run.
   gate-tests:
-    needs: changes
+    needs: [changes, shortcuts]
     # Workflow PRs exercise the queue test job before merge.
-    if: "!cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true')"
-    runs-on: ubuntu-24.04
+    if: "!cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.workflow == 'true') && !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'gate-tests')"
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -867,7 +904,7 @@ jobs:
   # cancelled, gets a runner here whatever its lanes concluded.
   check:
     if: "!cancelled() || github.event_name != 'pull_request'"
-    needs: [lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
+    needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
     # Hosted: it takes seconds, and on the self-hosted runners it would
     # wait behind the queue of test jobs.
     runs-on: ubuntu-24.04
@@ -904,9 +941,11 @@ jobs:
   # shards, turbo-fuzz optimized, and the core with its C ABI tests.
   # Skipped in the shards: two docker runner tests (unix exit status
   # text, unix mount paths; the docker runners are Linux-only).
-  # Windows lint covers every event. The hourly run adds the full Windows
-  # test matrix and core and fuzz suites.
+  # Every Windows lane runs only on the hourly run (and a start by hand):
+  # no pull request or queue group waits on a hosted Windows runner. A
+  # Windows break shows up there as a tracked issue.
   windows-lint:
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
     steps:
       # The goldens and fixtures are compared byte for byte; a checkout
@@ -937,8 +976,7 @@ jobs:
         run: cargo clippy -p turbo --features npu --all-targets
       - name: clippy (turboquant)
         run: cargo clippy -p turbo-vector-index --features turboquant --all-targets
-      # The catalog's Windows-only revoke handling, run on every pull
-      # request since the test shards are not (#2407).
+      # The catalog's Windows-only revoke handling (#2407).
       - name: test (catalog data)
         run: |
           cargo test -p turbo-kserve --lib catalog::data
@@ -1038,14 +1076,13 @@ jobs:
           TURBO_TEST_REQUIRE_NPU: "0"
         run: cargo test -p turbo --features npu
 
-  # The CUDA backend built with MSVC (#2453), when the change touches what
-  # the Windows lane covers. The hosted runner has no GPU, so this checks
+  # The CUDA backend built with MSVC (#2453), on the hourly run. The hosted runner has no GPU, so this checks
   # the compile, the link (no CUDA DLL, as on Linux) and that the library
   # loads and names cuda; the GPU tests run on a Windows machine with an
   # NVIDIA card (docs/cuda.md, "Windows"; #2454).
   windows-cuda:
     needs: changes
-    if: needs.changes.outputs.windows == 'true' && github.event_name != 'merge_group'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.windows == 'true'
     # windows-2022: its Visual Studio 2022 is an MSVC that CUDA 12.8
     # supports; windows-latest carries Visual Studio 2026.
     runs-on: windows-2022
