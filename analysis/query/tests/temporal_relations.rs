@@ -414,6 +414,9 @@ fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
     ]);
 }
 
+#[path = "temporal_relations/iso.rs"]
+mod iso;
+
 #[test]
 fn comparison_preserves_an_iso_timestamp_as_an_instant() {
     use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};

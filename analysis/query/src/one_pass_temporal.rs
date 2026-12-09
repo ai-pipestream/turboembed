@@ -2,7 +2,7 @@
 //! [`crate::OnePassQueryAnalyzer`].
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Relation, TimeKind};
+use turbo_analysis_layers::{Date, Relation, TimeKind};
 
 use crate::lang_model::{joined_no_later, with_lowercase};
 use crate::model::TemporalFilter;
@@ -197,22 +197,25 @@ fn relate_temporal(
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
     }
+    let mut span = val_span;
     if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
         && matches!(w1.to_ascii_lowercase().as_str(), "in" | "during" | "on")
     {
-        let cmp = if t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some() {
-            QueryComparisonOp::Range
-        } else {
-            QueryComparisonOp::Eq
-        };
-        return (Span::new(sp1.start, val_span.end), cmp, t);
+        // An ISO timestamp is a self-contained literal in the document grammar.
+        // Keep its source span even in a query such as `on 2016-07-14T15:00`.
+        let on_timestamp = w1.eq_ignore_ascii_case("on")
+            && t.kind == TimeKind::DateTime
+            && src[val_span.range()].split_once('T').is_some_and(|(date, _)| Date::parse(date).is_some());
+        if !on_timestamp {
+            span.start = sp1.start;
+        }
     }
     let cmp = if t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some() {
         QueryComparisonOp::Range
     } else {
         QueryComparisonOp::Eq
     };
-    (val_span, cmp, t)
+    (span, cmp, t)
 }
 
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) -> Option<(u32, BoundaryKind)> {
