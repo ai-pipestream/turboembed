@@ -31,7 +31,7 @@ fn queue(b: &Batcher, key: &Key, rows: &[usize]) -> Vec<oneshot::Receiver<Answer
     rows.iter()
         .map(|&r| {
             let (m, answer) = member(r, Deadline::none());
-            assert!(queued(b.push(key, m)), "{r} rows fit");
+            assert!(queued(b.push(key, m).0), "{r} rows fit");
             answer
         })
         .collect()
@@ -78,10 +78,10 @@ fn a_deadline_inside_the_window_fires_at_once() {
     let _waiting = queue(&b, &k, &[1]);
     assert!(b.fire_at(&k, now).unwrap() > now);
     let (far, _far) = member(1, Deadline::with_timeout(Duration::from_secs(60)));
-    assert!(queued(b.push(&k, far)));
+    assert!(queued(b.push(&k, far).0));
     assert!(b.fire_at(&k, now).unwrap() > now, "a deadline past the window changes nothing");
     let (near, _near) = member(1, Deadline::with_timeout(Duration::from_millis(5)));
-    assert!(queued(b.push(&k, near)));
+    assert!(queued(b.push(&k, near).0));
     assert_eq!(b.fire_at(&k, now), Some(now), "5 ms is inside a 10 s window");
 }
 
@@ -132,7 +132,7 @@ fn calls_nobody_waits_for_are_dropped_and_counted() {
     let mut waiting = queue(&b, &k, &[1, 1, 1]);
     drop(waiting.remove(1));
     let (late, _late) = member(1, Deadline::with_timeout(Duration::ZERO));
-    assert!(queued(b.push(&k, late)));
+    assert!(queued(b.push(&k, late).0));
     let (taken, dead) = b.seal(&k);
     assert_eq!((taken.len(), dead), (2, 2), "the caller that left and the one out of time");
     assert_eq!(b.lock().rows, 0);
@@ -156,12 +156,48 @@ fn a_full_queue_hands_the_call_back() {
     let (b, k) = (batcher(4, &[], 6), key(false));
     let _waiting = queue(&b, &k, &[4, 2]);
     let (over, _over) = member(1, Deadline::none());
-    assert!(!queued(b.push(&key(true), over)), "the cap is the model's, across lanes");
+    assert!(!queued(b.push(&key(true), over).0), "the cap is the model's, across lanes");
     assert_eq!(sealed(&b, &k), [4]);
     let (fits, _fits) = member(1, Deadline::none());
-    assert!(queued(b.push(&k, fits)), "a sealed batch frees its rows");
+    assert!(queued(b.push(&k, fits).0), "a sealed batch frees its rows");
     // A cap under one session's rows still takes one whole call.
     let small = batcher(8, &[], 2);
     let (whole, _whole) = member(8, Deadline::none());
-    assert!(queued(small.push(&k, whole)));
+    assert!(queued(small.push(&k, whole).0));
+}
+
+#[test]
+fn a_full_queue_makes_room_from_calls_nobody_waits_for() {
+    let (b, bulk, interactive) = (batcher(4, &[], 4), key(false), key(true));
+    let mut waiting = queue(&b, &bulk, &[1, 2]);
+    let _query = queue(&b, &interactive, &[1]);
+    let (over, _over) = member(1, Deadline::none());
+    let (pushed, dead) = b.push(&bulk, over);
+    assert!(!queued(pushed), "4 rows wait and all are waited for");
+    assert_eq!(dead, [0, 0]);
+
+    // The caller of the 2 rows goes away: its rows are room again, in
+    // whichever lane the next call arrives.
+    drop(waiting.remove(1));
+    assert_eq!(b.lock().rows, 4, "nothing is dropped until the room is asked for");
+    let (two, _two) = member(2, Deadline::none());
+    let (pushed, dead) = b.push(&interactive, two);
+    assert!(queued(pushed));
+    assert_eq!(dead, [1, 0], "one bulk call, no interactive one");
+    {
+        let q = b.lock();
+        assert_eq!((q.rows, q.groups[&bulk].rows, q.groups[&interactive].rows), (4, 1, 3));
+    }
+    assert_eq!(sealed(&b, &bulk), [1]);
+    assert_eq!(sealed(&b, &interactive), [1, 2]);
+
+    // A group emptied this way is still its dispatcher's to forget, and a
+    // call that joins it meanwhile needs no second dispatcher.
+    let gone = queue(&b, &bulk, &[4]);
+    drop(gone);
+    let (next, _next) = member(4, Deadline::none());
+    let (pushed, dead) = b.push(&bulk, next);
+    assert!(matches!(pushed, Pushed::Joined), "the emptied group is joined, not started again");
+    assert_eq!(dead, [1, 0]);
+    assert_eq!(sealed(&b, &bulk), [4]);
 }

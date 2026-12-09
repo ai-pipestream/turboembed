@@ -31,10 +31,21 @@ pub fn batching(delay: Duration) -> BatchingConfig {
 
 /// A server of one CPU model named `NAME`, loaded.
 pub async fn serve_model(bundle: &Path, sessions: u32, max_batch: u32, batching: Vec<BatchingConfig>) -> Server {
+    serve_model_on(cpu(), bundle, sessions, max_batch, batching).await
+}
+
+/// [`serve_model`] on the runtime's device `device`.
+pub async fn serve_model_on(
+    device: u32,
+    bundle: &Path,
+    sessions: u32,
+    max_batch: u32,
+    batching: Vec<BatchingConfig>,
+) -> Server {
     let model = ModelConfig {
         bundle: bundle.to_str().unwrap().to_string(),
         name: Some(NAME.into()),
-        device: Device::Index(cpu()),
+        device: Device::Index(device),
         precision: 0,
         max_batch,
         max_seq: 0,
@@ -110,7 +121,12 @@ fn refusal_or_code(s: &tonic::Status) -> (Code, i32) {
 
 /// Every call's outcome, one at a time, on a server with no batching.
 pub async fn alone(bundle: &Path, max_batch: u32, reqs: &[ModelInferRequest]) -> Vec<Answered> {
-    let s = serve_model(bundle, 1, max_batch, Vec::new()).await;
+    alone_on(cpu(), bundle, max_batch, reqs).await
+}
+
+/// [`alone`] on the runtime's device `device`.
+pub async fn alone_on(device: u32, bundle: &Path, max_batch: u32, reqs: &[ModelInferRequest]) -> Vec<Answered> {
+    let s = serve_model_on(device, bundle, 1, max_batch, Vec::new()).await;
     let k = kserve(&s).await;
     let mut out = Vec::new();
     for req in reqs {

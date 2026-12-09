@@ -55,8 +55,9 @@ impl Loaded {
     }
 
     /// An ask in `lane` that ended before a session: its deadline passed
-    /// or its caller went away.
-    pub(super) fn cancelled(&self, lane: Lane) {
+    /// or its caller went away. A call dropped from the batching queue
+    /// (`crate::batching`) counts here too, in its batch's lane.
+    pub(crate) fn cancelled(&self, lane: Lane) {
         self.metrics.record_cancelled_before_exec();
         self.series.refused(lane, Refusal::Cancelled);
     }

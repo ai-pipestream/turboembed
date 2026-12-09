@@ -10,11 +10,15 @@ mod support;
 use std::time::{Duration, Instant};
 
 use tonic::Code;
+use turbo_kserve::Priority;
 use turbo_kserve::api::TURBO_E_BUSY;
 use turbo_kserve::config::BatchingConfig;
 
 use common::*;
 use support::*;
+
+/// The labels of the bulk lane's `cancelled` asks, after the model's.
+const CANCELLED_BULK: &str = ",priority=\"bulk\",outcome=\"cancelled\"";
 
 const TEXTS: [&str; 12] = [
     "one",
@@ -36,11 +40,34 @@ const TEXTS: [&str; 12] = [
 /// bit, texts of different lengths in one padded batch included.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_single_text_calls_share_passes_and_answer_bit_for_bit() {
+    shared_passes_answer_bit_for_bit(cpu()).await;
+}
+
+/// The same on a CUDA device: the model is loaded on the device, and a
+/// row's vector out of a padded batch there is the one it has alone.
+#[cfg(feature = "cuda")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cuda_concurrent_single_text_calls_share_passes_and_answer_bit_for_bit() {
+    use turbo_kserve::api::{Runtime, field};
+    let rt = Runtime::create().unwrap();
+    let device = (0..16).find(|&i| rt.device_info(i).is_ok_and(|d| field(&d.backend) == "cuda"));
+    let Some(device) = device else {
+        assert!(
+            turbo_pins::device_skip_allowed("cuda"),
+            "the cuda backend lists no device; TURBO_TEST_REQUIRE_CUDA=0 lets the test skip"
+        );
+        eprintln!("CUDA unavailable; skipped");
+        return;
+    };
+    shared_passes_answer_bit_for_bit(device).await;
+}
+
+async fn shared_passes_answer_bit_for_bit(device: u32) {
     let reqs: Vec<_> = TEXTS.iter().enumerate().map(|(k, t)| embed(&format!("call-{k}"), &[t], &[])).collect();
-    let reference = alone(&tiny(), 0, &reqs).await;
+    let reference = alone_on(device, &tiny(), 0, &reqs).await;
     assert!(reference.iter().all(Result::is_ok), "{reference:?}");
 
-    let s = serve_model(&tiny(), 1, 0, vec![batching(Duration::from_millis(300))]).await;
+    let s = serve_model_on(device, &tiny(), 1, 0, vec![batching(Duration::from_millis(300))]).await;
     let batched = together(&s, &reqs, None).await;
     for (k, (b, a)) in batched.iter().zip(&reference).enumerate() {
         assert_same(b, a, TEXTS[k]);
@@ -184,8 +211,47 @@ async fn a_call_out_of_time_in_the_queue_never_runs() {
     wait_for("the dead call to be dropped", NO_ANSWER, || cancelled_before_exec(&s) == 1).await;
     wait_for("the queue to empty", NO_ANSWER, || s.batching_queued_rows(NAME).unwrap() == 0).await;
     assert_eq!(passes(&s), 0.0, "no forward pass for a call nobody waits for");
+    assert_eq!(model_metric(&s, "turbo_kserve_model_session_requests_total", CANCELLED_BULK), 1.0);
     let after = call(k, embed("after", &["still served"], &[]), Some("bulk"), None).await;
     assert!(after.is_ok(), "{after:?}");
+    s.stop().await;
+}
+
+/// The cap is on rows that wait: calls that ran out of time behind a
+/// held session give their room to the next call, which is queued, not
+/// refused, and each of them counts as cancelled in its lane.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn calls_out_of_time_leave_their_room_in_a_full_queue() {
+    let cfg = BatchingConfig { max_queued_rows: 4, ..batching(Duration::from_millis(20)) };
+    let s = serve_model(&tiny(), 1, 4, vec![cfg]).await;
+    let k = kserve(&s).await;
+    let held = s.hold(NAME).unwrap();
+    let timeout = Duration::from_millis(200);
+    let send = |id: String, timeout| tokio::spawn(call(k.clone(), embed(&id, &["a row"], &[]), Some("bulk"), timeout));
+    let late: Vec<_> = (0..4).map(|n| send(format!("late-{n}"), Some(timeout))).collect();
+    wait_for("four rows to queue", NO_ANSWER, || s.batching_queued_rows(NAME).unwrap() == 4).await;
+    for l in late {
+        let out = within("a late call", NO_ANSWER, l).await.unwrap();
+        assert!(matches!(out.unwrap_err().0, Code::DeadlineExceeded | Code::Cancelled));
+    }
+    // One more timeout, so that the server too knows each is out of time
+    // (see a_call_out_of_time_in_the_queue_never_runs).
+    tokio::time::sleep(timeout).await;
+    assert_eq!(s.batching_queued_rows(NAME).unwrap(), 4, "nothing asked for their room yet");
+
+    let after = send("after".into(), None);
+    wait_for("the next call to be queued or refused", NO_ANSWER, || {
+        s.batching_queued_rows(NAME).unwrap() == 1 || after.is_finished()
+    })
+    .await;
+    assert_eq!(s.batching_queued_rows(NAME).unwrap(), 1, "the call after waits in the room the dead ones left");
+    assert_eq!(cancelled_before_exec(&s), 4);
+    assert_eq!(model_metric(&s, "turbo_kserve_model_session_requests_total", CANCELLED_BULK), 4.0);
+    drop(held);
+    let after = within("the call after", NO_ANSWER, after).await.unwrap();
+    assert!(after.is_ok(), "{after:?}");
+    assert_eq!(passes(&s), 1.0, "one pass, of the one call anyone waits for");
+    assert_eq!(model_metric(&s, "turbo_kserve_batch_size_sum", ""), 1.0);
     s.stop().await;
 }
 
@@ -198,30 +264,34 @@ async fn an_interactive_call_runs_ahead_of_queued_bulk_batches() {
     let k = kserve(&s).await;
     let held = s.hold(NAME).unwrap();
 
-    let done = |req, lane| {
-        let k = k.clone();
-        tokio::spawn(async move { (call(k, req, Some(lane), None).await, Instant::now()) })
-    };
-    let bulk: Vec<_> = (0..12).map(|n| done(embed(&format!("bulk-{n}"), &["a bulk row"], &[]), "bulk")).collect();
+    let send = |req, lane| tokio::spawn(call(k.clone(), req, Some(lane), None));
+    let depths = || s.priority_queue_depths(NAME).unwrap();
+    let bulk: Vec<_> = (0..12).map(|n| send(embed(&format!("bulk-{n}"), &["a bulk row"], &[]), "bulk")).collect();
     wait_for("the bulk rows to queue", NO_ANSWER, || s.batching_queued_rows(NAME).unwrap() == 12).await;
-    wait_for("the bulk batch to ask for a session", NO_ANSWER, || s.priority_queue_depths(NAME).unwrap() == (0, 1))
-        .await;
-    let interactive = done(embed("interactive", &["a query"], &[]), "interactive");
-    wait_for("the interactive batch to ask", NO_ANSWER, || s.priority_queue_depths(NAME).unwrap() == (1, 1)).await;
+    wait_for("the bulk batch to ask for a session", NO_ANSWER, || depths() == (0, 1)).await;
+    let interactive = send(embed("interactive", &["a query"], &[]), "interactive");
+    wait_for("the interactive batch to ask", NO_ANSWER, || depths() == (1, 1)).await;
+    // The order is read from the server, not from clocks in the client
+    // tasks: a second interactive ask, the test's own, is granted after
+    // the interactive batch and ahead of every bulk one, and holds the
+    // session, so the server stands still right after its first pass.
+    let gate = tokio::spawn(s.hold_in_lane(NAME, Priority::Interactive).unwrap());
+    wait_for("the gate to ask", NO_ANSWER, || depths() == (2, 1)).await;
     drop(held);
 
-    let (answer, interactive_done) = within("the interactive call", NO_ANSWER, interactive).await.unwrap();
+    let gate = within("the gate", NO_ANSWER, gate).await.unwrap().unwrap();
+    let answer = within("the interactive call", NO_ANSWER, interactive).await.unwrap();
     assert!(answer.is_ok(), "{answer:?}");
-    let mut earlier = 0;
+    assert_eq!(passes(&s), 1.0, "the interactive pass ran, and no bulk pass before it");
+    assert_eq!(model_metric(&s, "turbo_kserve_model_batch_requests_sum", ""), 1.0, "it ran alone");
+    assert_eq!(s.batching_queued_rows(NAME).unwrap(), 12, "every bulk row still waits");
+    assert!(bulk.iter().all(|b| !b.is_finished()), "no bulk call is answered yet");
+    drop(gate);
+
     for b in bulk {
-        let (answer, bulk_done) = within("a bulk call", NO_ANSWER, b).await.unwrap();
+        let answer = within("a bulk call", NO_ANSWER, b).await.unwrap();
         assert!(answer.is_ok(), "{answer:?}");
-        earlier += usize::from(bulk_done < interactive_done);
     }
-    // The interactive pass goes first. A bulk batch of four may be read
-    // by its clients before the interactive client reads its own answer;
-    // two batches cannot run in that time.
-    assert!(earlier <= 4, "{earlier} of 12 bulk calls answered before the interactive one");
     // Four passes: the interactive call alone, then three bulk batches of
     // four. No bulk row rode with the interactive call.
     let batches = |le: &str| model_metric(&s, "turbo_kserve_model_batch_requests_bucket", &format!(",le=\"{le}\""));

@@ -383,6 +383,19 @@ impl Server {
         loaded.take()
     }
 
+    /// Asks for a session of `model` in `priority`'s lane, as a call with
+    /// an `x-turbo-priority` header does, and holds it until the value
+    /// the future ends in is dropped. The ask has no deadline and joins
+    /// its lane when the future is first polled.
+    pub fn hold_in_lane(
+        &self,
+        model: &str,
+        priority: Priority,
+    ) -> api::Result<impl Future<Output = api::Result<Held>> + Send + 'static> {
+        let (_, loaded) = self.state.ready(model, "")?;
+        Ok(async move { loaded.acquire_async(priority, &deadline::Deadline::none()).await })
+    }
+
     /// Where each of `steps`' word-BiLSTM adapters runs in the head group
     /// a progressive call over `model` decodes with (#2610): the group the
     /// model's progressive cache holds, opened through the cache as the

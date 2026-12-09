@@ -427,7 +427,7 @@ turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessi
 | `model=NAME` | The served model the settings are for. | Every model with no entry of its own, a model `LoadBundle` adds later included. |
 | `max_queue_delay_us=N` | How long the oldest queued call waits for others to join its batch, in microseconds. `0` is no batching for that model. | Required. |
 | `preferred_batch_sizes=A:B:C` | Row counts a batch of several calls is cut to: the batch runs as soon as it reaches the largest, and is cut to the largest size its whole calls come to. Rows left under the smallest size when the delay ends still run. A size over the session's `max_batch` is never formed. | Any size up to the session's `max_batch`. |
-| `max_queued_rows=N` | The most rows that wait at once, across the model's lanes. A call past it is refused at once with `UNAVAILABLE` (`TURBO_E_BUSY`), like a full session queue. Never under one session's `max_batch`. | 1024. |
+| `max_queued_rows=N` | The most rows that wait at once, across the model's lanes. A call past it is refused at once with `UNAVAILABLE` (`TURBO_E_BUSY`), like a full session queue. Rows of a call nobody waits for any more (its deadline passed, or its caller went away) are given up before a call is refused for them. Never under one session's `max_batch`. | 1024. |
 
 What joins a batch: embedding calls that give `texts`, and rerank
 calls, on the same model, in the same priority lane, with the same
