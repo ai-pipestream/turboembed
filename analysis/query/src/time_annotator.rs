@@ -295,32 +295,32 @@ impl Annotator for QueryTimeAnnotator {
             // Retain any glued closing bracket so the grammar can classify
             // a leading angle sign at this window's edge.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
-            // A sign the whole text refuses leaves its time to be read
-            // again from the operand, without the sign.
-            let (mut from, mut operand_only, mut refused) = (offset, false, Vec::new());
-            loop {
-                let sub = self.inner.find(&text[from as usize..parse_end], view.id(), r);
-                for (ix, raw_span) in sub.spans.iter().filter(|(_, span)| !operand_only || span.start == 0) {
-                    let (start, end) = (raw_span.start + from, raw_span.end + from);
-                    // A Spanish mention may run into the extra word (`p. m.`)
-                    // but never starts there; an English one ends in the window.
-                    let past_window = if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi };
-                    if past_window {
-                        continue;
-                    }
-                    if let Some(operand) = refused_sign_operand(text, start, end) {
-                        refused.push(operand);
-                        continue;
-                    }
-                    let mut m = sub.get(ix);
-                    m.span = Span::new(start, end);
-                    if m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end) {
-                        continue;
-                    }
-                    out.push(m);
+            let mut emit = |times: &Times, ix: Ix<Times>, from: u32| {
+                let mut m = times.get(ix);
+                let (start, end) = (m.span.start + from, m.span.end + from);
+                // A Spanish clock may extend into the extra word (p. m.).
+                if (if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi })
+                    || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
+                {
+                    return;
                 }
-                let Some(operand) = refused.pop() else { break };
-                (from, operand_only) = (operand, true);
+                m.span = Span::new(start, end);
+                out.push(m);
+            };
+            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
+            for (ix, span) in sub.spans.iter() {
+                let (start, end) = (span.start + offset, span.end + offset);
+                if let Some(operand) = refused_sign_operand(text, start, end) {
+                    // Retry in place, before any later mentions. An unsigned
+                    // reading can omit an article ("el lunes" becomes "lunes").
+                    // Keep right context but emit only within the operand.
+                    let plain = self.inner.find(&text[operand as usize..parse_end], view.id(), r);
+                    for (i, _) in plain.spans.iter().take_while(|(_, s)| s.end <= end - operand) {
+                        emit(&plain, i, operand);
+                    }
+                } else {
+                    emit(&sub, ix, offset);
+                }
             }
         }
         Ok((out,))

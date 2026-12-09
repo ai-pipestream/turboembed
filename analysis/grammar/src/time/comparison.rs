@@ -137,7 +137,11 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
     let sign = ctx.lexeme(ctx.start);
     let equals = ctx.is_punct(ctx.start + 1, '=');
     let operand = ctx.start + 1 + usize::from(equals);
-    if !(ctx.start..operand).all(|i| space_gap(ctx.text, ctx.lexeme(i).end, ctx.lexeme(i + 1).start)) {
+    // The article belongs to the signed rule. A skipped address or
+    // line break after it also separates the sign from the time.
+    let article = operand + 1 < ctx.end && matches!(ctx.word(operand), "el" | "la" | "los" | "las" | "the");
+    let time = operand + usize::from(article);
+    if !(ctx.start..time).all(|i| space_gap(ctx.text, ctx.lexeme(i).end, ctx.lexeme(i + 1).start)) {
         return false;
     }
     if equals {

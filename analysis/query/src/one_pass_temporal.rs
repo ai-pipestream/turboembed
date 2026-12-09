@@ -251,7 +251,15 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) ->
     // plain, the sign bounds nothing: not after `los` or `el`, not from
     // the line above, and not as a quote mark on a continuation line.
     let signed = src[at as usize..].starts_with(['<', '>']);
-    (!(signed && spanish && matches!(value, TimeKind::Time | TimeKind::Duration))).then_some((at, kind))
+    if signed
+        && (spanish && matches!(value, TimeKind::Time | TimeKind::Duration)
+            || src[det.end as usize..val_start as usize]
+                .chars()
+                .any(|c| turbo_unicode::whitespace::is_line_break(c as u32)))
+    {
+        return None;
+    }
+    Some((at, kind))
 }
 
 fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) -> Option<(u32, BoundaryKind)> {
