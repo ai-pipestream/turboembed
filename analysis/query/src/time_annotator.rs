@@ -4,6 +4,7 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
+use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
     is_numeric_time_token, is_time_ctx, is_time_modifier, joined_no_later, signed_window_start, splits_weekend,
@@ -153,6 +154,7 @@ impl Annotator for QueryTimeAnnotator {
                 // can join it, and keep `en punto` after it so a part of
                 // the day can follow (`> las 3 en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
+                    || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
                     || after_signed_article(k)
                     || (self.is_spanish
                         && k >= 3
@@ -170,6 +172,11 @@ impl Annotator for QueryTimeAnnotator {
                         && with_lowercase(token(i), |word| word == "mañana")))
             {
                 lo -= 1;
+            }
+            // A Spanish window stopped by its reach in the middle of a
+            // clock (`en punto de la tarde`) goes back to the clock's hour.
+            if self.is_spanish && i - lo == 4 {
+                lo = extend_clock_head(text, starts, ends, lo);
             }
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
@@ -200,6 +207,11 @@ impl Annotator for QueryTimeAnnotator {
             // of a clause from `> las 5 personas`.
             while hi < n && (hi - i <= 4 || after_signed_article(hi)) && in_time_context(hi) {
                 hi += 1;
+            }
+            // A window stopped by its reach still takes the tail of a
+            // clock inside it (`en punto`, a meridiem past the reach).
+            if hi == i + 5 {
+                hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
