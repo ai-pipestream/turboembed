@@ -241,3 +241,103 @@ fn a_tensor_of_high_rank_is_charged_by_its_dimensions() {
     let err = pickle::state_dict(&fetched(&v, 60_000)).unwrap_err();
     assert!(err.contains("the memo copies more than 65536 values"), "{err}");
 }
+
+/// Builds a minimal `torch.save` zip archive holding one 1D tensor of
+/// `storage_global` (e.g. `HalfStorage`, `BFloat16Storage`, `FloatStorage`)
+/// with `raw_data` bytes.
+fn single_tensor_checkpoint(tensor_name: &str, storage_global: &str, numel: u8, raw_data: &[u8]) -> Vec<u8> {
+    let mut p = vec![0x80, 2];
+    p.extend(b"ccollections\nOrderedDict\n)R(");
+    p.push(b'X');
+    p.extend((tensor_name.len() as u32).to_le_bytes());
+    p.extend(tensor_name.as_bytes());
+    p.extend(b"ctorch._utils\n_rebuild_tensor_v2\n((X\x07\x00\x00\x00storagectorch\n");
+    p.extend(storage_global.as_bytes());
+    p.push(b'\n');
+    p.extend(b"X\x01\x00\x00\x000X\x03\x00\x00\x00cpuK");
+    p.push(numel);
+    p.extend(b"tQK\x00K");
+    p.push(numel);
+    p.extend([0x85, b'K', 1, 0x85, 0x89]);
+    p.extend(b"ccollections\nOrderedDict\n)RtRu.");
+    archive(&[("archive/data.pkl", &p), ("archive/data/0", raw_data), ("archive/byteorder", b"little")])
+}
+
+#[test]
+fn f16_and_bf16_torch_checkpoints_read_and_convert_to_safetensors() {
+    let f16_bytes: Vec<u8> = [0x3c00u16, 0x4000, 0xc200].into_iter().flat_map(u16::to_le_bytes).collect();
+    let f16_pt = single_tensor_checkpoint("encoder.w16", "HalfStorage", 3, &f16_bytes);
+    let tensors = read(&f16_pt).unwrap();
+    let t = &tensors["encoder.w16"];
+    assert_eq!(t.dtype, Dtype::F16);
+    assert_eq!(t.shape, [3]);
+    assert_eq!(t.data, f16_bytes.as_slice());
+    let st = to_safetensors(&tensors, |k| Some(k.to_owned()));
+    let parsed = turbo::safetensors::File::parse("f16", &st).unwrap();
+    let view = parsed.get("encoder.w16", turbo::safetensors::Dtype::F16, 1).unwrap();
+    assert_eq!(view.shape, [3]);
+    assert_eq!(view.data, f16_bytes.as_slice());
+
+    let bf16_bytes: Vec<u8> = [0x3f80u16, 0x4000, 0xbf80, 0x0000].into_iter().flat_map(u16::to_le_bytes).collect();
+    let bf16_pt = single_tensor_checkpoint("encoder.wbf16", "BFloat16Storage", 4, &bf16_bytes);
+    let tensors = read(&bf16_pt).unwrap();
+    let t = &tensors["encoder.wbf16"];
+    assert_eq!(t.dtype, Dtype::Bf16);
+    assert_eq!(t.shape, [4]);
+    assert_eq!(t.data, bf16_bytes.as_slice());
+    let st = to_safetensors(&tensors, |k| Some(k.to_owned()));
+    let parsed = turbo::safetensors::File::parse("bf16", &st).unwrap();
+    let view = parsed.get("encoder.wbf16", turbo::safetensors::Dtype::Bf16, 1).unwrap();
+    assert_eq!(view.shape, [4]);
+    assert_eq!(view.data, bf16_bytes.as_slice());
+}
+
+#[test]
+fn sharded_safetensors_and_torch_indexes_merge_and_reject_invalid_indexes() {
+    let dir = turbo_scratch::Scratch::at(std::env::temp_dir().join(format!("turbo-sharded-{}", std::process::id())));
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Two PyTorch shards (F16 and BF16) + one safetensors shard (F32).
+    let f16_bytes: Vec<u8> = [0x3c00u16, 0x4000].into_iter().flat_map(u16::to_le_bytes).collect();
+    let bf16_bytes: Vec<u8> = [0x3f80u16, 0xbf80].into_iter().flat_map(u16::to_le_bytes).collect();
+    let f32_bytes: Vec<u8> = [1.5f32, -2.5].into_iter().flat_map(f32::to_le_bytes).collect();
+
+    let shard1 = single_tensor_checkpoint("a.w16", "HalfStorage", 2, &f16_bytes);
+    let shard2 = single_tensor_checkpoint("b.wbf16", "BFloat16Storage", 2, &bf16_bytes);
+    let shard3_pt = single_tensor_checkpoint("c.w32", "FloatStorage", 2, &f32_bytes);
+    let shard3_st = to_safetensors(&read(&shard3_pt).unwrap(), |k| Some(k.to_owned()));
+
+    std::fs::write(dir.join("shard-00001.bin"), &shard1).unwrap();
+    std::fs::write(dir.join("shard-00002.bin"), &shard2).unwrap();
+    std::fs::write(dir.join("shard-00003.safetensors"), &shard3_st).unwrap();
+
+    let index_path = dir.join("model.safetensors.index.json");
+    let index = serde_json::json!({
+        "weight_map": {
+            "a.w16": "shard-00001.bin",
+            "b.wbf16": "shard-00002.bin",
+            "c.w32": "shard-00003.safetensors",
+        }
+    });
+    std::fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+
+    let merged = read_sharded_to_safetensors(&index_path).unwrap();
+    let parsed = turbo::safetensors::File::parse("merged", &merged).unwrap();
+    assert_eq!(parsed.get("a.w16", turbo::safetensors::Dtype::F16, 1).unwrap().data, f16_bytes.as_slice());
+    assert_eq!(parsed.get("b.wbf16", turbo::safetensors::Dtype::Bf16, 1).unwrap().data, bf16_bytes.as_slice());
+    assert_eq!(parsed.get("c.w32", turbo::safetensors::Dtype::F32, 1).unwrap().data, f32_bytes.as_slice());
+
+    // Negative cases: traversal, missing shard, missing tensor, empty weight_map.
+    for (bad_map, want) in [
+        (serde_json::json!({"weight_map": {"x": "../escape.safetensors"}}), "relative path"),
+        (serde_json::json!({"weight_map": {"x": "missing.safetensors"}}), "missing.safetensors"),
+        (serde_json::json!({"weight_map": {"absent": "shard-00001.bin"}}), "missing from shard"),
+        (serde_json::json!({"weight_map": {}}), "empty"),
+    ] {
+        std::fs::write(&index_path, serde_json::to_vec(&bad_map).unwrap()).unwrap();
+        let err = read_sharded_to_safetensors(&index_path).unwrap_err();
+        assert!(err.contains(want), "expected {want:?} in {err:?}");
+    }
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}

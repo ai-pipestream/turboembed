@@ -1,0 +1,130 @@
+//! Reads sharded checkpoints described by a Hugging Face `*.index.json`
+//! file (`model.safetensors.index.json` or `pytorch_model.bin.index.json`)
+//! and merges every tensor into one canonical sorted safetensors buffer.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::Dtype;
+use crate::{Result, check_rel};
+
+#[derive(Deserialize)]
+struct ShardIndex {
+    weight_map: BTreeMap<String, String>,
+}
+
+struct OwnedTensor {
+    dtype: Dtype,
+    shape: Vec<usize>,
+    data: Vec<u8>,
+}
+
+/// Reads a sharded checkpoint index at `index_path`, validates every
+/// shard path relative to the index directory, loads each shard once
+/// (safetensors or PyTorch zip, F32/F16/BF16), and writes all tensors
+/// into one canonical sorted safetensors byte buffer.
+pub fn read_sharded_to_safetensors(index_path: &Path) -> Result<Vec<u8>> {
+    let dir = index_path.parent().ok_or_else(|| format!("{}: no parent directory", index_path.display()))?;
+    let raw = fs::read(index_path).map_err(|e| format!("{}: {e}", index_path.display()))?;
+    let index: ShardIndex = serde_json::from_slice(&raw).map_err(|e| format!("{}: {e}", index_path.display()))?;
+    if index.weight_map.is_empty() {
+        return Err(format!("{}: weight_map is empty", index_path.display()));
+    }
+
+    let mut by_shard: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (tensor_name, shard_rel) in &index.weight_map {
+        check_rel(shard_rel).map_err(|e| format!("sharded index {tensor_name}: {e}"))?;
+        by_shard.entry(shard_rel.clone()).or_default().push(tensor_name.clone());
+    }
+
+    let mut merged: BTreeMap<String, OwnedTensor> = BTreeMap::new();
+    for (shard_rel, expected_names) in by_shard {
+        let shard_path = dir.join(&shard_rel);
+        let shard_bytes = fs::read(&shard_path).map_err(|e| format!("{}: {e}", shard_path.display()))?;
+        let wanted: BTreeSet<&str> = expected_names.iter().map(String::as_str).collect();
+        let shard_tensors = load_shard(&shard_rel, &shard_bytes, &wanted)?;
+        for name in expected_names {
+            let Some(tensor) = shard_tensors.get(&name) else {
+                return Err(format!("sharded index: tensor {name:?} missing from shard {shard_rel}"));
+            };
+            if merged
+                .insert(
+                    name.clone(),
+                    OwnedTensor { dtype: tensor.dtype, shape: tensor.shape.clone(), data: tensor.data.clone() },
+                )
+                .is_some()
+            {
+                return Err(format!("sharded index: duplicate tensor {name:?}"));
+            }
+        }
+    }
+
+    Ok(encode_safetensors(&merged))
+}
+
+fn load_shard(shard_rel: &str, bytes: &[u8], wanted: &BTreeSet<&str>) -> Result<BTreeMap<String, OwnedTensor>> {
+    if bytes.starts_with(b"PK\x03\x04") {
+        let tensors = super::read(bytes).map_err(|e| format!("{shard_rel}: {e}"))?;
+        let mut out = BTreeMap::new();
+        for (k, t) in tensors {
+            if wanted.contains(k.as_str()) {
+                out.insert(k, OwnedTensor { dtype: t.dtype, shape: t.shape, data: t.data.to_vec() });
+            }
+        }
+        return Ok(out);
+    }
+    if shard_rel.ends_with(".safetensors") {
+        return read_safetensors_shard(shard_rel, bytes, wanted);
+    }
+    Err(format!("{shard_rel}: unsupported shard format (expected .safetensors or PyTorch zip)"))
+}
+
+fn read_safetensors_shard(
+    shard_rel: &str,
+    bytes: &[u8],
+    wanted: &BTreeSet<&str>,
+) -> Result<BTreeMap<String, OwnedTensor>> {
+    let file = turbo::safetensors::File::parse(shard_rel, bytes).map_err(|e| format!("{shard_rel}: {}", e.message))?;
+    let mut out = BTreeMap::new();
+    for name in wanted {
+        let Some(entry) = file.tensor(name) else {
+            continue;
+        };
+        let dtype = match entry.dtype {
+            turbo::safetensors::Dtype::F32 => Dtype::F32,
+            turbo::safetensors::Dtype::F16 => Dtype::F16,
+            turbo::safetensors::Dtype::Bf16 => Dtype::Bf16,
+            other => return Err(format!("{shard_rel}: tensor {name:?} has unsupported dtype {other:?}")),
+        };
+        let shape = entry.shape.iter().map(|&d| d as usize).collect();
+        out.insert((*name).to_owned(), OwnedTensor { dtype, shape, data: entry.data.to_vec() });
+    }
+    Ok(out)
+}
+
+fn encode_safetensors(tensors: &BTreeMap<String, OwnedTensor>) -> Vec<u8> {
+    let mut header = BTreeMap::<String, Value>::new();
+    let mut values = Vec::new();
+    for (name, t) in tensors {
+        let start = values.len();
+        values.extend_from_slice(&t.data);
+        header.insert(
+            name.clone(),
+            json!({
+                "dtype": t.dtype.safetensors_name(),
+                "shape": t.shape,
+                "data_offsets": [start, values.len()],
+            }),
+        );
+    }
+    let mut h = serde_json::to_vec(&header).expect("a JSON map of strings and numbers");
+    h.resize(h.len().next_multiple_of(8), b' ');
+    let mut out = (h.len() as u64).to_le_bytes().to_vec();
+    out.extend(h);
+    out.extend(values);
+    out
+}
