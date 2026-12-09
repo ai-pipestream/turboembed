@@ -50,8 +50,19 @@ fn opening_hours_context(c: &Ctx<'_>) -> bool {
     })
 }
 
+/// Words that say a bare hour after `vanaf` is an opening time: `open
+/// vanaf 10`, `geopend vanaf 9`. Without one, `kinderen vanaf 6.` and
+/// `kost vanaf 10.` are an age and a price.
+const OPENING_CUES: &[&str] = &["open", "geopend", "opent", "bereikbaar", "beschikbaar"];
+
 fn b_from_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    opening_hours_context(c).then(|| en::b_since(v, c))?
+    let cued = c.before().is_some_and(|i| {
+        OPENING_CUES.contains(&c.word(i))
+            && c.text[c.lexeme(i).end as usize..c.lexeme(c.start).start as usize]
+                .chars()
+                .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
+    });
+    (cued && opening_hours_context(c)).then(|| en::b_since(v, c))?
 }
 
 fn b_opening_hours(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
