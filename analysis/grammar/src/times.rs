@@ -79,6 +79,16 @@ impl TimeAnnotator {
     /// Finds the time mentions in `text`, with spans in view `view`,
     /// resolved against `reference` when there is one.
     ///
+    /// English, Spanish and Dutch recognize ISO week dates such as
+    /// `2026-W29` (July 13 up to July 20) and `2026-W29-2` (July 14).
+    /// The year must be 1000 through 2999, the two-digit week must exist
+    /// in that ISO week-year, and the optional weekday is 1 (Monday)
+    /// through 7 (Sunday). These dates resolve without a reference.
+    /// In English and Spanish, `>=` and `<` use the starting Monday of a
+    /// whole week, while `>` and `<=` use the following Monday. Dutch
+    /// document annotation leaves the week unsigned. The Dutch query
+    /// analyzer applies the sign when building the filter.
+    ///
     /// English, Spanish and Dutch recognize extended calendar timestamps with
     /// an uppercase `T` and a 24-hour clock at minute or second precision.
     /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
@@ -90,15 +100,6 @@ impl TimeAnnotator {
     /// sets an inclusive upper bound at 12:30.
     /// Bounds use seconds since the local epoch. Fractional seconds and
     /// malformed literals are omitted.
-    ///
-    /// English, Spanish and Dutch also recognize ISO week dates such as
-    /// `2026-W29` (July 13 up to July 20) and `2026-W29-2` (July 14).
-    /// The year must be 1000 through 2999, the two-digit week must exist
-    /// in that ISO week-year, and the optional weekday is 1 (Monday)
-    /// through 7 (Sunday). These dates resolve without a reference.
-    /// On a whole week, `>=` and `<` use its starting Monday, while
-    /// `>` and `<=` use the following Monday. On a named weekday, the
-    /// annotation uses midnight at the start of that day.
     ///
     /// # Panics
     ///

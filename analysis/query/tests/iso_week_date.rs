@@ -86,3 +86,20 @@ fn a_dutch_iso_weekday_filter_has_absolute_origin() {
     assert_eq!(time.start_epoch_seconds, Some(local("2026-07-14T00:00")));
     assert_eq!(time.end_epoch_seconds, Some(local("2026-07-15T00:00")));
 }
+
+#[test]
+fn dutch_query_applies_the_sign_to_the_week() {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let query = "> 2026-W29";
+    let plan = analyzer.analyze(query).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+    assert_eq!(filter.surface, query);
+    assert_eq!(filter.comparison, QueryComparisonOp::Gte);
+    assert_eq!(time.start_epoch_seconds, Some(local("2026-07-20T00:00")));
+    assert_eq!(time.end_epoch_seconds, None);
+}

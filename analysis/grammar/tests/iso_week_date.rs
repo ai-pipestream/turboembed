@@ -191,3 +191,9 @@ fn an_iso_week_date_needs_no_reference_date() {
         }
     }
 }
+
+#[test]
+fn dutch_document_keeps_the_week_unsigned() {
+    let dutch = TimeAnnotator::dutch();
+    assert_eq!(rows(&dutch, "> 2026-W29"), rows(&dutch, "2026-W29"));
+}
