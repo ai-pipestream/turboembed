@@ -283,7 +283,9 @@ where they choose a reading:
   (`a las 6 horas de una cirugía`). A day part or a date after `de` still
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
-  mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
+  mayo` is 2 May at 14:00. An elapsed zero, as in `a las 0 horas de
+  nacer`, produces no time filter. Without an event or rate, `a las 0 h`
+  names midnight.
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.
