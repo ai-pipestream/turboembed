@@ -252,20 +252,6 @@ async fn client(
     }
 }
 
-/// Forward passes `model` has run and the rows they held, off the
-/// server's metrics page.
-fn counters(server: &Server, model: &str) -> Result<(u64, u64)> {
-    let page = server.metrics();
-    let read = |family: &str| -> Result<u64> {
-        let series = format!("{family}{{model=\"{model}\"}} ");
-        match page.lines().find_map(|l| l.strip_prefix(series.as_str())) {
-            Some(v) => v.parse::<f64>().map(|v| v as u64).map_err(|e| format!("{series}{v}: {e}")),
-            None => Ok(0),
-        }
-    };
-    Ok((read("turbo_kserve_model_device_seconds_count")?, read("turbo_kserve_batch_size_sum")?))
-}
-
 /// One warm phase and one timed window of `clients` clients on `model`.
 async fn round(
     server: &Server,
@@ -288,13 +274,13 @@ async fn round(
     }
     tokio::time::sleep(plan.warm).await;
     clock.before_timed();
-    let before = counters(server, model)?;
+    let before = super::counters(&server.metrics(), model)?;
     phase.store(TIMED, Ordering::Release);
     let started = Instant::now();
     tokio::time::sleep(plan.window).await;
     phase.store(DONE, Ordering::Release);
     let seconds = started.elapsed().as_secs_f64();
-    let after = counters(server, model)?;
+    let after = super::counters(&server.metrics(), model)?;
     clock.after_timed();
 
     let mut latencies = Vec::new();
