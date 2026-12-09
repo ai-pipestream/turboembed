@@ -268,8 +268,10 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
-- In Spanish, `a las 14 horas` gives the time of day `T14`, for hours 0
-  to 23 after `a la` or `a las`. `dura 14 horas` and `a las 24 horas`
+- In Spanish, `a las 14 horas` and `a las 14 h` give the time of day
+  `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
+  keeps the abbreviation with the clock in `el martes a las 14 h` and
+  `a las 14 h del martes`. `dura 14 horas` and `a las 24 horas`
   give the durations `PT14H` and `PT24H`. Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
@@ -399,7 +401,8 @@ where they choose a reading:
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
 - `the <unit> after next` (`the day after next`, `the month after next`,
-  `the year after next`) resolves two units ahead; a bare `the week after`
+  `the year after next`) resolves two units ahead. `Day after next` also
+  means two days from today. A bare `the week after`
   does not resolve to this week. In queries, `< the month after next`
   ends before that month starts, and `<= the month after next` includes the
   named month up to its exclusive end. `>` starts at that exclusive end, and

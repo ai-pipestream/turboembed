@@ -2,7 +2,7 @@
 //! [`crate::OnePassQueryAnalyzer`].
 
 use turbo_analysis::Span;
-use turbo_analysis_layers::{Relation, TimeKind};
+use turbo_analysis_layers::{Date, Relation, TimeKind};
 
 use crate::lang_model::{joined_no_later, with_lowercase};
 use crate::model::TemporalFilter;
@@ -202,25 +202,31 @@ fn relate_temporal(
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound.
     if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
+        if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
+            return (val_span, QueryComparisonOp::Eq, t);
+        }
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
     }
+    let mut span = val_span;
     if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
         && matches!(w1.to_ascii_lowercase().as_str(), "in" | "during" | "on")
     {
-        let cmp = if t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some() {
-            QueryComparisonOp::Range
-        } else {
-            QueryComparisonOp::Eq
-        };
-        return (Span::new(sp1.start, val_span.end), cmp, t);
+        // An ISO timestamp is a self-contained literal in the document grammar.
+        // Keep its source span even in a query such as `on 2016-07-14T15:00`.
+        let on_timestamp = w1.eq_ignore_ascii_case("on")
+            && t.kind == TimeKind::DateTime
+            && src[val_span.range()].split_once('T').is_some_and(|(date, _)| Date::parse(date).is_some());
+        if !on_timestamp {
+            span.start = sp1.start;
+        }
     }
     let cmp = if t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some() {
         QueryComparisonOp::Range
     } else {
         QueryComparisonOp::Eq
     };
-    (val_span, cmp, t)
+    (span, cmp, t)
 }
 
 fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) -> Option<(u32, BoundaryKind)> {
@@ -322,6 +328,20 @@ fn idx_checked(len: usize, back: usize) -> Option<usize> {
 }
 
 fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparisonOp {
+    // A duration compares a length. Only a calendar or clock bound
+    // can discard the length and retain an endpoint.
+    if t.kind == TimeKind::Duration {
+        let (relation, op) = match kind {
+            BoundaryKind::Until => (Relation::Until, QueryComparisonOp::Lte),
+            BoundaryKind::Since => (Relation::Since, QueryComparisonOp::Gte),
+            BoundaryKind::After => (Relation::More, QueryComparisonOp::Gt),
+            BoundaryKind::Before => (Relation::Less, QueryComparisonOp::Lt),
+        };
+        t.modifier.relation = relation;
+        t.start_inclusive = op != QueryComparisonOp::Gt;
+        t.end_inclusive = op == QueryComparisonOp::Lte;
+        return op;
+    }
     t.duration_ms = None;
     t.end_inclusive = false;
     let instant = matches!(t.kind, TimeKind::Time | TimeKind::DateTime);
@@ -401,6 +421,18 @@ mod tests {
         let at = src.find("3pm").unwrap() as u32;
         let toks = [Span::new(0, at - 1), Span::new(at, at + 3)];
         super::negate_temporal(src, &toks, toks[1], op, t)
+    }
+
+    #[test]
+    fn a_duration_without_a_length_cannot_supply_a_threshold() {
+        let plan = OnePassQueryAnalyzer::builder().build().unwrap().analyze("3 hours").unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(duration) = &filter.payload else { panic!("{filter:?}") };
+        let unresolved = TemporalFilter { duration_ms: None, ..duration.clone() };
+        let amount = Span::new(6, 13);
+        let tokens = [Span::new(2, 5), Span::new(6, 7), Span::new(8, 13)];
+        let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone());
+        assert_eq!(got, (amount, QueryComparisonOp::Eq, unresolved));
     }
 
     #[test]
