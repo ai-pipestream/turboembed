@@ -131,3 +131,31 @@ fn next_business_day_rejects_plurals_and_composes_with_bounds() {
         ],
     );
 }
+
+#[test]
+fn next_business_day_composes_with_clock_and_morning() {
+    let annotator = TimeAnnotator::english();
+    let friday = DateTime::parse("2026-07-17T09:00");
+    let seconds = |text| DateTime::parse(text).map(DateTime::local_seconds);
+    for (text, kind, timex, start, end) in [
+        ("next business day at 3pm", TimeKind::DateTime, "2026-07-20T15", "2026-07-20T15:00", None),
+        (
+            "next business day morning",
+            TimeKind::DateTimeRange,
+            "2026-07-20TMO",
+            "2026-07-20T08:00",
+            Some("2026-07-20T12:00"),
+        ),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.timex, row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, kind, timex, seconds(start), end.and_then(seconds))], "{text}");
+    }
+}
