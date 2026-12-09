@@ -78,6 +78,21 @@ pub(in crate::lang) fn day_rel(c: &Ctx<'_>, n: i16) -> Option<Value> {
     emit_date(c, DateSpec::Rel { grain: TimeGrain::Day, n })
 }
 
+/// Leave `next` to the following date in `a day after next Monday`.
+pub(super) fn b_day_after_next(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::{ENGLISH_TIMES, Grammar};
+    if let Some(i) = c.after()
+        && ENGLISH_TIMES
+            .lexicon()
+            .lookup(c.word(i))
+            .iter()
+            .any(|e| matches!(e.dim, WEEKDAY | UNIT | MONTH | SEASON | HOLIDAY))
+    {
+        return None;
+    }
+    day_rel(c, 2)
+}
+
 /// `next business day`, `the following working day`: one working day after
 /// today, skipping weekends.
 pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

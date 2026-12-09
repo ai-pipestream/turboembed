@@ -73,6 +73,8 @@ fn after_next_and_que_viene_queries_resolve_expected_periods() {
             local("2026-07-17T00:00"),
             RelNone,
         ),
+        ("day after next", "day after next", Range, local("2026-07-16T00:00"), local("2026-07-17T00:00"), RelNone),
+        ("updates before day after next", "before day after next", Lt, None, local("2026-07-16T00:00"), Before),
         ("the day after", "the day after", Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"), RelNone),
         ("< the month after next", "< the month after next", Lt, None, local("2026-09-01T00:00"), Before),
         ("<= the month after next", "<= the month after next", Lt, None, local("2026-10-01T00:00"), Until),
