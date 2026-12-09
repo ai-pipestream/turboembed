@@ -660,6 +660,9 @@ Before a bare number it may be only `la` or `las`, and only where the
 clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
 hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
 Monday stays a plain day and the number a quantity or a count.
+A bare hour also needs a boundary or a time cue in ordinary text.
+`A las dos personas` counts people, while `a las dos`, `a las dos de
+la tarde` and `a las dos UTC` name times.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a

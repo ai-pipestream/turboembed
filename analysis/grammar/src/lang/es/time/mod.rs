@@ -158,6 +158,27 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
+/// A following noun makes `las dos personas` a count. For a bare hour,
+/// keep a boundary, a clock or range continuation, a date or a zone.
+fn bare_hour_end(ctx: &Ctx<'_>) -> bool {
+    use crate::time::zone;
+
+    let Some(i) = ctx.after() else { return true };
+    if ctx.lexeme(i).kind != Kind::Word || matches!(ctx.word(i), "a" | "en" | "y" | "o" | "menos" | "hasta" | "h") {
+        return true;
+    }
+    if SPANISH_TIMES
+        .lexicon()
+        .lookup(ctx.word(i))
+        .iter()
+        .any(|e| matches!(e.dim, DE | PART | WEEKDAY | DAYWORD | MONTH | RELW) || matches!(e.word, "hora" | "horas"))
+    {
+        return true;
+    }
+    zone::starts_zone(ctx.word(i))
+        && zone::on_line(ctx.text, ctx.lexeme(i - 1).end as usize, zone::Region::Unspecified).is_some()
+}
+
 /// After a comparison sign, an unqualified hour needs a clock article and
 /// a clause boundary. Otherwise the number can belong to a following noun.
 /// A sign that ends another operator (`->`, `=>`) or closes a markup tag
@@ -363,8 +384,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         return false;
     }
     match rule_name(rules, node) {
-        _ if node.dim == BARE => {
-            after_article(ctx) && !matches!(after, Some("%" | "por")) && symbolic_bare_allowed(ctx, ctx.start - 1)
+        name if node.dim == BARE => {
+            after_article(ctx)
+                && !matches!(after, Some("%" | "por"))
+                && (name == "bare_dot" || bare_hour_end(ctx))
+                && symbolic_bare_allowed(ctx, ctx.start - 1)
         }
         // `el día 18`, `el 4.º`.
         "dom_ordinal" | "date_dom" => before == Some("el"),

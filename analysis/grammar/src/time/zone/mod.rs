@@ -7,7 +7,7 @@ use crate::engine::{Lexed, NumeralStyle};
 pub(crate) use context::for_clock;
 pub(super) use resolution::suffix;
 pub use resolution::{Offsets, offset_for, write_timex};
-pub(crate) use standalone::{add_standalone, signed_offsets};
+pub(crate) use standalone::{add_standalone, signed_offsets, starts_zone};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Region {

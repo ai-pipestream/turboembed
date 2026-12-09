@@ -19,6 +19,11 @@ struct StartWord {
 
 static START_WORDS: LazyLock<HashMap<&str, StartWord>> = LazyLock::new(|| start_words(NAMES));
 
+/// Quick check on an already lexed word before scanning the source for a zone.
+pub(crate) fn starts_zone(word: &str) -> bool {
+    matches!(word, "utc" | "gmt") || START_WORDS.contains_key(word)
+}
+
 fn start_words(names: &[(&'static str, Zone)]) -> HashMap<&'static str, StartWord> {
     let mut starts: HashMap<_, StartWord> = HashMap::new();
     for word in ["cst", "ist", "pt"] {
