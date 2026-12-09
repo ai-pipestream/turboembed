@@ -726,6 +726,18 @@ In what a release holds:
   source text; under `rewritten_text` alone they are `WITHHELD`. Fields
   1 to 9 of the summary keep their meaning (docs/grpc-analysis.md)
   (#3662).
+- `ProjectSearchDocumentRequest.measure_quality`: the projection
+  measures the source view and the target view for
+  `SearchQualitySummary.views` where the document holds no measurement
+  of that view alone, as `turbo:noise`, `turbo:artifacts` and
+  `turbo:text_quality` instances named `search:original` and
+  `search:rewritten`, each from its own view's text, sentences and
+  tokens. Off by default; a view whose text may not leave is not
+  measured, and asking grants nothing. `--sink-search-quality`
+  (`TURBO_KSERVE_SINK_SEARCH_QUALITY`) asks the same of the sink's
+  search projection, and `Serve::sink_search_projection` is now a
+  `SinkSearch` (docs/grpc-analysis.md, docs/quality-consumers.md)
+  (#3690).
 
 ### Changed
 
