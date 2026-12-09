@@ -136,21 +136,47 @@ fn standalone_signed_spanish_colon_clock() {
         ("<= las 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
         ("> las 3:00 p. m.", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
         ("<= las 9:30 p. m.", QueryComparisonOp::Lte, None, Some(77_400), Relation::Until),
+        ("> las 15.00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> las 9.30", QueryComparisonOp::Gt, Some(34_200), None, Relation::After),
+        ("> las15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> las15.00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> el 15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> los 15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("<= los 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
+        ("lunes > las 15.00", QueryComparisonOp::Gt, local("2026-07-20T15:00"), None, Relation::After),
     ]);
-    // Only the clock articles carry a sign: another article before the
-    // same clock leaves it a plain range.
+    // Dotted clocks need `la` or `las`, and a trailing noun or bare percentage stays unflagged.
     let analyzer = on_2026_07_14();
-    for query in ["> los 15:00", "> el 15:00"] {
-        assert_eq!(
-            row(&analyzer, query),
-            ("15:00".to_owned(), QueryComparisonOp::Range, Some(54_000), Some(54_060), Relation::None),
-            "{query}"
+    for query in ["> el 15.00", "> los 15.00", "> las 15.00 personas", "> el 3%", "> las 3 personas"] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(
+            !plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))),
+            "{query}: {:?}",
+            plan.filters
         );
     }
-    assert_eq!(
-        row(&analyzer, "<= los 9:30"),
-        ("9:30".to_owned(), QueryComparisonOp::Range, Some(34_200), Some(34_260), Relation::None)
-    );
+    // Pin the same rows in the whole-text Spanish grammar reader.
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let grammar = turbo_grammar::TimeAnnotator::spanish().with_reference(reference);
+    for (query, want_rel) in [
+        ("> las 15.00", Relation::After),
+        ("> las 9.30", Relation::After),
+        ("> las15:00", Relation::After),
+        ("> las15.00", Relation::After),
+        ("> el 15:00", Relation::After),
+        ("> los 15:00", Relation::After),
+        ("<= los 9:30", Relation::Until),
+        ("lunes > las 15.00", Relation::After),
+    ] {
+        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
+        assert_eq!(times.spans.len(), 1, "{query}");
+        let m = times.get(turbo_analysis::Ix::new(0));
+        assert_eq!((&query[m.span.range()], m.modifier.relation), (query, want_rel), "{query}");
+    }
+    for query in ["> el 15.00", "> los 15.00", "> las 15.00 personas", "> el 3%", "> las 3 personas"] {
+        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
+        assert_eq!(times.spans.len(), 0, "{query}");
+    }
 }
 
 #[test]

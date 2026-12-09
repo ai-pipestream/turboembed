@@ -9,9 +9,7 @@ use crate::lang_model::{
     is_numeric_time_token, is_time_ctx, is_time_modifier, joined_no_later, signed_window_start, splits_weekend,
     with_lowercase,
 };
-use crate::spanish_clock::{
-    preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
-};
+use crate::spanish_clock::{is_standalone_signed_clock, preceding_clock_sign, spanish_signed_window_end};
 
 fn build_common_phrases(
     inner: &TimeAnnotator,
@@ -114,10 +112,7 @@ impl Annotator for QueryTimeAnnotator {
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
-                    || (has_digit
-                        && starts_colon_clock(&text[s..])
-                        && preceding_clock_sign(text, starts, ends, idx)
-                            .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
+                    || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
             };

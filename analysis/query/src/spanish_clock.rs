@@ -1,17 +1,49 @@
-//! Signed Spanish clocks in a query window: `> las 3`, `<= las 15:00`.
-//! The helpers find the sign before a clock article, decide whether a
-//! colon clock after it opens a window of its own, and say how far past
-//! the window the grammar must read to see where the clause ends.
+//! Signed Spanish clocks in a query window: `> las 3`, `<= las 15:00`,
+//! `> las 15.00`, `> las15:00`, `> el 15:00`. The helpers find the sign
+//! before a clock article, decide whether a clock after it opens a window
+//! of its own, and say how far past the window the grammar must read to see
+//! where the clause ends.
 
 use crate::lang_model::signed_window_start;
 
+fn is_clock_article(word: &str) -> bool {
+    word.eq_ignore_ascii_case("la") || word.eq_ignore_ascii_case("las")
+}
+
+fn is_signed_article(word: &str) -> bool {
+    is_clock_article(word) || word.eq_ignore_ascii_case("el") || word.eq_ignore_ascii_case("los")
+}
+
 fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
-    let word = &text[start..end];
-    if !word.eq_ignore_ascii_case("la") && !word.eq_ignore_ascii_case("las") {
+    if !is_clock_article(&text[start..end]) {
         return None;
     }
     let sign = signed_window_start(text, start);
     (sign < start).then_some(sign)
+}
+
+fn signed_article_prefix(text: &str) -> Option<(&str, &str)> {
+    for prefix in ["las", "los", "la", "el"] {
+        if text.len() > prefix.len()
+            && text.is_char_boundary(prefix.len())
+            && text[..prefix.len()].eq_ignore_ascii_case(prefix)
+        {
+            return Some(text.split_at(prefix.len()));
+        }
+    }
+    None
+}
+
+fn signed_clock_article(text: &str, start: usize, end: usize) -> bool {
+    let word = &text[start..end];
+    let matched = is_signed_article(word)
+        || signed_article_prefix(&text[start..]).is_some_and(|(art, rest)| clock_matches_article(art, rest));
+    matched && signed_window_start(text, start) < start
+}
+
+fn clock_matches_article(article: &str, clock: &str) -> bool {
+    (starts_colon_clock(clock) && is_signed_article(article))
+        || (starts_dotted_clock(clock) && is_clock_article(article))
 }
 
 pub(crate) fn preceding_clock_sign(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize> {
@@ -38,15 +70,48 @@ pub(crate) fn standalone_clock_sign(text: &str, sign: usize, clock: usize) -> bo
     true
 }
 
-pub(crate) fn starts_colon_clock(text: &str) -> bool {
+fn starts_colon_clock(text: &str) -> bool {
     let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
     hour_len > 0 && matches!(text.as_bytes().get(hour_len..), Some([b':', b'0'..=b'9', ..]))
+}
+
+fn starts_dotted_clock(text: &str) -> bool {
+    let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
+    hour_len > 0
+        && matches!(
+            text.as_bytes().get(hour_len..),
+            Some([b'.', b'0'..=b'9', b'0'..=b'9', rest @ ..]) if !rest.first().is_some_and(u8::is_ascii_digit)
+        )
+}
+
+/// Whether token `idx` opens a standalone signed Spanish clock window:
+/// `> las 15:00`, `> las 15.00`, `> las15:00`, `> el 15:00`, `> los 15:00`.
+pub(crate) fn is_standalone_signed_clock(text: &str, starts: &[u32], ends: &[u32], idx: usize) -> bool {
+    let s = starts[idx] as usize;
+    let tail = &text[s..];
+    if let Some(prev) = idx.checked_sub(1)
+        && text[ends[prev] as usize..s].trim().is_empty()
+    {
+        let art_start = starts[prev] as usize;
+        let art = &text[art_start..ends[prev] as usize];
+        let sign = signed_window_start(text, art_start);
+        if sign < art_start && standalone_clock_sign(text, sign, s) && clock_matches_article(art, tail) {
+            return true;
+        }
+    }
+    if let Some((art, rest)) = signed_article_prefix(tail) {
+        let sign = signed_window_start(text, s);
+        if sign < s && standalone_clock_sign(text, sign, s) && clock_matches_article(art, rest) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    if !(lo..hi).any(|i| clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()) {
+    if !(lo..hi).any(|i| signed_clock_article(text, starts[i] as usize, ends[i] as usize)) {
         return ends[hi - 1] as usize;
     }
     let is_word = |i: usize, word: &str| {
