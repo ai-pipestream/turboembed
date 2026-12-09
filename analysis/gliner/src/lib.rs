@@ -308,6 +308,13 @@ impl Model {
     /// go through the encoder as the rows of one run; the heads then read
     /// each one's states apart, so an input's candidates do not depend on
     /// the inputs it ran beside, past the encoder's own tolerance.
+    pub fn score_batch(
+        &self,
+        packed: &[&PackedInput],
+        schema: &ExtractionSchema,
+    ) -> Result<Vec<Vec<Candidate>>, String> {
+        self.score_batch_with_work(packed, schema, &mut heads::Work::default())
+    }
     pub(crate) fn score_batch_with_work(
         &self,
         packed: &[&PackedInput],

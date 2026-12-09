@@ -38,6 +38,16 @@ the session's, and `Model::execution` names where the encoder ran.
 input's largest, the packed ids and decoded entities the same): on the Arc
 Pro B70, the RTX 4080 SUPER and the Apple M2 the largest difference is under
 1e-10, at MODEL and EXACT (on the M2 8.7e-11, the encoder rows within 7.2e-7).
+The same file runs windows of several lengths as the rows of one run
+against the same windows one a run (`Model::score_batch`,
+`Model::score_packed`), every logit within the same bounds. The heads
+fixture's logits are under 0.02 and all over the threshold, so which of
+two overlapping candidates the decode keeps can turn on a difference far
+under the bound; the entities of a run are therefore held to a decode
+the single windows' logits allow, each candidate left out having lost to
+a kept one over it that scored no lower within twice the window's
+largest difference, which is the same entities wherever no two
+overlapping candidates are that close.
 
 ### Embedded sealed core encoder bundle
 
@@ -440,6 +450,19 @@ The host was not idle: its load average on 32 logical CPUs went from 3.6
 to 28.6 over the run at one row and stayed near 14 at eight, as the
 records say, and the rounds of a cell at one row differed by up to a
 fifth ([benchmarks.md](benchmarks.md), Session records).
+
+The records on an Arc Pro B70 (Level Zero) read the same way on a GPU
+that other services held 28 of 32.5 GB of throughout. One row a run: 4.7,
+7.2 and 8.9 documents a second with one session and 5.2, 8.9 and 9.3
+with four. `max_batch` 8: 5.4, 10.9 and 16.6 with one session and 4.5,
+10.9 and 15.9 with four. The session count moves a cell either way by
+less than the load does (the load average on 32 logical CPUs rose from
+12.6 to 38.6 during the run at one row, and its rounds at four streams
+fell from 12 documents a second to 9 as it did), while eight windows a
+run nearly doubles four streams. Loading the package took about 0.6 GB
+of device memory at one row a run and 0.8 GB at eight; three further
+sessions took about 13 MB more at one row and about 0.3 GB at eight,
+readings that count every process on the device.
 
 A package without `encoder-bundle/` runs on the CPU encoder itself, which
 holds no session: any number of steps run on it at once, one row a run,
