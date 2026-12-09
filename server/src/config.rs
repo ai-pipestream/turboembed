@@ -9,6 +9,7 @@ pub use crate::auth::AuthConfig;
 pub use crate::tls::TlsConfig;
 pub use auth::{ENV_ADMIN_BEARER_TOKENS, ENV_BEARER_TOKENS};
 pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distinct as distinct_batching};
+pub use file::{ENV_CONFIG, FileConfig};
 pub use model::{Device, ModelConfig, names, names_with};
 use refused::SWITCH;
 pub(crate) use refused::refused;
@@ -74,6 +75,8 @@ pub struct Args {
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, repeatable); none is no batching.
     pub batching: Vec<BatchingConfig>,
+    /// Optional declarative JSON model configuration file (`--config FILE`).
+    pub config_file: Option<PathBuf>,
 }
 
 /// `--max-message-bytes` when absent: 64 MiB.
@@ -142,7 +145,7 @@ pub const ENV_TLS_CLIENT_CA: &str = "TURBO_KSERVE_TLS_CLIENT_CA";
 pub const ENV_METRICS_LISTEN: &str = "TURBO_KSERVE_METRICS_LISTEN";
 pub const ENV_HTTP_LISTEN: &str = "TURBO_KSERVE_HTTP_LISTEN";
 
-pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--model bundle=PATH,device=cpu|BACKEND:N|INDEX|select,sessions=N\
+pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--config FILE] [--model bundle=PATH,device=cpu|BACKEND:N|INDEX|select,sessions=N\
 [,name=NAME][,precision=PRECISION_MODEL|PRECISION_FASTEST|PRECISION_EXACT][,max_batch=N][,max_seq=N] ...] \
 [--bundle-dir DIR [--bundle-device DEVICE]] [--max-message-bytes N] [--max-stream-bytes N] [--admin] [--search-snapshot-sync true|false] [--vocabulary-dir PATH] [--catalog-dir PATH [--catalog-index FILE] [--catalog-store URL | --catalog-data DIR] [--catalog-prefetch permissive] [--zoo]] \
 [--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] [--sink-search-projection] \
@@ -150,7 +153,7 @@ pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--model bundle=
 [--pii-output-allow none|rewritten-text,full-text,detail] \
 [--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--http-listen ADDR:PORT] [--pii-policy PATH ...] \
 [--batching [model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N] ...]\n\
-environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_MODELS (--model values separated by `;`), \
+environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_CONFIG, TURBO_KSERVE_MODELS (--model values separated by `;`), \
 TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, \
 TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
@@ -204,6 +207,7 @@ impl Args {
         let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
+        let mut config_file = None;
         let mut batching = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
@@ -226,6 +230,7 @@ impl Args {
                         return Err("--listen given twice".into());
                     }
                 }
+                "--config" => path_once(&flag, value()?, &mut config_file)?,
                 "--model" => models.push(ModelConfig::parse(&value()?)?),
                 "--pii-policy" => pii_policies.push(pii::policy_path(value()?)?),
                 "--batching" => batching.push(BatchingConfig::parse(&value()?)?),
@@ -392,12 +397,18 @@ impl Args {
             Some(v) => Device::parse(&v).map_err(|e| e.replace("--model device", "--bundle-device"))?,
             None => Device::Position(0),
         };
+        let mut batching = batching::resolve(batching, &env)?;
+        let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
+        if let Some(path) = &config_file {
+            let loaded = file::load(path)?;
+            file::merge_into(loaded, &mut models, &mut batching)?;
+        }
         if let Some(dir) = &bundle_dir {
             bundles::discover(dir, bundle_device, &mut models)?;
         }
         let listen = listen.ok_or("--listen is required")?;
         names_with(&models, admin || zoo)?;
-        let batching = batching::resolve(batching, &env)?;
+        batching::distinct(&batching)?;
         Ok(Args {
             listen,
             models,
@@ -424,6 +435,7 @@ impl Args {
             http_listen,
             pii_policies,
             batching,
+            config_file,
         })
     }
 }
@@ -431,6 +443,7 @@ impl Args {
 mod auth;
 mod batching;
 mod bundles;
+pub mod file;
 mod model;
 mod pii;
 mod refused;

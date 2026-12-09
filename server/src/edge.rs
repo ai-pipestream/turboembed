@@ -18,7 +18,7 @@
 
 mod embeddings;
 mod error;
-mod json;
+pub(crate) mod json;
 mod listen;
 mod models;
 
