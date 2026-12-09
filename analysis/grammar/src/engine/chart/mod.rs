@@ -104,7 +104,9 @@ struct Done {
 pub struct Mention {
     pub start: u32,
     pub end: u32,
+    /// The selected value, including any context from [`Grammar::link_times`].
     pub value: Value,
+    /// The matched chart node, which retains its original value.
     pub node: u32,
 }
 

@@ -407,6 +407,10 @@ where they choose a reading:
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
+- In `every Monday at 3pm and Friday at noon`, both days recur and
+  each keeps its own clock. In `every Monday at 3pm and Thursday`,
+  Thursday recurs without a stated hour. A named calendar date or a
+  relative day such as `next Thursday` stays a separate date.
 - A date moved by days, weeks, months or years is one day, with day
   grain: `2 weeks after today` and `a year from Feb 29 2028` each name
   one day. A moved clock keeps the grain of the duration's finest unit:

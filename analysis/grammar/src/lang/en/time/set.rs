@@ -220,6 +220,52 @@ pub(crate) fn b_clock_set(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     is_daily(r).then(|| with_clock(c, &v[1], &v[0]))?
 }
 
+/// A clock belongs to its own weekday. In `every Monday at 3pm and
+/// Thursday`, only the recurrence carries over to Thursday. Use the
+/// selected readings so all clock spellings and day parts behave alike.
+pub(super) fn link_clocked_weekdays(
+    text: &str,
+    parser: &crate::engine::Parser,
+    mentions: &mut [crate::engine::Mention],
+) {
+    use crate::time::comparison::{horizontal_gaps, horizontal_space};
+    let weekday = |p: Point| {
+        matches!(p.date, DateSpec::Cal { year: YearRef::Any, month: 0, day: 0, weekday: 1..=7 }) && p.shift.is_zero()
+    };
+    let mut previous_end = None;
+    for m in mentions {
+        let from = previous_end.take();
+        let value = parser.times().get(&m.value);
+        if let Some(TimeValue::Set(Recurrence::At(p))) = value
+            && weekday(p)
+            && matches!(p.time, TimeOfDay::Clock(_))
+        {
+            previous_end = Some(m.end as usize);
+            continue;
+        }
+        let Some(end) = from else { continue };
+        let Some(TimeValue::Point { point, modifier, clip: false }) = value else { continue };
+        if !weekday(point)
+            || !modifier.is_none()
+            || !text[end..m.start as usize].trim_matches(horizontal_space).eq_ignore_ascii_case("and")
+        {
+            continue;
+        }
+        let node = &parser.chart().nodes[m.node as usize];
+        let c = Ctx {
+            text,
+            lexed: parser.lexed(),
+            times: parser.times(),
+            start: node.start as usize,
+            end: node.end as usize,
+        };
+        if horizontal_gaps(&c, c.start) {
+            m.value = parser.times().intern(TimeValue::Set(Recurrence::At(point)));
+            previous_end = Some(m.end as usize);
+        }
+    }
+}
+
 pub(crate) fn b_weekdays_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let (wd, flags) = term(&v[0]);

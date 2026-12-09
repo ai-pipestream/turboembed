@@ -183,3 +183,83 @@ fn spanish_medianoche_madrugada_and_ahora_trigger_the_grammar() {
     assert_eq!(until_midnight.filters.len(), 1, "{:?}", until_midnight.filters);
     assert_eq!(until_midnight.filters[0].comparison, turbo_query::QueryComparisonOp::Lt);
 }
+
+#[test]
+fn clocked_schedules_keep_each_weekdays_own_time() {
+    use turbo_analysis::ViewId;
+    use turbo_analysis_layers::{DateTime, TimeKind};
+    use turbo_grammar::TimeAnnotator;
+    use turbo_query::{OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+    let en = TimeAnnotator::english();
+    let reference = Date::new(2026, 7, 14).unwrap();
+    let analyzer = OnePassQueryAnalyzer::builder().with_reference_date(reference).build().unwrap();
+    let check = |query: &str, expected: &[(&str, &str)]| {
+        let text = format!("📅 révision {query}");
+        let times = en.find(&text, ViewId::SOURCE, Some(DateTime::midnight(reference)));
+        let mentions: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(ix, span)| {
+                let m = times.get(ix);
+                assert_eq!((m.kind, m.start, m.end), (TimeKind::Set, None, None), "{text}");
+                (&text[span.range()], m.timex)
+            })
+            .collect();
+        assert_eq!(mentions, expected, "{text}");
+        let plan = analyzer.analyze(&text).unwrap();
+        let filters: Vec<_> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+                assert_eq!(&text[f.span.range()], f.surface);
+                assert_eq!((f.comparison, t.kind), (QueryComparisonOp::Eq, TimeKind::Set));
+                assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms), (None, None, None));
+                (f.surface.as_str(), t.value_text.as_str())
+            })
+            .collect();
+        assert_eq!(filters, expected, "{text}");
+    };
+    check(
+        "weekly on Monday 3pm and Thursday",
+        &[("weekly on Monday 3pm", "XXXX-WXX-1T15"), ("Thursday", "XXXX-WXX-4")],
+    );
+    check(
+        "every Monday at 3pm and Friday at noon",
+        &[("every Monday at 3pm", "XXXX-WXX-1T15"), ("Friday at noon", "XXXX-WXX-5T12")],
+    );
+    check(
+        "weekly on Tuesday at 5am\u{a0}AND\tThursday morning",
+        &[("weekly on Tuesday at 5am", "XXXX-WXX-2T05"), ("Thursday morning", "XXXX-WXX-4TMO")],
+    );
+    check(
+        "every Monday at 3pm and Friday and Saturday at 2pm",
+        &[("every Monday at 3pm", "XXXX-WXX-1T15"), ("Friday", "XXXX-WXX-5"), ("Saturday at 2pm", "XXXX-WXX-6T14")],
+    );
+}
+
+#[test]
+fn clocked_schedules_do_not_capture_other_dates() {
+    use turbo_analysis_layers::TimeKind;
+    use turbo_query::{OnePassQueryAnalyzer, StructuredFilterPayload};
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let date = |text: &str, surface: &str, timex: &str| {
+        let plan = analyzer.analyze(text).unwrap();
+        let [_, f] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+        assert_eq!((&text[f.span.range()], t.kind, t.value_text.as_str()), (surface, TimeKind::Date, timex), "{text}");
+        assert!(t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some(), "{text}");
+    };
+    for start in ["Monday at 3pm", "daily at 3pm", "every day at 3pm"] {
+        date(&format!("{start} and Thursday"), "Thursday", "XXXX-WXX-4");
+    }
+    for join in ["\nand ", " and\r\n", " and\u{2028}", " https://example.org/ and ", " and then ", ", ", " or "] {
+        date(&format!("weekly on Monday at 3pm{join}Thursday"), "Thursday", "XXXX-WXX-4");
+    }
+    for (tail, timex) in
+        [("next Thursday", "2026-07-23"), ("Thursday, March 5", "XXXX-03-05"), ("Christmas", "XXXX-12-25")]
+    {
+        date(&format!("weekly on Monday at 3pm and {tail}"), tail, timex);
+    }
+}
