@@ -65,3 +65,16 @@ fn a_range_does_not_bridge_a_line_break_or_a_url() {
         assert_eq!(spans, ["9 horas", "14 horas"], "{text:?}");
     }
 }
+
+#[test]
+fn a_single_hour_bound_keeps_its_clock() {
+    let analyzer = analyzer();
+    for (query, start, end) in
+        [("desde las 9 horas", Some(9 * 3600), None), ("hasta las 14 horas", None, Some(14 * 3600))]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, start, end), "{query}");
+    }
+}

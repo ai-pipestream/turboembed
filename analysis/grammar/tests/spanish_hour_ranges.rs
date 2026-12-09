@@ -62,3 +62,17 @@ fn a_range_needs_both_bounds_on_the_same_line() {
         assert_eq!(spans, ["9 horas", "14 horas"], "{text:?}");
     }
 }
+
+/// One bound after `desde` or `hasta` keeps its clock, as on its own.
+#[test]
+fn a_single_hour_bound_keeps_its_clock() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, timex) in
+        [("desde las 9 horas", "desde las 9", "T09"), ("hasta las 14 horas", "hasta las 14", "T14")]
+    {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, [(span, TimeKind::TimeRange, timex)], "{text}");
+    }
+}

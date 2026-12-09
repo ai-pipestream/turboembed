@@ -77,8 +77,19 @@ fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 /// A comparison or range cannot stop just before the unit in `las 9 horas`.
+/// A lone bound after `desde` or `hasta` is still a clock (`hasta las 14
+/// horas`), unless the other bound with its own unit is next to it.
 fn unit_follows(c: &Ctx<'_>) -> bool {
-    c.after().is_some_and(|i| hour_unit(c.word(i)))
+    let Some(unit) = c.after().filter(|&i| hour_unit(c.word(i))) else { return false };
+    let Some(before) = c.before() else { return true };
+    let Some(cue) = (if matches!(c.word(before), "la" | "las") { before.checked_sub(1) } else { Some(before) }) else {
+        return true;
+    };
+    match c.word(cue) {
+        "desde" => unit + 1 < c.lexed.len() && matches!(c.word(unit + 1), "hasta" | "a"),
+        "hasta" => cue > 0 && hour_unit(c.word(cue - 1)),
+        _ => true,
+    }
 }
 
 pub(super) fn both_hour_bounds(c: &Ctx<'_>) -> bool {
