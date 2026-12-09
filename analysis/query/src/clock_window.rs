@@ -16,10 +16,35 @@ fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
     token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
 }
 
-/// Whether a digit token sits in the five tokens before `k`, close enough
-/// to be the hour a qualifier at `k` belongs to (`3 y media p. m.`).
+/// Whether a Spanish hour is spelled out in token `k` (`tres` in `a las tres
+/// p. m.`).
+fn token_is_spelled_hour(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
+    with_lowercase(token_at(text, starts, ends, k), |l| {
+        matches!(
+            l,
+            "una"
+                | "uno"
+                | "dos"
+                | "tres"
+                | "cuatro"
+                | "cinco"
+                | "seis"
+                | "siete"
+                | "ocho"
+                | "nueve"
+                | "diez"
+                | "once"
+                | "doce"
+        )
+    })
+}
+
+/// Whether an hour, in digits or spelled, sits in the five tokens before
+/// `k`, close enough to be the hour a qualifier at `k` belongs to (`3 y
+/// media p. m.`, `las tres p. m.`).
 fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    (k.saturating_sub(5)..k).any(|j| token_has_digit(text, starts, ends, j))
+    (k.saturating_sub(5)..k)
+        .any(|j| token_has_digit(text, starts, ends, j) || token_is_spelled_hour(text, starts, ends, j))
 }
 
 /// Whether token `k` is a clock qualifier that only counts as time context
@@ -56,7 +81,7 @@ pub(crate) fn extend_clock_tail(
     hi: usize,
     spanish: bool,
 ) -> usize {
-    if !(lo..hi).any(|j| token_has_digit(text, starts, ends, j)) {
+    if !(lo..hi).any(|j| token_has_digit(text, starts, ends, j) || token_is_spelled_hour(text, starts, ends, j)) {
         return hi;
     }
     let mut new_hi = hi;

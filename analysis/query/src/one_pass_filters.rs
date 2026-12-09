@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use turbo_analysis::{Annotator, Document, Error, Ix, Key, Layer, Span, View};
-use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Sentences, Tokens};
+use turbo_analysis_layers::{Currency, Date, DecimalRef, Entities, Quantities, Relation, Sentences, Tokens};
 use turbo_entity_linker::EntityLinker;
 use turbo_geo::{GeoBoundingBox, Locations};
 use turbo_grammar::GRAMMAR_PERCENTS;
@@ -227,11 +227,11 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
     }
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
     if let (Some((_, w1)), Some((_, w2)), Some((sp3, w3))) = (p1, p2, p3) {
-        let l1 = w1.to_ascii_lowercase();
-        let l2 = w2.to_ascii_lowercase();
-        let l3 = w3.to_ascii_lowercase();
+        let l1 = w1.to_lowercase();
+        let l2 = w2.to_lowercase();
+        let l3 = w3.to_lowercase();
         let three_word = match (l3.as_str(), l2.as_str(), l1.as_str()) {
-            ("no" | "not", "less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Gte),
+            ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(QueryComparisonOp::Gte),
             ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
             _ => None,
         };
@@ -240,15 +240,19 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         }
     }
     if let (Some((_, w1)), Some((sp2, w2))) = (p1, p2) {
-        let l1 = w1.to_ascii_lowercase();
-        let l2 = w2.to_ascii_lowercase();
+        let l1 = w1.to_lowercase();
+        let l2 = w2.to_lowercase();
         let two_word = match (l2.as_str(), l1.as_str()) {
             ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
             ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
             ("more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Gt),
             ("less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Lt),
-            ("at", "least") | ("no", "less") => Some(QueryComparisonOp::Gte),
-            ("at", "most") | ("up", "to") | ("no", "more") => Some(QueryComparisonOp::Lte),
+            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => {
+                Some(QueryComparisonOp::Gte)
+            }
+            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => {
+                Some(QueryComparisonOp::Lte)
+            }
             _ => None,
         };
         if let Some(op) = two_word {
@@ -267,6 +271,26 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         if let Some(op) = one_word {
             return (Span::new(sp1.start, val_span.end), op);
         }
+    }
+    let idx = toks.partition_point(|s| s.end <= val_span.start);
+    let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
+    if let Some((at, relation)) =
+        turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
+        && at >= floor
+        // A negated sign (`not < $50`) is left as a plain value, as a
+        // negated word cue with no flip of its own is.
+        && !toks[..toks.partition_point(|t| t.end as usize <= at)].last().is_some_and(|t| {
+            let w = &src[t.range()];
+            w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")
+        })
+    {
+        let op = match relation {
+            Relation::Until => QueryComparisonOp::Lte,
+            Relation::Since => QueryComparisonOp::Gte,
+            Relation::After => QueryComparisonOp::Gt,
+            _ => QueryComparisonOp::Lt,
+        };
+        return (Span::new(at as u32, val_span.end), op);
     }
     (val_span, QueryComparisonOp::Eq)
 }

@@ -221,6 +221,17 @@ fn relate_temporal(
         }
         let (span, op) = widen_numeric_cue(src, toks, val_span);
         if op != QueryComparisonOp::Eq {
+            // A sign (`< 3 hours`) also names the relation; a cue word leaves it.
+            if let Some((at, relation)) =
+                turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
+                && at == span.start as usize
+            {
+                t.modifier.relation = match relation {
+                    Relation::Until | Relation::Since => relation,
+                    Relation::After => Relation::More,
+                    _ => Relation::Less,
+                };
+            }
             t.start_inclusive = op != QueryComparisonOp::Gt;
             t.end_inclusive = op == QueryComparisonOp::Lte;
             return (span, op, t);
