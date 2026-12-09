@@ -205,7 +205,7 @@ impl QueryProfileBuilder {
             )
             .add(QueryTimeAnnotator::english(self.reference_datetime))
             .step_skip_when(
-                Bound::new(QueryTimeAnnotator::spanish(self.reference_datetime)).write(0, ES_TIMES),
+                Bound::new(QueryTimeAnnotator::spanish(self.reference_datetime)).write(0, ES_TIMES).write(1, ES_TIMES),
                 Some(|doc| {
                     doc.source().is_ascii()
                         && doc

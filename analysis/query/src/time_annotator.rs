@@ -3,6 +3,7 @@
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
+use turbo_grammar::times::RelativeTimeSpans;
 
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
@@ -13,33 +14,42 @@ use crate::spanish_clock::{
     preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
 };
 
+struct CachedTimes {
+    ranges: Box<[(u32, u32)]>,
+    mentions: Times,
+    relative: Vec<bool>,
+}
+
 fn build_common_phrases(
     inner: &TimeAnnotator,
     phrases: &'static [&'static str],
     reference: Option<DateTime>,
-) -> (Box<[(u32, u32)]>, Times) {
+) -> CachedTimes {
+    let mut relative = Vec::new();
     let mut ranges = Vec::with_capacity(phrases.len());
     let mut out = Times::new(turbo_analysis::ViewId::SOURCE);
     for &p in phrases {
         let start = out.spans.len() as u32;
-        let times = inner.find(p, turbo_analysis::ViewId::SOURCE, reference);
-        for (ix, _) in times.spans.iter() {
+        let (times, spans) = inner.find_with_relative_spans(p, turbo_analysis::ViewId::SOURCE, reference);
+        for (ix, span) in times.spans.iter() {
+            relative.push(spans.contains(times.spans.view(), span));
             out.push(times.get(ix));
         }
         let end = out.spans.len() as u32;
         ranges.push((start, end));
     }
-    (ranges.into_boxed_slice(), out)
+    CachedTimes { ranges: ranges.into_boxed_slice(), mentions: out, relative }
 }
 
 /// Query wrapper around [`TimeAnnotator`] with pre-warmed parser state and
 /// forwarded configuration hash covering both the grammar language and reference [`DateTime`].
+/// Writes [`Times`] and a [`RelativeTimeSpans`] layer in the same view.
+/// Bind both outputs to the same language name when running multiple grammars.
 pub struct QueryTimeAnnotator {
     inner: TimeAnnotator,
     reference: Option<DateTime>,
     phrases: &'static [&'static str],
-    phrase_ranges: Box<[(u32, u32)]>,
-    common_phrases: Times,
+    common_phrases: CachedTimes,
     is_spanish: bool,
     config_hash: u64,
 }
@@ -63,10 +73,10 @@ impl QueryTimeAnnotator {
         if let Some(r) = reference {
             inner = inner.with_reference(r);
         }
-        let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
+        let common_phrases = build_common_phrases(&inner, phrases, reference);
         let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
         let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Self { inner, reference, phrases, phrase_ranges, common_phrases, is_spanish, config_hash }
+        Self { inner, reference, phrases, common_phrases, is_spanish, config_hash }
     }
 }
 
@@ -77,9 +87,9 @@ impl Annotator for QueryTimeAnnotator {
     /// wrapped [`TimeAnnotator`] and with the query time window.
     const VERSION: &'static str = env!("TURBO_QUERY_TIME_DIGEST");
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
-    type Writes = (Times,);
+    type Writes = (Times, RelativeTimeSpans);
 
-    fn annotate(&self, (view, tokens, lang, doc_date): Refs<'_, Self>) -> Result<(Times,), Error> {
+    fn annotate(&self, (view, tokens, lang, doc_date): Refs<'_, Self>) -> Result<Self::Writes, Error> {
         let text = view.text();
         if u32::try_from(text.len()).is_err() {
             return Err(Error::Annotator {
@@ -89,8 +99,9 @@ impl Annotator for QueryTimeAnnotator {
         }
         let (starts, ends) = tokens.spans.columns();
         let n = starts.len();
+        let mut relative = RelativeTimeSpans::new(view.id());
         if n == 0 {
-            return Ok((Times::new(view.id()),));
+            return Ok((Times::new(view.id()), relative));
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
@@ -125,7 +136,7 @@ impl Annotator for QueryTimeAnnotator {
             is_trig[idx] = trig;
         }
         if !any_trigger {
-            return Ok((Times::new(view.id()),));
+            return Ok((Times::new(view.id()), relative));
         }
 
         // The word right after a signed `la` or `las` can spell the hour.
@@ -260,10 +271,13 @@ impl Annotator for QueryTimeAnnotator {
                 })
                 .flatten();
             if let Some((idx, offset)) = cached {
-                let (p_start, p_end) = self.phrase_ranges[idx];
+                let (p_start, p_end) = self.common_phrases.ranges[idx];
                 for raw_ix in p_start..p_end {
-                    let mut m = self.common_phrases.get(Ix::new(raw_ix));
+                    let mut m = self.common_phrases.mentions.get(Ix::new(raw_ix));
                     m.span = Span::new(m.span.start + offset, m.span.end + offset);
+                    if self.common_phrases.relative[raw_ix as usize] {
+                        relative.push(m.span);
+                    }
                     out.push(m);
                 }
                 continue;
@@ -301,7 +315,7 @@ impl Annotator for QueryTimeAnnotator {
             // Retain any glued closing bracket so the grammar can classify
             // a leading angle sign at this window's edge.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
-            let mut emit = |times: &Times, ix: Ix<Times>, from: u32| {
+            let mut emit = |times: &Times, spans: &RelativeTimeSpans, ix: Ix<Times>, from: u32| {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
@@ -310,26 +324,31 @@ impl Annotator for QueryTimeAnnotator {
                 {
                     return;
                 }
+                if spans.contains(view.id(), m.span) {
+                    relative.push(Span::new(start, end));
+                }
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
+            let (sub, sub_relative) =
+                self.inner.find_with_relative_spans(&text[offset as usize..parse_end], view.id(), r);
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = refused_sign_operand(text, start, end) {
                     // Retry in place, before any later mentions. An unsigned
                     // reading can omit an article ("el lunes" becomes "lunes").
                     // Keep right context but emit only within the operand.
-                    let plain = self.inner.find(&text[operand as usize..parse_end], view.id(), r);
+                    let (plain, plain_relative) =
+                        self.inner.find_with_relative_spans(&text[operand as usize..parse_end], view.id(), r);
                     for (i, _) in plain.spans.iter().take_while(|(_, s)| s.end <= end - operand) {
-                        emit(&plain, i, operand);
+                        emit(&plain, &plain_relative, i, operand);
                     }
                 } else {
-                    emit(&sub, ix, offset);
+                    emit(&sub, &sub_relative, ix, offset);
                 }
             }
         }
-        Ok((out,))
+        Ok((out, relative))
     }
 
     fn config_hash(&self) -> u64 {

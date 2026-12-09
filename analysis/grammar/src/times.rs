@@ -114,6 +114,23 @@ impl TimeAnnotator {
         self.find_with(text, view, reference, |_| {})
     }
 
+    /// Returns the same mentions as [`Self::find`] and the subset whose
+    /// interpretation depends on the reference, even when it is absent.
+    ///
+    /// # Panics
+    ///
+    /// When `text` is longer than `u32::MAX` bytes.
+    pub fn find_with_relative_spans(
+        &self,
+        text: &str,
+        view: ViewId,
+        reference: Option<DateTime>,
+    ) -> (Times, RelativeTimeSpans) {
+        let mut relative = RelativeTimeSpans::new(view);
+        let times = self.find_with(text, view, reference, |span| relative.push(span));
+        (times, relative)
+    }
+
     fn find_with(
         &self,
         text: &str,
@@ -229,6 +246,16 @@ impl TimeAnnotator {
 pub struct RelativeTimeSpans(Spans<Self>);
 
 impl RelativeTimeSpans {
+    /// An empty companion layer in the same view as its time mentions.
+    pub fn new(view: ViewId) -> Self {
+        Self(Spans::new(view))
+    }
+
+    /// Append a reference-dependent mention in source order.
+    pub fn push(&mut self, span: Span) {
+        self.0.push(span);
+    }
+
     /// Whether the annotator marked this exact mention as reference-dependent.
     pub fn contains(&self, view: ViewId, span: Span) -> bool {
         let (starts, ends) = self.0.columns();
@@ -265,11 +292,9 @@ impl Annotator for TimeAnnotatorWithRelativeSpans {
     type Writes = (Times, RelativeTimeSpans);
 
     fn annotate(&self, (view, document): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let mut spans = Spans::new(view.id());
-        let times = self.0.annotate_with(view, document, |span| {
-            spans.push(span);
-        })?;
-        Ok((times, RelativeTimeSpans(spans)))
+        let mut relative = RelativeTimeSpans::new(view.id());
+        let times = self.0.annotate_with(view, document, |span| relative.push(span))?;
+        Ok((times, relative))
     }
 
     fn config_hash(&self) -> u64 {
