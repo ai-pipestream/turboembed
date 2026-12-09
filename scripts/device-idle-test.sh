@@ -6,7 +6,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d -t device-test.XXXXXX)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 
@@ -164,7 +164,7 @@ rm -rf "$sys/card0/gt"
 expect 'levelzero: an Intel card without a residency counter' 1 levelzero --once
 rm -rf "$sys/card0"
 expect 'levelzero: no Intel card' 1 levelzero
-expect_output 'levelzero: an unreadable device is not reported busy' ''
+expect_output 'levelzero: an unreadable device leaves no verdict' 'outcome=probe-error'
 
 expect 'an unknown backend' 2 metal
 

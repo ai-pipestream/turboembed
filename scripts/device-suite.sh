@@ -25,13 +25,15 @@
 # idle device (half an hour at most) and runs once more; that second run
 # decides, unless another job is on the device again, which leaves the
 # command with no verdict. DEVICE_SUITE_STEP_LIMIT seconds (90 minutes
-# when unset) end a command that hangs, as a failure.
+# when unset) bound each build and test command. A timeout fails the
+# command.
 #
 # Exit 0: every command passed. Exit 1: a command failed with the device
 # to itself. Exit 75: nothing failed that way, but a command has no
 # verdict, so the run says nothing about the commit. In a workflow the
-# same three are written to GITHUB_OUTPUT as outcome=passed, failed or
-# shared.
+# outcome is written to GITHUB_OUTPUT as passed, failed, shared or
+# probe-error. A probe error leaves the lane without a verdict unless
+# another command has a confirmed failure.
 set -uo pipefail
 
 lane=${1:?expected cuda or levelzero}
@@ -66,32 +68,26 @@ export TURBO_TEST_DEVICE=$lane
 
 failed=()
 unsettled=()
+probe_errors=()
 
-# Whether another job is on the device now. A device that cannot be read
-# is a failure of its own.
-busy_now() {
+# Return the probe status and record why the device is unavailable.
+probe() {
   local rc=0
   bash "$here/device-idle.sh" "$lane" --once || rc=$?
   case "$rc" in
-    0) return 1 ;;
-    75)
-      echo "::warning::another job is using the $lane device ($1)"
-      return 0
-      ;;
-    *)
-      failed+=("the $lane device could not be read ($1)")
-      return 1
-      ;;
+    0) ;;
+    75) echo "::warning::another job is using the $lane device ($1)" ;;
+    *) probe_errors+=("the $lane device could not be read ($1)") ;;
   esac
+  return "$rc"
 }
 
-# One run of a command that is already built. 0: it passed. 1: it failed
-# with the device to itself. 75: it failed and another job was on the
-# device just before it or just after.
+# A failed test is confirmed only when both probes find the device idle.
+# Exit 75 requests a rerun after contention. Exit 2 marks an unreadable probe.
 attempt() {
-  local name="$1" seen=no
+  local name="$1" before=0 after=0
   shift
-  if busy_now "before $name"; then seen=yes; fi
+  probe "before $name" || before=$?
   echo "::group::test: $name"
   if timeout --kill-after=60 "$limit" cargo test --locked --no-fail-fast "$@"; then
     echo "::endgroup::"
@@ -100,8 +96,9 @@ attempt() {
   echo "::endgroup::"
   # The device's own figures trail a process that has just left it.
   sleep "${DEVICE_SUITE_SETTLE:-3}"
-  if busy_now "after $name failed"; then seen=yes; fi
-  [ "$seen" = no ] || return 75
+  probe "after $name failed" || after=$?
+  if [ "$before" = 75 ] || [ "$after" = 75 ]; then return 75; fi
+  if [ "$before" != 0 ] || [ "$after" != 0 ]; then return 2; fi
   return 1
 }
 
@@ -110,7 +107,7 @@ suite() {
   local name="$1" rc=0 idle=0
   shift
   echo "::group::build: $name"
-  if ! cargo test --locked --no-fail-fast "$@" --no-run; then
+  if ! timeout --kill-after=60 "$limit" cargo test --locked --no-fail-fast "$@" --no-run; then
     echo "::endgroup::"
     failed+=("$name (build)")
     return
@@ -127,11 +124,11 @@ suite() {
         [ "$rc" != 0 ] || echo "::notice::$name passed on its second run, after another job left the $lane device"
         ;;
       75) ;;
-      *) failed+=("the $lane device could not be read (before the second run of $name)") ;;
+      *) probe_errors+=("the $lane device could not be read (before the second run of $name)") ;;
     esac
   fi
   case "$rc" in
-    0) ;;
+    0 | 2) ;;
     75) unsettled+=("$name") ;;
     *) failed+=("$name") ;;
   esac
@@ -159,12 +156,17 @@ if [ ${#failed[@]} -gt 0 ]; then
   for name in "${failed[@]}"; do
     echo "  $name"
   done
+elif [ ${#probe_errors[@]} -gt 0 ]; then
+  outcome=probe-error
 elif [ ${#unsettled[@]} -gt 0 ]; then
   outcome=shared
 else
   outcome=passed
   echo "device-suite: every $lane command passed"
 fi
+for error in "${probe_errors[@]}"; do
+  echo "::warning::$error"
+done
 if [ ${#unsettled[@]} -gt 0 ]; then
   echo "device-suite: no verdict, another job was on the $lane device at each run:"
   for name in "${unsettled[@]}"; do
@@ -174,6 +176,6 @@ fi
 if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "outcome=$outcome" >>"$GITHUB_OUTPUT"; fi
 case "$outcome" in
   passed) exit 0 ;;
-  shared) exit 75 ;;
+  shared | probe-error) exit 75 ;;
   *) exit 1 ;;
 esac

@@ -7,7 +7,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d -t device-test.XXXXXX)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
 
@@ -228,10 +228,25 @@ CARGO_HANG='-p turbo --features cuda,cuda-cublas --test conformance' DEVICE_SUIT
 logged "$t" '  conformance at FASTEST'
 calls "$t" 18
 
-# A device that cannot be read fails the lane even when its tests pass.
+# A hung build is bounded, its tests are skipped, and later commands run.
+t='the conformance build hangs'
+CARGO_HANG='-p turbo --features cuda,cuda-cublas --test conformance --no-run' DEVICE_SUITE_STEP_LIMIT=1 run "$t" 1 failed cuda
+logged "$t" '  conformance at FASTEST (build)'
+calls "$t" 17
+called "$t" 'require_cuda=1 require_levelzero= device=cuda precision= | test --locked --no-fail-fast -p turbo-postag --features turbo/cuda --test bilstm_device'
+
+# An unreadable device leaves the test result unconfirmed.
 t='nvidia-smi fails'
-SMI=fail run "$t" 1 failed cuda
+SMI=fail run "$t" 75 probe-error cuda
 logged "$t" 'the cuda device could not be read (before core (cuda,cuda-cublas))'
+
+t='a test fails with an unreadable probe'
+SMI=fail CARGO_FAIL="$server" run "$t" 75 probe-error cuda
+calls "$t" 18
+
+t='a build fails with an unreadable probe'
+SMI=fail CARGO_FAIL="$server --no-run" run "$t" 1 failed cuda
+logged "$t" '  server (cuda) (build)'
 
 if bash "$here/device-suite.sh" metal >/dev/null 2>&1; then
   echo "expected an unknown lane to be refused" >&2

@@ -187,6 +187,14 @@ has "$t" 'CREATE nightly device suite did not run: cuda at 5b46acb87abc'
 has "$t" "The nightly \`cuda\` device suite gave no verdict on main at \`$sha\`: another job was on the device at both runs of a command that failed, so the failure is not a verdict on the commit."
 lacks "$t" 'type:bug'
 
+t='cuda probe unreadable'
+report "$(needs "$(lane failure probe-error)" "$(lane success passed)")"
+count "$t" 1
+has "$t" 'CREATE nightly device suite did not run: cuda at 5b46acb87abc'
+has "$t" "The nightly \`cuda\` device suite gave no verdict on main at \`$sha\`: the device idle probe could not read the device."
+lacks "$t" 'type:bug'
+lacks "$t" 'commit range'
+
 t='cuda cancelled before its suite, levelzero failed in setup'
 OPEN_ISSUES='3601 nightly device suite failed: cuda
 3602 nightly device suite did not run: cuda' report "$(needs "$(lane cancelled)" "$(lane failure)")"

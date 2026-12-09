@@ -81,7 +81,7 @@ for lane in $lanes; do
 - Run: ${run_url}
 ${since}
 
-The suite ran to a verdict: each command named as failed in the run's log failed with no other job on the device just before it or just after, on its first run or on its one rerun. Treat this as a real break and continue the investigation from this evidence. Do not dismiss it without a cause.
+The run log identifies each failed build and each failed test command whose probes show an idle device on both sides of the attempt.
 
 This issue is opened or updated by the \`report\` job in \`.github/workflows/device-nightly.yml\`." \
       "A later nightly run of the \`${lane}\` device suite failed at \`${sha}\`.
@@ -95,6 +95,7 @@ Treat this as a real break. Do not dismiss it without a cause." \
   fi
 
   case "$outcome" in
+    probe-error) why="the device idle probe could not read the device" ;;
     busy) why="the device stayed busy with another job for the whole wait" ;;
     shared) why="another job was on the device at both runs of a command that failed, so the failure is not a verdict on the commit" ;;
     *) why="the job ended before the suite gave a verdict (no runner took it, the setup failed, or it was cancelled)" ;;

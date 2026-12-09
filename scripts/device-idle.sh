@@ -26,8 +26,8 @@
 # between its commands, when no test of its own is on the device.
 #
 # Exit 0: idle. Exit 75: busy (and, in a workflow, outcome=busy is written
-# to GITHUB_OUTPUT). Any other exit: the device could not be read, which
-# is a failure, never an idle device.
+# to GITHUB_OUTPUT). A failed read exits nonzero and writes
+# outcome=probe-error when waiting in a workflow.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -57,7 +57,7 @@ read_cuda() {
 intel_counters() {
   local card f
   for card in "$sysfs"/class/drm/card[0-9]*; do
-    case "$card" in *-*) continue ;; esac
+    case "${card##*/}" in *-*) continue ;; esac
     [ -r "$card/device/vendor" ] && [ "$(cat "$card/device/vendor")" = 0x8086 ] || continue
     for f in "$card"/device/tile*/gt*/gtidle/idle_residency_ms "$card"/gt/gt*/rc6_residency_ms; do
       [ -r "$f" ] && echo "$f"
@@ -96,7 +96,9 @@ esac
 
 quiet=0
 for ((try = 1; try <= tries; try++)); do
+  trap 'if [ "$once" = no ] && [ -n "${GITHUB_OUTPUT:-}" ]; then echo "outcome=probe-error" >>"$GITHUB_OUTPUT"; fi' ERR
   reading="$("read_$backend")"
+  trap - ERR
   read -r util mem <<<"$reading"
   if [ "$util" -le "$max_util" ] && [ "$mem" -le "$max_mem" ]; then
     quiet=$((quiet + 1))

@@ -235,13 +235,14 @@ two hours, for its device to be idle (scripts/device-idle.sh), and reads
 it again before each test command and after a failure. A command that
 fails with another job on the device waits for the device and runs once
 more, and that run decides; a command that fails with the device to
-itself is a failure at once. A lane that never found the device idle, or
-whose failing command met another job both times, files "nightly device
-suite did not run" instead of a bug, so keep long GPU jobs off these
-hosts in the hours after the nightly's start if a result is wanted every
-night. The readings count everything on the device, other containers
-included; a service that holds the device without working it reads as
-idle.
+itself is a failure at once. Each build and test command has its own timeout (90 minutes by default).
+A lane gives no device verdict if the device stays busy, the idle probe
+cannot read it, or a failing command cannot be confirmed on an idle
+device. These conditions open or update a "nightly device suite did not
+run" issue. A build failure or a test failure confirmed on an idle
+device takes precedence and is tracked as a bug. The readings count work
+from other containers. A service that holds an Intel GPU without working
+it reads as idle.
 
 A lane's whole server test set needs about 75 GB of the runner's work
 volume, so give a device runner 100 GB or more.
