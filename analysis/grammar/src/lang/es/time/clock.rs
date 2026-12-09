@@ -136,12 +136,17 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_bare_ampm", CLOCK, &[node(BARE), node(AMPM)], en::b_clock_ampm),
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
     rr("clock_bare_h", CLOCK, &[node(BARE), glued_word("h")], en::b_same_clock),
-    rr("clock_h", CLOCK, &[node(CLOCK), word("h")], |v, _| Some(v[0])),
+    rr("clock_h", CLOCK, &[node(CLOCK), word("h")], |v, c| {
+        crate::time::comparison::horizontal_gaps(c, c.end - 2).then_some(v[0])
+    }),
     // In an explicit clock context, prefer the clock over an equal-span duration.
     r("clock_hour_word", CLOCK, 3, &[node(DIG), word("hora")], b_hour_word),
     r("clock_hours_word", CLOCK, 3, &[node(DIG), word("horas")], b_hour_word),
     r("clock_spaced_h", CLOCK, 3, &[node(DIG), word("h")], |v, c| {
-        (!c.lexeme(c.end - 1).glued).then(|| b_hour_word(v, c))?
+        if c.lexeme(c.end - 1).glued || !crate::time::comparison::horizontal_gaps(c, c.start.checked_sub(2)?) {
+            return None;
+        }
+        b_hour_word(v, c)
     }),
     rr("clock_en_punto", CLOCK, &[node(BARE), word("en"), word("punto")], en::b_same_clock),
     rr("clock_y_media", CLOCK, &[node(BARE), word("y"), word("media")], b_half),
