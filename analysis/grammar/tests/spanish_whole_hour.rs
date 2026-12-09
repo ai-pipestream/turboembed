@@ -294,3 +294,17 @@ fn spaced_h_after_an_hour_takes_the_same_clock_context_as_horas() {
         assert_mention_at(&annotator, reference, text, span, kind, timex);
     }
 }
+
+#[test]
+fn a_skipped_address_or_line_break_cannot_join_an_hour_to_its_unit() {
+    let annotator = TimeAnnotator::spanish();
+    for gap in ["\n", "\r\n", "\u{2028}", " https://x.example "] {
+        for text in [format!("a las 14{gap}h"), format!("a las 14:30{gap}h"), format!("duró 14{gap}h")] {
+            let times = annotator.find(&text, ViewId::SOURCE, None);
+            for (_, span) in times.spans.iter() {
+                assert!(!text[span.range()].contains(gap), "{text:?}: {span:?}");
+            }
+        }
+    }
+    assert_mention(&annotator, "a las 14\th", "14\th", TimeKind::Time, "T14");
+}

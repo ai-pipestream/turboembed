@@ -106,7 +106,7 @@ pub struct Run {
     pub calls_per_second: f64,
     pub latency_ms: Latency,
     /// Forward passes the model ran in the window, from the server's
-    /// `turbo_kserve_model_device_seconds_count`.
+    /// `turbo_kserve_batch_size_count`.
     pub forward_passes: u64,
     /// Rows those passes held, from `turbo_kserve_batch_size_sum`.
     pub rows: u64,
@@ -121,6 +121,20 @@ pub struct Latency {
     pub mean: f64,
     pub p50: f64,
     pub p99: f64,
+}
+
+/// Every embedding pass has at least one row. The server renders the
+/// batch histogram's count and sum under one model lock. A pass can
+/// finish between rendering the device and batch histograms.
+#[cfg(any(feature = "serving", test))]
+fn counters(page: &str, model: &str) -> Result<(u64, u64)> {
+    let read = |stat: &str| -> Result<u64> {
+        let series = format!("turbo_kserve_batch_size_{stat}{{model=\"{model}\"}} ");
+        let value =
+            page.lines().find_map(|line| line.strip_prefix(&series)).ok_or_else(|| format!("missing {series}"))?;
+        value.parse().map_err(|e| format!("{series}{value}: {e}"))
+    };
+    Ok((read("count")?, read("sum")?))
 }
 
 /// The record's file name: machine, backend, mode, model and commit.

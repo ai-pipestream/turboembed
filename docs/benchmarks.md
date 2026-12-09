@@ -1293,9 +1293,11 @@ was answered inside the window. Each run of the record
 round by calls per second and holds the calls, the window as
 measured, calls per second, the latency a client saw (mean, p50 and
 p99 in milliseconds), and the forward passes and rows the model ran
-in the window, read from the server's own
-`turbo_kserve_model_device_seconds` and `turbo_kserve_batch_size`
-counts (docs/metrics.md), with the rows per pass those divide into. A
+in the window. At each boundary the tool reads the count (passes)
+and sum (rows) from the same `turbo_kserve_batch_size` histogram
+(docs/metrics.md). The server renders both under one model lock, so
+each pass contributes to both totals together. The tool divides
+the change in rows by the change in passes to get rows per pass. A
 record with a failed call, or with a client count measured on one
 side only, is refused. The clients and the server share the
 process's cores, so on the CPU device the figures include the

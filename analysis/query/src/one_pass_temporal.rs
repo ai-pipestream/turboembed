@@ -4,7 +4,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Date, Relation, TimeKind};
 
-use crate::lang_model::{joined_no_later, with_lowercase};
+use crate::lang_model::{is_negatable_relation, joined_negation, with_lowercase};
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
@@ -76,36 +76,7 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
     }
     if gap == "-" {
         let word = phrase.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
-        return with_lowercase(word, |word| {
-            matches!(
-                word,
-                "after"
-                    | "before"
-                    | "by"
-                    | "earlier"
-                    | "fewer"
-                    | "from"
-                    | "greater"
-                    | "later"
-                    | "less"
-                    | "longer"
-                    | "more"
-                    | "over"
-                    | "prior"
-                    | "shorter"
-                    | "since"
-                    | "till"
-                    | "under"
-                    | "until"
-                    | "antes"
-                    | "anterior"
-                    | "desde"
-                    | "después"
-                    | "despues"
-                    | "hasta"
-                    | "posterior"
-            )
-        });
+        return is_negatable_relation(word);
     }
     gap.chars().all(|c| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'))
 }
@@ -130,15 +101,13 @@ pub(crate) fn negate_temporal(
     };
     let one_sided = (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
         || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
-    // UAX #29 keeps `no` and `later` in one token across a WORD JOINER,
-    // and the time span starts inside it: the cue is the token's `no`.
+    // A joined relation starts inside the same token as its negation.
     let idx = toks.partition_point(|token| token.end <= span.start);
-    let joined = toks.get(idx).filter(|token| {
-        token.start < span.start
-            && joined_no_later(&src[token.range()])
-                .is_some_and(|offset| token.start as usize + offset == span.start as usize)
+    let joined = toks.get(idx).filter(|token| token.start < span.start).and_then(|token| {
+        let offset = joined_negation(&src[token.range()])?;
+        (token.start as usize + offset == span.start as usize).then_some(Span::new(token.start, span.start))
     });
-    let preceding = joined.map(|token| Span::new(token.start, token.start + 2)).or_else(|| toks[..idx].last().copied());
+    let preceding = joined.or_else(|| toks[..idx].last().copied());
     match preceding {
         Some(sp)
             if one_sided
@@ -204,7 +173,8 @@ fn relate_temporal(
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
         // Resolve these cues after date parsing so a duration can still compose with `ago`.
         if let (Some((_, connector)), Some((cue_span, cue)), _) = prev_tokens(src, toks, val_span.start) {
-            let relation = with_lowercase(cue, |cue| {
+            let offset = joined_negation(cue).unwrap_or(0);
+            let relation = with_lowercase(&cue[offset..], |cue| {
                 with_lowercase(connector, |connector| match (cue, connector) {
                     ("more" | "longer", "than") | ("más" | "mas", "de") => {
                         Some((Relation::More, QueryComparisonOp::Gt))
@@ -216,7 +186,7 @@ fn relate_temporal(
             if let Some((relation, op)) = relation {
                 t.modifier.relation = relation;
                 t.start_inclusive = op != QueryComparisonOp::Gt;
-                return (Span::new(cue_span.start, val_span.end), op, t);
+                return (Span::new(cue_span.start + offset as u32, val_span.end), op, t);
             }
         }
         let (span, op) = widen_numeric_cue(src, toks, val_span);
@@ -321,10 +291,11 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
     let n = prefix.len();
     let tok_ws = |i: usize, next_start: u32| -> Option<(u32, String)> {
         let sp = prefix[i];
-        src[sp.end as usize..next_start as usize]
-            .chars()
-            .all(char::is_whitespace)
-            .then(|| (sp.start, src[sp.range()].to_lowercase()))
+        src[sp.end as usize..next_start as usize].chars().all(char::is_whitespace).then(|| {
+            let word = &src[sp.range()];
+            let offset = joined_negation(word).unwrap_or(0);
+            (sp.start + offset as u32, word[offset..].to_lowercase())
+        })
     };
     let (s1, w1) = idx_checked(n, 1).and_then(|i| tok_ws(i, anchor))?;
     if let Some((s2, w2)) = idx_checked(n, 2).and_then(|i| tok_ws(i, s1)) {

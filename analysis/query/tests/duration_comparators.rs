@@ -91,24 +91,29 @@ fn a_relative_date_keeps_its_duration_and_anchor() {
     assert_eq!(t.start_epoch_seconds, Some(1_783_641_600));
 }
 
-/// A hyphen joins `no` or `not` to a duration comparison word as a space
-/// does, so both spellings give the same bound.
+/// A hyphen, WORD JOINER or BOM joins a negation to the duration cue.
 #[test]
-fn a_hyphenated_negation_bounds_a_duration_as_the_spaced_one_does() {
-    for (hyphenated, spaced) in [
-        ("not-over 2 weeks", "not over 2 weeks"),
-        ("not-under 2 weeks", "not under 2 weeks"),
-        ("no-more than 4 days", "no more than 4 days"),
-        ("not-more than 4 days", "not more than 4 days"),
-        ("no-less than 3 days", "no less than 3 days"),
-        ("no-fewer than 3 hours", "no fewer than 3 hours"),
-        ("no-longer than 2 hours", "no longer than 2 hours"),
-        ("not-shorter than 30 minutes", "not shorter than 30 minutes"),
+fn a_joined_negation_bounds_a_duration_as_the_spaced_one_does() {
+    for spaced in [
+        "not over 2 weeks",
+        "not under 2 weeks",
+        "no more than 4 days",
+        "not more than 4 days",
+        "no less than 3 days",
+        "no fewer than 3 hours",
+        "no longer than 2 hours",
+        "not shorter than 30 minutes",
+        "no más de 3 días",
+        "no mas de 3 días",
+        "no menos de 3 días",
     ] {
-        let (surface, op, ms, relation, inclusive) = duration_row(hyphenated);
         let want = duration_row(spaced);
-        assert_eq!(surface, hyphenated);
-        assert_eq!((op, ms, relation, inclusive), (want.1, want.2, want.3, want.4), "{hyphenated}");
+        for gap in ["-", "\u{2060}", "\u{feff}"] {
+            let joined = spaced.replacen(' ', gap, 1);
+            let (surface, op, ms, relation, inclusive) = duration_row(&joined);
+            assert_eq!(surface, joined);
+            assert_eq!((op, ms, relation, inclusive), (want.1, want.2, want.3, want.4), "{joined}");
+        }
     }
 }
 
@@ -136,5 +141,25 @@ fn duration_inclusivity_agrees_with_the_comparison() {
         assert_eq!(&query[filter.value_span.range()], "2 days", "{query}");
         assert_eq!((t.kind, t.duration_ms), (TimeKind::Duration, Some(2 * DAY_MS)), "{query}");
         assert_eq!((filter.comparison, t.start_inclusive, t.end_inclusive), (op, op != Gt, op == Lte), "{query}");
+    }
+}
+
+#[test]
+fn spanish_duration_bounds_keep_their_operator_and_value_span() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let analyzer = OnePassQueryAnalyzer::builder().with_default_language("es").build().unwrap();
+    for (word, joined, separate) in [("más", Lte, Gt), ("mas", Lte, Gt), ("menos", Gte, Lt)] {
+        for gap in ["-", "\u{2060}", "\u{feff}", ", "] {
+            let query = format!("café no{gap}{word} de 3 días");
+            let plan = analyzer.analyze(&query).unwrap();
+            let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+            let (prefix, op) = if gap == ", " { ("café no, ", separate) } else { ("café ", joined) };
+            assert_eq!(f.comparison, op, "{query:?}");
+            assert_eq!(&query[f.span.range()], &query[prefix.len()..], "{query:?}");
+            assert_eq!(&query[f.value_span.range()], "3 días", "{query:?}");
+            assert_eq!(t.duration_ms, Some(3 * DAY_MS), "{query:?}");
+            assert_eq!((t.start_inclusive, t.end_inclusive), (op != Gt, op == Lte), "{query:?}");
+        }
     }
 }
