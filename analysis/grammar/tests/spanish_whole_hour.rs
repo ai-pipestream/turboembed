@@ -160,10 +160,17 @@ fn spanish_hour_word_clock_is_not_built_for_counted_hours() {
         parser.parse(text);
         let rules = SPANISH_TIMES.rules();
         let name = |rule: u16| rules.get(usize::from(rule)).map_or("", |r| r.name);
-        parser.chart().nodes.iter().filter(|n| matches!(name(n.rule), "clock_hour_word" | "clock_hours_word")).count()
+        parser
+            .chart()
+            .nodes
+            .iter()
+            .filter(|n| matches!(name(n.rule), "clock_hour_word" | "clock_hours_word" | "clock_spaced_h"))
+            .count()
     };
     for text in [
         "El paciente empeoró a las 2 horas de nacer.",
+        "a las 14h",
+        "a las 6 h tras la dosis",
         "a las 4 horas tras la dosis",
         "La jornada se redujo a las 8 horas diarias.",
         "a las 5 horas del ingreso",
@@ -177,6 +184,7 @@ fn spanish_hour_word_clock_is_not_built_for_counted_hours() {
     }
     for text in [
         "El museo abre a las 14 horas.",
+        "a las 14 h",
         "a las 8 horas de la mañana",
         "a las 14 horas del viernes",
         "a las 14 horas de hoy",
@@ -221,6 +229,29 @@ fn spanish_hour_words_before_a_number_in_words_stay_durations() {
         ("a las 14 horas del 3", "14 horas del 3", TimeKind::DateTime, "XXXX-XX-03T14"),
         ("a las 14 horas del dos mayo", "14 horas del dos mayo", TimeKind::DateTime, "XXXX-05-02T14"),
         ("a las 14 horas del próximo lunes", "14 horas del próximo lunes", TimeKind::DateTime, "2024-01-08T14"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}
+
+#[test]
+fn spaced_h_after_an_hour_takes_the_same_clock_context_as_horas() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = DateTime::parse("2024-01-01T12:00");
+    for (text, span, kind, timex) in [
+        ("a las 14 h", "14 h", TimeKind::Time, "T14"),
+        ("a las 14h", "14h", TimeKind::Time, "T14"),
+        ("a las 00 h.", "00 h", TimeKind::Time, "T00"),
+        ("a la 1 h", "1 h", TimeKind::Time, "T01"),
+        ("a las 23\u{a0}h", "23\u{a0}h", TimeKind::Time, "T23"),
+        ("a las 8 h de la noche", "8 h de la noche", TimeKind::Time, "T20"),
+        ("a las 8 h del viernes", "8 h del viernes", TimeKind::DateTime, "XXXX-WXX-5T08"),
+        ("dura 14 h", "14 h", TimeKind::Duration, "PT14H"),
+        ("durante las 14 h", "14 h", TimeKind::Duration, "PT14H"),
+        ("a las 24 h", "24 h", TimeKind::Duration, "PT24H"),
+        ("a las 2 h de la cirugía", "2 h", TimeKind::Duration, "PT2H"),
+        ("a las 6 h tras la dosis", "6 h", TimeKind::Duration, "PT6H"),
+        ("a las 6 h de este tratamiento", "6 h", TimeKind::Duration, "PT6H"),
     ] {
         assert_mention_at(&annotator, reference, text, span, kind, timex);
     }
