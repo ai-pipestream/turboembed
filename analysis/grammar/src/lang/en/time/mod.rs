@@ -262,6 +262,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 && !(before == Some("easter") && matches!(ctx.word(ctx.start), "monday" | "sunday"))
         }
         "dt_date_at_clock" => !(before == Some("easter") && matches!(ctx.word(ctx.start), "monday" | "sunday")),
+        // A competing date reading must respect schedule boundaries too.
+        "dtp_date_part" | "date_weekday_md" | "date_weekday_date"
+            if matches!(before, Some("every" | "each" | "on" | "and")) =>
+        {
+            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+        }
+        "set_every_weekday" | "set_each_weekday" => crate::time::comparison::horizontal_gaps(ctx, ctx.start),
         // `lunch` alone is a meal, `at lunch` a time.
         "partd" => before != Some("good") && !matches!(ctx.word(ctx.start), "lunch" | "dinner" | "breakfast"),
         // `in the year 2008` names `year 2008`; `before the year 2019`
