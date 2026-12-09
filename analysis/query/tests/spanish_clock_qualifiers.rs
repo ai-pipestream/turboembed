@@ -1,5 +1,5 @@
-//! A clock qualifier after an hour — a meridiem (`p. m.`, `p.m.`) or
-//! `en punto` before a part of the day — stays in the query's time
+//! A clock qualifier after an hour (a meridiem such as `p. m.` or `p.m.`,
+//! or `en punto` before a part of the day) stays in the query's time
 //! window, so the filter reads the hour the document grammar reads on
 //! the whole text instead of the bare hour twelve hours off. Surfaces
 //! end at the last word token, so a trailing abbreviation dot (`p. m.`)
@@ -140,7 +140,7 @@ fn english_spaced_meridiem_stays_with_its_hour() {
     )]);
 }
 
-/// The qualifier words on their own — no hour before them — make no clock.
+/// The qualifier words on their own, with no hour before them, make no clock.
 #[test]
 fn qualifier_words_without_an_hour_make_no_filter() {
     let analyzer = on_2026_07_14();
