@@ -49,15 +49,25 @@ def translate(model, frames, target, directory):
 
 
 def feed_forward_script(layers):
-    names = []
+    blocks = set()
+    projections = {}
     for name, layer in layers.items():
-        if layer["type"] != "conv":
-            continue
-        if any(part in source for source in layer.get("original_names", ())
-               for part in ("/intermediate/dense/", "/feed_forward/dense/")):
-            names.append(name.rsplit("/", 1)[-1])
-    if len(names) != 12:
-        raise ValueError(f"expected two feed-forward projections per block of DeBERTa small, found {len(names)}")
+        for source in layer.get("original_names", ()):
+            block, _, operation = source.removeprefix("/layers.").partition("/")
+            if not source.startswith("/layers.") or not block.isdecimal():
+                continue
+            blocks.add(int(block))
+            if layer["type"] != "conv" or operation not in ("intermediate/dense/MatMul", "feed_forward/dense/MatMul"):
+                continue
+            key = (int(block), operation)
+            if key in projections:
+                raise ValueError(f"duplicate feed-forward projection for {source}")
+            projections[key] = name.rsplit("/", 1)[-1]
+    if len(blocks) not in (6, 12) or blocks != set(range(len(blocks))):
+        raise ValueError("expected six or twelve consecutive DeBERTa blocks")
+    names = list(projections.values())
+    if len(set(names)) != 2 * len(blocks):
+        raise ValueError("expected two distinct feed-forward projections per DeBERTa block")
     return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names] + [
         "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
         "berkitizer_bucket_size=64, slotter_chances=3)"
@@ -106,6 +116,6 @@ if __name__ == "__main__":
     parser.add_argument("target", choices=["hailo8", "hailo10h"])
     parser.add_argument("output_directory", type=Path, help="new directory for intermediate stages and HEF")
     parser.add_argument("--feed-forward-16", action="store_true",
-                        help="use 16-bit feed-forward projections in the six-block Hailo-10H encoder")
+                        help="use 16-bit feed-forward projections in six- or twelve-block Hailo-10H encoders")
     args = parser.parse_args()
     compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16)
