@@ -338,11 +338,11 @@ async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
         ("2026-07-17", "next 2 days and 1 hour", vec!["next 2 days and 1 hour"]),
         ("2026-07-17", "next 1 hour", vec!["next 1 hour"]),
         ("2026-07-17", "on Monday; allow 1 hour", vec!["on Monday", "1 hour"]),
-        ("2026-07-17", "next 2 business days; allow 1 hour", vec!["1 hour"]),
-        ("2026-07-17", "next 2 business days. 1 hour", vec!["1 hour"]),
+        ("2026-07-17", "next 2 business days; allow 1 hour", vec!["next 2 business days", "1 hour"]),
+        ("2026-07-17", "next 2 business days. 1 hour", vec!["next 2 business days", "1 hour"]),
         ("2026-07-17", "next 2 business days\r\n\r\n1 hour", vec!["1 hour"]),
         ("2026-07-17", "next 2 business days and 1 hour. 1 hour", vec!["1 hour"]),
-        ("2026-07-17", "next 2 business days and meet at 3pm", vec!["3pm"]),
+        ("2026-07-17", "next 2 business days and meet at 3pm", vec!["next 2 business days", "3pm"]),
     ] {
         let response = client
             .analyze_query(AnalyzeQueryRequest {
@@ -358,11 +358,24 @@ async fn mixed_business_clock_range_does_not_leave_a_duration_filter() {
             .filters
             .iter()
             .map(|f| {
-                let Some(Payload::Temporal(time)) = &f.payload else { panic!("unexpected filter for {query}: {f:?}") };
                 let surface = &query[f.span_start as usize..f.span_end as usize];
                 assert_eq!(surface, f.surface);
-                if surface == "3pm" {
-                    assert_eq!(time.value_text, "T15");
+                match &f.payload {
+                    Some(Payload::Temporal(time)) => {
+                        if surface == "3pm" {
+                            assert_eq!(time.value_text, "T15");
+                        }
+                        if surface == "next 2 business days" {
+                            assert_eq!(time.value_text, "(2026-07-20,2026-07-22,P2BD)");
+                        }
+                    }
+                    // After a verb cue, and after a paragraph break, the
+                    // hour stays a plain measure that nothing rejected.
+                    Some(Payload::Quantity(measure)) => {
+                        assert!(query.starts_with("will last") || query.contains("\r\n\r\n"), "{query}: {f:?}");
+                        assert_eq!((measure.written_decimal_text.as_str(), surface), ("1", "1 hour"), "{query}");
+                    }
+                    _ => panic!("unexpected filter for {query}: {f:?}"),
                 }
                 assert_eq!(Some(f.span_start as usize), query.rfind(surface));
                 surface

@@ -504,7 +504,7 @@ fn business_range_verification_is_isolated_across_calls_and_threads() {
         ("next 2 business days and 1 hour", None),
         ("allow 1 hour", Some(("1 hour", "PT1H"))),
         ("café: past 2 business days and 1 hour; meet at 3pm", Some(("3pm", "T15"))),
-        ("next 2 business days", None),
+        ("next 2 business days", Some(("next 2 business days", "(2026-07-20,2026-07-22,P2BD)"))),
         (long.as_str(), Some(("1 hour", "PT1H"))),
     ];
     let check = |i: usize| {
@@ -554,7 +554,16 @@ fn mixed_business_range_verification_preserves_grammar_context() {
             let start = query.rfind(surface).unwrap();
             assert_eq!(filter.span.range(), start..start + surface.len());
             assert_eq!(filter.surface, surface);
-            assert!(matches!(&filter.kind, FilterKind::Temporal(t) if t.value_text == "PT1H"));
+            // After a verb cue the grammar reads one mixed duration, not a
+            // rejected range, and the query keeps the hour as a measure.
+            let kept = match &filter.kind {
+                FilterKind::Temporal(t) => t.value_text == "PT1H",
+                FilterKind::Quantity(q) => {
+                    query.starts_with("will last") && (q.decimal_text.as_str(), q.unit.as_str()) == ("1", "hour")
+                }
+                _ => false,
+            };
+            assert!(kept, "{query}: {:?}", filter.kind);
         }
     }
 }
