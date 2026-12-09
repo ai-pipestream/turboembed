@@ -437,6 +437,50 @@ model digests. To inspect the two-voter graphs, download the [CPU graph](receipt
 or [10H graph](receipts/gliner-small-v25-hailo10h/hailo-chapter-i.graph),
 open it in Analyze under Graph wire inspector, and select Relationships.
 
+### Multilingual v2.1 as the third 10H voter (experimental)
+
+For now, keep multilingual v2.1 on CPU when matching the CPU graph matters.
+With both small encoders already on the 10H, moving multilingual to the
+10H saved another 3.48 seconds but dropped one of six predicted edges.
+The missing edge was `man` → `lives in` → `neighbourhood`. The location
+lost quorum. All three runs also predicted the incorrect relationship
+`Jane` → `spouse of` → `Lizzy`. Agreement measures reproducibility here.
+
+| Chapter I, two votes required | Warm browser median | Mentions | Exact matches to CPU | Matching CPU edges |
+| --- | ---: | ---: | ---: | ---: |
+| [CPU](receipts/gliner-multi-v21-hailo10h/cpu-chapter-i.graph) | 17.45 s | 54 | 54 | 6/6 |
+| [Both small encoders on 10H](receipts/gliner-multi-v21-hailo10h/mixed-chapter-i.graph) | 13.50 s | 52 | 51 | 6/6 |
+| [All three encoders on 10H](receipts/gliner-multi-v21-hailo10h/hailo-chapter-i.graph) | 10.03 s | 50 | 47 | 5/6 |
+
+Open a linked graph in Analyze under Graph wire inspector, then select
+Relationships. The [measurements](receipts/gliner-multi-v21-hailo10h-chapter.json)
+use the same chapter and labels as above, with **all three** NER windows
+set to 32 positions, including multilingual on CPU. GLiNER2 used 128
+positions on CPU throughout. Timing covers the Analyze click through the
+graph response, taking the median of three runs after one warm-up.
+The recurrent layers, scoring and voting also ran on CPU. The saved
+10H graph contains 20 mentions with two distinct voters and 30 with three.
+Voting accepts overlapping mentions of the same type, such as “wife”
+and “his wife”. The comparison requires identical boundaries and labels.
+
+The twelve-block multilingual encoder needs 24 feed-forward projections
+at 16 bits. With DFC 5.4.0, the subtraction in the final attention softmax
+needed a nine-bit shift. The 10H compiler option `--feed-forward-16`
+also selects the decomposed subtraction for 16-bit execution on this
+encoder. The six-block recipe stays unchanged.
+
+The standard FP32 export check failed on 116 of 131 frames, with maximum
+absolute error 0.000750. For this separate experiment we compared the
+lowered encoder with a double-precision reference (maximum error
+0.00000488) and checked ONNX output against that reference by relative
+L2 error per token (maximum 0.000088). These diagnostics do not satisfy
+the normal component-wise check. The normal exporter still rejects this
+candidate. The experimental HEF repeated all 640 frames byte for byte,
+but median cosine against CPU was only 0.869 across live tokens. After
+fitting the projection on 512 frames and selecting on 64, it matched 37
+of 51 CPU spans on the remaining 64 frames. Multilingual alone matched
+47 of 57 CPU spans in Chapter I. Keep this build out of automatic selection.
+
 ## Device or CPU
 
 A Hailo-8 has no memory of its own, so a frame of one row pays for
