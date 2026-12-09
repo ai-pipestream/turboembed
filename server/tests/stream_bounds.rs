@@ -254,7 +254,11 @@ async fn oversized_documents_hold_queue_room_like_everything_else() {
     // its answer is sent, so a flood of oversized documents is bounded
     // by the same caps as documents, not buffered without accounting.
     let (s, mut c) = serve().await;
-    let mut stream = open_stream(&mut c, 0, 2, 1000).await;
+    // Hold every session so sequence 0 cannot finish before the count is
+    // asserted, regardless of how long sending the oversized payloads takes.
+    let held: Vec<_> = std::iter::from_fn(|| s.hold(NAME).ok()).collect();
+    assert!(!held.is_empty());
+    let mut stream = open_stream(&mut c, 0, 2, 0).await;
     stream.send("d0", NAME, "the slow first document", None).await;
     let big = "x".repeat(stream::MAX_QUEUED_BYTES_PER_STREAM + 1);
     let n = 8;
@@ -263,14 +267,15 @@ async fn oversized_documents_hold_queue_room_like_everything_else() {
     }
     // Every oversized refusal holds its room while it waits behind
     // sequence 0: the queue counts them all.
-    let counted = tokio::time::timeout(Duration::from_secs(5), async {
+    within("the oversized refusals hold no queue room", Duration::from_secs(10), async {
         while s.stream_stats().queued_items < 1 + n {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await;
-    assert!(counted.is_ok(), "the oversized refusals hold no queue room");
+    assert_eq!(s.stream_stats().queued_items, 1 + n);
     assert!(s.stream_stats().queued_bytes <= stream::MAX_QUEUED_BYTES_PER_STREAM);
+    drop(held);
     let answers = stream.half_close().collect().await;
     assert_eq!(answers.len(), 1 + n);
     assert_eq!(answers[0].0, "d0");
