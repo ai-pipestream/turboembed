@@ -244,6 +244,37 @@ pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
     token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
 }
 
+/// Whether `tok` can precede `last` as a verb cue (`will last`, `shouldn't
+/// last`), matching `VERB_CUES` in the English time grammar so the query
+/// window keeps it in front of a leading `last`.
+pub(crate) fn is_last_verb_cue(tok: &str) -> bool {
+    with_lowercase(tok, |lower| {
+        matches!(
+            lower,
+            "will"
+                | "would"
+                | "should"
+                | "shall"
+                | "can"
+                | "could"
+                | "may"
+                | "might"
+                | "must"
+                | "to"
+                | "t"
+                | "not"
+                | "does"
+                | "did"
+                | "do"
+                | "it"
+                | "they"
+                | "which"
+                | "that"
+        ) || lower.ends_with("'t")
+            || lower.ends_with("\u{2019}t")
+    })
+}
+
 /// Whether a lowercased Spanish token is an article, a demonstrative,
 /// `buena` or `mismo`, which can change what the time word after it means:
 /// `mañana` alone is tomorrow, `la mañana`, `esa mañana`, `buena mañana`

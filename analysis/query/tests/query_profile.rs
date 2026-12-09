@@ -541,7 +541,7 @@ fn business_range_verification_is_isolated_across_calls_and_threads() {
 fn mixed_business_range_verification_preserves_grammar_context() {
     let profile = QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 17).unwrap());
     for (query, expected) in [
-        ("will last 2 business days and 1 hour", Some("1 hour")),
+        ("will last 2 business days and 1 hour", Some(("2 business days and 1 hour", "P2BDT1H"))),
         ("within the next 2 business days and 1 hour", None),
         ("within 2 business days and 1 hour", None),
         ("next2 business days and 1 hour", None),
@@ -550,25 +550,20 @@ fn mixed_business_range_verification_preserves_grammar_context() {
         ("next 1 weekday and 1 hour", None),
         ("next2weekdays and 1 hour", None),
         ("next 2business days and 1 hour", None),
-        ("next 2working days and 1 hour; allow 1 hour", Some("1 hour")),
+        ("next 2working days and 1 hour; allow 1 hour", Some(("1 hour", "PT1H"))),
     ] {
         let analysis = profile.analyze(query).unwrap();
         assert_eq!(analysis.filters.len(), usize::from(expected.is_some()), "{query}");
-        if let Some(surface) = expected {
+        if let Some((surface, timex)) = expected {
             let filter = &analysis.filters[0];
             let start = query.rfind(surface).unwrap();
             assert_eq!(filter.span.range(), start..start + surface.len());
             assert_eq!(filter.surface, surface);
-            // After a verb cue the grammar reads one mixed duration, not a
-            // rejected range, and the query keeps the hour as a measure.
-            let kept = match &filter.kind {
-                FilterKind::Temporal(t) => t.value_text == "PT1H",
-                FilterKind::Quantity(q) => {
-                    query.starts_with("will last") && (q.decimal_text.as_str(), q.unit.as_str()) == ("1", "hour")
-                }
-                _ => false,
-            };
-            assert!(kept, "{query}: {:?}", filter.kind);
+            assert!(
+                matches!(&filter.kind, FilterKind::Temporal(t) if t.value_text == timex),
+                "{query}: {:?}",
+                filter.kind
+            );
         }
     }
 }
