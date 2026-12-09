@@ -16,6 +16,18 @@ use super::{AMPM, ART, BARE, CLOCK, DE, DIG, OF_PART, PART, PARTD, after_article
 
 /// An hour in one or two digits; `00` alone names no hour.
 fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // A zero amount makes no duration to outrank a bare `0`. Leave the
+    // entire phrase to the hour rule so a date can still take midnight.
+    if c.raw(c.start) == "0"
+        && after_article(c)
+        && let Some(unit) = c.after()
+        && matches!(c.word(unit), "hora" | "horas" | "h")
+    {
+        let hours = Ctx { end: unit + 1, ..*c };
+        if crate::time::comparison::horizontal_gaps(&hours, c.start) && super::counts_hours(&hours) {
+            return None;
+        }
+    }
     (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
 }
 
