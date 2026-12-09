@@ -99,19 +99,16 @@ fn signed_operand(field: &str) -> bool {
 
 /// Returns the number of bytes through a glued closing angle bracket after a
 /// temporal operand, or zero when there is none. The suffix can include a
-/// slash and a compact field, as in `<tomorrow/release>`.
+/// slash and a compact field, as in `<tomorrow/release>`. A `>` that opens a
+/// `>=` or `> =` on the same line compares what follows instead of closing a
+/// bracket.
 pub fn comparison_suffix_len(after: &str) -> usize {
-    if let Some(tail) = after.strip_prefix('/') {
-        let rest = tail.trim_start_matches(bracket_char);
-        if rest.starts_with('>') {
-            return after.len() - rest.len() + 1;
-        }
+    let rest = after.strip_prefix('/').map_or(after, |tail| tail.trim_start_matches(bracket_char));
+    let Some(tail) = rest.strip_prefix('>') else { return 0 };
+    if tail.trim_start_matches(horizontal_space).starts_with('=') {
+        return 0;
     }
-    // A `>` that opens a two-character operator, glued or spaced on the
-    // same line, compares what follows instead of closing a bracket.
-    let operator =
-        after.strip_prefix('>').is_some_and(|rest| rest.trim_start_matches(horizontal_space).starts_with('='));
-    usize::from(after.starts_with('>') && !operator)
+    after.len() - tail.len()
 }
 
 /// Finds the sign that compares the time expression at `start..end` of
@@ -225,6 +222,32 @@ mod tests {
             ),
         ] {
             assert_eq!(mentions(text), (want.to_vec(), charts), "{text}");
+        }
+    }
+
+    #[test]
+    fn slash_field_and_bare_bracket_share_operator_rule() {
+        use Relation::{Before, None as Plain, Since};
+
+        assert_eq!(comparison_suffix_len(">"), 1);
+        assert_eq!(comparison_suffix_len("/release>"), 9);
+        assert_eq!(comparison_suffix_len(">=2017"), 0);
+        assert_eq!(comparison_suffix_len("> = 2019"), 0);
+        assert_eq!(comparison_suffix_len("/x>=2017"), 0);
+        assert_eq!(comparison_suffix_len("/x> = 2019"), 0);
+        assert_eq!(comparison_suffix_len("/x>\n= 2019"), 3);
+
+        for (text, want) in [
+            ("<tomorrow> = 2019", &[("<tomorrow", Before), ("2019", Plain)][..]),
+            ("<tomorrow/x> = 2019", &[("<tomorrow", Before), ("2019", Plain)]),
+            ("<2016> = 2019", &[("<2016", Before), ("> = 2019", Since)]),
+            ("<2016/x> = 2019", &[("<2016", Before), ("> = 2019", Since)]),
+            ("<2016>=2017", &[("<2016", Before), (">=2017", Since)]),
+            ("<2016/x>=2017", &[("<2016", Before), (">=2017", Since)]),
+            ("<tomorrow/x>\n= 2019", &[("tomorrow", Plain), ("2019", Plain)]),
+            ("<tomorrow/release>", &[("tomorrow", Plain)]),
+        ] {
+            assert_eq!(mentions(text).0, want, "{text}");
         }
     }
 }

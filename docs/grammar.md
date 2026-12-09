@@ -300,7 +300,8 @@ where they choose a reading:
   time after it is unsigned; a glued `>=` there still compares. A `<` and
   a bare `>` around the time (`<2016>`, `<tomorrow/release>`) leave it
   unsigned too, but `<=` keeps its bound and a `>=` or `> =` right after
-  the time opens a comparison instead of closing a bracket: `<=2016>` is
+  the time or its slash field opens a comparison instead of closing a
+  bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
