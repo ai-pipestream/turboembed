@@ -409,6 +409,18 @@ mod tests {
     }
 
     #[test]
+    fn a_duration_without_a_length_cannot_supply_a_threshold() {
+        let plan = OnePassQueryAnalyzer::builder().build().unwrap().analyze("3 hours").unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(duration) = &filter.payload else { panic!("{filter:?}") };
+        let unresolved = TemporalFilter { duration_ms: None, ..duration.clone() };
+        let amount = Span::new(6, 13);
+        let tokens = [Span::new(2, 5), Span::new(6, 7), Span::new(8, 13)];
+        let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone());
+        assert_eq!(got, (amount, QueryComparisonOp::Eq, unresolved));
+    }
+
+    #[test]
     fn a_negation_flips_each_one_sided_bound() {
         const B: Option<i64> = Some(54_000);
         for (op, relation, bounds, want_op, want_relation, want_bounds) in [
