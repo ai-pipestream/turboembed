@@ -144,14 +144,14 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
     if !(ctx.start..time).all(|i| space_gap(ctx.text, ctx.lexeme(i).end, ctx.lexeme(i + 1).start)) {
         return false;
     }
-    if equals {
+    if equals || matches!(ctx.punct(ctx.start), Some('\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')) {
         // The gap check above covers the `=`, spaced or not. A
-        // glued two-character operator is never a quote marker or a
-        // closing bracket: `<2016>=2017` keeps both of its bounds, and a
-        // line-initial `>=2016` stays an operator. Only a spaced `>`
-        // still starts a quote: `> =tomorrow` on its own line is quoted
-        // text, as a bare line-initial `>` is.
-        if ctx.is_punct(ctx.start, '>') && sign.end != ctx.lexeme(ctx.start + 1).start {
+        // glued two-character operator or Unicode sign is never a quote
+        // marker or a closing bracket: `<2016>=2017` keeps both of its
+        // bounds, and a line-initial `>=2016` stays an operator. Only a
+        // spaced `>` still starts a quote: `> =tomorrow` on its own line
+        // is quoted text, as a bare line-initial `>` is.
+        if equals && ctx.is_punct(ctx.start, '>') && sign.end != ctx.lexeme(ctx.start + 1).start {
             let before = &ctx.text[..sign.start as usize];
             return !quote_prefix(before);
         }

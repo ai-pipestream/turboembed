@@ -344,10 +344,12 @@ impl Annotator for QueryTimeAnnotator {
 /// its opening one.
 fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
     let surface = &text[start as usize..end as usize];
-    if !surface.starts_with(['<', '>']) {
+    if !surface.starts_with(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
         return None;
     }
-    let operand = surface.trim_start_matches(|c: char| matches!(c, '<' | '>' | '=') || c.is_whitespace());
+    let operand = surface.trim_start_matches(|c: char| {
+        matches!(c, '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}') || c.is_whitespace()
+    });
     let operand = end - operand.len() as u32;
     let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
     sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)

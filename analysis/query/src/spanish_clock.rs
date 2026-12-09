@@ -27,7 +27,28 @@ pub(crate) fn preceding_clock_sign(text: &str, starts: &[u32], ends: &[u32], i: 
 pub(crate) fn standalone_clock_sign(text: &str, sign: usize, clock: usize) -> bool {
     let before = &text[..sign];
     let line_break = |c: char| turbo_unicode::whitespace::is_line_break(c as u32);
-    if before.as_bytes().last().is_some_and(|c| b"!%&*+-/<=>?^|~".contains(c)) || text[sign..clock].contains(line_break)
+    if before.chars().next_back().is_some_and(|c| {
+        matches!(
+            c,
+            '!' | '%'
+                | '&'
+                | '*'
+                | '+'
+                | '-'
+                | '/'
+                | '<'
+                | '='
+                | '>'
+                | '?'
+                | '^'
+                | '|'
+                | '~'
+                | '\u{2264}'
+                | '\u{2265}'
+                | '\u{2a7d}'
+                | '\u{2a7e}'
+        )
+    }) || text[sign..clock].contains(line_break)
     {
         return false;
     }

@@ -270,7 +270,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
     if (has_digit && !is_currency_num)
-        || tok.bytes().all(|b| matches!(b, b':' | b'/' | b'-' | b'.' | b',' | b'<' | b'>' | b'='))
+        || tok.chars().all(|c| {
+            matches!(c, ':' | '/' | '-' | '.' | ',' | '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')
+        })
     {
         return true;
     }

@@ -166,11 +166,11 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
 fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     let Some(sign) = article.checked_sub(1) else { return true };
     let first = match ctx.word(sign) {
-        "<" | ">" => sign,
+        "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}" => sign,
         "=" if sign > 0 && matches!(ctx.word(sign - 1), "<" | ">") => sign - 1,
         _ => return true,
     };
-    if first > 0 && ctx.lexeme(first).glued && matches!(ctx.punct(first - 1), Some('-' | '=' | '!' | '<' | '>')) {
+    if first > 0 && ctx.lexeme(first).glued && ctx.punct(first - 1).is_some_and(crate::time::iso::operator_char) {
         return true;
     }
     // The `>` that closes a markup tag is no sign: `<td>las 3</td>`.
@@ -186,7 +186,10 @@ fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     if end < ctx.lexed.len() && matches!(ctx.word(end), "hora" | "horas") {
         end += 1;
     }
-    if end + 1 < ctx.lexed.len() && matches!(ctx.word(end), "y" | "o") && matches!(ctx.word(end + 1), "<" | ">") {
+    if end + 1 < ctx.lexed.len()
+        && matches!(ctx.word(end), "y" | "o")
+        && matches!(ctx.word(end + 1), "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}")
+    {
         return true;
     }
     let tail = ctx.text[ctx.lexeme(end - 1).end as usize..].trim_start();
@@ -401,10 +404,30 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `y después de las 6` starts another mention.
         "moded_y_despues" | "moded_o_despues" => !matches!(after, Some("de" | "del")),
-        "moded_gt" | "moded_gt_art" | "moded_gt_art_bare" | "moded_lt" | "moded_lt_art" | "moded_lt_art_bare"
-        | "moded_ge" | "moded_ge_art" | "moded_ge_art_bare" | "moded_le" | "moded_le_art" | "moded_le_art_bare" => {
-            crate::time::comparison::is_time_comparison(ctx)
-        }
+        "moded_gt"
+        | "moded_gt_art"
+        | "moded_gt_art_bare"
+        | "moded_lt"
+        | "moded_lt_art"
+        | "moded_lt_art_bare"
+        | "moded_ge"
+        | "moded_ge_art"
+        | "moded_ge_art_bare"
+        | "moded_ge_sym"
+        | "moded_ge_sym_art"
+        | "moded_ge_sym_art_bare"
+        | "moded_ge_slant"
+        | "moded_ge_slant_art"
+        | "moded_ge_slant_art_bare"
+        | "moded_le"
+        | "moded_le_art"
+        | "moded_le_art_bare"
+        | "moded_le_sym"
+        | "moded_le_sym_art"
+        | "moded_le_sym_art_bare"
+        | "moded_le_slant"
+        | "moded_le_slant_art"
+        | "moded_le_slant_art_bare" => crate::time::comparison::is_time_comparison(ctx),
         _ => true,
     }
 }
