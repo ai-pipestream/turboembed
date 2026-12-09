@@ -129,6 +129,14 @@ scenario jobs-down; group; rm "$FIXTURES/repos_example_repo_actions_runs_100_job
 expect "a job listing fails" merge_group "$none"
 scenario queue-tree-down; group; pr_runs; queue_runs 201@5555555555555555555555555555555555555555; run_jobs 201 5555555555555555555555555555555555555555 lint:success
 expect "a queue run whose commit the API cannot read" merge_group "$none"
+# The listing of queue runs fails: nothing is reused from a queue run, and
+# the run still gets its outputs. An earlier form of this test held the
+# case and a merge of two fixes dropped it.
+queue_list="repos_example_repo_actions_workflows_ci.yml_runs_event_merge_group_per_page_30"
+scenario queue-list-down; group; pr_runs; rm "$FIXTURES/$queue_list"
+expect "the queue run listing fails" merge_group "$none"
+scenario queue-list-down-pr-run; group; rm "$FIXTURES/$queue_list"
+expect "the queue run listing fails beside a pull request run" merge_group $'reused=["lint"]\nreused_from=100'
 scenario not-a-merge; group; commit 3333333333333333333333333333333333333333 "$tree" 7777777777777777777777777777777777777777
 expect "a group commit that is not a merge" merge_group "$none"
 # Two pull requests: 7777777777777777777777777777777777777777 <- 4444444444444444444444444444444444444444 (2222222222222222222222222222222222222222) <- 3333333333333333333333333333333333333333 (1111111111111111111111111111111111111111). The newest head
