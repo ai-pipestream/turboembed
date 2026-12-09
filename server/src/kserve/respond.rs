@@ -24,17 +24,30 @@ pub(crate) fn datatype_of(info: &turbo_result_info) -> Result<&'static str> {
     })
 }
 
+/// What an embedding request's rows were made of, for its answer.
+pub(crate) enum Rows {
+    /// Text rows, counted by the tokenizer pass.
+    Text(RowCounts),
+    /// The caller's own token rows: the positions their mask keeps.
+    Tokens(u64),
+}
+
 /// An embedding answer: `data` holds `info.batch` rows.
 pub(crate) fn embed(
     served: &Served,
     loaded: &Loaded,
     id: String,
     info: &turbo_result_info,
-    counts: Option<RowCounts>,
+    rows: Rows,
     data: Bytes,
 ) -> Result<ModelInferResponse> {
     let mut parameters = result_parameters(info);
-    if let Some(counts) = counts {
+    let input_tokens = match &rows {
+        Rows::Text(counts) => counts.tokens,
+        Rows::Tokens(tokens) => *tokens,
+    };
+    parameters.insert("input_tokens".into(), int(input_tokens));
+    if let Rows::Text(counts) = rows {
         parameters.insert("truncated_rows".into(), int(counts.truncated as u64));
         parameters.insert("empty_rows".into(), int(counts.empty as u64));
     }

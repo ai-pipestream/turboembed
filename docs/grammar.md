@@ -442,6 +442,12 @@ an empty timex; `2016-11-07`, `at 5` and `3 hours` resolve as usual. The
 preferred reading is written, and `ambiguous` says whether there was
 more than one.
 
+English, Spanish and Dutch query filters use the grammar's reference
+dependence to set their origin. A bare weekday such as `Friday` or
+`el viernes` is relative, while `2026-07-17` is absolute. Each
+`TimeMention` carries its `relative` flag through phrase caching,
+view projection and export, even without a reference date.
+
 ## Dutch
 
 `DUTCH` reads numbers, ordinals and percentages, and `DUTCH_TIMES` adds

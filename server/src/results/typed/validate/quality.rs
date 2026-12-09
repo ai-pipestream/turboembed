@@ -82,6 +82,12 @@ pub(super) fn metrics(
     if ctx.lid != expected || ann.spans.len() != 1 {
         return Err(bad("quality payload needs its matching layer and one projected span"));
     }
+    check_metrics(m)
+}
+
+/// Every metric present and in its domain, wherever the message sits: a
+/// typed quality annotation, or a search projection's quality summary.
+pub(crate) fn check_metrics(m: &QualityMetricsAnnotation) -> Result<(), Failure> {
     let required = |value: Option<f32>| value.ok_or_else(|| bad("quality metric is missing"));
     let flags = u16::try_from(m.flags).map_err(|_| bad("quality flags exceed the shared bit set"))?;
     QualityMetrics {

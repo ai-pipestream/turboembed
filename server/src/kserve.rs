@@ -251,12 +251,13 @@ fn infer_embed(
     // (#2511); and rows that kept no token, which a static model answers
     // with the zero vector. Read before the run, which holds the session's
     // result. Token requests are the caller's own rows.
-    let row_counts = match &plan.rows {
+    let rows = match &plan.rows {
         Rows::Texts(texts, _) => {
             let rows = slot.session.row_tokens(texts.len())?;
-            Some(row_tokens::row_counts(&rows, texts.len())?)
+            respond::Rows::Text(row_tokens::row_counts(&rows, texts.len())?)
         }
-        _ => None,
+        Rows::Typed { mask, .. } => respond::Rows::Tokens(row_tokens::mask_tokens(mask)),
+        Rows::Raw { mask, .. } => respond::Rows::Tokens(row_tokens::raw_mask_tokens(mask)),
     };
     check_before_exec(deadline, &loaded.metrics)?;
     let result = slot.run(batch_len)?;
@@ -272,7 +273,7 @@ fn infer_embed(
     };
     let info = result.info()?;
     let vectors = Vectors { data, _result: result, _held: held };
-    respond::embed(served, loaded, req.id.clone(), &info, row_counts, Bytes::from_owner(vectors))
+    respond::embed(served, loaded, req.id.clone(), &info, rows, Bytes::from_owner(vectors))
 }
 
 pub(crate) fn tensor(name: &str, datatype: &str, shape: &[i64]) -> TensorMetadata {

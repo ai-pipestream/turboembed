@@ -74,6 +74,8 @@ pub struct Args {
     pub auth: Option<AuthConfig>,
     /// Optional HTTP listener serving Prometheus `/metrics`.
     pub metrics_listen: Option<SocketAddr>,
+    /// Optional listener of the external HTTP/JSON edge (docs/http-json.md).
+    pub http_listen: Option<SocketAddr>,
     /// Which models gather concurrent `ModelInfer` calls into one device
     /// batch (`--batching`, repeatable); none is no batching.
     pub batching: Vec<BatchingConfig>,
@@ -145,6 +147,7 @@ pub const ENV_TLS_CERT: &str = "TURBO_KSERVE_TLS_CERT";
 pub const ENV_TLS_KEY: &str = "TURBO_KSERVE_TLS_KEY";
 pub const ENV_TLS_CLIENT_CA: &str = "TURBO_KSERVE_TLS_CLIENT_CA";
 pub const ENV_METRICS_LISTEN: &str = "TURBO_KSERVE_METRICS_LISTEN";
+pub const ENV_HTTP_LISTEN: &str = "TURBO_KSERVE_HTTP_LISTEN";
 
 pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--model bundle=PATH,device=cpu|BACKEND:N|INDEX|select,sessions=N\
 [,name=NAME][,precision=PRECISION_MODEL|PRECISION_FASTEST|PRECISION_EXACT][,max_batch=N][,max_seq=N] ...] \
@@ -152,14 +155,14 @@ pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--model bundle=
 [--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] [--sink-search-projection] \
 [--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] \
 [--pii-output-allow none|rewritten-text,full-text,detail] \
-[--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--pii-policy PATH ...] \
+[--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--http-listen ADDR:PORT] [--pii-policy PATH ...] \
 [--batching [model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N] ...]\n\
 environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_MODELS (--model values separated by `;`), \
 TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, \
 TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
 TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, TURBO_KSERVE_PII_OUTPUT_ALLOW, TURBO_KSERVE_TLS_CERT, TURBO_KSERVE_TLS_KEY, TURBO_KSERVE_TLS_CLIENT_CA, \
-TURBO_KSERVE_METRICS_LISTEN, TURBO_KSERVE_BATCHING (--batching values separated by `;`); \
+TURBO_KSERVE_METRICS_LISTEN, TURBO_KSERVE_HTTP_LISTEN, TURBO_KSERVE_BATCHING (--batching values separated by `;`); \
 a flag on the command line replaces its variable";
 
 /// Sets a path flag's value, given once and not empty.
@@ -198,7 +201,7 @@ impl Args {
         args: impl IntoIterator<Item = String>,
         env: impl Fn(&str) -> Option<String>,
     ) -> Result<Args, String> {
-        let (mut listen, mut metrics_listen) = (None, None);
+        let (mut listen, mut metrics_listen, mut http_listen) = (None, None, None);
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
         let (mut admin, mut zoo, mut search_snapshot_sync) = (None, None, None);
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
@@ -280,6 +283,13 @@ impl Args {
                     let addr = v.parse().map_err(|_| refused("--metrics-listen", &v, "ADDR:PORT"))?;
                     if metrics_listen.replace(addr).is_some() {
                         return Err("--metrics-listen given twice".into());
+                    }
+                }
+                "--http-listen" => {
+                    let v = value()?;
+                    let addr = v.parse().map_err(|_| refused("--http-listen", &v, "ADDR:PORT"))?;
+                    if http_listen.replace(addr).is_some() {
+                        return Err("--http-listen given twice".into());
                     }
                 }
                 "--max-message-bytes" => {
@@ -390,6 +400,11 @@ impl Args {
         {
             metrics_listen = Some(v.parse().map_err(|_| refused(ENV_METRICS_LISTEN, &v, "ADDR:PORT"))?);
         }
+        if http_listen.is_none()
+            && let Some(v) = env(ENV_HTTP_LISTEN).filter(|v| !v.is_empty())
+        {
+            http_listen = Some(v.parse().map_err(|_| refused(ENV_HTTP_LISTEN, &v, "ADDR:PORT"))?);
+        }
         let bundle_device = match bundle_device {
             Some(_) if bundle_dir.is_none() => return Err("--bundle-device needs --bundle-dir".into()),
             Some(v) => Device::parse(&v).map_err(|e| e.replace("--model device", "--bundle-device"))?,
@@ -428,6 +443,7 @@ impl Args {
             tls,
             auth,
             metrics_listen,
+            http_listen,
             pii_policies,
             batching,
         })

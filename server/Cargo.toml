@@ -85,6 +85,10 @@ turbo-bundle = { path = "../bundle", default-features = false, optional = true }
 # ReadModelFile hashes a file as it streams it; the zoo's own SHA-256, already
 # in the tree under turbo-zoo.
 turbo-sha256 = { path = "../analysis/sha256" }
+# The HTTP/JSON edge's listener (--http-listen), over HTTP/1.1; already
+# linked under tonic's router. No JSON crate comes with it: the edge reads
+# and writes its JSON by hand.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 # The response's vectors are handed to the encoder in place (Bytes::from_owner).
 bytes = "1.9"
 # The request body trait, to count a stream's bytes (ceiling.rs) and for
@@ -93,6 +97,9 @@ http-body = "1"
 prost = "0.14"
 prost-reflect = "0.16"
 tokio = { version = "1", features = ["io-util", "process", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+# TLS for the HTTP/JSON edge's listener, on ring like tonic's own; already
+# linked under tonic's tls-ring.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
 tokio-stream = "0.1"
 tonic = { version = "0.14", default-features = false, features = ["transport", "codegen", "router", "server", "channel"] }
 tonic-prost = "0.14"
@@ -167,7 +174,7 @@ kserve-lite = ["catalog-http", "tls"]
 # server builds with no TLS stack and refuses --catalog-dir.
 catalog-http = ["turbo-zoo/http", "dep:ureq"]
 # Serves gRPC over TLS and mTLS (--tls-cert, --tls-key, --tls-client-ca).
-tls = ["tonic/tls-ring"]
+tls = ["tonic/tls-ring", "dep:tokio-rustls"]
 # Each links that backend into the library the server runs; the cpu backend
 # is always in. What a backend needs to build is on its page under docs/.
 cuda = ["turbo/cuda"]

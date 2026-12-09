@@ -85,9 +85,10 @@ fn lite_serves(path: &str) -> bool {
     }
 }
 
-/// The capability listing of `state`: every loaded bundle, the limits,
+/// The capability listing as it is now: every loaded bundle, the limits,
 /// the profiles, what the runtime logged, and the calls this server
-/// answers.
+/// answers. It is what the Capabilities rpc answers in both builds, and
+/// what the JSON edge's model list is read from.
 pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
     let mut bundles = Vec::new();
     for m in state.listing() {

@@ -6,7 +6,8 @@
 //! directory on one of our machines, no committed file holds a private
 //! key block (tree/secrets.rs), no committed file names an OpenNLP 1.5
 //! model or pins or addresses an OpenNLP 2.5 one (tree/retired_opennlp.rs),
-//! the demo has no JSON front end (tree/front_end.rs), the v1-172 NPU
+//! the demo has no JSON front end (tree/front_end.rs), nothing in the
+//! workspace calls the server's JSON edge (tree/json_edge.rs), the v1-172 NPU
 //! README describes its committed cut reports (tree/cut_reports.rs), the
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
@@ -40,6 +41,8 @@ mod grpc_doc_names;
 mod grpc_quickstart;
 #[path = "tree/issue_refs.rs"]
 mod issue_refs;
+#[path = "tree/json_edge.rs"]
+mod json_edge;
 #[path = "tree/kserve_lite.rs"]
 mod kserve_lite;
 #[path = "tree/line_limit.rs"]

@@ -52,6 +52,7 @@ pub use entry::{
     round_trip_typed_document,
 };
 pub use validate::validate_typed_document;
+pub(crate) use validate::{check_metrics, check_provenance_digests};
 
 pub(crate) fn bad(message: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, message)

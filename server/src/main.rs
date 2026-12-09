@@ -168,6 +168,7 @@ async fn main() -> ExitCode {
         tls: args.tls,
         auth: args.auth,
         metrics_listen: args.metrics_listen,
+        http_listen: args.http_listen,
         batching: args.batching,
         ..Serve::default()
     };
@@ -181,6 +182,9 @@ async fn main() -> ExitCode {
     eprintln!("turbo-kserve: listening on {}", server.local_addr());
     if let Some(m_addr) = server.metrics_addr() {
         eprintln!("turbo-kserve: metrics on {m_addr}");
+    }
+    if let Some(h_addr) = server.http_addr() {
+        eprintln!("turbo-kserve: HTTP/JSON routes on {h_addr}");
     }
     // A stop signal during load stops the server once the load returns:
     // the library has no way to stop a load part way.
