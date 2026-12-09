@@ -19,7 +19,7 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
 }
 
-/// A whole hour from 0 to 23 said with `hora` or `horas` after `a la` or
+/// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la` or
 /// `a las`: `a las 14 horas` is 14:00, but `a las 24 horas` counts a day.
 /// Where an event or a rate follows (`a las 2 horas de nacer`) the hours
 /// are counted and no clock is made, unless a date, a day part or a
@@ -140,6 +140,9 @@ pub(super) static RULES: &[Rule] = &[
     // In an explicit clock context, prefer the clock over an equal-span duration.
     r("clock_hour_word", CLOCK, 3, &[node(DIG), word("hora")], b_hour_word),
     r("clock_hours_word", CLOCK, 3, &[node(DIG), word("horas")], b_hour_word),
+    r("clock_spaced_h", CLOCK, 3, &[node(DIG), word("h")], |v, c| {
+        (!c.lexeme(c.end - 1).glued).then(|| b_hour_word(v, c))?
+    }),
     rr("clock_en_punto", CLOCK, &[node(BARE), word("en"), word("punto")], en::b_same_clock),
     rr("clock_y_media", CLOCK, &[node(BARE), word("y"), word("media")], b_half),
     rr("clock_y_cuarto", CLOCK, &[node(BARE), word("y"), word("cuarto")], b_quarter),

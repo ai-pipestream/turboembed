@@ -119,6 +119,7 @@ impl Annotator for QueryTimeAnnotator {
                         && starts_colon_clock(&text[s..])
                         && preceding_clock_sign(text, starts, ends, idx)
                             .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
+                    || (tok.eq_ignore_ascii_case("h") && crate::spanish_clock::spaced_hour(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
             };
@@ -309,7 +310,12 @@ impl Annotator for QueryTimeAnnotator {
             // A signed Spanish window is parsed a word past its end, and
             // the suffix rule needs the original right boundary when the
             // window stops at a token outside the time vocabulary.
-            let parse_end = if self.is_spanish && sub_text.contains(['<', '>']) {
+            let parse_end = if self.is_spanish && word(tok_hi - 1, "h") {
+                // The next two words can make this a duration: `tras la
+                // dosis`, `diarias` or `luego de`. Keep the original window
+                // for emission so the extra context cannot add a filter.
+                ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
+            } else if self.is_spanish && sub_text.contains(['<', '>']) {
                 spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
             } else if !self.is_spanish
                 && tok_hi < n

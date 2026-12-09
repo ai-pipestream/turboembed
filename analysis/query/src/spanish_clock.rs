@@ -1,4 +1,4 @@
-//! Signed Spanish clocks in a query window: `> las 3`, `<= las 15:00`.
+//! Spanish clocks in a query window: `a las 14 h`, `> las 3`, `<= las 15:00`.
 //! The helpers find the sign before a clock article, decide whether a
 //! colon clock after it opens a window of its own, and say how far past
 //! the window the grammar must read to see where the clause ends.
@@ -79,4 +79,23 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
         || ((is_word(hi, "p") || is_word(hi, "a")) && is_word(hi + 1, "m"));
     let extra = if two_words { 2 } else { 1 };
     starts.get(hi + extra).map_or(text.len(), |&start| start as usize)
+}
+
+/// A single letter opens a window only in an explicit `a la(s) N h`
+/// construction. The grammar decides whether the count names a time or
+/// measures a duration.
+pub(crate) fn spaced_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    if i < 3 {
+        return false;
+    }
+    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
+    let digits = token(i - 1);
+    let article = token(i - 2);
+    digits.bytes().all(|b| b.is_ascii_digit())
+        && (article.eq_ignore_ascii_case("la") || article.eq_ignore_ascii_case("las"))
+        && token(i - 3).eq_ignore_ascii_case("a")
+        && (i - 3..i).all(|j| {
+            let gap = &text[ends[j] as usize..starts[j + 1] as usize];
+            !gap.is_empty() && gap.trim().is_empty()
+        })
 }
