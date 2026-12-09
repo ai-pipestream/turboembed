@@ -236,6 +236,8 @@ async fn texts_match_the_reference() {
             // The two long reference texts fill all 64 token slots: cut.
             let cut = group.iter().filter(|k| k.ids.len() == 64 && k.text.len() > 500).count();
             assert_eq!(p("truncated_rows"), int(cut as i64));
+            // The tokens the rows gave the model: each reference row's ids.
+            assert_eq!(p("input_tokens"), int(group.iter().map(|k| k.ids.len() as i64).sum()));
             assert!(matches!(p("placement"), ParameterChoice::StringParam(ref x) if x.starts_with("PLACE_")));
             let mut keys: Vec<&str> = resp.parameters.keys().map(String::as_str).collect();
             keys.sort();
@@ -259,6 +261,7 @@ async fn texts_match_the_reference() {
                 "artifact_sha256",
                 "tokenizer_sha256",
                 "stage_count",
+                "input_tokens",
                 "truncated_rows",
                 "empty_rows",
                 "zero_rows",
