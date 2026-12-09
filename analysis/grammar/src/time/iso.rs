@@ -77,11 +77,22 @@ fn calendar_prefix(b: &[u8]) -> bool {
 // After a fraction or signed offset, only a written date or clock
 // establishes the comma as a list delimiter.
 fn list_item(text: &str) -> bool {
+    let meridiem = |tail: &str| {
+        let tail = tail.trim_start_matches([' ', '\t']);
+        ["am", "pm", "a.m.", "p.m."].iter().any(|suffix| {
+            tail.get(..suffix.len()).is_some_and(|s| s.eq_ignore_ascii_case(suffix))
+                && !tail[suffix.len()..].chars().next().is_some_and(identifier)
+        })
+    };
     let end = if text.get(..10).and_then(Date::parse).is_some() {
         10
     } else {
         let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
         let (hour, rest) = text.split_at(hour_len);
+        let twelve_hour = hour.parse::<u8>().is_ok_and(|h| (1..=12).contains(&h));
+        if twelve_hour && meridiem(rest) {
+            return true;
+        }
         let Some(tail) = rest.strip_prefix(':') else {
             return false;
         };
@@ -99,6 +110,9 @@ fn list_item(text: &str) -> bool {
                 return false;
             }
             end += 3;
+        }
+        if twelve_hour && meridiem(&text[end..]) {
+            return true;
         }
         end
     };

@@ -554,3 +554,24 @@ fn a_cue_after_a_day_range_keeps_the_range() {
         );
     }
 }
+
+#[test]
+fn a_fractional_literal_never_leaves_a_date_prefix_filter() {
+    let analyzer = on_2026_07_14();
+    for (query, expected) in [
+        ("> 2024-01-01T12:00:00.1Z.2; meet at 3pm", &["3pm"][..]),
+        ("2024-01-01T12:00:00.1Z,2", &[]),
+        ("2024-01-01T12:00:00.1Z,2:35pm", &["2024-01-01T12:00:00.1Z", "2:35pm"]),
+        ("2024-01-01T12:00:00.1Z,2pm", &["2024-01-01T12:00:00.1Z", "2pm"]),
+        ("2024-01-01; meet at 3pm", &["2024-01-01", "3pm"]),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
+            .map(|f| &query[f.span.range()])
+            .collect();
+        assert_eq!(got, expected, "{query}");
+    }
+}
