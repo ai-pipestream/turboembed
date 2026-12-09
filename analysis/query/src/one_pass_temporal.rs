@@ -25,9 +25,44 @@ pub(crate) fn enrich_temporal(
             value_span.start = value_start.start;
         }
     }
+    let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
     let (span, op, t) = relate_temporal(src, toks, val_span, t);
+    if already_bounded {
+        // The query profile already folded a leading negation cue into the
+        // mention; the value span starts after it, as for an unnegated bound.
+        value_span.start = after_negation_cue(src, value_span);
+        return (span, value_span, op, t);
+    }
     let (span, op, t) = negate_temporal(src, toks, span, op, t);
     (span, value_span, op, t)
+}
+
+/// Where a mention starts once a leading `no` or `not` cue, joined to it as
+/// [`joins_temporal_negation`] allows, is left out.
+fn after_negation_cue(src: &str, span: Span) -> u32 {
+    let text = &src[span.range()];
+    let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
+    let (cue, rest) = text.split_at(cue_len);
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return span.start;
+    }
+    // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
+    let joined = rest.trim_start_matches(['\u{2060}', '\u{feff}']);
+    let (gap, phrase) = match joined.strip_prefix('-') {
+        Some(phrase) => ("-", phrase),
+        None => {
+            let phrase = rest
+                .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'));
+            (&rest[..rest.len() - phrase.len()], phrase)
+        }
+    };
+    if gap.is_empty() {
+        return span.start;
+    }
+    match !phrase.is_empty() && joins_temporal_negation(cue, gap, phrase) {
+        true => span.end - phrase.len() as u32,
+        false => span.start,
+    }
 }
 
 /// A hyphen attaches `no` or `not` only to a leading relation word, a
@@ -79,7 +114,7 @@ fn joins_temporal_negation(cue: &str, gap: &str, phrase: &str) -> bool {
 /// and reverses direction and inclusivity. For example, `not before 3pm`
 /// includes 3pm and later times, and `not over 2 weeks` includes two weeks
 /// and shorter durations.
-fn negate_temporal(
+pub(crate) fn negate_temporal(
     src: &str,
     toks: &[Span],
     span: Span,
@@ -140,13 +175,8 @@ enum BoundaryKind {
     After,
 }
 
-fn relate_temporal(
-    src: &str,
-    toks: &[Span],
-    val_span: Span,
-    mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
-    let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
+pub(crate) fn existing_temporal_op(src: &str, val_span: Span, t: &TemporalFilter) -> Option<QueryComparisonOp> {
+    match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
         (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
         (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
@@ -159,8 +189,16 @@ fn relate_temporal(
         }
         (None, Some(_), _) => Some(QueryComparisonOp::Lt),
         _ => None,
-    };
-    if let Some(op) = existing_op {
+    }
+}
+
+fn relate_temporal(
+    src: &str,
+    toks: &[Span],
+    val_span: Span,
+    mut t: TemporalFilter,
+) -> (Span, QueryComparisonOp, TemporalFilter) {
+    if let Some(op) = existing_temporal_op(src, val_span, &t) {
         return (val_span, op, t);
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {
