@@ -6,12 +6,12 @@ use super::*;
 const DELAY_US: u32 = 50_000;
 
 fn batcher(limit: u32, preferred: &[u32], max_queued_rows: u32) -> Batcher {
-    let cfg = BatchingConfig {
-        model: None,
-        max_queue_delay_us: DELAY_US,
-        preferred_batch_sizes: preferred.to_vec(),
-        max_queued_rows,
-    };
+    batcher_waiting(DELAY_US, limit, preferred, max_queued_rows)
+}
+
+fn batcher_waiting(max_queue_delay_us: u32, limit: u32, preferred: &[u32], max_queued_rows: u32) -> Batcher {
+    let cfg =
+        BatchingConfig { model: None, max_queue_delay_us, preferred_batch_sizes: preferred.to_vec(), max_queued_rows };
     Batcher::new(Some(&cfg), limit).expect("a delay and a limit over 1 batch")
 }
 
@@ -70,7 +70,10 @@ fn a_short_group_fires_at_its_window_and_a_full_one_at_once() {
 
 #[test]
 fn a_deadline_inside_the_window_fires_at_once() {
-    let (b, k) = (batcher(8, &[], 0), key(true));
+    // A window of 10 s: the deadlines below are set by the clock as the
+    // test runs, and on a loaded host a thread can stand still for longer
+    // than a window of milliseconds between two of its lines.
+    let (b, k) = (batcher_waiting(10_000_000, 8, &[], 0), key(true));
     let now = Instant::now();
     let _waiting = queue(&b, &k, &[1]);
     assert!(b.fire_at(&k, now).unwrap() > now);
@@ -79,7 +82,7 @@ fn a_deadline_inside_the_window_fires_at_once() {
     assert!(b.fire_at(&k, now).unwrap() > now, "a deadline past the window changes nothing");
     let (near, _near) = member(1, Deadline::with_timeout(Duration::from_millis(5)));
     assert!(queued(b.push(&k, near)));
-    assert_eq!(b.fire_at(&k, now), Some(now), "5 ms is inside a 50 ms window");
+    assert_eq!(b.fire_at(&k, now), Some(now), "5 ms is inside a 10 s window");
 }
 
 #[test]
