@@ -52,3 +52,23 @@ fn a_window_inside_a_bracket_or_tag_does_not_sign_the_next_time() {
         assert_eq!(temporal(query), want, "{query}");
     }
 }
+
+/// The one-pass filter can recover a sign from the source. Consumers
+/// of the underlying Times layer need the relation on the mention itself.
+#[test]
+fn on_keeps_a_signed_weekday_in_the_time_layer() {
+    use turbo_analysis_layers::Relation;
+
+    let profile = turbo_query::QueryAnalysisProfile::with_reference_date(Date::new(2026, 7, 14).unwrap());
+    for (query, surface, relation) in [
+        ("on >= monday", ">= monday", Relation::Since),
+        ("flights on <= monday", "<= monday", Relation::Until),
+        ("on<=monday", "<=monday", Relation::Until),
+    ] {
+        let (doc, _) = profile.analyze_document(query).unwrap();
+        let times = doc.get::<turbo_analysis_layers::Times>().unwrap();
+        assert_eq!(times.spans.len(), 1, "{query}");
+        let (ix, span) = times.spans.iter().next().unwrap();
+        assert_eq!((&query[span.range()], times.get(ix).modifier.relation), (surface, relation), "{query}");
+    }
+}
