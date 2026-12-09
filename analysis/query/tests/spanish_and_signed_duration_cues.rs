@@ -120,3 +120,28 @@ fn a_signed_duration_keeps_its_relation() {
         assert_eq!(t.modifier.relation, want, "{query}");
     }
 }
+
+/// A spelled Spanish hour keeps the meridiem after it, as a digit hour does.
+#[test]
+fn a_spelled_hour_keeps_its_meridiem() {
+    for analyzer in [en_analyzer(), es_analyzer()] {
+        for (query, want) in [
+            ("lunes a las tres p.m.", "XXXX-WXX-1T15"),
+            ("lunes a las tres pm", "XXXX-WXX-1T15"),
+            ("vuelos a Madrid el martes a las tres p.m.", "XXXX-WXX-2T15"),
+            ("citas del 5 de mayo a las tres p. m.", "XXXX-05-05T15"),
+            ("lunes a las 3 p.m.", "XXXX-WXX-1T15"),
+        ] {
+            let plan = analyzer.analyze(query).unwrap();
+            let times: Vec<_> = plan
+                .filters
+                .iter()
+                .filter_map(|f| match &f.payload {
+                    StructuredFilterPayload::Temporal(t) => Some(t.value_text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(times, [want], "{query}");
+        }
+    }
+}
