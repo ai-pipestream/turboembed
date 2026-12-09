@@ -413,7 +413,11 @@ where they choose a reading:
   `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
   reading.
 - `weekly on Friday` and `each week on Friday` name the same recurring
-  weekday as `every Friday`. A clock belongs to the schedule, so `every
+  weekday as `every Friday`. A part of day belongs to its weekday, so
+  `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays
+  joined with `and` each give a set. A calendar date keeps its weekday,
+  so `weekly on Tuesday, March 5` gives the interval `P1W` and the date
+  `XXXX-03-05`. A clock belongs to the schedule, so `every
   week on Tuesday at 3pm` gives one set (`XXXX-WXX-2T15`) without an
   occurrence date. A line break or address between the weekday and
   the clock keeps them separate. A multiweek interval keeps its count separately.

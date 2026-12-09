@@ -2,7 +2,7 @@
 //! Monday at 4pm`, `3pm each day`, `mornings`, `Tuesday afternoons`,
 //! `19th of every month`.
 
-use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Grammar, Item, Rule, node, opt_word, word};
 use crate::time::TimeValue;
 use crate::time::duration::{Duration, MILLI, Unit};
 use crate::time::spec::{DateSpec, Part, Point, Recurrence, TimeOfDay, YearRef};
@@ -107,11 +107,80 @@ pub(crate) fn b_every_weekday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     at(c, weekday_point(term(&v[0]).0 as u8))
 }
 
+/// A written calendar date takes its weekday with it, even when the
+/// recurrence prefix is longer than the date.
+fn weekday_has_date(c: &Ctx<'_>) -> bool {
+    let Some(next) = c.after() else { return false };
+    let i = next + usize::from(c.is_punct(next, ','));
+    if i + 1 >= c.lexed.len() || !crate::time::comparison::horizontal_gaps(&Ctx { end: i + 2, ..*c }, c.end - 1) {
+        return false;
+    }
+    let month = |j| super::ENGLISH_TIMES.lexicon().lookup(c.word(j)).iter().find(|e| e.dim == super::MONTH);
+    let (month, day) = if let Some(m) = month(i) {
+        (m.value, i + 1)
+    } else if let Some(m) = month(i + 1) {
+        (m.value, i)
+    } else {
+        return false;
+    };
+    c.raw(day).parse::<i64>().is_ok_and(|d| d > 0 && super::date::cal(YearRef::Any, month, d, 0).is_some())
+}
+
+/// A weekday after "and" shares the preceding weekly schedule. An
+/// intervening clause or a non-weekly interval starts a separate date.
+fn b_coordinated(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let and = c.before()?;
+    if c.word(and) != "and" {
+        return None;
+    }
+    let is = |i, dim| super::ENGLISH_TIMES.lexicon().lookup(c.word(i)).iter().any(|e| e.dim == dim);
+    let mut cue = and;
+    // A week has at most seven distinct weekdays. Bound the lookback
+    // even for a long list of unrelated dates joined by "and".
+    for _ in 1..7 {
+        let mut day = cue.checked_sub(1)?;
+        if is(day, PART) {
+            day = day.checked_sub(1)?;
+        }
+        if !is(day, WEEKDAY) {
+            return None;
+        }
+        cue = day.checked_sub(1)?;
+        if c.word(cue) != "and" {
+            break;
+        }
+    }
+    let start = match c.word(cue) {
+        "every" | "each" => cue,
+        "on" if cue >= 1 && c.word(cue - 1) == "weekly" => cue - 1,
+        "on" if cue >= 2 && c.word(cue - 1) == "week" && matches!(c.word(cue - 2), "every" | "each") => cue - 2,
+        "on" if cue >= 3
+            && c.word(cue - 1) == "week"
+            && c.word(cue - 2) == "a"
+            && matches!(c.word(cue - 3), "once" | "one") =>
+        {
+            cue - 3
+        }
+        _ => return None,
+    };
+    crate::time::comparison::horizontal_gaps(c, start).then_some(())?;
+    b_every_weekday(v, c)
+}
+
+fn b_set_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let Recurrence::At(p) = set_of(c, &v[0])? else { return None };
+    if p.time != TimeOfDay::None || !matches!(p.date, DateSpec::Cal { weekday: 1..=7, day: 0, month: 0, .. }) {
+        return None;
+    }
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    at(c, Point { time: TimeOfDay::Part(super::compose::single_part(&v[1])?), ..p })
+}
+
 /// A single weekly interval can be expressed by the weekday pattern.
 /// A longer interval would lose its count.
 fn b_weekly_on(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let Recurrence::Every(interval) = set_of(c, &v[0])? else { return None };
-    if interval.parts() != [(Unit::Week, MILLI)] {
+    if interval.parts() != [(Unit::Week, MILLI)] || weekday_has_date(c) {
         return None;
     }
     crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
@@ -208,6 +277,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("set_every_second_weekday", SET, &[word("every"), word("second"), node(WEEKDAY)], b_every_weekday),
     rr("set_each_weekday", SET, &[word("each"), node(WEEKDAY)], b_every_weekday),
     rr("set_weekly_on", SET, &[node(SET), word("on"), node(WEEKDAY)], b_weekly_on),
+    r("set_coordinated", SET, 1, &[node(WEEKDAY)], b_coordinated),
+    rr("set_weekday_part", SET, &[node(SET), node(PART)], b_set_part),
     rr("set_weekdays", SET, &[node(WEEKDAY)], b_weekdays),
     rr("set_weekdays_clock", SET, &[node(WEEKDAY), opt_word("at"), node(CLOCK)], b_weekdays_clock),
     rr("set_clock", SET, &[node(SET), opt_word("at"), node(CLOCK)], b_set_clock),
