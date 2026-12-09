@@ -131,7 +131,8 @@ fn check_replies(work: &Path) {
     let replies = messages(&work.join("stream.json"));
     let ids: Vec<&Value> = replies.iter().map(|reply| &reply["id"]).collect();
     assert_eq!(ids, ["s1", "s2", "s3"], "{replies:?}");
-    assert!(!truthy(&replies[0]["vectors"]["tokens"]["truncated"]), "{}", replies[0]);
+    let first = &replies[0]["vectors"]["tokens"];
+    assert!(first.is_object() && !truthy(&first["truncated"]), "{}", replies[0]);
     let tokens = &replies[1]["vectors"]["tokens"];
     assert!(
         truthy(&tokens["truncated"]) && tokens["kept"].as_u64().is_some_and(|kept| (1..=8).contains(&kept)),
