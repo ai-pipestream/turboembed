@@ -1,13 +1,12 @@
 //! Differences from the checked in OpenNLP goldens that are intended and
 //! wait on OpenNLP (#2479).
 //!
-//! The port fixes a few OpenNLP behaviours that are open bugs upstream,
-//! and the same fixes are being taken to OpenNLP. OpenNLP stays the
-//! reference: once a fix is merged and released there, the goldens are
-//! made again from it and the two agree. Until then the goldens on disk
-//! hold the old output. A check that meets one of these differences
-//! waives it by naming its entry here, so the difference neither fails a
-//! test nor reads as a divergence to look into.
+//! The port fixes a few OpenNLP behaviours that are open bugs upstream.
+//! OpenNLP stays the reference: once a fix is merged and released there,
+//! the goldens are made again from it and the two agree. Until then the
+//! goldens on disk hold the old output. A check that meets one of these
+//! differences waives it by naming its entry here, so the difference
+//! neither fails a test nor reads as a divergence to look into.
 //!
 //! An entry models nothing of OpenNLP. It names the pull request that
 //! made the port differ, the checked in goldens that hold the old output
