@@ -320,11 +320,16 @@ model or use JVM output as expected results.
 - `UseSkippedAveraging` only forces `UseAverage` on: the test that would
   skip an iteration's sum (`useSkippedAveraging && ... || useAverage`) is
   true whenever averaging is on, so every iteration is summed. The result
-  is the mean of the parameters after each iteration.
+  is the mean of the parameters after each iteration. The port sums only
+  iterations 1 to 19 and the perfect squares after them, an intended
+  difference until OpenNLP does the same (#2479, `skipped-averaging` in
+  `turbo_goldens::expect::upstream`).
 - `StepSizeDecrease` is documented as a percent and checked against 0 to
   100, but applied as a fraction (`stepsize *= 1 - decrease`); a value
   above 1 makes the step negative. It is applied before the first
-  iteration too, so no iteration uses a step of 1.
+  iteration too, so no iteration uses a step of 1. The port refuses a
+  value outside [0, 1) (`Error::StepSizeDecrease`), an intended difference
+  until OpenNLP does the same (#2479, `step-size-decrease`).
 - `PerceptronModelWriter` drops every zero parameter and every predicate
   without one left, and then fails on no predicates
   (`computeOutcomePatterns` reads the first; `ArrayIndexOutOfBoundsException`):

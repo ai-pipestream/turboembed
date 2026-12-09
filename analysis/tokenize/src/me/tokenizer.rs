@@ -141,7 +141,9 @@ impl TokenizerMe {
                     at = next;
                     // Fall through to the step below: the next decision
                     // is after the new token's first character, as after
-                    // any other split, never at its start.
+                    // any other split, never at its start. This differs
+                    // from OpenNLP until the fix is released there (#2479,
+                    // `abbreviation-jump` in `turbo_goldens::expect::upstream`).
                 } else if at.char_start() {
                     out.push((span(base + start, base + at.byte_offset()), prob));
                     start = at.byte_offset();
