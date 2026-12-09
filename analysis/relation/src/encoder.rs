@@ -342,4 +342,46 @@ mod tests {
         assert!(!expected.is_empty());
         assert_eq!(actual, expected);
     }
+
+    /// Two sessions on one core bundle (#2915): a call encodes while the
+    /// first session is held, and reads what the first session reads.
+    #[test]
+    fn a_second_session_encodes_while_the_first_is_held() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+        let options = EncoderOptions { device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+        let mut encoder = DebertaEncoder::open_status(&dir, &options).unwrap();
+        let (ids, at) = ([101u32, 2023, 2003, 102], [0usize, 2]);
+        let mut alone = Vec::new();
+        encoder.states(&ids, &at, &mut alone).unwrap();
+        assert_eq!(encoder.session_statuses().len(), 1);
+        encoder.open_sessions(2).unwrap();
+        assert_eq!(encoder.session_statuses().len(), 2);
+
+        let DebertaEncoder::Table(table) = &encoder else { panic!("a core bundle") };
+        let (inside, is_inside) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let beside = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                table.runs.with_run(|_| {
+                    inside.send(()).unwrap();
+                    released.recv().unwrap();
+                })
+            });
+            is_inside.recv().unwrap();
+            assert_eq!(encoder.session_status(), Some(SessionRunStatus { active: true, poisoned: false }));
+            let (done, is_done) = std::sync::mpsc::channel();
+            let encoder = &encoder;
+            scope.spawn(move || {
+                let mut beside = Vec::new();
+                encoder.states(&ids, &at, &mut beside).unwrap();
+                done.send(beside).unwrap();
+            });
+            // A call that waits for the held session fails here, not hangs.
+            let beside = is_done.recv_timeout(std::time::Duration::from_secs(120));
+            release.send(()).unwrap();
+            beside.expect("the second session is idle")
+        });
+        assert_eq!(beside, alone);
+        assert!(encoder.session_statuses().iter().all(|s| !s.active && !s.poisoned));
+    }
 }

@@ -139,6 +139,10 @@ itself.
 | `max_batch` | The sessions' batch limit. | 0, the model's. |
 | `max_seq` | The sessions' sequence limit. | 0, the model's. |
 
+A GLiNER or GLiNER2 package takes the same settings
+([gliner.md](gliner.md#sessions-and-limits-in-the-server)). Its
+`max_batch` of 0 is one row a run, not the bundle's limit.
+
 A bundle path may not contain a comma. Two models may not share a name.
 `--listen`, `--max-message-bytes` and `--max-stream-bytes` are refused
 when given twice;

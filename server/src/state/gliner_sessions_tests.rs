@@ -148,11 +148,14 @@ async fn limits_reported(server: &Server) -> (u32, u32) {
 /// load, and name the limit.
 #[tokio::test]
 async fn max_batch_and_max_seq_are_the_sessions_limits_or_refuse_the_load() {
-    let serve_gliner = |max_batch, max_seq| serve(gliner::package_with_core(), Limits { sessions: 1, max_batch, max_seq });
+    let serve_gliner =
+        |max_batch, max_seq| serve(gliner::package_with_core(), Limits { sessions: 1, max_batch, max_seq });
     for ((max_batch, max_seq), reported) in [((0, 0), (1, 32)), ((4, 0), (4, 32)), ((8, 16), (8, 16))] {
         let server = serve_gliner(max_batch, max_seq).await.unwrap();
         assert_eq!(limits_reported(&server).await, reported, "max_batch={max_batch},max_seq={max_seq}");
-        assert!(gliner_step(server.local_addr(), "Ann met Bob. Bob met Ann. Ann left. Bob stayed. Ann came back.").await);
+        assert!(
+            gliner_step(server.local_addr(), "Ann met Bob. Bob met Ann. Ann left. Bob stayed. Ann came back.").await
+        );
         server.stop().await;
     }
     for ((max_batch, max_seq), says) in

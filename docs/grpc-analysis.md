@@ -653,6 +653,11 @@ a sealed package, the compute dtype depends on the selected encoder session.
 (`UNIMPLEMENTED`). Unknown values return `TURBO_E_INVALID_ENUM`. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
+`sessions`, `max_batch` and `max_seq` of the request are the package's
+encoder sessions, the rows a session takes in one run, and its longest
+sequence, as for the `--model` settings of the same names. See
+[Sessions and limits in the server](gliner.md#sessions-and-limits-in-the-server).
+
 ## A client call
 
 With [grpcurl](https://github.com/fullstorydev/grpcurl), against a server

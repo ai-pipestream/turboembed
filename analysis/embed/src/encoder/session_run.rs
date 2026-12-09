@@ -120,60 +120,51 @@ impl<T> Drop for Taken<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Barrier, mpsc};
+    use std::sync::mpsc;
     use std::time::Duration;
 
-    /// Two callers hold two runs at the same moment: each waits inside its
-    /// run until the other is inside its own.
-    #[test]
-    fn two_runs_are_held_at_the_same_time() {
-        let mut runs = SessionRuns::new(0u32);
-        runs.push(1);
-        let (runs, both_inside) = (Arc::new(runs), Arc::new(Barrier::new(2)));
-        let held: Vec<u32> = std::thread::scope(|scope| {
-            let callers: Vec<_> = (0..2)
-                .map(|_| {
-                    let (runs, both_inside) = (Arc::clone(&runs), Arc::clone(&both_inside));
-                    scope.spawn(move || {
-                        runs.with_run(|run| {
-                            both_inside.wait();
-                            *run
-                        })
-                    })
+    /// The run a first caller holds, and the run a second caller takes
+    /// while it is held: None when the second is still waiting after
+    /// `patience`. Nothing here waits without a limit.
+    fn beside_a_held_run(runs: &SessionRuns<u32>, patience: Duration) -> (u32, Option<u32>) {
+        let (inside, is_inside) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let (taken, is_taken) = mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                runs.with_run(|run| {
+                    inside.send(*run).unwrap();
+                    let _ = released.recv_timeout(Duration::from_secs(300));
                 })
-                .collect();
-            callers.into_iter().map(|c| c.join().unwrap()).collect()
-        });
-        let mut held = held;
-        held.sort_unstable();
-        assert_eq!(held, [0, 1], "each caller held a run of its own");
+            });
+            let held = is_inside.recv_timeout(Duration::from_secs(120)).expect("a run to hold");
+            assert_eq!(runs.statuses().filter(|s| s.active).count(), 1);
+            scope.spawn(move || taken.send(runs.with_run(|run| *run)).unwrap());
+            let beside = is_taken.recv_timeout(patience).ok();
+            release.send(()).unwrap();
+            (held, beside)
+        })
+    }
+
+    #[test]
+    fn a_second_caller_takes_another_run_while_one_is_held() {
+        let mut runs = SessionRuns::new(10u32);
+        runs.push(11);
+        assert_eq!(runs.len(), 2);
+        let (held, beside) = beside_a_held_run(&runs, Duration::from_secs(120));
+        let beside = beside.expect("the other run is idle");
+        assert_ne!(held, beside, "each caller holds a run of its own");
+        assert!([held, beside].iter().all(|run| [10, 11].contains(run)));
         assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: false });
     }
 
-    /// With every run taken the next caller waits, and goes on with the
-    /// run that is given back first.
+    /// With every run taken the next caller waits, and goes on once the
+    /// run is given back.
     #[test]
     fn a_caller_waits_when_every_run_is_taken() {
-        let runs = Arc::new(SessionRuns::new(7u32));
-        let (inside, is_inside) = mpsc::channel();
-        let (release, released) = mpsc::channel::<()>();
-        let (done, is_done) = mpsc::channel();
-        std::thread::scope(|scope| {
-            let first = Arc::clone(&runs);
-            scope.spawn(move || {
-                first.with_run(|_| {
-                    inside.send(()).unwrap();
-                    released.recv().unwrap();
-                })
-            });
-            is_inside.recv().unwrap();
-            assert_eq!(runs.statuses().filter(|s| s.active).count(), 1);
-            let second = Arc::clone(&runs);
-            scope.spawn(move || done.send(second.with_run(|run| *run)).unwrap());
-            assert!(is_done.recv_timeout(Duration::from_millis(200)).is_err(), "the one run is still held");
-            release.send(()).unwrap();
-            assert_eq!(is_done.recv_timeout(Duration::from_secs(30)).unwrap(), 7);
-        });
+        let runs = SessionRuns::new(7u32);
+        assert_eq!(beside_a_held_run(&runs, Duration::from_millis(300)), (7, None));
+        assert_eq!(runs.with_run(|run| *run), 7, "the waiting caller took the run and gave it back");
     }
 
     /// A run whose caller panicked is idle again, and reported poisoned.
@@ -181,18 +172,13 @@ mod tests {
     fn a_panicked_run_is_given_back_and_reported() {
         let mut runs = SessionRuns::new(0u32);
         runs.push(1);
-        let runs = Arc::new(runs);
-        let panicking = Arc::clone(&runs);
-        let caught = std::thread::spawn(move || panicking.with_run(|_| panic!("fixture"))).join();
+        let caught = std::thread::scope(|scope| scope.spawn(|| runs.with_run(|_| panic!("fixture"))).join());
         assert!(caught.is_err());
         assert_eq!(runs.statuses().filter(|s| s.poisoned).count(), 1);
-        assert!(runs.status().poisoned);
+        assert_eq!(runs.status(), SessionRunStatus { active: false, poisoned: true });
         // Both runs can still be taken, at the same time.
-        let both_inside = Barrier::new(2);
-        std::thread::scope(|scope| {
-            for _ in 0..2 {
-                scope.spawn(|| runs.with_run(|_| both_inside.wait()));
-            }
-        });
+        let (held, beside) = beside_a_held_run(&runs, Duration::from_secs(120));
+        assert_ne!(Some(held), beside);
+        assert!(beside.is_some());
     }
 }

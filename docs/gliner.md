@@ -394,6 +394,44 @@ startup, a `LoadBundle` precision value outside the enum is
 index whose number has moved, is `TURBO_E_DEVICE_NOT_FOUND`
 ([grpc.md](grpc.md#device-names-and-indices)).
 
+### Sessions and limits in the server
+
+A package with `encoder-bundle/` is loaded once, and `sessions`, `max_batch`
+and `max_seq` shape its core encoder sessions as they shape any other
+bundle's ([grpc.md](grpc.md), Flags):
+
+- `sessions` is how many encoder sessions the package has, all on the one
+  loaded bundle. A `turbo:gliner` or `turbo:zero-shot-relations` step takes
+  an idle session for its encoder run and gives it back, so that many
+  steps encode at the same time. A step that finds every session taken
+  waits for one; it is not refused. Each session holds its own device
+  memory for `max_batch` rows of `max_seq` tokens.
+- `max_batch` is the rows a GLiNER session takes in one run. The windows
+  of a long document go through the encoder that many at a time, and the
+  heads read each window's rows apart, so a window's entities do not
+  depend on the windows it ran beside. 0 is one row a run, as before, and
+  not the bundle's limit. A GLiNER2 relation call is one text and one
+  row, so a GLiNER2 package refuses a `max_batch` over 1 with
+  `TURBO_E_UNSUPPORTED_OPTION`.
+- `max_seq` below the bundle's is the sessions' longest sequence: the
+  windows are packed to it, and it is the `context_limit` that
+  `Capabilities` reports. 0 is the bundle's.
+
+A `max_batch` or `max_seq` over the bundle's refuses the load with
+`TURBO_E_UNSUPPORTED_OPTION`, naming the limit and the bundle's value.
+`Capabilities` reports the sessions' rows as `batch_limit`, and
+`ModelMetadata` as `session_info.max_batch`. On a backend with a compiled
+shape the bundle's limit is the batch its artifact was compiled for, so a
+larger `max_batch` is refused there in the same way.
+
+A package without `encoder-bundle/` runs on the CPU encoder itself, which
+holds no session: any number of steps run on it at once, one row a run,
+and `sessions`, `max_batch` and `max_seq` change nothing for it.
+
+In the library, `EncoderOptions::max_batch` and `max_seq` are the same two
+limits, and `Model::with_sessions` (GLiNER) or
+`Gliner2Relations::with_sessions` (GLiNER2) opens the sessions.
+
 ## Long documents
 
 The annotator packs consecutive whole sentences into windows that fit both
@@ -411,7 +449,8 @@ When token sentence indices exist, they must agree with those spans.
 Without a `Sentences` layer, windows end at token boundaries. A single token
 that cannot fit is refused with its zero-based token index. Tokens erased by
 normalization still occupy an unknown piece, including in later windows.
-Each window is scored and decoded independently. No entity crosses a window
+Each window is scored and decoded independently, also when several
+windows share one encoder run (`max_batch`, above). No entity crosses a window
 boundary, and entities near that boundary may differ from a hypothetical
 unlimited-context prediction. A single fitting window retains the original
 checkpoint behavior. The prompt is encoded once per document; tokenizer

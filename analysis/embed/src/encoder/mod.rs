@@ -39,6 +39,12 @@ struct Loaded {
     model: *mut turbo_model,
 }
 
+// SAFETY: the C interface lets the runtime, context and model be used
+// from any thread and by several sessions at once; only a session has one
+// owner at a time, and no session is held here.
+unsafe impl Send for Loaded {}
+unsafe impl Sync for Loaded {}
+
 impl Drop for Loaded {
     fn drop(&mut self) {
         unsafe {

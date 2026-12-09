@@ -483,3 +483,45 @@ fn manifest_open_package_on_loads_from_single_path_and_refuses_tamper_or_missing
     assert_eq!(tampered.code, turbo::status::BUNDLE_INVALID, "{tampered:?}");
     assert!(tampered.message.contains("encoder.layer.0.output.dense.bias"), "{tampered:?}");
 }
+
+/// A long document's windows as the rows of one run (#2915), on the device
+/// TURBO_TEST_DEVICE names: the entities are those of one window a run,
+/// and every logit is within the device bound of it. Two sessions each,
+/// so the second is made on the device too.
+#[test]
+fn a_run_of_windows_scores_as_one_window_a_run() {
+    let o = options();
+    let open = |max_batch| {
+        let o = EncoderOptions { max_batch, ..o.clone() };
+        Model::open_on(&bundle(), &o, config(), &heads(), &spm(), identity()).unwrap().with_sessions(2).unwrap()
+    };
+    let (alone, together) = (open(0), open(4));
+    if let Some(b) = required() {
+        assert_eq!(together.execution().expect("the backend table").backend, b);
+    }
+    assert_eq!((alone.batch_limit(), together.batch_limit()), (1, 4));
+    assert_eq!(together.encoder_session_statuses().len(), 2);
+
+    let text = "Alice visited Paris in May and Bob met Carol near Lake Geneva before the long winter .".repeat(40);
+    let doc = Document::new(text.trim_end());
+    let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+    let mut spans = Spans::new(ViewId::SOURCE);
+    let mut start = 0u32;
+    for w in view.text().split(' ') {
+        spans.push(Span::new(start, start + w.len() as u32));
+        start += w.len() as u32 + 1;
+    }
+    let tokens = Tokens { spans, sentence: None };
+    let schema =
+        ExtractionSchema::new(vec!["person".into(), "location".into(), "date".into()], 0.0, Decode::Flat).unwrap();
+    let annotate = |model| GlinerAnnotator::new(Arc::new(model), schema.clone()).annotate((view, &tokens, None));
+    let ((want, want_logits), (got, got_logits)) = (annotate(alone).unwrap(), annotate(together).unwrap());
+    assert!(want.tokens.len() > 8, "entities over several windows: {}", want.tokens.len());
+    assert_eq!((&want.tokens, &want.kind), (&got.tokens, &got.kind));
+    let mut worst = 0f32;
+    for (a, b) in want_logits.logits.iter().zip(&got_logits.logits) {
+        assert!((a - b).abs() < BOUND, "logit {a} one window a run, {b} in a run of four");
+        worst = worst.max((a - b).abs());
+    }
+    println!("gliner windows, four a run against one a run: largest logit difference {worst:e}");
+}
