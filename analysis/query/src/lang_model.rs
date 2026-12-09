@@ -282,6 +282,9 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "después"
                 | "despues"
                 | "hasta"
+                | "más"
+                | "mas"
+                | "menos"
                 | "posterior"
         )
     })

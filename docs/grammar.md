@@ -345,7 +345,8 @@ where they choose a reading:
   `not` and a relation word has the same effect as a space. English
   `earlier-than 3pm` excludes 15:00, while `no-earlier-than 3pm`
   includes 15:00 and later times. Both sides of the hyphen must touch
-  their words.
+  their words. Spanish `no-más de 3 días` includes up to three days,
+  and `no-menos de 3 días` includes three days or more.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a
