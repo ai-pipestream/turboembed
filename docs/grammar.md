@@ -761,6 +761,11 @@ selection and when writing the result. Part-of-day expressions keep their
 local TIMEX3 value and source span: `this morning CST` keeps `this morning`
 and its resolved range rather than consuming the unresolved abbreviation.
 
+A repeating clock keeps its full span and its set pattern. For example,
+`every Monday at 9am PDT` yields `XXXX-WXX-1T09-07:00` with no start or
+end instant. A city zone on a repeating clock leaves the TIMEX3 value
+empty because each occurrence can have a different offset.
+
 Outside a clock, a regional abbreviation needs an adjacent time-zone designation,
 as in `CST time zone`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.
 The label can wrap across a line within the same paragraph. A bare word
