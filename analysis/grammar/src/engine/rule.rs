@@ -63,6 +63,12 @@ pub const fn opt_word(text: &'static str) -> Item {
     Item::Word { text, glued: false, optional: true, exact_case: false }
 }
 
+/// An optional word that, when present, follows the lexeme before it
+/// without whitespace: the hyphen of `later-than`.
+pub const fn opt_glued_word(text: &'static str) -> Item {
+    Item::Word { text, glued: true, optional: true, exact_case: false }
+}
+
 /// A word matched as written, case and all: `M` but not `m`.
 pub const fn exact(text: &'static str) -> Item {
     Item::Word { text, glued: false, optional: false, exact_case: true }

@@ -4,7 +4,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Relation, TimeKind};
 
-use crate::lang_model::with_lowercase;
+use crate::lang_model::{joined_no_later, with_lowercase};
 use crate::model::TemporalFilter;
 use crate::one_pass_filters::{prev_tokens, widen_numeric_cue};
 use crate::one_pass_types::QueryComparisonOp;
@@ -95,7 +95,15 @@ fn negate_temporal(
     };
     let one_sided = (t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some())
         || (t.kind == TimeKind::Duration && t.duration_ms.is_some());
-    let preceding = toks[..toks.partition_point(|token| token.end <= span.start)].last();
+    // UAX #29 keeps `no` and `later` in one token across a WORD JOINER,
+    // and the time span starts inside it: the cue is the token's `no`.
+    let idx = toks.partition_point(|token| token.end <= span.start);
+    let joined = toks.get(idx).filter(|token| {
+        token.start < span.start
+            && joined_no_later(&src[token.range()])
+                .is_some_and(|offset| token.start as usize + offset == span.start as usize)
+    });
+    let preceding = joined.map(|token| Span::new(token.start, token.start + 2)).or_else(|| toks[..idx].last().copied());
     match preceding {
         Some(sp)
             if one_sided
