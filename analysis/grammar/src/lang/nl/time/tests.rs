@@ -117,5 +117,86 @@ fn words_with_other_meanings_are_no_times() {
         ("Ze heeft 3 kinderen", &[]),
         ("tussen 3 en 5 kinderen", &[]),
         ("van 9 tot 11 leerlingen", &[]),
+        ("vanaf 5 kinderen", &[]),
+        ("vanaf 15.00 euro", &[]),
     ]);
+}
+
+#[test]
+fn vanaf_opens_since_ranges_on_dates_weekdays_and_clocks() {
+    check(&[
+        ("vanaf 1 juli", &["vanaf 1 juli|daterange|XXXX-07-01|since"]),
+        ("vanaf 1 juli 2026", &["vanaf 1 juli 2026|daterange|2026-07-01|since"]),
+        ("vanaf maandag", &["vanaf maandag|daterange|XXXX-WXX-1|since"]),
+        ("vanaf 15:00", &["vanaf 15:00|timerange|T15:00|since"]),
+        ("vanaf 15 uur", &["vanaf 15 uur|timerange|T15|since"]),
+        ("vanaf 1 juli tot 5 juli", &["vanaf 1 juli tot 5 juli|daterange|(XXXX-07-01,XXXX-07-05,P4D)|"]),
+    ]);
+}
+
+#[test]
+fn niet_later_dan_is_an_inclusive_upper_bound() {
+    check(&[
+        ("niet later dan vrijdag", &["niet later dan vrijdag|daterange|XXXX-WXX-5|until"]),
+        ("niet later dan 15:00", &["niet later dan 15:00|timerange|T15:00|until"]),
+        ("niet later dan 1 juli 2026", &["niet later dan 1 juli 2026|daterange|2026-07-01|until"]),
+        ("voor vrijdag", &["voor vrijdag|daterange|XXXX-WXX-5|before"]),
+    ]);
+}
+
+#[test]
+fn in_de_morgen_reads_as_morning_while_bare_morgen_stays_tomorrow() {
+    check(&[
+        ("in de morgen", &["in de morgen|timerange|TMO|"]),
+        ("in de vroege morgen", &["in de vroege morgen|timerange|TMO|start"]),
+        ("laat in de morgen", &["laat in de morgen|timerange|TMO|end"]),
+        ("dinsdag in de morgen", &["dinsdag in de morgen|datetimerange|XXXX-WXX-2TMO|"]),
+        ("om 8 uur in de morgen", &["8 uur in de morgen|time|T08|"]),
+        ("deze morgen", &["deze morgen|datetimerange|2021-06-15TMO|"]),
+        ("elke morgen", &["elke morgen|set|TMO|"]),
+        ("morgen", &["morgen|date|2021-06-16|"]),
+        ("morgen om 8:00", &["morgen om 8:00|datetime|2021-06-16T08:00|"]),
+        ("vanmorgen", &["vanmorgen|datetimerange|2021-06-15TMO|"]),
+        ("maandagmorgen", &["maandagmorgen|datetimerange|XXXX-WXX-1TMO|"]),
+    ]);
+}
+
+#[test]
+fn voor_de_nacht_takes_no_before_relation() {
+    check(&[
+        ("kamer voor de nacht", &["de nacht|date|2021-06-15|"]),
+        ("voor de nacht", &["de nacht|date|2021-06-15|"]),
+        ("voor vrijdag", &["voor vrijdag|daterange|XXXX-WXX-5|before"]),
+        ("voor 15:00", &["voor 15:00|timerange|T15:00|before"]),
+        ("voor 1 juli", &["voor 1 juli|daterange|XXXX-07-01|before"]),
+        ("voor middernacht", &["voor middernacht|timerange|T00|before"]),
+        ("voor vannacht", &["voor vannacht|datetimerange|2021-06-15TNI|before"]),
+    ]);
+}
+
+#[test]
+fn genitive_parts_of_the_day_alone_stay_parts_of_the_day() {
+    check(&[
+        ("morgens", &["morgens|timerange|TMO|"]),
+        ("ochtends", &["ochtends|timerange|TMO|"]),
+        ("middags", &["middags|timerange|TAF|"]),
+        ("avonds", &["avonds|timerange|TEV|"]),
+        ("nachts", &["nachts|timerange|TNI|"]),
+        ("ik werk avonds", &["avonds|timerange|TEV|"]),
+        ("morgens om 8 uur", &["morgens om 8 uur|time|T08|"]),
+    ]);
+}
+
+#[test]
+fn end_of_day_takes_the_named_day() {
+    assert_eq!(
+        found("eind van de dag volgende week", AT),
+        ["eind van de dag|datetime|2021-06-15T23:59:59|", "volgende week|daterange|2021-W25|"]
+    );
+    for prefix in ["eind", "einde", "het eind", "het einde", "aan het eind", "aan het einde"] {
+        for (suffix, day) in [(" morgen", "2021-06-16"), (" gisteren", "2021-06-14"), ("", "2021-06-15")] {
+            let text = format!("{prefix} van de dag{suffix}");
+            assert_eq!(found(&text, AT), [format!("{text}|datetime|{day}T23:59:59|")], "{text}");
+        }
+    }
 }

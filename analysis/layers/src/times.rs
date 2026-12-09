@@ -4,7 +4,8 @@
 //!
 //! A mention holds its kind, its grain, a modifier (`before 2018`, `end of
 //! the month`), the resolved start and end, a duration, whether the text
-//! allows more than one reading, and its TIMEX3 value (`2016-11-08T08:00`,
+//! allows more than one reading, whether it depends on a reference,
+//! and its TIMEX3 value (`2016-11-08T08:00`,
 //! `XXXX-WXX-5`, `(2016-11-08,2016-11-11,P3D)`, `P1W`).
 //!
 //! Start and end are local seconds: for the kinds with a date, seconds
@@ -185,6 +186,15 @@ impl fmt::Display for Modifier {
     }
 }
 
+/// Properties of the selected reading, stored together in one column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimeFlags {
+    /// More than one reading is possible.
+    pub ambiguous: bool,
+    /// Interpreting the mention requires a reference date or time.
+    pub relative: bool,
+}
+
 /// Every time mention in a view, one item per mention, in text order and
 /// not overlapping. See the module documentation for what the start and
 /// end columns hold.
@@ -198,10 +208,8 @@ pub struct Times {
     /// The length in milliseconds, of a duration and of a range that
     /// states one.
     pub duration_ms: Vec<Option<i64>>,
-    /// Whether the text reads more than one way (`Friday`, past or next;
-    /// `at 5`, morning or afternoon); the columns hold the reading nearest
-    /// after the reference.
-    pub ambiguous: Vec<bool>,
+    /// Ambiguity and reference dependence for each reading.
+    pub flags: Vec<TimeFlags>,
     /// The TIMEX3 value of that reading.
     pub timex: Strs,
 }
@@ -217,6 +225,8 @@ pub struct TimeMention<'a> {
     pub end: Option<i64>,
     pub duration_ms: Option<i64>,
     pub ambiguous: bool,
+    /// Whether this mention depends on a reference, even when unresolved.
+    pub relative: bool,
     pub timex: &'a str,
 }
 
@@ -231,7 +241,7 @@ impl Times {
             start: Vec::new(),
             end: Vec::new(),
             duration_ms: Vec::new(),
-            ambiguous: Vec::new(),
+            flags: Vec::new(),
             timex: Strs::default(),
         }
     }
@@ -244,7 +254,7 @@ impl Times {
         self.start.push(m.start);
         self.end.push(m.end);
         self.duration_ms.push(m.duration_ms);
-        self.ambiguous.push(m.ambiguous);
+        self.flags.push(TimeFlags { ambiguous: m.ambiguous, relative: m.relative });
         self.timex.push(m.timex);
         self.spans.push(m.span)
     }
@@ -265,7 +275,8 @@ impl Times {
             start: self.start[k],
             end: self.end[k],
             duration_ms: self.duration_ms[k],
-            ambiguous: self.ambiguous[k],
+            ambiguous: self.flags[k].ambiguous,
+            relative: self.flags[k].relative,
             timex: self.timex.get(k),
         }
     }
@@ -313,7 +324,7 @@ impl Layer for Times {
             self.start.len(),
             self.end.len(),
             self.duration_ms.len(),
-            self.ambiguous.len(),
+            self.flags.len(),
             self.timex.len(),
         ];
         if columns.iter().any(|&l| l != n) {
@@ -344,6 +355,7 @@ mod tests {
             end: None,
             duration_ms: None,
             ambiguous: false,
+            relative: false,
             timex,
         }
     }
@@ -396,7 +408,7 @@ mod tests {
         assert!(t.check().unwrap_err().contains("text order"));
         let mut t = Times::new(ViewId::SOURCE);
         t.push(m(4, 6, TimeKind::Date, "x"));
-        t.ambiguous.pop();
+        t.flags.pop();
         assert_eq!(t.check().unwrap_err(), "every column as long as the spans");
         let mut t = Times::new(ViewId::SOURCE);
         t.push(m(4, 4, TimeKind::Date, "x"));

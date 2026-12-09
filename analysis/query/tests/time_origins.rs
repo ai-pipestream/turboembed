@@ -21,7 +21,7 @@ fn bounds(analyzer: &OnePassQueryAnalyzer, query: &str, expected: Origin) -> (i6
 #[test]
 fn relative_periods_and_weekdays_follow_the_reference() {
     for (language, queries) in [
-        ("en", &["previous week", "following friday", "upcoming friday", "friday", "tomorrow"][..]),
+        ("en", &["previous week", "following friday", "upcoming friday", "friday", "today", "tomorrow"][..]),
         ("es", &["el viernes", "la semana anterior", "dentro de 3 días", "mañana"]),
     ] {
         let first = analyzer(language, 7, 14);
@@ -43,6 +43,11 @@ fn month_and_year_qualifiers_distinguish_relative_from_fixed_periods() {
         let (later_start, later_end) = bounds(&second, query, Origin::Relative);
         assert!(start < later_start && end < later_end, "{query}");
     }
+    for query in ["2026-03-12", "en 2025"] {
+        let a = analyzer("es", 7, 14);
+        let b = analyzer("es", 8, 14);
+        assert_eq!(bounds(&a, query, Origin::Absolute), bounds(&b, query, Origin::Absolute), "{query}");
+    }
     for query in ["2026-03-12", "in 2025", "12/03/1985", "2026-07-14T15:00"] {
         assert_eq!(bounds(&first, query, Origin::Absolute), bounds(&second, query, Origin::Absolute), "{query}");
     }
@@ -50,9 +55,8 @@ fn month_and_year_qualifiers_distinguish_relative_from_fixed_periods() {
 
 #[test]
 fn each_window_marks_only_its_own_relative_mentions_without_an_anchor() {
-    use turbo_analysis::{Key, Layer};
+    use turbo_analysis::Key;
     use turbo_analysis_layers::Times;
-    use turbo_grammar::times::RelativeTimeSpans;
     use turbo_query::QueryAnalysisProfile;
 
     let profile = QueryAnalysisProfile::new();
@@ -66,11 +70,10 @@ fn each_window_marks_only_its_own_relative_mentions_without_an_anchor() {
     ] {
         let (doc, _) = profile.analyze_document(text).unwrap();
         let times = doc.get_key(&Key::<Times>::named(language)).unwrap();
-        let relative = doc.get_key(&Key::<RelativeTimeSpans>::named(language)).unwrap();
-        assert_eq!(relative.len(), 1, "{text}");
+        assert_eq!(times.flags.iter().filter(|f| f.relative).count(), 1, "{text}");
         let mut found = false;
         for (ix, span) in times.spans.iter() {
-            let marked = relative.contains(times.spans.view(), span);
+            let marked = times.get(ix).relative;
             assert_eq!(marked, &text[span.range()] == expected, "{text}");
             if marked {
                 assert_eq!(times.get(ix).start, None, "{text}");

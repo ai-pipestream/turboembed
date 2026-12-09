@@ -157,17 +157,37 @@ fn literal_end(text: &str) -> usize {
     text.len()
 }
 
-/// Whether `c`, glued before a `<` or `>`, makes that sign the end of
+/// Whether `c`, glued before a comparison sign, makes that sign the end of
 /// another operator (`->`, `=>`, `<>`, `!>`, `|>`), which compares nothing.
 /// Timestamps and the grammar's own comparison rules share this test.
 pub(crate) fn operator_char(c: char) -> bool {
-    matches!(c, '!' | '%' | '&' | '*' | '+' | '-' | '/' | '<' | '=' | '>' | '?' | '^' | '|' | '~')
+    matches!(
+        c,
+        '!' | '%'
+            | '&'
+            | '*'
+            | '+'
+            | '-'
+            | '/'
+            | '<'
+            | '='
+            | '>'
+            | '?'
+            | '^'
+            | '|'
+            | '~'
+            | '\u{2264}'
+            | '\u{2265}'
+            | '\u{2a7d}'
+            | '\u{2a7e}'
+    )
 }
 
-/// Finds a complete `>`, `>=`, `<`, or `<=` immediately before a time
-/// expression and returns its byte offset and relation. The input ends at
-/// the expression start and may include horizontal whitespace. Keeping the
-/// original prefix prevents punctuation such as `->` from being split.
+/// Finds a complete `>`, `>=`, `<`, `<=`, `≤`, `≥`, `⩽`, or `⩾` immediately
+/// before a time expression and returns its byte offset and relation. The
+/// input ends at the expression start and may include horizontal whitespace.
+/// Keeping the original prefix prevents punctuation such as `->` from being
+/// split.
 pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
     let prefix = text.trim_end_matches(super::comparison::horizontal_space);
     // A spaced two-character operator (`> =`, `< =`) on one line compares
@@ -188,9 +208,16 @@ pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
             }
         }
     }
-    for (sign, relation) in
-        [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
-    {
+    for (sign, relation) in [
+        (">=", Relation::Since),
+        ("<=", Relation::Until),
+        ("\u{2265}", Relation::Since),
+        ("\u{2264}", Relation::Until),
+        ("\u{2a7e}", Relation::Since),
+        ("\u{2a7d}", Relation::Until),
+        (">", Relation::After),
+        ("<", Relation::Before),
+    ] {
         if let Some(before) = prefix.strip_suffix(sign) {
             // The sign must start at an operator boundary, and a `>` that
             // closes a markup tag (`<updated>`, `</td>`) compares nothing.
@@ -330,6 +357,7 @@ impl Literal<'_> {
             end,
             duration_ms: None,
             ambiguous: false,
+            relative: false,
             timex,
         });
     }

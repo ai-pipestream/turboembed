@@ -166,11 +166,11 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
 fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     let Some(sign) = article.checked_sub(1) else { return true };
     let first = match ctx.word(sign) {
-        "<" | ">" => sign,
+        "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}" => sign,
         "=" if sign > 0 && matches!(ctx.word(sign - 1), "<" | ">") => sign - 1,
         _ => return true,
     };
-    if first > 0 && ctx.lexeme(first).glued && matches!(ctx.punct(first - 1), Some('-' | '=' | '!' | '<' | '>')) {
+    if first > 0 && ctx.lexeme(first).glued && ctx.punct(first - 1).is_some_and(crate::time::iso::operator_char) {
         return true;
     }
     // The `>` that closes a markup tag is no sign: `<td>las 3</td>`.
@@ -186,7 +186,10 @@ fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
     if end < ctx.lexed.len() && matches!(ctx.word(end), "hora" | "horas") {
         end += 1;
     }
-    if end + 1 < ctx.lexed.len() && matches!(ctx.word(end), "y" | "o") && matches!(ctx.word(end + 1), "<" | ">") {
+    if end + 1 < ctx.lexed.len()
+        && matches!(ctx.word(end), "y" | "o")
+        && matches!(ctx.word(end + 1), "<" | ">" | "\u{2264}" | "\u{2265}" | "\u{2a7d}" | "\u{2a7e}")
+    {
         return true;
     }
     let tail = ctx.text[ctx.lexeme(end - 1).end as usize..].trim_start();
@@ -224,6 +227,20 @@ const COUNTED_HOURS: &[&str] = &[
     "seguidas",
 ];
 
+/// A relative adjective takes its anchor from the following event in
+/// `anteriores a la cirugía` and `siguientes al parto`.
+fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
+    let link = adjective + 1;
+    if link >= ctx.lexed.len() || !matches!(ctx.word(link), "a" | "al") {
+        return false;
+    }
+    let mut event = link + 1;
+    if event < ctx.lexed.len() && matches!(ctx.word(event), "el" | "la" | "los" | "las") {
+        event += 1;
+    }
+    event < ctx.lexed.len() && ctx.lexeme(event).kind != Kind::Punct
+}
+
 /// Whether the words after the clock `a las 14 horas` count its hours: a
 /// word of [`COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
 /// end of a phrase or before `y` or `o` (`a las 6 horas antes.`, `antes y
@@ -234,6 +251,7 @@ fn counts_hours(ctx: &Ctx<'_>) -> bool {
     let next_is = |words: &[&str]| next.is_some_and(|n| words.contains(&ctx.word(n)));
     match ctx.word(a) {
         "antes" => next.is_none_or(|n| ctx.lexeme(n).kind == Kind::Punct) || next_is(&["de", "del", "y", "o"]),
+        "siguiente" | "siguientes" => event_follows(ctx, a),
         "luego" => next_is(&["de", "del"]),
         w => COUNTED_HOURS.contains(&w),
     }
@@ -396,15 +414,35 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
-        "clock_hour_word" | "clock_hours_word" => !counts_hours(ctx),
+        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" => !counts_hours(ctx),
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),
         // `y después de las 6` starts another mention.
         "moded_y_despues" | "moded_o_despues" => !matches!(after, Some("de" | "del")),
-        "moded_gt" | "moded_gt_art" | "moded_gt_art_bare" | "moded_lt" | "moded_lt_art" | "moded_lt_art_bare"
-        | "moded_ge" | "moded_ge_art" | "moded_ge_art_bare" | "moded_le" | "moded_le_art" | "moded_le_art_bare" => {
-            crate::time::comparison::is_time_comparison(ctx)
-        }
+        "moded_gt"
+        | "moded_gt_art"
+        | "moded_gt_art_bare"
+        | "moded_lt"
+        | "moded_lt_art"
+        | "moded_lt_art_bare"
+        | "moded_ge"
+        | "moded_ge_art"
+        | "moded_ge_art_bare"
+        | "moded_ge_sym"
+        | "moded_ge_sym_art"
+        | "moded_ge_sym_art_bare"
+        | "moded_ge_slant"
+        | "moded_ge_slant_art"
+        | "moded_ge_slant_art_bare"
+        | "moded_le"
+        | "moded_le_art"
+        | "moded_le_art_bare"
+        | "moded_le_sym"
+        | "moded_le_sym_art"
+        | "moded_le_sym_art_bare"
+        | "moded_le_slant"
+        | "moded_le_slant_art"
+        | "moded_le_slant_art_bare" => crate::time::comparison::is_time_comparison(ctx),
         _ => true,
     }
 }

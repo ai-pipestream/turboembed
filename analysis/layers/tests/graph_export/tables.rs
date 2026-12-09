@@ -195,7 +195,7 @@ fn times() -> Times {
         start: vec![None; n],
         end: vec![None; n],
         duration_ms: (0..n as i64).map(|i| (i % 3 == 0).then_some(i * 1000)).collect(),
-        ambiguous: (0..n).map(|i| i % 2 == 1).collect(),
+        flags: (0..n).map(|i| turbo_analysis_layers::TimeFlags { ambiguous: i % 2 == 1, relative: false }).collect(),
         timex: strs(&["P1D"; 14]),
     }
 }
@@ -231,6 +231,7 @@ fn the_layers_with_variant_tables_export_as_the_checked_in_bytes() {
     let (got, want) = (back.get::<Ordinals>().unwrap(), ordinals());
     assert_eq!((&got.base, &got.offset), (&want.base, &want.offset));
     let (got, want) = (back.get::<Times>().unwrap(), times());
+    assert_eq!(got.flags, want.flags);
     assert_eq!((&got.kind, &got.grain, &got.modifier), (&want.kind, &want.grain, &want.modifier));
     assert_eq!(back.get::<Temporals>().unwrap().granularity, temporals().granularity);
     assert_eq!(back.get::<Structure>().unwrap().kind, BLOCKS);

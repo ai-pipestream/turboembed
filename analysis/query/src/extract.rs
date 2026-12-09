@@ -2,24 +2,23 @@
 //! from an analyzed [`Document`].
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
-use turbo_analysis_layers::{
-    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
-    Terms as LinguisticTerms, TimeGrain, TimeKind, TimeMention, Times, Tokens,
-};
+use turbo_analysis_layers::{Entities, Language, LanguageSpans, Money, Quantities, Terms as LinguisticTerms, Tokens};
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
-use turbo_grammar::times::RelativeTimeSpans;
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 use turbo_stopword::Stopwords;
 
 use crate::model::{
     EntityFilter, FilterEvidence, FilterKind, GlossaryFilter, LanguageEvidence, LanguageSpanEvidence, MoneyFilter,
-    PlaceFilter, QuantityFilter, QueryAnalysis, QueryFilter, QueryTerm, TemporalFilter, point_end_from_grain,
-    resolve_temporal_value_range,
+    PlaceFilter, QuantityFilter, QueryAnalysis, QueryFilter, QueryTerm,
 };
 
 mod business_ranges;
+mod temporals;
+
+#[cfg(test)]
+use temporals::filter_bounds;
 
 pub(crate) const REGEX_ENTITIES: &str = "regex";
 pub(crate) const DICT_ENTITIES: &str = "dict";
@@ -42,7 +41,7 @@ fn source_span_and_surface(doc: &Document, view: ViewId, span: Span) -> (Span, S
 pub(crate) fn extract_query_analysis(doc: &Document) -> Result<QueryAnalysis, Error> {
     let language = extract_language(doc);
     let mut filters = Vec::new();
-    let temporal_filters = extract_temporals(doc);
+    let temporal_filters = temporals::extract_temporals(doc);
     let money_filters = extract_money(doc, &temporal_filters);
     let quantity_filters = extract_quantities(doc, &temporal_filters, &money_filters);
     let place_filters = extract_places(doc, &temporal_filters, &money_filters, &quantity_filters);
@@ -152,206 +151,6 @@ fn extract_language(doc: &Document) -> Option<LanguageEvidence> {
     }
 
     Some(LanguageEvidence { best_code: best_code.to_owned(), best_score, rankings, spans, evidence })
-}
-
-fn is_subspan_of_money_or_quantity(doc: &Document, span: Span) -> bool {
-    let span_len = span.end.saturating_sub(span.start);
-    for key in [Key::<Money>::DEFAULT, GRAMMAR_MONEY] {
-        if let Some(m) = doc.get_key(&key) {
-            let view = m.spans.view();
-            if m.spans.iter().any(|(_, raw)| {
-                let s = doc.to_source(view, raw);
-                s.overlaps(span) && s.end.saturating_sub(s.start) > span_len
-            }) {
-                return true;
-            }
-        }
-    }
-    for key in [Key::<Quantities>::DEFAULT, GRAMMAR_PERCENTS] {
-        if let Some(q) = doc.get_key(&key) {
-            let view = q.spans.view();
-            if q.spans.iter().any(|(_, raw)| {
-                let s = doc.to_source(view, raw);
-                s.overlaps(span) && s.end.saturating_sub(s.start) > span_len
-            }) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
-    let mut candidates: Vec<(u8, QueryFilter)> = Vec::new();
-
-    let temp_key = Key::<Temporals>::DEFAULT;
-    if let Some(temporals) = doc.get_key(&temp_key)
-        && !temporals.spans.is_empty()
-    {
-        let ev = evidence_for(doc, &temp_key);
-        let view = temporals.spans.view();
-        for (ix, raw_span) in temporals.spans.iter() {
-            // A date prefix is never an independent day filter inside a
-            // timestamp. The time grammar owns the complete literal, even
-            // when a malformed fractional tail prevents resolution.
-            if raw_span.end - raw_span.start == 10
-                && turbo_analysis_layers::Date::parse(&doc.text(view)[raw_span.range()]).is_some()
-                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix('T')
-                && tail.strip_prefix(':').unwrap_or(tail).starts_with(|c: char| c.is_ascii_digit())
-            {
-                continue;
-            }
-            let mention = temporals.get(ix);
-            let (span, surface) = source_span_and_surface(doc, view, raw_span);
-            if is_subspan_of_money_or_quantity(doc, span) {
-                continue;
-            }
-            let (start_epoch_seconds, end_epoch_seconds, grain) = resolve_temporal_value_range(mention.value);
-            let duration_ms =
-                start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000));
-            candidates.push((
-                1,
-                QueryFilter {
-                    span,
-                    surface,
-                    evidence: ev.clone(),
-                    kind: FilterKind::Temporal(TemporalFilter {
-                        start_epoch_seconds,
-                        end_epoch_seconds,
-                        start_inclusive: true,
-                        end_inclusive: false,
-                        duration_ms,
-                        value_text: mention.value.to_string(),
-                        kind: TimeKind::DateRange,
-                        grain,
-                        modifier: Default::default(),
-                        origin: mention.origin,
-                        ambiguous: false,
-                    }),
-                },
-            ));
-        }
-    }
-
-    for time_key in [Key::<Times>::DEFAULT, Key::<Times>::named(ES_TIMES), Key::<Times>::named(NL_TIMES)] {
-        if let Some(times) = doc.get_key(&time_key)
-            && !times.spans.is_empty()
-        {
-            let dutch = time_key.name == NL_TIMES;
-            let relative_spans = doc.get_key(&Key::<RelativeTimeSpans>::named(time_key.name));
-            let ev = evidence_for(doc, &time_key);
-            let view = times.spans.view();
-            for (ix, raw_span) in times.spans.iter() {
-                let m = times.get(ix);
-                if m.kind == TimeKind::TimeZone {
-                    continue;
-                }
-                let (span, surface) = source_span_and_surface(doc, view, raw_span);
-                if is_subspan_of_money_or_quantity(doc, span) {
-                    continue;
-                }
-                let (start_epoch_seconds, end, start_inclusive, end_inclusive) = filter_bounds(&m);
-                let end_epoch_seconds = match (start_epoch_seconds, end) {
-                    (_, Some(e)) => Some(e),
-                    (Some(s), None)
-                        if !matches!(m.kind, TimeKind::Duration | TimeKind::Set)
-                            && m.modifier.relation == Relation::None =>
-                    {
-                        Some(point_end_from_grain(s, m.grain))
-                    }
-                    _ => None,
-                };
-                let duration_ms = m.duration_ms.or_else(|| {
-                    start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
-                });
-                let relative = relative_spans.is_some_and(|spans| spans.contains(view, raw_span));
-                let origin = if relative { Origin::Relative } else { Origin::Absolute };
-                // For the same span, prefer a resolved Dutch date, with or without
-                // a clock, over a generic numeric reading.
-                let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
-                let priority = if dutch && dated && m.start.is_some() { 0 } else { 2 };
-                candidates.push((
-                    priority,
-                    QueryFilter {
-                        span,
-                        surface,
-                        evidence: ev.clone(),
-                        kind: FilterKind::Temporal(TemporalFilter {
-                            start_epoch_seconds,
-                            end_epoch_seconds,
-                            start_inclusive,
-                            end_inclusive,
-                            duration_ms,
-                            value_text: m.timex.to_owned(),
-                            kind: m.kind,
-                            grain: m.grain,
-                            modifier: m.modifier,
-                            origin,
-                            ambiguous: m.ambiguous,
-                        }),
-                    },
-                ));
-            }
-        }
-    }
-
-    select_non_overlapping(candidates)
-}
-
-/// The bounds of a `turbo:times` row as a query filter reads them, and
-/// whether each bound takes its own instant in. The grammar keeps the
-/// Recognizers-Text resolutions, which differ twice:
-/// - a night ends at 23:59:59 (`Part::seconds`), the only part of the day
-///   that does; its exclusive end is the next midnight;
-/// - `after <day>` starts at that day's midnight, as a point; `after`
-///   bounds a period at its end (`after 2016` is from 2017), so the bound
-///   of a day is the next midnight. A row with a clock stays as it
-///   is: `after 3pm`, or a portion such as `after the end of tomorrow`,
-///   which already ends at the next midnight. So does a day range such as
-///   `after the first 10 days of 2026`, which carries its duration.
-///
-/// The end of a period is already after the period, so an `after` bound
-/// there is inclusive: `after 2016` is from `2017-01-01T00:00` on. An
-/// `after` bound at an instant ([`after_an_instant`]) and a `more than`
-/// duration are strict.
-///
-/// An `Until` bound takes its own instant in only at a clock (`<= 3pm`).
-/// Elsewhere it is the exclusive end of what it names: `<= 2016` ends
-/// before 2017, `<= tonight` and `<= tomorrow` before the next midnight.
-fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) {
-    let night = |b: i64| {
-        if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
-    };
-    // The grammar gives a date shifted by weeks, months or years day grain.
-    let day_point = m.grain == TimeGrain::Day && m.kind == TimeKind::DateRange && m.duration_ms.is_none();
-    let after_day = m.modifier.relation == Relation::After && day_point;
-    let until_day = day_point && m.modifier.relation == Relation::Until && m.modifier.portion == Portion::Whole;
-    let start = m.start.map(|s| if after_day { point_end_from_grain(s, TimeGrain::Day) } else { night(s) });
-    // A whole day's last included instant precedes the next midnight.
-    let end = m.end.map(|e| if until_day { point_end_from_grain(e, TimeGrain::Day) } else { night(e) });
-    let start_inclusive = match m.modifier.relation {
-        Relation::After => !after_an_instant(m),
-        Relation::More => false,
-        _ => true,
-    };
-    // A clock, `now` or a clock moved by days; not the start of a period.
-    let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && at_a_clock)
-}
-
-/// Whether an `after` row is bound at an instant, which `after` leaves
-/// out: a clock or `now` (hour, minute or second grain), a clock moved by
-/// whole days (day grain with a clock), or the start of a period (`after
-/// the start of 2016`), where the grammar keeps the start. Any other
-/// `after` row the grammar bounds is bound at the end of the period it
-/// names, or `filter_bounds` moves it there (a whole day, a night). A date
-/// moved by days, weeks, months or years is a whole day too: `after 2 weeks
-/// from today` is bound at the end of that day.
-fn after_an_instant(m: &TimeMention<'_>) -> bool {
-    let clock = matches!(m.grain, TimeGrain::Hour | TimeGrain::Minute | TimeGrain::Second);
-    let clock_moved_by_days =
-        m.grain == TimeGrain::Day && m.kind == TimeKind::DateTimeRange && m.modifier.portion == Portion::Whole;
-    clock || clock_moved_by_days || m.modifier.portion == Portion::Start
 }
 
 fn extract_money(doc: &Document, existing: &[QueryFilter]) -> Vec<QueryFilter> {

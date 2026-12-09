@@ -3,53 +3,44 @@
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
-use turbo_grammar::times::RelativeTimeSpans;
 
+use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
     is_numeric_time_token, is_time_ctx, is_time_modifier, joined_no_later, signed_window_start, splits_weekend,
     with_lowercase,
 };
 use crate::spanish_clock::{
-    preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
+    clock_article_sign, preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
 };
-
-struct CachedTimes {
-    ranges: Box<[(u32, u32)]>,
-    mentions: Times,
-    relative: Vec<bool>,
-}
 
 fn build_common_phrases(
     inner: &TimeAnnotator,
     phrases: &'static [&'static str],
     reference: Option<DateTime>,
-) -> CachedTimes {
-    let mut relative = Vec::new();
+) -> (Box<[(u32, u32)]>, Times) {
     let mut ranges = Vec::with_capacity(phrases.len());
     let mut out = Times::new(turbo_analysis::ViewId::SOURCE);
     for &p in phrases {
         let start = out.spans.len() as u32;
-        let (times, spans) = inner.find_with_relative_spans(p, turbo_analysis::ViewId::SOURCE, reference);
-        for (ix, span) in times.spans.iter() {
-            relative.push(spans.contains(times.spans.view(), span));
+        let times = inner.find(p, turbo_analysis::ViewId::SOURCE, reference);
+        for (ix, _) in times.spans.iter() {
             out.push(times.get(ix));
         }
         let end = out.spans.len() as u32;
         ranges.push((start, end));
     }
-    CachedTimes { ranges: ranges.into_boxed_slice(), mentions: out, relative }
+    (ranges.into_boxed_slice(), out)
 }
 
 /// Query wrapper around [`TimeAnnotator`] with pre-warmed parser state and
 /// forwarded configuration hash covering both the grammar language and reference [`DateTime`].
-/// Writes [`Times`] and a [`RelativeTimeSpans`] layer in the same view.
-/// Bind both outputs to the same language name when running multiple grammars.
 pub struct QueryTimeAnnotator {
     inner: TimeAnnotator,
     reference: Option<DateTime>,
     phrases: &'static [&'static str],
-    common_phrases: CachedTimes,
+    phrase_ranges: Box<[(u32, u32)]>,
+    common_phrases: Times,
     is_spanish: bool,
     config_hash: u64,
 }
@@ -73,10 +64,10 @@ impl QueryTimeAnnotator {
         if let Some(r) = reference {
             inner = inner.with_reference(r);
         }
-        let common_phrases = build_common_phrases(&inner, phrases, reference);
+        let (phrase_ranges, common_phrases) = build_common_phrases(&inner, phrases, reference);
         let salt = (phrases.len() as u64) | if is_spanish { 0x8000 } else { 0 };
         let config_hash = inner.config_hash() ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        Self { inner, reference, phrases, common_phrases, is_spanish, config_hash }
+        Self { inner, reference, phrases, phrase_ranges, common_phrases, is_spanish, config_hash }
     }
 }
 
@@ -87,9 +78,9 @@ impl Annotator for QueryTimeAnnotator {
     /// wrapped [`TimeAnnotator`] and with the query time window.
     const VERSION: &'static str = env!("TURBO_QUERY_TIME_DIGEST");
     type Reads = (View, Tokens, Option<Language>, Option<DocumentDate>);
-    type Writes = (Times, RelativeTimeSpans);
+    type Writes = (Times,);
 
-    fn annotate(&self, (view, tokens, lang, doc_date): Refs<'_, Self>) -> Result<Self::Writes, Error> {
+    fn annotate(&self, (view, tokens, lang, doc_date): Refs<'_, Self>) -> Result<(Times,), Error> {
         let text = view.text();
         if u32::try_from(text.len()).is_err() {
             return Err(Error::Annotator {
@@ -99,9 +90,8 @@ impl Annotator for QueryTimeAnnotator {
         }
         let (starts, ends) = tokens.spans.columns();
         let n = starts.len();
-        let mut relative = RelativeTimeSpans::new(view.id());
         if n == 0 {
-            return Ok((Times::new(view.id()), relative));
+            return Ok((Times::new(view.id()),));
         }
         let sole_english = self.is_spanish && lang.is_some_and(|l| l.code.len() == 1 && l.code.get(0) == "eng");
         let doc_ref = doc_date.and_then(|d| d.date).map(DateTime::midnight);
@@ -115,6 +105,14 @@ impl Annotator for QueryTimeAnnotator {
             heap_trig.resize(n, false);
             &mut heap_trig
         };
+        let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+        let is_clock_en_punto = |k: usize| {
+            k >= 2
+                && word(k, "punto")
+                && word(k - 1, "en")
+                && (text[starts[k - 2] as usize..ends[k - 2] as usize].parse::<u8>().is_ok_and(|h| h <= 24)
+                    || (k >= 3 && (word(k - 3, "la") || word(k - 3, "las"))))
+        };
         let mut any_trigger = false;
         for (idx, (&s, &e)) in starts.iter().zip(ends).enumerate() {
             let (s, e) = (s as usize, e as usize);
@@ -125,10 +123,12 @@ impl Annotator for QueryTimeAnnotator {
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
+                    || is_clock_en_punto(idx)
                     || (has_digit
                         && starts_colon_clock(&text[s..])
                         && preceding_clock_sign(text, starts, ends, idx)
                             .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
+                    || (tok.eq_ignore_ascii_case("h") && crate::spanish_clock::spaced_hour(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
             };
@@ -136,12 +136,11 @@ impl Annotator for QueryTimeAnnotator {
             is_trig[idx] = trig;
         }
         if !any_trigger {
-            return Ok((Times::new(view.id()), relative));
+            return Ok((Times::new(view.id()),));
         }
 
         // The word right after a signed `la` or `las` can spell the hour.
         let after_signed_article = |i: usize| self.is_spanish && preceding_clock_sign(text, starts, ends, i).is_some();
-        let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
         let mut windows: Vec<(usize, usize, usize, usize)> = Vec::new();
         for (i, &trigger) in is_trig.iter().enumerate() {
             if !trigger {
@@ -151,24 +150,27 @@ impl Annotator for QueryTimeAnnotator {
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 // Bare `final de ...` can start a time phrase. Within a
-                // search, `al final` or `el final` introduces the time noun.
+                // search, `a final`, `al final`, `del final`, or `el final`
+                // introduces the time noun.
                 if self.is_spanish
                     && k > 0
                     && token(k).eq_ignore_ascii_case("final")
-                    && !with_lowercase(token(k - 1), |w| matches!(w, "al" | "el"))
+                    && !with_lowercase(token(k - 1), |w| matches!(w, "a" | "al" | "del" | "el"))
                 {
                     return false;
                 }
                 // Keep the hour in the window so its qualifiers and units
-                // can join it, and keep `en punto` after it so a part of
-                // the day can follow (`> las 3 en punto de la tarde`).
+                // can join it, including a spelled hour before `en punto`
+                // (`a las tres en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
+                    || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
                     || after_signed_article(k)
+                    || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (self.is_spanish
-                        && k >= 3
-                        && word(k, "punto")
-                        && word(k - 1, "en")
-                        && after_signed_article(k - 2))
+                        && k > 0
+                        && k + 2 < n
+                        && (word(k - 1, "la") || word(k - 1, "las"))
+                        && is_clock_en_punto(k + 2))
             };
             while lo > 0
                 && i - lo < 4
@@ -180,6 +182,11 @@ impl Annotator for QueryTimeAnnotator {
                         && with_lowercase(token(i), |word| word == "mañana")))
             {
                 lo -= 1;
+            }
+            // A Spanish window stopped by its reach in the middle of a
+            // clock (`en punto de la tarde`) goes back to the clock's hour.
+            if self.is_spanish && i - lo == 4 {
+                lo = extend_clock_head(text, starts, ends, lo);
             }
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
@@ -207,9 +214,23 @@ impl Annotator for QueryTimeAnnotator {
             }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
-            // of a clause from `> las 5 personas`.
-            while hi < n && (hi - i <= 4 || after_signed_article(hi)) && in_time_context(hi) {
+            // of a clause from `> las 5 personas`. It also crosses `y` or `o`
+            // into a following signed `la` or `las` (`lunes > las 3 en punto
+            // y < las 5`).
+            let signed_article = |k: usize| {
+                self.is_spanish && k < n && clock_article_sign(text, starts[k] as usize, ends[k] as usize).is_some()
+            };
+            let is_conj = |k: usize| word(k, "y") || word(k, "o");
+            let joined_signed_bound =
+                |k: usize| (is_conj(k) && signed_article(k + 1)) || (k > 0 && is_conj(k - 1) && signed_article(k));
+            while hi < n && (hi - i <= 4 || after_signed_article(hi) || joined_signed_bound(hi)) && in_time_context(hi)
+            {
                 hi += 1;
+            }
+            // A window stopped by its reach still takes the tail of a
+            // clock inside it (`en punto`, a meridiem past the reach).
+            if hi == i + 5 {
+                hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
@@ -271,13 +292,10 @@ impl Annotator for QueryTimeAnnotator {
                 })
                 .flatten();
             if let Some((idx, offset)) = cached {
-                let (p_start, p_end) = self.common_phrases.ranges[idx];
+                let (p_start, p_end) = self.phrase_ranges[idx];
                 for raw_ix in p_start..p_end {
-                    let mut m = self.common_phrases.mentions.get(Ix::new(raw_ix));
+                    let mut m = self.common_phrases.get(Ix::new(raw_ix));
                     m.span = Span::new(m.span.start + offset, m.span.end + offset);
-                    if self.common_phrases.relative[raw_ix as usize] {
-                        relative.push(m.span);
-                    }
                     out.push(m);
                 }
                 continue;
@@ -300,7 +318,12 @@ impl Annotator for QueryTimeAnnotator {
             // A signed Spanish window is parsed a word past its end, and
             // the suffix rule needs the original right boundary when the
             // window stops at a token outside the time vocabulary.
-            let parse_end = if self.is_spanish && sub_text.contains(['<', '>']) {
+            let parse_end = if self.is_spanish && word(tok_hi - 1, "h") {
+                // The next two words can make this a duration: `tras la
+                // dosis`, `diarias` or `luego de`. Keep the original window
+                // for emission so the extra context cannot add a filter.
+                ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
+            } else if self.is_spanish && sub_text.contains(['<', '>']) {
                 spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
             } else if !self.is_spanish
                 && tok_hi < n
@@ -315,7 +338,7 @@ impl Annotator for QueryTimeAnnotator {
             // Retain any glued closing bracket so the grammar can classify
             // a leading angle sign at this window's edge.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
-            let mut emit = |times: &Times, spans: &RelativeTimeSpans, ix: Ix<Times>, from: u32| {
+            let mut emit = |times: &Times, ix: Ix<Times>, from: u32| {
                 let mut m = times.get(ix);
                 let (start, end) = (m.span.start + from, m.span.end + from);
                 // A Spanish clock may extend into the extra word (p. m.).
@@ -324,31 +347,26 @@ impl Annotator for QueryTimeAnnotator {
                 {
                     return;
                 }
-                if spans.contains(view.id(), m.span) {
-                    relative.push(Span::new(start, end));
-                }
                 m.span = Span::new(start, end);
                 out.push(m);
             };
-            let (sub, sub_relative) =
-                self.inner.find_with_relative_spans(&text[offset as usize..parse_end], view.id(), r);
+            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
             for (ix, span) in sub.spans.iter() {
                 let (start, end) = (span.start + offset, span.end + offset);
                 if let Some(operand) = refused_sign_operand(text, start, end) {
                     // Retry in place, before any later mentions. An unsigned
                     // reading can omit an article ("el lunes" becomes "lunes").
                     // Keep right context but emit only within the operand.
-                    let (plain, plain_relative) =
-                        self.inner.find_with_relative_spans(&text[operand as usize..parse_end], view.id(), r);
+                    let plain = self.inner.find(&text[operand as usize..parse_end], view.id(), r);
                     for (i, _) in plain.spans.iter().take_while(|(_, s)| s.end <= end - operand) {
-                        emit(&plain, &plain_relative, i, operand);
+                        emit(&plain, i, operand);
                     }
                 } else {
-                    emit(&sub, &sub_relative, ix, offset);
+                    emit(&sub, ix, offset);
                 }
             }
         }
-        Ok((out, relative))
+        Ok((out,))
     }
 
     fn config_hash(&self) -> u64 {
@@ -363,10 +381,12 @@ impl Annotator for QueryTimeAnnotator {
 /// its opening one.
 fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
     let surface = &text[start as usize..end as usize];
-    if !surface.starts_with(['<', '>']) {
+    if !surface.starts_with(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
         return None;
     }
-    let operand = surface.trim_start_matches(|c: char| matches!(c, '<' | '>' | '=') || c.is_whitespace());
+    let operand = surface.trim_start_matches(|c: char| {
+        matches!(c, '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}') || c.is_whitespace()
+    });
     let operand = end - operand.len() as u32;
     let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
     sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
@@ -388,7 +408,9 @@ fn split_before_cues<'t>(
     let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
     let cue_at = |k: usize, hi: usize| {
         if spanish {
-            is(k, &["posterior"]) || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+            is(k, &["posterior"])
+                || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+                || is(k, &["antes", "después", "despues"]) && k + 1 < hi && is(k + 1, &["de", "del"])
         } else {
             is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
         }

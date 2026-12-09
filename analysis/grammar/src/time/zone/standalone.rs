@@ -216,6 +216,7 @@ pub(crate) fn add_standalone(
             end: None,
             duration_ms: None,
             ambiguous: z.zone == Zone::Unresolved,
+            relative: false,
             timex: &offset,
         });
         covered = z.end as u32;

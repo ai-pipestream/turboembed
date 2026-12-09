@@ -205,7 +205,7 @@ impl QueryProfileBuilder {
             )
             .add(QueryTimeAnnotator::english(self.reference_datetime))
             .step_skip_when(
-                Bound::new(QueryTimeAnnotator::spanish(self.reference_datetime)).write(0, ES_TIMES).write(1, ES_TIMES),
+                Bound::new(QueryTimeAnnotator::spanish(self.reference_datetime)).write(0, ES_TIMES),
                 Some(|doc| {
                     doc.source().is_ascii()
                         && doc
@@ -224,8 +224,11 @@ impl QueryProfileBuilder {
         if matches!(self.default_language.as_str(), "nl" | "nld") {
             // A day range takes in its last named day, as `QueryTimeAnnotator`
             // sets for English and Spanish.
-            let dutch = TimeAnnotator::dutch_with_relative_spans(self.reference_datetime).with_inclusive_end_day();
-            qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES).write(1, NL_TIMES), None);
+            let mut dutch = TimeAnnotator::dutch().with_inclusive_end_day();
+            if let Some(reference) = self.reference_datetime {
+                dutch = dutch.with_reference(reference);
+            }
+            qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES), None);
         }
 
         // Gazetteer candidate detection + population-prior geocoding.

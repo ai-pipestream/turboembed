@@ -2,11 +2,17 @@
 //! HTTP `/metrics` exposition endpoint (issue `#1300`).
 
 mod device_queue;
+mod devices;
+mod expo;
+mod hist;
 mod http;
+mod model;
 mod outcomes;
+mod process;
+mod render;
+mod scrape;
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,55 +22,13 @@ use std::time::Duration;
 use tokio_stream::Stream;
 use tonic::Code;
 
-use crate::state::State;
-
 pub(crate) use self::device_queue::DeviceQueue;
-pub(crate) use self::http::{MetricsLayer, start_http_listener};
+pub(crate) use self::expo::{Expo, Format, Kind};
+use self::hist::{BatchHist, LatencyHist};
+pub(crate) use self::http::MetricsLayer;
+pub(crate) use self::model::{Lane, ModelMetrics, Refusal};
 pub(crate) use self::outcomes::{StepOutcome, StepTally, failure_code};
-
-const LATENCY_BUCKETS: [f64; 14] =
-    [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
-
-const BATCH_BUCKETS: [u64; 9] = [1, 2, 4, 8, 16, 32, 64, 128, 256];
-
-#[derive(Default)]
-struct LatencyHist {
-    buckets: [u64; LATENCY_BUCKETS.len()],
-    sum: f64,
-    count: u64,
-}
-
-impl LatencyHist {
-    fn observe(&mut self, secs: f64) {
-        for (b, &bound) in self.buckets.iter_mut().zip(&LATENCY_BUCKETS) {
-            if secs <= bound {
-                *b += 1;
-            }
-        }
-        self.sum += secs;
-        self.count += 1;
-    }
-}
-
-#[derive(Default)]
-struct BatchHist {
-    buckets: [u64; BATCH_BUCKETS.len()],
-    sum: u64,
-    count: u64,
-}
-
-impl BatchHist {
-    fn observe(&mut self, n: usize) {
-        let v = n as u64;
-        for (b, &bound) in self.buckets.iter_mut().zip(&BATCH_BUCKETS) {
-            if v <= bound {
-                *b += 1;
-            }
-        }
-        self.sum += v;
-        self.count += 1;
-    }
-}
+pub(crate) use self::scrape::start_http_listener;
 
 /// Identifies one runtime device in Prometheus series (`#2515`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -77,11 +41,14 @@ pub struct DeviceLabel {
 /// Server-wide Prometheus metrics registry.
 #[derive(Default)]
 pub struct Metrics {
-    rpc_counts: Mutex<BTreeMap<(String, String, &'static str), u64>>,
-    rpc_durations: Mutex<BTreeMap<(String, String), LatencyHist>>,
+    /// (method, status code) to its call count and durations. One map,
+    /// so a scrape never shows a count without its histogram.
+    rpcs: Mutex<BTreeMap<(&'static str, &'static str), LatencyHist>>,
     inflight_streams: AtomicUsize,
     inflight_documents: AtomicUsize,
+    /// Batches that ran no model (`AnalyzeStream` document graphs).
     batch_sizes: Mutex<BatchHist>,
+    started: process::Started,
     device_queued: Mutex<BTreeMap<DeviceLabel, usize>>,
     bundle_loads_ok: AtomicU64,
     bundle_loads_err: AtomicU64,
@@ -104,20 +71,16 @@ impl Metrics {
         let _ = self.sink.set(sink);
     }
 
-    /// Records completion of one gRPC call.
-    pub fn record_rpc(&self, service: &str, method: &str, code: Code, elapsed: Duration) {
-        let code_str = http::code_name(code);
-        {
-            let mut counts = self.rpc_counts.lock().unwrap_or_else(|e| e.into_inner());
-            *counts.entry((service.to_owned(), method.to_owned(), code_str)).or_insert(0) += 1;
-        }
-        {
-            let mut durs = self.rpc_durations.lock().unwrap_or_else(|e| e.into_inner());
-            durs.entry((service.to_owned(), method.to_owned())).or_default().observe(elapsed.as_secs_f64());
-        }
+    /// Records completion of one gRPC call. `method` is the call's
+    /// fully-qualified `package.Service/Method`, or `_OTHER` for a path
+    /// the protos do not define.
+    pub fn record_rpc(&self, method: &'static str, code: Code, elapsed: Duration) {
+        let mut rpcs = self.rpcs.lock().unwrap_or_else(|e| e.into_inner());
+        rpcs.entry((method, http::code_name(code))).or_default().observe(elapsed.as_secs_f64());
     }
 
-    /// Records the size of one executed inference batch.
+    /// Records the size of one executed batch that ran no model; a
+    /// model's batches are counted by its own series (`Loaded::run`).
     pub fn record_batch_size(&self, batch_size: usize) {
         if batch_size == 0 {
             return;
@@ -189,161 +152,6 @@ impl Metrics {
             *v = v.saturating_sub(count);
         }
     }
-
-    /// Renders all metrics in Prometheus text exposition format (`0.0.4`).
-    pub(crate) fn render(&self, state: &State) -> String {
-        let mut out = String::with_capacity(4096);
-
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_rpc_requests_total Total gRPC requests completed by service, method, and status code."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_rpc_requests_total counter");
-        {
-            let counts = self.rpc_counts.lock().unwrap_or_else(|e| e.into_inner());
-            for ((svc, method, code), count) in counts.iter() {
-                let _ = writeln!(
-                    out,
-                    "turbo_kserve_rpc_requests_total{{service=\"{svc}\",method=\"{method}\",code=\"{code}\"}} {count}"
-                );
-            }
-        }
-
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_rpc_duration_seconds gRPC request latency in seconds by service and method."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_rpc_duration_seconds histogram");
-        {
-            let durs = self.rpc_durations.lock().unwrap_or_else(|e| e.into_inner());
-            for ((svc, method), h) in durs.iter() {
-                for (b, &bound) in h.buckets.iter().zip(&LATENCY_BUCKETS) {
-                    let _ = writeln!(
-                        out,
-                        "turbo_kserve_rpc_duration_seconds_bucket{{service=\"{svc}\",method=\"{method}\",le=\"{bound}\"}} {b}"
-                    );
-                }
-                let _ = writeln!(
-                    out,
-                    "turbo_kserve_rpc_duration_seconds_bucket{{service=\"{svc}\",method=\"{method}\",le=\"+Inf\"}} {}",
-                    h.count
-                );
-                let _ = writeln!(
-                    out,
-                    "turbo_kserve_rpc_duration_seconds_sum{{service=\"{svc}\",method=\"{method}\"}} {:.6}",
-                    h.sum
-                );
-                let _ = writeln!(
-                    out,
-                    "turbo_kserve_rpc_duration_seconds_count{{service=\"{svc}\",method=\"{method}\"}} {}",
-                    h.count
-                );
-            }
-        }
-
-        let streams = self.inflight_streams.load(Ordering::Relaxed);
-        let docs = self.inflight_documents.load(Ordering::Relaxed);
-        let stream_stats = state.stream.stats();
-        let _ = writeln!(out, "# HELP turbo_kserve_inflight_streams Number of active streaming RPCs.");
-        let _ = writeln!(out, "# TYPE turbo_kserve_inflight_streams gauge");
-        let _ = writeln!(out, "turbo_kserve_inflight_streams {streams}");
-
-        let _ = writeln!(out, "# HELP turbo_kserve_inflight_documents Number of documents currently in flight.");
-        let _ = writeln!(out, "# TYPE turbo_kserve_inflight_documents gauge");
-        let _ = writeln!(out, "turbo_kserve_inflight_documents {docs}");
-
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_queued_documents Number of stream documents currently admitted and awaiting completion."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_queued_documents gauge");
-        let _ = writeln!(out, "turbo_kserve_queued_documents {}", stream_stats.queued_items);
-
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_queued_bytes Bytes of stream documents currently admitted and awaiting completion."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_queued_bytes gauge");
-        let _ = writeln!(out, "turbo_kserve_queued_bytes {}", stream_stats.queued_bytes);
-
-        let _ = writeln!(out, "# HELP turbo_kserve_batch_size Inference batch size distribution.");
-        let _ = writeln!(out, "# TYPE turbo_kserve_batch_size histogram");
-        {
-            let b = self.batch_sizes.lock().unwrap_or_else(|e| e.into_inner());
-            for (cnt, &bound) in b.buckets.iter().zip(&BATCH_BUCKETS) {
-                let _ = writeln!(out, "turbo_kserve_batch_size_bucket{{le=\"{bound}\"}} {cnt}");
-            }
-            let _ = writeln!(out, "turbo_kserve_batch_size_bucket{{le=\"+Inf\"}} {}", b.count);
-            let _ = writeln!(out, "turbo_kserve_batch_size_sum {}", b.sum);
-            let _ = writeln!(out, "turbo_kserve_batch_size_count {}", b.count);
-        }
-
-        let mut device_stats: BTreeMap<DeviceLabel, DeviceStats> = BTreeMap::new();
-        {
-            let q = self.device_queued.lock().unwrap_or_else(|e| e.into_inner());
-            for (&dev, &depth) in q.iter() {
-                device_stats.entry(dev).or_default().depth += depth;
-            }
-        }
-        let mut loaded_count = 0usize;
-        for served in state.listing() {
-            if let Some(loaded) = served.loaded.get() {
-                loaded_count += 1;
-                let total = loaded.slots.len();
-                let idle = loaded.idle_len();
-                let active = total.saturating_sub(idle);
-                let entry = device_stats.entry(loaded.device_label).or_default();
-                entry.active += active;
-                entry.idle += idle;
-            } else if crate::state::gliner::is_loaded(&served) {
-                loaded_count += 1;
-                if let Some(p) = served.placement.get() {
-                    let entry = device_stats.entry(p.label).or_default();
-                    let status = served
-                        .gliner
-                        .get()
-                        .and_then(|model| model.encoder_session_status())
-                        .or_else(|| served.relations.get().and_then(|model| model.encoder_session_status()));
-                    if let Some(status) = status {
-                        entry.record_package_session(status);
-                    }
-                }
-            }
-        }
-
-        render_devices(&mut out, &device_stats);
-
-        let loads_ok = self.bundle_loads_ok.load(Ordering::Relaxed);
-        let loads_err = self.bundle_loads_err.load(Ordering::Relaxed);
-        let unloads = self.bundle_unloads.load(Ordering::Relaxed);
-        let _ = writeln!(out, "# HELP turbo_kserve_bundle_loads_total Total bundle load attempts by status.");
-        let _ = writeln!(out, "# TYPE turbo_kserve_bundle_loads_total counter");
-        let _ = writeln!(out, "turbo_kserve_bundle_loads_total{{status=\"ok\"}} {loads_ok}");
-        let _ = writeln!(out, "turbo_kserve_bundle_loads_total{{status=\"error\"}} {loads_err}");
-
-        let _ = writeln!(out, "# HELP turbo_kserve_bundle_unloads_total Total bundles unloaded.");
-        let _ = writeln!(out, "# TYPE turbo_kserve_bundle_unloads_total counter");
-        let _ = writeln!(out, "turbo_kserve_bundle_unloads_total {unloads}");
-
-        let _ = writeln!(out, "# HELP turbo_kserve_loaded_bundles Number of currently loaded model bundles.");
-        let _ = writeln!(out, "# TYPE turbo_kserve_loaded_bundles gauge");
-        let _ = writeln!(out, "turbo_kserve_loaded_bundles {loaded_count}");
-
-        let cancelled = self.cancelled_before_exec.load(Ordering::Relaxed);
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_cancelled_before_exec_total Calls ended before device execution: cancelled, expired, or a stream that ended with documents no session was given."
-        );
-        let _ = writeln!(out, "# TYPE turbo_kserve_cancelled_before_exec_total counter");
-        let _ = writeln!(out, "turbo_kserve_cancelled_before_exec_total {cancelled}");
-
-        self.outcomes.render(&mut out);
-        if let Some(sink) = self.sink.get() {
-            crate::sink::render(&mut out, &sink.stats());
-        }
-
-        out
-    }
 }
 
 /// RAII guard tracking one active server/bidi stream.
@@ -400,73 +208,6 @@ impl Drop for DocGuard {
         if let Some(d) = self.device {
             self.metrics.sub_device_queue(d, self.count);
         }
-    }
-}
-
-#[derive(Default)]
-struct DeviceStats {
-    depth: usize,
-    active: usize,
-    idle: usize,
-    poisoned: usize,
-}
-
-impl DeviceStats {
-    fn record_package_session(&mut self, status: turbo_analysis_embed::encoder::SessionRunStatus) {
-        self.active += usize::from(status.active);
-        self.idle += usize::from(!status.active);
-        self.poisoned += usize::from(status.poisoned);
-    }
-}
-
-fn render_devices(out: &mut String, device_stats: &BTreeMap<DeviceLabel, DeviceStats>) {
-    let _ = writeln!(
-        out,
-        "# HELP turbo_kserve_device_queue_depth Number of documents queued or executing per runtime device."
-    );
-    let _ = writeln!(out, "# TYPE turbo_kserve_device_queue_depth gauge");
-    for (dev, stats) in device_stats {
-        let depth = stats.depth;
-        let (d, b, k) = (dev.device, dev.backend, dev.kind);
-        let _ = writeln!(out, "turbo_kserve_device_queue_depth{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {depth}");
-    }
-
-    let _ = writeln!(
-        out,
-        "# HELP turbo_kserve_device_active_sessions Number of held sessions currently executing per runtime device."
-    );
-    let _ = writeln!(out, "# TYPE turbo_kserve_device_active_sessions gauge");
-    for (dev, stats) in device_stats {
-        let active = stats.active;
-        let (d, b, k) = (dev.device, dev.backend, dev.kind);
-        let _ = writeln!(
-            out,
-            "turbo_kserve_device_active_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {active}"
-        );
-    }
-
-    let _ =
-        writeln!(out, "# HELP turbo_kserve_device_idle_sessions Number of idle sessions available per runtime device.");
-    let _ = writeln!(out, "# TYPE turbo_kserve_device_idle_sessions gauge");
-    for (dev, stats) in device_stats {
-        let idle = stats.idle;
-        let (d, b, k) = (dev.device, dev.backend, dev.kind);
-        let _ =
-            writeln!(out, "turbo_kserve_device_idle_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {idle}");
-    }
-
-    let _ = writeln!(
-        out,
-        "# HELP turbo_kserve_device_poisoned_package_sessions Loaded package encoder sessions with a poisoned run mutex per runtime device."
-    );
-    let _ = writeln!(out, "# TYPE turbo_kserve_device_poisoned_package_sessions gauge");
-    for (dev, stats) in device_stats {
-        let (d, b, k) = (dev.device, dev.backend, dev.kind);
-        let _ = writeln!(
-            out,
-            "turbo_kserve_device_poisoned_package_sessions{{device=\"{d}\",backend=\"{b}\",kind=\"{k}\"}} {}",
-            stats.poisoned
-        );
     }
 }
 
