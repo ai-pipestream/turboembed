@@ -268,10 +268,11 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
-- In Spanish, `a las 14 horas` and `a las 14 h` give the time of day
+- In Spanish, `a las 14 horas`, `a las 14 h` and `a las 14h` give the time of day
   `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
   keeps the abbreviation with the clock in `el martes a las 14 h` and
-  `a las 14 h del martes`. A line break or address separates the hour
+  `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
+  query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
   from the abbreviation. `dura 14 horas` and `a las 24 horas`
   give the durations `PT14H` and `PT24H`. Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
