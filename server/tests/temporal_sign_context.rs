@@ -1,0 +1,144 @@
+//! Document annotation and AnalyzeQuery retain the same original punctuation context.
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::{DateTime, Relation};
+use turbo_grammar::TimeAnnotator;
+use turbo_kserve::config::DEFAULT_MAX_MESSAGE_BYTES;
+use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
+use turbo_kserve::proto::result::query_structured_filter_proto::Payload;
+use turbo_kserve::proto::result::{AnalyzeQueryRequest, OffsetMode};
+use turbo_kserve::{Serve, Server};
+
+#[tokio::test]
+async fn temporal_signs_in_original_source() {
+    use Relation::{After, Before, None as Plain, Since, Until};
+
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![],
+        DEFAULT_MAX_MESSAGE_BYTES,
+        Serve { admin: true, ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
+    let stamp = "2026-07-14T15:00";
+    let mut failures = Vec::new();
+    for (language, text, expected) in [
+        ("en", "<tomorrow/release>", &[("tomorrow", Plain, "range")][..]),
+        ("en", "<tomorrow/release/2016>", &[("tomorrow", Plain, "range"), ("2016", Plain, "range")]),
+        ("en", "mail\n> =tomorrow", &[("tomorrow", Plain, "range")]),
+        ("en", "mail\n> tomorrow we deploy", &[("tomorrow", Plain, "range")][..]),
+        ("en", "mail\r\n  > > 2026-07-14T15:00 deploy", &[(stamp, Plain, "range")]),
+        ("en", "status >\n2026-07-14T15:00 deploy", &[(stamp, Plain, "range")]),
+        ("en", "status <=\r\n2016", &[("2016", Plain, "range")]),
+        ("en", "status >\u{2028}2026-07-14T15:00", &[(stamp, Plain, "range")]),
+        ("en", "<2026-07-14T15:00/2026-07-14T16:00>", &[(stamp, Plain, "range"), ("2026-07-14T16:00", Plain, "range")]),
+        ("en", "café: <2016> and > 2017", &[("2016", Plain, "range"), ("> 2017", After, "gte")]),
+        ("es", "mensaje\r\n> el lunes", &[("lunes", Plain, "range")]),
+        ("es", "fecha <\nmañana", &[("mañana", Plain, "range")]),
+        ("es", "fecha <mañana>", &[("mañana", Plain, "range")]),
+        ("es", "el lunes", &[("lunes", Plain, "range")]),
+        ("es", "fecha <el lunes>", &[("lunes", Plain, "range")]),
+        ("es", "<el lunes> mañana", &[("lunes", Plain, "range"), ("mañana", Plain, "range")]),
+        ("es", "<el lunes> 2026-07-14T15:00", &[("lunes", Plain, "range"), (stamp, Plain, "range")]),
+        ("en", "<2016> 2017", &[("2016", Plain, "range"), ("2017", Plain, "range")]),
+        ("en", "mail\nlimit <2016 and count> 2017", &[("<2016", Before, "lt"), ("> 2017", After, "gte")]),
+        ("en", "<2016>=2017", &[("<2016", Before, "lt"), (">=2017", Since, "gte")]),
+        ("en", "> > tomorrow", &[("tomorrow", Plain, "range")]),
+        ("en", "limit >\t2016", &[(">\t2016", After, "gte")]),
+        ("en", "> 2016", &[("> 2016", After, "gte")]),
+        ("en", ">= 2016", &[(">= 2016", Since, "gte")]),
+        ("en", "<= 2016", &[("<= 2016", Until, "lt")]),
+        ("en", "> = 2019", &[("> = 2019", Since, "gte")]),
+        ("en", "< =2019", &[("< =2019", Until, "lt")]),
+        ("en", "mail\n>=2016", &[(">=2016", Since, "gte")]),
+        ("en", "<2016> =2017", &[("<2016", Before, "lt"), ("> =2017", Since, "gte")]),
+        ("en", "> 2026-07-14T15:00", &[("> 2026-07-14T15:00", After, "gt")]),
+        ("en", "mail\nlimit > 2016", &[("> 2016", After, "gte")]),
+        ("en", "mail\nlimit >=2026-07-14T15:00", &[(">=2026-07-14T15:00", Since, "gte")]),
+        ("en", "<2026-07-14T15:00", &[("<2026-07-14T15:00", Before, "lt")]),
+        ("en", "<=2026-07-14T15:00Z", &[("<=2026-07-14T15:00Z", Until, "lte")]),
+        ("es", "< el lunes", &[("< el lunes", Before, "lt")]),
+        ("en", "log -> 2026-07-14T15:00", &[(stamp, Plain, "range")]),
+        ("es", "x > = el lunes", &[("> = el lunes", Since, "gte")]),
+        ("en", "mail\n> = 2019", &[("2019", Plain, "range")]),
+        ("en", "!>= 2016", &[("2016", Plain, "range")]),
+        ("en", "< =2016>", &[("< =2016", Until, "lt")]),
+        ("en", "status > http://x.example/y 2016", &[("2016", Plain, "range")]),
+        ("es", "<td class=\"c 5\">el lunes</td>", &[("lunes", Plain, "range")]),
+        ("es", "<td class=\"c 5\">el lunes y mañana</td>", &[("lunes", Plain, "range"), ("mañana", Plain, "range")]),
+        ("es", "fecha > el http://x.example/y lunes", &[("lunes", Plain, "range")]),
+        ("es", "fecha > el\nlunes", &[("lunes", Plain, "range")]),
+        ("es", "> las\n15:00", &[("15:00", Plain, "range")]),
+        ("es", "> el lunes", &[("> el lunes", After, "gte")]),
+        ("en", "> the\n1990s", &[("1990s", Plain, "range")]),
+        ("en", "status > the\n2016", &[("2016", Plain, "range")]),
+        ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
+        // A multiword bracketed time closes its bracket in both paths,
+        // also where a query window starts inside the bracket.
+        ("en", "<14 July 2026> 2017", &[("14 July 2026", Plain, "range"), ("2017", Plain, "range")]),
+        ("en", "<2 days ago> 2017", &[("2 days ago", Plain, "range"), ("2017", Plain, "range")]),
+        ("es", "<14 de julio> mañana", &[("14 de julio", Plain, "range"), ("mañana", Plain, "range")]),
+        ("en", "<2016 and count>2 days ago", &[("<2016", Before, "lt"), (">2 days ago", After, "gte")]),
+        // The `>` of a markup tag compares nothing in either path, and a
+        // `<` glued before a word opens one (`x<y; updated > 2016`).
+        ("en", "<td class=\"c date\">2016</td>", &[("2016", Plain, "range")]),
+        (
+            "en",
+            "<time datetime=\"2026-07-14\">July 14, 2026</time> at 3pm",
+            &[("2026-07-14", Plain, "range"), ("July 14, 2026", Plain, "range"), ("3pm", Plain, "range")],
+        ),
+        ("es", "<td class=\"c\">el lunes</td>", &[("lunes", Plain, "range")]),
+        ("en", "x<y; updated > 2016", &[("2016", Plain, "range")]),
+        ("en", "a<b > 2016", &[("2016", Plain, "range")]),
+        ("en", "<td> > 2026-07-14T15:00", &[("> 2026-07-14T15:00", After, "gt")]),
+    ] {
+        let grammar = if language == "es" { TimeAnnotator::spanish() } else { TimeAnnotator::english() };
+        let doc = grammar.find(text, ViewId::SOURCE, Some(reference));
+        let actual_doc: Vec<_> =
+            doc.spans.iter().map(|(i, span)| (span.range(), doc.get(i).modifier.relation)).collect();
+        let out = client
+            .analyze_query(AnalyzeQueryRequest {
+                query: text.into(),
+                reference_date_iso: "2026-07-14".into(),
+                default_language: language.into(),
+                offsets: OffsetMode::Utf8 as i32,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let actual_rpc: Vec<_> = out
+            .filters
+            .iter()
+            .filter(|f| matches!(f.payload, Some(Payload::Temporal(_))))
+            .map(|f| {
+                let span = f.span_start as usize..f.span_end as usize;
+                assert_eq!(&text[span.clone()], f.surface);
+                (span, f.comparison.as_str())
+            })
+            .collect();
+        let expected_doc: Vec<_> = expected
+            .iter()
+            .map(|&(s, r, _)| {
+                let i = text.find(s).unwrap();
+                (i..i + s.len(), r)
+            })
+            .collect();
+        let expected_rpc: Vec<_> = expected
+            .iter()
+            .map(|&(s, _, op)| {
+                let i = text.find(s).unwrap();
+                (i..i + s.len(), op)
+            })
+            .collect();
+        if actual_doc != expected_doc || actual_rpc != expected_rpc {
+            failures.push(format!(
+                "{text:?}: document {actual_doc:?} vs {expected_doc:?}, RPC {actual_rpc:?} vs {expected_rpc:?}"
+            ));
+        }
+    }
+    server.stop().await;
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

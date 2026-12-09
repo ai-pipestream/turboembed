@@ -496,12 +496,14 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
         if (desc->fixed_batch != 1)
             return refuse(err, TURBO_E_UNSUPPORTED, "fixed_batch %u: the hailo backend runs HEFs of one row a frame",
                           desc->fixed_batch);
-        if (desc->family != TURBO_FAMILY_BERT || desc->tensor_count != TURBO_BERT_EMBEDDING_TENSORS ||
-            !desc->tensors)
-            return refuse(err, TURBO_E_UNSUPPORTED, "family %u with %u tensors: the hailo backend needs a BERT's %d "
-                          "embedding tensors",
-                          desc->family, desc->tensor_count, TURBO_BERT_EMBEDDING_TENSORS);
-        const turbo_backend_tensor &w = desc->tensors[TURBO_BERT_WORD_EMBEDDINGS];
+        const bool deberta = desc->family == TURBO_FAMILY_DEBERTA_V2;
+        if ((!deberta && desc->family != TURBO_FAMILY_BERT) || !desc->tensors ||
+            desc->tensor_count != (deberta ? TURBO_DEBERTA_EMBEDDING_TENSORS : TURBO_BERT_EMBEDDING_TENSORS))
+            return refuse(err, TURBO_E_UNSUPPORTED, "unsupported Hailo embedding tensor layout: family %u, %u tensors",
+                          desc->family, desc->tensor_count);
+        const uint32_t word_tensor = deberta ? static_cast<uint32_t>(TURBO_DEBERTA_WORD_EMBEDDINGS)
+                                             : static_cast<uint32_t>(TURBO_BERT_WORD_EMBEDDINGS);
+        const turbo_backend_tensor &w = desc->tensors[word_tensor];
         if (w.dtype != TURBO_DTYPE_F32)
             return refuse(err, TURBO_E_UNSUPPORTED, "%s: dtype %u: the hailo backend gathers F32 word rows", w.name,
                           w.dtype);
@@ -516,6 +518,7 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
         d.hidden = desc->hidden;
         d.heads = desc->heads;
         d.seq = desc->fixed_seq;
+        d.token_live = deberta;
         std::unique_ptr<Model> m(new Model());
         Context *c = static_cast<Context *>(ctx);
         m->device = c->device;
