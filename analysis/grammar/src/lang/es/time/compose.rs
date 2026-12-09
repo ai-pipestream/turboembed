@@ -29,11 +29,6 @@ fn b_clock_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::at(c, date, clock_of(c, &v[0])?)
 }
 
-/// A trailing date belongs to the clock only on the same line.
-fn b_clock_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    crate::time::comparison::horizontal_gaps(c, c.start).then(|| en::b_clock_date(v, c))?
-}
-
 fn b_bare_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     clock_said(c, &v[0], true)?;
     en::b_clock_date(v, c)
@@ -89,8 +84,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_date_a_bare", DT, &[node(DATE), opt_word(","), word("a"), node(ART), node(BARE)], en::b_date_clock),
     rr("dt_date_around", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(CLOCK)], en::b_date_clock),
     rr("dt_date_around_bare", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(BARE)], en::b_date_clock),
-    rr("dt_clock_date", DT, &[node(CLOCK), opt_word(","), node(DATE)], b_clock_date),
-    rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], b_clock_date),
+    rr("dt_clock_date", DT, &[node(CLOCK), opt_word(","), node(DATE)], en::b_clock_date),
+    rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], en::b_clock_date),
     rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], b_bare_date),
     // A numbered date can include the connector itself: a las 9 del día 3.
     rr("dt_bare_del_dia", DT, &[node(BARE), node(DATE)], |v, c| {
@@ -99,7 +94,7 @@ pub(super) static RULES: &[Rule] = &[
         }
         b_bare_date(v, c)
     }),
-    rr("dt_clock_el_date", DT, &[node(CLOCK), word("el"), node(DATE)], b_clock_date),
+    rr("dt_clock_el_date", DT, &[node(CLOCK), word("el"), node(DATE)], en::b_clock_date),
     rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], b_clock_of_day),
     rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| {
         let day = u8::try_from(term(v.last()?).0).ok()?;
