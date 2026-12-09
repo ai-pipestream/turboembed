@@ -13,10 +13,6 @@ subprojects {
     apply plugin: 'java-library'
     apply plugin: 'maven-publish'
 
-    repositories {
-        mavenCentral()
-    }
-
     tasks.withType(JavaCompile).configureEach {
         options.encoding = 'UTF-8'
     }

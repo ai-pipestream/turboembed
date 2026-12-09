@@ -786,7 +786,9 @@ jobs:
       # Validates clients/gradle/wrapper/gradle-wrapper.jar against Gradle's
       # published checksums and caches the wrapper distribution and the
       # dependencies, with the open-source actions/cache provider (as
-      # ai-pipestream/protomolt uses it). Only main saves the cache.
+      # ai-pipestream/protomolt uses it). Only main saves the cache. Every
+      # Gradle step resolves through clients/gradle/central-mirror.init.gradle:
+      # Maven Central rate-limits these runners (HTTP 429).
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
@@ -797,19 +799,19 @@ jobs:
           nm -D --defined-only target/debug/libturbo.so | grep -c " Java_ai_pipestream_turboembed_jni_TurboJni_"
       - name: shared API, conformance and JNI tests on Java 21
         working-directory: clients
-        run: ./gradlew --console=plain :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test
       # The generated gRPC stubs (Java 17 target) and their smoke programs
       # compile; package-proto-stubs.sh in the proto job runs them.
       - name: the gRPC stub module builds
         working-directory: clients
-        run: ./gradlew --console=plain :turboembed-grpc:build
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-grpc:build
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
       - name: shared API, conformance and Panama tests on Java 25
         working-directory: clients
-        run: ./gradlew --console=plain :turboembed-api:test :turboembed-conformance:test :turboembed-panama:test
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-panama:test
       - name: the Android targets compile
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android

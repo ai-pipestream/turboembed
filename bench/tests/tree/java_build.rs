@@ -8,6 +8,10 @@
 //!   the same protoc and grpc-java as the catalog;
 //! - every module directory `clients/settings.gradle` names has its build;
 //! - the wrapper downloads a Gradle distribution named by its checksum;
+//! - plugins resolve from the Gradle Plugin Portal alone, and every Gradle
+//!   step in CI puts the Maven Central mirror first, since Central answers
+//!   GitHub-hosted runners with HTTP 429 at times (a 429 on the protobuf
+//!   plugin's marker failed the first CI run of this build);
 //! - every repository-relative path a Java source names as a string, such
 //!   as the build file the test data locators take as the mark of the
 //!   repository root, is a committed file. Renaming that build file broke
@@ -23,6 +27,7 @@ const MAVEN_BUILDS_LEFT: [&str; 1] = [
 
 const CATALOG: &str = "clients/gradle/libs.versions.toml";
 const WRAPPER: &str = "clients/gradle/wrapper/gradle-wrapper.properties";
+const MIRROR: &str = "clients/gradle/central-mirror.init.gradle";
 
 fn read(path: &str) -> String {
     std::fs::read_to_string(workspace().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -110,6 +115,25 @@ fn the_gradle_wrapper_is_pinned_by_its_checksum() {
     assert_eq!(value("validateDistributionUrl"), "true");
     for file in ["clients/gradlew", "clients/gradlew.bat", "clients/gradle/wrapper/gradle-wrapper.jar"] {
         assert!(committed(file), "{file} is not committed");
+    }
+}
+
+#[test]
+fn plugins_come_from_the_portal_and_ci_resolves_through_the_central_mirror() {
+    let settings = read("clients/settings.gradle");
+    let plugins = settings.split("pluginManagement {").nth(1).expect("a pluginManagement block");
+    let repositories = plugins.split("repositories {").nth(1).unwrap().split('}').next().unwrap();
+    let listed: Vec<&str> = repositories.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    assert_eq!(listed, ["gradlePluginPortal()"], "plugin repositories in clients/settings.gradle");
+
+    assert!(committed(MIRROR), "{MIRROR} is not committed");
+    assert!(read(MIRROR).contains("https://maven-central.storage-download.googleapis.com/maven2/"));
+    let workflow = read(".github/workflows/ci.yml");
+    let steps: Vec<&str> = workflow.lines().filter(|l| l.contains("./gradlew")).collect();
+    assert!(steps.len() >= 3, "ci.yml runs Gradle in {} steps", steps.len());
+    let script = MIRROR.strip_prefix("clients/").unwrap();
+    for step in steps {
+        assert!(step.contains(&format!("-I {script} ")), "a CI Gradle step without the Central mirror:\n{step}");
     }
 }
 
