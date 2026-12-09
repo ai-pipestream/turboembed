@@ -186,3 +186,55 @@ fn genitive_parts_of_the_day_alone_stay_parts_of_the_day() {
         ("morgens om 8 uur", &["morgens om 8 uur|time|T08|"]),
     ]);
 }
+
+#[test]
+fn vanaf_accepts_bare_hours_at_a_clause_boundary() {
+    check(&[
+        ("open vanaf 10", &["vanaf 10|timerange|T10|since"]),
+        ("Geopend vanaf 9.", &["vanaf 9|timerange|T09|since"]),
+        ("vanaf 10 tot 12", &["vanaf 10 tot 12|timerange|(T10,T12,PT2H)|"]),
+        ("vanaf 9 tot 11 uur", &["vanaf 9 tot 11 uur|timerange|(T09,T11,PT2H)|"]),
+        ("vanaf 5 kinderen", &[]),
+        ("vanaf 18 jaar", &["18 jaar|duration|P18Y|"]),
+        ("vanaf 5 minuten", &["5 minuten|duration|PT5M|"]),
+        ("vanaf 15.00 euro", &[]),
+        ("vanaf 9 tot 11 leerlingen", &[]),
+        ("vanaf 12%", &[]),
+        ("vanaf 10/11", &["vanaf 10/11|daterange|XXXX-11-10|since"]),
+        ("vanaf 10,50 euro", &[]),
+        ("vanaf 25", &[]),
+        ("vanaf https://x.example 10", &[]),
+        ("vanaf 10 tot https://x.example 12", &[]),
+        ("vanaf 10 tot\n12", &[]),
+        ("open vanaf\u{a0}10", &["vanaf\u{a0}10|timerange|T10|since"]),
+        ("open vanaf tien", &["vanaf tien|timerange|T10|since"]),
+        ("vanaf tien", &[]),
+        ("Kinderen vanaf 6.", &[]),
+        ("Prijzen vanaf 10, inclusief btw.", &[]),
+        ("Het boek kost vanaf 10.", &[]),
+        ("Hoofdstuk vanaf 3.", &[]),
+        ("open\nvanaf 10", &[]),
+        ("Kinderen vanaf 6 tot 12.", &[]),
+        ("Het boek kost vanaf 10 tot 12.", &[]),
+        ("Groepen vanaf 4 tot 8.", &[]),
+        ("Hoofdstuk vanaf 3 tot 5.", &[]),
+        ("open vanaf 10 tot 12", &["vanaf 10 tot 12|timerange|(T10,T12,PT2H)|"]),
+        ("Maandag: vanaf 9 tot 17.", &["Maandag|date|XXXX-WXX-1|", "vanaf 9 tot 17|timerange|(T09,T17,PT8H)|"]),
+        ("winkel vanaf 9 tot 17 uur", &["vanaf 9 tot 17 uur|timerange|(T09,T17,PT8H)|"]),
+        ("3 minuten vanaf 10", &["3 minuten|duration|PT3M|"]),
+    ]);
+}
+
+#[test]
+fn end_of_day_takes_the_named_day() {
+    assert_eq!(
+        found("eind van de dag volgende week", AT),
+        ["eind van de dag|datetime|2021-06-15T23:59:59|", "volgende week|daterange|2021-W25|"]
+    );
+    for prefix in ["eind", "einde", "het eind", "het einde", "aan het eind", "aan het einde"] {
+        for (suffix, day) in [(" morgen", "2021-06-16"), (" gisteren", "2021-06-14"), ("", "2021-06-15")] {
+            let text = format!("{prefix} van de dag{suffix}");
+            assert_eq!(found(&text, AT), [format!("{text}|datetime|{day}T23:59:59|")], "{text}");
+        }
+    }
+}

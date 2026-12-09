@@ -8,6 +8,7 @@ const KNOWN_FLAGS: &[&str] = &[
     "--admin",
     "--admin-bearer-token",
     "--admin-bearer-token-file",
+    "--batching",
     "--bearer-token",
     "--bearer-token-file",
     "--bundle-device",

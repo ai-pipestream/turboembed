@@ -18,8 +18,8 @@ use crate::value::Value;
 
 use super::clock::part_meridiem;
 use super::{
-    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART, PARTD, PERIOD, PLURAL,
-    RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
+    AMOUNT, BARE, CLOCK, DATE, DPOINT, DT, DTP, DUR, END_DAY, HOL, LRANGE, MDAY, MODED, MONTHD, OF_PART, PARTD, PERIOD,
+    PLURAL, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
 /// Two bounds; a day of an open year does not run to a bare year:
@@ -32,6 +32,56 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         return None;
     }
     en::b_range(v, c)
+}
+
+/// A bare hour after `vanaf` can end a clause or open an hour range.
+/// A following noun makes the number a count (`vanaf 5 kinderen`).
+fn opening_hours_context(c: &Ctx<'_>) -> bool {
+    // The lexer can skip an address or a line break between words.
+    for pair in c.lexed.lexemes[c.start..c.end].windows(2) {
+        let gap = &c.text[pair[0].end as usize..pair[1].start as usize];
+        if !gap.chars().all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32)) {
+            return false;
+        }
+    }
+    c.after().is_none_or(|i| {
+        matches!(c.punct(i), Some('.' | ',' | ';' | '!' | '?' | ')'))
+            && (i + 1 == c.lexed.len() || !c.lexeme(i + 1).glued)
+    })
+}
+
+/// Words that say a bare hour after `vanaf` is an opening time: `open
+/// vanaf 10`, `geopend vanaf 9`. Without one, `kinderen vanaf 6.` and
+/// `kost vanaf 10.` are an age and a price.
+const OPENING_CUES: &[&str] = &["open", "geopend", "opent", "bereikbaar", "beschikbaar"];
+
+/// Whether an opening word stands right before `vanaf` on the same line.
+fn opening_cue(c: &Ctx<'_>) -> bool {
+    c.before().is_some_and(|i| {
+        OPENING_CUES.contains(&c.word(i))
+            && c.text[c.lexeme(i).end as usize..c.lexeme(c.start).start as usize]
+                .chars()
+                .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
+    })
+}
+
+fn b_from_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (opening_cue(c) && opening_hours_context(c)).then(|| en::b_since(v, c))?
+}
+
+/// `vanaf 10 tot 12`. With two bare hours the range needs an opening word
+/// or no word before it in its clause: `kinderen vanaf 6 tot 12.` is ages.
+fn b_opening_hours(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if !opening_hours_context(c) {
+        return None;
+    }
+    let last = c.word(c.end - 1);
+    let bare_end = last != "uur" && !last.contains([':', '.']);
+    let clause_start = c.before().is_none_or(|i| c.punct(i).is_some());
+    if bare_end && !clause_start && !opening_cue(c) {
+        return None;
+    }
+    en::clock_range(c, DateSpec::None, clock_of(c, &v[0])?, clock_of(c, v.last()?)?)
 }
 
 /// Two hours, the second in `uur`, read as they are said: `tussen 3 en 5
@@ -227,6 +277,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("range_year", RANGE, &[node(RANGE), word("in"), node(YEAR)], b_range_year),
     rr("range_year_van", RANGE, &[node(RANGE), word("van"), node(YEAR)], b_range_year),
     // Clock ranges.
+    rr("opening_hours", TRANGE, &[word("vanaf"), node(BARE), word("tot"), node(TPOINT)], b_opening_hours),
     rr("trange", TRANGE, &[node(TPOINT), node(TO), node(TPOINT)], en::b_trange),
     rr("trange_from", TRANGE, &[word("van"), node(TPOINT), node(TO), node(TPOINT)], en::b_trange),
     rr("trange_between", TRANGE, &[word("tussen"), node(TPOINT), word("en"), node(TPOINT)], en::b_trange),
@@ -273,6 +324,7 @@ pub(super) static RULES: &[Rule] = &[
         en::b_after,
     ),
     rr("moded_since", MODED, &[word("sinds"), node(DPOINT)], en::b_since),
+    rr("moded_from_hour", MODED, &[word("vanaf"), node(BARE)], b_from_hour),
     rr("moded_from", MODED, &[word("vanaf"), node(DPOINT)], en::b_since),
     rr("moded_as_early_as", MODED, &[word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
     rr("moded_as_early_as_al", MODED, &[word("al"), word("zo"), word("vroeg"), word("als"), node(DPOINT)], en::b_since),
@@ -349,18 +401,18 @@ pub(super) static RULES: &[Rule] = &[
         &[word("het"), word("einde"), word("van"), word("de"), node(UNIT)],
         en::b_end_of_unit,
     ),
-    rr("moded_end_of_day", MODED, &[word("eind"), word("van"), word("de"), word("dag")], en::b_end_of_day),
+    rr("end_day", END_DAY, &[word("eind"), word("van"), word("de"), word("dag")], en::b_empty),
+    rr("end_day_einde", END_DAY, &[word("einde"), word("van"), word("de"), word("dag")], en::b_empty),
+    rr("moded_end_of_day", MODED, &[node(END_DAY)], en::b_end_of_day),
+    rr("moded_end_of_day_het", MODED, &[word("het"), node(END_DAY)], en::b_end_of_day),
+    rr("moded_end_of_day_aan", MODED, &[word("aan"), opt_word("het"), node(END_DAY)], en::b_end_of_day),
+    rr("moded_end_of_day_date", MODED, &[node(END_DAY), node(DPOINT)], en::b_end_of_day_date),
+    rr("moded_end_of_day_het_date", MODED, &[word("het"), node(END_DAY), node(DPOINT)], en::b_end_of_day_date),
     rr(
-        "moded_end_of_day_het",
+        "moded_end_of_day_aan_date",
         MODED,
-        &[word("het"), word("eind"), word("van"), word("de"), word("dag")],
-        en::b_end_of_day,
-    ),
-    rr(
-        "moded_end_of_day_aan",
-        MODED,
-        &[word("aan"), opt_word("het"), word("eind"), word("van"), word("de"), word("dag")],
-        en::b_end_of_day,
+        &[word("aan"), opt_word("het"), node(END_DAY), node(DPOINT)],
+        en::b_end_of_day_date,
     ),
     rr("moded_earlier", MODED, &[word("eerder"), node(DPOINT)], en::b_earlier),
     rr("moded_later", MODED, &[word("later"), node(DPOINT)], en::b_later),

@@ -323,6 +323,42 @@ fn a_second_signed_hour_is_read_with_the_word_after_it() {
         surfaces("lunes > las 3 y < las 5 en punto"),
         [monday_after_three, ("< las 5 en punto".to_owned(), QueryComparisonOp::Lt)]
     );
+    let monday_after_three_sharp = ("lunes > las 3 en punto".to_owned(), QueryComparisonOp::Gt);
+    let mon_three = local("2026-07-20T03:00");
+    let five_am = Some(5 * 3_600);
+    for (query, second) in [
+        ("lunes > las 3 en punto y < las 5", "< las 5"),
+        ("lunes > las 3 en punto y < las 5 en punto", "< las 5 en punto"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => {
+                    Some((f.surface.as_str(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("lunes > las 3 en punto", QueryComparisonOp::Gt, mon_three, None),
+                (second, QueryComparisonOp::Lt, None, five_am),
+            ],
+            "{query}"
+        );
+    }
+    for (query, second, op) in [
+        ("lunes > las 3 en punto o < las 5", "< las 5", QueryComparisonOp::Lt),
+        ("lunes > las 3 en punto o <= las 5 en punto", "<= las 5 en punto", QueryComparisonOp::Lte),
+    ] {
+        assert_eq!(surfaces(query), [monday_after_three_sharp.clone(), (second.to_owned(), op)], "{query}");
+    }
+    for query in ["lunes > las 3 en punto y < las 5 personas", "lunes > las 3 en punto o < las cinco personas"] {
+        assert_eq!(surfaces(query), std::slice::from_ref(&monday_after_three_sharp), "{query}");
+    }
 }
 
 /// The `>` that closes a markup tag is no sign, so a colon clock between

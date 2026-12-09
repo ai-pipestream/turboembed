@@ -99,3 +99,26 @@ fn range_ends_follow_the_parsed_endpoint() {
         );
     }
 }
+
+#[test]
+fn named_calendar_periods_include_the_whole_last_period() {
+    for (query, start, end, days) in [
+        ("from may to july", "2026-05-01T00:00", "2026-08-01T00:00", 92),
+        ("de mayo a julio", "2026-05-01T00:00", "2026-08-01T00:00", 92),
+        ("from july to august", "2026-07-01T00:00", "2026-09-01T00:00", 62),
+        ("from january to march 2026", "2026-01-01T00:00", "2026-04-01T00:00", 90),
+        ("from july to july", "2026-07-01T00:00", "2026-08-01T00:00", 31),
+        ("from december to january", "2026-12-01T00:00", "2027-02-01T00:00", 62),
+        ("from 2020 to 2022", "2020-01-01T00:00", "2023-01-01T00:00", 1096),
+        ("between 2026 and 2027", "2026-01-01T00:00", "2028-01-01T00:00", 730),
+        ("from week 3 to week 5", "2026-01-12T00:00", "2026-02-02T00:00", 21),
+        ("from may to the start of july", "2026-05-01T00:00", "2026-07-01T00:00", 61),
+        ("from may to the end of july", "2026-05-01T00:00", "2026-08-01T00:00", 92),
+    ] {
+        assert_eq!(
+            range_row(query),
+            (query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)), Some(days * DAY_MS)),
+            "{query}"
+        );
+    }
+}

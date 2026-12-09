@@ -125,3 +125,61 @@ fn spanish_adjectives_preserve_morning_context() {
     }
     assert_eq!(spanish("mañana"), vec![("mañana".into(), Some(1_784_073_600), Some(1_784_160_000))]);
 }
+
+#[test]
+fn spanish_medianoche_madrugada_and_ahora_trigger_the_grammar() {
+    let ref_date = Date::new(2026, 7, 14).unwrap();
+    let reference = turbo_analysis_layers::DateTime::midnight(ref_date);
+    let grammar = turbo_grammar::TimeAnnotator::spanish().with_inclusive_end_day().with_reference(reference);
+    let analyzer = turbo_query::OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(ref_date)
+        .build()
+        .unwrap();
+
+    for query in [
+        "medianoche",
+        "medianoche del martes",
+        "hasta medianoche",
+        "la madrugada del martes",
+        "madrugada",
+        "ahora",
+        "ahora mismo",
+        "2 horas a partir de ahora",
+        "mediodía",
+        "vuelos medianoche del martes",
+        "reuniones la madrugada del martes",
+        "noticias ahora mismo",
+        "MEDIANOCHE DEL MARTES",
+    ] {
+        let found = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
+        let expected_surfaces: Vec<&str> = found.spans.iter().map(|(_, s)| &query[s.range()]).collect();
+        assert!(!expected_surfaces.is_empty(), "grammar should match {query}");
+        let plan = analyzer.analyze(query).unwrap();
+        let actual_surfaces: Vec<&str> = plan
+            .filters
+            .iter()
+            .filter_map(|f| {
+                matches!(&f.payload, turbo_query::StructuredFilterPayload::Temporal(_)).then_some(f.surface.as_str())
+            })
+            .collect();
+        assert_eq!(actual_surfaces, expected_surfaces, "{query}: plan filters = {:?}", plan.filters);
+    }
+
+    // Specific bounds checks: medianoche del martes and la madrugada del martes must not expand to whole Tuesday.
+    let all_tuesday = (Some(1_783_987_200), Some(1_784_073_600));
+    let midnight_tue = spanish("medianoche del martes");
+    assert_eq!(midnight_tue.len(), 1, "{midnight_tue:?}");
+    assert_ne!((midnight_tue[0].1, midnight_tue[0].2), all_tuesday, "{midnight_tue:?}");
+    assert_eq!(midnight_tue[0].1, Some(1_783_987_200), "{midnight_tue:?}");
+
+    let dawn_tue = spanish("la madrugada del martes");
+    assert_eq!(dawn_tue.len(), 1, "{dawn_tue:?}");
+    assert_eq!(dawn_tue[0].1, Some(1_783_987_200 + 4 * 3_600), "{dawn_tue:?}");
+    assert_eq!(dawn_tue[0].2, Some(1_783_987_200 + 8 * 3_600), "{dawn_tue:?}");
+
+    // `hasta medianoche` produces a bound comparison, not a missing filter.
+    let until_midnight = analyzer.analyze("hasta medianoche").unwrap();
+    assert_eq!(until_midnight.filters.len(), 1, "{:?}", until_midnight.filters);
+    assert_eq!(until_midnight.filters[0].comparison, turbo_query::QueryComparisonOp::Lt);
+}
