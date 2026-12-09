@@ -247,7 +247,18 @@ impl Annotator for QueryTimeAnnotator {
 
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
-            let byte_lo = signed_window_start(text, starts[tok_lo] as usize);
+            let start = starts[tok_lo] as usize;
+            let mut byte_lo = signed_window_start(text, start);
+            // English reads an equals sign as part of a year. An equals
+            // sign belonging to a refused comparison stays outside.
+            if !self.is_spanish
+                && byte_lo == start
+                && token(tok_lo).len() == 4
+                && token(tok_lo).bytes().all(|b| b.is_ascii_digit())
+                && let Some(equals) = turbo_grammar::time::year_equality_prefix(&text[..start])
+            {
+                byte_lo = equals;
+            }
             let mut byte_hi = ends[tok_hi - 1] as usize;
             // A dotted meridiem may fall just outside the trigger window.
             // Include it so a comma before this clock ends the preceding

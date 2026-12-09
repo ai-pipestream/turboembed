@@ -111,6 +111,17 @@ pub fn comparison_suffix_len(after: &str) -> usize {
     after.len() - tail.len()
 }
 
+/// Byte offset of a standalone equals sign before a year. A glued
+/// operator or a spaced angle comparison owns its own equals sign.
+pub fn year_equality_prefix(prefix: &str) -> Option<usize> {
+    let before = prefix.trim_end_matches(horizontal_space).strip_suffix('=')?;
+    if before.ends_with(super::iso::operator_char) || before.trim_end().ends_with(['<', '>', '≤', '≥', '⩽', '⩾'])
+    {
+        return None;
+    }
+    Some(before.len())
+}
+
 /// Finds the sign that compares the time expression at `start..end` of
 /// `text`: [`comparison_prefix`](super::comparison_prefix) on the text
 /// before it, minus a `<` whose operand is followed by a glued closing

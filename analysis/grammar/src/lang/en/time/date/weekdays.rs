@@ -223,5 +223,13 @@ pub(in crate::lang) fn b_period_year_spelled(v: &[Value], c: &Ctx<'_>) -> Option
 }
 
 pub(in crate::lang) fn b_year_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // Both English and Dutch accept `=2019`. A comparison or another
+    // operator owns its equals sign, even when the comparison is refused.
+    if c.is_punct(c.start, '=')
+        && crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
+            != Some(c.lexeme(c.start).start as usize)
+    {
+        return None;
+    }
     emit_date(c, cal(full_year(&v[0])?, 0, 0, 0)?)
 }
