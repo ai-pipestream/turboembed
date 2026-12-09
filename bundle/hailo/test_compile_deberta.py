@@ -11,19 +11,29 @@ def encoder(blocks):
             name = f"encoder/conv{len(layers) + 1}"
             sources = [f"/layers.{block}/{op}/{part}" for part in ("MatMul", "Add")]
             layers[name] = {"type": "conv", "original_names": sources}
+    layers["encoder/softmax42"] = {"type": "softmax", "original_names": [f"/layers.{blocks - 1}/Softmax"]}
     return layers
 
 
 class FeedForwardTest(unittest.TestCase):
-    def test_only_the_two_dense_projections_per_block_use_16_bits(self):
+    def test_projection_and_softmax_precision(self):
         for count in (6, 12):
             with self.subTest(blocks=count):
                 lines = feed_forward_script(encoder(count))
-                self.assertEqual(lines[:-1], [
+                expected = [
                     f"quantization_param(conv{i}, precision_mode=a16_w16)"
                     for i in range(1, 3 * count + 1) if i % 3 != 1
-                ])
+                ]
+                if count == 12:
+                    expected.append("quantization_param(ew_sub_softmax42, precision_mode=a16_w16)")
+                self.assertEqual(lines[:-1], expected)
                 self.assertTrue(lines[-1].startswith("context_switch_param("))
+
+    def test_missing_final_softmax_is_rejected(self):
+        layers = encoder(12)
+        del layers["encoder/softmax42"]
+        with self.assertRaisesRegex(ValueError, "final attention softmax"):
+            feed_forward_script(layers)
 
     def test_half_a_multilingual_encoder_cannot_pass_as_small(self):
         layers = encoder(12)

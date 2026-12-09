@@ -68,6 +68,15 @@ def feed_forward_script(layers):
     names = list(projections.values())
     if len(set(names)) != 2 * len(blocks):
         raise ValueError("expected two distinct feed-forward projections per DeBERTa block")
+    # DFC 5.4 decomposes softmax before it applies quantization parameters.
+    # In the multilingual checkpoint the last subtraction needs a nine-bit
+    # shift. Address its decomposed layer, as the softmax itself is gone.
+    if len(blocks) == 12:
+        final = [name.rsplit("/", 1)[-1] for name, layer in layers.items()
+                 if layer["type"] == "softmax" and "/layers.11/Softmax" in layer.get("original_names", ())]
+        if len(final) != 1:
+            raise ValueError("expected one final attention softmax in block 12")
+        names.append(f"ew_sub_{final[0]}")
     return [f"quantization_param({name}, precision_mode=a16_w16)" for name in names] + [
         "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
         "berkitizer_bucket_size=64, slotter_chances=3)"
@@ -116,6 +125,7 @@ if __name__ == "__main__":
     parser.add_argument("target", choices=["hailo8", "hailo10h"])
     parser.add_argument("output_directory", type=Path, help="new directory for intermediate stages and HEF")
     parser.add_argument("--feed-forward-16", action="store_true",
-                        help="use 16-bit feed-forward projections in six- or twelve-block Hailo-10H encoders")
+                        help="use 16-bit feed-forward projections on Hailo-10H and the final softmax "
+                             "subtraction for the twelve-block multilingual encoder")
     args = parser.parse_args()
     compile_model(args.model, args.frames, args.target, args.output_directory, args.feed_forward_16)
