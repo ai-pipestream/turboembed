@@ -103,3 +103,29 @@ fn ranges_without_an_hour_bound_read_as_before() {
         assert_eq!(rows, [(span, TimeKind::TimeRange, timex)], "{text:?}");
     }
 }
+
+/// A lone bound keeps its clock after a count of hours, after a joined
+/// start, and across a line break.
+#[test]
+fn lone_bounds_keep_their_clock() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, expected) in [
+        (
+            "Trabajó 8 horas hasta las 17 horas",
+            vec![("8 horas", TimeKind::Duration, "PT8H"), ("hasta las 17", TimeKind::TimeRange, "T17")],
+        ),
+        (
+            "desde las 9h hasta las 2 horas",
+            vec![("desde las 9h", TimeKind::TimeRange, "T09"), ("hasta las 2", TimeKind::TimeRange, "T02")],
+        ),
+        (
+            "desde las 9 horas\nhasta las 17:30",
+            vec![("desde las 9", TimeKind::TimeRange, "T09"), ("hasta las 17:30", TimeKind::TimeRange, "T17:30")],
+        ),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, expected, "{text:?}");
+    }
+}

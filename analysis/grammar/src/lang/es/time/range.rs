@@ -116,9 +116,32 @@ fn unit_follows(c: &Ctx<'_>) -> bool {
     let Some(cue) = (if matches!(c.word(before), "la" | "las") { before.checked_sub(1) } else { Some(before) }) else {
         return true;
     };
+    // The other bound only counts when the whole range is on one line,
+    // where it can form (`paired`).
+    let one_line = |from: usize, to: usize| {
+        to < c.lexed.len()
+            && (from..to).all(|i| {
+                c.text[c.lexeme(i).end as usize..c.lexeme(i + 1).start as usize]
+                    .chars()
+                    .all(crate::time::comparison::horizontal_space)
+            })
+    };
     match c.word(cue) {
-        "desde" => unit + 1 < c.lexed.len() && matches!(c.word(unit + 1), "hasta" | "a"),
-        "hasta" => cue > 0 && hour_unit(c.word(cue - 1)),
+        "desde" => {
+            let join = unit + 1;
+            let end = if join + 1 < c.lexed.len() && article(join + 1) { join + 2 } else { join + 1 };
+            join < c.lexed.len() && matches!(c.word(join), "hasta" | "a") && one_line(cue, end)
+        }
+        // `desde las 9 horas hasta las 14 horas`: the start is a bound with
+        // its unit, not a count of hours or a clock (`9 horas hasta las 14 horas`).
+        "hasta" => {
+            cue >= 4
+                && hour_unit(c.word(cue - 1))
+                && !c.lexeme(cue - 1).glued
+                && article(cue - 3)
+                && matches!(c.word(cue - 4), "de" | "desde" | "entre")
+                && one_line(cue - 4, unit)
+        }
         _ => true,
     }
 }
