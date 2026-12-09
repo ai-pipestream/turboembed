@@ -173,6 +173,7 @@ pub const ENTRIES: &[Entry] = &[
     e("ochtend", PART, 0, 0),
     e("ochtenden", PART, 0, PLURAL),
     e("ochtends", PART, 0, GENITIVE),
+    e("morgen", PART, 0, AMBIG),
     e("morgens", PART, 0, GENITIVE),
     e("voormiddag", PART, 0, 0),
     e("middag", PART, 1, 0),
