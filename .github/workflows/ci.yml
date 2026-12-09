@@ -809,9 +809,9 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: shared API, conformance and Panama tests on Java 25
+      - name: shared API, conformance, JNI and Panama tests on Java 25
         working-directory: clients
-        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-panama:test
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test :turboembed-panama:test
       - name: the Android targets compile
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android

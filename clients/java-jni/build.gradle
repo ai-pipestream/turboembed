@@ -14,5 +14,22 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.named('test', Test) {
+    // JEP 472 warns on JNI System.load without native access on Java 24+.
+    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_24)) {
+        jvmArgs '--enable-native-access=ALL-UNNAMED'
+    }
+    def nativeAccessWarning = false
+    onOutput { descriptor, event ->
+        if (event.message.contains('WARNING: A restricted method')) {
+            nativeAccessWarning = true
+        }
+    }
+    doLast {
+        if (nativeAccessWarning) {
+            throw new GradleException(
+                    'JNI test JVM emitted a JEP 472 restricted-method warning; ' +
+                    'pass --enable-native-access=ALL-UNNAMED on Java 24+')
+        }
+    }
     rootProject.bridgeTestProperties(it, 'jni')
 }
