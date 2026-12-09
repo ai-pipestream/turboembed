@@ -78,3 +78,14 @@ fn a_single_hour_bound_keeps_its_clock() {
         assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, start, end), "{query}");
     }
 }
+
+#[test]
+fn a_bare_end_bound_with_a_unit_keeps_the_range() {
+    let analyzer = analyzer();
+    for query in ["de 9 a 14 horas", "horario de 9 a 14 horas"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(9 * 3600), Some(14 * 3600)), "{query}");
+    }
+}

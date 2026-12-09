@@ -73,7 +73,13 @@ fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     {
         return None;
     }
-    emit_clock(c, Clock::new(term(&v[1]).0 as u8, 0, 0, Shown::Hour, Meridiem::Day)?)
+    let hour = term(&v[1]).0 as u8;
+    // An end bound `las 2 horas` after `9 de la mañana` can still be
+    // 14:00, as `las 2` is; the range reads it against its start.
+    let end = matches!(c.word(c.before()?), "a" | "hasta" | "y");
+    let padded = crate::lang::en::time::clock::dig_len(&v[1]) == 2 && hour < 10;
+    let meridiem = if end && (1..=12).contains(&hour) && !padded { Meridiem::Unknown } else { Meridiem::Day };
+    emit_clock(c, Clock::new(hour, 0, 0, Shown::Hour, meridiem)?)
 }
 
 /// A comparison or range cannot stop just before the unit in `las 9 horas`.
@@ -81,6 +87,11 @@ fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// horas`), unless the other bound with its own unit is next to it.
 fn unit_follows(c: &Ctx<'_>) -> bool {
     let Some(unit) = c.after().filter(|&i| hour_unit(c.word(i))) else { return false };
+    // Without an article no hour bound can take the unit in: `de 9 a 14 h`.
+    let article = |i: usize| matches!(c.word(i), "la" | "las");
+    if !article(c.start) && !c.before().is_some_and(article) {
+        return false;
+    }
     let Some(before) = c.before() else { return true };
     let Some(cue) = (if matches!(c.word(before), "la" | "las") { before.checked_sub(1) } else { Some(before) }) else {
         return true;
@@ -100,7 +111,9 @@ pub(super) fn both_hour_bounds(c: &Ctx<'_>) -> bool {
 /// (`5 a las 7`) wants `las` or a `de` before the start, as in `de las 5
 /// a las 7`; otherwise the `a las` starts a time of its own.
 fn paired(c: &Ctx<'_>) -> bool {
-    if !crate::time::comparison::horizontal_gaps(c, c.start) {
+    // Only a bound that names its unit (`las 9 horas`) keeps to one line.
+    let unit_bound = |i: usize| hour_unit(c.word(i)) && !c.lexeme(i).glued && matches!(c.word(i - 2), "la" | "las");
+    if (c.start + 2..c.end).any(unit_bound) && !crate::time::comparison::horizontal_gaps(c, c.start) {
         return false;
     }
     if matches!(c.word(c.start), "las" | "la" | "de" | "desde" | "entre") || super::after_article(c) {

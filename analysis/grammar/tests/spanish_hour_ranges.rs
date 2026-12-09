@@ -76,3 +76,24 @@ fn a_single_hour_bound_keeps_its_clock() {
         assert_eq!(rows, [(span, TimeKind::TimeRange, timex)], "{text}");
     }
 }
+
+/// Ranges main already reads stay as they are: a bare end bound with a
+/// unit, a range without units across a line break, and an end hour
+/// after a morning start.
+#[test]
+fn ranges_without_an_hour_bound_read_as_before() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, span, timex) in [
+        ("de 9 a 14 h", "de 9 a 14", "(T09,T14,PT5H)"),
+        ("entre 9 y 14 horas", "entre 9 y 14", "(T09,T14,PT5H)"),
+        ("de 9:00\na 17:00", "de 9:00\na 17:00", "(T09:00,T17:00,PT8H)"),
+        ("entre las 9 y\nlas 14", "entre las 9 y\nlas 14", "(T09,T14,PT5H)"),
+        ("desde las 9\nhasta las 14", "desde las 9\nhasta las 14", "(T09,T14,PT5H)"),
+        ("desde las 9 de la mañana hasta las 2 horas", "desde las 9 de la mañana hasta las 2 horas", "(T09,T14,PT5H)"),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, [(span, TimeKind::TimeRange, timex)], "{text:?}");
+    }
+}
