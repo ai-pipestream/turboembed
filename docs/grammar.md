@@ -286,8 +286,10 @@ where they choose a reading:
   With a Friday reference, `2 business days after today` names the
   following Tuesday. `next` or `following` (with an optional leading
   `the`) before `business day` or `working day` resolves as
-  `1 business day after today`. Recurrences such as `every weekday` name
-  the days themselves and do not count. A window of business days holds that many working days, counting its
+  `1 business day after today`. From Friday, `next business day at 3pm`
+  names Monday at 15:00, and `next business day morning` names Monday
+  from 08:00 to noon. Recurrences such as `every weekday` name the days
+  themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a
   Saturday on Thursday, and `5 business days starting` a Monday ends on
