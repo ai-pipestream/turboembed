@@ -791,7 +791,9 @@ It replaces a time mention it contains: `Central European Summer Time` is
 one `timezone` row, where the zone-free grammar reads the season.
 
 UTC/GMT accept signed hours, HHMM or HH:MM, within -14:00..+14:00.
-Malformed offsets are refused as a whole. Standard/daylight abbreviations
+A zone ends at a word boundary. For example, `3pm PST2` keeps the local
+clock because `PST` is part of a longer identifier. Malformed offsets are
+refused as a whole. Standard/daylight abbreviations
 have fixed offsets: EST/EDT, PST/PDT, MST/MDT, CET/CEST, EET/EEST and CDT.
 `CST` needs `NorthAmerica` (-06:00) or `China` (+08:00); `IST` needs `India`
 (+05:30) or `Ireland` (+01:00); `PT` needs `NorthAmerica` (-08:00).

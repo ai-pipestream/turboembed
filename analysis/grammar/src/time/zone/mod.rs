@@ -44,7 +44,12 @@ pub(crate) fn on_line(text: &str, start: usize, region: Region) -> Option<ZoneMa
     (!gap.chars().any(|c| turbo_unicode::whitespace::is_line_break(c as u32))).then_some(zone)
 }
 
+fn joins_word(c: Option<char>) -> bool {
+    c.is_some_and(|c| c.is_alphanumeric() || c == '_' || turbo_unicode::category::general_category(c).is_mark())
+}
+
 /// A zone at `start`, allowing whitespace but no intervening words.
+/// The name or offset must end on a word boundary.
 /// UTC/GMT numeric forms consume the complete offset or refuse it.
 pub fn at(text: &str, start: usize, region: Region) -> Option<ZoneMatch> {
     let rest = text.get(start..)?;
@@ -67,13 +72,14 @@ pub fn at(text: &str, start: usize, region: Region) -> Option<ZoneMatch> {
         return None;
     }
     let first = lex.word(0);
-    if rest.as_bytes().get(lex.lexemes[0].end as usize) == Some(&b'_') {
-        return None;
-    }
+    // Check the full input even when the bounded lexer stops inside a word.
+    let complete = |length: usize, zone| {
+        (!joins_word(tail[length..].chars().next())).then_some(ZoneMatch { start, end: start + length, zone })
+    };
     if first == "utc" || first == "gmt" {
         let after = lex.lexemes[0].end as usize;
         let (minutes, length) = numeric(&rest[after..])?;
-        return Some(ZoneMatch { start, end: start + after + length, zone: Zone::Fixed(minutes) });
+        return complete(after + length, Zone::Fixed(minutes));
     }
     let region_offset = match (first, region) {
         ("cst", Region::NorthAmerica) => Some(-360),
@@ -84,10 +90,10 @@ pub fn at(text: &str, start: usize, region: Region) -> Option<ZoneMatch> {
         _ => None,
     };
     if let Some(minutes) = region_offset {
-        return Some(ZoneMatch { start, end: start + lex.lexemes[0].end as usize, zone: Zone::Fixed(minutes) });
+        return complete(lex.lexemes[0].end as usize, Zone::Fixed(minutes));
     }
     if matches!(first, "cst" | "ist" | "pt") {
-        return Some(ZoneMatch { start, end: start + lex.lexemes[0].end as usize, zone: Zone::Unresolved });
+        return complete(lex.lexemes[0].end as usize, Zone::Unresolved);
     }
     for &(phrase, zone) in NAMES {
         let words: Vec<_> = phrase.split(' ').collect();
@@ -101,7 +107,7 @@ pub fn at(text: &str, start: usize, region: Region) -> Option<ZoneMatch> {
                         .chars()
                         .all(|c| turbo_unicode::whitespace::is_whitespace(c as u32)))
         }) {
-            return Some(ZoneMatch { start, end: start + lex.lexemes[words.len() - 1].end as usize, zone });
+            return complete(lex.lexemes[words.len() - 1].end as usize, zone);
         }
     }
     None
@@ -132,10 +138,8 @@ pub(super) fn numeric(s: &str) -> Option<(i16, usize)> {
     if hours > 14
         || minutes > 59
         || (hours == 14 && minutes != 0)
-        || s[end..]
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphanumeric() || c == ':' || c == '_' || c == '+' || c == '-')
+        || joins_word(s[end..].chars().next())
+        || s[end..].starts_with([':', '+', '-'])
     {
         return None;
     }
