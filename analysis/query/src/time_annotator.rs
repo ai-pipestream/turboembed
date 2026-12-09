@@ -216,7 +216,13 @@ impl Annotator for QueryTimeAnnotator {
         let mut out = Times::new(view.id());
         for (tok_lo, tok_hi, trig_lo, trig_hi) in windows {
             let byte_lo = signed_window_start(text, starts[tok_lo] as usize);
-            let byte_hi = ends[tok_hi - 1] as usize;
+            let mut byte_hi = ends[tok_hi - 1] as usize;
+            // A dotted meridiem may fall just outside the trigger window.
+            // Include it so a comma before this clock ends the preceding
+            // timestamp instead of becoming a second decimal separator.
+            if text.as_bytes()[byte_hi - 1].is_ascii_digit() {
+                byte_hi += turbo_grammar::time::meridiem_suffix_len(&text[byte_hi..]);
+            }
             // UAX #29 keeps the cue and relation in one token. Give the
             // grammar only the relation, as for a separate negation cue.
             let joined_lo = tok_lo

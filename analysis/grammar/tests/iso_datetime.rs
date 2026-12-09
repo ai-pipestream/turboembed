@@ -359,7 +359,7 @@ fn a_tag_closing_bracket_leaves_the_timestamp_unsigned() {
 #[test]
 fn a_fraction_can_precede_a_meridiem_clock() {
     let stamp = "2024-01-01T12:00:00.1Z";
-    for clock in ["2pm", "2:35pm", "2:35AM"] {
+    for clock in ["2pm", "2:35pm", "2:35AM", "2p.m.", "2p.m", "2a.m.", "2a.m", "2 p. m.", "2:35 p.m.", "2\u{a0}pm"] {
         let text = format!("{stamp},{clock}");
         let rows = TimeAnnotator::english().find(&text, ViewId::SOURCE, None);
         assert_eq!(rows.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), [stamp, clock]);

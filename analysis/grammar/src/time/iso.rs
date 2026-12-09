@@ -74,23 +74,28 @@ fn calendar_prefix(b: &[u8]) -> bool {
         })
 }
 
+/// Byte length of a clock's AM or PM suffix through the M, including
+/// same-line spaces and an optional internal dot. A query token can
+/// end before the final period of `p.m.`.
+pub fn meridiem_suffix_len(text: &str) -> usize {
+    let gap = |c: char| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32);
+    let tail = text.trim_start_matches(gap);
+    let Some(rest) = tail.strip_prefix(['a', 'A', 'p', 'P']) else { return 0 };
+    let rest = rest.strip_prefix('.').map_or(rest, |s| s.trim_start_matches(gap));
+    let Some(after) = rest.strip_prefix(['m', 'M']) else { return 0 };
+    if after.starts_with(identifier) { 0 } else { text.len() - after.len() }
+}
+
 // After a fraction or signed offset, only a written date or clock
 // establishes the comma as a list delimiter.
 fn list_item(text: &str) -> bool {
-    let meridiem = |tail: &str| {
-        let tail = tail.trim_start_matches([' ', '\t']);
-        ["am", "pm", "a.m.", "p.m."].iter().any(|suffix| {
-            tail.get(..suffix.len()).is_some_and(|s| s.eq_ignore_ascii_case(suffix))
-                && !tail[suffix.len()..].chars().next().is_some_and(identifier)
-        })
-    };
     let end = if text.get(..10).and_then(Date::parse).is_some() {
         10
     } else {
         let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
         let (hour, rest) = text.split_at(hour_len);
         let twelve_hour = hour.parse::<u8>().is_ok_and(|h| (1..=12).contains(&h));
-        if twelve_hour && meridiem(rest) {
+        if twelve_hour && meridiem_suffix_len(rest) != 0 {
             return true;
         }
         let Some(tail) = rest.strip_prefix(':') else {
@@ -111,7 +116,7 @@ fn list_item(text: &str) -> bool {
             }
             end += 3;
         }
-        if twelve_hour && meridiem(&text[end..]) {
+        if twelve_hour && meridiem_suffix_len(&text[end..]) != 0 {
             return true;
         }
         end
