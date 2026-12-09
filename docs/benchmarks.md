@@ -1331,7 +1331,12 @@ with the package loaded once for each session count, so every side
 shares the library, the device, the build and the session limits
 (`--max-batch`, default 0, one window an encoder run; `--max-seq`,
 default the encoder bundle's own). The record carries the limits the
-server's ModelMetadata reports.
+server's ModelMetadata reports, and names the package three ways: the
+SHA-256 of its `gliner.json` (`package_sha256`, its `package` pin in
+`analysis/pins/models.txt`), the digest the server gives the package as
+served (`served_sha256`), and the encoder bundle's manifest
+(`encoder.manifest_sha256`, its `bundle` pin). `analysis/pins/tests/tree.rs`
+holds a committed record to both pins.
 
 A stream is a closed loop in the same process on its own connection:
 one document a call with the steps `turbo-sentdetect:rules`,
@@ -1359,7 +1364,7 @@ failed call, or with a stream count not measured on every side, is
 refused. The streams and the server share the process's cores. The name
 is machine, backend, mode, the sessions' `max_batch`, model and commit,
 so records of one package at two batch limits lie side by side:
-`x86-64.cuda.sessions.gliner-sessions.b<max_batch>.<model>-<manifest8>.<commit12>.json`.
+`x86-64.cuda.sessions.gliner-sessions.b<max_batch>.<model>-<package8>.<commit12>.json`.
 
 ## Tests
 

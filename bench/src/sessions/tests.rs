@@ -41,7 +41,8 @@ fn sample() -> SessionsRecord {
         package: Package {
             model_id: "urchade/gliner_small-v2.1".into(),
             revision: "1".into(),
-            manifest_sha256: "4e091416".repeat(8),
+            package_sha256: "4e091416".repeat(8),
+            served_sha256: "f2".repeat(32),
             encoder: BundleId {
                 model_id: "urchade/gliner_small-v2.1".into(),
                 revision: "1".into(),
@@ -118,7 +119,8 @@ fn a_record_no_measurement_gives_is_refused() {
     refused(|r| r.library.commit.truncate(12), "not 40 hex");
     refused(|r| r.cargo_build.opt_level = "0".into(), "opt-level");
     refused(|r| r.mode = "batching".into(), "is not gliner-sessions");
-    refused(|r| r.package.manifest_sha256.truncate(8), "SHA-256 hex");
+    refused(|r| r.package.package_sha256.truncate(8), "SHA-256 hex");
+    refused(|r| r.package.served_sha256.clear(), "SHA-256 hex");
     refused(|r| r.workload.documents = 0, "sends nothing");
     refused(|r| r.labels.clear(), "no labels");
     refused(|r| r.max_seq = 0, "takes nothing");

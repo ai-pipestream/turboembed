@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use tonic::transport::Channel;
+use turbo::bundle::sha256_hex;
 use turbo::record::{self, BundleId, Device, Library, Machine, utc};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, Device as ServedOn, ModelConfig};
 use turbo_kserve::proto::ModelMetadataRequest;
@@ -196,10 +197,13 @@ async fn metadata(server: &Server, plan: &Plan, encoder: BundleId) -> Result<(Pa
         return Err(format!("--package {}: not a GLiNER package", plan.package.display()));
     }
     let number = |key: &str| -> Result<u32> { property(key)?.parse().map_err(|e| format!("ModelMetadata {key}: {e}")) };
+    let manifest = plan.package.join("gliner.json");
+    let manifest = std::fs::read(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let package = Package {
         model_id: property("model_info.model_id")?,
         revision: property("model_info.revision")?,
-        manifest_sha256: property("model_info.manifest_sha256")?,
+        package_sha256: sha256_hex(&manifest),
+        served_sha256: property("model_info.manifest_sha256")?,
         encoder,
     };
     Ok((package, number("session_info.max_batch")?, number("session_info.max_seq")?))

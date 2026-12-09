@@ -80,10 +80,14 @@ pub struct SessionsRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
-    /// The package's own identity, as the server's ModelMetadata gives it.
     pub model_id: String,
     pub revision: String,
-    pub manifest_sha256: String,
+    /// The SHA-256 of the package's own manifest, `gliner.json`, which
+    /// binds its files: the package's pin in analysis/pins/models.txt.
+    pub package_sha256: String,
+    /// The digest the server's ModelMetadata gives the package as
+    /// served: of the package manifest and the encoder bundle together.
+    pub served_sha256: String,
     /// The sealed `encoder-bundle/` the sessions run.
     pub encoder: BundleId,
 }
@@ -162,7 +166,7 @@ pub fn file_name(r: &SessionsRecord) -> String {
         slug(&r.mode),
         r.max_batch,
         model.trim_end_matches('-'),
-        r.package.manifest_sha256.get(..8).unwrap_or(""),
+        r.package.package_sha256.get(..8).unwrap_or(""),
         r.library.commit.get(..12).unwrap_or("")
     )
 }
@@ -187,11 +191,9 @@ pub fn check(r: &SessionsRecord) -> Result<()> {
     if r.mode != MODE {
         return Err(format!("mode {:?} is not {MODE}", r.mode));
     }
-    if !hex(&r.workload.sha256, 64)
-        || !hex(&r.package.manifest_sha256, 64)
-        || !hex(&r.package.encoder.manifest_sha256, 64)
-    {
-        return Err("workload.sha256 and the package's manifest_sha256 values must be SHA-256 hex".into());
+    let package = [&r.package.package_sha256, &r.package.served_sha256, &r.package.encoder.manifest_sha256];
+    if !hex(&r.workload.sha256, 64) || package.iter().any(|digest| !hex(digest, 64)) {
+        return Err("workload.sha256 and the package's digests must be SHA-256 hex".into());
     }
     if r.workload.documents == 0 || r.workload.bytes == 0 {
         return Err("the workload sends nothing".into());

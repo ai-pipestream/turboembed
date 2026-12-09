@@ -424,21 +424,6 @@ A `max_batch` or `max_seq` over the bundle's refuses the load with
 shape the bundle's limit is the batch its artifact was compiled for, so a
 larger `max_batch` is refused there in the same way.
 
-What the settings buy depends on where a call's time goes. In the session
-records on an RTX 4080 SUPER under `benchmarks/records/sessions/`
-(gliner_small-v2.1, documents of 6,000 bytes and several windows each,
-three labels), 1, 2 and 4 concurrent streams completed 2.2, 3.9 and 7.2
-documents a second with one session and 2.2, 3.9 and 7.1 with four: the
-encoder run is a small part of a call and the heads on the host are the
-rest, so a step seldom found the one session taken. `max_batch` 8 took 2
-and 4 streams to 5.1 and 9.5 documents a second on one session, and 5.7
-and 9.4 on four. A further session took about 26 MB of device memory at
-one row a run and about 145 MB at eight, by the device's own reading of
-the memory in use. The host's load average was between 50 and 86 on 32
-logical CPUs during those runs, as the records say, and rounds of one
-cell differed by up to a quarter, so read the figures as rough
-([benchmarks.md](benchmarks.md), Session records).
-
 A package without `encoder-bundle/` runs on the CPU encoder itself, which
 holds no session: any number of steps run on it at once, one row a run,
 and `sessions`, `max_batch` and `max_seq` change nothing for it.
