@@ -284,6 +284,13 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "un" | "una" | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
+                // Spanish cardinal number words for durations (`dos horas`, `tres días`).
+                | "cero" | "uno" | "dos" | "tres" | "cuatro" | "cinco" | "seis" | "siete" | "ocho" | "nueve"
+                | "diez" | "once" | "doce" | "trece" | "catorce" | "quince" | "dieciseis" | "dieciséis" | "diecisiete"
+                | "dieciocho" | "diecinueve" | "veinte" | "veintiun" | "veintiún" | "veintiuno" | "veintiuna"
+                | "veintidos" | "veintidós" | "veintitres" | "veintitrés" | "veinticuatro" | "veinticinco"
+                | "veintiseis" | "veintiséis" | "veintisiete" | "veintiocho" | "veintinueve"
+                | "treinta" | "cuarenta" | "cincuenta" | "sesenta" | "setenta" | "ochenta" | "noventa" | "cien" | "ciento"
                 | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))

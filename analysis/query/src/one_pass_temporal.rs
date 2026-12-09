@@ -184,24 +184,8 @@ fn relate_temporal(
         let (span, op) = widen_numeric_cue(src, toks, val_span);
         if op != QueryComparisonOp::Eq {
             t.start_inclusive = op != QueryComparisonOp::Gt;
-            return (span, op, t);
-        }
-        let idx = toks.partition_point(|s| s.end <= val_span.start);
-        let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
-        if let Some((at, relation)) =
-            turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
-            && at >= floor
-        {
-            let (relation, op) = match relation {
-                Relation::Until => (Relation::Until, QueryComparisonOp::Lte),
-                Relation::Since => (Relation::Since, QueryComparisonOp::Gte),
-                Relation::After => (Relation::More, QueryComparisonOp::Gt),
-                _ => (Relation::Less, QueryComparisonOp::Lt),
-            };
-            t.modifier.relation = relation;
-            t.start_inclusive = op != QueryComparisonOp::Gt;
             t.end_inclusive = op == QueryComparisonOp::Lte;
-            return (Span::new(at as u32, val_span.end), op, t);
+            return (span, op, t);
         }
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),

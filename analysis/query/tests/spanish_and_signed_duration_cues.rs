@@ -1,0 +1,105 @@
+//! Regression tests for #3510: comparison signs on durations, quantities and
+//! money, Spanish duration cue phrases, and Spanish number-word durations.
+
+use turbo_analysis_layers::{DAY_SECONDS, TimeKind};
+use turbo_query::{Date, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
+
+const DAY_MS: i64 = DAY_SECONDS * 1_000;
+const HOUR_MS: i64 = 3_600 * 1_000;
+
+fn en_analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+fn es_analyzer() -> OnePassQueryAnalyzer {
+    OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn signed_duration_quantity_and_money_cues() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte};
+    let en = en_analyzer();
+
+    for (query, want_op, want_ms) in [
+        ("<= 2 hours", Lte, 2 * HOUR_MS),
+        ("<=2 hours", Lte, 2 * HOUR_MS),
+        (">= 3 days", Gte, 3 * DAY_MS),
+        (">=3 days", Gte, 3 * DAY_MS),
+        ("< 1 hour", Lt, HOUR_MS),
+        ("<1 hour", Lt, HOUR_MS),
+        ("> 1 hour", Gt, HOUR_MS),
+        ("> 2 hours", Gt, 2 * HOUR_MS),
+    ] {
+        let plan = en.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(
+            (f.surface.as_str(), f.comparison, t.kind, t.duration_ms),
+            (query, want_op, TimeKind::Duration, Some(want_ms)),
+            "{query}"
+        );
+    }
+
+    for (query, want_op) in [("> 5 km", Gt), (">= 5 km", Gte), ("< 5 km", Lt), ("<= 5 km", Lte), ("<=5 km", Lte)] {
+        let plan = en.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert!(matches!(f.payload, StructuredFilterPayload::Quantity { .. }), "{query}: {f:?}");
+        assert_eq!((f.surface.as_str(), f.comparison), (query, want_op), "{query}");
+    }
+
+    for (query, want_op) in
+        [("< $50", Lt), ("<= $50", Lte), ("> $50", Gt), (">= $50", Gte), ("<=$50", Lte), ("<= €50", Lte)]
+    {
+        let plan = en.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert!(matches!(f.payload, StructuredFilterPayload::Money { .. }), "{query}: {f:?}");
+        assert_eq!((f.surface.as_str(), f.comparison), (query, want_op), "{query}");
+    }
+
+    // Negative sign cases: markup tags and compound operators are not comparison signs.
+    for query in ["<td>5 km</td>", "a->5 km"] {
+        let plan = en.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert!(matches!(f.payload, StructuredFilterPayload::Quantity { .. }), "{query}: {f:?}");
+        assert_eq!((f.surface.as_str(), f.comparison), ("5 km", QueryComparisonOp::Eq), "{query}");
+    }
+
+    // Plain duration and point-in-time queries remain unchanged.
+    for (query, want_op) in [("2 hours", QueryComparisonOp::Eq), ("before 3pm", Lt), ("after 2016", Gte)] {
+        let plan = en.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!((f.surface.as_str(), f.comparison), (query, want_op), "{query}");
+    }
+}
+
+#[test]
+fn spanish_duration_cues_and_number_words() {
+    use QueryComparisonOp::{Eq, Gt, Gte, Lte};
+    let es = es_analyzer();
+
+    for (query, want_op, want_ms) in [
+        ("al menos 2 semanas", Gte, 14 * DAY_MS),
+        ("por lo menos 2 horas", Gte, 2 * HOUR_MS),
+        ("como mínimo 2 semanas", Gte, 14 * DAY_MS),
+        ("como minimo 2 semanas", Gte, 14 * DAY_MS),
+        ("como máximo 3 días", Lte, 3 * DAY_MS),
+        ("como maximo 3 días", Lte, 3 * DAY_MS),
+        ("dos horas", Eq, 2 * HOUR_MS),
+        ("tres días", Eq, 3 * DAY_MS),
+        ("más de dos horas", Gt, 2 * HOUR_MS),
+        ("no más de 4 días", Lte, 4 * DAY_MS),
+    ] {
+        let plan = es.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(
+            (f.surface.as_str(), f.comparison, t.kind, t.duration_ms),
+            (query, want_op, TimeKind::Duration, Some(want_ms)),
+            "{query}"
+        );
+    }
+}
