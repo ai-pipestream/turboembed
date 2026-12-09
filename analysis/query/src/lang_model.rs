@@ -156,14 +156,14 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
         matches!(
             l,
-            "abr" | "abril" | "actual" | "agosto" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
+            "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
                 | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
                 | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
                 | "este" | "estos"
                 | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
-                | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "martes" | "marzo" | "mayo"
-                | "mañana" | "mañanas" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
+                | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes" | "marzo" | "mayo"
+                | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
                 | "nochevieja" | "noviembre" | "octubre" | "otoño" | "partir" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua" | "posterior"
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"

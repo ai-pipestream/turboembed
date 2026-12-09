@@ -153,6 +153,7 @@ impl Annotator for QueryTimeAnnotator {
                 // the day can follow (`> las 3 en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || after_signed_article(k)
+                    || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (self.is_spanish
                         && k >= 3
                         && word(k, "punto")
