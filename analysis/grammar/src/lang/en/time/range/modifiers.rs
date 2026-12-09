@@ -123,7 +123,13 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // Check before building the node so a parent cannot consume the suffix
     // when `earlier` starts its own expression, as in `earlier today`.
-    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct) {
+    // A coordinating `and` or `or` ends this bound just as punctuation does.
+    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct && !matches!(c.word(a), "and" | "or")) {
+        return None;
+    }
+    // Keep a leading `before` so `before 3pm or earlier` stays `< 15:00`
+    // instead of letting the longer suffix replace it with `<= 15:00`.
+    if c.before().is_some_and(|p| c.word(p) == "before") {
         return None;
     }
     let point = plain(c, &v[0])?;
