@@ -161,7 +161,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
                 | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
                 | "este" | "estos"
-                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "febrero" | "finde" | "findes" | "fiscal" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "martes" | "marzo" | "mayo"
                 | "mañana" | "mañanas" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
@@ -249,6 +249,16 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
         "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las" | "los"
             | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
     )
+}
+
+pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
+    with_lowercase(qualifier, |qualifier| match qualifier {
+        "habil" | "hábil" | "laborable" | "laboral" => with_lowercase(day, |day| matches!(day, "día" | "dia")),
+        "habiles" | "hábiles" | "laborables" | "laborales" => {
+            with_lowercase(day, |day| matches!(day, "días" | "dias"))
+        }
+        _ => false,
+    })
 }
 
 /// Whether a token may sit in a time window around a trigger. `no` and
