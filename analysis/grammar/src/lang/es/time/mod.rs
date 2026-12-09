@@ -158,25 +158,34 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
-/// A following noun makes `las dos personas` a count. For a bare hour,
-/// keep a boundary, a clock or range continuation, a date or a zone.
+/// A count in `las dos personas` agrees with the plural article. A new
+/// phrase (`a las tres con Ana`) leaves the hour intact. Before using
+/// the plural ending, rule out time words, common function words and
+/// first-person plural verbs such as `salimos`.
 fn bare_hour_end(ctx: &Ctx<'_>) -> bool {
     use crate::time::zone;
 
     let Some(i) = ctx.after() else { return true };
-    if ctx.lexeme(i).kind != Kind::Word || matches!(ctx.word(i), "a" | "en" | "y" | "o" | "menos" | "hasta" | "h") {
+    if ctx.lexeme(i).kind != Kind::Word {
         return true;
     }
-    if SPANISH_TIMES
-        .lexicon()
-        .lookup(ctx.word(i))
-        .iter()
-        .any(|e| matches!(e.dim, DE | PART | WEEKDAY | DAYWORD | MONTH | RELW) || matches!(e.word, "hora" | "horas"))
-    {
+    let word = ctx.word(i);
+    if zone::starts_zone(word) {
+        return zone::on_line(ctx.text, ctx.lexeme(i - 1).end as usize, zone::Region::Unspecified).is_some();
+    }
+    if ctx.word(ctx.start - 1) != "las" || !word.ends_with('s') || word.ends_with("mos") {
         return true;
     }
-    zone::starts_zone(ctx.word(i))
-        && zone::on_line(ctx.text, ctx.lexeme(i - 1).end as usize, zone::Region::Unspecified).is_some()
+    const CLAUSE_WORDS: &[&str] = &[
+        "antes", "despues", "entonces", "mientras", "tras", "mas", "menos", "ademas", "pues", "nos", "os", "ellos",
+        "ellas", "ustedes", "nosotros", "nosotras", "vosotros", "vosotras", "los", "las", "todos", "todas",
+    ];
+    CLAUSE_WORDS.contains(&word)
+        || SPANISH_TIMES
+            .lexicon()
+            .lookup(word)
+            .iter()
+            .any(|e| matches!(e.dim, PART | WEEKDAY | DAYWORD | MONTH | RELW) || e.word == "horas")
 }
 
 /// After a comparison sign, an unqualified hour needs a clock article and

@@ -12,6 +12,9 @@ fn a_number_before_a_counted_noun_is_no_clock() {
         "a las 2 personas",
         "a las 3 familias",
         "a las dos centrales",
+        "a las dos manos",
+        "a las dos motos",
+        "a las dos zonas del norte",
         "a las dos zona norte",
         "A LAS DOS NIÑAS",
         "Se lo entregó a las dos empresas.",
@@ -46,4 +49,37 @@ fn bare_hours_keep_clock_endings_and_explicit_times() {
             times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
         assert_eq!(rows, [(span, TimeKind::Time, timex)], "{text}");
     }
+}
+
+#[test]
+fn a_new_phrase_after_a_clock_keeps_the_hour() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = turbo_analysis_layers::DateTime::parse("2026-07-14T12:00");
+    for (text, span, timex) in [
+        ("a las 3 con ana", "3", "T03"),
+        ("reunión a las 3 con ana", "3", "T03"),
+        ("a las 3 para la reunión", "3", "T03"),
+        ("a las 3 porque", "3", "T03"),
+        ("a las 15 pm", "15", "T15"),
+        ("a las 15 p. m.", "15", "T15"),
+        ("a la una con Ana", "una", "T01"),
+        ("a las tres nos vemos", "tres", "T03"),
+        ("a las tres salimos", "tres", "T03"),
+        ("a las 3 nosotros vamos", "3", "T03"),
+        ("a las 3 llegan", "3", "T03"),
+        ("a las 3 antes de comer", "3", "T03"),
+        ("a las 3 más tarde", "3", "T03"),
+        ("a las tres después", "tres", "T03"),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, reference);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, [(span, TimeKind::Time, timex)], "{text}");
+    }
+
+    let text = "a las 3 cada día";
+    let times = annotator.find(text, ViewId::SOURCE, reference);
+    let rows: Vec<_> =
+        times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+    assert_eq!(rows, [("3", TimeKind::Time, "T03"), ("cada día", TimeKind::Set, "P1D")]);
 }
