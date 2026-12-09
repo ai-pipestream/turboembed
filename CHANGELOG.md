@@ -790,6 +790,17 @@ In what a release holds:
   device index still opens one (#2600).
 - `turbo-kserve` on stop waits at most 5 seconds for open calls, then
   cuts them, so a stream nobody closes no longer holds the stop (#2352).
+- `turbo-kserve`: a GLiNER or GLiNER2 package with a core encoder
+  bundle opens the model's `sessions` encoder sessions and a call takes
+  an idle one, where every call used to wait on a single session.
+  `max_batch` on a GLiNER package encodes that many windows of a long
+  document in one run (0 and 1 keep one window a run), and `max_seq`
+  below the bundle's becomes the package's `context_limit`; a value
+  over the bundle's, or `max_batch` over 1 on a GLiNER2 package, is
+  refused at load with `TURBO_E_UNSUPPORTED_OPTION`. `Capabilities`
+  `batch_limit` and `ModelMetadata` `session_info.max_batch` report the
+  session's limit, and the device session gauges count each session
+  (#3684).
 
 ### Fixed
 
