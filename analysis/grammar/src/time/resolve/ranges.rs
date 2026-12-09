@@ -9,7 +9,7 @@ use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, T
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{Choice, DateTimex, Dated, dates, plus, relative};
 use super::points::{at, point_timex, shift};
-use super::{Instant, Moment, Resolved, Span, finish};
+use super::{Instant, Moment, Resolution, Resolved, Span, finish};
 
 mod yearless;
 
@@ -20,7 +20,29 @@ pub(super) fn resolve(r: &Range, modifier: Modifier, now: DateTime) -> Option<Re
         Range::Next { length, align } => next(&length, align, now)?,
         Range::Within { length } => within(&length, now)?,
     };
-    Some(finish(kind, grain, modifier, &ms))
+    let mut resolved = finish(kind, grain, modifier, &ms);
+    // A day range with no year on either bound counts in the
+    // reference's year: when that reading is entirely past it stays
+    // there instead of rolling to next year. The alternatives and
+    // their pairing do not change, only which one is preferred, and
+    // a reading that starts in another year (a December-to-January
+    // range seen from January, a leap-day range in a non-leap year)
+    // keeps the future preference.
+    if let Range::Between { start, end, .. } = r
+        && yearless_day(start)
+        && yearless_day(end)
+        && let Some(i) = resolved.alternatives.iter().position(|a| {
+            matches!(a.value, Resolution::Range { start: Some(Instant::Date(d)), .. } if d.year() == now.date().year())
+        })
+    {
+        resolved.preferred = i;
+    }
+    Some(resolved)
+}
+
+/// Whether a point names a month and day with no year (`July 10`).
+fn yearless_day(p: &Point) -> bool {
+    matches!(p.date, DateSpec::Cal { year: YearRef::Any, month: 1..=12, day: 1..=31, .. })
 }
 
 /// A duration of `seconds` in hours, minutes and seconds: `PT2H30M`.
@@ -410,7 +432,7 @@ fn business_days(from: Date, n: i32) -> Option<(Date, Date)> {
 
 // Relative clock ranges require a duration without a working-day count.
 fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTime> {
-    if length.parts().iter().any(|(unit, _)| *unit == Unit::BusinessDay) {
+    if length.parts().iter().any(|(unit, _)| matches!(unit, Unit::BusinessDay | Unit::Weekday)) {
         return None;
     }
     shift(now, length)
@@ -423,7 +445,7 @@ fn shift_relative_clock_range(now: DateTime, length: &Duration) -> Option<DateTi
 /// Thursday. Any other length ends `length` after `start`.
 fn window_end(start: Date, length: &Duration) -> Option<Date> {
     match length.parts() {
-        &[(Unit::BusinessDay, n)] if n > 0 && n % MILLI == 0 => {
+        &[(Unit::BusinessDay, n)] | &[(Unit::Weekday, n)] if n > 0 && n % MILLI == 0 => {
             let remaining = i64::from(n / MILLI) - i64::from(start.day_of_week() <= 5);
             super::dates::shift_business_days(start, remaining)?.plus_days(1)
         }
@@ -460,7 +482,7 @@ fn next(length: &Duration, align: TimeGrain, now: DateTime) -> Option<(TimeKind,
                 (s, plus(s, &forward)?)
             }
         }
-        (_, &[(Unit::BusinessDay, n)]) => {
+        (_, &[(Unit::BusinessDay, n)]) | (_, &[(Unit::Weekday, n)]) => {
             if !forward.is_whole() {
                 return None;
             }

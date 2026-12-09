@@ -128,7 +128,7 @@ class PullRequestTests(unittest.TestCase):
         )
         outputs = dict(line.split("=", 1) for line in paths.splitlines())
         outputs.update((key, json.dumps(value)) for key, value in plan.items())
-        jobs = ("changes lint windows-lint backends-linux backends-macos test features "
+        jobs = ("shortcuts changes lint windows-lint backends-linux backends-macos test features "
                 "fuzz bench-throughput proto java-jni static-parity").split()
         results = {name: {"result": "success"} for name in jobs}
         results["changes"]["outputs"] = outputs
@@ -259,7 +259,6 @@ class PullRequestTests(unittest.TestCase):
         ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-markdown-parser", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
         ("docs/grpc-quickstart.md", [], ["proto"]),
-        ("scripts/test-grpc-quickstart.py", [], ["proto"]),
         ("docs/grpc.md", ["turbo-kserve"], ["proto"]),
         ("docs/pii.md", ["turbo-pii"], []),
         ("docs/licences.md", ["turbo-normalize"], []),

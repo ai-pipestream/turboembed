@@ -109,8 +109,8 @@ pub fn plus(d: Date, length: &Duration) -> Option<Date> {
             Unit::Year => out.plus_years(n)?,
             Unit::Month => out.plus_months(n)?,
             Unit::Week | Unit::Weekend => out.plus_weeks(n)?,
-            Unit::BusinessDay => shift_business_days(out, n)?,
-            Unit::Day | Unit::Weekday => out.plus_days(n)?,
+            Unit::BusinessDay | Unit::Weekday => shift_business_days(out, n)?,
+            Unit::Day => out.plus_days(n)?,
             Unit::Hour | Unit::Minute | Unit::Second => return None,
         };
     }
@@ -355,6 +355,20 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
                 timex: DateTimex::Date(TimexDate::Week { year, week }),
                 span: Some((start, start.plus_weeks(1)?)),
             }))
+        }
+        DateSpec::WeekDay { year, week, weekday } => {
+            // Week 0 is the year's last only for a whole week.
+            if week == 0 || !(1..=7).contains(&weekday) {
+                return None;
+            }
+            let y = match year {
+                YearRef::Any => ry,
+                _ => year.year(ry)?,
+            };
+            let start = iso_week_start(y, week)?;
+            let (year, week) = start.iso_week();
+            let d = start.plus_days(i64::from(weekday) - 1)?;
+            Some(Choice::one(day(d, TimexDate::WeekDay { year, week, weekday })))
         }
         DateSpec::MonthWeek { year, month, week } => {
             let (ms, ty) = months(year, month, today)?;

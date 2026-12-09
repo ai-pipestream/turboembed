@@ -13,6 +13,7 @@ pub(super) fn open_span(schema: Option<&OpenSpanSchema>) -> Result<Option<Extrac
                 schema.threshold.unwrap_or(0.5),
                 if schema.nested { Decode::Nested } else { Decode::Flat },
             )
+            .map(|s| s.with_token_windows(schema.token_windows))
             .map_err(|error| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, format!("open_span: {error}")))
         })
         .transpose()

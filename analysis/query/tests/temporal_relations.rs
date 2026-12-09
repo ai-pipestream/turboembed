@@ -150,6 +150,41 @@ fn strict_signed_bounds_exclude_the_named_time() {
     );
 }
 
+/// `> =` and `< =` reach the window as `>=` and `<=` do. A spaced `>` at
+/// the start of a quoted line, and a sign with an address before its time,
+/// leave the time a plain range; a glued `>=` there still compares.
+#[test]
+fn spaced_inclusive_signs_reach_the_window() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    use Relation::{None as Plain, Since, Until};
+    let (y2016, y2017) = (local("2016-01-01T00:00"), local("2017-01-01T00:00"));
+    check(&[
+        ("> = 2016", Gte, y2016, None, Since),
+        ("< =2016", Lt, None, y2017, Until),
+        (">\t= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
+    ]);
+    let analyzer = on_2026_07_14();
+    for (query, surface, op, start, end, relation) in [
+        ("flights > = 2016", "> = 2016", Gte, y2016, None, Since),
+        ("mail\n> = 2016", "2016", Range, y2016, y2017, Plain),
+        ("mail\n>=2016", ">=2016", Gte, y2016, None, Since),
+        ("status > http://x.example/y 2016", "2016", Range, y2016, y2017, Plain),
+    ] {
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query:?}");
+    }
+}
+
+/// A window that reaches through a glued closing bracket keeps only the
+/// mentions that end within its own tokens: in `<tomorrow/release/2016>`
+/// the year belongs to its own window, once.
+#[test]
+fn a_bracket_extended_window_keeps_its_own_mentions() {
+    use QueryComparisonOp::Range;
+    let plan = on_2026_07_14().analyze("<tomorrow/release/2016>").unwrap();
+    let got: Vec<_> = plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect();
+    assert_eq!(got, [("tomorrow", Range), ("2016", Range)]);
+}
+
 /// A `<` or `>` that ends another operator (`->`, `=>`, `<>`, `!>`,
 /// `!>=`, `<<=`) compares nothing: the time stays a plain range, at the
 /// start of the window as inside it.
@@ -412,6 +447,9 @@ fn comparison_preserves_a_zoned_iso_timestamp_as_an_instant() {
         assert_eq!(row(&analyzer, &query), (query, op, start, end, relation));
     }
 }
+
+#[path = "temporal_relations/fractional.rs"]
+mod fractional;
 
 #[test]
 fn compound_punctuation_leaves_the_timestamp_minute_range() {

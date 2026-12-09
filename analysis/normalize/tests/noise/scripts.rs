@@ -65,6 +65,30 @@ fn cyrillic_noise_is_found() {
 }
 
 #[test]
+fn acronyms_abbreviations_and_welsh_w_are_clean_in_every_script() {
+    let clean = [
+        // All-capital acronyms without vowels: РСДРП, ВЛКСМ.
+        "\u{420}\u{421}\u{414}\u{420}\u{41F}",
+        "\u{412}\u{41B}\u{41A}\u{421}\u{41C}",
+        // Dotted and hyphenated abbreviations, judged per letter run:
+        // млн.лв, млрд.лв, КХП-БНФ.
+        "\u{43C}\u{43B}\u{43D}.\u{43B}\u{432}",
+        "\u{43C}\u{43B}\u{440}\u{434}.\u{43B}\u{432}",
+        "\u{41A}\u{425}\u{41F}-\u{411}\u{41D}\u{424}",
+        // Welsh ŵ is the vowel: crŵth.
+        "cr\u{175}th",
+    ];
+    for token in clean {
+        assert_eq!(alone(token), None, "{token}");
+    }
+    // The lowercase acronym letters are still vowelless (рсдрп), and
+    // Czech syllabic r (čtvrt) keeps its verdict: no rule here tells it
+    // from consonant garbage, a dictionary does.
+    assert_eq!(alone("\u{440}\u{441}\u{434}\u{440}\u{43F}"), Some((Damaged, 0.5)));
+    assert_eq!(alone("\u{10D}tvrt"), Some((Damaged, 0.5)));
+}
+
+#[test]
 fn greek_noise_is_found() {
     let cases: [(&str, Option<(NoiseSeverity, f64)>); 5] = [
         ("\u{3BE}\u{3C8}\u{3B6}\u{3C7}\u{3C6}\u{3B8}\u{3BA}\u{3BB}\u{3BC}", Some((Gibberish, 0.5))),
@@ -301,6 +325,33 @@ fn ipa_vowels_are_vowels() {
         assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
         assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
     }
+}
+
+/// Latin small-capital vowels in Phonetic Extensions (U+1D00..=U+1D2B)
+/// class as vowels, so small-caps words stay clean.
+#[test]
+fn small_capital_vowels_are_vowels() {
+    let vowels = ['\u{1D00}', '\u{1D01}', '\u{1D07}', '\u{1D0F}', '\u{1D10}', '\u{1D15}', '\u{1D1C}'];
+    for v in vowels {
+        assert_eq!(alone(&format!("b{v}stsk")), None, "{v}");
+        assert_eq!(alone(&format!("str{v}kts")), None, "{v}");
+    }
+    let small_caps_words = [
+        // ʜᴇʟʟᴏ, ᴡᴏʀʟᴅ, ꜱᴛʀᴇɴɢᴛʜ
+        "\u{29C}\u{1D07}\u{29F}\u{29F}\u{1D0F}",
+        "\u{1D21}\u{1D0F}\u{280}\u{29F}\u{1D05}",
+        "\u{A731}\u{1D1B}\u{280}\u{1D07}\u{274}\u{262}\u{1D1B}\u{29C}",
+    ];
+    for word in small_caps_words {
+        assert_eq!(alone(word), None, "{word}");
+    }
+}
+
+#[test]
+fn small_capital_turned_e_is_a_vowel() {
+    assert_eq!(alone("b\u{2C7B}stsk"), None);
+    assert_eq!(alone("str\u{2C7B}kts"), None);
+    assert_eq!(alone("b\u{1D04}stsk"), Some((Damaged, 0.5)));
 }
 
 #[test]

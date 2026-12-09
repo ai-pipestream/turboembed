@@ -35,7 +35,7 @@ fn layer_findings(noise: &Noise) -> Vec<NoiseFinding> {
 #[test]
 fn annotator_id_and_layer() {
     assert_eq!(<NoiseScorer as Annotator>::ID, "turbo:noise");
-    assert_eq!(<NoiseScorer as Annotator>::VERSION, "2");
+    assert_eq!(<NoiseScorer as Annotator>::VERSION, "5");
     assert_eq!(Noise::ID, "turbo:noise");
     assert_ne!(NoiseScorer::new().config_hash(), words(&["a"]).config_hash());
 }
