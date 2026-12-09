@@ -10,7 +10,8 @@ pub(crate) use execution::{Placement, backend_str, format_device_name};
 use crate::api::{self, Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM};
 use crate::config::{Device, ModelConfig};
 use crate::proto::result::{
-    BundleCapabilities, BundleExecution, LoadBundleRequest, ModelRef, ResultLimits, SchemaLimits, ServerLimits,
+    BundleCapabilities, BundleExecution, LoadBundleRequest, ModelRef, ModelSource, ResultLimits, SchemaLimits,
+    ServerLimits,
 };
 use crate::results::{
     MAX_ANSWER_FRAGMENTS, MAX_ANSWERS, MAX_CHUNKS, MAX_FRAGMENTS, MAX_GRAPH_BYTES, MAX_LEVELS, MAX_MAPPING_EDITS,
@@ -59,6 +60,7 @@ pub(crate) fn server_limits() -> ServerLimits {
 /// embedding text row (#2905).
 pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<BundleCapabilities> {
     let mi = loaded.model.info()?;
+    let source = loaded.model.handle().source();
     let si = loaded.slots[0].info;
     let prefix_query = crate::api::field(&mi.prefix_query);
     let prefix_document = crate::api::field(&mi.prefix_document);
@@ -76,6 +78,7 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
     widths.extend(mi.output_dims.iter().take((mi.output_dims_count as usize).min(mi.output_dims.len())));
     let placement = Placement::from_runtime(loaded.device, &loaded.device_info, si.precision, si.compute_dtype)?;
     Ok(BundleCapabilities {
+        source: Some(ModelSource { repository: source.repository.clone(), commit: source.commit.clone() }),
         sparse_embeddings: loaded.embed().ok().map(|e| e.mlm.is_some()),
         checkpoint_sha256: String::new(),
         name: name.to_string(),
@@ -97,6 +100,12 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
     })
 }
 
+/// Both span and relation packages take their identity fields from
+/// the validated encoder manifest's source repository and revision.
+fn package_source(identity: &turbo_analysis::ModelRef) -> ModelSource {
+    ModelSource { repository: identity.id.clone(), commit: identity.revision.clone() }
+}
+
 pub(crate) fn gliner_capabilities(
     name: &str,
     model: &turbo_gliner::Model,
@@ -111,6 +120,7 @@ pub(crate) fn gliner_capabilities(
             revision: identity.revision.clone(),
             sha256: identity.sha256.clone(),
         }),
+        source: Some(package_source(identity)),
         sparse_embeddings: None,
         checkpoint_sha256: model.checkpoint_sha256().unwrap_or_default().into(),
         task: "TASK_OPEN_SPAN".into(),
@@ -150,6 +160,7 @@ pub(crate) fn relation_capabilities(
             revision: identity.revision.clone(),
             sha256: identity.sha256.clone(),
         }),
+        source: Some(package_source(identity)),
         sparse_embeddings: None,
         checkpoint_sha256: String::new(),
         task: "TASK_RELATION".into(),

@@ -297,6 +297,9 @@ message BundleCapabilities
 
   // Whether the loaded embedding model can provide learned sparse terms.
   optional bool sparse_embeddings = 14;
+
+  // The source checkpoint, independent of the served bundle revision.
+  ModelSource source = 15;
 }
 
 // A stored dictionary or learned vocabulary in the server's vocabulary
@@ -1936,4 +1939,13 @@ message FormatDocumentResponse
   string media_type = 2;
   string file_extension = 3;
   bytes content = 4;
+}
+
+// Upstream checkpoint recorded by the loaded manifest or package.
+message ModelSource
+{
+  // Repository URL or identifier as recorded by the producer.
+  string repository = 1;
+  // Upstream commit or revision as recorded by the producer.
+  string commit = 2;
 }

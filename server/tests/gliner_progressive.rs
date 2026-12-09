@@ -52,6 +52,12 @@ async fn serve_package(
     assert_eq!(capabilities.schema.unwrap().max_entity_types, 32);
     let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 1);
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path.join("encoder/deberta.json")).unwrap()).unwrap();
+    let source = capabilities.source.as_ref().expect("source in the encoder package");
+    assert_eq!(source.repository, metadata["source_repository"]);
+    assert_eq!(source.commit, metadata["source_revision"]);
+    assert_eq!(listed.bundles[0].source, capabilities.source);
     assert_eq!(listed.bundles[0].task, "TASK_OPEN_SPAN");
     // Open-span takes no truncation: a prompt over context_limit is
     // refused, so there is no default text budget (#2905).

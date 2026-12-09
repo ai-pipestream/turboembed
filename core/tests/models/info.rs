@@ -22,6 +22,10 @@ fn a_model_reports_what_its_manifest_and_files_say() {
     assert_eq!(info.dtype, TURBO_DTYPE_F32, "no compute_dtype: the weights' storage dtype");
     assert_eq!(field(&info.model_id), "sentence-transformers/all-MiniLM-L6-v2");
     assert_eq!(field(&info.revision), "3");
+    // The fixture owns the live model for the duration of this borrow.
+    let source = unsafe { &*l.m }.source();
+    assert_eq!(source.repository, f.manifest["model"]["source"]["repository"]);
+    assert_eq!(source.commit, f.manifest["model"]["source"]["commit"]);
     assert_eq!(field(&info.manifest_sha256), read("manifest.json"));
     assert_eq!(field(&info.artifact_sha256), read("weights/model.safetensors"));
     assert_eq!(field(&info.tokenizer_sha256), read("tokenizer.json"));
