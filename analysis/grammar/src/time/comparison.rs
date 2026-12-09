@@ -32,15 +32,29 @@ fn bracket_char(c: char) -> bool {
     !c.is_whitespace() && !matches!(c, '<' | '>')
 }
 
+/// A bracketed field is short. The look back for its opening `<` stops
+/// after this many characters, like the tag test in `iso::closes_tag`.
+const FIELD_LOOK_BACK: usize = 256;
+/// The longest multiword field, in bytes, that is parsed to see whether it
+/// is one signed time. A longer one is prose and does not pair the signs.
+const MAX_PARSED_FIELD: usize = 64;
+
 // A query window may start at a closing bracket, even when another
 // language supplied the time inside it. For a multiword field, require a
 // whole signed operand in a supported symbolic grammar. Mere intervening
 // prose (`limit <2016 and count> 2017`) does not pair the two operators.
+//
+// Callers test `iso::closes_tag` first, so a field that starts like a
+// markup tag (`<td class="c date">`) never reaches the chart below.
 fn closes_bracket(before: &str) -> bool {
     if !before.ends_with(bracket_char) {
         return false;
     }
-    let Some(i) = before.rfind(|c| matches!(c, '<' | '>') || line_break(c)) else { return false };
+    let Some((i, _)) =
+        before.char_indices().rev().take(FIELD_LOOK_BACK).find(|&(_, c)| matches!(c, '<' | '>') || line_break(c))
+    else {
+        return false;
+    };
     let field = &before[i..];
     let Some(body) = field.strip_prefix('<') else { return false };
     if !body.starts_with(bracket_char) {
@@ -49,16 +63,38 @@ fn closes_bracket(before: &str) -> bool {
     if !body.contains(char::is_whitespace) {
         return true;
     }
-    // Only the rare multiword ambiguity needs the chart. The slice ends
-    // before the closing sign and contains no other angles or line breaks.
+    field.len() <= MAX_PARSED_FIELD && signed_operand(field)
+}
+
+// Whether `field`, a `<` and what follows it, is one signed time from its
+// first byte to its last. Only the rare multiword ambiguity needs this
+// chart. The field holds no other angle and no line break, so the nested
+// readers never come back here. The chart asks once per candidate reading
+// of the time after the `>`, always about the same field, so the last
+// answer is kept per thread, keyed by the field's own text.
+fn signed_operand(field: &str) -> bool {
+    thread_local! {
+        static LAST: std::cell::RefCell<(String, bool)> = const { std::cell::RefCell::new((String::new(), false)) };
+    }
+    if let Some(known) = LAST.with_borrow(|(seen, known)| (seen == field).then_some(*known)) {
+        return known;
+    }
     static READERS: LazyLock<[TimeAnnotator; 2]> =
         LazyLock::new(|| [TimeAnnotator::english(), TimeAnnotator::spanish()]);
-    READERS.iter().any(|reader| {
+    #[cfg(test)]
+    tests::CHARTS.set(tests::CHARTS.get() + 1);
+    let signed = READERS.iter().any(|reader| {
         let times = reader.find(field, ViewId::SOURCE, None);
         times.spans.iter().any(|(i, span)| {
             span.start == 0 && span.end as usize == field.len() && times.get(i).modifier.relation == Relation::Before
         })
-    })
+    });
+    LAST.with_borrow_mut(|(seen, known)| {
+        seen.clear();
+        seen.push_str(field);
+        *known = signed;
+    });
+    signed
 }
 
 /// Returns the number of bytes through a glued closing angle bracket after a
@@ -76,6 +112,16 @@ pub fn comparison_suffix_len(after: &str) -> usize {
     let operator =
         after.strip_prefix('>').is_some_and(|rest| rest.trim_start_matches(horizontal_space).starts_with('='));
     usize::from(after.starts_with('>') && !operator)
+}
+
+/// Finds the sign that compares the time expression at `start..end` of
+/// `text`: [`comparison_prefix`](super::comparison_prefix) on the text
+/// before it, minus a `<` whose operand is followed by a glued closing
+/// bracket (`<tomorrow>`, `<2026-07-14/release>`). The grammar's sign
+/// rules, timestamps and the query filter step share this one reading.
+pub fn comparison_sign(text: &str, start: usize, end: usize) -> Option<(usize, Relation)> {
+    super::comparison_prefix(&text[..start])
+        .filter(|&(_, relation)| relation != Relation::Before || comparison_suffix_len(&text[end..]) == 0)
 }
 
 pub(crate) fn is_closing_or_quote(before: &str) -> bool {
@@ -112,4 +158,69 @@ pub(crate) fn is_time_comparison(ctx: &crate::engine::Ctx<'_>) -> bool {
         return !is_closing_or_quote(before);
     }
     comparison_suffix_len(&ctx.text[ctx.lexeme(ctx.end - 1).end as usize..]) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    thread_local! {
+        /// Fields this thread parsed in `signed_operand`.
+        pub(super) static CHARTS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn mentions(text: &str) -> (Vec<(&str, Relation)>, usize) {
+        CHARTS.set(0);
+        let times = TimeAnnotator::english().find(text, ViewId::SOURCE, None);
+        let found = times.spans.iter().map(|(i, span)| (&text[span.range()], times.get(i).modifier.relation)).collect();
+        (found, CHARTS.get())
+    }
+
+    /// A markup tag before a time, however long its attributes, and a
+    /// bracketed stretch of prose cost no nested parse.
+    #[test]
+    fn markup_and_long_fields_parse_no_field() {
+        let attributes = format!("<div class=\"{}\">2016</div>", "word ".repeat(200));
+        let prose = format!("limit <5 {}end>2017", "and more prose ".repeat(6));
+        let page = format!("limit <5 {}end>2017", "and more prose ".repeat(40));
+        for text in [
+            "<li><time datetime=\"2026-07-14\">July 14, 2026</time> posted at 3pm</li>",
+            "<tr class=\"row odd\"><td class=\"c date\">2016</td><td>2026-07-14T15:00</td></tr>",
+            "<updated>2016</updated><div id=\"a b\">next monday</div>",
+            "<el lunes> 2026-07-14T15:00",
+            attributes.as_str(),
+            prose.as_str(),
+            page.as_str(),
+        ] {
+            let (found, charts) = mentions(text);
+            assert!(!found.is_empty(), "{text}");
+            assert_eq!(charts, 0, "{text}");
+        }
+        // Past the parsed length the two signs stay comparisons.
+        assert_eq!(mentions(&prose).0, [(">2017", Relation::After)]);
+    }
+
+    /// A short multiword field is parsed once for its `>`, whatever number
+    /// of readings the time after it has and whichever path asks.
+    #[test]
+    fn a_multiword_field_is_parsed_once_per_sign() {
+        use Relation::{After, Before, None as Plain};
+        for (text, want, charts) in [
+            ("<2016 and count>July 14, 2026 at 3pm", &[("<2016", Before), (">July 14, 2026 at 3pm", After)][..], 1),
+            ("<2017 and count>2026-07-14T15:00", &[("<2017", Before), (">2026-07-14T15:00", After)], 1),
+            ("<14 July 2026>July 15, 2026 at 3pm", &[("14 July 2026", Plain), ("July 15, 2026 at 3pm", Plain)], 1),
+            ("<13 July 2026>2026-07-14T15:00", &[("13 July 2026", Plain), ("2026-07-14T15:00", Plain)], 1),
+            // The answer for the last field is kept across texts.
+            ("<13 July 2026>July 15, 2026", &[("13 July 2026", Plain), ("July 15, 2026", Plain)], 0),
+            (
+                "<2 days ago> 2017 and <3 days ago> 2018",
+                &[("2 days ago", Plain), ("2017", Plain), ("3 days ago", Plain), ("2018", Plain)],
+                2,
+            ),
+        ] {
+            assert_eq!(mentions(text), (want.to_vec(), charts), "{text}");
+        }
+    }
 }

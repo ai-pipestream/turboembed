@@ -12,7 +12,7 @@ pub mod spec;
 pub mod timex;
 pub mod zone;
 
-pub use comparison::comparison_suffix_len;
+pub use comparison::{comparison_sign, comparison_suffix_len};
 pub use duration::{Duration, Unit};
 pub use iso::comparison_prefix;
 pub use resolve::{Alternative, Instant, Resolution, Resolved, depends_on_reference, resolve};

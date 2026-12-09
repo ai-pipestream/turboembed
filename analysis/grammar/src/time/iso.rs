@@ -208,9 +208,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             },
         };
         consumed = end;
-        let (start, relation) = comparison_prefix(&text[..start])
-            .filter(|&(_, relation)| relation != Relation::Before || super::comparison_suffix_len(&text[end..]) == 0)
-            .unwrap_or((start, Relation::None));
+        let (start, relation) = super::comparison_sign(text, start, end).unwrap_or((start, Relation::None));
         out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation });
     }
     if !breaks.is_empty() {
