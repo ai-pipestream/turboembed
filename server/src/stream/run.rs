@@ -51,9 +51,9 @@ pub(crate) struct Doc {
     pub(crate) version: String,
     pub(crate) batch_limit: u32,
     pub(crate) room: Room,
-    /// When the document was read and admitted: its batch's wait for a
-    /// session is counted from the oldest of these (#3240).
-    pub(crate) arrived: std::time::Instant,
+    /// When this attempt began waiting for a session: admission for the
+    /// first attempt, or requeue after a whole-batch failure (#3240).
+    pub(crate) queued_at: tokio::time::Instant,
 }
 
 /// The computed payload for one document in a batch: its vector or

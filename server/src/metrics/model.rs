@@ -90,7 +90,7 @@ impl ModelMetrics {
     }
 
     /// The wait of a grant counted with no wait of its own: a stream
-    /// batch's, from its oldest document's arrival.
+    /// batch's, from the start of its oldest document's current attempt.
     pub(crate) fn waited(&self, lane: Lane, waited: Duration) {
         self.with(|s| s.wait[lane as usize].observe(waited.as_secs_f64()));
     }
@@ -148,7 +148,7 @@ pub(super) fn render(out: &mut Expo, models: &[(String, std::sync::Arc<ModelMetr
     out.family(
         "turbo_kserve_model_queue_wait_seconds",
         Kind::Histogram,
-        "Seconds a granted ask waited for a session of the model, by priority lane; an AnalyzeStream batch counts once, from its oldest document's arrival.",
+        "Seconds a granted ask waited for a session of the model, by priority lane; each AnalyzeStream attempt counts once, from its oldest document's admission or retry requeue.",
     );
     for (label, m) in &models {
         m.with(|s| {
