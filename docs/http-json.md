@@ -140,6 +140,20 @@ Cross-origin browser calls are not served: there is no CORS answer, and
 a body that is not sent as `application/json` is refused with a 415
 before it is read.
 
+Connection and read timers bound slow or idle clients:
+
+- **TLS handshake:** 10 seconds, run off the accept loop; a stalled
+  handshake closes only its own connection.
+- **Request head and idle keep-alive:** 10 seconds to send a complete
+  HTTP/1.1 request line and headers on a new connection or between
+  keep-alive requests, or the listener closes the connection.
+- **Request body:** 30 seconds without a byte arriving (`408`).
+
+Open connections are not capped separately by the listener beyond the
+process file-descriptor limit, matching the gRPC listener; put a reverse
+proxy in front when exposing the listener beyond loopback or a trusted
+network.
+
 ## Errors
 
 A refusal is the OpenAI error object, with the status of the gRPC call
@@ -176,3 +190,9 @@ and its latency histogram as the gRPC call the route makes, under the
 gRPC status code its answer stands for ([metrics.md](metrics.md)): a
 JSON embeddings request is one `inference.GRPCInferenceService/ModelInfer`
 call. The per-model series count it as they count any `ModelInfer`.
+
+A request that matches no route (404 for an unknown path, 405 for a
+known path with the wrong method, or 401 before routing) is counted
+under the fixed `rpc_method="_OTHER"` label (`NOT_FOUND`,
+`UNIMPLEMENTED`, or `UNAUTHENTICATED`), so scans show up in metrics
+without growing series cardinality with invented paths.

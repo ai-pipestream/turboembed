@@ -4,39 +4,120 @@
 //! client certificate asks its JSON callers for one too. It speaks
 //! HTTP/1.1. A TLS handshake runs off the accept loop, so a client that
 //! never finishes one holds only its own connection, and only for
-//! `HANDSHAKE`.
+//! `HANDSHAKE`. Reading a request head (or waiting on an idle keep-alive
+//! connection for the next head) is bounded by `HEAD_READ`.
 
+use std::convert::Infallible;
 use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
 
-use axum::Router;
-use axum::serve::ListenerExt;
+use axum::body::Body;
+use axum::http::Request;
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpListener;
-use tokio::task::JoinHandle;
+use tokio::sync::watch;
+use tokio::task::{JoinHandle, JoinSet};
 
+use super::Edge;
 use crate::tls::TlsConfig;
 
-/// Serves `router` on `tcp` until `stopped` resolves, then lets the
+/// How long a client has to send a complete HTTP/1.1 request head, on a
+/// new connection or between keep-alive requests, before the listener
+/// closes the connection.
+const HEAD_READ: Duration = Duration::from_secs(10);
+
+/// Serves `edge` on `tcp` until `stopped` resolves, then lets the
 /// requests in flight finish.
 pub(crate) fn spawn(
     tcp: TcpListener,
     tls: Option<&TlsConfig>,
-    router: Router,
+    edge: Arc<Edge>,
     stopped: impl Future<Output = ()> + Send + 'static,
 ) -> Result<JoinHandle<()>, String> {
     let Some(tls) = tls else {
-        // Without TCP_NODELAY an answer written in two segments waits for
-        // the client's delayed ACK, as on the gRPC listener.
-        let listener = tcp.tap_io(|conn| {
-            let _ = conn.set_nodelay(true);
-        });
-        return Ok(tokio::spawn(async move {
-            let _ = axum::serve(listener, router).with_graceful_shutdown(stopped).await;
-        }));
+        return Ok(tokio::spawn(serve_plain(tcp, edge, stopped)));
     };
     let listener = secure::Listener::new(tcp, secure::config(tls)?).map_err(|e| format!("HTTP listener: {e}"))?;
-    Ok(tokio::spawn(async move {
-        let _ = axum::serve(listener, router).with_graceful_shutdown(stopped).await;
-    }))
+    Ok(tokio::spawn(serve_tls(listener, edge, stopped)))
+}
+
+async fn serve_plain(tcp: TcpListener, edge: Arc<Edge>, stopped: impl Future<Output = ()>) {
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let mut conns = JoinSet::new();
+    let mut stopped = std::pin::pin!(stopped);
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut stopped => break,
+            accepted = tcp.accept() => match accepted {
+                Ok((conn, _)) => {
+                    // Without TCP_NODELAY an answer written in two segments waits
+                    // for the client's delayed ACK, as on the gRPC listener.
+                    let _ = conn.set_nodelay(true);
+                    spawn_conn(&mut conns, conn, edge.clone(), shutdown_rx.clone());
+                }
+                Err(_) => {
+                    // Out of descriptors and the like: wait, then go on.
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            },
+            Some(_) = conns.join_next(), if !conns.is_empty() => {}
+        }
+    }
+    let _ = shutdown_tx.send(true);
+    while conns.join_next().await.is_some() {}
+}
+
+async fn serve_tls(mut listener: secure::Listener, edge: Arc<Edge>, stopped: impl Future<Output = ()>) {
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let mut conns = JoinSet::new();
+    let mut stopped = std::pin::pin!(stopped);
+    loop {
+        tokio::select! {
+            biased;
+            () = &mut stopped => break,
+            accepted = listener.accept() => match accepted {
+                Some(conn) => spawn_conn(&mut conns, conn, edge.clone(), shutdown_rx.clone()),
+                None => break,
+            },
+            Some(_) = conns.join_next(), if !conns.is_empty() => {}
+        }
+    }
+    drop(listener);
+    let _ = shutdown_tx.send(true);
+    while conns.join_next().await.is_some() {}
+}
+
+fn spawn_conn<I>(conns: &mut JoinSet<()>, io: I, edge: Arc<Edge>, mut shutdown: watch::Receiver<bool>)
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    conns.spawn(async move {
+        let mut builder = http1::Builder::new();
+        builder.timer(TokioTimer::new()).header_read_timeout(HEAD_READ);
+        let service = service_fn(move |req: Request<Incoming>| {
+            let edge = edge.clone();
+            async move { Ok::<_, Infallible>(edge.answer(req.map(Body::new)).await) }
+        });
+        let conn = builder.serve_connection(TokioIo::new(io), service);
+        let mut conn = std::pin::pin!(conn);
+        let wait_stop = async {
+            let _ = shutdown.wait_for(|&done| done).await;
+        };
+        tokio::select! {
+            biased;
+            _ = conn.as_mut() => {}
+            () = wait_stop => {
+                conn.as_mut().graceful_shutdown();
+                let _ = conn.await;
+            }
+        }
+    });
 }
 
 #[cfg(not(feature = "tls"))]
@@ -54,17 +135,8 @@ mod secure {
         pub(super) fn new(_: TcpListener, _: ()) -> std::io::Result<Listener> {
             Err(std::io::ErrorKind::Unsupported.into())
         }
-    }
 
-    impl axum::serve::Listener for Listener {
-        type Io = TcpStream;
-        type Addr = std::net::SocketAddr;
-
-        async fn accept(&mut self) -> (Self::Io, Self::Addr) {
-            match *self {}
-        }
-
-        fn local_addr(&self) -> std::io::Result<Self::Addr> {
+        pub(super) async fn accept(&mut self) -> Option<TcpStream> {
             match *self {}
         }
     }
@@ -72,7 +144,6 @@ mod secure {
 
 #[cfg(feature = "tls")]
 mod secure {
-    use std::net::SocketAddr;
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
@@ -130,21 +201,19 @@ mod secure {
         Ok(Arc::new(config))
     }
 
-    /// Connections that finished their handshake, for `axum::serve`.
+    /// Connections that finished their handshake.
     pub(super) struct Listener {
-        ready: mpsc::Receiver<(TlsStream<TcpStream>, SocketAddr)>,
-        addr: SocketAddr,
+        ready: mpsc::Receiver<TlsStream<TcpStream>>,
         accepting: JoinHandle<()>,
     }
 
     impl Listener {
         pub(super) fn new(tcp: TcpListener, config: Arc<ServerConfig>) -> std::io::Result<Listener> {
-            let addr = tcp.local_addr()?;
             let acceptor = TlsAcceptor::from(config);
             let (tx, ready) = mpsc::channel(64);
             let accepting = tokio::spawn(async move {
                 loop {
-                    let (conn, peer) = match tcp.accept().await {
+                    let (conn, _) = match tcp.accept().await {
                         Ok(c) => c,
                         Err(_) => {
                             // Out of descriptors and the like: wait, then go on.
@@ -156,28 +225,16 @@ mod secure {
                     let (acceptor, tx) = (acceptor.clone(), tx.clone());
                     tokio::spawn(async move {
                         if let Ok(Ok(conn)) = tokio::time::timeout(HANDSHAKE, acceptor.accept(conn)).await {
-                            let _ = tx.send((conn, peer)).await;
+                            let _ = tx.send(conn).await;
                         }
                     });
                 }
             });
-            Ok(Listener { ready, addr, accepting })
-        }
-    }
-
-    impl axum::serve::Listener for Listener {
-        type Io = TlsStream<TcpStream>;
-        type Addr = SocketAddr;
-
-        async fn accept(&mut self) -> (Self::Io, Self::Addr) {
-            match self.ready.recv().await {
-                Some(c) => c,
-                None => std::future::pending().await,
-            }
+            Ok(Listener { ready, accepting })
         }
 
-        fn local_addr(&self) -> std::io::Result<SocketAddr> {
-            Ok(self.addr)
+        pub(super) async fn accept(&mut self) -> Option<TlsStream<TcpStream>> {
+            self.ready.recv().await
         }
     }
 

@@ -263,9 +263,63 @@ async fn an_unloaded_model_is_503_and_requests_are_counted_as_their_calls() {
         (MODEL_INFER, "FAILED_PRECONDITION", 1),
         (MODEL_INFER, "INVALID_ARGUMENT", 1),
         (CAPABILITIES, "OK", 2),
-        ("_OTHER", "NOT_FOUND", 0),
+        ("_OTHER", "NOT_FOUND", 1),
     ] {
         assert_eq!(counted(&s, call, code), count, "{call} {code}");
     }
+    s.stop().await;
+}
+
+/// Unknown paths (404) and wrong methods (405) are counted under one
+/// fixed `_OTHER` label so invented paths cannot multiply metric series.
+#[tokio::test]
+async fn unrouted_requests_are_counted_under_one_other_series() {
+    let (s, _c, addr) = tiny_edge(1).await;
+    for i in 0..10 {
+        let reply = get(addr, &format!("/v1/scan-{i}")).await;
+        assert_eq!(reply.status, 404);
+    }
+    assert_eq!(get(addr, EMBEDDINGS).await.status, 405);
+    assert_eq!(post(addr, MODELS, &hello()).await.status, 405);
+
+    assert_eq!(counted(&s, "_OTHER", "NOT_FOUND"), 10);
+    assert_eq!(counted(&s, "_OTHER", "UNIMPLEMENTED"), 2);
+
+    let metrics = s.metrics();
+    assert!(!metrics.contains("scan-"), "invented paths leaked into metrics");
+    let other_series = metrics
+        .lines()
+        .filter(|l| l.starts_with("turbo_kserve_rpc_requests_total{") && l.contains("rpc_method=\"_OTHER\""))
+        .count();
+    assert_eq!(other_series, 2, "only NOT_FOUND and UNIMPLEMENTED series under _OTHER");
+    s.stop().await;
+}
+
+/// A client that opens a connection and sends only half a request head
+/// is closed by the listener once the head-read timer fires.
+#[tokio::test(start_paused = true)]
+async fn a_slow_request_head_is_closed_within_the_timer() {
+    let (s, _c, addr) = tiny_edge(1).await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.write_all(b"GET /v1/models HTTP/1.1\r\nHost: loc").await.unwrap();
+    stream.flush().await.unwrap();
+
+    // Let the server accept the connection and enter its head read before
+    // advancing the paused clock past the 10 s head-read timeout.
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::advance(Duration::from_secs(11)).await;
+
+    let mut buf = Vec::new();
+    let closed =
+        tokio::time::timeout(Duration::from_secs(5), tokio::io::AsyncReadExt::read_to_end(&mut stream, &mut buf))
+            .await
+            .expect("server did not close stalled head connection");
+    assert!(closed.is_ok(), "unexpected read error: {closed:?}");
+    assert!(buf.is_empty(), "expected clean close without a response body, got {} bytes", buf.len());
+
+    // The listener remains healthy for subsequent requests.
+    assert_eq!(get(addr, MODELS).await.status, 200);
     s.stop().await;
 }
