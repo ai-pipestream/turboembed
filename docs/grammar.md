@@ -324,6 +324,10 @@ where they choose a reading:
   `<b>las 15:00</b>` are the plain year, day and clocks, while a sign set
   off from the tag still compares (`<b>x</b> > 2016`).
   `TimeAnnotator` version 42 marks this reading.
+  A fractional second uses the whole second as the bound, so
+  `> 2026-07-14T15:00:00.123Z` is after 15:00:00. The TIMEX keeps
+  the fraction and uses a dot as its separator. A fractional minute
+  is truncated to whole seconds, so `2026-07-14T09:30,5Z` is 09:30:30.
 - In Spanish, `posterior al` and `anterior al` bound a date as
   `posterior a` and `anterior a` do: `posterior al lunes` is after
   Monday and `anterior al lunes` is before it. In a query, a cue after a

@@ -448,6 +448,9 @@ fn comparison_preserves_a_zoned_iso_timestamp_as_an_instant() {
     }
 }
 
+#[path = "temporal_relations/fractional.rs"]
+mod fractional;
+
 #[test]
 fn compound_punctuation_leaves_the_timestamp_minute_range() {
     let analyzer = on_2026_07_14();

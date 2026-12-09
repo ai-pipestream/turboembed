@@ -98,8 +98,10 @@ impl TimeAnnotator {
     /// produces a one-sided range at the written local clock, unless it
     /// ends another operator (`->`). For example, `<=2024-01-01T12:30`
     /// sets an inclusive upper bound at 12:30.
-    /// Bounds use seconds since the local epoch. Fractional seconds and
-    /// malformed literals are omitted.
+    /// Bounds use seconds since the local epoch. A `.` or `,` fraction
+    /// of a second stays in the TIMEX with a dot and bounds at its whole
+    /// second; a fraction of a minute reads as its whole seconds.
+    /// Malformed literals are omitted.
     ///
     /// A symbolic comparison allows only spaces and tabs between the sign and
     /// its operand, also inside a spaced `> =` or `< =`. Continuation-line

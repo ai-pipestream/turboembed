@@ -191,6 +191,16 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         let ev = evidence_for(doc, &temp_key);
         let view = temporals.spans.view();
         for (ix, raw_span) in temporals.spans.iter() {
+            // A date prefix is never an independent day filter inside a
+            // timestamp. The time grammar owns the complete literal, even
+            // when a malformed fractional tail prevents resolution.
+            if raw_span.end - raw_span.start == 10
+                && turbo_analysis_layers::Date::parse(&doc.text(view)[raw_span.range()]).is_some()
+                && let Some(tail) = doc.text(view)[raw_span.end as usize..].strip_prefix('T')
+                && tail.strip_prefix(':').unwrap_or(tail).starts_with(|c: char| c.is_ascii_digit())
+            {
+                continue;
+            }
             let mention = temporals.get(ix);
             let (span, surface) = source_span_and_surface(doc, view, raw_span);
             if is_subspan_of_money_or_quantity(doc, span) {
