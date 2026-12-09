@@ -20,6 +20,7 @@ use crate::{
 pub(crate) struct Table {
     run: SessionRun<Run>,
     width: usize,
+    pub(crate) artifact_sha256: String,
     /// Model/package declared max sequence length before session overrides.
     pub(crate) model_max_seq: usize,
     /// Backend, device and precision the session runs at.
@@ -75,6 +76,7 @@ impl Table {
         eo.max_ranges = ((MAX_LABELS + MAX_TOKENS) as u32).min(seq.max(1));
         let encoder = Encoder::open_package_from_bundle(snapshot, &eo, verified)?;
         let info = encoder.info().clone();
+        let artifact_sha256 = turbo::backend::cstr(&encoder.model_info().artifact_sha256);
         let config = turbo::deberta::Config {
             hidden: a.hidden as usize,
             intermediate: a.intermediate as usize,
@@ -102,6 +104,7 @@ impl Table {
         Ok((
             Table {
                 run: SessionRun::new(run),
+                artifact_sha256,
                 width: config.hidden,
                 model_max_seq,
                 execution,

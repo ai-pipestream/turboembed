@@ -216,3 +216,56 @@ fn annotation_batch_matches_separate_documents_across_multiple_windows() {
     }
     assert!(a.annotate_batch(Vec::new()).is_empty());
 }
+
+#[test]
+fn token_windows_keep_global_spans_across_an_oversized_sentence() {
+    let model = boundaries::model();
+    let doc = document(&["Zoë"; 80], Some(80));
+    let view = doc.get::<View>().unwrap();
+    let tokens = doc.get::<Tokens>().unwrap();
+    let schema = schema(Decode::Flat);
+    let strict = GlinerAnnotator::new(model.clone(), schema.clone());
+    let tokenwise = GlinerAnnotator::new(model, schema.with_token_windows(true));
+    assert_ne!(strict.config_hash(), tokenwise.config_hash());
+    let (expected, _) = strict.annotate((view, tokens, None)).unwrap();
+    let (actual, _) = tokenwise.annotate((view, tokens, doc.get::<Sentences>())).unwrap();
+    assert!(!expected.is_empty());
+    assert_eq!(actual.spans.columns(), expected.spans.columns());
+    assert_eq!(actual.tokens, expected.tokens);
+    assert_eq!(actual.kind, expected.kind);
+    assert_eq!(actual.score, expected.score);
+}
+
+#[test]
+fn incremental_cache_distinguishes_effective_encoder_and_projection() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+    let mut doc = document(&["Zoë", "Paris"], None);
+    let build = |artifact: &str, projection: Option<&str>| {
+        let mut model = Model::open_on(
+            &fixture,
+            &turbo_analysis_embed::EncoderOptions { device: turbo_analysis_embed::Device::Cpu, ..Default::default() },
+            config(),
+            include_bytes!("../tests/fixtures/heads.safetensors"),
+            include_bytes!("../../../testdata/sentencepiece/unigram-identity.model"),
+            boundaries::model().identity().clone(),
+        )
+        .unwrap();
+        let crate::Backend::Table(table, _) = &mut model.encoder else { unreachable!() };
+        table.artifact_sha256 = artifact.into();
+        model.calibrated_projection_sha256 = projection.map(str::to_owned);
+        Analyzer::builder()
+            .given(Key::<Tokens>::DEFAULT)
+            .step(Bound::new(GlinerAnnotator::new(std::sync::Arc::new(model), schema(Decode::Flat))))
+            .build()
+            .unwrap()
+    };
+    let first = build("encoder-a", None);
+    assert_eq!(first.analyze_incremental(&mut doc).unwrap().stages_run, 1);
+    assert_eq!(first.analyze_incremental(&mut doc).unwrap().stages_skipped, 1);
+    let second = build("encoder-b", None);
+    assert_eq!(second.analyze_incremental(&mut doc).unwrap().stages_run, 1);
+    assert_eq!(second.analyze_incremental(&mut doc).unwrap().stages_skipped, 1);
+    let fitted = build("encoder-b", Some("projection"));
+    assert_eq!(fitted.analyze_incremental(&mut doc).unwrap().stages_run, 1);
+    assert_eq!(fitted.analyze_incremental(&mut doc).unwrap().stages_skipped, 1);
+}
