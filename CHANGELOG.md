@@ -301,12 +301,12 @@ commit before them must be regenerated where a line says
   that call's vectors bit for bit, under the server's TLS, client
   certificates, bearer tokens, message limits, `x-turbo-priority` lanes
   and `grpc-timeout` deadlines. Off unless set; services inside the
-  system call gRPC (docs/http-json.md) (#PRNUM).
+  system call gRPC (docs/http-json.md) (#3663).
 
 - `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
-  (docs/kserve.md, Response parameters) (#PRNUM).
+  (docs/kserve.md, Response parameters) (#3663).
 
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
