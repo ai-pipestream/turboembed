@@ -3,12 +3,13 @@
 
 use turbo_analysis::{Document, Error, Ix, Key, Layer, Span, ViewId};
 use turbo_analysis_layers::{
-    DAY_SECONDS, Date, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
+    DAY_SECONDS, Entities, Language, LanguageSpans, Money, Origin, Portion, Quantities, Relation, Temporals,
     Terms as LinguisticTerms, TimeGrain, TimeKind, TimeMention, Times, Tokens,
 };
 use turbo_chunker::terms::{IndexedTerms, Vocabulary};
 use turbo_geo::Locations;
 use turbo_glossary_layers::GlossaryTerms;
+use turbo_grammar::times::RelativeTimeSpans;
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 use turbo_stopword::Stopwords;
 
@@ -21,6 +22,7 @@ use crate::model::{
 pub(crate) const REGEX_ENTITIES: &str = "regex";
 pub(crate) const DICT_ENTITIES: &str = "dict";
 pub(crate) const ES_TIMES: &str = "es";
+pub(crate) const NL_TIMES: &str = "nl";
 
 fn evidence_for<L: Layer>(doc: &Document, key: &Key<L>) -> FilterEvidence {
     let key_id = key.id();
@@ -195,7 +197,7 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             let duration_ms =
                 start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000));
             candidates.push((
-                0,
+                1,
                 QueryFilter {
                     span,
                     surface,
@@ -218,10 +220,12 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
         }
     }
 
-    for time_key in [Key::<Times>::DEFAULT, Key::<Times>::named(ES_TIMES)] {
+    for time_key in [Key::<Times>::DEFAULT, Key::<Times>::named(ES_TIMES), Key::<Times>::named(NL_TIMES)] {
         if let Some(times) = doc.get_key(&time_key)
             && !times.spans.is_empty()
         {
+            let dutch = time_key.name == NL_TIMES;
+            let relative_spans = dutch.then(|| doc.get_key(&Key::<RelativeTimeSpans>::named(NL_TIMES))).flatten();
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -247,9 +251,18 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 let duration_ms = m.duration_ms.or_else(|| {
                     start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
                 });
-                let origin = if is_relative_time_surface(&surface) { Origin::Relative } else { Origin::Absolute };
+                let relative = if dutch {
+                    relative_spans.is_some_and(|spans| spans.contains(view, raw_span))
+                } else {
+                    is_relative_time_surface(&surface)
+                };
+                let origin = if relative { Origin::Relative } else { Origin::Absolute };
+                // For the same span, prefer a resolved Dutch date, with or without
+                // a clock, over a generic numeric reading.
+                let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
+                let priority = if dutch && dated && m.start.is_some() { 0 } else { 2 };
                 candidates.push((
-                    1,
+                    priority,
                     QueryFilter {
                         span,
                         surface,
@@ -292,6 +305,10 @@ fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
 /// there is inclusive: `after 2016` is from `2017-01-01T00:00` on. An
 /// `after` bound at an instant ([`after_an_instant`]) and a `more than`
 /// duration are strict.
+///
+/// An `Until` bound takes its own instant in only at a clock (`<= 3pm`).
+/// Elsewhere it is the exclusive end of what it names: `<= 2016` ends
+/// before 2017, `<= tonight` and `<= tomorrow` before the next midnight.
 fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) {
     let night = |b: i64| {
         if m.grain == TimeGrain::PartOfDay && b.rem_euclid(DAY_SECONDS) == DAY_SECONDS - 1 { b + 1 } else { b }
@@ -308,10 +325,9 @@ fn filter_bounds(m: &TimeMention<'_>) -> (Option<i64>, Option<i64>, bool, bool) 
         Relation::More => false,
         _ => true,
     };
-    // A calendar period ends at the first instant of the next period.
-    // A TIMEX that is one calendar date names a day, whatever the grain.
-    let calendar_period = m.kind == TimeKind::DateRange && m.grain > TimeGrain::Day && Date::parse(m.timex).is_none();
-    (start, end, start_inclusive, m.modifier.relation == Relation::Until && !until_day && !calendar_period)
+    // A clock, `now` or a clock moved by days; not the start of a period.
+    let at_a_clock = after_an_instant(m) && m.modifier.portion != Portion::Start;
+    (start, end, start_inclusive, m.modifier.relation == Relation::Until && at_a_clock)
 }
 
 /// Whether an `after` row is bound at an instant, which `after` leaves
@@ -333,8 +349,9 @@ fn is_relative_time_surface(surface: &str) -> bool {
     #[rustfmt::skip]
     const RELATIVE_MARKERS: &[&str] = &[
         "ago", "ayer", "coming", "esta", "este", "hoy", "last", "mañana", "next", "now", "pasada", "pasado", "past",
-        "próxima", "próximo", "this", "today", "tomorrow", "tonight", "yesterday",
+        "próxima", "próximo", "this", "today", "tomorrow", "tonight", "within", "yesterday",
     ];
+    debug_assert!(RELATIVE_MARKERS.is_sorted(), "binary_search needs the markers in byte order");
     surface
         .split_whitespace()
         .any(|w| crate::lang_model::with_lowercase(w, |l| RELATIVE_MARKERS.binary_search(&l).is_ok()))
@@ -553,39 +570,5 @@ fn select_non_overlapping(mut candidates: Vec<(u8, QueryFilter)>) -> Vec<QueryFi
 }
 
 #[cfg(test)]
-mod tests {
-    use turbo_analysis::Span;
-    use turbo_analysis_layers::{DAY_SECONDS, Modifier, Portion, Relation, TimeGrain, TimeKind, TimeMention};
-
-    #[test]
-    fn filter_bounds_of_a_clock_a_day_and_a_duration() {
-        // No English rule is known to make one, but a clock moved by whole
-        // days (`2 days after 5pm tomorrow` read as one point) has day grain
-        // and is an instant: its bound stays, and `after` leaves it out.
-        let at = DAY_SECONDS + 17 * 3_600;
-        let m = TimeMention {
-            span: Span::new(0, 0),
-            kind: TimeKind::DateTimeRange,
-            grain: TimeGrain::Day,
-            modifier: Modifier { relation: Relation::After, portion: Portion::Whole },
-            start: Some(at),
-            end: None,
-            duration_ms: None,
-            ambiguous: false,
-            timex: "",
-        };
-        assert_eq!(super::filter_bounds(&m), (Some(at), None, false, false));
-        let day = TimeMention { kind: TimeKind::DateRange, start: Some(DAY_SECONDS), ..m };
-        assert_eq!(super::filter_bounds(&day), (Some(2 * DAY_SECONDS), None, true, false));
-        // `after the end of` that day is bound at the end of a period.
-        let end = Modifier { relation: Relation::After, portion: Portion::End };
-        let end_of_day = TimeMention { modifier: end, start: Some(2 * DAY_SECONDS), ..m };
-        assert_eq!(super::filter_bounds(&end_of_day), (Some(2 * DAY_SECONDS), None, true, false));
-        // `more than` a duration is strict; `less than` one has no lower bound.
-        let more =
-            TimeMention { kind: TimeKind::Duration, modifier: Modifier::relation(Relation::More), start: None, ..m };
-        assert_eq!(super::filter_bounds(&more), (None, None, false, false));
-        let less = TimeMention { modifier: Modifier::relation(Relation::Less), ..more };
-        assert_eq!(super::filter_bounds(&less), (None, None, true, false));
-    }
-}
+#[path = "extract_tests.rs"]
+mod tests;

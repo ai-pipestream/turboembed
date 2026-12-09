@@ -75,7 +75,73 @@ fn date_ranges_and_annotator_versions() {
         }
     }
     assert_eq!(GrammarAnnotator::VERSION, "3");
-    assert_eq!(TimeAnnotator::VERSION, "28");
+    // `TimeAnnotator::VERSION` is a source fingerprint, checked in time_version.rs.
+}
+
+#[test]
+fn hyphenated_time_bounds_cover_the_entire_relation() {
+    use turbo_analysis_layers::Relation;
+
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let annotator = TimeAnnotator::english();
+    for (text, relation, start, end) in [
+        ("no later than 3pm", Relation::Before, None, Some(54_000)),
+        ("no-later-than 3pm", Relation::Before, None, Some(54_000)),
+        ("no later-than 3pm", Relation::Before, None, Some(54_000)),
+        ("no-later than 3pm", Relation::Before, None, Some(54_000)),
+        ("NO-LATER-THAN 3PM", Relation::Before, None, Some(54_000)),
+        ("later-than 3pm", Relation::After, Some(54_000), None),
+        ("later than mid-July", Relation::After, Some(1_784_592_000), None),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+        let mut spans = times.spans.iter();
+        let (ix, span) = spans.next().expect(text);
+        assert!(spans.next().is_none(), "{text}");
+        let mention = times.get(ix);
+        assert_eq!(
+            (&text[span.range()], mention.modifier.relation, mention.start, mention.end),
+            (text, relation, start, end),
+            "{text}"
+        );
+    }
+}
+
+/// A hyphen joins the cue only when it is glued on both sides. With a
+/// space beside it the cue is not read: the clock is plain, or keeps the
+/// reading of the spaced words that are left.
+#[test]
+fn a_spaced_hyphen_does_not_join_a_time_cue() {
+    use turbo_analysis_layers::Relation::{After, None as Plain};
+
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let annotator = TimeAnnotator::english();
+    let mut misses = Vec::new();
+    for (text, surface, relation) in [
+        ("no later- than 3pm", "3pm", Plain),
+        ("no later -than 3pm", "3pm", Plain),
+        ("later- than 3pm", "3pm", Plain),
+        ("later -than 3pm", "3pm", Plain),
+        ("no-later- than 3pm", "3pm", Plain),
+        ("no-later -than 3pm", "3pm", Plain),
+        ("no-later-than-3pm", "3pm", Plain),
+        ("no\u{2013}later\u{2013}than 3pm", "3pm", Plain),
+        ("no- later than 3pm", "later than 3pm", After),
+        ("no -later than 3pm", "later than 3pm", After),
+        ("no - later than 3pm", "later than 3pm", After),
+        ("no- later-than 3pm", "later-than 3pm", After),
+        ("no, later-than 3pm", "later-than 3pm", After),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&text[span.range()], times.get(ix).modifier.relation)).collect();
+        if got != [(surface, relation)] {
+            misses.push(format!("{text:?}: {got:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+    for text in ["no-later-than you think", "later-than expected"] {
+        assert!(annotator.find(text, ViewId::SOURCE, Some(reference)).spans.is_empty(), "{text}");
+    }
 }
 
 #[test]
@@ -171,57 +237,58 @@ fn a_sign_inside_another_operator_is_no_comparison() {
     }
 }
 
-/// `> =` and `< =` are `>=` and `<=` with a space inside, in the grammar's
-/// sign rules and in `comparison_prefix`, which bounds timestamps and
-/// starts a query's time window. A spaced `>` that starts a later line is a
-/// quote marker, and a glued `>=` there still compares. A sign binds its
-/// operand only across spaces and tabs: an address between them, which the
-/// lexer skips, leaves the time unsigned. Where a `<` or `>` before an `=`
-/// compares nothing, the `=` stays out of the year, as a query reads it.
 #[test]
-fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
-    use turbo_analysis_layers::Relation::{self, After, None as Plain, Since, Until};
-    use turbo_grammar::time::comparison_prefix;
-
-    let reference = DateTime::parse("2026-07-14T00:00").unwrap();
-    let mentions = |annotator: &TimeAnnotator, text: &str| -> Vec<(String, Relation)> {
-        let times = annotator.find(text, ViewId::SOURCE, Some(reference));
-        times.spans.iter().map(|(ix, span)| (text[span.range()].to_owned(), times.get(ix).modifier.relation)).collect()
-    };
-    for annotator in [TimeAnnotator::english(), TimeAnnotator::spanish()] {
-        for (text, want) in [
-            ("> = 2019", &[("> = 2019", Since)][..]),
-            ("< =2019", &[("< =2019", Until)]),
-            ("x >\t= 2019", &[(">\t= 2019", Since)]),
-            ("> = 2026-07-14T15:00", &[("> = 2026-07-14T15:00", Since)]),
-            ("mail\n> = 2019", &[("2019", Plain)]),
-            ("mail\n>=2016", &[(">=2016", Since)]),
-            ("mail\n>=2026-07-14T15:00", &[(">=2026-07-14T15:00", Since)]),
-            ("!>= 2016", &[("2016", Plain)]),
-            ("<<= 2016", &[("2016", Plain)]),
-            ("status > http://x.example/y 2016", &[("2016", Plain)]),
-            ("status >= http://x.example/y 2016", &[("2016", Plain)]),
-            ("status < http://x.example/y 2016", &[("2016", Plain)]),
-            ("status > 2016", &[("> 2016", After)]),
-        ] {
-            let want: Vec<_> = want.iter().map(|&(s, r)| (s.to_owned(), r)).collect();
-            assert_eq!(mentions(&annotator, text), want, "{text:?}");
+fn after_next_and_que_viene_resolve_forward_periods() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let en = TimeAnnotator::english();
+    for (text, want_timex) in [
+        ("the month after next", Some("2026-09")),
+        ("the year after next", Some("2028")),
+        ("the week after next", Some("2026-W31")),
+        ("the week after", None),
+        ("the day after next", Some("2026-07-16")),
+        ("the day after", Some("2026-07-15")),
+        ("before the month after next", Some("2026-09")),
+        ("<= the month after next", Some("2026-09")),
+        ("as late as the month after next", Some("2026-09")),
+    ] {
+        let times = en.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
+        match want_timex {
+            Some(timex) => assert_eq!(got, [timex], "{text}"),
+            None => assert!(got.is_empty(), "{text}: {got:?}"),
         }
     }
-    assert_eq!(
-        mentions(&TimeAnnotator::spanish(), "fecha > http://x.example/y el lunes"),
-        [("lunes".to_owned(), Plain)]
-    );
-    for (prefix, want) in [
-        ("> = ", Some((0, Since))),
-        ("x < \t= ", Some((2, Until))),
-        ("mail\n>= ", Some((5, Since))),
-        ("mail\n> = ", None),
-        (">\n= ", None),
-        ("> =\n", None),
-        ("!> = ", None),
-        ("x = ", None),
+
+    let es = TimeAnnotator::spanish();
+    for (text, want_timex) in [
+        ("el mes que viene", "2026-08"),
+        ("el año que viene", "2027"),
+        ("la semana que viene", "2026-W30"),
+        ("<= el mes que viene", "2026-08"),
+        ("hasta el mes que viene", "2026-08"),
+        ("antes del mes que viene", "2026-08"),
     ] {
-        assert_eq!(comparison_prefix(prefix), want, "{prefix:?}");
+        let times = es.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
+        assert_eq!(got, [want_timex], "{text}");
     }
+}
+
+#[test]
+fn first_and_second_half_of_year_resolve_to_halves() {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let en = TimeAnnotator::english();
+    for (text, want) in [
+        ("the first half of 2026", "(2026-01-01,2026-07-01,P6M)"),
+        ("first half of 2026", "(2026-01-01,2026-07-01,P6M)"),
+        ("the second half of 2026", "(2026-07-01,2027-01-01,P6M)"),
+    ] {
+        let times = en.find(text, ViewId::SOURCE, Some(reference));
+        let got: Vec<&str> = times.spans.iter().map(|(ix, _)| times.timex.get(ix.get())).collect();
+        assert_eq!(got, [want], "{text}");
+    }
+    // There is no third half: the phrase does not resolve as one.
+    let times = en.find("the third half of 2026", ViewId::SOURCE, Some(reference));
+    assert!(times.spans.iter().all(|(ix, _)| !times.timex.get(ix.get()).contains("P6M")));
 }

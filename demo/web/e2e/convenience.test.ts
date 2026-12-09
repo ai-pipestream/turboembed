@@ -13,7 +13,7 @@ import { Stack } from "./stack.js";
 const BASE = process.env.TURBO_E2E_URL ?? "http://127.0.0.1:8080";
 const DEVICE = process.env.TURBO_E2E_DEVICE ?? "0";
 const BERT = `bundle=testdata/tiny-bert-bundle,device=${DEVICE},sessions=1`;
-const TABS = ["embed", "semantic", "analyze", "search", "vocabulary", "models", "server"];
+const TABS = ["embed", "semantic", "analyze", "relationships", "search", "vocabulary", "models", "server"];
 
 async function opened(browser: Browser, url: string, tab: string): Promise<Page> {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true })).newPage();

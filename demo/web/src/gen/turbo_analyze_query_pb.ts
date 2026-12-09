@@ -402,7 +402,9 @@ export const QueryFieldPlanProtoSchema: GenMessage<QueryFieldPlanProto> = /*@__P
  *
  * For example, AnalyzeQuery on "3pm" returns T15 with bounds 54000 and 57600.
  * A clock range that crosses midnight can have an end below its start.
- * Ordinary ranges include the start and exclude the end. For relational
+ * Ordinary ranges include the start and exclude the end. A range ending on a
+ * named day includes that day through the following midnight. Apply the numeric
+ * bounds. The TIMEX in value_text describes the named endpoints. For relational
  * filters, use QueryStructuredFilterProto.comparison to interpret the bound.
  *
  * @generated from message turbo.result.v1.QueryTemporalFilterProto

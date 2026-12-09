@@ -243,7 +243,7 @@ fn ffn_in(d: &turbo_backend_model, w: &Weights, l: u32) -> u64 {
     }
 }
 
-/// Each layer's four weights for Model::transposed, as the BERT path
+/// Each layer's four weights for `linear_parts`, as the BERT path
 /// orders them: where each is in F32, and its outputs and inputs.
 pub(super) fn parts(d: &turbo_backend_model, w: &Weights) -> Vec<(u64, u64, u64)> {
     let (h, i) = (d.hidden as u64, d.intermediate as u64);
@@ -260,14 +260,6 @@ pub(super) fn parts(d: &turbo_backend_model, w: &Weights) -> Vec<(u64, u64, u64)
             [(t(l, qkv), 3 * h, h), (t(l, out), h, h), (ffn_in(d, w, l), 2 * i, h), (t(l, ffn_out), h, i)]
         })
         .collect()
-}
-
-/// Whether a session at FASTEST runs the linear layers in F16 on the
-/// matrix engines: where the widths are multiples of the XMX kernels'
-/// steps, as the BERT path decides; else it computes in F32.
-pub(super) fn xmx(d: &turbo_backend_model) -> bool {
-    let step = DPAS_K.max(DPAS_TN);
-    d.hidden.is_multiple_of(step) && d.intermediate.is_multiple_of(step)
 }
 
 impl Session {

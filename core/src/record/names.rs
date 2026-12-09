@@ -11,12 +11,12 @@ use super::*;
 /// record; a verified Hailo-10H record inserts its execution mode there
 /// (`verified-burst-32`, `verified-burst-1` or `verified-direct`); task
 /// and precision are the enum names without their prefix; model is the
-/// last part of the model id, at most 32 bytes; manifest is
+/// last part of the model id, at most 32 bytes and no longer than the
+/// rest of the name leaves under NAME_MAX; manifest is
 /// the first 8 hex of the bundle's manifest hash, commit the first 12 of
 /// the library's; `-dense` marks dense rows, so a mixed and a dense
 /// record of one commit are both kept. Batch 32 uses no batch component.
-/// Other batch sizes use `.b<batch>`. Hailo-10H mode and batch components
-/// can shorten the model slug further to fit NAME_MAX. A longer name is an error.
+/// Other batch sizes use `.b<batch>`. A longer name is an error.
 pub fn file_name(r: &Record) -> Result<String, String> {
     let mut machine = slug(&r.machine.arch);
     if r.device.kind == "DEVICE_CPU" {
@@ -40,12 +40,7 @@ pub fn file_name(r: &Record) -> Result<String, String> {
         bare(&r.precision, "PRECISION_"),
     );
     let suffix = format!("-{manifest}.{commit}.json");
-    let limit = if mode.is_some() || !batch.is_empty() {
-        NAME_MAX.saturating_sub(prefix.len() + suffix.len()).min(32)
-    } else {
-        32
-    };
-    model.truncate(limit);
+    model.truncate(NAME_MAX.saturating_sub(prefix.len() + suffix.len()).min(32));
     let model = model.trim_end_matches('-');
     let name = format!("{prefix}{model}{suffix}");
     if name.len() > NAME_MAX {
@@ -90,4 +85,44 @@ pub(super) fn setting<'a>(r: &'a Record, name: &str) -> Option<&'a str> {
 
 pub(super) fn is_hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+#[cfg(test)]
+mod name_limit_tests {
+    use super::*;
+
+    /// A committed CPU record turned into a dense FASTEST one of `model_id`.
+    fn cpu_dense_fastest(model_id: &str) -> Record {
+        let cpu = embedded()
+            .iter()
+            .find_map(|(_, r)| r.as_ref().ok().filter(|r| r.device.kind == "DEVICE_CPU" && r.machine.arch == "x86_64"))
+            .expect("a committed x86_64 CPU record");
+        let mut r = cpu.clone();
+        r.precision = "PRECISION_FASTEST".into();
+        r.rows.kind = ROWS_DENSE.into();
+        r.bundle.model_id = model_id.into();
+        r
+    }
+
+    #[test]
+    fn a_long_model_slug_is_shortened_to_fit_every_name() {
+        // Over 32 bytes of slug, so 32 would be kept, which a CPU dense
+        // FASTEST name has no room for.
+        let model = "org/abcdefghij-klmnopqrst-uvwxyz-0123";
+        assert!(slug(model.rsplit('/').next().unwrap()).len() > 32);
+        let name = file_name(&cpu_dense_fastest(model)).expect("a CPU dense FASTEST name fits");
+        assert!(name.len() <= NAME_MAX, "{name} is {} bytes", name.len());
+        assert!(name.contains(".fastest-dense.abcdefghij-klmnopqrst-uvwxyz"), "{name}");
+        // A short slug stays whole.
+        let name = file_name(&cpu_dense_fastest("org/minilm")).unwrap();
+        assert!(name.contains(".fastest-dense.minilm-"), "{name}");
+    }
+
+    #[test]
+    fn every_committed_record_keeps_its_name() {
+        for (name, r) in embedded() {
+            let Ok(r) = r else { continue };
+            assert_eq!(file_name(r).as_deref(), Ok(*name), "benchmarks/records/{name}");
+        }
+    }
 }

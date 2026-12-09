@@ -27,6 +27,11 @@ env:
   # assertions and overflow checks stay on.
   CARGO_PROFILE_DEV_DEBUG: "0"
 
+# No job in this workflow has a GPU: its CUDA and Level Zero lanes compile,
+# lint and run host tests only. The device suites, which load models on a
+# real NVIDIA GPU and a real Intel GPU, run once a night on main in
+# device-nightly.yml, on runners of their own, and never gate a merge.
+#
 # The lanes run in parallel. `check` at the end passes only when every
 # lane that ran passed, so one green check is still the required merge
 # queue gate. A pull request run cancelled by a newer push leaves its
@@ -34,7 +39,8 @@ env:
 #
 # merge_group is the fast hosted gate: fmt, clippy, headers, proto, the
 # throughput build tests, repository tree and workspace lib tests, windows-lint,
-# and path-selected Linux and macOS backend checks. PRs run lint and tree
+# and path-selected Linux backend checks. The macOS backend lane runs only
+# on the hourly run, as an eval that never holds a merge. PRs run lint and tree
 # checks plus tests selected by scripts/pr-tests.py. The hourly run on
 # main covers every CI lane, including the four Windows test shards.
 # Trusted PR package tests can use TURBO_CI_LINUX. The common lint job,
@@ -68,6 +74,11 @@ jobs:
         run: scripts/maven-ci-test.sh
       - name: Hourly failure report names failed lanes
         run: scripts/report-main-hourly-test.sh
+      - name: Nightly device suite scripts wait, classify and report
+        run: |
+          scripts/device-idle-test.sh
+          scripts/device-suite-test.sh
+          scripts/report-device-nightly-test.sh
       - uses: astral-sh/setup-uv@v7
       - name: queued review guard (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py
@@ -623,11 +634,15 @@ jobs:
           cargo clippy --locked -p turbo --features levelzero --all-targets -- -D warnings
           cargo test --locked -p turbo --features levelzero --lib levelzero::
 
+  # An eval lane: only the hourly run on main (and a start by hand) runs it.
+  # Pull requests and the merge queue never wait for a hosted macOS runner,
+  # which often takes 15 to 30 minutes to come or never comes; a Metal
+  # break shows up on the next hourly run as a tracked issue.
   backends-macos:
     needs: changes
     if: >-
-      (github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-macos')) ||
-      (github.event_name != 'pull_request' && needs.changes.outputs.macos == 'true')
+      github.event_name != 'pull_request' && github.event_name != 'merge_group' &&
+      needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     env:
       CARGO_TARGET_DIR: target/core

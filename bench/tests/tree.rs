@@ -20,6 +20,8 @@ mod common;
 mod cut_reports;
 #[path = "tree/dependencies.rs"]
 mod dependencies;
+#[path = "tree/device_nightly.rs"]
+mod device_nightly;
 #[path = "tree/duplicates.rs"]
 mod duplicates;
 #[path = "tree/eval_records.rs"]
@@ -264,6 +266,64 @@ fn the_readme_and_docs_point_at_files_that_exist() {
     assert!(missing.is_empty(), "paths named in the documents that do not exist:\n  {}", missing.join("\n  "));
 }
 
+/// Relative inline link destinations, without fragments.
+fn link_targets(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    turbo_markdown_parser::for_each_inline_destination(text, |destination| {
+        let path = destination.split('#').next().unwrap_or("");
+        if !path.is_empty() && !path.contains(':') && !path.starts_with('/') {
+            out.push(path.to_owned());
+        }
+    });
+    out
+}
+
+#[test]
+fn the_readme_and_docs_link_to_files_that_exist() {
+    let root = workspace();
+    let mut missing = Vec::new();
+    let mut seen = 0;
+    for doc in documents() {
+        let text = std::fs::read_to_string(&doc).unwrap();
+        for p in link_targets(&text) {
+            seen += 1;
+            // A link resolves from the document's directory.
+            if !doc.parent().unwrap().join(&p).exists() {
+                missing.push(format!("{}: ]({p})", doc.strip_prefix(&root).unwrap().display()));
+            }
+        }
+    }
+    assert!(seen > 100, "only {seen} links across the documents; the scan is too narrow");
+    assert!(missing.is_empty(), "links in the documents to files that do not exist:\n  {}", missing.join("\n  "));
+}
+
+#[test]
+fn a_link_target_is_read_without_its_anchor_title_or_scheme() {
+    let text = "[a](docs/x.md#part) [b](https://e.org/y.md) [c](#top) [d](<z.md> \"t\")\n```\n[e](fenced.md)\n```\n";
+    assert_eq!(link_targets(text), ["docs/x.md", "z.md"]);
+}
+
+#[test]
+fn link_targets_skip_code_and_keep_complete_destinations() {
+    let text = r#"
+`[inline](ignored.md)`
+
+~~~markdown
+[tilde](ignored.md)
+~~~
+
+````markdown
+```
+[backticks](ignored.md)
+````
+
+[After the fence](missing-after-fence.md)
+[Space](<review fixture.txt#part> "title")
+[Parentheses](review(fixture).txt)
+"#;
+    assert_eq!(link_targets(text), ["missing-after-fence.md", "review fixture.txt", "review(fixture).txt"]);
+}
+
 #[test]
 fn the_committed_text_carries_no_host_path() {
     let root = workspace();
@@ -409,4 +469,12 @@ fn core_and_analysis_external_dependencies_are_allowlisted() {
     }
     assert!(paths.len() > 50, "only {} manifests scanned", paths.len());
     assert!(found.is_empty(), "unauthorized external dependencies:\n  {}", found.join("\n  "));
+}
+
+#[test]
+fn link_targets_are_read_in_every_block_that_holds_inline_text() {
+    // Headings, list items, block quotes and table cells hold inline links;
+    // an indented code block does not.
+    let text = "# [h](h.md)\n\n- [l](l.md)\n\n> [q](q.md)\n\n| a | b |\n|---|---|\n| [t](t.md) | x |\n\n    [i](indented.md)\n";
+    assert_eq!(link_targets(text), ["h.md", "l.md", "q.md", "t.md"]);
 }

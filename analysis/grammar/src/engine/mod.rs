@@ -13,5 +13,5 @@ pub use lexer::{Kind, Lexed, Lexeme, PlainWords, WordForms, fold};
 pub use numeral::{NumeralStyle, Reading};
 pub use rule::{
     Build, Ctx, Dim, Entry, Grammar, Item, Lexicon, Output, Rule, Test, exact, glued, glued_if, glued_word, node,
-    node_if, opt_word, word,
+    node_if, opt_glued_word, opt_word, word,
 };

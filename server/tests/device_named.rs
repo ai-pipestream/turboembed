@@ -52,9 +52,21 @@ fn listed(backend: &str) -> u32 {
     (0..n).filter(|&i| field(&rt.device_info(i).unwrap().backend) == backend).count() as u32
 }
 
-/// A CUDA ordinal no machine has, so the refusal is the same whether or
-/// not this build links CUDA.
-const ABSENT: Named = Named { backend: "cuda", ordinal: 4096 };
+/// A backend the build cannot probe.
+fn absent() -> (Named, DeviceBackend) {
+    let build = version();
+    [
+        ("cuda", DeviceBackend::Cuda),
+        ("metal", DeviceBackend::Metal),
+        ("levelzero", DeviceBackend::Levelzero),
+        ("npu", DeviceBackend::Npu),
+        ("hailo", DeviceBackend::Hailo),
+    ]
+    .into_iter()
+    .find(|(name, _)| !build.split_whitespace().skip(1).any(|linked| linked == *name))
+    .map(|(backend, wire)| (Named { backend, ordinal: 4096 }, wire))
+    .expect("at least one accelerator backend is unlinked")
+}
 
 #[tokio::test]
 async fn the_named_cpu_loads_on_the_cpu() {
@@ -66,9 +78,10 @@ async fn the_named_cpu_loads_on_the_cpu() {
 
 #[tokio::test]
 async fn a_named_device_the_runtime_does_not_list_is_refused_at_startup() {
-    let (s, r) = start_on(Device::Named(ABSENT)).await;
+    let (absent, _) = absent();
+    let (s, r) = start_on(Device::Named(absent)).await;
     let e = r.unwrap_err();
-    assert!(e.contains("device cuda:4096"), "{e}");
+    assert!(e.contains(&format!("device {absent}")), "{e}");
     assert!(e.contains("TURBO_E_DEVICE_NOT_FOUND"), "{e}");
     s.stop().await;
 }
@@ -78,10 +91,11 @@ async fn load_bundle_takes_a_device_name_and_refuses_one_not_listed() {
     let (s, mut c) = serve().await;
     let mut req = load_req("absent", tiny().to_str().unwrap(), 1, 0);
     req.device = 0;
-    req.device_name = Some(DeviceName { backend: DeviceBackend::Cuda as i32, ordinal: ABSENT.ordinal });
+    let (absent, backend) = absent();
+    req.device_name = Some(DeviceName { backend: backend as i32, ordinal: absent.ordinal });
     let e = c.load_bundle(req.clone()).await.unwrap_err();
     assert_eq!(refusal(&e), (Code::FailedPrecondition, TURBO_E_DEVICE_NOT_FOUND), "{e:?}");
-    assert!(e.message().contains("device cuda:4096"), "{e:?}");
+    assert!(e.message().contains(&format!("device {absent}")), "{e:?}");
     // Nothing was registered: the model did not load anywhere else.
     let caps = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert!(caps.bundles.iter().all(|b| b.name != "absent"), "{caps:?}");
@@ -212,9 +226,9 @@ async fn bundle_dir_serves_on_its_named_device_or_holds_index_0_to_the_rule() {
     r.unwrap();
     assert_eq!(served_backend(&s).await, "cpu");
     s.stop().await;
-    let absent = parse(&["--bundle-device", "cuda:4096"]);
-    let (s, r) = start(absent).await;
-    assert!(r.unwrap_err().contains("device cuda:4096"));
+    let (absent, _) = absent();
+    let (s, r) = start(parse(&["--bundle-device", &absent.to_string()])).await;
+    assert!(r.unwrap_err().contains(&format!("device {absent}")));
     s.stop().await;
     let e = Args::parse_with(
         ["--listen", "127.0.0.1:0", "--bundle-dir", testdata.as_str(), "--bundle-device", "gpu"]
@@ -224,4 +238,32 @@ async fn bundle_dir_serves_on_its_named_device_or_holds_index_0_to_the_rule() {
     )
     .unwrap_err();
     assert!(e.starts_with("--bundle-device"), "{e}");
+}
+
+/// Build fixtures/incomplete-levelzero.c as libze_loader.so.1 with
+/// `cc -shared -fPIC`. Put its directory first on LD_LIBRARY_PATH and run
+/// `cargo test -p turbo-kserve --features npu --test device_named -- --ignored`.
+#[cfg(all(feature = "npu", target_os = "linux"))]
+#[tokio::test]
+#[ignore = "requires the incomplete Level Zero loader fixture"]
+async fn a_linked_backend_count_failure_reaches_startup_and_load_bundle() {
+    use turbo_kserve::api::TURBO_E_DEVICE_UNAVAILABLE;
+
+    let n = Named { backend: "npu", ordinal: 4096 };
+    let (s, r) = start_on(Device::Named(n)).await;
+    let e = r.unwrap_err();
+    assert!(e.contains("TURBO_E_DEVICE_UNAVAILABLE"), "{e}");
+    assert!(e.contains("zeInitDrivers"), "{e}");
+    s.stop().await;
+
+    let (s, mut c) = serve().await;
+    let mut req = load_req("failed-probe", tiny().to_str().unwrap(), 1, 0);
+    req.device = 0;
+    req.device_name = Some(DeviceName { backend: DeviceBackend::Npu as i32, ordinal: n.ordinal });
+    let e = c.load_bundle(req).await.unwrap_err();
+    assert_eq!(refusal(&e), (Code::Unavailable, TURBO_E_DEVICE_UNAVAILABLE), "{e:?}");
+    assert!(e.message().contains("zeInitDrivers"), "{e:?}");
+    let caps = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    assert!(caps.bundles.iter().all(|b| b.name != "failed-probe"), "{caps:?}");
+    s.stop().await;
 }
