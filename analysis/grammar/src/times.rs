@@ -86,8 +86,11 @@ impl TimeAnnotator {
     /// either sign) are enabled by default and normalized in the TIMEX.
     /// A date-free 24-hour clock with such a suffix (`15:00-05:00`,
     /// `15:00:00+02:00`, `15:00Z`) is likewise one time at the written
-    /// clock; a dash that separates two clocks of a plain range
-    /// (`15:00-16:00`) still reads as a range.
+    /// clock. Use a leading `T` for an unambiguous negative offset, for
+    /// example `T07:30-05:00` or `T07:30-0500`. Without the `T`, a negative
+    /// `HH:MM` suffix is an offset only when a valid range reading would
+    /// move the written end forward by 12 hours. Forward and overnight
+    /// ranges such as `07:30-09:30` and `23:00-01:00` keep their written ends.
     /// A leading `>`, `>=`, `<`, or `<=` is included in the span and
     /// produces a one-sided range at the written local clock, unless it
     /// ends another operator (`->`). For example, `<=2024-01-01T12:30`

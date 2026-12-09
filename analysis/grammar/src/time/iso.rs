@@ -7,6 +7,7 @@
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Date, DateTime, Modifier, Relation, TimeGrain, TimeKind, TimeMention, Times};
 
+use super::spec::{DateSpec, Range, TimeValue};
 use super::zone::{self, Region, Zone};
 use crate::engine::{Ctx, Dim, Output, Parser};
 
@@ -43,11 +44,12 @@ fn calendar_prefix(b: &[u8]) -> bool {
 // A bare digit run after a signed offset can be a malformed fraction. Only
 // a written date or clock supplies a separate temporal item after the comma.
 fn list_item(text: &str) -> bool {
+    let clock_text = text.strip_prefix('T').unwrap_or(text);
     let end = if text.get(..10).and_then(Date::parse).is_some() {
         10
     } else {
-        let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
-        let (hour, rest) = text.split_at(hour_len);
+        let hour_len = clock_text.bytes().take(2).take_while(u8::is_ascii_digit).count();
+        let (hour, rest) = clock_text.split_at(hour_len);
         let Some(tail) = rest.strip_prefix(':') else {
             return false;
         };
@@ -66,7 +68,8 @@ fn list_item(text: &str) -> bool {
             }
             end += 3;
         }
-        end
+        end += text.len() - clock_text.len();
+        end + usize::from(text.as_bytes().get(end) == Some(&b'Z'))
     };
     !text[end..].chars().next().is_some_and(identifier)
 }
@@ -222,7 +225,7 @@ fn clock_suffix(
             let end = clock_end + 1;
             (!identifier_at(text, end)).then_some((Some(Zone::Fixed(0)), end))
         }
-        Some(b'+') => {
+        Some(b'+' | b'-') if t_prefixed || b[clock_end] == b'+' => {
             let signed = &text[clock_end..];
             let parsed = zone::numeric(signed).filter(|_| signed.as_bytes().get(2).is_some_and(u8::is_ascii_digit));
             match parsed {
@@ -254,7 +257,7 @@ fn clock_suffix(
             let end_clock = end_hour * 3600 + end_minute * 60;
             let shifted =
                 hour >= 13 && (1..=12).contains(&end_hour) && end_clock <= start && end_clock + 43_200 > start;
-            (t_prefixed || shifted).then_some((Some(Zone::Fixed(offset)), end))
+            shifted.then_some((Some(Zone::Fixed(offset)), end))
         }
         _ => None,
     }
@@ -275,6 +278,8 @@ fn date_free_clocks<'a>(
     let b = text.as_bytes();
     let lexemes = &parser.lexed().lexemes;
     let mut floor = 0;
+    let mut dated = dated.iter().peekable();
+    let mut previous_date_end = None;
     for at in (0..b.len()).filter(|&i| b[i] == b':') {
         let Some(start) = at.checked_sub(2) else { continue };
         let (Some(hour), Some(minute)) = (two_digits(b, start), two_digits(b, at + 1)) else { continue };
@@ -295,13 +300,23 @@ fn date_free_clocks<'a>(
         }
         let t_prefixed = start > 0 && b[start - 1] == b'T';
         let token_start = if t_prefixed { start - 1 } else { start };
-        if token_start < floor || dated.iter().any(|&(s, e)| token_start < e && s < clock_end) {
+        while let Some(&(_, end)) = dated.next_if(|&&(_, end)| end <= token_start) {
+            previous_date_end = Some(end);
+        }
+        if token_start < floor || dated.peek().is_some_and(|&&(start, _)| start < clock_end) {
             continue;
         }
         let aligned = lexemes
             .get(lexemes.partition_point(|l| (l.start as usize) < token_start))
             .is_some_and(|l| l.start as usize == token_start);
-        if !aligned
+        // A reserved literal establishes a comma boundary even if the
+        // initial lexer groups digits across it.
+        let after_literal = token_start.checked_sub(1).is_some_and(|comma| {
+            b[comma] == b','
+                && (floor != 0 && comma == floor || Some(comma) == previous_date_end)
+                && list_item(&text[token_start..])
+        });
+        if !(aligned || after_literal)
             || text[..token_start].chars().next_back().is_some_and(|c| identifier(c) || matches!(c, '+' | '-' | ':'))
         {
             continue;
@@ -319,7 +334,7 @@ fn date_free_clocks<'a>(
         let seconds = hour * 3600 + minute * 60 + second;
         let Some((zone, token_end)) = clock_suffix(text, clock_end, hour, seconds, t_prefixed) else { continue };
         let (span_start, relation) = comparison_prefix(&text[..token_start]).unwrap_or((token_start, Relation::None));
-        if zone.is_some() && matches!(&b[token_end..], [b',', b'0'..=b'9', ..]) {
+        if b.get(token_end) == Some(&b',') && list_item(&text[token_end + 1..]) {
             breaks.push(token_end);
         }
         out.push(Literal {
@@ -334,10 +349,7 @@ fn date_free_clocks<'a>(
     }
 }
 
-/// Drops a date-free clock the grammar composed into a longer time
-/// reading that starts before it and covers it whole: a date the prose
-/// supplies (`tomorrow 15:00-05:00`) keeps composing with the clock
-/// exactly as it did without the offset reading.
+/// A covering grammar node takes precedence only when it supplies a date.
 fn drop_composed(parser: &Parser, text: &str, out: &mut Vec<Literal<'_>>) {
     if out.iter().all(|literal| literal.clock.is_none()) {
         return;
@@ -354,6 +366,17 @@ fn drop_composed(parser: &Parser, text: &str, out: &mut Vec<Literal<'_>>) {
             }
             let (start, end) = (node.start as usize, node.end as usize);
             if lexemes[start].start >= literal.span.start || lexemes[end - 1].end < literal.span.end {
+                return false;
+            }
+            let dated = match parser.times().get(&node.value) {
+                Some(TimeValue::Point { point, .. }) => point.date != DateSpec::None,
+                Some(TimeValue::Range { range: Range::Between { start, end, .. }, .. }) => {
+                    start.date != DateSpec::None || end.date != DateSpec::None
+                }
+                Some(TimeValue::Range { range: Range::For { start, .. }, .. }) => start.date != DateSpec::None,
+                _ => false,
+            };
+            if !dated {
                 return false;
             }
             let ctx = Ctx { text, lexed: parser.lexed(), start, end, times: parser.times() };

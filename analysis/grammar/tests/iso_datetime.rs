@@ -403,3 +403,35 @@ fn a_tag_closing_bracket_leaves_the_timestamp_unsigned() {
         }
     }
 }
+
+#[test]
+fn adjacent_offset_clocks_keep_both_whole_spans() {
+    let a = TimeAnnotator::english();
+    for (second, timex) in [("18:45+03:00", "T18:45+03:00"), ("18:45Z", "T18:45Z"), ("T18:45-0300", "T18:45-03:00")] {
+        let text = format!("15:00+02:00,{second}");
+        let rows = a.find(&text, ViewId::SOURCE, None);
+        let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
+        assert_eq!(got, [("15:00+02:00", "T15:00+02:00"), (second, timex)], "{text}");
+    }
+}
+
+#[test]
+fn explicit_negative_offsets_own_the_whole_clock() {
+    let a = TimeAnnotator::english();
+    for text in ["T15:00-05", "T15:00-0500"] {
+        let rows = a.find(text, ViewId::SOURCE, None);
+        let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
+        assert_eq!(got, [(text, "T15:00-05:00")], "{text}");
+    }
+    let rows = a.find("T15:00-14:30; 18:35", ViewId::SOURCE, None);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.get(rows.spans.iter().next().unwrap().0).timex, "T18:35");
+}
+
+#[test]
+fn date_free_range_nodes_leave_the_offset_clock_whole() {
+    let text = "from 15:00-05:00";
+    let rows = TimeAnnotator::english().find(text, ViewId::SOURCE, None);
+    let got: Vec<_> = rows.spans.iter().map(|(i, s)| (&text[s.range()], rows.get(i).timex)).collect();
+    assert_eq!(got, [("15:00-05:00", "T15:00-05:00")]);
+}
