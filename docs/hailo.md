@@ -581,6 +581,10 @@ or inspect the [timings, per-model votes and exact differences](receipts/gliner-
 Reproduce either comparison locally with
 `cargo run -p turbo-kserve --example compare_ner_graphs -- REFERENCE.graph CANDIDATE.graph`.
 
+The [Hailo-8 workbench comparison](gliner-hailo8-rescoring.md) uses the
+same chapter, two-vote ensemble and 0.50 cutoffs on two physical boards.
+It includes the saved graphs and the CPU work that remains in the pipeline.
+
 ## Device or CPU
 
 A Hailo-8 has no memory of its own, so a frame of one row pays for

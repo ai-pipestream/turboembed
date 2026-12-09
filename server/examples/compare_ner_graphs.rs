@@ -122,4 +122,37 @@ mod tests {
         assert_eq!(votes, [0, 0, 18, 24]);
         Ok(())
     }
+    #[test]
+    fn both_hailo8_boards_recover_the_same_six_directed_edges_with_three_original_cpu_differences()
+    -> Result<(), Failure> {
+        use turbo_analysis::{Evidence, Layer};
+        let receipts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/receipts");
+        let eight = receipts.join("gliner-multi-v21-hailo8");
+        let ten = receipts.join("gliner-multi-v21-hailo10h");
+        let original = read(&ten.join("cpu-chapter-i.graph"))?;
+        let matched = read(&ten.join("cpu-s64-chapter-i.graph"))?;
+        let board = read(&eight.join("pi5-confirmed-chapter-i.graph"))?;
+        let cm = read(&eight.join("cm5-confirmed-chapter-i.graph"))?;
+        assert_eq!(original.source(), board.source());
+        assert_eq!(board.source(), cm.source());
+        let (mentions, edges) = predictions(&board)?;
+        assert_eq!((mentions.clone(), edges.clone()), predictions(&cm)?);
+        let (old_mentions, old_edges) = predictions(&original)?;
+        let (cpu_mentions, cpu_edges) = predictions(&matched)?;
+        assert_eq!(edges, old_edges);
+        assert_eq!((mentions.len(), mentions.difference(&old_mentions).count()), (36, 3));
+        assert_eq!(mentions.difference(&cpu_mentions).count(), 4);
+        assert_eq!((edges.len(), edges.intersection(&cpu_edges).count(), cpu_edges.len()), (6, 6, 7));
+        for document in [&board, &cm] {
+            let evidence = document.require(&Key::<Evidence<Entities>>::DEFAULT)?;
+            evidence.verify(document)?;
+            let mut counts = [0; 4];
+            for mention in 0..document.require(&Key::<Entities>::DEFAULT)?.len() {
+                let inputs = evidence.support_of(mention).iter().map(|s| s.layer).collect::<BTreeSet<_>>();
+                counts[inputs.len()] += 1;
+            }
+            assert_eq!(counts, [0, 0, 11, 25]);
+        }
+        Ok(())
+    }
 }
