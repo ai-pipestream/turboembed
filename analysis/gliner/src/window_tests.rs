@@ -269,3 +269,51 @@ fn incremental_cache_distinguishes_effective_encoder_and_projection() {
     assert_eq!(fitted.analyze_incremental(&mut doc).unwrap().stages_run, 1);
     assert_eq!(fitted.analyze_incremental(&mut doc).unwrap().stages_skipped, 1);
 }
+
+#[test]
+fn centered_windows_keep_single_window_predictions_and_source_coordinates() {
+    let plain = boundaries::model();
+    let mut centered = boundaries::model();
+    std::sync::Arc::get_mut(&mut centered).unwrap().centered_rescore = true;
+    let words: Vec<_> = ["Zoë", "🙂", "a", "b"].into_iter().cycle().take(80).collect();
+    for mode in [Decode::Flat, Decode::Nested] {
+        for (count, threshold) in [(0, 0.0), (4, 0.0), (80, 0.0), (80, 1.0)] {
+            let s = ExtractionSchema::new(vec!["person".into(), "place".into()], threshold, mode).unwrap();
+            let direct = GlinerAnnotator::new(plain.clone(), s.clone().with_token_windows(true));
+            let rescore = GlinerAnnotator::new(centered.clone(), s.clone().with_token_windows(true));
+            assert_ne!(direct.config_hash(), rescore.config_hash());
+            assert_eq!(direct.model(), rescore.model());
+            assert_eq!(
+                GlinerAnnotator::new(plain.clone(), s.clone()).config_hash(),
+                GlinerAnnotator::new(centered.clone(), s).config_hash()
+            );
+            let doc = document(&words[..count], None);
+            let view = doc.get::<View>().unwrap();
+            let tokens = doc.get::<Tokens>().unwrap();
+            let run = |a: &GlinerAnnotator| a.annotate((view, tokens, None)).unwrap();
+            let (entities, decisions) = run(&rescore);
+            if count <= 4 {
+                let (standard, original) = run(&direct);
+                assert_eq!(entities.content_hash(), standard.content_hash());
+                assert_eq!(decisions.logits, original.logits);
+            }
+            if count > 0 && threshold == 0.0 {
+                assert!(!entities.score.is_empty());
+            }
+            if threshold == 1.0 {
+                assert!(entities.score.is_empty());
+            }
+            assert_eq!(entities.score.len(), decisions.logits.len());
+            let (start, end) = tokens.spans.columns();
+            let (a, b) = entities.spans.columns();
+            let mut seen = std::collections::BTreeSet::new();
+            for (i, span) in entities.tokens.iter().enumerate() {
+                let (lo, hi) = (span.start.get(), span.end.get());
+                assert_eq!((a[i], b[i]), (start[lo], end[hi - 1]));
+                assert!(seen.insert((lo, hi)));
+                assert!(entities.score[i] >= f64::from(threshold));
+                assert!(view.text().get(a[i] as usize..b[i] as usize).is_some());
+            }
+        }
+    }
+}

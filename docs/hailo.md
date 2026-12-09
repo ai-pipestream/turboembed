@@ -520,6 +520,33 @@ it matched 71 of 89 CPU spans and returned 26 unmatched spans (F1 0.763).
 These comparisons measure agreement with CPU predictions. They do not
 establish accuracy against human annotations or justify a new default.
 
+#### Rechecking uncertain mentions on the 10H
+
+An experimental S32 package can rescore uncertain spans in a second
+encoder window. Use the original sealed device bundle and its matching
+calibrated heads to build the package.
+
+```sh
+python bundle/hailo/package_gliner_projection.py \
+  SOURCE_PACKAGE hef-hailo10h-s32 CALIBRATED_HEADS NEW_PACKAGE --centered-rescore
+```
+
+Load the new package on the 10H, select it as the multilingual voter in
+Analyze and enable **Allow NER windows to split long sentences**. The
+changed policy applies only to token windows. CPU, sentence-aligned
+windows and existing packages keep their usual scoring. The package
+binds the policy to the digests of the HEF and the source heads. An
+older runtime refuses this projection. The checkpoint still has one vote.
+
+At the 0.50 cutoff the first pass keeps decoded mentions scoring at
+least 0.875. Any span scoring at least 0.125 for some label can be
+rechecked if it is compatible with those mentions. The second pass
+scores every requested label in one window per proposed span, choosing
+the most whole words on the shorter side and the earliest start on a
+tie. Only a score passing the original 0.50 cutoff can produce a new
+mention. Spans that cross an original window boundary are never
+proposed. Both passes use the 10H encoder and the same projection.
+
 ## Device or CPU
 
 A Hailo-8 has no memory of its own, so a frame of one row pays for
