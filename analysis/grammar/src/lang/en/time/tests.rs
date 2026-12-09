@@ -214,8 +214,13 @@ fn modifiers() {
         found("3pm or earlier or 5pm or later", "2016-11-07T16:12:00"),
         ["3pm or earlier|timerange|T15|until", "5pm or later|timerange|T17|since"],
     );
-    assert_eq!(one("3pm or earlier appointments"), "3pm|time|T15|");
-    assert_eq!(one("today 3pm or earlier appointments"), "today 3pm|datetime|2016-11-07T15|");
+    assert_eq!(one("3pm or earlier appointments"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("today 3pm or earlier appointments"), "today 3pm or earlier|datetimerange|2016-11-07T15|until");
+    assert_eq!(one("3pm or earlier in the notes"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(
+        found("3pm or earlier in the week", "2016-11-07T16:12:00"),
+        ["3pm|time|T15|", "earlier in the week|daterange|2016-W45|"],
+    );
     assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
     assert_eq!(one("at 6 or earlier"), "at 6 or earlier|timerange|T06|until");
     none("6 or earlier");

@@ -331,9 +331,7 @@ impl Annotator for QueryTimeAnnotator {
                         && (word(i, "siguiente") || word(i, "siguientes"))
                         && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
                 });
-            // A signed Spanish window is parsed a word past its end, and
-            // the suffix rule needs the original right boundary when the
-            // window stops at a token outside the time vocabulary.
+            // A signed Spanish window is parsed a word past its end.
             let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
             let parse_end = if self.is_spanish && ends_in_h {
                 // The next two words can make this a duration: `tras la
@@ -344,13 +342,6 @@ impl Annotator for QueryTimeAnnotator {
                 spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
             } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
-            } else if !self.is_spanish
-                && tok_hi < n
-                && tok_hi >= tok_lo + 2
-                && text[starts[tok_hi - 2] as usize..ends[tok_hi - 2] as usize].eq_ignore_ascii_case("or")
-                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier")
-            {
-                ends[tok_hi] as usize
             } else {
                 byte_hi
             };

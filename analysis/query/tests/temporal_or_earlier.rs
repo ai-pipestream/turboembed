@@ -35,17 +35,48 @@ fn clock_suffix_preserves_the_datetime() {
 }
 
 #[test]
-fn clock_suffix_checks_the_original_clause_boundary() {
-    let analyzer = OnePassQueryAnalyzer::builder().build().unwrap();
-    let plan = analyzer.analyze("3pm or earlier appointments").unwrap();
-    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-    assert_eq!(filter.surface, "3pm");
-    assert_eq!(filter.comparison, QueryComparisonOp::Range);
+fn clock_suffix_keeps_bound_before_following_words() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for (query, expected_free_text) in [
+        ("3pm or earlier appointments", "appointments"),
+        ("3pm or earlier; appointments", "appointments"),
+        ("3pm or earlier notes", "notes"),
+        ("3pm or earlier tomorrow’s notes", "tomorrow’s notes"),
+        ("3pm or earlier for urgent notes", "urgent notes"),
+        ("3pm or earlier in the notes", "notes"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(
+            (
+                filter.surface.as_str(),
+                filter.comparison,
+                time.start_epoch_seconds,
+                time.end_epoch_seconds,
+                time.modifier.relation,
+            ),
+            ("3pm or earlier", QueryComparisonOp::Lte, None, Some(54_000), Relation::Until),
+            "{query}",
+        );
+        assert!(plan.free_text.contains(expected_free_text), "{query}: {:?}", plan.free_text);
+    }
 
-    let plan = analyzer.analyze("3pm or earlier; appointments").unwrap();
-    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-    assert_eq!(filter.surface, "3pm or earlier");
-    assert_eq!(filter.comparison, QueryComparisonOp::Lte);
+    let plan = analyzer.analyze("café 3pm or earlier notes; Friday").unwrap();
+    let [clock, date] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(time) = &clock.payload else { panic!("{clock:?}") };
+    assert_eq!(
+        (clock.surface.as_str(), clock.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+        ("3pm or earlier", QueryComparisonOp::Lte, None, Some(54_000)),
+    );
+    assert_eq!((date.surface.as_str(), date.comparison), ("Friday", QueryComparisonOp::Range));
+    assert!(plan.free_text.contains("notes"), "{:?}", plan.free_text);
+
+    let plan = analyzer.analyze("3pm or earlier today").unwrap();
+    let [clock, day] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!((clock.surface.as_str(), clock.comparison), ("3pm", QueryComparisonOp::Range));
+    assert_eq!(day.surface, "earlier today");
 }
 
 #[test]
@@ -154,11 +185,16 @@ fn suffix_lookahead_cannot_emit_a_time_from_the_next_token() {
         let (doc, _) = profile.analyze_document(&query).unwrap();
         let times = doc.get::<Times>().unwrap();
         let surfaces: Vec<_> = times.spans.iter().map(|(_, span)| &query[span.range()]).collect();
-        assert_eq!(surfaces, ["3pm", "Friday"], "{query}");
+        assert_eq!(surfaces, ["3pm or earlier", "Friday"], "{query}");
 
         let plan = analyzer.analyze(&query).unwrap();
         let [clock, date] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
-        assert_eq!((&query[clock.span.range()], clock.comparison), ("3pm", QueryComparisonOp::Range));
+        let StructuredFilterPayload::Temporal(time) = &clock.payload else { panic!("{clock:?}") };
+        assert_eq!(
+            (&query[clock.span.range()], clock.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+            ("3pm or earlier", QueryComparisonOp::Lte, None, Some(54_000)),
+            "{query}",
+        );
         assert_eq!(&query[date.span.range()], "Friday");
         assert!(plan.free_text.contains(tail), "{query}: {:?}", plan.free_text);
     }

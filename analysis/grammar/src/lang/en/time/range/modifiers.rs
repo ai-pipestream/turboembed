@@ -128,11 +128,42 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
+fn is_possessive_after(c: &Ctx<'_>, at: usize) -> bool {
+    let n = c.lexed.len();
+    at + 2 < n
+        && c.lexeme(at + 1).glued
+        && matches!(c.punct(at + 1), Some('\'' | '\u{2019}'))
+        && c.lexeme(at + 2).glued
+        && c.word(at + 2) == "s"
+}
+
+fn is_singular_unit(word: &str) -> bool {
+    crate::lang::en::time::ENGLISH_TIMES
+        .lexicon()
+        .lookup(word)
+        .iter()
+        .any(|e| e.dim == UNIT && e.flags & crate::lang::en::time::PLURAL == 0)
+}
+
+/// Whether the lexeme after `or earlier` starts a separate expression with
+/// `earlier` (`earlier today`, `earlier this week`, `earlier in the week`,
+/// `earlier than 5pm`). Possessives (`tomorrow's notes`) do not.
+fn starts_earlier_phrase(c: &Ctx<'_>, at: usize) -> bool {
+    if is_possessive_after(c, at) {
+        return false;
+    }
+    match c.word(at) {
+        "today" | "yesterday" | "tomorrow" | "this" | "next" | "last" | "than" => true,
+        "-" => at + 1 < c.lexed.len() && c.lexeme(at + 1).glued && c.word(at + 1) == "than",
+        "in" => at + 2 < c.lexed.len() && c.word(at + 1) == "the" && is_singular_unit(c.word(at + 2)),
+        _ => false,
+    }
+}
+
 pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // Check before building the node so a parent cannot consume the suffix
     // when `earlier` starts its own expression, as in `earlier today`.
-    // A coordinating `and` or `or` ends this bound just as punctuation does.
-    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct && !matches!(c.word(a), "and" | "or")) {
+    if c.after().is_some_and(|a| starts_earlier_phrase(c, a)) {
         return None;
     }
     // Keep a leading `before` so `before 3pm or earlier` stays `< 15:00`
@@ -215,6 +246,9 @@ pub(in crate::lang) fn b_end(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(in crate::lang) fn b_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if is_possessive_after(c, c.end - 1) {
+        return None;
+    }
     portion(c, v.last()?, Portion::Start, true)
 }
 
