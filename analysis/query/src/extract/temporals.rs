@@ -4,6 +4,7 @@
 use turbo_analysis::{Document, Key, Span};
 use turbo_analysis_layers::{
     DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
+    Tokens,
 };
 use turbo_grammar::times::RelativeTimeSpans;
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
@@ -132,7 +133,18 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 // For the same span, prefer a resolved Dutch date, with or without
                 // a clock, over a generic numeric reading.
                 let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
-                let priority = if dutch && dated && m.start.is_some() { 0 } else { 2 };
+                // A Spanish clock cue distinguishes `a las 14h` from the
+                // English duration on the same bytes. Keep bare `14h` a duration.
+                let clock = time_key.name == ES_TIMES
+                    && m.kind == TimeKind::Time
+                    && crate::spanish_clock::joined_hour(&surface)
+                    && doc.get::<Tokens>().filter(|t| t.spans.view() == view).is_some_and(|tokens| {
+                        let (starts, ends) = tokens.spans.columns();
+                        starts
+                            .binary_search(&raw_span.start)
+                            .is_ok_and(|i| crate::spanish_clock::hour_abbreviation(doc.text(view), starts, ends, i))
+                    });
+                let priority = if clock || (dutch && dated && m.start.is_some()) { 0 } else { 2 };
                 candidates.push((
                     priority,
                     QueryFilter {

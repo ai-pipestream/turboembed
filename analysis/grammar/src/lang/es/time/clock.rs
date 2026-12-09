@@ -135,7 +135,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_hhmm", CLOCK, &[node(DIG)], en::b_hhmm_zero),
     rr("clock_bare_ampm", CLOCK, &[node(BARE), node(AMPM)], en::b_clock_ampm),
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
-    rr("clock_bare_h", CLOCK, &[node(BARE), glued_word("h")], en::b_same_clock),
+    rr("clock_bare_h", CLOCK, &[node(DIG), glued_word("h")], |v, c| {
+        if c.start >= 2 && c.word(c.start - 2) == "a" && after_article(c) {
+            crate::time::comparison::horizontal_gaps(c, c.start - 2).then(|| b_hour_word(v, c))?
+        } else {
+            b_bare_dig(v, c)
+        }
+    }),
     rr("clock_h", CLOCK, &[node(CLOCK), word("h")], |v, c| {
         crate::time::comparison::horizontal_gaps(c, c.end - 2).then_some(v[0])
     }),

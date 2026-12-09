@@ -279,6 +279,11 @@ fn spaced_h_after_an_hour_takes_the_same_clock_context_as_horas() {
     for (text, span, kind, timex) in [
         ("a las 14 h", "14 h", TimeKind::Time, "T14"),
         ("a las 14h", "14h", TimeKind::Time, "T14"),
+        ("a las 00h", "00h", TimeKind::Time, "T00"),
+        ("a las 2h de la cirugía", "2h", TimeKind::Duration, "PT2H"),
+        ("a las 14h diarias", "14h", TimeKind::Duration, "PT14H"),
+        ("a las 24h", "24h", TimeKind::Duration, "PT24H"),
+        ("a las 14h del martes", "14h del martes", TimeKind::DateTime, "XXXX-WXX-2T14"),
         ("a las 00 h.", "00 h", TimeKind::Time, "T00"),
         ("a la 1 h", "1 h", TimeKind::Time, "T01"),
         ("a las 23\u{a0}h", "23\u{a0}h", TimeKind::Time, "T23"),
