@@ -283,6 +283,12 @@ fn relate_temporal(
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
     }
+    if t.kind != TimeKind::Duration
+        && let Some((cue_end, kind)) = find_directional_suffix(src, toks, val_span, t.kind)
+    {
+        let op = apply_boundary(&mut t, kind);
+        return (Span::new(val_span.start, cue_end), op, t);
+    }
     let mut span = val_span;
     if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start)
         && matches!(w1.to_ascii_lowercase().as_str(), "in" | "during" | "on")
@@ -380,7 +386,11 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         if let Some((s3, w3)) = idx_checked(n, 3).and_then(|i| tok_ws(i, s2)) {
             let three = match (w3.as_str(), w2.as_str(), w1.as_str()) {
                 ("as", "late", "as") | ("tan", "tarde", "como") => Some(BoundaryKind::Until),
-                ("as", "early", "as") | ("a", "partir", "de") => Some(BoundaryKind::Since),
+                ("as", "early", "as")
+                | ("a", "partir", "de")
+                | ("a", "partir", "del")
+                | ("tan", "temprano", "como")
+                | ("tan", "pronto", "como") => Some(BoundaryKind::Since),
                 _ => None,
             };
             if let Some(kind) = three {
@@ -388,13 +398,23 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
             }
         }
         let two = match (w2.as_str(), w1.as_str()) {
-            ("prior", "to") | ("earlier", "than") | ("antes", "de") | ("antes", "del") => Some(BoundaryKind::Before),
+            ("prior", "to")
+            | ("earlier", "than")
+            | ("antes", "de")
+            | ("antes", "del")
+            | ("anterior", "a")
+            | ("anterior", "al")
+            | ("anterior", "de")
+            | ("anterior", "del") => Some(BoundaryKind::Before),
             ("later", "than")
             | ("después", "de")
             | ("despues", "de")
             | ("después", "del")
             | ("despues", "del")
-            | ("posterior", "a") => Some(BoundaryKind::After),
+            | ("posterior", "a")
+            | ("posterior", "al")
+            | ("posterior", "de")
+            | ("posterior", "del") => Some(BoundaryKind::After),
             _ => None,
         };
         if let Some(kind) = two {
@@ -408,6 +428,59 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         _ => None,
     };
     one.map(|kind| (s1, kind))
+}
+
+/// A trailing relational phrase after a time expression (`2026-07-14T15:00 or
+/// later`, `2026-07-14T15:00 or earlier`, `2026-07-14T15:00 o posterior`).
+fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, kind: TimeKind) -> Option<(u32, BoundaryKind)> {
+    let next = toks.partition_point(|t| t.end <= val_span.end);
+    let [link, w1, tail @ ..] = &toks[next..] else { return None };
+    let same_line = |a: Span, b: Span| {
+        a.end < b.start
+            && src[a.end as usize..b.start as usize]
+                .chars()
+                .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+    };
+    if !same_line(val_span, *link) || !same_line(*link, *w1) {
+        return None;
+    }
+    let clause_end = |end: u32, after: Option<Span>, allow_conj: bool| match after {
+        None => true,
+        Some(tok) => {
+            !src[end as usize..tok.start as usize].chars().all(char::is_whitespace)
+                || (allow_conj && with_lowercase(&src[tok.range()], |w| matches!(w, "and" | "or")))
+        }
+    };
+    // Three-word Spanish suffixes: `o más tarde`, `y más tarde`.
+    if let Some(&w2) = tail.first()
+        && same_line(*w1, w2)
+        && with_lowercase(&src[link.range()], |l| matches!(l, "o" | "y"))
+        && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas"))
+        && with_lowercase(&src[w2.range()], |w| w == "tarde")
+    {
+        return Some((w2.end, BoundaryKind::Since));
+    }
+    with_lowercase(&src[link.range()], |l| {
+        with_lowercase(&src[w1.range()], |w| match (l, w) {
+            ("or" | "and", "later" | "after") if clause_end(w1.end, tail.first().copied(), false) => {
+                Some((w1.end, BoundaryKind::Since))
+            }
+            ("or", "earlier")
+                if matches!(kind, TimeKind::Time | TimeKind::DateTime)
+                    && clause_end(w1.end, tail.first().copied(), true) =>
+            {
+                Some((w1.end, BoundaryKind::Until))
+            }
+            ("o", "posterior") => Some((w1.end, BoundaryKind::Since)),
+            ("o" | "y", "después" | "despues") => {
+                let starts_preposition = tail.first().is_some_and(|&tok| {
+                    same_line(*w1, tok) && with_lowercase(&src[tok.range()], |next| matches!(next, "de" | "del"))
+                });
+                (!starts_preposition).then_some((w1.end, BoundaryKind::Since))
+            }
+            _ => None,
+        })
+    })
 }
 
 fn idx_checked(len: usize, back: usize) -> Option<usize> {
@@ -476,91 +549,5 @@ fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparison
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::OnceLock;
-
-    use turbo_analysis::Span;
-    use turbo_analysis_layers::Relation;
-
-    use crate::model::TemporalFilter;
-    use crate::one_pass_types::QueryComparisonOp::{self, Gt, Gte, Lt, Lte, Range};
-    use crate::{OnePassQueryAnalyzer, StructuredFilterPayload};
-
-    type Bounds = (Option<i64>, Option<i64>);
-
-    /// The `3pm` filter with the given relation and bounds.
-    fn filter(relation: Relation, (start, end): Bounds) -> TemporalFilter {
-        static THREE_PM: OnceLock<TemporalFilter> = OnceLock::new();
-        let mut t = THREE_PM
-            .get_or_init(|| {
-                let plan = OnePassQueryAnalyzer::builder().build().unwrap().analyze("3pm").unwrap();
-                let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-                let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
-                t.clone()
-            })
-            .clone();
-        (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) = (start, end, relation);
-        t
-    }
-
-    /// `src` is `<cue> 3pm`; the bound is on `3pm`.
-    fn negate(src: &str, op: QueryComparisonOp, t: TemporalFilter) -> (Span, QueryComparisonOp, TemporalFilter) {
-        let at = src.find("3pm").unwrap() as u32;
-        let toks = [Span::new(0, at - 1), Span::new(at, at + 3)];
-        super::negate_temporal(src, &toks, toks[1], op, t)
-    }
-
-    #[test]
-    fn a_duration_without_a_length_cannot_supply_a_threshold() {
-        let plan = OnePassQueryAnalyzer::builder().build().unwrap().analyze("3 hours").unwrap();
-        let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-        let StructuredFilterPayload::Temporal(duration) = &filter.payload else { panic!("{filter:?}") };
-        let unresolved = TemporalFilter { duration_ms: None, ..duration.clone() };
-        let amount = Span::new(6, 13);
-        let tokens = [Span::new(2, 5), Span::new(6, 7), Span::new(8, 13)];
-        let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone());
-        assert_eq!(got, (amount, QueryComparisonOp::Eq, unresolved));
-    }
-
-    #[test]
-    fn a_negation_flips_each_one_sided_bound() {
-        const B: Option<i64> = Some(54_000);
-        for (op, relation, bounds, want_op, want_relation, want_bounds) in [
-            (Lt, Relation::Before, (None, B), Gte, Relation::Since, (B, None)),
-            (Lte, Relation::Until, (None, B), Gt, Relation::After, (B, None)),
-            // `after` the end of a period (inclusive) flips to `before` it.
-            (Gte, Relation::After, (B, None), Lt, Relation::Before, (None, B)),
-            (Gt, Relation::After, (B, None), Lte, Relation::Until, (None, B)),
-            (Gte, Relation::Since, (B, None), Lt, Relation::Before, (None, B)),
-            // A bound the fallback read off a word keeps its empty relation.
-            (Gt, Relation::None, (B, None), Lte, Relation::None, (None, B)),
-        ] {
-            for cue in ["not", "No"] {
-                let (span, got_op, got) = negate(&format!("{cue} 3pm"), op, filter(relation, bounds));
-                assert_eq!(span, Span::new(0, cue.len() as u32 + 4), "{cue} {op:?}");
-                let want = TemporalFilter {
-                    start_inclusive: want_op != Gt,
-                    end_inclusive: want_op == Lte,
-                    ..filter(want_relation, want_bounds)
-                };
-                assert_eq!((got_op, got), (want_op, want), "{cue} {op:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn only_a_one_sided_bound_after_no_or_not_flips() {
-        const B: Option<i64> = Some(54_000);
-        for (src, op, relation, bounds) in [
-            // Another word, or a range, or a duration with no bound to move.
-            ("now 3pm", Lt, Relation::Before, (None, B)),
-            ("not 3pm", Range, Relation::None, (B, Some(57_600))),
-            ("not 3pm", Gt, Relation::More, (None, None)),
-            ("not 3pm", Lt, Relation::Before, (B, B)),
-        ] {
-            let t = filter(relation, bounds);
-            let (span, got_op, got) = negate(src, op, t.clone());
-            assert_eq!((span, got_op, got), (Span::new(4, 7), op, t), "{src} {op:?}");
-        }
-    }
-}
+#[path = "one_pass_temporal_tests.rs"]
+mod tests;
