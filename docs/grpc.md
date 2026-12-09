@@ -465,8 +465,17 @@ The rules a batch keeps:
   gets its own answer or its own error.
 
 Calls that arrive while a batch waits for a busy session join it, so a
-loaded model forms full batches with no added delay; an idle one adds at
-most `max_queue_delay_us` to a lone call. Each call's wait, the delay
+loaded model forms full batches with no added delay. On an idle model a
+call that arrives alone waits out `max_queue_delay_us` for company that
+does not come, and the server's timers tick in whole milliseconds, so
+the wait can run up to about a millisecond past the delay. A lone caller
+so pays for batching it does not get. In the serving record on an RTX
+4080 SUPER under `benchmarks/records/serving/` (bge-small-en-v1.5, one
+session of 64 rows, a 2000 microsecond delay), one closed-loop client
+went from 1.0 ms a call to 4.2 ms, eight clients from 8.0 ms to 4.7 ms,
+and 64 clients from 65 ms to 7.0 ms at 9.4 times the calls per second
+([benchmarks.md](benchmarks.md), Serving records). Set the delay to what
+a lone call may lose. Each call's wait, the delay
 included, is in `turbo_kserve_model_queue_wait_seconds`; the calls joined
 per batch are in `turbo_kserve_model_batch_requests` and the rows per
 forward pass in `turbo_kserve_batch_size` ([metrics.md](metrics.md)).
