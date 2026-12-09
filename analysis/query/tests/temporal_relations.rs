@@ -174,6 +174,9 @@ fn spaced_inclusive_signs_reach_the_window() {
     }
 }
 
+#[path = "temporal_relations/year.rs"]
+mod year;
+
 /// A window that reaches through a glued closing bracket keeps only the
 /// mentions that end within its own tokens: in `<tomorrow/release/2016>`
 /// the year belongs to its own window, once.
