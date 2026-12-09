@@ -1,0 +1,176 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-09T15:10:13Z",
+  "machine": {
+    "arch": "rtx4080super",
+    "host_cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "cuda",
+    "kind": "DEVICE_GPU",
+    "name": "NVIDIA GeForce RTX 4080 SUPER",
+    "vendor": "NVIDIA",
+    "driver_version": "620.73.04, CUDA 13.5",
+    "runtime_version": "12.4",
+    "memory_total": 16769024000
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 cuda cpu",
+    "commit": "8dfc1d627501abc515132d65f6b9f65a61c61d5b",
+    "pushed_to": [
+      "origin/claude/project-thread-dqiz80"
+    ],
+    "settings": [
+      "TURBO_CUDA_TUNED=default",
+      "TURBO_CUDA_CHOICES=le256:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled32,ln=separate;le1k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;le4k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;pool=groups;forced="
+    ]
+  },
+  "cargo_build": {
+    "profile": "release",
+    "opt_level": "3",
+    "debug_assertions": false
+  },
+  "procedure": "each side first loaded alone in a turbo-kserve server in the tool's process, for the device memory read before and after its load; then one server on a loopback port with the package loaded once for each session count; closed-loop AnalyzeDocumentProgressive streams in the same process, each on its own connection, one document a call and the next call when the stream of the one before has ended; per stream count and round the sides in turn, the side that goes first rotating; 5 s warm, then a 30 s window; a document counts when its call began and its stream completed inside the window",
+  "command": "turbo-bench sessions --package <package> --device cuda --sessions 1,4 --max-batch 8 --max-seq 0 --streams 1,2,4 --labels person,animal,place --seconds 30 --warm-seconds 5 --rounds 3 --repo <repo> --out <dir>",
+  "mode": "gliner-sessions",
+  "package": {
+    "model_id": "urchade/gliner_small-v2.1",
+    "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+    "manifest_sha256": "f2ca18d36865b0511d370de1afeb670ae017da41f914014fde4cba22312eb2f9",
+    "encoder": {
+      "model_id": "urchade/gliner_small-v2.1",
+      "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+      "manifest_sha256": "dccbf450e697ee4c40c5667197588c4e63271c5534238f9cf373880af50d0bef",
+      "artifact_sha256": "59eb9e3aac7ac22bafe6c8c64765d91c164801a86f9e15c69316e304964b5d4c",
+      "tokenizer_sha256": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd"
+    }
+  },
+  "precision": "PRECISION_MODEL",
+  "max_batch": 8,
+  "max_seq": 512,
+  "steps": [
+    "turbo-sentdetect:rules",
+    "turbo-tokenize:uax29-untyped",
+    "turbo:subwords",
+    "turbo:gliner"
+  ],
+  "labels": [
+    "person",
+    "animal",
+    "place"
+  ],
+  "workload": {
+    "source": "demo/static/samples/texts/alice_in_wonderland.txt between its opening and closing lines: whole paragraphs in order, a document ending with the paragraph that takes it to 6000 bytes",
+    "documents": 24,
+    "bytes": 147041,
+    "sha256": "01c078f3471a654f437b8ab5e34296f5e2d79277bddd142f21f053170c2975b0"
+  },
+  "host": {
+    "logical_cpus": 32,
+    "load_before": [
+      85.99,
+      78.65,
+      63.79
+    ],
+    "load_after": [
+      52.57,
+      59.32,
+      61.35
+    ]
+  },
+  "rounds": 3,
+  "sides": [
+    {
+      "sessions": 1,
+      "device_memory_used_before_load": 5180424192,
+      "device_memory_used_loaded": 5931204608
+    },
+    {
+      "sessions": 4,
+      "device_memory_used_before_load": 5180424192,
+      "device_memory_used_loaded": 6367412224
+    }
+  ],
+  "runs": [
+    {
+      "streams": 1,
+      "sessions": 1,
+      "documents": 70,
+      "failed": 0,
+      "seconds": 30.001091083,
+      "documents_per_second": 2.333248474408493,
+      "latency_ms": {
+        "mean": 423.38842708571434,
+        "p50": 405.862509,
+        "p99": 787.2192799999999
+      }
+    },
+    {
+      "streams": 1,
+      "sessions": 4,
+      "documents": 70,
+      "failed": 0,
+      "seconds": 30.000468643,
+      "documents_per_second": 2.333296883891615,
+      "latency_ms": {
+        "mean": 420.56194957142844,
+        "p50": 412.562096,
+        "p99": 620.9939469999999
+      }
+    },
+    {
+      "streams": 2,
+      "sessions": 1,
+      "documents": 154,
+      "failed": 0,
+      "seconds": 30.001219155,
+      "documents_per_second": 5.133124730843959,
+      "latency_ms": {
+        "mean": 383.56199180519485,
+        "p50": 372.006188,
+        "p99": 584.845835
+      }
+    },
+    {
+      "streams": 2,
+      "sessions": 4,
+      "documents": 171,
+      "failed": 0,
+      "seconds": 30.001854856,
+      "documents_per_second": 5.6996475991484274,
+      "latency_ms": {
+        "mean": 346.8667960292397,
+        "p50": 350.39175,
+        "p99": 491.373663
+      }
+    },
+    {
+      "streams": 4,
+      "sessions": 1,
+      "documents": 285,
+      "failed": 0,
+      "seconds": 30.006860354,
+      "documents_per_second": 9.497828051244577,
+      "latency_ms": {
+        "mean": 414.0350672842104,
+        "p50": 409.435391,
+        "p99": 592.692042
+      }
+    },
+    {
+      "streams": 4,
+      "sessions": 4,
+      "documents": 283,
+      "failed": 0,
+      "seconds": 30.001914528,
+      "documents_per_second": 9.432731359056554,
+      "latency_ms": {
+        "mean": 419.3732700777385,
+        "p50": 416.056897,
+        "p99": 559.026155
+      }
+    }
+  ]
+}
