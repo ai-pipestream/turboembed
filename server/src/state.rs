@@ -39,6 +39,8 @@ pub(crate) struct Slot {
     pub(crate) info: turbo_session_info,
     pub(crate) desc: turbo_session_desc,
     pub(crate) max_ranges: AtomicU32,
+    /// The series of the model this is a session of (#3240).
+    pub(crate) series: Arc<crate::metrics::ModelMetrics>,
     pub(crate) session: Session,
 }
 
@@ -76,6 +78,8 @@ pub(crate) struct Loaded {
     pub(crate) vocabulary: crate::vocabulary::ResolvedVocabulary,
     pub(crate) pool: SessionPool,
     pub(crate) metrics: Arc<Metrics>,
+    /// This model's own series, under its served name (#3240).
+    pub(crate) series: Arc<crate::metrics::ModelMetrics>,
 }
 
 /// A model the server serves: its name, its configuration, and its load
@@ -379,6 +383,7 @@ impl State {
             max_ranges,
         };
         let input_placement = token_input_placement(&api::field(&device_info.backend));
+        let series = Arc::<crate::metrics::ModelMetrics>::default();
         let mut slots = Vec::new();
         for _ in 0..c.sessions {
             let session = model.session(&desc).map_err(fail("turbo_session_create", &SESSION_DESC))?;
@@ -398,6 +403,7 @@ impl State {
                 info: si,
                 desc,
                 max_ranges: AtomicU32::new(slot_ranges),
+                series: Arc::clone(&series),
                 session,
             });
         }
@@ -432,6 +438,7 @@ impl State {
             vocabulary: m.vocabulary.clone(),
             pool,
             metrics: Arc::clone(&self.metrics),
+            series,
         };
         // The caller holds the loading mutex: no other load can have set
         // this entry's load.

@@ -86,3 +86,28 @@ fn token_inputs_use_host_memory_on_npu_and_hailo() {
         assert_eq!(token_input_placement(backend), TURBO_PLACE_PINNED, "{backend}");
     }
 }
+
+#[test]
+fn a_load_finishing_after_unload_cannot_publish_metrics() {
+    let state = State::new(Vec::new(), Vec::new());
+    let mut model = config("x");
+    model.bundle = concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-bundle").into();
+    let runtime = state.runtime().unwrap();
+    model.device = Device::Index(
+        (0..16)
+            .find(|&index| runtime.device_info(index).is_ok_and(|info| info.kind == turbo::TURBO_DEVICE_CPU))
+            .unwrap(),
+    );
+
+    let removed = state.add("x".into(), model.clone()).unwrap();
+    state.remove("x").unwrap();
+    state.load_one(&removed).unwrap();
+    removed.loaded.get().unwrap().series.ran(1, std::time::Duration::ZERO, false);
+    let scrape = || state.metrics.render(&state, crate::metrics::Format::Text);
+    assert!(!scrape().contains("model=\"x\""));
+
+    let live = state.add("x".into(), model).unwrap();
+    state.load_one(&live).unwrap();
+    removed.loaded.get().unwrap().series.ran(1, std::time::Duration::ZERO, false);
+    assert!(scrape().lines().any(|line| line == "turbo_kserve_model_run_failures_total{model=\"x\"} 0"));
+}
