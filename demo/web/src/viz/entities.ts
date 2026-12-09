@@ -41,15 +41,15 @@ export function gather(mentions: Mention[]): { entities: Entity[]; of: number[] 
 /**
  * Relations between mentions as edges between entities: the same pair
  * and kind met again adds to `support` and keeps the best score. A
- * relation naming a mention that is not there, or an entity with
- * itself, is left out.
+ * relation with a missing endpoint or the same mention at both ends is
+ * left out. Distinct mentions may be displayed under the same name.
  */
 export function link(relations: Relation[], of: number[]): Edge[] {
   const edges = new Map<string, Edge>();
   for (const r of relations) {
     const from = of[r.subject];
     const to = of[r.object];
-    if (from === undefined || to === undefined || from < 0 || to < 0 || from === to) continue;
+    if (from === undefined || to === undefined || from < 0 || to < 0 || r.subject === r.object) continue;
     const key = `${from}\u0000${to}\u0000${r.kind}`;
     const e = edges.get(key);
     if (e) {
