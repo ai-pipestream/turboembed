@@ -78,6 +78,44 @@ fn spanish_hour_words_before_an_event_or_a_rate_stay_durations() {
     }
 }
 
+/// A stated event supplies the anchor. Until it is dated, the hour count
+/// has a duration but no interval on the reference day.
+#[test]
+fn counts_relative_to_an_event_stay_durations() {
+    let annotator = TimeAnnotator::spanish();
+    for reference in [None, DateTime::parse("2024-01-01T12:00")] {
+        for (text, span, timex) in [
+            ("a las 6 horas anteriores a la cirugía", "6 horas", "PT6H"),
+            ("en las 6 horas anteriores al vuelo", "6 horas", "PT6H"),
+            ("las 6 horas anteriores al ingreso", "6 horas", "PT6H"),
+            ("los 3 días siguientes al parto", "3 días", "P3D"),
+            ("las 2 horas siguientes al parto", "2 horas", "PT2H"),
+            ("a las 2 horas siguientes a la toma", "2 horas", "PT2H"),
+            ("a la 1 hora siguiente al vuelo", "1 hora", "PT1H"),
+            ("a la 1 hora anterior a la dosis", "1 hora", "PT1H"),
+            ("a las 3 horas posteriores a la dosis", "3 horas", "PT3H"),
+        ] {
+            assert_mention_at(&annotator, reference, text, span, TimeKind::Duration, timex);
+        }
+    }
+}
+
+#[test]
+fn without_an_event_previous_and_following_hours_keep_their_interval() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = DateTime::parse("2024-01-01T12:00");
+    for (text, span, timex) in [
+        ("las 6 horas anteriores", "6 horas anteriores", "(2024-01-01T06:00:00,2024-01-01T12:00:00,PT6H)"),
+        ("las 2 horas siguientes.", "2 horas siguientes", "(2024-01-01T12:00:00,2024-01-01T14:00:00,PT2H)"),
+        ("las 6 horas anteriores a", "6 horas anteriores", "(2024-01-01T06:00:00,2024-01-01T12:00:00,PT6H)"),
+        ("las 6 horas anteriores al.", "6 horas anteriores", "(2024-01-01T06:00:00,2024-01-01T12:00:00,PT6H)"),
+        ("las 6 horas anteriores a la.", "6 horas anteriores", "(2024-01-01T06:00:00,2024-01-01T12:00:00,PT6H)"),
+        ("las 6 horas anteriores sin pausa", "6 horas anteriores", "(2024-01-01T06:00:00,2024-01-01T12:00:00,PT6H)"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, TimeKind::DateTimeRange, timex);
+    }
+}
+
 /// A clock is an hour from 0 to 23: `a las 24 horas` counts a day.
 #[test]
 fn spanish_hour_words_stop_at_hour_23() {

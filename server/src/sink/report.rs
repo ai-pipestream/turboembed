@@ -4,9 +4,10 @@
 //! `Server::sink_stats`, which the binary never read: a document dropped
 //! at a full queue or lost with a failed call left no trace anywhere.
 
-use std::fmt::{self, Write as _};
+use std::fmt;
 
 use super::SinkStats;
+use crate::metrics::{Expo, Kind};
 
 impl SinkStats {
     /// Offered or built documents that no sink is known to hold: dropped
@@ -44,8 +45,8 @@ impl fmt::Display for SinkStats {
     }
 }
 
-/// Appends the forwarder's series in Prometheus text exposition format.
-pub(crate) fn render(out: &mut String, s: &SinkStats) {
+/// Appends the forwarder's series to a scrape.
+pub(crate) fn render(out: &mut Expo, s: &SinkStats) {
     let counters = [
         ("offered", s.offered, "Completed documents offered to the sink queue."),
         ("forwarded", s.forwarded, "Documents sent on a sink call that is open or acknowledged them as received."),
@@ -58,18 +59,18 @@ pub(crate) fn render(out: &mut String, s: &SinkStats) {
         ("failed_calls", s.failed_calls, "Sink calls that ended in an error."),
     ];
     for (name, value, help) in counters {
-        let _ = writeln!(out, "# HELP turbo_kserve_sink_{name}_total {help}");
-        let _ = writeln!(out, "# TYPE turbo_kserve_sink_{name}_total counter");
-        let _ = writeln!(out, "turbo_kserve_sink_{name}_total {value}");
+        let name = format!("turbo_kserve_sink_{name}_total");
+        out.family(&name, Kind::Counter, help);
+        out.sample(&name, "", value);
     }
     let gauges = [
         ("queued_items", s.queued, "Documents waiting in the sink queue."),
         ("queued_bytes", s.queued_bytes, "Encoded bytes waiting in the sink queue."),
     ];
     for (name, value, help) in gauges {
-        let _ = writeln!(out, "# HELP turbo_kserve_sink_{name} {help}");
-        let _ = writeln!(out, "# TYPE turbo_kserve_sink_{name} gauge");
-        let _ = writeln!(out, "turbo_kserve_sink_{name} {value}");
+        let name = format!("turbo_kserve_sink_{name}");
+        out.family(&name, Kind::Gauge, help);
+        out.sample(&name, "", value);
     }
 }
 

@@ -183,10 +183,10 @@ const NAMES: &[(&str, Zone)] = &[
 
 // Only values with an explicit clock can consume a zone suffix.
 pub(crate) fn has_clock(value: crate::time::TimeValue) -> bool {
-    use crate::time::spec::{Range, TimeOfDay, TimeValue};
+    use crate::time::spec::{Range, Recurrence, TimeOfDay, TimeValue};
     let clock = |p: crate::time::spec::Point| matches!(p.time, TimeOfDay::Clock(_));
     match value {
-        TimeValue::Point { point, .. } => clock(point),
+        TimeValue::Point { point, .. } | TimeValue::Set(Recurrence::At(point)) => clock(point),
         TimeValue::Range { range: Range::Between { start, end, .. }, .. } => clock(start) || clock(end),
         TimeValue::Range { range: Range::For { start, .. }, .. } => clock(start),
         _ => false,

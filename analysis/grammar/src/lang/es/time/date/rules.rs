@@ -36,6 +36,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("md_dash", MD, &[node(DIG), glued_word("-"), glued(DIG)], b_dm),
     rr("md_d_mon", MD, &[node(DIG), glued(SEP), glued(MONTH)], b_d_mon),
     rr("md_el_dia", MD, &[word("el"), word("dia"), node(MD)], en::b_same),
+    rr("md_del_dia", MD, &[word("del"), word("dia"), node(MD)], en::b_same),
     rr("md_primer_dia", MD, &[node(ORD), word("dia"), node(DE), node(MONTH)], |v, c| {
         en::b_md_day_month(&[en::b_mday_ordinal(&v[..1], c)?, v[2]], c)
     }),
@@ -112,6 +113,7 @@ pub(crate) static RULES: &[Rule] = &[
         b_week_wd(&v[1..], c)
     }),
     rr("dom_el_dia", DOM, &[word("el"), word("dia"), node(MDAY)], en::b_dom),
+    rr("dom_del_dia", DOM, &[word("del"), word("dia"), node(MDAY)], en::b_dom),
     rr("dom_ordinal", DOM, &[node(MDAY)], b_dom_ordinal),
     // Months.
     rr("monthd_month", MONTHD, &[node(MONTH)], en::b_month),

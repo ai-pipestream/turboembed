@@ -109,11 +109,12 @@ with `TURBO_TEST_REQUIRE_CUDA=1` and `TURBO_TEST_DEVICE=cuda` set.
 
 | Tier | Computes in | Notes |
 |---|---|---|
-| MODEL | F32, F32 FMAs | `TURBO_CUDA_TF32=1` puts the GEMMs on the tensor cores as TF32 (sm_80 and newer), held to F32's cosine but not its largest absolute difference. |
-| FASTEST | F16 | On sm_80 and newer, the GEMMs and attention run on the tensor cores with F16 operands and F16 sums within a chunk; below sm_80, F16 on the FMA units. A model with a weight beyond F16's range computes in F32, with a warning, and the session reports it. |
+| MODEL | F32, F32 FMAs | `TURBO_CUDA_TF32=1` puts the GEMMs on the tensor cores as TF32 (sm_80 and newer), held to F32's cosine but not its largest absolute difference. DeBERTa-v2 refuses MODEL when `TURBO_CUDA_TF32=1` selects TF32 (`TURBO_E_UNSUPPORTED_OPTION`, field 3). |
+| FASTEST | F16 | On sm_80 and newer, the GEMMs and attention run on the tensor cores with F16 operands and F16 sums within a chunk; below sm_80, F16 on the FMA units. A model with a weight beyond F16's range computes in F32, with a warning, and the session reports it. DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3). |
 | EXACT | F32, F32 FMAs | Always. |
 
-A model stored in F16 or BF16 is refused at MODEL.
+A model stored in F16 or BF16 is refused at MODEL (`TURBO_E_UNSUPPORTED_OPTION`,
+field 3); a DeBERTa-v2 model stored in F16 or BF16 runs at EXACT only.
 
 The committed records (`benchmarks/records/rtx4080super.cuda.*` and
 `orin.cuda.*`) cover an RTX 4080 SUPER and a Jetson Orin at each tier.
@@ -125,7 +126,7 @@ rest force one kernel path, for measuring against the default.
 
 | Variable | Meaning |
 |---|---|
-| `TURBO_CUDA_TF32` | `1`: MODEL's GEMMs as TF32 on the tensor cores. |
+| `TURBO_CUDA_TF32` | `1`: MODEL's GEMMs as TF32 on the tensor cores (refused for DeBERTa-v2 on sm_80 and newer). |
 | `TURBO_CUDA_CHOICES` | A session's reported kernel line, forced back: the same kernels again ([../autotune.md](../autotune.md)). |
 | `TURBO_CUDA_TILE` | The GEMMs' tile (`ctk`, `kt`, `8w`, `cs`, and the others [../cuda.md](../cuda.md) lists). |
 | `TURBO_CUDA_ATTENTION` | `split`, `64`, `fa32`, `acc32` or `exact`. |

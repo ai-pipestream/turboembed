@@ -274,7 +274,8 @@ where they choose a reading:
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
   `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
-  `posteriores al ingreso`, `antes del despegue`, `antes` at the end of
+  `posteriores al ingreso`, `anteriores a la cirugía`, `siguientes al parto`,
+  `antes del despegue`, `antes` at the end of
   a phrase (`a las 6 horas antes.`) and a number said in words after `de`
   (`a las 6 horas de una cirugía`). A day part or a date after `de` still
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
@@ -286,8 +287,10 @@ where they choose a reading:
   With a Friday reference, `2 business days after today` names the
   following Tuesday. `next` or `following` (with an optional leading
   `the`) before `business day` or `working day` resolves as
-  `1 business day after today`. Recurrences such as `every weekday` name
-  the days themselves and do not count. A window of business days holds that many working days, counting its
+  `1 business day after today`. From Friday, `next business day at 3pm`
+  names Monday at 15:00, and `next business day morning` names Monday
+  from 08:00 to noon. Recurrences such as `every weekday` name the days
+  themselves and do not count. A window of business days holds that many working days, counting its
   first day when that is a weekday, and ends the day after the last:
   `within 3 business days` from a Wednesday ends on Saturday and from a
   Saturday on Thursday, and `5 business days starting` a Monday ends on
@@ -302,7 +305,8 @@ where they choose a reading:
   time after it is unsigned; a glued `>=` there still compares. A `<` and
   a bare `>` around the time (`<2016>`, `<tomorrow/release>`) leave it
   unsigned too, but `<=` keeps its bound and a `>=` or `> =` right after
-  the time opens a comparison instead of closing a bracket: `<=2016>` is
+  the time or its slash field opens a comparison instead of closing a
+  bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
@@ -654,7 +658,9 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time. After `<`, `>`, `<=` or `>=` an article
+las siete` is a day and a time. A numbered day after `del` can stand
+alone or date a clock. `A las 14:00 del día 3 de mayo` is a single
+mention at 14:00 on May 3. After `<`, `>`, `<=` or `>=` an article
 may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`).
 Before a bare number it may be only `la` or `las`, and only where the
 clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
@@ -755,6 +761,11 @@ Only expressions with an explicit clock consume a zone suffix, both during
 selection and when writing the result. Part-of-day expressions keep their
 local TIMEX3 value and source span: `this morning CST` keeps `this morning`
 and its resolved range rather than consuming the unresolved abbreviation.
+
+A repeating clock keeps its full span and its set pattern. For example,
+`every Monday at 9am PDT` yields `XXXX-WXX-1T09-07:00` with no start or
+end instant. A city zone on a repeating clock leaves the TIMEX3 value
+empty because each occurrence can have a different offset.
 
 Outside a clock, a regional abbreviation needs an adjacent time-zone designation,
 as in `CST time zone`, `Time zone: CST`, `Zona horaria: CST` or `Tijdzone: CST`.

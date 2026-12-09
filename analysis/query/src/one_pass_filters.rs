@@ -269,9 +269,9 @@ pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Sp
         let l1 = w1.to_ascii_lowercase();
         let one_word = match l1.as_str() {
             "over" | "above" | "exceeding" | ">" => Some(QueryComparisonOp::Gt),
-            "min" | "minimum" | ">=" => Some(QueryComparisonOp::Gte),
+            "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(QueryComparisonOp::Gte),
             "under" | "below" | "<" => Some(QueryComparisonOp::Lt),
-            "max" | "maximum" | "<=" => Some(QueryComparisonOp::Lte),
+            "max" | "maximum" | "<=" | "\u{2264}" | "\u{2a7d}" => Some(QueryComparisonOp::Lte),
             _ => None,
         };
         if let Some(op) = one_word {

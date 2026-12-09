@@ -88,8 +88,7 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit != lexicon::unit(lexicon::BUSINESS_DAY, 1) || flags != 0 {
         return None;
     }
-    let d = crate::time::duration::Duration::of(crate::time::duration::Unit::BusinessDay, crate::time::duration::MILLI);
-    crate::lang::en::time::compose::from_now(c, d)
+    emit_date(c, DateSpec::NextBusinessDay)
 }
 
 pub(in crate::lang) fn b_rel_month_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

@@ -31,6 +31,12 @@ fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `5 próximos años`, `2 días siguientes`: a count, a unit and the
 /// relative word in either order.
 fn b_n_unit_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // An explicit anchor displaces the reference time. Keep the duration.
+    if matches!(c.word(c.end - 1), "anterior" | "anteriores" | "siguiente" | "siguientes")
+        && super::event_follows(c, c.end - 1)
+    {
+        return None;
+    }
     en::b_n_next(&[v[0], v[2], v[1]], c)
 }
 
@@ -228,8 +234,16 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_empezando", MODED, &[word("empezando"), opt_word("el"), node(ADPOINT)], en::b_after),
     rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], en::b_since),
     rr("moded_ge_art", MODED, &[word(">"), word("="), node(ART), node(DPOINT)], en::b_since),
+    rr("moded_ge_sym", MODED, &[word("\u{2265}"), node(DPOINT)], en::b_since),
+    rr("moded_ge_sym_art", MODED, &[word("\u{2265}"), node(ART), node(DPOINT)], en::b_since),
+    rr("moded_ge_slant", MODED, &[word("\u{2a7e}"), node(DPOINT)], en::b_since),
+    rr("moded_ge_slant_art", MODED, &[word("\u{2a7e}"), node(ART), node(DPOINT)], en::b_since),
     rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], en::b_until),
     rr("moded_le_art", MODED, &[word("<"), word("="), node(ART), node(DPOINT)], en::b_until),
+    rr("moded_le_sym", MODED, &[word("\u{2264}"), node(DPOINT)], en::b_until),
+    rr("moded_le_sym_art", MODED, &[word("\u{2264}"), node(ART), node(DPOINT)], en::b_until),
+    rr("moded_le_slant", MODED, &[word("\u{2a7d}"), node(DPOINT)], en::b_until),
+    rr("moded_le_slant_art", MODED, &[word("\u{2a7d}"), node(ART), node(DPOINT)], en::b_until),
     rr("moded_gt", MODED, &[word(">"), node(DPOINT)], en::b_after),
     rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], en::b_after),
     rr("moded_lt", MODED, &[word("<"), node(DPOINT)], en::b_before),
@@ -237,8 +251,20 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(ART), node(BARE)], |v, c| {
         signed_bare(v, c, 2, en::b_since)
     }),
+    rr("moded_ge_sym_art_bare", MODED, &[word("\u{2265}"), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 1, en::b_since)
+    }),
+    rr("moded_ge_slant_art_bare", MODED, &[word("\u{2a7e}"), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 1, en::b_since)
+    }),
     rr("moded_le_art_bare", MODED, &[word("<"), word("="), node(ART), node(BARE)], |v, c| {
         signed_bare(v, c, 2, en::b_until)
+    }),
+    rr("moded_le_sym_art_bare", MODED, &[word("\u{2264}"), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 1, en::b_until)
+    }),
+    rr("moded_le_slant_art_bare", MODED, &[word("\u{2a7d}"), node(ART), node(BARE)], |v, c| {
+        signed_bare(v, c, 1, en::b_until)
     }),
     rr("moded_gt_art_bare", MODED, &[word(">"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_after)),
     rr("moded_lt_art_bare", MODED, &[word("<"), node(ART), node(BARE)], |v, c| signed_bare(v, c, 1, en::b_before)),

@@ -81,3 +81,60 @@ fn now_or_earlier_mirrors_now_or_later() {
         ("now or earlier".to_owned(), QueryComparisonOp::Lte, None, now, Relation::Until),
     );
 }
+
+#[test]
+fn before_clock_or_earlier_keeps_strict_before() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let plan = analyzer.analyze("before 3pm or earlier").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+    assert_eq!(
+        (
+            filter.surface.as_str(),
+            filter.comparison,
+            time.start_epoch_seconds,
+            time.end_epoch_seconds,
+            time.modifier.relation
+        ),
+        ("before 3pm", QueryComparisonOp::Lt, None, Some(54_000), Relation::Before),
+    );
+}
+
+#[test]
+fn clock_or_earlier_keeps_bound_before_coordinating_conjunction() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for query in ["3pm or earlier and 5pm or later", "3pm or earlier or 5pm or later"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [first, second] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(first_time) = &first.payload else { panic!("{first:?}") };
+        let StructuredFilterPayload::Temporal(second_time) = &second.payload else { panic!("{second:?}") };
+        assert_eq!(
+            (
+                first.surface.as_str(),
+                first.comparison,
+                first_time.start_epoch_seconds,
+                first_time.end_epoch_seconds,
+                first_time.modifier.relation
+            ),
+            ("3pm or earlier", QueryComparisonOp::Lte, None, Some(54_000), Relation::Until),
+            "{query}",
+        );
+        assert_eq!(
+            (
+                second.surface.as_str(),
+                second.comparison,
+                second_time.start_epoch_seconds,
+                second_time.end_epoch_seconds,
+                second_time.modifier.relation
+            ),
+            ("5pm or later", QueryComparisonOp::Gte, Some(61_200), None, Relation::Since),
+            "{query}",
+        );
+    }
+
+    let plan = analyzer.analyze("3pm or earlier and urgent").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!((filter.surface.as_str(), filter.comparison), ("3pm or earlier", QueryComparisonOp::Lte));
+}

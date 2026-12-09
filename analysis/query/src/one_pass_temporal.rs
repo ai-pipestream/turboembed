@@ -245,7 +245,7 @@ fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) ->
     // (`> las 3 horas de espera`). Where it left the clock or the count
     // plain, the sign bounds nothing: not after `los` or `el`, not from
     // the line above, and not as a quote mark on a continuation line.
-    let signed = src[at as usize..].starts_with(['<', '>']);
+    let signed = src[at as usize..].starts_with(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']);
     if signed
         && (spanish && matches!(value, TimeKind::Time | TimeKind::Duration)
             || src[det.end as usize..val_start as usize]

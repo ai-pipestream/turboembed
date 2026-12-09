@@ -4,13 +4,14 @@ use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
 use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
+use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
 use crate::lang_model::{
     COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
     is_numeric_time_token, is_time_ctx, is_time_modifier, joined_no_later, signed_window_start, splits_weekend,
     with_lowercase,
 };
 use crate::spanish_clock::{
-    preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
+    clock_article_sign, preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
 };
 
 fn build_common_phrases(
@@ -140,11 +141,12 @@ impl Annotator for QueryTimeAnnotator {
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 // Bare `final de ...` can start a time phrase. Within a
-                // search, `al final` or `el final` introduces the time noun.
+                // search, `a final`, `al final`, `del final`, or `el final`
+                // introduces the time noun.
                 if self.is_spanish
                     && k > 0
                     && token(k).eq_ignore_ascii_case("final")
-                    && !with_lowercase(token(k - 1), |w| matches!(w, "al" | "el"))
+                    && !with_lowercase(token(k - 1), |w| matches!(w, "a" | "al" | "del" | "el"))
                 {
                     return false;
                 }
@@ -152,7 +154,9 @@ impl Annotator for QueryTimeAnnotator {
                 // can join it, and keep `en punto` after it so a part of
                 // the day can follow (`> las 3 en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
+                    || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
                     || after_signed_article(k)
+                    || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (self.is_spanish
                         && k >= 3
                         && word(k, "punto")
@@ -169,6 +173,11 @@ impl Annotator for QueryTimeAnnotator {
                         && with_lowercase(token(i), |word| word == "mañana")))
             {
                 lo -= 1;
+            }
+            // A Spanish window stopped by its reach in the middle of a
+            // clock (`en punto de la tarde`) goes back to the clock's hour.
+            if self.is_spanish && i - lo == 4 {
+                lo = extend_clock_head(text, starts, ends, lo);
             }
             // Keep a relation attached to a time phrase at the window boundary.
             if lo > 0
@@ -196,9 +205,23 @@ impl Annotator for QueryTimeAnnotator {
             }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
-            // of a clause from `> las 5 personas`.
-            while hi < n && (hi - i <= 4 || after_signed_article(hi)) && in_time_context(hi) {
+            // of a clause from `> las 5 personas`. It also crosses `y` or `o`
+            // into a following signed `la` or `las` (`lunes > las 3 en punto
+            // y < las 5`).
+            let signed_article = |k: usize| {
+                self.is_spanish && k < n && clock_article_sign(text, starts[k] as usize, ends[k] as usize).is_some()
+            };
+            let is_conj = |k: usize| word(k, "y") || word(k, "o");
+            let joined_signed_bound =
+                |k: usize| (is_conj(k) && signed_article(k + 1)) || (k > 0 && is_conj(k - 1) && signed_article(k));
+            while hi < n && (hi - i <= 4 || after_signed_article(hi) || joined_signed_bound(hi)) && in_time_context(hi)
+            {
                 hi += 1;
+            }
+            // A window stopped by its reach still takes the tail of a
+            // clock inside it (`en punto`, a meridiem past the reach).
+            if hi == i + 5 {
+                hi = extend_clock_tail(text, starts, ends, lo, hi, self.is_spanish);
             }
             if let Some(last) = windows.last_mut()
                 && lo <= last.1
@@ -344,10 +367,12 @@ impl Annotator for QueryTimeAnnotator {
 /// its opening one.
 fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
     let surface = &text[start as usize..end as usize];
-    if !surface.starts_with(['<', '>']) {
+    if !surface.starts_with(['<', '>', '\u{2264}', '\u{2265}', '\u{2a7d}', '\u{2a7e}']) {
         return None;
     }
-    let operand = surface.trim_start_matches(|c: char| matches!(c, '<' | '>' | '=') || c.is_whitespace());
+    let operand = surface.trim_start_matches(|c: char| {
+        matches!(c, '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}') || c.is_whitespace()
+    });
     let operand = end - operand.len() as u32;
     let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
     sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
@@ -369,7 +394,9 @@ fn split_before_cues<'t>(
     let timeish = |k: usize| is_trig[k] || token(k).bytes().any(|b| b.is_ascii_digit());
     let cue_at = |k: usize, hi: usize| {
         if spanish {
-            is(k, &["posterior"]) || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+            is(k, &["posterior"])
+                || is(k, &["a"]) && k + 1 < hi && is(k + 1, &["partir"])
+                || is(k, &["antes", "después", "despues"]) && k + 1 < hi && is(k + 1, &["de", "del"])
         } else {
             is(k, &["as"]) && k + 2 < hi && is(k + 1, &["late", "early"]) && is(k + 2, &["as"])
         }
