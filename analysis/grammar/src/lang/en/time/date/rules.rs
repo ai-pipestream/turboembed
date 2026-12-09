@@ -163,6 +163,13 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("period_after_next", PERIOD, &[word("the"), node(UNIT), word("after"), word("next")], b_period_after_next),
     rr("period_same", PERIOD, &[word("same"), node(UNIT)], b_undefined),
     rr("period_that", PERIOD, &[word("that"), node(UNIT)], b_undefined),
+    rr("period_iso_week", PERIOD, &[node(DIG), glued_word("-"), glued_word("w"), glued(DIG)], b_iso_week),
+    rr(
+        "date_iso_week_day",
+        DATE,
+        &[node(DIG), glued_word("-"), glued_word("w"), glued(DIG), glued_word("-"), glued(DIG)],
+        b_iso_week_day,
+    ),
     rr("period_week_n", PERIOD, &[word("week"), node(DIG)], b_week_n),
     rr("period_the_week_n", PERIOD, &[word("the"), word("week"), node(DIG)], b_week_n),
     rr("period_the_year_word", PERIOD, &[word("the"), word("year"), node(YEAR)], b_year_word),

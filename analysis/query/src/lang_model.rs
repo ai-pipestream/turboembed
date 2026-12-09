@@ -238,16 +238,23 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
-/// Whether a lowercased Spanish token is an article, a demonstrative or
-/// `mismo`, which can change what the time word after it means: `mañana`
-/// alone is tomorrow, `la mañana`, `esa mañana` and `esa misma mañana` are
-/// a morning, and `cada mañana` every morning (#3534).
+/// Byte offset of the relation inside a token joined by WORD JOINER.
+pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
+    const RELATION_START: usize = "no\u{2060}".len();
+    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+}
+
+/// Whether a lowercased Spanish token is an article, a demonstrative,
+/// `buena` or `mismo`, which can change what the time word after it means:
+/// `mañana` alone is tomorrow, `la mañana`, `esa mañana`, `buena mañana`
+/// and `esa misma mañana` are a morning, and `cada mañana` every morning
+/// (#3534, #3536).
 #[rustfmt::skip]
 pub(crate) fn is_es_determiner(lower: &str) -> bool {
     matches!(
         lower,
-        "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las" | "los"
-            | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
+        "buena" | "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las"
+            | "los" | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
     )
 }
 
@@ -283,122 +290,6 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     })
 }
 
-fn token_at<'a>(text: &'a str, starts: &[u32], ends: &[u32], k: usize) -> &'a str {
-    text.get(starts[k] as usize..ends[k] as usize).unwrap_or_default()
-}
-
-fn token_is(text: &str, starts: &[u32], ends: &[u32], k: usize, word: &str) -> bool {
-    token_at(text, starts, ends, k).eq_ignore_ascii_case(word)
-}
-
-fn token_has_digit(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    token_at(text, starts, ends, k).bytes().any(|b| b.is_ascii_digit())
-}
-
-/// Whether a digit token sits in the five tokens before `k`, close enough
-/// to be the hour a qualifier at `k` belongs to (`3 y media p. m.`).
-fn hour_before(text: &str, starts: &[u32], ends: &[u32], k: usize) -> bool {
-    (k.saturating_sub(5)..k).any(|j| token_has_digit(text, starts, ends, j))
-}
-
-/// Whether token `k` is a clock qualifier that only counts as time context
-/// next to an hour: a meridiem (`p.m.`, `pm`, and the spaced `p. m.` /
-/// `a. m.`, whose pieces tokenize apart) or, in Spanish, the `punto` of
-/// `en punto`. On their own `p`, `m` and `punto` are ordinary words, so
-/// they stay out of a window with no hour before them.
-pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k: usize, spanish: bool) -> bool {
-    with_lowercase(token_at(text, starts, ends, k), |lower| match lower {
-        "a.m" | "a.m." | "am" | "p.m" | "p.m." | "pm" => hour_before(text, starts, ends, k),
-        "p" => k + 1 < starts.len() && token_is(text, starts, ends, k + 1, "m") && hour_before(text, starts, ends, k),
-        "m" => {
-            k > 0
-                && (token_is(text, starts, ends, k - 1, "p") || token_is(text, starts, ends, k - 1, "a"))
-                && hour_before(text, starts, ends, k - 1)
-        }
-        "punto" => {
-            spanish && k > 0 && token_is(text, starts, ends, k - 1, "en") && hour_before(text, starts, ends, k - 1)
-        }
-        _ => false,
-    })
-}
-
-/// Extends a window that stopped at its right reach through the tail of a
-/// clock whose hour is inside it, but only when the tail carries a
-/// meridiem or `en punto`: the grammar then sees the qualifier that sets
-/// the hour instead of the bare hour before it. A tail without one
-/// (`y media` alone past the reach) keeps the window as it was.
-pub(crate) fn extend_clock_tail(
-    text: &str,
-    starts: &[u32],
-    ends: &[u32],
-    lo: usize,
-    hi: usize,
-    spanish: bool,
-) -> usize {
-    if !(lo..hi).any(|j| token_has_digit(text, starts, ends, j)) {
-        return hi;
-    }
-    let mut new_hi = hi;
-    for _ in 0..6 {
-        if new_hi >= starts.len() {
-            break;
-        }
-        let tail = with_lowercase(token_at(text, starts, ends, new_hi), |l| {
-            matches!(l, "cuarto" | "en" | "media" | "menos" | "y")
-        }) || is_clock_qualifier_ctx(text, starts, ends, new_hi, spanish)
-            || (token_is(text, starts, ends, new_hi, "a")
-                && new_hi + 1 < starts.len()
-                && token_is(text, starts, ends, new_hi + 1, "m")
-                && hour_before(text, starts, ends, new_hi));
-        if !tail {
-            break;
-        }
-        new_hi += 1;
-    }
-    if (hi..new_hi).any(|j| is_clock_qualifier_ctx(text, starts, ends, j, spanish)) { new_hi } else { hi }
-}
-
-/// Extends a Spanish window that stopped at its left reach in the middle
-/// of a clock (`en punto de la tarde` without its hour) back through the
-/// clock's own words to its hour and article, and through a second clock
-/// joined by `y` to `entre` (`entre las 3 en punto y las 5 ...`).
-pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: usize) -> usize {
-    let head_ok = token_has_digit(text, starts, ends, lo)
-        || token_is(text, starts, ends, lo, "en")
-        || token_is(text, starts, ends, lo, "punto");
-    if lo == 0 || !head_ok {
-        return lo;
-    }
-    let mut new_lo = lo;
-    for _ in 0..8 {
-        if new_lo == 0 {
-            break;
-        }
-        let k = new_lo - 1;
-        let chain = token_has_digit(text, starts, ends, k)
-            || with_lowercase(token_at(text, starts, ends, k), |l| {
-                matches!(l, "a" | "cuarto" | "en" | "la" | "las" | "media" | "menos" | "punto" | "y")
-            })
-            || is_clock_qualifier_ctx(text, starts, ends, k, true);
-        if !chain {
-            break;
-        }
-        new_lo -= 1;
-    }
-    if new_lo > 0
-        && token_is(text, starts, ends, new_lo - 1, "entre")
-        && (token_has_digit(text, starts, ends, new_lo)
-            || token_is(text, starts, ends, new_lo, "la")
-            || token_is(text, starts, ends, new_lo, "las"))
-    {
-        new_lo -= 1;
-    }
-    let mut span = new_lo..(lo + 2).min(starts.len());
-    let anchored = span.clone().any(|j| token_has_digit(text, starts, ends, j))
-        && span.any(|j| token_is(text, starts, ends, j, "punto"));
-    if new_lo < lo && anchored { new_lo } else { lo }
-}
-
 /// Whether `de semana` follows byte `e`. `fin de semana` is the weekend, so
 /// a window that takes `semana` takes its `fin` too, and the grammar reads
 /// `el fin de semana que viene`, not `semana que viene`.
@@ -426,10 +317,25 @@ pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, 
 
 /// Include a comparison sign just before the time window. The word
 /// tokenizer omits these signs, but the grammar uses them to set the bound.
-/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `|>`, `>>=`)
-/// stays out: the grammar does not read it as a comparison.
+/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `|>`, `>>=`,
+/// `!>=`, `<<=`) stays out: the grammar does not read it as a comparison.
 pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
     text.get(..start).and_then(turbo_grammar::time::comparison_prefix).map_or(start, |(at, _)| at)
+}
+
+/// Canonicalizes a language code by trimming whitespace, ASCII-lowercasing,
+/// and mapping ISO 639-2/B bibliographic codes used by the supported stemmers,
+/// stopword lists, and grammars to their ISO 639-3 counterparts.
+pub(crate) fn normalize_language_code(lang: &str) -> String {
+    let lower = lang.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "dut" => "nld".to_owned(),
+        "fre" => "fra".to_owned(),
+        "ger" => "deu".to_owned(),
+        "gre" => "ell".to_owned(),
+        "rum" => "ron".to_owned(),
+        _ => lower,
+    }
 }
 
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
@@ -461,7 +367,7 @@ impl QueryGrammarAnnotator {
     }
 
     pub fn for_language(lang: &str) -> Self {
-        match lang {
+        match normalize_language_code(lang).as_str() {
             "spa" | "es" => Self::spanish(),
             "nld" | "nl" => Self::dutch(),
             "ita" | "it" => Self::italian(),

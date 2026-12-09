@@ -14,6 +14,12 @@ fn iso_timestamps_are_one_literal_with_the_written_clock() {
                 ("2024-01-01T12:34:56", "2024-01-01T12:34:56", "2024-01-01T12:34:56"),
                 ("2024-01-01T12:00", "2024-01-01T12:00", "2024-01-01T12:00"),
                 ("2024-01-01T12:00:00Z", "2024-01-01T12:00:00Z", "2024-01-01T12:00:00"),
+                ("2024-01-01T12:00:00.125", "2024-01-01T12:00:00.125", "2024-01-01T12:00:00"),
+                ("2024-01-01T12:00:00,5", "2024-01-01T12:00:00.5", "2024-01-01T12:00:00"),
+                ("2024-01-01T12:00:00.123Z", "2024-01-01T12:00:00.123Z", "2024-01-01T12:00:00"),
+                ("2024-01-01T12:00:00,25+02:00", "2024-01-01T12:00:00.25+02:00", "2024-01-01T12:00:00"),
+                ("2024-01-01T12:30,5", "2024-01-01T12:30:30", "2024-01-01T12:30:30"),
+                ("2024-01-01T12:30.25Z", "2024-01-01T12:30:15Z", "2024-01-01T12:30:15"),
                 ("2024-02-29T00:07-03:30", "2024-02-29T00:07-03:30", "2024-02-29T00:07"),
                 (
                     "2024-01-01T12:00:00 UTC",
@@ -51,8 +57,9 @@ fn invalid_or_embedded_timestamp_never_contributes_a_clock_fragment() {
             "2024-01-01T12:00:00+02:6",
             "2024-01-01T12:00:00+2:30",
             "-2024-01-01T12:00:00",
-            "2024-01-01T12:00:00.125",
-            "2024-01-01T12:00:00,125",
+            "2024-01-01T12:00:00.12a",
+            "2024-01-01T12:00:00.1.2",
+            "2024-01-01T12:30,5x",
             "id2024-01-01T12:00:00",
             "2024-01-01T12:00:00_id",
             "https://example.org/2024-01-01T12:00:00",
@@ -103,6 +110,33 @@ fn assert_malformed_timestamp_is_reserved(stamp: &str) {
 fn decimal_inline_offsets_are_reserved() {
     for offset in ["+02:00.125", "+02:00,125", "+02.5", "-0230.5", "+02:00,18", "+02:00,125:00", "+02:00,18:45:99"] {
         assert_malformed_timestamp_is_reserved(&format!("2024-01-01T12:34:56{offset}"));
+    }
+}
+
+#[test]
+fn malformed_fraction_continuations_are_reserved() {
+    for stamp in [
+        "2024-01-01T12:00:00.1,2",
+        "2024-01-01T12:00:00.1Z.2",
+        "2024-01-01T12:00:00.1Z,2",
+        "2024-01-01T12:00,1.2",
+        "2024-01-01T12:00,1+02:00.2",
+    ] {
+        assert_malformed_timestamp_is_reserved(stamp);
+    }
+}
+
+#[test]
+fn a_fractional_timestamp_can_precede_a_comma_delimited_clock_or_date() {
+    for grammar in [TimeAnnotator::english, TimeAnnotator::spanish, TimeAnnotator::dutch] {
+        for stamp in ["2024-01-01T12:00:00.1", "2024-01-01T12:00:00.1Z", "2024-01-01T12:00:00.1+02:00"] {
+            for next in ["18:45", "2024-01-02", "2024-01-02T12:00:00.2Z"] {
+                let text = format!("{stamp},{next}");
+                let rows = grammar().find(&text, ViewId::SOURCE, None);
+                let spans: Vec<_> = rows.spans.iter().map(|(_, s)| &text[s.range()]).collect();
+                assert_eq!(spans, [stamp, next], "{text}");
+            }
+        }
     }
 }
 
@@ -253,6 +287,39 @@ fn timestamps_and_other_times_share_the_operator_rule() {
     }
 }
 
+/// A fraction keeps the sign and bounds at the whole second, as the
+/// same timestamp without one does.
+#[test]
+fn fractional_timestamps_keep_their_sign_at_the_whole_second() {
+    use turbo_analysis_layers::Relation::{After, Before, Since, Until};
+
+    let annotator = TimeAnnotator::english();
+    for (stamp, clock) in [
+        ("2026-07-14T15:00:00.123Z", "2026-07-14T15:00:00"),
+        ("2026-07-14T15:00:00,5", "2026-07-14T15:00:00"),
+        ("2026-07-14T15:00:00.123+02:00", "2026-07-14T15:00:00"),
+        ("2026-07-14T09:30,5Z", "2026-07-14T09:30:30"),
+    ] {
+        let instant = Some(DateTime::parse(clock).unwrap().local_seconds());
+        for (operator, relation, start, end) in [
+            ("> ", After, instant, None),
+            (">=", Since, instant, None),
+            ("< ", Before, None, instant),
+            ("<=", Until, None, instant),
+        ] {
+            let text = format!("créé ({operator}{stamp})");
+            let rows = annotator.find(&text, ViewId::SOURCE, None);
+            assert_eq!(rows.len(), 1, "{text}");
+            let (i, span) = rows.spans.iter().next().unwrap();
+            let row = rows.get(i);
+            assert_eq!(span.range(), "créé (".len()..text.len() - 1, "{text}");
+            assert_eq!(row.kind, TimeKind::DateTimeRange, "{text}");
+            assert_eq!(row.grain, TimeGrain::Second, "{text}");
+            assert_eq!((row.modifier.relation, row.start, row.end), (relation, start, end), "{text}");
+        }
+    }
+}
+
 /// The `>` that closes a markup tag is no sign: an exported timestamp
 /// between tags stays the written instant. A `>` after a `<` that opens
 /// no tag still compares.
@@ -287,4 +354,15 @@ fn a_tag_closing_bracket_leaves_the_timestamp_unsigned() {
             assert_eq!(rows.get(i).modifier.relation, relation, "{text}");
         }
     }
+}
+
+#[test]
+fn a_fraction_can_precede_a_meridiem_clock() {
+    let stamp = "2024-01-01T12:00:00.1Z";
+    for clock in ["2pm", "2:35pm", "2:35AM", "2p.m.", "2p.m", "2a.m.", "2a.m", "2 p. m.", "2:35 p.m.", "2\u{a0}pm"] {
+        let text = format!("{stamp},{clock}");
+        let rows = TimeAnnotator::english().find(&text, ViewId::SOURCE, None);
+        assert_eq!(rows.spans.iter().map(|(_, s)| &text[s.range()]).collect::<Vec<_>>(), [stamp, clock]);
+    }
+    assert_malformed_timestamp_is_reserved("2024-01-01T12:00:00.1Z,2pmx");
 }

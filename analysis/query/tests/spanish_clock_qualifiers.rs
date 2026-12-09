@@ -1,9 +1,10 @@
 //! A clock qualifier after an hour (a meridiem such as `p. m.` or `p.m.`,
 //! or `en punto` before a part of the day) stays in the query's time
 //! window, so the filter reads the hour the document grammar reads on
-//! the whole text instead of the bare hour twelve hours off. Surfaces
-//! end at the last word token, so a trailing abbreviation dot (`p. m.`)
-//! is not part of the surface.
+//! the whole text instead of the bare hour twelve hours off. An unsigned
+//! surface ends at the last word token, so a trailing abbreviation dot
+//! (`p. m.`) is not part of it; a signed one keeps the dot, as the signed
+//! clock filters in `spanish_signed_clocks.rs` do.
 
 use turbo_analysis_layers::Relation;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
@@ -65,10 +66,10 @@ fn signed_spanish_meridiem_stays_with_its_hour() {
     use QueryComparisonOp::{Gt, Lte};
     use Relation::{After, Until};
     check(&[
-        ("lunes > las 3 p. m.", "lunes > las 3 p. m", Gt, local("2026-07-20T15:00"), None, After),
-        ("lunes <= las 9 p. m.", "lunes <= las 9 p. m", Lte, None, local("2026-07-20T21:00"), Until),
-        ("lunes > las 3 y media p. m.", "lunes > las 3 y media p. m", Gt, local("2026-07-20T15:30"), None, After),
-        ("lunes > las 3:00 p. m.", "lunes > las 3:00 p. m", Gt, local("2026-07-20T15:00"), None, After),
+        ("lunes > las 3 p. m.", "lunes > las 3 p. m.", Gt, local("2026-07-20T15:00"), None, After),
+        ("lunes <= las 9 p. m.", "lunes <= las 9 p. m.", Lte, None, local("2026-07-20T21:00"), Until),
+        ("lunes > las 3 y media p. m.", "lunes > las 3 y media p. m.", Gt, local("2026-07-20T15:30"), None, After),
+        ("lunes > las 3:00 p. m.", "lunes > las 3:00 p. m.", Gt, local("2026-07-20T15:00"), None, After),
     ]);
 }
 
@@ -121,9 +122,9 @@ fn standalone_signed_colon_clock_keeps_its_meridiem() {
     use QueryComparisonOp::{Gt, Lte};
     use Relation::{After, Until};
     check(&[
-        ("> las 3:00 p. m.", "> las 3:00 p. m", Gt, Some(54_000), None, After),
-        ("<= las 9:30 p. m.", "<= las 9:30 p. m", Lte, None, Some(77_400), Until),
-        ("> las 3:00 p.m.", "> las 3:00 p.m", Gt, Some(54_000), None, After),
+        ("> las 3:00 p. m.", "> las 3:00 p. m.", Gt, Some(54_000), None, After),
+        ("<= las 9:30 p. m.", "<= las 9:30 p. m.", Lte, None, Some(77_400), Until),
+        ("> las 3:00 p.m.", "> las 3:00 p.m.", Gt, Some(54_000), None, After),
     ]);
 }
 
