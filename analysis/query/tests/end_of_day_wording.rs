@@ -85,13 +85,26 @@ fn late_before_a_day_is_its_second_half() {
 #[test]
 fn spanish_portion_words_reach_the_grammar() {
     let tomorrow = last_second("2026-07-15", "2026-07-16");
-    for query in ["al final de mañana", "a finales de mañana", "final de mañana", "fin de mañana"] {
+    for query in [
+        "al final de mañana",
+        "a final de mañana",
+        "del final de mañana",
+        "a finales de mañana",
+        "final de mañana",
+        "fin de mañana",
+    ] {
         assert_eq!(row("es", query), tomorrow, "{query}");
     }
     assert_eq!(row("es", "al final de hoy"), last_second("2026-07-14", "2026-07-15"));
     assert_eq!(row("es", "al final del lunes"), last_second("2026-07-20", "2026-07-21"));
     for (query, start, end) in [
         ("al final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("a final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("del final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("reuniones a final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("informe del final de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("a final de mes", "2026-07-16T00:00", "2026-08-01T00:00"),
+        ("del final de mes", "2026-07-16T00:00", "2026-08-01T00:00"),
         ("a finales de julio", "2026-07-16T00:00", "2026-08-01T00:00"),
         ("a principios de julio", "2026-07-01T00:00", "2026-07-16T00:00"),
         ("al inicio de julio", "2026-07-01T00:00", "2026-07-16T00:00"),
@@ -100,6 +113,9 @@ fn spanish_portion_words_reach_the_grammar() {
     ] {
         assert_eq!(row("es", query), span(start, end), "{query}");
     }
+    let aug = Some(local("2026-08-01T00:00"));
+    assert_eq!(row("es", "antes del final de julio"), (QueryComparisonOp::Lt, None, aug, None));
+    assert_eq!(row("es", "después del final de julio"), (QueryComparisonOp::Gte, aug, None, None));
     // The day and the month alone are whole.
     assert_eq!(row("es", "mañana"), span("2026-07-15T00:00", "2026-07-16T00:00"));
     assert_eq!(row("es", "julio"), span("2026-07-01T00:00", "2026-08-01T00:00"));
@@ -116,14 +132,15 @@ fn deadline_prefixes_keep_the_named_day_bound() {
 
 #[test]
 fn spanish_adjectival_final_stays_in_the_search_text() {
-    let query = "informe final de julio";
-    assert_eq!(row("es", query), span("2026-07-01T00:00", "2026-08-01T00:00"));
     let analyzer = OnePassQueryAnalyzer::builder()
         .with_default_language("es")
         .with_reference_date(Date::new(2026, 7, 14).unwrap())
         .build()
         .unwrap();
-    assert!(analyzer.analyze(query).unwrap().free_text.split_whitespace().any(|word| word == "final"));
+    for query in ["informe final de julio", "la final de julio"] {
+        assert_eq!(row("es", query), span("2026-07-01T00:00", "2026-08-01T00:00"), "{query}");
+        assert!(analyzer.analyze(query).unwrap().free_text.split_whitespace().any(|word| word == "final"), "{query}");
+    }
 }
 
 #[test]

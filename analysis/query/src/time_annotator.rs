@@ -140,11 +140,12 @@ impl Annotator for QueryTimeAnnotator {
             let token = |k: usize| &text[starts[k] as usize..ends[k] as usize];
             let in_time_context = |k: usize| {
                 // Bare `final de ...` can start a time phrase. Within a
-                // search, `al final` or `el final` introduces the time noun.
+                // search, `a final`, `al final`, `del final`, or `el final`
+                // introduces the time noun.
                 if self.is_spanish
                     && k > 0
                     && token(k).eq_ignore_ascii_case("final")
-                    && !with_lowercase(token(k - 1), |w| matches!(w, "al" | "el"))
+                    && !with_lowercase(token(k - 1), |w| matches!(w, "a" | "al" | "del" | "el"))
                 {
                     return false;
                 }
