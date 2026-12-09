@@ -374,6 +374,7 @@ impl Literal<'_> {
                 end,
                 duration_ms: None,
                 ambiguous: false,
+                relative: false,
                 timex,
             });
             return;
