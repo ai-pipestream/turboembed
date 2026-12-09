@@ -512,6 +512,14 @@ sampled from both books without the same regional split. Neither fit
 used Chapter I. At 0.50 the new ensemble matched 46 CPU mentions and
 five edges in 9.98 s (warm median). Keep the prior projection for trials.
 
+The 0.45 setting is a Chapter I experiment. Replaying the prior multilingual
+head alone on the 192 test frames at 0.45 recovered two more CPU spans
+but added four more unmatched spans. Agreement F1 fell from 0.757 to 0.754.
+For the larger fit, validation selected 0.40. On those same test frames
+it matched 71 of 89 CPU spans and returned 26 unmatched spans (F1 0.763).
+These comparisons measure agreement with CPU predictions. They do not
+establish accuracy against human annotations or justify a new default.
+
 ## Device or CPU
 
 A Hailo-8 has no memory of its own, so a frame of one row pays for

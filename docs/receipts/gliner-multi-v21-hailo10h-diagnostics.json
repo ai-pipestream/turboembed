@@ -1004,5 +1004,166 @@
       ]
     },
     "corpus": "Alice in Wonderland and US Constitution. Each book split by token position at 80% and 90% before sampling. Earlier projection used both books without a region split. Chapter I was excluded throughout."
+  },
+  "multilingual_thresholds": {
+    "method": "Replay the captured 10H states through the multilingual head only. CPU threshold 0.50. Select the best exact span F1 on 192 validation frames. Compare it with 0.50 and 0.45 on the same 192 test frames used for projection diagnostics. These are exploratory CPU agreement scores, not labeled accuracy.",
+    "prior": {
+      "validation": {
+        "0.5": {
+          "common": 81,
+          "found": 96,
+          "cpu": 109,
+          "f1": 0.7902439024390244
+        },
+        "0.45": {
+          "common": 84,
+          "found": 100,
+          "cpu": 109,
+          "f1": 0.8038277511961722
+        },
+        "0.55": {
+          "common": 75,
+          "found": 88,
+          "cpu": 109,
+          "f1": 0.7614213197969543
+        },
+        "0.4": {
+          "common": 88,
+          "found": 110,
+          "cpu": 109,
+          "f1": 0.8036529680365296
+        },
+        "0.6": {
+          "common": 67,
+          "found": 79,
+          "cpu": 109,
+          "f1": 0.7127659574468085
+        },
+        "0.35": {
+          "common": 93,
+          "found": 120,
+          "cpu": 109,
+          "f1": 0.8122270742358079
+        },
+        "0.65": {
+          "common": 58,
+          "found": 64,
+          "cpu": 109,
+          "f1": 0.6705202312138728
+        },
+        "0.3": {
+          "common": 96,
+          "found": 135,
+          "cpu": 109,
+          "f1": 0.7868852459016393
+        },
+        "0.7": {
+          "common": 51,
+          "found": 57,
+          "cpu": 109,
+          "f1": 0.6144578313253012
+        }
+      },
+      "best": 0.35,
+      "test": {
+        "0.5": {
+          "common": 64,
+          "found": 80,
+          "cpu": 89,
+          "f1": 0.757396449704142
+        },
+        "0.45": {
+          "common": 66,
+          "found": 86,
+          "cpu": 89,
+          "f1": 0.7542857142857143
+        },
+        "0.35": {
+          "common": 70,
+          "found": 98,
+          "cpu": 89,
+          "f1": 0.7486631016042781
+        }
+      }
+    },
+    "larger_fit": {
+      "validation": {
+        "0.5": {
+          "common": 81,
+          "found": 96,
+          "cpu": 109,
+          "f1": 0.7902439024390244
+        },
+        "0.45": {
+          "common": 85,
+          "found": 102,
+          "cpu": 109,
+          "f1": 0.8056872037914692
+        },
+        "0.55": {
+          "common": 72,
+          "found": 85,
+          "cpu": 109,
+          "f1": 0.7422680412371134
+        },
+        "0.4": {
+          "common": 91,
+          "found": 113,
+          "cpu": 109,
+          "f1": 0.8198198198198198
+        },
+        "0.6": {
+          "common": 68,
+          "found": 80,
+          "cpu": 109,
+          "f1": 0.7195767195767195
+        },
+        "0.35": {
+          "common": 93,
+          "found": 122,
+          "cpu": 109,
+          "f1": 0.8051948051948052
+        },
+        "0.65": {
+          "common": 58,
+          "found": 67,
+          "cpu": 109,
+          "f1": 0.6590909090909091
+        },
+        "0.3": {
+          "common": 96,
+          "found": 132,
+          "cpu": 109,
+          "f1": 0.7966804979253111
+        },
+        "0.7": {
+          "common": 55,
+          "found": 62,
+          "cpu": 109,
+          "f1": 0.6432748538011696
+        }
+      },
+      "best": 0.4,
+      "test": {
+        "0.5": {
+          "common": 63,
+          "found": 80,
+          "cpu": 89,
+          "f1": 0.7455621301775148
+        },
+        "0.45": {
+          "common": 67,
+          "found": 89,
+          "cpu": 89,
+          "f1": 0.7528089887640449
+        },
+        "0.4": {
+          "common": 71,
+          "found": 97,
+          "cpu": 89,
+          "f1": 0.7634408602150538
+        }
+      }
+    }
   }
 }
