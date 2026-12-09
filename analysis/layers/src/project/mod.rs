@@ -237,7 +237,7 @@ impl ProjectableLayer for Times {
             start: self.start.clone(),
             end: self.end.clone(),
             duration_ms: self.duration_ms.clone(),
-            ambiguous: self.ambiguous.clone(),
+            flags: self.flags.clone(),
             timex: self.timex.clone(),
         };
         check_invariants(&out)?;

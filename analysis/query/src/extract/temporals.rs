@@ -5,7 +5,6 @@ use turbo_analysis::{Document, Key, Span};
 use turbo_analysis_layers::{
     DAY_SECONDS, Money, Origin, Portion, Quantities, Relation, Temporals, TimeGrain, TimeKind, TimeMention, Times,
 };
-use turbo_grammar::times::RelativeTimeSpans;
 use turbo_grammar::{GRAMMAR_MONEY, GRAMMAR_PERCENTS};
 
 use super::{ES_TIMES, NL_TIMES, evidence_for, select_non_overlapping, source_span_and_surface};
@@ -97,7 +96,6 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
             && !times.spans.is_empty()
         {
             let dutch = time_key.name == NL_TIMES;
-            let relative_spans = dutch.then(|| doc.get_key(&Key::<RelativeTimeSpans>::named(NL_TIMES))).flatten();
             let ev = evidence_for(doc, &time_key);
             let view = times.spans.view();
             for (ix, raw_span) in times.spans.iter() {
@@ -123,12 +121,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                 let duration_ms = m.duration_ms.or_else(|| {
                     start_epoch_seconds.zip(end_epoch_seconds).map(|(s, e)| e.saturating_sub(s).saturating_mul(1_000))
                 });
-                let relative = if dutch {
-                    relative_spans.is_some_and(|spans| spans.contains(view, raw_span))
-                } else {
-                    is_relative_time_surface(&surface)
-                };
-                let origin = if relative { Origin::Relative } else { Origin::Absolute };
+                let origin = if m.relative { Origin::Relative } else { Origin::Absolute };
                 // For the same span, prefer a resolved Dutch date, with or without
                 // a clock, over a generic numeric reading.
                 let dated = matches!(m.kind, TimeKind::Date | TimeKind::DateTime);
@@ -248,16 +241,4 @@ fn after_an_instant(m: &TimeMention<'_>) -> bool {
     let clock_moved_by_days =
         m.grain == TimeGrain::Day && m.kind == TimeKind::DateTimeRange && m.modifier.portion == Portion::Whole;
     clock || clock_moved_by_days || m.modifier.portion == Portion::Start
-}
-
-fn is_relative_time_surface(surface: &str) -> bool {
-    #[rustfmt::skip]
-    const RELATIVE_MARKERS: &[&str] = &[
-        "ago", "ayer", "coming", "esta", "este", "following", "hoy", "last", "mañana", "next", "now", "pasada", "pasado", "past",
-        "próxima", "próximo", "this", "today", "tomorrow", "tonight", "within", "yesterday",
-    ];
-    debug_assert!(RELATIVE_MARKERS.is_sorted(), "binary_search needs the markers in byte order");
-    surface
-        .split_whitespace()
-        .any(|w| crate::lang_model::with_lowercase(w, |l| RELATIVE_MARKERS.binary_search(&l).is_ok()))
 }
