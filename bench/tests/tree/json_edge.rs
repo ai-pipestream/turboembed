@@ -49,7 +49,7 @@ fn nothing_in_the_workspace_calls_the_json_edge() {
     let root = crate::common::workspace();
     let read = |path: &str| std::fs::read_to_string(root.join(path));
     let routes = routes(&read(EDGE).expect("the edge module"));
-    for known in ["/v1/embeddings", "/v1/models"] {
+    for known in ["/v1/embeddings", "/v1/models", "/v1/rerank", "/v1/chunks"] {
         assert!(routes.iter().any(|r| r == known), "{known} is not among {routes:?}; the scan is too narrow");
     }
     let listed = crate::common::git(&root, &["ls-files", "-z"]);

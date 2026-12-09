@@ -303,6 +303,24 @@ commit before them must be regenerated where a line says
   and `grpc-timeout` deadlines. Off unless set; services inside the
   system call gRPC (docs/http-json.md) (#3663).
 
+- HTTP/JSON routes `POST /v1/rerank` (the Cohere v2 and Jina rerank
+  request: `query`, `documents`, `top_n`, `return_documents`,
+  `relevant_spans`) and `POST /v1/chunks` (a text cut into chunks sized
+  for a model, with exact offsets in UTF-8, UTF-16 or code points, token
+  counts and each chunk's vector) on the `--http-listen` listener. Each
+  is an adapter over a gRPC call (`RerankAndHighlight`,
+  `AnalyzeDocumentProgressive`) and answers that call's scores, spans,
+  offsets and vectors exactly, under the same TLS, tokens, limits,
+  priority lanes and deadlines (docs/http-json.md) (#2439).
+
+- `RerankAndHighlightRequest` gains `top_n` (answer only the best
+  results) and `highlight_min_score` (leave out highlights scoring under
+  a floor), and `AnalyzePipelineRequest` gains `chunk_budget`
+  (`ChunkBudget`: `max_tokens`, `target_tokens`) to size the chunks
+  `turbo:chunker` cuts under listed steps or a profile. All three are
+  additive: unset, each call answers as before (docs/grpc-analysis.md)
+  (#2439).
+
 - `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
