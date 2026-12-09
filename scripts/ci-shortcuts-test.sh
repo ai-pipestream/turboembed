@@ -129,6 +129,19 @@ scenario jobs-down; group; rm "$FIXTURES/repos_example_repo_actions_runs_100_job
 expect "a job listing fails" merge_group "$none"
 scenario queue-tree-down; group; pr_runs; queue_runs 201@5555555555555555555555555555555555555555; run_jobs 201 5555555555555555555555555555555555555555 lint:success
 expect "a queue run whose commit the API cannot read" merge_group "$none"
+# The listing of queue runs fails: nothing is reused from a queue run, and
+# the run still gets its outputs. An earlier form of this test held the
+# case and a merge of two fixes dropped it.
+queue_list="repos_example_repo_actions_workflows_ci.yml_runs_event_merge_group_per_page_30"
+scenario queue-list-down; group; pr_runs; rm "$FIXTURES/$queue_list"
+expect "the queue run listing fails" merge_group "$none"
+scenario queue-list-down-pr-run; group; rm "$FIXTURES/$queue_list"
+expect "the queue run listing fails beside a pull request run" merge_group $'reused=["lint"]\nreused_from=100'
+# A run of another event in the listing of queue runs is no queue run,
+# whatever its tree.
+scenario queue-list-other-event; group; pr_runs; commit 5555555555555555555555555555555555555555 "$tree" 7777777777777777777777777777777777777777 1111111111111111111111111111111111111111; run_jobs 203 5555555555555555555555555555555555555555 lint:success
+printf '%s\n' '{"workflow_runs": [{"id": 203, "head_sha": "5555555555555555555555555555555555555555", "event": "pull_request"}]}' > "$FIXTURES/$queue_list"
+expect "a run of another event among the queue runs" merge_group "$none"
 scenario not-a-merge; group; commit 3333333333333333333333333333333333333333 "$tree" 7777777777777777777777777777777777777777
 expect "a group commit that is not a merge" merge_group "$none"
 # Two pull requests: 7777777777777777777777777777777777777777 <- 4444444444444444444444444444444444444444 (2222222222222222222222222222222222222222) <- 3333333333333333333333333333333333333333 (1111111111111111111111111111111111111111). The newest head
@@ -136,8 +149,8 @@ expect "a group commit that is not a merge" merge_group "$none"
 scenario two; group; commit 3333333333333333333333333333333333333333 "$tree" 4444444444444444444444444444444444444444 1111111111111111111111111111111111111111; commit 4444444444444444444444444444444444444444 "$other" 7777777777777777777777777777777777777777 2222222222222222222222222222222222222222
 expect "two pull requests in the group" merge_group $'reused=["lint"]\nreused_from=100'
 
-# A pull request or the hourly run reuses nothing.
-for event in pull_request schedule; do
+# A pull request, the hourly run or a run started by hand reuses nothing.
+for event in pull_request schedule workflow_dispatch; do
   scenario "$event"; group; queue_runs 201@5555555555555555555555555555555555555555; commit 5555555555555555555555555555555555555555 "$tree" 7777777777777777777777777777777777777777 1111111111111111111111111111111111111111; run_jobs 201 5555555555555555555555555555555555555555 lint:success
   expect "$event run" "$event" "$none"
 done
