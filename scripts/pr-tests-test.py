@@ -259,7 +259,6 @@ class PullRequestTests(unittest.TestCase):
         ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-markdown-parser", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
         ("docs/grpc-quickstart.md", [], ["proto"]),
-        ("scripts/test-grpc-quickstart.py", [], ["proto"]),
         ("docs/grpc.md", ["turbo-kserve"], ["proto"]),
         ("docs/pii.md", ["turbo-pii"], []),
         ("docs/licences.md", ["turbo-normalize"], []),

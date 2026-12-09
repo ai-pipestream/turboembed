@@ -73,6 +73,8 @@ fn after_next_and_que_viene_queries_resolve_expected_periods() {
             local("2026-07-17T00:00"),
             RelNone,
         ),
+        ("day after next", "day after next", Range, local("2026-07-16T00:00"), local("2026-07-17T00:00"), RelNone),
+        ("updates before day after next", "before day after next", Lt, None, local("2026-07-16T00:00"), Before),
         ("the day after", "the day after", Range, local("2026-07-15T00:00"), local("2026-07-16T00:00"), RelNone),
         ("< the month after next", "< the month after next", Lt, None, local("2026-09-01T00:00"), Before),
         ("<= the month after next", "<= the month after next", Lt, None, local("2026-10-01T00:00"), Until),
@@ -179,13 +181,15 @@ fn fin_de_semana_que_viene_is_next_weekend() {
             ("el fin de semana que viene", "el fin de semana que viene", Range, sat, mon, RelNone),
             ("<= el fin de semana que viene", "<= el fin de semana que viene", Lt, None, mon, Until),
             ("el próximo fin de semana", "el próximo fin de semana", Range, sat, mon, RelNone),
+            ("fin de semana", "fin de semana", Range, this_sat, this_mon, RelNone),
+            ("el fin de semana", "el fin de semana", Range, this_sat, this_mon, RelNone),
+            ("<= el fin de semana", "<= el fin de semana", Lt, None, this_mon, Until),
             ("este fin de semana", "este fin de semana", Range, this_sat, this_mon, RelNone),
             ("la semana que viene", "la semana que viene", Range, this_mon, mon, RelNone),
         ],
     );
-    // The grammar has no plural weekend, nor a bare one yet: no filter
-    // beats next week or the end of this week.
-    for query in ["fines de semana que viene", "fin de semana", "el fin de semana"] {
+    // A plural weekend cannot supply the singular unit in `que viene`.
+    for query in ["fines de semana que viene", "fines de semana"] {
         let plan = es.analyze(query).unwrap();
         assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
     }

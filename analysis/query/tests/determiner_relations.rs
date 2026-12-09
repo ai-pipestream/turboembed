@@ -119,11 +119,27 @@ fn signs_before_a_duration_keep_their_comparison() {
         ("< 2 hours", Lt, 2 * HOUR_MS),
         (">= 3 days", Gte, 3 * DAY_MS),
         ("> 2 hours", Gt, 2 * HOUR_MS),
+        ("> the 3 hours", Gt, 3 * HOUR_MS),
+        (">= the 3 days", Gte, 3 * DAY_MS),
+        ("< the 3 hours", Lt, 3 * HOUR_MS),
+        ("<= the 3 days", Lte, 3 * DAY_MS),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
         assert_eq!(&query[filter.span.range()], filter.surface, "{query:?}");
+        if let Some((_, amount)) = query.split_once("the ") {
+            assert_eq!(&query[filter.value_span.range()], amount, "{query}");
+            let relation = match want_op {
+                Gt => Relation::More,
+                Gte => Relation::Since,
+                Lt => Relation::Less,
+                Lte => Relation::Until,
+                _ => unreachable!(),
+            };
+            assert_eq!(t.modifier.relation, relation, "{query}");
+            assert_eq!((t.start_inclusive, t.end_inclusive), (want_op != Gt, want_op == Lte), "{query}");
+        }
         assert_eq!(
             (
                 filter.surface.as_str(),

@@ -26,7 +26,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_par", AMOUNT, &[word("un"), word("par"), word("de")], en::b_amount_two),
     rr("amount_media", AMOUNT, &[word("media")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("dur", DUR, &[node(AMOUNT), node(UNIT)], en::b_dur),
-    rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], en::b_dur_letter),
+    rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], |v, c| {
+        crate::time::comparison::horizontal_gaps(c, c.end - 2).then(|| en::b_dur_letter(v, c))?
+    }),
     rr("dur_todo_el", DUR, &[word("todo"), word("el"), node(UNIT)], en::b_dur_one),
     rr("dur_toda_la", DUR, &[word("toda"), word("la"), node(UNIT)], en::b_dur_one),
     rr("dur_otro", DUR, &[word("otro"), node(UNIT)], en::b_dur_one),

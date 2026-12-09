@@ -39,3 +39,27 @@ fn business_day_and_calendar_clock_ranges_keep_their_endpoints() {
         assert_eq!(mentions, [(text, kind, timex)]);
     }
 }
+
+#[test]
+fn paragraph_break_separates_business_day_range_from_following_duration() {
+    let annotator = TimeAnnotator::english();
+    let reference = DateTime::parse("2026-07-17T00:00");
+    for text in [
+        "next 2 business days\r\n\r\n1 hour",
+        "next 2 business days\n\n1 hour",
+        "next 2 business days\n  \n1 hour",
+        "next 2 business days\u{2029}1 hour",
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, reference);
+        let mentions: Vec<_> =
+            rows.spans.iter().map(|(i, span)| (&text[span.range()], rows.get(i).kind, rows.get(i).timex)).collect();
+        assert_eq!(
+            mentions,
+            [
+                ("next 2 business days", TimeKind::DateRange, "(2026-07-20,2026-07-22,P2BD)"),
+                ("1 hour", TimeKind::Duration, "PT1H"),
+            ],
+            "{text:?}"
+        );
+    }
+}

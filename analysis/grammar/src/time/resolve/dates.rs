@@ -332,6 +332,7 @@ pub fn dates(spec: DateSpec, now: DateTime) -> Option<Choice> {
         DateSpec::Cal { year, month, day, weekday } => cal(year, month, day, weekday, now),
         DateSpec::WeekdayDay { weekday, day, this_month } => weekday_day(weekday, day, this_month, today),
         DateSpec::Rel { grain, n } => relative(grain, i32::from(n), today).map(Choice::one),
+        DateSpec::NextBusinessDay => shift_business_days(today, 1).map(concrete_day).map(Choice::one),
         DateSpec::Fortnight { n } => {
             let start = monday(today)?.plus_weeks(2 * i64::from(n))?;
             range_period(start, Duration::units(Unit::Week, 2)?, None).map(Choice::one)

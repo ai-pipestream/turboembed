@@ -107,6 +107,17 @@ pub(crate) fn b_every_weekday(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     at(c, weekday_point(term(&v[0]).0 as u8))
 }
 
+/// A single weekly interval can be expressed by the weekday pattern.
+/// A longer interval would lose its count.
+fn b_weekly_on(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let Recurrence::Every(interval) = set_of(c, &v[0])? else { return None };
+    if interval.parts() != [(Unit::Week, MILLI)] {
+        return None;
+    }
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    b_every_weekday(&v[1..], c)
+}
+
 pub(crate) fn b_weekdays(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (wd, flags) = term(&v[0]);
     (flags & PLURAL != 0).then(|| at(c, weekday_point(wd as u8)))?
@@ -131,6 +142,7 @@ pub(crate) fn with_clock(c: &Ctx<'_>, set: &Value, clock: &Value) -> Option<Valu
 }
 
 pub(crate) fn b_set_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     with_clock(c, &v[0], &v[1])
 }
 
@@ -140,6 +152,7 @@ pub(crate) fn b_clock_set(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn b_weekdays_clock(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     let (wd, flags) = term(&v[0]);
     if flags & PLURAL == 0 {
         return None;
@@ -194,6 +207,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("set_every_alternate_weekday", SET, &[word("every"), word("alternate"), node(WEEKDAY)], b_every_weekday),
     rr("set_every_second_weekday", SET, &[word("every"), word("second"), node(WEEKDAY)], b_every_weekday),
     rr("set_each_weekday", SET, &[word("each"), node(WEEKDAY)], b_every_weekday),
+    rr("set_weekly_on", SET, &[node(SET), word("on"), node(WEEKDAY)], b_weekly_on),
     rr("set_weekdays", SET, &[node(WEEKDAY)], b_weekdays),
     rr("set_weekdays_clock", SET, &[node(WEEKDAY), opt_word("at"), node(CLOCK)], b_weekdays_clock),
     rr("set_clock", SET, &[node(SET), opt_word("at"), node(CLOCK)], b_set_clock),

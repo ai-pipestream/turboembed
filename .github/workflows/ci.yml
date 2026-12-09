@@ -138,6 +138,7 @@ jobs:
           cargo clippy --locked -p turbo-bench --all-targets --features grammar -- -D warnings
           cargo clippy --locked -p turbo-bench --all-targets --features lattice -- -D warnings
           cargo clippy --locked -p turbo-bench --all-targets --features lattice,grammar,postag -- -D warnings
+          cargo clippy --locked -p turbo-bench --all-targets --features serving -- -D warnings
       - name: clippy (npu)
         run: cargo clippy -p turbo --features npu --all-targets
       - name: clippy (turboquant)
@@ -269,11 +270,16 @@ jobs:
         with:
           go-version: '1.25.x'
           cache: false
+      # docs/grpc-quickstart.md as a reader runs it, with the real grpcurl
+      # (server/tests/grpc_quickstart_doc.rs). The test skips its live part
+      # where no archive is named, so this step names one
+      # (bench/tests/tree/grpc_quickstart.rs).
       - name: Run the published grpcurl examples against packaged protos
         run: |
           GOBIN="$RUNNER_TEMP/bin" go install github.com/fullstorydev/grpcurl/cmd/grpcurl@v1.9.3
-          PATH="$PWD/target/debug:$RUNNER_TEMP/bin:$PATH" python3 scripts/test-grpc-quickstart.py \
-            "$RUNNER_TEMP/proto-stubs-dist/turboembed-proto-v0.1.0.tar.gz" testdata/tiny-bert-bundle
+          PATH="$RUNNER_TEMP/bin:$PATH" \
+            TURBO_TEST_GRPC_QUICKSTART_ARCHIVE="$RUNNER_TEMP/proto-stubs-dist/turboembed-proto-v0.1.0.tar.gz" \
+            cargo test --locked -p turbo-kserve --test grpc_quickstart_doc
       # The demo page itself in a browser against the real server (issue
       # #2149, docs/demo.md): layout at two widths, the tab keys and the
       # catalog filter. It reuses this job's Node and its build of
@@ -337,6 +343,11 @@ jobs:
         env:
           CARGO_PROFILE_DEV_DEBUG_ASSERTIONS: "false"
         run: cargo test --locked -p turbo-bench --features lattice,grammar --test throughput_build
+      # `turbo-bench serving` is behind a feature no other job builds its
+      # tests with: the measurement against a real server on the small
+      # bundle, and the mode's own opt-level zero refusal.
+      - name: serving mode measures a real server
+        run: cargo test --locked -p turbo-bench --features serving --test serving --test throughput_build
       - name: optimized throughput accepts debug assertions
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: "1"

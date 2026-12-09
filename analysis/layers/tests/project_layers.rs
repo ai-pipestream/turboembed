@@ -246,10 +246,12 @@ fn numeric_temporal_pii_sentiment_discourse_and_table_layers_project() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: true,
         timex: "2026-05-01",
     });
     let times_src = doc.project_layer(&times, ViewId::SOURCE).unwrap();
     assert_eq!(times_src.spans.get(Ix::new(0)), Span::new(27, 37));
+    assert!(times_src.get(Ix::new(0)).relative);
     doc.add(&Key::DEFAULT, times_src, prov()).unwrap();
     let mut temporals = Temporals::new(grand_id);
     temporals.push(TemporalMention {
