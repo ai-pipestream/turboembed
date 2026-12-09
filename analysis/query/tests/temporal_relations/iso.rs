@@ -13,8 +13,9 @@ fn on_leaves_the_iso_timestamp_at_its_document_offsets() {
     for prefix in ["on ", "x on ", "mail\n> on ", "café ON "] {
         let text = format!("{prefix}{stamp}");
         let times = grammar.find(&text, ViewId::SOURCE, None);
-        let spans: Vec<_> = times.spans.iter().map(|(_, span)| span.range()).collect();
-        assert_eq!(spans, [prefix.len()..text.len()]);
+        assert_eq!(times.spans.len(), 1, "{text}");
+        let (_, span) = times.spans.iter().next().unwrap();
+        assert_eq!(span.range(), prefix.len()..text.len(), "{text}");
         assert_eq!(row(&analyzer, &text), (stamp.into(), QueryComparisonOp::Range, start, end, Relation::None));
     }
     assert_eq!(row(&analyzer, "on monday").0, "on monday");
