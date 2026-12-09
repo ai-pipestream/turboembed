@@ -1,0 +1,170 @@
+package ai.pipestream.turboembed.langchain4j;
+
+import ai.pipestream.turboembed.TurboAnalyzer;
+import ai.pipestream.turboembed.TurboSpanData;
+import dev.langchain4j.data.document.Document;
+import dev.langchain4j.data.document.DocumentSplitter;
+import dev.langchain4j.data.document.Metadata;
+import dev.langchain4j.data.segment.TextSegment;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Objects;
+import turbo.result.v1.AnalysisServiceGrpc.AnalysisServiceBlockingStub;
+import turbo.result.v1.TurboAnalysis.AnalyzePipelineRequest;
+import turbo.result.v1.TurboAnalysis.AnalyzeProgressiveEvent;
+import turbo.result.v1.TurboAnalysis.TypedResultOptions;
+import turbo.result.v1.TurboTypedAnnotations.OffsetMode;
+import turbo.result.v1.TurboTypedAnnotations.SpanFragment;
+import turbo.result.v1.TurboTypedAnnotations.TypedAnnotation;
+import turbo.result.v1.TurboTypedAnnotations.TypedDocumentResult;
+import turbo.result.v1.TurboTypedAnnotations.TypedLayer;
+
+/**
+ * LangChain4j {@link DocumentSplitter} backed by either a remote {@code turbo-kserve} DP chunker
+ * ({@code AnalyzeDocumentProgressive} with {@code turbo:chunker}) or an in-process
+ * {@link TurboAnalyzer} sentence-boundary splitter.
+ */
+public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoCloseable {
+    public static final String META_CHUNK_INDEX = "chunk_index";
+    public static final String META_CHUNK_START = "chunk_start";
+    public static final String META_CHUNK_END = "chunk_end";
+
+    private final TurboAnalyzer analyzer;
+    private final boolean ownsAnalyzer;
+    private final int maxChunkChars;
+    private final int overlapSentences;
+    private final AnalysisServiceBlockingStub stub;
+    private final String modelName;
+
+    private TurboEmbedDocumentSplitter(
+            TurboAnalyzer analyzer,
+            boolean ownsAnalyzer,
+            int maxChunkChars,
+            int overlapSentences,
+            AnalysisServiceBlockingStub stub,
+            String modelName) {
+        this.analyzer = analyzer;
+        this.ownsAnalyzer = ownsAnalyzer;
+        this.maxChunkChars = maxChunkChars;
+        this.overlapSentences = overlapSentences;
+        this.stub = stub;
+        this.modelName = modelName;
+    }
+
+    /** Creates an in-process sentence-boundary splitter over {@code analyzer}. */
+    public static TurboEmbedDocumentSplitter inProcess(
+            TurboAnalyzer analyzer, int maxChunkChars, int overlapSentences, boolean ownsAnalyzer) {
+        Objects.requireNonNull(analyzer, "analyzer");
+        if (maxChunkChars <= 0) {
+            throw new IllegalArgumentException("maxChunkChars must be positive");
+        }
+        if (overlapSentences < 0) {
+            throw new IllegalArgumentException("overlapSentences must be non-negative");
+        }
+        return new TurboEmbedDocumentSplitter(analyzer, ownsAnalyzer, maxChunkChars, overlapSentences, null, null);
+    }
+
+    /** Creates a remote splitter backed by {@code AnalyzeDocumentProgressive} ({@code turbo:chunker}). */
+    public static TurboEmbedDocumentSplitter remote(AnalysisServiceBlockingStub stub, String modelName) {
+        Objects.requireNonNull(stub, "stub");
+        if (modelName == null || modelName.isBlank()) {
+            throw new IllegalArgumentException("modelName must be non-blank");
+        }
+        return new TurboEmbedDocumentSplitter(null, false, 0, 0, stub, modelName);
+    }
+
+    @Override
+    public List<TextSegment> split(Document document) {
+        Objects.requireNonNull(document, "document");
+        String text = document.text();
+        if (text == null || text.isEmpty()) {
+            return List.of();
+        }
+        return analyzer != null ? splitInProcess(document, text) : splitRemote(document, text);
+    }
+
+    @Override
+    public void close() {
+        if (ownsAnalyzer && analyzer != null) {
+            analyzer.close();
+        }
+    }
+
+    private List<TextSegment> splitInProcess(Document document, String text) {
+        List<TurboSpanData> sentences = analyzer.detectSentencesCopied(text);
+        if (sentences.isEmpty()) {
+            return List.of(segmentOf(document, text, 0, 0, text.length()));
+        }
+        List<TextSegment> out = new ArrayList<>();
+        int i = 0;
+        while (i < sentences.size()) {
+            TurboSpanData.CoordinateRange firstRange = sentences.get(i).sourceRange().orElseThrow();
+            int chunkStart = Math.toIntExact(firstRange.utf16Start());
+            int chunkEnd = Math.toIntExact(firstRange.utf16End());
+            int j = i + 1;
+            while (j < sentences.size()) {
+                int nextEnd = Math.toIntExact(sentences.get(j).sourceRange().orElseThrow().utf16End());
+                if (nextEnd - chunkStart > maxChunkChars) {
+                    break;
+                }
+                chunkEnd = nextEnd;
+                j++;
+            }
+            out.add(segmentOf(document, text.substring(chunkStart, chunkEnd), out.size(), chunkStart, chunkEnd));
+            if (j >= sentences.size()) {
+                break;
+            }
+            int nextIndex = Math.max(i + 1, j - overlapSentences);
+            i = nextIndex;
+        }
+        return out;
+    }
+
+    private List<TextSegment> splitRemote(Document document, String text) {
+        AnalyzePipelineRequest req = AnalyzePipelineRequest.newBuilder()
+                .setText(text)
+                .setModel(modelName)
+                .addSteps("turbo:chunker")
+                .setOffsets(OffsetMode.OFFSET_MODE_UTF16)
+                .setTypedResult(TypedResultOptions.newBuilder()
+                        .setOffsets(OffsetMode.OFFSET_MODE_UTF16)
+                        .build())
+                .build();
+        Iterator<AnalyzeProgressiveEvent> events = stub.analyzeDocumentProgressive(req);
+        TypedDocumentResult typed = null;
+        while (events.hasNext()) {
+            AnalyzeProgressiveEvent event = events.next();
+            if (event.hasComplete() && event.getComplete().hasTyped()) {
+                typed = event.getComplete().getTyped();
+            }
+        }
+        if (typed == null) {
+            throw new IllegalStateException("AnalyzeDocumentProgressive returned no typed result");
+        }
+        List<TextSegment> out = new ArrayList<>();
+        for (TypedLayer layer : typed.getLayersList()) {
+            for (TypedAnnotation ann : layer.getAnnotationsList()) {
+                if (!ann.hasChunk() || ann.getSpansCount() == 0) {
+                    continue;
+                }
+                SpanFragment first = ann.getSpans(0);
+                SpanFragment last = ann.getSpans(ann.getSpansCount() - 1);
+                int start = first.getStart();
+                int end = last.getEnd();
+                if (start >= 0 && end >= start && end <= text.length()) {
+                    out.add(segmentOf(document, text.substring(start, end), out.size(), start, end));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static TextSegment segmentOf(Document document, String slice, int index, int start, int end) {
+        Metadata metadata = document.metadata() == null ? new Metadata() : document.metadata().copy();
+        metadata.put(META_CHUNK_INDEX, index);
+        metadata.put(META_CHUNK_START, start);
+        metadata.put(META_CHUNK_END, end);
+        return TextSegment.from(slice, metadata);
+    }
+}

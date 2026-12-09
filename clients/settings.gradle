@@ -34,6 +34,9 @@ project(':turboembed-jni').projectDir = file('java-jni')
 include 'turboembed-grpc'
 project(':turboembed-grpc').projectDir = file('java')
 
+include 'turboembed-langchain4j'
+project(':turboembed-langchain4j').projectDir = file('java-langchain4j')
+
 // The Panama bridge compiles against Java 25's Foreign Function and Memory
 // API, so it joins the build only when Gradle runs on Java 25 or newer, as
 // the old Maven reactor's JDK-activated profile did. CI runs the JNI tests
