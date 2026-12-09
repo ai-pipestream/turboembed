@@ -439,7 +439,9 @@ open it in Analyze under Graph wire inspector, and select Relationships.
 
 ### Multilingual v2.1 as the third 10H voter (experimental)
 
-For now, keep multilingual v2.1 on CPU when matching the CPU graph matters.
+Keep multilingual v2.1 on CPU when broad mention agreement matters.
+The opt-in [second pass](#rechecking-uncertain-mentions-on-the-10h) also
+recovers the missing relationship on the 10H, with a latency and recall cost.
 With both small encoders already on the 10H, moving multilingual to the
 10H saved another 3.48 seconds but dropped one of six predicted edges.
 The missing edge was `man` → `lives in` → `neighbourhood`. The location
@@ -546,6 +548,38 @@ the most whole words on the shorter side and the earliest start on a
 tie. Only a score passing the original 0.50 cutoff can produce a new
 mention. Spans that cross an original window boundary are never
 proposed. Both passes use the 10H encoder and the same projection.
+
+On Chapter I, small v2.1 at 64 positions, small v2.5 at 32 and centered
+multilingual at 32 recovered the first “neighbourhood” (UTF-16 units
+206–219). Small v2.1 scored it 0.612 and multilingual scored it 0.766.
+Small v2.5 abstained. GLiNER2 then scored `man → lives in → neighbourhood`
+at 0.998. With its usual window, multilingual scored the location at
+0.144. The balanced window moved from source units 171–261 to 169–255.
+
+The [saved 10H graph](receipts/gliner-multi-v21-hailo10h/centered-s64-chapter-i.graph)
+has 42 mentions, each present in the original 54-mention CPU reference,
+and all six directed edges. Eighteen mentions received two votes and 24
+received three. Four browser runs produced the same mentions and edges.
+Warm click-to-graph medians were 22.51 s on the 10H and 17.64 s on the
+original CPU configuration. [See the Relationships tab](receipts/gliner-multi-v21-hailo10h/centered-s64-workbench.png)
+or [its six predictions](receipts/gliner-multi-v21-hailo10h/centered-s64-relations.png).
+The second “neighbourhood”, at 3920–3933, is still missing.
+
+Keeping all three windows at 32 recovers [all six edges](receipts/gliner-multi-v21-hailo10h/centered-s32-chapter-i.graph)
+and 47 exact CPU mentions in 23.25 s. It returns two additional mentions
+(“I” at 749 and “he” at 2996), both already present in the ordinary 10H
+graph. The extra “I” at 1864 disappears.
+
+CPU itself changes when small v2.1 moves to 64 positions. That reference
+has 49 mentions and seven edges in 17.08 s. The 64/32/32 10H graph matches 40 of those
+mentions and six edges. “You” at 3565 and “woman” at 4355 occur only on
+the device in this comparison. The additional CPU edge is
+`Mr. Bennet → spouse of → wife`. The sample guided this experiment and
+the twelve-block HEF still fails the normal FP32 check. Keep automatic
+selection unchanged. Open the [matched CPU graph](receipts/gliner-multi-v21-hailo10h/cpu-s64-chapter-i.graph)
+or inspect the [timings, per-model votes and exact differences](receipts/gliner-multi-v21-hailo10h/centered-window-comparison.json).
+Reproduce either comparison locally with
+`cargo run -p turbo-kserve --example compare_ner_graphs -- REFERENCE.graph CANDIDATE.graph`.
 
 ## Device or CPU
 

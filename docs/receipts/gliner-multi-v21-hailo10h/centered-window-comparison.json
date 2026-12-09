@@ -1,0 +1,1548 @@
+{
+  "document": "Pride and Prejudice, Chapter I",
+  "source_sha256": "a28d11d0a51026a9377f51bf90887a028b24ef686379ce80ff4d8cd4170a768b",
+  "machine": "Machine C, Raspberry Pi 5 with Hailo-10H",
+  "scoring_commit": "b9dcc6b1131154d569bb43392c4bca232876d1e0",
+  "requested_ner_labels": [
+    "person",
+    "location"
+  ],
+  "requested_relation_labels": [
+    "sibling of",
+    "spouse of",
+    "lives in"
+  ],
+  "ner_threshold": 0.5,
+  "relation_threshold": 0.5,
+  "quorum": 2,
+  "voters": [
+    "urchade/gliner_small-v2.1",
+    "gliner-community/gliner_small-v2.5",
+    "urchade/gliner_multi-v2.1"
+  ],
+  "timing": "Analyze click through the inspected graph response, one warm-up then three measured clicks in Chromium.",
+  "ner_placement": "Three native Hailo encoders for device rows. Recurrent layers, scoring, voting and GLiNER2 relations used CPU.",
+  "controls": [
+    {
+      "policy": "standard S32",
+      "device": "cpu",
+      "mentions": 54,
+      "matches_original_cpu": 54,
+      "extra_vs_original_cpu": 0,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.628436803817749
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.5776727795600891
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.8535082936286926
+          }
+        ]
+      ],
+      "warm_median_ms": 17640.38,
+      "click_to_graph_ms": [
+        17876.39,
+        17850.2,
+        17599.43,
+        17640.38
+      ],
+      "graph_sha256": "cf9263c9afd6a1bb37e02841c2ca9b9661f0ddb8679cd8bea7db2cf1d6ee869a"
+    },
+    {
+      "policy": "standard S32",
+      "device": "hailo",
+      "mentions": 50,
+      "matches_original_cpu": 47,
+      "extra_vs_original_cpu": 3,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [],
+        []
+      ],
+      "warm_median_ms": 10310.21,
+      "click_to_graph_ms": [
+        10246.66,
+        10310.21,
+        10157.09,
+        10473.09
+      ],
+      "graph_sha256": "76389a859716bb65a83a428441f5aa96ea2e40aa2e246516daa9dc394ef51663"
+    },
+    {
+      "policy": "reversed label order, S32",
+      "device": "cpu",
+      "mentions": 50,
+      "matches_original_cpu": 48,
+      "extra_vs_original_cpu": 2,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.6575502157211304
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.5311825275421143
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.8781226277351379
+          }
+        ]
+      ],
+      "warm_median_ms": 17143.72
+    },
+    {
+      "policy": "reversed label order, S32",
+      "device": "hailo",
+      "mentions": 44,
+      "matches_original_cpu": 43,
+      "extra_vs_original_cpu": 1,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.601089358329773
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.5373079180717468
+          }
+        ],
+        []
+      ],
+      "warm_median_ms": 9765.73
+    },
+    {
+      "policy": "changed location prompt, S32",
+      "device": "cpu",
+      "mentions": 56,
+      "matches_original_cpu": 53,
+      "extra_vs_original_cpu": 3,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.6924592852592468
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.5247063040733337
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.8480364680290222
+          }
+        ]
+      ],
+      "warm_median_ms": 17790.48
+    },
+    {
+      "policy": "changed location prompt, S32",
+      "device": "hailo",
+      "mentions": 45,
+      "matches_original_cpu": 42,
+      "extra_vs_original_cpu": 3,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.7543834447860718
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.5454738140106201
+          }
+        ],
+        []
+      ],
+      "warm_median_ms": 9925.33
+    },
+    {
+      "policy": "multilingual centered prototype, S32",
+      "device": "hailo",
+      "mentions": 48,
+      "matches_original_cpu": 46,
+      "extra_vs_original_cpu": 2,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [],
+        [
+          {
+            "label": "location",
+            "score": 0.765721321105957
+          }
+        ]
+      ],
+      "warm_median_ms": 28477.67
+    },
+    {
+      "policy": "standard S64/S32/S32",
+      "device": "cpu",
+      "mentions": 49,
+      "matches_original_cpu": 47,
+      "extra_vs_original_cpu": 2,
+      "relations": 7,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.6096712350845337
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.5776727795600891
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.8535082936286926
+          }
+        ]
+      ],
+      "warm_median_ms": 21338.08,
+      "click_to_graph_ms": [
+        21503.26,
+        24363.62,
+        21338.08,
+        17539.9
+      ],
+      "graph_sha256": "2e47b95ffbabb0ad30de7655562e23db552641725bdce4fa4e8bbb486a9a0b28"
+    },
+    {
+      "policy": "standard S64/S32/S32",
+      "device": "hailo",
+      "mentions": 42,
+      "matches_original_cpu": 41,
+      "extra_vs_original_cpu": 1,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.6119096279144287
+          }
+        ],
+        [],
+        []
+      ],
+      "warm_median_ms": 11661.2,
+      "click_to_graph_ms": [
+        9886.45,
+        10224.95,
+        11661.2,
+        13864.46
+      ],
+      "graph_sha256": "c36bea4fddb7d71ea709a318904dcc8bcbc288e24d1d7a6c1fca672819c4a920"
+    },
+    {
+      "policy": "multilingual centered prototype, S64/S32/S32",
+      "device": "hailo",
+      "mentions": 41,
+      "matches_original_cpu": 41,
+      "extra_vs_original_cpu": 0,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.6119096279144287
+          }
+        ],
+        [],
+        [
+          {
+            "label": "location",
+            "score": 0.765721321105957
+          }
+        ]
+      ],
+      "warm_median_ms": 25013.59
+    },
+    {
+      "policy": "refitted multilingual, S32",
+      "device": "hailo",
+      "mentions": 49,
+      "matches_original_cpu": 47,
+      "extra_vs_original_cpu": 2,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [],
+        []
+      ],
+      "warm_median_ms": 10488.28
+    },
+    {
+      "policy": "refitted small v2.5, S32",
+      "device": "hailo",
+      "mentions": 51,
+      "matches_original_cpu": 48,
+      "extra_vs_original_cpu": 3,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [],
+        []
+      ],
+      "warm_median_ms": 10112.87
+    },
+    {
+      "policy": "both refitted projections, S32",
+      "device": "hailo",
+      "mentions": 50,
+      "matches_original_cpu": 48,
+      "extra_vs_original_cpu": 2,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [],
+        []
+      ],
+      "warm_median_ms": 10729.34
+    },
+    {
+      "policy": "alternate multilingual fit, S32",
+      "device": "hailo",
+      "mentions": 49,
+      "matches_original_cpu": 47,
+      "extra_vs_original_cpu": 2,
+      "relations": 5,
+      "matching_original_cpu_edges": 5,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [],
+        []
+      ],
+      "warm_median_ms": 12310.45
+    },
+    {
+      "policy": "centered multilingual, S32",
+      "device": "hailo",
+      "mentions": 49,
+      "matches_original_cpu": 47,
+      "extra_vs_original_cpu": 2,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [],
+        [
+          {
+            "label": "location",
+            "score": 0.765721321105957
+          }
+        ]
+      ],
+      "warm_median_ms": 23246.49,
+      "click_to_graph_ms": [
+        23391.39,
+        23414.47,
+        23246.49,
+        23165.63
+      ],
+      "graph_sha256": "d74c77a2b8ffee7b04295de501e0d7050a6a076389754aac7263f0298b233fb4"
+    },
+    {
+      "policy": "centered multilingual and small v2.5, S32",
+      "device": "hailo",
+      "mentions": 45,
+      "matches_original_cpu": 43,
+      "extra_vs_original_cpu": 2,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5734751224517822
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.672999382019043
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.765721321105957
+          }
+        ]
+      ],
+      "warm_median_ms": 23720.99,
+      "click_to_graph_ms": [
+        23777.62,
+        23720.99,
+        23519.2,
+        23754.62
+      ],
+      "graph_sha256": "174082ed78a7d68e9c27174cd8ba52e61ccbac1fa1d32988216508fdc475fa9c"
+    },
+    {
+      "policy": "centered all three, S32",
+      "device": "hailo",
+      "mentions": 47,
+      "matches_original_cpu": 44,
+      "extra_vs_original_cpu": 3,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.5089569091796875
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.672999382019043
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.765721321105957
+          }
+        ]
+      ],
+      "warm_median_ms": 25495.34,
+      "click_to_graph_ms": [
+        26151.91,
+        25937.5,
+        25427.68,
+        25495.34
+      ],
+      "graph_sha256": "853c7c319c62a913c37e42d2304a653e6f5af5d7d01255640098d732e26d16de"
+    },
+    {
+      "policy": "matched CPU reference, S64/S32/S32 (normal CPU scoring)",
+      "device": "cpu",
+      "mentions": 49,
+      "matches_original_cpu": 47,
+      "extra_vs_original_cpu": 2,
+      "relations": 7,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.6096712350845337
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.5776727795600891
+          }
+        ],
+        [
+          {
+            "label": "location",
+            "score": 0.8535082936286926
+          }
+        ]
+      ],
+      "warm_median_ms": 17077.03,
+      "click_to_graph_ms": [
+        17166.97,
+        17283.56,
+        17007.05,
+        17077.03
+      ],
+      "graph_sha256": "2e47b95ffbabb0ad30de7655562e23db552641725bdce4fa4e8bbb486a9a0b28"
+    },
+    {
+      "policy": "centered multilingual, S64/S32/S32",
+      "device": "hailo",
+      "mentions": 42,
+      "matches_original_cpu": 42,
+      "extra_vs_original_cpu": 0,
+      "relations": 6,
+      "matching_original_cpu_edges": 6,
+      "target_location_votes": [
+        [
+          {
+            "label": "location",
+            "score": 0.6119096279144287
+          }
+        ],
+        [],
+        [
+          {
+            "label": "location",
+            "score": 0.765721321105957
+          }
+        ]
+      ],
+      "warm_median_ms": 22506.65,
+      "click_to_graph_ms": [
+        22429.93,
+        22618.32,
+        22487.96,
+        22506.65
+      ],
+      "graph_sha256": "5dc38947dd08e79fb64ef199985930fc0bb7506a1d4c64babef36ea148659642"
+    }
+  ],
+  "comparisons": {
+    "centered multilingual, S32": [
+      {
+        "reference": "original S32 on CPU",
+        "candidate": "S32 with opt-in multilingual on Hailo-10H",
+        "reference_mentions": 54,
+        "candidate_mentions": 49,
+        "identical_mentions": 47,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            1214,
+            1224,
+            "person",
+            "Michaelmas"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ],
+          [
+            2799,
+            2802,
+            "person",
+            "you"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            3565,
+            3568,
+            "person",
+            "You"
+          ],
+          [
+            3920,
+            3933,
+            "location",
+            "neighbourhood"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ],
+          [
+            2996,
+            2998,
+            "person",
+            "he"
+          ]
+        ],
+        "reference_edges": 6,
+        "candidate_edges": 6,
+        "identical_edges": 6,
+        "missing_edges": [],
+        "extra_edges": [],
+        "reference_warm_ms": 17640.38,
+        "candidate_warm_ms": 23246.49
+      },
+      {
+        "reference": "original S32 on Hailo-10H",
+        "candidate": "S32 with opt-in multilingual on Hailo-10H",
+        "reference_mentions": 50,
+        "candidate_mentions": 49,
+        "identical_mentions": 47,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            1864,
+            1865,
+            "person",
+            "I"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            206,
+            219,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            3829,
+            3832,
+            "person",
+            "you"
+          ]
+        ],
+        "reference_edges": 5,
+        "candidate_edges": 6,
+        "identical_edges": 5,
+        "missing_edges": [],
+        "extra_edges": [
+          [
+            [
+              171,
+              174,
+              "man"
+            ],
+            "lives in",
+            [
+              206,
+              219,
+              "neighbourhood"
+            ]
+          ]
+        ],
+        "reference_warm_ms": 10310.21,
+        "candidate_warm_ms": 23246.49
+      }
+    ],
+    "centered multilingual and small v2.5, S32": [
+      {
+        "reference": "original S32 on CPU",
+        "candidate": "S32 with opt-in multilingual and small v2.5 on Hailo-10H",
+        "reference_mentions": 54,
+        "candidate_mentions": 45,
+        "identical_mentions": 43,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            1214,
+            1224,
+            "person",
+            "Michaelmas"
+          ],
+          [
+            1557,
+            1565,
+            "person",
+            "his wife"
+          ],
+          [
+            1821,
+            1824,
+            "person",
+            "you"
+          ],
+          [
+            1997,
+            2000,
+            "person",
+            "you"
+          ],
+          [
+            2158,
+            2159,
+            "person",
+            "I"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ],
+          [
+            2799,
+            2802,
+            "person",
+            "you"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            3565,
+            3568,
+            "person",
+            "You"
+          ],
+          [
+            3822,
+            3823,
+            "person",
+            "I"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            1214,
+            1224,
+            "location",
+            "Michaelmas"
+          ],
+          [
+            2996,
+            2998,
+            "person",
+            "he"
+          ]
+        ],
+        "reference_edges": 6,
+        "candidate_edges": 6,
+        "identical_edges": 6,
+        "missing_edges": [],
+        "extra_edges": [],
+        "reference_warm_ms": 17640.38,
+        "candidate_warm_ms": 23720.99
+      },
+      {
+        "reference": "original S32 on Hailo-10H",
+        "candidate": "S32 with opt-in multilingual and small v2.5 on Hailo-10H",
+        "reference_mentions": 50,
+        "candidate_mentions": 45,
+        "identical_mentions": 41,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ],
+          [
+            1557,
+            1565,
+            "person",
+            "his wife"
+          ],
+          [
+            1821,
+            1824,
+            "person",
+            "you"
+          ],
+          [
+            1864,
+            1865,
+            "person",
+            "I"
+          ],
+          [
+            1997,
+            2000,
+            "person",
+            "you"
+          ],
+          [
+            2158,
+            2159,
+            "person",
+            "I"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            3822,
+            3823,
+            "person",
+            "I"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            206,
+            219,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            1214,
+            1224,
+            "location",
+            "Michaelmas"
+          ],
+          [
+            3829,
+            3832,
+            "person",
+            "you"
+          ],
+          [
+            3920,
+            3933,
+            "location",
+            "neighbourhood"
+          ]
+        ],
+        "reference_edges": 5,
+        "candidate_edges": 6,
+        "identical_edges": 5,
+        "missing_edges": [],
+        "extra_edges": [
+          [
+            [
+              171,
+              174,
+              "man"
+            ],
+            "lives in",
+            [
+              206,
+              219,
+              "neighbourhood"
+            ]
+          ]
+        ],
+        "reference_warm_ms": 10310.21,
+        "candidate_warm_ms": 23720.99
+      }
+    ],
+    "centered all three, S32": [
+      {
+        "reference": "original S32 on CPU",
+        "candidate": "S32 with all three packages opting in on Hailo-10H",
+        "reference_mentions": 54,
+        "candidate_mentions": 47,
+        "identical_mentions": 44,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            1214,
+            1224,
+            "person",
+            "Michaelmas"
+          ],
+          [
+            1557,
+            1565,
+            "person",
+            "his wife"
+          ],
+          [
+            1821,
+            1824,
+            "person",
+            "you"
+          ],
+          [
+            1997,
+            2000,
+            "person",
+            "you"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ],
+          [
+            2799,
+            2802,
+            "person",
+            "you"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            3822,
+            3823,
+            "person",
+            "I"
+          ],
+          [
+            4431,
+            4434,
+            "person",
+            "she"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            1214,
+            1224,
+            "location",
+            "Michaelmas"
+          ],
+          [
+            1398,
+            1408,
+            "person",
+            "single man"
+          ],
+          [
+            2494,
+            2495,
+            "person",
+            "I"
+          ]
+        ],
+        "reference_edges": 6,
+        "candidate_edges": 6,
+        "identical_edges": 6,
+        "missing_edges": [],
+        "extra_edges": [],
+        "reference_warm_ms": 17640.38,
+        "candidate_warm_ms": 25495.34
+      },
+      {
+        "reference": "original S32 on Hailo-10H",
+        "candidate": "S32 with all three packages opting in on Hailo-10H",
+        "reference_mentions": 50,
+        "candidate_mentions": 47,
+        "identical_mentions": 40,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ],
+          [
+            1557,
+            1565,
+            "person",
+            "his wife"
+          ],
+          [
+            1821,
+            1824,
+            "person",
+            "you"
+          ],
+          [
+            1864,
+            1865,
+            "person",
+            "I"
+          ],
+          [
+            1997,
+            2000,
+            "person",
+            "you"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            2996,
+            2998,
+            "person",
+            "he"
+          ],
+          [
+            3822,
+            3823,
+            "person",
+            "I"
+          ],
+          [
+            4431,
+            4434,
+            "person",
+            "she"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            206,
+            219,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            1214,
+            1224,
+            "location",
+            "Michaelmas"
+          ],
+          [
+            1398,
+            1408,
+            "person",
+            "single man"
+          ],
+          [
+            2494,
+            2495,
+            "person",
+            "I"
+          ],
+          [
+            3565,
+            3568,
+            "person",
+            "You"
+          ],
+          [
+            3829,
+            3832,
+            "person",
+            "you"
+          ],
+          [
+            3920,
+            3933,
+            "location",
+            "neighbourhood"
+          ]
+        ],
+        "reference_edges": 5,
+        "candidate_edges": 6,
+        "identical_edges": 5,
+        "missing_edges": [],
+        "extra_edges": [
+          [
+            [
+              171,
+              174,
+              "man"
+            ],
+            "lives in",
+            [
+              206,
+              219,
+              "neighbourhood"
+            ]
+          ]
+        ],
+        "reference_warm_ms": 10310.21,
+        "candidate_warm_ms": 25495.34
+      }
+    ],
+    "centered multilingual, S64/S32/S32": [
+      {
+        "reference": "original S32 on CPU",
+        "candidate": "64/32/32 with the opt-in multilingual package on Hailo-10H",
+        "reference_mentions": 54,
+        "candidate_mentions": 42,
+        "identical_mentions": 42,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            697,
+            705,
+            "person",
+            "his wife"
+          ],
+          [
+            1214,
+            1224,
+            "person",
+            "Michaelmas"
+          ],
+          [
+            1557,
+            1565,
+            "person",
+            "his wife"
+          ],
+          [
+            2251,
+            2254,
+            "person",
+            "she"
+          ],
+          [
+            2799,
+            2802,
+            "person",
+            "you"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            3822,
+            3823,
+            "person",
+            "I"
+          ],
+          [
+            3920,
+            3933,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            4041,
+            4048,
+            "person",
+            "my dear"
+          ],
+          [
+            4345,
+            4348,
+            "person",
+            "She"
+          ],
+          [
+            4453,
+            4456,
+            "person",
+            "she"
+          ]
+        ],
+        "extra_mentions": [],
+        "reference_edges": 6,
+        "candidate_edges": 6,
+        "identical_edges": 6,
+        "missing_edges": [],
+        "extra_edges": [],
+        "reference_warm_ms": 17640.38,
+        "candidate_warm_ms": 22506.65
+      },
+      {
+        "reference": "original S32 on Hailo-10H",
+        "candidate": "64/32/32 with the opt-in multilingual package on Hailo-10H",
+        "reference_mentions": 50,
+        "candidate_mentions": 42,
+        "identical_mentions": 39,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            697,
+            705,
+            "person",
+            "his wife"
+          ],
+          [
+            749,
+            750,
+            "person",
+            "I"
+          ],
+          [
+            1557,
+            1565,
+            "person",
+            "his wife"
+          ],
+          [
+            1864,
+            1865,
+            "person",
+            "I"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            2996,
+            2998,
+            "person",
+            "he"
+          ],
+          [
+            3822,
+            3823,
+            "person",
+            "I"
+          ],
+          [
+            4041,
+            4048,
+            "person",
+            "my dear"
+          ],
+          [
+            4345,
+            4348,
+            "person",
+            "She"
+          ],
+          [
+            4453,
+            4456,
+            "person",
+            "she"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            206,
+            219,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            3565,
+            3568,
+            "person",
+            "You"
+          ],
+          [
+            3829,
+            3832,
+            "person",
+            "you"
+          ]
+        ],
+        "reference_edges": 5,
+        "candidate_edges": 6,
+        "identical_edges": 5,
+        "missing_edges": [],
+        "extra_edges": [
+          [
+            [
+              171,
+              174,
+              "man"
+            ],
+            "lives in",
+            [
+              206,
+              219,
+              "neighbourhood"
+            ]
+          ]
+        ],
+        "reference_warm_ms": 10310.21,
+        "candidate_warm_ms": 22506.65
+      },
+      {
+        "reference": "CPU at 64/32/32",
+        "candidate": "64/32/32 with the opt-in multilingual package on Hailo-10H",
+        "reference_mentions": 49,
+        "candidate_mentions": 42,
+        "identical_mentions": 40,
+        "missing_mentions": [
+          [
+            111,
+            115,
+            "person",
+            "wife"
+          ],
+          [
+            701,
+            705,
+            "person",
+            "wife"
+          ],
+          [
+            1214,
+            1224,
+            "person",
+            "Michaelmas"
+          ],
+          [
+            1561,
+            1565,
+            "person",
+            "wife"
+          ],
+          [
+            2799,
+            2802,
+            "person",
+            "you"
+          ],
+          [
+            2931,
+            2934,
+            "person",
+            "you"
+          ],
+          [
+            3920,
+            3933,
+            "location",
+            "neighbourhood"
+          ],
+          [
+            4041,
+            4048,
+            "person",
+            "my dear"
+          ],
+          [
+            4453,
+            4456,
+            "person",
+            "she"
+          ]
+        ],
+        "extra_mentions": [
+          [
+            3565,
+            3568,
+            "person",
+            "You"
+          ],
+          [
+            4355,
+            4360,
+            "person",
+            "woman"
+          ]
+        ],
+        "reference_edges": 7,
+        "candidate_edges": 6,
+        "identical_edges": 6,
+        "missing_edges": [
+          [
+            [
+              1536,
+              1546,
+              "Mr. Bennet"
+            ],
+            "spouse of",
+            [
+              1561,
+              1565,
+              "wife"
+            ]
+          ]
+        ],
+        "extra_edges": [],
+        "reference_warm_ms": 17077.03,
+        "candidate_warm_ms": 22506.65
+      }
+    ]
+  },
+  "artifacts": {
+    "server_sha256": "66487b4a9c708c8abe4ba21243aa2ce7d1e89fac6c4dc8e7ef8db77141506a02",
+    "multilingual_sealed_manifest_sha256": "40dc3c4feb68420b66283f794a83e712402eab894902cb8ade919c889eb6c7fc",
+    "multilingual_calibrated_projection_sha256": "db1606f94a01a981fe98ac84b23a890523d09bd05d4b0e574a847b7852594b54",
+    "original_cpu_s32_graph": "cpu-chapter-i.graph",
+    "matched_cpu_s64_graph": "cpu-s64-chapter-i.graph",
+    "multilingual_centered_all_s32_graph": "centered-s32-chapter-i.graph",
+    "multilingual_centered_s64_s32_s32_graph": "centered-s64-chapter-i.graph"
+  },
+  "distinct_voters_per_mention": {
+    "original_cpu_s32": {
+      "2": 19,
+      "3": 35
+    },
+    "matched_cpu_s64": {
+      "2": 21,
+      "3": 28
+    },
+    "device_s64_s32_s32": {
+      "2": 18,
+      "3": 24
+    }
+  },
+  "target_relation": {
+    "subject": [
+      171,
+      174,
+      "man"
+    ],
+    "predicate": "lives in",
+    "object": [
+      206,
+      219,
+      "neighbourhood"
+    ],
+    "offsets": "UTF-16, exclusive end",
+    "workbench_relation_score_rounded": 0.998,
+    "original_window": [
+      171,
+      261
+    ],
+    "balanced_window": [
+      169,
+      255
+    ]
+  },
+  "projection_control": {
+    "dataset": "LitBank prose, Austen chapter excluded from fitting",
+    "multilingual_train_frames": 4096,
+    "validation_frames": 384,
+    "test_frames_after_excluding_duplicate_input_sequences": 382,
+    "selected_projection": {
+      "candidate": "selected",
+      "amount": 1.0,
+      "validation": {
+        "common": 293,
+        "found": 338,
+        "reference": 349,
+        "f1": 0.8529839883551674
+      }
+    },
+    "held_out_agreement_with_cpu": {
+      "common": 301,
+      "found": 341,
+      "reference": 373,
+      "f1": 0.8431372549019608
+    },
+    "ordinary_windows_on_chapter": "The alternate fits did not recover the target location at 0.50. The packaged centered run retains the previous calibrated weights."
+  },
+  "ordinary_multilingual_target_scores": [
+    {
+      "labels": [
+        "person",
+        "location"
+      ],
+      "scores": [
+        0.19057603180408478,
+        0.14389018714427948
+      ],
+      "window": [
+        171,
+        261
+      ]
+    }
+  ],
+  "rescored_multilingual_artifact": {
+    "hef_sha256": "bc52879a869662d5e8c25d961e4e6d38a299b909d55a8bdb2c2c988f23153e9b",
+    "states_sha256": "403dfb72e73f7496ce3b7419244c5785c1cac9fc633111d93df1d4300a207471"
+  },
+  "caveats": [
+    "The CPU ensemble supplies a reproducibility reference, not human labels. The incorrect Jane spouse of Lizzy edge appears in CPU and device graphs.",
+    "Chapter I was used to diagnose the missed relation. This comparison is not an independent quality evaluation.",
+    "The twelve-block HEF has not passed the normal component-wise FP32 qualification gate."
+  ],
+  "method": "One warm-up plus three measured clicks. In the final runs every per-voter span, consensus mention, and directed edge was checked across clicks. The graph reopened byte for byte. The Relationships table showed the target edge."
+}

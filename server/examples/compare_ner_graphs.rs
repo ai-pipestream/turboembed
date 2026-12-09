@@ -99,4 +99,27 @@ mod tests {
         assert_eq!(edges.difference(&other_edges).collect::<Vec<_>>(), vec![&edge]);
         Ok(())
     }
+
+    #[test]
+    fn centered_multilingual_recovers_the_original_edges_without_an_extra_mention() -> Result<(), Failure> {
+        use turbo_analysis::{Evidence, Layer};
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/receipts/gliner-multi-v21-hailo10h");
+        let cpu = read(&dir.join("cpu-chapter-i.graph"))?;
+        let hailo = read(&dir.join("centered-s64-chapter-i.graph"))?;
+        assert_eq!(cpu.source(), hailo.source());
+        let (gold, edges) = predictions(&cpu)?;
+        let (actual, recovered) = predictions(&hailo)?;
+        assert_eq!(recovered, edges);
+        assert_eq!((gold.len(), actual.len(), recovered.len()), (54, 42, 6));
+        assert!(actual.is_subset(&gold));
+        let evidence = hailo.require(&Key::<Evidence<Entities>>::DEFAULT)?;
+        evidence.verify(&hailo)?;
+        let mut votes = [0; 4];
+        for mention in 0..hailo.require(&Key::<Entities>::DEFAULT)?.len() {
+            let voters = evidence.support_of(mention).iter().map(|s| s.layer).collect::<BTreeSet<_>>();
+            votes[voters.len()] += 1;
+        }
+        assert_eq!(votes, [0, 0, 18, 24]);
+        Ok(())
+    }
 }
