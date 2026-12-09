@@ -15,7 +15,10 @@
 //!   `MAX_INTERACTIVE_BURST` with its value in server/src/priority.rs;
 //! - `ModelInfer` forwards its plain header read to every session
 //!   acquisition, and `check_rpc_headers` defaults to the lane its caller
-//!   passes.
+//!   passes;
+//! - the one other place `ModelInfer` may hand its read is the model's
+//!   request batcher, which queues a call with no header with the bulk
+//!   ones, and docs/grpc.md then says so next to "does not queue".
 //!
 //! A header read in any other shape, no server source, or no handler found
 //! is an error rather than a pass, so a handler written another way cannot
@@ -39,12 +42,28 @@ const CHANGELOG_PHRASES: [&str; 3] =
 const GRPC_PHRASES: [&str; 3] =
     ["does not queue", "either priority lane has waiters", "document-graph batches take no"];
 
-/// What the server's source says: the default lane of each RPC, and the
-/// RPCs that read the header with no default.
+/// The one call besides a session acquisition that an opt-in handler may
+/// hand its plain read to: the model's request batcher (docs/grpc.md,
+/// Request batching).
+const BATCH_JOIN: &str = "crate::batching::admits(&loaded, &req,";
+
+/// How server/src/batching.rs must turn that read into a lane, with the
+/// whitespace taken out: interactive only when the header said so, so a
+/// call with no header waits with the bulk ones.
+const BATCH_LANE: &str = "interactive:priority==Some(Priority::Interactive)";
+
+/// What docs/grpc.md must say of a call with no header on a batching
+/// model, in its "When the header is absent" paragraph.
+const BATCHING_PHRASES: [&str; 2] = ["request batching", "it waits with the `bulk` calls"];
+
+/// What the server's source says: the default lane of each RPC, the RPCs
+/// that read the header with no default, and those of them that hand the
+/// read to the request batcher.
 #[derive(Debug, Default)]
 pub struct Handlers {
     pub lanes: BTreeMap<String, &'static str>,
     pub opt_in: BTreeSet<String>,
+    pub batched: BTreeSet<String>,
 }
 
 /// The tree's test modules, which may read the header any way they like. A
@@ -228,7 +247,8 @@ fn standalone<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> +
 /// The one shape a no-default read may take: `let v = Priority::from_metadata(req.metadata())?;`,
 /// then every session acquisition anywhere in the handler's body (brace
 /// matched) is `take_or_acquire_async(v, ..)`, there is no bare `.take()`,
-/// and `v` is used nowhere else. Anything that could give a call a lane, or
+/// and `v` is used nowhere else but as the last argument of [`BATCH_JOIN`].
+/// Anything that could give a call a lane, or
 /// skip the queue it asked for, on some path (`.or(..)`, a rebinding, an
 /// assignment, a method call on `v`, a second acquisition with a fixed lane)
 /// is not this shape.
@@ -247,7 +267,10 @@ fn plain_opt_in_read(text: &str, pos: usize) -> bool {
     !calls.is_empty()
         && !bare_take
         && calls.into_iter().all(|i| next(i, forward.len()) == forward)
-        && standalone(after, &var).all(|u| after[..u].trim_end().ends_with("take_or_acquire_async("))
+        && standalone(after, &var).all(|u| {
+            let before = after[..u].trim_end();
+            before.ends_with("take_or_acquire_async(") || before.ends_with(BATCH_JOIN)
+        })
 }
 
 /// Reads the handlers out of `files` (path, text). An error for no source,
@@ -287,10 +310,20 @@ pub fn discover(files: &[(String, String)]) -> Result<Handlers, String> {
                 (None, name) => match NO_DEFAULT.iter().find(|(f, _)| *f == name) {
                     Some((_, rpc)) if !helper_call && plain_opt_in_read(text, pos) => {
                         found.opt_in.insert((*rpc).to_owned());
+                        if fn_parts(text, pos).is_some_and(|(_, _, body)| body.contains(BATCH_JOIN)) {
+                            found.batched.insert((*rpc).to_owned());
+                        }
                     }
                     _ => unknown.push(format!("{path}:{line} in fn {name}")),
                 },
             }
+        }
+    }
+    if !found.batched.is_empty() {
+        let batcher = files.iter().find(|(p, _)| p.ends_with("/batching.rs"));
+        let compact: String = batcher.map_or("", |(_, t)| t).chars().filter(|c| !c.is_whitespace()).collect();
+        if !compact.contains(BATCH_LANE) {
+            unknown.push("server/src/batching.rs does not queue a call with no header with the bulk ones".into());
         }
     }
     if !unknown.is_empty() {
@@ -414,6 +447,17 @@ pub fn check(files: &[(String, String)], changelog: &str, grpc: Option<&str>) ->
     });
     let absent = flat(absent);
     require("docs/grpc.md", &absent, &GRPC_PHRASES, &mut problems);
+    let says_batching = BATCHING_PHRASES.iter().all(|p| absent.contains(p));
+    match (h.batched.is_empty(), says_batching) {
+        (false, false) => problems.push(format!(
+            "docs/grpc.md: {:?} join request batching, and the text does not say that with {BATCHING_PHRASES:?}",
+            h.batched
+        )),
+        (true, true) => {
+            problems.push("docs/grpc.md: says a call waits under request batching; no handler joins it".into())
+        }
+        _ => {}
+    }
     require("docs/grpc.md", &absent, &[burst.as_str()], &mut problems);
     match (
         between(&absent, "When the header is absent, ", " queue as `interactive`"),

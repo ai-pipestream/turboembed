@@ -224,3 +224,17 @@ fn vanaf_accepts_bare_hours_at_a_clause_boundary() {
         ("3 minuten vanaf 10", &["3 minuten|duration|PT3M|"]),
     ]);
 }
+
+#[test]
+fn end_of_day_takes_the_named_day() {
+    assert_eq!(
+        found("eind van de dag volgende week", AT),
+        ["eind van de dag|datetime|2021-06-15T23:59:59|", "volgende week|daterange|2021-W25|"]
+    );
+    for prefix in ["eind", "einde", "het eind", "het einde", "aan het eind", "aan het einde"] {
+        for (suffix, day) in [(" morgen", "2021-06-16"), (" gisteren", "2021-06-14"), ("", "2021-06-15")] {
+            let text = format!("{prefix} van de dag{suffix}");
+            assert_eq!(found(&text, AT), [format!("{text}|datetime|{day}T23:59:59|")], "{text}");
+        }
+    }
+}

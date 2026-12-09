@@ -124,6 +124,9 @@ fn as_late_as_and_signed_bounds() {
         ("as late as tomorrow", "as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("<= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("<= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
+        ("on >= monday", ">= monday", Gte, local("2026-07-20T00:00"), None, Since),
+        ("flights on <= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
+        ("on<=monday", "<=monday", Lt, None, local("2026-07-21T00:00"), Until),
         ("flights at <= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("flights at >= tomorrow", ">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
         ("not as late as tomorrow", "not as late as tomorrow", Gte, local("2026-07-16T00:00"), None, Since),
@@ -410,6 +413,9 @@ fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
         ("<= now", Lte, None, local("2026-07-14T00:00"), Until),
     ]);
 }
+
+#[path = "temporal_relations/iso.rs"]
+mod iso;
 
 #[test]
 fn comparison_preserves_an_iso_timestamp_as_an_instant() {

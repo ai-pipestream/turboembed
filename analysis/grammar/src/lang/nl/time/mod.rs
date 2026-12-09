@@ -75,7 +75,9 @@ pub(crate) const MODED: Dim = Dim(NUMBER_DIMS + 36);
 pub(crate) const SEP: Dim = Dim(NUMBER_DIMS + 37);
 /// `'s`, with a straight or a curly apostrophe.
 pub(crate) const APOS: Dim = Dim(NUMBER_DIMS + 38);
-const DIMS: u16 = NUMBER_DIMS + 39;
+/// `eind van de dag` or `einde van de dag`.
+pub(crate) const END_DAY: Dim = Dim(NUMBER_DIMS + 39);
+const DIMS: u16 = NUMBER_DIMS + 40;
 
 /// The `-s` form of a part of the day, said after `'s`: `'s avonds`.
 pub(crate) const GENITIVE: u8 = 1 << 6;

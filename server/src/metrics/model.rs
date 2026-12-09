@@ -64,6 +64,8 @@ struct Series {
     device: LatencyHist,
     run_failures: u64,
     rows: BatchHist,
+    /// The calls joined in each batch the model's batcher formed.
+    joined: BatchHist,
 }
 
 /// One served model's series.
@@ -104,6 +106,12 @@ impl ModelMetrics {
     /// A session went back to its pool after `held`.
     pub(crate) fn released(&self, held: Duration) {
         self.with(|s| s.hold.observe(held.as_secs_f64()));
+    }
+
+    /// The model's batcher formed a batch of `calls` calls
+    /// (`crate::batching`).
+    pub(crate) fn joined(&self, calls: usize) {
+        self.with(|s| s.joined.observe(calls));
     }
 
     /// One forward pass over `rows` rows took `device` and succeeded or
@@ -199,6 +207,23 @@ pub(super) fn render(out: &mut Expo, models: &[(String, std::sync::Arc<ModelMetr
     }
     if plain_rows.count > 0 {
         plain_rows.render(out, "turbo_kserve_batch_size", "model=\"\"");
+    }
+
+    // Only a model that batches has this one (docs/grpc.md, Request
+    // batching), so a server with no batching carries no series for it.
+    if models.iter().any(|(_, m)| m.with(|s| s.joined.count > 0)) {
+        out.family(
+            "turbo_kserve_model_batch_requests",
+            Kind::Histogram,
+            "ModelInfer calls joined in each batch the model's request batching formed.",
+        );
+        for (label, m) in &models {
+            m.with(|s| {
+                if s.joined.count > 0 {
+                    s.joined.render(out, "turbo_kserve_model_batch_requests", label);
+                }
+            });
+        }
     }
 }
 

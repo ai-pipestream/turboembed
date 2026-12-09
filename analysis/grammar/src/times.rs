@@ -15,7 +15,7 @@ use turbo_analysis_layers::{DAY_SECONDS, Date, DateTime, DocumentDate, Modifier,
 
 use crate::engine::{Grammar, Output, Parser};
 use crate::lang::en::ENGLISH_TIMES;
-use crate::time::spec::{Edge, Range, TimeOfDay, TimeValue};
+use crate::time::spec::{DateSpec, Edge, Range, TimeOfDay, TimeValue};
 use crate::time::{Resolution, Resolved, Timex, depends_on_reference, resolve};
 
 /// Resolves values that name no reference, and gives open mentions a
@@ -66,11 +66,12 @@ impl TimeAnnotator {
         self
     }
 
-    /// Include the final named day of a date range through the following midnight.
+    /// Include the final named day, numbered week, calendar month or year
+    /// of a date range through the midnight after that period.
     ///
     /// The numeric end and duration reflect the half-open interval. The TIMEX
-    /// still represents the named endpoints. Period boundaries and ranges
-    /// stated as a duration keep their resolved bounds.
+    /// still represents the named endpoints. Explicit edges, relative
+    /// periods such as `next week` and lengths keep their resolved bounds.
     pub fn with_inclusive_end_day(mut self) -> Self {
         self.include_end_day = true;
         self
@@ -174,16 +175,15 @@ impl TimeAnnotator {
             let unresolved = (relative && reference.is_none()) || (zone.is_some() && offsets.is_none());
             let end = zone.map_or(m.end, |z| z.end as u32);
             let span = Span::new(m.start, end);
-            let include_end_day = self.include_end_day
-                && r.kind == TimeKind::DateRange
-                && matches!(
-                    value,
-                    TimeValue::Range {
-                        range: Range::Between { end, end_edge: Edge::Start, .. },
-                        modifier: Modifier::NONE,
-                    } if end.date.is_day() && end.time == TimeOfDay::None
-                );
-            if push(&mut times, span, &r, unresolved, offsets, include_end_day, &mut timex).is_some() && relative {
+            let range_end = match value {
+                TimeValue::Range { range: Range::Between { end, end_edge, .. }, modifier: Modifier::NONE }
+                    if self.include_end_day && r.kind == TimeKind::DateRange && end.time == TimeOfDay::None =>
+                {
+                    Some((end.date, end_edge))
+                }
+                _ => None,
+            };
+            if push(&mut times, span, &r, unresolved, offsets, range_end, &mut timex).is_some() && relative {
                 relative_span(span);
             }
         }
@@ -277,6 +277,20 @@ impl Annotator for TimeAnnotatorWithRelativeSpans {
     }
 }
 
+/// A bare named endpoint includes its whole calendar period. Use the
+/// resolved year for month lengths and leap days, including across New Year.
+fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
+    let day = || Date::from_epoch_day(end.div_euclid(DAY_SECONDS));
+    let next = match date {
+        d if d.is_day() => return Some(end + DAY_SECONDS),
+        DateSpec::Cal { month: 0, .. } => day()?.plus_years(1)?,
+        DateSpec::Cal { .. } => day()?.plus_months(1)?,
+        DateSpec::Week { .. } | DateSpec::MonthWeek { .. } => day()?.plus_weeks(1)?,
+        _ => return Some(end),
+    };
+    Some(DateTime::midnight(next).local_seconds())
+}
+
 /// Writes a mention's preferred reading; with `open`, only what it is.
 fn push(
     times: &mut Times,
@@ -284,7 +298,7 @@ fn push(
     r: &Resolved,
     open: bool,
     offsets: Option<crate::time::zone::Offsets>,
-    include_end_day: bool,
+    range_end: Option<(DateSpec, Edge)>,
     timex: &mut String,
 ) -> Option<()> {
     use std::fmt::Write as _;
@@ -309,10 +323,10 @@ fn push(
         if let Timex::Range(_, _, d) = alt.timex {
             duration_ms = Some(d.millis());
         }
-        if include_end_day && let Some((s, e)) = start.zip(end) {
-            let exclusive = e + DAY_SECONDS;
+        if let (Some((date, edge)), Some(s), Some(e)) = (range_end, start, end) {
+            let exclusive = if edge == Edge::Start { exclusive_end(date, e)? } else { e };
             end = Some(exclusive);
-            duration_ms = Some((exclusive - s) * 1_000);
+            duration_ms = (exclusive - s).checked_mul(1_000);
         }
     }
     times.push(TimeMention {
@@ -478,6 +492,28 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let open = rows.get(rows.spans.iter().next().unwrap().0);
         assert_eq!((open.start, open.end, open.duration_ms, open.timex), (None, None, None, ""));
+    }
+
+    #[test]
+    fn numeric_calendar_bounds_keep_the_named_timex_and_require_a_reference_for_open_years() {
+        let plain = TimeAnnotator::english();
+        let inclusive = TimeAnnotator::english().with_inclusive_end_day();
+        let text = "from january to february";
+        let reference = DateTime::midnight(Date::new(2024, 2, 10).unwrap());
+        let raw = plain.find(text, ViewId::SOURCE, Some(reference));
+        let full = inclusive.find(text, ViewId::SOURCE, Some(reference));
+        let open = inclusive.find(text, ViewId::SOURCE, None);
+        assert_eq!((raw.len(), full.len(), open.len()), (1, 1, 1));
+        let named = raw.get(raw.spans.iter().next().unwrap().0);
+        let row = full.get(full.spans.iter().next().unwrap().0);
+        let unresolved = open.get(open.spans.iter().next().unwrap().0);
+        let midnight = |month| Some(DateTime::midnight(Date::new(2024, month, 1).unwrap()).local_seconds());
+        assert_eq!((named.start, named.end), (midnight(1), midnight(2)));
+        assert_eq!(row, TimeMention { end: midnight(3), duration_ms: Some(60 * DAY_SECONDS * 1_000), ..named });
+        assert_eq!(
+            (unresolved.start, unresolved.end, unresolved.duration_ms, unresolved.timex),
+            (None, None, None, "")
+        );
     }
 
     #[test]

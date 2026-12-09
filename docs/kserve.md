@@ -418,6 +418,11 @@ write until the response is written and the result, and any buffer from
 until then. When every session of the model is held, the request is
 answered at once with `TURBO_E_BUSY`, the status the header gives a call
 on a busy session. The server keeps no queue and does not wait.
+Two settings change that, both described in docs/grpc.md: a call with
+`x-turbo-priority` waits in its lane's session queue, and a model with
+`--batching` gathers the text and rerank calls that arrive together
+into one forward pass, each answered with its own rows and a copy of
+its bytes (Request batching).
 
 A request is checked (inputs, contents, parameters) before a session is
 taken; only a request the server would send to the library is told

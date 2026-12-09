@@ -332,13 +332,30 @@ impl Loaded {
         priority: Priority,
         deadline: &Deadline,
     ) -> api::Result<Held> {
+        self.acquire_counted(priority, deadline, true).await
+    }
+
+    /// [`Self::acquire_async`] for a batch of calls (`crate::batching`):
+    /// it waits as long as it takes, and the batcher reports each call's
+    /// wait itself, from the call's arrival.
+    pub(crate) async fn acquire_for_batch(self: &Arc<Loaded>, priority: Priority) -> api::Result<Held> {
+        self.acquire_counted(priority, &Deadline::none(), false).await
+    }
+
+    async fn acquire_counted(
+        self: &Arc<Loaded>,
+        priority: Priority,
+        deadline: &Deadline,
+        own_wait: bool,
+    ) -> api::Result<Held> {
         let (lane, asked) = (Lane::from(priority), Instant::now());
+        let waited = || own_wait.then(|| asked.elapsed());
         self.alive_before_exec(deadline, lane)?;
         let notify = Arc::new(Notify::new());
         let (ticket, mut guard) = {
             let mut g = self.pool.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(index) = g.try_grant_immediate(priority, Instant::now()) {
-                return Ok(self.grant(index, lane, Some(asked.elapsed())));
+                return Ok(self.grant(index, lane, waited()));
             }
             let ticket = g.enqueue(priority, Wake::Async(Arc::clone(&notify))).inspect_err(|_| self.busy(lane))?;
             (ticket, TicketGuard { loaded: self, priority, ticket, active: true })
@@ -359,7 +376,7 @@ impl Loaded {
                 let now = Instant::now();
                 if let Some(index) = g.try_grant_queued(priority, ticket, now) {
                     guard.disarm();
-                    return Ok(self.grant(index, lane, Some(asked.elapsed())));
+                    return Ok(self.grant(index, lane, waited()));
                 }
 
                 let mut dur = match deadline.stop_at() {
