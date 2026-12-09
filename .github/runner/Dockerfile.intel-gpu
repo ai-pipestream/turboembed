@@ -1,0 +1,35 @@
+# The device runner for the nightly Level Zero suite
+# (.github/workflows/device-nightly.yml): the CI runner's image with what
+# the levelzero and levelzero-onednn builds and their tests need, the
+# packages scripts/setup/intel-gpu.sh --onednn --install installs
+# (docs/setup/intel-gpu.md). The jobs have no sudo, so they are in the
+# image: clang 20, the Level Zero loader and headers, Intel's GPU compute
+# runtime from Intel's graphics PPA (Ubuntu 24.04's own predates Xe2), and
+# the oneAPI compiler and oneDNN. The kernel driver is the host's; the
+# runner starts with the GPU's nodes (README.md, "Device runners").
+#
+#   docker build -t turbo-ci-runner .github/runner
+#   docker build -t turbo-ci-runner-intel-gpu -f .github/runner/Dockerfile.intel-gpu .github/runner
+ARG BASE=turbo-ci-runner
+FROM ${BASE}
+
+USER root
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      gnupg software-properties-common \
+ && add-apt-repository -y ppa:kobuk-team/intel-graphics \
+ && curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 \
+      https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB \
+      | gpg --dearmor > /usr/share/keyrings/oneapi-archive-keyring.gpg \
+ && echo 'deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main' \
+      > /etc/apt/sources.list.d/oneAPI.list \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      clang-20 libze1 libze-dev libze-intel-gpu1 intel-opencl-icd \
+      intel-oneapi-compiler-dpcpp-cpp intel-oneapi-dnnl-devel \
+ && rm -rf /var/lib/apt/lists/*
+USER runner
+
+# scripts/device-suite.sh sets the oneAPI environment from
+# /opt/intel/oneapi/setvars.sh before it builds.
+ENV TURBO_CLANG=clang-20

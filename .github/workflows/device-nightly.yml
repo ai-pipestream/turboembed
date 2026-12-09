@@ -1,0 +1,103 @@
+name: device-nightly
+
+# The CUDA and Level Zero device suites on real hardware (#2910). ci.yml
+# builds and lints those backends but no runner there has a GPU, so
+# nothing in it loads a model on a device. This workflow does, once a
+# night on main, on self-hosted runners that have the hardware.
+#
+# It never gates a merge. It is its own workflow with its own job names:
+# no job of ci.yml needs it, the required `check` does not collect it, and
+# it has no merge_group event. A red run here opens or comments on a
+# tracked issue instead (scripts/report-device-nightly.sh).
+#
+# It takes nothing from the merge queue either. Its jobs go only to the
+# runners named by the repository variables TURBO_DEVICE_CUDA and
+# TURBO_DEVICE_LEVELZERO, which carry the turbo-device label and not
+# turbo-ci (.github/runner/README.md, "Device runners"), so a queue job
+# never waits behind a device run and a device run never lands on a queue
+# runner. A lane whose variable is not set is skipped: that is how a lane
+# is switched off, and how this workflow merges before its runner exists.
+#
+# A pull request from this repository gets the same two lanes on its own
+# head when the ci:devices label is added to it. That run reports on the
+# pull request's checks only and files no issue.
+on:
+  schedule:
+    # 03:23 in New York in winter; GitHub starts scheduled runs late.
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  # One device, one run at a time: the tests read the device's free memory
+  # and time its kernels. Each device has one runner, so a second request
+  # for it waits its turn and none is cancelled for a newer one; the first
+  # step waits again for whatever else is on the device. The time limit
+  # covers that wait (two hours at most) and a full suite.
+  cuda:
+    if: >-
+      vars.TURBO_DEVICE_CUDA != '' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.label.name == 'ci:devices' && github.event.pull_request.head.repo.fork != true))
+    runs-on: ${{ fromJSON(vars.TURBO_DEVICE_CUDA || '["self-hosted", "turbo-device", "cuda"]') }}
+    timeout-minutes: 480
+    outputs:
+      outcome: ${{ steps.suite.outputs.outcome || steps.idle.outputs.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: wait for an idle device
+        id: idle
+        run: scripts/device-idle.sh cuda
+      - name: the CUDA device suite
+        id: suite
+        run: scripts/device-suite.sh cuda
+
+  levelzero:
+    if: >-
+      vars.TURBO_DEVICE_LEVELZERO != '' &&
+      (github.event_name != 'pull_request' ||
+      (github.event.label.name == 'ci:devices' && github.event.pull_request.head.repo.fork != true))
+    runs-on: ${{ fromJSON(vars.TURBO_DEVICE_LEVELZERO || '["self-hosted", "turbo-device", "intel-gpu"]') }}
+    timeout-minutes: 480
+    outputs:
+      outcome: ${{ steps.suite.outputs.outcome || steps.idle.outputs.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: wait for an idle device
+        id: idle
+        run: scripts/device-idle.sh levelzero
+      - name: the Level Zero device suite
+        id: suite
+        run: scripts/device-suite.sh levelzero
+
+  # On main, a lane that failed is a tracked bug naming the commit range
+  # since its last passing run, and a lane that gave no verdict (a busy
+  # device, no runner) is a tracked issue of its own: never a silent pass.
+  report:
+    if: >-
+      always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    needs: [cuda, levelzero]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: file or comment on a tracked issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: scripts/report-device-nightly.sh

@@ -27,6 +27,11 @@ env:
   # assertions and overflow checks stay on.
   CARGO_PROFILE_DEV_DEBUG: "0"
 
+# No job in this workflow has a GPU: its CUDA and Level Zero lanes compile,
+# lint and run host tests only. The device suites, which load models on a
+# real NVIDIA GPU and a real Intel GPU, run once a night on main in
+# device-nightly.yml, on runners of their own, and never gate a merge.
+#
 # The lanes run in parallel. `check` at the end passes only when every
 # lane that ran passed, so one green check is still the required merge
 # queue gate. A pull request run cancelled by a newer push leaves its
@@ -69,6 +74,11 @@ jobs:
         run: scripts/maven-ci-test.sh
       - name: Hourly failure report names failed lanes
         run: scripts/report-main-hourly-test.sh
+      - name: Nightly device suite scripts wait, classify and report
+        run: |
+          scripts/device-idle-test.sh
+          scripts/device-suite-test.sh
+          scripts/report-device-nightly-test.sh
       - uses: astral-sh/setup-uv@v7
       - name: queued review guard (offline)
         run: uv run --no-project --isolated --managed-python --python 3.13 python -B -m unittest discover -s scripts -p test_queued_review.py

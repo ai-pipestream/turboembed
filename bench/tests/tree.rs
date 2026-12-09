@@ -20,6 +20,8 @@ mod common;
 mod cut_reports;
 #[path = "tree/dependencies.rs"]
 mod dependencies;
+#[path = "tree/device_nightly.rs"]
+mod device_nightly;
 #[path = "tree/duplicates.rs"]
 mod duplicates;
 #[path = "tree/eval_records.rs"]
