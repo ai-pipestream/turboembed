@@ -1,15 +1,18 @@
-//! The zero-shot relation step: candidate pairs, scoring (one pass over the
-//! text, or sentence-windowed with label-halving on `encoder max_sequence`
-//! overflow when `within_sentence` and `Sentences` are present), the label
-//! semantics, and the relation layers.
+//! Candidate selection, relation scoring, and output layers.
+//!
+//! The step scores only when at least one candidate pair qualifies. Its
+//! first pass uses the full text and all labels. The encoder limit covers
+//! the complete prompt, including labels and special tokens. When
+//! `within_sentence` is enabled and `Sentences` is present, encoder context
+//! overflow triggers retries for sentences with candidates, splitting
+//! their label lists as needed.
 //!
 //! Candidates are the ordered pairs of distinct mentions (within one
 //! sentence when the configuration asks and the document has sentences)
 //! that at least one label admits by its domain and range. A symmetric
-//! label admits a pair when either order fits. The scorer sees each
-//! candidate once. Pairs are visited head first in entity layer order,
-//! then tail, then labels in request order, so the output order is
-//! stable.
+//! label admits a pair when either order fits. Pairs are visited head first
+//! in entity layer order, then tail, then labels in request order. This
+//! keeps the output order stable.
 
 use std::sync::Arc;
 

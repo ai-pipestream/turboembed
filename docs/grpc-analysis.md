@@ -203,10 +203,13 @@ more loaded GLiNER packages in `additional_models` and a quorum in
 `min_votes`, with `model` casting the first vote. Each voter writes
 `Entities`, `Decisions` and `Evidence<Entities>` under its own instance,
 `ner-voter-1` to `ner-voter-8` in that order, and `turbo-namefind:consensus`
-writes the default `Entities` and `Evidence<Entities>`: the mentions of one
-label whose token ranges overlap vote together, a voter counts once, and a
-mention needs `min_votes` voters. Overlaps between kept mentions of
-different labels keep the higher score. The request is refused with
+writes the default `Entities` and `Evidence<Entities>`. The highest-scoring
+unassigned mention groups with unassigned mentions of the same label whose
+token ranges directly overlap its own. Each voter counts once per group.
+A group needs `min_votes` voters to keep its representative. The merger
+then filters overlapping representatives by score.
+
+The request is refused with
 `TURBO_E_INVALID_ARGUMENT` if `ensemble` is set without `turbo:gliner`,
 outside two to eight voters, for `min_votes` of 0 or above the voter count,
 for a blank voter name, for a voter without verified checkpoint weights
@@ -215,10 +218,11 @@ for a blank voter name, for a voter without verified checkpoint weights
 one checkpoint counts once. An unloaded, unknown, or non-GLiNER voter name
 is refused with `TURBO_E_BUNDLE_NOT_FOUND`.
 `relations` carries labels with optional thresholds, symmetry, domain/range
-entity kinds, and sentence scoping. Separate model fields let one request run
-GLiNER entities and GLiNER2 relations. `turbo:subwords` uses the GLiNER
-package's own tokenizer when present, including normalized-view projection, so
-smart chunking works without another embedding bundle.
+entity kinds, and sentence scoping. In gRPC, `relations.within_sentence`
+defaults to false, allowing pairs across sentences. Separate model fields
+let one request run GLiNER entities and GLiNER2 relations. `turbo:subwords`
+uses the GLiNER package's own tokenizer when present, including normalized-view
+projection, so smart chunking works without another embedding bundle.
 
 `turbo-tokenize:gliner-words` takes the place of `turbo-tokenize:uax29-untyped`
 for a checkpoint trained with the GLiNER whitespace splitter
@@ -253,18 +257,17 @@ refused by name: `turbo:chunker` without a bundle (it reads
 `turbo:zero-shot-relations` without relation labels, and an unknown step.
 A document over `turbo:zero-shot-relations`' mention or pair caps fails
 that step with `TURBO_E_CAPACITY`, and the failure message names the
-limit and both counts, never the text. For the GLiNER2 encoder's
-`max_sequence` of word pieces, when `within_sentence` is true and
-`Sentences` is present, an over-context document is scored again one
-sentence at a time (each candidate pair with its sentence text), and a
-sentence that still overflows is scored recursively with its labels split
-in halves. Only a single sentence with a single label over `max_sequence`
-(or an over-context document when `within_sentence` is false or
-`Sentences` is absent) fails that step with `TURBO_E_CAPACITY`, naming
-the limit and both counts, for example `step 'turbo:zero-shot-relations'
-failed: over its encoder max_sequence 512, got 528`; never the text. A
-split-label prompt can score a pair differently from one pass with every
-label.
+limit and both counts, never the text. With no candidate pairs, the step
+skips scoring. The GLiNER2 encoder's `max_sequence` counts subwords in the
+full prompt, including the text, labels, and special tokens. When
+`within_sentence` is true and `Sentences` is present, the step retries an
+overflowing prompt only for sentences with candidate pairs. If a sentence
+prompt still exceeds the limit, the step recursively halves its label list.
+If a one-label sentence prompt still exceeds the limit, or sentence retries
+are unavailable, the step reports `TURBO_E_CAPACITY` with the limit and
+both counts, for example `step 'turbo:zero-shot-relations' failed: over its
+encoder max_sequence 512, got 528`. A split-label prompt can score a pair
+differently from one pass with all labels.
 `turbo:gliner` packs whole sentences and never splits one, so a sentence
 over its limits fails that step the same way: `max_tokens` (384 tokens in
 one sentence) and `encoder max_sequence` (the schema prompt, the
