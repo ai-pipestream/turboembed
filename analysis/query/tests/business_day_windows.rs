@@ -66,6 +66,7 @@ fn mixed_business_day_and_clock_within_ranges_emit_no_temporal_filter() {
         (&dutch, "binnen 2 weekdagen en 1 uur"),
         (&spanish, "dentro de 1 habil y 1 hora"),
         (&spanish, "dentro de 1 hábil y 1 hora"),
+        (&spanish, "dentro de 1 ha\u{0301}bil y 1 hora"),
         (&spanish, "dentro de proximo 1 habil y 1 hora"),
         (&spanish, "dentro de próximo 1 hábil y 1 hora"),
     ] {
@@ -84,11 +85,13 @@ fn mixed_business_day_and_clock_within_ranges_emit_no_temporal_filter() {
         (&dutch, "binnen 2 dagen en 1 uur", "2026-07-17T00:00", "2026-07-19T01:00"),
         (&spanish, "dentro de 1 habil", "2026-07-17T00:00", "2026-07-18T00:00"),
         (&spanish, "dentro de 1 hábil", "2026-07-17T00:00", "2026-07-18T00:00"),
+        (&spanish, "dentro de 1 ha\u{0301}bil", "2026-07-17T00:00", "2026-07-18T00:00"),
         (&spanish, "dentro de 2 días y 1 hora", "2026-07-17T00:00", "2026-07-19T01:00"),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
         let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(filter.span.range(), 0..query.len(), "{query}");
         assert_eq!((filter.surface.as_str(), filter.comparison), (query, QueryComparisonOp::Range), "{query}");
         assert_eq!(temporal.start_epoch_seconds, DateTime::parse(start).map(DateTime::local_seconds), "{query}");
         assert_eq!(temporal.end_epoch_seconds, DateTime::parse(end).map(DateTime::local_seconds), "{query}");
