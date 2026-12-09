@@ -7,7 +7,7 @@ use turbo_analysis_layers::{Modifier, Portion, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::time::TimeValue;
-use crate::time::duration::Duration;
+use crate::time::duration::{Duration, Unit};
 use crate::time::spec::{Clock, DateSpec, HolidayOrRel, Part, Point, Shown, TimeOfDay, YearRef};
 use crate::value::Value;
 
@@ -15,8 +15,8 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DT, DTP, DUR, HOL, PART, PARTD, RELW, TONIGHT, WEEKDAY, clock_of, date_of, emit,
-    emit_point, plain, r, term, tval,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, PART, PARTD, RELW, TONIGHT, WEEKDAY, clock_of, date_of,
+    emit, emit_point, plain, r, term, tval,
 };
 
 /// A child's date when it names one day: `tomorrow`, `May 5`, `Friday`.
@@ -213,6 +213,42 @@ pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
     emit_point(c, Point { shift: d, ..p })
 }
 
+/// Shifts count from the start of a period. Its preceding day is one
+/// day back, and its following day starts one full calendar period ahead.
+fn adjacent_day(c: &Ctx<'_>, base: &Value, after: bool) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    let point = plain(c, base)?;
+    let date = point.date;
+    if date == DateSpec::None || !matches!(point.time, TimeOfDay::None | TimeOfDay::Clock(_)) {
+        return None;
+    }
+    let (unit, count) = match date {
+        _ if !after => (Unit::Day, -1),
+        _ if date.is_day() => (Unit::Day, 1),
+        DateSpec::Fortnight { .. } => (Unit::Week, 2),
+        DateSpec::WorkWeek { .. } => (Unit::Day, 5),
+        DateSpec::Rel { .. }
+        | DateSpec::Cal { .. }
+        | DateSpec::Week { .. }
+        | DateSpec::Quarter { .. }
+        | DateSpec::Half { .. }
+        | DateSpec::Decade { .. }
+        | DateSpec::Century { .. } => match date.grain()? {
+            TimeGrain::Week => (Unit::Week, 1),
+            TimeGrain::Weekend => (Unit::Day, 2),
+            TimeGrain::Month => (Unit::Month, 1),
+            TimeGrain::Quarter => (Unit::Month, 3),
+            TimeGrain::Half => (Unit::Month, 6),
+            TimeGrain::Year => (Unit::Year, 1),
+            TimeGrain::Decade => (Unit::Year, 10),
+            TimeGrain::Century => (Unit::Year, 100),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    shifted(c, Duration::units(unit, count)?, base)
+}
+
 pub(crate) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     shifted(c, duration_of(c, &v[0])?, v.last()?)
 }
@@ -296,6 +332,12 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_later", DT, &[node(DUR), word("later")], b_later),
     rr("dt_from_now", DT, &[node(DUR), word("from"), word("now")], b_later),
     rr("dt_ago", DT, &[node(DUR), word("ago")], b_ago),
+    rr("dt_day_after_date", DT, &[word("the"), word("day"), word("after"), node(DPOINT)], |v, c| {
+        adjacent_day(c, &v[0], true)
+    }),
+    rr("dt_day_before_date", DT, &[word("the"), word("day"), word("before"), node(DPOINT)], |v, c| {
+        adjacent_day(c, &v[0], false)
+    }),
     rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_after),
     rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_after),
     rr("dt_before", DT, &[node(DUR), word("before"), node(DATE)], b_before),

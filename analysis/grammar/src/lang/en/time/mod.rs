@@ -238,6 +238,16 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
+    // A shorter reading inside `the day after next Monday` must not
+    // reconnect a phrase split by a line break or skipped address.
+    let day = if ctx.word(ctx.start) == "the" { ctx.start + 1 } else { ctx.start };
+    let comparison = |word: &str| matches!(word, "after" | "before");
+    let begins_day = day + 1 < ctx.end && ctx.word(day) == "day" && comparison(ctx.word(day + 1));
+    let follows_day = before == Some("day") && comparison(ctx.word(ctx.start))
+        || ctx.start >= 2 && before.is_some_and(comparison) && ctx.word(ctx.start - 2) == "day";
+    if (begins_day || follows_day) && !crate::time::comparison::horizontal_gaps(ctx, ctx.start) {
+        return false;
+    }
     match rule_name(rules, node) {
         // `at 6`, `at 6.45`, never `6.45 percent`.
         _ if node.dim == BARE => before == Some("at") && !matches!(after, Some("%" | "percent" | "per")),

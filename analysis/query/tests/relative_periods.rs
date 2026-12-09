@@ -194,3 +194,27 @@ fn fin_de_semana_que_viene_is_next_weekend() {
         assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
     }
 }
+
+#[test]
+fn adjacent_days_produce_a_single_query_filter() {
+    use QueryComparisonOp::{Lt, Range};
+    let analyzer = analyzer();
+    for (text, op, start, end) in [
+        ("the day after next monday", Range, local("2026-07-21T00:00"), local("2026-07-22T00:00")),
+        ("the day after christmas", Range, local("2026-12-26T00:00"), local("2026-12-27T00:00")),
+        ("the day after next monday at 3pm", Range, local("2026-07-21T15:00"), local("2026-07-21T16:00")),
+        ("the day before next monday", Range, local("2026-07-19T00:00"), local("2026-07-20T00:00")),
+        ("on the day after next week", Range, local("2026-07-27T00:00"), local("2026-07-28T00:00")),
+        ("by the day after next month", Lt, None, local("2026-09-01T00:00")),
+        ("the day before March 1 2028", Range, local("2028-02-29T00:00"), local("2028-03-01T00:00")),
+    ] {
+        let (surface, comparison, lower, upper, _) = row(&analyzer, &format!("📅 {text}"));
+        assert_eq!((surface.as_str(), comparison, lower, upper), (text, op, start, end), "{text}");
+    }
+    for gap in ["\n", "\u{2029}", " https://example.org/ "] {
+        let text = format!("the day after{gap}next Monday");
+        let plan = analyzer.analyze(&text).unwrap();
+        let rows: Vec<_> = plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect();
+        assert_eq!(rows, [("the day after", Range), ("next Monday", Range)], "{text}");
+    }
+}

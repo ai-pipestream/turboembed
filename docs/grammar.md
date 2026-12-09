@@ -415,6 +415,11 @@ where they choose a reading:
   week on Tuesday at 3pm` gives one set (`XXXX-WXX-2T15`) without an
   occurrence date. A line break or address between the weekday and
   the clock keeps them separate. A multiweek interval keeps its count separately.
+- `the day after next Monday` is the Tuesday that follows it. For a
+  period, `the day after next month` means the first day of the following
+  month and `the day before next week` means the preceding Sunday.
+  A fixed holiday without a year keeps the year open in TIMEX3:
+  `the day after Christmas` gives `XXXX-12-26`.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
