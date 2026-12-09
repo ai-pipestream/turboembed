@@ -225,3 +225,28 @@ fn spanish_hour_words_before_a_number_in_words_stay_durations() {
         assert_mention_at(&annotator, reference, text, span, kind, timex);
     }
 }
+
+/// Without a month, a spelled cardinal after `de` (`a las 6 de una cirugía`)
+/// is not a day of the month, while digits (`a las siete del 15`), ordinals
+/// (`a las 6 del primero`), and month-qualified dates (`a las 6 del dos de mayo`)
+/// still date the clock.
+#[test]
+fn spanish_clocks_before_spelled_cardinals_do_not_become_days() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 6 de una cirugía", "6", TimeKind::Time, "T06"),
+        ("a las 6 de un paciente", "6", TimeKind::Time, "T06"),
+        ("a las 6 de dos dosis", "6", TimeKind::Time, "T06"),
+        ("a las 6:30 de una cirugía", "6:30", TimeKind::Time, "T06:30"),
+        ("a las 6:30 de dos dosis", "6:30", TimeKind::Time, "T06:30"),
+        ("a las siete del 15", "siete del 15", TimeKind::DateTime, "XXXX-XX-15T07"),
+        ("a las 6:30 del 15", "6:30 del 15", TimeKind::DateTime, "XXXX-XX-15T06:30"),
+        ("a las 6 del primero", "6 del primero", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las 6:30 del primero", "6:30 del primero", TimeKind::DateTime, "XXXX-XX-01T06:30"),
+        ("a las 6 del dos de mayo", "6 del dos de mayo", TimeKind::DateTime, "XXXX-05-02T06"),
+        ("a las 6:30 del dos de mayo", "6:30 del dos de mayo", TimeKind::DateTime, "XXXX-05-02T06:30"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}

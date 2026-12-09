@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Modifier, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::compose as en;
-use crate::lang::en::time::{clock_of, date_of, r, term};
+use crate::lang::en::time::{SPELLED, clock_of, date_of, r, term};
 use crate::time::spec::{DateSpec, Part, YearRef};
 use crate::value::Value;
 
@@ -21,10 +21,15 @@ fn clock_said(c: &Ctx<'_>, v: &Value, bare_first: bool) -> Option<()> {
     (!bare_first || after_article(c)).then_some(())
 }
 
-/// `siete del 15`: an hour of a day of the month.
-fn b_clock_of_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    clock_said(c, &v[0], true)?;
-    let day = u8::try_from(term(v.last()?).0).ok()?;
+/// `siete del 15`, `6:30 del primero`: an hour of a day of the month.
+/// A spelled cardinal without a month (`a las 6 de una cirugía`) is not a day.
+fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    let (day, flags) = term(v.last()?);
+    if flags & SPELLED != 0 {
+        return None;
+    }
+    let day = u8::try_from(day).ok()?;
     let date = DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 };
     en::at(c, date, clock_of(c, &v[0])?)
 }
@@ -88,11 +93,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], en::b_clock_date),
     rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], b_bare_date),
     rr("dt_clock_el_date", DT, &[node(CLOCK), word("el"), node(DATE)], en::b_clock_date),
-    rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], b_clock_of_day),
-    rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| {
-        let day = u8::try_from(term(v.last()?).0).ok()?;
-        en::at(c, DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 }, clock_of(c, &v[0])?)
-    }),
+    rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, true)),
+    rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, false)),
     // A clock in a day's part.
     rr("dt_dtp_clock", DT, &[node(DTP), opt_word(","), node(CLOCK)], en::b_dtp_clock),
     rr("dt_dtp_a_clock", DT, &[node(DTP), word("a"), node(ART), node(CLOCK)], en::b_dtp_clock),
