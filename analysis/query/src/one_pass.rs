@@ -70,6 +70,8 @@ impl OnePassQueryBuilder {
     }
 
     /// Sets the fallback language code (defaults to `"en"`).
+    ///
+    /// Use `nl` or `nld` to enable Dutch time expressions and day-month-year dates.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
         let lang = lang.into();
         self.default_language = lang.clone();
