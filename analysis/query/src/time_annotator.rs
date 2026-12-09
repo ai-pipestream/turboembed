@@ -11,7 +11,7 @@ use crate::lang_model::{
     with_lowercase,
 };
 use crate::spanish_clock::{
-    preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
+    clock_article_sign, preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
 };
 
 fn build_common_phrases(
@@ -205,8 +205,17 @@ impl Annotator for QueryTimeAnnotator {
             }
             // A window never ends on a signed article: the grammar must see
             // the hour and the word after it to tell `> las 5` at the end
-            // of a clause from `> las 5 personas`.
-            while hi < n && (hi - i <= 4 || after_signed_article(hi)) && in_time_context(hi) {
+            // of a clause from `> las 5 personas`. It also crosses `y` or `o`
+            // into a following signed `la` or `las` (`lunes > las 3 en punto
+            // y < las 5`).
+            let signed_article = |k: usize| {
+                self.is_spanish && k < n && clock_article_sign(text, starts[k] as usize, ends[k] as usize).is_some()
+            };
+            let is_conj = |k: usize| word(k, "y") || word(k, "o");
+            let joined_signed_bound =
+                |k: usize| (is_conj(k) && signed_article(k + 1)) || (k > 0 && is_conj(k - 1) && signed_article(k));
+            while hi < n && (hi - i <= 4 || after_signed_article(hi) || joined_signed_bound(hi)) && in_time_context(hi)
+            {
                 hi += 1;
             }
             // A window stopped by its reach still takes the tail of a

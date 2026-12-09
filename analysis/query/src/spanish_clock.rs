@@ -5,7 +5,7 @@
 
 use crate::lang_model::signed_window_start;
 
-fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
+pub(crate) fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
     let word = &text[start..end];
     if !word.eq_ignore_ascii_case("la") && !word.eq_ignore_ascii_case("las") {
         return None;
