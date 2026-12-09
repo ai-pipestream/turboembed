@@ -86,9 +86,9 @@ fn lite_serves(path: &str) -> bool {
 }
 
 /// The capability listing of `state`: every loaded bundle, the limits,
-/// the profiles, what the runtime logged, and `methods`, the calls this
-/// server answers.
-pub(crate) fn listing(state: &State, methods: &[String]) -> api::Result<CapabilitiesResponse> {
+/// the profiles, what the runtime logged, and the calls this server
+/// answers.
+pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
     let mut bundles = Vec::new();
     for m in state.listing() {
         if let Some(loaded) = m.loaded.get() {
@@ -126,7 +126,7 @@ pub(crate) fn listing(state: &State, methods: &[String]) -> api::Result<Capabili
         profiles: Vec::new(),
         runtime_warnings,
         runtime_warnings_dropped,
-        methods: methods.to_vec(),
+        methods: state.methods.clone(),
     })
 }
 

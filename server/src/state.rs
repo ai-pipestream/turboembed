@@ -155,6 +155,9 @@ pub(crate) struct State {
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
     /// The `--batching` settings a model's load reads its own from.
     batching: Vec<crate::config::BatchingConfig>,
+    /// The gRPC methods this server answers (`capabilities::methods`),
+    /// which the capability listing reports.
+    pub(crate) methods: Vec<String>,
 }
 
 pub(crate) fn not_found(name: &str) -> Failure {
@@ -210,12 +213,19 @@ impl State {
             #[cfg(feature = "full")]
             query_analyzers: Default::default(),
             batching: Vec::new(),
+            methods: Vec::new(),
         }
     }
 
     /// This state batching ModelInfer calls as `batching` says.
     pub(crate) fn with_batching(mut self, batching: Vec<crate::config::BatchingConfig>) -> Self {
         self.batching = batching;
+        self
+    }
+
+    /// This state listing `methods` as the calls its server answers.
+    pub(crate) fn with_methods(mut self, methods: Vec<String>) -> Self {
+        self.methods = methods;
         self
     }
 

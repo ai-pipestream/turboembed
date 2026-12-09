@@ -50,8 +50,6 @@ pub(crate) struct Analysis {
     /// PII value release to granted services (#1909); none withholds
     /// every value.
     pub(crate) release: Option<Arc<crate::release::Release>>,
-    /// The gRPC methods this server answers (`capabilities::methods`).
-    pub(crate) methods: Vec<String>,
 }
 
 fn plain(f: Failure) -> Status {
@@ -84,7 +82,7 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = progressive::ProgressiveStream;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
-        Ok(Response::new(crate::capabilities::listing(&self.state, &self.methods).map_err(plain)?))
+        Ok(Response::new(crate::capabilities::listing(&self.state).map_err(plain)?))
     }
 
     async fn load_bundle(&self, req: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {

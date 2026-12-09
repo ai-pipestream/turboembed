@@ -246,7 +246,13 @@ impl Server {
         if serve.pii_release.is_none() {
             resolver = resolver.named_only_encryption();
         }
-        let state = State::new(names, models).with_batching(serve.batching.clone());
+        #[cfg(feature = "full")]
+        let sink_served = serve.sink_receiver.is_some();
+        #[cfg(not(feature = "full"))]
+        let sink_served = false;
+        let state = State::new(names, models)
+            .with_batching(serve.batching.clone())
+            .with_methods(capabilities::methods(sink_served));
         #[cfg(feature = "full")]
         let state = state
             .with_pii_policies(
@@ -314,10 +320,6 @@ impl Server {
             state.metrics.bind_sink(s.clone());
         }
         #[cfg(feature = "full")]
-        let sink_served = serve.sink_receiver.is_some();
-        #[cfg(not(feature = "full"))]
-        let sink_served = false;
-        #[cfg(feature = "full")]
         let analysis = analysis::Analysis {
             state: state.clone(),
             admin: serve.admin,
@@ -325,7 +327,6 @@ impl Server {
             catalog: serve.catalog.clone(),
             pii_policy: serve.pii_output,
             release,
-            methods: capabilities::methods(sink_served),
         };
         #[cfg(not(feature = "full"))]
         let analysis = lite::Analysis { state: state.clone(), pii_policy: serve.pii_output };
