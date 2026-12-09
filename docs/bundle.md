@@ -694,6 +694,15 @@ build of a catalogued model, or its training data puts it behind the
 zoo's acceptance step. A test fails when a recipe file is in neither
 list.
 
+Being in the catalogue says nothing about the licence class: a model
+whose training data the zoo keeps local-only is made by name too, and
+its recipe's `notice` makes `fetch` and `make` ask first. The BGE v1.5
+encoders and the MS MARCO reranker carry MS MARCO's notice with
+`notice_terms`, so an acceptance made with `turbo-zoo accept` covers
+them. BGE-M3 and `bge-reranker-base` carry a notice for MS MARCO and
+cMedQA2 (non-commercial research only) with no single terms address,
+so each of their fetches takes `--accept-terms` (docs/licences.md).
+
 ## Decisions taken with the design
 
 - ONNX is a file in the bundle because the IR and the HEF are compiled

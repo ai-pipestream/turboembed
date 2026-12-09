@@ -216,6 +216,7 @@
       }
     }
   },
+  "notice": "This model was fine-tuned on data that includes MS MARCO, whose terms allow non-commercial use only, and cMedQA2, which its authors release for non-commercial research only (arXiv 2402.03216, section 3.1); check them before using the model commercially.",
   "upstream": [
     {
       "path": "tokenizer.json",
