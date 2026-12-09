@@ -105,10 +105,17 @@ fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
 fn signed_bare(v: &[Value], c: &Ctx<'_>, article: usize, bound: crate::engine::Build) -> Option<Value> {
-    if !super::symbolic_bare_allowed(c, c.start + article) {
+    if !crate::time::comparison::is_time_comparison(c) || !super::symbolic_bare_allowed(c, c.start + article) {
         return None;
     }
     bound(v, c)
+}
+
+/// Check the comparison sign before building the `MODED` node so a parent
+/// rule (`moded_date`: `lunes >\nlas 15:00`, `lunes\n> las 15:00`) cannot
+/// wrap a rejected sign.
+fn signed_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
+    crate::time::comparison::is_time_comparison(c).then(|| bound(v, c))?
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
@@ -226,14 +233,14 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_tan_tarde", MODED, &[word("tan"), word("tarde"), word("como"), node(ADPOINT)], en::b_until),
     rr("moded_comenzando", MODED, &[word("comenzando"), opt_word("el"), node(ADPOINT)], en::b_after),
     rr("moded_empezando", MODED, &[word("empezando"), opt_word("el"), node(ADPOINT)], en::b_after),
-    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], en::b_since),
-    rr("moded_ge_art", MODED, &[word(">"), word("="), node(ART), node(DPOINT)], en::b_since),
-    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], en::b_until),
-    rr("moded_le_art", MODED, &[word("<"), word("="), node(ART), node(DPOINT)], en::b_until),
-    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], en::b_after),
-    rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], en::b_after),
-    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], en::b_before),
-    rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], en::b_before),
+    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_ge_art", MODED, &[word(">"), word("="), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_since)),
+    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_le_art", MODED, &[word("<"), word("="), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_until)),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
+    rr("moded_gt_art", MODED, &[word(">"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_after)),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
+    rr("moded_lt_art", MODED, &[word("<"), node(ART), node(DPOINT)], |v, c| signed_bound(v, c, en::b_before)),
     rr("moded_ge_art_bare", MODED, &[word(">"), word("="), node(ART), node(BARE)], |v, c| {
         signed_bare(v, c, 2, en::b_since)
     }),

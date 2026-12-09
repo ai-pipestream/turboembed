@@ -379,3 +379,68 @@ fn a_word_cue_or_a_date_still_reads_across_a_spanish_article() {
         "{amount:?}"
     );
 }
+
+#[test]
+fn weekday_and_standalone_clocks_share_sign_guards_in_both_readers() {
+    use QueryComparisonOp::{Gt, Gte, Range};
+    use Relation::{After, None as Plain, Since};
+
+    type FilterRow<'a> = (&'a str, QueryComparisonOp, Relation);
+
+    let analyzer = on_2026_07_14();
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let grammar = turbo_grammar::TimeAnnotator::spanish().with_reference(reference);
+    let cases: &[(&str, &[FilterRow<'_>])] = &[
+        ("|> las 15:00", &[("15:00", Range, Plain)]),
+        ("+> las 15:00", &[("15:00", Range, Plain)]),
+        ("%> las 15:00", &[("15:00", Range, Plain)]),
+        ("lunes |> las 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
+        ("lunes +> las 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
+        ("lunes %> las 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
+        ("lunes |> las 3", &[("lunes", Range, Plain), ("3", Range, Plain)]),
+        ("turno >\nlas 15:00", &[("15:00", Range, Plain)]),
+        ("lunes >\nlas 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
+        ("texto\n> las 15:00", &[("15:00", Range, Plain)]),
+        ("texto\n> las 15:00 del lunes", &[("15:00 del lunes", Range, Plain)]),
+        ("lunes\n> las 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
+        ("> las 15:00\n> las 16:00", &[("> las 15:00", Gt, After), ("16:00", Range, Plain)]),
+        ("lunes > las 15:00", &[("lunes > las 15:00", Gt, After)]),
+        ("lunes >= las 15:00", &[("lunes >= las 15:00", Gte, Since)]),
+    ];
+    for &(query, want) in cases {
+        let plan = analyzer.analyze(query).unwrap();
+        let got_query: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((f.surface.as_str(), f.comparison, t.modifier.relation)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(got_query, want, "query: {query:?}");
+
+        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
+        let got_grammar: Vec<_> =
+            times.spans.iter().map(|(i, sp)| (&query[sp.range()], times.get(i).modifier.relation)).collect();
+        let want_grammar: Vec<_> = want.iter().map(|&(s, _, r)| (s, r)).collect();
+        assert_eq!(got_grammar, want_grammar, "grammar: {query:?}");
+    }
+
+    // English `moded_date` must not wrap a rejected sign across a line break either.
+    for (query, want) in [
+        ("monday >\n3pm", vec![("monday", Range, Plain), ("3pm", Range, Plain)]),
+        ("monday\n> 3pm", vec![("monday", Range, Plain), ("3pm", Range, Plain)]),
+        ("monday > 3pm", vec![("monday > 3pm", Gt, After)]),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<_> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((f.surface.as_str(), f.comparison, t.modifier.relation)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(got, want, "en: {query:?}");
+    }
+}

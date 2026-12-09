@@ -151,10 +151,18 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_as_early_as", MODED, &[word("as"), word("early"), word("as"), node(DPOINT)], b_since),
     rr("moded_any_time_from", MODED, &[word("any"), word("time"), word("from"), node(DPOINT)], b_since),
     rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), node(DPOINT)], b_until),
-    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], b_since),
-    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], b_until),
-    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], b_after),
-    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], b_before),
+    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_since(v, c))?
+    }),
+    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_until(v, c))?
+    }),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_after(v, c))?
+    }),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], |v, c| {
+        crate::time::comparison::is_time_comparison(c).then(|| b_before(v, c))?
+    }),
     rr("moded_or_later", MODED, &[node(DPOINT), word("or"), word("later")], b_since_after),
     rr("moded_clock_or_earlier", MODED, &[node(CLOCK), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr(

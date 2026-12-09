@@ -170,7 +170,7 @@ fn symbolic_bare_allowed(ctx: &Ctx<'_>, article: usize) -> bool {
         "=" if sign > 0 && matches!(ctx.word(sign - 1), "<" | ">") => sign - 1,
         _ => return true,
     };
-    if first > 0 && ctx.lexeme(first).glued && matches!(ctx.punct(first - 1), Some('-' | '=' | '!' | '<' | '>')) {
+    if first > 0 && ctx.lexeme(first).glued && ctx.punct(first - 1).is_some_and(crate::time::iso::operator_char) {
         return true;
     }
     // The `>` that closes a markup tag is no sign: `<td>las 3</td>`.
