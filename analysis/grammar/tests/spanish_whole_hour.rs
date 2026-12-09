@@ -226,10 +226,11 @@ fn spanish_hour_words_before_a_number_in_words_stay_durations() {
     }
 }
 
-/// Without a month, a spelled cardinal after `de` (`a las 6 de una cirugía`)
-/// is not a day of the month, while digits (`a las siete del 15`), ordinals
-/// (`a las 6 del primero`), and month-qualified dates (`a las 6 del dos de mayo`)
-/// still date the clock.
+/// Without a month, a spelled cardinal after a bare `de` (`a las 6 de una
+/// cirugía`) is not a day of the month, while digits (`a las siete del 15`),
+/// ordinals (`a las 6 del primero`), spelled days after `del` (`a las seis
+/// del quince`) and month-qualified dates (`a las 6 del dos de mayo`) still
+/// date the clock.
 #[test]
 fn spanish_clocks_before_spelled_cardinals_do_not_become_days() {
     let annotator = TimeAnnotator::spanish();
@@ -246,6 +247,9 @@ fn spanish_clocks_before_spelled_cardinals_do_not_become_days() {
         ("a las 6:30 del primero", "6:30 del primero", TimeKind::DateTime, "XXXX-XX-01T06:30"),
         ("a las 6 del dos de mayo", "6 del dos de mayo", TimeKind::DateTime, "XXXX-05-02T06"),
         ("a las 6:30 del dos de mayo", "6:30 del dos de mayo", TimeKind::DateTime, "XXXX-05-02T06:30"),
+        ("a las seis del quince", "seis del quince", TimeKind::DateTime, "XXXX-XX-15T06"),
+        ("a las 6:30 del veinte", "6:30 del veinte", TimeKind::DateTime, "XXXX-XX-20T06:30"),
+        ("a las 7 del treinta y uno", "7 del treinta y uno", TimeKind::DateTime, "XXXX-XX-31T07"),
     ] {
         assert_mention_at(&annotator, reference, text, span, kind, timex);
     }

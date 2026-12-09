@@ -21,12 +21,13 @@ fn clock_said(c: &Ctx<'_>, v: &Value, bare_first: bool) -> Option<()> {
     (!bare_first || after_article(c)).then_some(())
 }
 
-/// `siete del 15`, `6:30 del primero`: an hour of a day of the month.
-/// A spelled cardinal without a month (`a las 6 de una cirugía`) is not a day.
+/// `siete del 15`, `6:30 del quince`: an hour of a day of the month.
+/// A spelled cardinal after a bare `de` (`a las 6 de una cirugía`, `de dos
+/// dosis`) counts something; only `del` names the day.
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
     let (day, flags) = term(v.last()?);
-    if flags & SPELLED != 0 {
+    if flags & SPELLED != 0 && !(c.start..c.end).any(|i| c.word(i) == "del") {
         return None;
     }
     let day = u8::try_from(day).ok()?;
