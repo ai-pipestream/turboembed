@@ -224,6 +224,20 @@ const COUNTED_HOURS: &[&str] = &[
     "seguidas",
 ];
 
+/// A relative adjective takes its anchor from the following event in
+/// `anteriores a la cirugía` and `siguientes al parto`.
+fn event_follows(ctx: &Ctx<'_>, adjective: usize) -> bool {
+    let link = adjective + 1;
+    if link >= ctx.lexed.len() || !matches!(ctx.word(link), "a" | "al") {
+        return false;
+    }
+    let mut event = link + 1;
+    if event < ctx.lexed.len() && matches!(ctx.word(event), "el" | "la" | "los" | "las") {
+        event += 1;
+    }
+    event < ctx.lexed.len() && ctx.lexeme(event).kind != Kind::Punct
+}
+
 /// Whether the words after the clock `a las 14 horas` count its hours: a
 /// word of [`COUNTED_HOURS`], `antes de` or `luego de`, or `antes` at the
 /// end of a phrase or before `y` or `o` (`a las 6 horas antes.`, `antes y
@@ -234,6 +248,7 @@ fn counts_hours(ctx: &Ctx<'_>) -> bool {
     let next_is = |words: &[&str]| next.is_some_and(|n| words.contains(&ctx.word(n)));
     match ctx.word(a) {
         "antes" => next.is_none_or(|n| ctx.lexeme(n).kind == Kind::Punct) || next_is(&["de", "del", "y", "o"]),
+        "siguiente" | "siguientes" => event_follows(ctx, a),
         "luego" => next_is(&["de", "del"]),
         w => COUNTED_HOURS.contains(&w),
     }
