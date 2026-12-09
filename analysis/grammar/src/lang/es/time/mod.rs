@@ -158,34 +158,17 @@ pub(crate) fn after_article(ctx: &Ctx<'_>) -> bool {
     ctx.before().is_some_and(|p| matches!(ctx.word(p), "las" | "la"))
 }
 
-/// A count in `las dos personas` agrees with the plural article. A new
-/// phrase (`a las tres con Ana`) leaves the hour intact. Before using
-/// the plural ending, rule out time words, common function words and
-/// first-person plural verbs such as `salimos`.
-fn bare_hour_end(ctx: &Ctx<'_>) -> bool {
+/// `Las dos personas` counts people. An unfamiliar word can start a
+/// clause, as in `a las tres puedes llamarme`, so keep the hour by default.
+fn counted_noun_follows(ctx: &Ctx<'_>) -> bool {
     use crate::time::zone;
 
-    let Some(i) = ctx.after() else { return true };
-    if ctx.lexeme(i).kind != Kind::Word {
-        return true;
+    let Some(i) = ctx.after() else { return false };
+    match ctx.word(i) {
+        // A complete zone name such as `zona horaria del Pacífico` qualifies the clock.
+        "zona" => zone::on_line(ctx.text, ctx.lexeme(i - 1).end as usize, zone::Region::Unspecified).is_none(),
+        word => lexicon::COUNTED_NOUNS.contains(&word),
     }
-    let word = ctx.word(i);
-    if zone::starts_zone(word) {
-        return zone::on_line(ctx.text, ctx.lexeme(i - 1).end as usize, zone::Region::Unspecified).is_some();
-    }
-    if ctx.word(ctx.start - 1) != "las" || !word.ends_with('s') || word.ends_with("mos") {
-        return true;
-    }
-    const CLAUSE_WORDS: &[&str] = &[
-        "antes", "despues", "entonces", "mientras", "tras", "mas", "menos", "ademas", "pues", "nos", "os", "ellos",
-        "ellas", "ustedes", "nosotros", "nosotras", "vosotros", "vosotras", "los", "las", "todos", "todas",
-    ];
-    CLAUSE_WORDS.contains(&word)
-        || SPANISH_TIMES
-            .lexicon()
-            .lookup(word)
-            .iter()
-            .any(|e| matches!(e.dim, PART | WEEKDAY | DAYWORD | MONTH | RELW) || e.word == "horas")
 }
 
 /// After a comparison sign, an unqualified hour needs a clock article and
@@ -396,7 +379,7 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         name if node.dim == BARE => {
             after_article(ctx)
                 && !matches!(after, Some("%" | "por"))
-                && (name == "bare_dot" || bare_hour_end(ctx))
+                && (name == "bare_dot" || before != Some("las") || !counted_noun_follows(ctx))
                 && symbolic_bare_allowed(ctx, ctx.start - 1)
         }
         // `el día 18`, `el 4.º`.

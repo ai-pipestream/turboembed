@@ -660,10 +660,10 @@ Before a bare number it may be only `la` or `las`, and only where the
 clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
 hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
 Monday stays a plain day and the number a quantity or a count.
-In ordinary text, a plural ending after `las` and a number suggests
-a count, as in `a las dos personas`. The grammar checks time words,
-zone names and common clause starters before applying this heuristic.
-`A las dos con Ana`, `a las dos salimos` and `a las dos UTC` name times.
+In ordinary text, a known plural noun after `las` and a number indicates
+a count, as in `a las dos personas`. The grammar keeps the hour before
+unrecognized words, so a verb ending in `s` can start a clause.
+`A las dos con Ana`, `a las dos puedes llamarme` and `a las dos UTC` name times.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a
