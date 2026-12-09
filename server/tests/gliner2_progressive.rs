@@ -1,3 +1,4 @@
+mod common;
 #[path = "gliner2_progressive/fixture.rs"]
 mod fixture;
 
@@ -94,11 +95,7 @@ async fn serve() -> (Server, AnalysisServiceClient<tonic::transport::Channel>, B
     assert_eq!(capabilities.schema.as_ref().unwrap().max_prompt_subwords, 128);
     let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
     assert_eq!(listed.bundles.len(), 1);
-    let metadata: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(package().join("encoder/deberta.json")).unwrap()).unwrap();
-    let source = capabilities.source.as_ref().expect("source in the encoder package");
-    assert_eq!(source.repository, metadata["source_repository"]);
-    assert_eq!(source.commit, metadata["source_revision"]);
+    assert_eq!(capabilities.source, Some(common::package_source(&package())));
     assert_eq!(listed.bundles[0].source, capabilities.source);
     assert_eq!(listed.bundles[0].task, "TASK_RELATION");
     for bundle in [&capabilities, &listed.bundles[0]] {
@@ -300,7 +297,11 @@ async fn real_gliner2_package_serves_and_extracts_on_device() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(loaded.capabilities.unwrap().task, "TASK_RELATION");
+    let capabilities = loaded.capabilities.unwrap();
+    assert_eq!(capabilities.task, "TASK_RELATION");
+    assert_eq!(capabilities.source, Some(common::package_source(&pkg)));
+    let listed = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    assert_eq!(common::the_one_bundle(&listed).source, capabilities.source);
     let complete = analyze(&mut client, vec![label("founded", "PERSON", "ORG")]).await;
     let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
     assert!(!doc.get::<Relations>().unwrap().spans.is_empty());

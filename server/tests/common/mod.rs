@@ -188,6 +188,13 @@ pub fn manifest() -> Value {
     serde_json::from_slice(&std::fs::read(tiny().join("manifest.json")).unwrap()).unwrap()
 }
 
+/// Source recorded independently in the encoder package on disk.
+pub fn package_source(package: &Path) -> ModelSource {
+    let metadata: turbo::deberta::package::PackageManifest =
+        serde_json::from_slice(&std::fs::read(package.join("encoder/deberta.json")).unwrap()).unwrap();
+    ModelSource { repository: metadata.source_repository, commit: metadata.source_revision }
+}
+
 pub fn the_one_bundle(list: &CapabilitiesResponse) -> &BundleCapabilities {
     assert_eq!(list.bundles.len(), 1, "one bundle is loaded");
     &list.bundles[0]
