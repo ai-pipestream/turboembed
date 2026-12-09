@@ -10,9 +10,7 @@ use std::sync::Arc;
 use tonic::{Request, Response, Status};
 
 use crate::api::{Failure, TURBO_E_INTERNAL, TURBO_E_INVALID_STATE, TURBO_E_UNSUPPORTED};
-use crate::capabilities::{
-    bundle_capabilities, gliner_capabilities, load_config, relation_capabilities, result_limits, server_limits,
-};
+use crate::capabilities::{bundle_capabilities, gliner_capabilities, load_config, relation_capabilities};
 use crate::kserve::Reply;
 use crate::progressive;
 use crate::proto::result::analysis_service_server::AnalysisService;
@@ -52,6 +50,8 @@ pub(crate) struct Analysis {
     /// PII value release to granted services (#1909); none withholds
     /// every value.
     pub(crate) release: Option<Arc<crate::release::Release>>,
+    /// The gRPC methods this server answers (`capabilities::methods`).
+    pub(crate) methods: Vec<String>,
 }
 
 fn plain(f: Failure) -> Status {
@@ -84,37 +84,7 @@ impl AnalysisService for Analysis {
     type AnalyzeDocumentProgressiveStream = progressive::ProgressiveStream;
 
     async fn capabilities(&self, _: Request<CapabilitiesRequest>) -> Reply<CapabilitiesResponse> {
-        let mut bundles = Vec::new();
-        for m in self.state.listing() {
-            if let Some(loaded) = m.loaded.get() {
-                bundles.push(bundle_capabilities(&m.name, loaded).map_err(plain)?);
-            } else if let Some(model) = m.gliner.get() {
-                bundles.push(gliner_capabilities(
-                    &m.name,
-                    model,
-                    &m.vocabulary,
-                    m.placement.get().map(|p| p.execution.clone()),
-                ));
-            } else if let Some(model) = m.relations.get() {
-                bundles.push(relation_capabilities(
-                    &m.name,
-                    model,
-                    &m.vocabulary,
-                    m.placement.get().map(|p| p.execution.clone()),
-                ));
-            }
-        }
-        // No runtime yet, before the first load: nothing was logged.
-        let (runtime_warnings, runtime_warnings_dropped) =
-            self.state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
-        Ok(Response::new(CapabilitiesResponse {
-            bundles,
-            limits: Some(result_limits()),
-            server: Some(server_limits()),
-            profiles: progressive::profile_capabilities(),
-            runtime_warnings,
-            runtime_warnings_dropped,
-        }))
+        Ok(Response::new(crate::capabilities::listing(&self.state, &self.methods).map_err(plain)?))
     }
 
     async fn load_bundle(&self, req: Request<LoadBundleRequest>) -> Reply<LoadBundleResponse> {
@@ -350,26 +320,7 @@ impl AnalysisService for Analysis {
     }
 
     async fn project_chunks(&self, req: Request<ProjectChunksRequest>) -> Reply<ProjectChunksResponse> {
-        let priority =
-            crate::priority::Priority::from_metadata(req.metadata())?.unwrap_or(crate::priority::Priority::Interactive);
-        let deadline = crate::deadline::Deadline::from_request(&req)?;
-        if deadline.is_expired() {
-            self.state.metrics.record_cancelled_before_exec();
-            return Err(crate::deadline::deadline_status());
-        }
-        let req = req.into_inner();
-        let out = crate::inspect::query::project_chunks_served(
-            self.state.clone(),
-            req,
-            self.pii_policy,
-            priority,
-            deadline.clone(),
-        )
-        .await;
-        if deadline.is_expired() {
-            return Err(crate::deadline::deadline_status());
-        }
-        Ok(Response::new(out.map_err(plain)?))
+        crate::inspect::query::project_chunks(&self.state, self.pii_policy, req).await
     }
 
     async fn list_output_formats(&self, req: Request<ListOutputFormatsRequest>) -> Reply<ListOutputFormatsResponse> {

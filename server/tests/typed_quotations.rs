@@ -1,4 +1,7 @@
 //! Registered quotation records must survive real binary and typed RPCs.
+
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "typed_quotations/fixture.rs"]
 mod fixture;

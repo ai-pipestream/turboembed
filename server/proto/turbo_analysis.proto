@@ -164,6 +164,16 @@ message CapabilitiesResponse
   // runtime_warnings and are not in it. They were printed on the
   // server's stderr like every other.
   uint64 runtime_warnings_dropped = 6;
+
+  // The gRPC methods this server answers, as full paths
+  // ("/inference.GRPCInferenceService/ModelInfer"), sorted (#2428). A
+  // method of these protos that is not listed answers UNIMPLEMENTED
+  // whatever the request. The full build lists every method of the
+  // services it mounts; the kserve-lite build lists the KServe v2, Health
+  // and catalog services, server reflection, and of this service
+  // Capabilities and ProjectChunks alone (docs/kserve-lite.md). A listed
+  // method can still refuse a call, as an admin call does without --admin.
+  repeated string methods = 7;
 }
 
 // The level of one message the runtime logged.

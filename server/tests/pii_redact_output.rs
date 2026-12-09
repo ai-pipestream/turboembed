@@ -5,6 +5,8 @@
 //! policy opts into redact-and-flag, and a planted value appears in no
 //! edit, decision, receipt or error.
 
+#![cfg(feature = "full")]
+
 #[path = "pii_policy/common.rs"]
 mod common;
 #[path = "pii_redact/fixture.rs"]

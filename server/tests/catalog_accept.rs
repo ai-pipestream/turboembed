@@ -3,6 +3,8 @@
 //! showed, listing and revoking it, and the same acceptances.json the
 //! turbo-zoo command reads and writes.
 
+#![cfg(feature = "full")]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

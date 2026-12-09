@@ -1,3 +1,5 @@
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "typed_document/fixture.rs"]
 mod fixture;

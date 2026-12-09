@@ -6,6 +6,8 @@
 //! set and checked against the current producer otherwise, so it never
 //! goes stale: a graph format or mapping change fails here first.
 
+#![cfg(feature = "full")]
+
 #[path = "typed_envelope/fixtures.rs"]
 mod fixtures;
 

@@ -4,6 +4,8 @@
 //! `turbo-abbrev`, `turbo-stem`, `turbo-stopword`, `turbo-keywords`,
 //! `turbo-chunker`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use tokio_stream::StreamExt as _;

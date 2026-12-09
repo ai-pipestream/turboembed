@@ -1,5 +1,7 @@
 //! End-to-end integration tests for `TurboSearchService` (issue `#1221`).
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;

@@ -295,6 +295,7 @@ fn the_binary_exits_on_a_load_failure() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+#[cfg(feature = "full")]
 #[tokio::test]
 async fn admin_starts_empty_and_bundle_dir_loads_sealed_bundles() {
     use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;

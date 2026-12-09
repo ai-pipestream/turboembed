@@ -2,6 +2,8 @@
 //! relation session `max_seq`, and device metrics/logging for GLiNER and
 //! GLiNER2 packages (#2916).
 
+#![cfg(feature = "full")]
+
 #[path = "common/mod.rs"]
 mod common;
 #[path = "gliner2_progressive/fixture.rs"]

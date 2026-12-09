@@ -7,6 +7,8 @@
 //! The GLiNER2 package is a fixture: the synthetic DeBERTa encoder of the
 //! GLiNER package fixture (32 positions) and the reduced GLiNER2 heads.
 
+#![cfg(feature = "full")]
+
 #[path = "gliner_progressive/fixture.rs"]
 mod fixture;
 

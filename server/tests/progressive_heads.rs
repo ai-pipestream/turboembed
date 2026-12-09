@@ -6,6 +6,8 @@
 //! bundle's head steps, and every head step of a request decodes from one
 //! encoder pass over the document.
 
+#![cfg(feature = "full")]
+
 #[path = "progressive_heads/bundle.rs"]
 mod bundle;
 mod common;

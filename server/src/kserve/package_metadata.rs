@@ -98,6 +98,7 @@ fn build_response(
     }
 }
 
+#[cfg(feature = "full")]
 pub(super) fn gliner(
     served: &Served,
     model: &turbo_gliner::Model,
@@ -116,6 +117,7 @@ pub(super) fn gliner(
     ))
 }
 
+#[cfg(feature = "full")]
 pub(super) fn relations(
     served: &Served,
     model: &turbo_relation::Gliner2Relations,
@@ -128,9 +130,11 @@ pub(super) fn relations(
 }
 
 pub(super) fn for_served(served: &Served, version: &str) -> crate::api::Result<ModelMetadataResponse> {
+    #[cfg(feature = "full")]
     if let Some(model) = served.gliner.get() {
         return gliner(served, model, version);
     }
+    #[cfg(feature = "full")]
     if let Some(model) = served.relations.get() {
         return relations(served, model, version);
     }

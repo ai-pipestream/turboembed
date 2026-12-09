@@ -7,13 +7,20 @@
 //! batch on one held session. Cancelling the stream drops what was
 //! queued, never what a session is already running.
 
+#[cfg(feature = "full")]
 mod engine;
+#[cfg(feature = "full")]
 pub(crate) mod guard;
+#[cfg(feature = "full")]
 pub(crate) mod handler;
+#[cfg(feature = "full")]
 pub(crate) mod input;
+pub(crate) mod output;
+#[cfg(feature = "full")]
 mod reader;
+#[cfg(feature = "full")]
 pub(crate) mod run;
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod testing;
 
 use std::sync::Arc;
@@ -27,6 +34,7 @@ use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::metrics::{DeviceLabel, DocGuard, Metrics};
 use crate::proto::result::{InputBinding, StreamLimits};
 use crate::status::to_status;
+#[cfg(feature = "full")]
 use crate::stream::run::Doc;
 
 /// That the stream died: set once, by the engine as it stops, and read by
@@ -95,6 +103,7 @@ pub(crate) type BatchKey = (
 /// a misplaced header or a reset, or the input's half-close. `End` is
 /// the only clean end of the input: a reader that stops without it has
 /// died, and the engine ends the stream INTERNAL (issue #2516).
+#[cfg(feature = "full")]
 pub(crate) enum Envelope {
     Doc(Doc),
     Failed { id: String, binding: Option<InputBinding>, failure: Failure, room: Option<Room> },

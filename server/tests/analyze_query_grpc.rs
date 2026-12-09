@@ -5,6 +5,8 @@
 //! splitting, and simultaneous query-prompted dense/Matryoshka + SPLADE
 //! encodings.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::fs;

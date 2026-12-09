@@ -16,7 +16,8 @@
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
 //! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
-//! (tree/grpc_quickstart.rs).
+//! (tree/grpc_quickstart.rs). The light server build links only the crates
+//! it is listed with (tree/kserve_lite.rs).
 
 #[path = "tree/ci_shortcuts.rs"]
 mod ci_shortcuts;
@@ -39,6 +40,8 @@ mod grpc_doc_names;
 mod grpc_quickstart;
 #[path = "tree/issue_refs.rs"]
 mod issue_refs;
+#[path = "tree/kserve_lite.rs"]
+mod kserve_lite;
 #[path = "tree/line_limit.rs"]
 mod line_limit;
 #[path = "tree/opennlp.rs"]

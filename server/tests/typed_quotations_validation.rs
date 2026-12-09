@@ -1,4 +1,7 @@
 //! Native quotation domains and nested offsets use structured refusals.
+
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "typed_quotations/fixture.rs"]
 #[allow(dead_code)]

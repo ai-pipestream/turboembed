@@ -13,7 +13,8 @@ pub use model::{Device, ModelConfig, names, names_with};
 use refused::SWITCH;
 pub(crate) use refused::refused;
 
-/// The command line.
+/// The command line. The light build refuses every flag and variable of
+/// a service it does not serve (`lite.rs`), so what they set stays empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Args {
     pub listen: SocketAddr,
@@ -33,17 +34,21 @@ pub struct Args {
     pub vocabulary_dir: Option<String>,
     /// Where completed analysis documents are forwarded, and the queue's
     /// bounds.
+    #[cfg(feature = "full")]
     pub sink: Option<crate::sink::SinkConfig>,
     /// Optional one-pass search projection on sink document items
     /// (`--sink-search-projection`).
+    #[cfg(feature = "full")]
     pub sink_search_projection: Option<crate::sink::SinkTyped>,
     /// What a request's PiiOutputOptions may turn on (`--pii-output-allow`).
     pub pii_output: crate::results::disclosure::PiiOutputPolicy,
     /// PII value release to granted services (`--pii-grant`, #1909).
+    #[cfg(feature = "full")]
     pub pii_release: Option<crate::release::ReleaseConfig>,
     /// `--pii-encryption-key` without a grant (#2111): the keys of the
     /// redaction policies' AES-256-GCM and FF1 arms. With a grant they are
     /// `pii_release`'s and this is empty.
+    #[cfg(feature = "full")]
     pub pii_encryption_keys: Vec<crate::release::keys::TokenKeyFile>,
     /// The model catalog's zoo home, and the index it serves when not the
     /// built-in one.
@@ -126,10 +131,12 @@ pub const ENV_CATALOG_STORE: &str = "TURBO_KSERVE_CATALOG_STORE";
 pub const ENV_CATALOG_DATA: &str = "TURBO_KSERVE_CATALOG_DATA";
 pub const ENV_TRAINING_DIR: &str = "TURBO_KSERVE_TRAINING_DIR";
 pub use pii::ENV_PII_OUTPUT_ALLOW;
+#[cfg(feature = "full")]
 pub use release::{
     ENV_PII_AUDIT_ENDPOINT, ENV_PII_AUDIT_TIMEOUT_MS, ENV_PII_GRANTS, ENV_PII_REQUIRE_RECORDED_POLICY,
     ENV_PII_TOKEN_KEY_ACTIVE, ENV_PII_TOKEN_KEYS,
 };
+#[cfg(feature = "full")]
 pub use sink::{
     ENV_SINK_DOCUMENTS, ENV_SINK_ENDPOINT, ENV_SINK_PII_OUTPUT, ENV_SINK_QUEUE_BYTES, ENV_SINK_QUEUE_ITEMS,
     ENV_SINK_TYPED_OFFSETS, ENV_SINK_TYPED_VIEW,
@@ -195,8 +202,9 @@ impl Args {
         let (mut max_message_bytes, mut max_stream_bytes) = (None, None);
         let (mut admin, mut zoo, mut search_snapshot_sync) = (None, None, None);
         let (mut vocabulary_dir, mut training_dir, mut bundle_dir) = (None, None, None);
-        let (mut sink_flags, mut release_flags, mut auth_flags) =
-            (sink::SinkFlags::default(), release::ReleaseFlags::default(), auth::AuthFlags::default());
+        #[cfg(feature = "full")]
+        let (mut sink_flags, mut release_flags) = (sink::SinkFlags::default(), release::ReleaseFlags::default());
+        let mut auth_flags = auth::AuthFlags::default();
         let (mut catalog_dir, mut catalog_index, mut catalog_store, mut catalog_data) = (None, None, None, None);
         let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
@@ -209,10 +217,15 @@ impl Args {
                 _ => (a.clone(), None),
             };
             let mut value = || inline.clone().or_else(|| it.next()).ok_or_else(|| format!("{flag} needs a value"));
+            #[cfg(not(feature = "full"))]
+            lite::refuse_flag(&flag)?;
+            #[cfg(feature = "full")]
             if sink_flags.take(&flag, inline.is_some(), &mut value)?
                 || release_flags.take(&flag, inline.is_some(), &mut value)?
-                || auth_flags.take(&flag, &mut value)?
             {
+                continue;
+            }
+            if auth_flags.take(&flag, &mut value)? {
                 continue;
             }
             match flag.as_str() {
@@ -286,6 +299,8 @@ impl Args {
                 _ => return Err(unknown::unknown_argument(&flag, inline.is_some())),
             }
         }
+        #[cfg(not(feature = "full"))]
+        lite::refuse_env(&env)?;
         let from_env = |slot: Option<String>, k: &str| slot.or_else(|| env(k).filter(|v| !v.is_empty()));
         if listen.is_none()
             && let Some(v) = env(ENV_LISTEN).filter(|v| !v.is_empty())
@@ -347,8 +362,10 @@ impl Args {
         if catalog_store.is_some() && catalog_data.is_some() {
             return Err("--catalog-store and --catalog-data are two stores; give one".into());
         }
+        #[cfg(feature = "full")]
         let (sink, sink_search_projection) = sink_flags.resolve(&env)?;
         let pii_output = pii::resolve(pii_output_allow, &env)?;
+        #[cfg(feature = "full")]
         if let Some(s) = &sink
             && !pii_output.allows(&s.pii_output)
         {
@@ -365,6 +382,7 @@ impl Args {
             (None, None, Some(_)) => return Err("--tls-client-ca needs --tls-cert and --tls-key".into()),
             _ => return Err("--tls-cert and --tls-key must be given together".into()),
         };
+        #[cfg(feature = "full")]
         let (pii_release, pii_encryption_keys) = release_flags.resolve(&env, tls.as_ref())?;
         let auth = auth_flags.resolve(&env)?;
         if metrics_listen.is_none()
@@ -391,10 +409,14 @@ impl Args {
             admin,
             search_snapshot_sync,
             vocabulary_dir,
+            #[cfg(feature = "full")]
             sink,
+            #[cfg(feature = "full")]
             sink_search_projection,
             pii_output,
+            #[cfg(feature = "full")]
             pii_release,
+            #[cfg(feature = "full")]
             pii_encryption_keys,
             catalog_dir,
             catalog_index,
@@ -415,12 +437,16 @@ impl Args {
 mod auth;
 mod batching;
 mod bundles;
+#[cfg(not(feature = "full"))]
+mod lite;
 mod model;
 mod pii;
 mod refused;
+#[cfg(feature = "full")]
 mod release;
+#[cfg(feature = "full")]
 mod sink;
 mod unknown;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests;

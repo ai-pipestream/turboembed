@@ -13,47 +13,56 @@ path = "src/lib.rs"
 name = "turbo-kserve"
 path = "src/main.rs"
 
+# Both examples write fixtures for services only the full build has.
+[[example]]
+name = "inspect_layer_fixture"
+required-features = ["full"]
+
+[[example]]
+name = "relations_corpus"
+required-features = ["full"]
+
 [dependencies]
 turbo = { path = "../core" }
 # The analysis result kinds the wire messages carry, and their layer
 # invariants, which the message validation re-proves.
 turbo-analysis = { path = "../analysis/core" }
 turbo-analysis-layers = { path = "../analysis/layers" }
-turbo-analysis-embed = { path = "../analysis/embed", features = ["turboquant"] }
+turbo-analysis-embed = { path = "../analysis/embed" }
 turbo-calibration = { path = "../analysis/calibration" }
-turbo-abbrev = { path = "../analysis/abbrev" }
+turbo-abbrev = { path = "../analysis/abbrev", optional = true }
 turbo-chunker = { path = "../analysis/chunker" }
 turbo-coref = { path = "../analysis/coref" }
 turbo-encoding-layers = { path = "../analysis/encoding-layers" }
-turbo-entity-linker = { path = "../analysis/entity-linker" }
+turbo-entity-linker = { path = "../analysis/entity-linker", optional = true }
 turbo-formats = { path = "../analysis/formats" }
 # TrainComponent: the classical component trainers, their parameters,
 # and the document categorizer's factory.
 turbo-train = { path = "../analysis/train" }
-turbo-train-components = { path = "../analysis/train-components" }
+turbo-train-components = { path = "../analysis/train-components", optional = true }
 turbo-doccat = { path = "../analysis/doccat", features = ["classical"] }
 turbo-geo = { path = "../analysis/geo" }
-turbo-namefind = { path = "../analysis/namefind" }
-turbo-gliner = { path = "../analysis/gliner" }
+turbo-namefind = { path = "../analysis/namefind", optional = true }
+turbo-gliner = { path = "../analysis/gliner", optional = true }
 turbo-glossary-layers = { path = "../analysis/glossary-layers" }
-turbo-group = { path = "../analysis/group" }
-turbo-keywords = { path = "../analysis/keywords" }
+turbo-group = { path = "../analysis/group", optional = true }
+turbo-keywords = { path = "../analysis/keywords", optional = true }
 turbo-matcher = { path = "../analysis/matcher" }
 turbo-normalize = { path = "../analysis/normalize" }
 turbo-normalize-layers = { path = "../analysis/normalize-layers" }
-turbo-relation = { path = "../analysis/relation" }
+turbo-relation = { path = "../analysis/relation", optional = true }
 # The structured records of a schema extraction and the limits its
 # schemas are held to.
-turbo-schema-extract = { path = "../analysis/schema-extract" }
+turbo-schema-extract = { path = "../analysis/schema-extract", optional = true }
 turbo-stopword-layers = { path = "../analysis/stopword-layers" }
-turbo-structure = { path = "../analysis/structure" }
+turbo-structure = { path = "../analysis/structure", optional = true }
 # The bundle head annotators behind the turbo-tagger:* progressive steps.
-turbo-tagger = { path = "../analysis/tagger" }
+turbo-tagger = { path = "../analysis/tagger", optional = true }
 turbo-tokenize-layers = { path = "../analysis/tokenize-layers" }
-turbo-vector-index = { path = "../analysis/vector-index", features = ["turboquant"] }
-turbo-query = { path = "../analysis/query" }
+turbo-vector-index = { path = "../analysis/vector-index" }
+turbo-query = { path = "../analysis/query", optional = true }
 turbo-sentdetect = { path = "../analysis/sentdetect" }
-turbo-sat = { path = "../analysis/sat" }
+turbo-sat = { path = "../analysis/sat", optional = true }
 turbo-pii = { path = "../analysis/pii" }
 turbo-numeric = { path = "../analysis/numeric" }
 turbo-stem = { path = "../analysis/stem" }
@@ -64,15 +73,15 @@ turbo-lemmatizer = { path = "../analysis/lemmatizer" }
 turbo-maxent = { path = "../analysis/maxent" }
 turbo-sequence = { path = "../analysis/sequence" }
 turbo-stopword = { path = "../analysis/stopword" }
-turbo-suggest = { path = "../analysis/suggest", features = ["mmap"] }
+turbo-suggest = { path = "../analysis/suggest", features = ["mmap"], optional = true }
 turbo-tokenize = { path = "../analysis/tokenize" }
 turbo-unicode = { path = "../analysis/unicode" }
-turbo-wordnet = { path = "../analysis/wordnet" }
+turbo-wordnet = { path = "../analysis/wordnet", optional = true }
 # The model catalog: the zoo index, licence acceptances, verified fetches.
 turbo-zoo = { path = "../analysis/zoo", default-features = false }
 # Static model distillation and sealing for TurboTrainingService; it
 # fetches nothing, so without the HTTPS stack.
-turbo-bundle = { path = "../bundle", default-features = false }
+turbo-bundle = { path = "../bundle", default-features = false, optional = true }
 # ReadModelFile hashes a file as it streams it; the zoo's own SHA-256, already
 # in the tree under turbo-zoo.
 turbo-sha256 = { path = "../analysis/sha256" }
@@ -125,7 +134,35 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 turbo-postag = { path = "../analysis/postag" }
 
 [features]
-default = ["catalog-http", "tls"]
+default = ["full", "catalog-http", "tls"]
+# Every service: the Analysis graph, Search, Vocabulary, Training, Sink and
+# PII release calls, GLiNER and relation packages, and the crates only they
+# link. Without it the server is the light build (docs/kserve-lite.md).
+full = [
+    "dep:turbo-abbrev",
+    "dep:turbo-bundle",
+    "dep:turbo-entity-linker",
+    "dep:turbo-gliner",
+    "dep:turbo-group",
+    "dep:turbo-keywords",
+    "dep:turbo-namefind",
+    "dep:turbo-query",
+    "dep:turbo-relation",
+    "dep:turbo-sat",
+    "dep:turbo-schema-extract",
+    "dep:turbo-structure",
+    "dep:turbo-suggest",
+    "dep:turbo-tagger",
+    "dep:turbo-train-components",
+    "dep:turbo-wordnet",
+    "turbo-analysis-embed/turboquant",
+    "turbo-vector-index/turboquant",
+]
+# The light build's own defaults, for `--no-default-features --features
+# kserve-lite`: KServe v2, Health, the Catalog and ProjectChunks, fetching
+# over HTTPS and serving TLS as the full build does. Every other call
+# answers UNIMPLEMENTED. With `full` as well it is the full build.
+kserve-lite = ["catalog-http", "tls"]
 # The catalog fetches its models over HTTPS (--catalog-dir). Without it the
 # server builds with no TLS stack and refuses --catalog-dir.
 catalog-http = ["turbo-zoo/http", "dep:ureq"]

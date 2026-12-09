@@ -10,14 +10,15 @@ pub(crate) use execution::{Placement, backend_str, format_device_name};
 use crate::api::{self, Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM};
 use crate::config::{Device, ModelConfig};
 use crate::proto::result::{
-    BundleCapabilities, BundleExecution, LoadBundleRequest, ModelRef, ResultLimits, SchemaLimits, ServerLimits,
+    BundleCapabilities, BundleExecution, CapabilitiesResponse, LoadBundleRequest, ModelRef, ResultLimits, SchemaLimits,
+    ServerLimits,
 };
 use crate::results::{
     MAX_ANSWER_FRAGMENTS, MAX_ANSWERS, MAX_CHUNKS, MAX_FRAGMENTS, MAX_GRAPH_BYTES, MAX_LEVELS, MAX_MAPPING_EDITS,
     MAX_RECORD_VALUES, MAX_RERANK_ITEMS, MAX_SPARSE_ENTRIES, MAX_SPARSE_OCCURRENCES, MAX_TOKEN_VECTOR_BYTES,
     MAX_WINDOWS, over,
 };
-use crate::state::{Loaded, MAX_LOADED_MODELS, MAX_SESSIONS_PER_MODEL};
+use crate::state::{Loaded, MAX_LOADED_MODELS, MAX_SESSIONS_PER_MODEL, State};
 
 fn bad(message: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, message)
@@ -47,8 +48,86 @@ pub(crate) fn server_limits() -> ServerLimits {
     ServerLimits {
         max_sessions_per_model: MAX_SESSIONS_PER_MODEL,
         max_loaded_models: MAX_LOADED_MODELS as u32,
+        #[cfg(feature = "full")]
         stream: Some(crate::stream::stream_limits()),
+        // The light build serves no AnalyzeStream.
+        #[cfg(not(feature = "full"))]
+        stream: None,
     }
+}
+
+/// The AnalysisService calls the light build answers; its other calls
+/// are UNIMPLEMENTED there (docs/kserve-lite.md).
+#[cfg(not(feature = "full"))]
+pub(crate) const LITE_ANALYSIS_METHODS: [&str; 2] = ["Capabilities", "ProjectChunks"];
+
+/// The gRPC methods this server answers, as full paths, sorted: every
+/// method of a mounted service, which in the light build is KServe v2,
+/// Health, the catalog, reflection, and of AnalysisService only
+/// [`LITE_ANALYSIS_METHODS`]. `sink_served` says whether a sink receiver
+/// is mounted. A method not listed answers UNIMPLEMENTED (#2428).
+pub(crate) fn methods(sink_served: bool) -> Vec<String> {
+    let services = crate::reflection::advertised_services(sink_served);
+    let mounted = |path: &&&str| path[1..].split_once('/').is_some_and(|(service, _)| services.contains(&service));
+    let methods = crate::metrics::GRPC_METHODS.iter().filter(mounted);
+    #[cfg(not(feature = "full"))]
+    let methods = methods.filter(|path| lite_serves(path));
+    methods.map(|path| path.to_string()).collect()
+}
+
+/// Whether the light build answers `path`, a method of a mounted service.
+#[cfg(not(feature = "full"))]
+fn lite_serves(path: &str) -> bool {
+    let analysis = crate::proto::result::analysis_service_server::SERVICE_NAME;
+    match path[1..].split_once('/') {
+        Some((service, method)) if service == analysis => LITE_ANALYSIS_METHODS.contains(&method),
+        _ => true,
+    }
+}
+
+/// The capability listing of `state`: every loaded bundle, the limits,
+/// the profiles, what the runtime logged, and `methods`, the calls this
+/// server answers.
+pub(crate) fn listing(state: &State, methods: &[String]) -> api::Result<CapabilitiesResponse> {
+    let mut bundles = Vec::new();
+    for m in state.listing() {
+        if let Some(loaded) = m.loaded.get() {
+            bundles.push(bundle_capabilities(&m.name, loaded)?);
+            continue;
+        }
+        #[cfg(feature = "full")]
+        if let Some(model) = m.gliner.get() {
+            bundles.push(gliner_capabilities(
+                &m.name,
+                model,
+                &m.vocabulary,
+                m.placement.get().map(|p| p.execution.clone()),
+            ));
+        } else if let Some(model) = m.relations.get() {
+            bundles.push(relation_capabilities(
+                &m.name,
+                model,
+                &m.vocabulary,
+                m.placement.get().map(|p| p.execution.clone()),
+            ));
+        }
+    }
+    // No runtime yet, before the first load: nothing was logged.
+    let (runtime_warnings, runtime_warnings_dropped) =
+        state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
+    Ok(CapabilitiesResponse {
+        bundles,
+        limits: Some(result_limits()),
+        server: Some(server_limits()),
+        #[cfg(feature = "full")]
+        profiles: crate::progressive::profile_capabilities(),
+        // The light build serves no AnalyzeDocumentProgressive.
+        #[cfg(not(feature = "full"))]
+        profiles: Vec::new(),
+        runtime_warnings,
+        runtime_warnings_dropped,
+        methods: methods.to_vec(),
+    })
 }
 
 /// What a loaded bundle is and takes: its name, identity, task, roles,
@@ -91,12 +170,19 @@ pub(crate) fn bundle_capabilities(name: &str, loaded: &Loaded) -> api::Result<Bu
         truncate_limit: loaded.truncate_limit,
         batch_limit: si.max_batch,
         schema: None,
+        #[cfg(feature = "full")]
         head_steps: loaded.head_steps.clone(),
+        #[cfg(not(feature = "full"))]
+        head_steps: Vec::new(),
+        #[cfg(feature = "full")]
         vocabulary: loaded.vocabulary.to_proto(),
+        #[cfg(not(feature = "full"))]
+        vocabulary: None,
         execution: Some(placement.execution),
     })
 }
 
+#[cfg(feature = "full")]
 pub(crate) fn gliner_capabilities(
     name: &str,
     model: &turbo_gliner::Model,
@@ -135,6 +221,7 @@ pub(crate) fn gliner_capabilities(
     }
 }
 
+#[cfg(feature = "full")]
 pub(crate) fn relation_capabilities(
     name: &str,
     model: &turbo_relation::Gliner2Relations,

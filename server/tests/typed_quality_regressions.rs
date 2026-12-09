@@ -1,5 +1,7 @@
 //! Nonempty standard quality layers crossing the real graph and typed RPCs.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo_analysis::export::export;

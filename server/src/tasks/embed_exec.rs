@@ -24,7 +24,7 @@ use crate::priority::check_before_exec;
 use crate::results::f32s;
 use crate::state::{Held, Loaded, Slot, State};
 use crate::stream::Shared;
-use crate::stream::run::read_output;
+use crate::stream::output::read_output;
 
 impl Loaded {
     /// Lazily loads the companion tokenizer and optional MLM / projection heads

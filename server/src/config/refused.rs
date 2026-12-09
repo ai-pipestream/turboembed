@@ -18,7 +18,7 @@ pub(super) const SWITCH: &str = "one of 1, true, yes, 0, false, no";
 /// The settings one `--model` value takes.
 pub(super) const MODEL_SETTINGS: &str = "bundle, name, device, precision, max_batch, max_seq or sessions";
 
-#[cfg(test)]
+#[cfg(all(test, feature = "full"))]
 mod tests {
     use super::super::*;
 

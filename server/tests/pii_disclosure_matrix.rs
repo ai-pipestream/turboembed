@@ -7,6 +7,8 @@
 //! one on the masked view itself leaves (positive control). Offsets are
 //! UTF-16 over a text with non-ASCII before the value.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Document, Key, Provenance, Span, Tag, View, ViewBuilder, ViewId};
 use turbo_keywords::Keywords;

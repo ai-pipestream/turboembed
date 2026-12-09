@@ -4,6 +4,8 @@
 //! copied and never invented, scoped references, and the envelope
 //! refusals of RoundTripTypedDocument.
 
+#![cfg(feature = "full")]
+
 #[path = "typed_envelope/fixtures.rs"]
 mod fixtures;
 

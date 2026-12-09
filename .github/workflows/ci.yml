@@ -147,11 +147,16 @@ jobs:
         run: cargo clippy -p turbo-pii --features reversible --all-targets
       - name: clippy (server pii-reversible)
         run: cargo clippy -p turbo-kserve --features pii-reversible --all-targets
+      # The light server build (docs/kserve-lite.md): every target, so a
+      # test of a full-only service that is not behind `full` fails here.
+      - name: clippy (server kserve-lite)
+        run: cargo clippy -p turbo-kserve --no-default-features --features kserve-lite --all-targets
       # The arm64 machines (aarch64 Linux, Apple silicon) build without
       # the x86_64 kernels. Checked only: the crates left out reach ring
       # through ureq or rustls, whose build script needs an aarch64 C
       # compiler the runner does not have. The server is checked without
-      # catalog-http, its one way to ureq, and the zoo client without
+      # catalog-http, its one way to ureq, as the full build and as the
+      # light one (docs/kserve-lite.md), and the zoo client without
       # tls or s3; the docling example's server client depends on the server
       # with default features. turbo-trainer-recipes reaches ureq through
       # turbo-train-recipes and turbo-eval.
@@ -162,6 +167,7 @@ jobs:
             --exclude turbo-zoo --exclude turbo-train-components --exclude turbo-train-recipes \
             --exclude turbo-kserve-demo --exclude turbo-example-docling --exclude turbo-trainer-recipes \
             --exclude turbo-zoo-remote
+          cargo check -p turbo-kserve --no-default-features --features full --target aarch64-unknown-linux-gnu
           cargo check -p turbo-kserve --no-default-features --target aarch64-unknown-linux-gnu
           cargo check -p turbo-zoo-remote --no-default-features --target aarch64-unknown-linux-gnu
 
@@ -500,6 +506,12 @@ jobs:
       - name: test (server, npu linked)
         if: env.SERVER == 'true'
         run: scripts/test-in-scratch.sh cargo test -p turbo-kserve --features npu
+      # The light server build (docs/kserve-lite.md): its unit tests and
+      # every server test that is not behind `full`, the light server's
+      # own gRPC tests (tests/kserve_lite.rs) among them.
+      - name: test (server kserve-lite)
+        if: env.SERVER == 'true'
+        run: scripts/test-in-scratch.sh cargo test -p turbo-kserve --no-default-features --features kserve-lite
       - name: test (fuzz command)
         if: env.GOLDENS_TOOL == 'true'
         run: scripts/test-in-scratch.sh cargo test -p turbo-goldens-tool --features fuzz

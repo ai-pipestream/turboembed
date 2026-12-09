@@ -1,5 +1,8 @@
 //! Term stacks over layers bound to another view, and the scale of
 //! ProjectChunks' per-chunk and per-sentence work (#1220).
+
+#![cfg(feature = "full")]
+
 #[path = "inspect_safety/common.rs"]
 #[allow(dead_code)]
 mod common;

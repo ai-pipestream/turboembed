@@ -10,6 +10,8 @@
 //! Labels that leave no room for any text are over a limit of their own
 //! (#2268), so a caller can tell fewer labels from a shorter sentence.
 
+#![cfg(feature = "full")]
+
 #[path = "gliner_progressive/fixture.rs"]
 mod fixture;
 

@@ -2,6 +2,8 @@
 //! Prometheus `/metrics` exposition, and gRPC `grpc-timeout` deadline
 //! propagation across unary and streaming RPCs without leaking sessions.
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "tls_metrics_deadline/wire.rs"]
 mod wire;

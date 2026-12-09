@@ -7,6 +7,8 @@
 //! the same steps run in process), and every head layer's offsets are
 //! checked in UTF-8, UTF-16 and code points.
 
+#![cfg(feature = "full")]
+
 #[path = "progressive_heads/bundle.rs"]
 mod bundle;
 mod common;

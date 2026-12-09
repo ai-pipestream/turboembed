@@ -3,6 +3,8 @@
 //! back unchanged from its in-process layer, and the capability listing
 //! follows LoadBundle and UnloadBundle. Nothing is mocked.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::sync::Arc;

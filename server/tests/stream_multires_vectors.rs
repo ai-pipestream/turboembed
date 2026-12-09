@@ -2,6 +2,8 @@
 //! `AnalysisService::RoundTripMultiResVectors` across UTF-8, UTF-16, and
 //! Unicode code-point offset modes.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::fs;

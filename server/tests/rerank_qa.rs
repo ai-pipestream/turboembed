@@ -1,6 +1,8 @@
 //! End-to-end KServe v2 and AnalysisService tests for `TASK_RERANK` and
 //! `TASK_EXTRACTIVE_QA` bundles.
 
+#![cfg(feature = "full")]
+
 mod common;
 
 use std::collections::HashMap;

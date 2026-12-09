@@ -6,6 +6,8 @@
 //! content and input snapshot digests. A masked answer leaves them out
 //! with the text; an answer that may carry the source keeps them all.
 
+#![cfg(feature = "full")]
+
 use prost::Message;
 use turbo_analysis::{Analyzer, Document, ViewId, ViewTextDigest};
 use turbo_kserve::offsets::OffsetMode;

@@ -1,4 +1,7 @@
 //! Optional provenance presence must survive model-table deduplication.
+
+#![cfg(feature = "full")]
+
 mod common;
 
 use turbo_analysis::{

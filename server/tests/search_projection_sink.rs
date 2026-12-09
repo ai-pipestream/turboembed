@@ -5,6 +5,8 @@
 //! assessed-clean vs unassessed quality scalars, union-not-sum overlapping
 //! noise counting, and `TurboSinkService` streaming (`DocumentSinkItem.search_projection`).
 
+#![cfg(feature = "full")]
+
 mod common;
 #[path = "search_projection/fixture.rs"]
 mod fixture;
