@@ -107,6 +107,13 @@ fn unit_follows(c: &Ctx<'_>) -> bool {
     if part_at(c, unit + 1) {
         return false;
     }
+    // Only digits can be a bound with its unit, and only an hour is one
+    // (`b_hour_bound`).
+    let digits = |i: usize| (c.word(i).len() <= 2).then(|| c.word(i).parse::<u8>().ok()).flatten();
+    if digits(unit - 1).is_none() {
+        return false;
+    }
+    let hour = |i: usize| digits(i).is_some_and(|h| h <= 23);
     // Without an article no hour bound can take the unit in: `de 9 a 14 h`.
     let article = |i: usize| matches!(c.word(i), "la" | "las");
     if !article(c.start) && !c.before().is_some_and(article) {
@@ -126,11 +133,15 @@ fn unit_follows(c: &Ctx<'_>) -> bool {
                     .all(crate::time::comparison::horizontal_space)
             })
     };
+    // The word after the unit joins the bounds; `y` does after `entre`.
+    let joins = |and: bool| {
+        unit + 1 < c.lexed.len() && (matches!(c.word(unit + 1), "a" | "hasta") || (and && c.word(unit + 1) == "y"))
+    };
     match c.word(cue) {
         "desde" => {
             let join = unit + 1;
             let end = if join + 1 < c.lexed.len() && article(join + 1) { join + 2 } else { join + 1 };
-            join < c.lexed.len() && matches!(c.word(join), "hasta" | "a") && one_line(cue, end)
+            hour(unit - 1) && join < c.lexed.len() && matches!(c.word(join), "hasta" | "a") && one_line(cue, end)
         }
         // `desde las 9 horas hasta las 14 horas`: the start is a bound with
         // its unit, not a count of hours or a clock (`9 horas hasta las 14 horas`).
@@ -138,16 +149,26 @@ fn unit_follows(c: &Ctx<'_>) -> bool {
             cue >= 4
                 && hour_unit(c.word(cue - 1))
                 && !c.lexeme(cue - 1).glued
+                && hour(cue - 2)
                 && article(cue - 3)
                 && matches!(c.word(cue - 4), "de" | "desde" | "entre")
                 && one_line(cue - 4, unit)
         }
-        _ => true,
+        // The start of a range: its join comes after the unit.
+        "de" | "entre" if hour(unit - 1) && joins(c.word(cue) == "entre") => true,
+        // The end of a range: the start comes before the join.
+        "a" | "y" if cue >= 1 && (hour_unit(c.word(cue - 1)) || hour(cue - 1)) => true,
+        // After any other cue a lone bound is a clock as well (`antes de
+        // las 19 h`), unless the words after the unit count its hours
+        // (`después de las 9 horas de viaje`).
+        _ => super::counted_after(c, unit),
     }
 }
 
 pub(super) fn both_hour_bounds(c: &Ctx<'_>) -> bool {
-    hour_unit(c.word(c.end - 1)) && (c.start..c.end - 1).any(|i| hour_unit(c.word(i)))
+    let Some(start) = (c.start..c.end - 1).find(|&i| hour_unit(c.word(i))) else { return false };
+    // Two joined units are clocks, never counts: `de 9h a 14h de verano`.
+    hour_unit(c.word(c.end - 1)) && !(c.lexeme(start).glued && c.lexeme(c.end - 1).glued)
 }
 
 /// Whether a clock range says its bounds alike: `a las` in the middle

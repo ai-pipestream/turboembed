@@ -272,14 +272,8 @@ pub(super) fn counted_clock(ctx: &Ctx<'_>) -> bool {
     if !counts_hours(ctx) {
         return false;
     }
-    if matches!(ctx.word(ctx.end), "de" | "del" | "anterior" | "anteriores") {
-        let mut i = ctx.end + 1;
-        if i < ctx.lexed.len() && matches!(ctx.word(i), "el" | "la" | "los" | "las") {
-            i += 1;
-        }
-        if i == ctx.lexed.len() || time_word(ctx, i) && !counted_number(ctx, i) {
-            return false;
-        }
+    if leads_on(ctx) {
+        return false;
     }
     // The lexeme before `a las`, or the one before a comma or a stop there.
     let before = ctx.start.checked_sub(3).and_then(|p| match ctx.lexeme(p).kind {
@@ -287,6 +281,27 @@ pub(super) fn counted_clock(ctx: &Ctx<'_>) -> bool {
         _ => Some(p),
     });
     !before.is_some_and(|p| ends_reading(ctx, p))
+}
+
+/// Whether `de`, `del` or `anterior` after the match leads on to a date
+/// or a day part: see [`counted_clock`].
+fn leads_on(ctx: &Ctx<'_>) -> bool {
+    if !matches!(ctx.word(ctx.end), "de" | "del" | "anterior" | "anteriores") {
+        return false;
+    }
+    let mut i = ctx.end + 1;
+    if i < ctx.lexed.len() && matches!(ctx.word(i), "el" | "la" | "los" | "las") {
+        i += 1;
+    }
+    i == ctx.lexed.len() || time_word(ctx, i) && !counted_number(ctx, i)
+}
+
+/// Whether the words after the hour unit at lexeme `unit` count its hours
+/// and lead on to no date: `las 9 horas de viaje`, not `las 9 horas del
+/// lunes`.
+pub(super) fn counted_after(ctx: &Ctx<'_>, unit: usize) -> bool {
+    let hours = Ctx { end: unit + 1, ..*ctx };
+    counts_hours(&hours) && !leads_on(&hours)
 }
 
 /// Whether lexeme `i` is a number said in words that starts no date: a

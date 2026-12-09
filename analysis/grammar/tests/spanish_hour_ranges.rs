@@ -129,3 +129,26 @@ fn lone_bounds_keep_their_clock() {
         assert_eq!(rows, expected, "{text:?}");
     }
 }
+
+/// After another cue a lone bound is a clock too, as it is without its
+/// unit; words that count the hours still make a duration. A range of two
+/// joined bounds is never a count.
+#[test]
+fn a_bound_after_another_cue_keeps_its_clock() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, expected) in [
+        ("antes de las 19 h", vec![("antes de las 19", TimeKind::TimeRange, "T19")]),
+        ("a partir de las 9 horas", vec![("a partir de las 9", TimeKind::TimeRange, "T09")]),
+        ("no más tarde que las 18 horas", vec![("no más tarde que las 18", TimeKind::TimeRange, "T18")]),
+        ("cerca de las 2 horas", vec![("cerca de las 2", TimeKind::Time, "T02")]),
+        ("después de las 21 h del lunes", vec![("después de las 21", TimeKind::TimeRange, "T21")]),
+        ("antes de las 19 horas de viaje", vec![("19 horas", TimeKind::Duration, "PT19H")]),
+        ("de 9h a 14h de verano", vec![("de 9h a 14h", TimeKind::TimeRange, "(T09,T14,PT5H)")]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        // The day or the season after the clock is a mention of its own.
+        assert_eq!(rows[..1], expected, "{text:?}");
+    }
+}
