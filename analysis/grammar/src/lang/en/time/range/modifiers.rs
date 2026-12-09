@@ -1,3 +1,5 @@
+use crate::engine::Grammar;
+
 use super::*;
 
 // Stretches from the reference.
@@ -244,10 +246,40 @@ pub(in crate::lang) fn b_end_of_day(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     today_portion(c, Portion::End)
 }
 
+fn is_part_word(word: &str) -> bool {
+    crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == crate::lang::en::time::PART)
+}
+
+/// Whether a part of the day starts right after the match (`morning`,
+/// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
+fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+    let Some(mut i) = c.after() else { return false };
+    if matches!(c.word(i), "early" | "late" | "later") {
+        i += 1;
+        if i >= c.lexed.len() {
+            return false;
+        }
+    }
+    if matches!(c.word(i), "in" | "at") {
+        i += 1;
+        if i < c.lexed.len() && c.word(i) == "the" {
+            i += 1;
+        }
+        if i >= c.lexed.len() {
+            return false;
+        }
+    }
+    is_part_word(c.word(i))
+}
+
 /// `end of the day tomorrow`, `eod on monday`: the end of the day named
 /// after it, as `end of tomorrow` is. A week or a month after it stays a
-/// mention of its own.
+/// mention of its own, and a day followed by a part of the day (`monday
+/// morning`) stays paired with that part.
 pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if part_of_day_follows(c) {
+        return None;
+    }
     date_of(c, v.last()?).filter(|d| d.is_day())?;
     b_end(v, c)
 }

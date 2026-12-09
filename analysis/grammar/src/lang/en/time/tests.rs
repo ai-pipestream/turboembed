@@ -195,6 +195,23 @@ fn the_end_and_the_late_part_of_a_named_day() {
         found("end of the day next week", "2016-11-07T16:12:00"),
         ["end of the day|datetime|2016-11-07T23:59:59|", "next week|daterange|2016-W46|"],
     );
+    // A part of the day keeps its day instead of being stranded without one.
+    assert_eq!(
+        found("end of the day on monday morning", "2026-07-14T00:00:00"),
+        ["end of the day|datetime|2026-07-14T23:59:59|", "monday morning|datetimerange|XXXX-WXX-1TMO|"],
+    );
+    assert_eq!(
+        found("end of the day tomorrow evening", "2026-07-14T00:00:00"),
+        ["end of the day|datetime|2026-07-14T23:59:59|", "tomorrow evening|datetimerange|2026-07-15TEV|"],
+    );
+    assert_eq!(
+        found("eod tomorrow in the morning", "2026-07-14T00:00:00"),
+        ["eod|datetime|2026-07-14T23:59:59|", "tomorrow in the morning|datetimerange|2026-07-15TMO|"],
+    );
+    assert_eq!(
+        found("end of the day on monday, morning", "2026-07-14T00:00:00"),
+        ["end of the day on monday|datetime|XXXX-WXX-1T23:59:59|", "morning|timerange|TMO|"],
+    );
     assert_eq!(one("late tomorrow"), "late tomorrow|datetimerange|2016-11-08|end");
     assert_eq!(one("the late monday"), "late monday|datetimerange|XXXX-WXX-1|end");
     assert_eq!(one("after late tomorrow"), "after late tomorrow|datetimerange|2016-11-08|after-end");

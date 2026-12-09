@@ -151,3 +151,48 @@ fn fin_de_semana_is_no_end_of_the_week() {
     assert_eq!(row("es", "este fin de semana"), span("2026-07-18T00:00", "2026-07-20T00:00"));
     assert_eq!(row("es", "fin de mes"), span("2026-07-16T00:00", "2026-08-01T00:00"));
 }
+
+#[test]
+fn a_part_of_day_after_end_of_the_day_keeps_its_day() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let today_end = last_second("2026-07-14", "2026-07-15");
+    for (query, want_surfaces, want_second) in [
+        (
+            "end of the day on monday morning",
+            ["end of the day", "on monday morning"],
+            span("2026-07-20T08:00", "2026-07-20T12:00"),
+        ),
+        (
+            "end of the day tomorrow evening",
+            ["end of the day", "tomorrow evening"],
+            span("2026-07-15T16:00", "2026-07-15T20:00"),
+        ),
+        (
+            "end of the day on monday in the morning",
+            ["end of the day", "on monday in the morning"],
+            span("2026-07-20T08:00", "2026-07-20T12:00"),
+        ),
+        ("eod tomorrow at night", ["eod", "tomorrow at night"], span("2026-07-15T20:00", "2026-07-16T00:00")),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let got: Vec<(String, Row)> = plan
+            .filters
+            .iter()
+            .map(|f| {
+                let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+                (f.surface.clone(), (f.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms))
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![(want_surfaces[0].to_owned(), today_end), (want_surfaces[1].to_owned(), want_second)],
+            "{query}"
+        );
+    }
+    // Without a following part of day (or separated by punctuation), the day ends.
+    assert_eq!(row("en", "end of the day on monday"), last_second("2026-07-20", "2026-07-21"));
+    let plan = analyzer.analyze("end of the day on monday, morning").unwrap();
+    let surfaces: Vec<_> = plan.filters.iter().map(|f| f.surface.as_str()).collect();
+    assert_eq!(surfaces, ["end of the day on monday", "morning"]);
+}
