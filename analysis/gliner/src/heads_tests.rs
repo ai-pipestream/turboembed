@@ -55,10 +55,6 @@ fn token_spans_use_the_running_inside_minimum() {
 
 const HEADS: &[u8] = include_bytes!("../tests/fixtures/heads.safetensors");
 
-fn sigmoid(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
-}
-
 /// One direction of `torch.nn.LSTM` over `x` [n, k], states in row order.
 fn torch(x: &[Vec<f64>], suffix: &str) -> Vec<Vec<f64>> {
     let f = File::parse("heads", HEADS).unwrap();
@@ -77,8 +73,9 @@ fn torch(x: &[Vec<f64>], suffix: &str) -> Vec<Vec<f64>> {
         let dot = |w: &[f64], v: &[f64], r: usize, n: usize| (0..n).map(|c| w[r * n + c] * v[c]).sum::<f64>();
         let gate: Vec<f64> = (0..g).map(|r| dot(&wi, &x[i], r, k) + bi[r] + dot(&wh, &state, r, h) + bh[r]).collect();
         for j in 0..h {
-            cell[j] = sigmoid(gate[h + j]) * cell[j] + sigmoid(gate[j]) * gate[2 * h + j].tanh();
-            state[j] = sigmoid(gate[3 * h + j]) * cell[j].tanh();
+            cell[j] = turbo::head::sigmoid_f64(gate[h + j]) * cell[j]
+                + turbo::head::sigmoid_f64(gate[j]) * gate[2 * h + j].tanh();
+            state[j] = turbo::head::sigmoid_f64(gate[3 * h + j]) * cell[j].tanh();
         }
         out[i] = state.clone();
     }
