@@ -617,6 +617,9 @@ las siete` is a day and a time. After `<`, `>`, `<=` or `>=` an article
 may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`),
 but not before a bare number: in `ventas del lunes > el 3%` Monday stays
 a plain day and `3%` a quantity.
+`El próximo día hábil` and `el siguiente día laborable` name the first
+weekday after the reference date. With a Friday reference they name
+Monday. These phrases skip Saturday and Sunday.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a

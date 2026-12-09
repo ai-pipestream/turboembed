@@ -7,6 +7,14 @@ pub(super) const PAST: Value = Value::Term { value: -1, flags: rel::PAST };
 /// `este próximo`: the coming one.
 pub(super) const UPCOMING: Value = Value::Term { value: 1, flags: rel::UPCOMING };
 
+pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::time::duration::{Duration, MILLI, Unit};
+    if term(v.last()?) != (words::unit(words::BUSINESS_DAY, 1), 0) {
+        return None;
+    }
+    crate::lang::en::time::compose::from_now(c, Duration::of(Unit::BusinessDay, MILLI))
+}
+
 /// An abbreviation with its period: `sept.`, `sáb.`.
 pub(super) fn b_abbr_dot(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
     (term(&v[0]).1 & ABBR != 0).then_some(v[0])
