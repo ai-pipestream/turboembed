@@ -204,6 +204,7 @@ fn select_from_times_ignores_non_date_mentions_and_prefers_temporals() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
         timex: "",
     });
     // Duration is skipped even with a resolved value.
@@ -216,6 +217,7 @@ fn select_from_times_ignores_non_date_mentions_and_prefers_temporals() {
         end: None,
         duration_ms: Some(86_400_000),
         ambiguous: false,
+        relative: false,
         timex: "P1D",
     });
     // Time-of-day is skipped.
@@ -228,6 +230,7 @@ fn select_from_times_ignores_non_date_mentions_and_prefers_temporals() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
         timex: "T10",
     });
     // Resolved DateTime on 2026-07-14T10:00:00.
@@ -240,6 +243,7 @@ fn select_from_times_ignores_non_date_mentions_and_prefers_temporals() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
         timex: "2026-07-14T10:00:00",
     });
 
