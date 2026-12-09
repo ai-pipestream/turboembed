@@ -312,6 +312,11 @@ pub trait Grammar: Send + Sync + 'static {
         true
     }
 
+    /// Interpret neighbouring time mentions after selection, in source order.
+    /// A grammar may refine their values while preserving the matched nodes
+    /// and source spans. The default leaves each reading independent.
+    fn link_times(&self, _text: &str, _parser: &super::chart::Parser, _mentions: &mut [super::chart::Mention]) {}
+
     /// Whether a chosen ordinal hides the numbers that lie inside it. The
     /// default hides them.
     fn shadows(&self, _ordinal: &super::chart::Node) -> bool {

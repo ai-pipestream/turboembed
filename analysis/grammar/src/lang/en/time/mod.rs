@@ -163,6 +163,10 @@ impl Grammar for EnglishTimes {
         dim == LRANGE
     }
 
+    fn link_times(&self, text: &str, parser: &crate::engine::Parser, mentions: &mut [crate::engine::Mention]) {
+        set::link_clocked_weekdays(text, parser, mentions);
+    }
+
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time && keep(self.rules(), node, ctx)
     }
