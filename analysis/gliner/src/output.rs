@@ -168,12 +168,13 @@ impl Annotator for GlinerAnnotator {
             Engine::Deberta(m) => (serde_json::to_vec(m.config()).expect("finite validated config"), m.identity()),
             Engine::OpenSpan { model, .. } => (model.config_bytes().to_vec(), model.identity()),
         };
+        let centered = self.schema.token_windows && matches!(&self.engine, Engine::Deberta(m) if m.centered_rescore);
         let schema_hash = config_hash(
             &config,
             self.schema.labels(),
             self.schema.prompts(),
             self.schema.threshold(),
-            self.schema.mode() as u8 | (u8::from(self.schema.token_windows) << 1),
+            self.schema.mode() as u8 | (u8::from(self.schema.token_windows) << 1) | (u8::from(centered) << 2),
             identity,
         );
         let Engine::Deberta(model) = &self.engine else { return schema_hash };
@@ -234,19 +235,23 @@ impl GlinerAnnotator {
             score: Vec::new(),
         };
         let mut decisions = Decisions { logits: Vec::new(), threshold: self.schema.threshold() };
-        for window in windows {
-            let candidates = crate::decode(
-                model.score_packed_with_work(&window.packed, &self.schema, work).map_err(fail)?,
-                &self.schema,
-            );
+        let mut emit = |offset: usize, candidates: Vec<crate::Candidate>| {
             for c in candidates {
-                let start = window.tokens.start + c.start;
-                let end = window.tokens.start + c.end;
+                let start = offset + c.start;
+                let end = offset + c.end;
                 entities.spans.push(Span::new(starts[start], ends[end - 1]));
                 entities.tokens.push(IxRange::new(start as u32, end as u32));
                 entities.kind.push(Tag(c.label as u16));
                 entities.score.push(c.score as f64);
                 decisions.logits.push(c.logit);
+            }
+        };
+        if model.centered_rescore && self.schema.token_windows && windows.len() > 1 {
+            emit(0, crate::centered::score(model, &self.schema, &windows, work).map_err(fail)?);
+        } else {
+            for w in windows {
+                let scores = model.score_packed_with_work(&w.packed, &self.schema, work).map_err(fail)?;
+                emit(w.tokens.start, crate::decode(scores, &self.schema));
             }
         }
         Ok((entities, decisions))

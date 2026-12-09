@@ -40,7 +40,7 @@ def projection(source, calibrated, hef_digest, source_digest):
     return tensors
 
 
-def package(source, artifact, calibrated, destination, verify):
+def package(source, artifact, calibrated, destination, verify, centered_rescore=False):
     if destination.exists() or destination.resolve().is_relative_to(source.resolve()):
         raise ValueError("choose a new destination outside the source package")
     with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
@@ -57,7 +57,13 @@ def package(source, artifact, calibrated, destination, verify):
         heads = out / "heads.safetensors"
         heads_hash = digest(heads)
         tensors = projection(heads, calibrated, hef_hash, heads_hash)
-        path = f"hailo/gliner-projections/{hef_hash}/{heads_hash}.safetensors"
+        if centered_rescore and matches[0].get("fixed_seq") != 32:
+            raise ValueError("centered rescoring requires an S32 HEF")
+        stem = f"hailo/gliner-projections/{hef_hash}/{heads_hash}"
+        plain, centered = f"{stem}.safetensors", f"{stem}.centered-v1.safetensors"
+        path, other = (centered, plain) if centered_rescore else (plain, centered)
+        if any(f["path"] == other for f in m["files"]):
+            raise ValueError("source already contains a competing projection policy")
         sidecar = core / path
         sidecar.parent.mkdir(parents=True, exist_ok=True)
         save_file(tensors, sidecar)
@@ -79,5 +85,6 @@ if __name__ == "__main__":
     parser.add_argument("calibrated_heads", type=Path)
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("--verifier", default="turbo-bundle")
+    parser.add_argument("--centered-rescore", action="store_true", help="rescore proposed spans in a balanced token window (experimental S32)")
     args = parser.parse_args()
-    package(args.source, args.artifact, args.calibrated_heads, args.new_directory, args.verifier)
+    package(args.source, args.artifact, args.calibrated_heads, args.new_directory, args.verifier, args.centered_rescore)

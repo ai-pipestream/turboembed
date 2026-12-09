@@ -27,7 +27,7 @@ class ProjectionPackageTest(unittest.TestCase):
             (source / "encoder-seal.json").write_text("{}")
             (core / "a.hef").write_bytes(b"encoder A")
             (core / "b.hef").write_bytes(b"encoder B")
-            artifacts = [{"name": name, "format": "FORMAT_HEF", "files": [f"{name}.hef"]} for name in ("a", "b")]
+            artifacts = [{"name": name, "format": "FORMAT_HEF", "files": [f"{name}.hef"], "fixed_seq": 32} for name in ("a", "b")]
             (core / "manifest.json").write_text(json.dumps({"artifacts": artifacts, "files": []}))
             source_digest = hashlib.sha256(heads.read_bytes()).hexdigest()
             hef_digest = hashlib.sha256((core / "a.hef").read_bytes()).hexdigest()
@@ -46,6 +46,17 @@ class ProjectionPackageTest(unittest.TestCase):
             self.assertEqual(set(projection), {"weight", "bias"})
             np.testing.assert_array_equal(projection["weight"], [[2.]])
             np.testing.assert_array_equal(projection["bias"], [2.])
+
+            opt = root / "centered"
+            package(source, "a", fitted, opt, "true", centered_rescore=True)
+            selected = [f["path"] for f in json.loads((opt / "encoder-bundle/manifest.json").read_text())["files"]]
+            self.assertEqual(selected, [f"hailo/gliner-projections/{hef_digest}/{source_digest}.centered-v1.safetensors"])
+            with self.assertRaisesRegex(ValueError, "competing projection policy"):
+                package(opt, "a", fitted, root / "ambiguous", "true")
+            artifacts[0]["fixed_seq"] = 64
+            (core / "manifest.json").write_text(json.dumps({"artifacts": artifacts, "files": []}))
+            with self.assertRaisesRegex(ValueError, "S32"):
+                package(source, "a", fitted, root / "wrong-shape", "true", centered_rescore=True)
 
             wrong_heads = root / "wrong-heads"
             save_file(tensors, heads, metadata={"different": "bytes"})

@@ -1,5 +1,6 @@
 //! Native GLiNER markerV0 inference on the shared DeBERTa-v3 encoder.
 //! No external inference engine. See docs/gliner.md for the supported profile.
+mod centered;
 mod codec;
 mod config;
 mod device;
@@ -54,6 +55,7 @@ pub struct Model {
     identity: ModelRef,
     checkpoint_sha256: Option<String>,
     calibrated_projection_sha256: Option<String>,
+    centered_rescore: bool,
     lora: Option<lora::State>,
 }
 /// Where the encoder runs: the CPU encoder itself, or a core bundle through
@@ -110,7 +112,11 @@ impl Model {
             hailo_projection::read(snapshot.bundle(), &table.execution.backend, &table.artifact_sha256, heads)?;
         let mut model = Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
             .map_err(turbo::status::invalid)?;
-        if let Some(bytes) = calibrated {
+        if let Some((bytes, centered)) = calibrated {
+            if centered && model.context_limit() != 32 {
+                return Err(turbo::status::invalid("centered GLiNER projection requires a 32-position session"));
+            }
+            model.centered_rescore = centered;
             model.heads.apply_hailo_projection(&bytes).map_err(turbo::status::invalid)?;
             model.calibrated_projection_sha256 = Some(turbo::bundle::sha256_hex(&bytes));
         }
@@ -144,6 +150,7 @@ impl Model {
             identity,
             checkpoint_sha256: None,
             calibrated_projection_sha256: None,
+            centered_rescore: false,
             lora: None,
         })
     }
@@ -311,11 +318,7 @@ pub fn decode_with_thresholds(
     accepted.sort_by(|a, b| b.logit.total_cmp(&a.logit).then_with(|| b.score.total_cmp(&a.score)));
     let mut out: Vec<Candidate> = Vec::new();
     for c in accepted {
-        if out.iter().any(|b| {
-            let overlaps = c.start < b.end && b.start < c.end;
-            let contains = (c.start <= b.start && c.end >= b.end) || (b.start <= c.start && b.end >= c.end);
-            overlaps && (schema.mode() == Decode::Flat || !contains || (c.start == b.start && c.end == b.end))
-        }) {
+        if out.iter().any(|b| centered::conflicts(c.start, c.end, b.start, b.end, schema.mode())) {
             continue;
         }
         out.push(c);

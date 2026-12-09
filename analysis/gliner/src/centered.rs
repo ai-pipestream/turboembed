@@ -1,0 +1,132 @@
+//! Two-pass token windows for opt-in calibrated S32 packages. The first pass
+//! keeps confident mentions and proposes other spans across labels. A proposal
+//! must pass the original threshold in one balanced window to become a mention.
+use crate::{Candidate, ExtractionSchema, Model, heads::Work, window::Window};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn score(
+    model: &Model,
+    schema: &ExtractionSchema,
+    windows: &[Window],
+    work: &mut Work,
+) -> Result<Vec<Candidate>, String> {
+    let Some(first) = windows.first() else { return Ok(vec![]) };
+    let mut prefix = first.packed.clone();
+    prefix.ids.truncate(prefix.words[0]);
+    prefix.words.clear();
+    let mut pieces = Vec::new();
+    let mut proposals = BTreeSet::new();
+    let mut kept = Vec::with_capacity(windows.len());
+    for w in windows {
+        let p = &w.packed;
+        for (i, st) in p.words.iter().copied().enumerate() {
+            let end = p.words.get(i + 1).copied().unwrap_or(p.ids.len() - 1);
+            pieces.push(&p.ids[st..end]);
+        }
+        let raw = model.score_packed_with_work(p, schema, work)?;
+        let mut confident = Vec::new();
+        for mut c in raw {
+            if c.score >= schema.threshold() * 0.25 {
+                c.start += w.tokens.start;
+                c.end += w.tokens.start;
+                proposals.insert((c.start, c.end));
+                if c.score >= 1.0 - (1.0 - schema.threshold()) * 0.25 {
+                    confident.push(c);
+                }
+            }
+        }
+        kept.push(crate::decode(confident, schema));
+    }
+    let budget = model.encoder_config().max_sequence - prefix.ids.len() - 1;
+    let mut ends = Vec::with_capacity(pieces.len());
+    let (mut right, mut used) = (0, 0);
+    for left in 0..pieces.len() {
+        while right < pieces.len() && used + pieces[right].len() <= budget && right - left < crate::schema::MAX_TOKENS {
+            used += pieces[right].len();
+            right += 1;
+        }
+        ends.push(right);
+        used -= pieces[left].len();
+    }
+    let mut groups: BTreeMap<usize, BTreeSet<(usize, usize)>> = BTreeMap::new();
+    for (a, b) in proposals {
+        let source = windows.partition_point(|w| w.tokens.end <= a);
+        if kept[source].iter().any(|c| conflicts(a, b, c.start, c.end, schema.mode())) {
+            continue;
+        }
+        let left = owner(&ends, a, b, budget).ok_or("no window for proposed span")?;
+        groups.entry(left).or_default().insert((a - left, b - left));
+    }
+    let mut scores = vec![Vec::new(); windows.len()];
+    for (left, targets) in groups {
+        let mut p = prefix.clone();
+        for word in &pieces[left..ends[left]] {
+            p.words.push(p.ids.len());
+            p.ids.extend_from_slice(word);
+        }
+        p.ids.push(model.config().eos_token);
+        for mut c in model.score_packed_with_work(&p, schema, work)? {
+            if targets.contains(&(c.start, c.end)) {
+                c.start += left;
+                c.end += left;
+                // Proposals never cross the original window boundary. Decoding
+                // independently there bounds overlap comparisons on long documents.
+                let source = windows.partition_point(|w| w.tokens.end <= c.start);
+                scores[source].push(c);
+            }
+        }
+    }
+    let mut accepted = Vec::new();
+    for (cs, mut strong) in scores.into_iter().zip(kept) {
+        strong.extend(crate::decode(cs, schema));
+        strong.sort_by_key(|c| (c.start, c.end));
+        accepted.extend(strong);
+    }
+    Ok(accepted)
+}
+
+// Use the same overlap rule in both passes, including equal spans with different labels.
+pub(super) fn conflicts(a: usize, b: usize, x: usize, y: usize, mode: crate::Decode) -> bool {
+    a < y && x < b && (mode == crate::Decode::Flat || (a == x && b == y) || !((a <= x && y <= b) || (x <= a && b <= y)))
+}
+
+// Each end is exclusive. Prefer the earliest window when flank lengths tie.
+fn owner(ends: &[usize], a: usize, b: usize, budget: usize) -> Option<usize> {
+    let mut best = None;
+    for (left, &right) in ends.iter().enumerate().take(a + 1).skip(b.saturating_sub(budget)) {
+        if right < b {
+            continue;
+        }
+        let balance = (a - left).min(right - b);
+        if best.is_none_or(|(v, _)| balance > v) {
+            best = Some((balance, left));
+        }
+    }
+    best.map(|(_, left)| left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strong_spans_keep_their_boundaries_under_both_decode_modes() {
+        use crate::Decode::{Flat, Nested};
+        for mode in [Flat, Nested] {
+            assert!(conflicts(3, 6, 3, 6, mode));
+            assert!(conflicts(3, 6, 4, 7, mode));
+            assert!(!conflicts(3, 6, 6, 9, mode));
+        }
+        assert!(conflicts(3, 6, 2, 7, Flat));
+        assert!(!conflicts(3, 6, 2, 7, Nested));
+    }
+
+    #[test]
+    fn balances_whole_words_with_stable_ties_and_clipped_ends() {
+        let ends = [4, 5, 6, 7, 8, 8, 8, 8];
+        assert_eq!(owner(&ends, 3, 4, 4), Some(1));
+        assert_eq!(owner(&ends, 0, 1, 4), Some(0));
+        assert_eq!(owner(&ends, 7, 8, 4), Some(4));
+        assert_eq!(owner(&ends, 2, 6, 4), Some(2));
+        assert_eq!(owner(&ends, 2, 7, 4), None);
+    }
+}
