@@ -537,3 +537,29 @@ fn a_cue_after_a_day_range_keeps_the_range() {
         );
     }
 }
+
+#[test]
+fn clock_or_later_checks_the_original_clause_boundary() {
+    let analyzer = OnePassQueryAnalyzer::builder().build().unwrap();
+    let grammar = turbo_grammar::TimeAnnotator::english();
+    let bound = "3pm or later";
+    for (query, surface, op, end) in [
+        (format!("{bound} appointments"), "3pm", QueryComparisonOp::Range, Some(57_600)),
+        (format!("{bound}; appointments"), bound, QueryComparisonOp::Gte, None),
+    ] {
+        let times = grammar.find(&query, turbo_analysis::ViewId::SOURCE, None);
+        let mentions: Vec<_> =
+            times.spans.iter().map(|(ix, span)| (&query[span.range()], times.get(ix).modifier.relation)).collect();
+        let relation = if end.is_some() { Relation::None } else { Relation::Since };
+        assert_eq!(mentions, [(surface, relation)], "{query}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(
+            (filter.surface.as_str(), filter.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+            (surface, op, Some(54_000), end),
+            "{query}",
+        );
+        assert!(time.start_inclusive, "{query}");
+    }
+}
