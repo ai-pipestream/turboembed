@@ -179,3 +179,84 @@ An Intel GPU goes in as its DRM nodes, with the ids of the groups that own
 them on the host and the label `intel-gpu`:
 
     --device /dev/dri --group-add <render gid> --group-add <video gid>
+
+## Device runners
+
+The nightly device suites (.github/workflows/device-nightly.yml) load
+models on a real GPU. They run on runners of their own, one for each
+device, apart from the `turbo-ci` runners that take the merge queue:
+
+- The label `turbo-device` and the device's label (`cuda` or
+  `intel-gpu`), and never `turbo-ci`. A `turbo-ci` runner takes whatever
+  job `TURBO_CI_LINUX` sends, so a device runner carrying that label
+  would spend hours of the queue's capacity on a device run, and a queue
+  job could hold the device runner while the nightly waits.
+- One device runner for each GPU, however many `turbo-ci` runners the
+  host has. A runner takes one job at a time, which is what keeps two
+  device runs off the same card.
+- An image with the device's toolkit, since a job has no sudo: build
+  Dockerfile.cuda or Dockerfile.intel-gpu on top of the runner image and
+  name it with `RUNNER_IMAGE`.
+
+On the host with the NVIDIA GPU:
+
+    docker build -t turbo-ci-runner .github/runner
+    docker build -t turbo-ci-runner-cuda -f .github/runner/Dockerfile.cuda .github/runner
+
+    # /etc/turbo-ci/device-1.env
+    NAME=device-cuda-a
+    LABELS=turbo-device,cuda
+    RUNNER_IMAGE=turbo-ci-runner-cuda
+    DOCKER_OPTS=--cpus 8 --memory 24g --memory-swap 24g -e CARGO_BUILD_JOBS=8 --device nvidia.com/gpu=all
+
+    systemctl enable --now turbo-ci-runner@device-1
+    gh variable set TURBO_DEVICE_CUDA --body '["self-hosted", "turbo-device", "cuda"]'
+
+On the host with the Intel GPU:
+
+    docker build -t turbo-ci-runner .github/runner
+    docker build -t turbo-ci-runner-intel-gpu -f .github/runner/Dockerfile.intel-gpu .github/runner
+
+    # /etc/turbo-ci/device-1.env
+    NAME=device-intel-gpu-a
+    LABELS=turbo-device,intel-gpu
+    RUNNER_IMAGE=turbo-ci-runner-intel-gpu
+    DOCKER_OPTS=--cpus 8 --memory 24g --memory-swap 24g -e CARGO_BUILD_JOBS=8 --device /dev/dri --group-add <render gid> --group-add <video gid>
+
+    systemctl enable --now turbo-ci-runner@device-1
+    gh variable set TURBO_DEVICE_LEVELZERO --body '["self-hosted", "turbo-device", "intel-gpu"]'
+
+Give each a work volume as in "Disk" above. Deleting a variable switches
+its lane off: the nightly then skips that device, and a skipped lane is
+not a device result.
+
+A device is often shared with other work. Each lane first waits, up to
+two hours, for its device to be idle (scripts/device-idle.sh), and reads
+it again before each test command and after a failure. A command that
+fails with another job on the device waits for the device and runs once
+more, and that run decides; a command that fails with the device to
+itself is a failure at once. Each build and test command has its own timeout (90 minutes by default).
+A lane gives no device verdict if the device stays busy, the idle probe
+cannot read it, or a failing command cannot be confirmed on an idle
+device. These conditions open or update a "nightly device suite did not
+run" issue. A build failure or a test failure confirmed on an idle
+device takes precedence and is tracked as a bug. The readings count work
+from other containers. A service that holds an Intel GPU without working
+it reads as idle.
+
+On the NVIDIA GPU a reading is also busy when more than 40 percent of
+the card's memory is in use, since a job can hold memory while it does
+no work for a moment. A desktop session and servers that stay loaded
+hold memory at rest too, and that must stay under the cap or every
+reading says another job is there: a failing command then never gets its
+second run, and the lane ends as "did not run". On a host that holds
+more at rest, raise the cap for its lane:
+
+    gh variable set TURBO_DEVICE_CUDA_IDLE_MEM_PCT --body 55
+
+TURBO_DEVICE_LEVELZERO_IDLE_MEM_PCT is the same for the Intel lane, where
+it has no effect today: the Intel drivers publish no device-wide memory
+figure, so that reading is the engines' alone.
+
+A lane's whole server test set needs about 75 GB of the runner's work
+volume, so give a device runner 100 GB or more.

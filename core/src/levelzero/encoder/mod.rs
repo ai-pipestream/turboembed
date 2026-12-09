@@ -103,6 +103,7 @@ mod session;
 mod stages;
 mod staging;
 mod taps;
+mod transposed;
 mod tune;
 mod write;
 

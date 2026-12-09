@@ -233,8 +233,28 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
             | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
             | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
             | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "since" | "start" | "starting" | "through" | "till" | "to" | "until"
+            | "past" | "principios" | "prior" | "que" | "since" | "start" | "starting" | "through" | "till" | "to" | "until" | "viene"
             | "within"
+    )
+}
+
+/// Byte offset of the relation inside a token joined by WORD JOINER.
+pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
+    const RELATION_START: usize = "no\u{2060}".len();
+    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+}
+
+/// Whether a lowercased Spanish token is an article, a demonstrative,
+/// `buena` or `mismo`, which can change what the time word after it means:
+/// `mañana` alone is tomorrow, `la mañana`, `esa mañana`, `buena mañana`
+/// and `esa misma mañana` are a morning, and `cada mañana` every morning
+/// (#3534, #3536).
+#[rustfmt::skip]
+pub(crate) fn is_es_determiner(lower: &str) -> bool {
+    matches!(
+        lower,
+        "buena" | "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las"
+            | "los" | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
     )
 }
 
@@ -249,7 +269,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
-    if (has_digit && !is_currency_num) || tok.bytes().all(|b| matches!(b, b':' | b'/' | b'-' | b'.' | b',')) {
+    if (has_digit && !is_currency_num)
+        || tok.bytes().all(|b| matches!(b, b':' | b'/' | b'-' | b'.' | b',' | b'<' | b'>' | b'='))
+    {
         return true;
     }
     with_lowercase(tok, |lower| {
@@ -258,12 +280,38 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
                 | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
                 | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "que" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
                 | "un" | "una" | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
-                | "until" | "within" | "working" | "y"
+                | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
+            || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
+    })
+}
+
+/// Whether `de semana` follows byte `e`. `fin de semana` is the weekend, so
+/// a window that takes `semana` takes its `fin` too, and the grammar reads
+/// `el fin de semana que viene`, not `semana que viene`.
+fn de_semana_follows(text: &str, e: usize) -> bool {
+    let mut words = text.get(e..).unwrap_or_default().split_whitespace();
+    words.next().is_some_and(|w| w.eq_ignore_ascii_case("de"))
+        && words
+            .next()
+            .is_some_and(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("semana"))
+}
+
+/// Whether the span `lo..hi` takes the `semana` of `fin de semana` or
+/// `fines de semana`. Unless the row reads a weekend, it is next week
+/// (`semana que viene`) or the end of this week, and the query named
+/// neither.
+pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, hi: u32) -> bool {
+    let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+    (starts.partition_point(|&s| s < lo)..ends.partition_point(|&e| e <= hi)).any(|k| {
+        k >= 2
+            && tok(k).eq_ignore_ascii_case("semana")
+            && tok(k - 1).eq_ignore_ascii_case("de")
+            && (tok(k - 2).eq_ignore_ascii_case("fin") || tok(k - 2).eq_ignore_ascii_case("fines"))
     })
 }
 
