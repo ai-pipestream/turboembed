@@ -78,8 +78,8 @@ fn a_single_hour_bound_keeps_its_clock() {
 }
 
 /// Ranges main already reads stay as they are: a bare end bound with a
-/// unit, a range without units across a line break, and an end hour
-/// after a morning start.
+/// unit, a line break after a start with no unit, an end hour after a
+/// morning start, a joined `1h`, and a part of the day after the end.
 #[test]
 fn ranges_without_an_hour_bound_read_as_before() {
     let annotator = TimeAnnotator::spanish();
@@ -90,6 +90,12 @@ fn ranges_without_an_hour_bound_read_as_before() {
         ("entre las 9 y\nlas 14", "entre las 9 y\nlas 14", "(T09,T14,PT5H)"),
         ("desde las 9\nhasta las 14", "desde las 9\nhasta las 14", "(T09,T14,PT5H)"),
         ("desde las 9 de la mañana hasta las 2 horas", "desde las 9 de la mañana hasta las 2 horas", "(T09,T14,PT5H)"),
+        ("desde las 9:30 hasta las 2 h de la tarde", "desde las 9:30 hasta las 2", "(T09:30,T14,PT4H30M)"),
+        ("desde 9h a las 14h de la tarde", "desde 9h a las 14h de la tarde", "(T09,T14,PT5H)"),
+        ("de la 1h a 14h", "de la 1h a 14h", "(T13,T14,PT1H)"),
+        ("de las 2h a las 17:00", "de las 2h a las 17:00", "(T14,T17:00,PT3H)"),
+        ("de 9:00\na las 14 horas", "de 9:00\na las 14 horas", "(T09:00,T14,PT5H)"),
+        ("desde 9h\nhasta las 17 horas", "desde 9h\nhasta las 17 horas", "(T09,T17,PT8H)"),
     ] {
         let times = annotator.find(text, ViewId::SOURCE, None);
         let rows: Vec<_> =

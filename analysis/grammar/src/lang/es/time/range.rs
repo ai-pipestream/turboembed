@@ -70,6 +70,8 @@ fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         || !matches!(c.word(c.before()?), "de" | "desde" | "entre" | "a" | "hasta" | "y")
         || crate::lang::en::time::clock::dig_len(&v[1]) > 2
         || term(&v[1]).0 > 23
+        || c.lexeme(c.end - 1).glued
+        || part_follows(c)
     {
         return None;
     }
@@ -82,11 +84,29 @@ fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit_clock(c, Clock::new(hour, 0, 0, Shown::Hour, meridiem)?)
 }
 
+/// `las 2 h de la tarde` is a clock with its part of the day, which the
+/// clock rules read; an hour bound would leave the part to the range.
+fn part_follows(c: &Ctx<'_>) -> bool {
+    c.after().is_some_and(|de| part_at(c, de))
+}
+
+/// Whether `de la tarde` (or another part of the day) starts at `de`.
+fn part_at(c: &Ctx<'_>, de: usize) -> bool {
+    de + 2 < c.lexed.len()
+        && c.word(de) == "de"
+        && matches!(c.word(de + 1), "la" | "las")
+        && matches!(c.word(de + 2), "mañana" | "manana" | "tarde" | "noche" | "madrugada")
+}
+
 /// A comparison or range cannot stop just before the unit in `las 9 horas`.
 /// A lone bound after `desde` or `hasta` is still a clock (`hasta las 14
 /// horas`), unless the other bound with its own unit is next to it.
 fn unit_follows(c: &Ctx<'_>) -> bool {
     let Some(unit) = c.after().filter(|&i| hour_unit(c.word(i))) else { return false };
+    // `las 2 h de la tarde` is read by the clock rules, as on its own.
+    if part_at(c, unit + 1) {
+        return false;
+    }
     // Without an article no hour bound can take the unit in: `de 9 a 14 h`.
     let article = |i: usize| matches!(c.word(i), "la" | "las");
     if !article(c.start) && !c.before().is_some_and(article) {
@@ -111,9 +131,13 @@ pub(super) fn both_hour_bounds(c: &Ctx<'_>) -> bool {
 /// (`5 a las 7`) wants `las` or a `de` before the start, as in `de las 5
 /// a las 7`; otherwise the `a las` starts a time of its own.
 fn paired(c: &Ctx<'_>) -> bool {
-    // Only a bound that names its unit (`las 9 horas`) keeps to one line.
+    // Only a range whose start names its unit (`las 9 horas`) keeps to
+    // one line.
+    // That is the start bound: the unit comes before the word that joins
+    // the bounds.
     let unit_bound = |i: usize| hour_unit(c.word(i)) && !c.lexeme(i).glued && matches!(c.word(i - 2), "la" | "las");
-    if (c.start + 2..c.end).any(unit_bound) && !crate::time::comparison::horizontal_gaps(c, c.start) {
+    let join = (c.start + 1..c.end).find(|&i| matches!(c.word(i), "a" | "hasta" | "y")).unwrap_or(c.end);
+    if (c.start + 2..join).any(unit_bound) && !crate::time::comparison::horizontal_gaps(c, c.start) {
         return false;
     }
     if matches!(c.word(c.start), "las" | "la" | "de" | "desde" | "entre") || super::after_article(c) {
