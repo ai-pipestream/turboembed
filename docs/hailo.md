@@ -381,6 +381,62 @@ The fit and the choice of prompt weight depend on
 the compiler output. Check exact labeled spans on held-out text and run the full
 workbench pipeline again when the HEF changes.
 
+### GLiNER small v2.5 and small v2.1 together on the 10H
+
+The two small checkpoints have different weights, prompt markers and span
+heads. Use each checkpoint's own package when packing calibration inputs.
+For v2.5, the entity and separator IDs are 128001 and 128002, and the head
+is 768 units wide. For v2.1, the IDs are 128002 and 128003, and the head is
+512 units wide. Both encoders produce 768 values per token.
+
+The v2.5 trial used a 32-position HEF compiled with `--feed-forward-16`.
+It paired physical 10H states with CPU states from the same packed inputs
+from *Alice in Wonderland* and the US Constitution. The projection fitter
+used 512 frames for training, 64 for selection and 64 for the test. It
+selected epoch three on validation span agreement and matched 52 of 59 CPU
+spans on the test frames.
+
+To repeat the workbench comparison, point the following variables at the
+installed packages. Set `backend=hailo` for the two small encoders and use
+`backend=cpu` for the control. The recurrent layers and scoring heads run
+on the CPU in both cases.
+
+```sh
+turbo-kserve --listen 127.0.0.1:50051 \
+  --model "name=small21,bundle=$small21,device=$backend,sessions=1,max_batch=1,max_seq=32" \
+  --model "name=small25,bundle=$small25,device=$backend,sessions=1,max_batch=1,max_seq=32" \
+  --model "name=multi,bundle=$multi,device=cpu,sessions=1,max_batch=1,max_seq=512" \
+  --model "name=gliner2-cpu,bundle=$relations,device=cpu,sessions=1,max_batch=1,max_seq=128"
+```
+
+Load Chapter I of *Pride and Prejudice* in Analyze. Use `person, location`
+at 0.5 with token windows enabled. Pick small21 as the first voter, add
+small25 and set the minimum to two. Select gliner2-cpu and the relation
+labels `sibling of, spouse of, lives in` at 0.5. Run again with multi as
+the third voter. The Relationships tab displays the directed edges between
+consensus entities.
+
+| Configuration | CPU spans | 10H spans | Exact matches | Matching CPU edges | CPU time | 10H time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Small v2.5 | 48 | 44 | 44 | n/a | 4.49 s | 4.20 s |
+| Small v2.1 | 58 | 57 | 54 | n/a | 3.12 s | 2.69 s |
+| Both small models, two votes | 40 | 37 | 36 | 4/4 | 10.46 s | 7.95 s |
+| Both small plus multilingual v2.1, two votes | 42 | 40 | 39 | 6/6 | 16.01 s | 12.10 s |
+
+Times are medians of three warm runs from Analyze to receipt of the
+inspected graph in the browser. Both small encoders were resident on the
+same device. Multilingual v2.1 and GLiNER2 used CPU. Each graph reopened
+in the workbench and exported with identical bytes.
+
+The relationship model made the same predictions on both backends,
+including a wrong `spouse of` edge from Jane to Lizzy. For the two small
+voters together, each of the four edges matched in predicate, direction
+and both original mention spans. The [run data](receipts/gliner-small-v25-hailo10h-chapter.json)
+include each latency, the differing spans, the predicted edges and the
+model digests. To inspect the two-voter graphs, download the [CPU graph](receipts/gliner-small-v25-hailo10h/cpu-chapter-i.graph)
+or [10H graph](receipts/gliner-small-v25-hailo10h/hailo-chapter-i.graph),
+open it in Analyze under Graph wire inspector, and select Relationships.
+
 ## Device or CPU
 
 A Hailo-8 has no memory of its own, so a frame of one row pays for
