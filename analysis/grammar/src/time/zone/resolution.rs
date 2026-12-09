@@ -1,7 +1,8 @@
 use super::Zone;
+use crate::time::timex::{TimexPoint, TimexTime};
 use crate::time::{Instant, Resolution, Resolved, Timex, calendar::nth_weekday};
 use std::fmt::{self, Write};
-use turbo_analysis_layers::DateTime;
+use turbo_analysis_layers::{DateTime, TimeKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Offsets {
@@ -50,6 +51,15 @@ impl Offsets {
         match a.value {
             Resolution::Point(i) if !matches!(i, Instant::Date(_)) => {
                 let start = resolve(i)?;
+                Some(Self { start, end: start })
+            }
+            // A recurrence has no occurrence date. Never infer its offset
+            // from the season of the reference date.
+            Resolution::NotResolved
+                if r.kind == TimeKind::Set
+                    && matches!(a.timex, Timex::Point(TimexPoint { time: TimexTime::Clock { .. }, .. })) =>
+            {
+                let start = offset_for(zone, None)?;
                 Some(Self { start, end: start })
             }
             Resolution::Range { start, end } => {

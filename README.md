@@ -262,8 +262,8 @@ network boundary. PII values (tokens, ciphertexts, clear text) are withheld
 by default; releasing them identifies the calling service by its mutual
 TLS client certificate and records an audit event first
 ([grpc-analysis.md](docs/grpc-analysis.md), PII value release).
-`--metrics-listen` serves Prometheus metrics on a separate plaintext
-listener ([grpc.md](docs/grpc.md)).
+`--metrics-listen` serves Prometheus and OpenMetrics metrics on a
+separate plaintext listener ([metrics.md](docs/metrics.md)).
 
 `turbo-kserve-demo` (`demo/`) is a small web page and a Connect protocol
 proxy, protobuf only, in front of a running server for trying

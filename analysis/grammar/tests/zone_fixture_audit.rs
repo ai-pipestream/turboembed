@@ -348,3 +348,38 @@ fn refused_offset_reservation_changes_only_the_zoned_configuration_hash() {
         assert_ne!(zoned, previous(region as u8 + 1, marker));
     }
 }
+
+#[test]
+fn a_zoned_recurrence_keeps_its_pattern_without_picking_an_occurrence() {
+    let plain = TimeAnnotator::english();
+    let zoned = TimeAnnotator::english().with_time_zones(Region::NorthAmerica);
+    for (base, suffix, pattern, expected) in [
+        ("every Monday at 9am", " Pacific time", "XXXX-WXX-1T09", "XXXX-WXX-1T09-08:00"),
+        ("every Monday at 9am", " PDT", "XXXX-WXX-1T09", "XXXX-WXX-1T09-07:00"),
+        ("every day at 9am", " UTC", "T09", "T09Z"),
+        ("every day at 9am", " UTC+05:30", "T09", "T09+05:30"),
+        ("every day at 9am", " London time", "T09", ""),
+        ("every day at 9am", " IST", "T09", ""),
+    ] {
+        let text = format!("{base}{suffix}");
+        for reference in [None, DateTime::parse("2024-01-08T12:00")] {
+            for (reader, surface, timex) in [(&plain, base, pattern), (&zoned, text.as_str(), expected)] {
+                let times = reader.find(&text, ViewId::SOURCE, reference);
+                assert_eq!(times.check(), Ok(()));
+                let separate_clock = surface == base && suffix == " UTC+05:30";
+                assert_eq!(times.len(), if separate_clock { 2 } else { 1 }, "{text}: {surface}");
+                if separate_clock {
+                    assert_eq!(times.kind, [TimeKind::Set, TimeKind::Time]);
+                }
+                let m = times.get(times.spans.iter().next().unwrap().0);
+                assert_eq!((&text[m.span.range()], m.kind, m.timex), (surface, TimeKind::Set, timex), "{text}");
+                assert_eq!((m.start, m.end, m.duration_ms), (None, None, None));
+            }
+        }
+    }
+    for (text, surface) in [("every Monday UTC", "every Monday"), ("every Monday at 9am\nUTC", "every Monday at 9am")] {
+        let times = zoned.find(text, ViewId::SOURCE, None);
+        let m = times.get(times.spans.iter().next().unwrap().0);
+        assert_eq!((&text[m.span.range()], m.kind), (surface, TimeKind::Set), "{text}");
+    }
+}

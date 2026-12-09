@@ -91,6 +91,45 @@ fn joined_no_later_than_keeps_the_upper_bound() {
 }
 
 #[test]
+fn negation_joined_inside_a_token_preserves_the_relation() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    use Relation::{Before, Since, Until};
+    check(&[
+        ("not\u{2060}later than 3pm", Lte, None, THREE_PM, Until),
+        ("not\u{2060}before 3pm", Gte, THREE_PM, None, Since),
+        ("no\u{2060}earlier than 3pm", Gte, THREE_PM, None, Since),
+        ("no\u{feff}later than 3pm", Lte, None, THREE_PM, Until),
+        ("no\u{2060}\u{2060}later than 3pm", Lte, None, THREE_PM, Until),
+        ("no\u{2060}antes de las 3 de la tarde", Gte, THREE_PM, None, Since),
+        ("earlier-than 3pm", Lt, None, THREE_PM, Before),
+        ("no-earlier-than 3pm", Gte, THREE_PM, None, Since),
+        ("no\u{2060}earlier-than 3pm", Gte, THREE_PM, None, Since),
+    ]);
+    let analyzer = on_2026_07_14();
+    assert_eq!(row(&analyzer, "no\u{2060}later today"), row(&analyzer, "no later today"));
+    for prefix in ["café ", "para ", "café para "] {
+        let phrase = "no\u{2060}antes de las 3 de la tarde";
+        assert_eq!(
+            row(&analyzer, &format!("{prefix}{phrase}")),
+            (phrase.into(), Gte, THREE_PM, None, Since),
+            "{prefix}"
+        );
+    }
+    for query in [
+        "earlier- than 3pm",
+        "not\u{2060}before, 3pm",
+        "xx\u{2060}before 3pm",
+        "no-earlier- than 3pm",
+        "earlier -than 3pm",
+        "not\u{2060}beforehand 3pm",
+        "nobody\u{feff}before 3pm",
+    ] {
+        let (surface, op, ..) = row(&analyzer, query);
+        assert_eq!((surface.as_str(), op), ("3pm", QueryComparisonOp::Range), "{query:?}");
+    }
+}
+
+#[test]
 fn punctuation_still_separates_a_negation_from_the_clock_relation() {
     let analyzer = on_2026_07_14();
     for gap in [", ", "; ", ": ", ". ", " - ", "- ", " -", "--", "\u{2014}", ",\u{200b}", "\u{2060}, "] {
@@ -131,10 +170,10 @@ fn hyphen_does_not_attach_negation_to_a_temporal_operand() {
     }
 }
 
-/// A hyphen joins the cue to each leading relation word as a space does,
+/// A hyphen, WORD JOINER or BOM joins the cue to each leading relation word as a space does,
 /// in any letter case.
 #[test]
-fn a_hyphen_joins_the_cue_to_each_leading_relation_word() {
+fn a_separator_joins_the_cue_to_each_leading_relation_word() {
     let analyzer = on_2026_07_14();
     for spaced in [
         "not after 3pm",
@@ -159,8 +198,10 @@ fn a_hyphen_joins_the_cue_to_each_leading_relation_word() {
     ] {
         let (surface, op, start, end, relation) = row(&analyzer, spaced);
         assert_eq!(surface, spaced);
-        let hyphenated = spaced.replacen(' ', "-", 1);
-        assert_eq!(row(&analyzer, &hyphenated), (hyphenated.clone(), op, start, end, relation), "{hyphenated:?}");
+        for gap in ["-", "\u{2060}", "\u{feff}"] {
+            let joined = spaced.replacen(' ', gap, 1);
+            assert_eq!(row(&analyzer, &joined), (joined.clone(), op, start, end, relation), "{joined:?}");
+        }
     }
 }
 

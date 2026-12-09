@@ -156,14 +156,14 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
         matches!(
             l,
-            "abr" | "abril" | "actual" | "agosto" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
+            "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
                 | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
                 | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
                 | "este" | "estos"
                 | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
-                | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "martes" | "marzo" | "mayo"
-                | "mañana" | "mañanas" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
+                | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes" | "marzo" | "mayo"
+                | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
                 | "nochevieja" | "noviembre" | "octubre" | "otoño" | "partir" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua" | "posterior"
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
@@ -238,10 +238,56 @@ pub(crate) fn is_time_modifier(lower: &str) -> bool {
     )
 }
 
-/// Byte offset of the relation inside a token joined by WORD JOINER.
-pub(crate) fn joined_no_later(token: &str) -> Option<usize> {
-    const RELATION_START: usize = "no\u{2060}".len();
-    token.eq_ignore_ascii_case("no\u{2060}later").then_some(RELATION_START)
+/// Byte offset of the relation when UAX #29 retains a negation and
+/// its relation in one token across WORD JOINER or BOM characters.
+pub(crate) fn joined_negation(token: &str) -> Option<usize> {
+    let separators = ['\u{2060}', '\u{feff}'];
+    if !token.starts_with(['n', 'N']) {
+        return None;
+    }
+    let split = token.find(separators)?;
+    let cue = &token[..split];
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return None;
+    }
+    let relation = token[split..].trim_start_matches(separators);
+    is_negatable_relation(relation).then_some(token.len() - relation.len())
+}
+
+pub(crate) fn is_negatable_relation(word: &str) -> bool {
+    with_lowercase(word, |word| {
+        matches!(
+            word,
+            "after"
+                | "before"
+                | "by"
+                | "earlier"
+                | "fewer"
+                | "from"
+                | "greater"
+                | "later"
+                | "less"
+                | "longer"
+                | "more"
+                | "over"
+                | "prior"
+                | "shorter"
+                | "since"
+                | "till"
+                | "under"
+                | "until"
+                | "antes"
+                | "anterior"
+                | "desde"
+                | "después"
+                | "despues"
+                | "hasta"
+                | "más"
+                | "mas"
+                | "menos"
+                | "posterior"
+        )
+    })
 }
 
 /// Whether a lowercased Spanish token is an article, a demonstrative,
@@ -279,7 +325,7 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
             lower,
             "a" | "after" | "ago" | "al" | "an" | "and" | "around" | "as" | "at" | "before" | "beginning" | "between"
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
-                | "desde" | "during" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
+                | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
                 | "late" | "later" | "los" | "mas" | "más" | "media" | "menos" | "mid" | "middle" | "o" | "oclock"
                 | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since" | "start"
@@ -290,6 +336,85 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
+    })
+}
+
+/// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
+fn is_es_number_word(lower: &str) -> bool {
+    matches!(
+        lower,
+        "cero"
+            | "uno"
+            | "dos"
+            | "tres"
+            | "cuatro"
+            | "cinco"
+            | "seis"
+            | "siete"
+            | "ocho"
+            | "nueve"
+            | "diez"
+            | "once"
+            | "doce"
+            | "trece"
+            | "catorce"
+            | "quince"
+            | "dieciseis"
+            | "dieciséis"
+            | "diecisiete"
+            | "dieciocho"
+            | "diecinueve"
+            | "veinte"
+            | "veintiun"
+            | "veintiún"
+            | "veintiuno"
+            | "veintiuna"
+            | "veintidos"
+            | "veintidós"
+            | "veintitres"
+            | "veintitrés"
+            | "veinticuatro"
+            | "veinticinco"
+            | "veintiseis"
+            | "veintiséis"
+            | "veintisiete"
+            | "veintiocho"
+            | "veintinueve"
+            | "treinta"
+            | "cuarenta"
+            | "cincuenta"
+            | "sesenta"
+            | "setenta"
+            | "ochenta"
+            | "noventa"
+            | "cien"
+            | "ciento"
+    )
+}
+
+/// Whether the number word at `s..e` is the hour of a clock said with
+/// `horas` or its abbreviations: `a las quince horas`, `hasta las trece horas`. The grammar has
+/// no spelled clock in `horas`, so the word stays out of the window rather
+/// than give a duration of that many hours.
+fn spelled_clock_hour(text: &str, s: usize, e: usize) -> bool {
+    fn bare(word: &str) -> &str {
+        word.trim_matches(|c: char| !c.is_alphanumeric())
+    }
+    let next = bare(text[e..].split_whitespace().next().unwrap_or_default());
+    if !with_lowercase(next, |n| matches!(n, "hora" | "horas" | "h" | "hr" | "hrs" | "hs")) {
+        return false;
+    }
+    let mut before = text[..s].split_whitespace().rev();
+    let Some(article) = before.next().map(bare) else { return false };
+    if !(article.eq_ignore_ascii_case("la") || article.eq_ignore_ascii_case("las")) {
+        return false;
+    }
+    // `las quince horas` opening the query, or after a clock cue; `durante
+    // las trece horas` stays a duration.
+    before.next().map(bare).is_none_or(|cue| {
+        with_lowercase(cue, |cue| {
+            matches!(cue, "" | "a" | "de" | "hasta" | "desde" | "sobre" | "hacia" | "para" | "son")
+        })
     })
 }
 

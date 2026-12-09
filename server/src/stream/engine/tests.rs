@@ -474,3 +474,74 @@ async fn a_failed_batch_on_a_stream_dead_before_its_deadline_sends_no_status() {
     assert!(!deadline.is_expired());
     assert_eq!(engine.window_sem.available_permits(), MAX_INFLIGHT_ITEMS_PER_STREAM);
 }
+
+#[tokio::test(start_paused = true)]
+async fn failed_batch_retries_count_only_their_own_queue_wait() {
+    use crate::config::{Device, ModelConfig};
+    use crate::state::State;
+
+    let state = State::new(Vec::new(), Vec::new());
+    let runtime = state.runtime().unwrap();
+    let cpu = (0..16)
+        .find(|&index| runtime.device_info(index).is_ok_and(|info| info.kind == turbo::TURBO_DEVICE_CPU))
+        .unwrap();
+    let model = ModelConfig {
+        bundle: concat!(env!("CARGO_MANIFEST_DIR"), "/../testdata/tiny-bert-bundle").into(),
+        name: Some("test".into()),
+        device: Device::Index(cpu),
+        precision: 0,
+        max_batch: 0,
+        max_seq: 0,
+        sessions: 1,
+    };
+    let served = state.add("test".into(), model).unwrap();
+    state.load_one(&served).unwrap();
+    let loaded = served.loaded.get().unwrap();
+    let held = loaded.take().unwrap();
+
+    let (_, mut work) = read_of(&[QUEUED, QUEUED], None).await;
+    let mut engine = Engine::new(state.stream.clone(), config(Deadline::none()));
+    let mut docs = Vec::new();
+    let mut permits = Vec::new();
+    for _ in 0..2 {
+        let Some(Envelope::Doc(mut doc)) = work.recv().await else { panic!("expected queued document") };
+        doc.output = AnalyzeOutput::Vectors;
+        doc.loaded = Some(loaded.clone());
+        docs.push(doc);
+        permits.push(engine.window_sem.clone().try_acquire_owned().unwrap());
+    }
+    let failed = Outcome {
+        model: served.name.clone(),
+        version: loaded.revision.clone(),
+        dim: 0,
+        quantization: 0,
+        rows: Err(Whole { failure: Failure::new(crate::api::TURBO_E_INTERNAL, 0, "batch failed"), docs, permits }),
+    };
+    // The first attempt is over; its duration is not a wait for the retries.
+    tokio::time::advance(Duration::from_secs(30)).await;
+    let (answers, _answered) = mpsc::channel(2);
+    let dead = Dead::new();
+    engine.deliver(failed, &answers, &dead).await.unwrap();
+    assert_eq!(engine.stalled.len(), 2);
+
+    // A failed poll must not reset either retry's queue timer.
+    tokio::time::advance(Duration::from_millis(50)).await;
+    engine.retry_stalled(&dead).await;
+    assert_eq!(engine.stalled.len(), 2);
+    tokio::time::advance(Duration::from_millis(200)).await;
+    drop(held);
+    for _ in 0..2 {
+        engine.retry_stalled(&dead).await;
+        let finished = engine.inflight.join_next().await.unwrap().unwrap();
+        assert!(finished.rows.is_ok());
+    }
+    assert!(engine.stalled.is_empty());
+
+    let scrape = state.metrics.render(&state, crate::metrics::Format::Text);
+    let bulk = r#"{model="test",priority="bulk"}"#;
+    assert!(scrape.lines().any(|l| l == format!("turbo_kserve_model_queue_wait_seconds_count{bulk} 2")));
+    assert!(
+        scrape.lines().any(|l| l == format!("turbo_kserve_model_queue_wait_seconds_sum{bulk} 0.500000")),
+        "{scrape}"
+    );
+}
