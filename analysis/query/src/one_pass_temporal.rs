@@ -28,10 +28,41 @@ pub(crate) fn enrich_temporal(
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
     let (span, op, t) = relate_temporal(src, toks, val_span, t);
     if already_bounded {
+        // The query profile already folded a leading negation cue into the
+        // mention; the value span starts after it, as for an unnegated bound.
+        value_span.start = after_negation_cue(src, value_span);
         return (span, value_span, op, t);
     }
     let (span, op, t) = negate_temporal(src, toks, span, op, t);
     (span, value_span, op, t)
+}
+
+/// Where a mention starts once a leading `no` or `not` cue, joined to it as
+/// [`joins_temporal_negation`] allows, is left out.
+fn after_negation_cue(src: &str, span: Span) -> u32 {
+    let text = &src[span.range()];
+    let cue_len = text.find(|c: char| !c.is_alphabetic()).unwrap_or(text.len());
+    let (cue, rest) = text.split_at(cue_len);
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return span.start;
+    }
+    // UAX #29 keeps a WORD JOINER or BOM right after the cue in its token.
+    let joined = rest.trim_start_matches(['\u{2060}', '\u{feff}']);
+    let (gap, phrase) = match joined.strip_prefix('-') {
+        Some(phrase) => ("-", phrase),
+        None => {
+            let phrase = rest
+                .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '\u{200b}' | '\u{2060}' | '\u{feff}'));
+            (&rest[..rest.len() - phrase.len()], phrase)
+        }
+    };
+    if gap.is_empty() {
+        return span.start;
+    }
+    match !phrase.is_empty() && joins_temporal_negation(cue, gap, phrase) {
+        true => span.end - phrase.len() as u32,
+        false => span.start,
+    }
 }
 
 /// A hyphen attaches `no` or `not` only to a leading relation word, a

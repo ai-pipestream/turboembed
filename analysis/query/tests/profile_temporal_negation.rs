@@ -131,3 +131,20 @@ fn profile_covers_negation_cue_and_one_pass_does_not_double_negate() {
     assert_eq!(profile_row(&p, double), want);
     assert_eq!(one_pass_row(&analyzer, double), want);
 }
+
+#[test]
+fn one_pass_value_span_leaves_out_the_negation_cue() {
+    let analyzer = one_pass();
+    for (query, span, value) in [
+        ("not before 3pm", "not before 3pm", "before 3pm"),
+        ("no later than 3pm", "no later than 3pm", "later than 3pm"),
+        ("no-later-than 3pm", "no-later-than 3pm", "later-than 3pm"),
+        ("no\u{2060}later than 3pm", "no\u{2060}later than 3pm", "later than 3pm"),
+        ("before 3pm", "before 3pm", "before 3pm"),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(&query[filter.span.range()], span, "{query:?}");
+        assert_eq!(&query[filter.value_span.range()], value, "{query:?}");
+    }
+}
