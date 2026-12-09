@@ -116,3 +116,12 @@ fn spanish_demonstrative_preserves_morning_context() {
     // `esta mañana` is a cached phrase of its own: this morning.
     assert_eq!(spanish("esta mañana"), vec![("esta mañana".into(), Some(1_784_016_000), Some(1_784_030_400))]);
 }
+
+#[test]
+fn spanish_adjectives_preserve_morning_context() {
+    for query in ["buena mañana", "misma mañana"] {
+        let rows = spanish(query);
+        assert!(rows.is_empty(), "{query}: {rows:?}");
+    }
+    assert_eq!(spanish("mañana"), vec![("mañana".into(), Some(1_784_073_600), Some(1_784_160_000))]);
+}

@@ -262,8 +262,8 @@ network boundary. PII values (tokens, ciphertexts, clear text) are withheld
 by default; releasing them identifies the calling service by its mutual
 TLS client certificate and records an audit event first
 ([grpc-analysis.md](docs/grpc-analysis.md), PII value release).
-`--metrics-listen` serves Prometheus metrics on a separate plaintext
-listener ([grpc.md](docs/grpc.md)).
+`--metrics-listen` serves Prometheus and OpenMetrics metrics on a
+separate plaintext listener ([metrics.md](docs/metrics.md)).
 
 `turbo-kserve-demo` (`demo/`) is a small web page and a Connect protocol
 proxy, protobuf only, in front of a running server for trying
@@ -443,7 +443,12 @@ paths select the full set of Rust packages. The merge queue runs the
 hosted checks on the combined commit. At minute 17 of each hour, CI
 requests the full suite on main, including the Linux and Windows test
 shards, fuzz, features, Java and Python clients, parity and backend checks.
-A failed hourly run opens or updates a tracking issue.
+A failed hourly run opens or updates a tracking issue. Once a night the
+CUDA and Level Zero device suites run on main on real GPUs
+(`.github/workflows/device-nightly.yml`, `scripts/device-suite.sh`): a
+lane that fails opens or updates a bug naming the commit range since its
+last passing run, a lane whose device was busy is tracked separately, and
+neither ever gates a merge.
 
 ## Documentation
 

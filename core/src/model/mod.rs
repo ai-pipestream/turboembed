@@ -117,12 +117,8 @@ pub fn runs_band(backend: &str, lookahead: u32) -> Result<()> {
     ))
 }
 
-/// Whether the backend named `backend` holds a model of TURBO_FAMILY_*
-/// `family`: only the CPU, CUDA, Level Zero and Metal have a DeBERTa-v2
-/// encoder so far, and only the CPU, CUDA, Level Zero and Metal a
-/// ModernBERT or nomic-bert one; any other would refuse the family at
-/// model_load. Rule 6 (choose) skips an artifact whose backend this
-/// refuses, giving this message.
+/// Whether this backend implements the encoder family. Hailo takes a compiled
+/// DeBERTa-v2 HEF. The raw-weights backends also implement the rotary families.
 pub fn runs_family(backend: &str, family: u32) -> Result<()> {
     // Only the CPU, CUDA, Level Zero and Metal have a rotary encoder so far (#1461).
     if matches!(family, TURBO_FAMILY_MODERNBERT | TURBO_FAMILY_NOMIC_BERT) {
@@ -135,13 +131,13 @@ pub fn runs_family(backend: &str, family: u32) -> Result<()> {
             format!("{name}: the {backend} backend has no encoder for it yet; use cpu, cuda, levelzero or metal"),
         ));
     }
-    if family != TURBO_FAMILY_DEBERTA_V2 || matches!(backend, "cpu" | "cuda" | "levelzero" | "metal") {
+    if family != TURBO_FAMILY_DEBERTA_V2 || matches!(backend, "cpu" | "cuda" | "levelzero" | "metal" | "hailo") {
         return Ok(());
     }
     Err(Error::new(
         UNSUPPORTED,
         format!(
-            "FAMILY_DEBERTA_V2: the {backend} backend has no DeBERTa-v2 encoder yet; use cpu, cuda, levelzero or metal"
+            "FAMILY_DEBERTA_V2: the {backend} backend has no DeBERTa-v2 encoder yet; use cpu, cuda, levelzero, metal or hailo"
         ),
     ))
 }

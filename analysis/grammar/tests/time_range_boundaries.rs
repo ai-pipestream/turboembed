@@ -102,6 +102,68 @@ fn leap_pairing_honors_reference_year_and_inclusive_edges() {
 }
 
 #[test]
+fn yearless_past_day_ranges_prefer_the_reference_year() {
+    // The alternatives do not change: a yearless day range whose
+    // reference-year reading is entirely past prefers that reading
+    // instead of rolling the whole range to next year. Readings that
+    // start in another year keep the future preference, which keeps
+    // the December-to-January pairing anchored on its start year and
+    // leaves sparse leap-day occurrences on their next occurrence.
+    for (text, now, want, preferred) in [
+        (
+            "july 1 to july 10",
+            "2026-07-14T00:00:00",
+            vec![("2026-07-01", "2026-07-10"), ("2027-07-01", "2027-07-10")],
+            0,
+        ),
+        (
+            "july 20 to july 25",
+            "2026-07-14T00:00:00",
+            vec![("2025-07-20", "2025-07-25"), ("2026-07-20", "2026-07-25")],
+            1,
+        ),
+        ("july 10 to july 20", "2026-07-14T00:00:00", vec![("2026-07-10", "2026-07-20")], 0),
+        (
+            "december 20 to january 5",
+            "2026-07-14T00:00:00",
+            vec![("2025-12-20", "2026-01-05"), ("2026-12-20", "2027-01-05")],
+            1,
+        ),
+        (
+            "december 20 to january 5",
+            "2027-01-10T00:00:00",
+            vec![("2026-12-20", "2027-01-05"), ("2027-12-20", "2028-01-05")],
+            1,
+        ),
+        (
+            "from February 28 to February 29",
+            "2024-03-01T00:00:00",
+            vec![("2024-02-28", "2024-02-29"), ("2028-02-28", "2028-02-29")],
+            0,
+        ),
+        ("july 1 2026 to july 10 2026", "2026-07-14T00:00:00", vec![("2026-07-01", "2026-07-10")], 0),
+        // Month-grain ranges are not day ranges and keep their reading.
+        ("may to june", "2026-07-14T00:00:00", vec![("2026-05-01", "2026-06-01"), ("2027-05-01", "2027-06-01")], 1),
+    ] {
+        let got = mentions(&ENGLISH_TIMES, text, now);
+        assert_eq!(got.len(), 1, "{text} @{now}: {got:?}");
+        let r = &got[0].1;
+        assert_eq!(bounds(r), want.into_iter().map(|(s, e)| (s.into(), e.into())).collect::<Vec<_>>(), "{text} @{now}");
+        assert_eq!(r.preferred, preferred, "{text} @{now}");
+    }
+    for (grammar, text) in [
+        (&SPANISH_TIMES as &'static dyn Grammar, "del 1 de julio al 10 de julio"),
+        (&DUTCH_TIMES as &'static dyn Grammar, "van 1 juli tot 10 juli"),
+    ] {
+        let got = mentions(grammar, text, "2026-07-14T00:00:00");
+        assert_eq!(got.len(), 1, "{text}: {got:?}");
+        let r = &got[0].1;
+        assert_eq!(bounds(r), [("2026-07-01".into(), "2026-07-10".into()), ("2027-07-01".into(), "2027-07-10".into())]);
+        assert_eq!(r.preferred, 0, "{text}");
+    }
+}
+
+#[test]
 fn to_date_rejects_objects_noun_modifiers_and_intransitive_infinitives() {
     for text in [
         "She wants to date him.",

@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 
 use crate::{Candidate, Config};
 use turbo::{
-    cpu::{Matrix, Mode},
+    cpu::{Matrix, MatrixWorkers, Mode},
     device::{
         Device, Precision,
         lstm::{self, Lstm, Weights},
@@ -53,6 +53,17 @@ impl Dense {
         self.w.apply(x, self.k, rows, Some(&self.b), y, self.n, Mode::Plain);
         finite(y, "head activation")
     }
+    fn run_with_workers(
+        &self,
+        x: &[f32],
+        rows: usize,
+        y: &mut Vec<f32>,
+        workers: &mut MatrixWorkers,
+    ) -> Result<(), String> {
+        let y = size(y, rows, self.n);
+        workers.apply(&self.w, x, self.k, rows, &self.b, y, self.n);
+        finite(y, "head activation")
+    }
 }
 struct Mlp {
     first: Dense,
@@ -70,10 +81,21 @@ enum OutputHead {
     Linear(Dense),
 }
 impl OutputHead {
-    fn run(&self, x: &[f32], rows: usize, mid: &mut Vec<f32>, y: &mut Vec<f32>) -> Result<(), String> {
+    fn run(
+        &self,
+        x: &[f32],
+        rows: usize,
+        mid: &mut Vec<f32>,
+        y: &mut Vec<f32>,
+        workers: &mut MatrixWorkers,
+    ) -> Result<(), String> {
         match self {
-            Self::Mlp(head) => head.run(x, rows, mid, y),
-            Self::Linear(head) => head.run(x, rows, y),
+            Self::Mlp(head) => {
+                head.first.run_with_workers(x, rows, mid, workers)?;
+                mid.iter_mut().for_each(|v| *v = v.max(0.0));
+                head.last.run_with_workers(mid, rows, y, workers)
+            }
+            Self::Linear(head) => head.run_with_workers(x, rows, y, workers),
         }
     }
 }
@@ -104,6 +126,7 @@ enum SpanHead {
 /// The buffers of one call.
 #[derive(Default)]
 pub(crate) struct Work {
+    workers: MatrixWorkers,
     x: Vec<f32>,
     projected: Vec<f32>,
     prompts: Vec<f32>,
@@ -202,6 +225,21 @@ impl Heads {
         })
     }
 
+    pub(crate) fn apply_hailo_projection(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let file = File::parse("GLiNER Hailo projection", bytes).map_err(|e| e.message)?;
+        let weight = file.get("weight", Dtype::F32, 2).map_err(|e| e.message)?;
+        let bias = file.get("bias", Dtype::F32, 1).map_err(|e| e.message)?;
+        let (n, k) = (self.projection.n, self.projection.k);
+        if file.iter().count() != 2 || weight.shape != [n as u64, k as u64] || bias.shape != [n as u64] {
+            return Err("unexpected calibrated GLiNER projection shape or tensors".into());
+        }
+        let (w, b) = (weight.f32s(), bias.f32s());
+        finite(&w, "calibrated projection weight")?;
+        finite(&b, "calibrated projection bias")?;
+        self.projection = Dense::new(&w, b, n, k)?;
+        Ok(())
+    }
+
     pub(crate) fn lstm_device(&self) -> Device {
         self.lstm.device()
     }
@@ -268,7 +306,7 @@ impl Heads {
                 w.x.extend_from_slice(&w.starts[i * d..(i + 1) * d]);
                 w.x.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
             }
-            span.run(&w.x, block.len(), &mut w.mid, &mut w.spans)?;
+            span.run(&w.x, block.len(), &mut w.mid, &mut w.spans, &mut w.workers)?;
             let logits = size(&mut w.logits, block.len(), labels);
             scorer.apply(&w.spans, d, block.len(), None, logits, labels, Mode::Plain);
             finite(logits, "span score")?;

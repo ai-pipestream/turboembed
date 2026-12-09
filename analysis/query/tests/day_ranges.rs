@@ -29,7 +29,7 @@ fn day_to_day_ranges_include_their_last_day() {
         ("monday to friday", "monday to friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
         ("from monday to friday", "from monday to friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
         ("between monday and friday", "between monday and friday", "2026-07-13T00:00", "2026-07-18T00:00", 5),
-        ("july 1 to july 10", "july 1 to july 10", "2027-07-01T00:00", "2027-07-11T00:00", 10),
+        ("july 1 to july 10", "july 1 to july 10", "2026-07-01T00:00", "2026-07-11T00:00", 10),
         ("2026-07-01 to 2026-07-10", "2026-07-01 to 2026-07-10", "2026-07-01T00:00", "2026-07-11T00:00", 10),
         ("del lunes al viernes", "lunes al viernes", "2026-07-13T00:00", "2026-07-18T00:00", 5),
     ] {
@@ -42,6 +42,24 @@ fn day_to_day_ranges_include_their_last_day() {
                 Some(local(end)),
                 Some(days * DAY_MS)
             ),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn yearless_day_ranges_stay_in_the_reference_year() {
+    // Against the 2026-07-14 reference, a yearless range that is past,
+    // straddling or future in 2026 resolves in 2026.
+    for (query, start, end, days) in [
+        ("july 1 to july 10", "2026-07-01T00:00", "2026-07-11T00:00", 10),
+        ("july 10 to july 20", "2026-07-10T00:00", "2026-07-21T00:00", 11),
+        ("july 20 to july 25", "2026-07-20T00:00", "2026-07-26T00:00", 6),
+        ("december 20 to january 5", "2026-12-20T00:00", "2027-01-06T00:00", 17),
+    ] {
+        assert_eq!(
+            range_row(query),
+            (query.to_owned(), QueryComparisonOp::Range, Some(local(start)), Some(local(end)), Some(days * DAY_MS)),
             "{query}"
         );
     }
@@ -72,7 +90,7 @@ fn range_ends_follow_the_parsed_endpoint() {
         ("de lunes a mar", "de lunes a mar", "2026-07-13T00:00", "2026-07-15T00:00", 2),
         ("from july 1 to late july", "from july 1 to late july", "2026-07-01T00:00", "2026-08-01T00:00", 31),
         ("from july 1 to next week", "from july 1 to next week", "2026-07-01T00:00", "2026-07-20T00:00", 19),
-        ("july 1 through july 1", "july 1 through july 1", "2027-07-01T00:00", "2027-07-02T00:00", 1),
+        ("july 1 through july 1", "july 1 through july 1", "2026-07-01T00:00", "2026-07-02T00:00", 1),
     ] {
         assert_eq!(
             range_row(query),

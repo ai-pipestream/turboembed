@@ -61,8 +61,7 @@ pub(crate) fn infer_rerank(
     slot.session.write_pairs(&pairs, &opts)?;
     let query = check_query_tokens(&slot.session.row_tokens(pairs.len())?, pairs.len())?;
     check_before_exec(deadline, &loaded.metrics)?;
-    loaded.metrics.record_batch_size(pairs.len());
-    let result = slot.session.run()?;
+    let result = slot.run(pairs.len())?;
     deadline.check_alive()?;
     let first = result.info()?;
     let data = match first.placement {
@@ -312,9 +311,8 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             .collect();
         slot.session.write_pairs(&pairs, opts)?;
         check_before_exec(deadline, &loaded.metrics)?;
-        loaded.metrics.record_batch_size(pairs.len());
         state.stream.runs.fetch_add(1, Ordering::Relaxed);
-        let output = slot.session.run()?;
+        let output = slot.run(pairs.len())?;
         let (dim, dtype, bytes) = read_output(&output, pairs.len())?;
         drop(output);
         if dtype != TURBO_DTYPE_F32 || (dim != 1 && dim != 2) {
