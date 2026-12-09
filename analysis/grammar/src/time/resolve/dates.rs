@@ -109,8 +109,8 @@ pub fn plus(d: Date, length: &Duration) -> Option<Date> {
             Unit::Year => out.plus_years(n)?,
             Unit::Month => out.plus_months(n)?,
             Unit::Week | Unit::Weekend => out.plus_weeks(n)?,
-            Unit::BusinessDay => shift_business_days(out, n)?,
-            Unit::Day | Unit::Weekday => out.plus_days(n)?,
+            Unit::BusinessDay | Unit::Weekday => shift_business_days(out, n)?,
+            Unit::Day => out.plus_days(n)?,
             Unit::Hour | Unit::Minute | Unit::Second => return None,
         };
     }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine::opt_glued_word;
 
 pub(super) const fn rr(
     name: &'static str,
@@ -132,11 +133,17 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
     rr("moded_earlier_than", MODED, &[word("earlier"), word("than"), node(DPOINT)], b_before),
     rr("moded_by", MODED, &[word("by"), node(DPOINT)], b_before),
-    rr("moded_no_later_than", MODED, &[word("no"), word("later"), word("than"), node(DPOINT)], b_before),
+    // `no later than`, and with a hyphen in either gap: `no-later-than`.
+    rr(
+        "moded_no_later_than",
+        MODED,
+        &[word("no"), opt_glued_word("-"), word("later"), opt_glued_word("-"), word("than"), node(DPOINT)],
+        b_no_later_than,
+    ),
     rr("moded_until", MODED, &[word("until"), node(DPOINT)], b_before),
     rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
-    rr("moded_later_than", MODED, &[word("later"), word("than"), node(DPOINT)], b_after),
+    rr("moded_later_than", MODED, &[word("later"), opt_glued_word("-"), word("than"), node(DPOINT)], b_later_than),
     rr("moded_greater_than", MODED, &[word("greater"), word("than"), node(DPOINT)], b_after),
     rr("moded_since", MODED, &[word("since"), node(DPOINT)], b_since),
     rr("moded_starting", MODED, &[word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)], b_since),
@@ -144,9 +151,19 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_as_early_as", MODED, &[word("as"), word("early"), word("as"), node(DPOINT)], b_since),
     rr("moded_any_time_from", MODED, &[word("any"), word("time"), word("from"), node(DPOINT)], b_since),
     rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), node(DPOINT)], b_until),
-    rr("moded_ge", MODED, &[word(">"), opt_word("="), node(DPOINT)], b_since_ge),
-    rr("moded_le", MODED, &[word("<"), opt_word("="), node(DPOINT)], b_until_le),
+    rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], b_since),
+    rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], b_until),
+    rr("moded_gt", MODED, &[word(">"), node(DPOINT)], b_after),
+    rr("moded_lt", MODED, &[word("<"), node(DPOINT)], b_before),
     rr("moded_or_later", MODED, &[node(DPOINT), word("or"), word("later")], b_since_after),
+    rr("moded_clock_or_earlier", MODED, &[node(CLOCK), word("or"), word("earlier")], super::modifiers::b_or_earlier),
+    rr(
+        "moded_at_bare_or_earlier",
+        MODED,
+        &[word("at"), node(BARE), word("or"), word("earlier")],
+        super::modifiers::b_or_earlier,
+    ),
+    rr("moded_dt_or_earlier", MODED, &[node(DT), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr("moded_and_later", MODED, &[node(DPOINT), word("and"), word("later")], b_since_after),
     rr("moded_and_after", MODED, &[node(DPOINT), word("and"), word("after")], b_since_after),
     rr("moded_or_after", MODED, &[node(DPOINT), word("or"), word("after")], b_since_after),
@@ -175,8 +192,8 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_the_mid", MODED, &[word("the"), word("mid"), node(DPOINT)], b_mid),
     rr("moded_middle_of_the", MODED, &[word("the"), word("middle"), word("of"), node(DPOINT)], b_mid),
     rr("moded_middle_of", MODED, &[word("middle"), word("of"), node(DPOINT)], b_mid),
-    rr("moded_late", MODED, &[word("late"), opt_word("-"), node(DPOINT)], b_end),
-    rr("moded_the_late", MODED, &[word("the"), word("late"), node(DPOINT)], b_end),
+    rr("moded_late", MODED, &[word("late"), opt_word("-"), node(DPOINT)], b_late),
+    rr("moded_the_late", MODED, &[word("the"), word("late"), node(DPOINT)], b_late),
     rr("moded_end_of_the", MODED, &[word("the"), word("end"), word("of"), node(DPOINT)], b_end),
     rr("moded_end_of", MODED, &[word("end"), word("of"), node(DPOINT)], b_end),
     rr("moded_later_in", MODED, &[word("later"), word("in"), node(DPOINT)], b_end),
@@ -193,6 +210,20 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_end_of_day", MODED, &[word("end"), word("of"), opt_word("the"), word("day")], b_end_of_day),
     rr("moded_eod", MODED, &[word("eod")], b_end_of_day),
     rr("moded_the_eod", MODED, &[word("the"), word("eod")], b_end_of_day),
+    rr(
+        "moded_end_of_day_date_the",
+        MODED,
+        &[word("the"), word("end"), word("of"), opt_word("the"), word("day"), opt_word("on"), node(DPOINT)],
+        b_end_of_day_date,
+    ),
+    rr(
+        "moded_end_of_day_date",
+        MODED,
+        &[word("end"), word("of"), opt_word("the"), word("day"), opt_word("on"), node(DPOINT)],
+        b_end_of_day_date,
+    ),
+    rr("moded_the_eod_date", MODED, &[word("the"), word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
+    rr("moded_eod_date", MODED, &[word("eod"), opt_word("on"), node(DPOINT)], b_end_of_day_date),
     rr("moded_till_date", MODED, &[word("till"), word("date")], |_, c| {
         emit(
             c,
@@ -220,11 +251,3 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_year_greater_than", MODED, &[word("year"), word("greater"), word("than"), node(DPOINT)], b_after),
     rr("moded_eoy", MODED, &[word("eoy")], b_eoy),
 ];
-
-pub(super) fn b_since_ge(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    b_since(v, c)
-}
-
-pub(super) fn b_until_le(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    b_until(v, c)
-}

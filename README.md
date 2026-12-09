@@ -443,7 +443,12 @@ paths select the full set of Rust packages. The merge queue runs the
 hosted checks on the combined commit. At minute 17 of each hour, CI
 requests the full suite on main, including the Linux and Windows test
 shards, fuzz, features, Java and Python clients, parity and backend checks.
-A failed hourly run opens or updates a tracking issue.
+A failed hourly run opens or updates a tracking issue. Once a night the
+CUDA and Level Zero device suites run on main on real GPUs
+(`.github/workflows/device-nightly.yml`, `scripts/device-suite.sh`): a
+lane that fails opens or updates a bug naming the commit range since its
+last passing run, a lane whose device was busy is tracked separately, and
+neither ever gates a merge.
 
 ## Documentation
 

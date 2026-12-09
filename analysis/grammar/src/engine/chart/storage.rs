@@ -44,54 +44,65 @@ pub(super) fn insert(chart: &mut Chart, mut node: Node) -> bool {
 }
 
 /// Matches `items` from lexeme `pos` on, recording each complete match.
+///
+/// A run of word items is matched in a loop; only a node item, which can
+/// match several chart nodes, and an optional word that is present, which
+/// reads both with and without it, take a call of their own.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 pub(super) fn walk(
     chart: &Chart,
     lexed: &Lexed,
     text: &str,
-    items: &[Item],
-    pos: u32,
+    mut items: &[Item],
+    mut pos: u32,
     stack: &mut Vec<u32>,
-    words: u32,
+    mut words: u32,
     done: &mut Vec<Done>,
     done_kids: &mut Vec<u32>,
 ) {
-    let Some(item) = items.first() else {
-        // Each child consumes a lexeme, bounded by parse's byte-length check.
-        // Matches consume the scratch children consecutively; no stored offset
-        // or 32-bit bound on the whole scratch buffer is needed.
-        done.push(Done { end: pos, kids_len: stack.len() as u32, words });
-        done_kids.extend_from_slice(stack);
-        return;
-    };
-    let p = pos as usize;
-    match *item {
-        Item::Word { text: w, glued, optional, exact_case } => {
-            if optional {
-                walk(chart, lexed, text, &items[1..], pos, stack, words, done, done_kids);
-            }
-            let Some(l) = lexed.lexemes.get(p) else { return };
-            if glued && !l.glued {
-                return;
-            }
-            let matches = if exact_case { lexed.raw(text, p) == w } else { lexed.word(p) == w };
-            if matches {
-                walk(chart, lexed, text, &items[1..], pos + 1, stack, words + 1, done, done_kids);
-            }
-        }
-        Item::Node { dim, test, glued } => {
-            let Some(l) = lexed.lexemes.get(p) else { return };
-            if glued && !l.glued {
-                return;
-            }
-            for (id, n) in chart.starting_at(p) {
-                if n.dim != dim || test.is_some_and(|t| !t(&n.value)) {
-                    continue;
+    loop {
+        let Some(item) = items.first() else {
+            // Each child consumes a lexeme, bounded by parse's byte-length check.
+            // Matches consume the scratch children consecutively; no stored offset
+            // or 32-bit bound on the whole scratch buffer is needed.
+            done.push(Done { end: pos, kids_len: stack.len() as u32, words });
+            done_kids.extend_from_slice(stack);
+            return;
+        };
+        let p = pos as usize;
+        match *item {
+            Item::Word { text: w, glued, optional, exact_case } => {
+                let present = lexed.lexemes.get(p).is_some_and(|l| {
+                    (!glued || l.glued) && if exact_case { lexed.raw(text, p) == w } else { lexed.word(p) == w }
+                });
+                if !present && !optional {
+                    return;
                 }
-                stack.push(id);
-                walk(chart, lexed, text, &items[1..], n.end, stack, words, done, done_kids);
-                stack.pop();
+                items = &items[1..];
+                if present {
+                    if optional {
+                        // The reading without the word comes first.
+                        walk(chart, lexed, text, items, pos, stack, words, done, done_kids);
+                    }
+                    pos += 1;
+                    words += 1;
+                }
+            }
+            Item::Node { dim, test, glued } => {
+                let Some(l) = lexed.lexemes.get(p) else { return };
+                if glued && !l.glued {
+                    return;
+                }
+                for (id, n) in chart.starting_at(p) {
+                    if n.dim != dim || test.is_some_and(|t| !t(&n.value)) {
+                        continue;
+                    }
+                    stack.push(id);
+                    walk(chart, lexed, text, &items[1..], n.end, stack, words, done, done_kids);
+                    stack.pop();
+                }
+                return;
             }
         }
     }
