@@ -148,7 +148,7 @@ fn envelope(state: &State, d: AnalyzeDocument, mut room: Room) -> Envelope {
         version,
         batch_limit,
         room,
-        arrived: std::time::Instant::now(),
+        queued_at: tokio::time::Instant::now(),
     })
 }
 

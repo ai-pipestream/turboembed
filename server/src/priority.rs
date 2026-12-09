@@ -304,7 +304,7 @@ impl Loaded {
         g.interactive_streak = 0;
         g.bulk_deferred_until = None;
         // The stream reports the batch's wait itself, from its oldest
-        // document's arrival; a busy answer here is one poll of many.
+        // document's current attempt; a busy answer here is one poll of many.
         Ok(self.grant(index, Lane::Bulk, None))
     }
 
