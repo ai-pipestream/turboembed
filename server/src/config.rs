@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub use crate::auth::AuthConfig;
 pub use crate::tls::TlsConfig;
 pub use auth::{ENV_ADMIN_BEARER_TOKENS, ENV_BEARER_TOKENS};
+pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distinct as distinct_batching};
 pub use model::{Device, ModelConfig, names, names_with};
 use refused::SWITCH;
 pub(crate) use refused::refused;
@@ -68,6 +69,9 @@ pub struct Args {
     pub auth: Option<AuthConfig>,
     /// Optional HTTP listener serving Prometheus `/metrics`.
     pub metrics_listen: Option<SocketAddr>,
+    /// Which models gather concurrent `ModelInfer` calls into one device
+    /// batch (`--batching`, repeatable); none is no batching.
+    pub batching: Vec<BatchingConfig>,
 }
 
 /// `--max-message-bytes` when absent: 64 MiB.
@@ -141,13 +145,15 @@ pub const USAGE: &str = "usage: turbo-kserve --listen ADDR:PORT [--model bundle=
 [--training-dir PATH] [--sink-endpoint URI [--sink-queue-items N] [--sink-queue-bytes N] [--sink-documents] [--sink-search-projection] \
 [--sink-typed-offsets utf8|utf16|code-point [--sink-typed-view N]] [--sink-pii-output LIST]] \
 [--pii-output-allow none|rewritten-text,full-text,detail] \
-[--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--pii-policy PATH ...]\n\
+[--tls-cert PATH --tls-key PATH [--tls-client-ca PATH]] [--metrics-listen ADDR:PORT] [--pii-policy PATH ...] \
+[--batching [model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N] ...]\n\
 environment: TURBO_KSERVE_LISTEN, TURBO_KSERVE_MODELS (--model values separated by `;`), \
 TURBO_KSERVE_BUNDLE_DIR, TURBO_KSERVE_BUNDLE_DEVICE, TURBO_KSERVE_MAX_MESSAGE_BYTES, TURBO_KSERVE_MAX_STREAM_BYTES, TURBO_KSERVE_ADMIN, TURBO_KSERVE_SEARCH_SNAPSHOT_SYNC, TURBO_KSERVE_VOCABULARY_DIR, \
 TURBO_KSERVE_CATALOG_DIR, TURBO_KSERVE_CATALOG_INDEX, TURBO_KSERVE_CATALOG_STORE, TURBO_KSERVE_CATALOG_DATA, TURBO_KSERVE_CATALOG_PREFETCH, TURBO_KSERVE_ZOO, TURBO_KSERVE_TRAINING_DIR, TURBO_KSERVE_SINK_ENDPOINT, TURBO_KSERVE_SINK_QUEUE_ITEMS, \
 TURBO_KSERVE_SINK_QUEUE_BYTES, TURBO_KSERVE_SINK_DOCUMENTS, TURBO_KSERVE_SINK_TYPED_OFFSETS, \
 TURBO_KSERVE_SINK_TYPED_VIEW, TURBO_KSERVE_SINK_PII_OUTPUT, TURBO_KSERVE_PII_OUTPUT_ALLOW, TURBO_KSERVE_TLS_CERT, TURBO_KSERVE_TLS_KEY, TURBO_KSERVE_TLS_CLIENT_CA, \
-TURBO_KSERVE_METRICS_LISTEN; a flag on the command line replaces its variable";
+TURBO_KSERVE_METRICS_LISTEN, TURBO_KSERVE_BATCHING (--batching values separated by `;`); \
+a flag on the command line replaces its variable";
 
 /// Sets a path flag's value, given once and not empty.
 fn path_once(flag: &str, v: String, slot: &mut Option<String>) -> Result<(), String> {
@@ -195,6 +201,7 @@ impl Args {
         let (mut catalog_prefetch, mut pii_output_allow) = (None, None);
         let (mut tls_cert, mut tls_key, mut tls_client_ca) = (None, None, None);
         let (mut models, mut pii_policies, mut bundle_device) = (Vec::new(), Vec::new(), None);
+        let mut batching = Vec::new();
         let mut it = args.into_iter();
         while let Some(a) = it.next() {
             let (flag, inline) = match a.split_once('=') {
@@ -218,6 +225,7 @@ impl Args {
                 }
                 "--model" => models.push(ModelConfig::parse(&value()?)?),
                 "--pii-policy" => pii_policies.push(pii::policy_path(value()?)?),
+                "--batching" => batching.push(BatchingConfig::parse(&value()?)?),
                 "--bundle-dir" => {
                     let v = value()?;
                     if v.is_empty() {
@@ -374,6 +382,7 @@ impl Args {
         }
         let listen = listen.ok_or("--listen is required")?;
         names_with(&models, admin || zoo)?;
+        let batching = batching::resolve(batching, &env)?;
         Ok(Args {
             listen,
             models,
@@ -398,11 +407,13 @@ impl Args {
             auth,
             metrics_listen,
             pii_policies,
+            batching,
         })
     }
 }
 
 mod auth;
+mod batching;
 mod bundles;
 mod model;
 mod pii;

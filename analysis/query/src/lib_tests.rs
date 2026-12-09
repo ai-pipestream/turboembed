@@ -59,7 +59,7 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
     let reference = DateTime::parse("2024-01-08T12:00").unwrap();
     let zoned = TimeAnnotator::english().with_reference(reference).with_time_zones(Region::NorthAmerica);
     // A zone and one mention of every other kind, which each stay a filter.
-    let text = "UTC; tomorrow; next week; 3pm PDT; 3 minutes; tomorrow 8am; 5 to 6pm; Monday 8-9am; every Monday";
+    let text = "UTC; tomorrow; next week; 3pm PDT; 3 minutes; tomorrow 8am; 5 to 6pm; Monday 8-9am; every Monday; every Monday at 9am Pacific time";
     let mut doc = Document::new(text);
     Analyzer::builder().add(zoned).build().unwrap().run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     assert!(doc.get::<Times>().unwrap().kind.contains(&TimeKind::TimeZone));
@@ -107,6 +107,7 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
                 Some(3_600_000)
             ),
             ("every Monday", TimeKind::Set, None, None, None),
+            ("every Monday at 9am Pacific time", TimeKind::Set, None, None, None),
         ]
     );
     assert_eq!(query.temporal_filters().find(|(_, t)| t.kind == TimeKind::Time).unwrap().1.value_text, "T15-07:00");

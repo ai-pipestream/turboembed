@@ -1,0 +1,157 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-09T05:46:21Z",
+  "machine": {
+    "arch": "x86_64",
+    "host_cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "cpu",
+    "kind": "DEVICE_CPU",
+    "name": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "vendor": "AuthenticAMD",
+    "driver_version": "",
+    "runtime_version": "",
+    "memory_total": 130168279040
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 cuda cpu",
+    "commit": "ddc6a595c523ab942df8729661919775d31170c9",
+    "pushed_to": [
+      "origin/claude/project-thread-yajmh3-batching"
+    ],
+    "settings": []
+  },
+  "cargo_build": {
+    "profile": "release",
+    "opt_level": "3",
+    "debug_assertions": false
+  },
+  "procedure": "one turbo-kserve server in the tool's process on a loopback port, the bundle loaded twice on the device, as a model with request batching and one without, 1 session(s) each; closed-loop clients in the same process, each on its own connection, one text a call with x-turbo-priority: bulk; per client count and round the two sides in turn, the side that goes first alternating; 2 s warm, then a 5 s window; a call counts when it began and was answered inside the window",
+  "command": "turbo-bench serving --bundle <bundle> --device cpu --sessions 1 --max-batch 64 --clients 1,8,64 --seconds 5 --warm-seconds 2 --rounds 3 --max-queue-delay-us 2000 --max-queued-rows 1024 --repo <repo> --out <dir>",
+  "mode": "batching",
+  "bundle": {
+    "model_id": "BAAI/bge-small-en-v1.5",
+    "revision": "1",
+    "manifest_sha256": "cb28c3c7cd30bfafe809994c0c9ea0df921f75b2bc9c5856275854b14bcfcbaa",
+    "artifact_sha256": "3c9f31665447c8911517620762200d2245a2518d6e7208acc78cd9db317e21ad",
+    "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+  },
+  "precision": "PRECISION_MODEL",
+  "sessions": 1,
+  "max_batch": 64,
+  "batching": {
+    "max_queue_delay_us": 2000,
+    "preferred_batch_sizes": [],
+    "max_queued_rows": 1024
+  },
+  "workload": {
+    "source": "the non-empty lines of analysis/goldens/data/inputs/{en,multi} in name order",
+    "texts": 32,
+    "bytes": 4645,
+    "sha256": "46f12cf2a4dd3a2f2dbe1ca736b5cba1204e8c6f149e608ae1a4b0331dc6b305",
+    "rows_per_call": 1,
+    "priority": "bulk"
+  },
+  "rounds": 3,
+  "runs": [
+    {
+      "clients": 1,
+      "batching": false,
+      "calls": 2167,
+      "failed": 0,
+      "seconds": 5.00184772,
+      "calls_per_second": 433.2398987948398,
+      "latency_ms": {
+        "mean": 2.3024855366866652,
+        "p50": 2.316948,
+        "p99": 4.6278049999999995
+      },
+      "forward_passes": 2169,
+      "rows": 2169,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 1,
+      "batching": true,
+      "calls": 841,
+      "failed": 0,
+      "seconds": 5.001027147,
+      "calls_per_second": 168.16545387171038,
+      "latency_ms": {
+        "mean": 5.9311036646848985,
+        "p50": 5.793882999999999,
+        "p99": 8.953094
+      },
+      "forward_passes": 842,
+      "rows": 842,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 8,
+      "batching": false,
+      "calls": 2225,
+      "failed": 0,
+      "seconds": 5.000346686,
+      "calls_per_second": 444.9691470852547,
+      "latency_ms": {
+        "mean": 17.911373106966277,
+        "p50": 17.775386,
+        "p99": 23.375006
+      },
+      "forward_passes": 2233,
+      "rows": 2233,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 8,
+      "batching": true,
+      "calls": 3608,
+      "failed": 0,
+      "seconds": 5.001469844,
+      "calls_per_second": 721.387934454574,
+      "latency_ms": {
+        "mean": 11.071702696230602,
+        "p50": 11.17069,
+        "p99": 12.773576
+      },
+      "forward_passes": 452,
+      "rows": 3616,
+      "rows_per_pass": 8.0
+    },
+    {
+      "clients": 64,
+      "batching": false,
+      "calls": 2168,
+      "failed": 0,
+      "seconds": 5.000710722,
+      "calls_per_second": 433.53837494781607,
+      "latency_ms": {
+        "mean": 143.4213246010146,
+        "p50": 143.254645,
+        "p99": 151.360906
+      },
+      "forward_passes": 2233,
+      "rows": 2233,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 64,
+      "batching": true,
+      "calls": 5952,
+      "failed": 0,
+      "seconds": 5.001661297,
+      "calls_per_second": 1190.0046097823565,
+      "latency_ms": {
+        "mean": 53.137350264113074,
+        "p50": 52.896892,
+        "p99": 58.875287
+      },
+      "forward_passes": 188,
+      "rows": 6016,
+      "rows_per_pass": 32.0
+    }
+  ]
+}

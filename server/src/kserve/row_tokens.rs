@@ -7,12 +7,12 @@ use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 /// a row of no tokens with the zero vector (an encoder refuses it), which
 /// stays zero under `NORMALIZE_L2`, so the answer counts those rows.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct RowCounts {
+pub(crate) struct RowCounts {
     pub truncated: usize,
     pub empty: usize,
 }
 
-pub(super) fn row_counts(rows: &[turbo_row_tokens], texts: usize) -> Result<RowCounts> {
+pub(crate) fn row_counts(rows: &[turbo_row_tokens], texts: usize) -> Result<RowCounts> {
     if rows.len() != texts {
         return Err(Failure::new(TURBO_E_INTERNAL, 0, format!("{} row token counts for {} texts", rows.len(), texts)));
     }

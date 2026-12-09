@@ -51,6 +51,9 @@ pub(crate) struct Doc {
     pub(crate) version: String,
     pub(crate) batch_limit: u32,
     pub(crate) room: Room,
+    /// When this attempt began waiting for a session: admission for the
+    /// first attempt, or requeue after a whole-batch failure (#3240).
+    pub(crate) queued_at: tokio::time::Instant,
 }
 
 /// The computed payload for one document in a batch: its vector or
@@ -189,9 +192,8 @@ pub(crate) fn run(
     if dead.load(Ordering::Acquire) {
         return fail(Failure::new(TURBO_E_INVALID_STATE, 0, "the client cancelled the stream"), docs, permits);
     }
-    shared.metrics.record_batch_size(docs.len());
     shared.runs.fetch_add(1, Ordering::Relaxed);
-    let result = match slot.session.run() {
+    let result = match slot.run(docs.len()) {
         Ok(r) => r,
         Err(f) => return fail(f, docs, permits),
     };

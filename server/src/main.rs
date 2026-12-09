@@ -154,6 +154,7 @@ async fn main() -> ExitCode {
         tls: args.tls,
         auth: args.auth,
         metrics_listen: args.metrics_listen,
+        batching: args.batching,
         ..Serve::default()
     };
     let server = match Server::start(args.listen, args.models, args.max_message_bytes, serve).await {

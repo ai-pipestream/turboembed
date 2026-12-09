@@ -124,6 +124,9 @@ fn as_late_as_and_signed_bounds() {
         ("as late as tomorrow", "as late as tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("<= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("<= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
+        ("on >= monday", ">= monday", Gte, local("2026-07-20T00:00"), None, Since),
+        ("flights on <= monday", "<= monday", Lt, None, local("2026-07-21T00:00"), Until),
+        ("on<=monday", "<=monday", Lt, None, local("2026-07-21T00:00"), Until),
         ("flights at <= tomorrow", "<= tomorrow", Lt, None, local("2026-07-16T00:00"), Until),
         ("flights at >= tomorrow", ">= tomorrow", Gte, local("2026-07-15T00:00"), None, Since),
         ("not as late as tomorrow", "not as late as tomorrow", Gte, local("2026-07-16T00:00"), None, Since),
@@ -414,6 +417,9 @@ fn an_upper_bound_on_a_part_of_the_day_excludes_its_end() {
     ]);
 }
 
+#[path = "temporal_relations/iso.rs"]
+mod iso;
+
 #[test]
 fn comparison_preserves_an_iso_timestamp_as_an_instant() {
     use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
@@ -570,11 +576,27 @@ fn a_cue_after_a_day_range_keeps_the_range() {
         .with_reference_date(Date::new(2026, 7, 14).unwrap())
         .build()
         .unwrap();
-    for query in ["del lunes al viernes a partir de las 3", "del lunes al viernes posterior a las 3"] {
+    for (query, cue_op, suffix) in [
+        ("del lunes al viernes a partir de las 3", QueryComparisonOp::Gte, "las 3"),
+        ("del lunes al viernes posterior a las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
+        ("del lunes al viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes despues de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("de lunes a viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
+        ("del lunes hasta el viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes antes del mediodía", QueryComparisonOp::Lt, "mediodía"),
+    ] {
         let rows = filters(&spanish, query);
-        assert!(
-            rows.iter().any(|r| r.0.ends_with("lunes al viernes") && r.1 == QueryComparisonOp::Range),
-            "{query}: {rows:?}"
-        );
+        assert!(rows.iter().any(|r| r.1 == QueryComparisonOp::Range && (r.2, r.3) == week), "{query}: {rows:?}");
+        assert!(rows.iter().any(|r| r.1 == cue_op && r.0.ends_with(suffix)), "{query}: {rows:?}");
+    }
+    for (query, op, bound) in [
+        ("viernes antes de las 3", QueryComparisonOp::Lt, (None, local("2026-07-17T03:00"))),
+        ("viernes después de las 3", QueryComparisonOp::Gt, (local("2026-07-17T03:00"), None)),
+        ("viernes despues de las 3", QueryComparisonOp::Gt, (local("2026-07-17T03:00"), None)),
+    ] {
+        let rows = filters(&spanish, query);
+        assert_eq!(rows.len(), 1, "{query}: {rows:?}");
+        assert_eq!((rows[0].1, rows[0].2, rows[0].3), (op, bound.0, bound.1), "{query}: {rows:?}");
     }
 }

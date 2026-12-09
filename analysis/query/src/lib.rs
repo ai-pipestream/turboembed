@@ -19,6 +19,7 @@
 )]
 
 pub mod annotators;
+mod clock_window;
 mod extract;
 mod lang_model;
 pub mod model;
@@ -396,7 +397,13 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
         let mut money = turbo_analysis_layers::Money::new(view.id());
         let mut quantities = turbo_analysis_layers::Quantities::new(view.id());
         for (tok_lo, tok_hi, d_cnt, qty_cue) in d_wins {
-            let (lo, hi) = (starts[tok_lo] as usize, ends[tok_hi - 1] as usize);
+            let mut lo = starts[tok_lo] as usize;
+            let hi = ends[tok_hi - 1] as usize;
+            if let Some(ch) = text[..lo].chars().next_back()
+                && self.money.symbols().iter().any(|&(sym, _)| sym == ch)
+            {
+                lo -= ch.len_utf8();
+            }
             let (off, sub_text) = (lo as u32, &text[lo..hi]);
             #[rustfmt::skip]
             let money_cue = !sub_text.is_ascii()
