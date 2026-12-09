@@ -311,7 +311,7 @@ commit before them must be regenerated where a line says
   is an adapter over a gRPC call (`RerankAndHighlight`,
   `AnalyzeDocumentProgressive`) and answers that call's scores, spans,
   offsets and vectors exactly, under the same TLS, tokens, limits,
-  priority lanes and deadlines (docs/http-json.md) (#2439).
+  priority lanes and deadlines (docs/http-json.md) (#3691).
 
 - `RerankAndHighlightRequest` gains `top_n` (answer only the best
   results) and `highlight_min_score` (leave out highlights scoring under
@@ -319,7 +319,7 @@ commit before them must be regenerated where a line says
   (`ChunkBudget`: `max_tokens`, `target_tokens`) to size the chunks
   `turbo:chunker` cuts under listed steps or a profile. All three are
   additive: unset, each call answers as before (docs/grpc-analysis.md)
-  (#2439).
+  (#3691).
 
 - `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
   response parameter: the tokens its rows gave the model, from the
