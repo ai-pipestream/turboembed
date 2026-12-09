@@ -55,18 +55,30 @@ fn opening_hours_context(c: &Ctx<'_>) -> bool {
 /// `kost vanaf 10.` are an age and a price.
 const OPENING_CUES: &[&str] = &["open", "geopend", "opent", "bereikbaar", "beschikbaar"];
 
-fn b_from_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let cued = c.before().is_some_and(|i| {
+/// Whether an opening word stands right before `vanaf` on the same line.
+fn opening_cue(c: &Ctx<'_>) -> bool {
+    c.before().is_some_and(|i| {
         OPENING_CUES.contains(&c.word(i))
             && c.text[c.lexeme(i).end as usize..c.lexeme(c.start).start as usize]
                 .chars()
                 .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
-    });
-    (cued && opening_hours_context(c)).then(|| en::b_since(v, c))?
+    })
 }
 
+fn b_from_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    (opening_cue(c) && opening_hours_context(c)).then(|| en::b_since(v, c))?
+}
+
+/// `vanaf 10 tot 12`. With two bare hours the range needs an opening word
+/// or no word before it in its clause: `kinderen vanaf 6 tot 12.` is ages.
 fn b_opening_hours(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if !opening_hours_context(c) {
+        return None;
+    }
+    let last = c.word(c.end - 1);
+    let bare_end = last != "uur" && !last.contains([':', '.']);
+    let clause_start = c.before().is_none_or(|i| c.punct(i).is_some());
+    if bare_end && !clause_start && !opening_cue(c) {
         return None;
     }
     en::clock_range(c, DateSpec::None, clock_of(c, &v[0])?, clock_of(c, v.last()?)?)

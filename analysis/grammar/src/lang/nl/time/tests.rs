@@ -214,6 +214,13 @@ fn vanaf_accepts_bare_hours_at_a_clause_boundary() {
         ("Het boek kost vanaf 10.", &[]),
         ("Hoofdstuk vanaf 3.", &[]),
         ("open\nvanaf 10", &[]),
+        ("Kinderen vanaf 6 tot 12.", &[]),
+        ("Het boek kost vanaf 10 tot 12.", &[]),
+        ("Groepen vanaf 4 tot 8.", &[]),
+        ("Hoofdstuk vanaf 3 tot 5.", &[]),
+        ("open vanaf 10 tot 12", &["vanaf 10 tot 12|timerange|(T10,T12,PT2H)|"]),
+        ("Maandag: vanaf 9 tot 17.", &["Maandag|date|XXXX-WXX-1|", "vanaf 9 tot 17|timerange|(T09,T17,PT8H)|"]),
+        ("winkel vanaf 9 tot 17 uur", &["vanaf 9 tot 17 uur|timerange|(T09,T17,PT8H)|"]),
         ("3 minuten vanaf 10", &["3 minuten|duration|PT3M|"]),
     ]);
 }
