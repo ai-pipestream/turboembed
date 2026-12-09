@@ -61,6 +61,21 @@
         "reference": 51,
         "f1": 0.5238095238095238
       }
+    },
+    "pair16": {
+      "component_hef_sha256": [
+        "99abec657c598d828898eae5f10d5028f5ebf396a5cb99cd30231536f517bf64",
+        "c39f2a968d9abc10a0d95f1304f979dcaf05bcebcf2c0e98484e69abcf662a1c"
+      ],
+      "hef_sha256": "66a1fc8d5bf18c90f68fb432d148cd1eb7fdc9c927380d0d6edcea3b52609218",
+      "intermediate_states_sha256": "8e59bcd4fc8b0fe320887c65db320f0dd12a1b4430b903287a97d46df3c67a5d",
+      "states_sha256": "a9c2b177b52ca44b5adcdea8ae0dc143b183eb8da162c7b0fc3c5fa7a9edeea8",
+      "projected_test_spans": {
+        "common": 37,
+        "found": 48,
+        "reference": 51,
+        "f1": 0.7474747474747475
+      }
     }
   },
   "runs": [
@@ -689,6 +704,214 @@
             "additional": 0,
             "missing": 0
           }
+        },
+        "CM5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 34,
+            "additional": 2,
+            "missing": 1
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | confirmed ties, centered small v2.5, final build",
+      "graph_sha256": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a",
+      "mentions": 36,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 11,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 56,
+          "person_171_174": 0.6801880598068237,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        41002.57,
+        40897.49,
+        40742.85,
+        40634.03
+      ],
+      "warm_median_ms": 40742.85,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 33,
+            "additional": 3,
+            "missing": 21
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 17
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 10
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "Pi 5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 34,
+            "additional": 2,
+            "missing": 1
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | confirmed ties, centered small v2.5, final build",
+      "graph_sha256": "e552356850a6762f05227c2b3937617b46f083020c7f8d7d0d2e9f20da3e84f2",
+      "mentions": 36,
+      "directed_edges": 6,
+      "target_score": 0.9980847835540771,
+      "supported_by_two": 11,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 56,
+          "person_171_174": 0.6801880598068237,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        41082.72,
+        41005.88,
+        40996.93,
+        40934.79
+      ],
+      "warm_median_ms": 40996.93,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 33,
+            "additional": 3,
+            "missing": 21
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 17
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 32,
+            "additional": 4,
+            "missing": 10
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "Pi 5 | confirmed ties, centered small v2.5, final build": {
+          "mentions": {
+            "matching": 36,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        },
+        "CM5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 34,
+            "additional": 2,
+            "missing": 1
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
         }
       }
     },
@@ -768,6 +991,442 @@
             "matching": 5,
             "additional": 1,
             "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | prose projection, centered small v2.5 and multilingual",
+      "graph_sha256": "01e90106ba7c09602a6d969f417424649d68867bd690fc2725fa87b88a819173",
+      "mentions": 35,
+      "directed_edges": 6,
+      "target_score": null,
+      "supported_by_two": 10,
+      "supported_by_three": 25,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 55,
+          "person_171_174": null,
+          "location_206_219": 0.5354943871498108
+        }
+      ],
+      "click_to_graph_ms": [
+        38079.59,
+        38369.42,
+        38152.83,
+        38365.13
+      ],
+      "warm_median_ms": 38365.13,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 31,
+            "additional": 4,
+            "missing": 23
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 30,
+            "additional": 5,
+            "missing": 19
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 30,
+            "additional": 5,
+            "missing": 12
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 1,
+            "missing": 1
+          }
+        },
+        "Pi 5 | prose projection, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 35,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 6,
+            "additional": 0,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | wider first six blocks, centered small v2.5 and multilingual",
+      "graph_sha256": "778a7270e2dd8fd7caa58ddc67c2e71f448575d82fbe076f70a58f086e181722",
+      "mentions": 32,
+      "directed_edges": 5,
+      "target_score": null,
+      "supported_by_two": 9,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 40,
+          "person_171_174": null,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        44305.12,
+        44196.12,
+        44069.4,
+        44106.72
+      ],
+      "warm_median_ms": 44106.72,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 30,
+            "additional": 2,
+            "missing": 24
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 20
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | wider first six blocks, centered small v2.5 and multilingual",
+      "graph_sha256": "294d25af2be9ea8d0007e23aa38ea87295e8fca30c835d4c62579be6f7f5c6c4",
+      "mentions": 32,
+      "directed_edges": 5,
+      "target_score": null,
+      "supported_by_two": 9,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 42,
+          "person_171_174": 0.507154107093811,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 40,
+          "person_171_174": null,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        44198.82,
+        44292.6,
+        44235,
+        44176.62
+      ],
+      "warm_median_ms": 44235,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 30,
+            "additional": 2,
+            "missing": 24
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 20
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 29,
+            "additional": 3,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 1
+          }
+        },
+        "Pi 5 | wider first six blocks, centered small v2.5 and multilingual": {
+          "mentions": {
+            "matching": 32,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 0,
+            "missing": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "Pi 5 | wider feed-forward layers, centered multilingual",
+      "graph_sha256": "827e0eb7d162aee4f18d6e78d7216a9613f0186f3e1ec11248822b5a53aa3459",
+      "mentions": 42,
+      "directed_edges": 7,
+      "target_score": null,
+      "supported_by_two": 19,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 44,
+          "person_171_174": 0.5141034722328186,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "Hailo-8",
+          "votes": 52,
+          "person_171_174": 0.5933752059936523,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        46350.44,
+        46696.9,
+        47045.17,
+        46711.71
+      ],
+      "warm_median_ms": 46711.71,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 38,
+            "additional": 4,
+            "missing": 16
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 36,
+            "additional": 6,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 34,
+            "additional": 8,
+            "missing": 8
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        }
+      }
+    },
+    {
+      "name": "CM5 | wider feed-forward layers, centered multilingual",
+      "graph_sha256": "52fcfb177622df87cbf892a86a10529d5b15d03df961ed40e00ca3e40bb38905",
+      "mentions": 42,
+      "directed_edges": 7,
+      "target_score": null,
+      "supported_by_two": 19,
+      "supported_by_three": 23,
+      "voters": [
+        {
+          "checkpoint": "urchade/gliner_small-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 38,
+          "person_171_174": null,
+          "location_206_219": null
+        },
+        {
+          "checkpoint": "gliner-community/gliner_small-v2.5",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 44,
+          "person_171_174": 0.5141034722328186,
+          "location_206_219": 0.8846139311790466
+        },
+        {
+          "checkpoint": "urchade/gliner_multi-v2.1",
+          "backend": "hailo",
+          "device": "HAILO-8 AI ACC M.2 M KEY MODULE EXT TEMP",
+          "votes": 52,
+          "person_171_174": 0.5933752059936523,
+          "location_206_219": null
+        }
+      ],
+      "click_to_graph_ms": [
+        46645.31,
+        47159.22,
+        46837.12,
+        47104.3
+      ],
+      "warm_median_ms": 47104.3,
+      "compared_with": {
+        "CPU-32": {
+          "mentions": {
+            "matching": 38,
+            "additional": 4,
+            "missing": 16
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        },
+        "CPU-64": {
+          "mentions": {
+            "matching": 36,
+            "additional": 6,
+            "missing": 13
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 2
+          }
+        },
+        "10H": {
+          "mentions": {
+            "matching": 34,
+            "additional": 8,
+            "missing": 8
+          },
+          "edges": {
+            "matching": 5,
+            "additional": 2,
+            "missing": 1
+          }
+        },
+        "Pi 5 | wider feed-forward layers, centered multilingual": {
+          "mentions": {
+            "matching": 42,
+            "additional": 0,
+            "missing": 0
+          },
+          "edges": {
+            "matching": 7,
+            "additional": 0,
+            "missing": 0
           }
         }
       }
@@ -1516,7 +2175,9 @@
     "cm5-confirmed-chapter-i.graph": "e552356850a6762f05227c2b3937617b46f083020c7f8d7d0d2e9f20da3e84f2",
     "confirmed-relations.png": "835a6895b101a75a2042e2ddff4aa9c4b91bc3ce2369b5116a0a2c1f07310275",
     "confirmed-workbench.png": "c51672adadf1b24aa6231f08d4fa26a0297d650b373e4aa93e145c484e9c9456",
+    "grouped-mentions.png": "262e8fe5eeabaf3a937a5b211f9984b9bb2adba2728cc901c5f80b18f4f9ecea",
     "matched-centered-chapter-i.graph": "c7435a77f6a6e55013f3a6027430a30f71ffb9bcc21afe66190b8186cf68709a",
-    "pi5-confirmed-chapter-i.graph": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a"
+    "pi5-confirmed-chapter-i.graph": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a",
+    "wider-centered-chapter-i.graph": "827e0eb7d162aee4f18d6e78d7216a9613f0186f3e1ec11248822b5a53aa3459"
   }
 }

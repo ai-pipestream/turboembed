@@ -27,12 +27,15 @@ and open it in the workbench's graph inspector.
 
 | Run | Mentions | Directed edges | Warm click to graph |
 | --- | ---: | ---: | ---: |
-| CPU, original 32/32/32 windows | 54 | 6 | 17.64 s |
+| CPU, original 32/32/32 windows, Pi 5 rerun | 54 | 6 | 17.12 s |
 | CPU, matched 64/32/32 windows, Pi 5 / Compute Module 5 | 49 | 7 | 16.68 / 16.61 s |
 | Hailo-10H, matched windows | 42 | 6 | 22.51 s |
-| Hailo-8, confirmed ties and centered small v2.5, Pi 5 / Compute Module 5 | 36 | 6 | 40.92 / 40.98 s |
+| Hailo-8, confirmed ties and centered small v2.5, Pi 5 / Compute Module 5 | 36 | 6 | 40.74 / 41.00 s |
 
 Each timing is the median of three browser clicks after one warm-up.
+The final workbench runs reproduced each board’s saved graph byte for byte.
+The first runs took 40.92 and 40.98 s. The earlier original-window CPU
+run took 17.64 s, and the 10H timing is from its saved run.
 The boards agreed on all 36 mentions and all six directed edges. Eleven
 mentions had two votes and 25 had three. Each graph was saved, opened and
 round-tripped byte for byte in the workbench. Predictions were stable
@@ -43,8 +46,8 @@ matched-window CPU also found `Mr. Bennet → spouse of → wife`.
 Against the original CPU there were 33 exact mentions and three extra
 typed spans. “Michaelmas” (1214–1224) was labeled as a location. The CPU
 labeled it as a person. Two additional mentions were “I” at 2480–2481
-and 2494–2495. Against the matched CPU
-there were 32 exact mentions, with “woman” (4355–4360) also additional.
+and 2494–2495. Against the matched CPU there were 32 exact mentions,
+with “woman” (4355–4360) also additional.
 Both small Hailo-8 models already voted for the location reading of
 “Michaelmas”, even without the multilingual vote. The second
 “neighbourhood” is a separate mention. Matching the CPU graph measures
@@ -85,6 +88,28 @@ frames, the multilingual projection matched 54 of 109 CPU spans and
 produced 88 spans on the held-out books (F1 0.548). Keep the variant
 experimental. The restored production MiniLM service was checked with
 repeated single requests and batches of 32 on each board.
+
+## Wider feed-forward layers
+
+Both versions keep all 12 transformer blocks on the Hailo-8. On the
+same held-out calibration test of 51 CPU mentions, the ordinary pair
+matched 12 with 34 predictions (F1 0.282). Using 16-bit weights and
+activations for the feed-forward projections in blocks 1 through 6
+matched 22 with 33 predictions (F1 0.524). Widening these projections
+in all 12 blocks matched 37 with 48 predictions (F1 0.747). This is
+a different test set from the book-disjoint LitBank test above.
+
+The wider model's earliest centered window gave “man” a vote but
+missed “neighbourhood” at 206–219 on Chapter I. The Pi 5 took 46.71 s
+and the Compute Module 5 took 47.10 s. Both returned 42 mentions and
+matched 5 of the 6 original CPU edges. Each had 4 additional typed spans
+against the original CPU. The wider model also predicted
+`spouse of` in both directions between “he” at 1767–1769 and 1851–1853.
+The workbench used to hide these edges because the display groups both
+mentions into one node. The graph now draws a loop. Open **As tables**
+to [inspect both directed mention pairs and their scores](receipts/gliner-multi-v21-hailo8/grouped-mentions.png)
+in the [saved wider-model graph](receipts/gliner-multi-v21-hailo8/wider-centered-chapter-i.graph).
+Keep the ordinary pair with confirmed ties for the six-edge comparison.
 
 ## Reproduce the encoder
 
