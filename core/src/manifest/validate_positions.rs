@@ -24,11 +24,14 @@ impl Manifest {
             }
             return positive("architecture.token_types", a.token_types);
         }
-        // Only the backends' raw-weights path holds the family: no compiled
-        // graph format takes relative attention.
-        if let Some(art) = self.artifacts.iter().find(|art| art.format != Format::Safetensors) {
+        if let Some(art) = self.artifacts.iter().find(|art| {
+            art.format != Format::Safetensors
+                && !(art.format == Format::Hef
+                    && art.graph_input == GraphInput::Embeddings
+                    && art.graph_output == GraphOutput::HiddenStates)
+        }) {
             return Err(invalid(format!(
-                "manifest.json: artifacts {:?}: FAMILY_DEBERTA_V2 is loaded from FORMAT_SAFETENSORS only",
+                "manifest.json: artifacts {:?}: FAMILY_DEBERTA_V2 requires raw weights or an embeddings-to-hidden-states HEF",
                 art.name
             )));
         }

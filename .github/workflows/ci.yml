@@ -49,10 +49,12 @@ env:
 # gate-tests in the queue and the hourly run, and the test, fuzz and
 # feature lanes on trusted pull requests and the hourly run. They have no
 # cap on jobs at once, where GitHub's hosted runners are shared by the
-# whole organization. Lanes that install system packages or need Java,
-# Docker or a browser (proto, backends-linux, java-jni, static-parity),
-# the short changes, shortcuts and check jobs, pull request lint, and
-# fork pull requests stay on hosted runners.
+# whole organization. proto and backends-linux need Java, Maven, Python,
+# a browser's libraries, the CUDA toolkit and clang 20: in the queue and the
+# hourly run they go to the runners named by TURBO_CI_LINUX_FULL, set once
+# those hosts run the image that carries them (.github/runner/README.md).
+# java-jni and static-parity (Docker), the short changes and shortcuts
+# jobs, pull request lint and proto, and fork pull requests stay hosted.
 jobs:
   # What this run may skip (docs/ci-shortcuts.md): lanes a queue run on an
   # already tested tree passed before.
@@ -171,7 +173,7 @@ jobs:
   proto:
     needs: changes
     if: github.event_name != 'pull_request' || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'proto')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -630,7 +632,7 @@ jobs:
       ((github.event_name == 'pull_request' && contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'backend-linux')) ||
       (github.event_name != 'pull_request' && needs.changes.outputs.linux == 'true')) &&
       !contains(fromJSON(needs.shortcuts.outputs.reused || '[]'), 'backends-linux')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}
     env:
       CUDA_VERSION: "12.8"
       CUDA_PACKAGE: "12-8"
@@ -643,12 +645,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The full self-hosted image (.github/runner/Dockerfile) carries this
+      # toolkit and clang 20 already, and its jobs have no sudo.
+      - name: whether the toolkit and clang 20 are installed
+        id: preinstalled
+        run: |
+          if [ -x "/usr/local/cuda-$CUDA_VERSION/bin/nvcc" ] && command -v clang-20 >/dev/null; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: the CUDA package repository
+        if: steps.preinstalled.outputs.found != 'true'
         run: |
           curl -fsSLO --retry 5 --retry-all-errors --retry-delay 5 \
             https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
           sudo dpkg -i cuda-keyring_1.1-1_all.deb
       - name: the CUDA toolkit (nvcc, the runtime's headers and static library) and clang 20
+        if: steps.preinstalled.outputs.found != 'true'
         uses: ./.github/actions/apt-install
         with:
           packages: cuda-nvcc-${{ env.CUDA_PACKAGE }} cuda-cudart-dev-${{ env.CUDA_PACKAGE }} cuda-cccl-${{ env.CUDA_PACKAGE }} clang-20
@@ -905,9 +917,12 @@ jobs:
   check:
     if: "!cancelled() || github.event_name != 'pull_request'"
     needs: [shortcuts, lint, proto, bench-throughput, gate-tests, test, fuzz, features, changes, backends-linux, backends-macos, backends-macos-abandoned, backends-macos-retry, java-jni, parity, static-parity, windows-lint, windows-test, windows-fuzz, windows-core, windows-cuda]
-    # Hosted: it takes seconds, and on the self-hosted runners it would
-    # wait behind the queue of test jobs.
-    runs-on: ubuntu-24.04
+    # It takes seconds and needs only bash, jq and git. In the queue and the
+    # hourly run it goes to our runners, since a queue check once sat over
+    # an hour waiting for a hosted runner after every lane had passed.
+    # Pull requests keep it hosted, where it does not wait behind their own
+    # test jobs on our runners.
+    runs-on: ${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v7
       - name: every required lane passed

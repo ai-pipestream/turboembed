@@ -47,16 +47,13 @@ fn only_the_cpu_cuda_levelzero_and_metal_run_a_rotary_model() {
 }
 
 #[test]
-fn only_the_cpu_cuda_levelzero_and_metal_run_a_deberta_model() {
-    for b in ["cpu", "cuda", "levelzero", "metal"] {
+fn deberta_family_requires_a_compatible_backend() {
+    for b in ["cpu", "cuda", "levelzero", "metal", "hailo"] {
         assert!(runs_family(b, TURBO_FAMILY_DEBERTA_V2).is_ok());
     }
-    for b in ["npu", "hailo"] {
-        assert!(runs_family(b, crate::backend::TURBO_FAMILY_BERT).is_ok());
-        let e = runs_family(b, TURBO_FAMILY_DEBERTA_V2).err().unwrap();
-        assert_eq!(e.code, UNSUPPORTED);
-        assert!(e.message.contains(&format!("the {b} backend has no DeBERTa-v2 encoder")), "{}", e.message);
-    }
+    let e = runs_family("npu", TURBO_FAMILY_DEBERTA_V2).err().unwrap();
+    assert_eq!(e.code, UNSUPPORTED);
+    assert!(e.message.contains("the npu backend has no DeBERTa-v2 encoder"), "{}", e.message);
 }
 
 /// Rule 6 skips an artifact whose backend has no attention for the band
