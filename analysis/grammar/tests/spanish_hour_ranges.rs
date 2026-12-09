@@ -152,3 +152,29 @@ fn a_bound_after_another_cue_keeps_its_clock() {
         assert_eq!(rows[..1], expected, "{text:?}");
     }
 }
+
+#[test]
+fn y_las_and_half_past_hour_units_read_as_clocks() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, expected) in [
+        ("llegadas el lunes y las 14 h", vec![("lunes", TimeKind::Date, ""), ("14 h", TimeKind::Time, "T14")]),
+        ("llegadas el lunes y las 14 horas", vec![("lunes", TimeKind::Date, ""), ("14 horas", TimeKind::Time, "T14")]),
+        ("hasta las 2 h y media", vec![("hasta las 2 h y media", TimeKind::TimeRange, "T02:30")]),
+        ("hasta las 2 horas y media", vec![("hasta las 2 horas y media", TimeKind::TimeRange, "T02:30")]),
+        ("a las 2 h y media", vec![("2 h y media", TimeKind::Time, "T02:30")]),
+        (
+            "hasta las 2 h y media de la tarde",
+            vec![("hasta las 2 h y media de la tarde", TimeKind::TimeRange, "T14:30")],
+        ),
+        ("durante 20 horas", vec![("20 horas", TimeKind::Duration, "PT20H")]),
+        ("dura 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("durante las 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("hasta las 2 h y media de viaje", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("hasta las 24 h y media", vec![("24 h y media", TimeKind::Duration, "PT24.5H")]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, expected, "{text:?}");
+    }
+}

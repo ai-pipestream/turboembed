@@ -89,3 +89,71 @@ fn a_bare_end_bound_with_a_unit_keeps_the_range() {
         assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(9 * 3600), Some(14 * 3600)), "{query}");
     }
 }
+
+#[test]
+fn lone_clock_bounds_with_hour_units_read_as_clocks() {
+    let analyzer = analyzer();
+    for query in ["vuelos más tarde de las 20 h", "vuelos más tarde de las 20 horas"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.comparison, QueryComparisonOp::Gt, "{query}");
+        assert_eq!(
+            (t.kind, t.start_epoch_seconds, t.end_epoch_seconds),
+            (TimeKind::TimeRange, Some(20 * 3600), None),
+            "{query}"
+        );
+    }
+
+    let monday = DateTime::parse("2026-07-20T00:00").unwrap().local_seconds();
+    for (query, clock_surface) in
+        [("llegadas el lunes y las 14 h", "14 h"), ("llegadas el lunes y las 14 horas", "14 horas")]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        let [day, clock] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(d) = &day.payload else { panic!("{query}: {day:?}") };
+        let StructuredFilterPayload::Temporal(c) = &clock.payload else { panic!("{query}: {clock:?}") };
+        assert_eq!((d.kind, d.start_epoch_seconds), (TimeKind::Date, Some(monday)), "{query}");
+        assert_eq!(clock.surface, clock_surface, "{query}");
+        assert_eq!(
+            (c.kind, c.start_epoch_seconds, c.end_epoch_seconds),
+            (TimeKind::Time, Some(14 * 3600), Some(15 * 3600)),
+            "{query}"
+        );
+    }
+
+    for query in ["hasta las 2 h y media", "hasta las 2 horas y media"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.comparison, QueryComparisonOp::Lt, "{query}");
+        assert_eq!(
+            (t.kind, t.start_epoch_seconds, t.end_epoch_seconds),
+            (TimeKind::TimeRange, None, Some(2 * 3600 + 30 * 60)),
+            "{query}"
+        );
+    }
+}
+
+#[test]
+fn hour_unit_durations_stay_durations() {
+    let analyzer = analyzer();
+    for (query, surface, duration_ms) in [
+        ("durante 20 horas", "20 horas", 20 * 3_600_000),
+        ("dura 2 h y media", "2 h y media", 9_000_000),
+        ("dura 2 horas y media", "2 horas y media", 9_000_000),
+        ("durante las 2 h y media", "2 h y media", 9_000_000),
+        ("hasta las 2 h y media de espera", "hasta las 2 h y media", 9_000_000),
+        ("hasta las 24 h y media", "hasta las 24 h y media", 24 * 3_600_000 + 1_800_000),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.surface, surface, "{query}");
+        assert_eq!(
+            (t.kind, t.duration_ms, t.start_epoch_seconds, t.end_epoch_seconds),
+            (TimeKind::Duration, Some(duration_ms), None, None),
+            "{query}"
+        );
+    }
+}

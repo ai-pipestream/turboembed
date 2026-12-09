@@ -436,7 +436,12 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
-        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" => !counts_hours(ctx),
+        "clock_hour_word"
+        | "clock_hours_word"
+        | "clock_spaced_h"
+        | "clock_hour_y_media"
+        | "clock_hours_y_media"
+        | "clock_spaced_h_y_media" => !counts_hours(ctx),
         "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => !counts_hours(ctx),
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),

@@ -31,19 +31,59 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
 }
 
-/// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la` or
-/// `a las`: `a las 14 horas` is 14:00, but `a las 24 horas` counts a day.
+/// A whole hour from 0 to 23 said with `h`, `hora` or `horas` after `a la`,
+/// `a las`, `y la` or `y las`: `a las 14 horas` and `y las 14 h` are 14:00,
+/// but `a las 24 horas` counts a day.
 /// Where an event or a rate follows (`a las 2 horas de nacer`) the hours
 /// are counted and no clock is made, unless a date, a day part or a
-/// reading before `a las` could take it in; the grammar's `keep` then
+/// reading before the cue could take it in; the grammar's `keep` then
 /// drops the clock alone.
 fn b_hour_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let i = c.start;
-    if i < 2 || c.word(i - 2) != "a" || !matches!(c.word(i - 1), "la" | "las") || term(&v[0]).0 > 23 || counted_clock(c)
+    if i < 2
+        || !matches!(c.word(i - 2), "a" | "y")
+        || !matches!(c.word(i - 1), "la" | "las")
+        || term(&v[0]).0 > 23
+        || counted_clock(c)
     {
         return None;
     }
     en::b_bare_dig(v, c)
+}
+
+/// A half-past clock with an hour unit after a clock cue and article, as in
+/// `hasta las 2 h y media` or `a las 2 horas y media`. `dura 2 h y media`
+/// and `durante las 2 horas y media` stay durations.
+fn b_hour_unit_half(v: &[Value], c: &Ctx<'_>, spaced_h: bool) -> Option<Value> {
+    let i = c.start;
+    if i < 2
+        || !matches!(c.word(i - 1), "la" | "las")
+        || !matches!(
+            c.word(i - 2),
+            "a" | "de"
+                | "desde"
+                | "hasta"
+                | "entre"
+                | "y"
+                | "que"
+                | "como"
+                | "<"
+                | ">"
+                | "="
+                | "\u{2264}"
+                | "\u{2265}"
+                | "\u{2a7d}"
+                | "\u{2a7e}"
+        )
+        || term(&v[0]).0 > 23
+        || (spaced_h && c.lexeme(i + 1).glued)
+        || !crate::time::comparison::horizontal_gaps(c, i - 1)
+        || counted_clock(c)
+    {
+        return None;
+    }
+    let hour = en::b_bare_dig(v, c)?;
+    after(c, &hour, 30)
 }
 
 /// A spelled count of minutes, 1 to 59.
@@ -165,6 +205,15 @@ pub(super) static RULES: &[Rule] = &[
             return None;
         }
         b_hour_word(v, c)
+    }),
+    r("clock_hour_y_media", CLOCK, 3, &[node(DIG), word("hora"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
+    }),
+    r("clock_hours_y_media", CLOCK, 3, &[node(DIG), word("horas"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
+    }),
+    r("clock_spaced_h_y_media", CLOCK, 3, &[node(DIG), word("h"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, true)
     }),
     rr("clock_en_punto", CLOCK, &[node(BARE), word("en"), word("punto")], en::b_same_clock),
     rr("clock_y_media", CLOCK, &[node(BARE), word("y"), word("media")], b_half),

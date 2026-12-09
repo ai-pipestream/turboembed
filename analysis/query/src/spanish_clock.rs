@@ -5,6 +5,23 @@
 
 use crate::lang_model::signed_window_start;
 
+/// A spaced hour unit after a number, as in `2 h y media` or `20 h`.
+pub(crate) fn spaced_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    if i == 0 {
+        return false;
+    }
+    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
+    if !token(i).eq_ignore_ascii_case("h") {
+        return false;
+    }
+    let prev = token(i - 1);
+    let gap = &text[ends[i - 1] as usize..starts[i] as usize];
+    !prev.is_empty()
+        && prev.bytes().all(|b| b.is_ascii_digit())
+        && !gap.is_empty()
+        && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+}
+
 /// An abbreviated hour in a clock range, as in `entre las 9 h y las 14 h`.
 pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];

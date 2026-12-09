@@ -124,6 +124,7 @@ impl Annotator for QueryTimeAnnotator {
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                    || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
                     || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
                     || (has_digit
@@ -335,7 +336,16 @@ impl Annotator for QueryTimeAnnotator {
             // the suffix rule needs the original right boundary when the
             // window stops at a token outside the time vocabulary.
             let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
-            let parse_end = if self.is_spanish && ends_in_h {
+            let half_tail = if tok_hi > tok_lo + 1 && (word(tok_hi - 1, "de") || word(tok_hi - 1, "del")) {
+                tok_hi - 1
+            } else {
+                tok_hi
+            };
+            let ends_in_hour_half = half_tail >= tok_lo + 3
+                && word(half_tail - 1, "media")
+                && word(half_tail - 2, "y")
+                && (word(half_tail - 3, "h") || word(half_tail - 3, "hora") || word(half_tail - 3, "horas"));
+            let parse_end = if self.is_spanish && (ends_in_h || ends_in_hour_half) {
                 // The next two words can make this a duration: `tras la
                 // dosis`, `diarias` or `luego de`. Keep the original window
                 // for emission so the extra context cannot add a filter.
