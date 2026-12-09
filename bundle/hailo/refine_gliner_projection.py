@@ -1,8 +1,9 @@
-"""Refine a GLiNER small v2.1 Hailo projection using the frozen CPU span scorer.
+"""Refine a GLiNER small v2.1 or v2.5 Hailo projection using the frozen CPU span scorer.
 
 Run offline with torch, safetensors and gliner==0.2.21. Frames before
 --train-end fit the projection. Exact span agreement on the following frames
-selects the epoch. Frames from --validation-end onward are evaluated once.
+selects the original projection, the fitted projection or a trained epoch.
+Frames from --validation-end onward are evaluated once.
 """
 import argparse
 import hashlib
@@ -51,12 +52,13 @@ def refine(args):
     def part(state, name):
         return {k[len(name):]: v for k, v in state.items() if k.startswith(name)}
 
-    teacher = torch.nn.Linear(768, 512)
-    student = torch.nn.Linear(768, 512)
+    head_width, encoder_width = weights[prefix + 'weight'].shape
+    teacher = torch.nn.Linear(encoder_width, head_width)
+    student = torch.nn.Linear(encoder_width, head_width)
     teacher.load_state_dict(part(weights, prefix))
     student.load_state_dict(part(initial, prefix))
-    modules = (LstmSeq2SeqEncoder(SimpleNamespace(hidden_size=512)), SpanMarkerV0(512, 12),
-               create_projection_layer(512, 0.4))
+    modules = (LstmSeq2SeqEncoder(SimpleNamespace(hidden_size=head_width)), SpanMarkerV0(head_width, 12),
+               create_projection_layer(head_width, 0.4))
     for module, name in zip(modules, ['rnn.', 'span_rep_layer.span_rep_layer.', 'prompt_rep_layer.']):
         module.load_state_dict(part(weights, name))
         module.eval().requires_grad_(False)
@@ -64,8 +66,9 @@ def refine(args):
 
     chip, cpu = (torch.from_numpy(np.load(p, allow_pickle=False)) for p in (args.chip, args.teacher))
     words, prompts = json.loads(args.positions.read_text())
-    if chip.shape != cpu.shape or chip.ndim != 3 or chip.shape[-1] != 768 or chip.dtype != cpu.dtype or cpu.dtype != torch.float32:
-        raise ValueError('expected paired float32 [frames, tokens, 768] states')
+    if (chip.shape != cpu.shape or chip.ndim != 3 or chip.shape[-1] != encoder_width
+            or chip.dtype != cpu.dtype or cpu.dtype != torch.float32):
+        raise ValueError(f'expected paired float32 [frames, tokens, {encoder_width}] states')
     if not 0 < args.train_end < args.validation_end < len(chip) or len(chip) != len(words) or len(words) != len(prompts):
         raise ValueError('expected disjoint, nonempty training, validation and test ranges')
     for i, (w, p) in enumerate(zip(words, prompts)):
@@ -95,9 +98,15 @@ def refine(args):
             reference += len(b)
         return dict(common=common, found=found, reference=reference, f1=2 * common / max(1, found + reference))
 
-    best = agreement(args.train_end, args.validation_end)
-    history = [best]
+    student.load_state_dict(teacher.state_dict())
+    original = agreement(args.train_end, args.validation_end)
     selected = deepcopy(student.state_dict())
+    best, selected_from = original, 'original'
+    student.load_state_dict(part(initial, prefix))
+    fitted = agreement(args.train_end, args.validation_end)
+    history = [fitted]
+    if fitted['f1'] > best['f1']:
+        best, selected, selected_from = fitted, deepcopy(student.state_dict()), 'fitted'
     optimizer = torch.optim.AdamW(student.parameters(), lr=1.5e-5, weight_decay=0)
     for epoch in range(4):
         order = list(range(args.train_end))
@@ -118,13 +127,13 @@ def refine(args):
         current = agreement(args.train_end, args.validation_end)
         history.append(current)
         if current['f1'] > best['f1']:
-            best, selected = current, deepcopy(student.state_dict())
+            best, selected, selected_from = current, deepcopy(student.state_dict()), f'epoch-{epoch + 1}'
     student.load_state_dict(selected)
     test = agreement(args.validation_end, len(chip))
     for key, value in selected.items():
         weights[prefix + key] = value
     save_file(weights, str(args.output), metadata={"hef_sha256": hef_sha256, "source_heads_sha256": heads_sha256})
-    print(json.dumps(dict(validation=history, selected=best, test=test)))
+    print(json.dumps(dict(original=original, validation=history, selected_from=selected_from, selected=best, test=test)))
 
 
 if __name__ == '__main__':
