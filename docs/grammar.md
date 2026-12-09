@@ -269,7 +269,9 @@ where they choose a reading:
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
 - In Spanish, `a las 14 horas` and `a las 14 h` give the time of day
-  `T14`, for hours 0 to 23 after `a la` or `a las`. `dura 14 horas` and `a las 24 horas`
+  `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
+  keeps the abbreviation with the clock in `el martes a las 14 h` and
+  `a las 14 h del martes`. `dura 14 horas` and `a las 24 horas`
   give the durations `PT14H` and `PT24H`. Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
