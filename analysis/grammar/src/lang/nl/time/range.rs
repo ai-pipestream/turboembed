@@ -36,7 +36,14 @@ fn b_range(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 /// A bare hour after `vanaf` can end a clause or open an hour range.
 /// A following noun makes the number a count (`vanaf 5 kinderen`).
-fn ends_opening_hours(c: &Ctx<'_>) -> bool {
+fn opening_hours_context(c: &Ctx<'_>) -> bool {
+    // The lexer can skip an address or a line break between words.
+    for pair in c.lexed.lexemes[c.start..c.end].windows(2) {
+        let gap = &c.text[pair[0].end as usize..pair[1].start as usize];
+        if !gap.chars().all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32)) {
+            return false;
+        }
+    }
     c.after().is_none_or(|i| {
         matches!(c.punct(i), Some('.' | ',' | ';' | '!' | '?' | ')'))
             && (i + 1 == c.lexed.len() || !c.lexeme(i + 1).glued)
@@ -44,11 +51,11 @@ fn ends_opening_hours(c: &Ctx<'_>) -> bool {
 }
 
 fn b_from_hour(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    ends_opening_hours(c).then(|| en::b_since(v, c))?
+    opening_hours_context(c).then(|| en::b_since(v, c))?
 }
 
 fn b_opening_hours(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    if !ends_opening_hours(c) {
+    if !opening_hours_context(c) {
         return None;
     }
     en::clock_range(c, DateSpec::None, clock_of(c, &v[0])?, clock_of(c, v.last()?)?)

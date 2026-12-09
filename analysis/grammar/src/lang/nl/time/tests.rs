@@ -203,6 +203,10 @@ fn vanaf_accepts_bare_hours_at_a_clause_boundary() {
         ("vanaf 10/11", &["vanaf 10/11|daterange|XXXX-11-10|since"]),
         ("vanaf 10,50 euro", &[]),
         ("vanaf 25", &[]),
+        ("vanaf https://x.example 10", &[]),
+        ("vanaf 10 tot https://x.example 12", &[]),
+        ("vanaf 10 tot\n12", &[]),
+        ("vanaf\u{a0}10", &["vanaf\u{a0}10|timerange|T10|since"]),
         ("vanaf tien", &["vanaf tien|timerange|T10|since"]),
         ("3 minuten vanaf 10", &["3 minuten|duration|PT3M|"]),
     ]);
