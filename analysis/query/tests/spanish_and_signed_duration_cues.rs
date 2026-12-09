@@ -171,6 +171,10 @@ fn a_spelled_clock_hour_in_horas_is_no_duration() {
         "antes de las nueve horas",
         "las quince horas",
         "el tren de las doce hrs",
+        "a las quince horas.",
+        "¿Qué pasó a las quince horas?",
+        "(a las veinte horas)",
+        "reunión a las quince horas, lunes",
     ] {
         assert!(durations(query).is_empty(), "{query}: {:?}", durations(query));
     }
@@ -178,6 +182,8 @@ fn a_spelled_clock_hour_in_horas_is_no_duration() {
         ("vuelos de quince horas", "PT15H"),
         ("durante las trece horas", "PT13H"),
         ("menos de tres horas", "PT3H"),
+        ("vuelos de quince horas.", "PT15H"),
+        ("durante las trece horas.", "PT13H"),
     ] {
         assert_eq!(durations(query), [want], "{query}");
     }
