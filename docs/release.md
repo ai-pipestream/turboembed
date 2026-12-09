@@ -32,8 +32,10 @@ each with its SHA-256:
   resolved to exactly those floors before calling the server.
 
 The generator pins live in `clients/java/pom.xml` (`protobuf.version`,
-`grpc.version`) and `scripts/package-proto-stubs.sh` (the Python pins). The
-in-process bindings share `clients/java-api/pom.xml`
+`grpc.version`), which the stub packaging still builds with Maven, and
+`scripts/package-proto-stubs.sh` (the Python pins). The Java clients' Gradle
+build pins the same versions in `clients/gradle/libs.versions.toml`. The
+in-process bindings share `clients/java-api`
 (`ai.pipestream:turboembed-api:<version>`, pure Java 21+, no native or bridge
 dependency). Callers add that API plus a matching-version implementation:
 `ai.pipestream:turboembed-panama:<version>` from `clients/java-panama` for
@@ -48,8 +50,9 @@ on older supported runtimes or Android. `turbo.bridge=jni|panama` or the
 typed `TurboRuntime.load(TurboBridge)` override selects one explicitly.
 Public callers import `ai.pipestream.turboembed` and its compatibility adapter
 package; concrete bridge packages expose implementation-specific access.
-The `clients/pom.xml` reactor builds API, conformance and JNI on Java 21,
-and also Panama on Java 25+. `clients/java-conformance` tests the shared
+The clients' Gradle build (`clients/gradlew`, Gradle Wrapper pinned by
+SHA-256) builds API, conformance, JNI and the gRPC stubs on Java 21, and
+also Panama on Java 25+. `clients/java-conformance` tests the shared
 interfaces directly against actual native results. These in-process jars
 are built from source; this change does not add published release assets.
 The Rust server builds its own stubs with

@@ -708,7 +708,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository
-          key: maven-proto-stubs-${{ runner.os }}-${{ hashFiles('clients/java/pom.xml', 'clients/java-api/pom.xml', 'scripts/maven-ci.sh') }}
+          key: maven-proto-stubs-${{ runner.os }}-${{ hashFiles('clients/java/pom.xml', 'scripts/maven-ci.sh') }}
           restore-keys: maven-proto-stubs-${{ runner.os }}-
       # uv provides the build Python and the oldest one the wheel declares.
       - uses: astral-sh/setup-uv@v7
