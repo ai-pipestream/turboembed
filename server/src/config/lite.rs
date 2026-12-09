@@ -7,7 +7,7 @@
 const FLAGS: [&str; 3] = ["--search-snapshot-sync", "--training-dir", "--vocabulary-dir"];
 
 /// The variables of the full-only flags.
-const VARIABLES: [&str; 19] = [
+const VARIABLES: [&str; 20] = [
     "TURBO_KSERVE_PII_AUDIT_ENDPOINT",
     "TURBO_KSERVE_PII_AUDIT_TIMEOUT_MS",
     "TURBO_KSERVE_PII_ENCRYPTION_KEYS",
@@ -23,6 +23,7 @@ const VARIABLES: [&str; 19] = [
     "TURBO_KSERVE_SINK_QUEUE_BYTES",
     "TURBO_KSERVE_SINK_QUEUE_ITEMS",
     "TURBO_KSERVE_SINK_SEARCH_PROJECTION",
+    "TURBO_KSERVE_SINK_SEARCH_QUALITY",
     "TURBO_KSERVE_SINK_TYPED_OFFSETS",
     "TURBO_KSERVE_SINK_TYPED_VIEW",
     "TURBO_KSERVE_TRAINING_DIR",
@@ -103,6 +104,8 @@ mod tests {
             assert!(!e.contains("secret-value"), "{e}");
             parse(BASE, &[(k, "")]).unwrap();
         }
+        let e = parse(BASE, &[("TURBO_KSERVE_SINK_SEARCH_QUALITY", "1")]).unwrap_err();
+        assert!(e.starts_with("TURBO_KSERVE_SINK_SEARCH_QUALITY: the kserve-lite build"), "{e}");
     }
 
     #[test]
