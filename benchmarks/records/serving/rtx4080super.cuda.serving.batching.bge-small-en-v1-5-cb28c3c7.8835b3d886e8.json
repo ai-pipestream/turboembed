@@ -1,0 +1,160 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-09T02:45:52Z",
+  "machine": {
+    "arch": "rtx4080super",
+    "host_cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "cuda",
+    "kind": "DEVICE_GPU",
+    "name": "NVIDIA GeForce RTX 4080 SUPER",
+    "vendor": "NVIDIA",
+    "driver_version": "620.73.04, CUDA 13.5",
+    "runtime_version": "12.4",
+    "memory_total": 16769024000
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 cuda cpu",
+    "commit": "8835b3d886e8af0c41dac68cd6c32fc283303ff5",
+    "pushed_to": [
+      "origin/claude/project-thread-yajmh3-batching"
+    ],
+    "settings": [
+      "TURBO_CUDA_TUNED=default",
+      "TURBO_CUDA_CHOICES=le256:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled32,ln=separate;le1k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;le4k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;le16k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;gt16k:qkv=kt/sk4,out=kt/sk4,ffn1=kt/sk4,ffn2=kt/sk4,attn=fma-tiled,ln=separate;pool=groups;forced="
+    ]
+  },
+  "cargo_build": {
+    "profile": "release",
+    "opt_level": "3",
+    "debug_assertions": false
+  },
+  "procedure": "one turbo-kserve server in the tool's process on a loopback port, the bundle loaded twice on the device, as a model with request batching and one without, 1 session(s) each; closed-loop clients in the same process, each on its own connection, one text a call with x-turbo-priority: bulk; per client count and round the two sides in turn, the side that goes first alternating; 2 s warm, then a 10 s window; a call counts when it began and was answered inside the window",
+  "command": "turbo-bench serving --bundle <bundle> --device cuda --sessions 1 --max-batch 64 --clients 1,8,64 --seconds 10 --warm-seconds 2 --rounds 3 --max-queue-delay-us 2000 --max-queued-rows 1024 --repo <repo> --out <dir>",
+  "mode": "batching",
+  "bundle": {
+    "model_id": "BAAI/bge-small-en-v1.5",
+    "revision": "1",
+    "manifest_sha256": "cb28c3c7cd30bfafe809994c0c9ea0df921f75b2bc9c5856275854b14bcfcbaa",
+    "artifact_sha256": "3c9f31665447c8911517620762200d2245a2518d6e7208acc78cd9db317e21ad",
+    "tokenizer_sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+  },
+  "precision": "PRECISION_MODEL",
+  "sessions": 1,
+  "max_batch": 64,
+  "batching": {
+    "max_queue_delay_us": 2000,
+    "preferred_batch_sizes": [],
+    "max_queued_rows": 1024
+  },
+  "workload": {
+    "source": "the non-empty lines of analysis/goldens/data/inputs/{en,multi} in name order",
+    "texts": 32,
+    "bytes": 4645,
+    "sha256": "46f12cf2a4dd3a2f2dbe1ca736b5cba1204e8c6f149e608ae1a4b0331dc6b305",
+    "rows_per_call": 1,
+    "priority": "bulk"
+  },
+  "rounds": 3,
+  "runs": [
+    {
+      "clients": 1,
+      "batching": false,
+      "calls": 9448,
+      "failed": 0,
+      "seconds": 10.001127606,
+      "calls_per_second": 944.693475796853,
+      "latency_ms": {
+        "mean": 1.0570057278789156,
+        "p50": 1.042748,
+        "p99": 1.3494329999999999
+      },
+      "forward_passes": 9451,
+      "rows": 9451,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 1,
+      "batching": true,
+      "calls": 2372,
+      "failed": 0,
+      "seconds": 10.000489686,
+      "calls_per_second": 237.18838521683966,
+      "latency_ms": {
+        "mean": 4.21125409317033,
+        "p50": 4.20421,
+        "p99": 4.535775
+      },
+      "forward_passes": 2373,
+      "rows": 2373,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 8,
+      "batching": false,
+      "calls": 9879,
+      "failed": 0,
+      "seconds": 10.001056085,
+      "calls_per_second": 987.7956803798886,
+      "latency_ms": {
+        "mean": 8.09003049610285,
+        "p50": 8.041893,
+        "p99": 8.518331
+      },
+      "forward_passes": 9893,
+      "rows": 9893,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 8,
+      "batching": true,
+      "calls": 17080,
+      "failed": 0,
+      "seconds": 10.001082035,
+      "calls_per_second": 1707.815208417096,
+      "latency_ms": {
+        "mean": 4.679359258957857,
+        "p50": 4.709998,
+        "p99": 4.87788
+      },
+      "forward_passes": 2136,
+      "rows": 17088,
+      "rows_per_pass": 8.0
+    },
+    {
+      "clients": 64,
+      "batching": false,
+      "calls": 9741,
+      "failed": 0,
+      "seconds": 10.000880573,
+      "calls_per_second": 974.0142309366621,
+      "latency_ms": {
+        "mean": 65.27255521383854,
+        "p50": 65.23457400000001,
+        "p99": 66.82861
+      },
+      "forward_passes": 9807,
+      "rows": 9807,
+      "rows_per_pass": 1.0
+    },
+    {
+      "clients": 64,
+      "batching": true,
+      "calls": 91136,
+      "failed": 0,
+      "seconds": 10.001150246,
+      "calls_per_second": 9112.551832370502,
+      "latency_ms": {
+        "mean": 7.007797111876637,
+        "p50": 6.974361,
+        "p99": 7.830075000000001
+      },
+      "forward_passes": 1425,
+      "rows": 91200,
+      "rows_per_pass": 64.0
+    }
+  ]
+}
