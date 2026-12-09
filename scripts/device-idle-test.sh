@@ -94,15 +94,34 @@ printf '%s\n' '0, 300, 16376' '3, 300, 16376' '55, 300, 16376' '0, 300, 16376' >
 expect 'cuda: a busy reading starts the count again' 0 cuda
 expect_readings 'cuda: a busy reading starts the count again' 6
 
-# At the limits (10 percent busy, a quarter of the memory) the device is idle; one over, it is not.
-printf '%s\n' '10, 4094, 16376' >"$tmp/readings"
+# At the limits (10 percent busy, 40 percent of the memory) the device is idle; one over, it is not.
+printf '%s\n' '10, 6551, 16376' >"$tmp/readings"
 expect 'cuda: the limits themselves are idle' 0 cuda --once
+grep -Fq 'reading 1: 10% busy, 40% of memory in use' "$tmp/log"
 printf '%s\n' '11, 300, 16376' >"$tmp/readings"
 expect 'cuda: over the busy limit' 75 cuda --once
-printf '%s\n' '0, 4300, 16376' >"$tmp/readings"
+printf '%s\n' '0, 6715, 16376' >"$tmp/readings"
 expect 'cuda: memory held by another job alone is busy' 75 cuda --once
+grep -Fq 'reading 1: 0% busy, 41% of memory in use' "$tmp/log"
 expect_readings 'cuda: --once takes one reading' 1
 expect_output 'cuda: --once leaves the outcome to the suite' ''
+
+# Memory a card holds at rest is not another job: the readings of the
+# first nightly run, a desktop session and two resident servers on a
+# 16 GB card with nothing running.
+printf '%s\n' '0, 4668, 16376' >"$tmp/readings"
+expect 'cuda: memory held at rest is idle' 0 cuda --once
+grep -Fq 'reading 1: 0% busy, 28% of memory in use' "$tmp/log"
+expect 'cuda: memory held at rest does not hold up the wait' 0 cuda
+expect_readings 'cuda: memory held at rest does not hold up the wait' 3
+# The cap is the caller's to set, as the workflow does from a repository
+# variable; unset there, it arrives empty and the default stands.
+DEVICE_IDLE_MAX_MEM_PCT=25 expect 'cuda: a lower cap set by the caller' 75 cuda --once
+DEVICE_IDLE_MAX_MEM_PCT=30 expect 'cuda: a cap above the reading' 0 cuda --once
+DEVICE_IDLE_MAX_MEM_PCT='' expect 'cuda: an empty cap is the default' 0 cuda --once
+printf '%s\n' '0, 6715, 16376' >"$tmp/readings"
+DEVICE_IDLE_MAX_MEM_PCT='' expect 'cuda: an empty cap is the default, not no cap' 75 cuda --once
+DEVICE_IDLE_MAX_MEM_PCT=lots expect 'cuda: a cap that is not a number' 2 cuda --once
 
 printf '%s\n' '80, 9000, 16376' >"$tmp/readings"
 expect 'cuda: busy for the whole wait' 75 cuda

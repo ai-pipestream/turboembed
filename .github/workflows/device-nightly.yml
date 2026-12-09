@@ -52,6 +52,10 @@ jobs:
     timeout-minutes: 480
     outputs:
       outcome: ${{ steps.suite.outputs.outcome || steps.idle.outputs.outcome }}
+    # The share of its memory this device may hold at rest and still read
+    # as idle; empty, the script's own cap stands.
+    env:
+      DEVICE_IDLE_MAX_MEM_PCT: ${{ vars.TURBO_DEVICE_CUDA_IDLE_MEM_PCT }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -71,6 +75,8 @@ jobs:
     timeout-minutes: 480
     outputs:
       outcome: ${{ steps.suite.outputs.outcome || steps.idle.outputs.outcome }}
+    env:
+      DEVICE_IDLE_MAX_MEM_PCT: ${{ vars.TURBO_DEVICE_LEVELZERO_IDLE_MEM_PCT }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
