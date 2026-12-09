@@ -51,7 +51,7 @@ pub(crate) fn embed_members(
         .map(|(req, span)| {
             let counts = row_tokens::row_counts(&tokens[span.clone()], span.len())?;
             let (info, data) = respond::rows_of(&info, &data, span)?;
-            respond::embed(served, loaded, req.id.clone(), &info, Some(counts), data)
+            respond::embed(served, loaded, req.id.clone(), &info, respond::Rows::Text(counts), data)
         })
         .collect()
 }
