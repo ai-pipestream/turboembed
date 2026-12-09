@@ -354,7 +354,12 @@ static void deberta_query_mask() {
         row.seq = row.row_stride = 3;
         assert(!session->write(row));
         auto &slot = *session->slots_.front();
-        session->fill(slot, 0);
+        session->fill(slot, 0, nullptr);
+        for (unsigned i = 0; i < 4; ++i) assert(slot.buffers->rows.data()[i] == 1);
+        // The suffix consumes every prefix state, including the padded token.
+        const float previous[] = {2.f, 3.f, 4.f, 5.f};
+        session->fill(slot, 0, previous);
+        for (unsigned i = 0; i < 4; ++i) assert(slot.buffers->rows.data()[i] == 2 + i);
         for (unsigned i = 0; i < 16; ++i) {
             const auto *data = slot.buffers->live.data();
             const auto value = bytes == 1 ? data[i] : reinterpret_cast<const uint16_t *>(data)[i];
