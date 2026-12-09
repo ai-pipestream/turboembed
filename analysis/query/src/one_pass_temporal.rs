@@ -365,6 +365,17 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         })
     };
     let (s1, w1) = idx_checked(n, 1).and_then(|i| tok_ws(i, anchor))?;
+    // The trailing word of `the day after` or `the day before` belongs
+    // to that date when a line break separates it from the next date.
+    if matches!(w1.as_str(), "after" | "before")
+        && n >= 2
+        && src[prefix[n - 2].range()].eq_ignore_ascii_case("day")
+        && src[prefix[n - 1].end as usize..anchor as usize]
+            .chars()
+            .any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
+    {
+        return None;
+    }
     if let Some((s2, w2)) = idx_checked(n, 2).and_then(|i| tok_ws(i, s1)) {
         if let Some((s3, w3)) = idx_checked(n, 3).and_then(|i| tok_ws(i, s2)) {
             let three = match (w3.as_str(), w2.as_str(), w1.as_str()) {
