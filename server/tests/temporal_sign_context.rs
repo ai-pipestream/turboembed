@@ -67,6 +67,24 @@ async fn temporal_signs_in_original_source() {
         ("en", "< =2016>", &[("< =2016", Until, "lt")]),
         ("en", "status > http://x.example/y 2016", &[("2016", Plain, "range")]),
         ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
+        // A multiword bracketed time closes its bracket in both paths,
+        // also where a query window starts inside the bracket.
+        ("en", "<14 July 2026> 2017", &[("14 July 2026", Plain, "range"), ("2017", Plain, "range")]),
+        ("en", "<2 days ago> 2017", &[("2 days ago", Plain, "range"), ("2017", Plain, "range")]),
+        ("es", "<14 de julio> mañana", &[("14 de julio", Plain, "range"), ("mañana", Plain, "range")]),
+        ("en", "<2016 and count>2 days ago", &[("<2016", Before, "lt"), (">2 days ago", After, "gte")]),
+        // The `>` of a markup tag compares nothing in either path, and a
+        // `<` glued before a word opens one (`x<y; updated > 2016`).
+        ("en", "<td class=\"c date\">2016</td>", &[("2016", Plain, "range")]),
+        (
+            "en",
+            "<time datetime=\"2026-07-14\">July 14, 2026</time> at 3pm",
+            &[("2026-07-14", Plain, "range"), ("July 14, 2026", Plain, "range"), ("3pm", Plain, "range")],
+        ),
+        ("es", "<td class=\"c\">el lunes</td>", &[("lunes", Plain, "range")]),
+        ("en", "x<y; updated > 2016", &[("2016", Plain, "range")]),
+        ("en", "a<b > 2016", &[("2016", Plain, "range")]),
+        ("en", "<td> > 2026-07-14T15:00", &[("> 2026-07-14T15:00", After, "gt")]),
     ] {
         let grammar = if language == "es" { TimeAnnotator::spanish() } else { TimeAnnotator::english() };
         let doc = grammar.find(text, ViewId::SOURCE, Some(reference));

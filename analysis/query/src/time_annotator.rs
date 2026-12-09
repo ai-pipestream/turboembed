@@ -295,24 +295,32 @@ impl Annotator for QueryTimeAnnotator {
             // Retain any glued closing bracket so the grammar can classify
             // a leading angle sign at this window's edge.
             let parse_end = parse_end + turbo_grammar::time::comparison_suffix_len(&text[parse_end..]);
-            let sub = self.inner.find(&text[offset as usize..parse_end], view.id(), r);
-            for (ix, raw_span) in sub.spans.iter() {
-                // A Spanish mention may run into the extra word (`p. m.`)
-                // but never starts there; an English one ends in the window.
-                let past_window = if self.is_spanish {
-                    raw_span.start + offset >= byte_hi as u32
-                } else {
-                    offset as usize + raw_span.end as usize > byte_hi
-                };
-                if past_window {
-                    continue;
+            // A sign the whole text refuses leaves its time to be read
+            // again from the operand, without the sign.
+            let (mut from, mut operand_only, mut refused) = (offset, false, Vec::new());
+            loop {
+                let sub = self.inner.find(&text[from as usize..parse_end], view.id(), r);
+                for (ix, raw_span) in sub.spans.iter().filter(|(_, span)| !operand_only || span.start == 0) {
+                    let (start, end) = (raw_span.start + from, raw_span.end + from);
+                    // A Spanish mention may run into the extra word (`p. m.`)
+                    // but never starts there; an English one ends in the window.
+                    let past_window = if self.is_spanish { start >= byte_hi as u32 } else { end as usize > byte_hi };
+                    if past_window {
+                        continue;
+                    }
+                    if let Some(operand) = refused_sign_operand(text, start, end) {
+                        refused.push(operand);
+                        continue;
+                    }
+                    let mut m = sub.get(ix);
+                    m.span = Span::new(start, end);
+                    if m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end) {
+                        continue;
+                    }
+                    out.push(m);
                 }
-                let mut m = sub.get(ix);
-                m.span = Span::new(raw_span.start + offset, raw_span.end + offset);
-                if m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, m.span.start, m.span.end) {
-                    continue;
-                }
-                out.push(m);
+                let Some(operand) = refused.pop() else { break };
+                (from, operand_only) = (operand, true);
             }
         }
         Ok((out,))
@@ -321,6 +329,22 @@ impl Annotator for QueryTimeAnnotator {
     fn config_hash(&self) -> u64 {
         self.config_hash
     }
+}
+
+/// Where the operand starts when a mention's leading `<` or `>` compares
+/// nothing in the whole text. A window that starts inside a bracketed
+/// field or a markup tag (`ago> 2017` of `<2 days ago> 2017`, `5">2016`
+/// of `<td class="c 5">2016`) shows the grammar the closing sign without
+/// its opening one.
+fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
+    let surface = &text[start as usize..end as usize];
+    if !surface.starts_with(['<', '>']) {
+        return None;
+    }
+    let operand = surface.trim_start_matches(|c: char| matches!(c, '<' | '>' | '=') || c.is_whitespace());
+    let operand = end - operand.len() as u32;
+    let sign = turbo_grammar::time::comparison_sign(text, operand as usize, end as usize);
+    sign.is_none_or(|(at, _)| at != start as usize).then_some(operand)
 }
 
 /// Splits a window before a relation cue that follows a day range

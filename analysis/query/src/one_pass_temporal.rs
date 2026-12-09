@@ -188,7 +188,8 @@ fn relate_temporal(
         }
         let idx = toks.partition_point(|s| s.end <= val_span.start);
         let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
-        if let Some((at, relation)) = turbo_grammar::time::comparison_prefix(&src[..val_span.start as usize])
+        if let Some((at, relation)) =
+            turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
             && at >= floor
         {
             let (relation, op) = match relation {
@@ -205,7 +206,7 @@ fn relate_temporal(
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound.
-    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span.start, t.kind) {
+    if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
     }
@@ -227,10 +228,11 @@ fn relate_temporal(
     (val_span, cmp, t)
 }
 
-fn find_directional_cue(src: &str, toks: &[Span], val_start: u32, value: TimeKind) -> Option<(u32, BoundaryKind)> {
+fn find_directional_cue(src: &str, toks: &[Span], val: Span, value: TimeKind) -> Option<(u32, BoundaryKind)> {
+    let val_start = val.start;
     let idx = toks.partition_point(|s| s.end <= val_start);
     let prefix = &toks[..idx];
-    if let Some(found) = match_directional_cue(src, prefix, val_start) {
+    if let Some(found) = match_directional_cue(src, prefix, val_start, val.end) {
         return Some(found);
     }
     let det = prefix.last()?;
@@ -242,7 +244,7 @@ fn find_directional_cue(src: &str, toks: &[Span], val_start: u32, value: TimeKin
         "el" | "la" | "los" | "las" => true,
         _ => return None,
     };
-    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start)?;
+    let (at, kind) = match_directional_cue(src, &prefix[..prefix.len() - 1], det.start, val.end)?;
     // The Spanish grammar reads a sign before an article and a clock
     // itself (`> las 15:00`), and leaves an hour count after one alone
     // (`> las 3 horas de espera`). Where it left the clock or the count
@@ -252,11 +254,12 @@ fn find_directional_cue(src: &str, toks: &[Span], val_start: u32, value: TimeKin
     (!(signed && spanish && matches!(value, TimeKind::Time | TimeKind::Duration))).then_some((at, kind))
 }
 
-fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32) -> Option<(u32, BoundaryKind)> {
+fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) -> Option<(u32, BoundaryKind)> {
     // The grammar's own sign rule: a sign glued after another operator
-    // (`->`, `<>`) or a `>` closing a markup tag (`<td>`) compares nothing.
+    // (`->`, `<>`), a `>` closing a markup tag (`<td>`) and a `<` whose
+    // value ends at a glued closing bracket (`<tomorrow>`) compare nothing.
     let floor = prefix.last().map_or(0, |s| s.end as usize);
-    if let Some((at, relation)) = turbo_grammar::time::comparison_prefix(&src[..anchor as usize])
+    if let Some((at, relation)) = turbo_grammar::time::comparison_sign(src, anchor as usize, val_end as usize)
         && at >= floor
     {
         let kind = match relation {
