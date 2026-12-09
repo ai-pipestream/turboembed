@@ -113,6 +113,7 @@ mod tests {
             let r = Recipe::load(Path::new(id)).unwrap_or_else(|e| panic!("{id}: {e}"));
             assert_eq!(r.str_at("/model/id").unwrap(), *id, "a catalogue id is its recipe's model id");
             assert!(r.local.is_empty(), "{id}: a recipe made by name reads no file beside it");
+            assert!(r.upstream_written_by.is_none(), "{id}: a catalogued recipe is fetched from its source");
             let file = files.iter().find(|f| std::fs::read_to_string(dir.join(f)).unwrap() == *json).unwrap();
             named.insert(file.clone());
         }

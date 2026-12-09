@@ -26,10 +26,23 @@ pub struct FetchFile {
     pub sha256: Option<String>,
 }
 
+/// Refuses a recipe whose upstream directory is written locally by a
+/// reference script rather than fetched from its source repository.
+fn refuse_script_written(recipe: &Recipe) -> Result<()> {
+    if let Some(script) = &recipe.upstream_written_by {
+        return Err(format!(
+            "upstream directory is written by {script}, not fetched; run {script} and then `turbo-bundle reference`"
+        ));
+    }
+    Ok(())
+}
+
 /// The files `fetch` downloads for `recipe`, in recipe order, each
 /// resolved against its own `repository` and `commit` or
-/// `manifest.model.source`.
+/// `manifest.model.source`. Refuses a recipe whose upstream directory is
+/// written locally by a reference script.
 pub fn plan(recipe: &Recipe) -> Result<Vec<FetchFile>> {
+    refuse_script_written(recipe)?;
     recipe
         .upstream
         .iter()
@@ -58,6 +71,7 @@ pub fn fetch(recipe: &Recipe, dir: &Path, accept_terms: bool) -> Result<()> {
 /// say. A notice with no `notice_terms` address still needs the flag on
 /// each fetch.
 pub fn fetch_with(recipe: &Recipe, dir: &Path, consent: &Consent) -> Result<()> {
+    refuse_script_written(recipe)?;
     let (repository, commit) = recipe.source()?;
     let license = recipe.str_at("/model/license").unwrap_or("not stated");
     println!("{repository} at {commit}, licence {license}");
