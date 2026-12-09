@@ -187,27 +187,13 @@ fn relate_temporal(
             t.end_inclusive = op == QueryComparisonOp::Lte;
             return (span, op, t);
         }
-        let idx = toks.partition_point(|s| s.end <= val_span.start);
-        let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
-        if let Some((at, relation)) =
-            turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
-            && at >= floor
-        {
-            let (relation, op) = match relation {
-                Relation::Until => (Relation::Until, QueryComparisonOp::Lte),
-                Relation::Since => (Relation::Since, QueryComparisonOp::Gte),
-                Relation::After => (Relation::More, QueryComparisonOp::Gt),
-                _ => (Relation::Less, QueryComparisonOp::Lt),
-            };
-            t.modifier.relation = relation;
-            t.start_inclusive = op != QueryComparisonOp::Gt;
-            t.end_inclusive = op == QueryComparisonOp::Lte;
-            return (Span::new(at as u32, val_span.end), op, t);
-        }
     }
     // A directional word or sign, also across a determiner (`<= the 1990s`),
     // makes a one-sided bound.
     if let Some((cue_start, kind)) = find_directional_cue(src, toks, val_span, t.kind) {
+        if t.kind == TimeKind::Duration && t.duration_ms.is_none() {
+            return (val_span, QueryComparisonOp::Eq, t);
+        }
         let op = apply_boundary(&mut t, kind);
         return (Span::new(cue_start, val_span.end), op, t);
     }
@@ -328,6 +314,20 @@ fn idx_checked(len: usize, back: usize) -> Option<usize> {
 }
 
 fn apply_boundary(t: &mut TemporalFilter, kind: BoundaryKind) -> QueryComparisonOp {
+    // A duration compares a length. Only a calendar or clock bound
+    // can discard the length and retain an endpoint.
+    if t.kind == TimeKind::Duration {
+        let (relation, op) = match kind {
+            BoundaryKind::Until => (Relation::Until, QueryComparisonOp::Lte),
+            BoundaryKind::Since => (Relation::Since, QueryComparisonOp::Gte),
+            BoundaryKind::After => (Relation::More, QueryComparisonOp::Gt),
+            BoundaryKind::Before => (Relation::Less, QueryComparisonOp::Lt),
+        };
+        t.modifier.relation = relation;
+        t.start_inclusive = op != QueryComparisonOp::Gt;
+        t.end_inclusive = op == QueryComparisonOp::Lte;
+        return op;
+    }
     t.duration_ms = None;
     t.end_inclusive = false;
     let instant = matches!(t.kind, TimeKind::Time | TimeKind::DateTime);
@@ -407,6 +407,18 @@ mod tests {
         let at = src.find("3pm").unwrap() as u32;
         let toks = [Span::new(0, at - 1), Span::new(at, at + 3)];
         super::negate_temporal(src, &toks, toks[1], op, t)
+    }
+
+    #[test]
+    fn a_duration_without_a_length_cannot_supply_a_threshold() {
+        let plan = OnePassQueryAnalyzer::builder().build().unwrap().analyze("3 hours").unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(duration) = &filter.payload else { panic!("{filter:?}") };
+        let unresolved = TemporalFilter { duration_ms: None, ..duration.clone() };
+        let amount = Span::new(6, 13);
+        let tokens = [Span::new(2, 5), Span::new(6, 7), Span::new(8, 13)];
+        let got = super::relate_temporal("> the 3 hours", &tokens, amount, unresolved.clone());
+        assert_eq!(got, (amount, QueryComparisonOp::Eq, unresolved));
     }
 
     #[test]
