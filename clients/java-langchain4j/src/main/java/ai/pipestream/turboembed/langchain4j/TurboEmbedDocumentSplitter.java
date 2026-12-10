@@ -29,7 +29,9 @@ import turbo.result.v1.TurboTypedAnnotations.TypedLayer;
  * <p>The remote call names the layers the chunker reads: structure, rule sentences, the embed
  * model's subwords, structural boundaries, then {@code turbo:chunker}. A call that names only the
  * chunker is refused, because nothing writes those layers and a model on a pipeline that never
- * reads one is refused too. Spans come back as UTF-16 code units.
+ * reads one is refused too. Spans come back as UTF-16 code units. With structure present the
+ * chunker also writes a level-1 parent for each section run. This splitter returns the level-0
+ * cuts, which are the segments to embed.
  */
 public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoCloseable {
     public static final String META_CHUNK_INDEX = "chunk_index";
@@ -37,9 +39,11 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
     public static final String META_CHUNK_END = "chunk_end";
 
     /**
-     * Steps a real {@code AnalyzeDocumentProgressive} call needs before {@code turbo:chunker} will
-     * run. Order matches the retrieval profile: structure and sentences, the model's subwords, the
-     * boundary costs, then the chunker.
+     * Writers for the layers {@code turbo:chunker} requires, plus document structure. The chunker
+     * requires sentences, subwords and boundary costs. Rule sentences, {@code turbo:subwords} and
+     * {@code turbo:structure-boundaries} write those. {@code turbo-structure:blocks} supplies the
+     * breaks those costs use. The server runs a step once each required layer has a writer.
+     * {@code turbo:subwords} is the step that reads the request's embed model.
      */
     static final List<String> CHUNKER_STEPS = List.of(
             "turbo-structure:blocks",
@@ -174,8 +178,18 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
             throw new IllegalStateException("turbo:chunks layer status is " + chunks.getStatus());
         }
         List<TextSegment> out = new ArrayList<>();
+        int parents = 0;
         for (TypedAnnotation ann : chunks.getAnnotationsList()) {
-            if (!ann.hasChunk() || ann.getSpansCount() == 0) {
+            if (!ann.hasChunk()) {
+                throw new IllegalStateException("turbo:chunks annotation has no chunk span");
+            }
+            // Level 1 is the section parent the chunker writes when structure is present.
+            // It covers the leaves, so embedding it would repeat the section.
+            if (ann.getChunk().getLevel() != 0) {
+                parents++;
+                continue;
+            }
+            if (ann.getSpansCount() == 0) {
                 throw new IllegalStateException("turbo:chunks annotation has no chunk span");
             }
             SpanFragment first = ann.getSpans(0);
@@ -188,6 +202,9 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
                                 + text.length());
             }
             out.add(segmentOf(document, text.substring(start, end), out.size(), start, end));
+        }
+        if (out.isEmpty() && parents > 0) {
+            throw new IllegalStateException("turbo:chunks layer has no level-0 span");
         }
         return out;
     }

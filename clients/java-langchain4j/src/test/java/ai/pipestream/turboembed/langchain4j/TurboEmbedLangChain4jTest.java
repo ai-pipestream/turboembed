@@ -220,15 +220,23 @@ class TurboEmbedLangChain4jTest {
         }
     }
 
-    private static TypedLayer chunksLayer(int start, int end) {
+    private static TypedAnnotation chunkAnnotation(int level, int start, int end) {
+        return TypedAnnotation.newBuilder()
+                .addSpans(SpanFragment.newBuilder().setStart(start).setEnd(end).build())
+                .setChunk(ChunkAnnotation.newBuilder().setLevel(level).build())
+                .build();
+    }
+
+    private static TypedLayer chunksLayer(TypedAnnotation... annotations) {
         return TypedLayer.newBuilder()
                 .setId("turbo:chunks")
                 .setStatus(LayerWireStatus.LAYER_WIRE_STATUS_OK)
-                .addAnnotations(TypedAnnotation.newBuilder()
-                        .addSpans(SpanFragment.newBuilder().setStart(start).setEnd(end).build())
-                        .setChunk(ChunkAnnotation.newBuilder().setLevel(0).build())
-                        .build())
+                .addAllAnnotations(List.of(annotations))
                 .build();
+    }
+
+    private static TypedLayer chunksLayer(int start, int end) {
+        return chunksLayer(chunkAnnotation(0, start, end));
     }
 
     @Test
@@ -277,6 +285,58 @@ class TurboEmbedLangChain4jTest {
             badChannel.awaitTermination(5, TimeUnit.SECONDS);
             badServer.shutdownNow();
             badServer.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void remoteSplitterReturnsLevelZeroCutsAndRejectsAParentOnlyLayer() throws Exception {
+        String text = "Alpha sentence. Beta sentence.";
+        TypedLayer withParent = chunksLayer(
+                chunkAnnotation(1, 0, text.length()),
+                chunkAnnotation(0, 0, 15),
+                chunkAnnotation(0, 16, text.length()));
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new FakeAnalysisService(List.of(withParent)))
+                .build()
+                .start();
+        ManagedChannel channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try {
+            var splitter = TurboEmbedDocumentSplitter.remote(
+                    AnalysisServiceGrpc.newBlockingStub(channel), "tiny-embed");
+            List<TextSegment> chunks = splitter.split(Document.from(text));
+            assertEquals(2, chunks.size());
+            assertEquals("Alpha sentence.", chunks.get(0).text());
+            assertEquals("Beta sentence.", chunks.get(1).text());
+            assertEquals(0, chunks.get(0).metadata().getInteger(TurboEmbedDocumentSplitter.META_CHUNK_INDEX));
+            assertEquals(1, chunks.get(1).metadata().getInteger(TurboEmbedDocumentSplitter.META_CHUNK_INDEX));
+            assertEquals(16, chunks.get(1).metadata().getInteger(TurboEmbedDocumentSplitter.META_CHUNK_START));
+        } finally {
+            channel.shutdownNow();
+            channel.awaitTermination(5, TimeUnit.SECONDS);
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        Server parentsOnly = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new FakeAnalysisService(List.of(chunksLayer(chunkAnnotation(1, 0, text.length())))))
+                .build()
+                .start();
+        ManagedChannel parentsChannel = NettyChannelBuilder.forAddress("127.0.0.1", parentsOnly.getPort())
+                .usePlaintext()
+                .build();
+        try {
+            var splitter = TurboEmbedDocumentSplitter.remote(
+                    AnalysisServiceGrpc.newBlockingStub(parentsChannel), "tiny-embed");
+            IllegalStateException ex =
+                    assertThrows(IllegalStateException.class, () -> splitter.split(Document.from(text)));
+            assertTrue(ex.getMessage().contains("level-0"), ex.getMessage());
+        } finally {
+            parentsChannel.shutdownNow();
+            parentsChannel.awaitTermination(5, TimeUnit.SECONDS);
+            parentsOnly.shutdownNow();
+            parentsOnly.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
 

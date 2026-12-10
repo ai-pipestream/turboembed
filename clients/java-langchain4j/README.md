@@ -14,9 +14,10 @@ This module implements LangChain4j's `EmbeddingModel`, `ScoringModel`, and
   cross-encoder passage reranking.
 - `TurboEmbedDocumentSplitter`: implements `DocumentSplitter` using either
   remote `AnalyzeDocumentProgressive` (structure, rule sentences, subwords,
-  structural boundaries, then `turbo:chunker`, with UTF-16 offsets) or an
-  in-process `TurboAnalyzer` sentence-boundary packer, preserving document
-  metadata and adding `chunk_index`, `chunk_start`, and `chunk_end`.
+  structural boundaries, then `turbo:chunker`, with UTF-16 offsets). The
+  remote splitter returns the chunker's level-0 cuts. An in-process
+  `TurboAnalyzer` sentence-boundary packer is the other path. Both preserve
+  document metadata and add `chunk_index`, `chunk_start`, and `chunk_end`.
 
 ## Testing
 
