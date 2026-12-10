@@ -155,7 +155,9 @@ out. Use the `x-turbo-priority` header for the lane a request waits in.
       "relevance_score": 0.9731,
       "relevant_spans": [{"start": 0, "end": 26, "score": 0.81}]
     }
-  ]
+  ],
+  "meta": {"tokens": {"input_tokens": 26}},
+  "usage": {"total_tokens": 26}
 }
 ```
 
@@ -172,8 +174,14 @@ enabled it, and may be empty; each entry is one of the call's
 `highlights`: `start` and `end` are offsets into the document's text in
 Unicode code points (`end` exclusive), and `score` is the highlight's
 score on the highlight mode's own scale, which is not the scale of
-`relevance_score`. The answer has no `id`, `meta` or `usage`: the call
-answers none of them.
+`relevance_score`. `meta.tokens.input_tokens` (Cohere's spelling) and
+`usage.total_tokens` (Jina's) are both the call's `rerank_input_tokens`:
+the tokens every document gave the rerank model, each window of a
+document longer than the model's window counted with its query and
+special tokens, summed over every document scored, also those `top_n`
+leaves out. The spans' highlight pass is not counted
+([grpc-analysis.md](grpc-analysis.md), Rerank and highlight). The answer
+has no `id` and no billed units: the call answers neither.
 
 A calibration sent with the request, an embedding or extractive QA
 model for the highlights, sentence spans given by the caller, offsets

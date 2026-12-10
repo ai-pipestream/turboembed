@@ -58,6 +58,7 @@ pub unsafe extern "C" fn turbo_rerank_write_pairs(
             state.written = None;
             state.row_tokens.clear();
             state.text_rows = false;
+            state.pair_tokens.clear();
             state.rerank = None;
             if s.model.info.task != TURBO_TASK_RERANK {
                 return Err(Error::new(UNSUPPORTED_TASK, "model task is not rerank"));
@@ -91,6 +92,7 @@ pub unsafe extern "C" fn turbo_rerank_write_pairs(
                     seen_known: query_tokens.seen.is_some() as u32,
                     truncated: query_tokens.truncated as u32,
                 });
+                state.pair_tokens.push(encoded.iter().map(|w| w.ids.len() as u64).sum());
                 owners.extend(std::iter::repeat_n(i, encoded.len()));
                 windows.extend(encoded);
             }
@@ -115,6 +117,41 @@ pub unsafe extern "C" fn turbo_rerank_write_pairs(
             state.text_rows = true;
             state.written =
                 Some(Written { batch: count, output_dim: 1, tokenized: true, quantization: Quantization::F32 });
+            Ok(())
+        })
+    }
+}
+
+/// # Safety
+/// `out` holds `capacity` entries; other pointers are NULL or valid for
+/// the call, as turbo.h says.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn turbo_session_pair_tokens(
+    s: *mut turbo_session,
+    out: *mut u64,
+    capacity: u32,
+    count: *mut u32,
+    err: *mut turbo_error,
+) -> i32 {
+    unsafe {
+        call(err, || {
+            let s = &session(s)?.inner;
+            let state = s.lock()?;
+            if s.model.info.task != TURBO_TASK_RERANK || !state.text_rows {
+                return Err(Error::new(INVALID_STATE, "the session's last write was not turbo_rerank_write_pairs"));
+            }
+            if out.is_null() || count.is_null() {
+                return Err(Error::new(INVALID_ARGUMENT, "out or count is NULL"));
+            }
+            let pairs = &state.pair_tokens;
+            if (capacity as usize) < pairs.len() {
+                return Err(Error::new(
+                    CAPACITY,
+                    format!("capacity {capacity} is under the {} pairs written", pairs.len()),
+                ));
+            }
+            std::ptr::copy_nonoverlapping(pairs.as_ptr(), out, pairs.len());
+            *count = pairs.len() as u32;
             Ok(())
         })
     }
