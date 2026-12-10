@@ -160,6 +160,9 @@ fn a_counted_noun_does_not_attach_a_bare_hour_to_a_date() {
         ("esta tarde a las dos personas", "esta tarde"),
         ("cada día a las 2 personas", "cada día"),
         ("lunes a las dos personas", "lunes"),
+        ("hoy alrededor de las dos personas", "hoy"),
+        ("el lunes alrededor de las dos personas", "el lunes"),
+        ("hoy cerca de las dos personas", "hoy"),
     ] {
         assert_eq!(rows(with_noun), rows(alone), "{with_noun}");
     }
@@ -179,6 +182,12 @@ fn a_counted_noun_does_not_attach_a_bare_hour_to_a_date() {
     assert_eq!(
         rows("hoy a las 2 EST personas"),
         [("hoy a las 2 EST".to_owned(), TimeKind::DateTime, "2026-07-14T02-05:00".to_owned())]
+    );
+    assert_eq!(rows("alrededor de las dos personas"), Vec::<(String, TimeKind, String)>::new());
+    assert_eq!(rows("cerca de las dos personas"), Vec::<(String, TimeKind, String)>::new());
+    assert_eq!(
+        rows("hoy alrededor de las 14.45 personas"),
+        [("hoy alrededor de las 14.45".to_owned(), TimeKind::DateTime, "2026-07-14T14:45".to_owned())]
     );
     assert_eq!(rows("a las dos personas a las tres"), [("tres".to_owned(), TimeKind::Time, "T03".to_owned())]);
     assert_eq!(

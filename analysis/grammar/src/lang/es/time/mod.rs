@@ -470,7 +470,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "dt_clock_date" => !matches!(ctx.word(ctx.start), "de" | "del" | "a"),
         // `hoy a las dos personas` is the day, not 02:00. The bare hour
         // alone is already refused; these rules would still attach it.
-        "dt_date_a_bare" | "dt_dtp_a_bare" | "dt_date_around_bare" | "set_bare" => bare_hour_stands(ctx),
+        "dt_date_a_bare"
+        | "dt_dtp_a_bare"
+        | "dt_date_around_bare"
+        | "set_bare"
+        | "moded_alrededor"
+        | "moded_cerca"
+        | "moded_date" => bare_hour_stands(ctx),
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
