@@ -89,12 +89,14 @@ impl Metrics {
                 loaded_count += 1;
                 if let Some(p) = served.placement.get() {
                     let entry = device_stats.entry(p.label).or_default();
-                    let status = served
-                        .gliner
-                        .get()
-                        .and_then(|model| model.encoder_session_status())
-                        .or_else(|| served.relations.get().and_then(|model| model.encoder_session_status()));
-                    if let Some(status) = status {
+                    // Each core session of the package counts, as each
+                    // session of a bundle does.
+                    let statuses = match (served.gliner.get(), served.relations.get()) {
+                        (Some(model), _) => model.encoder_session_statuses(),
+                        (None, Some(model)) => model.encoder_session_statuses(),
+                        (None, None) => Vec::new(),
+                    };
+                    for status in statuses {
                         entry.record_package_session(status);
                     }
                 }

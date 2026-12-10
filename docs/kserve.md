@@ -187,7 +187,10 @@ for GLiNER and `TASK_RELATION` for GLiNER2, the names `Capabilities`
 gives these tasks; the header has no constant for either.
 `model_info.max_seq` reports the package's own limit,
 `session_info.max_seq` reports the core encoder session's sequence limit
-or the native CPU encoder's limit, and `session_info.max_batch` is 1.
+or the native CPU encoder's limit. `session_info.max_batch` reports the
+rows a GLiNER core encoder session takes in one run, which is the
+configuration's `max_batch` and 1 when that is 0; it is 1 for GLiNER2 and
+for the native CPU encoder.
 `model_info.manifest_sha256` carries the package identity digest.
 For GLiNER with a core bundle it combines the package manifest and core
 bundle manifest digests. For GLiNER2 it is the SHA-256 of the

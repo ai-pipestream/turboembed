@@ -187,6 +187,65 @@ fn the_real_checkpoint_on_the_backend_table_scores_as_its_package() {
     assert!(worst < BOUND, "largest logit difference {worst:e}");
 }
 
+/// The real checkpoint's windows as the rows of one run (#2915): the
+/// package's own `encoder-bundle/` on the device with eight rows a run
+/// against one row a run, inputs of several lengths so the rows of a run
+/// are padded differently. Every logit within the bound, and the decoded
+/// entities the same but for a candidate within the bound of the threshold.
+#[test]
+#[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
+fn the_real_checkpoint_scores_a_run_of_windows_as_one_window_a_run() {
+    let (package, o) = (env_path("GLINER_PACKAGE"), options());
+    let open = |max_batch| Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap();
+    let (alone, together) = (open(0), open(8));
+    let execution = together.execution().expect("the backend table").clone();
+    if let Some(b) = required() {
+        assert_eq!(execution.backend, b, "the session runs on the backend required");
+    }
+    assert_eq!((alone.batch_limit(), together.batch_limit()), (1, 8));
+    let s = schema(4);
+    let sentence: Vec<&str> = SENTENCE.split(' ').collect();
+    let long: Vec<&str> = sentence.iter().copied().cycle().take(384).collect();
+    // The most words of each text that pack, so a long one runs near the
+    // sessions' longest sequence.
+    let pack = |text: &[&'static str]| {
+        (1..=text.len()).rev().find_map(|n| alone.pack(&text[..n], &s).ok()).expect("a window that packs")
+    };
+    let texts = [&sentence[..], &long, &words(128), &sentence[..9], &long[5..200], &words(384), &long[11..90]];
+    let packed: Vec<_> = texts.iter().map(|t| pack(t)).chain([pack(&sentence[3..]), pack(&long[2..300])]).collect();
+    assert!(packed.len() > 8, "a full run and a part of one");
+    let single: Vec<_> = packed.iter().map(|p| alone.score_packed(p, &s).unwrap()).collect();
+    let run = together.score_batch(&packed.iter().collect::<Vec<_>>(), &s).unwrap();
+    let (mut worst, mut entities) = (0f32, 0);
+    for (w, (a, b)) in single.iter().zip(&run).enumerate() {
+        assert_eq!(a.len(), b.len(), "window {w}");
+        for (a, b) in a.iter().zip(b) {
+            assert_eq!((a.start, a.end, a.label), (b.start, b.end, b.label), "window {w}");
+            worst = worst.max((a.logit - b.logit).abs());
+        }
+    }
+    println!(
+        "gliner_small-v2.1 on {} {} ({}): {} windows, eight a run against one a run: largest logit difference \
+         {worst:e}",
+        execution.backend,
+        execution.device,
+        execution.precision,
+        single.len()
+    );
+    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    for (w, (a, b)) in single.into_iter().zip(run).enumerate() {
+        let near = |c: &Candidate| (c.score - s.threshold()).abs() < BOUND;
+        let keep = |v: Vec<Candidate>| -> Vec<(usize, usize, usize)> {
+            decode(v, &s).iter().filter(|c| !near(c)).map(|c| (c.start, c.end, c.label)).collect()
+        };
+        let (want, got) = (keep(a), keep(b));
+        assert_eq!(want, got, "window {w}: decoded entities");
+        entities += want.len();
+    }
+    assert!(entities > 8, "entities to compare: {entities}");
+    println!("gliner_small-v2.1 windows: the same {entities} entities eight a run as one a run");
+}
+
 /// min, p50, mean and p99 of milliseconds.
 fn stats(mut ms: Vec<f64>) -> String {
     ms.sort_by(f64::total_cmp);
