@@ -470,6 +470,8 @@ The rules a batch keeps:
   falls inside the delay ends the wait: its batch asks for a session at
   once. A call that runs out of time while queued is refused on time and
   never reaches the device.
+  The global and per-lane counters include each cancelled call once,
+  before a reader can see the space it freed in the queue.
 - **A lane is never held for another.** `interactive` calls batch only
   with `interactive` calls, and their batch asks for its session in the
   `interactive` lane, ahead of queued `bulk` batches under the same
