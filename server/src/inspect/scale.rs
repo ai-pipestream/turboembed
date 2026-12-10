@@ -16,11 +16,11 @@ thread_local! {
 }
 
 pub(super) fn visit_tokens(count: usize) {
-    TOKENS.set(TOKENS.get() + count);
+    TOKENS.set(TOKENS.get().checked_add(count).expect("token visit counter overflow"));
 }
 
 pub(super) fn visit_chunks(count: usize) {
-    CHUNKS.set(CHUNKS.get() + count);
+    CHUNKS.set(CHUNKS.get().checked_add(count).expect("chunk visit counter overflow"));
 }
 
 /// `n` one-byte tokens "a" separated by spaces, one sentence and one

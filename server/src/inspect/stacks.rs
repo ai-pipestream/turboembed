@@ -25,9 +25,11 @@ struct TokenIndex<'a> {
 impl<'a> TokenIndex<'a> {
     fn new(tokens: &'a Tokens) -> Self {
         let mut by_start: Vec<u32> = (0..tokens.spans.len() as u32).collect();
-        #[cfg(test)]
-        super::scale::visit_tokens(by_start.len());
-        by_start.sort_by_key(|&i| (tokens.spans.get(Ix::new(i)).start, i));
+        by_start.sort_by_cached_key(|&i| {
+            #[cfg(test)]
+            super::scale::visit_tokens(1);
+            (tokens.spans.get(Ix::new(i)).start, i)
+        });
         TokenIndex { tokens, by_start }
     }
 
