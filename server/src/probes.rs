@@ -33,9 +33,10 @@ pub(crate) fn check(state: &State, path: &str, query: Option<&str>) -> Option<Pr
     match path {
         LIVEZ => Some(ProbeReply::LIVE),
         READYZ => {
-            let ready = match query.and_then(query_model) {
-                Some(name) => model_ready(state, &name),
-                None => state.is_ready(),
+            let ready = match query.map(query_model) {
+                Some(ModelQuery::Present(Some(name))) => model_ready(state, &name),
+                Some(ModelQuery::Present(None)) => false,
+                _ => state.is_ready(),
             };
             Some(if ready { ProbeReply::READY } else { ProbeReply::NOT_READY })
         }
@@ -53,15 +54,31 @@ fn model_ready(state: &State, name: &str) -> bool {
     models.iter().find(|m| m.name == name).is_some_and(|m| crate::state::gliner::is_loaded(m))
 }
 
-/// Extracts and percent-decodes a non-empty `model` query parameter.
-fn query_model(query: &str) -> Option<String> {
+/// Outcome of looking up the `model` query parameter. A present key whose
+/// value is empty or fails percent-decoding is `Present(None)`, which the
+/// caller answers NOT_READY: a malformed named probe must never fall back
+/// to whole-server readiness.
+#[derive(Debug, PartialEq, Eq)]
+enum ModelQuery {
+    Absent,
+    Present(Option<String>),
+}
+
+/// Extracts and percent-decodes the first `model` query parameter.
+fn query_model(query: &str) -> ModelQuery {
     for pair in query.split('&') {
-        let Some((k, v)) = pair.split_once('=') else { continue };
-        if k == "model" && !v.is_empty() {
-            return percent_decode(v);
+        let (k, v) = match pair.split_once('=') {
+            Some((k, v)) => (k, Some(v)),
+            None => (pair, None),
+        };
+        if k == "model" {
+            return ModelQuery::Present(match v {
+                Some(v) if !v.is_empty() => percent_decode(v),
+                _ => None,
+            });
         }
     }
-    None
+    ModelQuery::Absent
 }
 
 fn percent_decode(raw: &str) -> Option<String> {
@@ -96,12 +113,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn query_model_decodes_names_and_ignores_missing_or_bad_escapes() {
-        assert_eq!(query_model("model=tiny"), Some("tiny".into()));
-        assert_eq!(query_model("foo=1&model=org%2Fembed&bar=2"), Some("org/embed".into()));
-        assert_eq!(query_model("model="), None);
-        assert_eq!(query_model("other=tiny"), None);
-        assert_eq!(query_model("model=bad%ZZ"), None);
+    fn query_model_decodes_names_and_distinguishes_absent_from_invalid() {
+        assert_eq!(query_model("model=tiny"), ModelQuery::Present(Some("tiny".into())));
+        assert_eq!(query_model("foo=1&model=org%2Fembed&bar=2"), ModelQuery::Present(Some("org/embed".into())));
+        assert_eq!(query_model("model="), ModelQuery::Present(None));
+        assert_eq!(query_model("model"), ModelQuery::Present(None));
+        assert_eq!(query_model("other=tiny"), ModelQuery::Absent);
+        assert_eq!(query_model("model=bad%ZZ"), ModelQuery::Present(None));
+        assert_eq!(query_model("model=%FF"), ModelQuery::Present(None));
     }
 
     #[test]
@@ -110,6 +129,10 @@ mod tests {
         assert_eq!(check(&state, LIVEZ, None), Some(ProbeReply::LIVE));
         assert_eq!(check(&state, READYZ, None), Some(ProbeReply::READY));
         assert_eq!(check(&state, READYZ, Some("model=missing")), Some(ProbeReply::NOT_READY));
+        // A present but malformed `model` never falls back to whole-server readiness.
+        for bad in ["model=", "model", "model=bad%ZZ", "model=%FF"] {
+            assert_eq!(check(&state, READYZ, Some(bad)), Some(ProbeReply::NOT_READY), "{bad}");
+        }
         assert_eq!(check(&state, "/other", None), None);
 
         state.drain();
