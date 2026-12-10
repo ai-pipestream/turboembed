@@ -59,7 +59,13 @@ public final class TurboEmbedReranker implements AutoCloseable {
             return new float[0];
         }
         if (session != null) {
-            return session.rerank(query, passages, options);
+            float[] scores = session.rerank(query, passages, options);
+            if (scores == null || scores.length != passages.size()) {
+                throw new IllegalStateException(
+                        "session returned " + (scores == null ? "no" : scores.length) + " scores for " + passages.size()
+                                + " passages");
+            }
+            return scores;
         }
         // The rerank task takes one `query` row and one `passages` row per
         // document; the server broadcasts the query across the passages.
@@ -89,8 +95,17 @@ public final class TurboEmbedReranker implements AutoCloseable {
             throw new IllegalStateException("ModelInfer rerank response contained no output tensor");
         }
         InferOutputTensor outTensor = resp.getOutputs(0);
-        if (!"FP32".equals(outTensor.getDatatype())) {
-            throw new IllegalStateException("Unexpected rerank output datatype: " + outTensor.getDatatype());
+        // The rerank task returns one FP32 score per passage, named scores, shape [passages, 1].
+        // A width of 2 is the pair of class logits. This client follows the in-process session
+        // and accepts only the single score column.
+        if (!"scores".equals(outTensor.getName())
+                || !"FP32".equals(outTensor.getDatatype())
+                || outTensor.getShapeCount() != 2
+                || outTensor.getShape(0) != passages.size()
+                || outTensor.getShape(1) != 1L) {
+            throw new IllegalStateException(
+                    "Unexpected rerank output: " + outTensor.getName() + " " + outTensor.getDatatype() + " "
+                            + outTensor.getShapeList() + " for " + passages.size() + " passages");
         }
         byte[] raw = resp.getRawOutputContents(0).toByteArray();
         if (raw.length != passages.size() * Float.BYTES) {

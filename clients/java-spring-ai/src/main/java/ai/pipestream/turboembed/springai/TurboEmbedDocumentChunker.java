@@ -22,12 +22,33 @@ import turbo.result.v1.TurboTypedAnnotations.TypedLayer;
 
 /**
  * Spring AI {@link Document} chunker backed by either remote {@code AnalyzeDocumentProgressive}
- * ({@code turbo:chunker}, UTF-16 offsets) or an in-process {@link TurboAnalyzer} sentence packer.
+ * or an in-process {@link TurboAnalyzer} sentence packer.
+ *
+ * <p>The remote call names the layers the chunker reads: structure, rule sentences, the embed
+ * model's subwords, structural boundaries, then {@code turbo:chunker}. A call that names only the
+ * chunker is refused, because nothing writes those layers and a model on a pipeline that never
+ * reads one is refused too. Spans come back as UTF-16 code units. With structure present the
+ * chunker also writes a level-1 parent for each section run. This chunker returns the level-0
+ * cuts. A layer that has only parents fails instead of embedding the section again.
  */
 public final class TurboEmbedDocumentChunker implements AutoCloseable {
     public static final String META_CHUNK_INDEX = "chunk_index";
     public static final String META_CHUNK_START = "chunk_start";
     public static final String META_CHUNK_END = "chunk_end";
+
+    /**
+     * Writers for the layers {@code turbo:chunker} requires, plus document structure. The chunker
+     * requires sentences, subwords and boundary costs. Rule sentences, {@code turbo:subwords} and
+     * {@code turbo:structure-boundaries} write those. {@code turbo-structure:blocks} supplies the
+     * breaks those costs use. {@code turbo:subwords} is the step that reads the request's embed
+     * model, which is what makes the model name legal.
+     */
+    static final List<String> CHUNKER_STEPS = List.of(
+            "turbo-structure:blocks",
+            "turbo-sentdetect:rules",
+            "turbo:subwords",
+            "turbo:structure-boundaries",
+            "turbo:chunker");
 
     private final TurboAnalyzer analyzer;
     private final boolean ownsAnalyzer;
@@ -146,7 +167,7 @@ public final class TurboEmbedDocumentChunker implements AutoCloseable {
         AnalyzePipelineRequest req = AnalyzePipelineRequest.newBuilder()
                 .setText(text)
                 .setModel(modelName)
-                .addSteps("turbo:chunker")
+                .addAllSteps(CHUNKER_STEPS)
                 .setOffsets(OffsetMode.OFFSET_MODE_UTF16)
                 .setTypedResult(TypedResultOptions.newBuilder()
                         .setOffsets(OffsetMode.OFFSET_MODE_UTF16)
@@ -178,9 +199,19 @@ public final class TurboEmbedDocumentChunker implements AutoCloseable {
                     "turbo:chunks layer status " + chunksLayer.getStatus() + " " + chunksLayer.getError().getKind());
         }
         List<Document> out = new ArrayList<>();
+        int parents = 0;
         for (TypedAnnotation ann : chunksLayer.getAnnotationsList()) {
-            if (!ann.hasChunk() || ann.getSpansCount() == 0) {
-                throw new IllegalStateException("turbo:chunks annotation without chunk data or spans");
+            if (!ann.hasChunk()) {
+                throw new IllegalStateException("turbo:chunks annotation without chunk data");
+            }
+            // Level 1 is the section parent written when structure is present. It covers the
+            // leaves, so embedding it would repeat the section.
+            if (ann.getChunk().getLevel() != 0) {
+                parents++;
+                continue;
+            }
+            if (ann.getSpansCount() == 0) {
+                throw new IllegalStateException("turbo:chunks annotation without spans");
             }
             int prevEnd = -1;
             for (SpanFragment span : ann.getSpansList()) {
@@ -202,6 +233,9 @@ public final class TurboEmbedDocumentChunker implements AutoCloseable {
                 throw new IllegalStateException("turbo:chunks span " + start + ".." + end + " is empty");
             }
             out.add(chunkOf(document, text.substring(start, end), out.size(), start, end));
+        }
+        if (out.isEmpty() && parents > 0) {
+            throw new IllegalStateException("turbo:chunks layer has no level-0 span");
         }
         return out;
     }

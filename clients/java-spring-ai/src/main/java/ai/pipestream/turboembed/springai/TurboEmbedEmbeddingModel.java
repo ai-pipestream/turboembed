@@ -160,12 +160,17 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
             throw new IllegalStateException("ModelInfer response contained no output tensor");
         }
         InferOutputTensor outTensor = resp.getOutputs(0);
-        if (!"FP32".equals(outTensor.getDatatype()) || outTensor.getShapeCount() != 2) {
-            throw new IllegalStateException(
-                    "Unexpected ModelInfer output: " + outTensor.getDatatype() + " " + outTensor.getShapeList());
+        if (!"vectors".equals(outTensor.getName())
+                || !"FP32".equals(outTensor.getDatatype())
+                || outTensor.getShapeCount() != 2) {
+            throw new IllegalStateException("Unexpected ModelInfer output: " + outTensor.getName() + " "
+                    + outTensor.getDatatype() + " " + outTensor.getShapeList());
         }
         int batch = Math.toIntExact(outTensor.getShape(0));
         int dim = Math.toIntExact(outTensor.getShape(1));
+        if (dim <= 0) {
+            throw new IllegalStateException("ModelInfer output dimension must be positive");
+        }
         if (batch != inputs.size()) {
             throw new IllegalStateException(
                     "ModelInfer returned batch " + batch + " for " + inputs.size() + " inputs");
