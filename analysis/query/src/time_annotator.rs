@@ -116,12 +116,17 @@ impl Annotator for QueryTimeAnnotator {
         // `cerca de las dos y media`. An article and number before a noun
         // (`cerca de las dos personas`) do not establish a clock.
         let approximate_time = |i: usize| {
-            i > 0
-                && approximate(i - 1)
-                && (i + 3 >= n
-                    || !(word(i + 1, "la") || word(i + 1, "las"))
-                    || is_time_ctx(text, starts[i + 3] as usize, ends[i + 3] as usize, false)
-                    || is_clock_qualifier_ctx(text, starts, ends, i + 3, true))
+            if !(i > 0 && approximate(i - 1)) {
+                return false;
+            }
+            // With a minute tail (`dos y media`, `tres menos cuarto`) the
+            // token to judge is the one after the tail, not `y` itself.
+            let after =
+                if i + 3 < n && (word(i + 3, "y") || word(i + 3, "o") || word(i + 3, "menos")) { i + 5 } else { i + 3 };
+            after >= n
+                || !(word(i + 1, "la") || word(i + 1, "las"))
+                || is_time_ctx(text, starts[after] as usize, ends[after] as usize, false)
+                || is_clock_qualifier_ctx(text, starts, ends, after, true)
         };
         let is_clock_en_punto = |k: usize| {
             k >= 2
