@@ -330,3 +330,6 @@ fn two_bundles_keep_their_own_sessions() {
     assert!(encodes_beside_a_held_session(&first, &input(4, 1)).is_some());
     assert!(first.session_statuses().iter().chain(second.session_statuses().iter()).all(|s| !s.active));
 }
+
+#[path = "device_documents_tests.rs"]
+mod documents;

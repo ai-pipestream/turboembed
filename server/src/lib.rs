@@ -266,16 +266,21 @@ impl Server {
         if let Some(s) = &sink {
             state.metrics.bind_sink(s.clone());
         }
-        let analysis = AnalysisServiceServer::new(analysis::Analysis {
+        let analysis = Arc::new(analysis::Analysis {
             state: state.clone(),
             admin: serve.admin,
             sink: sink.clone(),
             catalog: serve.catalog.clone(),
             pii_policy: serve.pii_output,
             release,
-        })
-        .max_decoding_message_size(max_message_bytes)
-        .max_encoding_message_size(max_reply_bytes);
+        });
+        // The edge's routes over the analysis calls answer from here on.
+        if let Some(edge) = &http {
+            edge.serve_analysis(analysis.clone());
+        }
+        let analysis = AnalysisServiceServer::from_arc(analysis)
+            .max_decoding_message_size(max_message_bytes)
+            .max_encoding_message_size(max_reply_bytes);
         let receiver = serve.sink_receiver.map(|r| {
             TurboSinkServiceServer::new(r)
                 .max_decoding_message_size(max_message_bytes)
