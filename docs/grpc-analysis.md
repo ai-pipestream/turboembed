@@ -68,6 +68,18 @@ view the graph does not hold fails the stream `TURBO_E_INVALID_ARGUMENT`
 when the projection is made, after every step ran, with no `complete`
 event. Unset, `typed` is absent.
 
+`TypedResultOptions.chunk_text` (field 3) fills `ChunkAnnotation.text`
+(field 12) on every chunk of that projection: `raw_text` from the
+chunk's first span's start to its last span's end, so a client reads
+each chunk's text without slicing `raw_text` in UTF-16 or code point
+units itself. It is off by default, and the chunks then carry no text,
+as before. The text is never more than `raw_text`: a projection whose
+`raw_text` is withheld for PII (`withheld_text_len` set) lists its chunk
+layers with no annotations, so it answers no chunk text either.
+`RoundTripTypedDocument` refuses a chunk whose `text` is set and is not
+the text at its spans. `POST /v1/chunks` of [http-json.md](http-json.md)
+asks for it with `return_text`.
+
 A request may set `chunk_budget` (`ChunkBudget`, field 19) to size the
 chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is
@@ -112,6 +124,108 @@ a `head.*` entry) that is not loaded on the server (or does not match
 `req.model` when named), the call refuses before streaming with
 `TURBO_E_BUNDLE_NOT_FOUND` (`NOT_FOUND`) naming the missing bundle
 requirement.
+
+### Configured profiles
+
+An operator defines more profiles in the `profiles` array of the
+`--config` file (docs/grpc.md); a request names one in `profile` as it
+names a built-in one, and `Capabilities` lists each after the built-in
+ones. A profile is a `name`, a `version`, its ordered `steps` and the
+`required_bundles` it needs loaded (`TASK_EMBED`, `embed.sparse`,
+`head.any` or a `head.*` requirement). A step is its id, as an explicit
+`steps` entry names it, or an object with that id under `step` and the
+settings the operator fixes for it:
+
+| Key | Fixes | A request that names another |
+|---|---|---|
+| `model` | The served model the step runs on: `relation_model` for `turbo:zero-shot-relations`, `query.rerank_model` for `turbo:rerank`, `query.qa_model` for `turbo:extractive-qa`, `model` for every other step, so the steps that read one field name one model. | `TURBO_E_INVALID_ARGUMENT` naming `model` (field 7), `relation_model` (field 16) or `query` (field 20); the same name or an empty field is the profile's. |
+| `policy` | The `--pii-policy` id `turbo-pii:redact` redacts with. Required on that step and refused on any other. | Any `pii_redaction` is `TURBO_E_INVALID_ARGUMENT` naming field 12. |
+
+```json
+{
+  "models": [{"bundle": "/bundles/e5-small", "name": "e5", "device": "cpu", "sessions": 2}],
+  "profiles": [{
+    "name": "support-tickets-v1",
+    "version": "1",
+    "steps": [
+      "turbo:normalize", "turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped",
+      "turbo-pii:pii", {"step": "turbo-pii:redact", "policy": "tickets"},
+      "turbo:structure-boundaries", "turbo:subwords", "turbo:chunker",
+      {"step": "turbo:chunk-vectors", "model": "e5"}
+    ],
+    "required_bundles": ["TASK_EMBED"]
+  }]
+}
+```
+
+What a request gives on its own (`open_span` labels, `relations` labels,
+`vocabulary`) it still gives with a configured profile. The file
+reader refuses an unknown key, a name of a built-in profile or legacy
+alias (`default`, `standard`, `minimal`, `chunking`), a name given
+twice, an empty step list, a `policy` missing from the redact step or
+given to another, two models for one request field and an unknown
+capability, each naming the entry and field (`profiles[1].steps[2].policy`).
+
+When the server loads its models it builds each profile's pipeline as a
+request for it would be built, with stand-in labels for `turbo:gliner`
+and `turbo:zero-shot-relations`, and refuses to start on the first
+profile that fails: an unknown step, two steps writing one output, a
+step reading what no step writes, a model that is not served or lacks a
+required capability, or a `policy` that is no `--pii-policy` id. The
+refusal names the profile (``profiles[0] `support-tickets-v1`: ...``).
+`turbo:gliner` must fix its `model`, since no model is selected for it.
+Until the check, a request for a configured profile is
+`TURBO_E_INVALID_STATE` and `Capabilities` lists only the built-in ones.
+The layers `ProfileCapabilities.layers` lists are those the checked
+pipeline writes.
+
+`Server::reload_profiles` serves a new list in place of the old when
+every profile in it passes the same checks; a definition that changes
+and keeps its `version` is refused, since a profile's output set never
+changes within a version. A refused reload names the profile and keeps
+every profile served before it.
+
+### Query steps
+
+Three steps read the request's `query` (`PipelineQuery`, field 20): the
+query `text`, and the served models in `rerank_model` and `qa_model`.
+An empty model field takes the first served model of the step's task.
+
+| Step | Request fields | Layers written |
+|---|---|---|
+| `turbo:question` | `query.text` | `turbo:question` |
+| `turbo:rerank` | `query.text`, `query.rerank_model` (a `TASK_RERANK` model) | `turbo:reranked<turbo:chunks>` |
+| `turbo:extractive-qa` | `query.text`, `query.qa_model` (a `TASK_EXTRACTIVE_QA` model) | `turbo:answers` |
+
+`turbo:question` writes `query.text` as the `turbo:question` layer and
+runs first; a step list with `turbo:rerank` or `turbo:extractive-qa`
+that leaves it out gets it added. `turbo:rerank` reads the level 0
+chunks of `turbo:chunks`, so its steps include `turbo:chunker` and what
+it reads, and scores each chunk's text against the query as
+`RerankAndHighlight` scores a candidate at its default `query_tokens`,
+`max_tokens` and `stride`: the layer holds the chunks highest score
+first (ties in text order) with the raw scores `RerankAndHighlight`
+reports as `raw_logit`, with no calibration and no highlights. Chunk
+spans stay on the source view after a normalizer, so the passage is
+the source slice. A span converts to the normalized child view and
+back, and among UTF-8 bytes, UTF-16 code units and code points, through
+that view's alignment and the source view's offset table.
+`turbo:extractive-qa` answers the query over the source view's text with
+the model's default decoding (`max_answer_tokens` 30, `top_k` 5,
+`null_threshold` 0, non-overlapping spans), as a `ModelInfer` without
+parameters answers: the spans in source bytes, their scores and
+probabilities, and the null score and probability. An empty layer is an
+abstention. Each model step waits for a session of its model in the
+call's priority lane; a cancelled or expired call stops that wait and
+the run between steps, not a model run already started.
+
+A request is refused with `TURBO_E_INVALID_ARGUMENT` naming field 20
+when it sets `query` and lists no query step, gives a query step no
+`query.text`, or names `rerank_model` or `qa_model` without the step
+that reads it. A model field naming a model of another task, or a step
+whose task no served model has, is `TURBO_E_BUNDLE_NOT_FOUND` naming the
+task (`TASK_RERANK`, `TASK_EXTRACTIVE_QA`). Each step is counted under
+its own id in `turbo_kserve_steps_total`.
 
 ### Bundle head steps
 

@@ -426,6 +426,56 @@ async fn batched_embed_and_rerank_export_child_spans_and_unsampled_is_dropped() 
     assert!(spans.iter().all(|sp| sp.trace_id != trace_bytes(dropped_trace)), "unsampled trace was exported");
 }
 
+/// A direct extractive QA call exports the five child spans, with the
+/// window count on the device span.
+#[tokio::test]
+async fn extractive_qa_exports_child_spans() {
+    let (collector_addr, collected, collector_task) = start_otlp_http_collector().await;
+    let qa_bundle = common::make_qa_bundle();
+    let qa = ModelConfig {
+        bundle: qa_bundle.0.to_str().unwrap().to_string(),
+        name: Some("qa".into()),
+        device: Device::Index(cpu()),
+        precision: 0,
+        max_batch: 0,
+        max_seq: 0,
+        sessions: 1,
+    };
+    let otlp = OtlpConfig {
+        endpoint: format!("http://{collector_addr}"),
+        protocol: OtlpProtocol::HttpProtobuf,
+        service_name: "turbo-kserve-test".into(),
+    };
+    let serve = Serve { otlp: Some(otlp), ..Serve::default() };
+    let s = Server::start("127.0.0.1:0".parse().unwrap(), vec![qa], MAX, serve).await.unwrap();
+    s.load().await.unwrap();
+    let mut c = kserve(&s).await;
+
+    let trace = "77777777777777777777777777777777";
+    let mut req = tonic::Request::new(ModelInferRequest {
+        model_name: "qa".into(),
+        inputs: vec![
+            bytes_input("question", &["What does the tiny encoder test?"]),
+            bytes_input("context", &["The tiny encoder tests extractive question answering spans."]),
+        ],
+        ..Default::default()
+    });
+    req.metadata_mut().insert("traceparent", format!("00-{trace}-8888888888888888-01").parse().unwrap());
+    c.model_infer(req).await.unwrap();
+
+    s.stop().await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    collector_task.abort();
+
+    let spans = collected.lock().unwrap().clone();
+    let server = server_by_trace(&spans, trace);
+    assert_phase_spans(&spans, server, 1);
+    // The decode and the reply are encoded after the device run ends.
+    let child = |name: &str| spans.iter().find(|sp| sp.name == name && sp.parent_span_id == server.span_id).unwrap();
+    assert!(child("tokenization").end_time_unix_nano <= child("device_execution").start_time_unix_nano);
+    assert!(child("device_execution").end_time_unix_nano <= child("result_encoding").start_time_unix_nano);
+}
+
 async fn http_post_json(addr: SocketAddr, path: &str, traceparent: &str, json_body: &str) -> u16 {
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let req = format!(

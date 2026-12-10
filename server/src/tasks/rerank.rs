@@ -20,7 +20,7 @@ use crate::proto::model_infer_response::InferOutputTensor;
 use crate::proto::result::InputTokens;
 use crate::proto::{InferParameter, ModelInferRequest, ModelInferResponse};
 use crate::results::{MAX_RERANK_ITEMS, f32s};
-use crate::state::{Loaded, Served, Slot, State};
+use crate::state::{Loaded, Served, Slot};
 use crate::status::RERANK_OPTIONS;
 use crate::stream::run::{input_tokens, read_output};
 
@@ -317,10 +317,12 @@ pub(crate) struct Scored {
 }
 
 /// Scores `(query, passage)` pairs across `max_batch`-sized chunks on `slot`,
-/// checking `deadline` before each write and run and returning one raw logit per
-/// candidate in input order (`#2609`), with the tokens the writes counted.
+/// checking `deadline` before each write and run, counting each run in
+/// `runs` (the server's model executions), and returning one raw logit
+/// per candidate in input order (`#2609`), with the tokens the writes
+/// counted.
 pub(crate) fn score_rerank_batches<P: AsRef<str>>(
-    state: &State,
+    runs: &std::sync::atomic::AtomicU64,
     loaded: &Loaded,
     slot: &Slot,
     query: &str,
@@ -352,7 +354,7 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             .checked_add(pair_tokens(&slot.session.pair_tokens(pairs.len())?, pairs.len())?)
             .ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "rerank token total overflows".to_string()))?;
         check_before_exec(deadline, &loaded.metrics)?;
-        state.stream.runs.fetch_add(1, Ordering::Relaxed);
+        runs.fetch_add(1, Ordering::Relaxed);
         let output = slot.run(pairs.len())?;
         let (dim, dtype, bytes) = read_output(&output, pairs.len())?;
         drop(output);

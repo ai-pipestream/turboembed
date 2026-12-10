@@ -211,6 +211,16 @@ pub(crate) struct TracerHandle {
 }
 
 impl Tracer {
+    /// [`Tracer::start`] when export is configured; no tracer and no
+    /// handle otherwise.
+    pub(crate) fn start_configured(
+        config: Option<OtlpConfig>,
+    ) -> Result<(Option<Arc<Self>>, Option<TracerHandle>), String> {
+        let Some(config) = config else { return Ok((None, None)) };
+        let (tracer, handle) = Self::start(config)?;
+        Ok((Some(tracer), Some(handle)))
+    }
+
     pub(crate) fn start(config: OtlpConfig) -> Result<(Arc<Self>, TracerHandle), String> {
         let destination = export::Destination::new(&config)?;
         let (tx, rx) = mpsc::channel(1024);
@@ -249,6 +259,15 @@ impl Tracer {
 }
 
 impl TracerHandle {
+    /// Drops `owner`, which holds the last span senders, then waits for
+    /// the exporter to flush; without a handle only the drop happens.
+    pub(crate) async fn finish_after<T>(handle: Option<Self>, owner: T) {
+        drop(owner);
+        if let Some(handle) = handle {
+            handle.finish().await;
+        }
+    }
+
     pub(crate) async fn finish(self) {
         match tokio::time::timeout(std::time::Duration::from_secs(5), self.task).await {
             Ok(Ok(())) => {}

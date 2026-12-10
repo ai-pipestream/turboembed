@@ -11,6 +11,8 @@ pub use auth::{ENV_ADMIN_BEARER_TOKENS, ENV_BEARER_TOKENS};
 pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distinct as distinct_batching};
 pub use file::{ENV_CONFIG, FileConfig};
 pub use model::{Device, ModelConfig, names, names_with};
+pub(crate) use profiles::check_list as check_profiles;
+pub use profiles::{ModelSlot, ProfileConfig, ProfileStep};
 use refused::SWITCH;
 pub(crate) use refused::refused;
 
@@ -81,6 +83,9 @@ pub struct Args {
     pub otlp: Option<crate::otel::OtlpConfig>,
     /// Optional declarative JSON model configuration file (`--config FILE`).
     pub config_file: Option<PathBuf>,
+    /// The analysis profiles the config file defines (`profiles`, #3523),
+    /// checked against the loaded models when the server loads them.
+    pub profiles: Vec<ProfileConfig>,
 }
 
 /// `--max-message-bytes` when absent: 64 MiB.
@@ -406,8 +411,10 @@ impl Args {
         };
         let mut batching = batching::resolve(batching, &env)?;
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
+        let mut profiles = Vec::new();
         if let Some(path) = &config_file {
-            let loaded = file::load(path, max_message_bytes)?;
+            let mut loaded = file::load(path, max_message_bytes)?;
+            profiles = std::mem::take(&mut loaded.profiles);
             file::merge_into(loaded, &mut models, &mut batching)?;
         }
         if let Some(dir) = &bundle_dir {
@@ -445,6 +452,7 @@ impl Args {
             batching,
             otlp,
             config_file,
+            profiles,
         })
     }
 }
@@ -455,6 +463,7 @@ mod bundles;
 pub mod file;
 mod model;
 mod pii;
+mod profiles;
 mod refused;
 mod release;
 mod sink;

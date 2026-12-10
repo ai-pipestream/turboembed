@@ -157,6 +157,7 @@ async fn main() -> ExitCode {
         http_listen: args.http_listen,
         batching: args.batching,
         otlp: args.otlp,
+        profiles: args.profiles,
         ..Serve::default()
     };
     let server = match Server::start(args.listen, args.models, args.max_message_bytes, serve).await {

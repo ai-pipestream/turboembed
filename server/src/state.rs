@@ -127,6 +127,8 @@ pub(crate) struct State {
     pub(crate) vocabulary_resolver: Arc<crate::vocabulary::VocabularyResolver>,
     /// The analyzers AnalyzeQuery has built, by profile.
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
+    /// The operator's analysis profiles from the config file (#3523).
+    pub(crate) profiles: crate::progressive::configured::Profiles,
     /// The `--batching` settings a model's load reads its own from.
     batching: Vec<crate::config::BatchingConfig>,
     /// Optional OTLP trace exporter (`None` when tracing is off).
@@ -178,6 +180,7 @@ impl State {
             pii_resolver: Arc::default(),
             vocabulary_resolver: Arc::default(),
             query_analyzers: Default::default(),
+            profiles: Default::default(),
             batching: Vec::new(),
             tracer: None,
         }
