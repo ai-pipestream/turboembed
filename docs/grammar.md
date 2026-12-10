@@ -715,7 +715,8 @@ hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
 Monday stays a plain day and the number a quantity or a count.
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name
-Monday. These phrases skip Saturday and Sunday.
+Monday. These phrases skip Saturday and Sunday. A clock or `por la
+mañana` joins that date.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a
