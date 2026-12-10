@@ -358,8 +358,9 @@ where they choose a reading:
   `monday to friday as late as 3pm` and `del lunes al viernes a partir de
   las 3` keep the range and add the bound. `TimeAnnotator` version 40
   marks these readings.
-- In Spanish, after `<`, `>`, `<=` or `>=`, `la` or `las` and a bare
-  hour are a clock only where the clause ends: `> las 3` is after 3:00,
+- In Spanish, after `<`, `>`, `<=`, `>=`, `≤`, `≥`, `⩽` or `⩾`, `la` or
+  `las` and a bare hour are a clock only where the clause ends, in a
+  document and in a query: `> las 3` is after 3:00,
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
   does with no sign. A query also carries a sign across an article to a
