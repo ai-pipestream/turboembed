@@ -114,7 +114,7 @@ fn every_module_the_settings_name_has_its_gradle_build() {
     let settings = read("clients/settings.gradle");
     let dirs: Vec<&str> =
         settings.split("file('").skip(1).map(|rest| rest.split_once("')").expect("a closed file('...')").0).collect();
-    for module in ["java-api", "java-conformance", "java-jni", "java-panama", "java"] {
+    for module in ["java-api", "java-conformance", "java-jni", "java-panama", "java", "java-spring-ai"] {
         assert!(dirs.contains(&module), "clients/settings.gradle does not build clients/{module}");
     }
     for dir in &dirs {

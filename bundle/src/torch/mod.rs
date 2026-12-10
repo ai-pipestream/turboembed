@@ -1,11 +1,13 @@
 //! A PyTorch checkpoint (`torch.save`'s zip form) read as data and written
 //! out as safetensors. The archive's entries are stored (`zip`), and its
 //! `data.pkl` is read by a stack machine that runs no code (`pickle`): it
-//! knows only the opcodes and three globals a state dict of F32 tensors
-//! uses. The legacy (pre-zip) format, other dtypes, non-contiguous tensors
-//! and anything else are refused by name.
+//! knows only the opcodes and five globals a state dict of F32, F16, or
+//! BF16 tensors uses. The legacy (pre-zip) format, other dtypes,
+//! non-contiguous tensors and anything else are refused by name.
+//! Sharded checkpoints (`*.index.json`) are merged by `sharded`.
 
 mod pickle;
+mod sharded;
 mod zip;
 
 use std::collections::BTreeMap;
@@ -15,11 +17,14 @@ use serde_json::{Value, json};
 use crate::Result;
 
 pub use pickle::TensorRef;
+pub use sharded::read_sharded_to_safetensors;
+pub use turbo::safetensors::Dtype;
 
-/// One F32 tensor of a checkpoint, its values still in the archive.
+/// One tensor of a checkpoint, its values still in the archive.
 pub struct Tensor<'a> {
+    pub dtype: Dtype,
     pub shape: Vec<usize>,
-    /// Little-endian F32 values, row-major.
+    /// Little-endian element values, row-major.
     pub data: &'a [u8],
 }
 
@@ -43,8 +48,10 @@ pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Tensor<'_>>> {
     let mut out = BTreeMap::new();
     for (name, t) in pickle::state_dict(pkl.data)? {
         let storage = file(&format!("data/{}", t.key)).ok_or_else(|| format!("torch: {name}: no storage {}", t.key))?;
-        if Some(storage.len() as u64) != t.numel.checked_mul(4) {
-            return Err(format!("torch: {name}: storage {} is not {} F32 values", t.key, t.numel));
+        let elem =
+            t.dtype.size().ok_or_else(|| format!("torch: {name}: dtype {} has no element width", t.dtype.name()))?;
+        if Some(storage.len() as u64) != t.numel.checked_mul(elem as u64) {
+            return Err(format!("torch: {name}: storage {} is not {} {} values", t.key, t.numel, t.dtype.name()));
         }
         if t.size.len() != t.stride.len() {
             return Err(format!("torch: {name}: size and stride differ in rank"));
@@ -58,17 +65,17 @@ pub fn read(bytes: &[u8]) -> Result<BTreeMap<String, Tensor<'_>>> {
         }
         let end = t.offset.checked_add(expect).filter(|&e| e <= t.numel);
         let end = end.ok_or_else(|| format!("torch: {name}: lies outside its storage"))?;
-        let data = &storage[t.offset as usize * 4..end as usize * 4];
+        let data = &storage[t.offset as usize * elem..end as usize * elem];
         let shape = t.size.iter().map(|&n| n as usize).collect();
-        if out.insert(name.clone(), Tensor { shape, data }).is_some() {
+        if out.insert(name.clone(), Tensor { dtype: t.dtype, shape, data }).is_some() {
             return Err(format!("torch: {name} listed twice"));
         }
     }
     Ok(out)
 }
 
-/// The tensors `keep` selects, renamed by it, as canonical sorted F32
-/// safetensors.
+/// The tensors `keep` selects, renamed by it, as canonical sorted
+/// safetensors preserving each tensor's dtype (`F32`, `F16`, or `BF16`).
 pub fn to_safetensors(tensors: &BTreeMap<String, Tensor<'_>>, keep: impl Fn(&str) -> Option<String>) -> Vec<u8> {
     let mut header = BTreeMap::<String, Value>::new();
     let mut picked: Vec<(String, &Tensor<'_>)> = tensors.iter().filter_map(|(k, t)| keep(k).map(|n| (n, t))).collect();
@@ -77,7 +84,7 @@ pub fn to_safetensors(tensors: &BTreeMap<String, Tensor<'_>>, keep: impl Fn(&str
     for (name, t) in picked {
         let start = values.len();
         values.extend_from_slice(t.data);
-        header.insert(name, json!({"dtype": "F32", "shape": t.shape, "data_offsets": [start, values.len()]}));
+        header.insert(name, json!({"dtype": t.dtype.name(), "shape": t.shape, "data_offsets": [start, values.len()]}));
     }
     let mut h = serde_json::to_vec(&header).expect("a JSON map of strings and numbers");
     h.resize(h.len().next_multiple_of(8), b' ');

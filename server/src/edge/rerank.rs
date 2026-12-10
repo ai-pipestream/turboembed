@@ -180,7 +180,9 @@ pub(crate) struct Shape {
 
 /// The answer in the Cohere and Jina spelling: the call's results in the
 /// call's order, each with its input index and its calibrated
-/// probability as the relevance score.
+/// probability as the relevance score, then the call's
+/// `rerank_input_tokens` as Cohere's `meta.tokens.input_tokens` and
+/// Jina's `usage.total_tokens`.
 pub(crate) fn render(resp: &RerankAndHighlightResponse, shape: &Shape) -> Result<String, Refusal> {
     let mut out = String::with_capacity(64 + resp.results.len() * 64);
     out.push_str("{\"model\":");
@@ -218,7 +220,9 @@ pub(crate) fn render(resp: &RerankAndHighlightResponse, shape: &Shape) -> Result
         }
         out.push('}');
     }
-    out.push_str("]}");
+    let tokens = resp.rerank_input_tokens;
+    out.push_str(&format!("],\"meta\":{{\"tokens\":{{\"input_tokens\":{tokens}}}}}"));
+    out.push_str(&format!(",\"usage\":{{\"total_tokens\":{tokens}}}}}"));
     Ok(out)
 }
 

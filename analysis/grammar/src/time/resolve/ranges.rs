@@ -4,6 +4,7 @@
 
 use turbo_analysis_layers::{Date, DateTime, Modifier, TimeGrain, TimeKind};
 
+use super::super::calendar::weekday_of_week;
 use super::super::duration::{Duration, MILLI, Unit};
 use super::super::spec::{Clock, DateSpec, Edge, Meridiem, Point, Range, Shown, TimeOfDay, YearRef};
 use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
@@ -174,6 +175,8 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
     // reading in the past and the start's earlier one in the future.
     let [past, future] = if let Some(pairs) = yearless::pairs(cs, se, ce, ee) {
         pairs
+    } else if let Some(pairs) = weekday_in_start_week(cs, se, gs, ce, ee, ge) {
+        pairs
     } else {
         [
             if pe < ps { (ps, bound(&ce.future, ee, ge)?) } else { (ps, pe) },
@@ -190,6 +193,37 @@ fn date_range(cs: &Choice, se: Edge, gs: TimeGrain, ce: &Choice, ee: Edge, ge: T
         out.push(Moment { timex, span, future: is_future, first: true });
     }
     Some(out)
+}
+
+/// A bare weekday whose own readings both fall before a concrete start
+/// belongs to the start's week: `desde el próximo día hábil hasta el
+/// viernes` ends on that Monday's Friday, as `hasta el viernes` does
+/// after `próximo lunes`. A weekday that still has a reading on or after
+/// the start keeps that reading.
+fn weekday_in_start_week(
+    cs: &Choice,
+    se: Edge,
+    gs: TimeGrain,
+    ce: &Choice,
+    ee: Edge,
+    ge: TimeGrain,
+) -> Option<[(Date, Date); 2]> {
+    let DateTimex::Date(TimexDate::Weekday(wd)) = ce.past.timex else { return None };
+    if !(1..=7).contains(&wd) {
+        return None;
+    }
+    let start = edge_of(cs.future.span?, se, gs)?;
+    if edge_of(cs.past.span?, se, gs)? != start {
+        return None;
+    }
+    let end_past = edge_of(ce.past.span?, ee, ge)?;
+    let end_future = edge_of(ce.future.span?, ee, ge)?;
+    if end_past >= start || end_future >= start {
+        return None;
+    }
+    let end_day = weekday_of_week(start, wd)?;
+    let end = edge_of((end_day, end_day.plus_days(1)?), ee, ge)?;
+    (end >= start).then_some([(start, end), (start, end)])
 }
 
 /// Whether a clock says which half of the day it is in.

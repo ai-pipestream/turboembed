@@ -22,6 +22,10 @@ fn a_model_reports_what_its_manifest_and_files_say() {
     assert_eq!(info.dtype, TURBO_DTYPE_F32, "no compute_dtype: the weights' storage dtype");
     assert_eq!(field(&info.model_id), "sentence-transformers/all-MiniLM-L6-v2");
     assert_eq!(field(&info.revision), "3");
+    // The fixture owns the live model for the duration of this borrow.
+    let source = unsafe { &*l.m }.source();
+    assert_eq!(source.repository.as_str(), f.manifest["model"]["source"]["repository"].as_str().unwrap());
+    assert_eq!(source.commit.as_str(), f.manifest["model"]["source"]["commit"].as_str().unwrap());
     assert_eq!(field(&info.manifest_sha256), read("manifest.json"));
     assert_eq!(field(&info.artifact_sha256), read("weights/model.safetensors"));
     assert_eq!(field(&info.tokenizer_sha256), read("tokenizer.json"));
@@ -308,6 +312,74 @@ fn the_licence_and_its_class_are_reported() {
     f.manifest["model"]["license_class"] = json!("CLASS_SHARE_ALIKE");
     let info = f.load().unwrap().info();
     assert_eq!((field(&info.license).as_str(), info.license_class), ("CC-BY-SA-4.0", TURBO_LICENSE_CLASS_SHARE_ALIKE));
+}
+
+#[test]
+fn a_source_missing_either_half_never_loads() {
+    let e = with("source-no-commit", |m| {
+        m["model"]["source"].as_object_mut().unwrap().remove("commit");
+    });
+    assert!(e.is(BUNDLE_INVALID, "commit"), "{e:?}");
+    let e = with("source-no-repository", |m| {
+        m["model"]["source"].as_object_mut().unwrap().remove("repository");
+    });
+    assert!(e.is(BUNDLE_INVALID, "repository"), "{e:?}");
+    let e = with("source-empty-repository", |m| m["model"]["source"]["repository"] = json!(""));
+    assert!(e.is(BUNDLE_INVALID, "model.source.repository: required"), "{e:?}");
+    let e = with("source-empty-commit", |m| m["model"]["source"]["commit"] = json!(""));
+    assert!(e.is(BUNDLE_INVALID, "model.source.commit: required"), "{e:?}");
+    let e = with("source-absent", |m| {
+        m["model"].as_object_mut().unwrap().remove("source");
+    });
+    assert!(e.is(BUNDLE_INVALID, "source"), "{e:?}");
+}
+
+#[test]
+fn a_manifest_that_is_not_utf8_never_loads() {
+    let f = Fixture::model("source-bad-utf8");
+    f.write();
+    let mut bytes = fs::read(f.dir.join("manifest.json")).unwrap();
+    let at = bytes.windows(8).position(|w| w == b"https://").expect("the repository URL");
+    bytes[at] = 0xff;
+    fs::write(f.dir.join("manifest.json"), &bytes).unwrap();
+    let e = match Loaded::load(&f.dir) {
+        Ok(_) => panic!("a non-UTF-8 manifest loaded"),
+        Err(e) => e,
+    };
+    assert_eq!(e.code, BUNDLE_INVALID, "{e:?}");
+    assert!(e.message.contains("UTF-8") || e.message.contains("unicode") || e.message.contains("utf8"), "{e:?}");
+}
+
+#[test]
+fn the_loaded_source_keeps_a_long_utf8_string_after_the_file_changes() {
+    let mut f = Fixture::model("source-long-utf8");
+    let repository = format!("organization/{}", "café".repeat(60));
+    let commit = "a".repeat(64);
+    f.manifest["model"]["source"]["repository"] = json!(repository);
+    f.manifest["model"]["source"]["commit"] = json!(commit);
+    let first = f.load().unwrap();
+    let info = first.info();
+    assert_eq!(info.struct_size as usize, size_of::<turbo_model_info>());
+    assert_eq!(field(&info.model_id), "sentence-transformers/all-MiniLM-L6-v2");
+    assert_eq!(field(&info.revision), "3");
+    let source = unsafe { &*first.m }.source();
+    assert_eq!(source.repository, repository);
+    assert_eq!(source.commit, commit);
+    assert!(repository.len() > 127, "longer than the C model id buffer");
+    assert!((128..repository.len()).any(|i| !repository.is_char_boundary(i)));
+
+    let path = f.dir.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    manifest["model"]["source"]["commit"] = json!("b".repeat(64));
+    fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    assert_eq!(unsafe { &*first.m }.source().commit, commit);
+
+    let second = Loaded::load(&f.dir).unwrap();
+    let loaded = unsafe { &*second.m }.source();
+    assert_eq!(loaded.repository, repository);
+    assert_eq!(loaded.commit, "b".repeat(64));
+    assert_eq!(unsafe { &*first.m }.source().commit, commit);
+    assert_ne!(unsafe { &*first.m }.source().commit, unsafe { &*second.m }.source().commit);
 }
 
 #[test]

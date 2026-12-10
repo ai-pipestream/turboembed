@@ -1782,6 +1782,11 @@ message ChunkAnnotation
   optional uint32 page_start = 9;
   optional uint32 page_end = 10;
   repeated PageBoundingBoxProto page_boxes = 11;
+  // The chunk's text (#3692): TypedDocumentResult.raw_text from its first
+  // span's start to its last span's end. Filled only when the request
+  // asked for it (TypedResultOptions.chunk_text on
+  // AnalyzeDocumentProgressive); empty otherwise.
+  string text = 12;
 }
 
 message LevelAnnotation

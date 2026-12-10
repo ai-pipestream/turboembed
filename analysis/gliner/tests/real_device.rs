@@ -8,10 +8,13 @@
 //! unless it runs on that backend. Ignored: they need the checkpoint.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
+use turbo_analysis::{Annotator, Document, Key, Span, Spans, View};
 use turbo_analysis_embed::{Device, EncoderOptions, Precision};
-use turbo_gliner::{Candidate, Decode, ExtractionSchema, Model, decode, package::Manifest};
+use turbo_analysis_layers::{Entities, Sentences, Tokens};
+use turbo_gliner::{Candidate, Decode, ExtractionSchema, GlinerAnnotator, Model, decode, package::Manifest};
 
 /// The largest difference from the CPU path of a logit and of an encoder
 /// row the heads read: the F32 device bound, as tests/device.rs and the
@@ -244,6 +247,145 @@ fn the_real_checkpoint_scores_a_run_of_windows_as_one_window_a_run() {
     }
     assert!(entities > 8, "entities to compare: {entities}");
     println!("gliner_small-v2.1 windows: the same {entities} entities eight a run as one a run");
+}
+
+/// Short sentences for documents of one window each.
+const SHORT: [&str; 8] = [
+    "Barack Obama met Angela Merkel in Berlin on 3 May 2015 .",
+    "Apple announced a new iPhone in Cupertino .",
+    "The Paris climate accord was signed in December by most countries .",
+    "Marie Curie worked in Warsaw and later in Paris .",
+    "Toyota opened a plant in Kentucky in 1988 .",
+    "Serena Williams won the final at Wimbledon on Saturday .",
+    "The Amazon flows through Peru , Colombia and Brazil .",
+    "Microsoft bought GitHub in June 2018 .",
+];
+
+/// `n` documents of one or two short sentences, a token a word.
+fn short_documents(n: usize) -> Vec<(Document, Tokens)> {
+    (0..n)
+        .map(|i| {
+            let text = match i % 3 {
+                0 => SHORT[i % 8].to_owned(),
+                _ => format!("{} {}", SHORT[i % 8], SHORT[(i / 8 + i + 3) % 8]),
+            };
+            let doc = Document::new(text.as_str());
+            let view = doc.require(&Key::<View>::DEFAULT).unwrap();
+            let mut spans = Spans::new(view.id());
+            let mut at = 0u32;
+            for word in text.split(' ') {
+                spans.push(Span::new(at, at + word.len() as u32));
+                at += word.len() as u32 + 1;
+            }
+            (doc, Tokens { spans, sentence: None })
+        })
+        .collect()
+}
+
+fn inputs(docs: &[(Document, Tokens)]) -> Vec<(&View, &Tokens, Option<&Sentences>)> {
+    docs.iter().map(|(d, t)| (d.require(&Key::<View>::DEFAULT).unwrap(), t, None)).collect()
+}
+
+/// Short documents of one window each (#3696): the package's own
+/// `encoder-bundle/` on the device, `annotate_batch` at eight rows a run
+/// across documents against `annotate` on each document at one row a
+/// run. Every logit within the bound, and the entities the same but for
+/// one whose score is within the bound of the threshold.
+#[test]
+#[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
+fn the_real_checkpoint_annotates_short_documents_eight_a_run_as_one_a_run() {
+    let (package, o) = (env_path("GLINER_PACKAGE"), options());
+    let open =
+        |max_batch| Arc::new(Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap());
+    let (alone, together) = (open(0), open(8));
+    let execution = together.execution().expect("the backend table").clone();
+    if let Some(b) = required() {
+        assert_eq!(execution.backend, b, "the session runs on the backend required");
+    }
+    let s = schema(4);
+    let docs = short_documents(19);
+    let one = GlinerAnnotator::new(Arc::clone(&alone), s.clone());
+    let want: Vec<_> = inputs(&docs).into_iter().map(|i| one.annotate(i).unwrap()).collect();
+    let got = GlinerAnnotator::new(together, s.clone()).annotate_batch(inputs(&docs));
+    let (mut worst, mut entities) = (0f32, 0);
+    let mut kept = Vec::with_capacity(want.len());
+    for (d, (got, (want, want_logits))) in got.into_iter().zip(&want).enumerate() {
+        let (got, got_logits) = got.unwrap();
+        // An entity whose score is within the bound of the threshold may
+        // be kept on one side only; every other is on both, its logit
+        // within the bound.
+        let near = |score: f64| (score - f64::from(s.threshold())).abs() < f64::from(BOUND);
+        let far = |e: &Entities, logits: &[f32]| -> Vec<(u32, u32, u16, f32)> {
+            let (starts, ends) = e.spans.columns();
+            (0..e.score.len())
+                .filter(|&i| !near(e.score[i]))
+                .map(|i| (starts[i], ends[i], e.kind[i].0, logits[i]))
+                .collect()
+        };
+        let (a, b) = (far(want, &want_logits.logits), far(&got, &got_logits.logits));
+        let at = |v: &[(u32, u32, u16, f32)]| v.iter().map(|&(s, e, k, _)| (s, e, k)).collect::<Vec<_>>();
+        assert_eq!(at(&a), at(&b), "document {d}: entities");
+        for (x, y) in a.iter().zip(&b) {
+            worst = worst.max((x.3 - y.3).abs());
+        }
+        entities += a.len();
+        kept.push(a.len());
+    }
+    println!(
+        "gliner_small-v2.1 on {} {} ({}): {} short documents, eight windows a run across documents against \
+         one a run: the same {entities} entities, largest logit difference {worst:e}",
+        execution.backend,
+        execution.device,
+        execution.precision,
+        docs.len()
+    );
+    assert!(worst < BOUND, "largest logit difference {worst:e}");
+    assert!(kept.iter().filter(|&&n| n > 0).count() > docs.len() / 2, "entities in most documents: {kept:?}");
+}
+
+/// Documents a second for a batch of GLINER_DOCS short documents (default
+/// 64) through `annotate_batch` on the device, one row a run against
+/// eight rows a run across documents (#3696), interleaved, GLINER_REPS
+/// batches each (default 20) after one untimed.
+#[test]
+#[ignore = "needs GLINER_PACKAGE with an encoder-bundle; see docs/gliner.md"]
+fn real_checkpoint_short_documents_timing() {
+    let (package, o) = (env_path("GLINER_PACKAGE"), options());
+    let open =
+        |max_batch| Arc::new(Manifest::open_package_on(&package, &EncoderOptions { max_batch, ..o.clone() }).unwrap());
+    let models = [open(0), open(8)];
+    let execution = models[1].execution().expect("the backend table").clone();
+    if let Some(b) = required() {
+        assert_eq!(execution.backend, b, "the session runs on the backend required");
+    }
+    let var = |name: &str, default: usize| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
+    let (n, reps) = (var("GLINER_DOCS", 64), var("GLINER_REPS", 20));
+    let docs = short_documents(n);
+    let s = schema(4);
+    let annotators: Vec<_> = models.iter().map(|m| GlinerAnnotator::new(Arc::clone(m), s.clone())).collect();
+    let mut times = [Vec::new(), Vec::new()];
+    for rep in 0..=reps {
+        for (i, a) in annotators.iter().enumerate() {
+            let t = Instant::now();
+            let out = std::hint::black_box(a.annotate_batch(inputs(&docs)));
+            let ms = t.elapsed().as_secs_f64() * 1e3;
+            assert!(out.iter().all(Result::is_ok));
+            if rep > 0 {
+                times[i].push(ms);
+            }
+        }
+    }
+    for (rows, ms) in [1, 8].into_iter().zip(times) {
+        let mean = ms.iter().sum::<f64>() / ms.len() as f64;
+        println!(
+            "timing {n} short documents, {rows} rows a run, {} {} ({}): {:.1} docs/s; batch ms {}",
+            execution.backend,
+            execution.device,
+            execution.precision,
+            n as f64 / mean * 1e3,
+            stats(ms)
+        );
+    }
 }
 
 /// min, p50, mean and p99 of milliseconds.

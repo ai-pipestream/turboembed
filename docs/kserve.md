@@ -57,10 +57,20 @@ no per-run choice, so a request cannot name either; a request parameter
 `precision` or `device` is an unknown parameter (Errors).
 
 The command line gives each model as one `--model` of comma-separated
-settings, so a bundle path may not contain a comma, or discovers immediate
-child bundle directories from `--bundle-dir`. When `--admin` is enabled, the
-server may also start with zero models and load bundles through `LoadBundle`.
-Each flag has an environment variable read when the flag is absent (docs/grpc.md).
+settings, so a bundle path may not contain a comma, reads a declarative
+JSON model list from `--config FILE`, or discovers immediate child bundle
+directories from `--bundle-dir`. `TURBO_KSERVE_CONFIG` names that file
+when `--config` is absent; when both are set, the flag's path is the one
+read. The file is read once, while arguments are parsed, and a request
+does not read it again. A path that is missing, not a regular file, not
+JSON, or larger than `--max-message-bytes` is refused then, and the
+server does not start. Unknown keys are an error. A `--model` or
+`--batching` flag that names the same model or the same batching target
+is refused with the file; a flag that does not name that model leaves
+the file's settings in place. When `--admin` is enabled, the server may
+also start with zero models and load bundles through `LoadBundle`. Each
+flag has an environment variable read when the flag is absent
+(docs/grpc.md).
 
 One setting is the server's, not a model's: `--max-message-bytes`, the
 largest request message gRPC reads, 64 MiB when absent. A request larger
