@@ -182,11 +182,10 @@ fn infer(
         TURBO_TASK_EMBED => {
             infer_embed(served, loaded, req, held, deadline, parent_span).map_err(|f| (f, &EMBED_OPTIONS[..]))
         }
-        TURBO_TASK_RERANK => {
-            crate::tasks::infer_rerank(served, loaded, req, held, deadline).map_err(|f| (f, &RERANK_OPTIONS[..]))
-        }
+        TURBO_TASK_RERANK => crate::tasks::infer_rerank(served, loaded, req, held, deadline, parent_span)
+            .map_err(|f| (f, &RERANK_OPTIONS[..])),
         TURBO_TASK_EXTRACTIVE_QA => {
-            crate::tasks::infer_qa(served, loaded, req, held, deadline).map_err(|f| (f, &QA_OPTIONS[..]))
+            crate::tasks::infer_qa(served, loaded, req, held, deadline, parent_span).map_err(|f| (f, &QA_OPTIONS[..]))
         }
         other => Err((Failure::new(TURBO_E_UNSUPPORTED_TASK, 0, format!("unsupported task {other}")), &[][..])),
     }
@@ -296,6 +295,36 @@ pub(crate) fn tensor(name: &str, datatype: &str, shape: &[i64]) -> TensorMetadat
     TensorMetadata { name: name.into(), datatype: datatype.into(), shape: shape.to_vec() }
 }
 
+/// Takes a session, with the queue wait and the grant as two spans.
+/// No priority lane means there is no queue: that span ends before the
+/// take. A lane spends the wait inside `take_or_acquire_async`, so the
+/// queue span covers that wait and the grant span starts once it returns.
+async fn held_session(
+    loaded: &Arc<Loaded>,
+    priority: Option<Priority>,
+    deadline: &Deadline,
+    server_span: Option<&crate::otel::ActiveSpan>,
+) -> std::result::Result<Held, Status> {
+    let held = if priority.is_none() {
+        drop(server_span.map(|p| p.child("priority_queue_wait")));
+        let grant = server_span.map(|p| p.child("session_acquire"));
+        let held = loaded.take_or_acquire_async(priority, deadline).await;
+        drop(grant);
+        held
+    } else {
+        let queue = server_span.map(|p| p.child("priority_queue_wait"));
+        let held = loaded.take_or_acquire_async(priority, deadline).await;
+        drop(queue);
+        drop(server_span.map(|p| p.child("session_acquire")));
+        held
+    };
+    match held {
+        Ok(held) => Ok(held),
+        Err(_) if deadline.is_expired() => Err(deadline_status()),
+        Err(f) => Err(to_status(&f, &[])),
+    }
+}
+
 pub(crate) struct Inference {
     pub(crate) state: Arc<State>,
 }
@@ -384,10 +413,15 @@ impl GrpcInferenceService for Inference {
     }
 
     async fn model_infer(&self, req: Request<ModelInferRequest>) -> Reply<ModelInferResponse> {
-        let mut server_span = self.state.tracer.as_ref().map(|t| {
-            let parent = crate::otel::from_metadata(req.metadata());
-            t.start_server(parent, "inference.GRPCInferenceService/ModelInfer")
-        });
+        // An unsampled traceparent is honored by not recording. A missing
+        // parent still starts a trace: export is on because it was configured.
+        let parent = crate::otel::from_metadata(req.metadata());
+        let mut server_span = match &self.state.tracer {
+            Some(t) if parent.is_none_or(|ctx| ctx.sampled) => {
+                Some(t.start_server(parent, "inference.GRPCInferenceService/ModelInfer"))
+            }
+            _ => None,
+        };
         let reply: Reply<ModelInferResponse> = async {
             let priority = Priority::from_metadata(req.metadata())?;
             let deadline = Deadline::from_request(&req)?;
@@ -409,30 +443,15 @@ impl GrpcInferenceService for Inference {
                 validate_embed_request(&loaded, &req).map_err(|f| to_status(&f, &EMBED_OPTIONS[..]))?;
             }
             if let Some(joins) = crate::batching::admits(&loaded, &req, priority) {
-                let out = crate::batching::submit(&served, &loaded, joins, req, &deadline).await;
+                let parent = server_span.as_ref().map(crate::otel::ActiveSpan::as_parent);
+                let out = crate::batching::submit(&served, &loaded, joins, req, &deadline, parent).await;
                 if deadline.is_expired() {
                     return Err(deadline_status());
                 }
                 let fields = if loaded.task == TURBO_TASK_RERANK { &RERANK_OPTIONS[..] } else { &EMBED_OPTIONS[..] };
                 return out.map(Response::new).map_err(|f| to_status(&f, fields));
             }
-            let queue_span = server_span.as_ref().map(|p| p.child("priority_queue_wait"));
-            let acq_span = server_span.as_ref().map(|p| p.child("session_acquire"));
-            let held = match loaded.take_or_acquire_async(priority, &deadline).await {
-                Ok(held) => {
-                    drop(acq_span);
-                    drop(queue_span);
-                    held
-                }
-                Err(f) => {
-                    drop(acq_span);
-                    drop(queue_span);
-                    if deadline.is_expired() {
-                        return Err(deadline_status());
-                    }
-                    return Err(to_status(&f, &[]));
-                }
-            };
+            let held = held_session(&loaded, priority, &deadline, server_span.as_ref()).await?;
             let worker_deadline = deadline.clone();
             let span_parent = server_span.as_ref().map(crate::otel::ActiveSpan::as_parent);
             // The run blocks; a request whose client goes away keeps its

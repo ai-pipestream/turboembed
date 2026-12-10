@@ -58,27 +58,52 @@ impl OtlpConfig {
             .or_else(|| env("OTEL_EXPORTER_OTLP_ENDPOINT"))
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
-        let Some(endpoint) = endpoint else {
-            return Ok(None);
-        };
-        if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
-            return Err(format!("OTLP endpoint {endpoint:?} must start with http:// or https://"));
-        }
+        // A protocol with no endpoint still has to parse: an unknown value
+        // is a bad flag, not a silent request to leave export off.
         let raw_proto = flag_protocol
             .or_else(|| env("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"))
             .or_else(|| env("OTEL_EXPORTER_OTLP_PROTOCOL"))
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty());
         let protocol = match raw_proto {
-            Some(p) => OtlpProtocol::parse(&p)?,
-            None => OtlpProtocol::HttpProtobuf,
+            Some(p) => Some(OtlpProtocol::parse(&p)?),
+            None => None,
         };
+        let Some(endpoint) = endpoint else {
+            return Ok(None);
+        };
+        if !endpoint.starts_with("http://") && !endpoint.starts_with("https://") {
+            return Err(format!("OTLP endpoint {endpoint:?} must start with http:// or https://"));
+        }
+        if !endpoint_has_host(&endpoint) {
+            return Err(format!("OTLP endpoint {endpoint:?} must include a host"));
+        }
+        let protocol = protocol.unwrap_or(OtlpProtocol::HttpProtobuf);
+        if protocol == OtlpProtocol::HttpProtobuf && endpoint.starts_with("https://") && !cfg!(feature = "catalog-http")
+        {
+            return Err("OTLP HTTP export over https needs the catalog-http feature".into());
+        }
         let service_name = env("OTEL_SERVICE_NAME")
             .map(|s| s.trim().to_owned())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "turbo-kserve".to_owned());
         Ok(Some(Self { endpoint, protocol, service_name }))
     }
+}
+
+/// `endpoint` has a host after `http://` or `https://`. A bare scheme, or
+/// a port with nothing in front of it, is not a place to connect.
+fn endpoint_has_host(endpoint: &str) -> bool {
+    let Some(rest) = endpoint.strip_prefix("https://").or_else(|| endpoint.strip_prefix("http://")) else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => authority,
+    };
+    let host = host.trim_matches(['[', ']']);
+    !host.is_empty()
 }
 
 /// Parsed W3C `traceparent` context.
@@ -262,6 +287,28 @@ impl SpanParent {
             finished: false,
         }
     }
+
+    /// One finished child whose start and end are already known. The batch
+    /// dispatcher records queue wait and session grant this way: those
+    /// phases end before the call that owns the parent is back on its task.
+    pub(crate) fn record(&self, name: &'static str, start_unix_ns: u64, end_unix_ns: u64) {
+        self.tracer.emit(SpanRecord {
+            trace_id: self.trace_id,
+            span_id: next_span_id(),
+            parent_span_id: Some(self.span_id),
+            name,
+            kind: SPAN_KIND_INTERNAL,
+            start_unix_ns,
+            end_unix_ns: end_unix_ns.max(start_unix_ns),
+            attrs: Vec::new(),
+            error: None,
+        });
+    }
+
+    /// A live child for every parent that is set.
+    pub(crate) fn open_all(parents: &[Option<Self>], name: &'static str) -> Vec<ActiveSpan> {
+        parents.iter().filter_map(|p| p.as_ref().map(|s| s.child(name))).collect()
+    }
 }
 
 impl ActiveSpan {
@@ -315,7 +362,7 @@ impl Drop for ActiveSpan {
     }
 }
 
-fn now_unix_ns() -> u64 {
+pub(crate) fn now_unix_ns() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos().min(u64::MAX as u128) as u64)
 }
 
@@ -390,6 +437,23 @@ mod tests {
 
         let err = OtlpConfig::resolve(Some("ftp://bad".into()), None, |_| None).unwrap_err();
         assert!(err.contains("http://"), "{err}");
+
+        // A protocol flag is checked even when export stays off.
+        assert_eq!(OtlpConfig::resolve(None, Some("grpc".into()), |_| None).unwrap(), None);
+        let bad_proto = OtlpConfig::resolve(None, Some("bogus".into()), |_| None).unwrap_err();
+        assert!(bad_proto.contains("unknown OTLP protocol"), "{bad_proto}");
+        let no_host = OtlpConfig::resolve(Some("http://".into()), None, |_| None).unwrap_err();
+        assert!(no_host.contains("host"), "{no_host}");
+        let port_only = OtlpConfig::resolve(Some("http://:4318".into()), None, |_| None).unwrap_err();
+        assert!(port_only.contains("host"), "{port_only}");
+    }
+
+    #[cfg(not(feature = "catalog-http"))]
+    #[test]
+    fn https_http_export_without_the_tls_stack_is_refused() {
+        let err = OtlpConfig::resolve(Some("https://127.0.0.1:4318".into()), Some("http/protobuf".into()), |_| None)
+            .unwrap_err();
+        assert!(err.contains("catalog-http"), "{err}");
     }
 
     #[test]

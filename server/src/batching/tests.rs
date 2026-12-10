@@ -22,7 +22,7 @@ fn key(interactive: bool) -> Key {
 fn member(rows: usize, deadline: Deadline) -> (Member, oneshot::Receiver<Answer>) {
     let (reply, answer) = oneshot::channel();
     let req = ModelInferRequest { id: format!("{rows} rows"), ..Default::default() };
-    (Member { req, rows, arrived: Instant::now(), deadline, reply }, answer)
+    (Member { req, rows, arrived: Instant::now(), arrived_unix_ns: 0, deadline, reply, span: None }, answer)
 }
 
 /// Queues calls of `rows` rows each under `key`, keeping their receivers

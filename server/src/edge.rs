@@ -315,10 +315,13 @@ fn probe_response(method: &Method, probe: crate::probes::ProbeReply) -> Response
             .body(Body::from("method not allowed\n"))
             .expect("static header names and values");
     }
+    // HEAD carries the GET body's length and no bytes, same as the metrics listener.
+    let len = probe.body.len();
     let body = if *method == Method::HEAD { Body::empty() } else { Body::from(probe.body) };
     Response::builder()
         .status(StatusCode::from_u16(probe.status).expect("valid probe status"))
         .header(header::CONTENT_TYPE, crate::probes::PLAIN)
+        .header(header::CONTENT_LENGTH, len)
         .body(body)
         .expect("static header names and values")
 }

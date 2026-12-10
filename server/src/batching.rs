@@ -56,8 +56,12 @@ pub(crate) struct Member {
     pub(crate) req: ModelInferRequest,
     rows: usize,
     arrived: Instant,
+    /// Wall time of `arrived`, so the dispatcher can close the queue span
+    /// at the moment the session grant starts.
+    arrived_unix_ns: u64,
     deadline: Deadline,
     reply: oneshot::Sender<Answer>,
+    span: Option<crate::otel::SpanParent>,
 }
 
 impl Member {
@@ -277,12 +281,21 @@ pub(crate) async fn submit(
     (key, rows): (Key, usize),
     req: ModelInferRequest,
     deadline: &Deadline,
+    span: Option<crate::otel::SpanParent>,
 ) -> Answer {
     let batcher =
         loaded.batcher.as_ref().ok_or_else(|| Failure::new(TURBO_E_INTERNAL, 0, "the model has no batcher"))?;
     let lane = Lane::from(key.priority());
     let (reply, answer) = oneshot::channel();
-    let member = Member { req, rows, arrived: Instant::now(), deadline: deadline.clone(), reply };
+    let member = Member {
+        req,
+        rows,
+        arrived: Instant::now(),
+        arrived_unix_ns: crate::otel::now_unix_ns(),
+        deadline: deadline.clone(),
+        reply,
+        span,
+    };
     let (pushed, dead) = batcher.push(&key, member);
     for (dead, lane) in dead.into_iter().zip([Lane::Bulk, Lane::Interactive]) {
         (0..dead).for_each(|_| loaded.cancelled(lane));
@@ -310,6 +323,19 @@ pub(crate) async fn submit(
     }
 }
 
+/// Queue wait runs from arrival until the session grant starts. The grant
+/// itself is the session span. A call that arrived during the grant has
+/// no queue time of its own.
+fn note_batch_waits(members: &[Member], session_start_ns: u64, session_end_ns: u64) {
+    for member in members {
+        let Some(span) = &member.span else { continue };
+        let queue_end = session_start_ns.max(member.arrived_unix_ns);
+        span.record("priority_queue_wait", member.arrived_unix_ns, queue_end);
+        let grant_start = session_start_ns.max(member.arrived_unix_ns);
+        span.record("session_acquire", grant_start, session_end_ns.max(grant_start));
+    }
+}
+
 /// One group's dispatcher: forms the group's batches until it is empty.
 /// Each batch waits for its window, then for a session in the group's
 /// lane, and runs on a blocking thread while the next one forms, so a
@@ -331,9 +357,12 @@ async fn dispatch(served: Arc<Served>, loaded: Arc<Loaded>, key: Key, wake: Arc<
         }
         // Calls that join while the batch waits for its session ride
         // along: the batch is sealed only once it has one.
+        let session_start_ns = crate::otel::now_unix_ns();
         let held = loaded.acquire_for_batch(key.priority()).await;
+        let session_end_ns = crate::otel::now_unix_ns();
         let (members, dead) = batcher.seal(&key);
         (0..dead).for_each(|_| loaded.cancelled(lane));
+        note_batch_waits(&members, session_start_ns, session_end_ns);
         let held = match held {
             Ok(held) => held,
             Err(f) => {

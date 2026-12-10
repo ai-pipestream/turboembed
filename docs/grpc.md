@@ -387,9 +387,14 @@ enabled with `--otlp-endpoint URL` (or
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`)
 and `--otlp-protocol http/protobuf|grpc` (or
 `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` / `OTEL_EXPORTER_OTLP_PROTOCOL`;
-service name from `OTEL_SERVICE_NAME`, default `turbo-kserve`). Incoming
-W3C `traceparent` metadata (gRPC) and headers (HTTP) are honored so a
-caller's trace continues through the server. Each `ModelInfer` call
+service name from `OTEL_SERVICE_NAME`, default `turbo-kserve`). The
+endpoint must include a host. A protocol with no endpoint leaves export
+off, and an unknown protocol is refused. HTTP export to an `https`
+endpoint needs the `catalog-http` feature; without it startup refuses
+the configuration. Incoming W3C `traceparent` metadata (gRPC) and
+headers (HTTP) are honored so a caller's trace continues through the
+server. A `traceparent` whose sampled flag is unset is not recorded.
+Each `ModelInfer` call
 emits a server span (`inference.GRPCInferenceService/ModelInfer`) with
 child spans for `priority_queue_wait`, `session_acquire`,
 `tokenization`, `device_execution` (carrying `device.backend`,
