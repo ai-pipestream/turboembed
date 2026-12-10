@@ -123,7 +123,7 @@ impl Annotator for QueryTimeAnnotator {
                 !self.is_spanish && !is_currency_num && (is_numeric_time_token(text, s, e) || (n <= 6 && has_digit));
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
-                    || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx)
+                    || crate::clock_window::spelled_day_after_clock(text, starts, ends, idx, sole_english)
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
                     || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)

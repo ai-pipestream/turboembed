@@ -152,7 +152,13 @@ pub(crate) fn extend_clock_head(text: &str, starts: &[u32], ends: &[u32], lo: us
 /// Use the day as a trigger so the window can reach both the clock
 /// article and the whole date in `a las 6 del treinta y uno de mayo`.
 /// A bare `de` needs a month, since `de dos dosis` is a count.
-pub(crate) fn spelled_day_after_clock(text: &str, starts: &[u32], ends: &[u32], day: usize) -> bool {
+pub(crate) fn spelled_day_after_clock(
+    text: &str,
+    starts: &[u32],
+    ends: &[u32],
+    day: usize,
+    sole_english: bool,
+) -> bool {
     use crate::lang_model::{is_es_day_number, is_es_month};
     use crate::spanish_clock::horizontal_gaps;
 
@@ -184,7 +190,7 @@ pub(crate) fn spelled_day_after_clock(text: &str, starts: &[u32], ends: &[u32], 
     }
     if end + 2 < starts.len()
         && is(end + 1, "de")
-        && with_lowercase(token_at(text, starts, ends, end + 2), |w| is_es_month(w, false))
+        && with_lowercase(token_at(text, starts, ends, end + 2), |w| is_es_month(w, sole_english))
     {
         end += 2;
     } else if !is(day - 1, "del") {
