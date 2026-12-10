@@ -4,11 +4,15 @@
 //! limits, lanes and deadlines. The listener is off unless asked for.
 
 // The fixtures' fingerprint helpers are for the release tests.
+#[cfg(feature = "full")]
+#[path = "json_edge/bounds.rs"]
+mod bounds;
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;
-// The chunks and rerank routes answer only in the full build; the light
-// build's answer for them is held in json_edge/light.rs.
+// The chunks and rerank routes answer only in the full build, so their
+// tests (bounds, chunks, lanes, rerank) are full-only; the light build's
+// answer for them is held in json_edge/light.rs.
 #[cfg(feature = "full")]
 #[path = "json_edge/chunks.rs"]
 mod chunks;
@@ -20,6 +24,9 @@ mod guards;
 mod http;
 #[path = "kserve/mod.rs"]
 mod kserve;
+#[cfg(feature = "full")]
+#[path = "json_edge/lanes.rs"]
+mod lanes;
 #[cfg(not(feature = "full"))]
 #[path = "json_edge/light.rs"]
 mod light;

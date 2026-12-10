@@ -158,19 +158,44 @@ fn the_answer_is_the_calls_results_in_the_calls_order() {
         results: vec![result(2, 0.875, &[(0, 5, 0.5), (7, 9, 0.25)]), result(0, 0.1, &[])],
         ..Default::default()
     };
+    const NO_TOKENS: &str = r#""meta":{"tokens":{"input_tokens":0}},"usage":{"total_tokens":0}}"#;
     assert_eq!(
         render(&resp, &shape(None, false)).unwrap(),
-        r#"{"model":"a \"m\"","results":[{"index":2,"relevance_score":0.875},{"index":0,"relevance_score":0.1}]}"#
+        r#"{"model":"a \"m\"","results":[{"index":2,"relevance_score":0.875},{"index":0,"relevance_score":0.1}],"#
+            .to_owned()
+            + NO_TOKENS
     );
     assert_eq!(
         render(&resp, &shape(Some(&["zero\n", "one", "two"]), true)).unwrap(),
         "{\"model\":\"a \\\"m\\\"\",\"results\":[\
          {\"index\":2,\"relevance_score\":0.875,\"document\":{\"text\":\"two\"},\
          \"relevant_spans\":[{\"start\":0,\"end\":5,\"score\":0.5},{\"start\":7,\"end\":9,\"score\":0.25}]},\
-         {\"index\":0,\"relevance_score\":0.1,\"document\":{\"text\":\"zero\\n\"},\"relevant_spans\":[]}]}"
+         {\"index\":0,\"relevance_score\":0.1,\"document\":{\"text\":\"zero\\n\"},\"relevant_spans\":[]}],"
+            .to_owned()
+            + NO_TOKENS
     );
     let none = RerankAndHighlightResponse::default();
-    assert_eq!(render(&none, &shape(Some(&[]), true)).unwrap(), r#"{"model":"a \"m\"","results":[]}"#);
+    assert_eq!(
+        render(&none, &shape(Some(&[]), true)).unwrap(),
+        r#"{"model":"a \"m\"","results":[],"#.to_owned() + NO_TOKENS
+    );
+}
+
+/// The call's rerank_input_tokens is the answer's token count, written
+/// as it is in Cohere's spelling and in Jina's, the largest included
+/// (#3693).
+#[test]
+fn the_calls_token_count_is_written_in_both_spellings() {
+    let head = r#"{"model":"a \"m\"","results":[{"index":0,"relevance_score":0.5}],"#;
+    for tokens in [1, 65, u64::MAX] {
+        let resp = RerankAndHighlightResponse {
+            results: vec![result(0, 0.5, &[])],
+            rerank_input_tokens: tokens,
+            ..Default::default()
+        };
+        let usage = format!(r#""meta":{{"tokens":{{"input_tokens":{tokens}}}}},"usage":{{"total_tokens":{tokens}}}}}"#);
+        assert_eq!(render(&resp, &shape(None, false)).unwrap(), format!("{head}{usage}"));
+    }
 }
 
 #[test]
