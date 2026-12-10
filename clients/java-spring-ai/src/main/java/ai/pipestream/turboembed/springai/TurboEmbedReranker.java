@@ -61,23 +61,24 @@ public final class TurboEmbedReranker implements AutoCloseable {
         if (session != null) {
             return session.rerank(query, passages, options);
         }
-        InferTensorContents.Builder queries = InferTensorContents.newBuilder();
+        // The rerank task takes one `query` row and one `passages` row per
+        // document; the server broadcasts the query across the passages.
+        InferTensorContents.Builder queryContents = InferTensorContents.newBuilder()
+                .addBytesContents(ByteString.copyFrom(query, StandardCharsets.UTF_8));
         InferTensorContents.Builder docs = InferTensorContents.newBuilder();
-        ByteString queryBytes = ByteString.copyFrom(query, StandardCharsets.UTF_8);
         for (String passage : passages) {
-            queries.addBytesContents(queryBytes);
             docs.addBytesContents(ByteString.copyFrom(passage, StandardCharsets.UTF_8));
         }
         ModelInferRequest req = ModelInferRequest.newBuilder()
                 .setModelName(modelName)
                 .addInputs(InferInputTensor.newBuilder()
-                        .setName("queries")
+                        .setName("query")
                         .setDatatype("BYTES")
-                        .addShape(passages.size())
-                        .setContents(queries)
+                        .addShape(1)
+                        .setContents(queryContents)
                         .build())
                 .addInputs(InferInputTensor.newBuilder()
-                        .setName("documents")
+                        .setName("passages")
                         .setDatatype("BYTES")
                         .addShape(passages.size())
                         .setContents(docs)
