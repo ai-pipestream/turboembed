@@ -194,7 +194,7 @@ curl -s http://127.0.0.1:8080/v1/chunks \
 
 | Field | Meaning | In the `AnalyzeDocumentProgressive` request |
 |---|---|---|
-| `model` | Required. The served embedding model's name. Its tokenizer counts the budget, and it embeds the chunks. | `model` |
+| `model` | Required. Name a served embedding model. An empty or whitespace-only name returns HTTP 400. The model's tokenizer counts the budget, and the model embeds the chunks. | `model` |
 | `text` | Required. The document, as plain text or Markdown. | `text` |
 | `max_tokens` | The most tokens of the model's one chunk may hold. Left out or 0, the model's window. | `chunk_budget.max_tokens` |
 | `target_tokens` | The size the chunker aims for. Left out or 0, half of `max_tokens`. | `chunk_budget.target_tokens` |
