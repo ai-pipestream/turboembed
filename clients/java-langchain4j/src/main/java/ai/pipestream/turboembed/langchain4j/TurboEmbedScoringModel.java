@@ -5,10 +5,8 @@ import ai.pipestream.turboembed.TurboSession;
 import com.google.protobuf.ByteString;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.output.Response;
-import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.model.scoring.ScoringModel;
 import inference.GRPCInferenceServiceGrpc.GRPCInferenceServiceBlockingStub;
-import inference.OpenInferenceGrpc.InferParameter;
 import inference.OpenInferenceGrpc.InferTensorContents;
 import inference.OpenInferenceGrpc.ModelInferRequest;
 import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
@@ -81,6 +79,11 @@ public final class TurboEmbedScoringModel implements ScoringModel, AutoCloseable
         }
         if (session != null) {
             float[] raw = session.rerank(query, passages, options);
+            if (raw == null || raw.length != passages.size()) {
+                throw new IllegalStateException(
+                        "session returned " + (raw == null ? "no" : raw.length) + " scores for " + passages.size()
+                                + " passages");
+            }
             List<Double> scores = new ArrayList<>(raw.length);
             for (float v : raw) {
                 scores.add((double) v);
@@ -128,8 +131,17 @@ public final class TurboEmbedScoringModel implements ScoringModel, AutoCloseable
             throw new IllegalStateException("ModelInfer rerank response contained no output tensor");
         }
         InferOutputTensor outTensor = resp.getOutputs(0);
-        if (!"FP32".equals(outTensor.getDatatype())) {
-            throw new IllegalStateException("Unexpected rerank output datatype: " + outTensor.getDatatype());
+        // The rerank task returns one FP32 score per passage, shape [batch, 1].
+        // A width of 2 is the pair of class logits; this client follows the
+        // in-process session and accepts only the single score column.
+        if (!"scores".equals(outTensor.getName())
+                || !"FP32".equals(outTensor.getDatatype())
+                || outTensor.getShapeCount() != 2
+                || outTensor.getShape(0) != passages.size()
+                || outTensor.getShape(1) != 1) {
+            throw new IllegalStateException(
+                    "Unexpected rerank output: " + outTensor.getName() + " " + outTensor.getDatatype() + " "
+                            + outTensor.getShapeList() + " for " + passages.size() + " passages");
         }
         byte[] raw = resp.getRawOutputContents(0).toByteArray();
         if (raw.length != passages.size() * Float.BYTES) {
@@ -141,11 +153,8 @@ public final class TurboEmbedScoringModel implements ScoringModel, AutoCloseable
         for (int i = 0; i < passages.size(); i++) {
             scores.add((double) buf.getFloat());
         }
-        InferParameter tokensParam = resp.getParametersMap().get("input_tokens");
-        if (tokensParam != null && tokensParam.hasInt64Param()) {
-            int tokens = Math.toIntExact(tokensParam.getInt64Param());
-            return Response.from(scores, new TokenUsage(tokens));
-        }
+        // query_tokens counts the query when every pair agrees. It is not the
+        // call's input total, so it is not reported as TokenUsage.
         return Response.from(scores);
     }
 }

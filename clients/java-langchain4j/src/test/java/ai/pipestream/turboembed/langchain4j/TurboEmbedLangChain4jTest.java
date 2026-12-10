@@ -3,11 +3,14 @@ package ai.pipestream.turboembed.langchain4j;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ai.pipestream.turboembed.TurboAnalyzer;
 import ai.pipestream.turboembed.TurboEmbedOptions;
+import ai.pipestream.turboembed.TurboException;
 import ai.pipestream.turboembed.TurboModelInfo;
 import ai.pipestream.turboembed.TurboRerankOptions;
 import ai.pipestream.turboembed.TurboSession;
@@ -25,13 +28,16 @@ import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
 import io.grpc.ManagedChannel;
 import io.grpc.Server;
+import io.grpc.StatusRuntimeException;
 import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -41,6 +47,7 @@ import turbo.result.v1.TurboAnalysis.AnalyzeProgressiveEvent;
 import turbo.result.v1.TurboAnalysis.DocumentGraphResponse;
 import turbo.result.v1.TurboTypedAnnotations.ChunkAnnotation;
 import turbo.result.v1.TurboTypedAnnotations.LayerWireStatus;
+import turbo.result.v1.TurboTypedAnnotations.OffsetMode;
 import turbo.result.v1.TurboTypedAnnotations.SpanFragment;
 import turbo.result.v1.TurboTypedAnnotations.TypedAnnotation;
 import turbo.result.v1.TurboTypedAnnotations.TypedDocumentResult;
@@ -87,6 +94,23 @@ class TurboEmbedLangChain4jTest {
                 assertEquals(doc.text().substring(start, end), item.segment().text());
                 assertEquals(model.dimension(), item.embedding().dimension());
             }
+
+            Document unicode = Document.from(
+                    "Rocket \uD83D\uDE80 lifts. Second sentence follows.", Metadata.from("source", "unicode"));
+            List<EmbeddedSegment> unicodeEmbedded = model.embedDocument(unicode, splitter);
+            assertFalse(unicodeEmbedded.isEmpty());
+            boolean sawRocket = false;
+            for (EmbeddedSegment item : unicodeEmbedded) {
+                int start = item.segment().metadata().getInteger(TurboEmbedDocumentSplitter.META_CHUNK_START);
+                int end = item.segment().metadata().getInteger(TurboEmbedDocumentSplitter.META_CHUNK_END);
+                assertEquals(unicode.text().substring(start, end), item.segment().text());
+                assertFalse(Character.isLowSurrogate(unicode.text().charAt(start)));
+                if (end < unicode.text().length()) {
+                    assertFalse(Character.isLowSurrogate(unicode.text().charAt(end)));
+                }
+                sawRocket |= item.segment().text().contains("\uD83D\uDE80");
+            }
+            assertTrue(sawRocket, "UTF-16 chunk offsets must keep the emoji inside a chunk");
         }
     }
 
@@ -132,7 +156,7 @@ class TurboEmbedLangChain4jTest {
                 Response<List<Double>> scores = scorer.scoreAll(
                         List.of(TextSegment.from("doc a"), TextSegment.from("doc b")), "my query");
                 assertEquals(List.of(0.125, 0.875), scores.content());
-                assertEquals(5, scores.tokenUsage().inputTokenCount());
+                assertNull(scores.tokenUsage());
 
                 Document doc = Document.from("Alpha sentence. Beta sentence.", Metadata.from("doc_id", "d1"));
                 List<TextSegment> chunks = splitter.split(doc);
@@ -256,7 +280,189 @@ class TurboEmbedLangChain4jTest {
         }
     }
 
-    private static final class StubRerankSession implements TurboSession {
+    @Test
+    void emptyTextBlankDocumentAndEmptySplitDoNotHang() {
+        try (TurboEmbedEmbeddingModel model = TurboEmbedEmbeddingModel.inProcess(
+                new StubRerankSession(new float[0]) {
+                    @Override
+                    public float[][] embed(List<String> texts, TurboEmbedOptions options) {
+                        throw new AssertionError("embed was called for an empty input");
+                    }
+                },
+                TurboEmbedOptions.DEFAULT.withOutputDim(4),
+                true)) {
+            IllegalArgumentException blank =
+                    assertThrows(IllegalArgumentException.class, () -> model.embed(""));
+            assertTrue(blank.getMessage().contains("blank"), blank.getMessage());
+            assertThrows(IllegalArgumentException.class, () -> model.embed(" \n\t "));
+            assertThrows(IllegalArgumentException.class, () -> Document.from(""));
+            Document dropped = Document.from("text the splitter drops");
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(2),
+                    () -> assertTrue(model.embedDocument(dropped, document -> List.of()).isEmpty()));
+        }
+        Document customBlank = new Document() {
+            @Override
+            public String text() {
+                return " \n ";
+            }
+
+            @Override
+            public Metadata metadata() {
+                return new Metadata();
+            }
+        };
+        try (TurboAnalyzer analyzer = TurboAnalyzer.create();
+                TurboEmbedDocumentSplitter splitter =
+                        TurboEmbedDocumentSplitter.inProcess(analyzer, 40, 0, false)) {
+            IllegalArgumentException ex =
+                    assertThrows(IllegalArgumentException.class, () -> splitter.split(customBlank));
+            assertTrue(ex.getMessage().contains("blank"), ex.getMessage());
+        }
+    }
+
+    @Test
+    void remoteAndInProcessEmbeddingsAgreeOnOneFixture() throws Exception {
+        List<String> fixture = List.of("hello world", "second text");
+        try (TurboSession session = TurboSession.open(repoRoot().resolve("testdata/tiny-bert-bundle"))) {
+            float[][] expected = session.embed(fixture);
+            Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                    .addService(new FakeInferenceService(fixture, expected))
+                    .build()
+                    .start();
+            ManagedChannel channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                    .usePlaintext()
+                    .build();
+            try (TurboEmbedEmbeddingModel local = TurboEmbedEmbeddingModel.inProcess(session);
+                    TurboEmbedEmbeddingModel remote = TurboEmbedEmbeddingModel.remote(
+                            GRPCInferenceServiceGrpc.newBlockingStub(channel), "tiny-embed", expected[0].length)) {
+                List<TextSegment> segments =
+                        List.of(TextSegment.from(fixture.get(0)), TextSegment.from(fixture.get(1)));
+                Response<List<Embedding>> inProcess = local.embedAll(segments);
+                Response<List<Embedding>> overGrpc = remote.embedAll(segments);
+                assertEquals(inProcess.content().size(), overGrpc.content().size());
+                for (int i = 0; i < expected.length; i++) {
+                    assertArrayEquals(expected[i], inProcess.content().get(i).vector(), 0.0f);
+                    assertArrayEquals(inProcess.content().get(i).vector(), overGrpc.content().get(i).vector(), 0.0f);
+                }
+            } finally {
+                channel.shutdownNow();
+                channel.awaitTermination(5, TimeUnit.SECONDS);
+                server.shutdownNow();
+                server.awaitTermination(5, TimeUnit.SECONDS);
+            }
+        }
+    }
+
+    @Test
+    void emptyQueryAndRefusedCandidatesSurfaceAsErrors() throws Exception {
+        try (TurboSession session = TurboSession.open(repoRoot().resolve("testdata/tiny-bert-bundle"));
+                TurboEmbedScoringModel scorer = TurboEmbedScoringModel.inProcess(session)) {
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(5),
+                    () -> assertThrows(
+                            TurboException.class,
+                            () -> scorer.scoreAll(List.of(TextSegment.from("passage")), "")));
+        }
+
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new FakeInferenceService())
+                .build()
+                .start();
+        ManagedChannel channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try (TurboEmbedScoringModel scorer =
+                TurboEmbedScoringModel.remote(GRPCInferenceServiceGrpc.newBlockingStub(channel), "tiny-rerank")) {
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(3),
+                    () -> assertThrows(
+                            StatusRuntimeException.class,
+                            () -> scorer.scoreAll(List.of(TextSegment.from("passage")), "")));
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(3),
+                    () -> assertThrows(
+                            StatusRuntimeException.class,
+                            () -> scorer.scoreAll(List.of(TextSegment.from("refuse")), "which passage")));
+        } finally {
+            channel.shutdownNow();
+            channel.awaitTermination(5, TimeUnit.SECONDS);
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void zeroChunkLayerAndAnalysisRefusalDoNotHang() throws Exception {
+        TypedLayer emptyChunks = TypedLayer.newBuilder()
+                .setId("turbo:chunks")
+                .setStatus(LayerWireStatus.LAYER_WIRE_STATUS_OK)
+                .build();
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new FakeInferenceService() {
+                    @Override
+                    public void modelInfer(
+                            ModelInferRequest request, StreamObserver<ModelInferResponse> responseObserver) {
+                        responseObserver.onError(io.grpc.Status.FAILED_PRECONDITION
+                                .withDescription("embed must not run")
+                                .asRuntimeException());
+                    }
+                })
+                .addService(new FakeAnalysisService(List.of(emptyChunks)))
+                .build()
+                .start();
+        ManagedChannel channel = NettyChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try (TurboEmbedEmbeddingModel embedder =
+                        TurboEmbedEmbeddingModel.remote(
+                                GRPCInferenceServiceGrpc.newBlockingStub(channel), "tiny-embed", 2);
+                TurboEmbedDocumentSplitter splitter = TurboEmbedDocumentSplitter.remote(
+                        AnalysisServiceGrpc.newBlockingStub(channel), "tiny-embed")) {
+            Document doc = Document.from("Alpha sentence. Beta sentence.");
+            assertTimeoutPreemptively(Duration.ofSeconds(3), () -> {
+                assertTrue(splitter.split(doc).isEmpty());
+                assertTrue(embedder.embedDocument(doc, splitter).isEmpty());
+            });
+        } finally {
+            channel.shutdownNow();
+            channel.awaitTermination(5, TimeUnit.SECONDS);
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
+        }
+
+        Server refused = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(new RefusingAnalysisService())
+                .build()
+                .start();
+        ManagedChannel refusedChannel = NettyChannelBuilder.forAddress("127.0.0.1", refused.getPort())
+                .usePlaintext()
+                .build();
+        try (TurboEmbedDocumentSplitter splitter = TurboEmbedDocumentSplitter.remote(
+                AnalysisServiceGrpc.newBlockingStub(refusedChannel), "tiny-embed")) {
+            assertTimeoutPreemptively(
+                    Duration.ofSeconds(3),
+                    () -> assertThrows(
+                            StatusRuntimeException.class, () -> splitter.split(Document.from("Hello there."))));
+        } finally {
+            refusedChannel.shutdownNow();
+            refusedChannel.awaitTermination(5, TimeUnit.SECONDS);
+            refused.shutdownNow();
+            refused.awaitTermination(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void inProcessScoringRejectsAShortScoreVector() {
+        try (TurboEmbedScoringModel scorer =
+                TurboEmbedScoringModel.inProcess(new StubRerankSession(new float[] {0.5f}), TurboRerankOptions.DEFAULT, true)) {
+            assertThrows(
+                    IllegalStateException.class,
+                    () -> scorer.scoreAll(List.of(TextSegment.from("alpha"), TextSegment.from("beta")), "query"));
+        }
+    }
+
+    private static class StubRerankSession implements TurboSession {
         private final float[] scores;
         private boolean closed;
 
@@ -295,15 +501,28 @@ class TurboEmbedLangChain4jTest {
         }
     }
 
-    private static final class FakeInferenceService extends GRPCInferenceServiceGrpc.GRPCInferenceServiceImplBase {
+    private static class FakeInferenceService extends GRPCInferenceServiceGrpc.GRPCInferenceServiceImplBase {
         private final int embedRows;
+        private final float[][] fixedRows;
+        private final List<String> expectedTexts;
 
         FakeInferenceService() {
-            this(-1);
+            this(-1, null, null);
         }
 
         FakeInferenceService(int embedRows) {
+            this(embedRows, null, null);
+        }
+
+        /** Answers embed with {@code rows}, and only for {@code texts} in that order. */
+        FakeInferenceService(List<String> texts, float[][] rows) {
+            this(-1, rows, texts);
+        }
+
+        private FakeInferenceService(int embedRows, float[][] fixedRows, List<String> expectedTexts) {
             this.embedRows = embedRows;
+            this.fixedRows = fixedRows;
+            this.expectedTexts = expectedTexts;
         }
         /** What the real turbo-kserve refuses, so this fake holds the client to that contract. */
         private static String rerankWireError(ModelInferRequest request) {
@@ -353,16 +572,47 @@ class TurboEmbedLangChain4jTest {
                             io.grpc.Status.INVALID_ARGUMENT.withDescription(wireError).asRuntimeException());
                     return;
                 }
+                InferInputTensor query = null;
+                InferInputTensor passages = null;
+                for (InferInputTensor input : request.getInputsList()) {
+                    if ("query".equals(input.getName())) {
+                        query = input;
+                    } else if ("passages".equals(input.getName())) {
+                        passages = input;
+                    }
+                }
+                if (query.getContents().getBytesContents(0).isEmpty()) {
+                    responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
+                            .withDescription("query cannot be empty")
+                            .asRuntimeException());
+                    return;
+                }
+                int passageCount = passages.getContents().getBytesContentsCount();
+                for (ByteString passage : passages.getContents().getBytesContentsList()) {
+                    if ("refuse".equals(passage.toStringUtf8())) {
+                        responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
+                                .withDescription("candidate list refused")
+                                .asRuntimeException());
+                        return;
+                    }
+                }
+                if (passageCount != 2) {
+                    responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
+                            .withDescription("this fake scores two passages")
+                            .asRuntimeException());
+                    return;
+                }
                 byte[] bytes = floatsToLittleEndian(0.125f, 0.875f);
                 ModelInferResponse resp = ModelInferResponse.newBuilder()
                         .setModelName("tiny-rerank")
                         .addOutputs(InferOutputTensor.newBuilder()
                                 .setName("scores")
                                 .setDatatype("FP32")
-                                .addShape(2)
+                                .addShape(passageCount)
+                                .addShape(1)
                                 .build())
                         .addRawOutputContents(ByteString.copyFrom(bytes))
-                        .putParameters("input_tokens", InferParameter.newBuilder().setInt64Param(5).build())
+                        .putParameters("query_tokens", InferParameter.newBuilder().setInt64Param(5).build())
                         .build();
                 responseObserver.onNext(resp);
                 responseObserver.onCompleted();
@@ -374,11 +624,42 @@ class TurboEmbedLangChain4jTest {
                         io.grpc.Status.INVALID_ARGUMENT.withDescription(embedWireError).asRuntimeException());
                 return;
             }
-            int rows = embedRows >= 0 ? embedRows : Math.toIntExact(request.getInputs(0).getShape(0));
-            float[] values = new float[rows * 2];
-            for (int r = 0; r < rows; r++) {
-                values[r * 2] = r % 2 == 0 ? 1.0f : 0.25f;
-                values[r * 2 + 1] = r % 2 == 0 ? -0.5f : 0.75f;
+            int rows;
+            int dim;
+            float[] values;
+            if (fixedRows != null) {
+                if (expectedTexts.size() != request.getInputs(0).getContents().getBytesContentsCount()) {
+                    responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
+                            .withDescription("texts row count does not match the fixture")
+                            .asRuntimeException());
+                    return;
+                }
+                for (int i = 0; i < expectedTexts.size(); i++) {
+                    String got = request.getInputs(0)
+                            .getContents()
+                            .getBytesContents(i)
+                            .toString(StandardCharsets.UTF_8);
+                    if (!expectedTexts.get(i).equals(got)) {
+                        responseObserver.onError(io.grpc.Status.INVALID_ARGUMENT
+                                .withDescription("texts[" + i + "] is not the fixture")
+                                .asRuntimeException());
+                        return;
+                    }
+                }
+                rows = fixedRows.length;
+                dim = fixedRows[0].length;
+                values = new float[rows * dim];
+                for (int r = 0; r < rows; r++) {
+                    System.arraycopy(fixedRows[r], 0, values, r * dim, dim);
+                }
+            } else {
+                rows = embedRows >= 0 ? embedRows : Math.toIntExact(request.getInputs(0).getShape(0));
+                dim = 2;
+                values = new float[rows * dim];
+                for (int r = 0; r < rows; r++) {
+                    values[r * dim] = r % 2 == 0 ? 1.0f : 0.25f;
+                    values[r * dim + 1] = r % 2 == 0 ? -0.5f : 0.75f;
+                }
             }
             byte[] bytes = floatsToLittleEndian(values);
             ModelInferResponse resp = ModelInferResponse.newBuilder()
@@ -387,7 +668,7 @@ class TurboEmbedLangChain4jTest {
                             .setName("vectors")
                             .setDatatype("FP32")
                             .addShape(rows)
-                            .addShape(2)
+                            .addShape(dim)
                             .build())
                     .addRawOutputContents(ByteString.copyFrom(bytes))
                     .putParameters("input_tokens", InferParameter.newBuilder().setInt64Param(7).build())
@@ -419,6 +700,12 @@ class TurboEmbedLangChain4jTest {
         @Override
         public void analyzeDocumentProgressive(
                 AnalyzePipelineRequest request, StreamObserver<AnalyzeProgressiveEvent> responseObserver) {
+            String pipelineError = pipelineError(request);
+            if (pipelineError != null) {
+                responseObserver.onError(
+                        io.grpc.Status.INVALID_ARGUMENT.withDescription(pipelineError).asRuntimeException());
+                return;
+            }
             TypedDocumentResult typed;
             if (customLayers != null) {
                 typed = TypedDocumentResult.newBuilder()
@@ -449,6 +736,43 @@ class TurboEmbedLangChain4jTest {
                     .build();
             responseObserver.onNext(complete);
             responseObserver.onCompleted();
+        }
+
+        /**
+         * The chunker reads sentences, subwords and boundaries. A call that names only
+         * {@code turbo:chunker}, or that asks for a unit other than UTF-16, is the refusal a
+         * real server returns before it streams.
+         */
+        private static String pipelineError(AnalyzePipelineRequest request) {
+            if (request.getModel().isBlank()) {
+                return "turbo:subwords requires an embed model";
+            }
+            if (request.getOffsets() != OffsetMode.OFFSET_MODE_UTF16
+                    || request.getTypedResult().getOffsets() != OffsetMode.OFFSET_MODE_UTF16) {
+                return "chunk spans must be UTF-16";
+            }
+            for (String step : List.of(
+                    "turbo-structure:blocks",
+                    "turbo-sentdetect:rules",
+                    "turbo:subwords",
+                    "turbo:structure-boundaries",
+                    "turbo:chunker")) {
+                if (!request.getStepsList().contains(step)) {
+                    return "turbo:chunker reads " + step + ", which nothing writes";
+                }
+            }
+            return null;
+        }
+    }
+
+    /** A server that refuses the pipeline the way planning does, before any event. */
+    private static final class RefusingAnalysisService extends AnalysisServiceGrpc.AnalysisServiceImplBase {
+        @Override
+        public void analyzeDocumentProgressive(
+                AnalyzePipelineRequest request, StreamObserver<AnalyzeProgressiveEvent> responseObserver) {
+            responseObserver.onError(io.grpc.Status.FAILED_PRECONDITION
+                    .withDescription("pipeline refused")
+                    .asRuntimeException());
         }
     }
 }

@@ -23,13 +23,30 @@ import turbo.result.v1.TurboTypedAnnotations.TypedLayer;
 
 /**
  * LangChain4j {@link DocumentSplitter} backed by either a remote {@code turbo-kserve} DP chunker
- * ({@code AnalyzeDocumentProgressive} with {@code turbo:chunker}) or an in-process
- * {@link TurboAnalyzer} sentence-boundary splitter.
+ * ({@code AnalyzeDocumentProgressive}) or an in-process {@link TurboAnalyzer} sentence-boundary
+ * splitter.
+ *
+ * <p>The remote call names the layers the chunker reads: structure, rule sentences, the embed
+ * model's subwords, structural boundaries, then {@code turbo:chunker}. A call that names only the
+ * chunker is refused, because nothing writes those layers and a model on a pipeline that never
+ * reads one is refused too. Spans come back as UTF-16 code units.
  */
 public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoCloseable {
     public static final String META_CHUNK_INDEX = "chunk_index";
     public static final String META_CHUNK_START = "chunk_start";
     public static final String META_CHUNK_END = "chunk_end";
+
+    /**
+     * Steps a real {@code AnalyzeDocumentProgressive} call needs before {@code turbo:chunker} will
+     * run. Order matches the retrieval profile: structure and sentences, the model's subwords, the
+     * boundary costs, then the chunker.
+     */
+    static final List<String> CHUNKER_STEPS = List.of(
+            "turbo-structure:blocks",
+            "turbo-sentdetect:rules",
+            "turbo:subwords",
+            "turbo:structure-boundaries",
+            "turbo:chunker");
 
     private final TurboAnalyzer analyzer;
     private final boolean ownsAnalyzer;
@@ -80,7 +97,7 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
         Objects.requireNonNull(document, "document");
         String text = document.text();
         if (text == null || text.isBlank()) {
-            return List.of();
+            throw new IllegalArgumentException("text cannot be null or blank");
         }
         return analyzer != null ? splitInProcess(document, text) : splitRemote(document, text);
     }
@@ -126,7 +143,7 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
         AnalyzePipelineRequest req = AnalyzePipelineRequest.newBuilder()
                 .setText(text)
                 .setModel(modelName)
-                .addSteps("turbo:chunker")
+                .addAllSteps(CHUNKER_STEPS)
                 .setOffsets(OffsetMode.OFFSET_MODE_UTF16)
                 .setTypedResult(TypedResultOptions.newBuilder()
                         .setOffsets(OffsetMode.OFFSET_MODE_UTF16)
