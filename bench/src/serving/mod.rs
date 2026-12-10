@@ -13,6 +13,8 @@
 #[cfg(feature = "serving")]
 mod measure;
 #[cfg(feature = "serving")]
+pub(crate) use measure::device as device_of;
+#[cfg(feature = "serving")]
 pub use measure::{Measured, Plan, measure, texts};
 
 use std::path::{Path, PathBuf};

@@ -5,6 +5,8 @@
 
 mod common;
 
+type SourceEdit = fn(&mut serde_json::Map<String, serde_json::Value>);
+
 use std::sync::Arc;
 
 use tonic::Code;
@@ -105,6 +107,9 @@ async fn the_capability_listing_matches_the_loaded_bundle() {
     let b = the_one_bundle(&list);
     let m = manifest();
     assert_eq!(b.name, NAME);
+    let source = b.source.as_ref().expect("source in the bundle manifest");
+    assert_eq!(source.repository, m["model"]["source"]["repository"]);
+    assert_eq!(source.commit, m["model"]["source"]["commit"]);
     assert_eq!(b.model.as_ref().unwrap().id, m["model"]["id"]);
     assert_eq!(b.model.as_ref().unwrap().revision, m["model"]["revision"]);
     assert!(!b.model.as_ref().unwrap().sha256.is_empty());
@@ -121,6 +126,105 @@ async fn the_capability_listing_matches_the_loaded_bundle() {
     let server = list.server.as_ref().unwrap();
     assert!(server.max_sessions_per_model > 0 && server.max_sessions_per_model <= 64);
     assert!(server.max_loaded_models > 0);
+}
+
+#[tokio::test]
+async fn capabilities_pin_the_loaded_source_across_manifest_changes() {
+    let (server, mut client) = serve().await;
+    let bundle = make_rerank_bundle("PAIR_BERT");
+    let path = bundle.0.join("manifest.json");
+    let mut rank_manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let expected = ModelSource { repository: format!("organization/{}", "café".repeat(60)), commit: "a".repeat(64) };
+    rank_manifest["model"]["source"]["repository"] = expected.repository.clone().into();
+    rank_manifest["model"]["source"]["commit"] = expected.commit.clone().into();
+    std::fs::write(&path, serde_json::to_vec(&rank_manifest).unwrap()).unwrap();
+    let request = load_req("rank", bundle.0.to_str().unwrap(), 1, 0);
+    let loaded = client.load_bundle(request.clone()).await.unwrap().into_inner().capabilities.unwrap();
+    assert_eq!(loaded.source.as_ref(), Some(&expected));
+
+    rank_manifest["model"]["source"]["commit"] = "b".repeat(64).into();
+    std::fs::write(&path, serde_json::to_vec(&rank_manifest).unwrap()).unwrap();
+    let list = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    let rank = list.bundles.iter().find(|b| b.name == "rank").unwrap();
+    assert_eq!(rank.source, loaded.source);
+    assert_eq!(rank.model, loaded.model);
+    let tiny = list.bundles.iter().find(|b| b.name == NAME).unwrap();
+    let tiny_manifest = manifest();
+    assert_eq!(
+        tiny.source.as_ref().unwrap().repository,
+        tiny_manifest["model"]["source"]["repository"].as_str().unwrap()
+    );
+    assert_eq!(tiny.source.as_ref().unwrap().commit, tiny_manifest["model"]["source"]["commit"].as_str().unwrap());
+    assert_ne!(tiny.source, rank.source);
+
+    client.unload_bundle(UnloadBundleRequest { name: "rank".into() }).await.unwrap();
+    let next = client.load_bundle(request).await.unwrap().into_inner().capabilities.unwrap();
+    assert_eq!(next.source.unwrap(), ModelSource { commit: "b".repeat(64), ..expected });
+    assert_ne!(next.model.unwrap().sha256, loaded.model.unwrap().sha256);
+    let again = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    let tiny = again.bundles.iter().find(|b| b.name == NAME).unwrap();
+    assert_eq!(tiny.source.as_ref().unwrap().commit, tiny_manifest["model"]["source"]["commit"].as_str().unwrap());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_bundle_without_source_metadata_is_never_advertised() {
+    let (server, mut client) = serve().await;
+    let want = manifest();
+    let cases: &[(&str, SourceEdit)] = &[
+        ("absent", |source| {
+            let _ = source;
+        }),
+        ("no-commit", |source| {
+            source.remove("commit");
+        }),
+        ("no-repository", |source| {
+            source.remove("repository");
+        }),
+        ("empty-repository", |source| {
+            source.insert("repository".into(), serde_json::Value::String(String::new()));
+        }),
+        ("empty-commit", |source| {
+            source.insert("commit".into(), serde_json::Value::String(String::new()));
+        }),
+    ];
+    for (name, edit) in cases {
+        let bundle = make_rerank_bundle("PAIR_BERT");
+        let path = bundle.0.join("manifest.json");
+        let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        if *name == "absent" {
+            manifest["model"].as_object_mut().unwrap().remove("source");
+        } else {
+            edit(manifest["model"]["source"].as_object_mut().unwrap());
+        }
+        std::fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let error = client.load_bundle(load_req(name, bundle.0.to_str().unwrap(), 1, 0)).await.unwrap_err();
+        assert!(
+            error.message().contains("source")
+                || error.message().contains("commit")
+                || error.message().contains("repository"),
+            "{name}: {error}"
+        );
+        let list = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+        let only = the_one_bundle(&list);
+        assert_eq!(only.name, NAME, "{name}");
+        let source = only.source.as_ref().unwrap();
+        assert_eq!(source.repository, want["model"]["source"]["repository"].as_str().unwrap(), "{name}");
+        assert_eq!(source.commit, want["model"]["source"]["commit"].as_str().unwrap(), "{name}");
+    }
+    let bundle = make_rerank_bundle("PAIR_BERT");
+    let path = bundle.0.join("manifest.json");
+    let mut bytes = std::fs::read(&path).unwrap();
+    let at = bytes.windows(8).position(|w| w == b"https://").unwrap();
+    bytes[at] = 0xff;
+    std::fs::write(&path, bytes).unwrap();
+    let error = client.load_bundle(load_req("bad-utf8", bundle.0.to_str().unwrap(), 1, 0)).await.unwrap_err();
+    assert_eq!(refusal(&error).0, Code::FailedPrecondition, "{error}");
+    let list = client.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    let only = the_one_bundle(&list);
+    assert_eq!(only.name, NAME);
+    assert_eq!(only.source.as_ref().unwrap().repository, want["model"]["source"]["repository"].as_str().unwrap());
+    server.stop().await;
 }
 
 #[tokio::test]

@@ -1,5 +1,7 @@
 // ---- A BERT in f64, written plainly -------------------------------------------
 
+use super::*;
+
 /// The encoder written as the arithmetic says, in f64, straight from the
 /// weights file: what the library's kernels are checked against beyond the
 /// reference's one pooling.

@@ -1,0 +1,246 @@
+//! Declarative JSON model configuration (`--config FILE`, `TURBO_KSERVE_CONFIG`).
+//!
+//! Reads a strict RFC 8259 JSON document using [`crate::edge::json::Reader`]
+//! with no external JSON crate. The file is read once at startup and held to
+//! `--max-message-bytes`, the same bound a JSON request body is held to
+//! before that reader sees it. Unknown keys, duplicate keys, invalid values,
+//! and model or batching collisions with CLI flags are refused at parse time.
+
+use std::io::Read as _;
+use std::path::Path;
+
+use super::batching::BatchingConfig;
+use super::model::{Device, ModelConfig, parse_precision};
+use crate::edge::json::{Bad, Read, Reader};
+
+/// The environment variable `--config` reads when absent.
+pub const ENV_CONFIG: &str = "TURBO_KSERVE_CONFIG";
+
+/// The parsed contents of one `--config FILE` document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileConfig {
+    pub models: Vec<ModelConfig>,
+    pub batching: Vec<BatchingConfig>,
+}
+
+/// Reads and parses a declarative JSON model configuration file from disk.
+///
+/// `limit` is `--max-message-bytes`. A longer file is refused before the
+/// rest of its bytes are parsed. A directory or other non-file is refused
+/// before it is read.
+pub fn load(path: &Path, limit: usize) -> Result<FileConfig, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("--config {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("--config {}: not a regular file", path.display()));
+    }
+    if meta.len() > limit as u64 {
+        return Err(format!(
+            "--config {}: file is {} bytes, over the limit of {limit} bytes",
+            path.display(),
+            meta.len()
+        ));
+    }
+    let file = std::fs::File::open(path).map_err(|e| format!("--config {}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    // One past the limit, so a file that grew after the metadata check is
+    // still refused without reading the rest.
+    let cap = (limit as u64).saturating_add(1);
+    file.take(cap).read_to_end(&mut bytes).map_err(|e| format!("--config {}: {e}", path.display()))?;
+    if bytes.len() > limit {
+        return Err(format!("--config {}: file is over the limit of {limit} bytes", path.display()));
+    }
+    parse(&bytes).map_err(|e| format!("--config {}: {e}", path.display()))
+}
+
+/// Parses a declarative JSON model configuration from UTF-8 bytes.
+pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
+    let mut r = Reader::new(bytes).map_err(|Bad(m)| m)?;
+    let mut models: Option<Vec<(ModelConfig, Option<BatchingConfig>)>> = None;
+    let mut default_batching: Option<BatchingConfig> = None;
+
+    r.object(|r, key| match key {
+        "models" => {
+            let mut list = Vec::new();
+            r.array(|r| {
+                list.push(read_model(r)?);
+                Ok(())
+            })?;
+            models = Some(list);
+            Ok(())
+        }
+        "batching" => {
+            default_batching = Some(read_batching(r, None)?);
+            Ok(())
+        }
+        other => Err(Bad(format!("unknown key `{other}` (expected `models` or `batching`)"))),
+    })
+    .and_then(|()| r.end())
+    .map_err(|Bad(m)| m)?;
+
+    let raw_models = models.ok_or_else(|| "`models` is required".to_string())?;
+    let mut out_models = Vec::with_capacity(raw_models.len());
+    let mut out_batching = Vec::new();
+    if let Some(b) = default_batching {
+        out_batching.push(b);
+    }
+
+    let mut seen_names: Vec<String> = Vec::with_capacity(raw_models.len());
+    for (cfg, batch) in raw_models {
+        let name = cfg.name().ok_or_else(|| format!("bundle {}: the path names no bundle", cfg.bundle))?.to_owned();
+        if seen_names.iter().any(|n| n == &name) {
+            return Err(format!("duplicate model `{name}`"));
+        }
+        seen_names.push(name.clone());
+        if let Some(mut b) = batch {
+            b.model = Some(name);
+            out_batching.push(b);
+        }
+        out_models.push(cfg);
+    }
+
+    Ok(FileConfig { models: out_models, batching: out_batching })
+}
+
+/// Merges file-declared models and batching into CLI/env lists, refusing any
+/// model name or batching target defined in both places.
+pub(super) fn merge_into(
+    file: FileConfig,
+    models: &mut Vec<ModelConfig>,
+    batching: &mut Vec<BatchingConfig>,
+) -> Result<(), String> {
+    for cfg in &file.models {
+        let name = cfg.name().ok_or_else(|| format!("bundle {}: the path names no bundle", cfg.bundle))?;
+        if models.iter().any(|m| m.name() == Some(name)) {
+            return Err(format!("--config: model `{name}` is also given by --model"));
+        }
+    }
+    for b in &file.batching {
+        if batching.iter().any(|existing| existing.model == b.model) {
+            return Err(match &b.model {
+                Some(m) => format!("--config: batching for model `{m}` is also given by --batching"),
+                None => "--config: default batching is also given by --batching".into(),
+            });
+        }
+    }
+    models.extend(file.models);
+    batching.extend(file.batching);
+    Ok(())
+}
+
+fn read_u32(r: &mut Reader<'_>, field: &str) -> Read<u32> {
+    let n = r.integer()?;
+    u32::try_from(n).map_err(|_| Bad(format!("`{field}` must be an integer from 0 to {}", u32::MAX)))
+}
+
+fn read_model(r: &mut Reader<'_>) -> Read<(ModelConfig, Option<BatchingConfig>)> {
+    let (mut bundle, mut name, mut device, mut sessions) = (None, None, None, None);
+    let (mut precision, mut max_batch, mut max_seq, mut batching) = (None, None, None, None);
+
+    r.object(|r, key| match key {
+        "bundle" => {
+            let v = r.string()?;
+            if v.is_empty() {
+                return Err(Bad("`bundle` must not be empty".into()));
+            }
+            bundle = Some(v);
+            Ok(())
+        }
+        "name" => {
+            let v = r.string()?;
+            if v.is_empty() {
+                return Err(Bad("`name` must not be empty".into()));
+            }
+            name = Some(v);
+            Ok(())
+        }
+        "device" => {
+            let v = r.string()?;
+            let d = Device::parse(&v).map_err(|e| Bad(e.replace("--model device", "`device`")))?;
+            device = Some(d);
+            Ok(())
+        }
+        "precision" => {
+            let v = r.string()?;
+            precision = Some(parse_precision("`precision`", &v).map_err(Bad)?);
+            Ok(())
+        }
+        "max_batch" => {
+            max_batch = Some(read_u32(r, "max_batch")?);
+            Ok(())
+        }
+        "max_seq" => {
+            max_seq = Some(read_u32(r, "max_seq")?);
+            Ok(())
+        }
+        "sessions" => {
+            let n = read_u32(r, "sessions")?;
+            if n == 0 {
+                return Err(Bad("`sessions` must be at least 1".into()));
+            }
+            sessions = Some(n);
+            Ok(())
+        }
+        "batching" => {
+            batching = Some(read_batching(r, None)?);
+            Ok(())
+        }
+        other => Err(Bad(format!(
+            "unknown model key `{other}` (expected bundle, name, device, precision, max_batch, max_seq, sessions or batching)"
+        ))),
+    })?;
+
+    let cfg = ModelConfig {
+        bundle: bundle.ok_or_else(|| Bad("model `bundle` is required".into()))?,
+        name,
+        device: device.ok_or_else(|| Bad("model `device` is required".into()))?,
+        precision: precision.unwrap_or(0),
+        max_batch: max_batch.unwrap_or(0),
+        max_seq: max_seq.unwrap_or(0),
+        sessions: sessions.ok_or_else(|| Bad("model `sessions` is required".into()))?,
+    };
+    Ok((cfg, batching))
+}
+
+fn read_batching(r: &mut Reader<'_>, model: Option<String>) -> Read<BatchingConfig> {
+    let (mut delay, mut preferred, mut queued) = (None, None, None);
+
+    r.object(|r, key| match key {
+        "max_queue_delay_us" => {
+            delay = Some(read_u32(r, "max_queue_delay_us")?);
+            Ok(())
+        }
+        "preferred_batch_sizes" => {
+            let mut sizes = Vec::new();
+            r.array(|r| {
+                let n = read_u32(r, "preferred_batch_sizes")?;
+                if n == 0 {
+                    return Err(Bad("`preferred_batch_sizes` values must be at least 1".into()));
+                }
+                sizes.push(n);
+                Ok(())
+            })?;
+            sizes.sort_unstable();
+            sizes.dedup();
+            preferred = Some(sizes);
+            Ok(())
+        }
+        "max_queued_rows" => {
+            queued = Some(read_u32(r, "max_queued_rows")?);
+            Ok(())
+        }
+        other => Err(Bad(format!(
+            "unknown batching key `{other}` (expected max_queue_delay_us, preferred_batch_sizes or max_queued_rows)"
+        ))),
+    })?;
+
+    Ok(BatchingConfig {
+        model,
+        max_queue_delay_us: delay.ok_or_else(|| Bad("batching `max_queue_delay_us` is required".into()))?,
+        preferred_batch_sizes: preferred.unwrap_or_default(),
+        max_queued_rows: queued.unwrap_or(0),
+    })
+}
+
+#[cfg(test)]
+#[path = "file_tests.rs"]
+mod tests;
