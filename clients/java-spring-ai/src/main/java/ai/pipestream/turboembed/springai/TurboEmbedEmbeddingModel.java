@@ -180,7 +180,8 @@ public final class TurboEmbedEmbeddingModel extends AbstractEmbeddingModel imple
                     "ModelInfer returned dimension " + dim + " but the configured dimension is " + knownDimension);
         }
         byte[] raw = resp.getRawOutputContents(0).toByteArray();
-        if (raw.length != batch * dim * Float.BYTES) {
+        // Compared in values, in long: a server-given dimension must not wrap the product.
+        if (raw.length % Float.BYTES != 0 || raw.length / Float.BYTES != (long) batch * dim) {
             throw new IllegalStateException(
                     "Unexpected ModelInfer raw byte length " + raw.length + " for shape [" + batch + ", " + dim + "]");
         }

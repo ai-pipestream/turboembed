@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -556,6 +557,62 @@ class TurboEmbedSpringAiTest {
                 server.shutdownNow();
                 server.awaitTermination(5, TimeUnit.SECONDS);
             }
+        }
+    }
+
+    @Test
+    void aModelGivenBothInProcessAndRemoteIsRefused() {
+        contextRunner
+                .withPropertyValues(
+                        "spring.ai.turboembed.bundle-path=" + repoRoot().resolve("testdata/tiny-bert-bundle"),
+                        "spring.ai.turboembed.endpoint=127.0.0.1:1",
+                        "spring.ai.turboembed.model-name=tiny-embed")
+                .run(context -> {
+                    Throwable failure = context.getStartupFailure();
+                    assertNotNull(failure, "an embedding model named twice must not start");
+                    Throwable root = failure;
+                    while (root.getCause() != null) {
+                        root = root.getCause();
+                    }
+                    assertTrue(root.getMessage().contains("name one model twice"), root.getMessage());
+                });
+    }
+
+    @Test
+    void aBundlePathWithAnApostropheStarts(@TempDir Path tempDir) throws Exception {
+        Path quoted = Files.createSymbolicLink(
+                tempDir.resolve("o'brien-bundle"), repoRoot().resolve("testdata/tiny-bert-bundle"));
+        contextRunner
+                .withPropertyValues("spring.ai.turboembed.bundle-path=" + quoted)
+                .run(context -> {
+                    assertNull(context.getStartupFailure());
+                    assertEquals(2, context.getBean(TurboEmbedEmbeddingModel.class).embed(List.of("a", "b")).size());
+                });
+    }
+
+    @Test
+    void remoteEmbedRefusesADimensionThatWrapsTheByteCount() throws Exception {
+        FakeInferenceService fake = new FakeInferenceService();
+        fake.scriptedRows = 1;
+        fake.scriptedDim = 1 << 30;
+        fake.scriptedEmbed = new float[0];
+        Server server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0))
+                .addService(fake)
+                .build()
+                .start();
+        ManagedChannel channel = ManagedChannelBuilder.forAddress("127.0.0.1", server.getPort())
+                .usePlaintext()
+                .build();
+        try (TurboEmbedEmbeddingModel model = TurboEmbedEmbeddingModel.remote(
+                GRPCInferenceServiceGrpc.newBlockingStub(channel), null, "tiny-embed", 0)) {
+            // 1 * 2^30 * 4 bytes is 2^32, which wraps to 0 in int arithmetic.
+            IllegalStateException e = assertThrows(
+                    IllegalStateException.class, () -> model.call(new EmbeddingRequest(List.of("a"), null)));
+            assertTrue(e.getMessage().contains("raw byte length 0"), e.getMessage());
+        } finally {
+            channel.shutdownNow();
+            server.shutdownNow();
+            server.awaitTermination(5, TimeUnit.SECONDS);
         }
     }
 

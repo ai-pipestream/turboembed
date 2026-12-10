@@ -20,6 +20,13 @@ in-process `libturbo` and remote `turbo-kserve` gRPC servers.
 | `spring.ai.turboembed.max-chunk-chars` | Maximum chunk width for in-process sentence chunking (default `1000`). |
 | `spring.ai.turboembed.overlap-sentences` | Overlapping sentences between adjacent in-process chunks (default `0`). |
 
+An embedding model is either in-process (`bundle-path`) or remote
+(`endpoint` and `model-name`); setting both is refused at startup, and so
+is setting both `rerank-bundle-path` and `rerank-model-name`. In-process
+beans also need a runtime bridge on the classpath, `turboembed-jni` or
+(Java 25 and newer) `turboembed-panama`, and `libturbo` where that bridge
+loads it.
+
 ## Testing
 
 Build `libturbo` first, then run the Gradle tests from `clients/`:

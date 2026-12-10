@@ -21,11 +21,15 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.core.env.Environment;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 import turbo.result.v1.AnalysisServiceGrpc;
 
 /**
@@ -37,6 +41,7 @@ import turbo.result.v1.AnalysisServiceGrpc;
 @EnableConfigurationProperties(TurboEmbedProperties.class)
 @ConditionalOnProperty(prefix = "spring.ai.turboembed", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class TurboEmbedAutoConfiguration {
+    private static final String PREFIX = "spring.ai.turboembed.";
     private static final Metadata.Key<String> AUTHORIZATION_KEY =
             Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
 
@@ -90,12 +95,11 @@ public class TurboEmbedAutoConfiguration {
 
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean
-    @ConditionalOnExpression(
-            "!'${spring.ai.turboembed.bundle-path:}'.isEmpty() || "
-                    + "( !'${spring.ai.turboembed.endpoint:}'.isEmpty() && !'${spring.ai.turboembed.model-name:}'.isEmpty() )")
+    @Conditional(EmbeddingConfigured.class)
     public TurboEmbedEmbeddingModel turboEmbedEmbeddingModel(
             TurboEmbedProperties props, ObjectProvider<ManagedGrpcChannel> channelProvider) {
-        if (props.getBundlePath() != null) {
+        requireOne(props.getBundlePath(), props.getModelName(), "bundle-path", "model-name");
+        if (isSet(props.getBundlePath())) {
             TurboSession session = TurboSession.open(props.getBundlePath());
             return TurboEmbedEmbeddingModel.inProcess(session, TurboEmbedOptions.DEFAULT, true);
         }
@@ -106,12 +110,11 @@ public class TurboEmbedAutoConfiguration {
 
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean
-    @ConditionalOnExpression(
-            "!'${spring.ai.turboembed.rerank-bundle-path:}'.isEmpty() || "
-                    + "( !'${spring.ai.turboembed.endpoint:}'.isEmpty() && !'${spring.ai.turboembed.rerank-model-name:}'.isEmpty() )")
+    @Conditional(RerankerConfigured.class)
     public TurboEmbedReranker turboEmbedReranker(
             TurboEmbedProperties props, ObjectProvider<ManagedGrpcChannel> channelProvider) {
-        if (props.getRerankBundlePath() != null) {
+        requireOne(props.getRerankBundlePath(), props.getRerankModelName(), "rerank-bundle-path", "rerank-model-name");
+        if (isSet(props.getRerankBundlePath())) {
             TurboSession session = TurboSession.open(props.getRerankBundlePath());
             return TurboEmbedReranker.inProcess(session, TurboRerankOptions.DEFAULT, true);
         }
@@ -122,19 +125,56 @@ public class TurboEmbedAutoConfiguration {
 
     @Bean(destroyMethod = "close")
     @ConditionalOnMissingBean
-    @ConditionalOnExpression(
-            "!'${spring.ai.turboembed.bundle-path:}'.isEmpty() || "
-                    + "( !'${spring.ai.turboembed.endpoint:}'.isEmpty() && !'${spring.ai.turboembed.model-name:}'.isEmpty() )")
+    @Conditional(EmbeddingConfigured.class)
     public TurboEmbedDocumentChunker turboEmbedDocumentChunker(
             TurboEmbedProperties props, ObjectProvider<ManagedGrpcChannel> channelProvider) {
-        ManagedGrpcChannel managed = channelProvider.getIfAvailable();
-        if (managed != null && props.getModelName() != null && !props.getModelName().isBlank()) {
+        requireOne(props.getBundlePath(), props.getModelName(), "bundle-path", "model-name");
+        if (!isSet(props.getBundlePath())) {
+            ManagedGrpcChannel managed = channelProvider.getObject();
             return TurboEmbedDocumentChunker.remote(
                     AnalysisServiceGrpc.newBlockingStub(managed.channel()), props.getModelName());
         }
         TurboAnalyzer analyzer = TurboAnalyzer.create(TurboAnalyzer.Config.forLanguage(props.getLanguage()));
         return TurboEmbedDocumentChunker.inProcess(
                 analyzer, props.getMaxChunkChars(), props.getOverlapSentences(), true);
+    }
+
+    /**
+     * Refuses a model given both in-process and remote. The embedding model and the chunker would
+     * otherwise pick different sides of the same setting.
+     */
+    private static void requireOne(Path bundlePath, String modelName, String pathKey, String nameKey) {
+        if (isSet(bundlePath) && modelName != null && !modelName.isBlank()) {
+            throw new IllegalStateException(
+                    PREFIX + pathKey + " and " + PREFIX + nameKey + " name one model twice; set one of them");
+        }
+    }
+
+    private static boolean isSet(Path path) {
+        return path != null && !path.toString().isBlank();
+    }
+
+    private static boolean isSet(Environment env, String key) {
+        String value = env.getProperty(PREFIX + key);
+        return value != null && !value.isBlank();
+    }
+
+    /** An embedding model is configured: a local bundle, or an endpoint and a model name. */
+    static final class EmbeddingConfigured implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            Environment env = context.getEnvironment();
+            return isSet(env, "bundle-path") || (isSet(env, "endpoint") && isSet(env, "model-name"));
+        }
+    }
+
+    /** A reranker is configured: a local rerank bundle, or an endpoint and a rerank model name. */
+    static final class RerankerConfigured implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            Environment env = context.getEnvironment();
+            return isSet(env, "rerank-bundle-path") || (isSet(env, "endpoint") && isSet(env, "rerank-model-name"));
+        }
     }
 
     private static ClientInterceptor bearerInterceptor(String token) {
