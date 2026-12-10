@@ -36,7 +36,8 @@ async fn compare(backend: &str, device: u32) {
     .unwrap();
     let question = "What does the encoder test?";
     let context = "The tiny encoder tests deterministic question answering across windows. ".repeat(17);
-    assert!(direct.logits(question, &context).unwrap().len() > 2);
+    let windows = direct.logits(question, &context).unwrap().len();
+    assert!(windows > 2);
     let opts = DecodeOptions { null_threshold: -1e6, top_k: 3, ..Default::default() };
     let Answer::Spans { answers, null_score, null_probability } = direct.answer(question, &context, opts).unwrap()
     else {
@@ -93,6 +94,15 @@ async fn compare(backend: &str, device: u32) {
         }
         assert_eq!(got.parameters["null_score"], param(ParameterChoice::DoubleParam(null_score)));
         assert_eq!(got.parameters["null_probability"], param(ParameterChoice::DoubleParam(null_probability)));
+    }
+    let metrics = server.metrics();
+    for (series, value) in [
+        ("model_device_seconds_count", 2 * windows.div_ceil(2)),
+        ("batch_size_sum", 2 * windows),
+        ("model_run_failures_total", 0),
+    ] {
+        let expected = format!("turbo_kserve_{series}{{model=\"qa\"}} {value}");
+        assert!(metrics.lines().any(|line| line == expected), "missing {expected}");
     }
     server.stop().await;
 }

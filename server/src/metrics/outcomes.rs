@@ -6,8 +6,9 @@
 //! outcome.
 
 use std::collections::{BTreeMap, HashSet};
-use std::fmt::Write as _;
 use std::sync::Mutex;
+
+use super::expo::{Expo, Kind, escaped};
 
 use crate::proto::result::analyze_progressive_event::Event;
 use crate::proto::result::analyze_stream_response::Outcome;
@@ -46,12 +47,6 @@ fn code_name(code: i32) -> &'static str {
     turbo::status::name(code).to_str().unwrap_or("TURBO_E_UNKNOWN")
 }
 
-/// A label value with `\` and `"` escaped, and a line break written as
-/// `\n`, as the text exposition format says.
-fn escaped(v: &str) -> String {
-    v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
-}
-
 impl Outcomes {
     pub(super) fn document(&self, method: &'static str, turbo_code: Option<i32>) {
         let key = (method, turbo_code.is_some(), turbo_code.unwrap_or(0));
@@ -63,31 +58,26 @@ impl Outcomes {
         *steps.entry((step.to_owned(), outcome, turbo_code)).or_insert(0) += 1;
     }
 
-    pub(super) fn render(&self, out: &mut String) {
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_documents_total Documents answered inside a streaming call, by method, outcome, and turbo status."
+    pub(super) fn render(&self, out: &mut Expo) {
+        out.family(
+            "turbo_kserve_documents_total",
+            Kind::Counter,
+            "Documents answered inside a streaming call, by method, outcome, and turbo status.",
         );
-        let _ = writeln!(out, "# TYPE turbo_kserve_documents_total counter");
         for (&(method, failed, code), n) in self.documents.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             let outcome = if failed { "failed" } else { "ok" };
-            let code = code_name(code);
-            let _ = writeln!(
-                out,
-                "turbo_kserve_documents_total{{method=\"{method}\",outcome=\"{outcome}\",turbo_code=\"{code}\"}} {n}"
-            );
+            let labels = format!("method=\"{method}\",outcome=\"{outcome}\",turbo_code=\"{}\"", code_name(code));
+            out.sample("turbo_kserve_documents_total", &labels, n);
         }
-        let _ = writeln!(
-            out,
-            "# HELP turbo_kserve_steps_total Progressive analysis steps by step, outcome, and turbo status; a skipped step carries the status of the failure it depends on."
+        out.family(
+            "turbo_kserve_steps_total",
+            Kind::Counter,
+            "Progressive analysis steps by step, outcome, and turbo status; a skipped step carries the status of the failure it depends on.",
         );
-        let _ = writeln!(out, "# TYPE turbo_kserve_steps_total counter");
         for ((step, outcome, code), n) in self.steps.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             let (step, outcome, code) = (escaped(step), outcome.name(), code_name(*code));
-            let _ = writeln!(
-                out,
-                "turbo_kserve_steps_total{{step=\"{step}\",outcome=\"{outcome}\",turbo_code=\"{code}\"}} {n}"
-            );
+            let labels = format!("step=\"{step}\",outcome=\"{outcome}\",turbo_code=\"{code}\"");
+            out.sample("turbo_kserve_steps_total", &labels, n);
         }
     }
 }
@@ -166,8 +156,9 @@ mod tests {
         for (event, wrote_skipped) in events {
             tally.count(&metrics, event, *wrote_skipped);
         }
-        let mut out = String::new();
+        let mut out = Expo::new(crate::metrics::Format::Text);
         metrics.outcomes.render(&mut out);
+        let out = out.finish();
         let series = out.lines().filter_map(|l| l.strip_prefix("turbo_kserve_steps_total"));
         series.map(str::to_owned).collect()
     }
@@ -214,8 +205,9 @@ mod tests {
         o.document("AnalyzeStream", Some(crate::api::TURBO_E_INTERNAL));
         o.step("turbo:chunk-vectors", StepOutcome::Failed, crate::api::TURBO_E_INTERNAL);
         o.step("a\"b", StepOutcome::Ok, 0);
-        let mut out = String::new();
+        let mut out = Expo::new(crate::metrics::Format::Text);
         o.render(&mut out);
+        let out = out.finish();
         for line in [
             "turbo_kserve_documents_total{method=\"AnalyzeStream\",outcome=\"ok\",turbo_code=\"TURBO_OK\"} 1",
             "turbo_kserve_documents_total{method=\"AnalyzeStream\",outcome=\"failed\",turbo_code=\"TURBO_E_INTERNAL\"} 2",

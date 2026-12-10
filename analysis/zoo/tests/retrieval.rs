@@ -1,8 +1,10 @@
-//! The retrieval checkpoints in the built-in index (#913).
+//! The retrieval checkpoints in the built-in index (#913), and the
+//! reranker beside them (#1068).
 
 use turbo_zoo::{Format, Index, Kind, Licence, LicenceClass, Policy};
 
-const RETRIEVAL_CHECKPOINTS: [&str; 2] = ["opensearch-neural-sparse-encoding-v1", "colbert-ir-colbertv2.0"];
+const RETRIEVAL_CHECKPOINTS: [&str; 3] =
+    ["opensearch-neural-sparse-encoding-v1", "colbert-ir-colbertv2.0", "cross-encoder-ms-marco-minilm-l6-v2"];
 
 #[test]
 fn the_retrieval_checkpoints_are_pinned_local_only_through_ms_marco() {
@@ -20,6 +22,13 @@ fn the_retrieval_checkpoints_are_pinned_local_only_through_ms_marco() {
             "colbert-ir/colbertv2.0",
             "c1e84128e85ef755c096a95bdb06b47793b13acf",
             Licence::Mit,
+            &["model.safetensors", "config.json", "tokenizer.json"][..],
+        ),
+        (
+            RETRIEVAL_CHECKPOINTS[2],
+            "cross-encoder/ms-marco-MiniLM-L6-v2",
+            "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+            Licence::Apache2,
             &["model.safetensors", "config.json", "tokenizer.json"][..],
         ),
     ] {

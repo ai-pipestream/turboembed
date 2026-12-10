@@ -1,0 +1,85 @@
+// Shared configuration for every Java client module (issue #2451).
+plugins {
+    alias(libs.plugins.protobuf) apply false
+}
+
+allprojects {
+    group = 'ai.pipestream'
+    // A release build passes its tag's version with -PpublishVersion=X.Y.Z.
+    version = findProperty('publishVersion') ?: '0.1.0'
+}
+
+subprojects {
+    apply plugin: 'java-library'
+    apply plugin: 'maven-publish'
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+    }
+
+    // LICENSE and NOTICE ride in every jar (classes and sources) under META-INF.
+    tasks.withType(Jar).configureEach {
+        from(rootProject.file('../LICENSE')) { into 'META-INF' }
+        from(rootProject.file('../NOTICE')) { into 'META-INF' }
+    }
+
+    // Reproducible jars: fixed entry timestamps and a stable entry order.
+    tasks.withType(AbstractArchiveTask).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+        // The bridge tests load the native libturbo from target/ and read the
+        // sealed bundles under testdata/, and Gradle tracks neither as an
+        // input. Every test task runs every time, as Maven's did, and never
+        // answers from a cache.
+        outputs.upToDateWhen { false }
+        outputs.cacheIf { false }
+        testLogging {
+            events 'failed'
+            exceptionFormat = 'full'
+        }
+    }
+
+    publishing {
+        publications {
+            maven(MavenPublication) {
+                from components.java
+                pom {
+                    name = project.name
+                    description = project.provider { project.description }
+                    url = 'https://github.com/ai-pipestream/turboembed'
+                    licenses {
+                        license {
+                            name = 'Apache-2.0'
+                            url = 'https://www.apache.org/licenses/LICENSE-2.0.txt'
+                            distribution = 'repo'
+                        }
+                    }
+                    scm {
+                        connection = 'scm:git:https://github.com/ai-pipestream/turboembed.git'
+                        url = 'https://github.com/ai-pipestream/turboembed'
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The in-process bridges' test JVMs find libturbo in the Cargo target
+// directories and the sealed bundles at the repository root.
+ext.bridgeTestProperties = { Test task, String bridge ->
+    def repo = rootProject.file('..')
+    task.systemProperty 'turbo.bridge', bridge
+    task.systemProperty 'turbo.library.dir',
+            [new File(repo, 'target/debug'), new File(repo, 'target/release')]*.absolutePath.join(File.pathSeparator)
+    task.systemProperty 'turbo.repo.root', repo.absolutePath
+    // -Dturbo.library.path=... on the command line reaches the test JVM, as
+    // Maven's Surefire passed it on.
+    def libraryPath = providers.systemProperty('turbo.library.path')
+    if (libraryPath.present) {
+        task.systemProperty 'turbo.library.path', libraryPath.get()
+    }
+}

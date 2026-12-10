@@ -1,0 +1,12 @@
+description = 'The conformance suite every in-process Java binding of libturbo runs: the same rows, labels, probabilities, vectors and errors over the sealed testdata bundles, whichever bridge is loaded.'
+
+dependencies {
+    api project(':turboembed-api')
+    // The suite's assertions; each bridge's test classpath brings JUnit itself.
+    compileOnly libs.junit.jupiter.api
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.compilerArgs += ['-Xlint:all', '-Werror']
+}

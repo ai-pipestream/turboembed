@@ -6,37 +6,31 @@
 
 use turbo_analysis_layers::{Modifier, TimeGrain};
 
-use crate::engine::{Ctx, Item, Rule, glued, glued_word, node, opt_word, word};
+use crate::engine::{Ctx, Item, Rule, glued, node, opt_word, word};
 use crate::lang::en::time::compose as en;
 use crate::lang::en::time::lexicon::rel;
 use crate::lang::en::time::{clock_of, r, term};
-use crate::time::spec::{DateSpec, Part, Shown};
+use crate::time::spec::{DateSpec, Shown};
 use crate::value::Value;
 
-use super::{BARE, CLOCK, DATE, DT, DTP, DUR, HOL, PART, PARTD, RELW};
+use super::{BARE, CLOCK, DATE, DT, DTP, DUR, GENITIVE, HOL, PART, PARTD, RELW};
+
+fn non_genitive_part(v: &Value) -> Option<crate::time::spec::Part> {
+    (term(v).1 & GENITIVE == 0).then(|| en::single_part(v))?
+}
 
 /// A day and a part of it written as one word: `morgenavond`,
-/// `maandagmiddag`.
+/// `maandagmiddag`, `maandagmorgen`.
 fn b_date_glued_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    let p = en::single_part(&v[1])?;
-    en::day_part(c, en::day_of(c, &v[0])?, p, Modifier::NONE)
+    en::day_part(c, en::day_of(c, &v[0])?, non_genitive_part(&v[1])?, Modifier::NONE)
 }
 
-/// `maandagmorgen`, `zondagmorgen`: the morning.
-fn b_date_morning(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::day_part(c, en::day_of(c, &v[0])?, Part::Morning, Modifier::NONE)
-}
-
-/// `vanavond`, `vanochtend`: today's part.
+/// `vanavond`, `vanochtend`, `vanmorgen`: today's part.
 fn b_today_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::day_part(c, en::today(), en::single_part(&v[0])?, Modifier::NONE)
+    en::day_part(c, en::today(), non_genitive_part(&v[0])?, Modifier::NONE)
 }
 
-fn b_this_morning(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    en::day_part(c, en::today(), Part::Morning, Modifier::NONE)
-}
-
-/// `deze avond`, `komende avond`, `afgelopen nacht`.
+/// `deze avond`, `deze morgen`, `komende avond`, `afgelopen nacht`.
 fn b_rel_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let (n, kind) = term(&v[0]);
     let n = match kind {
@@ -44,7 +38,7 @@ fn b_rel_part(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         rel::NEXT | rel::COMING | rel::UPCOMING | rel::LAST | rel::PAST => n,
         _ => return None,
     };
-    let p = en::single_part(&v[1])?;
+    let p = non_genitive_part(&v[1])?;
     en::day_part(c, DateSpec::Rel { grain: TimeGrain::Day, n: n as i16 }, p, Modifier::NONE)
 }
 
@@ -82,9 +76,7 @@ pub(super) static RULES: &[Rule] = &[
     rr("dtp_date_part", DTP, &[node(DATE), node(PARTD)], en::b_date_part),
     rr("dtp_part_date", DTP, &[node(PARTD), opt_word("van"), node(DATE)], en::b_part_date),
     rr("dtp_date_glued_part", DTP, &[node(DATE), glued(PART)], b_date_glued_part),
-    rr("dtp_date_morning", DTP, &[node(DATE), glued_word("morgen")], b_date_morning),
     rr("dtp_today_part", DTP, &[word("van"), glued(PART)], b_today_part),
-    rr("dtp_this_morning", DTP, &[word("van"), glued_word("morgen")], b_this_morning),
     rr("dtp_rel_part", DTP, &[node(RELW), node(PART)], b_rel_part),
     // The present.
     rr("dt_now", DT, &[word("nu")], en::b_now),

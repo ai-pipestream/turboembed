@@ -3,15 +3,17 @@
 
 use turbo_analysis_layers::{Date, DateTime, Modifier, Portion, Relation, TimeGrain, TimeKind};
 
-use super::super::duration::{Duration, Unit};
-use super::super::spec::{DateSpec, Point, Shown, TimeOfDay, YearRef};
-use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime};
+use super::super::duration::{Duration, MILLI, Unit};
+use super::super::spec::{DateSpec, Holiday, Point, Shown, TimeOfDay, YearRef};
+use super::super::timex::{Timex, TimexDate, TimexPoint, TimexTime, TimexYear};
 use super::dates::{DateTimex, Dated, dates, plus};
 use super::{Instant, Moment, Resolved, Span, finish};
 
 /// The grain of a point.
 pub(super) fn grain(p: &Point) -> Option<TimeGrain> {
-    if !p.shift.is_zero() {
+    if !p.shift.is_zero()
+        && (!matches!(p.time, TimeOfDay::Clock(_)) || p.shift.parts().iter().any(|(u, _)| u.is_clock()))
+    {
         return p.shift.finest().map(super::unit_grain);
     }
     match p.time {
@@ -113,7 +115,15 @@ pub(super) fn moments(p: &Point, now: DateTime) -> Option<(TimeKind, Vec<Moment>
                     sun.plus_days(i64::from(wd % 7))?
                 };
             }
-            let timex = point_timex(TimexDate::day(d), TimexTime::None);
+            // An adjacent day of a fixed holiday keeps the holiday's open
+            // year. The selected instant still follows the holiday occurrence.
+            let date = match p.date {
+                DateSpec::Holiday { holiday: Holiday::Fixed { .. }, year: YearRef::Any } if matches!(p.shift.parts(), [(Unit::Day, n)] if n.unsigned_abs() == MILLI as u32) => {
+                    TimexDate::Ymd { year: TimexYear::Any, month: Some(d.month()), day: Some(d.day()) }
+                }
+                _ => TimexDate::day(d),
+            };
+            let timex = point_timex(date, TimexTime::None);
             return Some((TimeKind::Date, vec![moment(timex, Some(Span::Point(Instant::Date(d))), true, true)]));
         }
         Instant::Date(d) => shift(DateTime::midnight(d), &p.shift)?,

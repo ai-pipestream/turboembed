@@ -27,6 +27,7 @@ pub(in crate::lang) use calendar::{
 };
 
 mod weekdays;
+use weekdays::b_next_business_day;
 pub(in crate::lang) use weekdays::{
     b_dayword, b_dom, b_dom_ordinal, b_last_weekday, b_month, b_month_sep_year, b_month_year, b_my_digits, b_nth_month,
     b_nth_week_weekday, b_nth_weekday, b_period_year, b_period_year_spelled, b_rel_month, b_rel_month_day, b_wd,
