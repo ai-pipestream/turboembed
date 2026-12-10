@@ -3,7 +3,6 @@
 This example runs TurboEmbed's dynamic-programming chunker (`turbo-chunker`) and single-pass range vectors (`turbo-analysis-embed::ChunkVectors`) over a document, computes lexical sparse weights per chunk, and emits:
 
 - PostgreSQL DDL using `vector(N)` and `sparsevec(V)` with an HNSW index,
-- SQL `INSERT ... ON CONFLICT DO UPDATE` statements with exact source byte offsets,
 - A Reciprocal Rank Fusion (RRF) hybrid query combining dense cosine distance (`<=>`), sparse inner product (`<#>`), and full-text `ts_rank`.
 
 ## Local smoke test (no Postgres required)

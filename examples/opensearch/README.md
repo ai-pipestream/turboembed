@@ -3,7 +3,7 @@
 This example projects analyzed documents into OpenSearch hybrid search documents combining:
 
 - `text` for BM25 lexical scoring,
-- `rank_features` for sparse term / SPLADE weights,
+- `rank_features` for sparse term weights,
 - `knn_vector` for TurboEmbed dense vectors,
 
 and pairs retrieval with a typed `turbo.result.v1.AnalysisService/RerankAndHighlight` request for second-stage reranking and highlight spans.

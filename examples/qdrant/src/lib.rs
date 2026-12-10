@@ -1,4 +1,4 @@
-//! Dense vectors + calibrated quantized sparse impacts formatted for Qdrant
+//! Dense vectors + max-relative quantized sparse impacts formatted for Qdrant
 //! (`PUT /collections/{name}`, `PUT /collections/{name}/points`, and hybrid
 //! prefetch + RRF `POST /collections/{name}/points/query`).
 
@@ -15,7 +15,7 @@ use turbo_analysis_layers::{Sentences, Subwords, Vectors};
 #[derive(Debug, Clone)]
 pub struct QuantizedSparse {
     pub indices: Vec<u32>,
-    /// Calibrated quantized impacts in `1..=255`, emitted as floats for Qdrant.
+    /// Max-relative quantized impacts in `1..=255`, emitted as floats for Qdrant.
     pub values: Vec<f32>,
 }
 
@@ -64,7 +64,7 @@ pub fn quantize_impacts(raw: &BTreeMap<u32, f32>, max_impact: f32, max_terms: us
 }
 
 /// Encodes `passages` into [`QdrantPoint`] entries with dense vectors and
-/// calibrated quantized subword impacts.
+/// max-relative quantized subword impacts.
 pub fn encode_passages(analyzer: &Analyzer, passages: &[&str], max_terms: usize) -> Result<Vec<QdrantPoint>, String> {
     let mut points = Vec::with_capacity(passages.len());
     for (idx, &passage) in passages.iter().enumerate() {
