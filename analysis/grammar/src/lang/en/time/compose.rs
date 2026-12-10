@@ -15,8 +15,8 @@ use super::clock::{is_meal, part};
 use super::duration::duration_of;
 use super::lexicon::rel;
 use super::{
-    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, PART, PARTD, RELW, TONIGHT, WEEKDAY, clock_of, date_of,
-    emit, emit_point, plain, r, term, tval,
+    BARE, CLOCK, DATE, DAYWORD, DPOINT, DT, DTP, DUR, HOL, MODED, PART, PARTD, RELW, TONIGHT, WEEKDAY, any_point,
+    clock_of, date_of, emit, emit_point, plain, r, term, tval,
 };
 
 /// A child's date when it names one day: `tomorrow`, `May 5`, `Friday`.
@@ -215,14 +215,27 @@ pub(crate) fn b_ago(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// A point moved from another: `3 days after January 12th`, `two weeks
 /// before Christmas`.
 pub(crate) fn shifted(c: &Ctx<'_>, d: Duration, base: &Value) -> Option<Value> {
-    let p = plain(c, base)?;
+    let (point, modifier) = any_point(c, base)?;
     // A day moves by days or longer: `3 minutes from today` is two
-    // mentions.
+    // mentions. Moving the end of a day (`3 days from the end of the
+    // day`) keeps that end on the day it lands on.
     let clock = d.parts().iter().any(|(u, _)| u.is_clock());
-    if !p.shift.is_zero() || p.date == DateSpec::None || (clock && p.time == TimeOfDay::None) {
+    if !point.shift.is_zero() || point.date == DateSpec::None || (clock && point.time == TimeOfDay::None) {
         return None;
     }
-    emit_point(c, Point { shift: d, ..p })
+    let keep_end = modifier.relation == Relation::None
+        && modifier.portion == Portion::End
+        && point.date.is_day()
+        && point.time == TimeOfDay::None
+        && !clock;
+    if !modifier.is_none() && !keep_end {
+        return None;
+    }
+    let moved = Point { shift: d, ..point };
+    if keep_end {
+        return emit(c, TimeValue::Point { point: moved, modifier, clip: false });
+    }
+    emit_point(c, moved)
 }
 
 /// Shifts count from the start of a period. Its preceding day is one
@@ -352,6 +365,8 @@ pub(super) static RULES: &[Rule] = &[
     }),
     rr("dt_after", DT, &[node(DUR), word("after"), node(DATE)], b_after),
     rr("dt_from", DT, &[node(DUR), word("from"), node(DATE)], b_after),
+    rr("dt_from_end", DT, &[node(DUR), word("from"), node(MODED)], b_after),
+    rr("dt_after_end", DT, &[node(DUR), word("after"), node(MODED)], b_after),
     rr("dt_before", DT, &[node(DUR), word("before"), node(DATE)], b_before),
     rr("dt_after_hol", DT, &[node(DUR), word("after"), node(HOL)], b_after),
     rr("dt_before_hol", DT, &[node(DUR), word("before"), node(HOL)], b_before),

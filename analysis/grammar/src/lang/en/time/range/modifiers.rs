@@ -198,7 +198,12 @@ pub(in crate::lang) fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// week`, said of the reference's own period, stops at the reference.
 pub(super) fn portion(c: &Ctx<'_>, v: &Value, portion: Portion, clip: bool) -> Option<Value> {
     let TimeValue::Point { point, modifier, clip: false } = tval(c, v)? else { return None };
-    if !modifier.is_none() || !point.shift.is_zero() || point.date == DateSpec::None || point.time != TimeOfDay::None {
+    if !modifier.is_none() || point.date == DateSpec::None || point.time != TimeOfDay::None {
+        return None;
+    }
+    // A shifted day still has an end (`the end of 3 days from today`).
+    // A shifted week, month or year is not that day.
+    if !point.shift.is_zero() && !(portion == Portion::End && point.date.is_day()) {
         return None;
     }
     // `later in today` is the day's second half.
@@ -293,15 +298,19 @@ fn part_of_day_follows(c: &Ctx<'_>) -> bool {
     is_part_word(c.word(i))
 }
 
-/// `end of the day tomorrow`, `eod on monday`: the end of the day named
-/// after it, as `end of tomorrow` is. A week or a month after it stays a
-/// mention of its own, and a day followed by a part of the day (`monday
-/// morning`) stays paired with that part.
+/// `end of the day tomorrow`, `eod on monday`, `end of the day 3 days
+/// from today`: the end of the day named after it, as `end of tomorrow`
+/// is. A week or a month after it stays a mention of its own, and a day
+/// followed by a part of the day (`monday morning`) stays paired with
+/// that part.
 pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if part_of_day_follows(c) {
         return None;
     }
-    date_of(c, v.last()?).filter(|d| d.is_day())?;
+    let (point, modifier) = any_point(c, v.last()?)?;
+    if !modifier.is_none() || point.time != TimeOfDay::None || !point.date.is_day() {
+        return None;
+    }
     b_end(v, c)
 }
 
