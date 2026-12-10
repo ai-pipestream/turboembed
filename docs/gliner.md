@@ -381,8 +381,9 @@ When `encoder-bundle/` (or `encoder-seal.json`) is present:
   a device and an artifact (never on weight-tamper or seal integrity failures).
 - Requesting a named device whose backend has no sealed artifact in the
   package refuses with `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
-- Requesting `device=npu[:N]` is refused with `TURBO_E_UNSUPPORTED` because the
-  Intel NPU backend does not have a `FAMILY_DEBERTA_V2` encoder yet.
+- Requesting `device=npu[:N]` is refused with `TURBO_E_UNSUPPORTED_OPTION`
+  because the Intel NPU backend does not have a `FAMILY_DEBERTA_V2` encoder
+  yet.
 
 Legacy packages without `encoder-bundle/` or `encoder-seal.json` continue
 to load on the CPU encoder at F32 (`device=cpu` or `device=select`), and
@@ -397,7 +398,7 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 | `levelzero` | F32 | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
-| `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED`) | Host CPU | Host CPU |
+| `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Host CPU | Host CPU |
 
 #### Serving examples
 
