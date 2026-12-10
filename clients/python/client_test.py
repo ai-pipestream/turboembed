@@ -91,6 +91,9 @@ def check_local_refusals() -> None:
     local_refusal(lambda: Client("dns:///127.0.0.1:1"))
     local_refusal(lambda: Client("127.0.0.1:1/path"))
     local_refusal(lambda: Client("127.0.0.1:1", timeout=0))
+    local_refusal(lambda: Client("127.0.0.1:1", timeout=math.inf))
+    local_refusal(lambda: Client("127.0.0.1:1", timeout="5"))
+    local_refusal(lambda: Client("127.0.0.1:1", token=123), TypeError)
     local_refusal(lambda: Client("127.0.0.1:1", max_message_bytes=0))
     local_refusal(lambda: Tls(certificate_chain=b"pem"))
     with Client("127.0.0.1:1") as c:
@@ -101,8 +104,91 @@ def check_local_refusals() -> None:
         local_refusal(lambda: c.embed(EMBED, ["x", b"y"]), TypeError)
         local_refusal(lambda: c.rerank("q", ["a", "b"], model=RERANK, doc_ids=["only one"]))
         local_refusal(lambda: c.rerank("q", ["a"], model=RERANK, highlights="best"))
+        local_refusal(lambda: c.rerank("q", ["a"], model=RERANK, highlights=1))
+        local_refusal(lambda: c.rerank("q", ["a"], model=RERANK, top_k=2**32))
+        local_refusal(lambda: c.rerank(123, ["a"], model=RERANK), TypeError)
+        local_refusal(lambda: c.embed(EMBED, {"a": 1}), TypeError)
+        local_refusal(lambda: c.embed(123, ["x"]), TypeError)
+        local_refusal(lambda: c.embed(EMBED, ["x"], max_tokens=2**32))
         empty = c.embed(EMBED, [])
         assert len(empty) == 0 and empty.raw == b"" and list(empty) == [], "an empty batch is no call"
+        local_refusal(lambda: c.embed(EMBED, [], role="title"))
+        local_refusal(lambda: c.embed(EMBED, [], dim=-1))
+        local_refusal(lambda: c.embed(EMBED, [], batch_size=0))
+        local_refusal(lambda: c.embed(EMBED, [], priority="urgent"))
+    closed = Client("127.0.0.1:1")
+    closed.close()
+    local_refusal(lambda: closed.ready())
+    local_refusal(lambda: closed.capabilities())
+    local_refusal(lambda: closed.embed(EMBED, ["x"]))
+    local_refusal(lambda: closed.analysis.Capabilities(analysis.CapabilitiesRequest(), timeout=5))
+
+
+class _FakeInference:
+    def __init__(self, response) -> None:
+        self._response = response
+
+    def ModelInfer(self, request, timeout=None, metadata=None):
+        return self._response
+
+
+class _FakeAnalysis:
+    def __init__(self, rerank_response=None, events=()) -> None:
+        self._rerank_response = rerank_response
+        self._events = events
+
+    def RerankAndHighlight(self, request, timeout=None, metadata=None):
+        return self._rerank_response
+
+    def AnalyzeDocumentProgressive(self, request, timeout=None):
+        return iter(self._events)
+
+
+def _embed_response(arm: str):
+    response = kserve.ModelInferResponse(model_name=EMBED)
+    response.outputs.add(name="vectors", datatype="FP32", shape=[1, 2])
+    response.raw_output_contents.append(b"\x00\x00\x00\x00" * 2)
+    setattr(response.parameters["input_tokens"], arm, "many" if arm == "string_param" else 3)
+    return response
+
+
+def check_malformed_responses() -> None:
+    """Answers this client cannot read are refused, never silently taken."""
+    with Client("127.0.0.1:1") as client:
+        client.inference = _FakeInference(_embed_response("string_param"))
+        try:
+            client.embed(EMBED, ["x"])
+        except TurboError as err:
+            assert "input_tokens" in str(err), err
+        else:
+            raise AssertionError("a string input_tokens was counted as 0")
+
+        client.inference = _FakeInference(_embed_response("int64_param"))
+        assert client.embed(EMBED, ["x"]).input_tokens == 3, "the int64 answer still counts"
+
+        client.analysis = _FakeAnalysis(rerank_response=rerank_pb.RerankAndHighlightResponse(offsets=typed.OFFSET_MODE_UTF8))
+        local_refusal(lambda: client.rerank("q", ["a passage"], model=RERANK), TurboError)
+
+        complete = analysis.AnalyzeProgressiveEvent(
+            complete=analysis.DocumentGraphResponse(
+                typed=typed.TypedDocumentResult(raw_text="hello", offsets=CODE_POINT)
+            )
+        )
+        client.analysis = _FakeAnalysis(events=[complete])
+        local_refusal(lambda: client.analyze("hello"), TurboError)
+
+        receipt = analysis.AnalyzeProgressiveEvent()
+        receipt.receipt.SetInParent()
+        utf8_typed = typed.TypedDocumentResult(raw_text="hello", offsets=typed.OFFSET_MODE_UTF8)
+        utf8_complete = analysis.AnalyzeProgressiveEvent(
+            complete=analysis.DocumentGraphResponse(typed=utf8_typed)
+        )
+        client.analysis = _FakeAnalysis(events=[utf8_complete, receipt])
+        local_refusal(lambda: client.analyze("hello"), TurboError)
+
+        client.analysis = _FakeAnalysis(events=[complete, receipt])
+        document = client.analyze("hello")
+        assert document.receipt is not None, "a complete stream with its receipt still answers"
 
 
 def check_tokens(addr: str, token: str) -> None:
@@ -306,6 +392,7 @@ def main(argv: list[str]) -> None:
     addr, token, tls_port, certs = argv[1], argv[2], argv[3], pathlib.Path(argv[4])
     check_installed_wheel()
     check_local_refusals()
+    check_malformed_responses()
     check_tokens(addr, token)
     with Client(addr, token=token, timeout=60) as client:
         check_embed(client)

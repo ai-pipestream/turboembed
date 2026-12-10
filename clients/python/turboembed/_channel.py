@@ -97,6 +97,8 @@ def check_token_transport(target: Target, token: str | None) -> None:
     the Rust client keeps (clients/rust/src/remote_auth.rs)."""
     if token is None:
         return
+    if not isinstance(token, str):
+        raise TypeError(f"token must be a str, not {type(token).__name__}")
     if not token.strip():
         raise ValueError("token must not be blank")
     if not target.secure and not is_loopback(target.host):
@@ -133,8 +135,17 @@ class _Defaults(
     def __init__(self, headers: list[tuple[str, str]], timeout: float | None) -> None:
         self._headers = headers
         self._timeout = timeout
+        self._closed = False
+
+    def close(self) -> None:
+        """Refuse every later call. A call on the closed intercepted channel
+        below crashes the process inside the generated stub instead of
+        raising, so the refusal happens here, before the channel is touched."""
+        self._closed = True
 
     def _details(self, d: grpc.ClientCallDetails) -> _CallDetails:
+        if self._closed:
+            raise ValueError("client is closed")
         metadata = list(d.metadata or ())
         present = {k.lower() for k, _ in metadata}
         metadata.extend((k, v) for k, v in self._headers if k not in present)
@@ -162,8 +173,9 @@ def open_channel(
     timeout: float | None,
     max_message_bytes: int,
     options: list[tuple[str, object]],
-) -> tuple[grpc.Channel, grpc.Channel]:
-    """The raw channel, and the same channel with the defaults on every call."""
+) -> tuple[grpc.Channel, grpc.Channel, _Defaults]:
+    """The raw channel, the same channel with the defaults on every call,
+    and the defaults interceptor that carries the closed refusal."""
     opts = [
         ("grpc.max_receive_message_length", max_message_bytes),
         ("grpc.max_send_message_length", max_message_bytes),
@@ -180,4 +192,5 @@ def open_channel(
     headers = [(PRIORITY_HEADER, priority)]
     if token is not None:
         headers.append((AUTH_HEADER, f"Bearer {token.strip()}"))
-    return raw, grpc.intercept_channel(raw, _Defaults(headers, timeout))
+    defaults = _Defaults(headers, timeout)
+    return raw, grpc.intercept_channel(raw, defaults), defaults
