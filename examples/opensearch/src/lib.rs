@@ -48,11 +48,10 @@ pub fn project_documents(analyzer: &Analyzer, docs: &[(&str, &str)]) -> Result<V
         let vecs = doc.get::<Vectors<Sentences>>().ok_or("missing Vectors<Sentences> layer")?;
         let tokens = doc.get::<Tokens>().ok_or("missing Tokens layer")?;
         let dim = vecs.dim as usize;
-        let rows = vecs.data.len() / dim;
         let mut dense = vec![0.0f32; dim];
-        for r in 0..rows {
-            for d in 0..dim {
-                dense[d] += vecs.data[r * dim + d];
+        for row in vecs.data.chunks_exact(dim) {
+            for (v, &x) in dense.iter_mut().zip(row) {
+                *v += x;
             }
         }
         let norm: f32 = dense.iter().map(|v| v * v).sum::<f32>().sqrt();

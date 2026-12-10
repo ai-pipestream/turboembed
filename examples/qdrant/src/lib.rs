@@ -80,10 +80,9 @@ pub fn encode_passages(analyzer: &Analyzer, passages: &[&str], max_terms: usize)
         let dim = vecs.dim as usize;
         // Mean-pool sentence vectors for the passage and renormalize.
         let mut dense = vec![0.0f32; dim];
-        let count = vecs.data.len() / dim;
-        for row in 0..count {
-            for d in 0..dim {
-                dense[d] += vecs.data[row * dim + d];
+        for row in vecs.data.chunks_exact(dim) {
+            for (v, &x) in dense.iter_mut().zip(row) {
+                *v += x;
             }
         }
         let norm: f32 = dense.iter().map(|v| v * v).sum::<f32>().sqrt();
