@@ -9,6 +9,7 @@ use std::num::NonZeroU32;
 
 use common::{Case, JvmSpan, compare_layers, run};
 use turbo_analysis::Span;
+use turbo_goldens::expect::upstream::{self, IntendedDivergence, KEEP_EVERY_LINE_BREAK, SIMPLE_KEEP_NEW_LINES};
 use turbo_goldens::expect::{simple_newline_spans, whole_character_spans};
 use turbo_tokenize::{TokenizerOptions, WordTokenizer, WordType, simple_spans, whitespace_spans, word_tokens};
 use turbo_unicode::utf16::byte_to_utf16;
@@ -92,15 +93,18 @@ fn whitespace() {
 /// plus a token at every line break. Where the Java output equals that,
 /// the Rust output is compared with the Java output; where it does not,
 /// the Rust output is compared with the corrected expectation, and the
-/// inputs where that happened must be exactly the ones listed, so a new
-/// difference cannot pass unnoticed.
+/// inputs where that happened must be exactly the ones the intended
+/// divergences `waived` name (#2479, `turbo_goldens::expect::upstream`),
+/// so a new difference cannot pass unnoticed and a golden made again
+/// from a fixed OpenNLP fails here until its entry is deleted.
 fn newlines(
     name: &str,
     plain_name: &str,
     class: &str,
     run: fn(&str, TokenizerOptions, &mut Vec<Span>),
-    affected: &[&str],
+    waived: &[&IntendedDivergence],
 ) {
+    let affected = upstream::inputs(&format!("tokenize/{name}/edge"), waived);
     let options = TokenizerOptions { keep_newlines: true };
     let plain = cases(plain_name, class, false);
     let mut differs = Vec::new();
@@ -123,23 +127,19 @@ fn newlines(
             assert_eq!(rust, corrected, "{} (corrected)", case.path.display());
         }
     }
-    assert_eq!(differs, affected, "{name}: the inputs where the Java output differs");
+    let tags: Vec<String> = waived.iter().map(|w| w.tag()).collect();
+    assert_eq!(differs, affected, "{name}: the inputs where the Java output differs, waived as {tags:?}");
 }
 
 #[test]
 fn whitespace_newlines() {
-    newlines("whitespace+keep-new-lines", "whitespace", WHITESPACE, whitespace_spans, &["line-separators"]);
+    newlines("whitespace+keep-new-lines", "whitespace", WHITESPACE, whitespace_spans, &[&KEEP_EVERY_LINE_BREAK]);
 }
 
 #[test]
 fn simple_newlines_unicode() {
-    newlines(
-        "simple+keep-new-lines",
-        "simple",
-        SIMPLE,
-        simple_spans,
-        &["leading-trailing", "line-separators", "whitespace-only"],
-    );
+    let waived = [&KEEP_EVERY_LINE_BREAK, &SIMPLE_KEEP_NEW_LINES];
+    newlines("simple+keep-new-lines", "simple", SIMPLE, simple_spans, &waived);
 }
 
 #[test]

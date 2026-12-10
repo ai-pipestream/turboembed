@@ -376,7 +376,7 @@ pub(crate) async fn run_search(
         };
         let _docs = rerank_loaded.metrics.track_docs(passages.len(), Some(rerank_loaded.device_label));
         let logits =
-            score_rerank_batches(&state, &rerank_loaded, held.slot(), &query_text, &passages, &opts, &deadline)?;
+            score_rerank_batches(&state, &rerank_loaded, held.slot(), &query_text, &passages, &opts, &deadline)?.logits;
         drop(held);
         let ix = ix_lock.read().unwrap_or_else(|e| e.into_inner());
         apply_rerank_scores(&ix, &req.rerank_bundle, &mut ranked, &logits);

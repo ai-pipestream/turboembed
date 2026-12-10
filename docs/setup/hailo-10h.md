@@ -112,4 +112,6 @@ The backend reads no variable of its own.
 ## Serving
 
 `cargo build --release -p turbo-kserve --features hailo`, then
-[../grpc.md](../grpc.md), with each model's `max_seq` set to 128.
+[../grpc.md](../grpc.md), with each model's `max_seq` set to 128. For GLiNER
+and GLiNER2 packages with a sealed Hailo HEF artifact, see
+[../gliner.md#device-and-precision-in-the-server](../gliner.md#device-and-precision-in-the-server).

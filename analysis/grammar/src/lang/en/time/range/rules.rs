@@ -108,16 +108,40 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("range_within", RANGE, &[word("within"), node(DUR)], b_within),
     rr("range_within_next", RANGE, &[word("within"), opt_word("the"), word("next"), node(DUR)], b_within),
     rr(
+        "range_within_clock_working_days",
+        RANGE,
+        &[word("within"), node(DUR), opt_word(","), word("and"), node(DUR)],
+        b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_clock_working_days_comma",
+        RANGE,
+        &[word("within"), node(DUR), word(","), node(DUR)],
+        b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days",
+        RANGE,
+        &[word("within"), opt_word("the"), word("next"), node(DUR), opt_word(","), word("and"), node(DUR)],
+        b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days_comma",
+        RANGE,
+        &[word("within"), opt_word("the"), word("next"), node(DUR), word(","), node(DUR)],
+        b_within_clock_working_days,
+    ),
+    rr(
         "range_within_next_unit_dur",
         RANGE,
-        &[word("within"), opt_word("the"), word("next"), node(UNIT), word("and"), node(DUR)],
-        |v, c| {
-            if c.has_paragraph_break() {
-                return None;
-            }
-            let d = length(i64::from(MILLI), &v[0])?.plus(&duration_of(c, &v[1])?)?;
-            emit(c, TimeValue::range(Range::Within { length: d }))
-        },
+        &[word("within"), opt_word("the"), word("next"), node(UNIT), opt_word(","), word("and"), node(DUR)],
+        b_within_unit_dur,
+    ),
+    rr(
+        "range_within_next_unit_dur_comma",
+        RANGE,
+        &[word("within"), opt_word("the"), word("next"), node(UNIT), word(","), node(DUR)],
+        b_within_unit_dur,
     ),
     rr(
         "range_for_starting",
@@ -174,6 +198,12 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         MODED,
         &[word("at"), node(BARE), word("or"), word("earlier")],
         super::modifiers::b_or_earlier,
+    ),
+    rr(
+        "moded_at_bare_or_later",
+        MODED,
+        &[word("at"), node(BARE), word("or"), word("later")],
+        super::modifiers::b_or_later,
     ),
     rr("moded_dt_or_earlier", MODED, &[node(DT), word("or"), word("earlier")], super::modifiers::b_or_earlier),
     rr("moded_and_later", MODED, &[node(DPOINT), word("and"), word("later")], b_since_after),

@@ -107,14 +107,14 @@ other configuration is refused by name.
 ## On a device and in the server
 
 `turbo-kserve` serves GLiNER2 packages from a single `--model bundle=` path
-across CPU, CUDA and Level Zero when `encoder-bundle/` is present; legacy
-packages without `encoder-bundle/` run on the CPU encoder at F32 and refuse
-other devices. See
+across CPU, CUDA, Level Zero, Metal and Hailo when `encoder-bundle/` is
+present; legacy packages without `encoder-bundle/` run on the CPU encoder at
+F32 and refuse other devices. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).
 
 In the Rust library API, `Gliner2Relations::open_package_on` opens the
 embedded `FAMILY_DEBERTA_V2` core bundle on the device `EncoderOptions`
-names (cpu, cuda, levelzero, metal), checking `encoder-seal.json` and
+names (cpu, cuda, levelzero, metal, hailo), checking `encoder-seal.json` and
 requiring tensor-for-tensor equality with `encoder/`. A missing backend
 artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
 weight mismatch is refused as invalid. Only the rows the heads read come

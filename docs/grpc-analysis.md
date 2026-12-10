@@ -68,6 +68,18 @@ view the graph does not hold fails the stream `TURBO_E_INVALID_ARGUMENT`
 when the projection is made, after every step ran, with no `complete`
 event. Unset, `typed` is absent.
 
+A request may set `chunk_budget` (`ChunkBudget`, field 19) to size the
+chunks `turbo:chunker` cuts, under listed steps or a profile:
+`max_tokens` is the most tokens of the model's one chunk may hold (0 is
+the model's window) and `target_tokens` the size the chunker aims for
+(0 is half of `max_tokens`). Unset, the chunker's budget is the model's
+own, as before. A `max_tokens` over the model's window, one no larger
+than the special and prompt tokens every row carries, and a
+`target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
+field 19 before anything runs, and so is a budget on a pipeline whose
+steps do not include `turbo:chunker`. `POST /v1/chunks` of
+[http-json.md](http-json.md) is this call with a fixed step list.
+
 A request may specify either an explicit `steps` list or a named, versioned
 `profile` (`AnalyzePipelineRequest.profile`). `Capabilities` lists
 every served profile under `CapabilitiesResponse.profiles` (`ProfileCapabilities`:
@@ -427,6 +439,45 @@ rpcs from the same messages.
   they are checked for order and source only. `RoundTripRecords` answers
   with the message it was given.
 
+## Rerank and highlight
+
+`RerankAndHighlight` scores each of a request's `candidates` against its
+`query` with the `TASK_RERANK` model `rerank_model` and answers them
+best first: by `calibrated_probability`, then `raw_logit`, then input
+order. The probability is the model's score through the request's
+`calibration`, else through the bundle's `calibration.tcal`, else
+through the plain logistic function. For the best `highlight_top_k`
+results (10 when 0) it answers up to `max_snippets_per_candidate`
+(2 when 0) `highlights`: spans of the candidate's text in the request's
+`offsets`, each with a `score` on the scale of the `highlight_mode`
+that made it.
+
+- `top_n` (field 17) is the most results answered, best first. 0
+  answers every candidate. Highlights are attributed among the results
+  answered, so `highlight_top_k` over `top_n` adds none.
+- `highlight_min_score` (field 18) leaves out every highlight scoring
+  under it. Unset, every highlight is answered. A value that is not
+  finite is `TURBO_E_INVALID_ARGUMENT`.
+
+The response's `rerank_input_tokens` (field 6) is the tokens the
+candidates gave the rerank model, in the terms of `ModelInfer`'s
+`input_tokens` ([kserve.md](kserve.md)): the positions the encoder ran.
+A candidate is scored in windows of up to `max_tokens` (the session's
+window when 0), each holding the pair template's special tokens, the
+query as kept under `query_tokens`, and a slice of the candidate, so a
+candidate longer than one window counts every window, the query and the
+special tokens once in each, and with a `stride` under the window the
+overlapping tokens count in each window too. It is summed over every
+candidate scored, also those `top_n` leaves out, and comes from the
+pair encoding the call makes (`turbo_session_pair_tokens`), not from a
+second tokenizer pass. Highlights are not counted: neither the passes
+of `embed_model` or `qa_model` nor the subword pass
+`RERANK_HIGHLIGHT_MODE_SUBWORD_MAXSIM` makes without an `embed_model`.
+It is 0 for a request with no candidates.
+
+`POST /v1/rerank` of [http-json.md](http-json.md) is this call in the
+Cohere and Jina spelling.
+
 ## Seeding structure from a parser
 
 A client that already has a document's headings, lists and tables
@@ -522,7 +573,11 @@ request, per loaded bundle:
 | Field | Meaning |
 |---|---|
 | `name` | The name requests use. |
-| `model` | The bundle's identity: model id, revision, and the manifest's sha256, the contract the load was made against. |
+| `model.id` | The model identifier from the bundle manifest. Requests use the served `name`, which can be an alias. |
+| `model.revision` | The bundle revision (`manifest.model.revision`). Repackaging the same upstream commit can change this value. |
+| `model.sha256` | SHA-256 of the loaded bundle manifest, or the package identity digest for GLiNER and relation packages. |
+| `source.repository` | The upstream repository URL or identifier recorded in `manifest.model.source.repository`. |
+| `source.commit` | The upstream checkpoint revision recorded in `manifest.model.source.commit`. |
 | `task` | The task it serves, the header constant's name (`TASK_EMBED`, `TASK_RERANK`, or `TASK_EXTRACTIVE_QA`). |
 | `roles` | The prompt roles it takes: `PROMPT_QUERY` for a non-empty `prefix_query`, `PROMPT_DOCUMENT` for a non-empty `prefix_document`, `PROMPT_NONE` when it carries neither. |
 | `widths` | `dim` first, then the `output_dims` a request may name by `output_dim`, ascending. |
@@ -535,6 +590,13 @@ request, per loaded bundle:
 | `truncate_limit` | `TASK_EMBED` only: the default token budget of one embedding text row (vectors and vector codes), specials and any prompt prefix included, used when the request names no `max_tokens`. It is the bundle's own length, not the session's: `static_embedding.max_length` for a static model (512 for the potion models, whose `context_limit` is 8192), else `embed.max_seq`. A longer text is cut to it under `TRUNCATE_MODEL`, `TRUNCATE_RIGHT` or `TRUNCATE_LEFT`, and is `TURBO_E_CAPACITY` naming `max_tokens` under `TRUNCATE_NONE`. A request's own `max_tokens` replaces the budget, up to `context_limit`. A row of this budget still over `context_limit`, on a fixed-shape artifact or a server started with a smaller `max_seq`, is `TURBO_E_CAPACITY`, not cut again. Sparse terms, token vectors, and multires vectors use `context_limit` as the default window budget. A value of 0 for `truncate_limit` means the embedding text-row budget does not apply to that task. |
 | `checkpoint_sha256` | `TASK_OPEN_SPAN` only: the SHA-256 of the GLiNER package's encoder `weights_sha256` and `heads_sha256`, joined by `:`, the source weights the load checked. A sealed copy, an alias and another runtime build of one checkpoint share it; a separately tuned head or encoder does not. `open_span.ensemble` counts voters by it. Empty for other tasks. |
 | `sparse_embeddings` | `TASK_EMBED` only: whether the loaded model has the masked-language head that learned sparse terms need. Unset for other tasks. |
+
+`LoadBundle` and `Capabilities` report the same source until the model is
+unloaded. GLiNER and GLiNER2 relation packages use the encoder package's
+`source_repository` and `source_revision` for both the source and the
+`ModelRef` id and revision. For a standard bundle, use `source.commit`
+to identify the upstream checkpoint and `ModelRef.revision` to identify
+the bundle revision.
 
 For `TASK_RELATION`, zero in `schema.max_text_bytes` and `schema.max_words`
 means that no separate limit is advertised for either field. Relation
@@ -652,6 +714,11 @@ a sealed package, the compute dtype depends on the selected encoder session.
 `TURBO_PRECISION_FASTEST` (1) returns `TURBO_E_UNSUPPORTED_OPTION`
 (`UNIMPLEMENTED`). Unknown values return `TURBO_E_INVALID_ENUM`. See
 [Device and precision in the server](gliner.md#device-and-precision-in-the-server).
+
+`sessions`, `max_batch` and `max_seq` of the request are the package's
+encoder sessions, the rows a session takes in one run, and its longest
+sequence, as for the `--model` settings of the same names. See
+[Sessions and limits in the server](gliner.md#sessions-and-limits-in-the-server).
 
 ## A client call
 
@@ -865,6 +932,12 @@ hold the source text, and a length tells two values apart when the
 rewrite does not keep it. Versions, the binding and the digest and
 length of the rewrite view the answer is on are kept.
 
+The projection lists `provenance.views` by view ID. It assigns model
+references (`m0`, `m1`, ...) in order of full layer name and instance
+name, reusing the same reference for a repeated annotator, version,
+configuration and model. The result ID and digest identify the exported
+graph and are independent of this numbering.
+
 Its quality figures are labelled by the text they were measured on.
 `quality.views` lists one `SearchViewQuality` per view, by
 ascending `view_id`: the source view, labelled `ORIGINAL`, and the
@@ -908,8 +981,54 @@ about the measured text, not a calibrated accuracy measure, and the
 figures of two views are two measurements: a rewrite changes ratios,
 readability, lexical diversity and the noise and artifact counts.
 `validate_search_projection` (`RoundTripSearchProjection`, the sink)
-holds a message to all of this. The projection reads the instances a
-document holds: a view no step measured is `UNASSESSED`.
+holds a message to all of this.
+
+By default the projection reads the instances a document holds and
+measures nothing: a view no step measured is `UNASSESSED`. With
+`ProjectSearchDocumentRequest.measure_quality` it measures the source
+view and the target view first, each kind where the document holds no
+instance measured on that view from that view alone:
+
+- The measurements are `turbo:noise`, `turbo:artifacts` and
+  `turbo:text_quality` instances named `search:original` on the source
+  view and `search:rewritten` on a target view that is not the source,
+  written by the same annotators a pipeline step runs. Each is bound to
+  the view it measures, so its `provenance.reads` names that view, its
+  `lineage_views` is that view alone, and `model_ref` names the
+  annotator, version and configuration.
+- Text quality reads sentences and tokens. A view's own are used when
+  it has them: complete, on the view, and made from it alone. Otherwise
+  the view is split by the rule sentence detector and the UAX #29 word
+  tokenizer, as the `turbo:sentences` and `turbo:tokens` steps do, into
+  instances of the same name. Sentences or tokens carried over from
+  another view are never read: a figure made with them would be a
+  figure of that other text.
+- An instance already measured on the view from the view alone is
+  reused in whatever state it is in, and its kind is not measured
+  again: a failed pipeline step stays the view's `FAILED` answer. A copy
+  projected onto the view from another view is not a measurement of the
+  view, so the kind is measured beside it and both are listed.
+- A view whose text may not leave is not measured. Under
+  `rewritten_text` alone that is the source: an original the document
+  already holds is `WITHHELD`, one it does not hold stays `UNASSESSED`,
+  and the rewrite is measured from its own text. `measure_quality`
+  grants nothing, and what it measured passes the same gate as any
+  other instance, so two sources a rewrite makes alike still answer
+  with the same bytes.
+- A step that fails leaves its measurement `FAILED` with its sanitized
+  error. Nothing is filled in from the other view.
+
+The cost is one pass over the view's text for each step that runs, on
+the thread that serves the call: at most a noise scan, an artifact
+scan, a sentence split, a tokenization and a quality scan for each of
+the two views. A document its pipeline measured on both views pays
+none of it, and neither does a call that does not ask. The instances
+exist for the one answer. They are not written to the caller's graph,
+`provenance.result` still names the graph that was sent, and the
+sentence, token and chunk rows of the answer are unchanged. Fields 1 to
+9 of `quality` are unchanged too: they read the default instances. The
+two instance names are reserved: a document that already holds an
+instance of any layer under either is projected unmeasured.
 
 `PiiOutputOptions` on the request (`pii_output`) turns on more:
 

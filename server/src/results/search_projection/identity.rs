@@ -52,5 +52,6 @@ pub(super) fn views(doc: &Document, disclosure: &Disclosure) -> Vec<ViewAlignmen
             });
         }
     }
+    views.sort_unstable_by_key(|v| v.view_id);
     views
 }
