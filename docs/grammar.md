@@ -522,7 +522,10 @@ readings of their own are Dutch:
   na pasen`), sets (`elke dinsdag om half tien`, `dinsdagen`, `om de twee
   weken`, `wekelijks`), ranges (`van 1 tot en met 5 juli`, `tussen 3 en 5
   uur`, `de komende drie dagen`) and modifiers (`voor`, `na`, `rond`,
-  `sinds`, `begin`, `medio`, `eind van de maand`).
+  `sinds`, `begin`, `medio`, `eind van de maand`). In a Dutch query,
+  `rond 11 uur` keeps the approximate modifier and the hour from 11:00
+  up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
+  lower bound at 11:00.
 
 The short forms of months and weekdays that are also words (`zo`, `di`,
 `jan`, `vrij`) need a cue before them (`op`, `van`, `tot`, `elke`) or an
