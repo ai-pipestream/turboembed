@@ -1,6 +1,8 @@
 use turbo_analysis_layers::Origin;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
+type TemporalRow = (std::ops::Range<usize>, String, Option<i64>, Option<i64>);
+
 #[test]
 fn business_day_windows_become_full_temporal_filters() {
     let analyzer =
@@ -117,7 +119,7 @@ fn following_working_day_filters_are_relative() {
     }
 }
 
-fn temporal_filters(language: &str, query: &str) -> Vec<(std::ops::Range<usize>, String, Option<i64>, Option<i64>)> {
+fn temporal_filters(language: &str, query: &str) -> Vec<TemporalRow> {
     let analyzer = OnePassQueryAnalyzer::builder()
         .with_default_language(language)
         .with_reference_date(Date::new(2026, 7, 17).unwrap())

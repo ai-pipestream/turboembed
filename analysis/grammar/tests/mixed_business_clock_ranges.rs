@@ -183,7 +183,7 @@ fn clock_first_edges_keep_valid_mentions_and_exact_spans() {
     let weeks = (String::from("two weeks"), TimeKind::Duration, "P2W".to_string());
     let business = (String::from("two business days"), TimeKind::Duration, "P2BD".to_string());
 
-    assert_eq!(timed(&english, "within one hour"), [hour.clone()]);
+    assert_eq!(timed(&english, "within one hour"), std::slice::from_ref(&hour));
     assert_eq!(
         timed(&english, "within 1 hour and 2 days"),
         [
