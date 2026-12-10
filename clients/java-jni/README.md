@@ -35,7 +35,14 @@ cd clients
 ./gradlew :turboembed-jni:test
 ```
 
-No `--enable-native-access` flag is needed. Library discovery, in order:
+On Java 21 through 23 and on Android, no `--enable-native-access` flag is
+needed. On Java 24 and newer (JEP 472), pass
+`--enable-native-access=ALL-UNNAMED` (or `--enable-native-access=<module>`
+once the jar has a module name) so loading `libturbo` does not emit a
+restricted-method warning that a future JDK will block. An executable jar can
+carry `Enable-Native-Access: ALL-UNNAMED` in its `MANIFEST.MF`.
+
+Library discovery, in order:
 
 1. `turbo.library.path` system property or `TURBO_LIBRARY_PATH`: a shared
    library file or a directory containing it. A configured missing path is

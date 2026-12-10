@@ -14,5 +14,40 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.named('test', Test) {
+    // JEP 472: Java 24+ warns when System.load runs or a native method is
+    // bound without native access. Java 21 through 23 do not warn.
+    if (JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_24)) {
+        jvmArgs '--enable-native-access=ALL-UNNAMED'
+    }
+
+    // The JDK prints that warning on the stderr captured at JVM startup, which
+    // Test.onOutput never sees; the task's error listener does. A short tail
+    // of earlier output joins a warning split across callbacks. The task fails
+    // when the flag is missing or does not reach the test JVM (#3700).
+    def warnings = [
+            'WARNING: A restricted method in ',
+            'WARNING: A native method in ',
+    ]
+    def tail = new StringBuilder()
+    def warned = new java.util.concurrent.atomic.AtomicBoolean()
+    logging.addStandardErrorListener { text ->
+        synchronized (tail) {
+            tail.append(text)
+            if (warnings.any { tail.indexOf(it) >= 0 }) {
+                warned.set(true)
+            }
+            if (tail.length() > 256) {
+                tail.delete(0, tail.length() - 256)
+            }
+        }
+    }
+    doLast {
+        if (warned.get()) {
+            throw new GradleException(
+                    'The JNI test JVM printed a JEP 472 native-access warning; ' +
+                            'it needs --enable-native-access=ALL-UNNAMED on Java 24+')
+        }
+    }
+
     rootProject.bridgeTestProperties(it, 'jni')
 }

@@ -9,6 +9,10 @@
 //! gives those rows and nothing else. On a device they are one-token
 //! ranges of the range write, so only the rows the heads read come back
 //! to the host.
+//!
+//! A core bundle is loaded once and may carry several sessions
+//! ([`DebertaEncoder::open_sessions`]): calls at the same time take a
+//! session each, and a call waits only when every session is taken.
 
 use std::path::Path;
 
@@ -19,7 +23,7 @@ use turbo::manifest::Family;
 use turbo::status::{Error, invalid};
 use turbo::turbo_token_range;
 use turbo_analysis_embed::Rows;
-use turbo_analysis_embed::encoder::{SessionRun, SessionRunStatus};
+use turbo_analysis_embed::encoder::{SessionRunStatus, SessionRuns};
 pub use turbo_analysis_embed::{Device, EncoderOptions, Precision, SessionPlacement};
 
 /// An encoder the heads read: its shape, and its output at positions.
@@ -57,10 +61,10 @@ impl From<Encoder> for DebertaEncoder {
     }
 }
 
-/// One session on a core bundle, with its row and ranges kept between
-/// calls.
+/// The sessions on a core bundle, each with its row and ranges kept
+/// between calls.
 pub struct Table {
-    run: SessionRun<Run>,
+    runs: SessionRuns<Run>,
     config: Config,
     model_max_seq: usize,
     execution: turbo_analysis::Execution,
@@ -106,13 +110,28 @@ impl DebertaEncoder {
         let placement = info.placement;
         let compute_dtype = info.compute_dtype;
         Ok(DebertaEncoder::Table(Box::new(Table {
-            run: SessionRun::new(run),
+            runs: SessionRuns::new(run),
             config,
             model_max_seq,
             execution,
             placement,
             compute_dtype,
         })))
+    }
+
+    /// Sessions on the core bundle, so that `sessions` calls encode at
+    /// the same time; each one more is a session on the loaded bundle, its
+    /// weights loaded once. The CPU encoder itself holds no session and
+    /// runs any number of calls at once, so nothing changes for it. A
+    /// failure leaves the sessions made so far.
+    pub fn open_sessions(&mut self, sessions: u32) -> Result<(), Error> {
+        let DebertaEncoder::Table(t) = self else { return Ok(()) };
+        while t.runs.len() < sessions as usize {
+            let encoder = t.runs.with_run(|run| run.encoder.sibling())?;
+            let rows = Rows::new(encoder.info().max_seq, 0);
+            t.runs.push(Run { encoder, rows, ranges: Vec::new() });
+        }
+        Ok(())
     }
 
     /// The FAMILY_DEBERTA_V2 core bundle at `dir` on the device `o` names.
@@ -187,17 +206,27 @@ impl DebertaEncoder {
     #[cfg(feature = "_test-session-run")]
     pub(crate) fn with_encoder_run_for_test(&self, execute: impl FnOnce()) {
         match self {
-            Self::Table(table) => table.run.with_run(|_| execute()),
+            Self::Table(table) => table.runs.with_run(|_| execute()),
             Self::Cpu(_) => panic!("test requires a core encoder session"),
         }
     }
 
-    /// Activity and poison state of the core encoder session.
-    /// A native CPU encoder returns `None`.
+    /// Activity and poison state of the core encoder sessions as one:
+    /// active when any session runs, poisoned when any is. A native CPU
+    /// encoder returns `None`.
     pub fn session_status(&self) -> Option<SessionRunStatus> {
         match self {
             Self::Cpu(_) => None,
-            Self::Table(t) => Some(t.run.status()),
+            Self::Table(t) => Some(t.runs.status()),
+        }
+    }
+
+    /// Activity and poison state of each core encoder session; none for a
+    /// native CPU encoder.
+    pub fn session_statuses(&self) -> Vec<SessionRunStatus> {
+        match self {
+            Self::Cpu(_) => Vec::new(),
+            Self::Table(t) => t.runs.statuses().collect(),
         }
     }
 
@@ -256,7 +285,7 @@ impl EncoderStates for DebertaEncoder {
             out.clear();
             return Ok(());
         }
-        t.run.with_run(|run| {
+        t.runs.with_run(|run| {
             let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
             run.rows.clear();
             let row = run.rows.push(&[&ids]);
@@ -312,5 +341,47 @@ mod tests {
         loaded.states(&[1, 2], &[0, 1], &mut actual).unwrap();
         assert!(!expected.is_empty());
         assert_eq!(actual, expected);
+    }
+
+    /// Two sessions on one core bundle (#2915): a call encodes while the
+    /// first session is held, and reads what the first session reads.
+    #[test]
+    fn a_second_session_encodes_while_the_first_is_held() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+        let options = EncoderOptions { device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+        let mut encoder = DebertaEncoder::open_status(&dir, &options).unwrap();
+        let (ids, at) = ([101u32, 2023, 2003, 102], [0usize, 2]);
+        let mut alone = Vec::new();
+        encoder.states(&ids, &at, &mut alone).unwrap();
+        assert_eq!(encoder.session_statuses().len(), 1);
+        encoder.open_sessions(2).unwrap();
+        assert_eq!(encoder.session_statuses().len(), 2);
+
+        let DebertaEncoder::Table(table) = &encoder else { panic!("a core bundle") };
+        let (inside, is_inside) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let beside = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                table.runs.with_run(|_| {
+                    inside.send(()).unwrap();
+                    released.recv().unwrap();
+                })
+            });
+            is_inside.recv().unwrap();
+            assert_eq!(encoder.session_status(), Some(SessionRunStatus { active: true, poisoned: false }));
+            let (done, is_done) = std::sync::mpsc::channel();
+            let encoder = &encoder;
+            scope.spawn(move || {
+                let mut beside = Vec::new();
+                encoder.states(&ids, &at, &mut beside).unwrap();
+                done.send(beside).unwrap();
+            });
+            // A call that waits for the held session fails here, not hangs.
+            let beside = is_done.recv_timeout(std::time::Duration::from_secs(120));
+            release.send(()).unwrap();
+            beside.expect("the second session is idle")
+        });
+        assert_eq!(beside, alone);
+        assert!(encoder.session_statuses().iter().all(|s| !s.active && !s.poisoned));
     }
 }

@@ -1,9 +1,11 @@
 // The Java clients' Gradle build (issue #2451). Each project carries the
 // published artifact id; the module directories keep their names.
-// Plugins (protobuf-gradle) come from the Gradle Plugin Portal alone. Their
+// Plugins (protobuf-gradle) resolve from the Gradle Plugin Portal. Their
 // marker artifacts exist only there, and with Maven Central listed first a
 // rate-limited Central (HTTP 429, as GitHub-hosted runners get) failed the
-// marker lookup outright instead of falling through to the portal.
+// marker lookup outright instead of falling through to the portal. The
+// portal redirects to Central for the plugins' own dependencies that live
+// there; CI's gradle/central-mirror.init.gradle covers those.
 pluginManagement {
     repositories {
         gradlePluginPortal()

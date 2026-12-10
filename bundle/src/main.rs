@@ -37,9 +37,10 @@ usage:
   turbo-bundle postag-verify <directory>
       check a native part-of-speech bundle's provenance and digests
       (archive conversion is retired; native exporters use postag::export)
-  turbo-bundle torch-convert <checkpoint.bin> <new.safetensors>
-      write a torch.save checkpoint's F32 tensors as safetensors, reading
-      its pickle as data without running it
+  turbo-bundle torch-convert <checkpoint.bin | index.json> <new.safetensors>
+      write a torch.save checkpoint (F32, F16, or BF16) or sharded
+      checkpoint index as safetensors, reading pickles as data without
+      running code
   turbo-bundle make [--accept-terms] <recipe.json | model-id> <upstream-dir> <bundle-dir>
       fetch, stage, reference, convert, seal and verify, in that order
   turbo-bundle fetch [--accept-terms] <recipe.json | model-id> <upstream-dir>
@@ -137,9 +138,13 @@ fn run(args: &[&str]) -> Result<()> {
             )
         }
         ["torch-convert", checkpoint, out] => {
-            let bytes = std::fs::read(checkpoint).map_err(|e| format!("{checkpoint}: {e}"))?;
-            let tensors = turbo_bundle::torch::read(&bytes)?;
-            let out_bytes = turbo_bundle::torch::to_safetensors(&tensors, |k| Some(k.to_owned()));
+            let out_bytes = if checkpoint.ends_with(".index.json") {
+                turbo_bundle::torch::read_sharded_to_safetensors(Path::new(checkpoint))?
+            } else {
+                let bytes = std::fs::read(checkpoint).map_err(|e| format!("{checkpoint}: {e}"))?;
+                let tensors = turbo_bundle::torch::read(&bytes)?;
+                turbo_bundle::torch::to_safetensors(&tensors, |k| Some(k.to_owned()))
+            };
             std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
