@@ -257,7 +257,7 @@ async fn oversized_documents_hold_queue_room_like_everything_else() {
     // Hold every session so sequence 0 cannot finish before the count is
     // asserted, regardless of how long sending the oversized payloads takes.
     let held: Vec<_> = std::iter::from_fn(|| s.hold(NAME).ok()).collect();
-    assert!(!held.is_empty());
+    assert_eq!(held.len(), 2);
     let mut stream = open_stream(&mut c, 0, 2, 0).await;
     stream.send("d0", NAME, "the slow first document", None).await;
     let big = "x".repeat(stream::MAX_QUEUED_BYTES_PER_STREAM + 1);
