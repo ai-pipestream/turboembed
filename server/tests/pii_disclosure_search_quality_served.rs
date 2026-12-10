@@ -15,7 +15,7 @@ use fixture::*;
 use prost::Message;
 use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, Key, ModelRef, Provenance, Spans, ViewId};
-use turbo_analysis_layers::Sentences;
+use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::{OffsetMode, SearchDocumentProjection};
@@ -173,4 +173,50 @@ fn named_layers_have_stable_model_references_and_keep_the_graph_digest() {
         p.models
     };
     assert_eq!(build(["second", "third", "first"]), build(["first", "second", "third"]));
+}
+
+/// Registration sorts by layer before instance name: a sentences
+/// instance named `zzz` still registers ahead of a tokens instance
+/// named `aaa`, in either insertion order and across graph import.
+#[test]
+fn model_references_sort_by_layer_before_instance_name() {
+    let build = |sentences_first: bool| {
+        let mut doc = unmeasured_text(sentence(EMAIL), true);
+        let mut sentences_prov = Provenance::by("test:splitter");
+        sentences_prov.model = Some(ModelRef { id: "z-sent".into(), revision: "1".into(), sha256: "1".repeat(64) });
+        let mut tokens_prov = Provenance::by("test:tokenizer");
+        tokens_prov.model = Some(ModelRef { id: "a-tok".into(), revision: "1".into(), sha256: "2".repeat(64) });
+        let add_sentences = |doc: &mut Document| {
+            doc.add(
+                &Key::<Sentences>::named("zzz"),
+                Sentences { spans: Spans::new(ViewId::SOURCE) },
+                sentences_prov.clone(),
+            )
+            .unwrap();
+        };
+        let add_tokens = |doc: &mut Document| {
+            doc.add(
+                &Key::<Tokens>::named("aaa"),
+                Tokens { spans: Spans::new(ViewId::SOURCE), sentence: None },
+                tokens_prov.clone(),
+            )
+            .unwrap();
+        };
+        if sentences_first {
+            add_sentences(&mut doc);
+            add_tokens(&mut doc);
+        } else {
+            add_tokens(&mut doc);
+            add_sentences(&mut doc);
+        }
+        let direct = asked(&doc, &Disclosure::FULL);
+        let imported = import(&DocumentGraph::from_bytes(&graph(&doc)).unwrap(), codecs()).unwrap();
+        assert_eq!(direct.encode_to_vec(), asked(&imported, &Disclosure::FULL).encode_to_vec());
+        direct.provenance.unwrap()
+    };
+    let a = build(true);
+    let b = build(false);
+    assert_eq!(a.models, b.models);
+    let bundles: Vec<&str> = a.models.iter().filter_map(|m| m.bundle.as_ref().map(|x| x.id.as_str())).collect();
+    assert_eq!(bundles, ["z-sent", "a-tok"]);
 }
