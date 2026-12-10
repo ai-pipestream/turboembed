@@ -277,8 +277,11 @@ where they choose a reading:
   give the durations `PT14H` and `PT24H`, while `a las 24h`, `a las 24 h`
   and `a las 24 horas` before a date or part of the day (`del 15 de mayo
   de 2026`, `del lunes`, `de la noche`) read as `T24` (the end of that
-  day, next day's `00:00`). Hours counted relative to an
-  event, per day or in a row stay durations. Examples include `a las 2
+  day, next day's `00:00`). `hasta las 24h` and `hasta las 24 horas` are
+  that same end of day, and `desde las 9h hasta las 24h` runs from `T09`
+  to `T24`. `24:00`, `24:01`, `24:00:01`, `24h01` and `24 h 30` are neither a clock
+  nor a duration; a date after one of them stays the date. Hours counted
+  relative to an event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
   `transcurridas`, `diarias`, `seguidas`, `luego de la cirugía`,
   `posteriores al ingreso`, `anteriores a la cirugía`, `siguientes al parto`,
@@ -289,8 +292,9 @@ where they choose a reading:
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
   mayo` is 2 May at 14:00. An elapsed zero, as in `a las 0 horas de
   nacer`, produces no time filter. Without an event or rate, or before a
-  month, holiday or season (`a las 0h de mayo`, `de navidad`, `de verano`),
-  `a las 0 h`, `a las 0h` and `a las 0 horas` name midnight (`T00`).
+  month, holiday or season (`a las 0h de mayo`, `de navidad`, `de verano`,
+  `a las 00 de enero de 2027`),
+  `a las 0 h`, `a las 0h`, `a las 0 horas` and `a las 00` name midnight (`T00`).
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.

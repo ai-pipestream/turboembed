@@ -171,6 +171,8 @@ mod tests {
         assert!(Clock::new(13, 0, 0, Shown::Hour, Meridiem::Pm).is_none());
         assert!(Clock::new(9, 60, 0, Shown::Minute, Meridiem::Day).is_none());
         assert!(Clock::new(24, 1, 0, Shown::Minute, Meridiem::Day).is_none());
+        assert!(Clock::new(24, 0, 1, Shown::Second, Meridiem::Day).is_none());
+        assert!(Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day).is_some());
         assert_eq!(c(24, Meridiem::Day).hours(), ([24, 24], 1));
         assert_eq!(c(24, Meridiem::Day).seconds_at(24), 86_400);
         assert_eq!(c(7, Meridiem::Day).seconds_at(7), 25_200);

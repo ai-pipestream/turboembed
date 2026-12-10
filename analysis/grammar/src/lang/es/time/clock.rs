@@ -17,11 +17,13 @@ use super::{
     counted_clock, counts_hours,
 };
 
-/// An hour in one or two digits; `00` alone names no hour.
+/// An hour in one or two digits. `00` with no clock article names no hour.
+/// Hour 24 stays 24 (`T24`, end of day). A colon after it (`24:00`,
+/// `24:01`) is not this hour: those forms are refused, not folded to `00`.
 fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A zero amount makes no duration to outrank a bare `0`. Leave the
     // entire phrase to the hour rule so a date can still take midnight.
-    if c.raw(c.start) == "0"
+    if matches!(c.raw(c.start), "0" | "00")
         && after_article(c)
         && let Some(unit) = c.after()
         && matches!(c.word(unit), "hora" | "horas" | "h")
@@ -31,15 +33,58 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
             return None;
         }
     }
-    (c.raw(c.start) != "00").then(|| en::b_bare_dig(v, c))?
+    if c.raw(c.start) == "00" && !after_article(c) {
+        return None;
+    }
+    if term(&v[0]).0 == 24 {
+        if hour_24_with_minutes(c) {
+            return None;
+        }
+        return emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?);
+    }
+    en::b_bare_dig(v, c)
+}
+
+/// Hour 24 written with minutes or seconds: `24:00`, `24:01`, `24h01`,
+/// `24 h 30`. A minute unit still counts (`24 horas 30 minutos`).
+fn hour_24_with_minutes(c: &Ctx<'_>) -> bool {
+    let colon = c.start + 1;
+    if colon < c.lexed.len() && c.lexeme(colon).glued && c.is_punct(colon, ':') {
+        return true;
+    }
+    let mut i = c.start + 1;
+    if i < c.lexed.len() && matches!(c.word(i), "h" | "hora" | "horas") {
+        i += 1;
+    }
+    if i >= c.lexed.len() || c.lexeme(i).kind != Kind::Numeral {
+        return false;
+    }
+    let next = i + 1;
+    next >= c.lexed.len() || !matches!(c.word(next), "minuto" | "minutos" | "min" | "m")
 }
 
 /// Whether a date or part of the day may follow `a las 24h` / `24 h` / `24 horas`.
+/// A following numeral is minutes (`24h01`, `24 h 30`), not a date.
 fn hour_24_follows(c: &Ctx<'_>) -> bool {
     let Some(a) = c.after() else { return false };
-    matches!(c.word(a), "de" | "del" | "el" | "a" | ",")
-        || c.lexeme(a).kind == Kind::Numeral
-        || !SPANISH_TIMES.lexicon().lookup(c.word(a)).is_empty()
+    if c.lexeme(a).kind == Kind::Numeral {
+        return false;
+    }
+    matches!(c.word(a), "de" | "del" | "el" | "a" | ",") || !SPANISH_TIMES.lexicon().lookup(c.word(a)).is_empty()
+}
+
+/// Colon clocks. Hour 24 written with minutes or seconds (`24:00`, `24:01`,
+/// `24:00:01`) is refused. The English builder would fold 24 to 0, which
+/// names the start of the day.
+fn b_colon(v: &[Value], c: &Ctx<'_>, shown: Shown) -> Option<Value> {
+    let hour: u8 = en::digits(c, c.start)?.parse().ok()?;
+    if hour == 24 {
+        return None;
+    }
+    match shown {
+        Shown::Second => en::b_hms(v, c),
+        _ => en::b_hm(v, c),
+    }
 }
 
 /// Whether `de` or `del` after an hour names a month, holiday or season
@@ -196,8 +241,10 @@ pub(super) static RULES: &[Rule] = &[
     rr("bare_word", BARE, &[node(INT)], en::b_bare_word),
     rr("bare_dot", BARE, &[node(NUMERAL)], en::b_bare_dot),
     // Clock times.
-    rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], en::b_hm),
-    rr("clock_hms", CLOCK, &[node(DIG), glued_word(":"), glued(DIG), glued_word(":"), glued(DIG)], en::b_hms),
+    rr("clock_hm", CLOCK, &[node(DIG), glued_word(":"), glued(DIG)], |v, c| b_colon(v, c, Shown::Minute)),
+    rr("clock_hms", CLOCK, &[node(DIG), glued_word(":"), glued(DIG), glued_word(":"), glued(DIG)], |v, c| {
+        b_colon(v, c, Shown::Second)
+    }),
     rr("clock_hhmm", CLOCK, &[node(DIG)], en::b_hhmm_zero),
     rr("clock_bare_ampm", CLOCK, &[node(BARE), node(AMPM)], en::b_clock_ampm),
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
