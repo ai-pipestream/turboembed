@@ -68,6 +68,18 @@ view the graph does not hold fails the stream `TURBO_E_INVALID_ARGUMENT`
 when the projection is made, after every step ran, with no `complete`
 event. Unset, `typed` is absent.
 
+A request may set `chunk_budget` (`ChunkBudget`, field 19) to size the
+chunks `turbo:chunker` cuts, under listed steps or a profile:
+`max_tokens` is the most tokens of the model's one chunk may hold (0 is
+the model's window) and `target_tokens` the size the chunker aims for
+(0 is half of `max_tokens`). Unset, the chunker's budget is the model's
+own, as before. A `max_tokens` over the model's window, one no larger
+than the special and prompt tokens every row carries, and a
+`target_tokens` over `max_tokens` are `TURBO_E_INVALID_ARGUMENT` naming
+field 19 before anything runs, and so is a budget on a pipeline whose
+steps do not include `turbo:chunker`. `POST /v1/chunks` of
+[http-json.md](http-json.md) is this call with a fixed step list.
+
 A request may specify either an explicit `steps` list or a named, versioned
 `profile` (`AnalyzePipelineRequest.profile`). `Capabilities` lists
 every served profile under `CapabilitiesResponse.profiles` (`ProfileCapabilities`:
@@ -426,6 +438,29 @@ rpcs from the same messages.
   layers of the producing document, which the message does not carry, so
   they are checked for order and source only. `RoundTripRecords` answers
   with the message it was given.
+
+## Rerank and highlight
+
+`RerankAndHighlight` scores each of a request's `candidates` against its
+`query` with the `TASK_RERANK` model `rerank_model` and answers them
+best first: by `calibrated_probability`, then `raw_logit`, then input
+order. The probability is the model's score through the request's
+`calibration`, else through the bundle's `calibration.tcal`, else
+through the plain logistic function. For the best `highlight_top_k`
+results (10 when 0) it answers up to `max_snippets_per_candidate`
+(2 when 0) `highlights`: spans of the candidate's text in the request's
+`offsets`, each with a `score` on the scale of the `highlight_mode`
+that made it.
+
+- `top_n` (field 17) is the most results answered, best first. 0
+  answers every candidate. Highlights are attributed among the results
+  answered, so `highlight_top_k` over `top_n` adds none.
+- `highlight_min_score` (field 18) leaves out every highlight scoring
+  under it. Unset, every highlight is answered. A value that is not
+  finite is `TURBO_E_INVALID_ARGUMENT`.
+
+`POST /v1/rerank` of [http-json.md](http-json.md) is this call in the
+Cohere and Jina spelling.
 
 ## Seeding structure from a parser
 
