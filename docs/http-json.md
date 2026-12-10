@@ -304,6 +304,20 @@ Cross-origin browser calls are not served: there is no CORS answer, and
 a body that is not sent as `application/json` is refused with a 415
 before it is read.
 
+Connection and read timers bound slow or idle clients:
+
+- **TLS handshake:** 10 seconds, run off the accept loop; a stalled
+  handshake closes only its own connection.
+- **Request head and idle keep-alive:** 10 seconds to send a complete
+  HTTP/1.1 request line and headers on a new connection or between
+  keep-alive requests, or the listener closes the connection.
+- **Request body:** 30 seconds without a byte arriving (`408`).
+
+Open connections are not capped separately by the listener beyond the
+process file-descriptor limit, matching the gRPC listener; put a reverse
+proxy in front when exposing the listener beyond loopback or a trusted
+network.
+
 ## Errors
 
 A refusal is the OpenAI error object, with the status of the gRPC call
@@ -345,3 +359,11 @@ call, a rerank request one
 request one `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive`
 call. The per-model series count a JSON embeddings request as they
 count any `ModelInfer`.
+
+A request that makes no gRPC call is counted under the fixed
+`rpc_method="_OTHER"` label: `NOT_FOUND` for an unknown path,
+`UNIMPLEMENTED` for a known path with the wrong method and for the
+refused OpenAI generation and media routes (the 501s), and
+`UNAUTHENTICATED` when such a request has no token or a wrong one.
+Invented paths do not grow series cardinality. A missing or wrong token on a
+route that does match is counted as that route's gRPC call, as over gRPC.
