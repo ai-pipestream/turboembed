@@ -86,3 +86,72 @@ effective df and collection length, large finite values, BM25 results, byte-exac
 graph roundtrips and malformed fractional counts. Contextual-stage control-flow
 tests use deterministic vector inputs and make no claim of trained model
 accuracy or hardware speed.
+
+## Original and rewritten quality in a search projection
+
+`ProjectSearchDocument` answers the quality of a document per view, in
+`SearchDocumentProjection.quality.views`: the noise, artifact and text
+quality figures of the source text under the label `ORIGINAL`, and
+those of every view made from it (a normalization, a PII rewrite) under
+`REWRITTEN`. A consumer reads a figure together with its label, its
+`view_id` and its `lineage_views`, and never infers the measured text
+from the view the answer is on.
+
+The two are two measurements. Redacting a value changes character
+ratios, readability, lexical diversity and the noise and artifact
+counts, so a rewritten figure says nothing about the original document
+and an original figure says nothing about what an index of the rewrite
+holds. Both are heuristic signals about their own text. Neither is a
+calibrated accuracy measure.
+
+Where the figures come from:
+
+- A pipeline can measure a view itself. Bind the sentence detector, the
+  tokenizer, `TextQualityAnnotator`, `NoiseScorer` and `ArtifactDetector`
+  to the view, and write named instances for any view but the source:
+
+  ```rust,ignore
+  use turbo_analysis::Bound;
+  use turbo_normalize_layers::TextQualityAnnotator;
+  use turbo_pii::rewrite::REDACTED;
+
+  Bound::new(TextQualityAnnotator)
+      .read(0, REDACTED.name) // the view
+      .read(1, "rewritten")   // its own tokens
+      .read(2, "rewritten")   // its own sentences
+      .write(0, "rewritten")
+      .write(1, "rewritten")
+  ```
+
+  The projection lists those instances as they are and measures nothing.
+- A projection that is asked to (`measure_quality` on the request,
+  `SearchProjectionAsk::measure_quality` in process,
+  `--sink-search-quality` on the sink) measures the source view and the
+  view the answer is on, where the document holds no measurement made
+  from that view alone. It writes instances named `search:original` and
+  `search:rewritten` on a copy of the document that lives for the one
+  answer. It reuses what the pipeline measured, in any state, and reuses
+  a view's own complete sentences and tokens. A view without them is
+  split by the rule sentence detector and the UAX #29 word tokenizer.
+  That is at most five linear passes over each of the two texts, and
+  none for a document measured on both views.
+
+What a consumer may read follows the PII disclosure of the answer, not
+the request for measuring. On a document holding PII the original's
+figures leave only with the source text (`pii_output.full_text`, which
+the server's policy must allow). With `rewritten_text` alone an original
+the document holds is `WITHHELD`, one it does not hold is not measured
+and stays `UNASSESSED`, and the rewrite's figures are given when they
+were made from the rewrite alone. A copy of a source layer projected
+onto the rewrite view, or a rewrite measurement that read a source
+layer, lists more than one view in `lineage_views` and is `WITHHELD`
+with the source. `UNASSESSED`, `WITHHELD`, `FAILED` and `ASSESSED` are
+four answers: a zero figure is a measured zero, and one side is never
+filled in from the other.
+
+The unlabelled fields 1 to 9 of `SearchQualitySummary` keep their
+earlier meaning, the default instances' figures whichever view they
+were measured on. New consumers read `views`. The quality gates, the
+chunk filter and the fractional term counts above read the layer
+instances a pipeline wrote and are not changed by any of this: the
+instances a projection measures are not on the caller's document.
