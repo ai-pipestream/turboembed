@@ -6,9 +6,9 @@ use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
 use crate::lang_model::{
-    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, is_en_time_trigger, is_es_determiner, is_es_time_trigger,
-    is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start, splits_weekend,
-    with_lowercase,
+    COMMON_EN_TIME_PHRASES, COMMON_ES_TIME_PHRASES, glued_bound_suffix, is_en_time_trigger, is_es_determiner,
+    is_es_time_trigger, is_numeric_time_token, is_time_ctx, is_time_modifier, joined_negation, signed_window_start,
+    splits_weekend, with_lowercase,
 };
 use crate::spanish_clock::{
     clock_article_sign, preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
@@ -335,8 +335,8 @@ impl Annotator for QueryTimeAnnotator {
                         && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
                 });
             // A signed Spanish window is parsed a word past its end, and
-            // the suffix rule needs the original right boundary when the
-            // window stops at a token outside the time vocabulary.
+            // a guarded `or earlier` / `or later` suffix lets the grammar
+            // check the source token after it.
             let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
             let parse_end = if self.is_spanish && ends_in_h {
                 // The next two words can make this a duration: `tras la
@@ -350,8 +350,11 @@ impl Annotator for QueryTimeAnnotator {
             } else if !self.is_spanish
                 && tok_hi < n
                 && tok_hi >= tok_lo + 2
-                && text[starts[tok_hi - 2] as usize..ends[tok_hi - 2] as usize].eq_ignore_ascii_case("or")
-                && text[starts[tok_hi - 1] as usize..byte_hi].eq_ignore_ascii_case("earlier")
+                && with_lowercase(token(tok_hi - 2), |connector| {
+                    with_lowercase(token(tok_hi - 1), |suffix| {
+                        connector == "or" && (matches!(suffix, "earlier" | "later") || glued_bound_suffix(suffix))
+                    })
+                })
             {
                 ends[tok_hi] as usize
             } else {

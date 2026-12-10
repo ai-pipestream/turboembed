@@ -346,9 +346,17 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
                 | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
+            || glued_bound_suffix(lower)
             || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
             || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
     })
+}
+
+/// `later's` and `earlier's` are one UAX #29 token. The grammar still
+/// reads the suffix and treats the apostrophe as clause punctuation.
+pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
+    let Some(at) = lower.find(['\'', '\u{2019}']) else { return false };
+    matches!(&lower[..at], "later" | "earlier") && matches!(&lower[at..], "'" | "'s" | "\u{2019}" | "\u{2019}s")
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
