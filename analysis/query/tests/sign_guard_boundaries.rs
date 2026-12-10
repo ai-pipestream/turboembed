@@ -115,6 +115,8 @@ fn weekday_sign_guard_boundaries_match_in_both_readers() {
         ("lunes\n>= las 15:00", &[("lunes\n>= las 15:00", Gte, Since)]),
         ("lunes <\nlas 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
         ("lunes >=\nlas 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
+        ("lunes ≥\nlas 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
+        ("lunes ⩾\nlas 3", &[("lunes", Range, Plain), ("3", Range, Plain)]),
         ("lunes >\n= las 15:00", &[("lunes", Range, Plain), ("15:00", Range, Plain)]),
         // A weekday before a calendar date is one date, including across a
         // single line break. A sign still cannot turn the next line into a clock.
@@ -149,6 +151,7 @@ fn weekday_sign_guard_boundaries_match_in_both_readers() {
         ("monday\n>= 3pm", &[("monday\n>= 3pm", Gte, Since)]),
         ("monday <\n3pm", &[("monday", Range, Plain), ("3pm", Range, Plain)]),
         ("monday >=\n3pm", &[("monday", Range, Plain), ("3pm", Range, Plain)]),
+        ("monday ≥\n3pm", &[("monday", Range, Plain), ("3pm", Range, Plain)]),
         ("monday\nJuly 20", &[("monday\nJuly 20", Range, Plain)]),
         ("monday\n> July 20", &[("monday", Range, Plain), ("July 20", Range, Plain)]),
         ("monday >\nJuly 20", &[("monday", Range, Plain), ("July 20", Range, Plain)]),
