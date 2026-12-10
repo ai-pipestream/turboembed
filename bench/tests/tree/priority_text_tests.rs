@@ -296,7 +296,9 @@ fn an_rpc_in_both_grpc_lanes_is_refused() {
     );
 }
 
-const MODEL_INFER_ACQUIRE: &str = "loaded.take_or_acquire_async(priority, &deadline).await";
+/// The acquire ModelInfer's read reaches through held_session, whose
+/// `deadline` is already a reference.
+const MODEL_INFER_ACQUIRE: &str = "loaded.take_or_acquire_async(priority, deadline).await";
 
 fn with_model_infer_acquire(other_path: &str) -> Result<Vec<String>, String> {
     let two_paths = format!("if loaded.task == TURBO_TASK_EMBED {{ {MODEL_INFER_ACQUIRE} }} else {{ {other_path} }}");

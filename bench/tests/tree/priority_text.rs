@@ -14,8 +14,8 @@
 //!   `AnalyzeStream` claims the lane lists cannot, and give
 //!   `MAX_INTERACTIVE_BURST` with its value in server/src/priority.rs;
 //! - `ModelInfer` forwards its plain header read to every session
-//!   acquisition, and `check_rpc_headers` defaults to the lane its caller
-//!   passes;
+//!   acquisition, which its `held_session` helper makes for it, and
+//!   `check_rpc_headers` defaults to the lane its caller passes;
 //! - the one other place `ModelInfer` may hand its read is the model's
 //!   request batcher, which queues a call with no header with the bulk
 //!   ones, and docs/grpc.md then says so next to "does not queue".
@@ -46,6 +46,14 @@ const GRPC_PHRASES: [&str; 3] =
 /// hand its plain read to: the model's request batcher (docs/grpc.md,
 /// Request batching).
 const BATCH_JOIN: &str = "crate::batching::admits(&loaded, &req,";
+
+/// ModelInfer takes its session through this helper since the tracing
+/// spans moved the take out of the handler: the handler's plain read is
+/// its lane argument. The acquire checks read the helper's body.
+const HELD_SESSION: &str = "held_session(";
+/// The forwarding call as it stands in the handler, first argument and
+/// all, like BATCH_JOIN names its leading arguments.
+const HELD_SESSION_FORWARD: &str = "held_session(&loaded,";
 
 /// How server/src/batching.rs must turn that read into a lane, with the
 /// whitespace taken out: interactive only when the header said so, so a
@@ -260,17 +268,56 @@ fn plain_opt_in_read(text: &str, pos: usize) -> bool {
         return false;
     }
     let after = &text[end + 1..at + body.len()];
+    // Every later use hands the read to a session acquisition, to the
+    // request batcher, or to held_session, the helper that takes the
+    // session (and opens its queue spans) for ModelInfer.
+    if !standalone(after, &var).all(|u| {
+        let before = after[..u].trim_end();
+        before.ends_with("take_or_acquire_async(")
+            || before.ends_with(BATCH_JOIN)
+            || before.ends_with(HELD_SESSION_FORWARD)
+    }) {
+        return false;
+    }
+    // With the take inside held_session the handler's body has no acquire
+    // call: then the acquire checks read the helper's body, with the lane
+    // parameter it declares.
+    let helper = !ACQUIRE.iter().any(|a| standalone(body, a).next().is_some()) && after.contains(HELD_SESSION);
+    let (body, var): (&str, String) = if helper {
+        let Some((params, held)) = helper_parts(text, "held_session") else { return false };
+        let Some(priority) = params.split(',').find_map(|p| {
+            let (name, ty) = p.split_once(':')?;
+            ty.contains("Option<Priority>").then(|| name.trim().to_owned())
+        }) else {
+            return false;
+        };
+        (held, priority)
+    } else {
+        (body, var)
+    };
     let forward = format!("take_or_acquire_async({var},");
     let next = |i: usize, n: usize| -> String { body[i..].chars().filter(|c| !c.is_whitespace()).take(n).collect() };
     let calls: Vec<usize> = ACQUIRE.iter().flat_map(|a| standalone(body, a)).collect();
     let bare_take = standalone(body, "take").any(|i| next(i, 6) == "take()");
-    !calls.is_empty()
-        && !bare_take
-        && calls.into_iter().all(|i| next(i, forward.len()) == forward)
-        && standalone(after, &var).all(|u| {
+    let hands_off = if helper {
+        standalone(body, &var)
+            .all(|u| body[..u].trim_end().ends_with("take_or_acquire_async(") || body[u + var.len()..].starts_with('.'))
+    } else {
+        standalone(after, &var).all(|u| {
             let before = after[..u].trim_end();
             before.ends_with("take_or_acquire_async(") || before.ends_with(BATCH_JOIN)
         })
+    };
+    !calls.is_empty() && !bare_take && calls.into_iter().all(|i| next(i, forward.len()) == forward) && hands_off
+}
+
+/// `fn name`'s parameter list and body in `text`, when the file defines it.
+fn helper_parts<'t>(text: &'t str, name: &str) -> Option<(&'t str, &'t str)> {
+    let at = text.find(&format!("fn {name}("))?;
+    let paren = at + text[at..].find('(')?;
+    let params_end = paren + text[paren..].find(')')?;
+    let open = params_end + text[params_end..].find('{')?;
+    Some((&text[paren + 1..params_end], rest_of_block(text, open + 1)))
 }
 
 /// Reads the handlers out of `files` (path, text). An error for no source,
