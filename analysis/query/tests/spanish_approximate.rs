@@ -47,6 +47,11 @@ fn proximity_and_detached_cues_do_not_modify_times() {
     for query in [
         "cerca de Madrid",
         "cerca de las 3 personas",
+        "cerca de las dos y media personas",
+        "cerca de las 3 y media personas",
+        "cerca de las dos y treinta personas",
+        "cerca de las tres y cuarto personas",
+        "cerca de las tres menos cuarto personas",
         "alrededor de las tres personas",
         "alrededor de la mesa",
         "cerca\nde hoy",
