@@ -174,7 +174,10 @@ impl SequenceCodec for BilouCodec {
     /// [`BioCodec`]; any other outcome is skipped. A span closed by
     /// `last` takes the type of the outcome before the `last`, one ended
     /// early the type of the outcome before the ending one (or of the
-    /// last outcome, at the end); a `unit` takes its own.
+    /// last outcome, at the end); a `unit` takes its own. Ending an open
+    /// span this way differs from OpenNLP on invalid sequences until the
+    /// fix is released there (#2479, `bilou-decode` in
+    /// `turbo_goldens::expect::upstream`).
     fn decode(&self, outcomes: &[&str]) -> Vec<Span> {
         let mut spans = Vec::new();
         let mut open: Option<usize> = None;

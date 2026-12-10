@@ -78,12 +78,20 @@ program uses upstream Transformers FP32 CPU inference. Conversion only
 rewrites safetensors alignment, retaining all tensor values. Runtime inference
 does not use Transformers, ONNX, or Python.
 
+Both models were fine-tuned on data that includes MS MARCO, whose terms allow
+non-commercial use only, and `bge-reranker-base` also on cMedQA2 (non-commercial
+research only), so each recipe carries a notice and `make` asks for
+`--accept-terms` (docs/licences.md). The zoo lists the MiniLM cross-encoder as
+`cross-encoder-ms-marco-minilm-l6-v2` (`COMPONENT_RERANKER`, local-only), so
+`Index::find("en", Component::Reranker)` finds it, and MS MARCO's terms accepted
+with `turbo-zoo accept` cover its `make` too.
+
 From the repository root, with a worktree-local target directory:
 
 ```sh
 export CARGO_TARGET_DIR="$PWD/target"
-cargo run --locked -p turbo-bundle -- make cross-encoder/ms-marco-MiniLM-L6-v2 target/rerank-minilm/upstream target/rerank-minilm/bundle
-cargo run --locked -p turbo-bundle -- make BAAI/bge-reranker-base target/rerank-bge/upstream target/rerank-bge/bundle
+cargo run --locked -p turbo-bundle -- make --accept-terms cross-encoder/ms-marco-MiniLM-L6-v2 target/rerank-minilm/upstream target/rerank-minilm/bundle
+cargo run --locked -p turbo-bundle -- make --accept-terms BAAI/bge-reranker-base target/rerank-bge/upstream target/rerank-bge/bundle
 cargo run --release --locked -p turbo --example rerank -- target/rerank-minilm/bundle 1
 cargo run --release --locked -p turbo --example rerank -- target/rerank-bge/bundle 1
 ```

@@ -51,6 +51,7 @@ fn measurement(
     kind: SearchQualityKind,
     key: KeyId,
     figures: impl FnOnce(&mut SearchQualityMeasurement) -> bool,
+    schema: impl FnOnce(&DocumentGraph, KeyId) -> u32,
 ) -> (ViewId, SearchQualityMeasurement) {
     let doc = cx.doc;
     let measured = cx.gate().measured(doc, key);
@@ -63,7 +64,7 @@ fn measurement(
     }
     let model_ref = doc.provenance(key).map(|p| cx.model_ref(p)).unwrap_or_default();
     let digests = cx.gate().source_shown();
-    m.provenance = Some(layer_provenance(doc, key, model_ref, codec_schema(graph, key), digests));
+    m.provenance = Some(layer_provenance(doc, key, model_ref, schema(graph, key), digests));
     m.lineage_views = measured.lineage.iter().map(|v| u32::from(v.0)).collect();
     if matches!(doc.status(key), Some(Status::Complete)) && figures(&mut m) {
         m.state = SearchAssessmentState::Assessed as i32;
@@ -86,7 +87,13 @@ fn collect<L: Layer>(
         let fill = |m: &mut SearchQualityMeasurement| {
             cx.doc.get_key(&Key::<L>::named(key.name)).map(|layer| figures(layer, m)).is_some()
         };
-        let (view, m) = measurement(cx, graph, kind, key, fill);
+        // An instance measured for this answer is in no graph: its codec
+        // schema is its type's, as an export would write it.
+        let schema = |graph: &DocumentGraph, key: KeyId| match codec_schema(graph, key) {
+            0 if cx.doc.present(key) => u32::from(L::SCHEMA),
+            written => written,
+        };
+        let (view, m) = measurement(cx, graph, kind, key, fill, schema);
         out.entry(view).or_default().push(m);
     }
 }

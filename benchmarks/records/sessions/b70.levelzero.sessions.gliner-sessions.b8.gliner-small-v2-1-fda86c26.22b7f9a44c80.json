@@ -1,0 +1,186 @@
+{
+  "record_version": 1,
+  "recorded_at": "2026-12-09T17:27:05Z",
+  "machine": {
+    "arch": "b70",
+    "host_cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+    "os": "linux"
+  },
+  "device": {
+    "backend": "levelzero",
+    "kind": "DEVICE_GPU",
+    "name": "Intel(R) Arc(TM) Pro B70 Graphics",
+    "vendor": "Intel",
+    "driver_version": "1.3.40196",
+    "runtime_version": "1.35.0",
+    "memory_total": 32530182144,
+    "clock": {
+      "before": {
+        "min_mhz": 1200,
+        "max_mhz": 2800,
+        "act_mhz": 2500
+      },
+      "after": {
+        "min_mhz": 1200,
+        "max_mhz": 2800,
+        "act_mhz": 2800
+      }
+    }
+  },
+  "library": {
+    "version": "0.1.0",
+    "build": "0.1.0 levelzero cpu",
+    "commit": "22b7f9a44c80f687f65bba4ecd64ca3a175d5895",
+    "pushed_to": [
+      "origin/claude/project-thread-dqiz80"
+    ],
+    "settings": []
+  },
+  "cargo_build": {
+    "profile": "release",
+    "opt_level": "3",
+    "debug_assertions": false
+  },
+  "procedure": "each side first loaded alone in a turbo-kserve server in the tool's process, for the device memory read before and after its load; then one server on a loopback port with the package loaded once for each session count; closed-loop AnalyzeDocumentProgressive streams in the same process, each on its own connection, one document a call and the next call when the stream of the one before has ended; per stream count and round the sides in turn, the side that goes first rotating; 5 s warm, then a 30 s window; a document counts when its call began and its stream completed inside the window",
+  "command": "turbo-bench sessions --package <package> --device levelzero --sessions 1,4 --max-batch 8 --max-seq 0 --streams 1,2,4 --labels person,animal,place --seconds 30 --warm-seconds 5 --rounds 3 --repo <repo> --out <dir>",
+  "mode": "gliner-sessions",
+  "package": {
+    "model_id": "urchade/gliner_small-v2.1",
+    "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+    "package_sha256": "fda86c26561d20252d48a4e412e40b9ddef507ddaa78a51dc698d37ddbde92e0",
+    "served_sha256": "f2ca18d36865b0511d370de1afeb670ae017da41f914014fde4cba22312eb2f9",
+    "encoder": {
+      "model_id": "urchade/gliner_small-v2.1",
+      "revision": "4e091416cf7c3481db542c2a3d26156916f3a47f",
+      "manifest_sha256": "dccbf450e697ee4c40c5667197588c4e63271c5534238f9cf373880af50d0bef",
+      "artifact_sha256": "59eb9e3aac7ac22bafe6c8c64765d91c164801a86f9e15c69316e304964b5d4c",
+      "tokenizer_sha256": "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd"
+    }
+  },
+  "precision": "PRECISION_MODEL",
+  "max_batch": 8,
+  "max_seq": 512,
+  "steps": [
+    "turbo-sentdetect:rules",
+    "turbo-tokenize:uax29-untyped",
+    "turbo:subwords",
+    "turbo:gliner"
+  ],
+  "labels": [
+    "person",
+    "animal",
+    "place"
+  ],
+  "workload": {
+    "source": "demo/static/samples/texts/alice_in_wonderland.txt between its opening and closing lines: whole paragraphs in order, a document ending with the paragraph that takes it to 6000 bytes",
+    "documents": 24,
+    "bytes": 147041,
+    "sha256": "01c078f3471a654f437b8ab5e34296f5e2d79277bddd142f21f053170c2975b0"
+  },
+  "host": {
+    "logical_cpus": 32,
+    "load_before": [
+      14.6,
+      26.03,
+      23.76
+    ],
+    "load_after": [
+      8.08,
+      10.57,
+      16.79
+    ]
+  },
+  "rounds": 3,
+  "sides": [
+    {
+      "sessions": 1,
+      "device_memory_used_before_load": 28685897728,
+      "device_memory_used_loaded": 29456506880
+    },
+    {
+      "sessions": 4,
+      "device_memory_used_before_load": 28889890816,
+      "device_memory_used_loaded": 29978005504
+    }
+  ],
+  "runs": [
+    {
+      "streams": 1,
+      "sessions": 1,
+      "documents": 161,
+      "failed": 0,
+      "seconds": 30.001677753,
+      "documents_per_second": 5.366366552080605,
+      "latency_ms": {
+        "mean": 184.69706078881987,
+        "p50": 185.27722,
+        "p99": 221.85069199999998
+      }
+    },
+    {
+      "streams": 1,
+      "sessions": 4,
+      "documents": 135,
+      "failed": 0,
+      "seconds": 30.001179409,
+      "documents_per_second": 4.4998230956047545,
+      "latency_ms": {
+        "mean": 220.70946793333331,
+        "p50": 218.30782200000002,
+        "p99": 303.062313
+      }
+    },
+    {
+      "streams": 2,
+      "sessions": 1,
+      "documents": 328,
+      "failed": 0,
+      "seconds": 30.000702947,
+      "documents_per_second": 10.933077154207123,
+      "latency_ms": {
+        "mean": 181.62855224390248,
+        "p50": 180.834354,
+        "p99": 210.174367
+      }
+    },
+    {
+      "streams": 2,
+      "sessions": 4,
+      "documents": 326,
+      "failed": 0,
+      "seconds": 30.001059031,
+      "documents_per_second": 10.866283075645603,
+      "latency_ms": {
+        "mean": 182.92876610429443,
+        "p50": 182.11436799999998,
+        "p99": 206.558488
+      }
+    },
+    {
+      "streams": 4,
+      "sessions": 1,
+      "documents": 497,
+      "failed": 0,
+      "seconds": 30.000976344,
+      "documents_per_second": 16.56612752535958,
+      "latency_ms": {
+        "mean": 240.2619894989938,
+        "p50": 241.116243,
+        "p99": 294.553166
+      }
+    },
+    {
+      "streams": 4,
+      "sessions": 4,
+      "documents": 476,
+      "failed": 0,
+      "seconds": 30.001029404,
+      "documents_per_second": 15.866122245009883,
+      "latency_ms": {
+        "mean": 249.82678958403346,
+        "p50": 249.500122,
+        "p99": 304.209055
+      }
+    }
+  ]
+}

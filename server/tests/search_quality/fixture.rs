@@ -1,8 +1,9 @@
 //! Documents for the per-view search quality tests (#2416): one planted
 //! value, a PII rewrite view where it reads `[E]`, and noise, artifact and
 //! text quality steps run on the source view, on the rewrite view, or on
-//! both, each from its own view's sentences and tokens. Each test binary
-//! uses its own subset.
+//! both, each from its own view's sentences and tokens; or on no view at
+//! all, for a projection that is asked to measure (#2427). Each test
+//! binary uses its own subset.
 #![allow(dead_code)]
 
 use turbo_analysis::{Analyzer, Bound, Document, ViewId};
@@ -14,7 +15,8 @@ use turbo_kserve::proto::result::{
 use turbo_kserve::results::disclosure::{Disclosure, PiiOutputPolicy};
 use turbo_kserve::results::document::codecs;
 use turbo_kserve::results::search_projection::{
-    document_to_search_projection_bound, project_search_document_under, validate_search_projection,
+    SearchProjectionAsk, document_to_search_projection_asked, document_to_search_projection_bound,
+    project_search_document_under, validate_search_projection,
 };
 use turbo_normalize::artifacts::ArtifactDetector;
 use turbo_normalize::noise::NoiseScorer;
@@ -91,10 +93,78 @@ pub fn analyzed_text(text: String, measure: Measure) -> Document {
     docs.pop().unwrap()
 }
 
+pub fn analyzed(value: &str, measure: Measure) -> Document {
+    analyzed_text(sentence(value), measure)
+}
+
+/// `text` with its findings and its redacted view, and a masked view when
+/// `masked`. No step splits or measures any view: what most pipelines
+/// hand a projection.
+pub fn unmeasured_text(text: String, masked: bool) -> Document {
+    let mut builder = Analyzer::builder()
+        .add(PiiDetector::cursor())
+        .step(RedactedView::new(RewritePolicy::new(StaticReplacer::new("[E]"))).bound());
+    if masked {
+        builder = builder.step(MaskedView::all(MaskPolicy::new('#').unwrap()).bound());
+    }
+    let mut docs = vec![Document::new(text)];
+    for r in builder.build().unwrap().run(&mut docs) {
+        r.unwrap();
+    }
+    docs.pop().unwrap()
+}
+
+/// The text of [`analyzed`], as [`unmeasured_text`].
+pub fn unmeasured(value: &str) -> Document {
+    unmeasured_text(sentence(value), false)
+}
+
 /// "Write to <value> today. Then call the office.", with a mojibake word
 /// so the noise and artifact steps have something to find.
-pub fn analyzed(value: &str, measure: Measure) -> Document {
-    analyzed_text(format!("Write to {value} today. Then call the cafÃ© office."), measure)
+pub fn sentence(value: &str) -> String {
+    format!("Write to {value} today. Then call the caf\u{c3}\u{a9} office.")
+}
+
+/// The projection on `view` that is asked to measure the source view and
+/// `view` (`measure_quality`).
+pub fn asked_on(doc: &Document, view: ViewId, disclosure: &Disclosure) -> SearchDocumentProjection {
+    let ask = SearchProjectionAsk {
+        target_view: view,
+        offsets: OffsetMode::Utf8,
+        binding: None,
+        analyzer_config_digest: &[],
+        disclosure,
+        measure_quality: true,
+    };
+    let p = document_to_search_projection_asked("d", doc, &ask).unwrap();
+    validate_search_projection(&p).unwrap();
+    p
+}
+
+/// [`asked_on`] the redacted view.
+pub fn asked(doc: &Document, disclosure: &Disclosure) -> SearchDocumentProjection {
+    asked_on(doc, REWRITE, disclosure)
+}
+
+/// The request for the redacted view of `doc` under `rewritten_text`.
+pub fn request(doc: &Document, measure_quality: bool) -> ProjectSearchDocumentRequest {
+    ProjectSearchDocumentRequest {
+        doc_id: "d".into(),
+        graph: turbo_analysis::export::export(doc, codecs()).unwrap().to_bytes().unwrap(),
+        view: u32::from(REWRITE.0),
+        pii_output: Some(REWRITTEN.to_options()),
+        measure_quality,
+        ..Default::default()
+    }
+}
+
+/// The server policy that lets a rewrite view's text leave and no more.
+pub const REWRITE_ONLY: PiiOutputPolicy = PiiOutputPolicy { full_text: false, detail: false, ..PiiOutputPolicy::ALL };
+
+/// [`asked`] through the request handler, with the server's policy capped
+/// at `rewritten_text`.
+pub fn handled_asking(doc: &Document) -> SearchDocumentProjection {
+    project_search_document_under(&request(doc, true), REWRITE_ONLY).unwrap()
 }
 
 pub fn projected_on(doc: &Document, view: ViewId, disclosure: &Disclosure) -> SearchDocumentProjection {
@@ -110,15 +180,7 @@ pub fn projected(doc: &Document, disclosure: &Disclosure) -> SearchDocumentProje
 /// The same projection through the request handler, with the server's
 /// policy capped at `rewritten_text`: asking for both views grants no more.
 pub fn handled(doc: &Document) -> SearchDocumentProjection {
-    let request = ProjectSearchDocumentRequest {
-        doc_id: "d".into(),
-        graph: turbo_analysis::export::export(doc, codecs()).unwrap().to_bytes().unwrap(),
-        view: u32::from(REWRITE.0),
-        pii_output: Some(REWRITTEN.to_options()),
-        ..Default::default()
-    };
-    let policy = PiiOutputPolicy { full_text: false, detail: false, ..PiiOutputPolicy::ALL };
-    project_search_document_under(&request, policy).unwrap()
+    project_search_document_under(&request(doc, false), REWRITE_ONLY).unwrap()
 }
 
 pub fn views(p: &SearchDocumentProjection) -> &[SearchViewQuality] {

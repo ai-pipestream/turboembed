@@ -75,6 +75,6 @@ public final class Testdata {
         return Files.isDirectory(dir.resolve("testdata/tiny-bert-bundle"))
                 && Files.isDirectory(dir.resolve("testdata/tiny-bert-heads-bundle"))
                 && Files.isDirectory(dir.resolve("testdata/tiny-bert-segment-bundle"))
-                && Files.isRegularFile(dir.resolve("clients/java-conformance/pom.xml"));
+                && Files.isRegularFile(dir.resolve("clients/java-conformance/build.gradle"));
     }
 }
