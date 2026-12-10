@@ -138,7 +138,10 @@ from `clients/java`) and a wheel (`turboembed-proto`, from
 assets, not in Maven Central or PyPI: a build takes the jar or wheel
 from the release, or runs the script itself against the proto files of
 the release the server runs. The clients below are written against those
-stubs alone.
+stubs alone. Python callers that want typed calls rather than messages
+can install the `turboembed` client library over the same stubs
+([clients/python](../clients/python/README.md)): embeddings, reranking
+and document analysis, with spans in code points.
 
 ## A document, end to end
 

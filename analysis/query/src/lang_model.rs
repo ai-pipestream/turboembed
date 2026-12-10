@@ -146,6 +146,13 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     })
 }
 
+const DESPUES_NFD: &str = "despue\u{0301}s";
+
+/// Accepted spellings on lowercased tokens. Keep the original bytes for spans.
+pub(crate) fn is_despues(lower: &str) -> bool {
+    matches!(lower, "después" | "despues" | DESPUES_NFD)
+}
+
 /// Whether a token starts a Spanish time window. The relation words
 /// (`antes`, `después`, `desde`, `hasta`, `partir`, `posterior`) start one
 /// too: a year or clock after them is no Spanish trigger (`desde 2016`,
@@ -154,7 +161,7 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
-        matches!(
+        l == DESPUES_NFD || matches!(
             l,
             "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
@@ -227,10 +234,10 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 /// change the meaning (`before tomorrow` is not `tomorrow`).
 #[rustfmt::skip]
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
-    matches!(
+    is_despues(lower) || matches!(
         lower,
         "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "comienzos" | "dentro" | "desde"
-            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
+            | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
             | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
             | "mediados" | "mid" | "middle"
             | "past" | "principios" | "prior" | "que" | "since" | "start" | "starting" | "through" | "till" | "to" | "until" | "viene"
@@ -256,6 +263,9 @@ pub(crate) fn joined_negation(token: &str) -> Option<usize> {
 
 pub(crate) fn is_negatable_relation(word: &str) -> bool {
     with_lowercase(word, |word| {
+        if is_despues(word) {
+            return true;
+        }
         matches!(
             word,
             "after"
@@ -279,8 +289,6 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
                 | "antes"
                 | "anterior"
                 | "desde"
-                | "después"
-                | "despues"
                 | "hasta"
                 | "más"
                 | "mas"
