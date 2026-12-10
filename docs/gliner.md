@@ -80,7 +80,7 @@ core bundle directory), checking `encoder-seal.json` and verifying that
 every tensor in the core bundle matches `weights.safetensors` in `encoder/`
 byte for byte. Any mismatch, even in a single tensor, is refused as invalid. A
 package lacking an artifact for the requested backend is refused with
-`TURBO_E_UNSUPPORTED_OPTION` naming that backend.
+`TURBO_E_BUNDLE_NO_ARTIFACT` naming that backend.
 
 `turbo-bundle gliner-verify <directory>` validates both the package and its
 embedded `encoder-bundle/` and `encoder-seal.json` against `encoder/`.
@@ -398,8 +398,8 @@ When `encoder-bundle/` (or `encoder-seal.json`) is present:
   sealed artifact, falling back to CPU only when no listed accelerator has both
   a device and an artifact (never on weight-tamper or seal integrity failures).
 - Requesting a named device whose backend has no sealed artifact in the
-  package refuses with `TURBO_E_UNSUPPORTED_OPTION` naming that backend.
-- Requesting `device=npu[:N]` is refused with `TURBO_E_UNSUPPORTED_OPTION`
+  package refuses with `TURBO_E_BUNDLE_NO_ARTIFACT` naming that backend.
+- Requesting `device=npu[:N]` is refused with `TURBO_E_BUNDLE_NO_ARTIFACT`
   because the Intel NPU backend does not have a `FAMILY_DEBERTA_V2` encoder
   yet.
 
@@ -416,7 +416,7 @@ refuse any listed non-CPU device with `TURBO_E_UNSUPPORTED_OPTION`.
 | `levelzero` | F32 | Intel GPU (Level Zero) | Intel GPU (Level Zero) | Host CPU |
 | `metal` | F32 | Apple GPU (Metal) | Apple GPU (Metal) | Host CPU |
 | `hailo` | I8 HEF | Hailo-10H (sealed HEF in `encoder-bundle/`) | Host CPU | Host CPU |
-| `npu` | Unsupported | Refused (`TURBO_E_UNSUPPORTED_OPTION`) | Not loaded | Not loaded |
+| `npu` | Unsupported | Refused (`TURBO_E_BUNDLE_NO_ARTIFACT`) | Not loaded | Not loaded |
 
 The BiLSTM column is GLiNER's word-level layer. GLiNER2's count layer and
 its heads stay on the host, and a GLiNER2 run is one row. An `npu` request
@@ -424,7 +424,7 @@ is refused at load, so its BiLSTM and heads do not run.
 
 #### Serving examples
 
-First convert and verify a package (see [Conversion](#conversion) below):
+First convert and verify a package (see [Conversion and loading](#conversion-and-loading) below):
 
 ```sh
 turbo-bundle gliner-convert config.json gliner_config.json pytorch_model.bin spm.model \
@@ -537,7 +537,9 @@ a run, not the model's limit:
   longest sequence: the windows are packed to it, and it is the
   `context_limit` that `Capabilities` reports. 0 is that reported
   sequence. `fixed_seq`, when set, lowers the report to the smaller of
-  the package limit and `fixed_seq`.
+  the package limit and `fixed_seq`. At 0 with `fixed_seq` set, a package
+  whose reported limit exceeds `max_batch` times the lowered sequence
+  refuses to load; set `max_seq` explicitly in that case.
 
 A `max_batch` over the model's `max_batch`, or a `max_seq` over the
 sequence the model reports, refuses the load with

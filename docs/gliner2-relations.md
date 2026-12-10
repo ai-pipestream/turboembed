@@ -116,7 +116,7 @@ In the Rust library API, `Gliner2Relations::open_package_on` opens the
 embedded `FAMILY_DEBERTA_V2` core bundle on the device `EncoderOptions`
 names (cpu, cuda, levelzero, metal, hailo), checking `encoder-seal.json` and
 requiring tensor-for-tensor equality with `encoder/`. A missing backend
-artifact returns `TURBO_E_UNSUPPORTED_OPTION` naming the backend; any
+artifact returns `TURBO_E_BUNDLE_NO_ARTIFACT` naming the backend; any
 weight mismatch is refused as invalid. Only the rows the heads read come
 back from the device, as one-token ranges of the range write: each word's
 first subword and the label markers. The heads stay on the host.
