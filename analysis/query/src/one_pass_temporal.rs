@@ -432,7 +432,7 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
 
 /// A trailing relational phrase after a time expression (`2026-07-14T15:00 or
 /// later`, `2026-07-14T15:00 or earlier`, `2026-07-14T15:00 o posterior`).
-fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, kind: TimeKind) -> Option<(u32, BoundaryKind)> {
+fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, time: TimeKind) -> Option<(u32, BoundaryKind)> {
     let next = toks.partition_point(|t| t.end <= val_span.end);
     let [link, w1, tail @ ..] = &toks[next..] else { return None };
     let same_line = |a: Span, b: Span| {
@@ -461,30 +461,18 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, kind: TimeK
     {
         return Some((w2.end, BoundaryKind::Since));
     }
-    with_lowercase(&src[link.range()], |l| {
+    let kind = with_lowercase(&src[link.range()], |l| {
         with_lowercase(&src[w1.range()], |w| match (l, w) {
-            ("or" | "and", "later" | "after") if clause_end(w1.end, tail.first().copied(), false) => {
-                Some((w1.end, BoundaryKind::Since))
-            }
-            ("or", "earlier")
-                if matches!(kind, TimeKind::Time | TimeKind::DateTime)
-                    && clause_end(w1.end, tail.first().copied(), true) =>
-            {
-                Some((w1.end, BoundaryKind::Until))
-            }
-            ("o", "posterior") if clause_end(w1.end, tail.first().copied(), false) => {
-                Some((w1.end, BoundaryKind::Since))
-            }
-            ("o" | "y", "después" | "despues" | "despue\u{0301}s") => {
-                let starts_preposition = tail.first().is_some_and(|&tok| {
-                    same_line(*w1, tok) && with_lowercase(&src[tok.range()], |next| matches!(next, "de" | "del"))
-                });
-                (!starts_preposition && clause_end(w1.end, tail.first().copied(), false))
-                    .then_some((w1.end, BoundaryKind::Since))
-            }
+            ("or" | "and", "later" | "after")
+            | ("o", "posterior")
+            | ("o" | "y", "después" | "despues" | "despue\u{0301}s") => Some(BoundaryKind::Since),
+            ("or", "earlier") if matches!(time, TimeKind::Time | TimeKind::DateTime) => Some(BoundaryKind::Until),
             _ => None,
         })
-    })
+    })?;
+    // `or earlier and 2026-07-15` still ends the clause; a following word,
+    // `de` or `del` included (`y después de 2016`), does not.
+    clause_end(w1.end, tail.first().copied(), kind == BoundaryKind::Until).then_some((w1.end, kind))
 }
 
 fn idx_checked(len: usize, back: usize) -> Option<usize> {
