@@ -17,7 +17,8 @@
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
 //! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
-//! (tree/grpc_quickstart.rs).
+//! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
+//! Gradle Wrapper and one version catalog (tree/java_build.rs).
 
 #[path = "tree/ci_shortcuts.rs"]
 mod ci_shortcuts;
@@ -40,6 +41,8 @@ mod grpc_doc_names;
 mod grpc_quickstart;
 #[path = "tree/issue_refs.rs"]
 mod issue_refs;
+#[path = "tree/java_build.rs"]
+mod java_build;
 #[path = "tree/json_edge.rs"]
 mod json_edge;
 #[path = "tree/line_limit.rs"]
@@ -64,6 +67,7 @@ use turbo::record::{self, HOST_PATHS, Record};
 use turbo_bench::postag::{self, PosRecord};
 use turbo_bench::ranges::{self, RangeRecord};
 use turbo_bench::serving::{self, ServingRecord};
+use turbo_bench::sessions::{self, SessionsRecord};
 use turbo_bench::tag::{self, TagRecord};
 use turbo_bench::throughput::{self, ThroughputRecord};
 
@@ -235,6 +239,21 @@ fn the_committed_serving_records_carry_the_name_of_their_contents() {
             serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{name}: not a serving record: {e}"));
         assert_eq!(serving::file_name(&r), name, "{name}: named for other contents");
         serving::check(&r).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}
+
+#[test]
+fn the_committed_session_records_carry_the_name_of_their_contents() {
+    let Ok(rd) = std::fs::read_dir(workspace().join(sessions::SESSIONS_DIR)) else { return };
+    let mut paths: Vec<PathBuf> =
+        rd.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    paths.sort();
+    for path in paths {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let r: SessionsRecord = serde_json::from_slice(&std::fs::read(&path).unwrap())
+            .unwrap_or_else(|e| panic!("{name}: not a session record: {e}"));
+        assert_eq!(sessions::file_name(&r), name, "{name}: named for other contents");
+        sessions::check(&r).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
 

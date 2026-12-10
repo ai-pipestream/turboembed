@@ -61,6 +61,10 @@ pub(crate) fn is_clock_qualifier_ctx(text: &str, starts: &[u32], ends: &[u32], k
                 && (token_is(text, starts, ends, k - 1, "p") || token_is(text, starts, ends, k - 1, "a"))
                 && hour_before(text, starts, ends, k - 1)
         }
+        // These words turn a change in hours into a change in duration.
+        "diarias" | "seguidas" | "contadas" | "transcurridas" | "tras" | "luego" if spanish && k > 0 => {
+            with_lowercase(token_at(text, starts, ends, k - 1), |unit| matches!(unit, "hora" | "horas" | "h"))
+        }
         "punto" => {
             spanish && k > 0 && token_is(text, starts, ends, k - 1, "en") && hour_before(text, starts, ends, k - 1)
         }

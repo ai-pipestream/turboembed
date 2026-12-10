@@ -163,6 +163,10 @@ impl Grammar for EnglishTimes {
         dim == LRANGE
     }
 
+    fn link_times(&self, text: &str, parser: &crate::engine::Parser, mentions: &mut [crate::engine::Mention]) {
+        set::link_clocked_weekdays(text, parser, mentions);
+    }
+
     fn keep(&self, output: Output, node: &Node, ctx: &Ctx<'_>) -> bool {
         output == Output::Time && keep(self.rules(), node, ctx)
     }
@@ -238,6 +242,16 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
     {
         return false;
     }
+    // A shorter reading inside `the day after next Monday` must not
+    // reconnect a phrase split by a line break or skipped address.
+    let day = if ctx.word(ctx.start) == "the" { ctx.start + 1 } else { ctx.start };
+    let comparison = |word: &str| matches!(word, "after" | "before");
+    let begins_day = day + 1 < ctx.end && ctx.word(day) == "day" && comparison(ctx.word(day + 1));
+    let follows_day = before == Some("day") && comparison(ctx.word(ctx.start))
+        || ctx.start >= 2 && before.is_some_and(comparison) && ctx.word(ctx.start - 2) == "day";
+    if (begins_day || follows_day) && !crate::time::comparison::horizontal_gaps(ctx, ctx.start) {
+        return false;
+    }
     match rule_name(rules, node) {
         // `at 6`, `at 6.45`, never `6.45 percent`.
         _ if node.dim == BARE => before == Some("at") && !matches!(after, Some("%" | "percent" | "per")),
@@ -262,6 +276,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
                 && !(before == Some("easter") && matches!(ctx.word(ctx.start), "monday" | "sunday"))
         }
         "dt_date_at_clock" => !(before == Some("easter") && matches!(ctx.word(ctx.start), "monday" | "sunday")),
+        // A competing date reading must respect schedule boundaries too.
+        "dtp_date_part" | "date_weekday_md" | "date_weekday_date"
+            if matches!(before, Some("every" | "each" | "on" | "and")) =>
+        {
+            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+        }
+        "set_every_weekday" | "set_each_weekday" => crate::time::comparison::horizontal_gaps(ctx, ctx.start),
         // `lunch` alone is a meal, `at lunch` a time.
         "partd" => before != Some("good") && !matches!(ctx.word(ctx.start), "lunch" | "dinner" | "breakfast"),
         // `in the year 2008` names `year 2008`; `before the year 2019`

@@ -168,6 +168,8 @@
       }
     }
   },
+  "notice": "The GLiNER checkpoint this encoder comes from was trained on urchade/pile-mistral-v0.1, labels Mistral wrote for text from The Pile, whose source texts carry mixed and partly unknown rights, so the zoo lists it as local-only (docs/licences.md); check those terms before using the model commercially.",
+  "notice_terms": "https://huggingface.co/datasets/urchade/pile-mistral-v0.1",
   "upstream": [
     {
       "path": "tokenizer.json",

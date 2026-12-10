@@ -44,6 +44,9 @@ constant_enum! {
         SparseEncoder => "COMPONENT_SPARSE_ENCODER",
         /// One vector per token, scored by late interaction (ColBERT).
         LateInteractionEncoder => "COMPONENT_LATE_INTERACTION_ENCODER",
+        /// One relevance score per query and passage pair, read from a
+        /// cross-encoder's classifier (`TASK_RERANK` bundles).
+        Reranker => "COMPONENT_RERANKER",
         /// Aspect spans and the polarity expressed towards each.
         AspectSentiment => "COMPONENT_ASPECT_SENTIMENT",
         /// Personally identifiable information spans (`turbo:pii`, `PiiTagger`).
