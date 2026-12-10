@@ -53,6 +53,70 @@ fn a_window_inside_a_bracket_or_tag_does_not_sign_the_next_time() {
     }
 }
 
+/// English reads `=2016` as the year 2016, so `>= =2016` is `>=` before
+/// that year: the first `=` is the sign's and the second the year's. A
+/// window that starts at the year gets its sign from the source. A window
+/// that starts at an earlier word (`a`, another time, a bracket) shows the
+/// grammar the sign too, and the signed mention it returns is checked
+/// against the whole text from the year's own `=`. Each row reads as
+/// `TimeAnnotator` reads the same text in a document (#3429, #3432).
+#[test]
+fn a_sign_before_a_year_with_its_own_equals_is_a_bound_in_every_window() {
+    use QueryComparisonOp::{Gte, Lt, Range};
+    use turbo_analysis_layers::Relation::{self, None as Plain, Since, Until};
+
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let grammar = turbo_grammar::TimeAnnotator::english();
+    let reference = turbo_query::DateTime::parse("2026-07-14T00:00").unwrap();
+    let mut misses = Vec::new();
+    for (query, want) in [
+        (">= =2016", &[(">= =2016", Since, Gte)][..]),
+        ("x >= =2016", &[(">= =2016", Since, Gte)]),
+        ("a >= =2016", &[(">= =2016", Since, Gte)]),
+        ("a >= = 2016 deploy", &[(">= = 2016", Since, Gte)]),
+        ("a > = =2016", &[("> = =2016", Since, Gte)]),
+        ("a <= =2016", &[("<= =2016", Until, Lt)]),
+        ("a <\t= =\t2016", &[("<\t= =\t2016", Until, Lt)]),
+        ("2015 >= =2016", &[("2015", Plain, Range), (">= =2016", Since, Gte)]),
+        ("monday >= =2016", &[("monday", Plain, Range), (">= =2016", Since, Gte)]),
+        ("<2017> >= =2016", &[("2017", Plain, Range), (">= =2016", Since, Gte)]),
+        ("<tomorrow> >= =2016", &[("tomorrow", Plain, Range), (">= =2016", Since, Gte)]),
+        ("a >= =2016 and <= =2018", &[(">= =2016", Since, Gte), ("<= =2018", Until, Lt)]),
+        ("a >= =2016>", &[(">= =2016", Since, Gte)]),
+        // One `=` after the sign is the sign's own, as before.
+        ("a > =2016", &[("> =2016", Since, Gte)]),
+        ("a < = 2016", &[("< = 2016", Until, Lt)]),
+        // A sign that compares nothing leaves the year its own `=`, and a
+        // glued `==` is another operator.
+        ("a !>= =2016", &[("=2016", Plain, Range)]),
+        ("mail\n> = =2016", &[("=2016", Plain, Range)]),
+        ("a >==2016", &[("2016", Plain, Range)]),
+        ("a >= ==2016", &[("2016", Plain, Range)]),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let in_query: Vec<(&str, Relation, QueryComparisonOp)> = plan
+            .filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => {
+                    Some((&query[f.span.range()], t.modifier.relation, f.comparison))
+                }
+                _ => None,
+            })
+            .collect();
+        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
+        let in_document: Vec<(&str, Relation)> =
+            times.spans.iter().map(|(ix, span)| (&query[span.range()], times.get(ix).modifier.relation)).collect();
+        let want_document: Vec<(&str, Relation)> =
+            want.iter().map(|&(surface, relation, _)| (surface, relation)).collect();
+        if in_query != want || in_document != want_document {
+            misses.push(format!("{query:?}: query {in_query:?}, document {in_document:?}, want {want:?}"));
+        }
+    }
+    assert!(misses.is_empty(), "{}", misses.join("\n"));
+}
+
 /// The one-pass filter can recover a sign from the source. Consumers
 /// of the underlying Times layer need the relation on the mention itself.
 #[test]
