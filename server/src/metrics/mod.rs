@@ -25,7 +25,7 @@ use tonic::Code;
 pub(crate) use self::device_queue::DeviceQueue;
 pub(crate) use self::expo::{Expo, Format, Kind};
 use self::hist::{BatchHist, LatencyHist};
-pub(crate) use self::http::{GRPC_METHODS, MetricsLayer, code_name};
+pub(crate) use self::http::{GRPC_METHODS, MetricsLayer, OTHER_METHOD, code_name};
 pub(crate) use self::model::{Lane, ModelMetrics, Refusal};
 pub(crate) use self::outcomes::{StepOutcome, StepTally, failure_code};
 pub(crate) use self::scrape::start_http_listener;

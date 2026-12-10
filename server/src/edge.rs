@@ -28,7 +28,6 @@ mod listen;
 mod models;
 mod rerank;
 
-use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -173,7 +172,7 @@ impl Edge {
         }
     }
 
-    async fn answer(&self, req: Request<Body>) -> Response<Body> {
+    pub(super) async fn answer(&self, req: Request<Body>) -> Response<Body> {
         let (parts, body) = req.into_parts();
         let route = Route::of(&parts.method, parts.uri.path());
         let call = route.grpc_path();
@@ -211,16 +210,14 @@ impl Edge {
         self.counted(call, start, out)
     }
 
-    /// The response of `out`, counted as one `call` when the request was
-    /// for a route.
+    /// The response of `out`, counted as one `call`, or `_OTHER` when the
+    /// request matched no route.
     fn counted(&self, call: &'static str, start: Instant, out: Result<String, Refusal>) -> Response<Body> {
         let (code, response) = match out {
             Ok(json) => (Code::Ok, ok(json)),
             Err(refusal) => (refusal.grpc, refusal.response()),
         };
-        if !call.is_empty() {
-            self.state.metrics.record_rpc(&call[1..], code, start.elapsed());
-        }
+        self.state.metrics.record_rpc(metric_method(call), code, start.elapsed());
         response
     }
 
@@ -305,10 +302,15 @@ impl Drop for Gone<'_> {
         if let Some(deadline) = &self.deadline {
             deadline.trip();
         }
-        if !self.call.is_empty() {
-            self.edge.state.metrics.record_rpc(&self.call[1..], Code::Cancelled, self.start.elapsed());
-        }
+        self.edge.state.metrics.record_rpc(metric_method(self.call), Code::Cancelled, self.start.elapsed());
     }
+}
+
+/// The `rpc_method` label for an edge request: the gRPC method without its
+/// leading slash, or `_OTHER` for an unrouted request so invented paths
+/// cannot grow metric cardinality.
+fn metric_method(call: &'static str) -> &'static str {
+    call.strip_prefix('/').unwrap_or(crate::metrics::OTHER_METHOD)
 }
 
 fn ok(json: String) -> Response<Body> {
@@ -333,13 +335,8 @@ pub(crate) async fn start(listen: SocketAddr, edge: Edge, tls: Option<&TlsConfig
     let tcp = TcpListener::bind(listen).await.map_err(|e| format!("HTTP listen on {listen}: {e}"))?;
     let addr = tcp.local_addr().map_err(|e| format!("HTTP listen on {listen}: {e}"))?;
     let edge = Arc::new(edge);
-    let answering = edge.clone();
-    let router = axum::Router::new().fallback_service(tower::service_fn(move |req: Request<Body>| {
-        let edge = answering.clone();
-        async move { Ok::<_, Infallible>(edge.answer(req).await) }
-    }));
     let (stop, stopped) = oneshot::channel::<()>();
-    let task = listen::spawn(tcp, tls, router, async move {
+    let task = listen::spawn(tcp, tls, edge.clone(), async move {
         let _ = stopped.await;
     })?;
     Ok(Listener { addr, edge, stop: Some(stop), task })

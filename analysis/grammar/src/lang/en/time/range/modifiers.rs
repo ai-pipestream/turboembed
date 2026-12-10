@@ -1,4 +1,5 @@
-use crate::engine::Grammar;
+use crate::engine::{Dim, Grammar};
+use crate::lang::en::time::{DAYWORD, HOLIDAY, SEASON, WEEKDAY};
 use crate::time::duration::Unit;
 
 use super::*;
@@ -144,6 +145,9 @@ pub(super) fn b_no_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// `earlier than 3pm`, `earlier-than 3pm`.
 pub(super) fn b_earlier_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, c.start)?;
+    if bound_takes_earlier(c) {
+        return None;
+    }
     b_before(v, c)
 }
 
@@ -151,6 +155,14 @@ pub(super) fn b_earlier_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(super) fn b_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     past_cue_hyphen(c, c.start)?;
     b_after(v, c)
+}
+
+/// A bound after a comparison sign (`> 3pm`, `>= las 15:00`), built only
+/// when [`crate::time::comparison::is_time_comparison`] accepts the sign, so
+/// a parent rule (`moded_date`: `monday >\n3pm`, `lunes\n> las 15:00`)
+/// cannot wrap a sign that compares nothing.
+pub(in crate::lang) fn signed_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
+    crate::time::comparison::is_time_comparison(c).then(|| bound(v, c))?
 }
 
 pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -161,12 +173,119 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
+fn is_possessive_mark(c: char) -> bool {
+    matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{FF07}')
+}
+
+/// `s` alone, or `s` with combining marks (`'s`, `'\u{0301}s`, `'s\u{0301}`).
+fn is_possessive_s(word: &str) -> bool {
+    let mut saw_s = false;
+    for c in word.chars() {
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            continue;
+        }
+        if c == 's' && !saw_s {
+            saw_s = true;
+            continue;
+        }
+        return false;
+    }
+    saw_s
+}
+
+fn is_possessive_after(c: &Ctx<'_>, at: usize) -> bool {
+    let n = c.lexed.len();
+    at + 2 < n
+        && c.lexeme(at + 1).glued
+        && c.punct(at + 1).is_some_and(is_possessive_mark)
+        && c.lexeme(at + 2).glued
+        && is_possessive_s(c.word(at + 2))
+}
+
+/// A clock, `now`, or `at` plus a bare hour sits just before this `or`,
+/// so `or earlier` is the upper bound and not the start of `earlier tomorrow`.
+fn bound_clock_before_or(c: &Ctx<'_>, or_at: usize) -> bool {
+    if or_at == 0 {
+        return false;
+    }
+    let prev = or_at - 1;
+    match c.word(prev) {
+        "pm" | "am" | "noon" | "midnight" | "now" | "oclock" | "clock" | "ish" => true,
+        "m" if prev >= 2 && c.lexeme(prev).glued && c.is_punct(prev - 1, '.') && c.lexeme(prev - 1).glued => {
+            matches!(c.word(prev - 2), "p" | "a")
+        }
+        "." if prev >= 3 && c.lexeme(prev).glued && c.word(prev - 1) == "m" && c.lexeme(prev - 1).glued => {
+            c.is_punct(prev - 2, '.') && c.lexeme(prev - 2).glued && matches!(c.word(prev - 3), "p" | "a")
+        }
+        _ => {
+            c.lexeme(prev).kind == Kind::Numeral
+                && prev > 0
+                && (c.word(prev - 1) == "at" || (c.lexeme(prev).glued && c.is_punct(prev - 1, ':')))
+        }
+    }
+}
+
+/// Whether lexeme `at` is in the time vocabulary as one of `dims`; a
+/// unit counts only in the singular (`week`, not `weeks`).
+fn is_time_word(c: &Ctx<'_>, at: usize, dims: &[Dim]) -> bool {
+    at < c.lexed.len()
+        && crate::lang::en::time::ENGLISH_TIMES
+            .lexicon()
+            .lookup(c.word(at))
+            .iter()
+            .any(|e| dims.contains(&e.dim) && (e.dim != UNIT || e.flags & crate::lang::en::time::PLURAL == 0))
+}
+
+/// Whether lexeme `at` can start the point of `earlier than`: a numeral,
+/// `now`, `noon`, `midnight`, or a day, month, season or holiday word.
+fn starts_point(c: &Ctx<'_>, at: usize) -> bool {
+    at < c.lexed.len()
+        && (c.lexeme(at).kind == Kind::Numeral
+            || matches!(c.word(at), "now" | "noon" | "midnight")
+            || is_time_word(c, at, &[WEEKDAY, MONTH, DAYWORD, RELW, SEASON, HOLIDAY]))
+}
+
+/// Whether the lexemes from `at`, just after `or earlier`, make a phrase
+/// with `earlier` that the bound yields to: `earlier today`, `earlier
+/// yesterday`, `earlier this week`, `earlier next Friday`, `earlier in the
+/// week`, `earlier than 5pm`. A head word alone is not enough: `earlier
+/// than expected`, `earlier this morning` and `earlier next time` are no
+/// such phrase, so the bound stays. Neither is a possessive
+/// (`today's notes`).
+fn starts_earlier_phrase(c: &Ctx<'_>, at: usize) -> bool {
+    if is_possessive_after(c, at) {
+        return false;
+    }
+    match c.word(at) {
+        "today" | "yesterday" => true,
+        "this" | "next" | "last" => is_time_word(c, at + 1, &[UNIT, WEEKDAY]),
+        "than" => starts_point(c, at + 1),
+        "-" => at + 1 < c.lexed.len() && c.lexeme(at + 1).glued && c.word(at + 1) == "than" && starts_point(c, at + 2),
+        "in" => at + 2 < c.lexed.len() && c.word(at + 1) == "the" && is_time_word(c, at + 2, &[UNIT]),
+        _ => false,
+    }
+}
+
+/// Whether a match starting at `earlier` must leave that word to a bound
+/// before it (`3pm or earlier Tuesday`): the bound and this match are
+/// decided by the same [`starts_earlier_phrase`], so a longer match does
+/// not take `earlier` from a bound that keeps it.
+fn bound_takes_earlier(c: &Ctx<'_>) -> bool {
+    c.before().is_some_and(|or_at| c.word(or_at) == "or" && bound_clock_before_or(c, or_at))
+        && !starts_earlier_phrase(c, c.start + 1)
+}
+
 fn b_or_bound(v: &[Value], c: &Ctx<'_>, relation: Relation) -> Option<Value> {
     // Check before building the node so a parent cannot consume the suffix
     // when it starts its own expression, as in `earlier today` or `later
-    // today`. A coordinating `and` or `or` ends this bound just as
-    // punctuation does.
-    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct && !matches!(c.word(a), "and" | "or")) {
+    // today`. For `or earlier`, refuse the bound when `earlier` starts a
+    // temporal phrase; for `or later` on a bare hour (`at 3 or later`), only
+    // punctuation or a coordinating `and`/`or` ends the bound.
+    let blocked = match relation {
+        Relation::Until => c.after().is_some_and(|a| starts_earlier_phrase(c, a)),
+        _ => c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct && !matches!(c.word(a), "and" | "or")),
+    };
+    if blocked {
         return None;
     }
     // Keep a leading `before` so `before 3pm or earlier` stays `< 15:00`
@@ -257,6 +376,11 @@ pub(in crate::lang) fn b_end(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(in crate::lang) fn b_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // `3pm or earlier tomorrow` keeps the upper bound and the day.
+    // `earlier tomorrow` and `6 or earlier tomorrow` stay the day's start.
+    if is_possessive_after(c, c.end - 1) || bound_takes_earlier(c) {
+        return None;
+    }
     portion(c, v.last()?, Portion::Start, true)
 }
 

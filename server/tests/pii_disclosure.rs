@@ -150,7 +150,7 @@ async fn progressive_events_and_the_complete_answer_hold_no_value_by_default() {
 async fn the_typed_projection_on_the_complete_event_holds_no_value_by_default() {
     let s = server(Serve::default()).await;
     for view in [0, MASKED] {
-        let typed_result = Some(TypedResultOptions { view, offsets: OffsetMode::Utf8 as i32 });
+        let typed_result = Some(TypedResultOptions { view, offsets: OffsetMode::Utf8 as i32, chunk_text: false });
         let (events, complete) = run(&s, AnalyzePipelineRequest { typed_result, ..pii_request(None) }).await;
         for (i, bytes) in events.iter().enumerate() {
             assert!(!holds(bytes, PLANTED), "view {view}: event {i} carries the planted value");

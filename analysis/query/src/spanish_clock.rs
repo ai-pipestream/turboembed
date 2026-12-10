@@ -6,6 +6,23 @@
 
 use crate::lang_model::signed_window_start;
 
+/// A spaced hour unit after a number, as in `2 h y media` or `20 h`.
+pub(crate) fn spaced_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    if i == 0 {
+        return false;
+    }
+    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
+    if !token(i).eq_ignore_ascii_case("h") {
+        return false;
+    }
+    let prev = token(i - 1);
+    let gap = &text[ends[i - 1] as usize..starts[i] as usize];
+    !prev.is_empty()
+        && prev.bytes().all(|b| b.is_ascii_digit())
+        && !gap.is_empty()
+        && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+}
+
 /// An abbreviated hour in a clock range, as in `entre las 9 h y las 14 h`.
 pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
     let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
@@ -228,6 +245,73 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
 /// The query tokenizer keeps the digits in `14h` with the letter.
 pub(crate) fn joined_hour(token: &str) -> bool {
     matches!(token.as_bytes(), [b'0'..=b'9', b'h' | b'H'] | [b'0'..=b'9', b'0'..=b'9', b'h' | b'H'])
+}
+
+/// Exclusive token index through the noun of `de` / `de la` after an
+/// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
+/// cut-off `de la` is read as a day part and the hours become a clock.
+/// `hi` is the window's exclusive end. The result is at least `hi`.
+pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
+    let n = starts.len();
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
+    let article = |k: usize| {
+        let t = token(k);
+        t.eq_ignore_ascii_case("el")
+            || t.eq_ignore_ascii_case("la")
+            || t.eq_ignore_ascii_case("los")
+            || t.eq_ignore_ascii_case("las")
+    };
+    let Some(media) = (lo..hi).rev().find(|&k| folded_word_eq(token(k), "media")) else {
+        return hi;
+    };
+    let unit = media.checked_sub(2);
+    if media < lo + 2
+        || !token(media - 1).eq_ignore_ascii_case("y")
+        || !unit.is_some_and(|u| {
+            let t = token(u);
+            t.eq_ignore_ascii_case("h")
+                || t.eq_ignore_ascii_case("hora")
+                || t.eq_ignore_ascii_case("horas")
+                || joined_hour(t)
+        })
+    {
+        return hi;
+    }
+    let mut k = media + 1;
+    if k >= n || !(token(k).eq_ignore_ascii_case("de") || token(k).eq_ignore_ascii_case("del")) {
+        return hi;
+    }
+    k += 1;
+    if k < n && article(k) {
+        k += 1;
+    }
+    if k < n {
+        k += 1;
+    }
+    hi.max(k)
+}
+
+/// `word` after the grammar's accent fold. Combining marks drop, so
+/// `medi\u{0301}a` is `media`. ASCII takes the case-insensitive path.
+pub(crate) fn folded_word_eq(token: &str, word: &str) -> bool {
+    if token.eq_ignore_ascii_case(word) {
+        return true;
+    }
+    if token.is_ascii() {
+        return false;
+    }
+    let mut folded = String::new();
+    for c in token.chars() {
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            if c == '\u{303}' && folded.ends_with('n') {
+                folded.pop();
+                folded.push('ñ');
+            }
+            continue;
+        }
+        folded.extend(c.to_lowercase().map(turbo_grammar::engine::fold));
+    }
+    folded == word
 }
 
 /// Open a window for `a la(s) N h` or `a la(s) Nh`. Only the grammar

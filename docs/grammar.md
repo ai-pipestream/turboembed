@@ -371,10 +371,18 @@ where they choose a reading:
   clock or amount this reading decides: `> los 15:00`, a `>` on the line
   above `las 15:00` and `> las 3 horas de espera` bound nothing.
 - A clock or `now` followed by `or earlier` sets an inclusive upper
-  bound when the suffix is followed by punctuation or the end of the
-  input. This includes contextual hours such as `at 6 or earlier`, dated
-  clocks such as `today at 3pm or earlier`, and `now or earlier`, the
-  mirror of `now or later`. AnalyzeQuery returns one temporal
+  bound unless `earlier` starts a following temporal expression:
+  `earlier today`, `earlier yesterday`, `this`, `next` or `last` with a
+  unit or weekday (`earlier this week`), `earlier in the week`, or
+  `earlier than` with a point (`earlier than 5pm`). A head word alone
+  keeps the bound (`3pm or earlier than expected`, `3pm or earlier this
+  morning`), and any other following day, month or date stays its own
+  date (`3pm or earlier tomorrow`, `3pm or earlier Wednesday`). A
+  possessive on that day (`tomorrow's`, with a straight, curly, or
+  fullwidth apostrophe, or an `s` carrying a combining mark) does not
+  take `earlier`. This includes contextual hours such as `at 6 or
+  earlier`, dated clocks such as `today at 3pm or earlier`, and `now or
+  earlier`, the mirror of `now or later`. AnalyzeQuery returns one temporal
   filter with `comparison = "lte"` and no start. For `3pm or earlier`,
   the end is 54000 local seconds from midnight. For a dated clock, the
   end includes its date.
@@ -722,7 +730,8 @@ hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
 Monday stays a plain day and the number a quantity or a count.
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name
-Monday. These phrases skip Saturday and Sunday.
+Monday. These phrases skip Saturday and Sunday. A clock or `por la
+mañana` joins that date.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a

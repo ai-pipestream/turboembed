@@ -94,6 +94,10 @@ bytes = "1.9"
 # The request body trait, to count a stream's bytes (ceiling.rs) and for
 # the metrics layer's reply body; already under tonic and hyper.
 http-body = "1"
+# HTTP/1.1 connection loop with a request-head read timeout on the edge
+# listener (edge/listen.rs); already linked under tonic and axum.
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["http1", "server", "tokio"] }
 prost = "0.14"
 prost-reflect = "0.16"
 tokio = { version = "1", features = ["io-util", "process", "rt-multi-thread", "macros", "net", "signal", "sync", "time"] }

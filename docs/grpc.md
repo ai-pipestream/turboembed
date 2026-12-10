@@ -553,6 +553,11 @@ docs/release.md):
   `grpcio-tools==1.85.0` and `protobuf==7.36.2`; it requires
   `grpcio>=1.85.0` and `protobuf>=7.35.1,<8` on Python 3.10 or newer
   (`clients/python/smoke_test.py`).
+- **Python client library**: `turboembed-<version>-py3-none-any.whl`
+  (plus `.sha256`), the typed client over these stubs
+  (`clients/python/turboembed`, [README](../clients/python/README.md)),
+  requiring `turboembed-proto==<version>`
+  (`clients/python/client_test.py`).
 
 The server build compiles `server/proto/*.proto` with a Rust protobuf
 compiler, so building the server needs no external `protoc`.
