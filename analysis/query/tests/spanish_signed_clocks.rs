@@ -5,7 +5,9 @@
 //! on a continuation line, or the `>` that closes a markup tag bounds
 //! nothing.
 
+use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
+use turbo_grammar::TimeAnnotator;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 /// The surface, comparison, bounds and relation of a temporal filter.
@@ -17,6 +19,18 @@ fn local(s: &str) -> Option<i64> {
 
 fn on_2026_07_14() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+/// The text and relation of each mention the whole-text Spanish grammar
+/// reads at the same reference.
+fn grammar_reads(query: &str) -> Vec<(&str, Relation)> {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let times = TimeAnnotator::spanish().with_reference(reference).find(query, ViewId::SOURCE, Some(reference));
+    times.spans.iter().map(|(ix, span)| (&query[span.range()], times.get(ix).modifier.relation)).collect()
+}
+
+fn has_temporal_filter(analyzer: &OnePassQueryAnalyzer, query: &str) -> bool {
+    analyzer.analyze(query).unwrap().filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
 }
 
 /// The query's one temporal filter.
@@ -145,19 +159,7 @@ fn standalone_signed_spanish_colon_clock() {
         ("<= los 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
         ("lunes > las 15.00", QueryComparisonOp::Gt, local("2026-07-20T15:00"), None, Relation::After),
     ]);
-    // Dotted clocks need `la` or `las`, and a trailing noun or bare percentage stays unflagged.
-    let analyzer = on_2026_07_14();
-    for query in ["> el 15.00", "> los 15.00", "> las 15.00 personas", "> el 3%", "> las 3 personas"] {
-        let plan = analyzer.analyze(query).unwrap();
-        assert!(
-            !plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))),
-            "{query}: {:?}",
-            plan.filters
-        );
-    }
     // Pin the same rows in the whole-text Spanish grammar reader.
-    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
-    let grammar = turbo_grammar::TimeAnnotator::spanish().with_reference(reference);
     for (query, want_rel) in [
         ("> las 15.00", Relation::After),
         ("> las 9.30", Relation::After),
@@ -168,14 +170,14 @@ fn standalone_signed_spanish_colon_clock() {
         ("<= los 9:30", Relation::Until),
         ("lunes > las 15.00", Relation::After),
     ] {
-        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
-        assert_eq!(times.spans.len(), 1, "{query}");
-        let m = times.get(turbo_analysis::Ix::new(0));
-        assert_eq!((&query[m.span.range()], m.modifier.relation), (query, want_rel), "{query}");
+        assert_eq!(grammar_reads(query), [(query, want_rel)], "{query}");
     }
+    // Dotted clocks need `la` or `las`, and a trailing noun or bare
+    // percentage stays unflagged in both readers.
+    let analyzer = on_2026_07_14();
     for query in ["> el 15.00", "> los 15.00", "> las 15.00 personas", "> el 3%", "> las 3 personas"] {
-        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
-        assert_eq!(times.spans.len(), 0, "{query}");
+        assert!(!has_temporal_filter(&analyzer, query), "{query}");
+        assert_eq!(grammar_reads(query), [], "{query}");
     }
 }
 
@@ -494,14 +496,9 @@ fn signed_spanish_clock_edges_match_the_grammar() {
         ("< lo\u{0301}s 9:30", Lt, None, Some(34_200), Before),
     ];
     check(&whole);
-    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
-    let grammar = turbo_grammar::TimeAnnotator::spanish().with_reference(reference);
     let analyzer = on_2026_07_14();
     for (query, _, _, _, relation) in whole {
-        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
-        assert_eq!(times.spans.len(), 1, "{query}");
-        let m = times.get(turbo_analysis::Ix::new(0));
-        assert_eq!((&query[m.span.range()], m.modifier.relation), (query, relation), "{query}");
+        assert_eq!(grammar_reads(query), [(query, relation)], "{query}");
     }
     for query in [
         "> las 9:3",
@@ -514,13 +511,8 @@ fn signed_spanish_clock_edges_match_the_grammar() {
         "> la\u{0301}s 15.00 personas",
         "> l\u{00e1}s 15.00 personas",
     ] {
-        let plan = analyzer.analyze(query).unwrap();
-        assert!(
-            !plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))),
-            "{query}: {:?}",
-            plan.filters
-        );
-        assert_eq!(grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference)).spans.len(), 0, "{query}");
+        assert!(!has_temporal_filter(&analyzer, query), "{query}");
+        assert_eq!(grammar_reads(query), [], "{query}");
     }
     // The following word stays outside the span. A short or impossible
     // second count leaves the signed hour and minute.
@@ -546,10 +538,7 @@ fn signed_spanish_clock_edges_match_the_grammar() {
             (surface, at..at + surface.len(), op, relation, (start, end)),
             "{query}"
         );
-        let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
-        assert_eq!(times.spans.len(), 1, "{query}");
-        let m = times.get(turbo_analysis::Ix::new(0));
-        assert_eq!((&query[m.span.range()], m.modifier.relation), (surface, relation), "{query}");
+        assert_eq!(grammar_reads(query), [(surface, relation)], "{query}");
     }
     let query = "> las 15.00 y < los 16:00";
     let plan = analyzer.analyze(query).unwrap();
@@ -576,10 +565,7 @@ fn signed_spanish_clock_edges_match_the_grammar() {
             ("< los 16:00", second_at..second_at + "< los 16:00".len(), Lt, Before, None, Some(57_600)),
         ]
     );
-    let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
-    let read: Vec<_> =
-        times.spans.iter().map(|(ix, span)| (&query[span.range()], times.get(ix).modifier.relation)).collect();
-    assert_eq!(read, [("> las 15.00", After), ("< los 16:00", Before)]);
+    assert_eq!(grammar_reads(query), [("> las 15.00", After), ("< los 16:00", Before)]);
     let query = "lunes > las 15.00 extra";
     let plan = analyzer.analyze(query).unwrap();
     let got: Vec<_> = plan
@@ -593,7 +579,5 @@ fn signed_spanish_clock_edges_match_the_grammar() {
         })
         .collect();
     assert_eq!(got, [("lunes", Range, local("2026-07-20T00:00"), local("2026-07-21T00:00"))]);
-    let times = grammar.find(query, turbo_analysis::ViewId::SOURCE, Some(reference));
-    assert_eq!(times.spans.len(), 1);
-    assert_eq!(&query[times.get(turbo_analysis::Ix::new(0)).span.range()], "lunes");
+    assert_eq!(grammar_reads(query), [("lunes", Relation::None)]);
 }
