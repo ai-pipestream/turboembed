@@ -92,7 +92,12 @@ pub unsafe extern "C" fn turbo_rerank_write_pairs(
                     seen_known: query_tokens.seen.is_some() as u32,
                     truncated: query_tokens.truncated as u32,
                 });
-                state.pair_tokens.push(encoded.iter().map(|w| w.ids.len() as u64).sum());
+                let pair_total = encoded
+                    .iter()
+                    .try_fold(0u64, |sum, w| sum.checked_add(w.ids.len() as u64))
+                    .ok_or_else(|| Error::new(INTERNAL, "pair token counts overflow"))
+                    .map_err(at)?;
+                state.pair_tokens.push(pair_total);
                 owners.extend(std::iter::repeat_n(i, encoded.len()));
                 windows.extend(encoded);
             }
