@@ -10,6 +10,7 @@ use turbo_grammar::TimeAnnotator;
 /// operand only across spaces and tabs: an address between them, which the
 /// lexer skips, leaves the time unsigned. Where a `<` or `>` before an `=`
 /// compares nothing, the `=` stays out of the year, as a query reads it.
+/// A second `=` after a whole sign is the year's own (`>= =2016`).
 #[test]
 fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
     use turbo_analysis_layers::Relation::{self, After, None as Plain, Since, Until};
@@ -30,6 +31,7 @@ fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
             ("> = 2026-07-14T15:00", &[("> = 2026-07-14T15:00", Since)]),
             ("mail\n> = 2019", &[("2019", Plain)]),
             ("mail\n>=2016", &[(">=2016", Since)]),
+            ("mail\n>= 2016", &[(">= 2016", Since)]),
             ("mail\n>=2026-07-14T15:00", &[(">=2026-07-14T15:00", Since)]),
             ("!>= 2016", &[("2016", Plain)]),
             ("<<= 2016", &[("2016", Plain)]),
@@ -46,6 +48,23 @@ fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
         mentions(&TimeAnnotator::spanish(), "fecha > http://x.example/y el lunes"),
         [("lunes".to_owned(), Plain)]
     );
+    // A glued `>=` that starts a later line bounds a Spanish day as it
+    // bounds a year or a timestamp (#3430).
+    assert_eq!(mentions(&TimeAnnotator::spanish(), "mensaje\n>=el lunes"), [(">=el lunes".to_owned(), Since)]);
+    // English reads `=2016` as a year. After a whole sign that `=` is the
+    // year's own, so the sign bounds the year `=2016`. After a sign that
+    // compares nothing the year keeps it too.
+    for (text, surface, relation) in [
+        (">= =2016", ">= =2016", Since),
+        ("a >= =2016", ">= =2016", Since),
+        ("a <= = 2016", "<= = 2016", Until),
+        ("a > = =2016", "> = =2016", Since),
+        ("a !>= =2016", "=2016", Plain),
+        ("mail\n> = =2016", "=2016", Plain),
+        ("a >==2016", "2016", Plain),
+    ] {
+        assert_eq!(mentions(&TimeAnnotator::english(), text), [(surface.to_owned(), relation)], "{text:?}");
+    }
     for grammar in [TimeAnnotator::english(), TimeAnnotator::dutch()] {
         for (text, surface) in [
             ("=2019", "=2019"),
@@ -68,6 +87,10 @@ fn spaced_signs_addresses_and_the_equals_of_a_refused_sign() {
         ("!> = ", None),
         ("<td> = ", None),
         ("x = ", None),
+        // The sign of `a >= =2016` is asked for before the year's own `=`.
+        ("a >= ", Some((2, Since))),
+        ("a >= =", None),
+        ("mensaje\n>=", Some((8, Since))),
     ] {
         assert_eq!(comparison_prefix(prefix), want, "{prefix:?}");
     }

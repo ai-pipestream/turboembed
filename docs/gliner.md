@@ -94,7 +94,12 @@ entities alike but for candidates within that of the threshold) and times
 `encoder-bundle/` on the device with eight rows a run and with one, and
 holds nine inputs of several lengths scored eight a run to the same
 inputs scored one a run: every logit within 1e-4 and the decoded
-entities the same, with the same allowance at the threshold.
+entities the same, with the same allowance at the threshold. Two more
+take short documents of one window each: one holds `annotate_batch` at
+eight rows a run across documents to `annotate` on each document at one
+row a run, with the same bounds, and one times a batch of `GLINER_DOCS`
+such documents (64 when unset) through `annotate_batch` at one row a run
+and at eight, interleaved.
 
 Receipts of 2026-10-26, at commit `beb41c4369022f7a05b59060095f904fde21210f`,
 release builds, the converted package against the same package over the
@@ -427,6 +432,20 @@ bundle's ([grpc.md](grpc.md), Flags):
   not the bundle's limit. A GLiNER2 relation call is one text and one
   row, so a GLiNER2 package refuses a `max_batch` over 1 with
   `TURBO_E_UNSUPPORTED_OPTION`.
+- Across documents, `max_batch` counts windows, not documents. When
+  `GlinerAnnotator::annotate_batch` is handed several documents, it lays their windows out one document after another and cuts them into
+  runs of `max_batch`, so eight documents of one window each are one run
+  of eight rows, as the eight windows of one long document are, and each
+  document's entities are decoded from its own windows. A document that
+  does not pack (tokens of another view, a sentence over a limit) keeps
+  its own error and takes no rows. A run of several documents' windows
+  that fails is run again a document at a time, so its failure falls on
+  the document that causes it. The analyzer hands a step every document
+  of `Analyzer::run` at once, so a library caller that analyzes a slice
+  of documents gets these runs. The server's `turbo:gliner` step is
+  reached only through the progressive call, which analyzes one document
+  a call, so in the server `max_batch` fills a run from that document's
+  windows alone.
 - `max_seq` below the bundle's is the sessions' longest sequence: the
   windows are packed to it, and it is the `context_limit` that
   `Capabilities` reports. 0 is the bundle's.
