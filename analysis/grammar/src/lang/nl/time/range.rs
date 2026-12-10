@@ -311,13 +311,25 @@ pub(super) static RULES: &[Rule] = &[
     rr(
         "range_within_clock_working_days",
         RANGE,
-        &[word("binnen"), node(DUR), word("en"), node(DUR)],
+        &[word("binnen"), node(DUR), opt_word(","), word("en"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_clock_working_days_comma",
+        RANGE,
+        &[word("binnen"), node(DUR), word(","), node(DUR)],
         en::b_within_clock_working_days,
     ),
     rr(
         "range_within_next_clock_working_days",
         RANGE,
-        &[word("binnen"), word("de"), node(RELW), node(DUR), word("en"), node(DUR)],
+        &[word("binnen"), word("de"), node(RELW), node(DUR), opt_word(","), word("en"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days_comma",
+        RANGE,
+        &[word("binnen"), word("de"), node(RELW), node(DUR), word(","), node(DUR)],
         en::b_within_clock_working_days,
     ),
     rr("range_in_future", RANGE, &[node(DUR), word("in"), word("de"), word("toekomst")], b_in_future),

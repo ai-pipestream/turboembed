@@ -883,7 +883,13 @@ resolve to a date range.
 weekday amounts with clock units, such as
 `within the next 2 business days and 1 hour`, do not resolve to a range.
 A clock-first within expression such as `within one hour and two business days`
-also produces no time annotation or time filter.
+also produces no time annotation or time filter. A comma joins the same way
+(`within one hour, two business days`). `or` does not: the hour range stays,
+and so does a calendar range in the same sentence. A paragraph break keeps
+both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
+`dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.
+`dentro de una hora y un hábil` keeps the one-hour range, because a bare
+hábil after a word is an adjective.
 
 ### Specification status
 

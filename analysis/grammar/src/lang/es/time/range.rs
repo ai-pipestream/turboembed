@@ -326,13 +326,25 @@ pub(super) static RULES: &[Rule] = &[
     rr(
         "range_within_clock_working_days",
         RANGE,
-        &[word("dentro"), word("de"), node(DUR), word("y"), node(DUR)],
+        &[word("dentro"), word("de"), node(DUR), opt_word(","), word("y"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_clock_working_days_comma",
+        RANGE,
+        &[word("dentro"), word("de"), node(DUR), word(","), node(DUR)],
         en::b_within_clock_working_days,
     ),
     rr(
         "range_within_next_clock_working_days",
         RANGE,
-        &[word("dentro"), word("de"), node(RELW), node(DUR), word("y"), node(DUR)],
+        &[word("dentro"), word("de"), node(RELW), node(DUR), opt_word(","), word("y"), node(DUR)],
+        en::b_within_clock_working_days,
+    ),
+    rr(
+        "range_within_next_clock_working_days_comma",
+        RANGE,
+        &[word("dentro"), word("de"), node(RELW), node(DUR), word(","), node(DUR)],
         en::b_within_clock_working_days,
     ),
     // Bounded and modified points.

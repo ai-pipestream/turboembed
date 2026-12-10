@@ -147,11 +147,207 @@ fn within_rejects_clock_first_working_day_conjunctions() {
         (TimeAnnotator::english(), "within the next 30 minutes and 2 weekdays"),
         (TimeAnnotator::dutch(), "binnen een uur en twee werkdagen"),
         (TimeAnnotator::dutch(), "binnen de komende 1 uur en 2 weekdagen"),
-        (TimeAnnotator::spanish(), "dentro de una hora y un hábil"),
+        (TimeAnnotator::spanish(), "dentro de una hora y 1 hábil"),
+        (TimeAnnotator::spanish(), "dentro de una hora y un día hábil"),
+        (TimeAnnotator::spanish(), "dentro de una hora y 2 días hábiles"),
+        (TimeAnnotator::spanish(), "dentro de una hora y 2 días laborables"),
+        (TimeAnnotator::spanish(), "dentro de una hora y 1 día laboral"),
+        (TimeAnnotator::spanish(), "dentro de 1 hora y 2 dias habiles"),
         (TimeAnnotator::spanish(), "dentro de próximo 1 hora y 1 hábil"),
     ] {
         let rows = annotator.find(text, ViewId::SOURCE, reference);
         let mentions: Vec<_> = rows.spans.iter().map(|(i, span)| (&text[span.range()], rows.get(i).timex)).collect();
         assert!(mentions.is_empty(), "{text}: {mentions:?}");
     }
+}
+
+fn timed(annotator: &TimeAnnotator, text: &str) -> Vec<(String, TimeKind, String)> {
+    let rows = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-17T00:00"));
+    rows.spans
+        .iter()
+        .map(|(i, span)| (text[span.range()].to_string(), rows.get(i).kind, rows.get(i).timex.to_string()))
+        .collect()
+}
+
+const HOUR: &str = "(2026-07-17T00:00:00,2026-07-17T01:00:00,PT1H)";
+const DAYS_HOUR: &str = "(2026-07-17T00:00:00,2026-07-19T01:00:00,P2DT1H)";
+
+#[test]
+fn clock_first_edges_keep_valid_mentions_and_exact_spans() {
+    let english = TimeAnnotator::english();
+    let dutch = TimeAnnotator::dutch();
+    let spanish = TimeAnnotator::spanish();
+    let hour = (String::from("within one hour"), TimeKind::DateTimeRange, HOUR.to_string());
+    let days = (String::from("two days"), TimeKind::Duration, "P2D".to_string());
+    let weeks = (String::from("two weeks"), TimeKind::Duration, "P2W".to_string());
+    let business = (String::from("two business days"), TimeKind::Duration, "P2BD".to_string());
+
+    assert_eq!(timed(&english, "within one hour"), [hour.clone()]);
+    assert_eq!(
+        timed(&english, "within 1 hour and 2 days"),
+        [
+            ("within 1 hour".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("2 days".into(), TimeKind::Duration, "P2D".into()),
+        ]
+    );
+    assert_eq!(timed(&english, "within one hour and two days"), [hour.clone(), days]);
+    assert_eq!(timed(&english, "within one hour and two weeks"), [hour.clone(), weeks]);
+    assert_eq!(
+        timed(&english, "within 2 days and 1 hour"),
+        [("within 2 days and 1 hour".into(), TimeKind::DateTimeRange, DAYS_HOUR.into(),)]
+    );
+    assert_eq!(
+        timed(&english, "within 2 days, 1 hour"),
+        [("within 2 days, 1 hour".into(), TimeKind::DateTimeRange, DAYS_HOUR.into(),)]
+    );
+    assert_eq!(timed(&english, "within one hour or two business days"), [hour.clone(), business]);
+    assert_eq!(
+        timed(&english, "within one hour, two days"),
+        [hour.clone(), ("two days".into(), TimeKind::Duration, "P2D".into()),]
+    );
+    assert_eq!(
+        timed(&english, "within the next hour and 2 days"),
+        [("within the next hour and 2 days".into(), TimeKind::DateTimeRange, DAYS_HOUR.into(),)]
+    );
+    assert_eq!(
+        timed(&english, "within the next hour, 2 days"),
+        [("within the next hour, 2 days".into(), TimeKind::DateTimeRange, DAYS_HOUR.into(),)]
+    );
+
+    for text in [
+        "within one hour, two business days",
+        "within 1 hour, and 2 business days",
+        "within one hour and two working days",
+        "within an hour and two weekdays",
+        "within 30 minutes and 2 business days",
+        "within 1 hour and 30 minutes and 2 business days",
+        "within 1 hour and 30 minutes and 2 seconds and 2 business days",
+        "within the next hour and two business days",
+        "within the next hour, 2 business days",
+        "within the next 1 hour and 2 working days",
+        "within 1h and 2 business days",
+        "Reply within one hour and two business days please.",
+    ] {
+        assert_eq!(timed(&english, text), [], "{text}");
+    }
+
+    let split = "within one hour\n\nand two business days";
+    assert_eq!(
+        timed(&english, split),
+        [
+            ("within one hour".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("two business days".into(), TimeKind::Duration, "P2BD".into()),
+        ]
+    );
+    assert_eq!(
+        timed(&english, "within one hour and two business days. Call Friday."),
+        [("Friday".into(), TimeKind::Date, "XXXX-WXX-5".into(),)]
+    );
+    assert_eq!(
+        timed(&english, "Friday within one hour and two business days"),
+        [("Friday".into(), TimeKind::Date, "XXXX-WXX-5".into(),)]
+    );
+    assert_eq!(
+        timed(&english, "within 2 days and 1 hour. Within one hour and two business days stays out."),
+        [("within 2 days and 1 hour".into(), TimeKind::DateTimeRange, DAYS_HOUR.into())]
+    );
+
+    assert_eq!(timed(&dutch, "binnen een uur"), [("binnen een uur".into(), TimeKind::DateTimeRange, HOUR.into(),)]);
+    assert_eq!(
+        timed(&dutch, "binnen een uur of twee werkdagen"),
+        [
+            ("binnen een uur".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("twee werkdagen".into(), TimeKind::Duration, "P2BD".into()),
+        ]
+    );
+    assert_eq!(
+        timed(&dutch, "binnen een uur en twee dagen"),
+        [
+            ("binnen een uur".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("twee dagen".into(), TimeKind::Duration, "P2D".into()),
+        ]
+    );
+    assert_eq!(
+        timed(&dutch, "binnen een uur en twee weken"),
+        [
+            ("binnen een uur".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("twee weken".into(), TimeKind::Duration, "P2W".into()),
+        ]
+    );
+    for text in [
+        "binnen 1 uur en 2 werkdagen",
+        "binnen een uur en een werkdag",
+        "binnen 30 minuten en 2 weekdagen",
+        "binnen een uur, twee werkdagen",
+        "binnen de komende 1 uur, 2 werkdagen",
+    ] {
+        assert_eq!(timed(&dutch, text), [], "{text}");
+    }
+    assert_eq!(
+        timed(&dutch, "binnen een uur\n\nen twee werkdagen"),
+        [
+            ("binnen een uur".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("twee werkdagen".into(), TimeKind::Duration, "P2BD".into()),
+        ]
+    );
+    assert_eq!(
+        timed(&dutch, "binnen een uur en twee werkdagen. vrijdag."),
+        [("vrijdag".into(), TimeKind::Date, "XXXX-WXX-5".into(),)]
+    );
+
+    assert_eq!(
+        timed(&spanish, "dentro de una hora"),
+        [("dentro de una hora".into(), TimeKind::DateTimeRange, HOUR.into(),)]
+    );
+    assert_eq!(
+        timed(&spanish, "dentro de una hora y un hábil"),
+        [("dentro de una hora".into(), TimeKind::DateTimeRange, HOUR.into(),)]
+    );
+    assert_eq!(
+        timed(&spanish, "dentro de una hora y un hábil carpintero"),
+        [("dentro de una hora".into(), TimeKind::DateTimeRange, HOUR.into(),)]
+    );
+    assert_eq!(
+        timed(&spanish, "dentro de una hora o 2 días hábiles"),
+        [
+            ("dentro de una hora".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("2 días hábiles".into(), TimeKind::Duration, "P2BD".into()),
+        ]
+    );
+    assert_eq!(
+        timed(&spanish, "dentro de una hora y dos días"),
+        [
+            ("dentro de una hora".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("dos días".into(), TimeKind::Duration, "P2D".into()),
+        ]
+    );
+    assert_eq!(
+        timed(&spanish, "dentro de una hora y dos semanas"),
+        [
+            ("dentro de una hora".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("dos semanas".into(), TimeKind::Duration, "P2W".into()),
+        ]
+    );
+    for text in [
+        "dentro de una hora, 2 días hábiles",
+        "dentro de una hora, y 1 día laborable",
+        "dentro de próximo 1 hora y 1 día hábil",
+        "dentro de una hora y 2 dias laborales",
+        "dentro de una hora y 1 ha\u{0301}bil",
+        "dentro de una hora y 2 días ha\u{0301}biles",
+        "dentro de una hora y 1 día laborable",
+    ] {
+        assert_eq!(timed(&spanish, text), [], "{text}");
+    }
+    assert_eq!(
+        timed(&spanish, "dentro de una hora\n\ny 2 días hábiles"),
+        [
+            ("dentro de una hora".into(), TimeKind::DateTimeRange, HOUR.into()),
+            ("2 días hábiles".into(), TimeKind::Duration, "P2BD".into()),
+        ]
+    );
+    assert_eq!(
+        timed(&spanish, "dentro de una hora y 2 días hábiles. viernes."),
+        [("viernes".into(), TimeKind::Date, "XXXX-WXX-5".into(),)]
+    );
 }

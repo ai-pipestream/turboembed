@@ -117,29 +117,104 @@ fn following_working_day_filters_are_relative() {
     }
 }
 
+fn temporal_filters(language: &str, query: &str) -> Vec<(std::ops::Range<usize>, String, Option<i64>, Option<i64>)> {
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language(language)
+        .with_reference_date(Date::new(2026, 7, 17).unwrap())
+        .build()
+        .unwrap();
+    analyzer
+        .analyze(query)
+        .unwrap()
+        .filters
+        .into_iter()
+        .filter_map(|filter| match filter.payload {
+            StructuredFilterPayload::Temporal(temporal) => {
+                Some((filter.span.range(), filter.surface, temporal.start_epoch_seconds, temporal.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 #[test]
 fn within_clock_first_working_day_conjunctions_do_not_become_filters() {
-    let reference = Date::new(2026, 7, 17).unwrap();
+    let end_days = DateTime::parse("2026-07-19T01:00").map(DateTime::local_seconds);
+    let start = DateTime::parse("2026-07-17T00:00").map(DateTime::local_seconds);
+    let hour_end = DateTime::parse("2026-07-17T01:00").map(DateTime::local_seconds);
     for (language, mixed, control) in [
         ("en", "within one hour and two business days", "within 2 days and 1 hour"),
         ("nl", "binnen een uur en twee werkdagen", "binnen 2 dagen en 1 uur"),
-        ("es", "dentro de una hora y un habil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y 2 días hábiles", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y 2 días laborables", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y 1 hábil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y un día hábil", "dentro de 2 días y 1 hora"),
     ] {
-        let analyzer = OnePassQueryAnalyzer::builder()
-            .with_default_language(language)
-            .with_reference_date(reference)
-            .build()
-            .unwrap();
-        let plan = analyzer.analyze(mixed).unwrap();
-        assert!(
-            !plan.filters.iter().any(|filter| matches!(&filter.payload, StructuredFilterPayload::Temporal(_))),
-            "{mixed}: {:?}",
-            plan.filters
-        );
-        let plan = analyzer.analyze(control).unwrap();
-        let [filter] = plan.filters.as_slice() else { panic!("{control}: {:?}", plan.filters) };
-        let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { panic!("{filter:?}") };
-        assert_eq!((filter.surface.as_str(), filter.comparison), (control, QueryComparisonOp::Range));
-        assert_eq!(temporal.end_epoch_seconds, DateTime::parse("2026-07-19T01:00").map(DateTime::local_seconds));
+        assert_eq!(temporal_filters(language, mixed), [], "{mixed}");
+        let filters = temporal_filters(language, control);
+        let [(span, surface, got_start, got_end)] = filters.as_slice() else { panic!("{control}: {filters:?}") };
+        assert_eq!(span, &(0..control.len()), "{control}");
+        assert_eq!(surface, control);
+        assert_eq!(*got_start, start, "{control}");
+        assert_eq!(*got_end, end_days, "{control}");
     }
+
+    let hour = temporal_filters("en", "within one hour");
+    assert_eq!(hour, [(0..15, "within one hour".into(), start, hour_end)]);
+    assert_eq!(
+        temporal_filters("en", "within 30 minutes"),
+        [(0..17, "within 30 minutes".into(), start, DateTime::parse("2026-07-17T00:30").map(DateTime::local_seconds),)]
+    );
+    assert_eq!(
+        temporal_filters("nl", "binnen twee werkdagen"),
+        [(
+            0..21,
+            "binnen twee werkdagen".into(),
+            start,
+            DateTime::parse("2026-07-21T00:00").map(DateTime::local_seconds),
+        )]
+    );
+
+    for (language, query) in [
+        ("en", "within one hour, two business days"),
+        ("en", "within 30 minutes and 2 business days"),
+        ("en", "within 1 hour and 30 minutes and 2 seconds and 2 business days"),
+        ("nl", "binnen een uur, twee werkdagen"),
+        ("nl", "binnen een uur en een werkdag"),
+        ("es", "dentro de una hora, 2 días hábiles"),
+        ("es", "dentro de una hora y 1 día laborable"),
+        ("es", "dentro de una hora y 2 dias laborales"),
+        ("es", "dentro de 1 hora y 2 dias habiles"),
+        ("es", "dentro de una hora y 1 ha\u{0301}bil"),
+        ("es", "dentro de una hora y 2 días ha\u{0301}biles"),
+    ] {
+        assert_eq!(temporal_filters(language, query), [], "{query}");
+    }
+
+    let or_filters = temporal_filters("en", "within one hour or two business days");
+    assert!(
+        or_filters.iter().any(|(span, surface, s, e)| {
+            surface == "within one hour" && span == &(0..15) && *s == start && *e == hour_end
+        }),
+        "{or_filters:?}"
+    );
+    assert!(or_filters.iter().all(|(span, _, _, _)| span.end <= 15 || span.start >= 19), "{or_filters:?}");
+
+    let adjective = temporal_filters("es", "dentro de una hora y un hábil");
+    assert_eq!(adjective, [(0..18, "dentro de una hora".into(), start, hour_end)]);
+    let neighbor = "within one hour and two business days. Call Friday.";
+    let friday = neighbor.rfind("Friday").unwrap();
+    let alone = temporal_filters("en", "Friday");
+    let with_neighbor = temporal_filters("en", neighbor);
+    assert_eq!(with_neighbor.len(), 1, "{with_neighbor:?}");
+    assert_eq!(with_neighbor[0].0, friday..friday + "Friday".len());
+    assert_eq!(with_neighbor[0].1, "Friday");
+    assert_eq!((with_neighbor[0].2, with_neighbor[0].3), (alone[0].2, alone[0].3));
+
+    let calendar = "within 2 days and 1 hour. Within one hour and two business days stays out.";
+    let kept = temporal_filters("en", calendar);
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].0, 0.."within 2 days and 1 hour".len());
+    assert_eq!(kept[0].1, "within 2 days and 1 hour");
+    assert_eq!((kept[0].2, kept[0].3), (start, end_days));
 }

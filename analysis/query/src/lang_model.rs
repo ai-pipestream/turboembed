@@ -306,8 +306,10 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
 
 pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
     with_lowercase(qualifier, |qualifier| match qualifier {
-        "habil" | "hábil" | "laborable" | "laboral" => with_lowercase(day, |day| matches!(day, "día" | "dia")),
-        "habiles" | "hábiles" | "laborables" | "laborales" => {
+        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => {
+            with_lowercase(day, |day| matches!(day, "día" | "dia"))
+        }
+        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => {
             with_lowercase(day, |day| matches!(day, "días" | "dias"))
         }
         _ => false,
