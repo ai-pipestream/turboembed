@@ -39,6 +39,16 @@ the session's, and `Model::execution` names where the encoder ran.
 input's largest, the packed ids and decoded entities the same): on the Arc
 Pro B70, the RTX 4080 SUPER and the Apple M2 the largest difference is under
 1e-10, at MODEL and EXACT (on the M2 8.7e-11, the encoder rows within 7.2e-7).
+The same file runs windows of several lengths as the rows of one run
+against the same windows one a run (`Model::score_batch`,
+`Model::score_packed`), every logit within the same bounds. The heads
+fixture's logits are under 0.02 and all over the threshold, so which of
+two overlapping candidates the decode keeps can turn on a difference far
+under the bound; the entities of a run are therefore held to a decode
+the single windows' logits allow, each candidate left out having lost to
+a kept one over it that scored no lower within twice the window's
+largest difference, which is the same entities wherever no two
+overlapping candidates are that close.
 
 ### Embedded sealed core encoder bundle
 
@@ -81,7 +91,11 @@ for core conformance testing.
 `GLINER_ENCODER_BUNDLE`, `TURBO_TEST_DEVICE`) holds the device to the
 package on the CPU (packed ids identical, every logit and row within 1e-4, decoded
 entities alike but for candidates within that of the threshold) and times
-`score_packed` on both, interleaved.
+`score_packed` on both, interleaved. Its third test opens the package's own
+`encoder-bundle/` on the device with eight rows a run and with one, and
+holds nine inputs of several lengths scored eight a run to the same
+inputs scored one a run: every logit within 1e-4 and the decoded
+entities the same, with the same allowance at the threshold.
 
 Receipts of 2026-10-26, at commit `beb41c4369022f7a05b59060095f904fde21210f`,
 release builds, the converted package against the same package over the
@@ -481,6 +495,74 @@ startup, a `LoadBundle` precision value outside the enum is
 index whose number has moved, is `TURBO_E_DEVICE_NOT_FOUND`
 ([grpc.md](grpc.md#device-names-and-indices)).
 
+### Sessions and limits in the server
+
+A package with `encoder-bundle/` is loaded once, and `sessions`, `max_batch`
+and `max_seq` shape its core encoder sessions as they shape any other
+bundle's ([grpc.md](grpc.md), Flags):
+
+- `sessions` is how many encoder sessions the package has, all on the one
+  loaded bundle. A `turbo:gliner` or `turbo:zero-shot-relations` step takes
+  an idle session for its encoder run and gives it back, so that many
+  steps encode at the same time. A step that finds every session taken
+  waits for one; it is not refused. Each session holds its own device
+  memory for `max_batch` rows of `max_seq` tokens.
+- `max_batch` is the rows a GLiNER session takes in one run. The windows
+  of a long document go through the encoder that many at a time, and the
+  heads read each window's rows apart, so a window's entities do not
+  depend on the windows it ran beside. 0 is one row a run, as before, and
+  not the bundle's limit. A GLiNER2 relation call is one text and one
+  row, so a GLiNER2 package refuses a `max_batch` over 1 with
+  `TURBO_E_UNSUPPORTED_OPTION`.
+- `max_seq` below the bundle's is the sessions' longest sequence: the
+  windows are packed to it, and it is the `context_limit` that
+  `Capabilities` reports. 0 is the bundle's.
+
+A `max_batch` or `max_seq` over the bundle's refuses the load with
+`TURBO_E_UNSUPPORTED_OPTION`, naming the limit and the bundle's value.
+`Capabilities` reports the sessions' rows as `batch_limit`, and
+`ModelMetadata` as `session_info.max_batch`. On a backend with a compiled
+shape the bundle's limit is the batch its artifact was compiled for, so a
+larger `max_batch` is refused there in the same way.
+
+What the settings buy depends on where a call's time goes. In the session
+records on an RTX 4080 SUPER under `benchmarks/records/sessions/`
+(gliner_small-v2.1, documents of 6,000 bytes and several windows each,
+three labels), 1, 2 and 4 concurrent streams completed 5.6, 10.0 and
+17.2 documents a second with one session and 5.9, 10.5 and 18.0 with
+four, a difference inside the spread between rounds: the encoder run is
+a small part of a call and the heads on the host are the rest, so a step
+seldom found the one session taken. `max_batch` 8 took the three stream
+counts to 6.5, 12.5 and 20.9 documents a second on one session and 6.7,
+12.6 and 20.8 on four, about a fifth more than one window a run. A
+further session took about 26 MB of device memory at one row a run and
+about 145 MB at eight, by the device's own reading of the memory in use.
+The host was not idle: its load average on 32 logical CPUs went from 3.6
+to 28.6 over the run at one row and stayed near 14 at eight, as the
+records say, and the rounds of a cell at one row differed by up to a
+fifth ([benchmarks.md](benchmarks.md), Session records).
+
+The records on an Arc Pro B70 (Level Zero) read the same way on a GPU
+that other services held 28 of 32.5 GB of throughout. One row a run: 4.7,
+7.2 and 8.9 documents a second with one session and 5.2, 8.9 and 9.3
+with four. `max_batch` 8: 5.4, 10.9 and 16.6 with one session and 4.5,
+10.9 and 15.9 with four. The session count moves a cell either way by
+less than the load does (the load average on 32 logical CPUs rose from
+12.6 to 38.6 during the run at one row, and its rounds at four streams
+fell from 12 documents a second to 9 as it did), while eight windows a
+run nearly doubles four streams. Loading the package took about 0.6 GB
+of device memory at one row a run and 0.8 GB at eight; three further
+sessions took about 13 MB more at one row and about 0.3 GB at eight,
+readings that count every process on the device.
+
+A package without `encoder-bundle/` runs on the CPU encoder itself, which
+holds no session: any number of steps run on it at once, one row a run,
+and `sessions`, `max_batch` and `max_seq` change nothing for it.
+
+In the library, `EncoderOptions::max_batch` and `max_seq` are the same two
+limits, and `Model::with_sessions` (GLiNER) or
+`Gliner2Relations::with_sessions` (GLiNER2) opens the sessions.
+
 ## Long documents
 
 The annotator packs consecutive whole sentences into windows that fit both
@@ -498,7 +580,8 @@ When token sentence indices exist, they must agree with those spans.
 Without a `Sentences` layer, windows end at token boundaries. A single token
 that cannot fit is refused with its zero-based token index. Tokens erased by
 normalization still occupy an unknown piece, including in later windows.
-Each window is scored and decoded independently. No entity crosses a window
+Each window is scored and decoded independently, also when several
+windows share one encoder run (`max_batch`, above). No entity crosses a window
 boundary, and entities near that boundary may differ from a hypothetical
 unlimited-context prediction. A single fitting window retains the original
 checkpoint behavior. The prompt is encoded once per document; tokenizer
