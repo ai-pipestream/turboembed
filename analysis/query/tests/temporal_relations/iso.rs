@@ -127,13 +127,149 @@ fn trailing_iso_timestamp_relations_stop_at_clause_boundaries() {
             ("más tarde hoy".to_owned(), Range, local("2026-07-14T12:00"), local("2026-07-15T00:00")),
         ]
     );
-    // `y después de` starts the next mention rather than binding the timestamp.
-    let rows = filters(&analyzer, "2026-07-14T15:00 y después de 2016");
+    // `y después de` and `o después de` start the next mention.
+    for query in ["2026-07-14T15:00 y después de 2016", "2026-07-14T15:00 o después de 2016"] {
+        let rows = filters(&analyzer, query);
+        assert_eq!(
+            rows,
+            [
+                ("2026-07-14T15:00".to_owned(), Range, at, end),
+                ("después de 2016".to_owned(), QueryComparisonOp::Gte, local("2017-01-01T00:00"), None),
+            ],
+            "{query}"
+        );
+    }
+}
+
+/// A full ISO instant takes the same relation a clock does, including a
+/// combining accent on `más`, and a bare date keeps its year.
+#[test]
+fn iso_and_spanish_suffixes_match_the_clock_relation() {
+    use QueryComparisonOp::{Eq, Gte, Lte, Range};
+    use Relation::{After, None as Plain, Since, Until};
+    use turbo_analysis_layers::TimeKind;
+    let analyzer = on_2026_07_14();
+    let instant = local("2026-05-15T14:00:00");
+    let day = local("2026-05-15T00:00");
+    let day_end = local("2026-05-16T00:00");
+    let clock_later = row(&analyzer, "14:00 or later");
+    let clock_earlier = row(&analyzer, "14:00 or earlier");
+    assert_eq!((clock_later.1, clock_later.4), (Gte, Since));
+    assert_eq!((clock_earlier.1, clock_earlier.4), (Lte, Until));
+    for (query, op, relation) in [
+        ("2026-05-15T14:00:00Z or later", Gte, Since),
+        ("2026-05-15T14:00:00Z and later", Gte, Since),
+        ("2026-05-15T14:00:00Z and after", Gte, Since),
+        ("2026-05-15T14:00:00+02:00 or later", Gte, Since),
+    ] {
+        assert_eq!(row(&analyzer, query), (query.to_owned(), op, instant, None, relation), "{query}");
+        assert_eq!((op, relation), (clock_later.1, clock_later.4), "{query}");
+    }
+    let earlier = "2026-05-15T14:00:00Z or earlier";
+    assert_eq!(row(&analyzer, earlier), (earlier.to_owned(), Lte, None, instant, Until));
+    assert_eq!((Lte, Until), (clock_earlier.1, clock_earlier.4));
+
+    let spanish = OnePassQueryAnalyzer::builder()
+        .with_default_language("es")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    for az in [&analyzer, &spanish] {
+        for query in [
+            "2026-05-15 o posterior",
+            "2026-05-15 o más tarde",
+            "2026-05-15 y más tarde",
+            "2026-05-15 o después",
+            "2026-05-15 y después",
+            "2026-05-15 o ma\u{0301}s tarde",
+            "2026-05-15 y ma\u{0301}s tarde",
+            "2026-05-15 o despue\u{0301}s",
+            "2026-05-15 y despue\u{0301}s",
+        ] {
+            assert_eq!(row(az, query), (query.to_owned(), Gte, day, None, Since), "{query}");
+        }
+        for query in [
+            "2026-05-15\no posterior",
+            "2026-05-15\no más tarde",
+            "2026-05-15\no ma\u{0301}s tarde",
+            "2026-05-15; o posterior",
+            "2026-05-15; o más tarde",
+            "2026-05-15\nor later",
+            "2026-05-15T14:00:00Z\nor earlier",
+        ] {
+            let (surface, op, start, end, relation) = row(az, query);
+            let (want_surface, want_start, want_end) = if query.contains('T') {
+                ("2026-05-15T14:00:00Z", instant, local("2026-05-15T14:00:01"))
+            } else {
+                ("2026-05-15", day, day_end)
+            };
+            assert_eq!(
+                (surface.as_str(), op, start, end, relation),
+                (want_surface, Range, want_start, want_end, Plain),
+                "{query:?}"
+            );
+        }
+    }
+
+    for (query, op, start, end, relation) in [
+        ("anterior a 2026-05-15", QueryComparisonOp::Lt, None, day, Relation::Before),
+        ("anterior al 2026-05-15", QueryComparisonOp::Lt, None, day, Relation::Before),
+        ("posterior del 2026-05-15", Gte, day_end, None, After),
+        ("a partir del 2026-05-15", Gte, day, None, Since),
+        ("tan temprano como 2026-05-15", Gte, day, None, Since),
+        ("tan pronto como 2026-05-15", Gte, day, None, Since),
+    ] {
+        assert_eq!(row(&spanish, query), (query.to_owned(), op, start, end, relation), "{query}");
+    }
+    // A cue that is not a relation stays free text on the plain date.
+    for (query, free) in [("tan pronto 2026-05-15", "tan pronto"), ("noticia 2026-05-15", "noticia")] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert_eq!(row(&analyzer, query), ("2026-05-15".to_owned(), Range, day, day_end, Plain), "{query}");
+        assert_eq!(plan.free_text, free, "{query}");
+    }
+
+    // `o posterior a` does not swallow the following time.
+    let plan = analyzer.analyze("2026-05-15 o posterior a 2016").unwrap();
+    let got: Vec<_> = plan
+        .filters
+        .iter()
+        .map(|f| {
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+            (f.surface.as_str(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation)
+        })
+        .collect();
     assert_eq!(
-        rows,
-        [
-            ("2026-07-14T15:00".to_owned(), Range, at, end),
-            ("después de 2016".to_owned(), QueryComparisonOp::Gte, local("2017-01-01T00:00"), None),
-        ]
+        got,
+        [("2026-05-15", Range, day, day_end, Plain), ("posterior a 2016", Gte, local("2017-01-01T00:00"), None, After),]
     );
+    assert!(plan.filters[0].span.end <= plan.filters[1].span.start);
+
+    for query in ["3 hours or later", "3 hours or earlier", "2 days or later"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(filter.comparison, Eq, "{query}");
+        assert_eq!(t.kind, TimeKind::Duration, "{query}");
+        assert_eq!(t.modifier.relation, Plain, "{query}");
+        assert!(
+            plan.free_text.split_whitespace().any(|w| w == "later" || w == "earlier"),
+            "{query}: {}",
+            plan.free_text
+        );
+    }
+    assert_eq!(row(&analyzer, "3 hours or more").1, Gte);
+
+    let marked = "café 2026-05-15 o ma\u{0301}s tarde";
+    let plan = analyzer.analyze(marked).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let table = turbo_analysis::OffsetTable::build(marked);
+    for at in [filter.span.start, filter.span.end, filter.value_span.start, filter.value_span.end] {
+        assert!(marked.is_char_boundary(at as usize), "{at}");
+        let utf16 = table.to_utf16(marked, at);
+        let points = table.to_code_point(marked, at);
+        assert_eq!(table.from_utf16(marked, utf16).unwrap(), at);
+        assert_eq!(table.from_code_point(marked, points).unwrap(), at);
+    }
+    assert_eq!(&marked[filter.span.range()], filter.surface);
+    assert!(filter.surface.contains('\u{0301}'));
 }

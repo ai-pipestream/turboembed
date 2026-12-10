@@ -295,9 +295,11 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         "clock_at_dot" | "clock_at_dot_ampm" => !matches!(after, Some("%" | "percent" | "per")),
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
-        // A suffix bound such as `2018 or later` ends the clause.
+        // A suffix bound such as `2018 or later` ends the clause, and it
+        // does not cross a line break to reach `or later`.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
-            ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
+            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+                && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
         "moded_gt" | "moded_lt" | "moded_ge" | "moded_ge_sym" | "moded_ge_slant" | "moded_le" | "moded_le_sym"
         | "moded_le_slant" => crate::time::comparison::is_time_comparison(ctx),

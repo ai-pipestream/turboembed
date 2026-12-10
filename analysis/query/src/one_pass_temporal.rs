@@ -455,7 +455,7 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, kind: TimeK
     if let Some(&w2) = tail.first()
         && same_line(*w1, w2)
         && with_lowercase(&src[link.range()], |l| matches!(l, "o" | "y"))
-        && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas"))
+        && with_lowercase(&src[w1.range()], |w| matches!(w, "más" | "mas" | "ma\u{0301}s"))
         && with_lowercase(&src[w2.range()], |w| w == "tarde")
         && clause_end(w2.end, tail.get(1).copied(), false)
     {
@@ -475,7 +475,7 @@ fn find_directional_suffix(src: &str, toks: &[Span], val_span: Span, kind: TimeK
             ("o", "posterior") if clause_end(w1.end, tail.first().copied(), false) => {
                 Some((w1.end, BoundaryKind::Since))
             }
-            ("o" | "y", "después" | "despues") => {
+            ("o" | "y", "después" | "despues" | "despue\u{0301}s") => {
                 let starts_preposition = tail.first().is_some_and(|&tok| {
                     same_line(*w1, tok) && with_lowercase(&src[tok.range()], |next| matches!(next, "de" | "del"))
                 });
