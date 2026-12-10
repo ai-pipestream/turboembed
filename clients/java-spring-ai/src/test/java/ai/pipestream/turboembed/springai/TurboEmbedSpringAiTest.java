@@ -11,6 +11,7 @@ import com.google.protobuf.ByteString;
 import inference.GRPCInferenceServiceGrpc;
 import inference.OpenInferenceGrpc.InferParameter;
 import inference.OpenInferenceGrpc.ModelInferRequest;
+import inference.OpenInferenceGrpc.ModelInferRequest.InferInputTensor;
 import inference.OpenInferenceGrpc.ModelInferResponse;
 import inference.OpenInferenceGrpc.ModelInferResponse.InferOutputTensor;
 import io.grpc.Metadata;
@@ -183,9 +184,54 @@ class TurboEmbedSpringAiTest {
     }
 
     private static final class FakeInferenceService extends GRPCInferenceServiceGrpc.GRPCInferenceServiceImplBase {
+        /** What the real turbo-kserve refuses, so this fake holds the client to that contract. */
+        private static String rerankWireError(ModelInferRequest request) {
+            InferInputTensor query = null;
+            InferInputTensor passages = null;
+            for (InferInputTensor input : request.getInputsList()) {
+                switch (input.getName()) {
+                    case "query" -> query = input;
+                    case "passages" -> passages = input;
+                    default -> {
+                        return "input `" + input.getName() + "`: rerank inputs are `query` + `passages`";
+                    }
+                }
+            }
+            if (query == null || passages == null) {
+                return "rerank request requires `query` + `passages`";
+            }
+            if (query.getShape(0) != 1 || query.getContents().getBytesContentsCount() != 1) {
+                return "input `query` must have 1 row";
+            }
+            if (passages.getContents().getBytesContentsCount() != passages.getShape(0)) {
+                return "input `passages` is shaped [" + passages.getShape(0) + "] and has "
+                        + passages.getContents().getBytesContentsCount() + " elements";
+            }
+            return null;
+        }
+
+        /** What the real turbo-kserve's embed task refuses, so this fake holds the client to that contract. */
+        private static String embedWireError(ModelInferRequest request) {
+            if (request.getInputsCount() != 1 || !"texts".equals(request.getInputs(0).getName())) {
+                return "embed requests give one `texts` input";
+            }
+            InferInputTensor texts = request.getInputs(0);
+            if (texts.getContents().getBytesContentsCount() != texts.getShape(0)) {
+                return "input `texts` is shaped [" + texts.getShape(0) + "] and has "
+                        + texts.getContents().getBytesContentsCount() + " elements";
+            }
+            return null;
+        }
+
         @Override
         public void modelInfer(ModelInferRequest request, StreamObserver<ModelInferResponse> responseObserver) {
             if ("tiny-rerank".equals(request.getModelName())) {
+                String wireError = rerankWireError(request);
+                if (wireError != null) {
+                    responseObserver.onError(
+                            io.grpc.Status.INVALID_ARGUMENT.withDescription(wireError).asRuntimeException());
+                    return;
+                }
                 byte[] bytes = floatsToLittleEndian(0.125f, 0.875f);
                 ModelInferResponse resp = ModelInferResponse.newBuilder()
                         .setModelName("tiny-rerank")
@@ -199,6 +245,12 @@ class TurboEmbedSpringAiTest {
                         .build();
                 responseObserver.onNext(resp);
                 responseObserver.onCompleted();
+                return;
+            }
+            String embedWireError = embedWireError(request);
+            if (embedWireError != null) {
+                responseObserver.onError(
+                        io.grpc.Status.INVALID_ARGUMENT.withDescription(embedWireError).asRuntimeException());
                 return;
             }
             byte[] bytes = floatsToLittleEndian(1.0f, -0.5f, 0.25f, 0.75f);
