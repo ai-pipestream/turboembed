@@ -96,6 +96,7 @@ fn comparisons_on_relative_dates_reverse_for_past_shifts() {
         ("in more than 3 days", "3 days", Gte, Some(july_18), None),
         ("hace más de 4 días", "4 días", Lt, None, Some(july_10)),
         ("hace menos de 3 días", "3 días", Gte, Some(july_11), None),
+        ("más de 3 días despue\u{0301}s", "3 días", Gte, Some(july_10 + 8 * DAY_SECONDS), None),
         ("in less than four days", "four days", Lt, None, Some(july_18)),
         ("MORE THAN 3 DAYS LATER", "3 DAYS", Gte, Some(july_18), None),
     ] {
