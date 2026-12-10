@@ -11,7 +11,7 @@ use crate::lang_model::{
     splits_weekend, with_lowercase,
 };
 use crate::spanish_clock::{
-    clock_article_sign, preceding_clock_sign, spanish_signed_window_end, standalone_clock_sign, starts_colon_clock,
+    clock_article_sign, is_standalone_signed_clock, preceding_clock_sign, spanish_signed_window_end,
 };
 
 fn build_common_phrases(
@@ -126,10 +126,7 @@ impl Annotator for QueryTimeAnnotator {
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
                     || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
-                    || (has_digit
-                        && starts_colon_clock(&text[s..])
-                        && preceding_clock_sign(text, starts, ends, idx)
-                            .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
+                    || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
                     || (tok.ends_with(['h', 'H']) && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
