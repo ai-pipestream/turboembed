@@ -18,6 +18,16 @@ use super::{
     MONTHD, PARTD, PERIOD, RANGE, RELW, TO, TPOINT, TRANGE, UNIT, YEAR,
 };
 
+fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    en::b_approx(v, c)
+}
+
+fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    en::b_date_moded(v, c)
+}
+
 /// The children with the connector and articles left out: the values
 /// that are time readings.
 fn days_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -393,9 +403,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("moded_y_despues", MODED, &[node(DPOINT), word("y"), word("despues")], en::b_since_after),
     rr("moded_o_despues", MODED, &[node(DPOINT), word("o"), word("despues")], en::b_since_after),
     rr("moded_o_posterior", MODED, &[node(DPOINT), word("o"), word("posterior")], en::b_since_after),
-    rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], en::b_approx),
-    rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], en::b_approx),
-    rr("moded_date", MODED, &[node(DATE), node(MODED)], en::b_date_moded),
+    rr("moded_alrededor", MODED, &[word("alrededor"), node(DE), node(ADPOINT)], b_approx),
+    rr("moded_cerca", MODED, &[word("cerca"), node(DE), node(ADPOINT)], b_approx),
+    rr("moded_date", MODED, &[node(DATE), node(MODED)], b_date_moded),
     // Portions.
     rr("moded_principios", MODED, &[word("principios"), node(DE), node(ADPOINT)], en::b_start),
     rr("moded_inicios", MODED, &[word("inicios"), node(DE), node(ADPOINT)], en::b_start),

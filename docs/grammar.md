@@ -379,7 +379,10 @@ where they choose a reading:
   a date, and `mañana por la mañana` selects those hours tomorrow.
   On their own, `la mañana`, `de la mañana`, `esa mañana` and `esa
   misma mañana` yield no temporal filter.
-- `around` keeps the point and marks it approximate; `later this week`
+- `around`, `alrededor de` and `cerca de` mark the point as approximate.
+  A query for `el lunes alrededor de las 3 de la tarde` covers the hour
+  starting at 15:00 on Monday, with the approximation on that interval.
+  `later this week`
   is clipped at the reference and shows no modifier; `end of tomorrow` is
   its last second, with second grain, so a query filter for it covers
   that one second (`TimeAnnotator` version 15).

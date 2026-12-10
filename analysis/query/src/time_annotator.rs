@@ -1,7 +1,7 @@
 //! Trigger-gated query wrapper around [`turbo_grammar::TimeAnnotator`].
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Language, Relation, TimeGrain, TimeKind, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
@@ -106,6 +106,23 @@ impl Annotator for QueryTimeAnnotator {
             &mut heap_trig
         };
         let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
+        let approximate = |i: usize| {
+            self.is_spanish
+                && (word(i, "alrededor") || word(i, "cerca"))
+                && i + 1 < n
+                && (word(i + 1, "de") || word(i + 1, "del"))
+        };
+        // Start at the connector so the window reaches the end of
+        // `cerca de las dos y media`. An article and number before a noun
+        // (`cerca de las dos personas`) do not establish a clock.
+        let approximate_time = |i: usize| {
+            i > 0
+                && approximate(i - 1)
+                && (i + 3 >= n
+                    || !(word(i + 1, "la") || word(i + 1, "las"))
+                    || is_time_ctx(text, starts[i + 3] as usize, ends[i + 3] as usize, false)
+                    || is_clock_qualifier_ctx(text, starts, ends, i + 3, true))
+        };
         let is_clock_en_punto = |k: usize| {
             k >= 2
                 && word(k, "punto")
@@ -125,6 +142,7 @@ impl Annotator for QueryTimeAnnotator {
                 is_es_time_trigger(tok, sole_english)
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
                     || crate::spanish_clock::range_hour(text, starts, ends, idx)
+                    || approximate_time(idx)
                     || is_clock_en_punto(idx)
                     || (has_digit
                         && starts_colon_clock(&text[s..])
@@ -166,6 +184,7 @@ impl Annotator for QueryTimeAnnotator {
                 // (`a las tres en punto de la tarde`).
                 is_time_ctx(text, starts[k] as usize, ends[k] as usize, is_trig[k])
                     || is_clock_qualifier_ctx(text, starts, ends, k, self.is_spanish)
+                    || approximate(k)
                     || after_signed_article(k)
                     || (self.is_spanish && k > 0 && word(k, "mismo") && word(k - 1, "ahora"))
                     || (self.is_spanish
@@ -368,6 +387,17 @@ impl Annotator for QueryTimeAnnotator {
                     || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
                 {
                     return;
+                }
+                // A date followed by `alrededor de las ...` resolves as a
+                // single plain datetime. Preserve its cue on the query filter.
+                if self.is_spanish
+                    && m.kind == TimeKind::DateTime
+                    && m.modifier.relation == Relation::None
+                    && text[start as usize..end as usize]
+                        .split_whitespace()
+                        .any(|w| w.eq_ignore_ascii_case("alrededor"))
+                {
+                    m.modifier.relation = Relation::Approx;
                 }
                 m.span = Span::new(start, end);
                 out.push(m);

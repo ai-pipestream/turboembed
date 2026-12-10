@@ -113,7 +113,7 @@ pub(super) fn extract_temporals(doc: &Document) -> Vec<QueryFilter> {
                     (_, Some(e)) => Some(e),
                     (Some(s), None)
                         if !matches!(m.kind, TimeKind::Duration | TimeKind::Set)
-                            && m.modifier.relation == Relation::None =>
+                            && matches!(m.modifier.relation, Relation::None | Relation::Approx) =>
                     {
                         Some(point_end_from_grain(s, m.grain))
                     }
