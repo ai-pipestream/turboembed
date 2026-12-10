@@ -293,6 +293,11 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
 /// Whether `tok` can precede `last` as a verb cue (`will last`, `shouldn't
 /// last`), matching `VERB_CUES` in the English time grammar so the query
 /// window keeps it in front of a leading `last`.
+///
+/// `n't` is one query token. The time lexer cuts the apostrophe, so the word
+/// before `last` is `t`. U+0027, U+2018, U+2019 and U+FF07 stay inside that
+/// token and are not letters to the lexer. U+02BC is a letter on both sides,
+/// so `shouldnʼt` is not a cue.
 pub(crate) fn is_last_verb_cue(tok: &str) -> bool {
     with_lowercase(tok, |lower| {
         matches!(
@@ -316,9 +321,15 @@ pub(crate) fn is_last_verb_cue(tok: &str) -> bool {
                 | "they"
                 | "which"
                 | "that"
-        ) || lower.ends_with("'t")
-            || lower.ends_with("\u{2019}t")
+        ) || n_t_contraction(lower)
     })
+}
+
+/// Whether `lower` is an `n't` token the English time lexer splits into a
+/// final word `t`.
+fn n_t_contraction(lower: &str) -> bool {
+    let mut chars = lower.chars();
+    chars.next_back() == Some('t') && matches!(chars.next_back(), Some('\'' | '\u{2018}' | '\u{2019}' | '\u{FF07}'))
 }
 
 /// Whether a lowercased Spanish token is an article, a demonstrative,
