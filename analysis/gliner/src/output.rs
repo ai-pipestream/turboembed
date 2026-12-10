@@ -260,6 +260,7 @@ impl GlinerAnnotator {
         windows: &[Window],
         scored: Vec<Vec<Candidate>>,
     ) -> (Entities, Decisions) {
+        assert_eq!(windows.len(), scored.len(), "one candidate list per window");
         let (starts, ends) = tokens.spans.columns();
         let mut entities = Entities {
             spans: Spans::new(view.id()),
