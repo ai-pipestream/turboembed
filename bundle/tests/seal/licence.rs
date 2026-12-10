@@ -178,13 +178,19 @@ fn a_catalogued_local_only_model_is_fetched_only_once_its_terms_are_accepted() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// Runs `turbo-bundle` with `args`, asserts that it fails, and returns
+/// its stderr.
+fn refused_by_cli(args: &[&str]) -> String {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_turbo-bundle")).args(args).output().unwrap();
+    assert!(!out.status.success(), "turbo-bundle {args:?} must fail");
+    String::from_utf8(out.stderr).unwrap()
+}
+
 /// Recipes whose upstream directory is written locally by a reference
 /// script are refused by `fetch` and `make` before any network request
 /// or filesystem write, naming the script and `turbo-bundle reference`.
 #[test]
 fn a_script_written_recipe_is_refused_by_fetch_and_make() {
-    use std::process::Command;
-
     let d = scratch("script-written-fetch");
     let up = d.join("upstream");
     let bundle = d.join("bundle");
@@ -201,27 +207,17 @@ fn a_script_written_recipe_is_refused_by_fetch_and_make() {
         assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{file}: {e}");
         assert!(!up.exists(), "{file}: refused before writing upstream");
 
-        let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
-            .args(["fetch", "--accept-terms", recipe_path.to_str().unwrap(), up.to_str().unwrap()])
-            .output()
-            .unwrap();
-        assert!(!out.status.success(), "{file}: CLI fetch must fail");
-        let stderr = String::from_utf8(out.stderr).unwrap();
+        let stderr = refused_by_cli(&["fetch", "--accept-terms", recipe_path.to_str().unwrap(), up.to_str().unwrap()]);
         assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{file}: {stderr}");
         assert!(!up.exists(), "{file}: CLI fetch must not create upstream");
 
-        let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
-            .args([
-                "make",
-                "--accept-terms",
-                recipe_path.to_str().unwrap(),
-                up.to_str().unwrap(),
-                bundle.to_str().unwrap(),
-            ])
-            .output()
-            .unwrap();
-        assert!(!out.status.success(), "{file}: CLI make must fail");
-        let stderr = String::from_utf8(out.stderr).unwrap();
+        let stderr = refused_by_cli(&[
+            "make",
+            "--accept-terms",
+            recipe_path.to_str().unwrap(),
+            up.to_str().unwrap(),
+            bundle.to_str().unwrap(),
+        ]);
         assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{file}: {stderr}");
         assert!(!up.exists() && !bundle.exists(), "{file}: CLI make must not create directories");
     }
@@ -230,8 +226,6 @@ fn a_script_written_recipe_is_refused_by_fetch_and_make() {
 
 #[test]
 fn an_invalid_upstream_written_by_path_is_refused_at_recipe_load() {
-    use std::process::Command;
-
     let d = scratch("invalid-script-path");
     let p = tiny_recipe(&d);
     let base: Value = serde_json::from_slice(&fs::read(&p).unwrap()).unwrap();
@@ -248,12 +242,7 @@ fn an_invalid_upstream_written_by_path_is_refused_at_recipe_load() {
     r["upstream_written_by"] = json!("/abs/script.py");
     fs::write(&p, serde_json::to_vec_pretty(&r).unwrap()).unwrap();
     let up = d.join("upstream");
-    let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
-        .args(["fetch", "--accept-terms", p.to_str().unwrap(), up.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let stderr = String::from_utf8(out.stderr).unwrap();
+    let stderr = refused_by_cli(&["fetch", "--accept-terms", p.to_str().unwrap(), up.to_str().unwrap()]);
     assert!(stderr.contains("relative path"), "{stderr}");
     assert!(!stderr.contains("SHA-256") && !stderr.contains("GET "), "{stderr}");
     assert!(!up.exists());
@@ -266,8 +255,6 @@ fn an_invalid_upstream_written_by_path_is_refused_at_recipe_load() {
 /// is refused by fetch and make before a directory exists.
 #[test]
 fn a_missing_mistyped_or_other_script_marker_does_not_silently_fetch() {
-    use std::process::Command;
-
     let d = scratch("script-marker-boundaries");
     let up = upstream(&d);
     let p = tiny_recipe(&d);
@@ -290,12 +277,7 @@ fn a_missing_mistyped_or_other_script_marker_does_not_silently_fetch() {
     fs::write(&p, serde_json::to_vec_pretty(&typo).unwrap()).unwrap();
     let e = Recipe::load(&p).unwrap_err();
     assert!(e.contains("unknown field") && e.contains("upstream_writen_by"), "{e}");
-    let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
-        .args(["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let stderr = String::from_utf8(out.stderr).unwrap();
+    let stderr = refused_by_cli(&["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()]);
     assert!(stderr.contains("unknown field") && stderr.contains("upstream_writen_by"), "{stderr}");
     assert!(!stderr.contains("SHA-256") && !stderr.contains("GET "), "{stderr}");
     assert!(!fresh.exists());
@@ -313,21 +295,17 @@ fn a_missing_mistyped_or_other_script_marker_does_not_silently_fetch() {
         assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{script}: {e}");
         assert!(!fresh.exists(), "{script}");
 
-        let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
-            .args(["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()])
-            .output()
-            .unwrap();
-        assert!(!out.status.success(), "{script}");
-        let stderr = String::from_utf8(out.stderr).unwrap();
+        let stderr = refused_by_cli(&["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()]);
         assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{script}: {stderr}");
         assert!(!fresh.exists(), "{script}");
 
-        let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
-            .args(["make", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap(), bundle.to_str().unwrap()])
-            .output()
-            .unwrap();
-        assert!(!out.status.success(), "{script}");
-        let stderr = String::from_utf8(out.stderr).unwrap();
+        let stderr = refused_by_cli(&[
+            "make",
+            "--accept-terms",
+            p.to_str().unwrap(),
+            fresh.to_str().unwrap(),
+            bundle.to_str().unwrap(),
+        ]);
         assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{script}: {stderr}");
         assert!(!fresh.exists() && !bundle.exists(), "{script}");
     }

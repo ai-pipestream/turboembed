@@ -31,7 +31,9 @@ pub struct FetchFile {
 fn refuse_script_written(recipe: &Recipe) -> Result<()> {
     if let Some(script) = &recipe.upstream_written_by {
         return Err(format!(
-            "upstream directory is written by {script}, not fetched; run {script} and then `turbo-bundle reference`"
+            "this recipe's upstream directory is not fetched: {script} writes it in the reference container \
+             (its docstring names the arguments), then `turbo-bundle reference <recipe> <upstream-dir> \
+             <bundle-dir>` makes the bundle"
         ));
     }
     Ok(())
