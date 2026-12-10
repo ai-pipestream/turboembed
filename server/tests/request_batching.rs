@@ -177,14 +177,22 @@ async fn a_deadline_shorter_than_the_window_runs_at_once() {
     let pressed = call(k.clone(), embed("pressed", &["in a hurry"], &[]), None, Some(Duration::from_millis(600))).await;
     let took = started.elapsed();
     assert!(pressed.is_ok(), "answered inside its deadline, not held for the window: {pressed:?}");
-    assert!(took < Duration::from_millis(600), "{took:?}");
+    // The claim is "not held for the window", so the bounds are the
+    // window, not the deadline: the server's deadline starts when the
+    // call arrives, after the client's clock (#3704: an answer inside the
+    // server's 600 ms read 609 ms on a loaded Windows runner).
+    assert!(took < window, "{took:?}");
+    let bulk = ",priority=\"bulk\"";
+    assert_eq!(model_metric(&s, "turbo_kserve_model_queue_wait_seconds_count", bulk), 1.0, "its wait is counted");
+    let held = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk);
+    assert!(held < window.as_secs_f64(), "the pressed call did not wait the window in the queue: {held}");
 
     let started = Instant::now();
     let patient = call(k.clone(), embed("patient", &["no hurry"], &[]), None, None).await;
     let took = started.elapsed();
     assert!(patient.is_ok(), "{patient:?}");
     assert!(took >= window, "a lone call waits its window for company: {took:?}");
-    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", ",priority=\"bulk\"");
+    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk);
     assert!(waited >= window.as_secs_f64(), "the window is queue wait: {waited}");
     let device = model_metric(&s, "turbo_kserve_model_device_seconds_sum", "");
     assert!(device < window.as_secs_f64(), "and not device time: {device}");
