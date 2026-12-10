@@ -425,3 +425,41 @@ fn or_earlier_keeps_tomorrow_and_ignores_a_possessive() {
     assert_eq!(found("3pm or earlier 2 hours", at), ["3pm or earlier|timerange|T15|until", "2 hours|duration|PT2H|"],);
     assert_eq!(found("Friday 3pm or earlier", at), ["Friday 3pm or earlier|datetimerange|XXXX-WXX-5T15|until"],);
 }
+
+/// A bound before `or earlier` gives `earlier` up only to a whole phrase
+/// it starts (`earlier this week`), never to a longer reading of the day
+/// after it (`earlier Tuesday`) or to a head word with nothing after it
+/// (`earlier than expected`).
+#[test]
+fn or_earlier_yields_only_to_a_whole_earlier_phrase() {
+    let at = "2016-11-07T16:12:00";
+    for (text, day) in [
+        ("3pm or earlier Tuesday", "Tuesday|date|XXXX-WXX-2|"),
+        ("3pm or earlier Wednesday", "Wednesday|date|XXXX-WXX-3|"),
+        ("3pm or earlier September", "September|daterange|XXXX-09|"),
+    ] {
+        assert_eq!(found(text, at), ["3pm or earlier|timerange|T15|until", day], "{text}");
+    }
+    assert_eq!(
+        found("15:00 or earlier Wednesday", at),
+        ["15:00 or earlier|timerange|T15:00|until", "Wednesday|date|XXXX-WXX-3|"],
+    );
+    assert_eq!(found("6 or earlier Tuesday", at), ["earlier Tuesday|datetimerange|XXXX-WXX-2|start"]);
+    for text in ["3pm or earlier than expected", "3pm or earlier this notes", "3pm or earlier next time"] {
+        assert_eq!(found(text, at), ["3pm or earlier|timerange|T15|until"], "{text}");
+    }
+    assert_eq!(
+        found("3pm or earlier this morning", at),
+        ["3pm or earlier|timerange|T15|until", "this morning|datetimerange|2016-11-07TMO|"],
+    );
+    // `earlier than` yields only to a point it can read from the next word.
+    assert_eq!(found("3pm or earlier than five pm", at), ["3pm or earlier|timerange|T15|until", "five pm|time|T17|"],);
+    assert_eq!(
+        found("3pm or earlier than Easter", at),
+        ["3pm|time|T15|", "earlier than Easter|daterange|XXXX-03-27|before"],
+    );
+    assert_eq!(
+        found("3pm or earlier next Wednesday", at),
+        ["3pm|time|T15|", "earlier next Wednesday|datetimerange|2016-11-16|start"],
+    );
+}

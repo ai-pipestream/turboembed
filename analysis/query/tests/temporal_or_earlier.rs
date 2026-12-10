@@ -45,6 +45,9 @@ fn clock_suffix_keeps_bound_before_following_words() {
         ("3pm or earlier tomorrow’s notes", "tomorrow’s notes"),
         ("3pm or earlier for urgent notes", "urgent notes"),
         ("3pm or earlier in the notes", "notes"),
+        ("3pm or earlier than expected", "expected"),
+        ("3pm or earlier this notes", "notes"),
+        ("3pm or earlier next time", "next time"),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
@@ -72,6 +75,14 @@ fn clock_suffix_keeps_bound_before_following_words() {
     );
     assert_eq!((date.surface.as_str(), date.comparison), ("Friday", QueryComparisonOp::Range));
     assert!(plan.free_text.contains("notes"), "{:?}", plan.free_text);
+
+    // A day name longer than the bound does not take `earlier` from it.
+    for (query, day) in [("3pm or earlier Wednesday", "Wednesday"), ("noon or earlier September", "September")] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [clock, date] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        assert_eq!(clock.comparison, QueryComparisonOp::Lte, "{query}");
+        assert_eq!((date.surface.as_str(), date.comparison), (day, QueryComparisonOp::Range), "{query}");
+    }
 
     let plan = analyzer.analyze("3pm or earlier today").unwrap();
     let [clock, day] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
