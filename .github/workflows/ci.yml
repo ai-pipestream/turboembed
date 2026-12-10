@@ -621,6 +621,10 @@ jobs:
         run: scripts/check-ci-lanes-test.sh
       - name: the shortcut decision gives the right answer on known API answers
         run: scripts/ci-shortcuts-test.sh
+      # The release workflow no longer runs on pull requests, so its macOS
+      # gate and runner probe condition are tested here before merge.
+      - name: the release macOS gate gives the right answer on known results
+        run: scripts/check-release-macos-test.sh
       - name: which backend lanes the change needs
         id: lanes
         env:
