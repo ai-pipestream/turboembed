@@ -97,6 +97,7 @@ fn request(text: &str, with_gliner: bool) -> AnalyzePipelineRequest {
             nested: false,
             prompts: Vec::new(),
             token_windows: false,
+            verify_english_mentions: false,
             ensemble: None,
         }),
         ..Default::default()
@@ -138,6 +139,7 @@ async fn over_skipped_tokens(also: Option<turbo_analysis::KeyId>) -> DocumentGra
                 nested: false,
                 prompts: Vec::new(),
                 token_windows: false,
+                verify_english_mentions: false,
                 ensemble: None,
             }),
             ..Default::default()
@@ -345,6 +347,7 @@ async fn case_fold_projects_tokens_and_gliner_validates_its_schema() {
         nested: false,
         prompts: Vec::new(),
         token_windows: false,
+        verify_english_mentions: false,
         ensemble: None,
     });
     let error = client.analyze_document_progressive(unexpected).await.unwrap_err();
@@ -400,6 +403,7 @@ async fn real_package_builds_the_complete_analysis_graph() {
                 nested: false,
                 prompts: Vec::new(),
                 token_windows: false,
+                verify_english_mentions: false,
                 ensemble: None,
             }),
             pii_output: Some(PiiOutputOptions { full_text: true, ..Default::default() }),
@@ -447,3 +451,30 @@ async fn real_package_builds_the_complete_analysis_graph() {
 mod ensemble;
 #[path = "gliner_progressive/relations.rs"]
 mod relations;
+
+#[tokio::test]
+async fn english_verification_validates_labels_prompts_and_windows_on_the_wire() {
+    let (server, mut client, _) = serve().await;
+    let mut valid = request("I met Ada in York before Christmas.", true);
+    {
+        let s = valid.open_span.as_mut().unwrap();
+        s.token_windows = true;
+        s.verify_english_mentions = true;
+    }
+    for failure in ["labels", "guidelines", "windows"] {
+        let mut invalid = valid.clone();
+        let s = invalid.open_span.as_mut().unwrap();
+        match failure {
+            "labels" => s.labels.push("date".into()),
+            "guidelines" => s.prompts = vec!["named person".into(), "location".into()],
+            _ => s.token_windows = false,
+        }
+        let error = client.analyze_document_progressive(invalid).await.unwrap_err();
+        assert_eq!(error.code(), tonic::Code::InvalidArgument);
+        assert!(error.message().contains("English mention verification"), "{error}");
+    }
+    let complete = analyze(&mut client, valid).await;
+    let doc = import(&DocumentGraph::from_bytes(&complete.graph).unwrap(), codecs()).unwrap();
+    GlinerAnnotator::evidence(&doc, Key::DEFAULT, Key::DEFAULT).unwrap().verify(&doc).unwrap();
+    server.stop().await;
+}

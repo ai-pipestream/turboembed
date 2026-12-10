@@ -155,4 +155,36 @@ mod tests {
         }
         Ok(())
     }
+    #[test]
+    fn english_verification_removes_only_three_chapter_mentions_on_both_hailo8_boards() -> Result<(), Failure> {
+        use turbo_analysis::Evidence;
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/receipts/gliner-multi-v21-hailo8");
+        let rejected: BTreeSet<Mention> =
+            [(1214, 1224, "Michaelmas", "location"), (2480, 2481, "I", "person"), (2494, 2495, "I", "person")]
+                .into_iter()
+                .map(|(a, b, name, kind)| (vec![(a, b, name.into())], kind.into()))
+                .collect();
+        for board in ["pi5", "cm5"] {
+            let before = read(&dir.join(format!("{board}-confirmed-chapter-i.graph")))?;
+            let after = read(&dir.join(format!("{board}-verified-chapter-i.graph")))?;
+            assert_eq!(before.source(), after.source());
+            let (base, edges) = predictions(&before)?;
+            let (kept, retained_edges) = predictions(&after)?;
+            assert_eq!(base.difference(&kept).cloned().collect::<BTreeSet<_>>(), rejected);
+            assert!(kept.is_subset(&base));
+            assert_eq!((kept.len(), edges.len()), (33, 6));
+            assert_eq!(retained_edges, edges);
+            assert!(edges.contains(&(
+                (vec![(171, 174, "man".into())], "person".into()),
+                "lives in".into(),
+                (vec![(206, 219, "neighbourhood".into())], "location".into())
+            )));
+            let evidence = after.require(&Key::<Evidence<Entities>>::DEFAULT)?;
+            evidence.verify(&after)?;
+            for i in 0..kept.len() {
+                assert!(evidence.support_of(i).iter().map(|s| s.layer).collect::<BTreeSet<_>>().len() >= 2);
+            }
+        }
+        Ok(())
+    }
 }

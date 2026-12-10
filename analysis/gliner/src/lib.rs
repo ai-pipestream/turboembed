@@ -4,6 +4,7 @@ mod centered;
 mod codec;
 mod config;
 mod device;
+mod english_verify;
 mod features;
 mod hailo_projection;
 mod heads;

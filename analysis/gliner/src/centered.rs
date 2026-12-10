@@ -9,6 +9,7 @@ pub(super) fn score(
     schema: &ExtractionSchema,
     windows: &[Window],
     work: &mut Work,
+    selected: Option<&[bool]>,
 ) -> Result<Vec<Candidate>, String> {
     let Some(first) = windows.first() else { return Ok(vec![]) };
     let mut prefix = first.packed.clone();
@@ -19,11 +20,17 @@ pub(super) fn score(
     let confirm_ties = model.window_policy == crate::hailo_projection::WindowPolicy::ConfirmTies;
     let mut original = BTreeMap::new();
     let mut kept = Vec::with_capacity(windows.len());
-    for w in windows {
+    for (index, w) in windows.iter().enumerate() {
         let p = &w.packed;
         for (i, st) in p.words.iter().copied().enumerate() {
             let end = p.words.get(i + 1).copied().unwrap_or(p.ids.len() - 1);
             pieces.push(&p.ids[st..end]);
+        }
+        // Balanced windows can draw context from an adjacent source window.
+        // Keep its pieces even when none of its own candidates need decoding.
+        if selected.is_some_and(|s| !s[index]) {
+            kept.push(Vec::new());
+            continue;
         }
         let raw = model.score_packed_with_work(p, schema, work)?;
         let mut confident = Vec::new();

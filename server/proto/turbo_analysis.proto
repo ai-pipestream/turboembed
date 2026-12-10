@@ -1376,6 +1376,9 @@ message OpenSpanSchema
   EntityEnsemble ensemble = 5;
   // Allow a long sentence to span encoder windows. All document token offsets are preserved.
   bool token_windows = 6;
+  // English GLiNER token windows with the person and location labels only.
+  // Recheck selected mentions with the same checkpoint before ensemble voting.
+  bool verify_english_mentions = 7;
 }
 
 message EntityEnsemble

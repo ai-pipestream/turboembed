@@ -325,3 +325,50 @@ fn centered_windows_keep_single_window_predictions_and_source_coordinates() {
         }
     }
 }
+
+#[test]
+fn verifying_only_selected_windows_agrees_with_full_document_decoding() {
+    use crate::{english_verify::predict, hailo_projection::WindowPolicy, heads::Work};
+    let doc = document(&vec!["Zoë"; 64], None);
+    let view = doc.get::<View>().unwrap();
+    let tokens = doc.get::<Tokens>().unwrap();
+    for policy in [WindowPolicy::Direct, WindowPolicy::Centered, WindowPolicy::ConfirmTies] {
+        for mode in [Decode::Flat, Decode::Nested] {
+            let mut model = std::sync::Arc::try_unwrap(boundaries::model()).ok().unwrap();
+            model.window_policy = policy;
+            let schema = schema(mode).with_token_windows(true);
+            let windows = pack_windows(&model, &schema, view, tokens, None).unwrap();
+            assert!(windows.len() >= 3);
+            let selected: Vec<_> = (0..windows.len()).map(|i| i % 2 == 1).collect();
+            let mut work = Work::default();
+            let full = predict(&model, &schema, &windows, &mut work, None).unwrap();
+            let expected: Vec<_> =
+                full.into_iter().filter(|c| selected[windows.partition_point(|w| w.tokens.end <= c.start)]).collect();
+            assert!(!expected.is_empty());
+            assert_eq!(predict(&model, &schema, &windows, &mut work, Some(&selected)).unwrap(), expected);
+        }
+    }
+}
+
+#[test]
+fn verification_accepts_overlapping_source_offsets_and_has_its_own_cache_key() {
+    let model = boundaries::model();
+    let original = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.0, Decode::Nested)
+        .unwrap()
+        .with_token_windows(true);
+    let checked =
+        GlinerAnnotator::new(model.clone(), original.clone().with_english_mention_verification(true).unwrap());
+    let plain = GlinerAnnotator::new(model, original);
+    assert_ne!(checked.config_hash(), plain.config_hash());
+    let doc = Document::new("I");
+    let view = doc.get::<View>().unwrap();
+    let mut spans = Spans::new(view.id());
+    for _ in 0..2 {
+        spans.push(Span::new(0, 1));
+    }
+    let tokens = Tokens { spans, sentence: None };
+    let (all, _) = plain.annotate((view, &tokens, None)).unwrap();
+    assert!(all.tokens.iter().any(|t| t.start.get() == 1));
+    let (verified, decisions) = checked.annotate((view, &tokens, None)).unwrap();
+    assert_eq!(verified.len(), decisions.len());
+}

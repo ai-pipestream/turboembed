@@ -54,6 +54,75 @@ Both small Hailo-8 models already voted for the location reading of
 agreement with another model. For example, both predict that Jane and
 Lizzy are spouses, which is incorrect in the novel.
 
+## Why the Hailo-8 voters chose Michaelmas and the two pronouns
+
+In “take possession before Michaelmas”, Michaelmas names a holiday. With
+only `person, location` requested, the appropriate result here is no
+entity. The CPU ensemble called it a person. All three Hailo-8 encoders
+called it a location. To isolate the causes we held token IDs, position,
+mask and span heads fixed, then compared the CPU encoder, the Hailo-8
+encoder with the checkpoint projection, and the same Hailo-8 output with
+the fitted projection. These are scores before span decoding.
+
+| Checkpoint and span | Window | CPU | Hailo-8, checkpoint projection | Hailo-8, fitted projection |
+| --- | --- | ---: | ---: | ---: |
+| Small v2.1, Michaelmas as location | original | 0.107 | 0.263 | 0.594 |
+| Small v2.5, Michaelmas as location | original | 0.362 | 0.773 | 0.730 |
+| Small v2.5, Michaelmas as location | centered | 0.720 | 0.832 | 0.877 |
+| Small v2.5, first “I” as person | original and centered | 0.075 | 0.108 | 0.516 |
+| Small v2.5, second “I” as person | centered | 0.664 | 0.322 | 0.523 |
+
+For small v2.1 the fitted projection pushed Michaelmas above 0.50.
+For small v2.5 the encoder already crossed 0.50 in the original
+window. Shifting the surrounding words also changed the CPU reading.
+In a separate run with a holiday label, both small checkpoints identified
+Michaelmas as a holiday.
+
+At 2480–2481 both small v2.5 (0.516) and multilingual v2.1 (0.687)
+selected the first “I”. At 2494–2495 small v2.5 selected “I” (0.523),
+while multilingual selected “I assure you” at 2494–2506 (0.509).
+The ensemble allows overlapping spans with the same label, so these
+predictions supported one consensus mention. Small v2.1 abstained on
+both pronouns.
+
+In **Analyze**, enable **Verify ambiguous English person and location
+mentions** with token windows and the two plain labels. A model checks
+a person mention starting with a personal pronoun by reversing the two
+label prompts. For a person or location immediately after “before”,
+“after”, “since”, “during” or “until”, it adds `date` to the prompts.
+The same model must predict the original span and label again at the
+requested cutoff. If it does, it retains its original score and one
+vote. The check cannot introduce a date, a second voter or a longer
+span. It only scores the source windows needed for these checks.
+
+On both boards the checked graph has 33 consensus mentions. The only
+changes from the 36-mention run were the removal of Michaelmas and the
+two “I” mentions. Small v2.5 still cast one vote at 2494. All six directed
+edges and their scores were unchanged. The median warm time to display
+the graph rose from 40.74 to 57.08 s on the Pi 5 and from 41.00 to
+57.40 s on the Compute Module 5 (three clicks after one warm-up).
+
+All 33 mentions occur in the original CPU graph. Against the CPU graph
+using the same window sizes, 32 of 33 match and the CPU has one more
+edge. Against the 10H graph, 32 of 33 mentions and all six edges match.
+These CPU and 10H comparisons use the saved reference graphs above.
+
+Open the [Pi 5 graph](receipts/gliner-multi-v21-hailo8/pi5-verified-chapter-i.graph)
+or the [Compute Module 5 graph](receipts/gliner-multi-v21-hailo8/cm5-verified-chapter-i.graph)
+in the workbench. The [Relationships screenshot](receipts/gliner-multi-v21-hailo8/verified-relations.png)
+shows the six edges, and the [measurements](receipts/gliner-multi-v21-hailo8/english-mention-checks.json)
+include the votes, alternate-window scores, artifact hashes and browser times.
+
+The option is off by default. These English cues can also precede a
+real person or place, and changing a prompt can make a good prediction
+disappear. The chapter was used to select these checks. Agreement on
+this chapter does not establish accuracy on other books or languages.
+
+A separate passage tests “before Queen Victoria”, “before Christmas” and
+“after Easter”. With the checks on and off, the ensemble kept the same
+11 mentions, including Queen Victoria as a person. It did not label
+either holiday as a person or location.
+
 ## What changed the vote
 
 The accelerator runs all 12 multilingual transformer blocks in two

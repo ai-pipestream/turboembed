@@ -62,6 +62,9 @@ impl GlinerAnnotator {
     /// Creates an annotator over a loaded [`OpenSpanModel`] (`HEAD_OPEN_SPAN`),
     /// pre-encoding and normalizing the label embeddings in `schema`.
     pub fn from_open_span(model: Arc<OpenSpanModel>, schema: ExtractionSchema) -> Result<Self, String> {
+        if schema.verify_english_mentions {
+            return Err("English mention verification requires a GLiNER DeBERTa checkpoint".into());
+        }
         let label_states = model.embed_labels(schema.prompts())?;
         let labels: Vec<_> = schema.labels().iter().map(String::as_str).collect();
         let kinds = TagSet::new("turbo:gliner-types", &labels);
@@ -180,7 +183,8 @@ impl Annotator for GlinerAnnotator {
             self.schema.mode() as u8
                 | (u8::from(self.schema.token_windows) << 1)
                 | (u8::from(centered) << 2)
-                | (u8::from(confirm) << 3),
+                | (u8::from(confirm) << 3)
+                | (u8::from(self.schema.verify_english_mentions) << 4),
             identity,
         );
         let Engine::Deberta(model) = &self.engine else { return schema_hash };
@@ -252,17 +256,11 @@ impl GlinerAnnotator {
                 decisions.logits.push(c.logit);
             }
         };
-        if model.window_policy != crate::hailo_projection::WindowPolicy::Direct
-            && self.schema.token_windows
-            && windows.len() > 1
-        {
-            emit(0, crate::centered::score(model, &self.schema, &windows, work).map_err(fail)?);
-        } else {
-            for w in windows {
-                let scores = model.score_packed_with_work(&w.packed, &self.schema, work).map_err(fail)?;
-                emit(w.tokens.start, crate::decode(scores, &self.schema));
-            }
+        let mut mentions = crate::english_verify::predict(model, &self.schema, &windows, work, None).map_err(fail)?;
+        if self.schema.verify_english_mentions {
+            crate::english_verify::verify(model, &self.schema, view, tokens, work, &mut mentions).map_err(refused)?;
         }
+        emit(0, mentions);
         Ok((entities, decisions))
     }
 }

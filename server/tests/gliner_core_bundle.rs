@@ -97,6 +97,7 @@ async fn single_bundle_path_serves_gliner_and_gliner2_on_cpu_and_available_gpus(
                     threshold: Some(0.0),
                     nested: false,
                     token_windows: false,
+                    verify_english_mentions: false,
                     prompts: Vec::new(),
                     ensemble: None,
                 }),

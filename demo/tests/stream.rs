@@ -199,6 +199,7 @@ async fn document_graph_matches_between_connect_and_grpc() {
             threshold: Some(0.8),
             nested: false,
             token_windows: false,
+            verify_english_mentions: false,
             prompts: Vec::new(),
             ensemble: None,
         }),
