@@ -206,3 +206,25 @@ fn english_still_folds_hour_24_to_midnight() {
         assert_eq!(got, [(span, kind, timex, start, end)], "{text}");
     }
 }
+
+/// A bare `24` with no hour unit is the upstream midnight reading, alone
+/// or on a date: `a las 24` and `27/11 a las 24` read `T00`. End of day
+/// is the reading of the unit forms only.
+#[test]
+fn bare_24_without_a_unit_stays_midnight() {
+    let reference = Some(DateTime::parse("2020-05-30T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        ("a las 24", "24", TimeKind::Time, "T00"),
+        ("las 24", "24", TimeKind::Time, "T00"),
+        ("el 27/11 a las 24", "27/11 a las 24", TimeKind::DateTime, "XXXX-11-27T00"),
+    ] {
+        let times = TimeAnnotator::spanish().find(text, ViewId::SOURCE, reference);
+        let got: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex.to_string()))
+            .collect();
+        assert_eq!(got, [(span, kind, timex.to_string())], "{text}");
+        round_trip(text, reference);
+    }
+}

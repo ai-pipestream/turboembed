@@ -18,8 +18,10 @@ use super::{
 };
 
 /// An hour in one or two digits. `00` with no clock article names no hour.
-/// Hour 24 stays 24 (`T24`, end of day). A colon after it (`24:00`,
-/// `24:01`) is not this hour: those forms are refused, not folded to `00`.
+/// Hour 24 with its unit (`24h`, `24 h`, `24 horas`) stays 24 (`T24`, end
+/// of day); a bare `24` keeps the upstream midnight reading (`T00`). A
+/// colon after it (`24:00`, `24:01`) is not this hour: those forms are
+/// refused, not folded to `00`.
 fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // A zero amount makes no duration to outrank a bare `0`. Leave the
     // entire phrase to the hour rule so a date can still take midnight.
@@ -40,9 +42,17 @@ fn b_bare_dig(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         if hour_24_with_minutes(c) {
             return None;
         }
-        return emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?);
+        if unit_follows_digit(c) {
+            return emit_clock(c, Clock::new(24, 0, 0, Shown::Hour, Meridiem::Day)?);
+        }
     }
     en::b_bare_dig(v, c)
+}
+
+/// The hour unit (`h`, `hora`, `horas`) right after the digit at `c.start`,
+/// glued or spaced: end-of-day hour 24 is the reading of the unit forms.
+fn unit_follows_digit(c: &Ctx<'_>) -> bool {
+    c.start + 1 < c.lexed.len() && matches!(c.word(c.start + 1), "h" | "hora" | "horas")
 }
 
 /// Hour 24 written with minutes or seconds: `24:00`, `24:01`, `24h01`,
