@@ -296,9 +296,10 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `30 minutes later`, but `30 minutes` and `later this week`.
         "dt_later" => !matches!(after, Some("this" | "next" | "last" | "in" | "today" | "tomorrow")),
         // A suffix bound such as `2018 or later` ends the clause, and it
-        // does not cross a line break to reach `or later`.
+        // does not cross a line break to reach `or later`. A break inside
+        // the two words (`3pm or\nlater`) still leaves them the suffix.
         "moded_or_later" | "moded_and_later" | "moded_and_after" | "moded_or_after" | "moded_and_greater" => {
-            crate::time::comparison::horizontal_gaps(ctx, ctx.start)
+            crate::time::comparison::horizontal_gaps(&Ctx { end: ctx.end - 1, ..*ctx }, ctx.start)
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
         "moded_gt" | "moded_lt" | "moded_ge" | "moded_ge_sym" | "moded_ge_slant" | "moded_le" | "moded_le_sym"

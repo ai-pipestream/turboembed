@@ -43,7 +43,15 @@ one-pass `SearchDocumentProjection` (`--sink-search-projection` /
 `Serve::sink_search_projection`), giving downstream search indexers chunks,
 sentences, lexical lattices, numeric/temporal/geospatial columns, sentiment,
 quality summaries, affirmed vs negated entities, and near-duplicate sketches
-in original source coordinates without decoding the binary graph.
+in original source coordinates without decoding the binary graph. With
+`--sink-search-quality` (`TURBO_KSERVE_SINK_SEARCH_QUALITY`,
+`SinkSearch::measure_quality`) the projection is the one
+`ProjectSearchDocument` gives with `measure_quality`: the source view
+and the projection's view are measured for `quality.views` where the
+document holds no measurement of them, under the sink's
+`--sink-pii-output` like everything else on the item
+(docs/grpc-analysis.md). The switch needs `--sink-search-projection`
+and costs the forwarding thread the passes that document describes.
 
 ## Forwarding
 

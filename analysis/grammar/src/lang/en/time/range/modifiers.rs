@@ -1,4 +1,5 @@
 use crate::engine::Grammar;
+use crate::time::duration::Unit;
 
 use super::*;
 
@@ -55,6 +56,38 @@ pub(in crate::lang) fn b_next_unit(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 
 pub(in crate::lang) fn b_within(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     emit(c, TimeValue::range(Range::Within { length: duration_of(c, v.last()?)? }))
+}
+
+/// Keep the explicit conjunction in one range so resolution can reject the mixed units.
+/// A paragraph break leaves the two durations as separate mentions. A clock
+/// length that already holds three parts cannot grow, so one clock unit stands
+/// in for it: the match still covers the whole conjunction and still fails.
+pub(in crate::lang) fn b_within_clock_working_days(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.has_paragraph_break() {
+        return None;
+    }
+    let [.., clock, days] = v else { return None };
+    let clock = duration_of(c, clock)?;
+    let days = duration_of(c, days)?;
+    if !clock.parts().iter().all(|(unit, _)| unit.is_clock())
+        || !matches!(days.parts(), [(Unit::BusinessDay | Unit::Weekday, _)])
+    {
+        return None;
+    }
+    let length = clock.plus(&days).or_else(|| {
+        let (unit, n) = *clock.parts().iter().find(|(unit, _)| unit.is_clock())?;
+        Duration::of(unit, n).plus(&days)
+    })?;
+    emit(c, TimeValue::range(Range::Within { length }))
+}
+
+/// `within the next hour and 2 days`: the bare unit is one of itself.
+pub(in crate::lang) fn b_within_unit_dur(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if c.has_paragraph_break() {
+        return None;
+    }
+    let d = length(i64::from(MILLI), &v[0])?.plus(&duration_of(c, &v[1])?)?;
+    emit(c, TimeValue::range(Range::Within { length: d }))
 }
 
 /// `2 weeks starting May 20th`, `for 3 days from today`.
@@ -128,21 +161,30 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Until)
 }
 
-pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+fn b_or_bound(v: &[Value], c: &Ctx<'_>, relation: Relation) -> Option<Value> {
     // Check before building the node so a parent cannot consume the suffix
-    // when `earlier` starts its own expression, as in `earlier today`.
-    // A coordinating `and` or `or` ends this bound just as punctuation does.
+    // when it starts its own expression, as in `earlier today` or `later
+    // today`. A coordinating `and` or `or` ends this bound just as
+    // punctuation does.
     if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct && !matches!(c.word(a), "and" | "or")) {
         return None;
     }
     // Keep a leading `before` so `before 3pm or earlier` stays `< 15:00`
     // instead of letting the longer suffix replace it with `<= 15:00`.
-    if c.before().is_some_and(|p| c.word(p) == "before") {
+    if relation == Relation::Until && c.before().is_some_and(|p| c.word(p) == "before") {
         return None;
     }
     let point = plain(c, &v[0])?;
     // An instant only: a clock or `now`, as `now or later` is one.
-    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], Relation::Until))?
+    matches!(point.time, TimeOfDay::Clock(_) | TimeOfDay::Now).then(|| relate(c, &v[0], relation))?
+}
+
+pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    b_or_bound(v, c, Relation::Until)
+}
+
+pub(super) fn b_or_later(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    b_or_bound(v, c, Relation::Since)
 }
 
 pub(in crate::lang) fn b_since_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

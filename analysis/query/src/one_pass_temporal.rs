@@ -178,7 +178,7 @@ enum BoundaryKind {
     After,
 }
 
-pub(crate) fn existing_temporal_op(src: &str, val_span: Span, t: &TemporalFilter) -> Option<QueryComparisonOp> {
+pub(crate) fn existing_temporal_op(t: &TemporalFilter) -> Option<QueryComparisonOp> {
     match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
         (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
         (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
@@ -186,10 +186,6 @@ pub(crate) fn existing_temporal_op(src: &str, val_span: Span, t: &TemporalFilter
         (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
         (_, _, Relation::Until) if t.end_inclusive => Some(QueryComparisonOp::Lte),
         (_, _, Relation::Until) => Some(QueryComparisonOp::Lt),
-        (Some(_), None, _) => {
-            let low = src[val_span.range()].to_ascii_lowercase();
-            Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
-        }
         (None, Some(_), _) => Some(QueryComparisonOp::Lt),
         _ => None,
     }
@@ -230,7 +226,7 @@ fn relate_temporal(
     val_span: Span,
     mut t: TemporalFilter,
 ) -> (Span, QueryComparisonOp, TemporalFilter) {
-    if let Some(op) = existing_temporal_op(src, val_span, &t) {
+    if let Some(op) = existing_temporal_op(&t) {
         return (val_span, op, t);
     }
     if t.kind == TimeKind::Duration && t.duration_ms.is_some() {

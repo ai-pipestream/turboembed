@@ -15,19 +15,20 @@ pub mod columns;
 pub mod entities;
 mod gate;
 mod identity;
+mod lexical;
+pub mod measure;
 mod quality_views;
 pub mod validate;
 mod validate_quality;
 
 use std::any::TypeId;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use turbo_analysis::export::{DocumentGraph, export, import};
 use turbo_analysis::{Document, Execution, Ix, Key, KeyId, Layer, Provenance, Span, View, ViewId};
-use turbo_analysis_layers::{Boilerplate, Chunks, Lemmas, Sentences, Stems, TokenGraph, Tokens};
+use turbo_analysis_layers::{Boilerplate, Chunks, Sentences};
 use turbo_group::Sketches;
-
-use entities::token_arc_kind_str;
 
 use super::disclosure::{Disclosure, PiiOutputPolicy};
 use super::document::codecs;
@@ -38,7 +39,7 @@ use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::offsets::{OffsetMode, Offsetter};
 use crate::proto::result::{
     ExecutionInfo, InputBinding, ModelProvenance, ProjectSearchDocumentRequest, SearchChunkRow,
-    SearchDocumentProjection, SearchLexicalToken, SearchReplayProvenance, SearchSentenceRow, SearchSketchRow,
+    SearchDocumentProjection, SearchReplayProvenance, SearchSentenceRow, SearchSketchRow,
 };
 use crate::results::{MAX_GRAPH_BYTES, Wire, over};
 
@@ -197,7 +198,8 @@ pub fn document_to_search_projection(
 }
 
 /// Projects `doc` under explicit `disclosure`, `binding`, and optional
-/// 32-byte `analyzer_config_digest` (`#2345`).
+/// 32-byte `analyzer_config_digest` (`#2345`). Measures nothing: the
+/// quality summaries list what `doc` holds.
 pub fn document_to_search_projection_bound(
     doc_id: &str,
     doc: &Document,
@@ -207,6 +209,44 @@ pub fn document_to_search_projection_bound(
     analyzer_config_digest: &[u8],
     disclosure: &Disclosure,
 ) -> Result<SearchDocumentProjection, Failure> {
+    let ask = SearchProjectionAsk {
+        target_view,
+        offsets,
+        binding,
+        analyzer_config_digest,
+        disclosure,
+        measure_quality: false,
+    };
+    document_to_search_projection_asked(doc_id, doc, &ask)
+}
+
+/// What one search projection of a document is asked for.
+#[derive(Clone, Copy)]
+pub struct SearchProjectionAsk<'a> {
+    /// The view every span is mapped to.
+    pub target_view: ViewId,
+    pub offsets: OffsetMode,
+    /// The caller's identity binding (`#1939`), carried unchanged.
+    pub binding: Option<&'a InputBinding>,
+    /// Empty, or the 32-byte digest of the caller's analyzer config.
+    pub analyzer_config_digest: &'a [u8],
+    pub disclosure: &'a Disclosure,
+    /// Whether the source view and the target view are measured for the
+    /// per-view quality summaries where `doc` holds no measurement of the
+    /// view alone ([`measure`], `#2416`). It grants nothing: `disclosure`
+    /// gates what was measured here like anything else.
+    pub measure_quality: bool,
+}
+
+/// Projects `doc` as `ask` says. The direct call, the request handler and
+/// the sink all end here, so the three answer alike.
+pub fn document_to_search_projection_asked(
+    doc_id: &str,
+    doc: &Document,
+    ask: &SearchProjectionAsk<'_>,
+) -> Result<SearchDocumentProjection, Failure> {
+    let SearchProjectionAsk { target_view, offsets, binding, analyzer_config_digest, disclosure, measure_quality } =
+        *ask;
     check_binding(binding, "binding")?;
     if !analyzer_config_digest.is_empty() && analyzer_config_digest.len() != 32 {
         return Err(bad(format!(
@@ -221,21 +261,30 @@ pub fn document_to_search_projection_bound(
         .ok_or_else(|| bad(format!("document has no view {}", target_view.0)))?;
     disclosure.require_view_text(doc, target_view, "ProjectSearchDocument")?;
 
+    // The identities name the caller's document. What is measured for
+    // this answer is on a copy, `doc` from here on, and in no graph.
+    let exported = export(doc, codecs()).map_err(|e| bad(format!("document graph export: {e}")))?;
+    let graph_bytes = exported.to_bytes().map_err(|e| bad(format!("document graph encode: {e}")))?;
+    let (input, result) = identity::identities(doc, binding, &graph_bytes, disclosure);
+    let views = identity::views(doc, disclosure);
+    let measured = if measure_quality { measure::measured(doc, target_view, disclosure) } else { Cow::Borrowed(doc) };
+    let doc: &Document = &measured;
+
     let target_text = view_ref.text();
     let mut cx = SearchProjCx::new(doc, target_view, target_text, offsets, disclosure);
-    for k in doc.layers() {
+    // Assign m0, m1, ... in full layer-name and instance order. A graph
+    // records its views separately, so insertion order can change on import.
+    let mut layers: Vec<_> = doc.layers().collect();
+    layers.sort_by_cached_key(|k| (k.layer.as_cow(), k.name));
+    for k in layers {
         if let Some(p) = doc.provenance(k) {
             cx.register_provenance(p);
         }
     }
 
-    let exported = export(doc, codecs()).map_err(|e| bad(format!("document graph export: {e}")))?;
-    let graph_bytes = exported.to_bytes().map_err(|e| bad(format!("document graph encode: {e}")))?;
-    let views = identity::views(doc, disclosure);
-
     let sentences = project_sentences(&cx)?;
     let chunks = project_chunks(&cx)?;
-    let tokens = project_lexical_tokens(&cx, &sentences)?;
+    let tokens = lexical::project_lexical_tokens(&cx, &sentences)?;
     let numeric_temporal = columns::project_numeric_temporal(&cx)?;
     let geo_locations = columns::project_geo(&cx)?;
     let categories_sentiment = columns::project_categories_sentiment(&cx)?;
@@ -244,7 +293,6 @@ pub fn document_to_search_projection_bound(
     let document_sketch = cx.kept::<Sketches<View>>().and_then(|s| sketch_row(s, 0));
 
     let (_, target_text_len) = cx.offsetter.to_wire(target_text, Span::new(0, target_text.len() as u32));
-    let (input, result) = identity::identities(doc, binding, &graph_bytes, disclosure);
     let provenance = SearchReplayProvenance {
         input: Some(input),
         result: Some(result),
@@ -335,82 +383,6 @@ fn project_chunks(cx: &SearchProjCx<'_>) -> Result<Vec<SearchChunkRow>, Failure>
     Ok(rows)
 }
 
-fn find_sentence_index(sentences: &[SearchSentenceRow], span_start: u32) -> Option<u32> {
-    if sentences.is_empty() {
-        return None;
-    }
-    let idx = sentences.partition_point(|s| s.span_end <= span_start);
-    sentences.get(idx).filter(|s| span_start >= s.span_start && span_start < s.span_end).map(|s| s.index)
-}
-
-fn project_lexical_tokens(
-    cx: &SearchProjCx<'_>,
-    sentences: &[SearchSentenceRow],
-) -> Result<Vec<SearchLexicalToken>, Failure> {
-    let mut out = Vec::new();
-    let mut had_graph = false;
-    for k in cx.doc.layers().filter(|k| k.ty == TypeId::of::<TokenGraph>()) {
-        let Some(tg) = cx.kept_key(&Key::<TokenGraph>::named(k.name)) else { continue };
-        had_graph = true;
-        let view = tg.spans.view();
-        for (_, arc) in tg.iter() {
-            if arc.term.is_empty() {
-                continue;
-            }
-            let (span_start, span_end) = cx.map_to_wire(view, arc.span)?;
-            out.push(SearchLexicalToken {
-                instance: k.name.to_owned(),
-                term: arc.term.to_owned(),
-                pos: arc.position,
-                pos_len: arc.position_length,
-                span_start,
-                span_end,
-                sentence_index: find_sentence_index(sentences, span_start),
-                kind: token_arc_kind_str(arc.kind).to_owned(),
-            });
-        }
-    }
-    if had_graph {
-        return Ok(out);
-    }
-    if let Some(tokens) = cx.kept::<Tokens>() {
-        let stems = cx.kept::<Stems>();
-        let lemmas = cx.kept::<Lemmas>();
-        let view = tokens.spans.view();
-        let view_text = cx.doc.text(view);
-        for i in 0..tokens.len() {
-            let span = tokens.spans.get(Ix::new(i as u32));
-            let term = if let Some(s) = stems.filter(|s| i < s.len()) {
-                s.stem.get(i)
-            } else if let Some(l) = lemmas.filter(|l| i < l.len()) {
-                l.lemma.get(i)
-            } else {
-                view_text.get(span.range()).unwrap_or_default()
-            };
-            if term.is_empty() {
-                continue;
-            }
-            let (span_start, span_end) = cx.map_to_wire(view, span)?;
-            let sent_idx = tokens
-                .sentence
-                .as_ref()
-                .and_then(|s| s.get(i).map(|ix| ix.get() as u32))
-                .or_else(|| find_sentence_index(sentences, span_start));
-            out.push(SearchLexicalToken {
-                instance: String::new(),
-                term: term.to_owned(),
-                pos: i as u32,
-                pos_len: 1,
-                span_start,
-                span_end,
-                sentence_index: sent_idx,
-                kind: "primary".to_owned(),
-            });
-        }
-    }
-    Ok(out)
-}
-
 /// Imports the binary `DocumentGraph` in `req` and projects it under
 /// [`PiiOutputPolicy::ALL`].
 pub fn project_search_document(req: &ProjectSearchDocumentRequest) -> Result<SearchDocumentProjection, Failure> {
@@ -431,15 +403,15 @@ pub fn project_search_document_under(
     let view_u16 = u16::try_from(req.view).map_err(|_| bad(format!("view {} exceeds u16::MAX", req.view)))?;
     let graph = DocumentGraph::from_bytes(&req.graph).map_err(|e| bad(format!("document graph: {e}")))?;
     let doc = import(&graph, codecs()).map_err(|e| bad(format!("document graph import: {e}")))?;
-    document_to_search_projection_bound(
-        &req.doc_id,
-        &doc,
-        ViewId(view_u16),
+    let ask = SearchProjectionAsk {
+        target_view: ViewId(view_u16),
         offsets,
-        req.binding.as_ref(),
-        &req.analyzer_config_digest,
-        &disclosure,
-    )
+        binding: req.binding.as_ref(),
+        analyzer_config_digest: &req.analyzer_config_digest,
+        disclosure: &disclosure,
+        measure_quality: req.measure_quality,
+    };
+    document_to_search_projection_asked(&req.doc_id, &doc, &ask)
 }
 
 /// Validates `msg` and returns an unchanged clone (`RoundTripSearchProjection`).

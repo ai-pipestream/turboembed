@@ -702,6 +702,20 @@ typedef struct turbo_row_tokens {
 int32_t turbo_session_row_tokens(turbo_session *s, turbo_row_tokens *out, uint32_t capacity,
                                  uint32_t *count, turbo_error *err);
 
+/* One entry per pair of the session's last turbo_rerank_write_pairs, in
+ * the order of its pairs: the tokens the pair gave the encoder, the sum
+ * of the tokens of every window its passage was cut into. Each window
+ * holds the pair template's special tokens and the kept query, so a pair
+ * cut into three windows counts them three times, and tokens that
+ * overlapping windows share (stride under the window) are counted in
+ * each. These are the positions the encoder runs, as an embedding row's
+ * kept count is. *count is the pairs written. TURBO_E_INVALID_STATE when
+ * the last write was not a turbo_rerank_write_pairs that succeeded,
+ * TURBO_E_CAPACITY when capacity is under the pairs written. Valid as
+ * turbo_session_row_tokens is. */
+int32_t turbo_session_pair_tokens(turbo_session *s, uint64_t *out, uint32_t capacity,
+                                  uint32_t *count, turbo_error *err);
+
 /* Write rows the caller tokenized. opts may be NULL. */
 int32_t turbo_embed_write_tokens(turbo_session *s, const turbo_token_batch *batch,
                                  const turbo_embed_options *opts, turbo_error *err);
