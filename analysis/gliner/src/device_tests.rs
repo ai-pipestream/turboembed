@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use turbo_analysis::{Annotator, Document, Key, ModelRef, Span, Spans, View};
-use turbo_analysis_layers::Tokens;
+use turbo_analysis::{Annotator, Document, Error, Key, ModelRef, Span, Spans, View};
+use turbo_analysis_layers::{Sentences, Tokens};
 
 use super::*;
 use crate::{Config, Decode, ExtractionSchema, GlinerAnnotator, Model};
@@ -115,12 +115,14 @@ fn a_limit_over_the_bundles_is_refused_and_a_lower_one_is_the_sessions() {
     let (lower, config) = table(&EncoderOptions { max_seq: 64, ..options(0) }).unwrap();
     assert_eq!(config.max_sequence, 64, "the session's sequence is the encoder's longest");
     assert_eq!((lower.model_max_seq, lower.placement.max_seq), (128, 64));
+    let err = lower.states(&[&input(80, 0)], &mut Vec::new()).unwrap_err();
+    assert!(err.contains("tokens over max_seq 64"), "{err}");
 }
 
 /// The heads fixture over the tiny encoder of width 32, its marker ids
 /// past the SentencePiece model's pieces and inside the encoder's
 /// vocabulary.
-fn model(max_batch: u32, sessions: u32) -> Model {
+fn model_at(max_batch: u32, max_seq: u32, sessions: u32) -> Model {
     let config = Config {
         hidden: 16,
         projection_factor: 4,
@@ -137,10 +139,31 @@ fn model(max_batch: u32, sessions: u32) -> Model {
     let spm = std::fs::read(root().join("testdata/sentencepiece/unigram-identity.model")).unwrap();
     let identity = ModelRef { id: "turboembed/tiny-deberta".into(), revision: "1".into(), sha256: String::new() };
     let heads = include_bytes!("../tests/fixtures/heads.safetensors");
-    Model::open_on(&root().join("testdata/tiny-deberta-bundle"), &options(max_batch), config, heads, &spm, identity)
+    let o = EncoderOptions { max_batch, max_seq, cpu_threads: 1, ..EncoderOptions::default() };
+    Model::open_on(&root().join("testdata/tiny-deberta-bundle"), &o, config, heads, &spm, identity)
         .unwrap()
         .with_sessions(sessions)
         .unwrap()
+}
+
+fn model(max_batch: u32, sessions: u32) -> Model {
+    model_at(max_batch, 0, sessions)
+}
+
+/// Byte spans are the token spans they name, on character boundaries of
+/// the view.
+fn spans_are_token_bytes(view: &View, tokens: &Tokens, entities: &turbo_analysis_layers::Entities) {
+    let text = view.text();
+    let (ss, se) = entities.spans.columns();
+    let (ts, te) = tokens.spans.columns();
+    assert_eq!(entities.tokens.len(), ss.len());
+    for (i, range) in entities.tokens.iter().enumerate() {
+        let (s, e) = (range.start.get(), range.end.get());
+        assert!(s < e && e <= ts.len(), "token range {s}..{e} of {}", ts.len());
+        assert_eq!((ss[i], se[i]), (ts[s], te[e - 1]));
+        assert!(text.is_char_boundary(ss[i] as usize) && text.is_char_boundary(se[i] as usize));
+        assert!(text.get(ss[i] as usize..se[i] as usize).is_some());
+    }
 }
 
 /// The rows each session's last run took.
@@ -175,9 +198,90 @@ fn a_long_documents_windows_go_through_the_encoder_together() {
     let ((want, want_logits), (got, got_logits)) = (annotate(&alone), annotate(&together));
     assert!(!want.tokens.is_empty());
     assert_eq!((want.spans.columns(), &want.tokens, &want.kind), (got.spans.columns(), &got.tokens, &got.kind));
+    spans_are_token_bytes(view, &tokens, &want);
+    spans_are_token_bytes(view, &tokens, &got);
     for (a, b) in want_logits.logits.iter().zip(&got_logits.logits) {
         assert!((a - b).abs() < 1e-4, "logit {a} alone, {b} in a run of rows");
     }
     assert_eq!(last_runs(&alone), [1], "one row a run");
     assert_eq!(last_runs(&together), [last as u32], "the last run took the windows left over, together");
+}
+
+fn word_tokens(view: &View, one_sentence: bool) -> (Tokens, Option<Sentences>) {
+    let mut spans = Spans::new(view.id());
+    let mut at = 0u32;
+    for word in view.text().split(' ') {
+        spans.push(Span::new(at, at + word.len() as u32));
+        at += word.len() as u32 + 1;
+    }
+    let sentences = one_sentence.then(|| {
+        let mut s = Spans::new(view.id());
+        s.push(Span::new(0, view.text().len() as u32));
+        Sentences { spans: s }
+    });
+    (Tokens { spans, sentence: None }, sentences)
+}
+
+/// `max_seq` below the bundle's is the sequence windows are packed to. A
+/// sentence that does not fit is refused with the limit, and a document
+/// that fits keeps byte spans on its tokens. `sessions` 0 leaves the one
+/// session `open` made.
+#[test]
+fn a_max_seq_shorter_than_a_window_is_refused_and_a_fitting_span_round_trips() {
+    let schema = ExtractionSchema::new(vec!["person".into(), "place".into()], 0.0, Decode::Flat).unwrap();
+    let short = Arc::new(model_at(4, 48, 0));
+    assert_eq!(short.encoder_session_statuses().len(), 1, "sessions 0 leaves the one session");
+    assert_eq!((short.context_limit(), short.model_max_seq(), short.batch_limit()), (48, 128, 4));
+
+    let fit = Document::new("Ann met Bob in Paris.");
+    let fit_view = fit.require(&Key::<View>::DEFAULT).unwrap();
+    let (fit_tokens, _) = word_tokens(fit_view, false);
+    let (entities, _) =
+        GlinerAnnotator::new(Arc::clone(&short), schema.clone()).annotate((fit_view, &fit_tokens, None)).unwrap();
+    assert!(!entities.tokens.is_empty());
+    spans_are_token_bytes(fit_view, &fit_tokens, &entities);
+
+    let long_text = "aa ".repeat(80);
+    let long = Document::new(long_text.trim_end());
+    let long_view = long.require(&Key::<View>::DEFAULT).unwrap();
+    let (long_tokens, sentences) = word_tokens(long_view, true);
+    let annotated = GlinerAnnotator::new(short, schema).annotate((long_view, &long_tokens, sentences.as_ref()));
+    let Err(err) = annotated else { panic!("a sentence past max_seq") };
+    let Error::OverLimit { annotator, limit, max, got } = err else { panic!("{err}") };
+    assert_eq!((annotator, limit, max), ("turbo:gliner", "encoder max_sequence", 48));
+    assert!(got > max, "{got} over {max}");
+}
+
+/// Two loaded bundles do not share a session list: holding one of the
+/// first still leaves the second free to encode its own rows.
+#[test]
+fn two_bundles_keep_their_own_sessions() {
+    let (mut first, _) = table(&options(1)).unwrap();
+    let (second, _) = table(&options(4)).unwrap();
+    first.open_sessions(2).unwrap();
+    let mut second = second;
+    second.open_sessions(8).unwrap();
+    assert_eq!((first.session_statuses().len(), second.session_statuses().len()), (2, 8));
+
+    let inputs = [input(2, 0), input(3, 10), input(4, 20), input(5, 30)];
+    let packed: Vec<&PackedInput> = inputs.iter().collect();
+    let (inside, is_inside) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let first_runs = &first.runs;
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            first_runs.with_run(|_| {
+                inside.send(()).unwrap();
+                released.recv().unwrap();
+            });
+        });
+        is_inside.recv().unwrap();
+        let read = states(&second, &packed);
+        assert_eq!(read.len() % second.width, 0);
+        assert!(!read.is_empty());
+        second.runs.with_run(|run| assert_eq!(run.rows.len(), 4, "the second bundle took four rows"));
+        release.send(()).unwrap();
+    });
+    assert_eq!(encodes_beside_a_held_session(&first, &input(4, 1)).is_some(), true);
+    assert!(first.session_statuses().iter().chain(second.session_statuses().iter()).all(|s| !s.active));
 }

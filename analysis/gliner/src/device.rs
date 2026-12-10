@@ -161,7 +161,11 @@ impl Table {
             run.rows.clear();
             run.ranges.clear();
             let mut ids: Vec<i32> = Vec::new();
+            let stride = run.encoder.info().max_seq as usize;
             for p in packed {
+                if p.ids.len() > stride {
+                    return Err(format!("gliner encoder bundle: {} tokens over max_seq {stride}", p.ids.len()));
+                }
                 ids.clear();
                 ids.extend(p.ids.iter().map(|&i| i as i32));
                 let row = run.rows.push(&[&ids]);
