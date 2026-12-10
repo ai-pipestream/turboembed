@@ -116,7 +116,7 @@ fn token(r: &mut Reader<'_>) -> Read<i32> {
     i32::try_from(id).map_err(|_| Bad(format!("token id {id} is outside an int32")))
 }
 
-fn tensor(name: &str, datatype: &str, shape: &[usize], contents: InferTensorContents) -> InferInputTensor {
+pub(super) fn tensor(name: &str, datatype: &str, shape: &[usize], contents: InferTensorContents) -> InferInputTensor {
     InferInputTensor {
         name: name.into(),
         datatype: datatype.into(),

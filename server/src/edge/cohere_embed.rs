@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::embeddings::tensor;
 use super::error::Refusal;
 use super::json::{self, Bad, Read, Reader};
 use crate::proto::infer_parameter::ParameterChoice;
-use crate::proto::model_infer_request::InferInputTensor;
 use crate::proto::{InferParameter, InferTensorContents, ModelInferRequest, ModelInferResponse};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -226,16 +226,6 @@ fn str_param(s: &str) -> InferParameter {
 
 fn int_param(v: i64) -> InferParameter {
     InferParameter { parameter_choice: Some(ParameterChoice::Int64Param(v)) }
-}
-
-fn tensor(name: &str, datatype: &str, shape: &[usize], contents: InferTensorContents) -> InferInputTensor {
-    InferInputTensor {
-        name: name.into(),
-        datatype: datatype.into(),
-        shape: shape.iter().map(|e| *e as i64).collect(),
-        parameters: HashMap::new(),
-        contents: Some(contents),
-    }
 }
 
 impl CohereEmbedRequest {
@@ -465,50 +455,34 @@ fn write_embedding_rows(out: &mut String, et: EmbeddingType, pass: &PassOutput) 
         }
         EmbeddingType::Int8 => {
             let (_, dim, data) = output_bytes(pass, "INT8", 1)?;
-            write_signed_rows(out, data, dim);
+            write_byte_rows(out, data, dim, |out, b| {
+                let _ = write!(out, "{}", b as i8);
+            });
         }
         EmbeddingType::Uint8 => {
             // core/src/quantize.rs stores (q - 128) as i8; flipping bit 7 recovers q in 0..=255.
             let (_, dim, data) = output_bytes(pass, "INT8", 1)?;
-            for (r, row) in data.chunks_exact(dim).enumerate() {
-                if r > 0 {
-                    out.push(',');
-                }
-                out.push('[');
-                for (k, &b) in row.iter().enumerate() {
-                    if k > 0 {
-                        out.push(',');
-                    }
-                    let _ = write!(out, "{}", b ^ 0x80);
-                }
-                out.push(']');
-            }
+            write_byte_rows(out, data, dim, |out, b| {
+                let _ = write!(out, "{}", b ^ 0x80);
+            });
         }
         EmbeddingType::UBinary => {
             let (_, cols, data) = output_bytes(pass, "UINT8", 1)?;
-            for (r, row) in data.chunks_exact(cols).enumerate() {
-                if r > 0 {
-                    out.push(',');
-                }
-                out.push('[');
-                for (k, &b) in row.iter().enumerate() {
-                    if k > 0 {
-                        out.push(',');
-                    }
-                    let _ = write!(out, "{b}");
-                }
-                out.push(']');
-            }
+            write_byte_rows(out, data, cols, |out, b| {
+                let _ = write!(out, "{b}");
+            });
         }
         EmbeddingType::Binary => {
             let (_, cols, data) = output_bytes(pass, "UINT8", 1)?;
-            write_signed_rows(out, data, cols);
+            write_byte_rows(out, data, cols, |out, b| {
+                let _ = write!(out, "{}", b as i8);
+            });
         }
     }
     Ok(())
 }
 
-fn write_signed_rows(out: &mut String, data: &[u8], cols: usize) {
+fn write_byte_rows(out: &mut String, data: &[u8], cols: usize, mut write_elem: impl FnMut(&mut String, u8)) {
     for (r, row) in data.chunks_exact(cols).enumerate() {
         if r > 0 {
             out.push(',');
@@ -518,7 +492,7 @@ fn write_signed_rows(out: &mut String, data: &[u8], cols: usize) {
             if k > 0 {
                 out.push(',');
             }
-            let _ = write!(out, "{}", b as i8);
+            write_elem(out, b);
         }
         out.push(']');
     }
