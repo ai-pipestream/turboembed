@@ -9,9 +9,10 @@ use tokio_stream::StreamExt as _;
 use turbo_kserve::proto::result::analyze_progressive_event::Event;
 use turbo_kserve::proto::result::typed_annotation::Value as Typed;
 use turbo_kserve::proto::result::{
-    AnalyzePipelineRequest, ChunkBudget, DocumentGraphResponse, InputBinding, InspectDocumentGraphRequest, OffsetMode,
-    PiiOutputOptions, TypedDocumentResult, TypedResultOptions,
+    AnalyzePipelineRequest, ChunkAnnotation, ChunkBudget, DocumentGraphResponse, InputBinding,
+    InspectDocumentGraphRequest, OffsetMode, PiiOutputOptions, TypedDocumentResult, TypedResultOptions,
 };
+use turbo_kserve::results::typed::round_trip_typed_document;
 
 use common::*;
 
@@ -55,7 +56,7 @@ async fn complete(client: &mut Analysis, req: AnalyzePipelineRequest) -> Documen
 #[tokio::test]
 async fn the_complete_event_carries_the_typed_projection_it_was_asked_for() {
     let (s, mut c) = serve().await;
-    let opts = TypedResultOptions { view: 0, offsets: OffsetMode::Utf16 as i32 };
+    let opts = TypedResultOptions { view: 0, offsets: OffsetMode::Utf16 as i32, chunk_text: false };
     let done = complete(&mut c, request(Some(opts))).await;
     let typed = done.typed.clone().expect("the typed projection");
     assert_eq!((typed.doc_id.as_str(), typed.offsets), ("doc-typed", OffsetMode::Utf16 as i32));
@@ -84,7 +85,7 @@ async fn the_complete_event_carries_the_typed_projection_it_was_asked_for() {
 #[tokio::test]
 async fn a_view_past_u16_is_refused_before_anything_runs() {
     let (s, mut c) = serve().await;
-    let opts = TypedResultOptions { view: 70_000, offsets: OffsetMode::Utf8 as i32 };
+    let opts = TypedResultOptions { view: 70_000, offsets: OffsetMode::Utf8 as i32, chunk_text: false };
     let e = c.analyze_document_progressive(request(Some(opts))).await.unwrap_err();
     assert_eq!(e.code(), tonic::Code::InvalidArgument, "{e:?}");
     assert!(e.message().contains("typed_result.view 70000"), "{e:?}");
@@ -107,7 +108,7 @@ async fn the_projection_is_of_the_view_asked_for() {
             offsets: OffsetMode::Utf8 as i32,
             steps: vec!["turbo-pii:pii".into(), "turbo-pii:masked".into()],
             pii_output,
-            typed_result: Some(TypedResultOptions { view, offsets: OffsetMode::Utf8 as i32 }),
+            typed_result: Some(TypedResultOptions { view, offsets: OffsetMode::Utf8 as i32, chunk_text: false }),
             ..Default::default()
         };
         let done = complete(&mut c, req).await;
@@ -135,7 +136,7 @@ async fn the_projection_is_of_the_view_asked_for() {
 #[tokio::test]
 async fn a_view_the_graph_lacks_fails_the_stream_at_complete() {
     let (s, mut c) = serve().await;
-    let opts = TypedResultOptions { view: 3, offsets: OffsetMode::Utf8 as i32 };
+    let opts = TypedResultOptions { view: 3, offsets: OffsetMode::Utf8 as i32, chunk_text: false };
     let mut stream = c.analyze_document_progressive(request(Some(opts))).await.unwrap().into_inner();
     let mut failed = None;
     while let Some(item) = stream.next().await {
@@ -164,7 +165,7 @@ async fn chunk_tokens(c: &mut Analysis, profile: &str, budget: Option<ChunkBudge
         offsets: OffsetMode::Utf8 as i32,
         profile: profile.into(),
         chunk_budget: budget,
-        typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32 }),
+        typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: false }),
         ..Default::default()
     };
     let mut stream = c.analyze_document_progressive(req).await?.into_inner();
@@ -204,5 +205,114 @@ async fn a_chunk_budget_is_the_chunkers_under_a_profile() {
     let e = chunk_tokens(&mut c, "minimal-v1", Some(budget)).await.expect_err("a budget with no chunker was served");
     assert_eq!(e.code(), tonic::Code::InvalidArgument, "{e:?}");
     assert!(e.message().contains("the steps do not include turbo:chunker"), "{e:?}");
+    s.stop().await;
+}
+
+/// A document of two sections, with text outside ASCII and outside the
+/// BMP so the three offset units differ, and an address that is PII.
+const CHUNKED: &str = "# Caf\u{e9} notes \u{1F680}\n\n\
+    The first paragraph opens the page. It names the na\u{ef}ve reader and the week they met. \
+    Write to ana.chunk@example.com before the meeting.\n\n\
+    ## R\u{e9}sum\u{e9}\n\n\
+    The second section closes the page \u{1F680}. Its last sentence thanks the reader for the notes.\n";
+
+/// The chunking steps over `CHUNKED` in `offsets`, with `chunk_text` and
+/// with `pii_output`; `turbo-pii:pii` makes the document one holding PII.
+fn chunked(offsets: OffsetMode, chunk_text: bool, pii_output: Option<PiiOutputOptions>) -> AnalyzePipelineRequest {
+    let steps = [
+        "turbo-structure:blocks",
+        "turbo-sentdetect:rules",
+        "turbo-tokenize:uax29-untyped",
+        "turbo:structure-boundaries",
+        "turbo:subwords",
+        "turbo:chunker",
+        "turbo-pii:pii",
+    ];
+    AnalyzePipelineRequest {
+        doc_id: "doc-chunk-text".into(),
+        text: CHUNKED.into(),
+        offsets: offsets as i32,
+        steps: steps.into_iter().map(String::from).collect(),
+        chunk_budget: Some(ChunkBudget { max_tokens: 24, target_tokens: 0 }),
+        pii_output,
+        typed_result: Some(TypedResultOptions { view: 0, offsets: offsets as i32, chunk_text }),
+        ..Default::default()
+    }
+}
+
+/// `start..end` of `text` in `offsets` units.
+fn slice(text: &str, offsets: OffsetMode, start: u32, end: u32) -> String {
+    let (start, end) = (start as usize, end as usize);
+    match offsets {
+        OffsetMode::Utf8 => text[start..end].to_owned(),
+        OffsetMode::Utf16 => String::from_utf16(&text.encode_utf16().collect::<Vec<_>>()[start..end]).unwrap(),
+        OffsetMode::CodePoint => text.chars().skip(start).take(end - start).collect(),
+    }
+}
+
+/// The chunk annotations of `typed`, each with its one span.
+fn chunks_of(typed: &mut TypedDocumentResult) -> Vec<(&mut ChunkAnnotation, (u32, u32))> {
+    let layer = typed.layers.iter_mut().find(|l| l.id == "turbo:chunks").expect("a chunk layer");
+    let rows = layer.annotations.iter_mut().map(|a| match (&mut a.value, &a.spans[..]) {
+        (Some(Typed::Chunk(chunk)), [span]) => (chunk, (span.start, span.end)),
+        other => panic!("{other:?}"),
+    });
+    rows.collect()
+}
+
+/// `chunk_text` (#3692) fills each chunk's text: the text sent at the
+/// chunk's span, in every offset unit. Unasked, the chunks carry none
+/// and the projection is otherwise the same, and RoundTripTypedDocument
+/// refuses a text that is not the one at its span.
+#[tokio::test]
+async fn chunk_text_is_the_text_at_each_chunks_span_in_every_unit() {
+    let (s, mut c) = serve().await;
+    let full_text = Some(PiiOutputOptions { full_text: true, ..Default::default() });
+    let mut by_unit = Vec::new();
+    for offsets in [OffsetMode::Utf8, OffsetMode::Utf16, OffsetMode::CodePoint] {
+        let mut typed = complete(&mut c, chunked(offsets, true, full_text)).await.typed.expect("the projection");
+        assert_eq!(typed.raw_text, CHUNKED);
+        let chunks = chunks_of(&mut typed);
+        assert!(chunks.len() >= 4, "the text is several chunks: {chunks:?}");
+        let mut texts = Vec::new();
+        for (chunk, (start, end)) in chunks {
+            assert_eq!(chunk.text, slice(CHUNKED, offsets, start, end), "{offsets:?} {start}..{end}");
+            assert!(!chunk.text.trim().is_empty(), "{chunk:?}");
+            texts.push(chunk.text.clone());
+        }
+        let joined = texts.concat();
+        assert!(joined.contains('\u{1F680}') && joined.contains("R\u{e9}sum\u{e9}"), "{texts:?}");
+        assert_eq!(round_trip_typed_document(&typed).unwrap(), typed);
+        let mut forged = typed.clone();
+        chunks_of(&mut forged)[1].0.text.pop();
+        let e = round_trip_typed_document(&forged).expect_err("a chunk text cut short was taken");
+        assert!(e.message.contains("turbo:chunks[1] chunk text is not the text at its spans"), "{e:?}");
+
+        // Unasked, the same chunks with no text, as before.
+        let mut plain = complete(&mut c, chunked(offsets, false, full_text)).await.typed.unwrap();
+        assert!(chunks_of(&mut plain).iter().all(|(chunk, _)| chunk.text.is_empty()));
+        chunks_of(&mut typed).into_iter().for_each(|(chunk, _)| chunk.text.clear());
+        assert_eq!(plain.layers, typed.layers, "{offsets:?}");
+        by_unit.push(texts);
+    }
+    // The three units name the same texts.
+    assert_eq!(by_unit[0], by_unit[1]);
+    assert_eq!(by_unit[0], by_unit[2]);
+    s.stop().await;
+}
+
+/// A chunk's text is the projection's own text, so it leaves only when
+/// that text does: on a document holding PII, without `full_text` the
+/// chunks are withheld with the text and no chunk text is answered.
+#[tokio::test]
+async fn chunk_text_is_withheld_with_the_text_it_is_cut_from() {
+    let (s, mut c) = serve().await;
+    let full_text = Some(PiiOutputOptions { full_text: true, ..Default::default() });
+    let mut shown = complete(&mut c, chunked(OffsetMode::Utf8, true, full_text)).await.typed.unwrap();
+    assert!(chunks_of(&mut shown).iter().any(|(chunk, _)| chunk.text.contains("ana.chunk@example.com")));
+    let mut withheld = complete(&mut c, chunked(OffsetMode::Utf8, true, None)).await.typed.unwrap();
+    assert_eq!((withheld.raw_text.as_str(), withheld.withheld_text_len), ("", Some(CHUNKED.len() as u32)));
+    assert!(chunks_of(&mut withheld).is_empty(), "{withheld:?}");
+    assert!(!format!("{withheld:?}").contains("ana.chunk"), "{withheld:?}");
     s.stop().await;
 }
