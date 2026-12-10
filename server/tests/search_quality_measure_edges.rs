@@ -78,9 +78,10 @@ fn an_empty_document_is_measured_when_asked_and_unassessed_until_then() {
     assert!(one(&p, 0, TEXT_QUALITY).metrics.is_some());
 }
 
-/// A view the document does not have is refused before anything is measured.
+/// A view the document does not have is refused, naming the view, and
+/// the caller's document is left as it was.
 #[test]
-fn a_document_without_the_asked_view_is_refused_unmeasured() {
+fn a_document_without_the_asked_view_is_refused_and_left_unchanged() {
     let doc = Document::new("Hello.".to_owned());
     let before: Vec<String> = doc.layers().map(|k| k.to_string()).collect();
     let ask = SearchProjectionAsk {
@@ -167,9 +168,11 @@ fn a_views_own_sentences_are_reused_when_it_has_no_tokens() {
     assert!(rewrite.iter().any(|r| r.0 == Sentences::ID && r.1 == REWRITTEN_NAME), "{rewrite:?}");
 }
 
-/// Rows the document already holds keep their wire spans when the
-/// projection also measures, in UTF-16 and in code points, and those
-/// spans convert back to the UTF-8 spans.
+/// The sentences the document already holds keep their wire spans when
+/// the projection also measures, in UTF-16 and in code points, and those
+/// spans convert back to the UTF-8 spans. Token and chunk rows compare
+/// equal with and without measuring, so measuring writes none of its
+/// own over the document's rows.
 #[test]
 fn measuring_leaves_offset_conversion_of_the_documents_rows_intact() {
     let steps = Analyzer::builder().step(Bound::new(RuleSentenceDetector::new("en")));
