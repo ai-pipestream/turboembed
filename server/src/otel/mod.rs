@@ -170,6 +170,8 @@ pub(crate) struct Tracer {
     tx: mpsc::Sender<SpanRecord>,
 }
 
+static DROPPED_SPANS: AtomicU64 = AtomicU64::new(0);
+
 /// Handle owned by [`crate::Server`] to flush pending spans on stop.
 pub(crate) struct TracerHandle {
     task: JoinHandle<()>,
@@ -203,13 +205,22 @@ impl Tracer {
     }
 
     fn emit(&self, record: SpanRecord) {
-        let _ = self.tx.try_send(record);
+        if self.tx.try_send(record).is_err() {
+            let dropped = DROPPED_SPANS.fetch_add(1, Ordering::Relaxed) + 1;
+            if dropped == 1 || dropped.is_multiple_of(1024) {
+                eprintln!("turbo-kserve: OTLP dropped {dropped} spans: the export queue is full or closed");
+            }
+        }
     }
 }
 
 impl TracerHandle {
     pub(crate) async fn finish(self) {
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.task).await;
+        match tokio::time::timeout(std::time::Duration::from_secs(5), self.task).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => eprintln!("turbo-kserve: OTLP exporter task failed: {e}"),
+            Err(_) => eprintln!("turbo-kserve: OTLP exporter flush timed out"),
+        }
     }
 }
 
@@ -379,5 +390,25 @@ mod tests {
 
         let err = OtlpConfig::resolve(Some("ftp://bad".into()), None, |_| None).unwrap_err();
         assert!(err.contains("http://"), "{err}");
+    }
+
+    #[test]
+    fn a_closed_export_queue_counts_a_dropped_span() {
+        let (tx, rx) = mpsc::channel(1);
+        drop(rx);
+        let tracer = Tracer { tx };
+        let before = DROPPED_SPANS.load(Ordering::Relaxed);
+        tracer.emit(SpanRecord {
+            trace_id: [1; 16],
+            span_id: [2; 8],
+            parent_span_id: None,
+            name: "test",
+            kind: SPAN_KIND_INTERNAL,
+            start_unix_ns: 1,
+            end_unix_ns: 1,
+            attrs: Vec::new(),
+            error: None,
+        });
+        assert!(DROPPED_SPANS.load(Ordering::Relaxed) > before);
     }
 }

@@ -53,13 +53,18 @@ pub(super) async fn run_exporter(config: OtlpConfig, mut rx: mpsc::Receiver<Span
 
 async fn flush(config: &OtlpConfig, batch: &mut Vec<SpanRecord>) {
     let req = build_request(&config.service_name, std::mem::take(batch));
-    let _ = tokio::time::timeout(EXPORT_TIMEOUT, async {
+    let result = tokio::time::timeout(EXPORT_TIMEOUT, async {
         match config.protocol {
             OtlpProtocol::Grpc => send_grpc(&config.endpoint, req).await,
             OtlpProtocol::HttpProtobuf => send_http(&config.endpoint, req).await,
         }
     })
     .await;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => eprintln!("turbo-kserve: OTLP export failed: {e}"),
+        Err(_) => eprintln!("turbo-kserve: OTLP export timed out after {} ms", EXPORT_TIMEOUT.as_millis()),
+    }
 }
 
 fn build_request(service_name: &str, spans: Vec<SpanRecord>) -> ExportTraceServiceRequest {
@@ -151,6 +156,44 @@ async fn post_plain_http(host_and_path: &str, body: &[u8]) -> Result<(), String>
     stream.write_all(body).await.map_err(|e| e.to_string())?;
     stream.flush().await.map_err(|e| e.to_string())?;
     let mut resp = [0u8; 256];
-    let _ = stream.read(&mut resp).await;
+    let read = stream.read(&mut resp).await.map_err(|e| format!("OTLP HTTP response read failed: {e}"))?;
+    let text = String::from_utf8_lossy(&resp[..read]);
+    let status = text
+        .split_ascii_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse::<u16>().ok())
+        .ok_or("OTLP HTTP response has no status")?;
+    if !(200..300).contains(&status) {
+        return Err(format!("OTLP HTTP collector returned status {status}"));
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    async fn http_answer(status: &str) -> Result<(), String> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let response = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0u8; 1024];
+            let _ = socket.read(&mut request).await.unwrap();
+            socket.write_all(response.as_bytes()).await.unwrap();
+        });
+        let result =
+            send_http(&format!("http://{addr}"), ExportTraceServiceRequest { resource_spans: Vec::new() }).await;
+        server.await.unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn plain_http_checks_the_collector_status() {
+        let error = http_answer("500 Internal Server Error").await.unwrap_err();
+        assert!(error.contains("500"), "{error}");
+        http_answer("200 OK").await.unwrap();
+    }
 }
