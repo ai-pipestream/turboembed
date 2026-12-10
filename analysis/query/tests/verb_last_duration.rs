@@ -55,6 +55,11 @@ fn verb_cue_before_last_yields_duration_not_past_range() {
         ("can\u{2018}t last 2 hours", "2 hours", "PT2H"),
         ("can\u{2019}t last 2 hours", "2 hours", "PT2H"),
         ("can\u{FF07}t last 2 hours", "2 hours", "PT2H"),
+        // One UAX #29 token whose last lexer word is a cue.
+        ("x.t last 2 hours", "2 hours", "PT2H"),
+        ("can\u{B7}t last 2 hours", "2 hours", "PT2H"),
+        ("re:it last 2 hours", "2 hours", "PT2H"),
+        ("foo_will last 2 hours", "2 hours", "PT2H"),
         ("wouldn't last 2 hours", "2 hours", "PT2H"),
         ("didn't last 2 hours", "2 hours", "PT2H"),
         ("doesn't last 2 hours", "2 hours", "PT2H"),

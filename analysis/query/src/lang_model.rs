@@ -2,6 +2,8 @@
 
 use turbo_analysis::{Annotator, Bound, Error, ModelRef, Refs, View};
 use turbo_analysis_layers::{Language, LanguageSpans, Money, Numbers, Ordinals, Quantities, Sentences, Tokens};
+use turbo_grammar::engine::lexer::is_word_char;
+use turbo_grammar::lang::en::VERB_CUES;
 use turbo_grammar::{GRAMMAR, GrammarAnnotator};
 use turbo_langspan::{NgramDetector, ScriptDetector};
 
@@ -291,45 +293,14 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
 }
 
 /// Whether `tok` can precede `last` as a verb cue (`will last`, `shouldn't
-/// last`), matching `VERB_CUES` in the English time grammar so the query
-/// window keeps it in front of a leading `last`.
+/// last`), as the English time grammar reads it.
 ///
-/// `n't` is one query token. The time lexer cuts the apostrophe, so the word
-/// before `last` is `t`. U+0027, U+2018, U+2019 and U+FF07 stay inside that
-/// token and are not letters to the lexer. U+02BC is a letter on both sides,
-/// so `shouldnʼt` is not a cue.
+/// The grammar sees the last word the time lexer cuts from the token: one
+/// UAX #29 token such as `can't`, `x.t` or `re:it` ends in the word `t` or
+/// `it`. U+02BC is a letter, so `shouldnʼt` stays one word and is no cue.
 pub(crate) fn is_last_verb_cue(tok: &str) -> bool {
-    with_lowercase(tok, |lower| {
-        matches!(
-            lower,
-            "will"
-                | "would"
-                | "should"
-                | "shall"
-                | "can"
-                | "could"
-                | "may"
-                | "might"
-                | "must"
-                | "to"
-                | "t"
-                | "not"
-                | "does"
-                | "did"
-                | "do"
-                | "it"
-                | "they"
-                | "which"
-                | "that"
-        ) || n_t_contraction(lower)
-    })
-}
-
-/// Whether `lower` is an `n't` token the English time lexer splits into a
-/// final word `t`.
-fn n_t_contraction(lower: &str) -> bool {
-    let mut chars = lower.chars();
-    chars.next_back() == Some('t') && matches!(chars.next_back(), Some('\'' | '\u{2018}' | '\u{2019}' | '\u{FF07}'))
+    let word = tok.rsplit(|c| !is_word_char(c)).next().unwrap_or(tok);
+    with_lowercase(word, |lower| VERB_CUES.contains(&lower))
 }
 
 /// Whether a lowercased Spanish token is an article, a demonstrative,

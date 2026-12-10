@@ -193,7 +193,7 @@ fn starts_ambiguous(ctx: &Ctx<'_>, dim: Dim) -> bool {
 }
 
 /// Words before which `last` is a verb: `will last`, `shouldn't last`.
-const VERB_CUES: &[&str] = &[
+pub const VERB_CUES: &[&str] = &[
     "will", "would", "should", "shall", "can", "could", "may", "might", "must", "to", "t", "not", "does", "did", "do",
     "it", "they", "which", "that",
 ];
