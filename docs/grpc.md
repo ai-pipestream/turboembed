@@ -95,9 +95,12 @@ itself.
 | `--bearer-token-file PATH` | File holding a bearer token authorizing read/inference RPCs (trimmed); repeat for multiple files. | Off. |
 | `--admin-bearer-token TOKEN` | Constant-time SHA-256 bearer token authorizing both read/inference and state-mutating admin RPCs; repeat for multiple tokens. | Off. |
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
-| `--metrics-listen ADDR:PORT` | Serve Prometheus metrics in text exposition format (`0.0.4`) on `GET /metrics` over HTTP. | Off. |
-| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--model` or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
-| `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` of the same name. | Off. |
+| `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
+| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
+| `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
+| `--config FILE` | Declarative JSON file listing served models (`models` array with `bundle`, `device`, `sessions`, optional `name`, `precision`, `max_batch`, `max_seq`, `batching`) and optional default `batching`. Read once at startup, and not again for a request. Refused when missing, not a regular file, not JSON, or larger than `--max-message-bytes`. Unknown keys, and a model or batching target also given by `--model` or `--batching`, are refused. A flag that does not name that model leaves the file's values in place. Replaces `TURBO_KSERVE_CONFIG`. | Off. |
+| `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--config`, `--model`, or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
+| `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` or `--config` model of the same name. | Off. |
 | `--bundle-device DEVICE` | The device `--bundle-dir` serves on, as `device` takes it (`cpu`, `cuda:0`, ...). Needs `--bundle-dir`. | Runtime device 0, refused when its number has moved (Device names and indices). |
 | `--max-message-bytes N` | The largest request message read; a larger one is refused with `RESOURCE_EXHAUSTED` before it is read. | 64 MiB. |
 | `--max-stream-bytes N` | The most bytes one call's request carries in all, every frame and its five-byte prefix counted; the frame that passes it ends the call with `RESOURCE_EXHAUSTED`. At least `--max-message-bytes`. | 2 GiB. |
@@ -138,6 +141,10 @@ itself.
 | `max_batch` | The sessions' batch limit. | 0, the model's. |
 | `max_seq` | The sessions' sequence limit. | 0, the model's. |
 
+A GLiNER or GLiNER2 package takes the same settings
+([gliner.md](gliner.md#sessions-and-limits-in-the-server)). Its
+`max_batch` of 0 is one row a run, not the bundle's limit.
+
 A bundle path may not contain a comma. Two models may not share a name.
 `--listen`, `--max-message-bytes` and `--max-stream-bytes` are refused
 when given twice;
@@ -154,14 +161,15 @@ turbo-kserve --listen 0.0.0.0:8081 \
 
 ### Device names and indices
 
-A named device loads there or not at all. `device=cuda:0` is the first
-device the cuda backend lists; when the runtime lists no such device,
-because the backend is not in the build, the driver is missing or too
-old, or the device node is not there, the model is refused with
-`TURBO_E_DEVICE_NOT_FOUND` naming what the runtime does list, and the
-server exits at startup. It never loads on another device.
+A named device loads only on the requested backend and ordinal.
+`device=cuda:0` requests CUDA ordinal 0. An unlinked backend, a backend
+that reports zero devices, or a known out-of-range ordinal returns
+`TURBO_E_DEVICE_NOT_FOUND` (gRPC `FAILED_PRECONDITION`). If the device count
+fails, or probing the requested ordinal fails, the error carries the
+backend diagnostic as `TURBO_E_DEVICE_UNAVAILABLE` (gRPC `UNAVAILABLE`).
+A refusal at startup stops the server from starting.
 `LoadBundle` takes the same choice as `device_name`, a backend
-(`DEVICE_BACKEND_*`) and an ordinal. A named CPU requires ordinal 0.
+(`DEVICE_BACKEND_*`) and an ordinal. The CPU device has ordinal 0.
 
 Loading a sealed GLiNER or GLiNER2 relation package on a listed device
 requires a matching encoder artifact. A missing artifact returns
@@ -171,8 +179,8 @@ runtime errors can still stop the load. A package with neither
 
 For these packages, the loader refuses `PRECISION_FASTEST` with
 `TURBO_E_UNSUPPORTED_OPTION` before device lookup. With a valid selector
-and supported precision, lookup returns `TURBO_E_DEVICE_NOT_FOUND` for
-an unlisted named device or an out-of-range or detectably shifted index.
+and supported precision, named lookup uses the same status rules above.
+An out-of-range or detectably shifted index returns `TURBO_E_DEVICE_NOT_FOUND`.
 See [Load GLiNER packages](grpc-analysis.md#load-gliner-packages) for
 automatic selection.
 
@@ -222,7 +230,10 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_BEARER_TOKENS` | `--bearer-token` (comma-separated tokens) |
 | `TURBO_KSERVE_ADMIN_BEARER_TOKENS` | `--admin-bearer-token` (comma-separated tokens) |
 | `TURBO_KSERVE_METRICS_LISTEN` | `--metrics-listen` |
+| `TURBO_KSERVE_HTTP_LISTEN` | `--http-listen` |
+| `TURBO_KSERVE_CONFIG` | `--config` |
 | `TURBO_KSERVE_MODELS` | `--model`, one or more values separated by `;` |
+| `TURBO_KSERVE_BATCHING` | `--batching`, one or more values separated by `;` |
 | `TURBO_KSERVE_BUNDLE_DIR` | `--bundle-dir` |
 | `TURBO_KSERVE_BUNDLE_DEVICE` | `--bundle-device` |
 | `TURBO_KSERVE_MAX_MESSAGE_BYTES` | `--max-message-bytes` |
@@ -236,6 +247,8 @@ twice; `TURBO_KSERVE_MODELS` lists every model in one.
 | `TURBO_KSERVE_SINK_DOCUMENTS` | `--sink-documents` (`1`, `true`, `yes`, `0`, `false`, `no`) |
 | `TURBO_KSERVE_SINK_TYPED_OFFSETS` | `--sink-typed-offsets` |
 | `TURBO_KSERVE_SINK_TYPED_VIEW` | `--sink-typed-view` |
+| `TURBO_KSERVE_SINK_SEARCH_PROJECTION` | `--sink-search-projection` (a switch, as `--sink-documents`) |
+| `TURBO_KSERVE_SINK_SEARCH_QUALITY` | `--sink-search-quality` (a switch, as `--sink-documents`) |
 | `TURBO_KSERVE_CATALOG_DIR` | `--catalog-dir` |
 | `TURBO_KSERVE_CATALOG_INDEX` | `--catalog-index` |
 | `TURBO_KSERVE_CATALOG_STORE` | `--catalog-store` |
@@ -358,41 +371,22 @@ Pass `--tls-cert FILE` and `--tls-key FILE` (`TURBO_KSERVE_TLS_CERT` and
 certificate signed by a CA in `FILE`.
 
 Pass `--metrics-listen ADDR:PORT` (`TURBO_KSERVE_METRICS_LISTEN`) to
-expose Prometheus metrics in text exposition format (`0.0.4`) on `GET
-/metrics`. This separate listener is plaintext and unauthenticated, even
-when the gRPC listener uses TLS. Bind it to loopback or a trusted internal
-interface. It exposes these metrics:
+serve metrics on `GET /metrics`, in the Prometheus text format or, to a
+scraper that asks for it, OpenMetrics. This separate listener is
+plaintext and unauthenticated, even when the gRPC listener uses TLS.
+Bind it to loopback or a trusted internal interface. Every family, its
+labels, and the convention they follow are in [metrics.md](metrics.md):
+gRPC calls by method and status, and per served model the wait for a
+session apart from the device time of each forward pass.
 
-| Metric | Type | Labels | Meaning |
-|---|---|---|---|
-| `turbo_kserve_rpc_requests_total` | counter | `service`, `method`, `code` | Completed gRPC calls by service, method, and gRPC status code. |
-| `turbo_kserve_rpc_duration_seconds` | histogram | `service`, `method` | gRPC request latency in seconds. |
-| `turbo_kserve_inflight_streams` | gauge | none | Active streaming RPCs (`AnalyzeStream` and `AnalyzeDocumentProgressive`). |
-| `turbo_kserve_inflight_documents` | gauge | none | Documents currently executing across unary and streaming calls. |
-| `turbo_kserve_queued_documents` | gauge | none | Stream documents admitted and awaiting completion. |
-| `turbo_kserve_queued_bytes` | gauge | none | Stream document bytes admitted and awaiting completion. |
-| `turbo_kserve_batch_size` | histogram | none | Inference batch size distribution. |
-| `turbo_kserve_device_queue_depth` | gauge | `device`, `backend`, `kind` | Documents queued or executing per runtime device. |
-| `turbo_kserve_device_active_sessions` | gauge | `device`, `backend`, `kind` | Held sessions currently executing per runtime device. A GLiNER or GLiNER2 package with a core bundle counts its one encoder session here or in the idle gauge; a package without one runs its encoder on the CPU with no session and counts in neither. |
-| `turbo_kserve_device_idle_sessions` | gauge | `device`, `backend`, `kind` | Idle sessions available per runtime device. |
-| `turbo_kserve_device_poisoned_package_sessions` | gauge | `device`, `backend`, `kind` | Loaded GLiNER and GLiNER2 core encoder sessions whose run mutex has been poisoned. They still count as either active or idle. |
-| `turbo_kserve_bundle_loads_total` | counter | `status` | Bundle load attempts (`ok` or `error`). |
-| `turbo_kserve_bundle_unloads_total` | counter | none | Unloaded model bundles. |
-| `turbo_kserve_loaded_bundles` | gauge | none | Currently loaded model bundles, GLiNER and GLiNER2 packages included. |
-| `turbo_kserve_cancelled_before_exec_total` | counter | none | Calls cancelled or expired (`grpc-timeout`) before touching a device session. An `AnalyzeStream` call counts once when it ends with documents no session was given, whatever ended it: its deadline, the client's cancel, input that fails, the client gone, or the server's own failure (a batch task that failed, a reader that was lost). |
-| `turbo_kserve_documents_total` | counter | `method`, `outcome`, `turbo_code` | Documents answered inside an `AnalyzeStream` call: `outcome` is `ok` or `failed`, and `turbo_code` the failure's status name (`TURBO_OK` for a result). A stream whose every document failed is still one OK call in `turbo_kserve_rpc_requests_total`, so alert on this one. |
-| `turbo_kserve_steps_total` | counter | `step`, `outcome`, `turbo_code` | `AnalyzeDocumentProgressive` steps: `ok`, `failed` with its status, or `skipped`: a step it depends on failed, carrying that failure's status, or the step stored skipped outputs on its own, with `TURBO_OK`. Each step is counted once per call. |
-| `turbo_kserve_sink_offered_total` | counter | none | Completed documents offered to the sink queue. The `turbo_kserve_sink_*` series exist only with `--sink-endpoint` ([grpc-sink.md](grpc-sink.md)). |
-| `turbo_kserve_sink_forwarded_total` | counter | none | Documents sent on a sink call that is open or acknowledged them as received. |
-| `turbo_kserve_sink_accepted_total` | counter | none | Documents the sink's summaries counted accepted. |
-| `turbo_kserve_sink_rejected_total` | counter | none | Documents the sink's summaries counted rejected. |
-| `turbo_kserve_sink_dropped_total` | counter | none | Documents dropped because the sink queue was full. |
-| `turbo_kserve_sink_refused_total` | counter | none | Document graphs refused before the sink queue. |
-| `turbo_kserve_sink_unconfirmed_total` | counter | none | Documents sent on a sink call that ended without acknowledging them. |
-| `turbo_kserve_sink_abandoned_total` | counter | none | Documents left in the sink queue when a stop ended the drain. |
-| `turbo_kserve_sink_failed_calls_total` | counter | none | Sink calls that ended in an error. |
-| `turbo_kserve_sink_queued_items` | gauge | none | Documents waiting in the sink queue. |
-| `turbo_kserve_sink_queued_bytes` | gauge | none | Encoded bytes waiting in the sink queue. |
+Pass `--http-listen ADDR:PORT` (`TURBO_KSERVE_HTTP_LISTEN`) to answer
+the HTTP/JSON routes of [http-json.md](http-json.md) on another
+listener, for outside callers that speak the OpenAI embeddings API or
+the Cohere and Jina rerank API, or want chunks over HTTP.
+Each route is an adapter over a gRPC call and is held to that call's
+bearer tokens, limits, lanes and deadlines; the listener serves TLS, and
+asks for client certificates, when the gRPC listener does. Services
+inside the system call gRPC. Off unless set.
 
 Bearer token authentication (`--bearer-token` / `--bearer-token-file` /
 `--admin-bearer-token` / `--admin-bearer-token-file` or
@@ -423,7 +417,9 @@ When the header is absent, `AnalyzeQuery`, `RerankAndHighlight`,
 `interactive`, and `IndexDocuments` and `Reindex` queue as `bulk`.
 `ModelInfer` without the header does not queue: it takes an idle session
 at once, and is refused immediately with `UNAVAILABLE` (`TURBO_E_BUSY`)
-when every session is held or when either priority lane has waiters.
+when every session is held or when either priority lane has waiters
+(on a model with request batching, below, it waits with the `bulk` calls
+instead).
 `AnalyzeStream` ignores the header. Its document-graph batches take no
 session. Its model-backed batches never join either lane: a batch takes an
 idle session as `bulk` work without waiting behind queued `bulk` calls,
@@ -431,6 +427,79 @@ except that while `interactive` calls are queued it yields until they have
 had `MAX_INTERACTIVE_BURST` (8) grants in a row and then takes the idle
 session anyway; a batch that gets no session waits in the stream's own
 backlog.
+
+### Request batching
+
+Many clients send one text or one small list per call, from many
+connections at once. Unbatched, ten such calls are ten forward passes
+of one row, or nine refusals when the model has one session. With
+`--batching` (`TURBO_KSERVE_BATCHING`) a model gathers the `ModelInfer`
+calls that arrive together into one device batch:
+
+```
+turbo-kserve --listen 0.0.0.0:8001 --model bundle=/models/e5,device=cuda:0,sessions=2 \
+  --batching max_queue_delay_us=2000
+```
+
+| Setting | Meaning | Absent |
+|---|---|---|
+| `model=NAME` | The served model the settings are for. | Every model with no entry of its own, a model `LoadBundle` adds later included. |
+| `max_queue_delay_us=N` | How long the oldest queued call waits for others to join its batch, in microseconds. `0` is no batching for that model. | Required. |
+| `preferred_batch_sizes=A:B:C` | Row counts a batch of several calls is cut to: the batch runs as soon as it reaches the largest, and is cut to the largest size its whole calls come to. Rows left under the smallest size when the delay ends still run. A size over the session's `max_batch` is never formed. | Any size up to the session's `max_batch`. |
+| `max_queued_rows=N` | The most rows that wait at once, across the model's lanes. A call past it is refused at once with `UNAVAILABLE` (`TURBO_E_BUSY`), like a full session queue. Rows of a call nobody waits for any more (its deadline passed, or its caller went away) are given up before a call is refused for them. Never under one session's `max_batch`. | 1024. |
+
+What joins a batch: embedding calls that give `texts`, and rerank
+calls, on the same model, in the same priority lane, with the same
+parameters. Calls with token rows (`ids` and `mask`), calls with their
+own `int8_ranges`, extractive QA and every other RPC run as they do
+without batching. A model whose sessions take one row is never batched,
+and no batch holds more rows than the session's `max_batch`. That is the
+bound on a fixed-shape device (the NPU, Hailo) too: its session takes
+the rows it was made for and no more, and `preferred_batch_sizes` names
+the sizes to form under that.
+
+The rules a batch keeps:
+
+- **The answer is the call's own.** Each call gets its rows of the
+  shared result, with its own `batch`, `bytes`, `truncated_rows`,
+  `empty_rows`, `zero_rows` and query token counts, and its vectors or
+  scores are bit for bit what the call gets alone on the same session.
+  Only `h2d_bytes`, `d2h_bytes`, `host_allocs` and `device_allocs`
+  describe the shared forward pass instead of the call. A batched answer
+  owns a copy of its bytes, so the session goes back to its pool as soon
+  as the pass is read.
+- **A deadline wins over the delay.** A queued call whose `grpc-timeout`
+  falls inside the delay ends the wait: its batch asks for a session at
+  once. A call that runs out of time while queued is refused on time and
+  never reaches the device.
+  The global and per-lane counters include each cancelled call once,
+  before a reader can see the space it freed in the queue.
+- **A lane is never held for another.** `interactive` calls batch only
+  with `interactive` calls, and their batch asks for its session in the
+  `interactive` lane, ahead of queued `bulk` batches under the same
+  `MAX_INTERACTIVE_BURST` rule as unbatched calls. A call with no
+  `x-turbo-priority` waits with the `bulk` ones instead of being refused
+  when every session is held.
+- **One call's failure is its own.** When the shared write or run is
+  refused (one call's text is over the limit under `TRUNCATE_NONE`, for
+  example), each call of the batch runs alone on the same session and
+  gets its own answer or its own error.
+
+Calls that arrive while a batch waits for a busy session join it, so a
+loaded model forms full batches with no added delay. On an idle model a
+call that arrives alone waits out `max_queue_delay_us` for company that
+does not come, and the server's timers tick in whole milliseconds, so
+the wait can run up to about a millisecond past the delay. A lone caller
+so pays for batching it does not get. In the serving record on an RTX
+4080 SUPER under `benchmarks/records/serving/` (bge-small-en-v1.5, one
+session of 64 rows, a 2000 microsecond delay), one closed-loop client
+went from 1.0 ms a call to 4.2 ms, eight clients from 8.0 ms to 4.7 ms,
+and 64 clients from 65 ms to 7.0 ms at 9.4 times the calls per second
+([benchmarks.md](benchmarks.md), Serving records). Set the delay to what
+a lone call may lose. Each call's wait, the delay
+included, is in `turbo_kserve_model_queue_wait_seconds`; the calls joined
+per batch are in `turbo_kserve_model_batch_requests` and the rows per
+forward pass in `turbo_kserve_batch_size` ([metrics.md](metrics.md)).
 
 Per-call `grpc-timeout` metadata is propagated into unary (`ModelInfer`,
 `AnalyzeQuery`, `RerankAndHighlight`, `ProjectChunks`, `Search`, `CreateIndex`, `Reindex`)
@@ -470,14 +539,21 @@ docs/release.md):
   `licenses/NOTICE`.
 - **Java Maven stub artifact**: `ai.pipestream:turboembed-grpc:<version>`
   (`turboembed-grpc-<version>.jar`, `turboembed-grpc-<version>-sources.jar`,
-  `turboembed-grpc-<version>.pom`, and `.sha256`), generated by
-  `clients/java/pom.xml` with pinned `com.google.protobuf:protoc:4.36.2`
-  and `io.grpc:protoc-gen-grpc-java:1.85.1` (`clients/java/src/test/java/ai/pipestream/turboembed/ClientSmoke.java`).
+  `turboembed-grpc-<version>.pom`, and `.sha256`), built by the clients'
+  Gradle build (`clients/java/build.gradle`) with pinned
+  `com.google.protobuf:protoc:4.36.2` and
+  `io.grpc:protoc-gen-grpc-java:1.85.1` from
+  `clients/gradle/libs.versions.toml` (`clients/java/src/test/java/ai/pipestream/turboembed/ClientSmoke.java`).
 - **Python wheel stub package**: `turboembed_proto-<version>-py3-none-any.whl`
   (plus `.sha256`), generated by `clients/python/build_wheel.py` with pinned
   `grpcio-tools==1.85.0` and `protobuf==7.36.2`; it requires
   `grpcio>=1.85.0` and `protobuf>=7.35.1,<8` on Python 3.10 or newer
   (`clients/python/smoke_test.py`).
+- **Python client library**: `turboembed-<version>-py3-none-any.whl`
+  (plus `.sha256`), the typed client over these stubs
+  (`clients/python/turboembed`, [README](../clients/python/README.md)),
+  requiring `turboembed-proto==<version>`
+  (`clients/python/client_test.py`).
 
 The server build compiles `server/proto/*.proto` with a Rust protobuf
 compiler, so building the server needs no external `protoc`.

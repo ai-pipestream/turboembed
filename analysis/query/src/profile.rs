@@ -10,6 +10,7 @@ use turbo_analysis_layers::{Date, DateTime, Entities, NumberNotation, Times, Tok
 use turbo_chunker::terms::{IndexedTerms, TermForm, Vocabulary};
 use turbo_geo::{BundledGazetteer, Gazetteer};
 use turbo_glossary::{Case, Glossary, GlossaryAnnotator, GlossaryMatcher, TextMatcher};
+use turbo_grammar::TimeAnnotator;
 use turbo_namefind::{BuiltIn, DictionaryNameFinder, RegexNameFinder, TokenNameFinder};
 use turbo_numeric::{MoneyExtractor, TemporalExtractor};
 
@@ -17,7 +18,7 @@ use crate::annotators::{
     QueryGeocodeAnnotator, QueryGrammarAnnotator, QuerySpanDetector, QueryTimeAnnotator, SequentialBuilder,
     default_span_detector,
 };
-use crate::extract::{DICT_ENTITIES, ES_TIMES, REGEX_ENTITIES, extract_query_analysis};
+use crate::extract::{DICT_ENTITIES, ES_TIMES, NL_TIMES, REGEX_ENTITIES, extract_query_analysis};
 use crate::model::{QueryAnalysis, QueryCursorNumericAnnotator};
 
 fn shared_bundled_gazetteer() -> Arc<BundledGazetteer> {
@@ -70,7 +71,9 @@ impl QueryProfileBuilder {
         }
     }
 
-    /// Uses a trained n-gram model for query language evidence.
+    /// Uses a trained n-gram model for query and document language evidence.
+    /// The model reference is recorded on the language summary and language spans.
+    /// The default detector uses script evidence without a model.
     pub fn with_ngram_detector(mut self, detector: turbo_langspan::NgramDetector) -> Self {
         self.span_detector = Some(detector);
         self
@@ -78,8 +81,16 @@ impl QueryProfileBuilder {
 
     /// Sets the fallback language code used when a query contains no letters
     /// or an unsupported script (defaults to `"en"`).
+    ///
+    /// ISO 639-2/B codes (`dut`, `fre`, `ger`, `gre`, `rum`) are normalized to
+    /// their ISO 639-3 counterparts (`nld`, `fra`, `deu`, `ell`, `ron`).
+    /// Languages without a Snowball stemmer fall back from [`TermForm::Stem`]
+    /// to [`TermForm::Folded`].
+    ///
+    /// Use `nl`, `nld`, or `dut` to enable Dutch time expressions such as
+    /// `einde van morgen` in query filters.
     pub fn with_default_language(mut self, lang: impl Into<String>) -> Self {
-        self.default_language = lang.into();
+        self.default_language = crate::lang_model::normalize_language_code(&lang.into());
         self
     }
 
@@ -210,6 +221,16 @@ impl QueryProfileBuilder {
                 }),
             );
 
+        if matches!(self.default_language.as_str(), "nl" | "nld") {
+            // A day range takes in its last named day, as `QueryTimeAnnotator`
+            // sets for English and Spanish.
+            let mut dutch = TimeAnnotator::dutch().with_inclusive_end_day();
+            if let Some(reference) = self.reference_datetime {
+                dutch = dutch.with_reference(reference);
+            }
+            qb = qb.step_skip_when(Bound::new(dutch).write(0, NL_TIMES), None);
+        }
+
         // Gazetteer candidate detection + population-prior geocoding.
         if let Some(installer) = self.geo_installer.take() {
             qb = installer(qb);
@@ -273,6 +294,7 @@ fn has_builtin_regex_cue(text: &str) -> bool {
 
 impl Annotator for QueryRegexEntityAnnotator {
     const ID: &'static str = RegexNameFinder::ID;
+    const VERSION: &'static str = RegexNameFinder::VERSION;
     type Reads = (View, Tokens);
     type Writes = (Entities,);
 
@@ -341,16 +363,23 @@ fn install_lexical_backbone(
     span_detector: QuerySpanDetector,
 ) -> SequentialBuilder {
     let sent_lang = match default_lang {
-        "de" | "deu" | "ger" => "de",
+        "de" | "deu" => "de",
         "es" | "spa" => "es",
-        "fr" | "fra" | "fre" => "fr",
+        "fr" | "fra" => "fr",
         "it" | "ita" => "it",
-        "nl" | "nld" | "dut" => "nl",
+        "nl" | "nld" => "nl",
         "pt" | "por" => "pt",
         "ru" | "rus" => "ru",
         _ => "en",
     };
-    builder.add(crate::QueryTermAnnotator::new(sent_lang, default_lang, term_form, span_detector))
+    // Each detector runs as its own step, so the language layers record
+    // the annotator that wrote them, not the script-only fallback's ID.
+    let builder = builder.add(crate::QueryTokenizer::new(sent_lang));
+    let builder = match span_detector {
+        QuerySpanDetector::Script(detector) => builder.add(detector),
+        QuerySpanDetector::Ngram(detector) => builder.add(detector),
+    };
+    builder.add(crate::QueryTermAnnotator::new(default_lang, term_form))
 }
 
 fn install_geo_steps<G>(builder: SequentialBuilder, gazetteer: Arc<G>) -> SequentialBuilder

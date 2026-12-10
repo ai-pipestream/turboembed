@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 checker="$(dirname "$0")/check-ci-lanes.sh"
-lanes=(lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
+lanes=(shortcuts lint proto bench-throughput gate-tests test fuzz features changes backends-linux backends-macos backends-macos-abandoned
        backends-macos-retry java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda)
 # The two that run only when backends-macos never got a runner (#3104).
 second=(backends-macos-abandoned backends-macos-retry)
@@ -33,11 +33,11 @@ check() {
 }
 for event in pull_request merge_group schedule workflow_dispatch; do
   check "$event" lint success pass
-  for lane in changes lint windows-lint; do check "$event" "$lane" skipped fail; done
+  for lane in shortcuts changes lint; do check "$event" "$lane" skipped fail; done
   check "$event" gate-tests cancelled fail
 done
 for lane in proto bench-throughput gate-tests; do check merge_group "$lane" skipped fail; done
-for lane in test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
+for lane in test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check merge_group "$lane" skipped pass
 done
 for event in schedule workflow_dispatch; do
@@ -45,7 +45,7 @@ for event in schedule workflow_dispatch; do
     if [[ " ${second[*]} " == *" $lane "* ]]; then check "$event" "$lane" skipped pass; else check "$event" "$lane" skipped fail; fi
   done
 done
-for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-test windows-fuzz windows-core windows-cuda; do
+for lane in proto bench-throughput gate-tests test fuzz features java-jni parity static-parity windows-lint windows-test windows-fuzz windows-core windows-cuda; do
   check pull_request "$lane" skipped pass
 done
 check pull_request test failure fail
@@ -57,17 +57,22 @@ check pull_request bench-throughput skipped fail '{"packages":"[\"turbo-bench\"]
 check pull_request proto skipped fail '{"lanes":"[\"proto\"]"}'
 check pull_request java-jni skipped fail '{"lanes":"[\"java\"]"}'
 check pull_request static-parity skipped fail '{"lanes":"[\"static\"]"}'
-check pull_request windows-cuda skipped fail '{"windows":"true"}'
-for os in macos linux; do
-  lane=backends-$os
-  check merge_group "$lane" skipped pass
-  check merge_group "$lane" skipped fail "$(jq -cn --arg os "$os" '{($os):"true"}')"
-  for flag in true false; do
-    check pull_request "$lane" skipped pass "$(jq -cn --arg os "$os" --arg flag "$flag" '{($os):$flag}')"
-    outputs=$(jq -cn --arg os "$os" --arg flag "$flag" '{($os):$flag,lanes:(["backend-"+$os]|tojson)}')
-    check pull_request "$lane" skipped fail "$outputs"
-  done
+# Windows lanes are hourly only: a pull request or the queue never requires
+# them, even when the change selects Windows.
+for event in pull_request merge_group; do check "$event" windows-cuda skipped pass '{"windows":"true"}'; done
+check merge_group backends-linux skipped pass
+check merge_group backends-linux skipped fail '{"linux":"true"}'
+for flag in true false; do
+  check pull_request backends-linux skipped pass "$(jq -cn --arg flag "$flag" '{linux:$flag}')"
+  check pull_request backends-linux skipped fail "$(jq -cn --arg flag "$flag" '{linux:$flag,lanes:(["backend-linux"]|tojson)}')"
 done
+# backends-macos is an eval lane on the hourly run: a pull request or the
+# queue never requires it, even when it is selected, and the hourly run does.
+for flag in true false; do
+  check merge_group backends-macos skipped pass "$(jq -cn --arg flag "$flag" '{macos:$flag}')"
+  check pull_request backends-macos skipped pass "$(jq -cn --arg flag "$flag" '{macos:$flag,lanes:(["backend-macos"]|tojson)}')"
+done
+for event in schedule workflow_dispatch; do check "$event" backends-macos skipped fail '{"macos":"true"}'; done
 for event in merge_group pull_request schedule workflow_dispatch; do
   for os in linux macos windows; do
     check "$event" lint success fail "$(jq -cn --arg os "$os" '{($os):null}')"
@@ -81,6 +86,32 @@ for output in '{"lanes":"null"}' '{"packages":"null"}' '{"ordinary":"123"}' '{"f
   check pull_request lint success fail "$output"
 done
 check push lint success fail
+
+# Reuse (docs/ci-shortcuts.md). reused <JSON list> sets the shortcuts
+# job's output for check's fixture.
+reused() {
+  jq -nc --arg list "$1" '".shortcuts.outputs.reused = \($list | tojson) | .shortcuts.outputs.reused_from = \"7 8\""' | jq -r .
+}
+# The queue only, and only the lanes the config allows.
+for lane in lint gate-tests; do
+  check merge_group "$lane" skipped pass '{}' "$(reused "[\"$lane\"]")"
+  check merge_group "$lane" failure fail '{}' "$(reused "[\"$lane\"]")"
+  for event in pull_request schedule workflow_dispatch; do
+    check "$event" "$lane" skipped fail '{}' "$(reused "[\"$lane\"]")"
+  done
+done
+check merge_group backends-linux skipped pass '{"linux":"true"}' "$(reused '["backends-linux"]')"
+check merge_group backends-linux skipped fail '{"linux":"true"}' "$(reused '["lint"]')"
+for lane in proto bench-throughput changes shortcuts windows-lint; do
+  check merge_group "$lane" failure fail '{}' "$(reused "[\"$lane\"]")"
+done
+for lane in proto bench-throughput changes shortcuts; do
+  check merge_group "$lane" skipped fail '{}' "$(reused "[\"$lane\"]")"
+done
+# A list the checker cannot read fails, even with every lane passed.
+for list in 'not JSON' '{"a":1}' '[1]' 'null'; do
+  check merge_group lint success fail '{}' "$(reused "$list")"
+done
 
 # backends-macos with no runner (#3104): the second attempt's result is
 # the lane's, and only when the first never got a runner.
@@ -165,6 +196,67 @@ first_steps=$(steps_of backends-macos)
 if [[ -z "$first_steps" || "$first_steps" != "$(steps_of backends-macos-retry)" ]]; then
   echo "the steps of backends-macos and backends-macos-retry in ci.yml differ" >&2
   diff <(echo "$first_steps") <(steps_of backends-macos-retry) >&2 || true
+  exit 1
+fi
+
+# backends-macos is the hourly eval lane. The check job waits on every job
+# in its needs, so a pull request or queue run that started backends-macos
+# would wait on a hosted macOS runner again even though no gate requires it.
+macos_if=$(awk -v job="  backends-macos:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit}
+  f && $0 == "    if: >-" {c=1; next} c && /^      / {sub(/^      /, ""); printf "%s ", $0; next} c {exit}' "$workflow")
+expected_if="github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.changes.outputs.macos == 'true' "
+if [[ "$macos_if" != "$expected_if" ]]; then
+  echo "backends-macos must run only on the hourly run and by hand; its condition in ci.yml is: $macos_if" >&2
+  exit 1
+fi
+
+# The Windows lanes are hourly only, like backends-macos: check waits on
+# every job in its needs, so a gated run that started one would wait on a
+# hosted Windows runner again.
+job_if() {
+  awk -v job="  $1:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit} f && /^    if: / {sub(/^    if: /, ""); print; exit}' "$workflow"
+}
+hourly="(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
+for job in windows-lint windows-test windows-fuzz windows-core windows-cuda; do
+  if [[ $(job_if "$job") != "$hourly"* ]]; then
+    echo "$job must run only on the hourly run and by hand; its condition in ci.yml is: $(job_if "$job")" >&2
+    exit 1
+  fi
+done
+
+# Our self-hosted runners (TURBO_CI_LINUX) take the queue's Rust lanes
+# and the hourly run's, so neither waits on the organization's cap on
+# hosted jobs; pull request lint and fork pull requests stay hosted.
+job_runner() {
+  awk -v job="  $1:" '$0 == job {f=1; next} f && /^  [^ ]/ {exit} f && /^    runs-on: / {sub(/^    runs-on: /, ""); print; exit}' "$workflow"
+}
+self_hosted="vars.TURBO_CI_LINUX && fromJSON(vars.TURBO_CI_LINUX) || 'ubuntu-24.04' }}"
+for job in lint bench-throughput gate-tests check; do
+  if [[ $(job_runner "$job") != "\${{ github.event_name != 'pull_request' && $self_hosted" ]]; then
+    echo "$job must run on TURBO_CI_LINUX in the queue and the hourly run only; ci.yml has: $(job_runner "$job")" >&2
+    exit 1
+  fi
+done
+for job in test fuzz features; do
+  if [[ $(job_runner "$job") != "\${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork != true) && $self_hosted" ]]; then
+    echo "$job must run on TURBO_CI_LINUX except for fork pull requests; ci.yml has: $(job_runner "$job")" >&2
+    exit 1
+  fi
+done
+
+# proto and backends-linux go to TURBO_CI_LINUX_FULL off pull requests, and
+# that image's CUDA toolkit is the one backends-linux builds against.
+for job in proto backends-linux; do
+  if [[ $(job_runner "$job") != "\${{ github.event_name != 'pull_request' && vars.TURBO_CI_LINUX_FULL && fromJSON(vars.TURBO_CI_LINUX_FULL) || 'ubuntu-24.04' }}" ]]; then
+    echo "$job must run on TURBO_CI_LINUX_FULL in the queue and the hourly run only; ci.yml has: $(job_runner "$job")" >&2
+    exit 1
+  fi
+done
+dockerfile="$(dirname "$0")/../.github/runner/Dockerfile"
+image_cuda=$(sed -n 's/^ARG CUDA_PACKAGE=//p' "$dockerfile")
+lane_cuda=$(awk '$0 == "  backends-linux:" {f=1; next} f && /^  [^ ]/ {exit} f && /CUDA_PACKAGE: / {gsub(/[" ]/, ""); sub(/CUDA_PACKAGE:/, ""); print; exit}' "$workflow")
+if [[ -z $image_cuda || $image_cuda != "$lane_cuda" ]]; then
+  echo "the runner image installs CUDA ${image_cuda:-nothing}, backends-linux builds against ${lane_cuda:-nothing}" >&2
   exit 1
 fi
 

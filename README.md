@@ -25,6 +25,26 @@ that builds four things:
 The embedding library, its backends, precision tiers and design are
 described in [docs/embeddings.md](docs/embeddings.md).
 
+## Scope and non-goals
+
+TurboEmbed serves encoder-side workloads: dense embeddings
+(`TURBO_TASK_EMBED`), sparse terms (SPLADE), per-token vectors, passage
+reranking (`TURBO_TASK_RERANK`), extractive question answering
+(`TURBO_TASK_EXTRACTIVE_QA`), and the document analysis and NLP layers.
+
+Autoregressive text generation and chat completions are out of scope.
+Generation requires a KV cache manager, sampling, long-lived streaming
+sessions and continuous batching that do not fit a sealed
+bidirectional-encoder runtime. Image and audio endpoints are not served
+either while multimodal encoder and audio directions remain separate
+research tracks. In a retrieval-augmented stack, pair a dedicated
+generation server for answers with TurboEmbed for retrieval, reranking,
+extraction and document analysis.
+
+Revisit rule: this boundary would only be reopened for a dedicated
+bidirectional-to-decoder family, such as small sequence-to-sequence
+models for query rewriting or structured extraction.
+
 ## Inference library
 
 The C API has three tasks:
@@ -262,8 +282,14 @@ network boundary. PII values (tokens, ciphertexts, clear text) are withheld
 by default; releasing them identifies the calling service by its mutual
 TLS client certificate and records an audit event first
 ([grpc-analysis.md](docs/grpc-analysis.md), PII value release).
-`--metrics-listen` serves Prometheus metrics on a separate plaintext
-listener ([grpc.md](docs/grpc.md)).
+`--metrics-listen` serves Prometheus and OpenMetrics metrics on a
+separate plaintext listener ([metrics.md](docs/metrics.md)).
+`--http-listen` answers OpenAI-style `POST /v1/embeddings` and
+`GET /v1/models`, Cohere-style `POST /v1/rerank` and `POST /v1/chunks`
+for outside callers that cannot speak gRPC, each route
+an adapter over a gRPC call under the same TLS and bearer tokens
+([http-json.md](docs/http-json.md)). It is off by default, and services
+inside the system call gRPC.
 
 `turbo-kserve-demo` (`demo/`) is a small web page and a Connect protocol
 proxy, protobuf only, in front of a running server for trying
@@ -385,7 +411,7 @@ release.md.
 | Path | What it is |
 |---|---|
 | `clients/rust` | `turbo-client`, unified Rust thick client combining in-process lexical/NLP analysis, local `libturbo` sessions, and pooled `turbo-kserve` gRPC offload ([README](clients/rust/README.md)) |
-| `clients/python` | `turboembed-proto`, generated Python gRPC stubs for every service ([README](clients/python/README.md)) |
+| `clients/python` | `turboembed`, the Python client library over the gRPC API (embeddings, reranking, document analysis), and `turboembed-proto`, generated Python gRPC stubs for every service ([README](clients/python/README.md)) |
 | `clients/java` | `ai.pipestream:turboembed-grpc`, generated Java gRPC stubs |
 | `clients/java-api` | `ai.pipestream:turboembed-api`, the in-process Java API (Java 21+) shared by both native bridges ([README](clients/java-api/README.md)) |
 | `clients/java-panama` | `ai.pipestream:turboembed-panama`, the `libturbo` binding through the Foreign Function and Memory API (Java 25+) ([README](clients/java-panama/README.md)) |
@@ -443,7 +469,12 @@ paths select the full set of Rust packages. The merge queue runs the
 hosted checks on the combined commit. At minute 17 of each hour, CI
 requests the full suite on main, including the Linux and Windows test
 shards, fuzz, features, Java and Python clients, parity and backend checks.
-A failed hourly run opens or updates a tracking issue.
+A failed hourly run opens or updates a tracking issue. Once a night the
+CUDA and Level Zero device suites run on main on real GPUs
+(`.github/workflows/device-nightly.yml`, `scripts/device-suite.sh`): a
+lane that fails opens or updates a bug naming the commit range since its
+last passing run, a lane whose device was busy is tracked separately, and
+neither ever gates a merge.
 
 ## Documentation
 
@@ -461,7 +492,7 @@ A failed hourly run opens or updates a tracking issue.
 | Classification and calibration | [dense-classifier.md](docs/dense-classifier.md), [model-routing.md](docs/model-routing.md), [calibration.md](docs/calibration.md) |
 | Chunking and retrieval | [chunker-cut-identity.md](docs/chunker-cut-identity.md), [chunker-text-signals.md](docs/chunker-text-signals.md), [keywords.md](docs/keywords.md), [turboquant.md](docs/turboquant.md), [splate.md](docs/splate.md), [quality-consumers.md](docs/quality-consumers.md) |
 | Training and evaluation | [cut-artifact-storage.md](docs/cut-artifact-storage.md), [encrypted-artifacts.md](docs/encrypted-artifacts.md), [eval-long-documents.md](docs/eval-long-documents.md), [bpe-trainer.md](docs/bpe-trainer.md), [namefinder-crf-evaluation.md](docs/namefinder-crf-evaluation.md), [lemma-case-evaluation.md](docs/lemma-case-evaluation.md) |
-| Server and demo | [integration.md](docs/integration.md), [grpc.md](docs/grpc.md), [grpc-quickstart.md](docs/grpc-quickstart.md), [kserve.md](docs/kserve.md), [grpc-analysis.md](docs/grpc-analysis.md), [grpc-inspect.md](docs/grpc-inspect.md), [grpc-search.md](docs/grpc-search.md), [grpc-sink.md](docs/grpc-sink.md), [grpc-catalog.md](docs/grpc-catalog.md), [grpc-training.md](docs/grpc-training.md), [grpc-vocabulary.md](docs/grpc-vocabulary.md), [demo.md](docs/demo.md) |
+| Server and demo | [integration.md](docs/integration.md), [grpc.md](docs/grpc.md), [grpc-quickstart.md](docs/grpc-quickstart.md), [kserve.md](docs/kserve.md), [grpc-analysis.md](docs/grpc-analysis.md), [grpc-inspect.md](docs/grpc-inspect.md), [grpc-search.md](docs/grpc-search.md), [grpc-sink.md](docs/grpc-sink.md), [grpc-catalog.md](docs/grpc-catalog.md), [grpc-training.md](docs/grpc-training.md), [grpc-vocabulary.md](docs/grpc-vocabulary.md), [http-json.md](docs/http-json.md), [demo.md](docs/demo.md) |
 | Releases | [release.md](docs/release.md) |
 
 ## License

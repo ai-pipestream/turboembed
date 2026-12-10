@@ -42,6 +42,11 @@
 //! Values outside that range are refused, since a decrease of 1 would
 //! zero the step before the first update and one above 1 would flip
 //! its sign.
+//!
+//! The skipped averaging sums and the `StepSizeDecrease` range differ
+//! from OpenNLP until the fixes are released there (#2479,
+//! `skipped-averaging` and `step-size-decrease` in
+//! `turbo_goldens::expect::upstream`).
 
 use std::collections::HashMap;
 

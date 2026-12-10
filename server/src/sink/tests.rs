@@ -42,7 +42,8 @@ async fn a_full_queue_drops_and_counts_without_waiting() {
     assert!(SinkForwarder::start(&SinkConfig { endpoint: "not a uri".into(), ..config(1, 1) }).is_err());
     let typed = SinkTyped { view: 1 << 16, offsets: crate::proto::result::OffsetMode::Utf8 };
     assert!(SinkForwarder::start(&SinkConfig { typed: Some(typed), ..config(1, 1) }).is_err());
-    assert!(SinkForwarder::start_with(&config(1, 1), Some(typed)).is_err());
+    let search = SinkSearch { on: typed, measure_quality: false };
+    assert!(SinkForwarder::start_with(&config(1, 1), Some(search)).is_err());
 }
 
 /// close takes the sender under the same lock as enqueue's offered count

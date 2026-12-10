@@ -255,6 +255,8 @@ pub(crate) fn project_structure_layer(cx: &mut ProjectionCx<'_>, key: KeyId) -> 
                             page_start,
                             page_end,
                             page_boxes,
+                            // Filled after projection when asked for (chunk_text.rs).
+                            text: String::new(),
                         })),
                     }
                 })

@@ -57,10 +57,20 @@ no per-run choice, so a request cannot name either; a request parameter
 `precision` or `device` is an unknown parameter (Errors).
 
 The command line gives each model as one `--model` of comma-separated
-settings, so a bundle path may not contain a comma, or discovers immediate
-child bundle directories from `--bundle-dir`. When `--admin` is enabled, the
-server may also start with zero models and load bundles through `LoadBundle`.
-Each flag has an environment variable read when the flag is absent (docs/grpc.md).
+settings, so a bundle path may not contain a comma, reads a declarative
+JSON model list from `--config FILE`, or discovers immediate child bundle
+directories from `--bundle-dir`. `TURBO_KSERVE_CONFIG` names that file
+when `--config` is absent; when both are set, the flag's path is the one
+read. The file is read once, while arguments are parsed, and a request
+does not read it again. A path that is missing, not a regular file, not
+JSON, or larger than `--max-message-bytes` is refused then, and the
+server does not start. Unknown keys are an error. A `--model` or
+`--batching` flag that names the same model or the same batching target
+is refused with the file; a flag that does not name that model leaves
+the file's settings in place. When `--admin` is enabled, the server may
+also start with zero models and load bundles through `LoadBundle`. Each
+flag has an environment variable read when the flag is absent
+(docs/grpc.md).
 
 One setting is the server's, not a model's: `--max-message-bytes`, the
 largest request message gRPC reads, 64 MiB when absent. A request larger
@@ -187,7 +197,10 @@ for GLiNER and `TASK_RELATION` for GLiNER2, the names `Capabilities`
 gives these tasks; the header has no constant for either.
 `model_info.max_seq` reports the package's own limit,
 `session_info.max_seq` reports the core encoder session's sequence limit
-or the native CPU encoder's limit, and `session_info.max_batch` is 1.
+or the native CPU encoder's limit. `session_info.max_batch` reports the
+rows a GLiNER core encoder session takes in one run, which is the
+configuration's `max_batch` and 1 when that is 0; it is 1 for GLiNER2 and
+for the native CPU encoder.
 `model_info.manifest_sha256` carries the package identity digest.
 For GLiNER with a core bundle it combines the package manifest and core
 bundle manifest digests. For GLiNER2 it is the SHA-256 of the
@@ -335,6 +348,7 @@ counter above the largest `int64_t` is clamped to it.
 | `bytes`, `h2d_bytes`, `d2h_bytes`, `host_allocs`, `device_allocs` | the same |
 | `backend`, `arch`, `runtime_version`, `manifest_sha256`, `artifact_sha256`, `tokenizer_sha256` | the same |
 | `stage_count` | the same |
+| `input_tokens` | `TASK_EMBED` only: the tokens the request's rows gave the model, in all. For a text request, the tokens each row kept after any cut at the token limit, template special tokens and any prompt prefix included (`turbo_session_row_tokens`); for a token request, the positions its `mask` keeps. Present in every successful `TASK_EMBED` response. The usage an HTTP/JSON embeddings answer reports ([http-json.md](http-json.md)). |
 | `truncated_rows` | `TASK_EMBED` text requests only: how many rows were cut at the session's token limit (`turbo_session_row_tokens`); absent for token requests, whose rows are the caller's own |
 | `empty_rows` | Number of rows that retain zero tokens after tokenization, including any template special tokens in the token count. Present in every successful `TASK_EMBED` text response, including when the count is 0. Static models produce a zero vector for such rows before output quantization, even with `NORMALIZE_L2`. An encoder accepts a row with only special tokens and returns `INVALID_ARGUMENT` if a row retains zero tokens. Absent for token requests. |
 | `zero_rows` | Number of rows whose returned FP32 values are all zero, including either sign of zero. Present in every successful FP32 `TASK_EMBED` response for text or token inputs, including when the count is 0. On static models this includes rows with no retained tokens and rows made up of tokens with zero table vectors. Absent for `QUANTIZE_INT8` and `QUANTIZE_UBINARY`. |
@@ -418,6 +432,11 @@ write until the response is written and the result, and any buffer from
 until then. When every session of the model is held, the request is
 answered at once with `TURBO_E_BUSY`, the status the header gives a call
 on a busy session. The server keeps no queue and does not wait.
+Two settings change that, both described in docs/grpc.md: a call with
+`x-turbo-priority` waits in its lane's session queue, and a model with
+`--batching` gathers the text and rerank calls that arrive together
+into one forward pass, each answered with its own rows and a copy of
+its bytes (Request batching).
 
 A request is checked (inputs, contents, parameters) before a session is
 taken; only a request the server would send to the library is told

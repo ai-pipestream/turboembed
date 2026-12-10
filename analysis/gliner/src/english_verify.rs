@@ -3,37 +3,11 @@
 use crate::{
     Candidate, ExtractionSchema, Model,
     heads::Work,
-    window::{Refusal, Window, pack_windows},
+    window::{Refusal, pack_windows},
 };
 use std::collections::BTreeSet;
 use turbo_analysis::View;
 use turbo_analysis_layers::Tokens;
-
-pub(super) fn predict(
-    model: &Model,
-    schema: &ExtractionSchema,
-    windows: &[Window],
-    work: &mut Work,
-    selected: Option<&[bool]>,
-) -> Result<Vec<Candidate>, String> {
-    if model.window_policy != crate::hailo_projection::WindowPolicy::Direct && schema.token_windows && windows.len() > 1
-    {
-        return crate::centered::score(model, schema, windows, work, selected);
-    }
-    let mut out = Vec::new();
-    for (i, w) in windows.iter().enumerate() {
-        if selected.is_some_and(|s| !s[i]) {
-            continue;
-        }
-        let scores = model.score_packed_with_work(&w.packed, schema, work)?;
-        out.extend(crate::decode(scores, schema).into_iter().map(|mut c| {
-            c.start += w.tokens.start;
-            c.end += w.tokens.start;
-            c
-        }));
-    }
-    Ok(out)
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Check {
@@ -107,7 +81,7 @@ pub(super) fn verify(
                 selected[wi] = true;
             }
         }
-        let confirmed: BTreeSet<_> = predict(model, &challenge, &windows, work, Some(&selected))?
+        let confirmed: BTreeSet<_> = crate::output::predict(model, &challenge, &windows, work, Some(&selected))?
             .into_iter()
             .map(|c| (c.start, c.end, challenge.labels()[c.label].as_str()))
             .collect();

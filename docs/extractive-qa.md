@@ -96,7 +96,7 @@ verification holds it to the token ids the upstream tokenizer gives, and the
 CPU logits to the transformers reference within 1e-4.
 
 ```sh
-cargo run --release -p turbo-bundle -- make bundle/recipes/roberta-base-squad2.json <upstream> <bundle>
+cargo run --release -p turbo-bundle -- make --accept-terms bundle/recipes/roberta-base-squad2.json <upstream> <bundle>
 ```
 
 ## Accuracy

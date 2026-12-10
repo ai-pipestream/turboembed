@@ -101,12 +101,19 @@ Use `--features levelzero-onednn` in place of `levelzero` to check the
 oneDNN path. The tests also check the device listing against the Intel
 GPUs in `/sys/class/drm`.
 
+`scripts/device-suite.sh levelzero` runs the whole device suite the
+nightly run on main does (`.github/workflows/device-nightly.yml`): the
+core with `levelzero` and again with `levelzero-onednn`, conformance at
+FASTEST, the server's tests with a model served on the GPU, and the
+analysis crates' device tests, each with `TURBO_TEST_REQUIRE_LEVELZERO=1`
+and `TURBO_TEST_DEVICE=levelzero` set.
+
 ## Tiers
 
 | Tier | Computes in | Notes |
 |---|---|---|
-| MODEL | F32 | A model stored in F16 or BF16 is refused. |
-| FASTEST | F16 on the matrix engines (XMX) | When the hidden and intermediate widths are multiples of 32; otherwise F32, which `turbo_session_get_info` reports. |
+| MODEL | F32 | A model stored in F16 or BF16 is refused (`TURBO_E_UNSUPPORTED_OPTION`, field 3). |
+| FASTEST | F16 on the matrix engines (XMX) | When the hidden and intermediate widths are multiples of 32 and no finite linear weight rounds to F16 infinity; otherwise F32 (with a warning if a weight rounds to infinity), which `turbo_session_get_info` reports. DeBERTa-v2 refuses FASTEST (`TURBO_E_UNSUPPORTED_OPTION`, field 3); a DeBERTa-v2 model stored in F16 or BF16 runs at EXACT only. |
 | EXACT | F32 | |
 
 With oneDNN, a row's bits depend on the rows batched with it, since
@@ -135,4 +142,6 @@ with `levelzero-onednn` prints that warning as one line on `stderr`).
 ## Serving
 
 `cargo build --release -p turbo-kserve --features levelzero` (or
-`levelzero-onednn`), then [../grpc.md](../grpc.md).
+`levelzero-onednn`), then [../grpc.md](../grpc.md). For GLiNER and GLiNER2
+packages on Level Zero, see
+[../gliner.md#device-and-precision-in-the-server](../gliner.md#device-and-precision-in-the-server).

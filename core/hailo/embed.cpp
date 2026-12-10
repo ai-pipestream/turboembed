@@ -268,7 +268,7 @@ Failure Session::create(Model &model, uint32_t max_batch, uint32_t max_seq, uint
         std::array<size_t, 3> three;
         fits = model.frames().window_allocations(
             slots, std::array<size_t, 3>{sizes[0], sizes[1], sizes[3]}, three);
-        allocations = {three[0], three[1], 0, three[2]};
+        if (fits) allocations = {three[0], three[1], 0, three[2]};
     }
     if (!fits)
         return fail(TURBO_E_UNSUPPORTED_OPTION,

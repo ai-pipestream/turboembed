@@ -1,10 +1,16 @@
 //! Zero-shot relation extraction: relations between entity mentions for
 //! relation labels the caller supplies at request time, as GLiREL frames
-//! it. A [`RelationScorer`] scores every ordered mention pair against
-//! every label in one pass over the text, or sentence by sentence when the
-//! text is over the encoder's context and pairs stay within sentences
-//! (`windows`); this module owns what happens around the model: the
-//! candidate pairs, the label semantics (a
+//! it. A [`RelationScorer`] first scores candidate pairs with the full
+//! text and all labels. With no candidates, scoring is skipped. The
+//! encoder's `max_sequence` covers the full prompt, including labels and
+//! special tokens. On that overflow, with `within_sentence` enabled and a
+//! `Sentences` layer present, the step retries only sentences with candidate
+//! pairs, recursively halving the label list if a sentence prompt still
+//! overflows. The overflow returns [`RelationError::OverLimit`] if sentence
+//! retries are unavailable or if a one-label sentence prompt still exceeds
+//! the limit. A split-label prompt can score a pair differently.
+//! This module owns what
+//! happens around the model: the candidate pairs, the label semantics (a
 //! threshold per label, directed or symmetric, the entity kinds a label
 //! allows at each end) and the limits, refused by name when exceeded.
 //!

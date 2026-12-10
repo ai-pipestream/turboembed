@@ -20,15 +20,18 @@ use crate::infer::{self, Rows};
 use crate::priority::{Priority, check_before_exec};
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::infer_parameter::ParameterChoice;
-use crate::proto::model_infer_response::InferOutputTensor;
 use crate::proto::model_metadata_response::TensorMetadata;
 use crate::proto::*;
 use crate::state::{Held, Loaded, Served, State};
 use crate::status::{EMBED_OPTIONS, QA_OPTIONS, RERANK_OPTIONS, to_status};
 
+mod batched;
 mod package_metadata;
+pub(crate) mod respond;
 mod row_tokens;
 mod zero_rows;
+
+pub(crate) use batched::embed_members;
 
 /// The vectors of one result, owned until the response that carries them is
 /// encoded; dropping them releases the buffer, then the result, then the
@@ -248,16 +251,16 @@ fn infer_embed(
     // (#2511); and rows that kept no token, which a static model answers
     // with the zero vector. Read before the run, which holds the session's
     // result. Token requests are the caller's own rows.
-    let row_counts = match &plan.rows {
+    let rows = match &plan.rows {
         Rows::Texts(texts, _) => {
             let rows = slot.session.row_tokens(texts.len())?;
-            Some(row_tokens::row_counts(&rows, texts.len())?)
+            respond::Rows::Text(row_tokens::row_counts(&rows, texts.len())?)
         }
-        _ => None,
+        Rows::Typed { mask, .. } => respond::Rows::Tokens(row_tokens::mask_tokens(mask)),
+        Rows::Raw { mask, .. } => respond::Rows::Tokens(row_tokens::raw_mask_tokens(mask)),
     };
     check_before_exec(deadline, &loaded.metrics)?;
-    loaded.metrics.record_batch_size(batch_len);
-    let result = slot.session.run()?;
+    let result = slot.run(batch_len)?;
     deadline.check_alive()?;
     let first = result.info()?;
     let data = match first.placement {
@@ -269,37 +272,8 @@ fn infer_embed(
         _ => Data::Read(result.read(first.bytes)?),
     };
     let info = result.info()?;
-    let mut parameters = result_parameters(&info);
-    if let Some(counts) = row_counts {
-        parameters.insert("truncated_rows".into(), int(counts.truncated as u64));
-        parameters.insert("empty_rows".into(), int(counts.empty as u64));
-    }
-    let datatype = datatype(info.dtype).ok_or_else(|| {
-        Failure::new(TURBO_E_INTERNAL, 0, format!("the result's dtype {} has no datatype in the protocol", info.dtype))
-    })?;
     let vectors = Vectors { data, _result: result, _held: held };
-    if let Some(zero) = zero_rows::count(vectors.as_ref(), info.dtype, info.batch as usize) {
-        parameters.insert("zero_rows".into(), int(zero as u64));
-    }
-    Ok(ModelInferResponse {
-        model_name: served.name.clone(),
-        model_version: loaded.revision.clone(),
-        id: req.id.clone(),
-        parameters,
-        outputs: vec![InferOutputTensor {
-            name: "vectors".into(),
-            datatype: datatype.into(),
-            // Packed bits are a row's bytes wide; the `dim` parameter
-            // still counts dimensions.
-            shape: vec![
-                info.batch as i64,
-                if info.dtype == TURBO_DTYPE_U8 { info.dim.div_ceil(8) } else { info.dim } as i64,
-            ],
-            parameters: HashMap::new(),
-            contents: None,
-        }],
-        raw_output_contents: vec![Bytes::from_owner(vectors)],
-    })
+    respond::embed(served, loaded, req.id.clone(), &info, rows, Bytes::from_owner(vectors))
 }
 
 pub(crate) fn tensor(name: &str, datatype: &str, shape: &[i64]) -> TensorMetadata {
@@ -405,6 +379,14 @@ impl GrpcInferenceService for Inference {
         let (served, loaded) = state.ready(&req.model_name, &req.model_version).map_err(|f| to_status(&f, &[]))?;
         if loaded.task == TURBO_TASK_EMBED {
             validate_embed_request(&loaded, &req).map_err(|f| to_status(&f, &EMBED_OPTIONS[..]))?;
+        }
+        if let Some(joins) = crate::batching::admits(&loaded, &req, priority) {
+            let out = crate::batching::submit(&served, &loaded, joins, req, &deadline).await;
+            if deadline.is_expired() {
+                return Err(deadline_status());
+            }
+            let fields = if loaded.task == TURBO_TASK_RERANK { &RERANK_OPTIONS[..] } else { &EMBED_OPTIONS[..] };
+            return out.map(Response::new).map_err(|f| to_status(&f, fields));
         }
         let held = match loaded.take_or_acquire_async(priority, &deadline).await {
             Ok(held) => held,

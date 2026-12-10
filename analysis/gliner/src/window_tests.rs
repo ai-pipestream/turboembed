@@ -328,7 +328,7 @@ fn centered_windows_keep_single_window_predictions_and_source_coordinates() {
 
 #[test]
 fn verifying_only_selected_windows_agrees_with_full_document_decoding() {
-    use crate::{english_verify::predict, hailo_projection::WindowPolicy, heads::Work};
+    use crate::{hailo_projection::WindowPolicy, heads::Work, output::predict};
     let doc = document(&vec!["Zoë"; 64], None);
     let view = doc.get::<View>().unwrap();
     let tokens = doc.get::<Tokens>().unwrap();
@@ -371,4 +371,61 @@ fn verification_accepts_overlapping_source_offsets_and_has_its_own_cache_key() {
     assert!(all.tokens.iter().any(|t| t.start.get() == 1));
     let (verified, decisions) = checked.annotate((view, &tokens, None)).unwrap();
     assert_eq!(verified.len(), decisions.len());
+}
+
+fn fixture_mentions(
+    words: &[&str],
+    size: usize,
+    policy: crate::hailo_projection::WindowPolicy,
+    verify: bool,
+) -> Vec<(usize, usize, String, f64)> {
+    let doc = document(words, None);
+    let mut m = std::sync::Arc::try_unwrap(boundaries::model_with_sequence(size)).ok().unwrap();
+    m.window_policy = policy;
+    let schema = ExtractionSchema::new(vec!["person".into(), "location".into()], 0.4, Decode::Flat)
+        .unwrap()
+        .with_token_windows(true)
+        .with_english_mention_verification(verify)
+        .unwrap();
+    let a = GlinerAnnotator::new(std::sync::Arc::new(m), schema);
+    let (e, decisions) = a.annotate((doc.get::<View>().unwrap(), doc.get::<Tokens>().unwrap(), None)).unwrap();
+    assert_eq!(e.len(), decisions.len());
+    e.tokens
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.start.get(), t.end.get(), e.kinds.label(e.kind[i]).to_string(), e.score[i]))
+        .collect()
+}
+
+#[test]
+fn confirming_tied_windows_changes_the_decoded_tail() {
+    use crate::hailo_projection::WindowPolicy::{Centered, ConfirmTies};
+    // Four words fit. At the right boundary the tied alternative gives
+    // each final word a stronger score than the owner's two-word span.
+    let words = ["a"; 6];
+    let owner = fixture_mentions(&words, 17, Centered, false);
+    let confirmed = fixture_mentions(&words, 17, ConfirmTies, false);
+    let tail = |mentions: &[(usize, usize, String, f64)]| {
+        mentions.iter().filter(|m| m.0 >= 4).map(|m| (m.0, m.1)).collect::<Vec<_>>()
+    };
+    assert_eq!(tail(&owner), [(4, 6)]);
+    assert_eq!(tail(&confirmed), [(4, 5), (5, 6)]);
+    assert_eq!(&owner[..4], &confirmed[..4]);
+}
+
+#[test]
+fn english_verification_withdraws_only_challenged_mentions() {
+    use crate::hailo_projection::WindowPolicy::Direct;
+    // The tiny checkpoint proposes the same positions in each sentence.
+    // Change the cues, and check every retained label, span and score.
+    for (words, withdrawn) in
+        [(["I", "met", "Ada", "in", "Paris"], (0, 1)), (["Ada", "arrived", "before", "Easter", "Sunday"], (3, 5))]
+    {
+        let mut expected = fixture_mentions(&words, 19, Direct, false);
+        for span in [(0, 1), (2, 3), (3, 5)] {
+            assert!(expected.iter().any(|m| (m.0, m.1) == span && m.2 == "person"));
+        }
+        expected.retain(|m| (m.0, m.1) != withdrawn);
+        assert_eq!(fixture_mentions(&words, 19, Direct, true), expected);
+    }
 }

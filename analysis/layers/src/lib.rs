@@ -82,7 +82,7 @@ pub use tables::{
     ChunkTableContext, ChunkTableHeaders, ColumnAlign, KeyValuePair, KeyValuePairs, TableCell, TableCellRef, Tables,
 };
 pub use temporal::{DocumentDate, Granularity, Origin, TemporalMention, TemporalValue, Temporals};
-pub use times::{Modifier, Portion, Relation, TimeGrain, TimeKind, TimeMention, Times};
+pub use times::{Modifier, Portion, Relation, TimeFlags, TimeGrain, TimeKind, TimeMention, Times};
 pub use token_graph::{TokenArc, TokenArcKind, TokenGraph};
 pub use token_graph_builder::TokenGraphBuilder;
 pub use vector_codes::{CodeKind, VectorCodes};

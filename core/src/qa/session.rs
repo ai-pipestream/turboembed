@@ -97,7 +97,7 @@ impl ExtractiveQa {
         unsafe {
             check(turbo_runtime_create(&rt_desc, &mut s.runtime, &mut e), &e)?;
             let device = match &o.backend {
-                Some(name) => device_of(s.runtime, name)?,
+                Some(name) => crate::runtime_backend_device(s.runtime, name)?,
                 None => {
                     let mut device = 0;
                     let rt = s.runtime;
@@ -196,6 +196,23 @@ pub unsafe fn run_window_batch(
     head: &Head,
     ws: &[QaWindow],
 ) -> Result<(Vec<WindowLogits>, turbo_result_info)> {
+    unsafe { run_window_batch_observed(session, fill, head, ws, |_, _| {}) }
+}
+
+/// Runs a QA window batch and reports the elapsed time and success of the
+/// forward call. Input preparation and output validation are outside the
+/// observation. A batch rejected before the forward call is never observed.
+///
+/// # Safety
+/// The session must meet the requirements of [`run_window_batch`]. The
+/// observer must leave the session and its input and output buffers untouched.
+pub unsafe fn run_window_batch_observed(
+    session: *mut turbo_session,
+    fill: i32,
+    head: &Head,
+    ws: &[QaWindow],
+    observe: impl FnOnce(std::time::Duration, bool),
+) -> Result<(Vec<WindowLogits>, turbo_result_info)> {
     let seq = ws.iter().map(|w| w.ids.len()).max().unwrap_or(0) as u32;
     let rows = ws.len();
     let (mut ids, mut types, mut mask) = (Vec::new(), Vec::new(), Vec::new());
@@ -234,7 +251,12 @@ pub unsafe fn run_window_batch(
     let mut result = Owned(ptr::null_mut());
     unsafe {
         check(turbo_embed_write_ranges(session, &batch, ranges.as_ptr(), n, &opts, &mut e), &e)?;
-        check(turbo_session_run(session, &mut result.0, &mut e), &e)?;
+        let started = std::time::Instant::now();
+        let status = turbo_session_run(session, &mut result.0, &mut e);
+        let elapsed = started.elapsed();
+        let run = check(status, &e);
+        observe(elapsed, run.is_ok());
+        run?;
         let mut info: turbo_result_info = std::mem::zeroed();
         info.struct_size = size_of::<turbo_result_info>() as u32;
         check(turbo_result_get_info(result.0, &mut info, &mut e), &e)?;
@@ -288,23 +310,6 @@ pub unsafe fn run_window_batch(
     }
 }
 
-/// The index of the first device whose backend is `name`.
-unsafe fn device_of(rt: *mut turbo_runtime, name: &str) -> Result<u32> {
-    let mut e = new_error();
-    let mut n = 0;
-    check(unsafe { turbo_runtime_device_count(rt, &mut n, &mut e) }, &e)?;
-    for i in 0..n {
-        let mut info: turbo_device_info = unsafe { std::mem::zeroed() };
-        info.struct_size = size_of::<turbo_device_info>() as u32;
-        check(unsafe { turbo_runtime_device_info(rt, i, &mut info, &mut e) }, &e)?;
-        let b: Vec<u8> =
-            info.backend.iter().take_while(|&&c| c != 0).map(|&c| u8::from_ne_bytes(c.to_ne_bytes())).collect();
-        if b == name.as_bytes() {
-            return Ok(i);
-        }
-    }
-    Err(Error::new(crate::status::DEVICE_NOT_FOUND, format!("no {name} device is listed among {n}")))
-}
 struct Owned(*mut turbo_result);
 impl Drop for Owned {
     fn drop(&mut self) {

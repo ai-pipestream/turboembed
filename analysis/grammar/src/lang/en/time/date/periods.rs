@@ -51,6 +51,13 @@ pub(in crate::lang) fn b_week_after_next(_: &[Value], c: &Ctx<'_>) -> Option<Val
     emit_date(c, DateSpec::Rel { grain: TimeGrain::Week, n: 2 })
 }
 
+pub(in crate::lang) fn b_period_after_next(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if unit_grain(&v[0]) == Some(TimeGrain::Day) {
+        return None;
+    }
+    period(c, &v[0], 2)
+}
+
 /// `the same week`, `that weekend`: a period the text does not place.
 pub(in crate::lang) fn b_undefined(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if term(&v[0]).1 & PLURAL != 0 {
@@ -64,6 +71,43 @@ pub(in crate::lang) fn b_undefined(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     }
     let point = Point::date(DateSpec::Undefined { grain });
     emit(c, TimeValue::Point { point, modifier: Modifier::portion(Portion::Undefined), clip: false })
+}
+
+/// The year and week of an ISO week date: a four-digit year and a
+/// two-digit week.
+fn iso_week_parts(year: &Value, week: &Value) -> Option<(YearRef, u8)> {
+    let y = term(year).0;
+    if dig_len(year) != 4 || dig_zero(year) || !(1000..3000).contains(&y) || dig_len(week) != 2 {
+        return None;
+    }
+    let w = term(week).0;
+    ((1..=53).contains(&w)).then_some((YearRef::Abs(y as i16), w as u8))
+}
+
+/// `2026-W29`: an ISO week date is that week, not its year. A glued
+/// weekday tail (`-2`) belongs to the weekday form, valid or not.
+pub(in crate::lang) fn b_iso_week(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let glued = |i: usize| c.lexed.lexemes.get(i).is_some_and(|l| l.glued);
+    if glued(c.end)
+        && c.is_punct(c.end, '-')
+        && glued(c.end + 1)
+        && c.lexeme(c.end + 1).kind == Kind::Numeral
+        && c.raw(c.end + 1).len() == 1
+    {
+        return None;
+    }
+    let (year, week) = iso_week_parts(&v[0], &v[1])?;
+    emit_date(c, DateSpec::Week { year, week })
+}
+
+/// `2026-W29-2`: the written weekday of an ISO week date.
+pub(in crate::lang) fn b_iso_week_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let (year, week) = iso_week_parts(&v[0], &v[1])?;
+    let weekday = term(&v[2]).0;
+    if dig_len(&v[2]) != 1 || !(1..=7).contains(&weekday) {
+        return None;
+    }
+    emit_date(c, DateSpec::WeekDay { year, week, weekday: weekday as u8 })
 }
 
 pub(in crate::lang) fn b_week_n(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -145,6 +189,11 @@ pub(in crate::lang) fn b_years_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value
 pub(in crate::lang) fn b_year_half(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     let h = small(v.last()?)?;
     ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: full_year(&v[0])?, half: h as u8 }))?
+}
+
+pub(in crate::lang) fn b_nth_half_of(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    let h = nth(&v[0])?;
+    ((1..=2).contains(&h)).then(|| emit_date(c, DateSpec::Half { year: year_of(c, &v[1])?, half: h }))?
 }
 
 pub(in crate::lang) fn b_decade(v: &[Value], c: &Ctx<'_>) -> Option<Value> {

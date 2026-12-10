@@ -677,6 +677,14 @@ record and no layers; `SimpleTokenizer` with `keepNewLines` throws on a
 whitespace only input, and those goldens have one. `docs/analysis.md` ("Generating
 golden files") describes both.
 
+Some goldens hold output of OpenNLP bugs that the port fixes and that are
+still open upstream. `turbo_goldens::expect::upstream`
+(`analysis/goldens/src/expect/upstream.rs`) lists each such difference
+with the goldens that hold the old output and the checks that waive it,
+all under issue #2479. Once a fix is released in OpenNLP the goldens are
+regenerated from it and the entry and its waivers are deleted; until then
+a difference on that list is intended and fails nothing.
+
 Do not edit the goldens by hand. They are regenerated with the driver in
 `analysis/goldens-tool` (see its README):
 

@@ -36,6 +36,7 @@ pub(crate) static RULES: &[Rule] = &[
     rr("md_dash", MD, &[node(DIG), glued_word("-"), glued(DIG)], b_dm),
     rr("md_d_mon", MD, &[node(DIG), glued(SEP), glued(MONTH)], b_d_mon),
     rr("md_el_dia", MD, &[word("el"), word("dia"), node(MD)], en::b_same),
+    rr("md_del_dia", MD, &[word("del"), word("dia"), node(MD)], en::b_same),
     rr("md_primer_dia", MD, &[node(ORD), word("dia"), node(DE), node(MONTH)], |v, c| {
         en::b_md_day_month(&[en::b_mday_ordinal(&v[..1], c)?, v[2]], c)
     }),
@@ -66,7 +67,13 @@ pub(crate) static RULES: &[Rule] = &[
     rr("date_weekday_md", DATE, &[node(WEEKDAY), opt_word(","), node(MD)], en::b_weekday_date),
     rr("date_weekday_date", DATE, &[node(WEEKDAY), opt_word(","), node(DATE)], en::b_weekday_date),
     rr("date_dayword", DATE, &[node(DAYWORD)], en::b_dayword),
+    rr("date_proximo_dia_habil", DATE, &[word("proximo"), node(UNIT)], b_next_business_day),
+    rr("date_siguiente_dia_habil", DATE, &[word("siguiente"), node(UNIT)], b_next_business_day),
+    rr("date_el_proximo_dia_habil", DATE, &[word("el"), word("proximo"), node(UNIT)], b_next_business_day),
+    rr("date_el_siguiente_dia_habil", DATE, &[word("el"), word("siguiente"), node(UNIT)], b_next_business_day),
     rr("date_pasado_manana", DATE, &[word("pasado"), word("mañana")], |_, c| en::day_rel(c, 2)),
+    rr("date_el_dia_de", DATE, &[word("el"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
+    rr("date_del_dia_de", DATE, &[word("del"), word("dia"), word("de"), node(DAYWORD)], en::b_dayword),
     rr("date_el_dia", DATE, &[word("el"), node(UNIT)], |v, c| {
         (term(&v[0]) == (words::unit(words::DAY, 1), 0)).then(|| en::day_rel(c, 0))?
     }),
@@ -112,6 +119,7 @@ pub(crate) static RULES: &[Rule] = &[
         b_week_wd(&v[1..], c)
     }),
     rr("dom_el_dia", DOM, &[word("el"), word("dia"), node(MDAY)], en::b_dom),
+    rr("dom_del_dia", DOM, &[word("del"), word("dia"), node(MDAY)], en::b_dom),
     rr("dom_ordinal", DOM, &[node(MDAY)], b_dom_ordinal),
     // Months.
     rr("monthd_month", MONTHD, &[node(MONTH)], en::b_month),
@@ -128,6 +136,13 @@ pub(crate) static RULES: &[Rule] = &[
         en::b_nth_month(&[v[0], v[2]], c)
     }),
     // Periods.
+    rr("period_iso_week", PERIOD, &[node(DIG), glued_word("-"), glued_word("w"), glued(DIG)], en::b_iso_week),
+    rr(
+        "date_iso_week_day",
+        DATE,
+        &[node(DIG), glued_word("-"), glued_word("w"), glued(DIG), glued_word("-"), glued(DIG)],
+        en::b_iso_week_day,
+    ),
     rr("period_year", PERIOD, &[node(YEAR)], en::b_period_year),
     rr("period_year_word", PERIOD, &[word("año"), node(YEAR)], en::b_year_word),
     rr("period_del_year_word", PERIOD, &[word("del"), word("año"), node(YEAR)], en::b_year_word),
@@ -139,6 +154,8 @@ pub(crate) static RULES: &[Rule] = &[
     rr("period_art_que_viene", PERIOD, &[node(ART), node(UNIT), word("que"), word("viene")], |v, c| {
         b_period_next(&v[1..], c)
     }),
+    rr("period_weekend", PERIOD, &[node(UNIT)], en::b_weekend),
+    rr("period_el_weekend", PERIOD, &[word("el"), node(UNIT)], en::b_weekend),
     rr("period_the_unit", PERIOD, &[node(UNIT)], b_period_the),
     rr("period_same", PERIOD, &[word("mismo"), node(UNIT)], en::b_undefined),
     rr("period_same_f", PERIOD, &[word("misma"), node(UNIT)], en::b_undefined),

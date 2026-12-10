@@ -13,7 +13,8 @@ use turbo_grammar::GRAMMAR_PERCENTS;
 use turbo_numeric::money::{Decimal, EcbRates, FxRates};
 
 use crate::extract::{DICT_ENTITIES, REGEX_ENTITIES};
-use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis, TemporalFilter};
+use crate::model::{FilterKind, PlaceFilter, QuantityFilter, QueryAnalysis};
+use crate::one_pass_temporal::enrich_temporal;
 use crate::one_pass_types::{ConvertedMoneyValue, QueryComparisonOp, StructuredFilterPayload, StructuredFilterPlan};
 
 pub(crate) struct FilterEnricherConfig<'a> {
@@ -35,7 +36,7 @@ pub(crate) fn build_structured_filters(
         let value_span = f.span;
         match &f.kind {
             FilterKind::Temporal(t) => {
-                let (span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
+                let (span, value_span, comparison, adjusted) = enrich_temporal(src, &src_tokens, value_span, t.clone());
                 out.push(StructuredFilterPlan {
                     span,
                     value_span,
@@ -115,42 +116,122 @@ pub(crate) fn build_structured_filters(
     Ok(out)
 }
 
-fn source_word_spans(doc: &Document) -> Vec<Span> {
+pub(crate) fn source_word_spans(doc: &Document) -> Vec<Span> {
     let Some(tokens) = doc.get::<Tokens>() else { return Vec::new() };
     let view = tokens.spans.view();
     tokens.spans.iter().map(|(_, s)| doc.to_source(view, s)).collect()
 }
 
-type PrevToken<'a> = Option<(Span, &'a str)>;
+pub(crate) type PrevToken<'a> = Option<(Span, &'a str)>;
 
-fn prev_tokens<'a>(src: &'a str, toks: &[Span], before_start: u32) -> (PrevToken<'a>, PrevToken<'a>, PrevToken<'a>) {
+pub(crate) fn prev_tokens<'a>(
+    src: &'a str,
+    toks: &[Span],
+    before_start: u32,
+) -> (PrevToken<'a>, PrevToken<'a>, PrevToken<'a>) {
     let idx = toks.partition_point(|s| s.end <= before_start);
-    let p1 = idx.checked_sub(1).and_then(|i| {
-        let sp = toks[i];
-        (before_start.saturating_sub(sp.end) <= 4
-            && src[sp.end as usize..before_start as usize].chars().all(char::is_whitespace))
-        .then_some((sp, &src[sp.range()]))
-    });
-    let prev_of = |next: PrevToken<'a>, offset: usize| -> PrevToken<'a> {
-        let (sp_next, _) = next?;
+    let preceding = |offset: usize, end: u32| -> PrevToken<'a> {
         let sp = toks[idx.checked_sub(offset)?];
-        (sp_next.start.saturating_sub(sp.end) <= 4
-            && src[sp.end as usize..sp_next.start as usize].chars().all(char::is_whitespace))
-        .then_some((sp, &src[sp.range()]))
+        let gap = &src[sp.end as usize..end as usize];
+        gap.chars()
+            .all(|ch| ch.is_whitespace() && !turbo_unicode::whitespace::is_line_break(ch as u32))
+            .then_some((sp, &src[sp.range()]))
     };
-    let p2 = prev_of(p1, 2);
-    let p3 = prev_of(p2, 3);
+    let p1 = preceding(1, before_start);
+    let p2 = p1.and_then(|(sp, _)| preceding(2, sp.start));
+    let p3 = p2.and_then(|(sp, _)| preceding(3, sp.start));
     (p1, p2, p3)
 }
 
-fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
+const INVISIBLE_CUE_SEPARATORS: [char; 3] = ['\u{200b}', '\u{2060}', '\u{feff}'];
+
+/// Up to three cue words before the value, oldest first, paired with their
+/// source starts. Invisible separators can join cue words inside a token
+/// or attach the last cue word to the value in the same token.
+fn prev_cue_words(src: &str, toks: &[Span], before_start: u32) -> Vec<(u32, String)> {
+    let idx = toks.partition_point(|s| s.end <= before_start);
+    let cue_prefix = toks.get(idx).filter(|s| s.start < before_start).and_then(|s| {
+        src[s.start as usize..before_start as usize]
+            .ends_with(INVISIBLE_CUE_SEPARATORS)
+            .then_some(Span::new(s.start, before_start))
+    });
+    let mut words: Vec<(u32, String)> = Vec::new();
+    let mut next_start = before_start;
+    for sp in cue_prefix.into_iter().chain(toks[..idx].iter().rev().copied()) {
+        if words.len() >= 3 {
+            break;
+        }
+        let gap = &src[sp.end as usize..next_start as usize];
+        // A hyphen joins two cue words, but never a cue word and the value.
+        if !(gap.chars().all(|c| c.is_whitespace() || INVISIBLE_CUE_SEPARATORS.contains(&c))
+            || (gap == "-" && !words.is_empty()))
+        {
+            break;
+        }
+        let text = &src[sp.range()];
+        let mut parts: Vec<(u32, String)> = Vec::new();
+        let mut offset = 0usize;
+        for part in text.split(INVISIBLE_CUE_SEPARATORS) {
+            if !part.is_empty() {
+                parts.push((sp.start + offset as u32, part.to_ascii_lowercase()));
+            }
+            offset += part.len();
+            if offset < text.len() {
+                offset += text[offset..].chars().next().map_or(0, char::len_utf8);
+            }
+        }
+        for part in parts.into_iter().rev() {
+            if words.len() < 3 {
+                words.push(part);
+            }
+        }
+        next_start = sp.start;
+    }
+    words.reverse();
+    words
+}
+
+/// A negated bound (`no more than`, `not over`) joined by a hyphen, an
+/// invisible separator, or whitespace of any width. A separator can
+/// also join the negation and its cue inside a single token.
+fn widen_negated_cue(src: &str, toks: &[Span], val_span: Span) -> Option<(Span, QueryComparisonOp)> {
+    let words = prev_cue_words(src, toks, val_span.start);
+    if let [(sp3, w3), (_, w2), (_, w1)] = words.as_slice() {
+        let op = match (w3.as_str(), w2.as_str(), w1.as_str()) {
+            ("no" | "not", "less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Gte),
+            ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
+            _ => None,
+        };
+        if let Some(op) = op {
+            return Some((Span::new(*sp3, val_span.end), op));
+        }
+    }
+    if let [(sp2, w2), (_, w1)] = &words[words.len().saturating_sub(2)..] {
+        let op = match (w2.as_str(), w1.as_str()) {
+            ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
+            ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
+            ("no", "less") => Some(QueryComparisonOp::Gte),
+            ("no", "more") => Some(QueryComparisonOp::Lte),
+            _ => None,
+        };
+        if let Some(op) = op {
+            return Some((Span::new(*sp2, val_span.end), op));
+        }
+    }
+    None
+}
+
+pub(crate) fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryComparisonOp) {
+    if let Some(negated) = widen_negated_cue(src, toks, val_span) {
+        return negated;
+    }
     let (p1, p2, p3) = prev_tokens(src, toks, val_span.start);
     if let (Some((_, w1)), Some((_, w2)), Some((sp3, w3))) = (p1, p2, p3) {
-        let l1 = w1.to_ascii_lowercase();
-        let l2 = w2.to_ascii_lowercase();
-        let l3 = w3.to_ascii_lowercase();
+        let l1 = w1.to_lowercase();
+        let l2 = w2.to_lowercase();
+        let l3 = w3.to_lowercase();
         let three_word = match (l3.as_str(), l2.as_str(), l1.as_str()) {
-            ("no" | "not", "less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Gte),
+            ("no" | "not", "less" | "fewer" | "lower", "than") | ("por", "lo", "menos") => Some(QueryComparisonOp::Gte),
             ("no" | "not", "more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Lte),
             _ => None,
         };
@@ -159,15 +240,19 @@ fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryCo
         }
     }
     if let (Some((_, w1)), Some((sp2, w2))) = (p1, p2) {
-        let l1 = w1.to_ascii_lowercase();
-        let l2 = w2.to_ascii_lowercase();
+        let l1 = w1.to_lowercase();
+        let l2 = w2.to_lowercase();
         let two_word = match (l2.as_str(), l1.as_str()) {
             ("no" | "not", "over" | "above" | "exceeding") => Some(QueryComparisonOp::Lte),
             ("no" | "not", "under" | "below") => Some(QueryComparisonOp::Gte),
             ("more" | "greater" | "higher", "than") => Some(QueryComparisonOp::Gt),
             ("less" | "fewer" | "lower", "than") => Some(QueryComparisonOp::Lt),
-            ("at", "least") | ("no", "less") => Some(QueryComparisonOp::Gte),
-            ("at", "most") | ("up", "to") | ("no", "more") => Some(QueryComparisonOp::Lte),
+            ("at", "least") | ("no", "less") | ("al", "menos") | ("como", "mínimo" | "minimo") => {
+                Some(QueryComparisonOp::Gte)
+            }
+            ("at", "most") | ("up", "to") | ("no", "more") | ("como", "máximo" | "maximo") => {
+                Some(QueryComparisonOp::Lte)
+            }
             _ => None,
         };
         if let Some(op) = two_word {
@@ -178,133 +263,36 @@ fn widen_numeric_cue(src: &str, toks: &[Span], val_span: Span) -> (Span, QueryCo
         let l1 = w1.to_ascii_lowercase();
         let one_word = match l1.as_str() {
             "over" | "above" | "exceeding" | ">" => Some(QueryComparisonOp::Gt),
-            "min" | "minimum" | ">=" => Some(QueryComparisonOp::Gte),
+            "min" | "minimum" | ">=" | "\u{2265}" | "\u{2a7e}" => Some(QueryComparisonOp::Gte),
             "under" | "below" | "<" => Some(QueryComparisonOp::Lt),
-            "max" | "maximum" | "<=" => Some(QueryComparisonOp::Lte),
+            "max" | "maximum" | "<=" | "\u{2264}" | "\u{2a7d}" => Some(QueryComparisonOp::Lte),
             _ => None,
         };
         if let Some(op) = one_word {
             return (Span::new(sp1.start, val_span.end), op);
         }
     }
+    let idx = toks.partition_point(|s| s.end <= val_span.start);
+    let floor = toks[..idx].last().map_or(0, |s| s.end as usize);
+    if let Some((at, relation)) =
+        turbo_grammar::time::comparison_sign(src, val_span.start as usize, val_span.end as usize)
+        && at >= floor
+        // A negated sign (`not < $50`) is left as a plain value, as a
+        // negated word cue with no flip of its own is.
+        && !toks[..toks.partition_point(|t| t.end as usize <= at)].last().is_some_and(|t| {
+            let w = &src[t.range()];
+            w.eq_ignore_ascii_case("no") || w.eq_ignore_ascii_case("not")
+        })
+    {
+        let op = match relation {
+            Relation::Until => QueryComparisonOp::Lte,
+            Relation::Since => QueryComparisonOp::Gte,
+            Relation::After => QueryComparisonOp::Gt,
+            _ => QueryComparisonOp::Lt,
+        };
+        return (Span::new(at as u32, val_span.end), op);
+    }
     (val_span, QueryComparisonOp::Eq)
-}
-
-fn enrich_temporal(
-    src: &str,
-    toks: &[Span],
-    val_span: Span,
-    t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
-    let (span, op, t) = relate_temporal(src, toks, val_span, t);
-    negate_temporal(src, toks, span, op, t)
-}
-
-/// A `no` or `not` right before a one-sided bound keeps the bound and
-/// flips the comparison, as for a money bound (`no more than $50`): the
-/// named time itself is in. `not before 3pm` is from 3pm on, `no later than
-/// 3pm` up to and at 3pm, `no antes del lunes` from Monday on.
-fn negate_temporal(
-    src: &str,
-    toks: &[Span],
-    span: Span,
-    op: QueryComparisonOp,
-    mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
-    let flipped = match op {
-        QueryComparisonOp::Lt => QueryComparisonOp::Gte,
-        QueryComparisonOp::Lte => QueryComparisonOp::Gt,
-        QueryComparisonOp::Gt => QueryComparisonOp::Lte,
-        QueryComparisonOp::Gte => QueryComparisonOp::Lt,
-        _ => return (span, op, t),
-    };
-    let one_sided = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
-    let preceding = toks[..toks.partition_point(|token| token.end <= span.start)].last();
-    match preceding {
-        Some(sp)
-            if one_sided
-                && src[sp.end as usize..span.start as usize].chars().all(char::is_whitespace)
-                && (src[sp.range()].eq_ignore_ascii_case("no") || src[sp.range()].eq_ignore_ascii_case("not")) =>
-        {
-            std::mem::swap(&mut t.start_epoch_seconds, &mut t.end_epoch_seconds);
-            if matches!(t.modifier.relation, Relation::Before | Relation::Since | Relation::After | Relation::Until) {
-                t.modifier.relation = match flipped {
-                    QueryComparisonOp::Lt => Relation::Before,
-                    QueryComparisonOp::Lte => Relation::Until,
-                    QueryComparisonOp::Gt => Relation::After,
-                    _ => Relation::Since,
-                };
-            }
-            t.start_inclusive = flipped != QueryComparisonOp::Gt;
-            (Span::new(sp.start, span.end), flipped, t)
-        }
-        _ => (span, op, t),
-    }
-}
-
-fn relate_temporal(
-    src: &str,
-    toks: &[Span],
-    val_span: Span,
-    mut t: TemporalFilter,
-) -> (Span, QueryComparisonOp, TemporalFilter) {
-    let existing_op = match (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) {
-        (_, _, Relation::After) if t.start_inclusive => Some(QueryComparisonOp::Gte),
-        (_, _, Relation::After | Relation::More) => Some(QueryComparisonOp::Gt),
-        (_, _, Relation::Since) => Some(QueryComparisonOp::Gte),
-        (_, _, Relation::Before | Relation::Less) => Some(QueryComparisonOp::Lt),
-        (_, _, Relation::Until) => Some(QueryComparisonOp::Lte),
-        (Some(_), None, _) => {
-            let low = src[val_span.range()].to_ascii_lowercase();
-            Some(if low.starts_with("after ") { QueryComparisonOp::Gt } else { QueryComparisonOp::Gte })
-        }
-        (None, Some(_), _) => Some(QueryComparisonOp::Lt),
-        _ => None,
-    };
-    if let Some(op) = existing_op {
-        return (val_span, op, t);
-    }
-    if let (Some((sp1, w1)), _, _) = prev_tokens(src, toks, val_span.start) {
-        let l1 = w1.to_ascii_lowercase();
-        match l1.as_str() {
-            "since" | "from" => {
-                t.end_epoch_seconds = None;
-                t.duration_ms = None;
-                return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Gte, t);
-            }
-            "after" => {
-                // The bound is the end of the named range, which is already
-                // after it.
-                t.start_inclusive = t.end_epoch_seconds.is_some();
-                t.start_epoch_seconds = t.end_epoch_seconds.or(t.start_epoch_seconds);
-                t.end_epoch_seconds = None;
-                t.duration_ms = None;
-                let op = if t.start_inclusive { QueryComparisonOp::Gte } else { QueryComparisonOp::Gt };
-                return (Span::new(sp1.start, val_span.end), op, t);
-            }
-            "before" | "until" => {
-                t.end_epoch_seconds = t.start_epoch_seconds.or(t.end_epoch_seconds);
-                t.start_epoch_seconds = None;
-                t.duration_ms = None;
-                return (Span::new(sp1.start, val_span.end), QueryComparisonOp::Lt, t);
-            }
-            "in" | "during" | "on" => {
-                let cmp = if t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some() {
-                    QueryComparisonOp::Range
-                } else {
-                    QueryComparisonOp::Eq
-                };
-                return (Span::new(sp1.start, val_span.end), cmp, t);
-            }
-            _ => {}
-        }
-    }
-    let cmp = if t.start_epoch_seconds.is_some() && t.end_epoch_seconds.is_some() {
-        QueryComparisonOp::Range
-    } else {
-        QueryComparisonOp::Eq
-    };
-    (val_span, cmp, t)
 }
 
 fn widen_place_preposition(src: &str, toks: &[Span], val_span: Span) -> Span {
@@ -412,78 +400,4 @@ fn link_entity_spans(doc: &Document, linker: Option<&Arc<EntityLinker>>) -> Resu
         }
     }
     Ok(map)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::OnceLock;
-
-    use turbo_analysis::Span;
-    use turbo_analysis_layers::Relation;
-
-    use crate::model::TemporalFilter;
-    use crate::one_pass_types::QueryComparisonOp::{self, Gt, Gte, Lt, Lte, Range};
-    use crate::{OnePassQueryAnalyzer, StructuredFilterPayload};
-
-    type Bounds = (Option<i64>, Option<i64>);
-
-    /// The `3pm` filter with the given relation and bounds.
-    fn filter(relation: Relation, (start, end): Bounds) -> TemporalFilter {
-        static THREE_PM: OnceLock<TemporalFilter> = OnceLock::new();
-        let mut t = THREE_PM
-            .get_or_init(|| {
-                let plan = OnePassQueryAnalyzer::builder().build().unwrap().analyze("3pm").unwrap();
-                let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-                let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
-                t.clone()
-            })
-            .clone();
-        (t.start_epoch_seconds, t.end_epoch_seconds, t.modifier.relation) = (start, end, relation);
-        t
-    }
-
-    /// `src` is `<cue> 3pm`; the bound is on `3pm`.
-    fn negate(src: &str, op: QueryComparisonOp, t: TemporalFilter) -> (Span, QueryComparisonOp, TemporalFilter) {
-        let at = src.find("3pm").unwrap() as u32;
-        let toks = [Span::new(0, at - 1), Span::new(at, at + 3)];
-        super::negate_temporal(src, &toks, toks[1], op, t)
-    }
-
-    #[test]
-    fn a_negation_flips_each_one_sided_bound() {
-        const B: Option<i64> = Some(54_000);
-        for (op, relation, bounds, want_op, want_relation, want_bounds) in [
-            (Lt, Relation::Before, (None, B), Gte, Relation::Since, (B, None)),
-            (Lte, Relation::Until, (None, B), Gt, Relation::After, (B, None)),
-            // `after` the end of a period (inclusive) flips to `before` it.
-            (Gte, Relation::After, (B, None), Lt, Relation::Before, (None, B)),
-            (Gt, Relation::After, (B, None), Lte, Relation::Until, (None, B)),
-            (Gte, Relation::Since, (B, None), Lt, Relation::Before, (None, B)),
-            // A bound the fallback read off a word keeps its empty relation.
-            (Gt, Relation::None, (B, None), Lte, Relation::None, (None, B)),
-        ] {
-            for cue in ["not", "No"] {
-                let (span, got_op, got) = negate(&format!("{cue} 3pm"), op, filter(relation, bounds));
-                assert_eq!(span, Span::new(0, cue.len() as u32 + 4), "{cue} {op:?}");
-                let want = TemporalFilter { start_inclusive: want_op != Gt, ..filter(want_relation, want_bounds) };
-                assert_eq!((got_op, got), (want_op, want), "{cue} {op:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn only_a_one_sided_bound_after_no_or_not_flips() {
-        const B: Option<i64> = Some(54_000);
-        for (src, op, relation, bounds) in [
-            // Another word, or a range, or a duration with no bound to move.
-            ("now 3pm", Lt, Relation::Before, (None, B)),
-            ("not 3pm", Range, Relation::None, (B, Some(57_600))),
-            ("not 3pm", Gt, Relation::More, (None, None)),
-            ("not 3pm", Lt, Relation::Before, (B, B)),
-        ] {
-            let t = filter(relation, bounds);
-            let (span, got_op, got) = negate(src, op, t.clone());
-            assert_eq!((span, got_op, got), (Span::new(4, 7), op, t), "{src} {op:?}");
-        }
-    }
 }

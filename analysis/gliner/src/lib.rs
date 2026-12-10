@@ -20,6 +20,7 @@ mod precision_evidence;
 mod precision_rules;
 mod projection;
 mod recurrent;
+mod runs;
 mod schema;
 mod subwords;
 pub mod train;
@@ -155,8 +156,28 @@ impl Model {
             lora: None,
         })
     }
+    /// The same model with `sessions` encoder sessions on its core bundle,
+    /// so that many calls encode at the same time; each one more is a
+    /// session on the loaded bundle, its weights loaded once. The CPU
+    /// encoder itself holds no session and runs any number of calls at
+    /// once, so it is returned as it is.
+    pub fn with_sessions(mut self, sessions: u32) -> Result<Self, turbo::status::Error> {
+        if let Backend::Table(table, _) = &mut self.encoder {
+            table.open_sessions(sessions)?;
+        }
+        Ok(self)
+    }
     pub fn config(&self) -> &Config {
         &self.config
+    }
+    /// Windows one call encodes in a single run: the core session's rows
+    /// (`EncoderOptions::max_batch`), or 1 for the CPU encoder itself and
+    /// for a model with LoRA adapters.
+    pub fn batch_limit(&self) -> usize {
+        match &self.encoder {
+            Backend::Table(t, _) if self.lora.is_none() => t.max_batch(),
+            _ => 1,
+        }
     }
     pub fn context_limit(&self) -> usize {
         self.encoder_config().max_sequence
@@ -199,11 +220,21 @@ impl Model {
         }
     }
 
-    /// Activity and poison state of the core encoder session, when present.
+    /// Activity and poison state of the core encoder sessions as one, when
+    /// present: active when any session runs, poisoned when any is.
     pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
         match &self.encoder {
             Backend::Cpu(_) => None,
             Backend::Table(t, _) => Some(t.session_status()),
+        }
+    }
+
+    /// Activity and poison state of each core encoder session; none for
+    /// the CPU encoder itself.
+    pub fn encoder_session_statuses(&self) -> Vec<turbo_analysis_embed::encoder::SessionRunStatus> {
+        match &self.encoder {
+            Backend::Cpu(_) => Vec::new(),
+            Backend::Table(t, _) => t.session_statuses(),
         }
     }
 
@@ -248,7 +279,7 @@ impl Model {
                     out.extend_from_slice(&h.data()[at * h.width()..(at + 1) * h.width()]);
                 }
             }
-            Backend::Table(t, _) => t.states(p, &mut out)?,
+            Backend::Table(t, _) => t.states(&[p], &mut out)?,
         }
         Ok(out)
     }
@@ -275,15 +306,54 @@ impl Model {
                 let h = e.encode(&p.ids, &vec![true; p.ids.len()]).map_err(|e| e.message)?;
                 self.heads.score_with_work(h.data(), h.width(), &p.prompts, &p.words, self.config.max_width, work)
             }
-            Backend::Table(t, _) => {
-                // The prompts' and words' states, one row each, in order.
-                let mut states = Vec::new();
-                t.states(p, &mut states)?;
-                let (np, nw) = (p.prompts.len(), p.words.len());
-                let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
-                self.heads.score_with_work(&states, width, &prompts, &words, self.config.max_width, work)
+            Backend::Table(..) => {
+                let mut scored = self.score_batch_with_work(&[p], schema, work)?;
+                Ok(scored.pop().unwrap_or_default())
             }
         }
+    }
+    /// [`score_packed`](Self::score_packed) for each of `packed`, in order.
+    /// On a core bundle, up to [`batch_limit`](Self::batch_limit) of them
+    /// go through the encoder as the rows of one run; the heads then read
+    /// each one's states apart, so an input's candidates do not depend on
+    /// the inputs it ran beside, past the encoder's own tolerance.
+    pub fn score_batch(
+        &self,
+        packed: &[&PackedInput],
+        schema: &ExtractionSchema,
+    ) -> Result<Vec<Vec<Candidate>>, String> {
+        self.score_batch_with_work(packed, schema, &mut heads::Work::default())
+    }
+    pub(crate) fn score_batch_with_work(
+        &self,
+        packed: &[&PackedInput],
+        schema: &ExtractionSchema,
+        work: &mut heads::Work,
+    ) -> Result<Vec<Vec<Candidate>>, String> {
+        let table = match &self.encoder {
+            Backend::Table(t, _) if self.lora.is_none() => t,
+            _ => return packed.iter().map(|p| self.score_packed_with_work(p, schema, work)).collect(),
+        };
+        for p in packed {
+            p.check(&self.config, self.encoder.config(), schema.labels().len())?;
+        }
+        let width = self.encoder.config().hidden;
+        let mut scored = Vec::with_capacity(packed.len());
+        let mut states = Vec::new();
+        for run in packed.chunks(table.max_batch()) {
+            // Each input's prompts' and words' states, one row each, in
+            // order, one input after another.
+            table.states(run, &mut states)?;
+            let mut at = 0;
+            for p in run {
+                let (np, nw) = (p.prompts.len(), p.words.len());
+                let own = &states[at * width..(at + np + nw) * width];
+                at += np + nw;
+                let (prompts, words): (Vec<usize>, Vec<usize>) = ((0..np).collect(), (np..np + nw).collect());
+                scored.push(self.heads.score_with_work(own, width, &prompts, &words, self.config.max_width, work)?);
+            }
+        }
+        Ok(scored)
     }
 }
 /// Stable logit-priority decoding. Nested mode allows containment but rejects

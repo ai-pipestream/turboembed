@@ -117,9 +117,9 @@ class PullRequestTests(unittest.TestCase):
         self.write("analysis/shared/src/lib.rs")
         plan = self.plan()
         self.assertEqual(plan["packages"], ["shared", "turbo"])
-        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
+        self.assertEqual(plan["lanes"], ["backend-linux", "java", "static"])
 
-    def test_core_test_fixture_requires_both_pr_backends(self):
+    def test_core_test_fixture_requires_the_linux_backend_only(self):
         self.write("testdata/quantize/sentence-transformers-145ef47d.txt")
         plan = self.plan()
         paths = subprocess.check_output(
@@ -128,26 +128,31 @@ class PullRequestTests(unittest.TestCase):
         )
         outputs = dict(line.split("=", 1) for line in paths.splitlines())
         outputs.update((key, json.dumps(value)) for key, value in plan.items())
-        jobs = ("changes lint windows-lint backends-linux backends-macos test features "
+        jobs = ("shortcuts changes lint windows-lint backends-linux backends-macos test features "
                 "fuzz bench-throughput proto java-jni static-parity").split()
         results = {name: {"result": "success"} for name in jobs}
         results["changes"]["outputs"] = outputs
         checker = SELECTOR.with_name("check-ci-lanes.sh")
         subprocess.run([checker, json.dumps(results), "pull_request"], capture_output=True, check=True)
-        for os_name in ("linux", "macos"):
-            with self.subTest(os=os_name):
-                self.assertIn(f"backend-{os_name}", plan["lanes"])
-                job = f"backends-{os_name}"
+        self.assertIn("backend-linux", plan["lanes"])
+        # The macOS backend lane is an hourly eval: a pull request never
+        # selects or waits for it.
+        self.assertNotIn("backend-macos", plan["lanes"])
+        for job, required in (("backends-linux", True), ("backends-macos", False)):
+            with self.subTest(job=job):
                 missing = results | {job: {"result": "skipped"}}
                 skipped = subprocess.run([checker, json.dumps(missing), "pull_request"], capture_output=True, text=True)
-                self.assertNotEqual(skipped.returncode, 0)
-                self.assertIn(f"Required CI lane did not succeed: {job}", skipped.stderr)
+                if required:
+                    self.assertNotEqual(skipped.returncode, 0)
+                    self.assertIn(f"Required CI lane did not succeed: {job}", skipped.stderr)
+                else:
+                    self.assertEqual(skipped.returncode, 0, skipped.stderr)
 
     def test_reverse_dependencies_propagate_transitively(self):
         self.write("analysis/deep/src/lib.rs")
         plan = self.plan()
         self.assertEqual(plan["packages"], ["deep", "mid", "turbo"])
-        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
+        self.assertEqual(plan["lanes"], ["backend-linux", "java", "static"])
         self.assertTrue(plan["features"])
 
     def test_build_dependency_reaches_transitive_consumers(self):
@@ -166,7 +171,10 @@ class PullRequestTests(unittest.TestCase):
         cases = [
             (("README.md", "AGENTS.md", "CHANGELOG.md", "rustfmt.toml", "docs/usage.md",
               ".github/runner/supervise.sh", "scripts/runner-supervise-test.sh"), [], []),
-            (("clients/java-jni/pom.xml", "clients/pom.xml", "scripts/maven-ci.sh"), [], ["java", "proto"]),
+            (("clients/java-jni/build.gradle", "clients/java/build.gradle", "clients/build.gradle",
+              "clients/settings.gradle", "clients/gradle.properties", "clients/gradle/libs.versions.toml",
+              "clients/gradle/wrapper/gradle-wrapper.properties", "clients/gradlew", "clients/gradlew.bat"),
+             [], ["java", "proto"]),
             (("LICENSE", "clients/python/example.py", ".github/actions/setup-buf/action.yml", "scripts/package-proto-stubs.sh",
               "scripts/build-web.sh", "scripts/e2e-web.sh", "scripts/generate-web-stubs.sh"), [], ["proto"]),
             (("examples/docling/clients/java/DoclingClient.java", "examples/docling/clients/python/docling_client.py",
@@ -186,7 +194,7 @@ class PullRequestTests(unittest.TestCase):
         self.write("analysis/suffix/src/lib.rs")
         plan = self.plan()
         self.assertEqual(plan["packages"], ["deep", "suffix"])
-        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos"])
+        self.assertEqual(plan["lanes"], ["backend-linux"])
 
     def test_deleted_manifest_falls_back_to_everything(self):
         # A manifest deleted from a directory another crate now owns selects
@@ -209,7 +217,7 @@ class PullRequestTests(unittest.TestCase):
         self.write("testdata/shared.bin")
         plan = self.plan()
         self.assertEqual(plan["packages"], ALL)
-        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "proto", "static"])
+        self.assertEqual(plan["lanes"], ["backend-linux", "java", "proto", "static"])
         self.assertEqual(plan["shards"], [1, 2, 3, 4])
 
     def test_java_and_python_share_proto_tests(self):
@@ -231,7 +239,7 @@ class PullRequestTests(unittest.TestCase):
         self.write("core/src/lib.rs")
         plan = self.plan()
         self.assertEqual(plan["packages"], ["turbo"])
-        self.assertEqual(plan["lanes"], ["backend-linux", "backend-macos", "java", "static"])
+        self.assertEqual(plan["lanes"], ["backend-linux", "java", "static"])
 
     def test_bundle_change_runs_the_static_lane(self):
         self.write("bundle/src/lib.rs")
@@ -254,7 +262,6 @@ class PullRequestTests(unittest.TestCase):
         ("docs/analysis.md", ["turbo-bpe-trainer", "turbo-markdown-parser", "turbo-structure"], []),
         ("docs/normalizers.md", ["turbo-normalize"], []),
         ("docs/grpc-quickstart.md", [], ["proto"]),
-        ("scripts/test-grpc-quickstart.py", [], ["proto"]),
         ("docs/grpc.md", ["turbo-kserve"], ["proto"]),
         ("docs/pii.md", ["turbo-pii"], []),
         ("docs/licences.md", ["turbo-normalize"], []),
@@ -262,10 +269,10 @@ class PullRequestTests(unittest.TestCase):
         ("NOTICE", ["turbo-matcher"], ["proto"]),
         ("clients/java/src/test/resources/mapping-cases.txt", ["turbo-kserve"], ["java", "proto"]),
         ("clients/java-api/src/main/java/TurboPiiKind.java", ["turbo-kserve"], ["java", "proto"]),
-        ("include/turbo/turbo.h", ["turbo"], ["backend-linux", "backend-macos", "java", "static"]),
+        ("include/turbo/turbo.h", ["turbo"], ["backend-linux", "java", "static"]),
         ("bundle/recipes/bge-m3.json", ["turbo", "turbo-bundle", "turbo-eval"],
-         ["backend-linux", "backend-macos", "java", "static"]),
-        ("analysis/sat/tests/data/texts.jsonl", ["turbo"], ["backend-linux", "backend-macos", "java", "static"]),
+         ["backend-linux", "java", "static"]),
+        ("analysis/sat/tests/data/texts.jsonl", ["turbo"], ["backend-linux", "java", "static"]),
         ("analysis/goldens/data/example.golden", ["turbo-hunspell", "turbo-phrase-chunker"], []),
         ("analysis/zoo/index/zoo.json", ["turbo-pins"], []),
         ("analysis/train-recipes/masc-references.txt", ["turbo-pins"], []),

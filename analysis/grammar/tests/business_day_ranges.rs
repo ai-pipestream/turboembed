@@ -1,0 +1,184 @@
+use turbo_analysis::ViewId;
+use turbo_analysis_layers::{DateTime, Relation, TimeGrain, TimeKind};
+use turbo_grammar::TimeAnnotator;
+
+#[test]
+fn business_day_ranges_require_whole_counts() {
+    let annotator = TimeAnnotator::english();
+    let reference = DateTime::parse("2026-07-17T00:00");
+    for text in ["next 1.5 business days", "past 1.5 business days", "next 1.001 business days"] {
+        let rows = annotator.find(text, ViewId::SOURCE, reference);
+        let ranges: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, _)| rows.get(i))
+            .filter(|row| row.kind == TimeKind::DateRange)
+            .map(|row| row.timex)
+            .collect();
+        assert!(ranges.is_empty(), "{text} produces {ranges:?}");
+    }
+    for (text, expected) in [
+        ("next 2 business days", "(2026-07-20,2026-07-22,P2BD)"),
+        ("past 2 business days", "(2026-07-15,2026-07-17,P2BD)"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, reference);
+        let mentions: Vec<_> =
+            rows.spans.iter().map(|(i, span)| (&text[span.range()], rows.get(i).kind, rows.get(i).timex)).collect();
+        assert_eq!(mentions, [(text, TimeKind::DateRange, expected)]);
+    }
+}
+
+#[test]
+fn next_and_following_business_day_match_one_business_day_after_today() {
+    let annotator = TimeAnnotator::english();
+    let phrases = [
+        "next business day",
+        "the next business day",
+        "following business day",
+        "the following business day",
+        "next working day",
+        "the next working day",
+        "following working day",
+        "the following working day",
+    ];
+    for (reference_text, expected_timex) in [
+        // Friday, Saturday, and Sunday all advance to Monday.
+        ("2026-07-17T00:00", "2026-07-20"),
+        ("2026-07-18T00:00", "2026-07-20"),
+        ("2026-07-19T00:00", "2026-07-20"),
+        // Tuesday advances to Wednesday.
+        ("2026-07-14T00:00", "2026-07-15"),
+    ] {
+        let reference = DateTime::parse(reference_text);
+        let baseline_rows = annotator.find("1 business day after today", ViewId::SOURCE, reference);
+        assert_eq!(baseline_rows.spans.len(), 1);
+        let baseline = baseline_rows.get(baseline_rows.spans.iter().next().unwrap().0);
+        assert_eq!(baseline.kind, TimeKind::Date);
+        assert_eq!(baseline.grain, TimeGrain::Day);
+        assert_eq!(baseline.timex, expected_timex);
+
+        for text in phrases {
+            let rows = annotator.find(text, ViewId::SOURCE, reference);
+            let mentions: Vec<_> = rows
+                .spans
+                .iter()
+                .map(|(i, span)| {
+                    let row = rows.get(i);
+                    (&text[span.range()], row.kind, row.grain, row.timex, row.start, row.end)
+                })
+                .collect();
+            assert_eq!(
+                mentions,
+                [(text, baseline.kind, baseline.grain, baseline.timex, baseline.start, baseline.end)],
+                "{text} at {reference_text}",
+            );
+        }
+    }
+}
+
+#[test]
+fn next_business_day_rejects_plurals_and_composes_with_bounds() {
+    let annotator = TimeAnnotator::english();
+    let friday = DateTime::parse("2026-07-17T00:00");
+
+    for text in [
+        "next business days",
+        "the next business days",
+        "next working days",
+        "the following working days",
+        "this business day",
+        "coming business day",
+        "upcoming working day",
+        "last business day",
+        "previous business day",
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> = rows.spans.iter().map(|(i, _)| rows.get(i).timex).collect();
+        assert!(mentions.is_empty(), "{text} produces {mentions:?}");
+    }
+
+    // `night` is a part of day on its own, never a business day.
+    for text in ["next business night", "the next working night"] {
+        let rows = annotator.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> =
+            rows.spans.iter().map(|(i, span)| (&text[span.range()], rows.get(i).kind, rows.get(i).timex)).collect();
+        assert_eq!(mentions, [("night", TimeKind::TimeRange, "TNI")], "{text}");
+    }
+
+    for text in ["by the next business day", "before the following working day"] {
+        let rows = annotator.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.modifier.relation, row.timex)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, TimeKind::DateRange, Relation::Before, "2026-07-20")]);
+    }
+
+    let sentence = "If submitted Friday, the next business day is Monday";
+    let rows = annotator.find(sentence, ViewId::SOURCE, friday);
+    let mentions: Vec<_> =
+        rows.spans.iter().map(|(i, span)| (&sentence[span.range()], rows.get(i).kind, rows.get(i).timex)).collect();
+    assert_eq!(
+        mentions,
+        [
+            ("Friday", TimeKind::Date, "XXXX-WXX-5"),
+            ("the next business day", TimeKind::Date, "2026-07-20"),
+            ("Monday", TimeKind::Date, "XXXX-WXX-1"),
+        ],
+    );
+}
+
+#[test]
+fn next_business_day_composes_with_clock_and_morning() {
+    let annotator = TimeAnnotator::english();
+    let friday = DateTime::parse("2026-07-17T09:00");
+    let seconds = |text| DateTime::parse(text).map(DateTime::local_seconds);
+    for (text, kind, timex, start, end) in [
+        ("next business day at 3pm", TimeKind::DateTime, "2026-07-20T15", "2026-07-20T15:00", None),
+        (
+            "next business day morning",
+            TimeKind::DateTimeRange,
+            "2026-07-20TMO",
+            "2026-07-20T08:00",
+            Some("2026-07-20T12:00"),
+        ),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.timex, row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, kind, timex, seconds(start), end.and_then(seconds))], "{text}");
+    }
+}
+
+#[test]
+fn next_business_day_range_ends_on_a_weekday_of_its_week() {
+    let annotator = TimeAnnotator::english();
+    let friday = DateTime::parse("2026-07-17T09:00");
+    let seconds = |text| DateTime::parse(text).map(DateTime::local_seconds);
+    for (text, timex, end) in [
+        ("from next business day until Friday", "(2026-07-20,2026-07-24,P4D)", "2026-07-24T00:00"),
+        ("between next business day and Friday", "(2026-07-20,2026-07-24,P4D)", "2026-07-24T00:00"),
+        ("from the next business day until Thursday", "(2026-07-20,2026-07-23,P3D)", "2026-07-23T00:00"),
+    ] {
+        let rows = annotator.find(text, ViewId::SOURCE, friday);
+        let mentions: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (&text[span.range()], row.kind, row.timex, row.start, row.end)
+            })
+            .collect();
+        assert_eq!(mentions, [(text, TimeKind::DateRange, timex, seconds("2026-07-20T00:00"), seconds(end))], "{text}");
+    }
+}

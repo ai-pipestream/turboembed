@@ -40,6 +40,27 @@ message ProjectSearchDocumentRequest
 
   // Optional 32-byte SHA-256 digest of the caller's analyzer/bundle config.
   bytes analyzer_config_digest = 7;
+
+  // Measures the quality of the source view and of the target view for
+  // SearchQualitySummary.views (#2416), where the document holds no
+  // measurement of that view alone. False, the default, measures nothing:
+  // the answer lists the instances the document already holds.
+  //
+  // Each view is measured from its own text, sentences and tokens, as
+  // turbo:noise, turbo:artifacts and turbo:text_quality instances named
+  // `search:original` (view 0) and `search:rewritten` (any other target
+  // view). An instance already measured on the view alone is reused, in
+  // any state, and that kind is not measured again. A view with no
+  // sentences or tokens of its own is split by the rule sentence detector
+  // and the UAX #29 word tokenizer first. The cost is one pass of each
+  // missing step over each of the two texts; a document measured on both
+  // views pays nothing. The instances exist for this answer only: they are
+  // not in the graph the result identity names and are stored nowhere.
+  //
+  // This grants nothing. A view whose text may not leave under pii_output
+  // is not measured, and every measurement passes the same disclosure
+  // gate as one the document held.
+  bool measure_quality = 8;
 }
 
 // Assessment state of a quality or NLP measurement layer (#1905).
@@ -53,6 +74,14 @@ enum SearchAssessmentState
 
   // Layer attempted execution and failed or was skipped due to upstream error.
   SEARCH_ASSESSMENT_STATE_FAILED = 2;
+
+  // The measurement exists and the answer's PII disclosure holds it back
+  // (#2416): its values, its error, its provenance and its digests are all
+  // left out, whether it was measured clean, measured dirty or failed.
+  // Only a SearchQualityMeasurement carries this state. The three legacy
+  // *_state fields of SearchQualitySummary never do: there a withheld
+  // layer still reads UNASSESSED.
+  SEARCH_ASSESSMENT_STATE_WITHHELD = 3;
 }
 
 // Summary of one text view's alignment lineage for deterministic replay.
@@ -280,7 +309,121 @@ message SearchCategorySentiment
   repeated SearchAspectSummary aspects = 4;
 }
 
+// Which text a per-view quality summary describes (#2416).
+enum SearchQualityViewRole
+{
+  SEARCH_QUALITY_VIEW_ROLE_UNSPECIFIED = 0;
+
+  // The document's source text (view_id 0), before any rewrite.
+  SEARCH_QUALITY_VIEW_ROLE_ORIGINAL = 1;
+
+  // A view made from the source: a normalization or a PII rewrite. The
+  // label says which text was measured. Whether that text may leave is
+  // the disclosure's decision, never this label's.
+  SEARCH_QUALITY_VIEW_ROLE_REWRITTEN = 2;
+}
+
+// Which quality layer a SearchQualityMeasurement is of (#2416).
+enum SearchQualityKind
+{
+  SEARCH_QUALITY_KIND_UNSPECIFIED = 0;
+
+  // turbo:noise: worst_noise_score and union_noise_chars.
+  SEARCH_QUALITY_KIND_NOISE = 1;
+
+  // turbo:artifacts: artifact_count.
+  SEARCH_QUALITY_KIND_ARTIFACTS = 2;
+
+  // turbo:text_quality: metrics.
+  SEARCH_QUALITY_KIND_TEXT_QUALITY = 3;
+}
+
+// One quality measurement of one view (#2416): the layer instance that
+// holds it, what produced it, the views it was made from, and its
+// figures. What is set follows `state`:
+//
+// - UNASSESSED: no layer instance of this kind was written for the view.
+//   Nothing else is set. It is never a stand-in for a measurement on
+//   another view.
+// - WITHHELD: an instance exists and the PII disclosure holds it back.
+//   `provenance` names the layer and instance and nothing more; no
+//   figure, error, lineage or digest is set, so two source values that
+//   rewrite to the same text answer alike.
+// - FAILED: the instance was skipped or failed. `provenance`,
+//   `lineage_views` and `error` are set; no figure is.
+// - ASSESSED: `provenance`, `lineage_views` and the figures of `kind` are
+//   set, and only those: a zero is a measured zero.
+//
+// The figures are heuristic signals about the measured text, not a
+// calibrated accuracy measure, and the figures of two views are two
+// measurements: a rewrite changes ratios, readability, lexical diversity
+// and noise and artifact counts.
+message SearchQualityMeasurement
+{
+  SearchQualityKind kind = 1;
+  SearchAssessmentState state = 2;
+
+  // The layer instance and its processing provenance. `model_ref` is into
+  // SearchReplayProvenance.models (annotator, version, configuration).
+  // The three digests chain the source text digest, so they are set only
+  // when the source text may leave (SearchReplayProvenance).
+  optional LayerProvenance provenance = 3;
+
+  // The view ids this measurement was made from, ascending: the view its
+  // spans are in, and the view of every layer it read or was made on,
+  // followed back to the views. A measurement of the view's own text
+  // alone lists exactly SearchViewQuality.view_id. Any other list marks a
+  // copy projected from another view or a measurement made with another
+  // view's layers: it is not a fresh measurement of this view's text. A
+  // layer of unknown origin counts as the source's (view 0).
+  repeated uint32 lineage_views = 4;
+
+  // Why the measurement is FAILED.
+  optional LayerError error = 5;
+
+  // NOISE: the highest finding score, clamped to [0, 1].
+  optional double worst_noise_score = 6;
+  // NOISE: characters under any finding, each counted once.
+  optional int64 union_noise_chars = 7;
+  // ARTIFACTS: the number of findings.
+  optional int64 artifact_count = 8;
+  // TEXT_QUALITY: the metrics of the whole view.
+  optional QualityMetricsAnnotation metrics = 9;
+}
+
+// The quality measurements of one view, labelled with the text they
+// describe (#2416). The measured view is the one each layer instance sits
+// on, never the answer's target view.
+message SearchViewQuality
+{
+  // ORIGINAL for view_id 0, REWRITTEN for every other view.
+  SearchQualityViewRole role = 1;
+
+  // The measured view, as SearchReplayProvenance.views lists it.
+  uint32 view_id = 2;
+  string view_name = 3;
+
+  // SHA-256 of the measured view's UTF-8 text, equal to that view's
+  // ViewAlignmentSummary.text_sha256. Empty when the view's text may not
+  // leave.
+  bytes text_sha256 = 4;
+
+  // Every NOISE, ARTIFACTS and TEXT_QUALITY instance on the view, by kind
+  // then instance name. A kind with no instance on the view has one
+  // UNASSESSED entry, so each kind is always answered.
+  repeated SearchQualityMeasurement measurements = 5;
+}
+
 // Monotone text quality scalars with explicit #1905 assessment state (#2345).
+//
+// Fields 1 to 9 are the single summary of #2345 and keep its meaning: the
+// figures of the default turbo:noise, turbo:artifacts and
+// turbo:text_quality instances, whichever view each was measured on. They
+// carry no label of that view, and a measurement the PII disclosure holds
+// back reads UNASSESSED with zero figures. A consumer that must know which
+// text a figure describes, or must tell withheld from not measured, reads
+// `views` (#2416) and ignores fields 1 to 9. A default instance that may
+// leave has the same figures in its `views` entry.
 message SearchQualitySummary
 {
   SearchAssessmentState noise_state = 1;
@@ -292,6 +435,14 @@ message SearchQualitySummary
   optional QualityMetricsAnnotation metrics = 7;
   optional LayerError noise_error = 8;
   optional LayerError artifacts_error = 9;
+
+  // Per-view summaries by ascending view_id (#2416): the source view
+  // (ORIGINAL) and the answer's target view are always listed, then every
+  // other view that holds a quality layer instance. Original figures and
+  // digests leave only when the source text may (pii_output.full_text on a
+  // document holding PII); asking for a rewrite view never grants them.
+  // Empty on a message made before #2416.
+  repeated SearchViewQuality views = 10;
 }
 
 // Canonical KB entity mention tagged with syntactic/modality polarity (#2345).

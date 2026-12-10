@@ -477,55 +477,62 @@ struct Model {
     std::unique_ptr<turbo_hailo::Model> hef, tail;
 };
 
+// Check the descriptor before asking HailoRT to configure either encoder.
+int32_t describe_model(const turbo_backend_model *desc, turbo_hailo::ModelDesc &d, turbo_error *err) {
+    const bool pair = desc->format == TURBO_FORMAT_HEF_PAIR;
+    if (!pair && desc->format != TURBO_FORMAT_HEF)
+        return refuse(err, TURBO_E_UNSUPPORTED, "format %u: the hailo backend loads FORMAT_HEF or FORMAT_HEF_PAIR",
+                      desc->format);
+    if (desc->graph_input != TURBO_INPUT_EMBEDDINGS || desc->graph_output != TURBO_OUTPUT_HIDDEN_STATES)
+        return refuse(err, TURBO_E_UNSUPPORTED,
+                      "graph_input %u, graph_output %u: the hailo backend runs a HEF from INPUT_EMBEDDINGS to "
+                      "OUTPUT_HIDDEN_STATES",
+                      desc->graph_input, desc->graph_output);
+    if (desc->compute_dtype != TURBO_DTYPE_I8)
+        return refuse(err, TURBO_E_UNSUPPORTED, "compute_dtype %u: the hailo backend runs I8 HEFs",
+                      desc->compute_dtype);
+    if (desc->fixed_seq == 0 || desc->fixed_batch == 0)
+        return refuse(err, TURBO_E_BUNDLE_INVALID,
+                      "fixed_seq %u, fixed_batch %u: a HEF's shape is compiled in, and the manifest must give it",
+                      desc->fixed_seq, desc->fixed_batch);
+    if (desc->fixed_batch != 1)
+        return refuse(err, TURBO_E_UNSUPPORTED, "fixed_batch %u: the hailo backend runs HEFs of one row a frame",
+                      desc->fixed_batch);
+    const bool deberta = desc->family == TURBO_FAMILY_DEBERTA_V2;
+    if ((!deberta && desc->family != TURBO_FAMILY_BERT) || !desc->tensors ||
+        desc->tensor_count != (deberta ? TURBO_DEBERTA_EMBEDDING_TENSORS : TURBO_BERT_EMBEDDING_TENSORS))
+        return refuse(err, TURBO_E_UNSUPPORTED, "unsupported Hailo embedding tensor layout: family %u, %u tensors",
+                      desc->family, desc->tensor_count);
+    const uint32_t word_tensor = deberta ? static_cast<uint32_t>(TURBO_DEBERTA_WORD_EMBEDDINGS)
+                                         : static_cast<uint32_t>(TURBO_BERT_WORD_EMBEDDINGS);
+    const turbo_backend_tensor &w = desc->tensors[word_tensor];
+    if (w.dtype != TURBO_DTYPE_F32)
+        return refuse(err, TURBO_E_UNSUPPORTED, "%s: dtype %u: the hailo backend gathers F32 word rows", w.name,
+                      w.dtype);
+    if (desc->heads == 0 || desc->hidden % desc->heads != 0)
+        return refuse(err, TURBO_E_BUNDLE_INVALID, "hidden %u is not a multiple of heads %u", desc->hidden,
+                      desc->heads);
+    if (pair && (!deberta || desc->fixed_seq != 32 || desc->layers != 12 ||
+                 desc->hidden != 768 || desc->heads != 12 ||
+                 desc->struct_size < offsetof(turbo_backend_model, artifact2_bytes) + sizeof(uint64_t) ||
+                 !desc->artifact2 || !desc->artifact2_bytes))
+        return refuse(err, TURBO_E_BUNDLE_INVALID, "invalid two-part DeBERTa encoder");
+    d.hef = desc->artifact;
+    d.hef_bytes = desc->artifact_bytes;
+    d.word_table = static_cast<const float *>(w.data);
+    d.vocab = desc->vocab_size;
+    d.hidden = desc->hidden;
+    d.heads = desc->heads;
+    d.seq = desc->fixed_seq;
+    d.token_live = deberta;
+    return TURBO_OK;
+}
+
 int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo_error *err) {
     return guarded(err, [&]() -> int32_t {
-        const bool pair = desc->format == TURBO_FORMAT_HEF_PAIR;
-        if (!pair && desc->format != TURBO_FORMAT_HEF)
-            return refuse(err, TURBO_E_UNSUPPORTED, "format %u: the hailo backend loads FORMAT_HEF or FORMAT_HEF_PAIR",
-                          desc->format);
-        if (desc->graph_input != TURBO_INPUT_EMBEDDINGS || desc->graph_output != TURBO_OUTPUT_HIDDEN_STATES)
-            return refuse(err, TURBO_E_UNSUPPORTED,
-                          "graph_input %u, graph_output %u: the hailo backend runs a HEF from INPUT_EMBEDDINGS to "
-                          "OUTPUT_HIDDEN_STATES",
-                          desc->graph_input, desc->graph_output);
-        if (desc->compute_dtype != TURBO_DTYPE_I8)
-            return refuse(err, TURBO_E_UNSUPPORTED, "compute_dtype %u: the hailo backend runs I8 HEFs",
-                          desc->compute_dtype);
-        if (desc->fixed_seq == 0 || desc->fixed_batch == 0)
-            return refuse(err, TURBO_E_BUNDLE_INVALID,
-                          "fixed_seq %u, fixed_batch %u: a HEF's shape is compiled in, and the manifest must give it",
-                          desc->fixed_seq, desc->fixed_batch);
-        if (desc->fixed_batch != 1)
-            return refuse(err, TURBO_E_UNSUPPORTED, "fixed_batch %u: the hailo backend runs HEFs of one row a frame",
-                          desc->fixed_batch);
-        const bool deberta = desc->family == TURBO_FAMILY_DEBERTA_V2;
-        if ((!deberta && desc->family != TURBO_FAMILY_BERT) || !desc->tensors ||
-            desc->tensor_count != (deberta ? TURBO_DEBERTA_EMBEDDING_TENSORS : TURBO_BERT_EMBEDDING_TENSORS))
-            return refuse(err, TURBO_E_UNSUPPORTED, "unsupported Hailo embedding tensor layout: family %u, %u tensors",
-                          desc->family, desc->tensor_count);
-        const uint32_t word_tensor = deberta ? static_cast<uint32_t>(TURBO_DEBERTA_WORD_EMBEDDINGS)
-                                             : static_cast<uint32_t>(TURBO_BERT_WORD_EMBEDDINGS);
-        const turbo_backend_tensor &w = desc->tensors[word_tensor];
-        if (w.dtype != TURBO_DTYPE_F32)
-            return refuse(err, TURBO_E_UNSUPPORTED, "%s: dtype %u: the hailo backend gathers F32 word rows", w.name,
-                          w.dtype);
-        if (desc->heads == 0 || desc->hidden % desc->heads != 0)
-            return refuse(err, TURBO_E_BUNDLE_INVALID, "hidden %u is not a multiple of heads %u", desc->hidden,
-                          desc->heads);
-        if (pair && (!deberta || desc->fixed_seq != 32 || desc->layers != 12 ||
-                     desc->hidden != 768 || desc->heads != 12 ||
-                     desc->struct_size < offsetof(turbo_backend_model, artifact2_bytes) + sizeof(uint64_t) ||
-                     !desc->artifact2 || !desc->artifact2_bytes))
-            return refuse(err, TURBO_E_BUNDLE_INVALID, "invalid two-part DeBERTa encoder");
         turbo_hailo::ModelDesc d;
-        d.hef = desc->artifact;
-        d.hef_bytes = desc->artifact_bytes;
-        d.word_table = static_cast<const float *>(w.data);
-        d.vocab = desc->vocab_size;
-        d.hidden = desc->hidden;
-        d.heads = desc->heads;
-        d.seq = desc->fixed_seq;
-        d.token_live = deberta;
+        const auto status = describe_model(desc, d, err);
+        if (status != TURBO_OK) return status;
         std::unique_ptr<Model> m(new Model());
         Context *c = static_cast<Context *>(ctx);
         m->device = c->device;
@@ -533,7 +540,7 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
             turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->frames, m->device->mode,
                                      m->device->reclaims_refusals, m->hef);
         if (f) return failed(err, f);
-        if (pair) {
+        if (desc->format == TURBO_FORMAT_HEF_PAIR) {
             d.hef = desc->artifact2;
             d.hef_bytes = desc->artifact2_bytes;
             const auto second = turbo_hailo::Model::load(*m->device->vdevice, d, m->device->runs, m->device->frames,
@@ -652,7 +659,6 @@ int32_t embed_write(void *session, const turbo_backend_embed_rows *rows, turbo_e
         auto f = s->run->write(rows_of(rows));
         if (!f && s->tail) f = s->tail->write(rows_of(rows));
         s->pair_ready = !f;
-
         return f ? failed(err, f) : TURBO_OK;
     });
 }

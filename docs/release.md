@@ -1,7 +1,8 @@
 # Releases
 
 A tag `v<version>` on `main` makes five binary archives, a proto archive,
-and generated Java and Python client stub artifacts through
+generated Java and Python client stub artifacts and the Python client
+library through
 `.github/workflows/release.yml` and publishes them as one GitHub release,
 each with its SHA-256:
 
@@ -20,8 +21,9 @@ each with its SHA-256:
 - `turboembed-grpc-<version>.jar`, `turboembed-grpc-<version>-sources.jar`,
   and `turboembed-grpc-<version>.pom`: the generated Java Maven stub artifact
   (`ai.pipestream:turboembed-grpc:<version>`, built with pinned `protoc 4.36.2`
-  and `protoc-gen-grpc-java 1.85.1`, depending on `protobuf-java 4.36.2` and
-  `grpc-protobuf` and `grpc-stub` 1.85.1, Java 17 or newer).
+  and `protoc-gen-grpc-java 1.85.1`, depending on `protobuf-java 4.36.2`,
+  `grpc-protobuf` and `grpc-stub` 1.85.1 and `javax.annotation-api` 1.3.2,
+  Java 17 or newer).
 - `turboembed_proto-<version>-py3-none-any.whl`: the generated Python wheel
   stub package (`turboembed-proto`, built with pinned `grpcio-tools 1.85.0`
   and `protobuf 7.36.2` on uv-managed Python). It requires Python 3.10 or
@@ -30,10 +32,24 @@ each with its SHA-256:
   protobuf gencode version that grpcio-tools 1.85.0 bundles), and the
   smoke test installs the wheel on Python 3.10 with its dependencies
   resolved to exactly those floors before calling the server.
+- `turboembed-<version>-py3-none-any.whl`: the Python client library over
+  the gRPC API (`turboembed`, `clients/python/turboembed`): embeddings,
+  reranking and document analysis with tokens, TLS, priority lanes and
+  deadlines. It requires `turboembed-proto==<version>` and the same
+  `grpcio` and `protobuf` floors, and is tested from the installed wheel
+  against real servers (`server/tests/python_client.rs`).
 
-The generator pins live in `clients/java/pom.xml` (`protobuf.version`,
-`grpc.version`) and `scripts/package-proto-stubs.sh` (the Python pins). The
-in-process bindings share `clients/java-api/pom.xml`
+The Java generator pins live in the clients' Gradle version catalog,
+`clients/gradle/libs.versions.toml` (`protobuf` for `protoc` and
+`protobuf-java`, `grpc` for `protoc-gen-grpc-java` and grpc-java), and the
+Python pins in `scripts/package-proto-stubs.sh`. The script builds the Java
+artifact with the clients' Gradle wrapper (`clients/gradlew
+-PpublishVersion=<version> :turboembed-grpc:stageStubs`), which stages the
+jar, the sources jar and a consumer POM (no Gradle module metadata) in
+`clients/java/build/proto-stubs`; no Maven install is needed. Given a server
+address, it checks that artifact against this contract
+(`server/tests/proto_stubs_package.rs`) before the smoke clients run. The
+in-process bindings share `clients/java-api`
 (`ai.pipestream:turboembed-api:<version>`, pure Java 21+, no native or bridge
 dependency). Callers add that API plus a matching-version implementation:
 `ai.pipestream:turboembed-panama:<version>` from `clients/java-panama` for
@@ -41,15 +57,17 @@ Java 25+ FFM, or `ai.pipestream:turboembed-jni:<version>` from
 `clients/java-jni` for Java 21+ and Android. Both use the platform's
 `libturbo` from the binary archive; JNI entry points remain in that same
 library, and Android uses the archive's `jniLibs`. Panama requires
-`--enable-native-access=ALL-UNNAMED`.
+`--enable-native-access=ALL-UNNAMED`, and JNI needs the same flag on
+Java 24+ (JEP 472) to load without a warning.
 
 The shared runtime chooses Panama on supported Java 25+ runtimes and JNI
 on older supported runtimes or Android. `turbo.bridge=jni|panama` or the
 typed `TurboRuntime.load(TurboBridge)` override selects one explicitly.
 Public callers import `ai.pipestream.turboembed` and its compatibility adapter
 package; concrete bridge packages expose implementation-specific access.
-The `clients/pom.xml` reactor builds API, conformance and JNI on Java 21,
-and also Panama on Java 25+. `clients/java-conformance` tests the shared
+The clients' Gradle build (`clients/gradlew`, Gradle Wrapper pinned by
+SHA-256) builds API, conformance, JNI and the gRPC stubs on Java 21, and
+also Panama on Java 25+. `clients/java-conformance` tests the shared
 interfaces directly against actual native results. These in-process jars
 are built from source; this change does not add published release assets.
 The Rust server builds its own stubs with

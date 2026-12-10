@@ -16,7 +16,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc } from "@bufbuild/protobuf/codegenv2";
-import type { CategoryScoreProto, InputBinding, InputIdentity, LayerError, ModelProvenance, OffsetMode, PiiOutputOptions, PlaceAncestorProto, QualityMetricsAnnotation, ResultIdentity } from "./turbo_typed_annotations_pb.js";
+import type { CategoryScoreProto, InputBinding, InputIdentity, LayerError, LayerProvenance, ModelProvenance, OffsetMode, PiiOutputOptions, PlaceAncestorProto, QualityMetricsAnnotation, ResultIdentity } from "./turbo_typed_annotations_pb.js";
 import { file_turbo_typed_annotations } from "./turbo_typed_annotations_pb.js";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -24,7 +24,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file turbo_search_projection.proto.
  */
 export const file_turbo_search_projection: GenFile = /*@__PURE__*/
-  fileDesc("Ch10dXJib19zZWFyY2hfcHJvamVjdGlvbi5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIpECChxQcm9qZWN0U2VhcmNoRG9jdW1lbnRSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRINCgVncmFwaBgCIAEoDBIMCgR2aWV3GAMgASgNEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRI1CgpwaWlfb3V0cHV0GAUgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnMSMwoHYmluZGluZxgGIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARIeChZhbmFseXplcl9jb25maWdfZGlnZXN0GAcgASgMQgoKCF9iaW5kaW5nIpcBChRWaWV3QWxpZ25tZW50U3VtbWFyeRIPCgd2aWV3X2lkGAEgASgNEgwKBG5hbWUYAiABKAkSGAoLcGFyZW50X3ZpZXcYAyABKA1IAIgBARISCgp1dGY4X2J5dGVzGAQgASgNEhMKC3RleHRfc2hhMjU2GAUgASgMEg0KBWxvc3N5GAYgASgIQg4KDF9wYXJlbnRfdmlldyKAAgoWU2VhcmNoUmVwbGF5UHJvdmVuYW5jZRItCgVpbnB1dBgBIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5JbnB1dElkZW50aXR5Ei8KBnJlc3VsdBgCIAEoCzIfLnR1cmJvLnJlc3VsdC52MS5SZXN1bHRJZGVudGl0eRI0CgV2aWV3cxgDIAMoCzIlLnR1cmJvLnJlc3VsdC52MS5WaWV3QWxpZ25tZW50U3VtbWFyeRIwCgZtb2RlbHMYBCADKAsyIC50dXJiby5yZXN1bHQudjEuTW9kZWxQcm92ZW5hbmNlEh4KFmFuYWx5emVyX2NvbmZpZ19kaWdlc3QYBSABKAwisgEKEVNlYXJjaFNlbnRlbmNlUm93Eg0KBWluZGV4GAEgASgNEhIKCnNwYW5fc3RhcnQYAiABKA0SEAoIc3Bhbl9lbmQYAyABKA0SHQoQYm9pbGVycGxhdGVfa2luZBgEIAEoCUgAiAEBEh4KEWJvaWxlcnBsYXRlX3Njb3JlGAUgASgCSAGIAQFCEwoRX2JvaWxlcnBsYXRlX2tpbmRCFAoSX2JvaWxlcnBsYXRlX3Njb3JlIosBCg9TZWFyY2hTa2V0Y2hSb3cSDwoHc2hpbmdsZRgBIAEoDRINCgV3b3JkcxgCIAEoDRIQCghleGFjdF9sbxgDIAEoBhIQCghleGFjdF9oaRgEIAEoBhISCgpzaGFwZV9oYXNoGAUgASgGEg8KB3NpbWhhc2gYBiABKAYSDwoHbWluaGFzaBgHIAMoDSKtAwoOU2VhcmNoQ2h1bmtSb3cSDQoFaW5kZXgYASABKA0SEgoKc3Bhbl9zdGFydBgCIAEoDRIQCghzcGFuX2VuZBgDIAEoDRINCgVsZXZlbBgEIAEoDRIZCgxwYXJlbnRfaW5kZXgYBSABKA1IAIgBARIWCg5zZW50ZW5jZV9zdGFydBgGIAEoDRIUCgxzZW50ZW5jZV9lbmQYByABKA0SEgoKY3V0X3JlYXNvbhgIIAEoCRISCgpjdXRfbWFyZ2luGAkgASgDEhQKDG1vZGVsX3Rva2VucxgKIAEoDRITCgtvdmVyX2J1ZGdldBgLIAEoCBIdChBib2lsZXJwbGF0ZV9raW5kGAwgASgJSAGIAQESHgoRYm9pbGVycGxhdGVfc2NvcmUYDSABKAJIAogBARI1CgZza2V0Y2gYDiABKAsyIC50dXJiby5yZXN1bHQudjEuU2VhcmNoU2tldGNoUm93SAOIAQFCDwoNX3BhcmVudF9pbmRleEITChFfYm9pbGVycGxhdGVfa2luZEIUChJfYm9pbGVycGxhdGVfc2NvcmVCCQoHX3NrZXRjaCK2AQoSU2VhcmNoTGV4aWNhbFRva2VuEhAKCGluc3RhbmNlGAEgASgJEgwKBHRlcm0YAiABKAkSCwoDcG9zGAMgASgNEg8KB3Bvc19sZW4YBCABKA0SEgoKc3Bhbl9zdGFydBgFIAEoDRIQCghzcGFuX2VuZBgGIAEoDRIbCg5zZW50ZW5jZV9pbmRleBgHIAEoDUgAiAEBEgwKBGtpbmQYCCABKAlCEQoPX3NlbnRlbmNlX2luZGV4IqwBChBTZWFyY2hNb25leVZhbHVlEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SEAoIY3VycmVuY3kYAyABKAkSFwoKYW1vdW50X2Y2NBgEIAEoAUgAiAEBEhQKDHBsYWluX2Ftb3VudBgFIAEoCRILCgNwZXIYBiABKAkSFQoNZWNiX2NvbnZlcnRlZBgHIAEoCEINCgtfYW1vdW50X2Y2NCKYAQoTU2VhcmNoUXVhbnRpdHlWYWx1ZRISCgpzcGFuX3N0YXJ0GAEgASgNEhAKCHNwYW5fZW5kGAIgASgNEgwKBHVuaXQYAyABKAkSFgoJdmFsdWVfZjY0GAQgASgBSACIAQESEwoLcGxhaW5fdmFsdWUYBSABKAkSEgoKaXNfcGVyY2VudBgGIAEoCEIMCgpfdmFsdWVfZjY0Il0KDVNlYXJjaFV0Y0RhdGUSCwoDaXNvGAEgASgJEhUKDWVwb2NoX3NlY29uZHMYAiABKAMSDAoEeWVhchgDIAEoBRINCgVtb250aBgEIAEoDRILCgNkYXkYBSABKA0i3QEKE1NlYXJjaFRlbXBvcmFsUmFuZ2USEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRITCgtncmFudWxhcml0eRgDIAEoCRIOCgZvcmlnaW4YBCABKAkSCwoDaXNvGAUgASgJEiAKE3N0YXJ0X2Vwb2NoX3NlY29uZHMYBiABKANIAIgBARIeChFlbmRfZXBvY2hfc2Vjb25kcxgHIAEoA0gBiAEBQhYKFF9zdGFydF9lcG9jaF9zZWNvbmRzQhQKEl9lbmRfZXBvY2hfc2Vjb25kcyL8AQoPU2VhcmNoVGltZVJhbmdlEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SDAoEa2luZBgDIAEoCRINCgVncmFpbhgEIAEoCRINCgV0aW1leBgFIAEoCRIbCg5zdGFydF9lcG9jaF9tcxgGIAEoA0gAiAEBEhkKDGVuZF9lcG9jaF9tcxgHIAEoA0gBiAEBEhgKC2R1cmF0aW9uX21zGAggASgDSAKIAQESEQoJYW1iaWd1b3VzGAkgASgIQhEKD19zdGFydF9lcG9jaF9tc0IPCg1fZW5kX2Vwb2NoX21zQg4KDF9kdXJhdGlvbl9tcyLCAgocU2VhcmNoTnVtZXJpY1RlbXBvcmFsQ29sdW1ucxIwCgVtb25leRgBIAMoCzIhLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hNb25leVZhbHVlEjgKCnF1YW50aXRpZXMYAiADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbnRpdHlWYWx1ZRI6Cg1kb2N1bWVudF9kYXRlGAMgASgLMh4udHVyYm8ucmVzdWx0LnYxLlNlYXJjaFV0Y0RhdGVIAIgBARI3Cgl0ZW1wb3JhbHMYBCADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoVGVtcG9yYWxSYW5nZRIvCgV0aW1lcxgFIAMoCzIgLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hUaW1lUmFuZ2VCEAoOX2RvY3VtZW50X2RhdGUiSQoNU2VhcmNoR2VvQmJveBIMCgR3ZXN0GAEgASgBEg0KBXNvdXRoGAIgASgBEgwKBGVhc3QYAyABKAESDQoFbm9ydGgYBCABKAEi4QIKDlNlYXJjaEdlb1BvaW50EhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SDgoGc291cmNlGAMgASgJEhEKCXJlY29yZF9pZBgEIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgFIAEoCRIVCg1mZWF0dXJlX2NsYXNzGAYgASgJEhQKDGNvdW50cnlfY29kZRgHIAEoCRIQCghsYXRpdHVkZRgIIAEoARIRCglsb25naXR1ZGUYCSABKAESMQoEYmJveBgKIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hHZW9CYm94SACIAQESOAoLY29udGFpbm1lbnQYCyADKAsyIy50dXJiby5yZXN1bHQudjEuUGxhY2VBbmNlc3RvclByb3RvEhIKCnNwaW5lX3BhdGgYDCABKAkSEgoKY29uZmlkZW5jZRgNIAEoAUIHCgVfYmJveCLKAQoRU2VhcmNoQ2F0ZWdvcnlSb3cSDQoFc2NvcGUYASABKAkSDgoGdGFnc2V0GAIgASgJEhIKCmJlc3RfbGFiZWwYAyABKAkSEQoJYWJzdGFpbmVkGAQgASgIEhgKC3Byb2JhYmlsaXR5GAUgASgBSACIAQESEAoIc2VsZWN0ZWQYBiADKAkSMwoGc2NvcmVzGAcgAygLMiMudHVyYm8ucmVzdWx0LnYxLkNhdGVnb3J5U2NvcmVQcm90b0IOCgxfcHJvYmFiaWxpdHkipgEKE1NlYXJjaEFzcGVjdFN1bW1hcnkSEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRIVCghjYXRlZ29yeRgDIAEoCUgAiAEBEhAKCHBvbGFyaXR5GAQgASgJEhAKCHBvc2l0aXZlGAUgASgBEhAKCG5lZ2F0aXZlGAYgASgBEg8KB25ldXRyYWwYByABKAFCCwoJX2NhdGVnb3J5IuwBChdTZWFyY2hDYXRlZ29yeVNlbnRpbWVudBI2CgpjYXRlZ29yaWVzGAEgAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaENhdGVnb3J5Um93EhwKD3NlbnRpbWVudF9sYWJlbBgCIAEoCUgAiAEBEhwKD3NlbnRpbWVudF9zY29yZRgDIAEoAUgBiAEBEjUKB2FzcGVjdHMYBCADKAsyJC50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNwZWN0U3VtbWFyeUISChBfc2VudGltZW50X2xhYmVsQhIKEF9zZW50aW1lbnRfc2NvcmUiiQQKFFNlYXJjaFF1YWxpdHlTdW1tYXJ5EjsKC25vaXNlX3N0YXRlGAEgASgOMiYudHVyYm8ucmVzdWx0LnYxLlNlYXJjaEFzc2Vzc21lbnRTdGF0ZRI/Cg9hcnRpZmFjdHNfc3RhdGUYAiABKA4yJi50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNzZXNzbWVudFN0YXRlEkIKEnRleHRfcXVhbGl0eV9zdGF0ZRgDIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hBc3Nlc3NtZW50U3RhdGUSGQoRd29yc3Rfbm9pc2Vfc2NvcmUYBCABKAESGQoRdW5pb25fbm9pc2VfY2hhcnMYBSABKAMSFgoOYXJ0aWZhY3RfY291bnQYBiABKAMSPwoHbWV0cmljcxgHIAEoCzIpLnR1cmJvLnJlc3VsdC52MS5RdWFsaXR5TWV0cmljc0Fubm90YXRpb25IAIgBARI1Cgtub2lzZV9lcnJvchgIIAEoCzIbLnR1cmJvLnJlc3VsdC52MS5MYXllckVycm9ySAGIAQESOQoPYXJ0aWZhY3RzX2Vycm9yGAkgASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAogBAUIKCghfbWV0cmljc0IOCgxfbm9pc2VfZXJyb3JCEgoQX2FydGlmYWN0c19lcnJvciKVAgoSU2VhcmNoTGlua2VkRW50aXR5EhQKDGVudGl0eV9pbmRleBgBIAEoDRISCgpzcGFuX3N0YXJ0GAIgASgNEhAKCHNwYW5fZW5kGAMgASgNEhMKC2VudGl0eV9raW5kGAQgASgJEhIKBWtiX2lkGAUgASgJSACIAQESEwoLcHJvdmlkZXJfaWQYBiABKAkSFgoOY2Fub25pY2FsX25hbWUYByABKAkSFQoNbWF0Y2hlZF9hbGlhcxgIIAEoCRINCgVzY29yZRgJIAEoARIQCghwb2xhcml0eRgKIAEoCRIRCgllcGlzdGVtaWMYCyABKAkSEAoDY3VlGAwgASgJSAGIAQFCCAoGX2tiX2lkQgYKBF9jdWUivQEKFlNlYXJjaEVudGl0eVBvbGFyaXRpZXMSNQoIYWZmaXJtZWQYASADKAsyIy50dXJiby5yZXN1bHQudjEuU2VhcmNoTGlua2VkRW50aXR5EjQKB25lZ2F0ZWQYAiADKAsyIy50dXJiby5yZXN1bHQudjEuU2VhcmNoTGlua2VkRW50aXR5EjYKCXVuY2VydGFpbhgDIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hMaW5rZWRFbnRpdHki9AUKGFNlYXJjaERvY3VtZW50UHJvamVjdGlvbhIOCgZkb2NfaWQYASABKAkSEwoLdGFyZ2V0X3ZpZXcYAiABKA0SMAoLb2Zmc2V0X21vZGUYAyABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRIXCg90YXJnZXRfdGV4dF9sZW4YBCABKA0SOwoKcHJvdmVuYW5jZRgFIAEoCzInLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hSZXBsYXlQcm92ZW5hbmNlEjUKCXNlbnRlbmNlcxgGIAMoCzIiLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hTZW50ZW5jZVJvdxIvCgZjaHVua3MYByADKAsyHy50dXJiby5yZXN1bHQudjEuU2VhcmNoQ2h1bmtSb3cSMwoGdG9rZW5zGAggAygLMiMudHVyYm8ucmVzdWx0LnYxLlNlYXJjaExleGljYWxUb2tlbhJHChBudW1lcmljX3RlbXBvcmFsGAkgASgLMi0udHVyYm8ucmVzdWx0LnYxLlNlYXJjaE51bWVyaWNUZW1wb3JhbENvbHVtbnMSNgoNZ2VvX2xvY2F0aW9ucxgKIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hHZW9Qb2ludBJGChRjYXRlZ29yaWVzX3NlbnRpbWVudBgLIAEoCzIoLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hDYXRlZ29yeVNlbnRpbWVudBI2CgdxdWFsaXR5GAwgASgLMiUudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFF1YWxpdHlTdW1tYXJ5EjkKCGVudGl0aWVzGA0gASgLMicudHVyYm8ucmVzdWx0LnYxLlNlYXJjaEVudGl0eVBvbGFyaXRpZXMSPgoPZG9jdW1lbnRfc2tldGNoGA4gASgLMiAudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFNrZXRjaFJvd0gAiAEBQhIKEF9kb2N1bWVudF9za2V0Y2gqiQEKFVNlYXJjaEFzc2Vzc21lbnRTdGF0ZRImCiJTRUFSQ0hfQVNTRVNTTUVOVF9TVEFURV9VTkFTU0VTU0VEEAASJAogU0VBUkNIX0FTU0VTU01FTlRfU1RBVEVfQVNTRVNTRUQQARIiCh5TRUFSQ0hfQVNTRVNTTUVOVF9TVEFURV9GQUlMRUQQAmIGcHJvdG8z", [file_turbo_typed_annotations]);
+  fileDesc("Ch10dXJib19zZWFyY2hfcHJvamVjdGlvbi5wcm90bxIPdHVyYm8ucmVzdWx0LnYxIqoCChxQcm9qZWN0U2VhcmNoRG9jdW1lbnRSZXF1ZXN0Eg4KBmRvY19pZBgBIAEoCRINCgVncmFwaBgCIAEoDBIMCgR2aWV3GAMgASgNEiwKB29mZnNldHMYBCABKA4yGy50dXJiby5yZXN1bHQudjEuT2Zmc2V0TW9kZRI1CgpwaWlfb3V0cHV0GAUgASgLMiEudHVyYm8ucmVzdWx0LnYxLlBpaU91dHB1dE9wdGlvbnMSMwoHYmluZGluZxgGIAEoCzIdLnR1cmJvLnJlc3VsdC52MS5JbnB1dEJpbmRpbmdIAIgBARIeChZhbmFseXplcl9jb25maWdfZGlnZXN0GAcgASgMEhcKD21lYXN1cmVfcXVhbGl0eRgIIAEoCEIKCghfYmluZGluZyKXAQoUVmlld0FsaWdubWVudFN1bW1hcnkSDwoHdmlld19pZBgBIAEoDRIMCgRuYW1lGAIgASgJEhgKC3BhcmVudF92aWV3GAMgASgNSACIAQESEgoKdXRmOF9ieXRlcxgEIAEoDRITCgt0ZXh0X3NoYTI1NhgFIAEoDBINCgVsb3NzeRgGIAEoCEIOCgxfcGFyZW50X3ZpZXcigAIKFlNlYXJjaFJlcGxheVByb3ZlbmFuY2USLQoFaW5wdXQYASABKAsyHi50dXJiby5yZXN1bHQudjEuSW5wdXRJZGVudGl0eRIvCgZyZXN1bHQYAiABKAsyHy50dXJiby5yZXN1bHQudjEuUmVzdWx0SWRlbnRpdHkSNAoFdmlld3MYAyADKAsyJS50dXJiby5yZXN1bHQudjEuVmlld0FsaWdubWVudFN1bW1hcnkSMAoGbW9kZWxzGAQgAygLMiAudHVyYm8ucmVzdWx0LnYxLk1vZGVsUHJvdmVuYW5jZRIeChZhbmFseXplcl9jb25maWdfZGlnZXN0GAUgASgMIrIBChFTZWFyY2hTZW50ZW5jZVJvdxINCgVpbmRleBgBIAEoDRISCgpzcGFuX3N0YXJ0GAIgASgNEhAKCHNwYW5fZW5kGAMgASgNEh0KEGJvaWxlcnBsYXRlX2tpbmQYBCABKAlIAIgBARIeChFib2lsZXJwbGF0ZV9zY29yZRgFIAEoAkgBiAEBQhMKEV9ib2lsZXJwbGF0ZV9raW5kQhQKEl9ib2lsZXJwbGF0ZV9zY29yZSKLAQoPU2VhcmNoU2tldGNoUm93Eg8KB3NoaW5nbGUYASABKA0SDQoFd29yZHMYAiABKA0SEAoIZXhhY3RfbG8YAyABKAYSEAoIZXhhY3RfaGkYBCABKAYSEgoKc2hhcGVfaGFzaBgFIAEoBhIPCgdzaW1oYXNoGAYgASgGEg8KB21pbmhhc2gYByADKA0irQMKDlNlYXJjaENodW5rUm93Eg0KBWluZGV4GAEgASgNEhIKCnNwYW5fc3RhcnQYAiABKA0SEAoIc3Bhbl9lbmQYAyABKA0SDQoFbGV2ZWwYBCABKA0SGQoMcGFyZW50X2luZGV4GAUgASgNSACIAQESFgoOc2VudGVuY2Vfc3RhcnQYBiABKA0SFAoMc2VudGVuY2VfZW5kGAcgASgNEhIKCmN1dF9yZWFzb24YCCABKAkSEgoKY3V0X21hcmdpbhgJIAEoAxIUCgxtb2RlbF90b2tlbnMYCiABKA0SEwoLb3Zlcl9idWRnZXQYCyABKAgSHQoQYm9pbGVycGxhdGVfa2luZBgMIAEoCUgBiAEBEh4KEWJvaWxlcnBsYXRlX3Njb3JlGA0gASgCSAKIAQESNQoGc2tldGNoGA4gASgLMiAudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFNrZXRjaFJvd0gDiAEBQg8KDV9wYXJlbnRfaW5kZXhCEwoRX2JvaWxlcnBsYXRlX2tpbmRCFAoSX2JvaWxlcnBsYXRlX3Njb3JlQgkKB19za2V0Y2gitgEKElNlYXJjaExleGljYWxUb2tlbhIQCghpbnN0YW5jZRgBIAEoCRIMCgR0ZXJtGAIgASgJEgsKA3BvcxgDIAEoDRIPCgdwb3NfbGVuGAQgASgNEhIKCnNwYW5fc3RhcnQYBSABKA0SEAoIc3Bhbl9lbmQYBiABKA0SGwoOc2VudGVuY2VfaW5kZXgYByABKA1IAIgBARIMCgRraW5kGAggASgJQhEKD19zZW50ZW5jZV9pbmRleCKsAQoQU2VhcmNoTW9uZXlWYWx1ZRISCgpzcGFuX3N0YXJ0GAEgASgNEhAKCHNwYW5fZW5kGAIgASgNEhAKCGN1cnJlbmN5GAMgASgJEhcKCmFtb3VudF9mNjQYBCABKAFIAIgBARIUCgxwbGFpbl9hbW91bnQYBSABKAkSCwoDcGVyGAYgASgJEhUKDWVjYl9jb252ZXJ0ZWQYByABKAhCDQoLX2Ftb3VudF9mNjQimAEKE1NlYXJjaFF1YW50aXR5VmFsdWUSEgoKc3Bhbl9zdGFydBgBIAEoDRIQCghzcGFuX2VuZBgCIAEoDRIMCgR1bml0GAMgASgJEhYKCXZhbHVlX2Y2NBgEIAEoAUgAiAEBEhMKC3BsYWluX3ZhbHVlGAUgASgJEhIKCmlzX3BlcmNlbnQYBiABKAhCDAoKX3ZhbHVlX2Y2NCJdCg1TZWFyY2hVdGNEYXRlEgsKA2lzbxgBIAEoCRIVCg1lcG9jaF9zZWNvbmRzGAIgASgDEgwKBHllYXIYAyABKAUSDQoFbW9udGgYBCABKA0SCwoDZGF5GAUgASgNIt0BChNTZWFyY2hUZW1wb3JhbFJhbmdlEhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SEwoLZ3JhbnVsYXJpdHkYAyABKAkSDgoGb3JpZ2luGAQgASgJEgsKA2lzbxgFIAEoCRIgChNzdGFydF9lcG9jaF9zZWNvbmRzGAYgASgDSACIAQESHgoRZW5kX2Vwb2NoX3NlY29uZHMYByABKANIAYgBAUIWChRfc3RhcnRfZXBvY2hfc2Vjb25kc0IUChJfZW5kX2Vwb2NoX3NlY29uZHMi/AEKD1NlYXJjaFRpbWVSYW5nZRISCgpzcGFuX3N0YXJ0GAEgASgNEhAKCHNwYW5fZW5kGAIgASgNEgwKBGtpbmQYAyABKAkSDQoFZ3JhaW4YBCABKAkSDQoFdGltZXgYBSABKAkSGwoOc3RhcnRfZXBvY2hfbXMYBiABKANIAIgBARIZCgxlbmRfZXBvY2hfbXMYByABKANIAYgBARIYCgtkdXJhdGlvbl9tcxgIIAEoA0gCiAEBEhEKCWFtYmlndW91cxgJIAEoCEIRCg9fc3RhcnRfZXBvY2hfbXNCDwoNX2VuZF9lcG9jaF9tc0IOCgxfZHVyYXRpb25fbXMiwgIKHFNlYXJjaE51bWVyaWNUZW1wb3JhbENvbHVtbnMSMAoFbW9uZXkYASADKAsyIS50dXJiby5yZXN1bHQudjEuU2VhcmNoTW9uZXlWYWx1ZRI4CgpxdWFudGl0aWVzGAIgAygLMiQudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFF1YW50aXR5VmFsdWUSOgoNZG9jdW1lbnRfZGF0ZRgDIAEoCzIeLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hVdGNEYXRlSACIAQESNwoJdGVtcG9yYWxzGAQgAygLMiQudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFRlbXBvcmFsUmFuZ2USLwoFdGltZXMYBSADKAsyIC50dXJiby5yZXN1bHQudjEuU2VhcmNoVGltZVJhbmdlQhAKDl9kb2N1bWVudF9kYXRlIkkKDVNlYXJjaEdlb0Jib3gSDAoEd2VzdBgBIAEoARINCgVzb3V0aBgCIAEoARIMCgRlYXN0GAMgASgBEg0KBW5vcnRoGAQgASgBIuECCg5TZWFyY2hHZW9Qb2ludBISCgpzcGFuX3N0YXJ0GAEgASgNEhAKCHNwYW5fZW5kGAIgASgNEg4KBnNvdXJjZRgDIAEoCRIRCglyZWNvcmRfaWQYBCABKAkSFgoOY2Fub25pY2FsX25hbWUYBSABKAkSFQoNZmVhdHVyZV9jbGFzcxgGIAEoCRIUCgxjb3VudHJ5X2NvZGUYByABKAkSEAoIbGF0aXR1ZGUYCCABKAESEQoJbG9uZ2l0dWRlGAkgASgBEjEKBGJib3gYCiABKAsyHi50dXJiby5yZXN1bHQudjEuU2VhcmNoR2VvQmJveEgAiAEBEjgKC2NvbnRhaW5tZW50GAsgAygLMiMudHVyYm8ucmVzdWx0LnYxLlBsYWNlQW5jZXN0b3JQcm90bxISCgpzcGluZV9wYXRoGAwgASgJEhIKCmNvbmZpZGVuY2UYDSABKAFCBwoFX2Jib3giygEKEVNlYXJjaENhdGVnb3J5Um93Eg0KBXNjb3BlGAEgASgJEg4KBnRhZ3NldBgCIAEoCRISCgpiZXN0X2xhYmVsGAMgASgJEhEKCWFic3RhaW5lZBgEIAEoCBIYCgtwcm9iYWJpbGl0eRgFIAEoAUgAiAEBEhAKCHNlbGVjdGVkGAYgAygJEjMKBnNjb3JlcxgHIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5DYXRlZ29yeVNjb3JlUHJvdG9CDgoMX3Byb2JhYmlsaXR5IqYBChNTZWFyY2hBc3BlY3RTdW1tYXJ5EhIKCnNwYW5fc3RhcnQYASABKA0SEAoIc3Bhbl9lbmQYAiABKA0SFQoIY2F0ZWdvcnkYAyABKAlIAIgBARIQCghwb2xhcml0eRgEIAEoCRIQCghwb3NpdGl2ZRgFIAEoARIQCghuZWdhdGl2ZRgGIAEoARIPCgduZXV0cmFsGAcgASgBQgsKCV9jYXRlZ29yeSLsAQoXU2VhcmNoQ2F0ZWdvcnlTZW50aW1lbnQSNgoKY2F0ZWdvcmllcxgBIAMoCzIiLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hDYXRlZ29yeVJvdxIcCg9zZW50aW1lbnRfbGFiZWwYAiABKAlIAIgBARIcCg9zZW50aW1lbnRfc2NvcmUYAyABKAFIAYgBARI1Cgdhc3BlY3RzGAQgAygLMiQudHVyYm8ucmVzdWx0LnYxLlNlYXJjaEFzcGVjdFN1bW1hcnlCEgoQX3NlbnRpbWVudF9sYWJlbEISChBfc2VudGltZW50X3Njb3JlIogEChhTZWFyY2hRdWFsaXR5TWVhc3VyZW1lbnQSMAoEa2luZBgBIAEoDjIiLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hRdWFsaXR5S2luZBI1CgVzdGF0ZRgCIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hBc3Nlc3NtZW50U3RhdGUSOQoKcHJvdmVuYW5jZRgDIAEoCzIgLnR1cmJvLnJlc3VsdC52MS5MYXllclByb3ZlbmFuY2VIAIgBARIVCg1saW5lYWdlX3ZpZXdzGAQgAygNEi8KBWVycm9yGAUgASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAYgBARIeChF3b3JzdF9ub2lzZV9zY29yZRgGIAEoAUgCiAEBEh4KEXVuaW9uX25vaXNlX2NoYXJzGAcgASgDSAOIAQESGwoOYXJ0aWZhY3RfY291bnQYCCABKANIBIgBARI/CgdtZXRyaWNzGAkgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbkgFiAEBQg0KC19wcm92ZW5hbmNlQggKBl9lcnJvckIUChJfd29yc3Rfbm9pc2Vfc2NvcmVCFAoSX3VuaW9uX25vaXNlX2NoYXJzQhEKD19hcnRpZmFjdF9jb3VudEIKCghfbWV0cmljcyLDAQoRU2VhcmNoVmlld1F1YWxpdHkSNAoEcm9sZRgBIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hRdWFsaXR5Vmlld1JvbGUSDwoHdmlld19pZBgCIAEoDRIRCgl2aWV3X25hbWUYAyABKAkSEwoLdGV4dF9zaGEyNTYYBCABKAwSPwoMbWVhc3VyZW1lbnRzGAUgAygLMikudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFF1YWxpdHlNZWFzdXJlbWVudCK8BAoUU2VhcmNoUXVhbGl0eVN1bW1hcnkSOwoLbm9pc2Vfc3RhdGUYASABKA4yJi50dXJiby5yZXN1bHQudjEuU2VhcmNoQXNzZXNzbWVudFN0YXRlEj8KD2FydGlmYWN0c19zdGF0ZRgCIAEoDjImLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hBc3Nlc3NtZW50U3RhdGUSQgoSdGV4dF9xdWFsaXR5X3N0YXRlGAMgASgOMiYudHVyYm8ucmVzdWx0LnYxLlNlYXJjaEFzc2Vzc21lbnRTdGF0ZRIZChF3b3JzdF9ub2lzZV9zY29yZRgEIAEoARIZChF1bmlvbl9ub2lzZV9jaGFycxgFIAEoAxIWCg5hcnRpZmFjdF9jb3VudBgGIAEoAxI/CgdtZXRyaWNzGAcgASgLMikudHVyYm8ucmVzdWx0LnYxLlF1YWxpdHlNZXRyaWNzQW5ub3RhdGlvbkgAiAEBEjUKC25vaXNlX2Vycm9yGAggASgLMhsudHVyYm8ucmVzdWx0LnYxLkxheWVyRXJyb3JIAYgBARI5Cg9hcnRpZmFjdHNfZXJyb3IYCSABKAsyGy50dXJiby5yZXN1bHQudjEuTGF5ZXJFcnJvckgCiAEBEjEKBXZpZXdzGAogAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFZpZXdRdWFsaXR5QgoKCF9tZXRyaWNzQg4KDF9ub2lzZV9lcnJvckISChBfYXJ0aWZhY3RzX2Vycm9yIpUCChJTZWFyY2hMaW5rZWRFbnRpdHkSFAoMZW50aXR5X2luZGV4GAEgASgNEhIKCnNwYW5fc3RhcnQYAiABKA0SEAoIc3Bhbl9lbmQYAyABKA0SEwoLZW50aXR5X2tpbmQYBCABKAkSEgoFa2JfaWQYBSABKAlIAIgBARITCgtwcm92aWRlcl9pZBgGIAEoCRIWCg5jYW5vbmljYWxfbmFtZRgHIAEoCRIVCg1tYXRjaGVkX2FsaWFzGAggASgJEg0KBXNjb3JlGAkgASgBEhAKCHBvbGFyaXR5GAogASgJEhEKCWVwaXN0ZW1pYxgLIAEoCRIQCgNjdWUYDCABKAlIAYgBAUIICgZfa2JfaWRCBgoEX2N1ZSK9AQoWU2VhcmNoRW50aXR5UG9sYXJpdGllcxI1CghhZmZpcm1lZBgBIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hMaW5rZWRFbnRpdHkSNAoHbmVnYXRlZBgCIAMoCzIjLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hMaW5rZWRFbnRpdHkSNgoJdW5jZXJ0YWluGAMgAygLMiMudHVyYm8ucmVzdWx0LnYxLlNlYXJjaExpbmtlZEVudGl0eSL0BQoYU2VhcmNoRG9jdW1lbnRQcm9qZWN0aW9uEg4KBmRvY19pZBgBIAEoCRITCgt0YXJnZXRfdmlldxgCIAEoDRIwCgtvZmZzZXRfbW9kZRgDIAEoDjIbLnR1cmJvLnJlc3VsdC52MS5PZmZzZXRNb2RlEhcKD3RhcmdldF90ZXh0X2xlbhgEIAEoDRI7Cgpwcm92ZW5hbmNlGAUgASgLMicudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFJlcGxheVByb3ZlbmFuY2USNQoJc2VudGVuY2VzGAYgAygLMiIudHVyYm8ucmVzdWx0LnYxLlNlYXJjaFNlbnRlbmNlUm93Ei8KBmNodW5rcxgHIAMoCzIfLnR1cmJvLnJlc3VsdC52MS5TZWFyY2hDaHVua1JvdxIzCgZ0b2tlbnMYCCADKAsyIy50dXJiby5yZXN1bHQudjEuU2VhcmNoTGV4aWNhbFRva2VuEkcKEG51bWVyaWNfdGVtcG9yYWwYCSABKAsyLS50dXJiby5yZXN1bHQudjEuU2VhcmNoTnVtZXJpY1RlbXBvcmFsQ29sdW1ucxI2Cg1nZW9fbG9jYXRpb25zGAogAygLMh8udHVyYm8ucmVzdWx0LnYxLlNlYXJjaEdlb1BvaW50EkYKFGNhdGVnb3JpZXNfc2VudGltZW50GAsgASgLMigudHVyYm8ucmVzdWx0LnYxLlNlYXJjaENhdGVnb3J5U2VudGltZW50EjYKB3F1YWxpdHkYDCABKAsyJS50dXJiby5yZXN1bHQudjEuU2VhcmNoUXVhbGl0eVN1bW1hcnkSOQoIZW50aXRpZXMYDSABKAsyJy50dXJiby5yZXN1bHQudjEuU2VhcmNoRW50aXR5UG9sYXJpdGllcxI+Cg9kb2N1bWVudF9za2V0Y2gYDiABKAsyIC50dXJiby5yZXN1bHQudjEuU2VhcmNoU2tldGNoUm93SACIAQFCEgoQX2RvY3VtZW50X3NrZXRjaCqvAQoVU2VhcmNoQXNzZXNzbWVudFN0YXRlEiYKIlNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX1VOQVNTRVNTRUQQABIkCiBTRUFSQ0hfQVNTRVNTTUVOVF9TVEFURV9BU1NFU1NFRBABEiIKHlNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX0ZBSUxFRBACEiQKIFNFQVJDSF9BU1NFU1NNRU5UX1NUQVRFX1dJVEhIRUxEEAMqkAEKFVNlYXJjaFF1YWxpdHlWaWV3Um9sZRIoCiRTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfVU5TUEVDSUZJRUQQABIlCiFTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfT1JJR0lOQUwQARImCiJTRUFSQ0hfUVVBTElUWV9WSUVXX1JPTEVfUkVXUklUVEVOEAIqoAEKEVNlYXJjaFF1YWxpdHlLaW5kEiMKH1NFQVJDSF9RVUFMSVRZX0tJTkRfVU5TUEVDSUZJRUQQABIdChlTRUFSQ0hfUVVBTElUWV9LSU5EX05PSVNFEAESIQodU0VBUkNIX1FVQUxJVFlfS0lORF9BUlRJRkFDVFMQAhIkCiBTRUFSQ0hfUVVBTElUWV9LSU5EX1RFWFRfUVVBTElUWRADYgZwcm90bzM", [file_turbo_typed_annotations]);
 
 /**
  * Projects a binary DocumentGraph into a SearchDocumentProjection in the
@@ -82,6 +82,31 @@ export type ProjectSearchDocumentRequest = Message<"turbo.result.v1.ProjectSearc
    * @generated from field: bytes analyzer_config_digest = 7;
    */
   analyzerConfigDigest: Uint8Array;
+
+  /**
+   * Measures the quality of the source view and of the target view for
+   * SearchQualitySummary.views (#2416), where the document holds no
+   * measurement of that view alone. False, the default, measures nothing:
+   * the answer lists the instances the document already holds.
+   *
+   * Each view is measured from its own text, sentences and tokens, as
+   * turbo:noise, turbo:artifacts and turbo:text_quality instances named
+   * `search:original` (view 0) and `search:rewritten` (any other target
+   * view). An instance already measured on the view alone is reused, in
+   * any state, and that kind is not measured again. A view with no
+   * sentences or tokens of its own is split by the rule sentence detector
+   * and the UAX #29 word tokenizer first. The cost is one pass of each
+   * missing step over each of the two texts; a document measured on both
+   * views pays nothing. The instances exist for this answer only: they are
+   * not in the graph the result identity names and are stored nowhere.
+   *
+   * This grants nothing. A view whose text may not leave under pii_output
+   * is not measured, and every measurement passes the same disclosure
+   * gate as one the document held.
+   *
+   * @generated from field: bool measure_quality = 8;
+   */
+  measureQuality: boolean;
 };
 
 /**
@@ -951,7 +976,170 @@ export const SearchCategorySentimentSchema: GenMessage<SearchCategorySentiment> 
   messageDesc(file_turbo_search_projection, 17);
 
 /**
+ * One quality measurement of one view (#2416): the layer instance that
+ * holds it, what produced it, the views it was made from, and its
+ * figures. What is set follows `state`:
+ *
+ * - UNASSESSED: no layer instance of this kind was written for the view.
+ *   Nothing else is set. It is never a stand-in for a measurement on
+ *   another view.
+ * - WITHHELD: an instance exists and the PII disclosure holds it back.
+ *   `provenance` names the layer and instance and nothing more; no
+ *   figure, error, lineage or digest is set, so two source values that
+ *   rewrite to the same text answer alike.
+ * - FAILED: the instance was skipped or failed. `provenance`,
+ *   `lineage_views` and `error` are set; no figure is.
+ * - ASSESSED: `provenance`, `lineage_views` and the figures of `kind` are
+ *   set, and only those: a zero is a measured zero.
+ *
+ * The figures are heuristic signals about the measured text, not a
+ * calibrated accuracy measure, and the figures of two views are two
+ * measurements: a rewrite changes ratios, readability, lexical diversity
+ * and noise and artifact counts.
+ *
+ * @generated from message turbo.result.v1.SearchQualityMeasurement
+ */
+export type SearchQualityMeasurement = Message<"turbo.result.v1.SearchQualityMeasurement"> & {
+  /**
+   * @generated from field: turbo.result.v1.SearchQualityKind kind = 1;
+   */
+  kind: SearchQualityKind;
+
+  /**
+   * @generated from field: turbo.result.v1.SearchAssessmentState state = 2;
+   */
+  state: SearchAssessmentState;
+
+  /**
+   * The layer instance and its processing provenance. `model_ref` is into
+   * SearchReplayProvenance.models (annotator, version, configuration).
+   * The three digests chain the source text digest, so they are set only
+   * when the source text may leave (SearchReplayProvenance).
+   *
+   * @generated from field: optional turbo.result.v1.LayerProvenance provenance = 3;
+   */
+  provenance?: LayerProvenance | undefined;
+
+  /**
+   * The view ids this measurement was made from, ascending: the view its
+   * spans are in, and the view of every layer it read or was made on,
+   * followed back to the views. A measurement of the view's own text
+   * alone lists exactly SearchViewQuality.view_id. Any other list marks a
+   * copy projected from another view or a measurement made with another
+   * view's layers: it is not a fresh measurement of this view's text. A
+   * layer of unknown origin counts as the source's (view 0).
+   *
+   * @generated from field: repeated uint32 lineage_views = 4;
+   */
+  lineageViews: number[];
+
+  /**
+   * Why the measurement is FAILED.
+   *
+   * @generated from field: optional turbo.result.v1.LayerError error = 5;
+   */
+  error?: LayerError | undefined;
+
+  /**
+   * NOISE: the highest finding score, clamped to [0, 1].
+   *
+   * @generated from field: optional double worst_noise_score = 6;
+   */
+  worstNoiseScore?: number | undefined;
+
+  /**
+   * NOISE: characters under any finding, each counted once.
+   *
+   * @generated from field: optional int64 union_noise_chars = 7;
+   */
+  unionNoiseChars?: bigint | undefined;
+
+  /**
+   * ARTIFACTS: the number of findings.
+   *
+   * @generated from field: optional int64 artifact_count = 8;
+   */
+  artifactCount?: bigint | undefined;
+
+  /**
+   * TEXT_QUALITY: the metrics of the whole view.
+   *
+   * @generated from field: optional turbo.result.v1.QualityMetricsAnnotation metrics = 9;
+   */
+  metrics?: QualityMetricsAnnotation | undefined;
+};
+
+/**
+ * Describes the message turbo.result.v1.SearchQualityMeasurement.
+ * Use `create(SearchQualityMeasurementSchema)` to create a new message.
+ */
+export const SearchQualityMeasurementSchema: GenMessage<SearchQualityMeasurement> = /*@__PURE__*/
+  messageDesc(file_turbo_search_projection, 18);
+
+/**
+ * The quality measurements of one view, labelled with the text they
+ * describe (#2416). The measured view is the one each layer instance sits
+ * on, never the answer's target view.
+ *
+ * @generated from message turbo.result.v1.SearchViewQuality
+ */
+export type SearchViewQuality = Message<"turbo.result.v1.SearchViewQuality"> & {
+  /**
+   * ORIGINAL for view_id 0, REWRITTEN for every other view.
+   *
+   * @generated from field: turbo.result.v1.SearchQualityViewRole role = 1;
+   */
+  role: SearchQualityViewRole;
+
+  /**
+   * The measured view, as SearchReplayProvenance.views lists it.
+   *
+   * @generated from field: uint32 view_id = 2;
+   */
+  viewId: number;
+
+  /**
+   * @generated from field: string view_name = 3;
+   */
+  viewName: string;
+
+  /**
+   * SHA-256 of the measured view's UTF-8 text, equal to that view's
+   * ViewAlignmentSummary.text_sha256. Empty when the view's text may not
+   * leave.
+   *
+   * @generated from field: bytes text_sha256 = 4;
+   */
+  textSha256: Uint8Array;
+
+  /**
+   * Every NOISE, ARTIFACTS and TEXT_QUALITY instance on the view, by kind
+   * then instance name. A kind with no instance on the view has one
+   * UNASSESSED entry, so each kind is always answered.
+   *
+   * @generated from field: repeated turbo.result.v1.SearchQualityMeasurement measurements = 5;
+   */
+  measurements: SearchQualityMeasurement[];
+};
+
+/**
+ * Describes the message turbo.result.v1.SearchViewQuality.
+ * Use `create(SearchViewQualitySchema)` to create a new message.
+ */
+export const SearchViewQualitySchema: GenMessage<SearchViewQuality> = /*@__PURE__*/
+  messageDesc(file_turbo_search_projection, 19);
+
+/**
  * Monotone text quality scalars with explicit #1905 assessment state (#2345).
+ *
+ * Fields 1 to 9 are the single summary of #2345 and keep its meaning: the
+ * figures of the default turbo:noise, turbo:artifacts and
+ * turbo:text_quality instances, whichever view each was measured on. They
+ * carry no label of that view, and a measurement the PII disclosure holds
+ * back reads UNASSESSED with zero figures. A consumer that must know which
+ * text a figure describes, or must tell withheld from not measured, reads
+ * `views` (#2416) and ignores fields 1 to 9. A default instance that may
+ * leave has the same figures in its `views` entry.
  *
  * @generated from message turbo.result.v1.SearchQualitySummary
  */
@@ -1000,6 +1188,18 @@ export type SearchQualitySummary = Message<"turbo.result.v1.SearchQualitySummary
    * @generated from field: optional turbo.result.v1.LayerError artifacts_error = 9;
    */
   artifactsError?: LayerError | undefined;
+
+  /**
+   * Per-view summaries by ascending view_id (#2416): the source view
+   * (ORIGINAL) and the answer's target view are always listed, then every
+   * other view that holds a quality layer instance. Original figures and
+   * digests leave only when the source text may (pii_output.full_text on a
+   * document holding PII); asking for a rewrite view never grants them.
+   * Empty on a message made before #2416.
+   *
+   * @generated from field: repeated turbo.result.v1.SearchViewQuality views = 10;
+   */
+  views: SearchViewQuality[];
 };
 
 /**
@@ -1007,7 +1207,7 @@ export type SearchQualitySummary = Message<"turbo.result.v1.SearchQualitySummary
  * Use `create(SearchQualitySummarySchema)` to create a new message.
  */
 export const SearchQualitySummarySchema: GenMessage<SearchQualitySummary> = /*@__PURE__*/
-  messageDesc(file_turbo_search_projection, 18);
+  messageDesc(file_turbo_search_projection, 20);
 
 /**
  * Canonical KB entity mention tagged with syntactic/modality polarity (#2345).
@@ -1081,7 +1281,7 @@ export type SearchLinkedEntity = Message<"turbo.result.v1.SearchLinkedEntity"> &
  * Use `create(SearchLinkedEntitySchema)` to create a new message.
  */
 export const SearchLinkedEntitySchema: GenMessage<SearchLinkedEntity> = /*@__PURE__*/
-  messageDesc(file_turbo_search_projection, 19);
+  messageDesc(file_turbo_search_projection, 21);
 
 /**
  * Entities partitioned by syntactic negation and modality (#2345).
@@ -1110,7 +1310,7 @@ export type SearchEntityPolarities = Message<"turbo.result.v1.SearchEntityPolari
  * Use `create(SearchEntityPolaritiesSchema)` to create a new message.
  */
 export const SearchEntityPolaritiesSchema: GenMessage<SearchEntityPolarities> = /*@__PURE__*/
-  messageDesc(file_turbo_search_projection, 20);
+  messageDesc(file_turbo_search_projection, 22);
 
 /**
  * Deterministic Search Index Envelope Projection (#2345).
@@ -1194,7 +1394,7 @@ export type SearchDocumentProjection = Message<"turbo.result.v1.SearchDocumentPr
  * Use `create(SearchDocumentProjectionSchema)` to create a new message.
  */
 export const SearchDocumentProjectionSchema: GenMessage<SearchDocumentProjection> = /*@__PURE__*/
-  messageDesc(file_turbo_search_projection, 21);
+  messageDesc(file_turbo_search_projection, 23);
 
 /**
  * Assessment state of a quality or NLP measurement layer (#1905).
@@ -1222,6 +1422,18 @@ export enum SearchAssessmentState {
    * @generated from enum value: SEARCH_ASSESSMENT_STATE_FAILED = 2;
    */
   FAILED = 2,
+
+  /**
+   * The measurement exists and the answer's PII disclosure holds it back
+   * (#2416): its values, its error, its provenance and its digests are all
+   * left out, whether it was measured clean, measured dirty or failed.
+   * Only a SearchQualityMeasurement carries this state. The three legacy
+   * *_state fields of SearchQualitySummary never do: there a withheld
+   * layer still reads UNASSESSED.
+   *
+   * @generated from enum value: SEARCH_ASSESSMENT_STATE_WITHHELD = 3;
+   */
+  WITHHELD = 3,
 }
 
 /**
@@ -1229,4 +1441,77 @@ export enum SearchAssessmentState {
  */
 export const SearchAssessmentStateSchema: GenEnum<SearchAssessmentState> = /*@__PURE__*/
   enumDesc(file_turbo_search_projection, 0);
+
+/**
+ * Which text a per-view quality summary describes (#2416).
+ *
+ * @generated from enum turbo.result.v1.SearchQualityViewRole
+ */
+export enum SearchQualityViewRole {
+  /**
+   * @generated from enum value: SEARCH_QUALITY_VIEW_ROLE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The document's source text (view_id 0), before any rewrite.
+   *
+   * @generated from enum value: SEARCH_QUALITY_VIEW_ROLE_ORIGINAL = 1;
+   */
+  ORIGINAL = 1,
+
+  /**
+   * A view made from the source: a normalization or a PII rewrite. The
+   * label says which text was measured. Whether that text may leave is
+   * the disclosure's decision, never this label's.
+   *
+   * @generated from enum value: SEARCH_QUALITY_VIEW_ROLE_REWRITTEN = 2;
+   */
+  REWRITTEN = 2,
+}
+
+/**
+ * Describes the enum turbo.result.v1.SearchQualityViewRole.
+ */
+export const SearchQualityViewRoleSchema: GenEnum<SearchQualityViewRole> = /*@__PURE__*/
+  enumDesc(file_turbo_search_projection, 1);
+
+/**
+ * Which quality layer a SearchQualityMeasurement is of (#2416).
+ *
+ * @generated from enum turbo.result.v1.SearchQualityKind
+ */
+export enum SearchQualityKind {
+  /**
+   * @generated from enum value: SEARCH_QUALITY_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * turbo:noise: worst_noise_score and union_noise_chars.
+   *
+   * @generated from enum value: SEARCH_QUALITY_KIND_NOISE = 1;
+   */
+  NOISE = 1,
+
+  /**
+   * turbo:artifacts: artifact_count.
+   *
+   * @generated from enum value: SEARCH_QUALITY_KIND_ARTIFACTS = 2;
+   */
+  ARTIFACTS = 2,
+
+  /**
+   * turbo:text_quality: metrics.
+   *
+   * @generated from enum value: SEARCH_QUALITY_KIND_TEXT_QUALITY = 3;
+   */
+  TEXT_QUALITY = 3,
+}
+
+/**
+ * Describes the enum turbo.result.v1.SearchQualityKind.
+ */
+export const SearchQualityKindSchema: GenEnum<SearchQualityKind> = /*@__PURE__*/
+  enumDesc(file_turbo_search_projection, 2);
 

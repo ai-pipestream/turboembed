@@ -5,12 +5,14 @@
 pub mod analysis;
 pub mod api;
 pub mod auth;
+mod batching;
 pub mod capabilities;
 pub mod catalog;
 mod ceiling;
 pub mod config;
 pub mod deadline;
 pub mod device;
+pub mod edge;
 pub mod format;
 mod health;
 mod infer;
@@ -82,6 +84,7 @@ pub struct Server {
     task: JoinHandle<std::result::Result<(), tonic::transport::Error>>,
     metrics_stop: Option<oneshot::Sender<()>>,
     metrics_task: Option<JoinHandle<()>>,
+    http: Option<edge::Listener>,
     sink: Option<Arc<SinkForwarder>>,
 }
 
@@ -117,7 +120,7 @@ pub struct Serve {
     /// one minute when `None`.
     pub upload_idle: Option<std::time::Duration>,
     pub sink: Option<SinkConfig>,
-    pub sink_search_projection: Option<sink::SinkTyped>,
+    pub sink_search_projection: Option<sink::SinkSearch>,
     pub sink_receiver: Option<SinkReceiver>,
     /// What a request's PiiOutputOptions may turn on
     /// (`--pii-output-allow`, docs/grpc-analysis.md, PII output).
@@ -135,6 +138,14 @@ pub struct Serve {
     pub tls: Option<TlsConfig>,
     pub auth: Option<AuthConfig>,
     pub metrics_listen: Option<SocketAddr>,
+    /// Where the external HTTP/JSON edge listens (`--http-listen`,
+    /// docs/http-json.md): the OpenAI-style routes, each an adapter over a
+    /// gRPC call, under this server's TLS and bearer tokens. Off when `None`.
+    pub http_listen: Option<SocketAddr>,
+    /// Which models gather concurrent `ModelInfer` calls into one device
+    /// batch (`--batching`, docs/grpc.md, Request batching); none is no
+    /// batching.
+    pub batching: Vec<config::BatchingConfig>,
     /// The encoded redaction policies `turbo-pii:redact` serves by name
     /// (`--pii-policy`), converted at start: their key references resolve
     /// through `pii_release`'s token keys or the encryption keys, their
@@ -166,6 +177,7 @@ impl Server {
             return Err("prefetch needs a model catalog".into());
         }
         let names = config::names_with(&models, serve.admin || serve.zoo)?;
+        config::distinct_batching(&serve.batching)?;
         let builder = tls::configure_server(tonic::transport::Server::builder(), serve.tls.as_ref())?;
         let listener = TcpListener::bind(listen).await.map_err(|e| format!("listen on {listen}: {e}"))?;
         let addr = listener.local_addr().map_err(|e| format!("listen on {listen}: {e}"))?;
@@ -193,7 +205,10 @@ impl Server {
         }
         let policies = pii_policy::NamedPolicies::from_files(&serve.pii_policies, &resolver)?;
         let state = Arc::new(
-            State::new(names, models).with_pii_policies(policies, resolver.shared()).with_vocabulary(store.clone()),
+            State::new(names, models)
+                .with_pii_policies(policies, resolver.shared())
+                .with_vocabulary(store.clone())
+                .with_batching(serve.batching.clone()),
         );
         let ceiling = serve.max_stream_bytes.unwrap_or(config::DEFAULT_MAX_STREAM_BYTES);
         let max_reply_bytes = config::max_reply_bytes(max_message_bytes);
@@ -226,6 +241,13 @@ impl Server {
             }
             None => (None, None, None),
         };
+        let http = match serve.http_listen {
+            Some(listen) => {
+                let edge = edge::Edge::new(state.clone(), serve.auth.clone(), max_message_bytes, ceiling);
+                Some(edge::start(listen, edge, serve.tls.as_ref()).await?)
+            }
+            None => None,
+        };
         // The forwarder spawns its drain, so it starts after every step that
         // can refuse the start: a refused start leaves no task behind.
         if let Some(s) = &serve.sink
@@ -244,16 +266,21 @@ impl Server {
         if let Some(s) = &sink {
             state.metrics.bind_sink(s.clone());
         }
-        let analysis = AnalysisServiceServer::new(analysis::Analysis {
+        let analysis = Arc::new(analysis::Analysis {
             state: state.clone(),
             admin: serve.admin,
             sink: sink.clone(),
             catalog: serve.catalog.clone(),
             pii_policy: serve.pii_output,
             release,
-        })
-        .max_decoding_message_size(max_message_bytes)
-        .max_encoding_message_size(max_reply_bytes);
+        });
+        // The edge's routes over the analysis calls answer from here on.
+        if let Some(edge) = &http {
+            edge.serve_analysis(analysis.clone());
+        }
+        let analysis = AnalysisServiceServer::from_arc(analysis)
+            .max_decoding_message_size(max_message_bytes)
+            .max_encoding_message_size(max_reply_bytes);
         let receiver = serve.sink_receiver.map(|r| {
             TurboSinkServiceServer::new(r)
                 .max_decoding_message_size(max_message_bytes)
@@ -316,6 +343,7 @@ impl Server {
             task,
             metrics_stop,
             metrics_task,
+            http,
             sink,
         })
     }
@@ -354,9 +382,15 @@ impl Server {
         self.metrics_addr
     }
 
+    /// The bound address of the HTTP/JSON edge when `--http-listen` is
+    /// configured.
+    pub fn http_addr(&self) -> Option<SocketAddr> {
+        self.http.as_ref().map(|h| h.addr)
+    }
+
     /// Renders the server's Prometheus metrics in text exposition format (`0.0.4`).
     pub fn metrics(&self) -> String {
-        self.state.metrics.render(&self.state)
+        self.state.metrics.render(&self.state, metrics::Format::Text)
     }
 
     /// Loads every model and makes its sessions. The error names the model,
@@ -374,6 +408,19 @@ impl Server {
         loaded.take()
     }
 
+    /// Asks for a session of `model` in `priority`'s lane, as a call with
+    /// an `x-turbo-priority` header does, and holds it until the value
+    /// the future ends in is dropped. The ask has no deadline and joins
+    /// its lane when the future is first polled.
+    pub fn hold_in_lane(
+        &self,
+        model: &str,
+        priority: Priority,
+    ) -> api::Result<impl Future<Output = api::Result<Held>> + Send + 'static> {
+        let (_, loaded) = self.state.ready(model, "")?;
+        Ok(async move { loaded.acquire_async(priority, &deadline::Deadline::none()).await })
+    }
+
     /// Where each of `steps`' word-BiLSTM adapters runs in the head group
     /// a progressive call over `model` decodes with (#2610): the group the
     /// model's progressive cache holds, opened through the cache as the
@@ -389,6 +436,13 @@ impl Server {
         let group =
             served.progressive.head_group(&loaded, &eo, &steps, "progressive_lstm_devices", Default::default())?;
         Ok(group.lstm_devices())
+    }
+
+    /// The rows `model`'s request batching holds queued, not yet sealed
+    /// into a batch; 0 for a model that does not batch.
+    pub fn batching_queued_rows(&self, model: &str) -> api::Result<usize> {
+        let (_, loaded) = self.state.ready(model, "")?;
+        Ok(loaded.batcher.as_ref().map_or(0, batching::Batcher::queued_rows))
     }
 
     /// Current `(interactive_queued, bulk_queued)` waiter counts for `model`.
@@ -482,10 +536,16 @@ impl Server {
         if let Some(s) = self.metrics_stop.take() {
             let _ = s.send(());
         }
-        let clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
+        if let Some(h) = &mut self.http {
+            h.close();
+        }
+        let mut clean = tokio::time::timeout(grace, &mut self.task).await.is_ok();
         if !clean {
             self.task.abort();
             let _ = (&mut self.task).await;
+        }
+        if let Some(h) = self.http.take() {
+            clean &= h.finish(grace).await;
         }
         if let Some(m) = self.metrics_task.take() {
             let _ = m.await;

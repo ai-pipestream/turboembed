@@ -30,6 +30,7 @@ impl QuerySpanDetector {
 
 impl Annotator for QuerySpanDetector {
     const ID: &'static str = ScriptDetector::ID;
+    const VERSION: &'static str = ScriptDetector::VERSION;
     type Reads = (View, Option<Sentences>, Option<Tokens>);
     type Writes = (LanguageSpans, Language);
 
@@ -145,25 +146,33 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     })
 }
 
+const DESPUES_NFD: &str = "despue\u{0301}s";
+
+/// Accepted spellings on lowercased tokens. Keep the original bytes for spans.
+pub(crate) fn is_despues(lower: &str) -> bool {
+    matches!(lower, "después" | "despues" | DESPUES_NFD)
+}
+
 /// Whether a token starts a Spanish time window. The relation words
-/// (`antes`, `después`, `desde`, `hasta`) start one too: a year or clock
-/// after them is no Spanish trigger (`desde 2016`), and a long clock phrase
-/// puts its trigger too far from them (`antes de las 3 de la tarde`).
+/// (`antes`, `después`, `desde`, `hasta`, `partir`, `posterior`) start one
+/// too: a year or clock after them is no Spanish trigger (`desde 2016`,
+/// `posterior a 2016`), and a long clock phrase puts its trigger too far
+/// from them (`antes de las 3 de la tarde`).
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
-        matches!(
+        l == DESPUES_NFD || matches!(
             l,
-            "abr" | "abril" | "actual" | "agosto" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
+            "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
                 | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
                 | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
                 | "este" | "estos"
-                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
-                | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "martes" | "marzo" | "mayo"
-                | "mañana" | "mañanas" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
+                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes" | "marzo" | "mayo"
+                | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
-                | "nochevieja" | "noviembre" | "octubre" | "otoño" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua"
+                | "nochevieja" | "noviembre" | "octubre" | "otoño" | "partir" | "pasada" | "pasadas" | "pasado" | "pasados" | "pascua" | "posterior"
                 | "primavera" | "proxima" | "proximas" | "proximo" | "proximos" | "próxima" | "próximas" | "próximo" | "próximos"
                 | "quincena" | "quincenal" | "quincenales" | "quincenalmente" | "quincenas" | "sab" | "sabado" | "sabados" | "seg"
                 | "segundo" | "segundos" | "segs" | "semana" | "semanal" | "semanales" | "semanalmente" | "semanas" | "semestral"
@@ -225,14 +234,94 @@ pub(crate) fn is_numeric_time_token(text: &str, s: usize, e: usize) -> bool {
 /// change the meaning (`before tomorrow` is not `tomorrow`).
 #[rustfmt::skip]
 pub(crate) fn is_time_modifier(lower: &str) -> bool {
-    matches!(
+    is_despues(lower) || matches!(
         lower,
-        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "dentro" | "desde"
-            | "después" | "despues" | "during" | "earlier" | "early" | "end" | "entre" | "finales" | "fines"
-            | "from" | "hace" | "hasta" | "hence" | "late" | "later" | "mediados" | "mid" | "middle"
-            | "past" | "principios" | "prior" | "since" | "start" | "through" | "till" | "to" | "until"
+        "after" | "ago" | "antes" | "before" | "beginning" | "between" | "by" | "comienzos" | "dentro" | "desde"
+            | "during" | "earlier" | "early" | "end" | "entre" | "eod" | "fin" | "final"
+            | "finales" | "fines" | "from" | "hace" | "hasta" | "hence" | "inicio" | "inicios" | "late" | "later"
+            | "mediados" | "mid" | "middle"
+            | "past" | "principios" | "prior" | "que" | "since" | "start" | "starting" | "through" | "till" | "to" | "until" | "viene"
             | "within"
     )
+}
+
+/// Byte offset of the relation when UAX #29 retains a negation and
+/// its relation in one token across WORD JOINER or BOM characters.
+pub(crate) fn joined_negation(token: &str) -> Option<usize> {
+    let separators = ['\u{2060}', '\u{feff}'];
+    if !token.starts_with(['n', 'N']) {
+        return None;
+    }
+    let split = token.find(separators)?;
+    let cue = &token[..split];
+    if !(cue.eq_ignore_ascii_case("no") || cue.eq_ignore_ascii_case("not")) {
+        return None;
+    }
+    let relation = token[split..].trim_start_matches(separators);
+    is_negatable_relation(relation).then_some(token.len() - relation.len())
+}
+
+pub(crate) fn is_negatable_relation(word: &str) -> bool {
+    with_lowercase(word, |word| {
+        if is_despues(word) {
+            return true;
+        }
+        matches!(
+            word,
+            "after"
+                | "before"
+                | "by"
+                | "earlier"
+                | "fewer"
+                | "from"
+                | "greater"
+                | "later"
+                | "less"
+                | "longer"
+                | "more"
+                | "over"
+                | "prior"
+                | "shorter"
+                | "since"
+                | "till"
+                | "under"
+                | "until"
+                | "antes"
+                | "anterior"
+                | "desde"
+                | "hasta"
+                | "más"
+                | "mas"
+                | "menos"
+                | "posterior"
+        )
+    })
+}
+
+/// Whether a lowercased Spanish token is an article, a demonstrative,
+/// `buena` or `mismo`, which can change what the time word after it means:
+/// `mañana` alone is tomorrow, `la mañana`, `esa mañana`, `buena mañana`
+/// and `esa misma mañana` are a morning, and `cada mañana` every morning
+/// (#3534, #3536).
+#[rustfmt::skip]
+pub(crate) fn is_es_determiner(lower: &str) -> bool {
+    matches!(
+        lower,
+        "buena" | "cada" | "el" | "esa" | "esas" | "ese" | "esos" | "esta" | "estas" | "este" | "estos" | "la" | "las"
+            | "los" | "misma" | "mismo" | "toda" | "todas" | "todo" | "todos" | "un" | "una" | "unas" | "unos"
+    )
+}
+
+pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
+    with_lowercase(qualifier, |qualifier| match qualifier {
+        "habil" | "hábil" | "ha\u{0301}bil" | "laborable" | "laboral" => {
+            with_lowercase(day, |day| matches!(day, "día" | "dia"))
+        }
+        "habiles" | "hábiles" | "ha\u{0301}biles" | "laborables" | "laborales" => {
+            with_lowercase(day, |day| matches!(day, "días" | "dias"))
+        }
+        _ => false,
+    })
 }
 
 /// Whether a token may sit in a time window around a trigger. `no` and
@@ -246,20 +335,166 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
     let Some(tok) = text.get(s..e) else { return false };
     let has_digit = tok.bytes().any(|b| b.is_ascii_digit());
     let is_currency_num = has_digit && text.as_bytes().get(s.wrapping_sub(1)) == Some(&b'$');
-    if (has_digit && !is_currency_num) || tok.bytes().all(|b| matches!(b, b':' | b'/' | b'-' | b'.' | b',')) {
+    if (has_digit && !is_currency_num)
+        || tok.chars().all(|c| {
+            matches!(c, ':' | '/' | '-' | '.' | ',' | '<' | '>' | '=' | '\u{2264}' | '\u{2265}' | '\u{2a7d}' | '\u{2a7e}')
+        })
+        // `lás` and `la` plus a combining acute are the same articles the
+        // time grammar folds before it reads a signed clock.
+        || crate::spanish_clock::is_signed_article(tok)
+    {
         return true;
     }
     with_lowercase(tok, |lower| {
         matches!(
             lower,
-            "a" | "after" | "ago" | "al" | "an" | "and" | "at" | "before" | "beginning" | "between" | "by" | "con" | "cuarto" | "de" | "del"
-                | "dentro" | "desde" | "during" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
-                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "los" | "media" | "menos" | "mid" | "middle"
-                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "since" | "start" | "than" | "the" | "through" | "till" | "to"
+            "a" | "after" | "ago" | "al" | "an" | "and" | "as" | "at" | "before" | "beginning" | "between" | "business" | "by" | "con" | "cuarto" | "de" | "del"
+                | "dentro" | "desde" | "during" | "each" | "earlier" | "early" | "el" | "en" | "end" | "entre" | "esta" | "este" | "for" | "from"
+                | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las" | "late" | "later" | "less" | "los" | "mas" | "media" | "menos" | "mid" | "middle" | "more" | "más"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "que" | "since" | "start" | "starting" | "than" | "the" | "through" | "till" | "to"
                 | "un" | "una" | "unas" | "unos"
-                | "until" | "within" | "y"
+                // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
+                | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"
+                | "until" | "viene" | "within" | "working" | "y"
         ) || is_grammar_trigger(lower)
+            || glued_bound_suffix(lower)
+            || (matches!(lower, "fin" | "fines") && de_semana_follows(text, e))
+            || (is_es_number_word(lower) && !spelled_clock_hour(text, s, e))
     })
+}
+
+/// `later's` and `earlier's` are one UAX #29 token. The grammar still
+/// reads the suffix and treats the apostrophe as clause punctuation.
+pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
+    let Some(at) = lower.find(['\'', '\u{2019}']) else { return false };
+    matches!(&lower[..at], "later" | "earlier") && matches!(&lower[at..], "'" | "'s" | "\u{2019}" | "\u{2019}s")
+}
+
+/// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
+fn is_es_number_word(lower: &str) -> bool {
+    matches!(
+        lower,
+        "cero"
+            | "uno"
+            | "dos"
+            | "tres"
+            | "cuatro"
+            | "cinco"
+            | "seis"
+            | "siete"
+            | "ocho"
+            | "nueve"
+            | "diez"
+            | "once"
+            | "doce"
+            | "trece"
+            | "catorce"
+            | "quince"
+            | "dieciseis"
+            | "dieciséis"
+            | "diecisiete"
+            | "dieciocho"
+            | "diecinueve"
+            | "veinte"
+            | "veintiun"
+            | "veintiún"
+            | "veintiuno"
+            | "veintiuna"
+            | "veintidos"
+            | "veintidós"
+            | "veintitres"
+            | "veintitrés"
+            | "veinticuatro"
+            | "veinticinco"
+            | "veintiseis"
+            | "veintiséis"
+            | "veintisiete"
+            | "veintiocho"
+            | "veintinueve"
+            | "treinta"
+            | "cuarenta"
+            | "cincuenta"
+            | "sesenta"
+            | "setenta"
+            | "ochenta"
+            | "noventa"
+            | "cien"
+            | "ciento"
+    )
+}
+
+/// Whether the number word at `s..e` is the hour of a clock said with
+/// `horas` or its abbreviations: `a las quince horas`, `hasta las trece horas`. The grammar has
+/// no spelled clock in `horas`, so the word stays out of the window rather
+/// than give a duration of that many hours.
+fn spelled_clock_hour(text: &str, s: usize, e: usize) -> bool {
+    fn bare(word: &str) -> &str {
+        word.trim_matches(|c: char| !c.is_alphanumeric())
+    }
+    let next = bare(text[e..].split_whitespace().next().unwrap_or_default());
+    if !with_lowercase(next, |n| matches!(n, "hora" | "horas" | "h" | "hr" | "hrs" | "hs")) {
+        return false;
+    }
+    let mut before = text[..s].split_whitespace().rev();
+    let Some(article) = before.next().map(bare) else { return false };
+    if !(article.eq_ignore_ascii_case("la") || article.eq_ignore_ascii_case("las")) {
+        return false;
+    }
+    // `las quince horas` opening the query, or after a clock cue; `durante
+    // las trece horas` stays a duration.
+    before.next().map(bare).is_none_or(|cue| {
+        with_lowercase(cue, |cue| {
+            matches!(cue, "" | "a" | "de" | "hasta" | "desde" | "sobre" | "hacia" | "para" | "son")
+        })
+    })
+}
+
+/// Whether `de semana` follows byte `e`. `fin de semana` is the weekend, so
+/// a window that takes `semana` takes its `fin` too, and the grammar reads
+/// `el fin de semana que viene`, not `semana que viene`.
+fn de_semana_follows(text: &str, e: usize) -> bool {
+    let mut words = text.get(e..).unwrap_or_default().split_whitespace();
+    words.next().is_some_and(|w| w.eq_ignore_ascii_case("de"))
+        && words
+            .next()
+            .is_some_and(|w| w.trim_end_matches(|c: char| !c.is_alphanumeric()).eq_ignore_ascii_case("semana"))
+}
+
+/// Whether the span `lo..hi` takes the `semana` of `fin de semana` or
+/// `fines de semana`. Unless the row reads a weekend, it is next week
+/// (`semana que viene`) or the end of this week, and the query named
+/// neither.
+pub(crate) fn splits_weekend(text: &str, starts: &[u32], ends: &[u32], lo: u32, hi: u32) -> bool {
+    let tok = |k: usize| &text[starts[k] as usize..ends[k] as usize];
+    (starts.partition_point(|&s| s < lo)..ends.partition_point(|&e| e <= hi)).any(|k| {
+        k >= 2
+            && tok(k).eq_ignore_ascii_case("semana")
+            && tok(k - 1).eq_ignore_ascii_case("de")
+            && (tok(k - 2).eq_ignore_ascii_case("fin") || tok(k - 2).eq_ignore_ascii_case("fines"))
+    })
+}
+
+/// Include a comparison sign just before the time window. The word
+/// tokenizer omits these signs, but the grammar uses them to set the bound.
+/// A sign that ends another operator (`->`, `=>`, `<>`, `!>`, `|>`, `>>=`,
+/// `!>=`, `<<=`) stays out: the grammar does not read it as a comparison.
+pub(crate) fn signed_window_start(text: &str, start: usize) -> usize {
+    text.get(..start).and_then(turbo_grammar::time::comparison_prefix).map_or(start, |(at, _)| at)
+}
+
+/// Canonicalizes a language code by trimming whitespace, ASCII-lowercasing,
+/// and mapping ISO 639-2/B bibliographic codes used by the supported stemmers,
+/// stopword lists, and grammars to their ISO 639-3 counterparts.
+pub(crate) fn normalize_language_code(lang: &str) -> String {
+    let lower = lang.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "dut" => "nld".to_owned(),
+        "fre" => "fra".to_owned(),
+        "ger" => "deu".to_owned(),
+        "gre" => "ell".to_owned(),
+        "rum" => "ron".to_owned(),
+        _ => lower,
+    }
 }
 
 /// Query wrapper around [`GrammarAnnotator`] with pre-warmed parser state and
@@ -291,7 +526,7 @@ impl QueryGrammarAnnotator {
     }
 
     pub fn for_language(lang: &str) -> Self {
-        match lang {
+        match normalize_language_code(lang).as_str() {
             "spa" | "es" => Self::spanish(),
             "nld" | "nl" => Self::dutch(),
             "ita" | "it" => Self::italian(),
@@ -313,6 +548,7 @@ impl QueryGrammarAnnotator {
 
 impl Annotator for QueryGrammarAnnotator {
     const ID: &'static str = "turbo-query:grammar";
+    const VERSION: &'static str = GrammarAnnotator::VERSION;
     type Reads = (View, Tokens);
     type Writes = (Numbers, Quantities, Ordinals, Money);
 

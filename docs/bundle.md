@@ -702,6 +702,25 @@ build of a catalogued model, or its training data puts it behind the
 zoo's acceptance step. A test fails when a recipe file is in neither
 list.
 
+The GLiNER, GLiNER2 and GLiREL encoder recipes pin files that no
+repository serves: `bundle/reference/gliner_encoder.py` writes their
+upstream directory in the reference container from the zoo's
+checkpoints, under the names the upstream repository uses. Each names
+that script in its top-level `upstream_written_by`, and `fetch` and
+`make` refuse such a recipe before any request, naming the script and
+`turbo-bundle reference`, which makes the bundle from the written
+directory. A test checks that every recipe without the field pins the
+bytes the zoo pins at each address both fetch.
+
+Being in the catalogue says nothing about the licence class: a model
+whose training data the zoo keeps local-only is made by name too, and
+its recipe's `notice` makes `fetch` and `make` ask first. The BGE v1.5
+encoders and the MS MARCO reranker carry MS MARCO's notice with
+`notice_terms`, so an acceptance made with `turbo-zoo accept` covers
+them. BGE-M3 and `bge-reranker-base` carry a notice for MS MARCO and
+cMedQA2 (non-commercial research only) with no single terms address,
+so each of their fetches takes `--accept-terms` (docs/licences.md).
+
 ## Decisions taken with the design
 
 - ONNX is a file in the bundle because the IR and the HEF are compiled
