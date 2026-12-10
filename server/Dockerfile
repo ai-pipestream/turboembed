@@ -52,6 +52,8 @@ RUN set -eux; \
     fi; \
     rm -rf /var/lib/apt/lists/*
 
+ARG TURBO_KSERVE_BUILD_COMMIT=unknown
+
 WORKDIR /src
 COPY . .
 
