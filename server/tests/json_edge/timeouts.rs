@@ -2,6 +2,7 @@
 //! on a new connection and between keep-alive requests, and that timer
 //! does not cover a body whose head already arrived. A slow body, a body
 //! over the limit, and a missing token stay on their own connection.
+//! Stopping closes the listening socket before requests in flight drain.
 
 use std::io::ErrorKind;
 use std::time::Duration;
@@ -11,6 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use turbo_kserve::AuthConfig;
 
+use crate::guards::counted;
 use crate::http::{JSON, Reply, call, get};
 use crate::kserve::*;
 use crate::{EMBEDDINGS, MODELS, serve_edge, tiny_edge};
@@ -20,13 +22,6 @@ const CAPABILITIES: &str = "turbo.result.v1.AnalysisService/Capabilities";
 
 fn hello() -> Value {
     json!({ "model": NAME, "input": "hello world" })
-}
-
-fn counted(s: &Server, call: &str, code: &str) -> u64 {
-    let line = format!(
-        "turbo_kserve_rpc_requests_total{{rpc_system_name=\"grpc\",rpc_method=\"{call}\",rpc_status_code=\"{code}\"}} "
-    );
-    s.metrics().lines().find_map(|l| l.strip_prefix(&line)).map_or(0, |n| n.parse().unwrap())
 }
 
 async fn settle() {
@@ -288,4 +283,34 @@ async fn unrouted_missing_tokens_are_other_and_routed_calls_keep_their_method() 
     assert_eq!(counted(&s, CAPABILITIES, "OK"), 1);
     assert!(!s.metrics().contains("scan-"), "invented paths leaked into metrics");
     s.stop().await;
+}
+
+/// Stopping closes the listening socket at once, as `axum::serve` did: a
+/// new client is refused rather than left in the accept backlog while a
+/// request already in flight finishes.
+#[tokio::test]
+async fn a_stopping_listener_refuses_new_connections_while_it_drains() {
+    let (s, _c, addr) = tiny_edge(1).await;
+    let body = hello().to_string();
+    let head = format!(
+        "POST {EMBEDDINGS} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let (first, rest) = body.as_bytes().split_at(body.len() / 2);
+    let mut in_flight = TcpStream::connect(addr).await.unwrap();
+    in_flight.write_all(head.as_bytes()).await.unwrap();
+    in_flight.write_all(first).await.unwrap();
+    in_flight.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    let stopping = tokio::spawn(s.stop());
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let late = TcpStream::connect(addr).await.map(drop).map_err(|e| e.kind());
+    assert_eq!(late, Err(ErrorKind::ConnectionRefused), "a stopping listener still took a connection");
+
+    in_flight.write_all(rest).await.unwrap();
+    in_flight.flush().await.unwrap();
+    let reply = read_one(&mut in_flight).await;
+    assert_eq!(reply.status, 200, "the request in flight is answered");
+    stopping.await.unwrap();
 }

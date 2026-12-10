@@ -69,6 +69,9 @@ async fn serve_plain(tcp: TcpListener, edge: Arc<Edge>, stopped: impl Future<Out
             Some(_) = conns.join_next(), if !conns.is_empty() => {}
         }
     }
+    // Close the socket before draining, so a new client is refused at
+    // once instead of waiting in the accept backlog.
+    drop(tcp);
     let _ = shutdown_tx.send(true);
     while conns.join_next().await.is_some() {}
 }
