@@ -19,6 +19,8 @@ mod guards;
 mod http;
 #[path = "kserve/mod.rs"]
 mod kserve;
+#[path = "json_edge/lanes.rs"]
+mod lanes;
 #[path = "json_edge/parity.rs"]
 mod parity;
 #[path = "json_edge/rerank.rs"]
