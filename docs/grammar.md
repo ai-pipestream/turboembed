@@ -361,8 +361,9 @@ where they choose a reading:
   `monday to friday as late as 3pm` and `del lunes al viernes a partir de
   las 3` keep the range and add the bound. `TimeAnnotator` version 40
   marks these readings.
-- In Spanish, after `<`, `>`, `<=` or `>=`, `la` or `las` and a bare
-  hour are a clock only where the clause ends: `> las 3` is after 3:00,
+- In Spanish, after `<`, `>`, `<=`, `>=`, `≤`, `≥`, `⩽` or `⩾`, `la` or
+  `las` and a bare hour are a clock only where the clause ends, in a
+  document and in a query: `> las 3` is after 3:00,
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
   does with no sign. A query also carries a sign across an article to a
@@ -521,7 +522,10 @@ readings of their own are Dutch:
   na pasen`), sets (`elke dinsdag om half tien`, `dinsdagen`, `om de twee
   weken`, `wekelijks`), ranges (`van 1 tot en met 5 juli`, `tussen 3 en 5
   uur`, `de komende drie dagen`) and modifiers (`voor`, `na`, `rond`,
-  `sinds`, `begin`, `medio`, `eind van de maand`).
+  `sinds`, `begin`, `medio`, `eind van de maand`). In a Dutch query,
+  `rond 11 uur` keeps the approximate modifier and the hour from 11:00
+  up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
+  lower bound at 11:00.
 
 The short forms of months and weekdays that are also words (`zo`, `di`,
 `jan`, `vrij`) need a cue before them (`op`, `van`, `tot`, `elke`) or an

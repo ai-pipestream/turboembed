@@ -772,8 +772,9 @@ jobs:
         run: cargo clippy --locked -p turbo --features metal --all-targets -- -D warnings
 
   # Both Java bridges consume the same pure API and conformance modules.
-  # JNI runs on Java 21, then Panama on Java 25, against the same native
-  # library. The clients build with Gradle through clients/gradlew (#2451).
+  # JNI runs on Java 21 and again on Java 25, and Panama runs on Java 25,
+  # against the same native library. The clients build with Gradle through
+  # clients/gradlew (#2451).
   java-jni:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'java')
@@ -815,9 +816,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: shared API, conformance and Panama tests on Java 25
+      - name: shared API, conformance, JNI and Panama tests on Java 25
         working-directory: clients
-        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-panama:test
+        # :turboembed-jni:test fails by itself if the JEP 472 warning appears.
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test :turboembed-panama:test
       - name: the Android targets compile
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android

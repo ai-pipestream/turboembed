@@ -929,6 +929,12 @@ hold the source text, and a length tells two values apart when the
 rewrite does not keep it. Versions, the binding and the digest and
 length of the rewrite view the answer is on are kept.
 
+The projection lists `provenance.views` by view ID. It assigns model
+references (`m0`, `m1`, ...) in order of full layer name and instance
+name, reusing the same reference for a repeated annotator, version,
+configuration and model. The result ID and digest identify the exported
+graph and are independent of this numbering.
+
 Its quality figures are labelled by the text they were measured on.
 `quality.views` lists one `SearchViewQuality` per view, by
 ascending `view_id`: the source view, labelled `ORIGINAL`, and the

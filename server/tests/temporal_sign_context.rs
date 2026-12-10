@@ -97,6 +97,12 @@ async fn temporal_signs_in_original_source() {
         ("en", "> the\n1990s", &[("1990s", Plain, "range")]),
         ("en", "status > the\n2016", &[("2016", Plain, "range")]),
         ("es", "fecha > http://x.example/y el lunes", &[("lunes", Plain, "range")]),
+        ("en", "status \u{2265} http://x.example/y 2016", &[("2016", Plain, "range")]),
+        // After a one-character sign too, an article and a quantity leave
+        // the weekday plain, and a clock that ends the clause bounds it.
+        ("es", "avance del lunes \u{2264} las 3 km", &[("lunes", Plain, "range")]),
+        ("es", "ventas del lunes \u{2265} las 3%", &[("lunes", Plain, "range")]),
+        ("es", "lunes \u{2265} las 3", &[("lunes \u{2265} las 3", Since, "gte")]),
         // A multiword bracketed time closes its bracket in both paths,
         // also where a query window starts inside the bracket.
         ("en", "<14 July 2026> 2017", &[("14 July 2026", Plain, "range"), ("2017", Plain, "range")]),

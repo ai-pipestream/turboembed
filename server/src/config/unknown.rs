@@ -18,6 +18,7 @@ pub(super) const KNOWN_FLAGS: &[&str] = &[
     "--catalog-index",
     "--catalog-prefetch",
     "--catalog-store",
+    "--config",
     "--http-listen",
     "--listen",
     "--max-message-bytes",

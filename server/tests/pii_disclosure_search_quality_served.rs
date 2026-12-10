@@ -15,8 +15,9 @@ use std::time::Duration;
 use common::tiny;
 use fixture::*;
 use prost::Message;
-use turbo_analysis::Document;
 use turbo_analysis::export::{DocumentGraph, export, import};
+use turbo_analysis::{Document, Key, ModelRef, Provenance, Spans, ViewId};
+use turbo_analysis_layers::{Sentences, Tokens};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES as MAX, Device, ModelConfig};
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
 use turbo_kserve::proto::result::{OffsetMode, SearchDocumentProjection};
@@ -85,12 +86,11 @@ async fn the_rpc_and_the_sink_give_the_handlers_measured_answer() {
 
     let over_rpc = client.project_search_document(request(&a, true)).await.unwrap().into_inner();
     assert_eq!(over_rpc, handled_asking(&a), "the RPC is the handler");
-    // The handler is the direct call on the graph's document. (A document
-    // and its imported graph list their layers in two orders, which is the
-    // order of `provenance.models`: the answers are compared like for like.)
+    let direct = asked(&a, &REWRITTEN);
     let imported = import(&DocumentGraph::from_bytes(&graph(&a)).unwrap(), codecs()).unwrap();
     assert_eq!(over_rpc, asked(&imported, &REWRITTEN));
-    assert_eq!(views(&over_rpc), views(&asked(&a, &REWRITTEN)), "the summaries are the same either way");
+    assert_eq!(over_rpc.provenance.as_ref().unwrap().models, direct.provenance.as_ref().unwrap().models);
+    assert_eq!(over_rpc.encode_to_vec(), direct.encode_to_vec());
     // The original is not measured for an answer that may not carry it;
     // the rewrite is, from its own text.
     for kind in [NOISE, ARTIFACTS, TEXT_QUALITY] {
@@ -106,6 +106,7 @@ async fn the_rpc_and_the_sink_give_the_handlers_measured_answer() {
     // Not asked, the same server measures nothing.
     let plain = client.project_search_document(request(&a, false)).await.unwrap().into_inner();
     assert_eq!(plain, handled(&a));
+    assert_eq!(plain.encode_to_vec(), projected(&a, &REWRITTEN).encode_to_vec());
     assert_eq!(one(&plain, 1, NOISE).state, UNASSESSED);
 
     // Asking for the original's text with the measuring is refused by the
@@ -132,7 +133,7 @@ async fn the_rpc_and_the_sink_give_the_handlers_measured_answer() {
     assert_eq!(items.len(), 2);
     for item in &items {
         assert!(item.graph.is_empty(), "the graph of a document holding PII stays");
-        assert_eq!(item.search_projection.as_ref(), Some(&over_rpc), "the sink item carries the RPC's answer");
+        assert_eq!(item.search_projection.as_ref(), Some(&direct), "the sink item carries the direct answer");
     }
 }
 
@@ -146,4 +147,78 @@ async fn a_sink_that_is_not_asked_to_measure_measures_nothing() {
     sink.stop().await;
     let items = got.lock().unwrap().clone();
     assert_eq!(items[0].search_projection.as_ref(), Some(&handled(&doc)));
+}
+
+#[test]
+fn named_layers_have_stable_model_references_and_keep_the_graph_digest() {
+    let build = |names: [&'static str; 3]| {
+        let mut doc = unmeasured_text(sentence(EMAIL), true);
+        for name in names {
+            let id = if name == "third" { "first" } else { name };
+            let mut prov = Provenance::by("test:splitter");
+            prov.model = Some(ModelRef { id: id.into(), revision: "1".into(), sha256: "1".repeat(64) });
+            doc.add(&Key::<Sentences>::named(name), Sentences { spans: Spans::new(ViewId::SOURCE) }, prov).unwrap();
+        }
+        let direct = asked(&doc, &Disclosure::FULL);
+        let bytes = graph(&doc);
+        let imported = import(&DocumentGraph::from_bytes(&bytes).unwrap(), codecs()).unwrap();
+        let replay = asked(&imported, &Disclosure::FULL);
+        assert_eq!(direct.encode_to_vec(), replay.encode_to_vec());
+        let p = direct.provenance.unwrap();
+        assert_eq!(p.result.unwrap().content_digest, turbo_analysis::export::graph_content_digest(&bytes).as_bytes());
+        assert_eq!(p.views.iter().map(|v| v.view_id).collect::<Vec<_>>(), [0, 1, 2]);
+        for (i, model) in p.models.iter().enumerate() {
+            assert_eq!(model.model_ref, format!("m{i}"));
+        }
+        let splitters = p.models.iter().filter_map(|m| m.bundle.as_ref().map(|b| b.id.as_str())).collect::<Vec<_>>();
+        assert_eq!(splitters, ["first", "second"]);
+        p.models
+    };
+    assert_eq!(build(["second", "third", "first"]), build(["first", "second", "third"]));
+}
+
+/// Registration sorts by layer before instance name: a sentences
+/// instance named `zzz` still registers ahead of a tokens instance
+/// named `aaa`, in either insertion order and across graph import.
+#[test]
+fn model_references_sort_by_layer_before_instance_name() {
+    let build = |sentences_first: bool| {
+        let mut doc = unmeasured_text(sentence(EMAIL), true);
+        let mut sentences_prov = Provenance::by("test:splitter");
+        sentences_prov.model = Some(ModelRef { id: "z-sent".into(), revision: "1".into(), sha256: "1".repeat(64) });
+        let mut tokens_prov = Provenance::by("test:tokenizer");
+        tokens_prov.model = Some(ModelRef { id: "a-tok".into(), revision: "1".into(), sha256: "2".repeat(64) });
+        let add_sentences = |doc: &mut Document| {
+            doc.add(
+                &Key::<Sentences>::named("zzz"),
+                Sentences { spans: Spans::new(ViewId::SOURCE) },
+                sentences_prov.clone(),
+            )
+            .unwrap();
+        };
+        let add_tokens = |doc: &mut Document| {
+            doc.add(
+                &Key::<Tokens>::named("aaa"),
+                Tokens { spans: Spans::new(ViewId::SOURCE), sentence: None },
+                tokens_prov.clone(),
+            )
+            .unwrap();
+        };
+        if sentences_first {
+            add_sentences(&mut doc);
+            add_tokens(&mut doc);
+        } else {
+            add_tokens(&mut doc);
+            add_sentences(&mut doc);
+        }
+        let direct = asked(&doc, &Disclosure::FULL);
+        let imported = import(&DocumentGraph::from_bytes(&graph(&doc)).unwrap(), codecs()).unwrap();
+        assert_eq!(direct.encode_to_vec(), asked(&imported, &Disclosure::FULL).encode_to_vec());
+        direct.provenance.unwrap()
+    };
+    let a = build(true);
+    let b = build(false);
+    assert_eq!(a.models, b.models);
+    let bundles: Vec<&str> = a.models.iter().filter_map(|m| m.bundle.as_ref().map(|x| x.id.as_str())).collect();
+    assert_eq!(bundles, ["z-sent", "a-tok"]);
 }

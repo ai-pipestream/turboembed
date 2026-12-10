@@ -50,7 +50,8 @@ Java 25+ FFM, or `ai.pipestream:turboembed-jni:<version>` from
 `clients/java-jni` for Java 21+ and Android. Both use the platform's
 `libturbo` from the binary archive; JNI entry points remain in that same
 library, and Android uses the archive's `jniLibs`. Panama requires
-`--enable-native-access=ALL-UNNAMED`.
+`--enable-native-access=ALL-UNNAMED`, and JNI needs the same flag on
+Java 24+ (JEP 472) to load without a warning.
 
 The shared runtime chooses Panama on supported Java 25+ runtimes and JNI
 on older supported runtimes or Android. `turbo.bridge=jni|panama` or the
