@@ -29,8 +29,8 @@ use tokio_stream::Stream;
 use tonic::transport::Endpoint;
 use turbo_analysis::Document;
 
-pub use document::SinkTyped;
 pub(crate) use document::no_sink;
+pub use document::{SinkSearch, SinkTyped};
 pub use receiver::{MAX_SUMMARY_ERRORS, SinkReceiver};
 pub(crate) use report::render;
 
@@ -131,7 +131,7 @@ pub(crate) struct SinkForwarder {
     max_bytes: u64,
     documents: bool,
     typed: Option<SinkTyped>,
-    search_projection: Option<SinkTyped>,
+    search_projection: Option<SinkSearch>,
     pii_output: crate::results::disclosure::Disclosure,
     counters: Arc<Counters>,
     task: Mutex<Option<JoinHandle<()>>>,
@@ -152,7 +152,7 @@ impl SinkForwarder {
     /// one that does not answer is retried, and counted, while it serves.
     pub(crate) fn start_with(
         config: &SinkConfig,
-        search_projection: Option<SinkTyped>,
+        search_projection: Option<SinkSearch>,
     ) -> Result<Arc<SinkForwarder>, String> {
         let endpoint = Endpoint::from_shared(config.endpoint.clone())
             .map_err(|e| format!("sink endpoint {}: {e}", config.endpoint))?;
@@ -163,7 +163,7 @@ impl SinkForwarder {
             t.check()?;
         }
         if let Some(sp) = &search_projection {
-            sp.check()?;
+            sp.on.check()?;
         }
         let (tx, rx) = mpsc::channel(config.max_queue_items);
         let rx = Arc::new(Mutex::new(rx));

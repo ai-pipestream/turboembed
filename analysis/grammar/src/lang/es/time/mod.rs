@@ -311,6 +311,16 @@ fn leads_on(ctx: &Ctx<'_>) -> bool {
     i == ctx.lexed.len() || time_word(ctx, i) && !counted_number(ctx, i)
 }
 
+/// `y media` on the same line as the hour unit at `unit`: `2h y media`,
+/// `2 h y media`. A line break leaves the hour to the rule that already
+/// read it.
+pub(super) fn same_line_half_past(ctx: &Ctx<'_>, unit: usize) -> bool {
+    unit + 2 < ctx.lexed.len()
+        && ctx.word(unit + 1) == "y"
+        && ctx.word(unit + 2) == "media"
+        && crate::time::comparison::horizontal_gaps(&Ctx { end: unit + 3, ..*ctx }, unit)
+}
+
 /// Whether the words after the hour unit at lexeme `unit` count its hours
 /// and lead on to no date: `las 9 horas de viaje`, not `las 9 horas del
 /// lunes`.
@@ -451,7 +461,13 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
         // `a las 2 horas de nacer` counts hours; a day part or a date after
         // `de` makes a longer clock first (`a las 8 horas de la mañana`).
         // The rule's builder refuses most counted clocks already.
-        "clock_hour_word" | "clock_hours_word" | "clock_spaced_h" => !counts_hours(ctx),
+        "clock_hour_word"
+        | "clock_hours_word"
+        | "clock_spaced_h"
+        | "clock_hour_y_media"
+        | "clock_hours_y_media"
+        | "clock_spaced_h_y_media"
+        | "clock_glued_h_y_media" => !counts_hours(ctx),
         "clock_bare_h" if ctx.start >= 2 && ctx.word(ctx.start - 2) == "a" && after_article(ctx) => !counts_hours(ctx),
         // `el año`, `la semana`: the reference's own.
         "period_the_unit" => matches!(before, Some("el" | "la" | "del")) && after != Some("hasta"),

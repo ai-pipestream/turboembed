@@ -193,11 +193,9 @@ impl At {
             // A space in the first field, where a term's words part.
             b' ' if cuts.count == 0 => {
                 cuts.spaces += 1;
-                cuts.plain &= match bytes[i + 1..] {
-                    [b, ..] if b.is_ascii() => visible(b),
-                    [lead, next, ..] => !white_start(lead, next),
-                    _ => false,
-                };
+                // A row has six tabs after its term, so a space with no
+                // two bytes after it is in no row.
+                cuts.plain &= matches!(bytes[i + 1..], [lead, next, ..] if !white_start(lead, next));
             }
             b'\t' => {
                 if let Some(t) = cuts.tabs.get_mut(cuts.count) {
@@ -221,8 +219,8 @@ impl At {
 
 /// Where a line's fields part, found as its bytes are read: the first
 /// tabs (as offsets in the line), how many tabs, the spaces in the first field, and whether each
-/// of those spaces comes before a visible ASCII character or one beyond
-/// ASCII that its first two bytes tell from white space.
+/// of those spaces comes before a character that its first two bytes tell
+/// from white space.
 #[derive(Clone, Copy)]
 struct Cuts {
     tabs: [usize; 3],
@@ -235,47 +233,20 @@ impl Cuts {
     const NONE: Cuts = Cuts { tabs: [0; 3], count: 0, spaces: 0, plain: true };
 }
 
-/// A visible ASCII character: no space, no control.
-fn visible(b: u8) -> bool {
-    b > b' ' && b < 0x7f
-}
-
 /// Whether a word starts at `i`, where a character starts or the text
-/// ends: with a visible ASCII character, or with one beyond ASCII that
-/// is no white space. An ASCII control starts none here, so a piece
-/// that begins with one is read character by character.
+/// ends: with any character that is no white space. Most characters are
+/// told from white space by their first two bytes, and only the others,
+/// an ASCII control among them, are decoded.
 #[inline(always)]
 fn starts_word(text: &str, i: usize) -> bool {
-    match text.as_bytes()[i..] {
-        [b, ..] if b.is_ascii() => visible(b),
-        // Most characters beyond ASCII are told from white space by
-        // their first two bytes, and only the others are decoded.
-        [lead, next, ..] => !white_start(lead, next) || beyond_ascii_word(text, i),
-        _ => false,
-    }
+    matches!(text.as_bytes()[i..], [lead, next, ..] if !white_start(lead, next)) || word_at(text, i)
 }
 
-/// Whether a character beyond ASCII whose UTF-8 form starts with these
-/// two bytes may be white space: U+0085, U+00A0, U+1680, U+2000 to
-/// U+200A, U+2028, U+2029, U+202F, U+205F and U+3000 all do.
-fn white_start(lead: u8, next: u8) -> bool {
-    matches!((lead, next), (0xc2, 0x85 | 0xa0) | (0xe1, 0x9a) | (0xe2, 0x80 | 0x81) | (0xe3, 0x80))
-}
-
-/// Whether a character beyond ASCII whose UTF-8 form ends with these two
-/// bytes may be white space, for the same characters.
-fn white_end(before: u8, last: u8) -> bool {
-    matches!(
-        (before, last),
-        (0xc2, 0x85 | 0xa0) | (0x9a, 0x80) | (0x80, 0x80..=0x8a | 0xa8 | 0xa9 | 0xaf) | (0x81, 0x9f)
-    )
-}
-
-/// Whether the character at `i`, one beyond ASCII, is no white space.
-/// Kept out of line: the loop over a file's bytes never asks it, and
-/// neither does a term whose characters two bytes tell from white space.
+/// Whether a character that is no white space starts at `i`. Kept out of
+/// line: the loop over a file's bytes never asks it, and neither does a
+/// term whose characters two bytes tell from white space.
 #[inline(never)]
-fn beyond_ascii_word(text: &str, i: usize) -> bool {
+fn word_at(text: &str, i: usize) -> bool {
     text[i..].chars().next().is_some_and(|c| !c.is_whitespace())
 }
 
@@ -343,20 +314,19 @@ fn row(line: &str, cuts: Cuts) -> Result<Row<'_>, String> {
     };
     // A term that starts with the start of a word, each of whose spaces
     // comes before one too, holds a word more than it has spaces. The
-    // loop over the file's bytes passes a space before a visible ASCII
-    // character, or before one beyond ASCII that two bytes tell from
-    // white space, so a term it did not pass is asked again here, where
-    // such a character is decoded.
-    let plain = (plain || pieces_start_words(term)) && starts_word(term, 0);
+    // loop over the file's bytes passes a space before a character that
+    // two bytes tell from white space, so a term it did not pass is asked
+    // again here, where such a character is decoded. The term's start is
+    // asked of the line: a tab follows the term, so the line has two
+    // bytes where the term has one or none, and a tab starts no word.
+    let plain = (plain || pieces_start_words(term)) && starts_word(line, 0);
     // White space at either end is rare: such a term has none to trim at
-    // its start, and none at its end if it ends on a visible ASCII
-    // character or on one beyond ASCII whose last two bytes end no white
-    // space.
-    let trimmed = match bytes[..tabs[0]] {
-        [.., b] if plain && visible(b) => term,
-        [.., before, last] if plain && !last.is_ascii() && !white_end(before, last) => term,
-        _ if plain => term.trim_end(),
-        _ => term.trim(),
+    // its start, and none at its end if its last two bytes end no white
+    // space. A term of one byte has no two and is trimmed, to no effect.
+    let trimmed = match (plain, bytes.get(tabs[0].wrapping_sub(2)..tabs[0])) {
+        (true, Some(&[before, last])) if !white_end(before, last) => term,
+        (true, _) => term.trim_end(),
+        (false, _) => term.trim(),
     };
     let count = if plain { Some(spaces + 1) } else { words(trimmed) };
     let Some(count) = count else {
@@ -418,6 +388,10 @@ fn whole(field: &[u8]) -> Option<u64> {
     (!bad).then_some(n)
 }
 
+#[path = "vocabulary_white.rs"]
+mod white;
+use white::{white_end, white_start};
+
 #[cfg(test)]
 #[path = "vocabulary_tests.rs"]
 mod tests;
@@ -429,3 +403,7 @@ mod place_tests;
 #[cfg(test)]
 #[path = "vocabulary_scan_tests.rs"]
 mod scan_tests;
+
+#[cfg(test)]
+#[path = "vocabulary_white_tests.rs"]
+mod white_tests;

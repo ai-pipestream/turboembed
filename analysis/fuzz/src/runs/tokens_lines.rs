@@ -4,10 +4,12 @@
 use std::collections::HashSet;
 
 use turbo_analysis::OffsetTable;
+use turbo_goldens::expect::upstream::KEEP_EVERY_LINE_BREAK;
 use turbo_goldens::expect::{JvmSpan, whole_character_spans};
 use turbo_unicode::whitespace::is_line_break;
 
 use super::Outcome;
+use super::intended::simple_tags;
 
 /// A line break the port keeps and the JVM goldens do not: VT, FF, NEL, LS, PS.
 pub(crate) fn is_extra_line_break(c: char) -> bool {
@@ -132,8 +134,9 @@ pub(crate) fn simple_outcome(text: &str, fixture: &[JvmSpan], corrected: &[(u32,
             "the fixture's spans with keepNewLines differ from the port's beyond line breaks: it {parts}, in UTF-16 units ({what})"
         ));
     }
+    let tags = simple_tags(&missing, &one_unit, &cr_lf);
     Outcome::Documented(format!(
-        "SimpleTokenizer with keepNewLines, as the fixture records it, {parts}, in UTF-16 units; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as a token of its own, in source order among the plain tokens ({what})"
+        "{tags}: SimpleTokenizer with keepNewLines, as the fixture records it, {parts}, in UTF-16 units; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS) as a token of its own, in source order among the plain tokens ({what})"
     ))
 }
 
@@ -206,7 +209,8 @@ pub(crate) fn whitespace_outcome(text: &str, jvm: &[JvmSpan], corrected: &[(u32,
     };
     if documents_extra_breaks(text, jvm, corrected) {
         Outcome::Documented(format!(
-            "WhitespaceTokenizer with keepNewLines keeps only CR and LF as line breaks; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, whitespace_newlines; {what})"
+            "{}: WhitespaceTokenizer with keepNewLines keeps only CR and LF as line breaks; the port keeps every line break (LF, VT, FF, CR, NEL, LS, PS), giving the plain spans plus a span per line break (analysis/tokenize/tests/golden.rs, whitespace_newlines; {what})",
+            KEEP_EVERY_LINE_BREAK.tag()
         ))
     } else {
         Outcome::Divergence(what)

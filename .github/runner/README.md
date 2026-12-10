@@ -10,7 +10,7 @@ With it set, the merge queue's and the hourly run's `lint`,
 hourly test, fuzz and feature lanes. Deleting that variable sends all of
 them back to hosted Ubuntu.
 
-`proto` and `backends-linux` need Maven, Python, the libraries of
+`proto` and `backends-linux` need Python, the libraries of
 Playwright's headless Chromium, the CUDA toolkit and clang 20, which this
 image carries from the change that added this paragraph. Once every host
 with these labels runs a rebuilt image (see Starting runners), send them

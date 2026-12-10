@@ -78,6 +78,13 @@ message RerankAndHighlightRequest
   uint32 stride = 14;
   uint32 max_answer_tokens = 15;
   optional double qa_null_threshold = 16;
+  // The most results answered, best first (#2439); 0 answers every
+  // candidate. Highlights are attributed among the results answered.
+  uint32 top_n = 17;
+  // The least score a highlight span is answered with (#2439): a span
+  // scoring under it is left out. Unset answers every span. The scale is
+  // the highlight mode's own. Not finite is TURBO_E_INVALID_ARGUMENT.
+  optional double highlight_min_score = 18;
 }
 
 message SemanticHighlightSpanProto
@@ -109,4 +116,16 @@ message RerankAndHighlightResponse
   optional ModelRef highlight_model = 3;
   OffsetMode offsets = 4;
   repeated RerankedCandidateProto results = 5;
+  // The tokens the candidates gave the rerank model (#3693), in the terms
+  // of ModelInfer's input_tokens: the positions the encoder ran. Each
+  // window the model scored counts its pair template's special tokens,
+  // the query as kept under query_tokens, and its slice of the candidate,
+  // so a candidate longer than one window counts every window, and with
+  // a stride under the window the overlap counts in each. Summed over
+  // every candidate scored, also those top_n leaves out. Counted by the
+  // pair encoding that ran, never a second tokenizer pass. Highlights are
+  // not counted: neither the embedding or extractive QA model's passes nor
+  // the subword pass SUBWORD_MAXSIM makes without an embed_model. 0 when
+  // the request has no candidates.
+  uint64 rerank_input_tokens = 6;
 }

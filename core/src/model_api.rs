@@ -19,6 +19,7 @@ pub(super) struct Model {
     /// turbo_embed_write_text.
     pub(super) tokenizer: Tokenizer,
     pub(super) info: turbo_model_info,
+    source: manifest::Source,
     /// The widths embed.output_dims allows besides dim.
     pub(super) output_dims: Vec<u32>,
     pub(super) rerank_head: Option<head::Head>,
@@ -42,6 +43,13 @@ impl Drop for Model {
 pub struct turbo_model {
     pub(super) magic: u64,
     pub(super) inner: Arc<Model>,
+}
+
+impl turbo_model {
+    /// The upstream checkpoint from the manifest validated at load time.
+    pub fn source(&self) -> &manifest::Source {
+        &self.inner.source
+    }
 }
 
 pub(super) unsafe fn model_handle<'a>(m: *mut turbo_model) -> Result<&'a turbo_model> {
@@ -149,7 +157,20 @@ fn load_model(
     let mut raw = std::ptr::null_mut();
     backend::check(b, "model_load", |err| unsafe { load(c.raw, &desc, &mut raw, err) })?; // rule 9
     let output_dims = e.output_dims.clone();
-    Ok(Model { context: c.clone(), raw, release, weights, tokenizer, info, output_dims, rerank_head, span_head })
+    let source =
+        manifest::Source { repository: m.model.source.repository.clone(), commit: m.model.source.commit.clone() };
+    Ok(Model {
+        context: c.clone(),
+        raw,
+        release,
+        weights,
+        tokenizer,
+        info,
+        source,
+        output_dims,
+        rerank_head,
+        span_head,
+    })
 }
 
 /// A linear layer as turbo_backend_model.head takes it: the weight, then
