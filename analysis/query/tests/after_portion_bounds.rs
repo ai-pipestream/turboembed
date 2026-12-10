@@ -1,7 +1,9 @@
 //! `after` before a named portion of a period (#3406, #3411). The start of
 //! a period is an instant, which `after` leaves out (`gt`). Its middle and
 //! its end are periods of their own: `after` is bound at their exclusive
-//! end and takes that instant in (`gte`).
+//! end and takes that instant in (`gte`). A word that is not one of those
+//! portions does not invent a bound, and a missing portion stays the whole
+//! period.
 
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload, TimeGrain};
 
@@ -18,6 +20,7 @@ fn row(query: &str) -> Row {
         OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
     let plan = analyzer.analyze(query).unwrap();
     let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+    assert_eq!(&plan.query[filter.span.range()], filter.surface, "{query}");
     assert_eq!(filter.surface, query, "{query}");
     let StructuredFilterPayload::Temporal(temporal) = &filter.payload else { panic!("{query}: {filter:?}") };
     (filter.comparison, temporal.start_epoch_seconds, temporal.end_epoch_seconds, temporal.grain)
@@ -127,4 +130,253 @@ fn after_the_end_of_a_week_month_or_year_includes_the_next_period() {
     ] {
         assert_eq!(row(query), (QueryComparisonOp::Gte, Some(local(next)), None, grain), "{query}");
     }
+}
+
+struct Harness {
+    one: OnePassQueryAnalyzer,
+    profile: turbo_query::QueryAnalysisProfile,
+    docs: turbo_analysis::Analyzer,
+}
+
+fn harness() -> Harness {
+    use turbo_analysis::Analyzer;
+    use turbo_query::{QueryAnalysisProfile, QueryTimeAnnotator};
+    use turbo_tokenize::SimpleTokenizer;
+
+    let day = Date::new(2026, 7, 14).unwrap();
+    Harness {
+        one: OnePassQueryAnalyzer::builder().with_reference_date(day).build().unwrap(),
+        profile: QueryAnalysisProfile::with_reference_date(day),
+        docs: Analyzer::builder()
+            .add(SimpleTokenizer::default())
+            .add(QueryTimeAnnotator::english(Some(DateTime::midnight(day))))
+            .build()
+            .unwrap(),
+    }
+}
+
+/// AnalyzeQuery, the query profile, and the document time row name the
+/// same portion, grain and instant. The filter span is that phrase on
+/// `ViewId::SOURCE`, including when the phrase sits inside a sentence.
+fn assert_after(
+    h: &Harness,
+    text: &str,
+    phrase: &str,
+    cmp: QueryComparisonOp,
+    start: &str,
+    grain: TimeGrain,
+    portion: turbo_analysis_layers::Portion,
+) {
+    use turbo_analysis::{Document, Key, ViewId};
+    use turbo_analysis_layers::{Relation, Times};
+
+    let bound = Some(local(start));
+    let plan = h.one.analyze(text).unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+    assert_eq!(&text[filter.span.range()], filter.surface, "{text}");
+    assert_eq!(filter.surface, phrase, "{text}");
+    assert_eq!(filter.comparison, cmp, "{text}");
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{text}: {filter:?}") };
+    assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.grain), (bound, None, grain), "{text}");
+    assert_eq!((t.modifier.relation, t.modifier.portion), (Relation::After, portion), "{text}");
+
+    let analysis = h.profile.analyze(text).unwrap();
+    let got: Vec<_> = analysis.temporal_filters().collect();
+    let [(pf, pt)] = got.as_slice() else { panic!("{text}: {got:?}") };
+    assert_eq!(&text[pf.span.range()], pf.surface, "{text}");
+    assert_eq!(pf.surface, phrase, "{text}");
+    assert_eq!((pt.start_epoch_seconds, pt.end_epoch_seconds, pt.grain), (bound, None, grain), "{text}");
+    assert_eq!((pt.modifier.relation, pt.modifier.portion), (Relation::After, portion), "{text}");
+
+    let mut doc = Document::new(text);
+    h.docs.analyze_incremental(&mut doc).unwrap();
+    let times = doc.get_key(&Key::<Times>::DEFAULT).unwrap();
+    assert_eq!(times.spans.view(), ViewId::SOURCE, "{text}");
+    let mentions: Vec<_> = times
+        .spans
+        .iter()
+        .map(|(ix, span)| {
+            let m = times.get(ix);
+            (&text[span.range()], m.grain, m.modifier.relation, m.modifier.portion, m.start, m.end)
+        })
+        .collect();
+    assert_eq!(mentions, vec![(phrase, grain, Relation::After, portion, bound, None)], "{text}");
+}
+
+/// The start, middle and end of a day, a week and a month. The bound is
+/// the instant strictly after that portion: `gt` the start, and `gte` the
+/// exclusive end of the middle or the end. It is not the following period.
+#[test]
+fn a_portion_in_a_document_matches_analyze_query() {
+    use turbo_analysis_layers::Portion::{End, Mid, Start};
+
+    let h = harness();
+    let rows = [
+        ("after the start of tomorrow", QueryComparisonOp::Gt, "2026-07-15T00:00", TimeGrain::Day, Start),
+        ("after the start of the week", QueryComparisonOp::Gt, "2026-07-13T00:00", TimeGrain::Week, Start),
+        ("after the start of the month", QueryComparisonOp::Gt, "2026-07-01T00:00", TimeGrain::Month, Start),
+        ("after the middle of tomorrow", QueryComparisonOp::Gte, "2026-07-15T14:00", TimeGrain::Day, Mid),
+        ("after the middle of the week", QueryComparisonOp::Gte, "2026-07-17T00:00", TimeGrain::Week, Mid),
+        ("after the middle of the month", QueryComparisonOp::Gte, "2026-07-21T00:00", TimeGrain::Month, Mid),
+        ("after the end of tomorrow", QueryComparisonOp::Gte, "2026-07-16T00:00", TimeGrain::Day, End),
+        ("after the end of the day", QueryComparisonOp::Gte, "2026-07-15T00:00", TimeGrain::Day, End),
+        ("after the end of the week", QueryComparisonOp::Gte, "2026-07-20T00:00", TimeGrain::Week, End),
+        ("after the end of the month", QueryComparisonOp::Gte, "2026-08-01T00:00", TimeGrain::Month, End),
+    ];
+    for (phrase, cmp, start, grain, portion) in rows {
+        assert_after(&h, phrase, phrase, cmp, start, grain, portion);
+        let text = format!("notes {phrase} please");
+        assert_after(&h, &text, phrase, cmp, start, grain, portion);
+    }
+}
+
+/// `top`, `front`, `half` and `portion` are not time portions. Neither is
+/// `start`, `middle` or `end` in front of a word that is not a period.
+#[test]
+fn a_portion_word_that_is_not_a_time_does_not_invent_a_bound() {
+    use turbo_analysis::{Document, Key, ViewId};
+    use turbo_analysis_layers::{Portion, Relation, Times};
+
+    let h = harness();
+    for text in [
+        "after the start of the meeting",
+        "after the end of the report",
+        "after the middle of the road",
+        "after early retirement",
+        "after the late show",
+    ] {
+        let plan = h.one.analyze(text).unwrap();
+        assert!(plan.filters.is_empty(), "{text}: {:?}", plan.filters);
+        assert!(h.profile.analyze(text).unwrap().temporal_filters().next().is_none(), "{text}");
+        let mut doc = Document::new(text);
+        h.docs.analyze_incremental(&mut doc).unwrap();
+        let times = doc.get_key(&Key::<Times>::DEFAULT);
+        assert!(times.is_none_or(|t| t.spans.is_empty()), "{text}");
+    }
+    for (text, surface, start, end, grain) in [
+        ("after the top of tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00", TimeGrain::Day),
+        ("after the front of the week", "the week", "2026-07-13T00:00", "2026-07-20T00:00", TimeGrain::Week),
+        ("after the half of july", "july", "2026-07-01T00:00", "2026-08-01T00:00", TimeGrain::Month),
+        ("after the portion of the day", "the day", "2026-07-14T00:00", "2026-07-15T00:00", TimeGrain::Day),
+    ] {
+        let plan = h.one.analyze(text).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+        assert_eq!(&text[filter.span.range()], filter.surface, "{text}");
+        assert_eq!(filter.surface, surface, "{text}");
+        assert_eq!(filter.comparison, QueryComparisonOp::Range, "{text}");
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{text}: {filter:?}") };
+        assert_eq!(
+            (t.start_epoch_seconds, t.end_epoch_seconds, t.grain),
+            (Some(local(start)), Some(local(end)), grain),
+            "{text}"
+        );
+        assert_eq!((t.modifier.relation, t.modifier.portion), (Relation::None, Portion::Whole), "{text}");
+
+        let analysis = h.profile.analyze(text).unwrap();
+        let got: Vec<_> = analysis.temporal_filters().collect();
+        let [(pf, pt)] = got.as_slice() else { panic!("{text}: {got:?}") };
+        assert_eq!(&text[pf.span.range()], surface, "{text}");
+        assert_eq!(
+            (pt.start_epoch_seconds, pt.end_epoch_seconds, pt.grain),
+            (t.start_epoch_seconds, t.end_epoch_seconds, t.grain),
+            "{text}"
+        );
+        assert_eq!((pt.modifier.relation, pt.modifier.portion), (Relation::None, Portion::Whole), "{text}");
+
+        let mut doc = Document::new(text);
+        h.docs.analyze_incremental(&mut doc).unwrap();
+        let times = doc.get_key(&Key::<Times>::DEFAULT).unwrap();
+        assert_eq!(times.spans.view(), ViewId::SOURCE, "{text}");
+        let found: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(ix, span)| {
+                let m = times.get(ix);
+                (&text[span.range()], m.modifier.relation, m.modifier.portion, m.grain, m.start)
+            })
+            .collect();
+        assert_eq!(found, vec![(surface, Relation::None, Portion::Whole, grain, Some(local(start)))], "{text}");
+    }
+}
+
+/// A missing portion is the whole period. `after the of the week` is the
+/// week, not `after the end of the week`. `after tomorrow` keeps portion
+/// `Whole`: the document row stays on that day's midnight, while `after
+/// the end of tomorrow` is the next midnight.
+#[test]
+fn a_missing_portion_is_not_the_end() {
+    use turbo_analysis::{Document, Key, ViewId};
+    use turbo_analysis_layers::{Portion, Relation, Times};
+
+    let h = harness();
+    for (text, surface, start, end, grain) in [
+        ("after the of the week", "the week", "2026-07-13T00:00", "2026-07-20T00:00", TimeGrain::Week),
+        ("after of tomorrow", "tomorrow", "2026-07-15T00:00", "2026-07-16T00:00", TimeGrain::Day),
+    ] {
+        let plan = h.one.analyze(text).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{text}: {:?}", plan.filters) };
+        assert_eq!(&text[filter.span.range()], surface, "{text}");
+        assert_eq!(filter.comparison, QueryComparisonOp::Range, "{text}");
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{text}: {filter:?}") };
+        assert_eq!((t.modifier.relation, t.modifier.portion), (Relation::None, Portion::Whole), "{text}");
+        assert_eq!(
+            (t.start_epoch_seconds, t.end_epoch_seconds, t.grain),
+            (Some(local(start)), Some(local(end)), grain),
+            "{text}"
+        );
+        let analysis = h.profile.analyze(text).unwrap();
+        let got: Vec<_> = analysis.temporal_filters().collect();
+        let [(_, pt)] = got.as_slice() else { panic!("{text}: {got:?}") };
+        assert_eq!(
+            (pt.modifier.portion, pt.start_epoch_seconds, pt.grain),
+            (Portion::Whole, t.start_epoch_seconds, grain),
+            "{text}"
+        );
+    }
+
+    assert_after(
+        &h,
+        "after this week",
+        "after this week",
+        QueryComparisonOp::Gte,
+        "2026-07-20T00:00",
+        TimeGrain::Week,
+        Portion::Whole,
+    );
+    assert_after(
+        &h,
+        "after the week",
+        "after the week",
+        QueryComparisonOp::Gte,
+        "2026-07-20T00:00",
+        TimeGrain::Week,
+        Portion::Whole,
+    );
+
+    let plan = h.one.analyze("after tomorrow").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!(&plan.query[filter.span.range()], "after tomorrow");
+    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+    assert_eq!(filter.comparison, QueryComparisonOp::Gte);
+    assert_eq!((t.modifier.relation, t.modifier.portion, t.grain), (Relation::After, Portion::Whole, TimeGrain::Day));
+    assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(local("2026-07-16T00:00")), None));
+    let analysis = h.profile.analyze("after tomorrow").unwrap();
+    let got: Vec<_> = analysis.temporal_filters().collect();
+    let [(_, pt)] = got.as_slice() else { panic!("{got:?}") };
+    assert_eq!((pt.modifier.portion, pt.start_epoch_seconds), (Portion::Whole, t.start_epoch_seconds));
+
+    let src = "after tomorrow";
+    let mut doc = Document::new(src);
+    h.docs.analyze_incremental(&mut doc).unwrap();
+    let times = doc.get_key(&Key::<Times>::DEFAULT).unwrap();
+    assert_eq!(times.spans.view(), ViewId::SOURCE);
+    let found: Vec<_> = times
+        .spans
+        .iter()
+        .map(|(ix, span)| {
+            let m = times.get(ix);
+            (&src[span.range()], m.modifier.relation, m.modifier.portion, m.start, m.end)
+        })
+        .collect();
+    assert_eq!(found, vec![(src, Relation::After, Portion::Whole, Some(local("2026-07-15T00:00")), None)]);
 }
