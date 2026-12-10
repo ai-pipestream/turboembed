@@ -1,25 +1,34 @@
 //! What is committed in the tree, checked as a reader would: the records
 //! under benchmarks/records, benchmarks/records/postag,
-//! benchmarks/records/tag, benchmarks/records/throughput and
-//! benchmarks/ranges are what their names say, the README and the
+//! benchmarks/records/tag, benchmarks/records/throughput,
+//! benchmarks/records/serving and benchmarks/ranges are what their names say, the README and the
 //! docs point at files that exist, no committed text names a home
 //! directory on one of our machines, no committed file holds a private
 //! key block (tree/secrets.rs), no committed file names an OpenNLP 1.5
 //! model or pins or addresses an OpenNLP 2.5 one (tree/retired_opennlp.rs),
-//! the demo has no JSON front end (tree/front_end.rs), the v1-172 NPU
+//! the demo has no JSON front end (tree/front_end.rs), nothing in the
+//! workspace calls the server's JSON edge (tree/json_edge.rs), the v1-172 NPU
 //! README describes its committed cut reports (tree/cut_reports.rs), the
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
 //! function is written twice inside one crate, committed Rust files stay under
 //! 600 lines, the gRPC pages use the names from the protos, and the checked
 //! user guides contain no issue references. The `x-turbo-priority` text in
-//! CHANGELOG.md and docs/grpc.md matches the server's handlers.
+//! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
+//! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
+//! The proto job runs the gRPC quick start replay with a packaged archive
+//! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
+//! Gradle Wrapper and one version catalog (tree/java_build.rs).
 
+#[path = "tree/ci_shortcuts.rs"]
+mod ci_shortcuts;
 mod common;
 #[path = "tree/cut_reports.rs"]
 mod cut_reports;
 #[path = "tree/dependencies.rs"]
 mod dependencies;
+#[path = "tree/device_nightly.rs"]
+mod device_nightly;
 #[path = "tree/duplicates.rs"]
 mod duplicates;
 #[path = "tree/eval_records.rs"]
@@ -28,8 +37,14 @@ mod eval_records;
 mod front_end;
 #[path = "tree/grpc_doc_names.rs"]
 mod grpc_doc_names;
+#[path = "tree/grpc_quickstart.rs"]
+mod grpc_quickstart;
 #[path = "tree/issue_refs.rs"]
 mod issue_refs;
+#[path = "tree/java_build.rs"]
+mod java_build;
+#[path = "tree/json_edge.rs"]
+mod json_edge;
 #[path = "tree/line_limit.rs"]
 mod line_limit;
 #[path = "tree/opennlp.rs"]
@@ -51,6 +66,7 @@ use common::workspace;
 use turbo::record::{self, HOST_PATHS, Record};
 use turbo_bench::postag::{self, PosRecord};
 use turbo_bench::ranges::{self, RangeRecord};
+use turbo_bench::serving::{self, ServingRecord};
 use turbo_bench::tag::{self, TagRecord};
 use turbo_bench::throughput::{self, ThroughputRecord};
 
@@ -203,6 +219,28 @@ fn the_committed_throughput_records_carry_the_name_of_their_contents() {
     }
 }
 
+/// The `*.json` files under benchmarks/records/serving, by name.
+fn committed_serving_records() -> Vec<(String, Vec<u8>)> {
+    let Ok(rd) = std::fs::read_dir(workspace().join(serving::SERVING_DIR)) else { return Vec::new() };
+    let mut out: Vec<(String, Vec<u8>)> = rd
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| (p.file_name().unwrap().to_str().unwrap().to_owned(), std::fs::read(&p).unwrap()))
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn the_committed_serving_records_carry_the_name_of_their_contents() {
+    for (name, bytes) in committed_serving_records() {
+        let r: ServingRecord =
+            serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{name}: not a serving record: {e}"));
+        assert_eq!(serving::file_name(&r), name, "{name}: named for other contents");
+        serving::check(&r).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+}
+
 fn named_paths(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for piece in text.split('`').skip(1).step_by(2) {
@@ -331,6 +369,7 @@ fn the_committed_text_carries_no_host_path() {
     files.extend(committed_postag_records().iter().map(|(n, _)| root.join(postag::POSTAG_DIR).join(n)));
     files.extend(committed_tag_records().iter().map(|(n, _)| root.join(tag::TAG_DIR).join(n)));
     files.extend(committed_throughput_records().iter().map(|(n, _)| root.join(throughput::THROUGHPUT_DIR).join(n)));
+    files.extend(committed_serving_records().iter().map(|(n, _)| root.join(serving::SERVING_DIR).join(n)));
     for dir in [
         "bundle/recipes",
         "include/turbo",

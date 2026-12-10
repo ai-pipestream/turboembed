@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use super::{NAMES, Region, Zone, at, numeric, offset_for, resolution::suffix};
+use super::{NAMES, Region, Zone, at, joins_word, numeric, offset_for, resolution::suffix};
 use crate::engine::{Kind, Lexed};
 use turbo_analysis::{Ix, Span};
 use turbo_analysis_layers::{DateTime, Modifier, TimeGrain, TimeKind, TimeMention, Times};
@@ -81,7 +81,7 @@ pub(crate) fn signed_offsets(text: &str, lex: &Lexed) -> Vec<Span> {
 
 fn reserved_offset_len(tail: &str) -> Option<usize> {
     if let Some((_, len)) = numeric(tail) {
-        return (len != 0 && !joins_word(tail[len..].chars().next())).then_some(len);
+        return (len != 0).then_some(len);
     }
 
     // A refused offset still owns its numeric fields. Ranking must be free
@@ -101,10 +101,6 @@ fn reserved_offset_len(tail: &str) -> Option<usize> {
         end += rest.len() - field.len() + digits;
     }
     (end != 0).then_some(end)
-}
-
-fn joins_word(c: Option<char>) -> bool {
-    c.is_some_and(|c| c.is_alphanumeric() || c == '_')
 }
 
 // Only an adjacent designation gives a standalone abbreviation its zone reading.
@@ -164,7 +160,7 @@ pub(crate) fn add_standalone(
         }
         let Some(z) = at(text, start, region) else { continue };
         // A name stays on one line: `London\nTime: 5pm` holds two fields.
-        if joins_word(text[z.end..].chars().next()) || text[start..z.end].chars().any(|c| is_line_break(c as u32)) {
+        if text[start..z.end].chars().any(|c| is_line_break(c as u32)) {
             continue;
         }
         // A bare abbreviation needs its designation, also when it starts a longer name.
@@ -216,6 +212,7 @@ pub(crate) fn add_standalone(
             end: None,
             duration_ms: None,
             ambiguous: z.zone == Zone::Unresolved,
+            relative: false,
             timex: &offset,
         });
         covered = z.end as u32;

@@ -37,6 +37,30 @@ use run::*;
 use session::*;
 
 pub use kernels::{Matrix, Mode};
+
+/// Workers retained by a model head across its matrix products. Very small
+/// products stay on the calling thread. Larger ones split independent output
+/// tiles using the same microkernel and accumulation order.
+#[derive(Default)]
+pub struct MatrixWorkers {
+    pool: Option<pool::Pool>,
+}
+
+impl MatrixWorkers {
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply(&mut self, w: &Matrix, x: &[f32], k: usize, rows: usize, bias: &[f32], y: &mut [f32], n: usize) {
+        if rows.saturating_mul(k).saturating_mul(n) < 8 * 1024 * 1024 {
+            return w.apply(x, k, rows, Some(bias), y, n, Mode::Plain);
+        }
+        let pool = self.pool.get_or_insert_with(|| {
+            // Four workers cover the largest projection block on the Pi.
+            // Honor callers that reserve fewer CPU threads for this process.
+            let count = threads(0, std::env::var("TURBO_CPU_THREADS").ok().as_deref()).unwrap_or(1).min(4);
+            pool::Pool::new(count)
+        });
+        w.apply_on(Some(pool), x, k, rows, Some(bias), y, n, Mode::Plain);
+    }
+}
 pub(crate) use kernels::{exp, gelu, reserved_vec, softmax, zeroed};
 pub(crate) use session::{MAX_THREADS, threads};
 

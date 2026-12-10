@@ -28,3 +28,10 @@ benchmarks/rerank/*.json text eol=lf
 # by size and SHA-256 in docs/licences.md (demo/tests/sample_licences.rs).
 # A clone with core.autocrlf must not rewrite their LF line ends.
 demo/static/samples/texts/** -text
+
+# The Java clients' Gradle Wrapper (clients/): the shell script keeps LF
+# line ends and the batch file CRLF on every checkout, and the wrapper jar
+# is binary (gradle/actions/setup-gradle checks it against Gradle's sums).
+clients/gradlew text eol=lf
+clients/gradlew.bat text eol=crlf
+clients/gradle/wrapper/gradle-wrapper.jar binary

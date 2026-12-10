@@ -19,7 +19,11 @@ fn an_opt_level_zero_cli_refuses_before_any_measurement_or_output() {
         return;
     }
     let root = common::scratch("throughput-opt-zero");
-    for (mode, enabled) in [("grammar", cfg!(feature = "grammar")), ("lattice", cfg!(feature = "lattice"))] {
+    for (mode, enabled) in [
+        ("grammar", cfg!(feature = "grammar")),
+        ("lattice", cfg!(feature = "lattice")),
+        ("serving", cfg!(feature = "serving")),
+    ] {
         let out = root.join(mode);
         let result = Command::new(env!("CARGO_BIN_EXE_turbo-bench"))
             .args([mode, "--rounds", "1", "--out"])
@@ -103,9 +107,11 @@ fn an_optimized_clean_pushed_cli_records_real_settings_and_grammar_counts() {
 /// [11081, 31073, 32529, 45640, 1344]. The times count went from 1344 to
 /// 1330 when ISO calendar timestamps became one mention: per repeat,
 /// three whole timestamps replace five clock fragments read from their
-/// seconds and offsets.
+/// seconds and offsets. Fractional timestamps bring the count back to
+/// 1344. Each of the seven repeats adds the comma fraction in
+/// iso-fraction-comma.txt and the fractional second in iso-timestamp.txt.
 #[cfg(feature = "grammar")]
-const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1330];
+const GRAMMAR_UNITS: [u64; 5] = [11137, 31283, 32711, 46382, 1344];
 
 /// The bytes and chars of that text.
 #[cfg(feature = "grammar")]

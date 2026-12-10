@@ -3,16 +3,29 @@ use turbo::turbo_row_tokens;
 use crate::api::{Failure, Result, TURBO_E_INTERNAL};
 
 /// What a text request's rows were made of: how many were cut at the
-/// token limit, and how many kept no token at all. A static model answers
-/// a row of no tokens with the zero vector (an encoder refuses it), which
-/// stays zero under `NORMALIZE_L2`, so the answer counts those rows.
+/// token limit, how many kept no token at all, and the tokens the rows
+/// kept in all. A static model answers a row of no tokens with the zero
+/// vector (an encoder refuses it), which stays zero under `NORMALIZE_L2`,
+/// so the answer counts those rows.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct RowCounts {
+pub(crate) struct RowCounts {
     pub truncated: usize,
     pub empty: usize,
+    pub tokens: u64,
 }
 
-pub(super) fn row_counts(rows: &[turbo_row_tokens], texts: usize) -> Result<RowCounts> {
+/// The tokens a token request's rows give the model: the positions its
+/// typed mask keeps.
+pub(crate) fn mask_tokens(mask: &[i32]) -> u64 {
+    mask.iter().filter(|m| **m != 0).count() as u64
+}
+
+/// [`mask_tokens`] of a raw mask, little-endian int32 rows.
+pub(crate) fn raw_mask_tokens(mask: &[u8]) -> u64 {
+    mask.as_chunks::<4>().0.iter().filter(|m| **m != [0; 4]).count() as u64
+}
+
+pub(crate) fn row_counts(rows: &[turbo_row_tokens], texts: usize) -> Result<RowCounts> {
     if rows.len() != texts {
         return Err(Failure::new(TURBO_E_INTERNAL, 0, format!("{} row token counts for {} texts", rows.len(), texts)));
     }
@@ -33,6 +46,7 @@ pub(super) fn row_counts(rows: &[turbo_row_tokens], texts: usize) -> Result<RowC
         Ok(RowCounts {
             truncated: counts.truncated + usize::from(row.truncated == 1),
             empty: counts.empty + usize::from(row.kept == 0),
+            tokens: counts.tokens + u64::from(row.kept),
         })
     })
 }
@@ -48,7 +62,7 @@ mod tests {
     #[test]
     fn canonical_rows_count_the_cut_ones_and_the_empty_ones() {
         let rows = [row(4, 4, 1, 0), row(4, 20, 1, 1), row(4, 0, 0, 1), row(0, 0, 1, 0)];
-        assert_eq!(row_counts(&rows, rows.len()), Ok(RowCounts { truncated: 2, empty: 1 }));
+        assert_eq!(row_counts(&rows, rows.len()), Ok(RowCounts { truncated: 2, empty: 1, tokens: 12 }));
     }
 
     /// A static model cutting by characters can keep none of a long text
@@ -56,7 +70,16 @@ mod tests {
     #[test]
     fn a_cut_row_that_kept_nothing_is_empty_too() {
         let rows = [row(0, 0, 0, 1), row(0, 0, 1, 0), row(2, 2, 1, 0)];
-        assert_eq!(row_counts(&rows, rows.len()), Ok(RowCounts { truncated: 1, empty: 2 }));
+        assert_eq!(row_counts(&rows, rows.len()), Ok(RowCounts { truncated: 1, empty: 2, tokens: 2 }));
+    }
+
+    #[test]
+    fn a_mask_counts_the_positions_it_keeps_typed_or_raw() {
+        let mask = [1, 1, 0, 0, 7, -1, 0, 256];
+        assert_eq!(mask_tokens(&mask), 5);
+        let raw: Vec<u8> = mask.iter().flat_map(|m: &i32| m.to_le_bytes()).collect();
+        assert_eq!(raw_mask_tokens(&raw), 5);
+        assert_eq!((mask_tokens(&[]), raw_mask_tokens(&[])), (0, 0));
     }
 
     #[test]

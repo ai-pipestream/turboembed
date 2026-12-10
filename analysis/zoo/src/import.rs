@@ -87,12 +87,12 @@ pub(crate) fn described(mut artifact: Artifact, manifest: Option<&[u8]>) -> Resu
 
 /// The component a bundle of `task` serves when the importer names none:
 /// a dense encoder for an embedding bundle, extractive QA for a QA one,
-/// and none for a reranker.
+/// and a reranker for a rerank one.
 pub fn component_of(task: Task) -> Option<Component> {
     match task {
         Task::Embed => Some(Component::DenseEncoder),
         Task::ExtractiveQa => Some(Component::ExtractiveQa),
-        Task::Rerank => None,
+        Task::Rerank => Some(Component::Reranker),
     }
 }
 

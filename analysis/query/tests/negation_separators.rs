@@ -62,6 +62,74 @@ fn negation_joins_a_temporal_relation_across_word_separators() {
 }
 
 #[test]
+fn joined_no_later_than_keeps_the_upper_bound() {
+    check(&[
+        ("no\u{2060}later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no later-than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no-later-than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("NO-LATER-THAN 3PM", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no-later-than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
+        ("no\u{2060}later than 2016", QueryComparisonOp::Lt, None, local("2017-01-01T00:00"), Relation::Before),
+        // Any ASCII case, and a day the window would otherwise take whole
+        // from its phrase cache.
+        ("No\u{2060}Later than 3pm", QueryComparisonOp::Lte, None, THREE_PM, Relation::Until),
+        ("no\u{2060}later than tomorrow", QueryComparisonOp::Lt, None, local("2026-07-16T00:00"), Relation::Before),
+    ]);
+    // Only the exact cue joins: another two-letter word glued the same way
+    // leaves the clock unflipped.
+    let analyzer = on_2026_07_14();
+    assert_eq!(
+        row(&analyzer, "xx\u{2060}later than 3pm"),
+        ("3pm".into(), QueryComparisonOp::Range, THREE_PM, Some(57_600), Relation::None)
+    );
+    // The hyphen and `than` are glued to `later`: a space on either side of
+    // the hyphen leaves the clock alone.
+    for query in ["no-later -than 3pm", "no-later- than 3pm"] {
+        let (surface, op, ..) = row(&analyzer, query);
+        assert_eq!((surface.as_str(), op), ("3pm", QueryComparisonOp::Range), "{query:?}");
+    }
+}
+
+#[test]
+fn negation_joined_inside_a_token_preserves_the_relation() {
+    use QueryComparisonOp::{Gte, Lt, Lte};
+    use Relation::{Before, Since, Until};
+    check(&[
+        ("not\u{2060}later than 3pm", Lte, None, THREE_PM, Until),
+        ("not\u{2060}before 3pm", Gte, THREE_PM, None, Since),
+        ("no\u{2060}earlier than 3pm", Gte, THREE_PM, None, Since),
+        ("no\u{feff}later than 3pm", Lte, None, THREE_PM, Until),
+        ("no\u{2060}\u{2060}later than 3pm", Lte, None, THREE_PM, Until),
+        ("no\u{2060}antes de las 3 de la tarde", Gte, THREE_PM, None, Since),
+        ("earlier-than 3pm", Lt, None, THREE_PM, Before),
+        ("no-earlier-than 3pm", Gte, THREE_PM, None, Since),
+        ("no\u{2060}earlier-than 3pm", Gte, THREE_PM, None, Since),
+    ]);
+    let analyzer = on_2026_07_14();
+    assert_eq!(row(&analyzer, "no\u{2060}later today"), row(&analyzer, "no later today"));
+    for prefix in ["café ", "para ", "café para "] {
+        let phrase = "no\u{2060}antes de las 3 de la tarde";
+        assert_eq!(
+            row(&analyzer, &format!("{prefix}{phrase}")),
+            (phrase.into(), Gte, THREE_PM, None, Since),
+            "{prefix}"
+        );
+    }
+    for query in [
+        "earlier- than 3pm",
+        "not\u{2060}before, 3pm",
+        "xx\u{2060}before 3pm",
+        "no-earlier- than 3pm",
+        "earlier -than 3pm",
+        "not\u{2060}beforehand 3pm",
+        "nobody\u{feff}before 3pm",
+    ] {
+        let (surface, op, ..) = row(&analyzer, query);
+        assert_eq!((surface.as_str(), op), ("3pm", QueryComparisonOp::Range), "{query:?}");
+    }
+}
+
+#[test]
 fn punctuation_still_separates_a_negation_from_the_clock_relation() {
     let analyzer = on_2026_07_14();
     for gap in [", ", "; ", ": ", ". ", " - ", "- ", " -", "--", "\u{2014}", ",\u{200b}", "\u{2060}, "] {
@@ -76,6 +144,14 @@ fn punctuation_still_separates_a_negation_from_the_clock_relation() {
     assert_eq!(
         row(&analyzer, "not-3pm or later"),
         ("3pm or later".into(), QueryComparisonOp::Gte, THREE_PM, None, Relation::Since)
+    );
+    assert_eq!(
+        row(&analyzer, "café: no, later-than 3pm"),
+        ("later-than 3pm".into(), QueryComparisonOp::Gt, THREE_PM, None, Relation::After)
+    );
+    assert_eq!(
+        row(&analyzer, "café: no\u{2060}later than 3pm"),
+        ("no\u{2060}later than 3pm".into(), QueryComparisonOp::Lte, None, THREE_PM, Relation::Until)
     );
 }
 
@@ -94,10 +170,10 @@ fn hyphen_does_not_attach_negation_to_a_temporal_operand() {
     }
 }
 
-/// A hyphen joins the cue to each leading relation word as a space does,
+/// A hyphen, WORD JOINER or BOM joins the cue to each leading relation word as a space does,
 /// in any letter case.
 #[test]
-fn a_hyphen_joins_the_cue_to_each_leading_relation_word() {
+fn a_separator_joins_the_cue_to_each_leading_relation_word() {
     let analyzer = on_2026_07_14();
     for spaced in [
         "not after 3pm",
@@ -122,7 +198,57 @@ fn a_hyphen_joins_the_cue_to_each_leading_relation_word() {
     ] {
         let (surface, op, start, end, relation) = row(&analyzer, spaced);
         assert_eq!(surface, spaced);
-        let hyphenated = spaced.replacen(' ', "-", 1);
-        assert_eq!(row(&analyzer, &hyphenated), (hyphenated.clone(), op, start, end, relation), "{hyphenated:?}");
+        for gap in ["-", "\u{2060}", "\u{feff}"] {
+            let joined = spaced.replacen(' ', gap, 1);
+            assert_eq!(row(&analyzer, &joined), (joined.clone(), op, start, end, relation), "{joined:?}");
+        }
     }
+}
+
+#[test]
+fn incremental_query_times_stamp_the_recomputed_layer() {
+    use turbo_analysis::{Analyzer, Annotator, Document, Error, Key, Refs};
+    use turbo_analysis_layers::Times;
+    use turbo_query::QueryTimeAnnotator;
+    use turbo_tokenize::UntypedWordTokenizer;
+
+    struct StaleTimes(u64);
+
+    impl Annotator for StaleTimes {
+        const ID: &'static str = QueryTimeAnnotator::ID;
+        const VERSION: &'static str = "0";
+        type Reads = <QueryTimeAnnotator as Annotator>::Reads;
+        type Writes = (Times,);
+
+        fn annotate(&self, (view, ..): Refs<'_, Self>) -> Result<(Times,), Error> {
+            Ok((Times::new(view.id()),))
+        }
+
+        fn config_hash(&self) -> u64 {
+            self.0
+        }
+    }
+
+    let query_times = QueryTimeAnnotator::english(None);
+    let seed = Analyzer::builder()
+        .add(UntypedWordTokenizer::default())
+        .add(StaleTimes(query_times.config_hash()))
+        .build()
+        .unwrap();
+    let current = Analyzer::builder().add(UntypedWordTokenizer::default()).add(query_times).build().unwrap();
+    let query = "no-later-than 3pm";
+    let mut doc = Document::new(query);
+    seed.analyze_incremental(&mut doc).unwrap();
+    assert!(doc.get::<Times>().unwrap().spans.is_empty());
+
+    let times_key = Key::<Times>::DEFAULT.id();
+    let seed_digest = doc.provenance_digest(times_key).unwrap();
+
+    let updated = current.analyze_incremental(&mut doc).unwrap();
+    assert!(updated.was_skipped(UntypedWordTokenizer::ID));
+    assert!(updated.was_executed(QueryTimeAnnotator::ID));
+    let times = doc.get::<Times>().unwrap();
+    let (ix, span) = times.spans.iter().next().unwrap();
+    assert_eq!((&query[span.range()], times.get(ix).modifier.relation), ("later-than 3pm", Relation::After));
+    assert_ne!(doc.provenance_digest(times_key).unwrap(), seed_digest);
 }

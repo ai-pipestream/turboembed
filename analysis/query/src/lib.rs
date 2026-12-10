@@ -19,6 +19,7 @@
 )]
 
 pub mod annotators;
+mod clock_window;
 mod extract;
 mod lang_model;
 pub mod model;
@@ -27,6 +28,8 @@ mod one_pass_filters;
 mod one_pass_temporal;
 pub mod one_pass_types;
 pub mod profile;
+mod spanish_clock;
+mod time_annotator;
 mod units;
 
 pub use annotators::{GazetteerCandidateAnnotator, QueryGrammarAnnotator, QueryTimeAnnotator, default_span_detector};
@@ -90,6 +93,10 @@ impl turbo_analysis::Annotator for QueryTokenizer {
     }
 }
 
+pub(crate) fn effective_term_form(form: TermForm, terms: &turbo_analysis_layers::Terms) -> TermForm {
+    if form == TermForm::Stem && terms.stem.is_none() { TermForm::Folded } else { form }
+}
+
 pub(crate) struct QueryTermAnnotator {
     inner: turbo_stem::TermAnnotator,
     fallback_stemmer: Option<turbo_stem::snowball::SnowballStemmer>,
@@ -136,7 +143,8 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
                     Some(turbo_stem::snowball::SnowballStemmer::new(turbo_stem::snowball::SnowballAlgorithm::English))
                 }
                 Some((code, _)) => turbo_stem::NormalizationProfiles::for_language(code)
-                    .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm())),
+                    .map(|p| turbo_stem::snowball::SnowballStemmer::new(p.stemmer_algorithm()))
+                    .or(self.fallback_stemmer),
                 None => self.fallback_stemmer,
             };
             let (starts, ends) = tokens.spans.columns();
@@ -174,8 +182,8 @@ impl turbo_analysis::Annotator for QueryTermAnnotator {
         } else {
             self.inner.annotate((view, tokens, language, None, None))?.0
         };
-        let (vocab, indexed) =
-            turbo_chunker::terms::NormalizedTermIndexer { form: self.term_form }.annotate((&terms, tokens))?;
+        let form = effective_term_form(self.term_form, &terms);
+        let (vocab, indexed) = turbo_chunker::terms::NormalizedTermIndexer { form }.annotate((&terms, tokens))?;
         let (stopwords,) = self.stopwords.annotate((view, tokens, language))?;
         Ok((terms, vocab, indexed, stopwords))
     }
@@ -389,7 +397,13 @@ impl turbo_analysis::Annotator for QueryCursorNumericAnnotator {
         let mut money = turbo_analysis_layers::Money::new(view.id());
         let mut quantities = turbo_analysis_layers::Quantities::new(view.id());
         for (tok_lo, tok_hi, d_cnt, qty_cue) in d_wins {
-            let (lo, hi) = (starts[tok_lo] as usize, ends[tok_hi - 1] as usize);
+            let mut lo = starts[tok_lo] as usize;
+            let hi = ends[tok_hi - 1] as usize;
+            if let Some(ch) = text[..lo].chars().next_back()
+                && self.money.symbols().iter().any(|&(sym, _)| sym == ch)
+            {
+                lo -= ch.len_utf8();
+            }
             let (off, sub_text) = (lo as u32, &text[lo..hi]);
             #[rustfmt::skip]
             let money_cue = !sub_text.is_ascii()

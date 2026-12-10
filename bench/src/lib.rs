@@ -19,6 +19,7 @@ pub mod postag;
 pub mod qa;
 pub mod ranges;
 pub mod rerank;
+pub mod serving;
 pub mod statics;
 pub mod tag;
 pub mod tei;

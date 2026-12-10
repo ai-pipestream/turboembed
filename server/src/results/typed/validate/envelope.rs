@@ -55,24 +55,26 @@ fn check_result(result: Option<&ResultIdentity>, withheld: bool) -> Result<(), F
     withheld_identity::check_result("", result, withheld)
 }
 
-/// The three digests of provenance entry `i`: whole, or all absent when
-/// the source is withheld, since each chains the source text digest.
-fn check_provenance_digests(i: usize, p: &LayerProvenance, withheld: bool) -> Result<(), Failure> {
+/// The three digests of the provenance entry `what` names: whole, or all
+/// absent when the source is withheld, since each chains the source text
+/// digest. The search projection holds a quality measurement's entry to
+/// the same rule (#2416).
+pub(crate) fn check_provenance_digests(what: &str, p: &LayerProvenance, withheld: bool) -> Result<(), Failure> {
     if withheld {
         if !p.provenance_digest.is_empty() || p.content_digest.is_some() || p.input_snapshot_digest.is_some() {
             return Err(bad(format!(
-                "provenance[{i}] carries a provenance_digest, content_digest or input_snapshot_digest and the \
+                "{what} carries a provenance_digest, content_digest or input_snapshot_digest and the \
                  input digests are withheld"
             )));
         }
         return Ok(());
     }
-    check_digest(&format!("provenance[{i}].provenance_digest"), &p.provenance_digest)?;
+    check_digest(&format!("{what}.provenance_digest"), &p.provenance_digest)?;
     if let Some(d) = &p.content_digest {
-        check_digest(&format!("provenance[{i}].content_digest"), d)?;
+        check_digest(&format!("{what}.content_digest"), d)?;
     }
     if let Some(d) = &p.input_snapshot_digest {
-        check_digest(&format!("provenance[{i}].input_snapshot_digest"), d)?;
+        check_digest(&format!("{what}.input_snapshot_digest"), d)?;
     }
     Ok(())
 }
@@ -134,7 +136,7 @@ pub(super) fn validate_envelope(msg: &TypedDocumentResult, known_models: &HashSe
         if !p.model_ref.is_empty() && !known_models.contains(p.model_ref.as_str()) {
             return Err(bad(format!("provenance[{i}] references unknown model_ref {:?}", p.model_ref)));
         }
-        check_provenance_digests(i, p, withheld)?;
+        check_provenance_digests(&format!("provenance[{i}]"), p, withheld)?;
     }
     for v in &msg.views {
         if !seen.contains(&("turbo:view", v.instance.as_str())) {

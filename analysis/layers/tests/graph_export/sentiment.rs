@@ -127,7 +127,7 @@ fn sentiment_numeric_and_vector_layers_round_trip() {
             start: vec![Some(1_800_000_000_000)],
             end: vec![Some(1_800_086_400_000)],
             duration_ms: vec![None],
-            ambiguous: vec![true],
+            flags: vec![turbo_analysis_layers::TimeFlags { ambiguous: true, relative: true }],
             timex: strs(&["2027-01-15"]),
         },
         by.clone(),
@@ -273,6 +273,7 @@ fn sentiment_numeric_and_vector_layers_round_trip() {
     assert_eq!(back.get::<Money>().unwrap().per(Ix::new(1)), Some("h"));
     assert_eq!(back.get::<Ordinals>().unwrap().offset, [-2]);
     assert_eq!(back.get::<Quantities>().unwrap().unit.get(0), "%");
+    assert!(back.get::<Times>().unwrap().flags[0].relative);
     assert_eq!(back.get::<Times>().unwrap().timex.get(0), "2027-01-15");
     let pii = back.get::<Pii>().unwrap();
     assert_eq!(pii.kind, [PiiKind::Email]);
