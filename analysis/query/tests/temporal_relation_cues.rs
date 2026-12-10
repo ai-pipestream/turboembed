@@ -134,6 +134,9 @@ fn around_circa_and_about_agree_on_each_grain() {
         ("July 14 around 3pm", Range, day_clock.0, day_clock.1, Approx),
         ("July 14 circa 3pm", Range, day_clock.0, day_clock.1, Approx),
         ("tonight around 8", Range, local("2026-07-14T20:00"), local("2026-07-14T21:00"), Approx),
+        ("tonight around 8pm", Range, local("2026-07-14T20:00"), local("2026-07-14T21:00"), Approx),
+        ("tonight around 8:30pm", Range, local("2026-07-14T20:30"), local("2026-07-14T20:31"), Approx),
+        ("July 14, around 3pm", Range, day_clock.0, day_clock.1, Approx),
     ]);
 
     let analyzer = on_2026_07_14();

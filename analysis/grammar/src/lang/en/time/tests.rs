@@ -7,8 +7,12 @@ use crate::time::resolve;
 /// Each mention as `text|kind|timex|modifier`, with its preferred
 /// reading, against the reference `at`.
 fn found(text: &str, at: &str) -> Vec<String> {
+    found_in(&ENGLISH_TIMES, text, at)
+}
+
+fn found_in(grammar: &'static EnglishTimes, text: &str, at: &str) -> Vec<String> {
     let now = DateTime::parse(at).unwrap();
-    let mut p = Parser::new(&ENGLISH_TIMES);
+    let mut p = Parser::new(grammar);
     p.parse(text);
     let mut ms = Vec::new();
     p.select(text, Output::Time, &mut ms);
@@ -201,15 +205,6 @@ fn modifiers() {
     assert_eq!(one("since the end of 1989"), "since the end of 1989|daterange|1989|since-end");
     assert_eq!(one("around 1pm"), "around 1pm|time|T13|approx");
     assert_eq!(one("before around 2pm"), "before around 2pm|timerange|T14|before-approx");
-    // `around` between a date and a clock keeps approx, as `circa` does.
-    // `at` names the same instant with no relation. `about` is not a cue.
-    let body = |row: &str| row.split_once('|').unwrap().1.to_owned();
-    let around_day = body(&one("July 14 around 3pm"));
-    assert_eq!(around_day, body(&one("July 14 circa 3pm")));
-    assert!(around_day.ends_with("|approx"), "{around_day}");
-    assert_eq!(body(&one("July 14 at 3pm")), around_day.trim_end_matches("approx"));
-    assert_eq!(found("tonight around 8", "2016-11-07T16:12:00"), ["tonight around 8|datetime|2016-11-07T20|approx"]);
-    assert_eq!(one("July 14 around 3:30"), "July 14 around 3:30|datetime|XXXX-07-14T03:30|approx");
     let about = found("July 14 about 3pm", "2016-11-07T16:12:00");
     assert!(about.len() > 1, "{about:?}");
     assert!(about.iter().all(|row| !row.ends_with("|approx")), "{about:?}");
@@ -376,4 +371,33 @@ fn clocked_schedules_end_at_a_qualified_weekday() {
         let rows = found(&text, "2026-07-14T00:00");
         assert!(rows.iter().all(|row| !row.contains("|set|") || !row.contains(gap)), "{rows:?}");
     }
+}
+
+/// `around` between a day and a clock: Recognizers-Text reads a plain
+/// datetime there, so the document grammar does; the query grammar keeps
+/// approx on the named grain, as `circa` does. `at` names the same instant.
+#[test]
+fn around_a_day_and_a_clock_is_plain_in_documents_and_approx_in_queries() {
+    let at = "2016-11-07T16:12:00";
+    let doc = |text| found(text, at);
+    let query = |text| found_in(&ENGLISH_QUERY_TIMES, text, at);
+    let cases = [
+        ("tonight around 7", "tonight around 7|datetime|2016-11-07T19"),
+        ("tonight around 8:30pm", "tonight around 8:30pm|datetime|2016-11-07T20:30"),
+        ("tonight around 8pm", "tonight around 8pm|datetime|2016-11-07T20"),
+        ("July 14 around 3:30", "July 14 around 3:30|datetime|XXXX-07-14T03:30"),
+        ("July 14, around 3pm", "July 14, around 3pm|datetime|XXXX-07-14T15"),
+    ];
+    for (text, want) in cases {
+        assert_eq!(doc(text), [format!("{want}|")], "{text}");
+        assert_eq!(query(text), [format!("{want}|approx")], "{text}");
+    }
+    let body = |row: &str| row.split_once('|').unwrap().1.to_owned();
+    let [around] = query("July 14 around 3pm").try_into().unwrap();
+    let [circa] = query("July 14 circa 3pm").try_into().unwrap();
+    let [plain] = query("July 14 at 3pm").try_into().unwrap();
+    assert_eq!(body(&around), body(&circa));
+    assert_eq!(body(&plain), body(&around).trim_end_matches("approx"));
+    assert_eq!(ENGLISH_QUERY_TIMES.name(), "en-query-times");
+    assert_eq!(ENGLISH_QUERY_TIMES.rules().len(), ENGLISH_TIMES.rules().len());
 }

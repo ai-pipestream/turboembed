@@ -47,7 +47,7 @@ pub struct QueryTimeAnnotator {
 
 impl QueryTimeAnnotator {
     pub fn english(reference: Option<DateTime>) -> Self {
-        Self::build(TimeAnnotator::english(), reference, COMMON_EN_TIME_PHRASES, false)
+        Self::build(TimeAnnotator::english_for_queries(), reference, COMMON_EN_TIME_PHRASES, false)
     }
 
     pub fn spanish(reference: Option<DateTime>) -> Self {

@@ -43,6 +43,12 @@ impl TimeAnnotator {
         TimeAnnotator::new(&ENGLISH_TIMES)
     }
 
+    /// In queries, `around` between a day and a clock stays approx. The
+    /// document annotator keeps the Recognizers-Text plain datetime.
+    pub fn english_for_queries() -> TimeAnnotator {
+        TimeAnnotator::new(&crate::lang::en::time::ENGLISH_QUERY_TIMES)
+    }
+
     pub fn spanish() -> TimeAnnotator {
         TimeAnnotator::new(&crate::lang::es::SPANISH_TIMES)
     }

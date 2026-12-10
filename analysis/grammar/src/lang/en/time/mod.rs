@@ -115,28 +115,38 @@ const TIME_OUTPUT: [Dim; 17] =
 
 /// The English time grammar.
 pub struct EnglishTimes {
-    lexicon: OnceLock<Lexicon>,
+    query: bool,
 }
 
-/// The one instance; its lexicon and rules are put together on first use.
-pub static ENGLISH_TIMES: EnglishTimes = EnglishTimes { lexicon: OnceLock::new() };
+/// The document grammar keeps the Recognizers-Text readings; its lexicon
+/// and rules are put together on first use.
+pub static ENGLISH_TIMES: EnglishTimes = EnglishTimes { query: false };
+/// The query grammar: the same rules in the same order, with the builders
+/// [`compose::query_rule`] swaps.
+pub(crate) static ENGLISH_QUERY_TIMES: EnglishTimes = EnglishTimes { query: true };
 
+static LEXICON: OnceLock<Lexicon> = OnceLock::new();
 static RULES: OnceLock<Vec<Rule>> = OnceLock::new();
+static QUERY_RULES: OnceLock<Vec<Rule>> = OnceLock::new();
 
 impl Grammar for EnglishTimes {
     fn name(&self) -> &'static str {
-        "en-times"
+        if self.query { "en-query-times" } else { "en-times" }
     }
 
     fn lexicon(&self) -> &Lexicon {
-        crate::lang::concat_lexicon(&self.lexicon, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
+        crate::lang::concat_lexicon(&LEXICON, super::lexicon::ENTRIES, || lexicon::ENTRIES.to_vec())
     }
 
     fn rules(&self) -> &'static [Rule] {
-        crate::lang::concat_rules(
+        let document = crate::lang::concat_rules(
             &RULES,
             &[ENGLISH.rules(), clock::RULES, date::RULES, compose::RULES, duration::RULES, set::RULES, range::RULES],
-        )
+        );
+        if !self.query {
+            return document;
+        }
+        QUERY_RULES.get_or_init(|| document.iter().map(compose::query_rule).collect())
     }
 
     fn dims(&self) -> u16 {
