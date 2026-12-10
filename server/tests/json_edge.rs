@@ -23,6 +23,8 @@ mod parity;
 mod rerank;
 #[path = "json_edge/secure.rs"]
 mod secure;
+#[path = "json_edge/timeouts.rs"]
+mod timeouts;
 
 use std::net::SocketAddr;
 
