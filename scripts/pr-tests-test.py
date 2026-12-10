@@ -171,7 +171,10 @@ class PullRequestTests(unittest.TestCase):
         cases = [
             (("README.md", "AGENTS.md", "CHANGELOG.md", "rustfmt.toml", "docs/usage.md",
               ".github/runner/supervise.sh", "scripts/runner-supervise-test.sh"), [], []),
-            (("clients/java-jni/pom.xml", "clients/pom.xml", "scripts/maven-ci.sh"), [], ["java", "proto"]),
+            (("clients/java-jni/pom.xml", "clients/pom.xml", "scripts/maven-ci.sh", "clients/build.gradle",
+              "clients/settings.gradle", "clients/gradle.properties", "clients/gradle/libs.versions.toml",
+              "clients/gradle/wrapper/gradle-wrapper.properties", "clients/gradlew", "clients/gradlew.bat"),
+             [], ["java", "proto"]),
             (("LICENSE", "clients/python/example.py", ".github/actions/setup-buf/action.yml", "scripts/package-proto-stubs.sh",
               "scripts/build-web.sh", "scripts/e2e-web.sh", "scripts/generate-web-stubs.sh"), [], ["proto"]),
             (("examples/docling/clients/java/DoclingClient.java", "examples/docling/clients/python/docling_client.py",

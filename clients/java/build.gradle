@@ -1,0 +1,60 @@
+plugins {
+    alias(libs.plugins.protobuf)
+}
+
+description = 'Generated Protobuf and gRPC Java client stubs for turboembed (turbo-kserve).'
+
+java {
+    withSourcesJar()
+}
+
+dependencies {
+    api libs.protobuf.java
+    api libs.grpc.protobuf
+    api libs.grpc.stub
+    api libs.javax.annotation.api
+    // The smoke clients under src/test run against a live server
+    // (scripts/package-proto-stubs.sh); they are programs, not JUnit tests.
+    testImplementation libs.grpc.netty.shaded
+}
+
+// The stubs are generated from the repository's canonical protos.
+sourceSets {
+    main {
+        proto {
+            srcDir rootProject.file('../server/proto')
+        }
+    }
+}
+
+protobuf {
+    protoc {
+        artifact = libs.protobuf.protoc.get().toString()
+    }
+    plugins {
+        grpc {
+            artifact = libs.grpc.protoc.plugin.get().toString()
+        }
+    }
+    generateProtoTasks {
+        all().configureEach {
+            plugins {
+                grpc {}
+            }
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+// The smoke programs under src/test are compiled by check, and run by
+// scripts/package-proto-stubs.sh against a live server. No JUnit test
+// lives here, so there is no test JVM to start.
+tasks.named('test', Test) {
+    enabled = false
+}
+tasks.named('check') {
+    dependsOn 'testClasses'
+}

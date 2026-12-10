@@ -10,15 +10,15 @@ pub(crate) use execution::{Placement, backend_str, format_device_name};
 use crate::api::{self, Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_ENUM};
 use crate::config::{Device, ModelConfig};
 use crate::proto::result::{
-    BundleCapabilities, BundleExecution, LoadBundleRequest, ModelRef, ModelSource, ResultLimits, SchemaLimits,
-    ServerLimits,
+    BundleCapabilities, BundleExecution, CapabilitiesResponse, LoadBundleRequest, ModelRef, ModelSource, ResultLimits,
+    SchemaLimits, ServerLimits,
 };
 use crate::results::{
     MAX_ANSWER_FRAGMENTS, MAX_ANSWERS, MAX_CHUNKS, MAX_FRAGMENTS, MAX_GRAPH_BYTES, MAX_LEVELS, MAX_MAPPING_EDITS,
     MAX_RECORD_VALUES, MAX_RERANK_ITEMS, MAX_SPARSE_ENTRIES, MAX_SPARSE_OCCURRENCES, MAX_TOKEN_VECTOR_BYTES,
     MAX_WINDOWS, over,
 };
-use crate::state::{Loaded, MAX_LOADED_MODELS, MAX_SESSIONS_PER_MODEL};
+use crate::state::{Loaded, MAX_LOADED_MODELS, MAX_SESSIONS_PER_MODEL, State};
 
 fn bad(message: impl Into<String>) -> Failure {
     Failure::new(TURBO_E_INVALID_ARGUMENT, 0, message)
@@ -50,6 +50,33 @@ pub(crate) fn server_limits() -> ServerLimits {
         max_loaded_models: MAX_LOADED_MODELS as u32,
         stream: Some(crate::stream::stream_limits()),
     }
+}
+
+/// The capability listing as it is now: what the Capabilities rpc
+/// answers, and what the JSON edge's model list is read from.
+pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
+    let mut bundles = Vec::new();
+    for m in state.listing() {
+        let execution = || m.placement.get().map(|p| p.execution.clone());
+        if let Some(loaded) = m.loaded.get() {
+            bundles.push(bundle_capabilities(&m.name, loaded)?);
+        } else if let Some(model) = m.gliner.get() {
+            bundles.push(gliner_capabilities(&m.name, model, &m.vocabulary, execution()));
+        } else if let Some(model) = m.relations.get() {
+            bundles.push(relation_capabilities(&m.name, model, &m.vocabulary, execution()));
+        }
+    }
+    // No runtime yet, before the first load: nothing was logged.
+    let (runtime_warnings, runtime_warnings_dropped) =
+        state.runtime.get().map(|rt| rt.log().warnings()).unwrap_or_default();
+    Ok(CapabilitiesResponse {
+        bundles,
+        limits: Some(result_limits()),
+        server: Some(server_limits()),
+        profiles: crate::progressive::profile_capabilities(),
+        runtime_warnings,
+        runtime_warnings_dropped,
+    })
 }
 
 /// What a loaded bundle is and takes: its name, identity, task, roles,

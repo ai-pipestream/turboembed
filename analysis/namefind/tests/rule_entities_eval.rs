@@ -194,6 +194,7 @@ fn gold_evaluation_baseline_for_date_time_money_and_percent() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     times.push(TimeMention {
         span: Span::new(56, 62),
@@ -205,6 +206,7 @@ fn gold_evaluation_baseline_for_date_time_money_and_percent() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     doc.add(&Key::DEFAULT, times, Provenance::by("turbo-grammar:times")).unwrap();
 

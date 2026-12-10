@@ -96,9 +96,14 @@ recipe, copy both `all-minilm-l6-v2.calibration.jsonl` and
 ### Make
 
 ```
-cargo run --release -p turbo-bundle -- make \
+cargo run --release -p turbo-bundle -- make --accept-terms \
     models/recipes/bge-small-en-v1.5.json models/upstream/bge-small-en-v1.5 models/bundles/bge-small-en-v1.5
 ```
+
+BGE v1.5 was fine-tuned on data that includes MS MARCO, whose terms
+allow non-commercial use only, so its recipe carries that notice and
+`make` asks for `--accept-terms` unless the zoo's acceptance file
+already holds MS MARCO's terms for `$USER` (docs/zoo.md).
 
 `make` refuses a bundle directory that already holds a manifest. Every
 container runs with no network. Each conversion runs twice, and the

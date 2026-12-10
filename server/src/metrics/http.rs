@@ -241,7 +241,7 @@ fn parse_grpc_status(headers: &HeaderMap) -> Option<Code> {
     Some(Code::from_i32(n))
 }
 
-pub(super) fn code_name(code: Code) -> &'static str {
+pub(crate) fn code_name(code: Code) -> &'static str {
     match code {
         Code::Ok => "OK",
         Code::Cancelled => "CANCELLED",

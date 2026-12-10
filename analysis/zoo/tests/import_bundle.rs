@@ -191,7 +191,7 @@ fn the_class_comes_from_the_licences_and_the_index_rules_hold() {
     }];
     assert!(matches!(bundle(&dir, refused), Err(ZooError::Refused { .. })));
 
-    assert_eq!(component_of(Task::Rerank), None);
+    assert_eq!(component_of(Task::Rerank), Some(Component::Reranker));
     assert_eq!(component_of(Task::ExtractiveQa), Some(Component::ExtractiveQa));
     let mut named = spec("tiny");
     named.described.component = Some(Component::SparseEncoder);

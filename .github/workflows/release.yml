@@ -32,6 +32,7 @@ on:
       - "bundle/recipes/potion/potion-base-8M.json"
       - "docs/setup/embed.c"
       - "testdata/tiny-bert-bundle/**"
+      - "scripts/check-kserve-build-info.sh"
       - "scripts/release-devices.c"
       - "scripts/package-proto-stubs.sh"
       - "scripts/maven-ci.sh"
@@ -53,6 +54,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  TURBO_KSERVE_BUILD_COMMIT: ${{ github.sha }}
   # The toolkit the library is built with: its static runtime is linked
   # in, so this fixes the driver a machine needs (12.x: 525 or newer).
   CUDA_VERSION: "12.8"
@@ -235,17 +237,21 @@ jobs:
           smoke=$(mktemp -d "$RUNNER_TEMP/turbo-macos-smoke.XXXXXX")
           tar xzf "$ARCHIVE.tar.gz" -C "$smoke"
           model="$PWD/testdata/tiny-bert-bundle"
+          check_build_info="$PWD/scripts/check-kserve-build-info.sh"
+          source_sha=$(git rev-parse HEAD)
           cd "$smoke"
           server="./$ARCHIVE/bin/turbo-kserve"
-          "$server" --listen 127.0.0.1:0 --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
+          "$server" --listen 127.0.0.1:0 --metrics-listen 127.0.0.1:0 --model "bundle=$model,device=cpu,sessions=1" >server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
           for _ in {1..60}; do
             kill -0 "$pid" 2>/dev/null || break
             # Probe the loopback port assigned to this process.
             addr=$(sed -nE 's/^turbo-kserve: listening on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
-            if [ -n "$addr" ] && "$server" health --addr "$addr" --service tiny-bert-bundle; then
+            metrics_addr=$(sed -nE 's/^turbo-kserve: metrics on (127[.]0[.]0[.]1:[1-9][0-9]*)$/\1/p' server.log)
+            if [ -n "$addr" ] && [ -n "$metrics_addr" ] && "$server" health --addr "$addr" --service tiny-bert-bundle; then
               kill -0 "$pid" 2>/dev/null || break
+              bash "$check_build_info" "http://$metrics_addr/metrics" "$source_sha"
               exit 0
             fi
             sleep 1
@@ -590,7 +596,8 @@ jobs:
         run: |
           docker buildx create --use --name turbo
           # shellcheck disable=SC2086
-          docker buildx build $BUILD_FLAGS --build-arg CUDA_VERSION="$CUDA_VERSION" \
+          docker buildx build $BUILD_FLAGS --build-arg TURBO_KSERVE_BUILD_COMMIT \
+            --build-arg CUDA_VERSION="$CUDA_VERSION" \
             --build-arg CUDA_PACKAGE="$CUDA_PACKAGE" --build-arg TURBO_CUDA_ARCH="$TURBO_CUDA_ARCH" \
             --load -t turbo-kserve:ci .
       - name: the image runs as a user, and turns healthy with the tiny bundle
@@ -598,7 +605,8 @@ jobs:
           user="$(docker image inspect -f '{{.Config.User}}' turbo-kserve:ci)"
           echo "user $user"
           if [ "$user" != "10001:10001" ]; then echo "the image runs as $user, not 10001:10001"; exit 1; fi
-          docker run -d --name smoke -p 127.0.0.1:8081:8081 \
+          docker run -d --name smoke -p 127.0.0.1:8081:8081 -p 127.0.0.1::9090 \
+            -e TURBO_KSERVE_METRICS_LISTEN=0.0.0.0:9090 \
             -e TURBO_KSERVE_BUNDLE_DEVICE=cpu \
             -v "$PWD/testdata/tiny-bert-bundle:/bundles/tiny-bert-bundle:ro" turbo-kserve:ci
           for _ in $(seq 90); do
@@ -610,6 +618,9 @@ jobs:
           echo "health $health"
           [ "$health" = healthy ]
           docker exec smoke turbo-kserve health --service tiny-bert-bundle
+          metrics_addr=$(docker port smoke 9090/tcp)
+          source_sha=$(git rev-parse HEAD)
+          bash scripts/check-kserve-build-info.sh "http://$metrics_addr/metrics" "$source_sha"
       - name: non-default container ports keep health checks aligned
         run: bash server/tests/image_ports.sh turbo-kserve:ci
       - uses: dtolnay/rust-toolchain@1.98
@@ -630,7 +641,8 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           # The same build as above, from the builder's cache.
           # shellcheck disable=SC2086
-          docker buildx build $BUILD_FLAGS --build-arg CUDA_VERSION="$CUDA_VERSION" \
+          docker buildx build $BUILD_FLAGS --build-arg TURBO_KSERVE_BUILD_COMMIT \
+            --build-arg CUDA_VERSION="$CUDA_VERSION" \
             --build-arg CUDA_PACKAGE="$CUDA_PACKAGE" --build-arg TURBO_CUDA_ARCH="$TURBO_CUDA_ARCH" \
             --metadata-file "$RUNNER_TEMP/meta.json" \
             --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" .
@@ -708,7 +720,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository
-          key: maven-proto-stubs-${{ runner.os }}-${{ hashFiles('clients/java/pom.xml', 'clients/java-api/pom.xml', 'scripts/maven-ci.sh') }}
+          key: maven-proto-stubs-${{ runner.os }}-${{ hashFiles('clients/java/pom.xml', 'scripts/maven-ci.sh') }}
           restore-keys: maven-proto-stubs-${{ runner.os }}-
       # uv provides the build Python and the oldest one the wheel declares.
       - uses: astral-sh/setup-uv@v7

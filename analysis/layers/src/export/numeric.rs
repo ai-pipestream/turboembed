@@ -205,7 +205,10 @@ impl LayerCodec for Times {
         put_opt_i64s(&mut w, &self.start)?;
         put_opt_i64s(&mut w, &self.end)?;
         put_opt_i64s(&mut w, &self.duration_ms)?;
-        put_bools(&mut w, &self.ambiguous)?;
+        w.usize(self.flags.len())?;
+        for flags in &self.flags {
+            w.u8(u8::from(flags.ambiguous) | (u8::from(flags.relative) << 1));
+        }
         put_strs(&mut w, &self.timex)?;
         Ok(w.finish())
     }
@@ -224,7 +227,14 @@ impl LayerCodec for Times {
         let start = get_opt_i64s(&mut r)?;
         let end = get_opt_i64s(&mut r)?;
         let duration_ms = get_opt_i64s(&mut r)?;
-        let ambiguous = get_bools(&mut r)?;
+        let mut flags = Vec::new();
+        for _ in 0..r.usize()? {
+            let bits = r.u8()?;
+            if bits > 3 {
+                return Err(malformed(format!("invalid time flags {bits}")));
+            }
+            flags.push(crate::TimeFlags { ambiguous: bits & 1 != 0, relative: bits & 2 != 0 });
+        }
         let timex = get_strs(&mut r)?;
         let n = spans.len();
         want_len(kind.len(), n, "kinds")?;
@@ -233,10 +243,10 @@ impl LayerCodec for Times {
         want_len(start.len(), n, "starts")?;
         want_len(end.len(), n, "ends")?;
         want_len(duration_ms.len(), n, "durations")?;
-        want_len(ambiguous.len(), n, "ambiguous flags")?;
+        want_len(flags.len(), n, "time flags")?;
         want_len(timex.len(), n, "timex values")?;
         done(&r, "times")?;
-        Ok(Times { spans, kind, grain, modifier, start, end, duration_ms, ambiguous, timex })
+        Ok(Times { spans, kind, grain, modifier, start, end, duration_ms, flags, timex })
     }
 }
 

@@ -10,7 +10,7 @@
 
 use std::sync::Mutex;
 
-use turbo_analysis::{Annotator, Error, Layer, Refs, Span, Spans, TextSpans, View, ViewId};
+use turbo_analysis::{Annotator, Error, Refs, Span, View, ViewId};
 use turbo_analysis_layers::{DAY_SECONDS, Date, DateTime, DocumentDate, Modifier, TimeKind, TimeMention, Times};
 
 use crate::engine::{Grammar, Output, Parser};
@@ -95,6 +95,13 @@ impl TimeAnnotator {
     /// Examples include `2024-01-01T12:30` and `2024-01-01T12:30:45+02:00`.
     /// Inline `Z` and numeric offsets (`+HH`, `+HHMM`, or `+HH:MM`, with
     /// either sign) are enabled by default and normalized in the TIMEX.
+    /// A date-free 24-hour clock with such a suffix (`15:00-05:00`,
+    /// `15:00:00+02:00`, `15:00Z`) is likewise one time at the written
+    /// clock. Use a leading `T` for an unambiguous negative offset, for
+    /// example `T07:30-05:00` or `T07:30-0500`. Without the `T`, a negative
+    /// `HH:MM` suffix is an offset only when a valid range reading would
+    /// move the written end forward by 12 hours. Forward and overnight
+    /// ranges such as `07:30-09:30` and `23:00-01:00` keep their written ends.
     /// A leading `>`, `>=`, `<`, or `<=` is included in the span and
     /// produces a one-sided range at the written local clock, unless it
     /// ends another operator (`->`). For example, `<=2024-01-01T12:30`
@@ -112,19 +119,9 @@ impl TimeAnnotator {
     ///
     /// When `text` is longer than `u32::MAX` bytes.
     pub fn find(&self, text: &str, view: ViewId, reference: Option<DateTime>) -> Times {
-        self.find_with(text, view, reference, |_| {})
-    }
-
-    fn find_with(
-        &self,
-        text: &str,
-        view: ViewId,
-        reference: Option<DateTime>,
-        mut relative_span: impl FnMut(Span),
-    ) -> Times {
         let mut parser = self.pool.lock().ok().and_then(|mut p| p.pop()).unwrap_or_else(|| Parser::new(self.grammar));
         let mut mentions = Vec::new();
-        let literals = if self.grammar.iso_datetimes() && text.as_bytes().contains(&b'T') {
+        let literals = if self.grammar.iso_datetimes() && crate::time::iso::may_contain(text) {
             crate::time::iso::parse(&mut parser, text, self.zones)
         } else {
             parser.parse(text);
@@ -183,9 +180,8 @@ impl TimeAnnotator {
                 }
                 _ => None,
             };
-            if push(&mut times, span, &r, unresolved, offsets, range_end, &mut timex).is_some() && relative {
-                relative_span(span);
-            }
+            let reading = Reading { relative, unresolved };
+            push(&mut times, span, &r, reading, offsets, range_end, &mut timex);
         }
         for literal in literals {
             literal.push(&mut times, &mut timex);
@@ -200,19 +196,7 @@ impl TimeAnnotator {
         times
     }
 
-    /// Runs the Dutch grammar and marks the mentions that depend on a reference date-time.
-    pub fn dutch_with_relative_spans(reference: Option<DateTime>) -> TimeAnnotatorWithRelativeSpans {
-        let mut annotator = Self::dutch();
-        annotator.reference = reference;
-        TimeAnnotatorWithRelativeSpans(annotator)
-    }
-
-    fn annotate_with(
-        &self,
-        view: &View,
-        document: Option<&DocumentDate>,
-        relative_span: impl FnMut(Span),
-    ) -> Result<Times, Error> {
+    fn annotate_view(&self, view: &View, document: Option<&DocumentDate>) -> Result<Times, Error> {
         let text = view.text();
         if u32::try_from(text.len()).is_err() {
             return Err(Error::Annotator {
@@ -221,60 +205,14 @@ impl TimeAnnotator {
             });
         }
         let reference = document.and_then(|d| d.date).map(DateTime::midnight).or(self.reference);
-        Ok(self.find_with(text, view.id(), reference, relative_span))
+        Ok(self.find(text, view.id(), reference))
     }
 }
 
-/// Spans of reference-dependent mentions in the time annotator's input view.
-pub struct RelativeTimeSpans(Spans<Self>);
-
-impl RelativeTimeSpans {
-    /// Whether the annotator marked this exact mention as reference-dependent.
-    pub fn contains(&self, view: ViewId, span: Span) -> bool {
-        let (starts, ends) = self.0.columns();
-        view == self.0.view() && starts.binary_search(&span.start).is_ok_and(|i| ends[i] == span.end)
-    }
-}
-
-impl Layer for RelativeTimeSpans {
-    const ID: &'static str = "turbo-grammar:relative-time-spans";
-
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn text_spans(&self) -> Option<TextSpans<'_>> {
-        Some(self.0.text_spans())
-    }
-}
-
-/// The Dutch time annotator with a companion layer of reference-dependent mentions.
-pub struct TimeAnnotatorWithRelativeSpans(TimeAnnotator);
-
-impl TimeAnnotatorWithRelativeSpans {
-    /// See [`TimeAnnotator::with_inclusive_end_day`].
-    pub fn with_inclusive_end_day(self) -> Self {
-        Self(self.0.with_inclusive_end_day())
-    }
-}
-
-impl Annotator for TimeAnnotatorWithRelativeSpans {
-    const VERSION: &'static str = TimeAnnotator::VERSION;
-    const ID: &'static str = "turbo-grammar:times-with-relative-spans";
-    type Reads = <TimeAnnotator as Annotator>::Reads;
-    type Writes = (Times, RelativeTimeSpans);
-
-    fn annotate(&self, (view, document): Refs<'_, Self>) -> Result<Self::Writes, Error> {
-        let mut spans = Spans::new(view.id());
-        let times = self.0.annotate_with(view, document, |span| {
-            spans.push(span);
-        })?;
-        Ok((times, RelativeTimeSpans(spans)))
-    }
-
-    fn config_hash(&self) -> u64 {
-        self.0.config_hash()
-    }
+/// Interpretation of a selected mention before its bounds are written.
+struct Reading {
+    relative: bool,
+    unresolved: bool,
 }
 
 /// A bare named endpoint includes its whole calendar period. Use the
@@ -291,12 +229,12 @@ fn exclusive_end(date: DateSpec, end: i64) -> Option<i64> {
     Some(DateTime::midnight(next).local_seconds())
 }
 
-/// Writes a mention's preferred reading; with `open`, only what it is.
+/// Writes a mention's preferred reading; when unresolved, only what it is.
 fn push(
     times: &mut Times,
     span: Span,
     r: &Resolved,
-    open: bool,
+    reading: Reading,
     offsets: Option<crate::time::zone::Offsets>,
     range_end: Option<(DateSpec, Edge)>,
     timex: &mut String,
@@ -305,7 +243,7 @@ fn push(
     let alt = r.alternatives.get(r.preferred)?;
     timex.clear();
     let (mut start, mut end, mut duration_ms) = (None, None, None);
-    if !open {
+    if !reading.unresolved {
         if let Some(offsets) = offsets {
             let _ = crate::time::zone::write_timex(timex, alt.timex, offsets);
         } else {
@@ -338,6 +276,7 @@ fn push(
         end,
         duration_ms,
         ambiguous: r.alternatives.len() > 1,
+        relative: reading.relative,
         timex,
     });
     Some(())
@@ -352,7 +291,7 @@ impl Annotator for TimeAnnotator {
     type Writes = (Times,);
 
     fn annotate(&self, (view, document): Refs<'_, Self>) -> Result<(Times,), Error> {
-        Ok((self.annotate_with(view, document, |_| {})?,))
+        Ok((self.annotate_view(view, document)?,))
     }
 
     /// FNV-1a over the grammar, reference and optional zone policy.

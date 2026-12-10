@@ -168,6 +168,8 @@
       }
     }
   },
+  "notice": "The GLiNER2 checkpoint this encoder comes from was trained on GPT-4o-labelled news, Wikipedia, legal, PubMed and arXiv text and GPT-4o synthetic examples that are not released (arXiv 2507.18546), so the zoo lists it as local-only (docs/licences.md); check its card's terms before using the model commercially.",
+  "notice_terms": "https://huggingface.co/fastino/gliner2-base-v1/blob/f9634218e53580c56edf0de97ca1a7d3f1c2354e/README.md",
   "upstream": [
     {
       "path": "tokenizer.json",

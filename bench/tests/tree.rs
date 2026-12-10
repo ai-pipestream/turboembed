@@ -6,7 +6,8 @@
 //! directory on one of our machines, no committed file holds a private
 //! key block (tree/secrets.rs), no committed file names an OpenNLP 1.5
 //! model or pins or addresses an OpenNLP 2.5 one (tree/retired_opennlp.rs),
-//! the demo has no JSON front end (tree/front_end.rs), the v1-172 NPU
+//! the demo has no JSON front end (tree/front_end.rs), nothing in the
+//! workspace calls the server's JSON edge (tree/json_edge.rs), the v1-172 NPU
 //! README describes its committed cut reports (tree/cut_reports.rs), the
 //! evaluation records are clean text (tree/eval_records.rs),
 //! every committed Rust file is built by something (tree/orphans.rs), no
@@ -16,7 +17,8 @@
 //! CHANGELOG.md and docs/grpc.md matches the server's handlers. The CI
 //! shortcuts skip only lanes that are safe to skip (tree/ci_shortcuts.rs).
 //! The proto job runs the gRPC quick start replay with a packaged archive
-//! (tree/grpc_quickstart.rs).
+//! (tree/grpc_quickstart.rs). The Java clients build with a checksum-pinned
+//! Gradle Wrapper and one version catalog (tree/java_build.rs).
 
 #[path = "tree/ci_shortcuts.rs"]
 mod ci_shortcuts;
@@ -39,6 +41,10 @@ mod grpc_doc_names;
 mod grpc_quickstart;
 #[path = "tree/issue_refs.rs"]
 mod issue_refs;
+#[path = "tree/java_build.rs"]
+mod java_build;
+#[path = "tree/json_edge.rs"]
+mod json_edge;
 #[path = "tree/line_limit.rs"]
 mod line_limit;
 #[path = "tree/opennlp.rs"]

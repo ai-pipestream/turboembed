@@ -20,11 +20,13 @@ seeded heads cover correctness and lifecycle, not accuracy.
 
 ## Requirements
 
-Build the native library first, then run Maven with a Java 25 or newer JDK:
+Build the native library first, then run the tests with a Java 25 or newer
+JDK through the Gradle Wrapper in `clients/`:
 
 ```sh
 cargo build -p turbo --locked
-mvn -f clients/pom.xml -pl java-panama -am test
+cd clients
+./gradlew :turboembed-panama:test
 ```
 
 Applications must run with:
