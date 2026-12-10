@@ -417,9 +417,11 @@ bundle's ([grpc.md](grpc.md), Flags):
 - `sessions` is how many encoder sessions the package has, all on the one
   loaded bundle. A `turbo:gliner` or `turbo:zero-shot-relations` step takes
   an idle session for its encoder run and gives it back, so that many
-  steps encode at the same time. A step that finds every session taken
-  waits for one; it is not refused. Each session holds its own device
-  memory for `max_batch` rows of `max_seq` tokens.
+  steps encode at the same time when the backend runs those sessions
+  together. A backend that locks the model for a run still runs one of
+  them at a time. A step that finds every session taken waits for one; it
+  is not refused. Each session holds its own device memory for `max_batch`
+  rows of `max_seq` tokens.
 - `max_batch` is the rows a GLiNER session takes in one run. The windows
   of a long document go through the encoder that many at a time, and the
   heads read each window's rows apart, so a window's entities do not
@@ -434,9 +436,12 @@ bundle's ([grpc.md](grpc.md), Flags):
 A `max_batch` or `max_seq` over the bundle's refuses the load with
 `TURBO_E_UNSUPPORTED_OPTION`, naming the limit and the bundle's value.
 `Capabilities` reports the sessions' rows as `batch_limit`, and
-`ModelMetadata` as `session_info.max_batch`. On a backend with a compiled
-shape the bundle's limit is the batch its artifact was compiled for, so a
-larger `max_batch` is refused there in the same way.
+`ModelMetadata` as `session_info.max_batch`. A compiled artifact's
+`fixed_seq`, when it is set, lowers the sequence the model reports, so a
+`max_seq` over that sequence is refused the same way. `fixed_batch` is
+the frame the backend runs, not a second cap: a session may ask for more
+rows than one frame, and the backend runs as many frames as the batch
+needs.
 
 What the settings buy depends on where a call's time goes. In the session
 records on an RTX 4080 SUPER under `benchmarks/records/sessions/`

@@ -285,6 +285,9 @@ impl EncoderStates for DebertaEncoder {
             out.clear();
             return Ok(());
         }
+        if ids.len() > t.config.max_sequence {
+            return Err(format!("DeBERTa encoder bundle: {} tokens over max_seq {}", ids.len(), t.config.max_sequence));
+        }
         t.runs.with_run(|run| {
             let ids: Vec<i32> = ids.iter().map(|&i| i as i32).collect();
             run.rows.clear();
@@ -383,5 +386,31 @@ mod tests {
         });
         assert_eq!(beside, alone);
         assert!(encoder.session_statuses().iter().all(|s| !s.active && !s.poisoned));
+    }
+
+    /// `max_seq` below the bundle's is the session's longest row. Over the
+    /// bundle's is refused. A relation session stays one row when
+    /// `max_batch` is larger: the server refuses that request before load.
+    #[test]
+    fn a_lower_max_seq_is_the_session_and_over_the_bundle_is_refused() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+        let over = EncoderOptions { max_seq: 129, device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+        let Err(e) = DebertaEncoder::open_status(&dir, &over) else { panic!("max_seq over the bundle") };
+        assert_eq!((e.code, e.field), (turbo::status::UNSUPPORTED_OPTION, 2), "{e}");
+        assert!(e.message.contains("max_seq 129 is over the model's 128"), "{e}");
+
+        let lower =
+            EncoderOptions { max_batch: 4, max_seq: 16, device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+        let mut encoder = DebertaEncoder::open_status(&dir, &lower).unwrap();
+        assert_eq!(encoder.config().max_sequence, 16);
+        assert_eq!(encoder.model_max_seq(), 128);
+        encoder.open_sessions(2).unwrap();
+        assert_eq!(encoder.session_statuses().len(), 2);
+        let mut out = Vec::new();
+        encoder.states(&[101, 2003, 102], &[0, 2], &mut out).unwrap();
+        assert_eq!(out.len(), 2 * encoder.config().hidden);
+        let too_long = vec![101u32; 17];
+        let err = encoder.states(&too_long, &[0], &mut out).unwrap_err();
+        assert!(err.contains("17 tokens over max_seq 16"), "{err}");
     }
 }
