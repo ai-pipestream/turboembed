@@ -120,6 +120,47 @@ fn spanish_next_business_day_composes_with_a_clock_and_a_morning() {
 }
 
 #[test]
+fn spanish_next_business_day_keeps_a_weekday_end_in_its_week() {
+    let spanish = TimeAnnotator::spanish();
+    let friday = DateTime::parse("2026-07-17T09:00");
+    for (text, analogue) in [
+        ("desde el próximo día hábil hasta el viernes", "desde el próximo lunes hasta el viernes"),
+        ("entre el próximo día hábil y el viernes", "entre el próximo lunes y el viernes"),
+        ("desde el siguiente día laborable hasta el viernes", "desde el próximo lunes hasta el viernes"),
+        ("desde el próximo día hábil hasta el jueves", "desde el próximo lunes hasta el jueves"),
+        ("desde el próximo día hábil hasta el viernes a las 9", "desde el próximo lunes hasta el viernes a las 9"),
+        ("del próximo día hábil al viernes a las 9", "del próximo lunes al viernes a las 9"),
+    ] {
+        let rows = spanish.find(text, ViewId::SOURCE, friday);
+        let analogue_rows = spanish.find(analogue, ViewId::SOURCE, friday);
+        let got: Vec<_> = rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = rows.get(i);
+                (row.kind, row.timex, row.start, row.end, &text[span.range()] == text)
+            })
+            .collect();
+        let expected: Vec<_> = analogue_rows
+            .spans
+            .iter()
+            .map(|(i, span)| {
+                let row = analogue_rows.get(i);
+                (row.kind, row.timex, row.start, row.end, &analogue[span.range()] == analogue)
+            })
+            .collect();
+        assert_eq!(got, expected, "{text} vs {analogue}");
+        assert!(!got.is_empty(), "{text}");
+        if !text.contains("a las") {
+            assert!(
+                got.iter().any(|row| row.0 == TimeKind::DateRange && row.1.contains("2026-07-20")),
+                "{text}: {got:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn spanish_next_business_day_leaves_other_readings_alone() {
     let annotator = TimeAnnotator::spanish();
     let friday = "2026-07-17T00:00";
