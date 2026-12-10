@@ -160,10 +160,7 @@ impl Edge {
         let caps = self.capabilities()?;
         let bundle = caps.bundles.iter().find(|b| b.name == request.model);
         let warning = bundle.and_then(|b| cohere_embed::input_type_warning(request.input_type, &b.roles));
-        let int8_width = match request.output_dimension {
-            Some(d) if d > 0 => usize::try_from(d).ok(),
-            _ => bundle.and_then(|b| b.widths.first().copied()).map(|w| w as usize),
-        };
+        let int8_width = bundle.and_then(|b| cohere_embed::int8_width(request.output_dimension, &b.widths));
         let deadline = self.start_deadline(headers, gone)?;
         let mut answers = Vec::new();
         for mode in request.quant_modes() {

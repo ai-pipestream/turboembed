@@ -388,3 +388,76 @@ async fn multi_type_cohere_embed_enforces_single_deadline_and_counts_once() {
 
     s.stop().await;
 }
+
+/// Untrusted `output_dimension` values (including `i64::MAX`, `10_000_000_000`,
+/// and widths that would exceed `--max-message-bytes` if `int8_ranges` were
+/// allocated) never allocate `int8_ranges`: known models answer ModelInfer's
+/// 400 INVALID_ARGUMENT refusal and unknown models answer 404 NOT_FOUND.
+#[tokio::test]
+async fn untrusted_output_dimension_and_unknown_model_never_allocate_int8_ranges() {
+    const MODEL_INFER: &str = "inference.GRPCInferenceService/ModelInfer";
+    let (s, mut c, addr) = serve_edge(vec![model(&tiny(), 1)], 4096, Serve::default()).await;
+    let inputs = ["hello world"];
+
+    for bad_dim in [i64::MAX, 10_000_000_000_i64, 2000, -1] {
+        let mut grpc_req = with_output_dim(texts(&inputs), bad_dim);
+        grpc_req.parameters.insert("quantization".into(), string_param("QUANTIZE_INT8"));
+        let grpc = refused(&mut c, grpc_req).await;
+        assert_eq!(grpc.code(), Code::InvalidArgument, "output_dimension {bad_dim}");
+
+        for kind in ["int8", "uint8"] {
+            let reply = post(
+                addr,
+                COHERE_EMBED,
+                &json!({
+                    "model": NAME,
+                    "texts": inputs,
+                    "output_dimension": bad_dim,
+                    "embedding_types": [kind]
+                }),
+            )
+            .await;
+            assert_eq!(
+                refused_as(&reply),
+                says(400, "invalid_request_error", "TURBO_E_INVALID_ARGUMENT"),
+                "{kind} output_dimension {bad_dim}: {}",
+                String::from_utf8_lossy(&reply.body)
+            );
+            assert_eq!(reply.error().2, grpc.message(), "{kind} output_dimension {bad_dim}");
+        }
+    }
+
+    let mut unknown_req = texts(&inputs);
+    unknown_req.model_name = "no-such-model".into();
+    let grpc_unknown = refused(&mut c, unknown_req).await;
+    assert_eq!(grpc_unknown.code(), Code::NotFound);
+
+    for (dim, kind) in [
+        (Some(i64::MAX), "int8"),
+        (Some(i64::MAX), "uint8"),
+        (Some(10_000_000_000_i64), "int8"),
+        (Some(10_000_000_000_i64), "uint8"),
+        (Some(2000), "int8"),
+        (None, "uint8"),
+    ] {
+        let mut payload = json!({
+            "model": "no-such-model",
+            "texts": inputs,
+            "embedding_types": [kind]
+        });
+        if let Some(d) = dim {
+            payload["output_dimension"] = json!(d);
+        }
+        let reply = post(addr, COHERE_EMBED, &payload).await;
+        assert_eq!(
+            refused_as(&reply),
+            says(404, "invalid_request_error", "TURBO_E_BUNDLE_NOT_FOUND"),
+            "{kind} {dim:?}: {}",
+            String::from_utf8_lossy(&reply.body)
+        );
+        assert_eq!(reply.error().2, grpc_unknown.message(), "{kind} {dim:?}");
+    }
+    assert_eq!(counted(&s, MODEL_INFER, "NOT_FOUND"), 7, "one over gRPC, six over JSON");
+
+    s.stop().await;
+}

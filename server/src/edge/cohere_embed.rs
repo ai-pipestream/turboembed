@@ -236,10 +236,11 @@ impl CohereEmbedRequest {
 
     /// Builds the ModelInfer request for one quantization pass.
     ///
-    /// For `QuantMode::Int8`, supplies `[-1.0, 1.0]` per-dimension ranges
-    /// (`[2, width]`) so `core/src/quantize.rs` computes the int8 codes
-    /// directly inside the engine.
-    pub(crate) fn to_infer(&self, mode: QuantMode, int8_width: Option<usize>) -> ModelInferRequest {
+    /// For `QuantMode::Int8`, attaches `[-1.0, 1.0]` per-dimension ranges
+    /// (`[2, width]`) only when `int8_width` was validated against the
+    /// bundle's declared `widths`, leaving invalid or unknown requests to
+    /// ModelInfer's own refusal with no untrusted allocation.
+    pub(crate) fn to_infer(&self, mode: QuantMode, int8_width: Option<u32>) -> ModelInferRequest {
         let shape = [self.texts.len()];
         let bytes_contents = self.texts.iter().map(|s| s.as_bytes().to_vec()).collect();
         let mut inputs =
@@ -261,12 +262,12 @@ impl CohereEmbedRequest {
             QuantMode::Float => {}
             QuantMode::Int8 => {
                 parameters.insert("quantization".into(), string("QUANTIZE_INT8"));
-                if let Some(width) = int8_width
-                    && width > 0
+                if let Some(width) = int8_width.map(|w| w as usize).filter(|&w| w > 0)
+                    && let Some(len) = width.checked_mul(2)
                 {
-                    let mut ranges = Vec::with_capacity(2 * width);
+                    let mut ranges = Vec::with_capacity(len);
                     ranges.resize(width, -1.0f32);
-                    ranges.resize(2 * width, 1.0f32);
+                    ranges.resize(len, 1.0f32);
                     inputs.push(tensor(
                         "int8_ranges",
                         "FP32",
@@ -288,6 +289,15 @@ impl CohereEmbedRequest {
             outputs: Vec::new(),
             raw_input_contents: Vec::new(),
         }
+    }
+}
+
+/// Resolves the `int8_ranges` width strictly from the bundle's declared
+/// `widths` so untrusted `output_dimension` values never size an allocation.
+pub(crate) fn int8_width(output_dimension: Option<i64>, widths: &[u32]) -> Option<u32> {
+    match output_dimension {
+        None | Some(0) => widths.first().copied(),
+        Some(d) => u32::try_from(d).ok().filter(|w| widths.contains(w)),
     }
 }
 
@@ -529,5 +539,32 @@ mod tests {
         assert!(input_type_warning(Some(InputType::SearchDocument), &query_only).unwrap().contains("ignored"));
         assert!(input_type_warning(Some(InputType::Classification), &query_only).unwrap().contains("ignored"));
         assert!(input_type_warning(Some(InputType::SearchQuery), &["PROMPT_NONE".into()]).is_some());
+    }
+
+    #[test]
+    fn int8_width_accepts_only_declared_bundle_widths() {
+        let widths = [768, 256, 64];
+        assert_eq!(int8_width(None, &widths), Some(768));
+        assert_eq!(int8_width(Some(0), &widths), Some(768));
+        assert_eq!(int8_width(Some(768), &widths), Some(768));
+        assert_eq!(int8_width(Some(256), &widths), Some(256));
+        assert_eq!(int8_width(Some(64), &widths), Some(64));
+        for invalid in [-1, 128, 769, 10_000_000_000, i64::MAX, i64::MIN] {
+            assert_eq!(int8_width(Some(invalid), &widths), None, "{invalid}");
+        }
+        assert_eq!(int8_width(None, &[]), None);
+        assert_eq!(int8_width(Some(0), &[]), None);
+        assert_eq!(int8_width(Some(64), &[]), None);
+
+        let r =
+            parse(br#"{"model":"m","texts":["x"],"embedding_types":["int8"],"output_dimension":9223372036854775807}"#)
+                .unwrap();
+        let unvalidated = r.to_infer(QuantMode::Int8, None);
+        assert_eq!(unvalidated.inputs.len(), 1);
+        assert_eq!(unvalidated.inputs[0].name, "texts");
+        let validated = r.to_infer(QuantMode::Int8, Some(64));
+        assert_eq!(validated.inputs.len(), 2);
+        assert_eq!(validated.inputs[1].name, "int8_ranges");
+        assert_eq!(validated.inputs[1].shape, [2, 64]);
     }
 }
