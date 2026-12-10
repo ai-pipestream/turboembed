@@ -282,6 +282,6 @@ fn two_bundles_keep_their_own_sessions() {
         second.runs.with_run(|run| assert_eq!(run.rows.len(), 4, "the second bundle took four rows"));
         release.send(()).unwrap();
     });
-    assert_eq!(encodes_beside_a_held_session(&first, &input(4, 1)).is_some(), true);
+    assert!(encodes_beside_a_held_session(&first, &input(4, 1)).is_some());
     assert!(first.session_statuses().iter().chain(second.session_statuses().iter()).all(|s| !s.active));
 }
