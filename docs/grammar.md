@@ -723,6 +723,10 @@ clause, and a noun that is not on the list can still leave a clock
 puedes llamarme` and `a las dos UTC` name times. An explicit clock still
 names a time when a noun follows (`a las 2:00 personas`, `a las 14.45`).
 
+`El próximo día hábil` and `el siguiente día laborable` name the first
+weekday after the reference date. With a Friday reference they name
+Monday. These phrases skip Saturday and Sunday.
+
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a
 dot. The pass lists are under `analysis/grammar/tests/data/pass/Spanish/`.

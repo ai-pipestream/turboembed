@@ -15,7 +15,7 @@ use crate::proto::sink::DocumentSinkItem;
 use crate::results::disclosure::Disclosure;
 use crate::results::document::{export_document_response, round_trip_document};
 use crate::results::search_projection::{
-    document_to_search_projection_bound, project_search_document, round_trip_search_projection,
+    SearchProjectionAsk, document_to_search_projection_asked, project_search_document, round_trip_search_projection,
 };
 use crate::results::typed::identity::{bound, check_binding};
 use crate::results::typed::{document_to_typed_bound, inspect_document_graph, round_trip_typed_document};
@@ -39,6 +39,19 @@ impl SinkTyped {
     }
 }
 
+/// The search projection a forwarder adds to every item carrying a graph
+/// (`--sink-search-projection`): what ProjectSearchDocument answers for
+/// that graph when asked the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SinkSearch {
+    /// The projection's target view and offset unit.
+    pub on: SinkTyped,
+    /// `ProjectSearchDocumentRequest.measure_quality`
+    /// (`--sink-search-quality`, #2416): the source view and the target
+    /// view are measured for the per-view quality summaries.
+    pub measure_quality: bool,
+}
+
 /// The item for `graph`, numbered as it is sent. The graph is imported and
 /// re-exported, so the layers and views list the bytes the item carries,
 /// and the typed projection, when asked for, is built from those bytes.
@@ -51,7 +64,7 @@ pub(crate) fn graph_item(
     doc_id: &str,
     graph: Vec<u8>,
     typed: Option<SinkTyped>,
-    search_projection: Option<SinkTyped>,
+    search_projection: Option<SinkSearch>,
     disclosure: &Disclosure,
     binding: Option<&InputBinding>,
 ) -> Result<DocumentSinkItem, Failure> {
@@ -77,11 +90,12 @@ pub(crate) fn graph_item(
         Some(sp) => match project_search_document(&ProjectSearchDocumentRequest {
             doc_id: doc_id.to_owned(),
             graph: source.to_vec(),
-            view: sp.view,
-            offsets: sp.offsets as i32,
+            view: sp.on.view,
+            offsets: sp.on.offsets as i32,
             pii_output: options,
             binding: binding.cloned(),
             analyzer_config_digest: Vec::new(),
+            measure_quality: sp.measure_quality,
         }) {
             Ok(proj) => Some(proj),
             Err(f) if listed.graph.is_empty() && f.code == TURBO_E_INVALID_STATE => None,
@@ -113,7 +127,7 @@ pub(crate) fn exported_item(
     exported: DocumentGraphResponse,
     doc: &Document,
     typed: Option<SinkTyped>,
-    search_projection: Option<SinkTyped>,
+    search_projection: Option<SinkSearch>,
     disclosure: &Disclosure,
     binding: Option<&InputBinding>,
 ) -> Result<DocumentSinkItem, Failure> {
@@ -129,11 +143,19 @@ pub(crate) fn exported_item(
     };
     let projected_search = match search_projection {
         Some(sp) => {
-            let view = u16::try_from(sp.view)
-                .map_err(|_| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, format!("view {} exceeds u16::MAX", sp.view)))?;
-            let offsets = crate::offsets::OffsetMode::from_proto(sp.offsets as i32)?;
+            let at = sp.on.view;
+            let view = u16::try_from(at)
+                .map_err(|_| Failure::new(TURBO_E_INVALID_ARGUMENT, 0, format!("view {at} exceeds u16::MAX")))?;
+            let ask = SearchProjectionAsk {
+                target_view: ViewId(view),
+                offsets: crate::offsets::OffsetMode::from_proto(sp.on.offsets as i32)?,
+                binding,
+                analyzer_config_digest: &[],
+                disclosure,
+                measure_quality: sp.measure_quality,
+            };
             if disclosure.view_text(doc, ViewId(view)) {
-                Some(document_to_search_projection_bound(doc_id, doc, ViewId(view), offsets, binding, &[], disclosure)?)
+                Some(document_to_search_projection_asked(doc_id, doc, &ask)?)
             } else {
                 None
             }
@@ -241,7 +263,7 @@ mod tests {
         });
         doc.add(&Key::DEFAULT, pii, Provenance::by("turbo-pii:pii")).unwrap();
         let bytes = export_document_response(&doc, &Disclosure::FULL).unwrap().graph.to_vec();
-        let sp = Some(SinkTyped { view: 0, offsets: OffsetMode::Utf8 });
+        let sp = Some(SinkSearch { on: SinkTyped { view: 0, offsets: OffsetMode::Utf8 }, measure_quality: false });
 
         let item = graph_item("doc-pii", bytes, None, sp, &Disclosure::FINDINGS, None).unwrap();
         assert!(item.graph.is_empty(), "graph must be omitted when PII full_text is off");
