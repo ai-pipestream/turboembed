@@ -146,9 +146,11 @@ pub(crate) fn is_en_time_trigger(tok: &str) -> bool {
     })
 }
 
+const DESPUES_NFD: &str = "despue\u{0301}s";
+
 /// Accepted spellings on lowercased tokens. Keep the original bytes for spans.
 pub(crate) fn is_despues(lower: &str) -> bool {
-    matches!(lower, "después" | "despues" | "despue\u{0301}s")
+    matches!(lower, "después" | "despues" | DESPUES_NFD)
 }
 
 /// Whether a token starts a Spanish time window. The relation words
@@ -159,11 +161,11 @@ pub(crate) fn is_despues(lower: &str) -> bool {
 #[rustfmt::skip]
 pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     !tok.bytes().any(|b| b.is_ascii_digit()) && (2..=16).contains(&tok.len()) && with_lowercase(tok, |l| {
-        is_despues(l) || matches!(
+        l == DESPUES_NFD || matches!(
             l,
             "abr" | "abril" | "actual" | "agosto" | "ahora" | "anoche" | "anos" | "anteayer" | "anterior" | "anteriores" | "antes" | "antier"
                 | "anual" | "anuales" | "anualmente" | "ayer" | "año" | "años" | "bimensual" | "bimensuales" | "bimensualmente" | "calendario"
-                | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "dia" | "diariamente" | "dias"
+                | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
                 | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
                 | "este" | "estos"
                 | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
