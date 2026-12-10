@@ -738,7 +738,9 @@ the hour before unrecognized words, so a verb ending in `s` can start a
 clause, and a noun that is not on the list can still leave a clock
 (`a las dos gatas`, `a las dos llamas`). `A las dos con Ana`, `a las dos
 puedes llamarme` and `a las dos UTC` name times. An explicit clock still
-names a time when a noun follows (`a las 2:00 personas`, `a las 14.45`).
+names a time when a noun follows (`a las 2:00 personas`, `a las 14.45`),
+and keeps the day and sign before it: `lunes > las 15:00 personas` is one
+bound over Monday, while `lunes > las 3 personas` is Monday alone.
 
 `El próximo día hábil` and `el siguiente día laborable` name the first
 weekday after the reference date. With a Friday reference they name

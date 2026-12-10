@@ -172,22 +172,27 @@ fn counted_noun_follows(ctx: &Ctx<'_>) -> bool {
     }
 }
 
-/// `14.45` and `2.00` are written clocks. A counted noun after one does
-/// not take the hour back.
-fn explicit_dotted_hour(ctx: &Ctx<'_>) -> bool {
-    let Some(i) = ctx.end.checked_sub(1) else { return false };
-    let Some((hour, minute)) = ctx.raw(i).split_once('.') else { return false };
-    !hour.is_empty()
-        && hour.len() <= 2
-        && minute.len() == 2
-        && hour.bytes().chain(minute.bytes()).all(|b| b.is_ascii_digit())
+/// Whether the match ends in a bare hour after its article: `las 2`, `la
+/// una`. A written clock (`15:00`, `14.45`, `15h`, `3 pm`, `3 de la
+/// tarde`) or a date ends in something else, and a noun after one of
+/// those does not take it back.
+fn ends_in_bare_hour(ctx: &Ctx<'_>) -> bool {
+    let Some(i) = ctx.end.checked_sub(1).filter(|&i| i >= 1) else { return false };
+    let raw = ctx.raw(i);
+    let hour = match ctx.lexeme(i).kind {
+        Kind::Numeral => raw.len() <= 2 && raw.bytes().all(|b| b.is_ascii_digit()),
+        Kind::Word => SPANISH_TIMES.lexicon().lookup(ctx.word(i)).iter().any(|e| e.dim.0 < NUMBER_DIMS),
+        _ => false,
+    };
+    hour && matches!(ctx.word(i - 1), "la" | "las")
 }
 
 /// A bare hour at the end of a date, a part of the day, or a set stands
-/// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`.
+/// when nothing counts it: `hoy a las dos`, not `hoy a las dos personas`
+/// or `hoy a las 3 por ciento`.
 fn bare_hour_stands(ctx: &Ctx<'_>) -> bool {
-    !matches!(ctx.after().map(|a| ctx.word(a)), Some("%" | "por"))
-        && (explicit_dotted_hour(ctx) || !counted_noun_follows(ctx))
+    !ends_in_bare_hour(ctx)
+        || !(matches!(ctx.after().map(|a| ctx.word(a)), Some("%" | "por")) || counted_noun_follows(ctx))
 }
 
 /// After a comparison sign, an unqualified hour needs a clock article and

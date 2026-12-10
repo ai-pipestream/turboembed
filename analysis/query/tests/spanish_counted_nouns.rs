@@ -67,3 +67,55 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
 
     assert_eq!(surfaces(&analyzer, "lunes > las 3 personas"), surfaces(&analyzer, "lunes"));
 }
+
+/// Only a bare hour is taken back by a counted noun or a percentage. A
+/// written clock after a day and a sign stays one bound over the day with a
+/// noun, `por favor` or `%` after it, as it does with nothing after it.
+#[test]
+fn a_written_clock_before_a_counted_noun_keeps_its_day_and_sign() {
+    use turbo_query::QueryComparisonOp::{self, Gt, Lt, Range};
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .with_default_language("es")
+        .build()
+        .unwrap();
+    type Row = (String, QueryComparisonOp, String, Option<i64>, Option<i64>);
+    let rows = |query: &str| -> Vec<Row> {
+        let plan = analyzer.analyze(query).unwrap();
+        plan.filters
+            .iter()
+            .filter_map(|f| match &f.payload {
+                StructuredFilterPayload::Temporal(t) => Some((
+                    f.surface.clone(),
+                    f.comparison,
+                    t.value_text.clone(),
+                    t.start_epoch_seconds,
+                    t.end_epoch_seconds,
+                )),
+                _ => None,
+            })
+            .collect()
+    };
+    // Monday 2026-07-20 at 15:00 and at 03:00, and that Monday's bounds.
+    let (three_pm, three_am) = (Some(1_784_559_600), Some(1_784_516_400));
+    let monday = ("lunes".to_string(), Range, "XXXX-WXX-1".to_string(), Some(1_784_505_600), Some(1_784_592_000));
+    for (written, timex) in [
+        ("lunes > las 15:00", "XXXX-WXX-1T15:00"),
+        ("lunes > las 3 pm", "XXXX-WXX-1T15"),
+        ("lunes > las 15h", "XXXX-WXX-1T15"),
+        ("lunes > las 3 de la tarde", "XXXX-WXX-1T15"),
+    ] {
+        let want = [(written.to_string(), Gt, timex.to_string(), three_pm, None)];
+        for tail in ["", " personas", " por favor", " % de descuento"] {
+            assert_eq!(rows(&format!("{written}{tail}")), want, "{written}{tail}");
+        }
+    }
+    // A bare hour is still counted by the noun or the percentage after it.
+    assert_eq!(
+        rows("lunes antes de las 3"),
+        [("lunes antes de las 3".to_string(), Lt, "XXXX-WXX-1T03".to_string(), None, three_am)]
+    );
+    for counted in ["lunes > las 3 personas", "lunes antes de las 3 personas", "lunes > las 3 %"] {
+        assert_eq!(rows(counted), std::slice::from_ref(&monday), "{counted}");
+    }
+}
