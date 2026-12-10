@@ -24,6 +24,8 @@ const KNOWN_FLAGS: &[&str] = &[
     "--max-stream-bytes",
     "--metrics-listen",
     "--model",
+    "--otlp-endpoint",
+    "--otlp-protocol",
     "--pii-audit-endpoint",
     "--pii-audit-timeout-ms",
     "--pii-encryption-key",
