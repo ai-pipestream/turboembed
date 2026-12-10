@@ -58,3 +58,40 @@ tasks.named('test', Test) {
 tasks.named('check') {
     dependsOn 'testClasses'
 }
+
+// The stubs ship as release assets (#1297, docs/release.md): the jar, the
+// sources jar and a plain Maven POM. Gradle module metadata is not one of
+// them, so the POM must not carry the marker that sends Gradle consumers
+// looking for a .module file the release does not have.
+tasks.withType(GenerateModuleMetadata).configureEach {
+    enabled = false
+}
+
+// The classpath the smoke programs run on beside the packaged jar: the
+// stubs' runtime dependencies and the programs' transport,
+// grpc-netty-shaded. One line, entries joined by the path separator.
+def smokeClasspath = tasks.register('smokeClasspath') {
+    description = 'Writes the runtime classpath of the smoke programs, without the stubs themselves.'
+    def runtime = configurations.testRuntimeClasspath
+    def listing = layout.buildDirectory.file('smoke/smoke.classpath')
+    inputs.files(runtime)
+    outputs.file(listing)
+    doLast {
+        listing.get().asFile.text = runtime.files*.absolutePath.join(File.pathSeparator)
+    }
+}
+
+// What scripts/package-proto-stubs.sh packages (#2478): the jar, the
+// sources jar and the generated POM under their Maven file names, and the
+// smoke classpath. -PpublishVersion=X.Y.Z sets the version in all three.
+def pomName = "${project.name}-${project.version}.pom"
+tasks.register('stageStubs', Sync) {
+    description = 'Stages the gRPC stub release artifact in build/proto-stubs.'
+    into layout.buildDirectory.dir('proto-stubs')
+    from(tasks.named('jar'))
+    from(tasks.named('sourcesJar'))
+    from(tasks.named('generatePomFileForMavenPublication')) {
+        rename { pomName }
+    }
+    from(smokeClasspath)
+}

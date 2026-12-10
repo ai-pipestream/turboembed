@@ -297,7 +297,9 @@ impl MaxentModel {
             ModelKind::Gis => {
                 // Shift by the largest sum before exponentiating, so
                 // extreme weights neither overflow nor underflow every
-                // outcome to a NaN ratio.
+                // outcome to a NaN ratio. This differs from OpenNLP for
+                // such weights until the fix is released there (#2479,
+                // `gis-finite` in `turbo_goldens::expect::upstream`).
                 let mut max = f64::NEG_INFINITY;
                 for &x in out.iter() {
                     if max < x {

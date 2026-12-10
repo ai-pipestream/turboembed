@@ -285,7 +285,8 @@ TLS client certificate and records an audit event first
 `--metrics-listen` serves Prometheus and OpenMetrics metrics on a
 separate plaintext listener ([metrics.md](docs/metrics.md)).
 `--http-listen` answers OpenAI-style `POST /v1/embeddings` and
-`GET /v1/models` for outside callers that cannot speak gRPC, each route
+`GET /v1/models`, Cohere-style `POST /v1/rerank` and `POST /v1/chunks`
+for outside callers that cannot speak gRPC, each route
 an adapter over a gRPC call under the same TLS and bearer tokens
 ([http-json.md](docs/http-json.md)). It is off by default, and services
 inside the system call gRPC.

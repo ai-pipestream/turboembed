@@ -63,6 +63,45 @@ fn a_bare_hour_requires_the_clock_cue() {
 }
 
 #[test]
+fn a_bare_hour_or_later_mirrors_or_earlier() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for query in ["at 6 or later", "at six or later"] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(
+            (
+                filter.surface.as_str(),
+                filter.comparison,
+                time.start_epoch_seconds,
+                time.end_epoch_seconds,
+                time.modifier.relation
+            ),
+            (query, QueryComparisonOp::Gte, Some(21_600), None, Relation::Since),
+        );
+    }
+
+    let plan = analyzer.analyze("6 or later").unwrap();
+    assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))));
+
+    // A word after the bound names what is bounded (#3360): the bound stays.
+    let plan = analyzer.analyze("at 6 or later appointments").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!(filter.surface, "at 6 or later");
+    assert_eq!(filter.comparison, QueryComparisonOp::Gte);
+
+    let plan = analyzer.analyze("at 6 or later; appointments").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!(filter.surface, "at 6 or later");
+    assert_eq!(filter.comparison, QueryComparisonOp::Gte);
+
+    let plan = analyzer.analyze("at 6 or later today").unwrap();
+    let surfaces: Vec<_> = plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect();
+    assert_eq!(surfaces, [("6", QueryComparisonOp::Range), ("later today", QueryComparisonOp::Range)]);
+}
+
+#[test]
 fn now_or_earlier_mirrors_now_or_later() {
     let analyzer =
         OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
@@ -80,6 +119,29 @@ fn now_or_earlier_mirrors_now_or_later() {
         row("now or earlier"),
         ("now or earlier".to_owned(), QueryComparisonOp::Lte, None, now, Relation::Until),
     );
+}
+
+#[test]
+/// A word after `or later` names what is bounded, as for `3pm or later`
+/// (#3360), so the lower bound stays before it as before a semicolon.
+fn bare_clock_or_later_stays_a_lower_bound_before_a_word() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    for (clock, start) in [("today at 6", 1_784_008_800), ("at six thirty", 23_400), ("at 6.30", 23_400)] {
+        let bound = format!("{clock} or later");
+        for query in [format!("{bound} appointments"), format!("{bound}; appointments")] {
+            let (surface, op, expected_end) = (bound.as_str(), QueryComparisonOp::Gte, None);
+            let plan = analyzer.analyze(&query).unwrap();
+            let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+            let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{filter:?}") };
+            assert_eq!(
+                (filter.surface.as_str(), filter.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+                (surface, op, Some(start), expected_end),
+                "{query}",
+            );
+            assert!(time.start_inclusive, "{query}");
+        }
+    }
 }
 
 #[test]

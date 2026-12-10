@@ -20,8 +20,9 @@ each with its SHA-256:
 - `turboembed-grpc-<version>.jar`, `turboembed-grpc-<version>-sources.jar`,
   and `turboembed-grpc-<version>.pom`: the generated Java Maven stub artifact
   (`ai.pipestream:turboembed-grpc:<version>`, built with pinned `protoc 4.36.2`
-  and `protoc-gen-grpc-java 1.85.1`, depending on `protobuf-java 4.36.2` and
-  `grpc-protobuf` and `grpc-stub` 1.85.1, Java 17 or newer).
+  and `protoc-gen-grpc-java 1.85.1`, depending on `protobuf-java 4.36.2`,
+  `grpc-protobuf` and `grpc-stub` 1.85.1 and `javax.annotation-api` 1.3.2,
+  Java 17 or newer).
 - `turboembed_proto-<version>-py3-none-any.whl`: the generated Python wheel
   stub package (`turboembed-proto`, built with pinned `grpcio-tools 1.85.0`
   and `protobuf 7.36.2` on uv-managed Python). It requires Python 3.10 or
@@ -31,10 +32,16 @@ each with its SHA-256:
   smoke test installs the wheel on Python 3.10 with its dependencies
   resolved to exactly those floors before calling the server.
 
-The generator pins live in `clients/java/pom.xml` (`protobuf.version`,
-`grpc.version`), which the stub packaging still builds with Maven, and
-`scripts/package-proto-stubs.sh` (the Python pins). The Java clients' Gradle
-build pins the same versions in `clients/gradle/libs.versions.toml`. The
+The Java generator pins live in the clients' Gradle version catalog,
+`clients/gradle/libs.versions.toml` (`protobuf` for `protoc` and
+`protobuf-java`, `grpc` for `protoc-gen-grpc-java` and grpc-java), and the
+Python pins in `scripts/package-proto-stubs.sh`. The script builds the Java
+artifact with the clients' Gradle wrapper (`clients/gradlew
+-PpublishVersion=<version> :turboembed-grpc:stageStubs`), which stages the
+jar, the sources jar and a consumer POM (no Gradle module metadata) in
+`clients/java/build/proto-stubs`; no Maven install is needed. Given a server
+address, it checks that artifact against this contract
+(`server/tests/proto_stubs_package.rs`) before the smoke clients run. The
 in-process bindings share `clients/java-api`
 (`ai.pipestream:turboembed-api:<version>`, pure Java 21+, no native or bridge
 dependency). Callers add that API plus a matching-version implementation:
