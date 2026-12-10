@@ -20,6 +20,112 @@
   "relation_model": "GLiNER2 base v1, CPU, S128",
   "timing": "Chromium Analyze click to inspected graph. First click warm-up, median of three measured clicks. CPU-32, CPU-64 and 10H are earlier Raspberry Pi 5 runs. CPU-32 uses three 32-position windows. All other runs use 64/32/32 unless explicitly named all S32. The fresh Pi 5 CPU-32 run also used 32/32/32.",
   "compiler": "Hailo DFC 3.34.0, HailoRT 4.23",
+  "execution": {
+    "scope": "Confirmed ties, centered small v2.5, final build. Hashes identify archived launcher inputs. Board-side binary digests, firmware and exact source revisions were not recorded.",
+    "accelerator": "Hailo-8",
+    "firmware": null,
+    "server_source_commit": null,
+    "workbench_source_commit": null,
+    "server_sha256": "c2fdd238fa9e6bfa2d29761bd5e8245d7039784d83e8c9d9aac4257bb667b72a",
+    "workbench_sha256": "1f215dae53dbd58e05d4a43d2a8b3e7a8bfbd74f050a7493e0c488c3b07320a8",
+    "browser_driver_sha256": "b309a2fe0249a7bae5180efcc01fbb2da07586913bdbe4a2c30161e7d36633b7",
+    "boards": [
+      {
+        "board": "Raspberry Pi 5 Model B Rev 1.1",
+        "graph_sha256": "09af67dff00390641a6dad31bea3495f834d51ba083351a0bda27238ee46ce7a",
+        "restored_minilm_log_sha256": "ecfa3730ce40258f67ca4ee19ab255f75003023c68369de80e8d29146c12f21a",
+        "restored_minilm": [
+          {
+            "model": "minilm-cpu",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-cpu",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          }
+        ]
+      },
+      {
+        "board": "Raspberry Pi Compute Module 5 Rev 1.0",
+        "graph_sha256": "e552356850a6762f05227c2b3937617b46f083020c7f8d7d0d2e9f20da3e84f2",
+        "restored_minilm_log_sha256": "88482461ac0ce377838d4964ce145c56ddab26ffd658da6d7fd94f4f74c9b9cd",
+        "restored_minilm": [
+          {
+            "model": "minilm-cpu",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-cpu",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 1,
+            "identical_calls": 2,
+            "dimensions": 384
+          },
+          {
+            "model": "minilm-hailo8",
+            "batch": 32,
+            "identical_calls": 2,
+            "dimensions": 384
+          }
+        ]
+      }
+    ]
+  },
+  "split_validation": {
+    "frames": 128,
+    "max_relative_row_error": 8.79836588865146e-05,
+    "blocks_per_segment": [
+      6,
+      6
+    ],
+    "native_atol": 0.001,
+    "native_rtol": 0.001,
+    "stages": [
+      {
+        "segment": "prefix",
+        "hef_sha256": "7c346c6ce6faf0d4a1e07abd79f0af049fdc55e97fa9327d2b6cbc8420313718",
+        "frames_npz_sha256": "5884427064d7cdf2e733632559562d9858479d242bef6a757b954c1377b21e49",
+        "ort_drift_sha256": "0fed97107c2bece1e3a3e25076236822b9bd4955384a7f89123fd8a4a9cd0634",
+        "fp32_components_outside_tolerance": 0,
+        "native_npy_sha256": "39fb5f0eafbf391c416b7cc3e358b18ff7283ff321ebb4c905e4cebc029402d3",
+        "native_max_absolute_error": 0.00013589859008789062,
+        "native_components_outside_tolerance": 0
+      },
+      {
+        "segment": "suffix",
+        "hef_sha256": "071b6653222abf61d5188e1bb360f5d647753edc789d45ca9bb6aa056ac17a6e",
+        "frames_npz_sha256": "ec27c5b0773f94711d6e2156d8fdd60193144a28097700908e39753c9db2cc99",
+        "ort_drift_sha256": "75095f27e6a2c743fbccbee60d4de598d00b8f2ecc437027b9cc12798ccfc6f9",
+        "fp32_components_outside_tolerance": 942,
+        "native_npy_sha256": "65641502e3368f0786771b06c9afd07316414b8948d3516c4a89ef401b26e39b",
+        "native_max_absolute_error": 0.0009837746620178223,
+        "native_components_outside_tolerance": 0
+      }
+    ]
+  },
   "encoders": [
     "GLiNER small v2.1",
     "GLiNER small v2.5",

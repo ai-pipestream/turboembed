@@ -96,10 +96,7 @@ pub(super) fn score(
                     if *first == left {
                         continue;
                     }
-                    if prior.logit < c.logit {
-                        c.logit = prior.logit;
-                        c.score = prior.score;
-                    }
+                    cap_confirmation(&mut c, prior);
                 }
                 let source = windows.partition_point(|w| w.tokens.end <= c.start);
                 scores[source].push(c);
@@ -142,9 +139,35 @@ fn alternative(ends: &[usize], a: usize, b: usize, first: usize, original: usize
     (first + 1..=a).find(|&left| left != original && ends[left] >= b && (a - left).min(ends[left] - b) == balance)
 }
 
+// Confirmation adds an alternative to the owner. Only that extra
+// candidate is limited by the score of the original window.
+fn cap_confirmation(candidate: &mut Candidate, prior: &Candidate) {
+    if prior.logit < candidate.logit {
+        candidate.logit = prior.logit;
+        candidate.score = prior.score;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirmation_competes_with_the_owner_after_capping() {
+        let candidate =
+            |logit: f32| Candidate { start: 3, end: 4, label: 0, logit, score: 1.0 / (1.0 + (-logit).exp()) };
+        let original = candidate(1.0);
+        for mode in [crate::Decode::Nested, crate::Decode::Flat] {
+            let schema = ExtractionSchema::new(vec!["person".into()], 0.5, mode).unwrap();
+            for (owner, alternate, expected) in [(1.0, 0.5, 1.0), (-0.5, 2.0, 1.0), (-0.5, 0.5, 0.5)] {
+                let mut extra = candidate(alternate);
+                cap_confirmation(&mut extra, &original);
+                let decoded = crate::decode(vec![candidate(owner), extra], &schema);
+                assert_eq!(decoded, [candidate(expected)]);
+            }
+        }
+    }
+
     #[test]
     fn confirmation_requires_an_equally_balanced_window_distinct_from_the_original() {
         let ends = [4, 5, 6, 7, 8, 8, 8, 8];

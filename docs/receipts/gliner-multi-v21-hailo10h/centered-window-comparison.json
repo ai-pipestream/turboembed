@@ -115,7 +115,13 @@
           }
         ]
       ],
-      "warm_median_ms": 17143.72
+      "warm_median_ms": 17143.72,
+      "click_to_graph_ms": [
+        19466.81,
+        17619.25,
+        17143.72,
+        17139.61
+      ]
     },
     {
       "policy": "reversed label order, S32",
@@ -140,7 +146,13 @@
         ],
         []
       ],
-      "warm_median_ms": 9765.73
+      "warm_median_ms": 9765.73,
+      "click_to_graph_ms": [
+        9827.02,
+        9765.73,
+        9943.65,
+        9715.93
+      ]
     },
     {
       "policy": "changed location prompt, S32",
@@ -170,7 +182,13 @@
           }
         ]
       ],
-      "warm_median_ms": 17790.48
+      "warm_median_ms": 17790.48,
+      "click_to_graph_ms": [
+        17942.18,
+        18209.45,
+        17780.27,
+        17790.48
+      ]
     },
     {
       "policy": "changed location prompt, S32",
@@ -195,7 +213,13 @@
         ],
         []
       ],
-      "warm_median_ms": 9925.33
+      "warm_median_ms": 9925.33,
+      "click_to_graph_ms": [
+        10016.98,
+        9925.33,
+        10211.74,
+        9896.1
+      ]
     },
     {
       "policy": "multilingual centered prototype, S32",
@@ -220,7 +244,13 @@
           }
         ]
       ],
-      "warm_median_ms": 28477.67
+      "warm_median_ms": 28477.67,
+      "click_to_graph_ms": [
+        25212.28,
+        26442.76,
+        28477.67,
+        29099.06
+      ]
     },
     {
       "policy": "standard S64/S32/S32",
@@ -309,7 +339,13 @@
           }
         ]
       ],
-      "warm_median_ms": 25013.59
+      "warm_median_ms": 25013.59,
+      "click_to_graph_ms": [
+        24940.89,
+        25013.59,
+        24711.82,
+        25038.92
+      ]
     },
     {
       "policy": "refitted multilingual, S32",
@@ -329,7 +365,13 @@
         [],
         []
       ],
-      "warm_median_ms": 10488.28
+      "warm_median_ms": 10488.28,
+      "click_to_graph_ms": [
+        10520.28,
+        10488.28,
+        10426.23,
+        10784.45
+      ]
     },
     {
       "policy": "refitted small v2.5, S32",
@@ -349,7 +391,13 @@
         [],
         []
       ],
-      "warm_median_ms": 10112.87
+      "warm_median_ms": 10112.87,
+      "click_to_graph_ms": [
+        10391.29,
+        10368.3,
+        10112.87,
+        10112.22
+      ]
     },
     {
       "policy": "both refitted projections, S32",
@@ -369,7 +417,13 @@
         [],
         []
       ],
-      "warm_median_ms": 10729.34
+      "warm_median_ms": 10729.34,
+      "click_to_graph_ms": [
+        10643.87,
+        10729.34,
+        10502.56,
+        11844.26
+      ]
     },
     {
       "policy": "alternate multilingual fit, S32",
@@ -389,7 +443,13 @@
         [],
         []
       ],
-      "warm_median_ms": 12310.45
+      "warm_median_ms": 12310.45,
+      "click_to_graph_ms": [
+        10375.53,
+        11585.25,
+        12448.25,
+        12310.45
+      ]
     },
     {
       "policy": "centered multilingual, S32",

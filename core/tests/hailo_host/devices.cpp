@@ -106,6 +106,8 @@ static FrameReservations &frames_of(void *context) { return static_cast<Context 
 static bool reclaims(void *context) { return static_cast<Context *>(context)->device->reclaims_refusals; }
 
 int main() {
+    const auto formats = TURBO_FORMAT_BIT(TURBO_FORMAT_HEF) | TURBO_FORMAT_BIT(TURBO_FORMAT_HEF_PAIR);
+    assert(turbo_hailo_backend.formats == formats);
     uint32_t devices = 0;
     turbo_error err{};
     assert(device_count(&devices, &err) == TURBO_OK && devices == 3);

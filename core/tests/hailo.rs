@@ -81,12 +81,14 @@ fn hailo_device(rt: &Rt, test: &str) -> Option<u32> {
 // ---- Without a device ------------------------------------------------------------
 
 #[test]
-fn the_table_is_whole_and_loads_hef_alone() {
+fn the_table_is_whole_and_loads_single_and_paired_hefs() {
     let b = turbo::hailo::backend();
     assert_eq!(b.name(), "hailo");
     assert_eq!(b.struct_size as usize, size_of::<turbo::backend::turbo_backend>());
     turbo::backend::check_table(b).unwrap();
-    assert_eq!(b.formats, 1 << (backend::TURBO_FORMAT_HEF - 1), "FORMAT_HEF and nothing else");
+    let single = 1 << (backend::TURBO_FORMAT_HEF - 1);
+    let pair = 1 << (backend::TURBO_FORMAT_HEF_PAIR - 1);
+    assert_eq!(b.formats, single | pair);
     assert!(b.model_load.is_some() && b.session_run.is_some() && b.buffer_alloc.is_some());
     assert!(b.buffer_read.is_none(), "every buffer it gives has a host address");
     assert!(turbo::backend::linked().iter().any(|l| std::ptr::eq(*l, b)));

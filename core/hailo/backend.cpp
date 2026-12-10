@@ -481,7 +481,8 @@ int32_t model_load(void *ctx, const turbo_backend_model *desc, void **out, turbo
     return guarded(err, [&]() -> int32_t {
         const bool pair = desc->format == TURBO_FORMAT_HEF_PAIR;
         if (!pair && desc->format != TURBO_FORMAT_HEF)
-            return refuse(err, TURBO_E_UNSUPPORTED, "format %u: the hailo backend loads FORMAT_HEF", desc->format);
+            return refuse(err, TURBO_E_UNSUPPORTED, "format %u: the hailo backend loads FORMAT_HEF or FORMAT_HEF_PAIR",
+                          desc->format);
         if (desc->graph_input != TURBO_INPUT_EMBEDDINGS || desc->graph_output != TURBO_OUTPUT_HIDDEN_STATES)
             return refuse(err, TURBO_E_UNSUPPORTED,
                           "graph_input %u, graph_output %u: the hailo backend runs a HEF from INPUT_EMBEDDINGS to "

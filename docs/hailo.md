@@ -9,9 +9,9 @@ core reaches it only through its `turbo_backend` table
 feature of the `turbo` crate links it, and `turbo_version()` then names
 `hailo`.
 
-It loads `FORMAT_HEF` artifacts alone (docs/bundle.md): a bundle needs a
-HEF compiled for the device's architecture, and a bundle of raw weights
-alone has no artifact for it (`TURBO_E_BUNDLE_NO_ARTIFACT`).
+It loads a single `FORMAT_HEF` or an ordered `FORMAT_HEF_PAIR` compiled
+for the device's architecture. A bundle with only raw weights has no
+artifact for it (`TURBO_E_BUNDLE_NO_ARTIFACT`).
 
 ## Requirements
 
@@ -67,7 +67,11 @@ device.
   `TURBO_HANDLE_HOST_PTR`. `PINNED`, `DEVICE` and `SHARED` are
   `TURBO_E_UNSUPPORTED`: the device's memory is HailoRT's, reached only
   through the frames it sends.
-- **Models.** A `FORMAT_HEF` artifact from `INPUT_EMBEDDINGS` to
+- **Paired models.** The experimental `FORMAT_HEF_PAIR` runs a 12-layer
+  DeBERTa encoder at sequence length 32, batch size 1, hidden width 768
+  and 12 heads. The first HEF supplies intermediate states to the second
+  on the same device. See [multilingual GLiNER rescoring](gliner-hailo8-rescoring.md).
+- **Single models.** A `FORMAT_HEF` artifact from `INPUT_EMBEDDINGS` to
   `OUTPUT_HIDDEN_STATES`, `compute_dtype` `DTYPE_I8`, `fixed_seq` and
   `fixed_batch` given, `fixed_batch` 1, with an F32 `word_embeddings`
   table in its `host_weights`. Anything else is refused, naming what.
