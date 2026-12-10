@@ -124,6 +124,7 @@ impl Annotator for QueryTimeAnnotator {
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                    || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
                     || (has_digit
                         && starts_colon_clock(&text[s..])
@@ -172,6 +173,9 @@ impl Annotator for QueryTimeAnnotator {
                         && k + 2 < n
                         && (word(k - 1, "la") || word(k - 1, "las"))
                         && is_clock_en_punto(k + 2))
+                    || self.is_spanish
+                        && k > 0
+                        && crate::lang_model::is_es_business_day_qualifier(token(k - 1), token(k))
             };
             while lo > 0
                 && i - lo < 4

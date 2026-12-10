@@ -83,8 +83,8 @@ mod tests {
                 assert!(!e.contains("kserve-lite"), "{flag}: {e}");
             }
         }
-        // The sink's eight, the release's eight, --pii-policy and FLAGS.
-        assert_eq!(refused, 20);
+        // The sink's nine, the release's eight, --pii-policy and FLAGS.
+        assert_eq!(refused, 21);
     }
 
     #[test]

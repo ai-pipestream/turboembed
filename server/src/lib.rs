@@ -160,7 +160,7 @@ pub struct Serve {
     #[cfg(feature = "full")]
     pub sink: Option<SinkConfig>,
     #[cfg(feature = "full")]
-    pub sink_search_projection: Option<sink::SinkTyped>,
+    pub sink_search_projection: Option<sink::SinkSearch>,
     #[cfg(feature = "full")]
     pub sink_receiver: Option<SinkReceiver>,
     /// What a request's PiiOutputOptions may turn on
