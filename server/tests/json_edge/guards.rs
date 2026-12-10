@@ -76,6 +76,11 @@ async fn bearer_tokens_gate_the_routes_as_they_gate_grpc() {
         }
     }
     assert_eq!(counted(&s, MODEL_INFER, "UNAUTHENTICATED"), 4, "two over gRPC, two over JSON");
+    assert_eq!(
+        counted(&s, "_OTHER", "UNAUTHENTICATED"),
+        4,
+        "unknown path and wrong method over JSON, per closed token"
+    );
     s.stop().await;
 }
 
