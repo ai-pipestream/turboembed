@@ -18,6 +18,12 @@ fn assert_mention_at(
     let rows: Vec<_> =
         times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
     assert_eq!(rows, [(span, kind, timex)], "{text}");
+    // The surface match is the first copy of that text, so a repeated word
+    // (`a la una de una cirugía`) cannot hide a span on the second copy.
+    let start = text.find(span).unwrap_or_else(|| panic!("span missing from {text}"));
+    let mut ranges = times.spans.iter().map(|(_, s)| s.range());
+    assert_eq!(ranges.next(), Some(start..start + span.len()), "{text}");
+    assert_eq!(ranges.next(), None, "{text}");
 }
 
 #[test]
@@ -296,6 +302,62 @@ fn spanish_clocks_before_spelled_cardinals_do_not_become_days() {
         ("a las seis del quince", "seis del quince", TimeKind::DateTime, "XXXX-XX-15T06"),
         ("a las 6:30 del veinte", "6:30 del veinte", TimeKind::DateTime, "XXXX-XX-20T06:30"),
         ("a las 7 del treinta y uno", "7 del treinta y uno", TimeKind::DateTime, "XXXX-XX-31T07"),
+    ] {
+        assert_mention_at(&annotator, reference, text, span, kind, timex);
+    }
+}
+
+/// Boundaries around the spelled-cardinal refusal: the rest of the cardinals
+/// the number grammar spells through 31, feminine and masculine nouns, a
+/// following verb, `de` against `del`, a month after the spelled day, the
+/// spelled day `uno`, and combining accents. The span is the hour's own bytes.
+#[test]
+fn spanish_spelled_day_boundaries_keep_the_hour_bytes() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (cardinal, noun) in [
+        ("tres", "pacientes"),
+        ("tres", "enfermeras"),
+        ("cuatro", "cajas"),
+        ("diez", "dosis"),
+        ("quince", "dosis"),
+        ("dieciséis", "dosis"),
+        ("diecisiete", "casos"),
+        ("veinte", "dosis"),
+        ("veintiún", "pacientes"),
+        ("veintiuna", "dosis"),
+        ("veintidós", "dosis"),
+        ("veintitrés", "casos"),
+        ("veintiséis", "dosis"),
+        ("treinta", "dosis"),
+        ("treinta y un", "pacientes"),
+        ("treinta y una", "cirugías"),
+    ] {
+        let text = format!("a las 6 de {cardinal} {noun}");
+        assert_mention_at(&annotator, reference, &text, "6", TimeKind::Time, "T06");
+    }
+    for (text, span, kind, timex) in [
+        ("a las 6 de tres", "6", TimeKind::Time, "T06"),
+        ("a las 6 de treinta y uno", "6", TimeKind::Time, "T06"),
+        ("a las seis de una cirugía", "seis", TimeKind::Time, "T06"),
+        ("a las seis y media de una cirugía", "seis y media", TimeKind::Time, "T06:30"),
+        ("a las 6:30 de tres dosis", "6:30", TimeKind::Time, "T06:30"),
+        ("a la una de una cirugía", "una", TimeKind::Time, "T01"),
+        ("a las dos de dos dosis", "dos", TimeKind::Time, "T02"),
+        ("a las 6 de una empieza", "6", TimeKind::Time, "T06"),
+        ("a las 6 de dos comienza la cirugía", "6", TimeKind::Time, "T06"),
+        ("a las 6 DE una cirugía", "6", TimeKind::Time, "T06"),
+        ("a las 6 de una cirugi\u{301}a", "6", TimeKind::Time, "T06"),
+        ("a las 6 de diecise\u{301}is dosis", "6", TimeKind::Time, "T06"),
+        ("a las 6 de veintiu\u{301}n pacientes", "6", TimeKind::Time, "T06"),
+        ("a las 6 de treinta y u\u{301}na cirugías", "6", TimeKind::Time, "T06"),
+        ("a las 6 de dos de mayo", "6 de dos de mayo", TimeKind::DateTime, "XXXX-05-02T06"),
+        ("a las 6 de uno de mayo", "6 de uno de mayo", TimeKind::DateTime, "XXXX-05-01T06"),
+        ("a las 6 de primero", "6 de primero", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las 6 del uno", "6 del uno", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las seis del uno", "seis del uno", TimeKind::DateTime, "XXXX-XX-01T06"),
+        ("a las 6 DEL quince", "6 DEL quince", TimeKind::DateTime, "XXXX-XX-15T06"),
+        ("a las 6 del diecise\u{301}is", "6 del diecise\u{301}is", TimeKind::DateTime, "XXXX-XX-16T06"),
     ] {
         assert_mention_at(&annotator, reference, text, span, kind, timex);
     }
