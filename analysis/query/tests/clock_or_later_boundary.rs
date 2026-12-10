@@ -262,3 +262,42 @@ fn an_apostrophe_on_later_stays_outside_the_filter() {
         None,
     );
 }
+
+#[test]
+fn weekdays_and_negated_bounds_follow_the_same_boundary() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let grammar = TimeAnnotator::english();
+    let monday = local("2026-07-20T00:00");
+    check(
+        &analyzer,
+        &grammar,
+        "monday or later appointments",
+        &[plain("monday", monday, local("2026-07-21T00:00"))],
+        Some("appointments"),
+    );
+    check(
+        &analyzer,
+        &grammar,
+        "monday or later; appointments",
+        &[bound("monday or later", monday)],
+        Some("appointments"),
+    );
+
+    // `not` negates the bound. With the plain clock there is no bound left
+    // to negate, as `not 3pm appointments` reads a plain 3pm.
+    for (query, surface, op, start, end) in [
+        ("not 3pm or later appointments", "3pm", QueryComparisonOp::Range, Some(54_000), Some(57_600)),
+        ("not 3pm or later; appointments", "not 3pm or later", QueryComparisonOp::Lt, None, Some(54_000)),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(time) = &filter.payload else { panic!("{query}: {filter:?}") };
+        assert_eq!(
+            (filter.surface.as_str(), filter.comparison, time.start_epoch_seconds, time.end_epoch_seconds),
+            (surface, op, start, end),
+            "{query}",
+        );
+        assert!(plan.free_text.split_whitespace().any(|token| token == "appointments"), "{query}");
+    }
+}
