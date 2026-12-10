@@ -146,3 +146,53 @@ async fn temporal_signs_in_original_source() {
     server.stop().await;
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[tokio::test]
+async fn relative_comparisons_keep_bounds_and_utf16_offsets() {
+    let server = Server::start(
+        "127.0.0.1:0".parse().unwrap(),
+        vec![],
+        DEFAULT_MAX_MESSAGE_BYTES,
+        Serve { admin: true, ..Serve::default() },
+    )
+    .await
+    .unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr())).await.unwrap();
+    let july_10 = 1_783_641_600;
+    let july_11 = july_10 + 86_400;
+    let july_18 = july_10 + 8 * 86_400;
+    for (lang, phrase, value, op, start, end, ms) in [
+        ("en", "more than 4 days ago", "4 days", "lt", None, Some(july_10), None),
+        ("en", "less than 3 days ago", "3 days", "gte", Some(july_11), None, None),
+        ("en", "less than 4 days later", "4 days", "lt", None, Some(july_18), None),
+        ("en", "in more than 3 days", "3 days", "gte", Some(july_18), None, None),
+        ("es", "hace más de 4 días", "4 días", "lt", None, Some(july_10), None),
+        ("en", "3 days or more", "3 days", "gte", None, None, Some(259_200_000)),
+        ("en", "4 days or less", "4 days", "lte", None, None, Some(345_600_000)),
+        ("es", "3 horas o menos", "3 horas", "lte", None, None, Some(10_800_000)),
+    ] {
+        let query = format!("📆 café: {phrase}!");
+        let out = client
+            .analyze_query(AnalyzeQueryRequest {
+                query: query.clone(),
+                reference_date_iso: "2026-07-14".into(),
+                default_language: lang.into(),
+                offsets: OffsetMode::Utf16 as i32,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let [f] = out.filters.as_slice() else { panic!("{query}: {:?}", out.filters) };
+        let Some(Payload::Temporal(t)) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.comparison, op, "{query}");
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds, t.duration_ms), (start, end, ms), "{query}");
+        let offsets = |text: &str| {
+            let start = query[..query.find(text).unwrap()].encode_utf16().count() as u32;
+            (start, start + text.encode_utf16().count() as u32)
+        };
+        assert_eq!((f.span_start, f.span_end), offsets(phrase), "{query}");
+        assert_eq!((f.value_span_start, f.value_span_end), offsets(value), "{query}");
+    }
+    server.stop().await;
+}

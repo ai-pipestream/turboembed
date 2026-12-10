@@ -151,6 +151,10 @@ impl Parser {
             self.taken[span].fill(true);
             out.push(Mention { start, end: lex[node.end as usize - 1].end, value: node.value, node: id });
         }
-        out[from..].sort_by_key(|p| p.start);
+        let selected = &mut out[from..];
+        selected.sort_by_key(|p| p.start);
+        if output == Output::Time && selected.len() > 1 {
+            self.grammar.link_times(text, self, selected);
+        }
     }
 }

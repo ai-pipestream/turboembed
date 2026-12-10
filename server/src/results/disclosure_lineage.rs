@@ -12,7 +12,7 @@
 //! projected from, and those its parent rewrite view covered.
 
 use std::any::TypeId;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use turbo_analysis::{Document, Key, KeyId, View, ViewId};
 use turbo_analysis_layers::Pii;
@@ -62,6 +62,46 @@ impl<'a, F: Fn(KeyId) -> Option<ViewId>> Lineage<'a, F> {
             return true;
         }
         inputs.into_iter().any(|k| self.withheld(k))
+    }
+}
+
+/// The views the data of `key` was made from, by the walk [`Lineage`]
+/// judges: its own view, and the views of every layer it read or was made
+/// on, a view standing for itself. A layer of unknown origin, and a view
+/// key the document does not hold, count as the source's, as they do for
+/// the disclosure. So a layer [`Lineage::withheld`] lets leave names here
+/// only views whose text may leave.
+pub(crate) fn root_views(doc: &Document, own: &dyn Fn(KeyId) -> Option<ViewId>, key: KeyId) -> BTreeSet<ViewId> {
+    let (mut out, mut seen) = (BTreeSet::new(), HashSet::new());
+    walk_views(doc, own, key, &mut out, &mut seen);
+    out
+}
+
+fn walk_views(
+    doc: &Document,
+    own: &dyn Fn(KeyId) -> Option<ViewId>,
+    key: KeyId,
+    out: &mut BTreeSet<ViewId>,
+    seen: &mut HashSet<KeyId>,
+) {
+    if !seen.insert(key) {
+        return;
+    }
+    if key.ty == TypeId::of::<View>() {
+        out.insert(doc.get_key(&Key::<View>::named(key.name)).map_or(ViewId::SOURCE, View::id));
+        return;
+    }
+    let own_view = own(key);
+    out.extend(own_view);
+    let inputs: Vec<KeyId> = match doc.provenance(key) {
+        Some(p) => p.reads.iter().chain(&p.on).copied().filter(|k| *k != key).collect(),
+        None => Vec::new(),
+    };
+    if own_view.is_none() && inputs.is_empty() {
+        out.insert(ViewId::SOURCE);
+    }
+    for k in inputs {
+        walk_views(doc, own, k, out, seen);
     }
 }
 

@@ -68,3 +68,107 @@ fn a_non_commercial_model_is_fetched_only_once_accepted() {
     assert_eq!(got["terms_accepted"], json!(true));
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// Every recipe under bundle/recipes, potion's directory included.
+fn recipe_files() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut dirs = vec![root().join("bundle/recipes")];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "json") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A recipe and the zoo entry for the same commit of the same repository
+/// agree (#1068): both name the same licence, a catalogued model pins the
+/// bytes the zoo pins at each address both fetch, and a fetch through the
+/// recipe asks for what the zoo asks, through the model's own licence or
+/// the recipe's `notice`. Where the zoo asks for restricted-data terms,
+/// `notice_terms` names the same address, so one acceptance, made with
+/// either tool or on the page, covers both.
+#[test]
+fn a_recipe_asks_at_fetch_for_what_the_zoo_asks_for_the_same_commit() {
+    use turbo_zoo::{Index, Licence, Policy};
+    let index = Index::builtin();
+    let catalogued: Vec<&str> = turbo_bundle::catalogue::MODELS.iter().map(|(id, _)| *id).collect();
+    let mut checked = Vec::new();
+    for path in recipe_files() {
+        let name = path.strip_prefix(root().join("bundle/recipes")).unwrap().display().to_string();
+        let r = Recipe::load(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (repository, commit) = r.source().unwrap();
+        let at = |repo: &str, commit: &str, file: &str| format!("{repo}/resolve/{commit}/{file}");
+        let prefix = at(repository, commit, "");
+        let Some(a) = index.list().iter().find(|a| a.files.iter().any(|f| f.url.as_str().starts_with(&prefix))) else {
+            continue;
+        };
+        let (licence, class) = turbo_bundle::licence::of(&r.manifest).unwrap();
+        assert_eq!(licence, a.license, "{name}: the zoo lists {} under another licence", a.id);
+        let needs = a.licences_to_accept(Policy::default());
+        assert!(
+            needs.is_empty() || class.needs_acceptance(Policy::default()) || r.notice.is_some(),
+            "{name}: the zoo asks for {needs:?} before {} is fetched, and this recipe fetches it with nothing to accept",
+            a.id
+        );
+        for n in needs.iter().filter(|n| n.licence == Licence::RestrictedPublic) {
+            assert_eq!(r.notice_terms.as_deref(), Some(n.text.as_str()), "{name}: notice_terms for {}", a.id);
+        }
+        // A catalogued model is always fetched from its source; some
+        // by-path recipes are written by a reference script from the
+        // zoo's files instead, under the same names.
+        if catalogued.contains(&r.str_at("/model/id").unwrap()) {
+            for u in &r.upstream {
+                let url =
+                    at(u.repository.as_deref().unwrap_or(repository), u.commit.as_deref().unwrap_or(commit), &u.path);
+                for f in index.list().iter().flat_map(|a| &a.files).filter(|f| f.url.as_str() == url) {
+                    assert_eq!(u.sha256.as_deref(), Some(f.sha256.to_string().as_str()), "{name}: {url}");
+                }
+            }
+        }
+        checked.push(name);
+    }
+    for want in
+        ["bge-small-en-v1.5.json", "colbertv2.json", "ms-marco-minilm-l6-v2-rerank.json", "roberta-base-squad2.json"]
+    {
+        assert!(checked.iter().any(|c| c == want), "{want} has a zoo entry: {checked:?}");
+    }
+}
+
+/// A catalogued model the zoo keeps local-only is refused by name with
+/// nothing accepted, before anything is fetched or written, and passes
+/// once the user accepted MS MARCO's terms through the zoo's acceptance
+/// file (#1068).
+#[test]
+fn a_catalogued_local_only_model_is_fetched_only_once_its_terms_are_accepted() {
+    use turbo_bundle::licence::{Consent, check_notice_with};
+    let d = scratch("licence-catalogued");
+    let up = d.join("upstream");
+    for id in ["BAAI/bge-small-en-v1.5", "cross-encoder/ms-marco-MiniLM-L6-v2"] {
+        let r = Recipe::load(Path::new(id)).unwrap();
+        let e = turbo_bundle::fetch::fetch(&r, &up, false).unwrap_err();
+        assert!(e.contains("https://microsoft.github.io/msmarco/") && e.contains("--accept-terms"), "{id}: {e}");
+        assert!(!up.exists(), "{id}: refused before anything is written");
+
+        let user: turbo_zoo::UserId = "alice".parse().unwrap();
+        let path = d.join("acceptances.json");
+        let consent = Consent { flag: false, store: Some((path.clone(), user.clone())) };
+        assert!(check_notice_with(&r, &consent).is_err(), "{id}");
+        let marco = turbo_zoo::Requirement {
+            licence: turbo_zoo::Licence::RestrictedPublic,
+            text: "https://microsoft.github.io/msmarco/".into(),
+        };
+        let mut acc = turbo_zoo::Acceptances::default();
+        acc.accept_terms(&user, &marco, 0).unwrap();
+        acc.save(&path).unwrap();
+        check_notice_with(&r, &consent).unwrap_or_else(|e| panic!("{id}: {e}"));
+        fs::remove_file(&path).unwrap();
+    }
+    fs::remove_dir_all(&d).unwrap();
+}

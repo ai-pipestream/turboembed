@@ -21,6 +21,7 @@ fn the_neural_checkpoints_are_found_by_language_and_component() {
     assert_eq!(ids("en", Component::ZeroShotCategorizer), ["cross-encoder-nli-minilm2-l6-h768"]);
     assert_eq!(ids("en", Component::SparseEncoder), ["opensearch-neural-sparse-encoding-v1"]);
     assert_eq!(ids("en", Component::LateInteractionEncoder), ["colbert-ir-colbertv2.0"]);
+    assert_eq!(ids("en", Component::Reranker), ["cross-encoder-ms-marco-minilm-l6-v2"]);
     assert_eq!(
         ids("en", Component::DenseEncoder),
         ["baai-bge-small-en-v1.5", "baai-bge-base-en-v1.5", "baai-bge-large-en-v1.5"]
@@ -85,6 +86,15 @@ fn the_retrieval_encoders_and_the_aspect_heads_keep_their_classes() {
     assert!(index.find_within("en", Component::DenseEncoder, LicenceClass::Permissive).is_empty());
     assert!(index.find_within("en", Component::SparseEncoder, LicenceClass::Permissive).is_empty());
     assert!(index.find_within("en", Component::LateInteractionEncoder, LicenceClass::Permissive).is_empty());
+    assert!(index.find_within("en", Component::Reranker, LicenceClass::Permissive).is_empty());
+    assert_eq!(
+        index
+            .find_within("en", Component::Reranker, LicenceClass::LocalOnly)
+            .iter()
+            .map(|a| a.id.as_str())
+            .collect::<Vec<_>>(),
+        ["cross-encoder-ms-marco-minilm-l6-v2"]
+    );
     assert!(index.find_within("en", Component::AspectSentiment, LicenceClass::Permissive).is_empty());
     // LitBank is CC BY 4.0 over public-domain text, so the coreference head ships in the default tier.
     assert_eq!(
@@ -123,4 +133,5 @@ fn the_component_constants_round_trip() {
     // The dense encoders are COMPONENT_DENSE_ENCODER, beside the sparse and late-interaction ones.
     assert!("COMPONENT_EMBEDDER".parse::<Component>().is_err());
     assert_eq!("COMPONENT_DENSE_ENCODER".parse::<Component>(), Ok(Component::DenseEncoder));
+    assert_eq!("COMPONENT_RERANKER".parse::<Component>(), Ok(Component::Reranker));
 }

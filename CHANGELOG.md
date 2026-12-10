@@ -293,6 +293,21 @@ commit before them must be regenerated where a line says
   calls per second with batching off and on (docs/grpc.md, Request
   batching) (#3585).
 
+- HTTP/JSON routes for outside callers: `--http-listen ADDR:PORT` (or
+  `TURBO_KSERVE_HTTP_LISTEN`) answers OpenAI-style `POST /v1/embeddings`
+  (text or token input, `float` or `base64` vectors, `dimensions`) and
+  `GET /v1/models` on a separate HTTP/1.1 listener. Each route is an
+  adapter over a gRPC call (`ModelInfer`, `Capabilities`) and answers
+  that call's vectors bit for bit, under the server's TLS, client
+  certificates, bearer tokens, message limits, `x-turbo-priority` lanes
+  and `grpc-timeout` deadlines. Off unless set; services inside the
+  system call gRPC (docs/http-json.md) (#3663).
+
+- `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
+  response parameter: the tokens its rows gave the model, from the
+  tokenizer pass for text rows and from the mask for token rows
+  (docs/kserve.md, Response parameters) (#3663).
+
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
   a device. All modes verify duplicate frames. The runtime excludes
@@ -701,6 +716,16 @@ In what a release holds:
   call reported as written. On Unix the server now needs read
   permission on the snapshot directory as well as write and search
   (#3185).
+- `SearchQualitySummary.views` on `ProjectSearchDocument`: the noise,
+  artifact and text quality figures per view, each labelled `ORIGINAL`
+  (the source view) or `REWRITTEN`, with the layer instance, its
+  provenance and the views it was made from. A measurement is
+  `UNASSESSED`, `WITHHELD`, `FAILED` or `ASSESSED`
+  (`SEARCH_ASSESSMENT_STATE_WITHHELD` is new), and a zero is always a
+  measured zero. Original figures and digests leave only with the
+  source text; under `rewritten_text` alone they are `WITHHELD`. Fields
+  1 to 9 of the summary keep their meaning (docs/grpc-analysis.md)
+  (#3662).
 
 ### Changed
 

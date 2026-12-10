@@ -338,6 +338,8 @@ fn joined(doc: &Document, key: KeyId) -> impl Iterator<Item = KeyId> + '_ {
 #[path = "disclosure_lineage.rs"]
 mod lineage;
 
+pub(crate) use lineage::root_views;
+
 #[cfg(test)]
 #[path = "disclosure_tests.rs"]
 mod tests;

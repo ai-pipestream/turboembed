@@ -26,15 +26,49 @@ pub(crate) fn enrich_temporal(
         }
     }
     let already_bounded = t.start_epoch_seconds.is_some() != t.end_epoch_seconds.is_some();
-    let (span, op, t) = relate_temporal(src, toks, val_span, t);
+    let (span, op, mut t) = relate_temporal(src, toks, val_span, t);
     if already_bounded {
         // The query profile already folded a leading negation cue into the
         // mention; the value span starts after it, as for an unnegated bound.
         value_span.start = after_negation_cue(src, value_span);
+        if let Some(inner) = shifted_threshold(src, toks, value_span) {
+            value_span = inner;
+            t.origin = turbo_analysis_layers::Origin::Relative;
+        }
         return (span, value_span, op, t);
     }
     let (span, op, t) = negate_temporal(src, toks, span, op, t);
     (span, value_span, op, t)
+}
+
+/// Strip the anchor and two-word comparison from a resolved shift.
+/// Only bounded shifts reach here, so bare durations retain their own spans.
+fn shifted_threshold(src: &str, toks: &[Span], span: Span) -> Option<Span> {
+    let first = toks.partition_point(|t| t.end <= span.start);
+    let end = toks.partition_point(|t| t.end <= span.end);
+    let words = toks.get(first..end)?;
+    let word = |token: &Span| &src[token.range()];
+    let (comparison, tail) = match words {
+        [head, rest @ ..] if with_lowercase(word(head), |w| matches!(w, "in" | "en" | "hace")) => (rest, 0),
+        [.., last] => (
+            words,
+            with_lowercase(word(last), |w| match w {
+                "ago" | "later" | "después" | "despues" => Some(1),
+                "now" => Some(2),
+                "ahora" => Some(4),
+                _ => None,
+            })?,
+        ),
+        _ => return None,
+    };
+    let [cue, link, value @ ..] = comparison else { return None };
+    if !with_lowercase(word(cue), |w| matches!(w, "more" | "less" | "más" | "mas" | "menos"))
+        || !with_lowercase(word(link), |w| matches!(w, "than" | "de"))
+    {
+        return None;
+    }
+    let inner = value.get(..value.len().checked_sub(tail)?)?;
+    Some(Span::new(inner.first()?.start, inner.last()?.end))
 }
 
 /// Where a mention starts once a leading `no` or `not` cue, joined to it as
@@ -163,6 +197,35 @@ pub(crate) fn existing_temporal_op(src: &str, val_span: Span, t: &TemporalFilter
     }
 }
 
+/// `or more` includes the stated duration. In `or more than 5 days`
+/// the comparison belongs to the next value instead.
+fn duration_suffix(src: &str, toks: &[Span], span: Span) -> Option<(Span, QueryComparisonOp)> {
+    let next = toks.partition_point(|t| t.end <= span.end);
+    let [link, cue, rest @ ..] = &toks[next..] else { return None };
+    let adjacent = |a: Span, b: Span| {
+        a.end < b.start
+            && src[a.end as usize..b.start as usize]
+                .chars()
+                .all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+    };
+    if !adjacent(span, *link)
+        || !adjacent(*link, *cue)
+        || rest
+            .first()
+            .is_some_and(|t| adjacent(*cue, *t) && with_lowercase(&src[t.range()], |w| matches!(w, "than" | "de")))
+    {
+        return None;
+    }
+    let op = with_lowercase(&src[link.range()], |link| {
+        with_lowercase(&src[cue.range()], |cue| match (link, cue) {
+            ("or", "more") | ("o", "más" | "mas") => Some(QueryComparisonOp::Gte),
+            ("or", "less") | ("o", "menos") => Some(QueryComparisonOp::Lte),
+            _ => None,
+        })
+    })?;
+    Some((Span::new(span.start, cue.end), op))
+}
+
 fn relate_temporal(
     src: &str,
     toks: &[Span],
@@ -205,6 +268,10 @@ fn relate_temporal(
                 };
             }
             t.start_inclusive = op != QueryComparisonOp::Gt;
+            t.end_inclusive = op == QueryComparisonOp::Lte;
+            return (span, op, t);
+        }
+        if let Some((span, op)) = duration_suffix(src, toks, val_span) {
             t.end_inclusive = op == QueryComparisonOp::Lte;
             return (span, op, t);
         }
@@ -300,6 +367,17 @@ fn match_directional_cue(src: &str, prefix: &[Span], anchor: u32, val_end: u32) 
         })
     };
     let (s1, w1) = idx_checked(n, 1).and_then(|i| tok_ws(i, anchor))?;
+    // The trailing word of `the day after` or `the day before` belongs
+    // to that date when a line break separates it from the next date.
+    if matches!(w1.as_str(), "after" | "before")
+        && n >= 2
+        && src[prefix[n - 2].range()].eq_ignore_ascii_case("day")
+        && src[prefix[n - 1].end as usize..anchor as usize]
+            .chars()
+            .any(|c| turbo_unicode::whitespace::is_line_break(c as u32))
+    {
+        return None;
+    }
     if let Some((s2, w2)) = idx_checked(n, 2).and_then(|i| tok_ws(i, s1)) {
         if let Some((s3, w3)) = idx_checked(n, 3).and_then(|i| tok_ws(i, s2)) {
             let three = match (w3.as_str(), w2.as_str(), w1.as_str()) {

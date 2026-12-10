@@ -17,6 +17,9 @@ mod receipt;
 mod shared;
 mod token_graph;
 
+pub(crate) use envelope::check_provenance_digests;
+pub(crate) use quality::check_metrics;
+
 use std::collections::{HashMap, HashSet};
 
 use turbo_analysis::Span;

@@ -268,10 +268,11 @@ where they choose a reading:
   hyphen or slash goes on to another number. `Task 123:30 hours`,
   `v2:30 hours` and `3:12/25/2024` keep their duration or date.
   `TimeAnnotator` version 8 marks this reading.
-- In Spanish, `a las 14 horas` and `a las 14 h` give the time of day
+- In Spanish, `a las 14 horas`, `a las 14 h` and `a las 14h` give the time of day
   `T14`, for hours 0 to 23 after `a la` or `a las`. A Spanish query
   keeps the abbreviation with the clock in `el martes a las 14 h` and
-  `a las 14 h del martes`. A line break or address separates the hour
+  `a las 14 h del martes`. Without a clock cue, `14h` is a duration in a
+  query, as is `2h` in `a las 2h de la cirugía`. A line break or address separates the hour
   from the abbreviation. `dura 14 horas` and `a las 24 horas`
   give the durations `PT14H` and `PT24H`. Hours counted relative to an
   event, per day or in a row stay durations. Examples include `a las 2
@@ -283,7 +284,9 @@ where they choose a reading:
   (`a las 6 horas de una cirugía`). A day part or a date after `de` still
   makes one clock: `a las 8 horas de la mañana` is `T08`, `a las 14
   horas del viernes` is Friday at 14:00 and `a las 14 horas del dos de
-  mayo` is 2 May at 14:00. (`TimeAnnotator` version 9.)
+  mayo` is 2 May at 14:00. An elapsed zero, as in `a las 0 horas de
+  nacer`, produces no time filter. Without an event or rate, `a las 0 h`
+  names midnight.
 - Business-day shifts skip Saturdays and Sundays, and weekday amounts
   count the same working days: `2 weekdays after today` reads as
   `2 business days after today` does, keeping the `WD` TIMEX letters.
@@ -405,16 +408,29 @@ where they choose a reading:
 - `early`, `mid` and `late` split a year into four-month thirds (`mid
   1989` is May to August), and a decade into 4, 3 and 3 years (`the late
   eighties` is 1987 to 1989), a split the specifications do not test.
+- In `every Monday at 3pm and Friday at noon`, both days recur and
+  each keeps its own clock. In `every Monday at 3pm and Thursday`,
+  Thursday recurs without a stated hour. A named calendar date or a
+  relative day such as `next Thursday` stays a separate date.
 - A date moved by days, weeks, months or years is one day, with day
   grain: `2 weeks after today` and `a year from Feb 29 2028` each name
   one day. A moved clock keeps the grain of the duration's finest unit:
   `3 hours from now` is one hour. `TimeAnnotator` version 14 marks this
   reading.
 - `weekly on Friday` and `each week on Friday` name the same recurring
-  weekday as `every Friday`. A clock belongs to the schedule, so `every
+  weekday as `every Friday`. A part of day belongs to its weekday, so
+  `weekly on Monday morning` gives one set (`XXXX-WXX-1TMO`). Weekdays
+  joined with `and` each give a set. A calendar date keeps its weekday,
+  so `weekly on Tuesday, March 5` gives the interval `P1W` and the date
+  `XXXX-03-05`. A clock belongs to the schedule, so `every
   week on Tuesday at 3pm` gives one set (`XXXX-WXX-2T15`) without an
   occurrence date. A line break or address between the weekday and
   the clock keeps them separate. A multiweek interval keeps its count separately.
+- `the day after next Monday` is the Tuesday that follows it. For a
+  period, `the day after next month` means the first day of the following
+  month and `the day before next week` means the preceding Sunday.
+  A fixed holiday without a year keeps the year open in TIMEX3:
+  `the day after Christmas` gives `XXXX-12-26`.
 - `every other Friday` and `every second Thursday` are sets with the
   weekday's value (`XXXX-WXX-5`), as Recognizers-Text writes them;
   `every other day` and `every second week` double the unit (`P2D`).
@@ -441,6 +457,12 @@ week`) is written with its kind and grain and with no start, no end and
 an empty timex; `2016-11-07`, `at 5` and `3 hours` resolve as usual. The
 preferred reading is written, and `ambiguous` says whether there was
 more than one.
+
+English, Spanish and Dutch query filters use the grammar's reference
+dependence to set their origin. A bare weekday such as `Friday` or
+`el viernes` is relative, while `2026-07-17` is absolute. Each
+`TimeMention` carries its `relative` flag through phrase caching,
+view projection and export, even without a reference date.
 
 ## Dutch
 
@@ -679,7 +701,11 @@ categories and builders, with Spanish words and orders: day before month
 lunes que viene`, `la semana pasada`), `a las` before an hour, `y media`
 and `menos cuarto`, `de la tarde`. A clock range with `a las` in the
 middle wants its start said alike (`de las 5 a las 7`), so `martes 4 a
-las siete` is a day and a time. A numbered day after `del` can stand
+las siete` is a day and a time. Both bounds can name the hour unit.
+`De las 9 horas a las 14 horas`, `desde las 9 horas hasta las 14 horas`
+and `entre las 9 horas y las 14 horas` each give one five-hour range.
+In `pasó de las 9 horas a las 14 horas de espera`, the numbers measure
+waiting time and give two durations. A numbered day after `del` can stand
 alone or date a clock. `A las 14:00 del día 3 de mayo` is a single
 mention at 14:00 on May 3. After `<`, `>`, `<=` or `>=` an article
 may come before a day or a clock (`< el lunes`, `> las 3 de la tarde`).

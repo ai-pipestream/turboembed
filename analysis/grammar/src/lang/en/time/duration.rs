@@ -159,6 +159,7 @@ pub(crate) fn b_dur_and_quarter(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 }
 
 pub(crate) fn modified(c: &Ctx<'_>, v: &Value, relation: Relation) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     emit_duration(c, duration_of(c, v)?, Modifier::relation(relation))
 }
 

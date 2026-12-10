@@ -83,6 +83,7 @@ fn projects_temporals_times_money_and_percent_quantities_to_entities() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     times.push(TimeMention {
         span: Span::new(20, 26),
@@ -94,6 +95,7 @@ fn projects_temporals_times_money_and_percent_quantities_to_entities() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     times.push(TimeMention {
         span: Span::new(31, 38),
@@ -105,6 +107,7 @@ fn projects_temporals_times_money_and_percent_quantities_to_entities() {
         end: None,
         duration_ms: Some(7_200_000),
         ambiguous: false,
+        relative: false,
     });
     let time_ents = times_to_entities(&times, &toks).unwrap();
     time_ents.check().unwrap();
@@ -177,6 +180,7 @@ fn time_entity_filters_and_view_checks_behave_deterministically() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     times.push(TimeMention {
         span: Span::new(11, 16),
@@ -188,6 +192,7 @@ fn time_entity_filters_and_view_checks_behave_deterministically() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     times.push(TimeMention {
         span: Span::new(17, 32),
@@ -199,6 +204,7 @@ fn time_entity_filters_and_view_checks_behave_deterministically() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     times.push(TimeMention {
         span: Span::new(33, 45),
@@ -210,6 +216,7 @@ fn time_entity_filters_and_view_checks_behave_deterministically() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
 
     let as_time = times_to_entities_with(&times, &toks, TimeEntityFilter::DatesAndTimes).unwrap();
@@ -300,6 +307,7 @@ fn projector_preserves_source_provenance_and_merges_with_masc_date_head() {
         end: None,
         duration_ms: None,
         ambiguous: false,
+        relative: false,
     });
     doc.add(&Key::DEFAULT, times, Provenance { version: "1", config: 7, ..Provenance::by("turbo-grammar:times") })
         .unwrap();

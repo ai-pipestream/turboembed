@@ -124,12 +124,13 @@ impl Annotator for QueryTimeAnnotator {
             let trig = if self.is_spanish {
                 is_es_time_trigger(tok, sole_english)
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
+                    || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
                     || (has_digit
                         && starts_colon_clock(&text[s..])
                         && preceding_clock_sign(text, starts, ends, idx)
                             .is_some_and(|sign| standalone_clock_sign(text, sign, s)))
-                    || (tok.eq_ignore_ascii_case("h") && crate::spanish_clock::spaced_hour(text, starts, ends, idx))
+                    || (tok.ends_with(['h', 'H']) && crate::spanish_clock::hour_abbreviation(text, starts, ends, idx))
             } else {
                 num_time || is_en_time_trigger(tok)
             };
@@ -172,6 +173,9 @@ impl Annotator for QueryTimeAnnotator {
                         && k + 2 < n
                         && (word(k - 1, "la") || word(k - 1, "las"))
                         && is_clock_en_punto(k + 2))
+                    || self.is_spanish
+                        && k > 0
+                        && crate::lang_model::is_es_business_day_qualifier(token(k - 1), token(k))
             };
             while lo > 0
                 && i - lo < 4
@@ -322,16 +326,27 @@ impl Annotator for QueryTimeAnnotator {
                 None if find_lo == tok_lo => byte_lo as u32,
                 None => starts[find_lo],
             };
+            // `Siguientes` already opens a time window. Its event can
+            // start just outside the window in `siguientes a la cirugía`.
+            let event_anchor = self.is_spanish
+                && (tok_lo..tok_hi).rev().take(3).any(|i| {
+                    i > tok_lo
+                        && (word(i, "siguiente") || word(i, "siguientes"))
+                        && (word(i - 1, "h") || word(i - 1, "hora") || word(i - 1, "horas"))
+                });
             // A signed Spanish window is parsed a word past its end, and
             // the suffix rule needs the original right boundary when the
             // window stops at a token outside the time vocabulary.
-            let parse_end = if self.is_spanish && word(tok_hi - 1, "h") {
+            let ends_in_h = word(tok_hi - 1, "h") || crate::spanish_clock::joined_hour(token(tok_hi - 1));
+            let parse_end = if self.is_spanish && ends_in_h {
                 // The next two words can make this a duration: `tras la
                 // dosis`, `diarias` or `luego de`. Keep the original window
                 // for emission so the extra context cannot add a filter.
                 ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if self.is_spanish && sub_text.contains(['<', '>']) {
                 spanish_signed_window_end(text, starts, ends, tok_lo, tok_hi)
+            } else if event_anchor || self.is_spanish && (word(tok_hi - 1, "hora") || word(tok_hi - 1, "horas")) {
+                ends.get(tok_hi + 1).map_or(text.len(), |&end| end as usize)
             } else if !self.is_spanish
                 && tok_hi < n
                 && tok_hi >= tok_lo + 2

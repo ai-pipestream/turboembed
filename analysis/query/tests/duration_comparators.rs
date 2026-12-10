@@ -81,14 +81,70 @@ fn a_duration_comparison_keeps_an_inner_value_span() {
 }
 
 #[test]
-fn a_relative_date_keeps_its_duration_and_anchor() {
-    let plan = analyzer().analyze("more than 4 days ago").unwrap();
-    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-    let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
-    assert_eq!(filter.surface, "4 days ago");
-    assert_eq!(t.kind, TimeKind::DateRange);
-    assert_eq!(t.value_text, "2026-07-10");
-    assert_eq!(t.start_epoch_seconds, Some(1_783_641_600));
+fn comparisons_on_relative_dates_reverse_for_past_shifts() {
+    use QueryComparisonOp::{Gte, Lt};
+    let analyzer = analyzer();
+    let july_10 = 1_783_641_600;
+    let july_11 = july_10 + DAY_SECONDS;
+    let july_18 = july_10 + 8 * DAY_SECONDS;
+    let mut failures = Vec::new();
+    for (phrase, value, op, start, end) in [
+        ("more than 4 days ago", "4 days", Lt, None, Some(july_10)),
+        ("less than 3 days ago", "3 days", Gte, Some(july_11), None),
+        ("not more than 3 days ago", "3 days", Gte, Some(july_11), None),
+        ("less than 4 days later", "4 days", Lt, None, Some(july_18)),
+        ("in more than 3 days", "3 days", Gte, Some(july_18), None),
+        ("hace más de 4 días", "4 días", Lt, None, Some(july_10)),
+        ("hace menos de 3 días", "3 días", Gte, Some(july_11), None),
+        ("in less than four days", "four days", Lt, None, Some(july_18)),
+        ("MORE THAN 3 DAYS LATER", "3 DAYS", Gte, Some(july_18), None),
+    ] {
+        let query = format!("café: {phrase}!");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        let got = (
+            &query[f.span.range()],
+            &query[f.value_span.range()],
+            f.comparison,
+            t.start_epoch_seconds,
+            t.end_epoch_seconds,
+        );
+        if got != (phrase, value, op, start, end) {
+            failures.push(format!("{phrase}: {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn duration_suffixes_include_the_threshold() {
+    use QueryComparisonOp::{Gte, Lte};
+    let analyzer = analyzer();
+    let mut failures = Vec::new();
+    for (phrase, value, op, ms) in [
+        ("3 days or more", "3 days", Gte, 3 * DAY_MS),
+        ("4 days or less", "4 days", Lte, 4 * DAY_MS),
+        ("3 horas o menos", "3 horas", Lte, 3 * HOUR_MS),
+        ("dos horas O MÁS", "dos horas", Gte, 2 * HOUR_MS),
+    ] {
+        let query = format!("café: {phrase}!");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        let got = (
+            &query[f.span.range()],
+            &query[f.value_span.range()],
+            f.comparison,
+            t.duration_ms,
+            t.start_inclusive,
+            t.end_inclusive,
+        );
+        if got != (phrase, value, op, Some(ms), true, op == Lte) {
+            failures.push(format!("{phrase}: {got:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// A hyphen, WORD JOINER or BOM joins a negation to the duration cue.
@@ -161,5 +217,59 @@ fn spanish_duration_bounds_keep_their_operator_and_value_span() {
             assert_eq!(t.duration_ms, Some(3 * DAY_MS), "{query:?}");
             assert_eq!((t.start_inclusive, t.end_inclusive), (op != Gt, op == Lte), "{query:?}");
         }
+    }
+}
+
+#[test]
+fn duration_suffixes_do_not_cross_boundaries_or_steal_a_comparison() {
+    use QueryComparisonOp::{Eq, Gt, Lte};
+    let analyzer = analyzer();
+    for tail in [", or more", " or\nless", "\nor more", " o more", " or menos", " or http://example.org more"] {
+        let query = format!("3 days{tail}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let f = &plan.filters[0];
+        assert_eq!((f.surface.as_str(), f.comparison), ("3 days", Eq), "{query}");
+    }
+    let plan = analyzer.analyze("3 days or more than 5 days").unwrap();
+    let filters = plan.filters.iter().map(|f| (f.surface.as_str(), f.comparison)).collect::<Vec<_>>();
+    assert_eq!(filters, [("3 days", Eq), ("more than 5 days", Gt)]);
+    let (surface, op, ..) = duration_row("3 days\tor\u{2003}less");
+    assert_eq!((surface.as_str(), op), ("3 days\tor\u{2003}less", Lte));
+}
+
+#[test]
+fn shifted_clock_bounds_are_strict_at_the_instant() {
+    use QueryComparisonOp::{Gt, Lt};
+    let july_14 = 1_783_641_600 + 4 * DAY_SECONDS;
+    let analyzer = analyzer();
+    for (phrase, op, start, end) in [
+        ("less than 2 hours ago", Gt, Some(july_14 - 7200), None),
+        ("in more than 2 hours", Gt, Some(july_14 + 7200), None),
+        ("more than 2 hours ago", Lt, None, Some(july_14 - 7200)),
+        ("less than 2 hours later", Lt, None, Some(july_14 + 7200)),
+    ] {
+        let plan = analyzer.analyze(phrase).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{phrase}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{phrase}: {f:?}") };
+        assert_eq!(f.surface, phrase);
+        assert_eq!(&phrase[f.value_span.range()], "2 hours");
+        assert_eq!((f.comparison, t.start_epoch_seconds, t.end_epoch_seconds), (op, start, end), "{phrase}");
+        assert_eq!(t.origin, turbo_analysis_layers::Origin::Relative);
+    }
+}
+
+#[test]
+fn comparisons_do_not_join_a_different_line_or_skip_an_address() {
+    let analyzer = analyzer();
+    for text in [
+        "more\nthan 3 days ago",
+        "less than\r\n3 days later",
+        "más\u{2028}de 3 días",
+        "more than http://example.org 3 days ago",
+    ] {
+        let plan = analyzer.analyze(text).unwrap();
+        let f = plan.filters.iter().find(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))).unwrap();
+        assert!(f.surface.starts_with("3 "), "{text:?}: {f:?}");
+        assert!(matches!(f.comparison, QueryComparisonOp::Eq | QueryComparisonOp::Range), "{text:?}: {f:?}");
     }
 }

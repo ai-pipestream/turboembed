@@ -161,7 +161,7 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
                 | "cada" | "decada" | "decadas" | "decenio" | "decenios" | "desde" | "despues" | "después" | "dia" | "diariamente" | "dias"
                 | "dic" | "diciembre" | "dom" | "domingo" | "domingos" | "día" | "días" | "ene" | "enero" | "escolar" | "esta" | "estas"
                 | "este" | "estos"
-                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
+                | "febrero" | "finde" | "findes" | "fiscal" | "habil" | "hábil" | "ha\u{0301}bil" | "hasta" | "hora" | "horas" | "hoy" | "hra" | "hras" | "invierno"
                 | "jue" | "jueves" | "julio" | "junio" | "lun" | "lunes" | "madrugada" | "madrugadas" | "martes" | "marzo" | "mayo"
                 | "mañana" | "mañanas" | "medianoche" | "mediodia" | "mediodía" | "mensual" | "mensuales" | "mensualmente" | "mes" | "meses" | "mie" | "mier"
                 | "miercoles" | "minuto" | "minutos" | "miércoles" | "navidad" | "noche" | "nochebuena" | "noches"
@@ -304,6 +304,16 @@ pub(crate) fn is_es_determiner(lower: &str) -> bool {
     )
 }
 
+pub(crate) fn is_es_business_day_qualifier(day: &str, qualifier: &str) -> bool {
+    with_lowercase(qualifier, |qualifier| match qualifier {
+        "habil" | "hábil" | "laborable" | "laboral" => with_lowercase(day, |day| matches!(day, "día" | "dia")),
+        "habiles" | "hábiles" | "laborables" | "laborales" => {
+            with_lowercase(day, |day| matches!(day, "días" | "dias"))
+        }
+        _ => false,
+    })
+}
+
 /// Whether a token may sit in a time window around a trigger. `no` and
 /// `not` never do: the grammar reads `no later than 3pm` as `before`, so
 /// it gets `later than 3pm` and the filter flips the negated bound itself.
@@ -329,9 +339,9 @@ pub(crate) fn is_time_ctx(text: &str, s: usize, e: usize, trig: bool) -> bool {
                 | "business" | "by" | "circa" | "comenzando" | "como" | "con" | "cuarto" | "de" | "del" | "dentro"
                 | "desde" | "during" | "each" | "earlier" | "early" | "el" | "empezando" | "en" | "end" | "entre" | "esta"
                 | "este" | "for" | "from" | "greater" | "hace" | "half" | "hasta" | "hence" | "in" | "la" | "las"
-                | "late" | "later" | "los" | "mas" | "más" | "media" | "menos" | "mid" | "middle" | "o" | "oclock"
-                | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since" | "start"
-                | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "till" | "to" | "un" | "una"
+                | "late" | "later" | "less" | "los" | "mas" | "más" | "media" | "menos" | "mid" | "middle" | "more"
+                | "o" | "oclock" | "of" | "on" | "or" | "para" | "past" | "por" | "prior" | "pronto" | "que" | "since"
+                | "start" | "starting" | "tan" | "temprano" | "than" | "the" | "through" | "till" | "to" | "un" | "una"
                 | "unas" | "unos"
                 // The part of a period: `eod tomorrow`, `al final de mañana`, `a principios de julio`.
                 | "comienzos" | "eod" | "fin" | "final" | "finales" | "fines" | "inicio" | "inicios" | "mediados" | "principios"

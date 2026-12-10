@@ -256,7 +256,7 @@ pub fn build_rich_document() -> Document {
             start: vec![Some(52_200)],
             end: vec![None],
             duration_ms: vec![None],
-            ambiguous: vec![false],
+            flags: vec![turbo_analysis_layers::TimeFlags { ambiguous: false, relative: false }],
             timex: strs(&["T14:30"]),
         },
         Provenance::by("test:times"),
