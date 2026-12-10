@@ -117,6 +117,19 @@ mod tests {
             let file = files.iter().find(|f| std::fs::read_to_string(dir.join(f)).unwrap() == *json).unwrap();
             named.insert(file.clone());
         }
+        // A by-path recipe sets the marker only when its upstream directory
+        // is written by the encoder script, and only to that script.
+        let script = "bundle/reference/gliner_encoder.py";
+        let written =
+            ["gliner-small-v2.1-encoder.json", "gliner2-base-v1-encoder.json", "glirel-large-v0-encoder.json"];
+        for (file, _) in BY_PATH {
+            let r = Recipe::load(&dir.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+            if written.contains(file) {
+                assert_eq!(r.upstream_written_by.as_deref(), Some(script), "{file}");
+            } else {
+                assert!(r.upstream_written_by.is_none(), "{file}: a fetched recipe must not set upstream_written_by");
+            }
+        }
         assert!(named.is_disjoint(&by_path));
         let covered: BTreeSet<String> = named.union(&by_path).cloned().collect();
         assert_eq!(covered, files, "a recipe file is neither in MODELS nor in BY_PATH");

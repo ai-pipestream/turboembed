@@ -230,6 +230,8 @@ fn a_script_written_recipe_is_refused_by_fetch_and_make() {
 
 #[test]
 fn an_invalid_upstream_written_by_path_is_refused_at_recipe_load() {
+    use std::process::Command;
+
     let d = scratch("invalid-script-path");
     let p = tiny_recipe(&d);
     let base: Value = serde_json::from_slice(&fs::read(&p).unwrap()).unwrap();
@@ -237,7 +239,97 @@ fn an_invalid_upstream_written_by_path_is_refused_at_recipe_load() {
         let mut r = base.clone();
         r["upstream_written_by"] = json!(bad);
         fs::write(&p, serde_json::to_vec_pretty(&r).unwrap()).unwrap();
-        assert!(Recipe::load(&p).is_err(), "expected {bad:?} to be refused");
+        let e = Recipe::load(&p).unwrap_err();
+        assert!(e.contains("relative path"), "{bad:?}: {e}");
+    }
+    // An absolute path is outside the repo. The CLI refuses it at load,
+    // before a download or a directory.
+    let mut r = base.clone();
+    r["upstream_written_by"] = json!("/abs/script.py");
+    fs::write(&p, serde_json::to_vec_pretty(&r).unwrap()).unwrap();
+    let up = d.join("upstream");
+    let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
+        .args(["fetch", "--accept-terms", p.to_str().unwrap(), up.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("relative path"), "{stderr}");
+    assert!(!stderr.contains("SHA-256") && !stderr.contains("GET "), "{stderr}");
+    assert!(!up.exists());
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// Omitting the field leaves the recipe fetchable. A typo in the field
+/// name is an unknown field, so load fails and nothing is fetched. A
+/// different script, or a relative path that names no file in this repo,
+/// is refused by fetch and make before a directory exists.
+#[test]
+fn a_missing_mistyped_or_other_script_marker_does_not_silently_fetch() {
+    use std::process::Command;
+
+    let d = scratch("script-marker-boundaries");
+    let up = upstream(&d);
+    let p = tiny_recipe(&d);
+    let mut omitted: Value = serde_json::from_slice(&fs::read(&p).unwrap()).unwrap();
+    assert!(omitted.get("upstream_written_by").is_none());
+    for u in omitted["upstream"].as_array_mut().unwrap() {
+        let bytes = fs::read(up.join(u["path"].as_str().unwrap())).unwrap();
+        u["sha256"] = json!(turbo::bundle::sha256_hex(&bytes));
+    }
+    fs::write(&p, serde_json::to_vec_pretty(&omitted).unwrap()).unwrap();
+    let loaded = Recipe::load(&p).unwrap();
+    assert!(loaded.upstream_written_by.is_none());
+    assert!(!turbo_bundle::fetch::plan(&loaded).unwrap().is_empty());
+    turbo_bundle::fetch::fetch(&loaded, &up, true).unwrap();
+    assert!(up.join(turbo_bundle::fetch::PROVENANCE).exists());
+
+    let fresh = d.join("not-fetched");
+    let mut typo = omitted.clone();
+    typo.as_object_mut().unwrap().insert("upstream_writen_by".into(), json!("bundle/reference/gliner_encoder.py"));
+    fs::write(&p, serde_json::to_vec_pretty(&typo).unwrap()).unwrap();
+    let e = Recipe::load(&p).unwrap_err();
+    assert!(e.contains("unknown field") && e.contains("upstream_writen_by"), "{e}");
+    let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
+        .args(["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("unknown field") && stderr.contains("upstream_writen_by"), "{stderr}");
+    assert!(!stderr.contains("SHA-256") && !stderr.contains("GET "), "{stderr}");
+    assert!(!fresh.exists());
+
+    let bundle = d.join("bundle");
+    for script in ["bundle/reference/cut.py", "not/in/this/repo.py"] {
+        let mut r = omitted.clone();
+        r["upstream_written_by"] = json!(script);
+        fs::write(&p, serde_json::to_vec_pretty(&r).unwrap()).unwrap();
+        let loaded = Recipe::load(&p).unwrap_or_else(|e| panic!("{script}: {e}"));
+        assert_eq!(loaded.upstream_written_by.as_deref(), Some(script), "{script}");
+        let e = turbo_bundle::fetch::plan(&loaded).unwrap_err();
+        assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{script}: {e}");
+        let e = turbo_bundle::fetch::fetch(&loaded, &fresh, true).unwrap_err();
+        assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{script}: {e}");
+        assert!(!fresh.exists(), "{script}");
+
+        let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
+            .args(["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{script}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{script}: {stderr}");
+        assert!(!fresh.exists(), "{script}");
+
+        let out = Command::new(env!("CARGO_BIN_EXE_turbo-bundle"))
+            .args(["make", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap(), bundle.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{script}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{script}: {stderr}");
+        assert!(!fresh.exists() && !bundle.exists(), "{script}");
     }
     fs::remove_dir_all(&d).unwrap();
 }
