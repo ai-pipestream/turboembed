@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import collections.abc
 import math
 from typing import Iterable, Sequence
 
@@ -13,9 +12,10 @@ from turboembed_proto import (
     turbo_analysis_pb2 as analysis,
     turbo_analysis_pb2_grpc as analysis_grpc,
     turbo_rerank_highlight_pb2 as rerank_pb,
-    turbo_typed_annotations_pb2 as typed,
 )
 
+from . import _answers as answers
+from . import _args as args
 from ._channel import (
     DEFAULT_MAX_MESSAGE_BYTES,
     PRIORITY_HEADER,
@@ -26,73 +26,11 @@ from ._channel import (
     parse_target,
 )
 from ._errors import StepFailed, TurboError, from_rpc
-from .results import Document, Embeddings, Highlight, Reranked
+from .results import Document, Embeddings, Reranked
 
-CODE_POINT = typed.OFFSET_MODE_CODE_POINT
-
-_ROLES = {"query": "PROMPT_QUERY", "document": "PROMPT_DOCUMENT", "none": "PROMPT_NONE"}
-_NORMALIZE = {"model": "NORMALIZE_MODEL", "none": "NORMALIZE_NONE", "l2": "NORMALIZE_L2"}
-_TRUNCATE = {"model": "TRUNCATE_MODEL", "none": "TRUNCATE_NONE", "right": "TRUNCATE_RIGHT", "left": "TRUNCATE_LEFT"}
-_HIGHLIGHTS = {
-    False: rerank_pb.RERANK_HIGHLIGHT_MODE_NONE,
-    True: rerank_pb.RERANK_HIGHLIGHT_MODE_AUTO,
-    "auto": rerank_pb.RERANK_HIGHLIGHT_MODE_AUTO,
-    "subword_maxsim": rerank_pb.RERANK_HIGHLIGHT_MODE_SUBWORD_MAXSIM,
-    "range_pool": rerank_pb.RERANK_HIGHLIGHT_MODE_RANGE_POOL,
-    "extractive_qa": rerank_pb.RERANK_HIGHLIGHT_MODE_EXTRACTIVE_QA,
-}
-
-
-def _choice(table: dict, value, what: str):
-    try:
-        return table[value]
-    except (KeyError, TypeError):
-        names = ", ".join(repr(k) for k in table)
-        raise ValueError(f"{what} must be one of {names}, not {value!r}") from None
-
-
-def _count(value, what: str, maximum: int | None = None) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or (maximum is not None and value > maximum):
-        bound = f"0..{maximum}" if maximum is not None else "0 or more"
-        raise ValueError(f"{what} must be a whole number of {bound}, not {value!r}")
-    return value
-
-
-def _texts(texts, what: str) -> list[str]:
-    if isinstance(texts, str):
-        return [texts]
-    if isinstance(texts, collections.abc.Mapping):
-        raise TypeError(f"{what} must be a str or an iterable of str, not a mapping")
-    try:
-        out = list(texts)
-    except TypeError:
-        raise TypeError(f"{what} must be a str or an iterable of str, not {type(texts).__name__}") from None
-    for t in out:
-        if not isinstance(t, str):
-            raise TypeError(f"each of {what} must be a str, not {type(t).__name__}")
-    return out
-
-
-def _name(value, what: str) -> str:
-    if not isinstance(value, str):
-        raise TypeError(f"{what} must be a str, not {type(value).__name__}")
-    return value
-
-
-def _int_parameter(parameters, name: str) -> int:
-    """One integer response parameter. Absent is 0; present in any other
-    oneof arm is a server answer this client cannot read, refused instead
-    of silently counted as 0."""
-    if name not in parameters:
-        return 0
-    param = parameters[name]
-    try:
-        arm = param.WhichOneof("parameter_choice")
-    except ValueError as err:
-        raise TurboError(f"parameter {name!r} has no readable value") from err
-    if arm != "int64_param":
-        raise TurboError(f"parameter {name!r} came back as {arm!r}, not an integer")
-    return param.int64_param
+CODE_POINT = answers.CODE_POINT
+# TURBO_E_CAPACITY: the server's answer to a batch over the model's limit.
+CAPACITY = 771
 
 
 def _param(request, name: str, **value) -> None:
@@ -111,7 +49,9 @@ class Client:
     through the client, raw stubs included, carries these.
 
     A refused call raises :class:`TurboError` from the typed methods; the
-    raw stubs raise ``grpc.RpcError`` as generated stubs do.
+    raw stubs raise ``grpc.RpcError`` as generated stubs do. A bad
+    argument raises ``ValueError`` or ``TypeError`` before anything is
+    sent, as does any call on a closed client.
     """
 
     def __init__(
@@ -129,11 +69,13 @@ class Client:
         check_token_transport(parsed, token)
         check_priority(priority)
         if timeout is not None and (
-            isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or not timeout > 0
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or not timeout > 0
         ):
             raise ValueError(f"timeout must be a positive finite number of seconds, not {timeout!r}")
-        if _count(max_message_bytes, "max_message_bytes") == 0:
-            raise ValueError("max_message_bytes must be at least 1")
+        args.positive(max_message_bytes, "max_message_bytes", 2**31 - 1)
         self.target = parsed.address
         self._raw, self._channel, self._defaults = open_channel(
             parsed, tls, token, priority, timeout, max_message_bytes, list(options)
@@ -162,6 +104,10 @@ class Client:
     def __exit__(self, *exc) -> None:
         self.close()
 
+    def _check_open(self) -> None:
+        if self._defaults.closed:
+            raise ValueError("client is closed")
+
     def _call(self, method, request, timeout, metadata=None):
         try:
             return method(request, timeout=timeout, metadata=metadata)
@@ -170,7 +116,7 @@ class Client:
 
     # ---- Server and models ------------------------------------------------
 
-    def capabilities(self, *, timeout: float | None = None):
+    def capabilities(self, *, timeout: float | None = None) -> analysis.CapabilitiesResponse:
         """The served bundles, profiles and limits (``CapabilitiesResponse``)."""
         return self._call(self.analysis.Capabilities, analysis.CapabilitiesRequest(), timeout)
 
@@ -178,18 +124,27 @@ class Client:
         """Whether the server, or the named model, is ready for calls."""
         if model is None:
             return self._call(self.inference.ServerReady, kserve.ServerReadyRequest(), timeout).ready
+        args.name(model, "model")
         return self._call(self.inference.ModelReady, kserve.ModelReadyRequest(name=model), timeout).ready
 
     def model_info(self, model: str, *, timeout: float | None = None) -> dict[str, str]:
         """The model's ``ModelMetadata`` properties (``model_info.dim``,
         ``model_info.max_batch``, ``model_info.task`` and the rest)."""
+        args.name(model, "model")
         meta = self._call(self.inference.ModelMetadata, kserve.ModelMetadataRequest(name=model), timeout)
         return dict(meta.properties)
 
-    def _batch_limit(self, model: str, timeout: float | None) -> int:
-        if model not in self._max_batch:
-            raw = self.model_info(model, timeout=timeout).get("model_info.max_batch", "0")
-            self._max_batch[model] = int(raw) if raw.isdigit() else 0
+    def _batch_limit(self, model: str, timeout: float | None, *, fresh: bool = False) -> int:
+        """The model's ``max_batch``, read once per client and again when
+        ``fresh``. A model that declares none is refused rather than sent
+        every text in one call: ``batch_size`` then says how many."""
+        if fresh or model not in self._max_batch:
+            raw = self.model_info(model, timeout=timeout).get("model_info.max_batch", "")
+            if not raw.isdigit() or int(raw) == 0:
+                raise TurboError(
+                    f"model {model!r} declares no model_info.max_batch ({raw!r}); pass batch_size",
+                )
+            self._max_batch[model] = int(raw)
         return self._max_batch[model]
 
     # ---- Embeddings ---------------------------------------------------------
@@ -215,34 +170,48 @@ class Client:
         the widths the model declares; ``normalize`` (``model``, ``none``,
         ``l2``), ``truncate`` (``model``, ``none``, ``right``, ``left``) and
         ``max_tokens`` are the request's own (docs/kserve.md, Parameters).
+        A whole-number argument is 1 or more; leave it out for the default.
         More texts than the model's batch limit go as several calls of at
         most ``batch_size`` (the model's ``max_batch`` when not given), and
         the vectors come back in the texts' order. ``priority`` overrides
         the client's lane for this call, ``bulk`` for indexing.
         """
-        _name(model, "model")
-        rows = _texts(texts, "texts")
+        self._check_open()
+        args.name(model, "model")
+        rows = args.texts(texts, "texts")
         template = kserve.ModelInferRequest(model_name=model)
         if role is not None:
-            _param(template, "prompt_role", string_param=_choice(_ROLES, role, "role"))
+            _param(template, "prompt_role", string_param=args.choice(args.ROLES, role, "role"))
         if normalize is not None:
-            _param(template, "normalize", string_param=_choice(_NORMALIZE, normalize, "normalize"))
+            _param(template, "normalize", string_param=args.choice(args.NORMALIZE, normalize, "normalize"))
         if truncate is not None:
-            _param(template, "truncate", string_param=_choice(_TRUNCATE, truncate, "truncate"))
+            _param(template, "truncate", string_param=args.choice(args.TRUNCATE, truncate, "truncate"))
         if max_tokens is not None:
-            _param(template, "max_tokens", int64_param=_count(max_tokens, "max_tokens", 4294967295))
+            _param(template, "max_tokens", int64_param=args.positive(max_tokens, "max_tokens"))
         if dim is not None:
-            _param(template, "output_dim", int64_param=_count(dim, "dim"))
+            _param(template, "output_dim", int64_param=args.positive(dim, "dim"))
         metadata = None if priority is None else [(PRIORITY_HEADER, check_priority(priority))]
-        if batch_size is not None and _count(batch_size, "batch_size") == 0:
-            raise ValueError("batch_size must be at least 1")
+        if batch_size is not None:
+            args.positive(batch_size, "batch_size")
         if not rows:
             return Embeddings(model, 0, b"", 0, 0)
-        if batch_size is None:
-            step = self._batch_limit(model, timeout) if len(rows) > 1 else 1
-        else:
-            step = batch_size
-        step = step or len(rows)
+        if batch_size is not None:
+            return self._embed_batches(template, rows, batch_size, metadata, timeout)
+        step = self._batch_limit(model, timeout) if len(rows) > 1 else 1
+        try:
+            return self._embed_batches(template, rows, step, metadata, timeout)
+        except TurboError as err:
+            # The model may have been reloaded with a smaller batch limit
+            # than the one this client read: read it again, and retry once
+            # if it shrank.
+            if err.turbo_code != CAPACITY or step == 1:
+                raise
+            smaller = self._batch_limit(model, timeout, fresh=True)
+            if smaller >= step:
+                raise
+            return self._embed_batches(template, rows, smaller, metadata, timeout)
+
+    def _embed_batches(self, template, rows: list[str], step: int, metadata, timeout) -> Embeddings:
         parts, width, tokens, cut = [], None, 0, 0
         for at in range(0, len(rows), step):
             request = kserve.ModelInferRequest()
@@ -251,14 +220,14 @@ class Client:
             tensor = request.inputs.add(name="texts", datatype="BYTES", shape=[len(batch)])
             tensor.contents.bytes_contents.extend(t.encode("utf-8") for t in batch)
             response = self._call(self.inference.ModelInfer, request, timeout, metadata)
-            raw, d = _vectors(response, len(batch))
+            raw, d = answers.vectors(response, len(batch))
             if width is not None and d != width:
                 raise TurboError(f"batches answered vectors of {width} and {d} values")
             width = d
             parts.append(raw)
-            tokens += _int_parameter(response.parameters, "input_tokens")
-            cut += _int_parameter(response.parameters, "truncated_rows")
-        return Embeddings(model, width or 0, b"".join(parts), tokens, cut)
+            tokens += answers.int_parameter(response.parameters, "input_tokens")
+            cut += answers.int_parameter(response.parameters, "truncated_rows")
+        return Embeddings(template.model_name, width or 0, b"".join(parts), tokens, cut)
 
     # ---- Reranking ----------------------------------------------------------
 
@@ -278,67 +247,41 @@ class Client:
         max_tokens: int | None = None,
         timeout: float | None = None,
     ) -> list[Reranked]:
-        """The passages ordered by relevance to ``query``, best first, through
-        ``RerankAndHighlight`` with the cross-encoder ``model``.
+        """Every passage once, ordered by relevance to ``query``, best first,
+        through ``RerankAndHighlight`` with the cross-encoder ``model``.
 
         ``highlights`` asks for the spans of the ``top_k`` best passages
-        that answer the query (``True`` lets the server pick the method;
-        or ``subword_maxsim``, ``range_pool`` with ``embed_model``, or
-        ``extractive_qa`` with ``qa_model``). Highlight offsets are code
-        points of the passage.
+        (10 when not given) that answer the query (``True`` lets the
+        server pick the method; or ``subword_maxsim``, ``range_pool`` with
+        ``embed_model``, or ``extractive_qa`` with ``qa_model``), at most
+        ``max_snippets`` each (2 when not given). Highlight offsets are
+        code points of the passage. A whole-number argument is 1 or more;
+        leave it out for the default.
         """
-        _name(query, "query")
-        _name(model, "model")
-        if highlights is not False and highlights is not True and not isinstance(highlights, str):
-            raise ValueError(
-                f"highlights must be a bool or one of {', '.join(repr(k) for k in _HIGHLIGHTS if isinstance(k, str))}, not {highlights!r}"
-            )
-        texts = _texts(passages, "passages")
-        ids = [""] * len(texts) if doc_ids is None else _texts(doc_ids, "doc_ids")
+        self._check_open()
+        args.name(query, "query")
+        args.name(model, "model")
+        mode = args.highlight_mode(highlights)
+        texts = args.texts(passages, "passages")
+        ids = [""] * len(texts) if doc_ids is None else args.texts(doc_ids, "doc_ids")
         if len(ids) != len(texts):
             raise ValueError(f"{len(ids)} doc_ids for {len(texts)} passages")
         request = rerank_pb.RerankAndHighlightRequest(
             query=query,
             rerank_model=model,
-            embed_model=embed_model or "",
-            qa_model=qa_model or "",
+            embed_model=args.optional_name(embed_model, "embed_model"),
+            qa_model=args.optional_name(qa_model, "qa_model"),
             offsets=CODE_POINT,
-            highlight_mode=_choice(_HIGHLIGHTS, highlights, "highlights"),
-            highlight_top_k=_count(top_k or 0, "top_k", 4294967295),
-            max_snippets_per_candidate=_count(max_snippets or 0, "max_snippets", 4294967295),
-            query_tokens=_count(query_tokens or 0, "query_tokens", 4294967295),
-            max_tokens=_count(max_tokens or 0, "max_tokens", 4294967295),
+            highlight_mode=mode,
+            highlight_top_k=args.optional_positive(top_k, "top_k"),
+            max_snippets_per_candidate=args.optional_positive(max_snippets, "max_snippets"),
+            query_tokens=args.optional_positive(query_tokens, "query_tokens"),
+            max_tokens=args.optional_positive(max_tokens, "max_tokens"),
         )
         for doc_id, text in zip(ids, texts, strict=True):
             request.candidates.add(doc_id=doc_id, text=text)
         response = self._call(self.analysis.RerankAndHighlight, request, timeout)
-        if response.offsets != CODE_POINT:
-            raise TurboError(
-                f"the server answered highlight offsets in mode {response.offsets}, not code points; "
-                "refusing to reinterpret them"
-            )
-        out = []
-        for r in response.results:
-            if r.input_index >= len(texts):
-                raise TurboError(f"the server ranked passage {r.input_index} of {len(texts)}")
-            spans = [
-                Highlight(h.span_start, h.span_end, h.score, h.surface, h.parent_span_start, h.parent_span_end)
-                for h in r.highlights
-            ]
-            out.append(
-                Reranked(
-                    index=r.input_index,
-                    doc_id=r.doc_id,
-                    text=texts[r.input_index],
-                    logit=r.raw_logit,
-                    probability=r.calibrated_probability,
-                    p_value=r.conformal_p_value if r.HasField("conformal_p_value") else None,
-                    highlights=spans,
-                    qa_abstained=r.qa_abstained,
-                    qa_null_probability=r.qa_null_probability if r.HasField("qa_null_probability") else None,
-                )
-            )
-        return out
+        return answers.reranked(response, texts, ids)
 
     # ---- Document analysis --------------------------------------------------
 
@@ -358,18 +301,20 @@ class Client:
         ``profile`` names a pipeline (``default-v1``, ``retrieval-v1``...,
         the server's ``default`` when neither it nor ``steps`` is given);
         ``steps`` lists step ids instead (one id may be given as a str).
-        ``model`` is the served model the
-        embedding steps use. A failed step raises :class:`StepFailed`.
+        ``model`` is the served model the embedding steps use. A failed
+        step raises :class:`StepFailed`, which keeps the document the
+        other steps finished as its ``document``.
         """
-        if not isinstance(text, str):
-            raise TypeError(f"text must be a str, not {type(text).__name__}")
+        self._check_open()
+        args.name(text, "text")
+        args.name(doc_id, "doc_id")
         request = analysis.AnalyzePipelineRequest(
             doc_id=doc_id,
             text=text,
             offsets=CODE_POINT,
-            profile=profile or "",
-            steps=[steps] if isinstance(steps, str) else list(steps or ()),
-            model=model or "",
+            profile=args.optional_name(profile, "profile"),
+            steps=[] if steps is None else args.texts(steps, "steps"),
+            model=args.optional_name(model, "model"),
             typed_result=analysis.TypedResultOptions(offsets=CODE_POINT),
         )
         complete, receipt, failures = None, None, []
@@ -384,29 +329,13 @@ class Client:
                     receipt = event.receipt
         except grpc.RpcError as err:
             raise from_rpc(err) from err
+        doc = None
+        if complete is not None and complete.HasField("typed"):
+            doc = answers.document(complete, receipt)
         if failures:
-            raise StepFailed(failures)
-        if complete is None or not complete.HasField("typed"):
+            raise StepFailed(failures, doc if receipt is not None else None)
+        if doc is None:
             raise TurboError("the analysis stream ended without its document")
         if receipt is None:
             raise TurboError("the analysis stream ended without its receipt; the document is incomplete")
-        if complete.typed.offsets != CODE_POINT:
-            raise TurboError(
-                f"the server answered typed offsets in mode {complete.typed.offsets}, not code points; "
-                "refusing to reinterpret them"
-            )
-        return Document(complete.typed, complete.graph, receipt)
-
-
-def _vectors(response, rows: int) -> tuple[bytes, int]:
-    """The float32 rows of a ModelInfer answer, checked against its shape."""
-    if len(response.outputs) != 1 or len(response.raw_output_contents) != 1:
-        raise TurboError(f"expected one output tensor, got {len(response.outputs)}")
-    out = response.outputs[0]
-    if out.datatype != "FP32" or len(out.shape) != 2 or out.shape[0] != rows:
-        raise TurboError(f"expected FP32 [{rows}, dim] vectors, got {out.datatype} {list(out.shape)}")
-    dim = out.shape[1]
-    raw = response.raw_output_contents[0]
-    if dim <= 0 or len(raw) != rows * dim * 4:
-        raise TurboError(f"{len(raw)} vector bytes for {rows} rows of {dim} values")
-    return raw, dim
+        return doc

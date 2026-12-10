@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import pathlib
+import struct
 import sys
 import threading
 import time
@@ -26,7 +27,7 @@ import time
 import grpc
 import turboembed
 import turboembed_proto
-from turboembed import Client, StepFailed, Tls, TurboError
+from turboembed import Client, Embeddings, StepFailed, Tls, TurboError
 from turboembed_proto import (
     open_inference_grpc_pb2 as kserve,
     turbo_analysis_pb2 as analysis,
@@ -110,6 +111,18 @@ def check_local_refusals() -> None:
         local_refusal(lambda: c.embed(EMBED, {"a": 1}), TypeError)
         local_refusal(lambda: c.embed(123, ["x"]), TypeError)
         local_refusal(lambda: c.embed(EMBED, ["x"], max_tokens=2**32))
+        # 0 is the wire's "server default"; a caller asks for that by
+        # leaving the argument out, so an explicit 0 is a mistake.
+        local_refusal(lambda: c.embed(EMBED, ["x"], dim=0))
+        local_refusal(lambda: c.embed(EMBED, ["x"], max_tokens=0))
+        for name in ["top_k", "max_snippets", "query_tokens", "max_tokens"]:
+            local_refusal(lambda n=name: c.rerank("q", ["a"], model=RERANK, **{n: 0}))
+            local_refusal(lambda n=name: c.rerank("q", ["a"], model=RERANK, **{n: 1.5}))
+        local_refusal(lambda: c.rerank("q", ["a"], model=RERANK, embed_model=5), TypeError)
+        local_refusal(lambda: c.analyze(b"text"), TypeError)
+        local_refusal(lambda: c.analyze("text", doc_id=None), TypeError)
+        local_refusal(lambda: c.analyze("text", steps=["a", 1]), TypeError)
+        local_refusal(lambda: c.analyze("text", profile=1), TypeError)
         empty = c.embed(EMBED, [])
         assert len(empty) == 0 and empty.raw == b"" and list(empty) == [], "an empty batch is no call"
         local_refusal(lambda: c.embed(EMBED, [], role="title"))
@@ -121,6 +134,9 @@ def check_local_refusals() -> None:
     local_refusal(lambda: closed.ready())
     local_refusal(lambda: closed.capabilities())
     local_refusal(lambda: closed.embed(EMBED, ["x"]))
+    local_refusal(lambda: closed.embed(EMBED, []))
+    local_refusal(lambda: closed.rerank("q", [], model=RERANK))
+    local_refusal(lambda: closed.analyze("text"))
     local_refusal(lambda: closed.analysis.Capabilities(analysis.CapabilitiesRequest(), timeout=5))
 
 
@@ -166,7 +182,8 @@ def check_malformed_responses() -> None:
         client.inference = _FakeInference(_embed_response("int64_param"))
         assert client.embed(EMBED, ["x"]).input_tokens == 3, "the int64 answer still counts"
 
-        client.analysis = _FakeAnalysis(rerank_response=rerank_pb.RerankAndHighlightResponse(offsets=typed.OFFSET_MODE_UTF8))
+        utf8_ranking = rerank_pb.RerankAndHighlightResponse(offsets=typed.OFFSET_MODE_UTF8)
+        client.analysis = _FakeAnalysis(rerank_response=utf8_ranking)
         local_refusal(lambda: client.rerank("q", ["a passage"], model=RERANK), TurboError)
 
         complete = analysis.AnalyzeProgressiveEvent(
@@ -189,6 +206,206 @@ def check_malformed_responses() -> None:
         client.analysis = _FakeAnalysis(events=[complete, receipt])
         document = client.analyze("hello")
         assert document.receipt is not None, "a complete stream with its receipt still answers"
+
+
+def check_result_types() -> None:
+    """The error sentinels and the result types' own edges."""
+    for err in [TurboError("x", turbo_code=0, field=0), TurboError("x")]:
+        assert (err.turbo_code, err.field) == (None, None), "0 and absent are both None"
+    local_refusal(lambda: StepFailed([]))
+    vectors = Embeddings(EMBED, 2, struct.pack("<4f", 1.0, 2.0, 3.0, 4.0), 0, 0)
+    assert vectors[1] == vectors[-1] == [3.0, 4.0] and vectors[0:1] == [[1.0, 2.0]]
+
+    class Index:
+        def __index__(self) -> int:
+            return 1
+
+    assert vectors[Index()] == [3.0, 4.0], "an integer-like index"
+    for bad in [True, 1.0, "1", None]:
+        local_refusal(lambda b=bad: vectors[b], TypeError)
+    local_refusal(lambda: vectors[2], IndexError)
+    empty = Embeddings(EMBED, 0, b"", 0, 0)
+    assert (len(empty), empty.dim, empty.vectors) == (0, 0, [])
+
+
+class _RpcError(grpc.RpcError):
+    def __init__(self, code: grpc.StatusCode, turbo_code: int, field: int = 0) -> None:
+        self._code, self._trailers = code, [("turbo-code", str(turbo_code)), ("turbo-field", str(field))]
+
+    def code(self):
+        return self._code
+
+    def details(self):
+        return "refused by the fake"
+
+    def trailing_metadata(self):
+        return self._trailers
+
+
+class _ResizedModel:
+    """A model whose declared max_batch is ``limits[0]`` at first read and
+    ``limits[1]`` after (a reload; ``None`` declares none), that takes at
+    most ``accepts`` texts a call and answers each text "n" with [n, -n]."""
+
+    def __init__(self, limits: list[str | None], accepts: int) -> None:
+        self.limits, self.accepts, self.reads, self.batches = limits, accepts, 0, []
+
+    def ModelMetadata(self, request, timeout=None, metadata=None):
+        limit = self.limits[min(self.reads, len(self.limits) - 1)]
+        self.reads += 1
+        properties = {} if limit is None else {"model_info.max_batch": limit}
+        return kserve.ModelMetadataResponse(name=request.name, properties=properties)
+
+    def ModelInfer(self, request, timeout=None, metadata=None):
+        rows = [int(t) for t in request.inputs[0].contents.bytes_contents]
+        self.batches.append(len(rows))
+        if len(rows) > self.accepts:
+            raise _RpcError(grpc.StatusCode.OUT_OF_RANGE, 771, 0)
+        response = kserve.ModelInferResponse(model_name=request.model_name)
+        response.outputs.add(name="vectors", datatype="FP32", shape=[len(rows), 2])
+        response.raw_output_contents.append(b"".join(struct.pack("<2f", n, -n) for n in rows))
+        return response
+
+
+def _capacity_refusal(client: Client, texts: list[str]) -> TurboError:
+    try:
+        client.embed(EMBED, texts)
+    except TurboError as err:
+        assert err.turbo_code == 771 and err.field is None and isinstance(err.__cause__, _RpcError), err
+        return err
+    raise AssertionError("the over-capacity batch was answered")
+
+
+def check_batch_refresh() -> None:
+    """A batch limit that shrank under a reload is read again once, and
+    a model that declares none is refused instead of sent everything."""
+    texts = [str(n) for n in range(5)]
+    want = [[float(n), -float(n)] for n in range(5)]
+    with Client("127.0.0.1:1") as client:
+        client.inference = model = _ResizedModel(["4", "2"], accepts=2)
+        assert client.embed(EMBED, texts).vectors == want
+        assert (model.reads, model.batches) == (2, [4, 2, 2, 1]), (model.reads, model.batches)
+        assert client.embed(EMBED, texts).vectors == want and model.reads == 2, "the new limit is kept"
+
+        client.inference = model = _ResizedModel(["2"], accepts=2)
+        local_refusal(lambda: client.embed(EMBED, texts, batch_size=3), TurboError)
+        assert (model.reads, model.batches) == (0, [3]), "a caller's batch_size is not second-guessed"
+
+        # Refused for a reason other than the limit, which has not changed.
+        client._max_batch.clear()
+        client.inference = model = _ResizedModel(["4"], accepts=2)
+        _capacity_refusal(client, texts)
+        assert (model.reads, model.batches) == (2, [4]), (model.reads, model.batches)
+        client.inference = model = _ResizedModel(["4"], accepts=0)
+        _capacity_refusal(client, ["1"])
+        assert (model.reads, model.batches) == (0, [1]), "one text has no batch limit to read"
+
+        for declared in [None, "", "0", "many"]:
+            client._max_batch.clear()
+            client.inference = model = _ResizedModel([declared], accepts=5)
+            try:
+                client.embed(EMBED, texts)
+            except TurboError as err:
+                assert "batch_size" in str(err) and model.batches == [], (err, model.batches)
+            else:
+                raise AssertionError(f"max_batch {declared!r} sent the texts")
+            assert client.embed(EMBED, texts, batch_size=5).vectors == want, "batch_size says how many"
+
+
+def _ranking(*results, offsets=CODE_POINT):
+    response = rerank_pb.RerankAndHighlightResponse(offsets=offsets)
+    for index, doc_id, highlights in results:
+        r = response.results.add(input_index=index, doc_id=doc_id, calibrated_probability=0.5)
+        for start, end, surface in highlights:
+            r.highlights.add(span_start=start, span_end=end, surface=surface, score=1.0)
+    return response
+
+
+def check_rerank_invariants() -> None:
+    """Each passage ranked once, its doc_id echoed, and each highlight a
+    non-empty span inside its passage that is the passage's own text."""
+    passages, ids = ["Café 🚀 reset", "other"], ["a", "b"]
+    good = _ranking((1, "b", []), (0, "a", [(7, 12, "reset")]))
+    with Client("127.0.0.1:1") as client:
+        client.analysis = _FakeAnalysis(rerank_response=good)
+        got = client.rerank("q", passages, model=RERANK, doc_ids=ids, highlights=True)
+        assert [(r.index, r.doc_id, r.text) for r in got] == [(1, "b", "other"), (0, "a", passages[0])]
+        assert [(h.start, h.end, h.text) for h in got[1].highlights] == [(7, 12, "reset")]
+        for bad in [
+            _ranking((0, "a", [])),
+            _ranking((0, "a", []), (0, "a", [])),
+            _ranking((0, "a", []), (2, "b", [])),
+            _ranking((0, "a", []), (1, "x", [])),
+            _ranking((0, "a", [(7, 13, "reset!")]), (1, "b", [])),
+            _ranking((0, "a", [(7, 12, "rese")]), (1, "b", [])),
+            _ranking((0, "a", [(7, 7, "")]), (1, "b", [])),
+            _ranking((0, "a", [(6, 11, "reset")]), (1, "b", [])),
+        ]:
+            client.analysis = _FakeAnalysis(rerank_response=bad)
+            local_refusal(lambda: client.rerank("q", passages, model=RERANK, doc_ids=ids), TurboError)
+
+
+def _analysis_events(result, failed: bool = False, receipt: bool = True) -> list:
+    events = []
+    if failed:
+        failure = analysis.AnalysisStepFailure(
+            step_id="turbo:example", failure=analysis.AnalyzeFailure(turbo_code=771, message="too long")
+        )
+        events.append(analysis.AnalyzeProgressiveEvent(step_failed=failure))
+    if result is not None:
+        events.append(analysis.AnalyzeProgressiveEvent(complete=analysis.DocumentGraphResponse(typed=result)))
+    if receipt:
+        events.append(analysis.AnalyzeProgressiveEvent(receipt=typed.ProcessingReceipt()))
+    return events
+
+
+def _typed(text: str, *fragments, withheld: int | None = None):
+    result = typed.TypedDocumentResult(raw_text=text, offsets=CODE_POINT)
+    if withheld is not None:
+        result.withheld_text_len = withheld
+    layer = result.layers.add(id="tokens")
+    for start, end, outcome in fragments:
+        ann = layer.annotations.add()
+        ann.token.surface = text[start:end]
+        ann.spans.add(start=start, end=end, outcome=outcome)
+    return result
+
+
+def check_document_invariants() -> None:
+    """Spans inside the text (or the withheld text's length) with an
+    outcome; a failed step keeps the document the other steps made."""
+    exact, widened = typed.SPAN_OUTCOME_EXACT, typed.SPAN_OUTCOME_WIDENED
+    with Client("127.0.0.1:1") as client:
+        client.analysis = _FakeAnalysis(events=_analysis_events(_typed("Grüße 😀", (0, 5, exact), (6, 7, widened))))
+        doc = client.analyze("Grüße 😀")
+        assert [(s.text, s.exact) for s in doc.tokens()] == [("Grüße", True), ("😀", False)]
+        client.analysis = _FakeAnalysis(events=_analysis_events(_typed("", (0, 9, exact), withheld=9)))
+        assert [s.text for s in client.analyze("withheld!").tokens()] == [""], "a withheld text is empty"
+        for bad in [
+            _typed("hello", (0, 6, exact)),
+            _typed("hello", (3, 2, exact)),
+            _typed("hello", (0, 5, typed.SPAN_OUTCOME_UNSPECIFIED)),
+            _typed("", (0, 10, exact), withheld=9),
+        ]:
+            client.analysis = _FakeAnalysis(events=_analysis_events(bad))
+            local_refusal(lambda: client.analyze("hello"), TurboError)
+
+        client.analysis = _FakeAnalysis(events=_analysis_events(_typed("hello", (0, 5, exact)), failed=True))
+        try:
+            client.analyze("hello")
+        except StepFailed as err:
+            assert (err.turbo_code, err.field, err.code) == (771, None, None), err
+            assert err.document is not None and [s.text for s in err.document.tokens()] == ["hello"]
+        else:
+            raise AssertionError("a failed step was not raised")
+        for events in [_analysis_events(None, failed=True), _analysis_events(_typed("hello"), True, receipt=False)]:
+            client.analysis = _FakeAnalysis(events=events)
+            try:
+                client.analyze("hello")
+            except StepFailed as err:
+                assert err.document is None, "a document without its receipt is incomplete"
+            else:
+                raise AssertionError("a failed step was not raised")
 
 
 def check_tokens(addr: str, token: str) -> None:
@@ -233,7 +450,8 @@ def check_embed(client: Client) -> None:
 
     refused(lambda: client.embed(EMBED, TEXTS, dim=16), grpc.StatusCode.UNIMPLEMENTED, 513, 6)
     refused(lambda: client.embed(EMBED, TEXTS, dim=64), grpc.StatusCode.INVALID_ARGUMENT, 256, 6)
-    refused(lambda: client.embed("no-such-model", TEXTS, batch_size=8), grpc.StatusCode.NOT_FOUND)
+    missing = refused(lambda: client.embed("no-such-model", TEXTS, batch_size=8), grpc.StatusCode.NOT_FOUND)
+    assert missing.turbo_code == 1280 and missing.field is None, (missing.turbo_code, missing.field)
     refused(lambda: client.embed(EMBED, ["x"], max_tokens=1), grpc.StatusCode.INVALID_ARGUMENT, 256, 2)
     long = ["one two three four five six"]
     refused(lambda: client.embed(EMBED, long, truncate="none", max_tokens=4), grpc.StatusCode.OUT_OF_RANGE, 771)
@@ -333,6 +551,7 @@ def check_analyze(client: Client) -> None:
     assert all(t.text == t.annotation.token.surface for t in tokens)
     assert all(s.text == s.annotation.sentence.text for s in sentences)
     assert "Zürich" in [e.text for e in doc.entities()], doc.entities()
+    assert all(s.exact for s in doc.spans()), "code points of the text map every fragment exactly"
     assert {s.layer for s in tokens} <= set(doc.layer_ids())
 
     inspected = client.analysis.InspectDocumentGraph(
@@ -393,6 +612,10 @@ def main(argv: list[str]) -> None:
     check_installed_wheel()
     check_local_refusals()
     check_malformed_responses()
+    check_result_types()
+    check_batch_refresh()
+    check_rerank_invariants()
+    check_document_invariants()
     check_tokens(addr, token)
     with Client(addr, token=token, timeout=60) as client:
         check_embed(client)

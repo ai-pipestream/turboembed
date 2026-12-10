@@ -3,10 +3,13 @@ messages, which each keeps for anything the wrapper does not lift."""
 
 from __future__ import annotations
 
+import operator
 import sys
 from array import array
 from dataclasses import dataclass, field
 from typing import Iterator, Sequence
+
+from turboembed_proto import turbo_typed_annotations_pb2 as typed
 
 
 class Embeddings(Sequence[list[float]]):
@@ -15,7 +18,8 @@ class Embeddings(Sequence[list[float]]):
     ``raw`` is the vectors as the server sent them: little-endian float32,
     row-major, ``len(self) * dim`` values, ready for
     ``numpy.frombuffer(raw, "<f4").reshape(-1, dim)``. Indexing and
-    iterating give each row as a list of Python floats.
+    iterating give each row as a list of Python floats. No texts answer
+    no rows, ``dim`` 0 and ``raw`` empty, without a call.
     """
 
     def __init__(self, model: str, dim: int, raw: bytes, input_tokens: int, truncated_rows: int) -> None:
@@ -38,6 +42,12 @@ class Embeddings(Sequence[list[float]]):
     def __getitem__(self, i):  # type: ignore[override]
         if isinstance(i, slice):
             return [self[j] for j in range(*i.indices(len(self)))]
+        if isinstance(i, bool):
+            raise TypeError("vector indices must be integers or slices, not bool")
+        try:
+            i = operator.index(i)
+        except TypeError:
+            raise TypeError(f"vector indices must be integers or slices, not {type(i).__name__}") from None
         n = len(self)
         if i < 0:
             i += n
@@ -98,6 +108,9 @@ class Span:
     fragments covers its first to its last, each in ``fragments``.
     ``kind`` names the annotation's value (``sentence``, ``token``,
     ``entity``...), and ``annotation`` is the proto ``TypedAnnotation``.
+    ``exact`` is whether every fragment maps exactly onto the text
+    (``SPAN_OUTCOME_EXACT``); a widened or deleted fragment, which the
+    annotation's ``spans`` keep with its outcome, makes it ``False``.
     """
 
     layer: str
@@ -106,7 +119,8 @@ class Span:
     end: int
     text: str
     fragments: tuple[tuple[int, int], ...]
-    annotation: object
+    annotation: typed.TypedAnnotation
+    exact: bool = True
 
 
 class Document:
@@ -115,11 +129,13 @@ class Document:
     Spans are in code points of ``text``, the unit a Python ``str``
     indexes. ``graph`` is the DocumentGraph bytes the server answered,
     for ``InspectDocumentGraph`` and other calls that take one; ``proto``
-    is the whole typed result.
+    is the whole typed result and ``receipt`` the stream's
+    ``ProcessingReceipt``. Where a release policy withheld the text,
+    ``text`` is empty and the spans' ``text`` with it.
     """
 
-    def __init__(self, typed, graph: bytes, receipt) -> None:
-        self.proto = typed
+    def __init__(self, result: typed.TypedDocumentResult, graph: bytes, receipt: typed.ProcessingReceipt) -> None:
+        self.proto = result
         self.graph = graph
         self.receipt = receipt
 
@@ -152,7 +168,8 @@ class Document:
                     continue
                 frags = tuple((s.start, s.end) for s in ann.spans)
                 start, end = frags[0][0], frags[-1][1]
-                out.append(Span(lay.id, value, start, end, text[start:end], frags, ann))
+                exact = all(s.outcome == typed.SPAN_OUTCOME_EXACT for s in ann.spans)
+                out.append(Span(lay.id, value, start, end, text[start:end], frags, ann, exact))
         return out
 
     def sentences(self) -> list[Span]:

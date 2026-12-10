@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Sequence
+
 import grpc
+
+if TYPE_CHECKING:
+    from turboembed_proto.turbo_analysis_pb2 import AnalysisStepFailure
+
+    from .results import Document
 
 
 class TurboError(Exception):
-    """A call the server refused or that failed on the way.
+    """A call the server refused, an answer this client could not read,
+    or a call that failed on the way.
 
     ``code`` is the gRPC status (``None`` for a pipeline step that failed
-    inside a stream that itself succeeded). ``turbo_code`` and ``field``
-    are the server's ``turbo-code`` and ``turbo-field`` trailers, the
-    ``TURBO_E_*`` status in decimal and the request field it names, or
-    ``None`` where the server sent none (docs/kserve.md, Errors).
+    inside a stream that itself succeeded, and for an unreadable answer).
+    ``turbo_code`` and ``field`` are the server's ``turbo-code`` and
+    ``turbo-field`` trailers, the ``TURBO_E_*`` status in decimal and the
+    request field number it names; each is ``None`` where the server named
+    none, never 0 (docs/kserve.md, Errors).
     """
 
     def __init__(
@@ -26,22 +35,32 @@ class TurboError(Exception):
         super().__init__(message)
         self.code = code
         self.details = message
-        self.turbo_code = turbo_code
-        self.field = field
+        self.turbo_code = turbo_code or None
+        self.field = field or None
 
 
 class StepFailed(TurboError):
-    """A step of an analysis pipeline failed (``AnalysisStepFailure``)."""
+    """Steps of an analysis pipeline failed (``AnalysisStepFailure``).
 
-    def __init__(self, failures: list) -> None:
+    ``failures`` holds every failed step, the first of which names the
+    error's ``turbo_code`` and ``field``. ``document`` is what the other
+    steps finished, with its receipt, or ``None`` when the stream ended
+    without one.
+    """
+
+    def __init__(self, failures: Sequence[AnalysisStepFailure], document: Document | None = None) -> None:
+        failures = list(failures)
+        if not failures:
+            raise ValueError("StepFailed needs at least one failed step")
         first = failures[0]
         names = ", ".join(f.step_id for f in failures)
         super().__init__(
             f"analysis steps failed: {names}: {first.failure.message}",
-            turbo_code=first.failure.turbo_code or None,
-            field=first.failure.field or None,
+            turbo_code=first.failure.turbo_code,
+            field=first.failure.field,
         )
         self.failures = failures
+        self.document = document
 
 
 def _trailer(err: grpc.RpcError, key: str) -> int | None:

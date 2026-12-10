@@ -143,6 +143,10 @@ class _Defaults(
         raising, so the refusal happens here, before the channel is touched."""
         self._closed = True
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def _details(self, d: grpc.ClientCallDetails) -> _CallDetails:
         if self._closed:
             raise ValueError("client is closed")

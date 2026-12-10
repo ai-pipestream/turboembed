@@ -89,6 +89,10 @@ declares; `normalize` (`model`, `none`, `l2`), `truncate` (`model`,
 (docs/kserve.md, Parameters). More texts than the model's `max_batch`
 go as several calls, in order, of at most `batch_size` texts (the
 model's `max_batch`, read once from `ModelMetadata`, when not given).
+When the server refuses a batch as over its capacity (`TURBO_E_CAPACITY`)
+the client reads `max_batch` again, and retries once if a reload made it
+smaller. A model that declares no `max_batch` is refused until the call
+names a `batch_size`. No texts answer no rows and `dim` 0, with no call.
 
 ### Reranking
 
@@ -98,8 +102,12 @@ model's `max_batch`, read once from `ModelMetadata`, when not given).
 the cross-encoder's `logit` and the calibrated `probability`.
 `highlights=True` (or `"subword_maxsim"`, `"range_pool"` with
 `embed_model`, `"extractive_qa"` with `qa_model`) adds the spans of the
-`top_k` best passages that answer the query; their offsets are code
-points of the passage, so `passage[h.start:h.end] == h.text`.
+`top_k` best passages (10 when not given) that answer the query, at
+most `max_snippets` each (2 when not given); their offsets are code
+points of the passage, so `passage[h.start:h.end] == h.text`. The
+answer holds every passage exactly once with its `doc_id`, and every
+highlight is a non-empty span of its passage; an answer that breaks
+either is refused with `TurboError` rather than passed on.
 
 ### Document analysis
 
@@ -110,17 +118,28 @@ its typed layers, the DocumentGraph bytes (`graph`, for
 `receipt`. Every span is in code points of `text`, the unit a Python
 `str` indexes, so `doc.text[span.start:span.end] == span.text`.
 `spans(layer, kind)`, `sentences()`, `tokens()` and `entities()` list
-them; `proto` is the whole `TypedDocumentResult`. A step that fails
-raises `StepFailed`, with the failures.
+them; `proto` is the whole `TypedDocumentResult`. A span's `exact` is
+false when one of its fragments was widened or deleted on the way to
+code points (`SpanFragment.outcome`); a span outside the text, or one
+without an outcome, is refused with `TurboError`. Where a release policy
+withheld the text, `text` and each span's `text` are empty. A step that
+fails raises `StepFailed`: `failures` lists every failed step, and
+`document` is what the other steps finished (`None` when the stream
+ended without it).
 
 ### Errors
 
 A refused call raises `TurboError`: `code` is the gRPC status,
 `turbo_code` and `field` the server's `turbo-code` and `turbo-field`
-trailers (`TURBO_E_*` in decimal and the request field it names,
-docs/kserve.md, Errors), and the `grpc.RpcError` is its `__cause__`.
+trailers (`TURBO_E_*` in decimal and the request field number it names,
+docs/kserve.md, Errors; `None` where the server named none), and the
+`grpc.RpcError` is its `__cause__`. An answer the client cannot read as
+the result it promises also raises `TurboError`, with no `code`.
 Arguments the client can check itself (a role, a lane, a token over
-plaintext) raise `ValueError` or `TypeError` before anything is sent.
+plaintext) raise `ValueError` or `TypeError` before anything is sent,
+as does any call on a closed client. Whole-number arguments (`dim`,
+`max_tokens`, `batch_size`, `top_k`, `max_snippets`, `query_tokens`)
+are 1 or more: leave one out for the server's default rather than pass 0.
 
 ## The generated stubs
 
