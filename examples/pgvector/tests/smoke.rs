@@ -3,6 +3,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use turbo::manifest::PromptRole;
+use turbo_analysis::{Annotator, Document, Ix, View};
+use turbo_analysis_embed::{EncoderOptions, SparseAnnotator, SparseOptions, SubwordAnnotator};
+use turbo_analysis_layers::SparseTerms;
 use turbo_example_pgvector::{PgPipeline, format_sparsevec, format_vector, hybrid_query_sql, schema_sql};
 use turbo_scratch::Scratch;
 
@@ -67,6 +71,24 @@ fn make_sparse_bundle(name: &str) -> Scratch {
     dir
 }
 
+/// What `sparsevec` must hold for `text`: the library's own SPLADE terms,
+/// each at its vocabulary id plus one, because `sparsevec` counts from 1.
+fn sparsevec_terms(bundle: &Path, prompt: PromptRole, top_k: u32, text: &str) -> Vec<(u32, f32)> {
+    let opts = SparseOptions {
+        encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
+        prompt,
+        top_k,
+        floor: 0.0,
+    };
+    let sparse = SparseAnnotator::open(bundle, &opts).unwrap();
+    let doc = Document::new(text);
+    let view = doc.get::<View>().unwrap();
+    let pieces = SubwordAnnotator::open(bundle).unwrap().pieces(view).unwrap();
+    let (terms,): (SparseTerms<View>,) = sparse.annotate((view, &pieces)).unwrap();
+    let (ids, weights) = terms.entries(Ix::new(0));
+    ids.iter().zip(weights).map(|(&id, &w)| (id + 1, w)).collect()
+}
+
 #[test]
 fn pgvector_chunk_embed_and_sql_smoke() {
     let bundle = make_sparse_bundle("smoke");
@@ -78,7 +100,7 @@ fn pgvector_chunk_embed_and_sql_smoke() {
     assert_eq!(vocab, 30_522);
 
     let rows = pipeline.chunk_and_embed("doc-1", text).unwrap();
-    assert!(!rows.is_empty());
+    assert!(rows.len() >= 2, "three sentences over a 48-token budget make more than one chunk");
     for (i, row) in rows.iter().enumerate() {
         assert_eq!(row.doc_id, "doc-1");
         assert_eq!(row.chunk_index, i);
@@ -94,7 +116,16 @@ fn pgvector_chunk_embed_and_sql_smoke() {
         assert!(vec_lit.starts_with('[') && vec_lit.ends_with(']'));
         let sp_lit = format_sparsevec(&row.sparse, row.vocab_size);
         assert!(sp_lit.starts_with('{') && sp_lit.ends_with("/30522"));
+        // The row's terms are its own chunk's, not the document's, and
+        // each sits one above its vocabulary id.
+        let own = sparsevec_terms(&bundle, PromptRole::Document, 64, &row.text);
+        assert_eq!(row.sparse, own, "chunk {i} does not carry its own text's terms at vocabulary id + 1");
+        for later in &rows[i + 1..] {
+            assert_ne!(row.dense, later.dense, "chunks {i} and {} share one dense vector", later.chunk_index);
+        }
     }
+    assert_eq!(format_vector(&[0.5, -0.25]), "[0.500000,-0.250000]");
+    assert_eq!(format_sparsevec(&[(1, 0.5), (30_522, 1.0)], vocab), "{1:0.5000,30522:1.0000}/30522");
 
     let ddl = schema_sql(32, vocab);
     assert!(ddl.contains("vector(32)") && ddl.contains("sparsevec(30522)"));
@@ -116,6 +147,7 @@ fn pgvector_query_sparse_lands_in_same_vocab_bucket_as_chunk() {
 
     let query_sparse = pipeline.encode_query_sparse("retrieval").unwrap();
     assert!(!query_sparse.is_empty());
+    assert_eq!(query_sparse, sparsevec_terms(&bundle, PromptRole::Query, 0, "retrieval"));
     assert!(query_sparse.windows(2).all(|w| w[0].0 < w[1].0));
 
     let query_lit = format_sparsevec(&query_sparse, pipeline.vocab_size());

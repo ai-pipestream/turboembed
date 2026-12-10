@@ -96,11 +96,27 @@ fn qdrant_dense_and_calibrated_splade_smoke() {
     let upsert = upsert_payload(&points);
     assert_eq!(upsert["points"].as_array().unwrap().len(), 2);
     assert_eq!(upsert["points"][0]["id"], 1);
+    // Each point carries its own passage's vectors and text.
+    assert_ne!(points[0].dense, points[1].dense, "two passages share one dense vector");
+    for (item, point) in upsert["points"].as_array().unwrap().iter().zip(&points) {
+        assert_eq!(item["vector"]["dense"], json!(point.dense));
+        assert_eq!(item["vector"]["splade"]["indices"], json!(point.sparse.indices));
+        assert_eq!(item["vector"]["splade"]["values"], json!(point.sparse.values));
+        assert_eq!(item["payload"]["text"], json!(point.text));
+    }
 
     let (q_dense, q_sparse) = pipeline.encode_query("native GPU embeddings", &quantizer).unwrap();
     assert_eq!(q_dense.len(), 32);
     assert!(!q_sparse.indices.is_empty());
+    let (other_dense, _) = pipeline.encode_query("the harbour was quiet at dawn", &quantizer).unwrap();
+    assert_ne!(q_dense, other_dense, "two different queries share one dense vector");
+    assert!(q_sparse.values.iter().all(|&v| (1.0..=255.0).contains(&v)), "query impacts left the u8 range");
     let query = hybrid_query_payload(&q_dense, &q_sparse, 5);
     assert_eq!(query["query"]["fusion"], "rrf");
     assert_eq!(query["prefetch"].as_array().unwrap().len(), 2);
+    assert_eq!(query["prefetch"][0]["using"], "dense");
+    assert_eq!(query["prefetch"][0]["query"], json!(q_dense));
+    assert_eq!(query["prefetch"][1]["using"], "splade");
+    assert_eq!(query["prefetch"][1]["query"]["indices"], json!(q_sparse.indices));
+    assert_eq!(query["prefetch"][1]["query"]["values"], json!(q_sparse.values));
 }

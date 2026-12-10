@@ -155,8 +155,16 @@ async fn opensearch_hybrid_projection_and_real_rerank_and_highlight() {
     let ndjson = bulk_ndjson("docs", &projected);
     let lines: Vec<&str> = ndjson.lines().collect();
     assert_eq!(lines.len(), 4);
-    for line in lines {
-        let _: Value = serde_json::from_str(line).unwrap();
+    // Each action line names its own document and the next line is that
+    // document's text, terms and vector.
+    assert_ne!(projected[0].dense, projected[1].dense, "two documents share one dense vector");
+    for (pair, doc) in lines.chunks(2).zip(&projected) {
+        let action: Value = serde_json::from_str(pair[0]).unwrap();
+        assert_eq!(action, json!({ "index": { "_index": "docs", "_id": doc.id } }));
+        let body: Value = serde_json::from_str(pair[1]).unwrap();
+        assert_eq!(body["content"], json!(doc.content));
+        assert_eq!(body["embedding"], json!(doc.dense));
+        assert_eq!(body["sparse_terms"], json!(doc.sparse_terms));
     }
 
     let pipeline_cfg = search_pipeline();
@@ -172,9 +180,13 @@ async fn opensearch_hybrid_projection_and_real_rerank_and_highlight() {
     assert_eq!(subqueries.len(), 3);
     let should = subqueries[1]["bool"]["should"].as_array().unwrap();
     assert_eq!(should.len(), q_sparse.len());
-    for clause in should {
+    for (clause, (term, weight)) in should.iter().zip(&q_sparse) {
         assert_eq!(clause["rank_feature"]["linear"], json!({}));
+        assert_eq!(clause["rank_feature"]["field"], json!(format!("sparse_terms.{term}")));
+        assert_eq!(clause["rank_feature"]["boost"], json!(weight));
     }
+    assert_eq!(subqueries[0], json!({ "match": { "content": "native embeddings" } }));
+    assert_eq!(subqueries[2], json!({ "knn": { "embedding": { "vector": q_dense, "k": 5 } } }));
 
     // Start an in-process turbo-kserve server with BOTH the rerank model and
     // embed model loaded, and call the real RerankAndHighlight RPC.
