@@ -120,6 +120,14 @@ pub(super) fn b_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     b_after(v, c)
 }
 
+/// A bound after a comparison sign (`> 3pm`, `>= las 15:00`), built only
+/// when [`crate::time::comparison::is_time_comparison`] accepts the sign, so
+/// a parent rule (`moded_date`: `monday >\n3pm`, `lunes\n> las 15:00`)
+/// cannot wrap a sign that compares nothing.
+pub(in crate::lang) fn signed_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
+    crate::time::comparison::is_time_comparison(c).then(|| bound(v, c))?
+}
+
 pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Since)
 }

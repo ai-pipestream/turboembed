@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Portion, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
-use crate::lang::en::time::range as en;
+use crate::lang::en::time::range::{self as en, signed_bound};
 use crate::lang::en::time::{date_of, emit_clock, r, term};
 use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, YearRef};
 use crate::value::Value;
@@ -226,17 +226,8 @@ fn b_later_or_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 /// only where the clause ends (see [`super::symbolic_bare_allowed`]), so
 /// `> las 3 en stock` and `> el 3%` compare nothing.
 fn signed_bare(v: &[Value], c: &Ctx<'_>, article: usize, bound: crate::engine::Build) -> Option<Value> {
-    if !crate::time::comparison::is_time_comparison(c) || !super::symbolic_bare_allowed(c, c.start + article) {
-        return None;
-    }
-    bound(v, c)
-}
-
-/// Check the comparison sign before building the `MODED` node so a parent
-/// rule (`moded_date`: `lunes >\nlas 15:00`, `lunes\n> las 15:00`) cannot
-/// wrap a rejected sign.
-fn signed_bound(v: &[Value], c: &Ctx<'_>, bound: crate::engine::Build) -> Option<Value> {
-    crate::time::comparison::is_time_comparison(c).then(|| bound(v, c))?
+    super::symbolic_bare_allowed(c, c.start + article).then_some(())?;
+    signed_bound(v, c, bound)
 }
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
