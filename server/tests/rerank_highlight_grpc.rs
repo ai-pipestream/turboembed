@@ -469,7 +469,9 @@ async fn rerank_input_tokens_count_every_window_of_every_candidate() {
             .sum();
         assert_eq!(windows, want, "stride {stride}: the tokenizer's own windows");
         // Every candidate scored counts, also those top_n leaves out, and
-        // the highlight passes are not counted.
+        // the highlight passes are not counted. The scores stay the call's
+        // own across those passes.
+        let mut baseline: Option<Vec<(u32, u32, u64)>> = None;
         for (top_n, mode) in [
             (0, RerankHighlightMode::None),
             (1, RerankHighlightMode::None),
@@ -479,11 +481,60 @@ async fn rerank_input_tokens_count_every_window_of_every_candidate() {
             let resp = client.rerank_and_highlight(request(stride, top_n, mode)).await.unwrap().into_inner();
             assert_eq!(resp.rerank_input_tokens, want, "stride {stride}, top_n {top_n}, {mode:?}");
             assert_eq!(resp.results.len(), if top_n == 0 { texts.len() } else { 1 });
+            let scored: Vec<(u32, u32, u64)> = resp
+                .results
+                .iter()
+                .map(|r| (r.input_index, r.raw_logit.to_bits(), r.calibrated_probability.to_bits()))
+                .collect();
+            if top_n == 0 {
+                match &baseline {
+                    None => baseline = Some(scored),
+                    Some(prev) => assert_eq!(&scored, prev, "stride {stride}, {mode:?} changes the scores"),
+                }
+                if mode != RerankHighlightMode::None {
+                    for r in &resp.results {
+                        let src = texts[r.input_index as usize];
+                        for h in &r.highlights {
+                            let start = h.span_start as usize;
+                            let end = h.span_end as usize;
+                            assert!(src.is_char_boundary(start) && src.is_char_boundary(end), "{h:?}");
+                            assert_eq!(&src[start..end], h.surface, "span text is the source slice");
+                        }
+                    }
+                }
+            } else {
+                assert_eq!(scored[0], baseline.as_ref().unwrap()[0], "top_n keeps the best score");
+            }
             let echoed = client.round_trip_rerank_and_highlight(resp.clone()).await.unwrap().into_inner();
             assert_eq!(echoed, resp);
         }
     }
     let none = RerankAndHighlightRequest { candidates: Vec::new(), ..request(0, 0, RerankHighlightMode::None) };
     assert_eq!(client.rerank_and_highlight(none).await.unwrap().into_inner().rerank_input_tokens, 0);
+
+    // An empty passage is one window of the specials and the kept query,
+    // not zero. An empty query keeps the specials and the passage. One
+    // document is one pair. None of these is the uncut passage length.
+    let counted = |q: &str, docs: &[&str]| -> u64 {
+        docs.iter().flat_map(|d| tokenizer.encode_pair(q, d, 8, 32, 0).unwrap()).map(|w| w.ids.len() as u64).sum()
+    };
+    let ask = |q: &str, docs: &[&str]| RerankAndHighlightRequest {
+        query: q.into(),
+        candidates: docs
+            .iter()
+            .map(|t| RerankCandidateInputProto { text: (*t).to_string(), ..Default::default() })
+            .collect(),
+        ..request(0, 0, RerankHighlightMode::None)
+    };
+    let empty_docs = ["", short];
+    assert_eq!(counted(query, &empty_docs), 6 + 8);
+    let resp = client.rerank_and_highlight(ask(query, &empty_docs)).await.unwrap().into_inner();
+    assert_eq!(resp.results.len(), 2);
+    assert_eq!(resp.rerank_input_tokens, 14);
+    let one = client.rerank_and_highlight(ask(query, &[short])).await.unwrap().into_inner();
+    assert_eq!((one.results.len(), one.rerank_input_tokens), (1, 8));
+    assert_eq!(counted("", &[short]), 5);
+    let bare = client.rerank_and_highlight(ask("", &[short])).await.unwrap().into_inner();
+    assert_eq!(bare.rerank_input_tokens, 5);
     server.stop().await;
 }
