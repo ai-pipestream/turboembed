@@ -46,6 +46,8 @@ pub struct PgPipeline {
 impl PgPipeline {
     /// Opens the dense embedding bundle and SPLADE sparse bundle (which may be
     /// the same bundle when it carries both an embedding encoder and an MLM head).
+    /// `sparse_top_k` keeps that many terms per chunk and query (0 keeps all);
+    /// pgvector's HNSW index takes at most 1,000 non-zero `sparsevec` entries.
     pub fn open(embed_bundle: &Path, sparse_bundle: &Path, sparse_top_k: u32) -> Result<Self, String> {
         let vec_opts = VectorOptions {
             encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
@@ -196,7 +198,7 @@ pub fn hybrid_query_sql() -> &'static str {
        FROM document_chunks ORDER BY sparse_terms <#> $2::sparsevec LIMIT 40\n\
      ), lexical AS (\n\
        SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY ts_rank(fts, plainto_tsquery('english', $3::text)) DESC) AS r\n\
-       FROM document_chunks WHERE fts @@ plainto_tsquery('english', $3::text) LIMIT 40\n\
+       FROM document_chunks WHERE fts @@ plainto_tsquery('english', $3::text) ORDER BY r LIMIT 40\n\
      )\n\
      SELECT c.doc_id, c.chunk_index, c.start_byte, c.end_byte, c.content,\n\
             COALESCE(1.0 / (60 + d.r), 0) + COALESCE(1.0 / (60 + s.r), 0) + COALESCE(1.0 / (60 + l.r), 0) AS rrf\n\

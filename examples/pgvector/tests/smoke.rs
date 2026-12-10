@@ -135,6 +135,8 @@ fn pgvector_chunk_embed_and_sql_smoke() {
     assert_eq!(query_sql.matches("embedding <=> $1::vector").count(), 2);
     assert_eq!(query_sql.matches("sparse_terms <#> $2::sparsevec").count(), 2);
     assert_eq!(query_sql.matches("plainto_tsquery('english', $3::text)").count(), 2);
+    // The full-text leg keeps its 40 best-ranked matches, not any 40 matches.
+    assert!(query_sql.contains("@@ plainto_tsquery('english', $3::text) ORDER BY r LIMIT 40"));
 }
 
 #[test]
