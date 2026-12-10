@@ -198,8 +198,12 @@ impl Edge {
         let body = self.read_body(headers, body).await?;
         let request = chunks::parse(&body)?;
         drop(body);
-        let shape =
-            chunks::Shape { model: request.model.clone(), offsets: request.offsets, embeddings: request.embeddings };
+        let shape = chunks::Shape {
+            model: request.model.clone(),
+            offsets: request.offsets,
+            embeddings: request.embeddings,
+            text: request.chunk_text,
+        };
         let (call, deadline) = self.call("an AnalyzeDocumentProgressive", headers, request.into_grpc(), gone)?;
         let analysis = self.analysis()?;
         let complete = Self::within(&deadline, self.progressive(analysis, call)).await?;

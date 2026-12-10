@@ -214,8 +214,13 @@ fn modifiers() {
         found("3pm or earlier or 5pm or later", "2016-11-07T16:12:00"),
         ["3pm or earlier|timerange|T15|until", "5pm or later|timerange|T17|since"],
     );
-    assert_eq!(one("3pm or earlier appointments"), "3pm|time|T15|");
-    assert_eq!(one("today 3pm or earlier appointments"), "today 3pm|datetime|2016-11-07T15|");
+    assert_eq!(one("3pm or earlier appointments"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(one("today 3pm or earlier appointments"), "today 3pm or earlier|datetimerange|2016-11-07T15|until");
+    assert_eq!(one("3pm or earlier in the notes"), "3pm or earlier|timerange|T15|until");
+    assert_eq!(
+        found("3pm or earlier in the week", "2016-11-07T16:12:00"),
+        ["3pm|time|T15|", "earlier in the week|daterange|2016-W45|"],
+    );
     assert_eq!(one("today at 3pm or earlier"), "today at 3pm or earlier|datetimerange|2016-11-07T15|until");
     assert_eq!(one("at 6 or earlier"), "at 6 or earlier|timerange|T06|until");
     none("6 or earlier");
@@ -364,4 +369,114 @@ fn clocked_schedules_end_at_a_qualified_weekday() {
         let rows = found(&text, "2026-07-14T00:00");
         assert!(rows.iter().all(|row| !row.contains("|set|") || !row.contains(gap)), "{rows:?}");
     }
+}
+
+/// `3pm or earlier tomorrow` keeps the upper bound and the day. A possessive
+/// on `tomorrow` does not take `earlier`, including a curly or fullwidth
+/// apostrophe and an `s` with a combining mark.
+#[test]
+fn or_earlier_keeps_tomorrow_and_ignores_a_possessive() {
+    let at = "2016-11-07T16:12:00";
+    let bound_and_day = ["3pm or earlier|timerange|T15|until", "tomorrow|date|2016-11-08|"];
+    assert_eq!(found("3pm or earlier tomorrow", at), bound_and_day);
+    assert_eq!(found("earlier tomorrow", at), ["earlier tomorrow|datetimerange|2016-11-08|start"]);
+    assert_eq!(found("6 or earlier tomorrow", at), ["earlier tomorrow|datetimerange|2016-11-08|start"]);
+    assert_eq!(
+        found("at 6 or earlier tomorrow", at),
+        ["at 6 or earlier|timerange|T06|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("now or earlier tomorrow", at),
+        ["now or earlier|datetimerange|PRESENT_REF|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("15:00 or earlier tomorrow", at),
+        ["15:00 or earlier|timerange|T15:00|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("noon or earlier tomorrow", at),
+        ["noon or earlier|timerange|T12|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("3 p.m. or earlier tomorrow", at),
+        ["3 p.m. or earlier|timerange|T15|until", "tomorrow|date|2016-11-08|"],
+    );
+    assert_eq!(
+        found("3 o'clock or earlier tomorrow", at),
+        ["3 o'clock or earlier|timerange|T03|until", "tomorrow|date|2016-11-08|"],
+    );
+    for mark in ["'", "\u{2019}", "\u{2018}", "\u{FF07}"] {
+        let text = format!("3pm or earlier tomorrow{mark}s notes");
+        assert_eq!(found(&text, at), bound_and_day, "{text}");
+        let bare = format!("earlier tomorrow{mark}s notes");
+        assert_eq!(found(&bare, at), ["tomorrow|date|2016-11-08|"], "{bare}");
+    }
+    assert_eq!(found("3pm or earlier tomorrow'\u{0301}s notes", at), bound_and_day);
+    assert_eq!(found("earlier tomorrow'\u{0301}s notes", at), ["tomorrow|date|2016-11-08|"]);
+    assert_eq!(found("3pm or earlier than 5pm", at), ["3pm|time|T15|", "earlier than 5pm|timerange|T17|before"],);
+    assert_eq!(found("earlier today", at), ["earlier today|datetimerange|2016-11-07|start"]);
+    assert_eq!(found("earlier this week", at), ["earlier this week|daterange|2016-W45|"]);
+    assert_eq!(found("earlier in the week", at), ["earlier in the week|daterange|2016-W45|"]);
+    assert_eq!(found("3pm or earlier this week", at), ["3pm|time|T15|", "earlier this week|daterange|2016-W45|"],);
+    assert_eq!(found("3pm or earlier notes", at), ["3pm or earlier|timerange|T15|until"]);
+    assert_eq!(found("cafe\u{0301} 3pm or earlier notes", at), ["3pm or earlier|timerange|T15|until"]);
+    assert_eq!(found("3pm or earlier 5pm", at), ["3pm or earlier|timerange|T15|until", "5pm|time|T17|"],);
+    assert_eq!(found("3pm or earlier Friday", at), ["3pm or earlier|timerange|T15|until", "Friday|date|XXXX-WXX-5|"],);
+    assert_eq!(found("3pm or earlier 2 hours", at), ["3pm or earlier|timerange|T15|until", "2 hours|duration|PT2H|"],);
+    assert_eq!(found("Friday 3pm or earlier", at), ["Friday 3pm or earlier|datetimerange|XXXX-WXX-5T15|until"],);
+}
+
+/// A bound before `or earlier` gives `earlier` up only to a whole phrase
+/// it starts (`earlier this week`), never to a longer reading of the day
+/// after it (`earlier Tuesday`) or to a head word with nothing after it
+/// (`earlier than expected`).
+#[test]
+fn or_earlier_yields_only_to_a_whole_earlier_phrase() {
+    let at = "2016-11-07T16:12:00";
+    for (text, day) in [
+        ("3pm or earlier Tuesday", "Tuesday|date|XXXX-WXX-2|"),
+        ("3pm or earlier Wednesday", "Wednesday|date|XXXX-WXX-3|"),
+        ("3pm or earlier September", "September|daterange|XXXX-09|"),
+    ] {
+        assert_eq!(found(text, at), ["3pm or earlier|timerange|T15|until", day], "{text}");
+    }
+    assert_eq!(
+        found("15:00 or earlier Wednesday", at),
+        ["15:00 or earlier|timerange|T15:00|until", "Wednesday|date|XXXX-WXX-3|"],
+    );
+    assert_eq!(found("6 or earlier Tuesday", at), ["earlier Tuesday|datetimerange|XXXX-WXX-2|start"]);
+    for text in ["3pm or earlier than expected", "3pm or earlier this notes", "3pm or earlier next time"] {
+        assert_eq!(found(text, at), ["3pm or earlier|timerange|T15|until"], "{text}");
+    }
+    assert_eq!(
+        found("3pm or earlier this morning", at),
+        ["3pm or earlier|timerange|T15|until", "this morning|datetimerange|2016-11-07TMO|"],
+    );
+    // The bound yields to `yesterday`, `last` and a glued `-than` as it does to
+    // `today`, `this` and `than`; a plural unit starts no such phrase, and
+    // `6ish` is a bound clock like `6pm`.
+    for (text, phrase) in [
+        ("3pm or earlier yesterday", "earlier yesterday|datetimerange|2016-11-06|start"),
+        ("3pm or earlier last week", "earlier last week|daterange|2016-W44|start"),
+        ("3pm or earlier-than 5pm", "earlier-than 5pm|timerange|T17|before"),
+    ] {
+        assert_eq!(found(text, at), ["3pm|time|T15|", phrase], "{text}");
+    }
+    for text in ["3pm or earlier this weeks", "3pm or earlier in the weeks"] {
+        assert_eq!(found(text, at), ["3pm or earlier|timerange|T15|until"], "{text}");
+    }
+    assert_eq!(
+        found("6ish or earlier Wednesday", at),
+        ["6ish or earlier|timerange|T06|until", "Wednesday|date|XXXX-WXX-3|"],
+    );
+    // `earlier than` yields only to a point it can read from the next word.
+    assert_eq!(found("3pm or earlier than five pm", at), ["3pm or earlier|timerange|T15|until", "five pm|time|T17|"],);
+    assert_eq!(
+        found("3pm or earlier than Easter", at),
+        ["3pm|time|T15|", "earlier than Easter|daterange|XXXX-03-27|before"],
+    );
+    assert_eq!(
+        found("3pm or earlier next Wednesday", at),
+        ["3pm|time|T15|", "earlier next Wednesday|datetimerange|2016-11-16|start"],
+    );
 }

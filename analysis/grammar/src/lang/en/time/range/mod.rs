@@ -35,7 +35,7 @@ pub(in crate::lang) use modifiers::{
     align_of, b_after, b_after_around, b_approx, b_before, b_before_around, b_date_moded, b_earlier, b_earlier_in_the,
     b_end, b_end_of_day, b_end_of_day_date, b_end_of_unit, b_eoy, b_for, b_late, b_later, b_later_in_the, b_less_after,
     b_mid, b_more_after, b_more_before, b_n_next, b_next_dur, b_next_n, b_next_unit, b_since, b_since_after, b_start,
-    b_until, b_within, direction, next, this_period,
+    b_until, b_within, b_within_clock_working_days, b_within_unit_dur, direction, next, signed_bound, this_period,
 };
 use modifiers::{b_later_than, b_no_later_than};
 

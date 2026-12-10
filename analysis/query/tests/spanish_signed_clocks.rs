@@ -5,7 +5,9 @@
 //! on a continuation line, or the `>` that closes a markup tag bounds
 //! nothing.
 
+use turbo_analysis::ViewId;
 use turbo_analysis_layers::Relation;
+use turbo_grammar::TimeAnnotator;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
 /// The surface, comparison, bounds and relation of a temporal filter.
@@ -17,6 +19,18 @@ fn local(s: &str) -> Option<i64> {
 
 fn on_2026_07_14() -> OnePassQueryAnalyzer {
     OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap()
+}
+
+/// The text and relation of each mention the whole-text Spanish grammar
+/// reads at the same reference.
+fn grammar_reads(query: &str) -> Vec<(&str, Relation)> {
+    let reference = DateTime::midnight(Date::new(2026, 7, 14).unwrap());
+    let times = TimeAnnotator::spanish().with_reference(reference).find(query, ViewId::SOURCE, Some(reference));
+    times.spans.iter().map(|(ix, span)| (&query[span.range()], times.get(ix).modifier.relation)).collect()
+}
+
+fn has_temporal_filter(analyzer: &OnePassQueryAnalyzer, query: &str) -> bool {
+    analyzer.analyze(query).unwrap().filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_)))
 }
 
 /// The query's one temporal filter.
@@ -136,21 +150,35 @@ fn standalone_signed_spanish_colon_clock() {
         ("<= las 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
         ("> las 3:00 p. m.", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
         ("<= las 9:30 p. m.", QueryComparisonOp::Lte, None, Some(77_400), Relation::Until),
+        ("> las 15.00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> las 9.30", QueryComparisonOp::Gt, Some(34_200), None, Relation::After),
+        ("> las15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> las15.00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> el 15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("> los 15:00", QueryComparisonOp::Gt, Some(54_000), None, Relation::After),
+        ("<= los 9:30", QueryComparisonOp::Lte, None, Some(34_200), Relation::Until),
+        ("lunes > las 15.00", QueryComparisonOp::Gt, local("2026-07-20T15:00"), None, Relation::After),
     ]);
-    // Only the clock articles carry a sign: another article before the
-    // same clock leaves it a plain range.
-    let analyzer = on_2026_07_14();
-    for query in ["> los 15:00", "> el 15:00"] {
-        assert_eq!(
-            row(&analyzer, query),
-            ("15:00".to_owned(), QueryComparisonOp::Range, Some(54_000), Some(54_060), Relation::None),
-            "{query}"
-        );
+    // Pin the same rows in the whole-text Spanish grammar reader.
+    for (query, want_rel) in [
+        ("> las 15.00", Relation::After),
+        ("> las 9.30", Relation::After),
+        ("> las15:00", Relation::After),
+        ("> las15.00", Relation::After),
+        ("> el 15:00", Relation::After),
+        ("> los 15:00", Relation::After),
+        ("<= los 9:30", Relation::Until),
+        ("lunes > las 15.00", Relation::After),
+    ] {
+        assert_eq!(grammar_reads(query), [(query, want_rel)], "{query}");
     }
-    assert_eq!(
-        row(&analyzer, "<= los 9:30"),
-        ("9:30".to_owned(), QueryComparisonOp::Range, Some(34_200), Some(34_260), Relation::None)
-    );
+    // Dotted clocks need `la` or `las`, and a trailing noun or bare
+    // percentage stays unflagged in both readers.
+    let analyzer = on_2026_07_14();
+    for query in ["> el 15.00", "> los 15.00", "> las 15.00 personas", "> el 3%", "> las 3 personas"] {
+        assert!(!has_temporal_filter(&analyzer, query), "{query}");
+        assert_eq!(grammar_reads(query), [], "{query}");
+    }
 }
 
 #[test]
@@ -428,4 +456,128 @@ fn a_word_cue_or_a_date_still_reads_across_a_spanish_article() {
             if t.duration_ms == Some(259_200_000) && t.start_epoch_seconds.is_none() && t.end_epoch_seconds.is_none()),
         "{amount:?}"
     );
+}
+
+/// Edges shared with `TimeAnnotator::spanish`: articles, signs, glued clocks,
+/// hour 0 and 24, seconds, minute width, a following word, and folded accents.
+#[test]
+fn signed_spanish_clock_edges_match_the_grammar() {
+    use QueryComparisonOp::{Gt, Gte, Lt, Lte, Range};
+    use Relation::{After, Before, Since, Until};
+    let whole = [
+        ("> la 9.30", Gt, Some(34_200), None, After),
+        ("> la 15.00", Gt, Some(54_000), None, After),
+        ("< las 15.00", Lt, None, Some(54_000), Before),
+        (">= las 15.00", Gte, Some(54_000), None, Since),
+        ("<= la 9.30", Lte, None, Some(34_200), Until),
+        ("< el 15:00", Lt, None, Some(54_000), Before),
+        (">= los 15:00", Gte, Some(54_000), None, Since),
+        ("> la15:00", Gt, Some(54_000), None, After),
+        ("> la15.00", Gt, Some(54_000), None, After),
+        ("> el15:00", Gt, Some(54_000), None, After),
+        ("> los15:00", Gt, Some(54_000), None, After),
+        ("> las 0.00", Gt, Some(0), None, After),
+        ("> las 24:00", Gt, Some(0), None, After),
+        (">= el 24:00", Gte, Some(0), None, Since),
+        ("> las 15:00:30", Gt, Some(54_030), None, After),
+        ("> las15:00:30", Gt, Some(54_030), None, After),
+        ("antes de las 15.00", Lt, None, Some(54_000), Before),
+        ("despu\u{00e9}s de las 9.30", Gt, Some(34_200), None, After),
+        ("> la\u{0301}s 15:00", Gt, Some(54_000), None, After),
+        ("> la\u{0301}s 15.00", Gt, Some(54_000), None, After),
+        ("> la\u{0301}s15:00", Gt, Some(54_000), None, After),
+        ("> la\u{0301}s15.00", Gt, Some(54_000), None, After),
+        ("> l\u{00e1}s 15:00", Gt, Some(54_000), None, After),
+        ("> e\u{0301}l 15:00", Gt, Some(54_000), None, After),
+        ("> \u{00e9}l 15:00", Gt, Some(54_000), None, After),
+        ("> lo\u{0301}s 15:00", Gt, Some(54_000), None, After),
+        ("> l\u{00f3}s 15:00", Gt, Some(54_000), None, After),
+        (">= la\u{0301}s 9.30", Gte, Some(34_200), None, Since),
+        ("< lo\u{0301}s 9:30", Lt, None, Some(34_200), Before),
+    ];
+    check(&whole);
+    let analyzer = on_2026_07_14();
+    for (query, _, _, _, relation) in whole {
+        assert_eq!(grammar_reads(query), [(query, relation)], "{query}");
+    }
+    for query in [
+        "> las 9:3",
+        "> las 9.3",
+        "> las 9.300",
+        "> las 24.00",
+        "> las 25:00",
+        "> las 25.00",
+        "> el 9.05",
+        "> la\u{0301}s 15.00 personas",
+        "> l\u{00e1}s 15.00 personas",
+    ] {
+        assert!(!has_temporal_filter(&analyzer, query), "{query}");
+        assert_eq!(grammar_reads(query), [], "{query}");
+    }
+    // The following word stays outside the span. A short or impossible
+    // second count leaves the signed hour and minute.
+    for (query, surface, op, start, end, relation) in [
+        ("> las 15:00 personas", "> las 15:00", Gt, Some(54_000), None, After),
+        ("> la\u{0301}s 15:00 extra", "> la\u{0301}s 15:00", Gt, Some(54_000), None, After),
+        ("nota > las 15:00 extra", "> las 15:00", Gt, Some(54_000), None, After),
+        ("> las 15:00:60", "> las 15:00", Gt, Some(54_000), None, After),
+        ("> las 15.00.", "> las 15.00", Gt, Some(54_000), None, After),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{query}: {filter:?}") };
+        let at = query.find(surface).unwrap();
+        assert_eq!(
+            (
+                filter.surface.as_str(),
+                filter.span.range(),
+                filter.comparison,
+                t.modifier.relation,
+                (t.start_epoch_seconds, t.end_epoch_seconds),
+            ),
+            (surface, at..at + surface.len(), op, relation, (start, end)),
+            "{query}"
+        );
+        assert_eq!(grammar_reads(query), [(surface, relation)], "{query}");
+    }
+    let query = "> las 15.00 y < los 16:00";
+    let plan = analyzer.analyze(query).unwrap();
+    let got: Vec<_> = plan
+        .filters
+        .iter()
+        .map(|f| {
+            let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+            (
+                f.surface.as_str(),
+                f.span.range(),
+                f.comparison,
+                t.modifier.relation,
+                t.start_epoch_seconds,
+                t.end_epoch_seconds,
+            )
+        })
+        .collect();
+    let second_at = query.find("< los 16:00").unwrap();
+    assert_eq!(
+        got,
+        [
+            ("> las 15.00", 0..11, Gt, After, Some(54_000), None),
+            ("< los 16:00", second_at..second_at + "< los 16:00".len(), Lt, Before, None, Some(57_600)),
+        ]
+    );
+    assert_eq!(grammar_reads(query), [("> las 15.00", After), ("< los 16:00", Before)]);
+    let query = "lunes > las 15.00 extra";
+    let plan = analyzer.analyze(query).unwrap();
+    let got: Vec<_> = plan
+        .filters
+        .iter()
+        .filter_map(|f| match &f.payload {
+            StructuredFilterPayload::Temporal(t) => {
+                Some((f.surface.as_str(), f.comparison, t.start_epoch_seconds, t.end_epoch_seconds))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(got, [("lunes", Range, local("2026-07-20T00:00"), local("2026-07-21T00:00"))]);
+    assert_eq!(grammar_reads(query), [("lunes", Relation::None)]);
 }

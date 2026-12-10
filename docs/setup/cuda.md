@@ -153,4 +153,5 @@ keeps device indices in bus order (`turbo-bench` requires it).
 ## Serving
 
 `cargo build --release -p turbo-kserve --features cuda`, then
-[../grpc.md](../grpc.md).
+[../grpc.md](../grpc.md). For GLiNER and GLiNER2 packages on CUDA, see
+[../gliner.md#device-and-precision-in-the-server](../gliner.md#device-and-precision-in-the-server).

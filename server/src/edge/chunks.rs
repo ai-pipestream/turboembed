@@ -2,8 +2,8 @@
 //! the request read into an `AnalyzePipelineRequest` that runs the
 //! chunking steps and asks for the typed projection, and that
 //! projection's chunk and chunk vector layers written as the answer
-//! (docs/http-json.md). The cuts, the token counts and the vectors are
-//! the call's own; nothing is computed here.
+//! (docs/http-json.md). The cuts, the token counts, the texts and the
+//! vectors are the call's own; nothing is computed here.
 
 use super::error::Refusal;
 use super::json::{self, Bad, Read, Reader};
@@ -46,6 +46,8 @@ pub(crate) struct ChunksRequest {
     pub(crate) target_tokens: u32,
     pub(crate) offsets: OffsetMode,
     pub(crate) embeddings: bool,
+    /// `return_text`: the call's `typed_result.chunk_text` (#3692).
+    pub(crate) chunk_text: bool,
 }
 
 fn field(name: &str, takes: &str, e: Bad) -> Bad {
@@ -62,12 +64,13 @@ fn tokens(r: &mut Reader<'_>, name: &str) -> Read<u32> {
 pub(crate) fn parse(body: &[u8]) -> Read<ChunksRequest> {
     let (mut model, mut text) = (None, None);
     let (mut max_tokens, mut target_tokens, mut offsets, mut embeddings) = (0, 0, OffsetMode::Utf8, true);
+    let mut chunk_text = false;
     let mut r = Reader::new(body)?;
     r.object(|r, name| {
         match name {
             "model" => model = Some(r.string().map_err(|e| field(name, "a string", e))?),
             "text" => text = Some(r.string().map_err(|e| field(name, "a string", e))?),
-            "max_tokens" | "target_tokens" | "offsets" | "return_embeddings" if r.null() => {}
+            "max_tokens" | "target_tokens" | "offsets" | "return_embeddings" | "return_text" if r.null() => {}
             "max_tokens" => max_tokens = tokens(r, name)?,
             "target_tokens" => target_tokens = tokens(r, name)?,
             "offsets" => {
@@ -80,10 +83,11 @@ pub(crate) fn parse(body: &[u8]) -> Read<ChunksRequest> {
                     .ok_or_else(|| Bad(format!("offsets `{given}` is not {takes}")))?;
             }
             "return_embeddings" => embeddings = r.boolean().map_err(|e| field(name, "true or false", e))?,
+            "return_text" => chunk_text = r.boolean().map_err(|e| field(name, "true or false", e))?,
             other => {
                 return Err(Bad(format!(
                     "field `{other}` is not one this route takes: \
-                     model, text, max_tokens, target_tokens, offsets, return_embeddings"
+                     model, text, max_tokens, target_tokens, offsets, return_embeddings, return_text"
                 )));
             }
         }
@@ -91,13 +95,18 @@ pub(crate) fn parse(body: &[u8]) -> Read<ChunksRequest> {
     })?;
     r.end()?;
     let required = |name: &str| Bad(format!("field `{name}` is required"));
+    let model = model.ok_or_else(|| required("model"))?;
+    if model.trim().is_empty() {
+        return Err(Bad("field `model` must not be blank".into()));
+    }
     Ok(ChunksRequest {
-        model: model.ok_or_else(|| required("model"))?,
+        model,
         text: text.ok_or_else(|| required("text"))?,
         max_tokens,
         target_tokens,
         offsets,
         embeddings,
+        chunk_text,
     })
 }
 
@@ -105,7 +114,7 @@ impl ChunksRequest {
     /// The AnalyzeDocumentProgressive request this is: `text` over the
     /// chunking steps with `model`, a `chunk_budget` when the request
     /// gave one, and the typed projection of the source view in the
-    /// request's offsets.
+    /// request's offsets, with each chunk's text when asked for.
     pub(crate) fn into_grpc(self) -> AnalyzePipelineRequest {
         let mut steps: Vec<String> = STEPS.iter().map(|s| (*s).to_owned()).collect();
         if self.embeddings {
@@ -118,7 +127,11 @@ impl ChunksRequest {
             steps,
             model: self.model,
             chunk_budget: (max_tokens != 0 || target_tokens != 0).then_some(ChunkBudget { max_tokens, target_tokens }),
-            typed_result: Some(TypedResultOptions { view: 0, offsets: self.offsets as i32 }),
+            typed_result: Some(TypedResultOptions {
+                view: 0,
+                offsets: self.offsets as i32,
+                chunk_text: self.chunk_text,
+            }),
             ..Default::default()
         }
     }
@@ -147,12 +160,14 @@ pub(crate) struct Shape {
     pub(crate) offsets: OffsetMode,
     /// Whether the request asked for each chunk's vector.
     pub(crate) embeddings: bool,
+    /// Whether the request asked for each chunk's text.
+    pub(crate) text: bool,
 }
 
 /// The answer: the rows of the call's chunk layer in the layer's own
 /// order (a parent before the chunks cut from it), each with its span,
-/// its level and parent, its token count and, when asked for, its
-/// vector.
+/// its level and parent, its token count and, when asked for, its text
+/// and its vector.
 pub(crate) fn render(complete: &DocumentGraphResponse, shape: &Shape) -> Result<String, Refusal> {
     let typed = complete.typed.as_ref().ok_or_else(|| odd("it has no typed projection"))?;
     if typed.offsets != shape.offsets as i32 || typed.view != 0 {
@@ -183,6 +198,15 @@ pub(crate) fn render(complete: &DocumentGraphResponse, shape: &Shape) -> Result<
              \"tokens\":{},\"over_budget\":{}",
             span.start, span.end, chunk.level, chunk.model_tokens, chunk.over_budget
         ));
+        if shape.text {
+            // The call fills the text of every chunk it was asked to;
+            // only an empty span has none.
+            if chunk.text.is_empty() && span.start != span.end {
+                return Err(odd(format_args!("chunk {index} has no text")));
+            }
+            out.push_str(",\"text\":");
+            json::string(&mut out, &chunk.text);
+        }
         if let Some(vectors) = vectors {
             let Some(Value::Vector(vector)) = &vectors[index].value else {
                 return Err(odd(format_args!("chunk {index} has no vector entry")));
