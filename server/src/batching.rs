@@ -96,25 +96,22 @@ struct Queue {
 
 impl Queue {
     /// Drops every queued call nobody waits for any more, whichever group
-    /// holds it, and says how many went from the bulk groups and from the
-    /// interactive ones. A group left empty stays for its dispatcher to
-    /// forget.
-    fn drop_dead(&mut self) -> [usize; 2] {
-        let (mut dead, mut gone) = ([0; 2], 0);
+    /// holds it. A group left empty stays for its dispatcher to forget.
+    fn drop_dead(&mut self, mut cancelled: impl FnMut(Lane)) {
+        let mut gone = 0;
         for (key, g) in &mut self.groups {
             let rows = g.rows;
             g.members.retain(|m| {
                 let alive = m.alive();
                 if !alive {
                     g.rows -= m.rows;
-                    dead[usize::from(key.interactive)] += 1;
+                    cancelled(key.priority().into());
                 }
                 alive
             });
             gone += rows - g.rows;
         }
         self.rows -= gone;
-        dead
     }
 }
 
@@ -159,15 +156,14 @@ impl Batcher {
     /// Queues `member` under `key`, or drops it when the queue is full.
     /// Before a full queue refuses, the calls nobody waits for any more
     /// give up their rows: the cap is on rows that wait, and a caller
-    /// that timed out behind a held session waits for nothing. The second
-    /// value counts the calls dropped so, bulk then interactive.
-    fn push(&self, key: &Key, member: Member) -> (Pushed, [usize; 2]) {
+    /// that timed out behind a held session waits for nothing. Report each
+    /// cancellation under the lock so the counts are visible with the room.
+    fn push(&self, key: &Key, member: Member, cancelled: impl FnMut(Lane)) -> Pushed {
         let mut q = self.lock();
-        let mut dead = [0; 2];
         if q.rows + member.rows > self.max_queued_rows {
-            dead = q.drop_dead();
+            q.drop_dead(cancelled);
             if q.rows + member.rows > self.max_queued_rows {
-                return (Pushed::Full, dead);
+                return Pushed::Full;
             }
         }
         q.rows += member.rows;
@@ -175,12 +171,12 @@ impl Batcher {
             g.rows += member.rows;
             g.members.push_back(member);
             g.wake.notify_one();
-            return (Pushed::Joined, dead);
+            return Pushed::Joined;
         }
         let wake = Arc::new(Notify::new());
         let group = Group { rows: member.rows, members: VecDeque::from([member]), wake: wake.clone() };
         q.groups.insert(key.clone(), group);
-        (Pushed::New(wake), dead)
+        Pushed::New(wake)
     }
 
     /// When the group's next batch should ask for its session: now, when
@@ -203,11 +199,11 @@ impl Batcher {
     /// Takes the group's next batch: its oldest calls, whole, up to the
     /// row limit, cut to the largest preferred size they reach when there
     /// are preferred sizes. Calls nobody waits for any more are dropped
-    /// and counted in the second value.
-    fn seal(&self, key: &Key) -> (Vec<Member>, usize) {
+    /// and counted in their own lane before the queue lock is released.
+    fn seal(&self, key: &Key, mut cancelled: impl FnMut(Lane)) -> Vec<Member> {
         let mut q = self.lock();
-        let Some(g) = q.groups.get_mut(key) else { return (Vec::new(), 0) };
-        let (mut taken, mut rows, mut dead, mut gone) = (Vec::new(), 0, 0, 0);
+        let Some(g) = q.groups.get_mut(key) else { return Vec::new() };
+        let (mut taken, mut rows, mut gone) = (Vec::new(), 0, 0);
         while let Some(m) = g.members.front() {
             if m.alive() && rows + m.rows > self.limit {
                 break;
@@ -218,7 +214,7 @@ impl Batcher {
                 rows += m.rows;
                 taken.push(m);
             } else {
-                dead += 1;
+                cancelled(key.priority().into());
             }
         }
         // The longest run of whole calls whose rows come to a preferred
@@ -240,7 +236,7 @@ impl Batcher {
         }
         g.rows -= gone;
         q.rows -= gone;
-        (taken, dead)
+        taken
     }
 }
 
@@ -296,11 +292,7 @@ pub(crate) async fn submit(
         reply,
         span,
     };
-    let (pushed, dead) = batcher.push(&key, member);
-    for (dead, lane) in dead.into_iter().zip([Lane::Bulk, Lane::Interactive]) {
-        (0..dead).for_each(|_| loaded.cancelled(lane));
-    }
-    match pushed {
+    match batcher.push(&key, member, |lane| loaded.cancelled(lane)) {
         Pushed::New(wake) => drop(tokio::spawn(dispatch(served.clone(), loaded.clone(), key, wake))),
         Pushed::Joined => {}
         Pushed::Full => {
@@ -360,8 +352,7 @@ async fn dispatch(served: Arc<Served>, loaded: Arc<Loaded>, key: Key, wake: Arc<
         let session_start_ns = crate::otel::now_unix_ns();
         let held = loaded.acquire_for_batch(key.priority()).await;
         let session_end_ns = crate::otel::now_unix_ns();
-        let (members, dead) = batcher.seal(&key);
-        (0..dead).for_each(|_| loaded.cancelled(lane));
+        let members = batcher.seal(&key, |lane| loaded.cancelled(lane));
         note_batch_waits(&members, session_start_ns, session_end_ns);
         let held = match held {
             Ok(held) => held,

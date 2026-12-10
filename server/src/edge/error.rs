@@ -65,6 +65,10 @@ impl Refusal {
         Refusal::new(StatusCode::NOT_FOUND, Code::NotFound, message)
     }
 
+    pub(crate) fn not_implemented(message: impl Into<String>) -> Refusal {
+        Refusal::new(StatusCode::NOT_IMPLEMENTED, Code::Unimplemented, message)
+    }
+
     pub(crate) fn method(allow: &'static str) -> Refusal {
         let message = format!("this route takes {allow} only");
         Refusal { allow: Some(allow), ..Refusal::new(StatusCode::METHOD_NOT_ALLOWED, Code::Unimplemented, message) }

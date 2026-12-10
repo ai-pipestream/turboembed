@@ -1,3 +1,5 @@
+use super::*;
+
 /// The pieces goldens.py's USER_PIECES appends as user-defined: in none
 /// of the models, overlapping their pieces and each other.
 const USER_PIECES: [&str; 8] = ["hel", "llo", "a b", "xyz", "wor", "orl", "e\u{301}", "\u{2581}\u{2581}"];

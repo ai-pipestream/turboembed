@@ -41,7 +41,12 @@ an empty score vector with the model identity.
 
 The C API in `include/turbo/turbo.h` provides `turbo_rerank_write_pairs`, followed
 by the existing session run and result-read calls. The result is F32 with
-shape `[pair_count, 1]`. `turbo_tokenizer_encode_pair` exposes the first window's
+shape `[pair_count, 1]`. After the write, `turbo_session_row_tokens` answers
+what each pair's query kept, and `turbo_session_pair_tokens` the tokens each
+pair gave the encoder: every window's, the query and the template's special
+tokens once per window, so a pair cut into three windows counts them three
+times. That is the count `RerankAndHighlight` answers as `rerank_input_tokens`
+([grpc-analysis.md](grpc-analysis.md)). `turbo_tokenizer_encode_pair` exposes the first window's
 joint IDs and segment IDs for inspection. `turbo_model_info` reports the task,
 query budget, and pair-template constant; both previous structure sizes
 remain accepted. Rerank sessions report tokenization, encoding, head, and

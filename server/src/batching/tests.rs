@@ -31,10 +31,20 @@ fn queue(b: &Batcher, key: &Key, rows: &[usize]) -> Vec<oneshot::Receiver<Answer
     rows.iter()
         .map(|&r| {
             let (m, answer) = member(r, Deadline::none());
-            assert!(queued(b.push(key, m).0), "{r} rows fit");
+            assert!(queued(b.push(key, m, unexpected_cancel)), "{r} rows fit");
             answer
         })
         .collect()
+}
+
+/// No other thread uses this batcher. A failed try_lock proves the
+/// cancellation callback runs before the rows are visible to a reader.
+fn assert_queue_locked(b: &Batcher) {
+    assert!(matches!(b.queue.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
+}
+
+fn unexpected_cancel(lane: Lane) {
+    panic!("unexpected cancellation in {lane:?}");
 }
 
 fn queued(pushed: Pushed) -> bool {
@@ -42,7 +52,7 @@ fn queued(pushed: Pushed) -> bool {
 }
 
 fn sealed(b: &Batcher, key: &Key) -> Vec<usize> {
-    b.seal(key).0.iter().map(|m| m.rows).collect()
+    b.seal(key, unexpected_cancel).iter().map(|m| m.rows).collect()
 }
 
 #[test]
@@ -78,10 +88,10 @@ fn a_deadline_inside_the_window_fires_at_once() {
     let _waiting = queue(&b, &k, &[1]);
     assert!(b.fire_at(&k, now).unwrap() > now);
     let (far, _far) = member(1, Deadline::with_timeout(Duration::from_secs(60)));
-    assert!(queued(b.push(&k, far).0));
+    assert!(queued(b.push(&k, far, unexpected_cancel)));
     assert!(b.fire_at(&k, now).unwrap() > now, "a deadline past the window changes nothing");
     let (near, _near) = member(1, Deadline::with_timeout(Duration::from_millis(5)));
-    assert!(queued(b.push(&k, near).0));
+    assert!(queued(b.push(&k, near, unexpected_cancel)));
     assert_eq!(b.fire_at(&k, now), Some(now), "5 ms is inside a 10 s window");
 }
 
@@ -132,8 +142,13 @@ fn calls_nobody_waits_for_are_dropped_and_counted() {
     let mut waiting = queue(&b, &k, &[1, 1, 1]);
     drop(waiting.remove(1));
     let (late, _late) = member(1, Deadline::with_timeout(Duration::ZERO));
-    assert!(queued(b.push(&k, late).0));
-    let (taken, dead) = b.seal(&k);
+    assert!(queued(b.push(&k, late, unexpected_cancel)));
+    let mut dead = 0;
+    let taken = b.seal(&k, |lane| {
+        assert_eq!(lane, Lane::Bulk);
+        assert_queue_locked(&b);
+        dead += 1;
+    });
     assert_eq!((taken.len(), dead), (2, 2), "the caller that left and the one out of time");
     assert_eq!(b.lock().rows, 0);
 }
@@ -156,14 +171,14 @@ fn a_full_queue_hands_the_call_back() {
     let (b, k) = (batcher(4, &[], 6), key(false));
     let _waiting = queue(&b, &k, &[4, 2]);
     let (over, _over) = member(1, Deadline::none());
-    assert!(!queued(b.push(&key(true), over).0), "the cap is the model's, across lanes");
+    assert!(!queued(b.push(&key(true), over, unexpected_cancel)), "the cap is the model's, across lanes");
     assert_eq!(sealed(&b, &k), [4]);
     let (fits, _fits) = member(1, Deadline::none());
-    assert!(queued(b.push(&k, fits).0), "a sealed batch frees its rows");
+    assert!(queued(b.push(&k, fits, unexpected_cancel)), "a sealed batch frees its rows");
     // A cap under one session's rows still takes one whole call.
     let small = batcher(8, &[], 2);
     let (whole, _whole) = member(8, Deadline::none());
-    assert!(queued(small.push(&k, whole).0));
+    assert!(queued(small.push(&k, whole, unexpected_cancel)));
 }
 
 #[test]
@@ -172,18 +187,21 @@ fn a_full_queue_makes_room_from_calls_nobody_waits_for() {
     let mut waiting = queue(&b, &bulk, &[1, 2]);
     let _query = queue(&b, &interactive, &[1]);
     let (over, _over) = member(1, Deadline::none());
-    let (pushed, dead) = b.push(&bulk, over);
+    let pushed = b.push(&bulk, over, unexpected_cancel);
     assert!(!queued(pushed), "4 rows wait and all are waited for");
-    assert_eq!(dead, [0, 0]);
 
     // The caller of the 2 rows goes away: its rows are room again, in
     // whichever lane the next call arrives.
     drop(waiting.remove(1));
     assert_eq!(b.lock().rows, 4, "nothing is dropped until the room is asked for");
     let (two, _two) = member(2, Deadline::none());
-    let (pushed, dead) = b.push(&interactive, two);
+    let mut dead = Vec::new();
+    let pushed = b.push(&interactive, two, |lane| {
+        assert_queue_locked(&b);
+        dead.push(lane);
+    });
     assert!(queued(pushed));
-    assert_eq!(dead, [1, 0], "one bulk call, no interactive one");
+    assert_eq!(dead, [Lane::Bulk], "one bulk call, no interactive one");
     {
         let q = b.lock();
         assert_eq!((q.rows, q.groups[&bulk].rows, q.groups[&interactive].rows), (4, 1, 3));
@@ -196,8 +214,36 @@ fn a_full_queue_makes_room_from_calls_nobody_waits_for() {
     let gone = queue(&b, &bulk, &[4]);
     drop(gone);
     let (next, _next) = member(4, Deadline::none());
-    let (pushed, dead) = b.push(&bulk, next);
+    let mut dead = Vec::new();
+    let pushed = b.push(&bulk, next, |lane| {
+        assert_queue_locked(&b);
+        dead.push(lane);
+    });
     assert!(matches!(pushed, Pushed::Joined), "the emptied group is joined, not started again");
-    assert_eq!(dead, [1, 0]);
+    assert_eq!(dead, [Lane::Bulk]);
     assert_eq!(sealed(&b, &bulk), [4]);
+}
+
+#[test]
+fn reclaiming_rows_reports_both_lanes_before_unlock_even_when_the_new_call_is_refused() {
+    let (b, bulk, interactive) = (batcher(6, &[], 6), key(false), key(true));
+    let live = queue(&b, &bulk, &[2]);
+    drop(queue(&b, &bulk, &[2]));
+    drop(queue(&b, &interactive, &[1, 1]));
+    let (incoming, _waiting) = member(5, Deadline::none());
+    let mut counts = [0, 0];
+    let pushed = b.push(&interactive, incoming, |lane| {
+        assert_queue_locked(&b);
+        match lane {
+            Lane::Bulk => counts[0] += 1,
+            Lane::Interactive => counts[1] += 1,
+            Lane::Direct => panic!("a queued call always has a lane"),
+        }
+    });
+    assert!(matches!(pushed, Pushed::Full));
+    assert_eq!(counts, [1, 2], "count calls, including a two-row call, once each");
+    assert_eq!(b.queued_rows(), 2);
+    assert_eq!(sealed(&b, &bulk), [2]);
+    assert_eq!(b.queued_rows(), 0);
+    drop(live);
 }
