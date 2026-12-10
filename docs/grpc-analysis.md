@@ -68,6 +68,18 @@ view the graph does not hold fails the stream `TURBO_E_INVALID_ARGUMENT`
 when the projection is made, after every step ran, with no `complete`
 event. Unset, `typed` is absent.
 
+`TypedResultOptions.chunk_text` (field 3) fills `ChunkAnnotation.text`
+(field 12) on every chunk of that projection: `raw_text` from the
+chunk's first span's start to its last span's end, so a client reads
+each chunk's text without slicing `raw_text` in UTF-16 or code point
+units itself. It is off by default, and the chunks then carry no text,
+as before. The text is never more than `raw_text`: a projection whose
+`raw_text` is withheld for PII (`withheld_text_len` set) lists its chunk
+layers with no annotations, so it answers no chunk text either.
+`RoundTripTypedDocument` refuses a chunk whose `text` is set and is not
+the text at its spans. `POST /v1/chunks` of [http-json.md](http-json.md)
+asks for it with `return_text`.
+
 A request may set `chunk_budget` (`ChunkBudget`, field 19) to size the
 chunks `turbo:chunker` cuts, under listed steps or a profile:
 `max_tokens` is the most tokens of the model's one chunk may hold (0 is

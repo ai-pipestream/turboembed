@@ -1382,6 +1382,12 @@ message TypedResultOptions
   // The view the projection is over; 0 is the source view.
   uint32 view = 1;
   OffsetMode offsets = 2;
+  // Fills ChunkAnnotation.text on every chunk of the projection (#3692):
+  // raw_text over the chunk's spans, so a client need not slice raw_text
+  // in `offsets` units itself. False leaves it empty, as before. A
+  // projection whose raw_text is withheld for PII has no chunk
+  // annotations, so it has no chunk text either.
+  bool chunk_text = 3;
 }
 
 // Open-label entity extraction over a converted GLiNER package.

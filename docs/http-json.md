@@ -225,6 +225,7 @@ curl -s http://127.0.0.1:8080/v1/chunks \
 | `target_tokens` | The size the chunker aims for. Left out or 0, half of `max_tokens`. | `chunk_budget.target_tokens` |
 | `offsets` | The unit of `start` and `end`: `"utf8"` (bytes, the default), `"utf16"` (code units) or `"code_point"`. | `offsets`, and `typed_result.offsets` |
 | `return_embeddings` | `false` leaves the vectors out and does not compute them. `true` is the default. | Whether `steps` ends in `turbo:chunk-vectors` |
+| `return_text` | `true` answers each row's `text`. `false` is the default. | `typed_result.chunk_text` |
 
 The call runs the steps `turbo-structure:blocks`,
 `turbo-sentdetect:rules`, `turbo-tokenize:uax29-untyped`,
@@ -251,8 +252,12 @@ is the field left out.
 `data` is the `turbo:chunks` layer of the call's typed projection, row
 for row in the layer's order. `start` and `end` are the row's span of
 `text` in the request's `offsets` (`end` exclusive): the text of a
-chunk is that slice of the text sent, and the answer does not repeat
-it. `level` 0 is a chunk to index. In a text with headings, each
+chunk is that slice of the text sent. With `return_text` `true`, each
+row also has `text`, written before `embedding`: the call's
+`ChunkAnnotation.text`, that same slice as a JSON string, so a caller
+need not slice by UTF-8 bytes or UTF-16 units itself. Left out or
+`false`, the row has no `text` key and the answer is as it was before
+the field existed. `level` 0 is a chunk to index. In a text with headings, each
 top-level section is also answered as a `level` 1 row placed before the
 chunks cut from it; those chunks name it in `parent` (its `index`), and
 a row with no section above it has `parent` `null`. `tokens` is the
@@ -304,6 +309,20 @@ Cross-origin browser calls are not served: there is no CORS answer, and
 a body that is not sent as `application/json` is refused with a 415
 before it is read.
 
+Connection and read timers bound slow or idle clients:
+
+- **TLS handshake:** 10 seconds, run off the accept loop; a stalled
+  handshake closes only its own connection.
+- **Request head and idle keep-alive:** 10 seconds to send a complete
+  HTTP/1.1 request line and headers on a new connection or between
+  keep-alive requests, or the listener closes the connection.
+- **Request body:** 30 seconds without a byte arriving (`408`).
+
+Open connections are not capped separately by the listener beyond the
+process file-descriptor limit, matching the gRPC listener; put a reverse
+proxy in front when exposing the listener beyond loopback or a trusted
+network.
+
 ## Errors
 
 A refusal is the OpenAI error object, with the status of the gRPC call
@@ -345,3 +364,11 @@ call, a rerank request one
 request one `turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive`
 call. The per-model series count a JSON embeddings request as they
 count any `ModelInfer`.
+
+A request that makes no gRPC call is counted under the fixed
+`rpc_method="_OTHER"` label: `NOT_FOUND` for an unknown path,
+`UNIMPLEMENTED` for a known path with the wrong method and for the
+refused OpenAI generation and media routes (the 501s), and
+`UNAUTHENTICATED` when such a request has no token or a wrong one.
+Invented paths do not grow series cardinality. A missing or wrong token on a
+route that does match is counted as that route's gRPC call, as over gRPC.
