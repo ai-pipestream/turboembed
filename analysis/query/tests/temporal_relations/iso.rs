@@ -103,15 +103,29 @@ fn trailing_iso_timestamp_relations_stop_at_clause_boundaries() {
     let analyzer = on_2026_07_14();
     let at = local("2026-07-14T15:00");
     let end = local("2026-07-14T15:01");
-    for query in
-        ["2026-07-14T15:00\nor later", "2026-07-14T15:00 or later meetings", "2026-07-14T15:00 or earlier meetings"]
-    {
+    for query in [
+        "2026-07-14T15:00\nor later",
+        "2026-07-14T15:00 or later meetings",
+        "2026-07-14T15:00 or earlier meetings",
+        "2026-07-14T15:00 o más tarde meetings",
+        "2026-07-14T15:00 o posterior meetings",
+    ] {
         assert_eq!(row(&analyzer, query), ("2026-07-14T15:00".to_owned(), Range, at, end, Plain), "{query:?}");
     }
     // A leading `before` takes precedence over a trailing `or earlier`.
     assert_eq!(
         row(&analyzer, "before 2026-07-14T15:00 or earlier"),
         ("before 2026-07-14T15:00".to_owned(), Lt, None, at, Before)
+    );
+    // `o más tarde hoy` starts the next mention rather than binding the
+    // timestamp; the suffix must not swallow it into an overlapping bound.
+    let rows = filters(&analyzer, "2026-07-14T15:00 o más tarde hoy");
+    assert_eq!(
+        rows,
+        [
+            ("2026-07-14T15:00".to_owned(), Range, at, end),
+            ("más tarde hoy".to_owned(), Range, local("2026-07-14T12:00"), local("2026-07-15T00:00")),
+        ]
     );
     // `y después de` starts the next mention rather than binding the timestamp.
     let rows = filters(&analyzer, "2026-07-14T15:00 y después de 2016");
