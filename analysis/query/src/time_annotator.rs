@@ -1,7 +1,7 @@
 //! Trigger-gated query wrapper around [`turbo_grammar::TimeAnnotator`].
 
 use turbo_analysis::{Annotator, Error, Ix, Refs, Span, View};
-use turbo_analysis_layers::{DateTime, DocumentDate, Language, Relation, TimeGrain, TimeKind, Times, Tokens};
+use turbo_analysis_layers::{DateTime, DocumentDate, Language, TimeGrain, Times, Tokens};
 use turbo_grammar::TimeAnnotator;
 
 use crate::clock_window::{extend_clock_head, extend_clock_tail, is_clock_qualifier_ctx};
@@ -106,12 +106,7 @@ impl Annotator for QueryTimeAnnotator {
             &mut heap_trig
         };
         let word = |i: usize, w: &str| text[starts[i] as usize..ends[i] as usize].eq_ignore_ascii_case(w);
-        let approximate = |i: usize| {
-            self.is_spanish
-                && (word(i, "alrededor") || word(i, "cerca"))
-                && i + 1 < n
-                && (word(i + 1, "de") || word(i + 1, "del"))
-        };
+        let approximate = |i: usize| self.is_spanish && crate::spanish_clock::approximate_cue(text, starts, ends, i);
         // Start at the connector so the window reaches the end of
         // `cerca de las dos y media`. An article and number before a noun
         // (`cerca de las dos personas`) do not establish a clock.
@@ -417,17 +412,6 @@ impl Annotator for QueryTimeAnnotator {
                     || (m.grain != TimeGrain::Weekend && splits_weekend(text, starts, ends, start, end))
                 {
                     return;
-                }
-                // A date followed by `alrededor de las ...` resolves as a
-                // single plain datetime. Preserve its cue on the query filter.
-                if self.is_spanish
-                    && m.kind == TimeKind::DateTime
-                    && m.modifier.relation == Relation::None
-                    && text[start as usize..end as usize]
-                        .split_whitespace()
-                        .any(|w| w.eq_ignore_ascii_case("alrededor"))
-                {
-                    m.modifier.relation = Relation::Approx;
                 }
                 m.span = Span::new(start, end);
                 out.push(m);

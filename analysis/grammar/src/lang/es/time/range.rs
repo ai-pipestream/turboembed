@@ -4,13 +4,13 @@
 //! meses`, `antes de 2018`, `a partir de mañana`, `a finales de 2000`,
 //! `más tarde esta semana`, `alrededor de las 2 p.m.`.
 
-use turbo_analysis_layers::{Portion, TimeGrain};
+use turbo_analysis_layers::{Portion, Relation, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::date::unit_grain;
 use crate::lang::en::time::range::{self as en, signed_bound};
-use crate::lang::en::time::{date_of, emit_clock, r, term};
-use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, YearRef};
+use crate::lang::en::time::{date_of, emit_clock, r, term, tval};
+use crate::time::spec::{Clock, DateSpec, Meridiem, Shown, TimeValue, YearRef};
 use crate::value::Value;
 
 use super::{
@@ -23,8 +23,17 @@ fn b_approx(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     en::b_approx(v, c)
 }
 
+/// A date and a modified clock. An approximate clock stays on its own
+/// line (`lunes\ncerca de las tres` is two readings); a signed or worded
+/// bound may follow the date on the next line (`lunes\n< las 15:00`).
 fn b_date_moded(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
-    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
+    let approximate = matches!(
+        tval(c, v.last()?)?,
+        TimeValue::Point { modifier, .. } if modifier.relation == Relation::Approx
+    );
+    if approximate && !crate::time::comparison::horizontal_gaps(c, c.start) {
+        return None;
+    }
     en::b_date_moded(v, c)
 }
 

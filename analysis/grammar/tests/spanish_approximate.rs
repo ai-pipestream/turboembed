@@ -31,3 +31,39 @@ fn an_approximate_clock_cannot_join_a_date_across_lines() {
         assert!(!times.kind.contains(&TimeKind::DateTime), "{text:?}");
     }
 }
+
+/// The line rule is for the approximate cue: a worded bound still takes
+/// the date on the line before it, as on `main`.
+#[test]
+fn a_worded_bound_still_joins_a_date_across_lines() {
+    let annotator = TimeAnnotator::spanish();
+    let text = "lunes\nantes de las 3";
+    let times = annotator.find(text, ViewId::SOURCE, DateTime::parse("2026-07-14T12:00"));
+    let rows: Vec<_> = times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).modifier.relation)).collect();
+    assert_eq!(rows, [(text, Relation::Before)]);
+}
+
+/// `alrededor de` between a date and its clock is the same cue as `cerca
+/// de`: the reading carries `Approx`, so a query need not search the
+/// mention's text for the word.
+#[test]
+fn alrededor_between_a_date_and_clock_marks_the_reading() {
+    let annotator = TimeAnnotator::spanish();
+    let reference = DateTime::parse("2026-07-14T12:00");
+    for (text, timex) in [
+        ("mañana alrededor de las 10 de la mañana", "2026-07-15T10"),
+        ("el lunes alrededor de las 3 de la tarde", "XXXX-WXX-1T15"),
+        ("el 14 de julio alrededor de las 3", "XXXX-07-14T03"),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, reference);
+        let rows: Vec<_> = times
+            .spans
+            .iter()
+            .map(|(i, _)| {
+                let t = times.get(i);
+                (t.kind, t.timex, t.modifier.relation)
+            })
+            .collect();
+        assert_eq!(rows, [(TimeKind::DateTime, timex, Relation::Approx)], "{text}");
+    }
+}

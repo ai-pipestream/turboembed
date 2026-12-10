@@ -395,7 +395,7 @@ pub(crate) fn glued_bound_suffix(lower: &str) -> bool {
 }
 
 /// Spanish cardinal number words, for durations (`dos horas`, `tres días`).
-fn is_es_number_word(lower: &str) -> bool {
+pub(crate) fn is_es_number_word(lower: &str) -> bool {
     matches!(
         lower,
         "cero"
