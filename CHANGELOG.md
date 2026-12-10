@@ -269,6 +269,45 @@ commit before them must be regenerated where a line says
 
 ### Added
 
+- `/metrics` serves per-model series: session asks by priority lane and
+  outcome (`turbo_kserve_model_session_requests_total`), the wait for a
+  session (`turbo_kserve_model_queue_wait_seconds`) apart from each
+  forward pass's device time (`turbo_kserve_model_device_seconds`), the
+  session hold, and forward pass failures. It also serves
+  `process_cpu_seconds_total`, `process_resident_memory_bytes`,
+  `process_start_time_seconds`, `turbo_kserve_build_info`, and device
+  memory (`turbo_kserve_device_memory_total_bytes`,
+  `turbo_kserve_device_memory_used_bytes`), and answers in OpenMetrics
+  1.0 when the scraper's `Accept` header prefers it. Every family is in
+  docs/metrics.md (#3559).
+
+- Request batching for `ModelInfer`: `--batching` (or
+  `TURBO_KSERVE_BATCHING`) gathers concurrent text embedding and rerank
+  calls for a model into one forward pass, waiting at most
+  `max_queue_delay_us` for more rows, with `preferred_batch_sizes` and
+  `max_queued_rows` as options. Answers are the unbatched ones bit for
+  bit; a call's deadline and the `x-turbo-priority` lanes still decide
+  who runs first, and a call with no header on a batching model waits
+  with the `bulk` calls. Off unless set. `/metrics` adds
+  `turbo_kserve_model_batch_requests`, and `turbo-bench serving` records
+  calls per second with batching off and on (docs/grpc.md, Request
+  batching) (#3585).
+
+- HTTP/JSON routes for outside callers: `--http-listen ADDR:PORT` (or
+  `TURBO_KSERVE_HTTP_LISTEN`) answers OpenAI-style `POST /v1/embeddings`
+  (text or token input, `float` or `base64` vectors, `dimensions`) and
+  `GET /v1/models` on a separate HTTP/1.1 listener. Each route is an
+  adapter over a gRPC call (`ModelInfer`, `Capabilities`) and answers
+  that call's vectors bit for bit, under the server's TLS, client
+  certificates, bearer tokens, message limits, `x-turbo-priority` lanes
+  and `grpc-timeout` deadlines. Off unless set; services inside the
+  system call gRPC (docs/http-json.md) (#3663).
+
+- `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
+  response parameter: the tokens its rows gave the model, from the
+  tokenizer pass for text rows and from the mask for token rows
+  (docs/kserve.md, Response parameters) (#3663).
+
 - Experimental Hailo-10H scheduling (#3191). The default burst is 32.
   Set `TURBO_HAILO10H_SCHEDULER_BURST` to 1, 32 or direct before opening
   a device. All modes verify duplicate frames. The runtime excludes
@@ -677,8 +716,27 @@ In what a release holds:
   call reported as written. On Unix the server now needs read
   permission on the snapshot directory as well as write and search
   (#3185).
+- `SearchQualitySummary.views` on `ProjectSearchDocument`: the noise,
+  artifact and text quality figures per view, each labelled `ORIGINAL`
+  (the source view) or `REWRITTEN`, with the layer instance, its
+  provenance and the views it was made from. A measurement is
+  `UNASSESSED`, `WITHHELD`, `FAILED` or `ASSESSED`
+  (`SEARCH_ASSESSMENT_STATE_WITHHELD` is new), and a zero is always a
+  measured zero. Original figures and digests leave only with the
+  source text; under `rewritten_text` alone they are `WITHHELD`. Fields
+  1 to 9 of the summary keep their meaning (docs/grpc-analysis.md)
+  (#3662).
 
 ### Changed
+
+- The gRPC call series of `/metrics` are labelled by the OpenTelemetry
+  RPC conventions: `rpc_system_name`, `rpc_method` (the fully-qualified
+  `package.Service/Method`, `_OTHER` for a path the protos do not
+  define) and `rpc_status_code`, in place of `service`, `method` and
+  `code`. `turbo_kserve_rpc_duration_seconds` carries the status code
+  too, and `turbo_kserve_batch_size` a `model` label. The metric names
+  are unchanged; a dashboard or alert that selects on the old labels
+  needs the new ones (docs/metrics.md, Changed label names) (#3559).
 
 - Hailo-10H verifies duplicate frames before pooling (#3186). Direct
   MiniLM S128 batches of 32 took 236 ms with verification versus

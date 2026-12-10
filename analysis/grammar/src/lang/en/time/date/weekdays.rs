@@ -35,6 +35,7 @@ pub(in crate::lang) fn b_wd_this_rel(v: &[Value], c: &Ctx<'_>) -> Option<Value> 
 }
 
 pub(in crate::lang) fn b_wd_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    crate::time::comparison::horizontal_gaps(c, c.start).then_some(())?;
     emit_date(c, DateSpec::WeekdayDay { weekday: weekday(&v[0])?, day: term(&v[1]).0 as u8, this_month: false })
 }
 
@@ -78,6 +79,21 @@ pub(in crate::lang) fn day_rel(c: &Ctx<'_>, n: i16) -> Option<Value> {
     emit_date(c, DateSpec::Rel { grain: TimeGrain::Day, n })
 }
 
+/// Leave `next` to the following date in `a day after next Monday`.
+pub(super) fn b_day_after_next(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    use crate::{ENGLISH_TIMES, Grammar};
+    if let Some(i) = c.after()
+        && ENGLISH_TIMES
+            .lexicon()
+            .lookup(c.word(i))
+            .iter()
+            .any(|e| matches!(e.dim, WEEKDAY | UNIT | MONTH | SEASON | HOLIDAY))
+    {
+        return None;
+    }
+    day_rel(c, 2)
+}
+
 /// `next business day`, `the following working day`: one working day after
 /// today, skipping weekends.
 pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -88,8 +104,7 @@ pub(super) fn b_next_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     if unit != lexicon::unit(lexicon::BUSINESS_DAY, 1) || flags != 0 {
         return None;
     }
-    let d = crate::time::duration::Duration::of(crate::time::duration::Unit::BusinessDay, crate::time::duration::MILLI);
-    crate::lang::en::time::compose::from_now(c, d)
+    emit_date(c, DateSpec::NextBusinessDay)
 }
 
 pub(in crate::lang) fn b_rel_month_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -209,5 +224,13 @@ pub(in crate::lang) fn b_period_year_spelled(v: &[Value], c: &Ctx<'_>) -> Option
 }
 
 pub(in crate::lang) fn b_year_word(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    // Both English and Dutch accept `=2019`. A comparison or another
+    // operator owns its equals sign, even when the comparison is refused.
+    if c.is_punct(c.start, '=')
+        && crate::time::year_equality_prefix(&c.text[..c.lexeme(c.start + 1).start as usize])
+            != Some(c.lexeme(c.start).start as usize)
+    {
+        return None;
+    }
     emit_date(c, cal(full_year(&v[0])?, 0, 0, 0)?)
 }

@@ -1,20 +1,44 @@
 //! Durations: `30 minutos`, `123,45 segundos`, `una hora y media`, `unos
-//! días`, `todo el día`, `un mes entero`, `tres fines de semana`, `más de
-//! 4 días`.
+//! días`, `todo el día`, `un mes entero`, `tres fines de semana`, `3 días
+//! hábiles`, `más de 4 días`.
 
-use crate::engine::{Item, Rule, node, opt_word, word};
+use crate::engine::{Ctx, Item, Kind, Rule, node, opt_word, word};
 use crate::lang::en::time::duration as en;
+use crate::lang::en::time::lexicon as en_lexicon;
 use crate::lang::en::time::{r, term_value};
 use crate::time::duration::MILLI;
+use crate::value::Value;
 
 use super::super::{NUM, VULGAR};
-use super::{AMOUNT, DUR, UNIT};
+use super::{AMOUNT, DUR, PLURAL, UNIT};
+
+fn b_business_day(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    term_value(en_lexicon::unit(en_lexicon::BUSINESS_DAY, 1), 0)
+}
+
+/// A bare `hábil` is a business day only right after a written number
+/// (`dentro de 1 hábil`); after a word it is the adjective (`un hábil
+/// carpintero`).
+fn b_bare_business_day(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    c.before().is_some_and(|p| c.lexeme(p).kind == Kind::Numeral).then(|| b_business_day(v, c))?
+}
+
+fn b_business_days(_: &[Value], _: &Ctx<'_>) -> Option<Value> {
+    term_value(en_lexicon::unit(en_lexicon::BUSINESS_DAY, 1), PLURAL)
+}
 
 const fn rr(name: &'static str, dim: crate::engine::Dim, items: &'static [Item], build: crate::engine::Build) -> Rule {
     r(name, dim, 0, items, build)
 }
 
 pub(super) static RULES: &[Rule] = &[
+    rr("unit_dia_habil", UNIT, &[word("dia"), word("habil")], b_business_day),
+    rr("unit_habil", UNIT, &[word("habil")], b_bare_business_day),
+    rr("unit_dias_habiles", UNIT, &[word("dias"), word("habiles")], b_business_days),
+    rr("unit_dia_laborable", UNIT, &[word("dia"), word("laborable")], b_business_day),
+    rr("unit_dias_laborables", UNIT, &[word("dias"), word("laborables")], b_business_days),
+    rr("unit_dia_laboral", UNIT, &[word("dia"), word("laboral")], b_business_day),
+    rr("unit_dias_laborales", UNIT, &[word("dias"), word("laborales")], b_business_days),
     rr("amount_num", AMOUNT, &[node(NUM)], en::b_amount_num),
     rr("amount_vulgar", AMOUNT, &[node(VULGAR)], en::b_amount_num),
     rr("amount_unos", AMOUNT, &[word("unos")], en::b_amount_three),
@@ -26,7 +50,9 @@ pub(super) static RULES: &[Rule] = &[
     rr("amount_par", AMOUNT, &[word("un"), word("par"), word("de")], en::b_amount_two),
     rr("amount_media", AMOUNT, &[word("media")], |_, _| term_value(i64::from(MILLI / 2), en::ARTICLE_AMOUNT)),
     rr("dur", DUR, &[node(AMOUNT), node(UNIT)], en::b_dur),
-    rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], en::b_dur_letter),
+    rr("dur_letter_h", DUR, &[node(AMOUNT), word("h")], |v, c| {
+        crate::time::comparison::horizontal_gaps(c, c.end - 2).then(|| en::b_dur_letter(v, c))?
+    }),
     rr("dur_todo_el", DUR, &[word("todo"), word("el"), node(UNIT)], en::b_dur_one),
     rr("dur_toda_la", DUR, &[word("toda"), word("la"), node(UNIT)], en::b_dur_one),
     rr("dur_otro", DUR, &[word("otro"), node(UNIT)], en::b_dur_one),

@@ -218,6 +218,42 @@ impl<'a> Ctx<'a> {
         let l = self.lexeme(i);
         (l.kind == Kind::Punct).then(|| self.text[l.start as usize..].chars().next()).flatten()
     }
+
+    /// Whether any gap between consecutive lexemes inside this match holds a
+    /// paragraph break: U+2029 or two or more line breaks (counting CRLF as
+    /// one).
+    pub fn has_paragraph_break(&self) -> bool {
+        if self.end.saturating_sub(self.start) < 2 {
+            return false;
+        }
+        for i in self.start..self.end - 1 {
+            let gap = &self.text[self.lexeme(i).end as usize..self.lexeme(i + 1).start as usize];
+            if gap_has_paragraph_break(gap) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+fn gap_has_paragraph_break(gap: &str) -> bool {
+    let mut breaks = 0u8;
+    let mut chars = gap.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{2029}' {
+            return true;
+        }
+        if turbo_unicode::whitespace::is_line_break(c as u32) {
+            if c == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            breaks += 1;
+            if breaks >= 2 {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// A language: its lexicon, its rules, how it writes numerals and which
@@ -276,6 +312,11 @@ pub trait Grammar: Send + Sync + 'static {
         true
     }
 
+    /// Interpret neighbouring time mentions after selection, in source order.
+    /// A grammar may refine their values while preserving the matched nodes
+    /// and source spans. The default leaves each reading independent.
+    fn link_times(&self, _text: &str, _parser: &super::chart::Parser, _mentions: &mut [super::chart::Mention]) {}
+
     /// Whether a chosen ordinal hides the numbers that lie inside it. The
     /// default hides them.
     fn shadows(&self, _ordinal: &super::chart::Node) -> bool {
@@ -324,5 +365,28 @@ mod tests {
         assert_eq!(ctx.punct(0), Some('$'));
         assert_eq!(ctx.punct(1), None);
         assert_eq!(ctx.word(2), "over");
+    }
+
+    #[test]
+    fn paragraph_break_requires_blank_line_or_paragraph_separator() {
+        let style =
+            NumeralStyle { mixed_separators: true, space_groups: false, indian_groups: false, decimal_comma: false };
+        let times = Interned::default();
+        for (text, want) in [
+            ("2 days 1 hour", false),
+            ("2 days\n1 hour", false),
+            ("2 days\r\n1 hour", false),
+            ("2 days \n 1 hour", false),
+            ("2 days\n\n1 hour", true),
+            ("2 days\r\n\r\n1 hour", true),
+            ("2 days\n  \n1 hour", true),
+            ("2 days\r\n\t\r\n1 hour", true),
+            ("2 days\u{2029}1 hour", true),
+        ] {
+            let mut lexed = Lexed::default();
+            lexed.lex(text, &style);
+            let ctx = Ctx { text, lexed: &lexed, start: 0, end: lexed.len(), times: &times };
+            assert_eq!(ctx.has_paragraph_break(), want, "{text:?}");
+        }
     }
 }

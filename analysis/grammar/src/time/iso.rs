@@ -1,6 +1,8 @@
 //! Extended calendar timestamps are one written token, even when an invalid
 //! field prevents resolution. Their minutes, seconds and offsets are never
-//! independent clock mentions.
+//! independent clock mentions. A date-free clock carrying an inline `Z` or
+//! numeric offset is the same kind of token: one time at the written clock,
+//! with the offset kept in the TIMEX and never read as a second clock.
 
 use turbo_analysis::Span;
 use turbo_analysis_layers::{Date, DateTime, Modifier, Relation, TimeGrain, TimeKind, TimeMention, Times};
@@ -8,10 +10,16 @@ use turbo_analysis_layers::{Date, DateTime, Modifier, Relation, TimeGrain, TimeK
 use super::zone::{self, Region, Zone};
 use crate::engine::Parser;
 
+mod clock;
+
 pub(crate) struct Literal<'a> {
     pub span: Span,
+    /// The written local part: a calendar timestamp, or the clock of a
+    /// date-free token without its `T`.
     local: &'a str,
     value: Option<DateTime>,
+    /// Seconds after midnight of a date-free clock.
+    clock: Option<u32>,
     zone: Option<Zone>,
     relation: Relation,
     fraction: Fraction,
@@ -62,6 +70,12 @@ fn clock_value(local: &str, clock: &[u8]) -> Option<(DateTime, Fraction)> {
     None
 }
 
+/// Whether the text can hold a token this module reads: a `T` timestamp
+/// separator or a clock colon.
+pub(crate) fn may_contain(text: &str) -> bool {
+    text.as_bytes().iter().any(|b| matches!(b, b'T' | b':'))
+}
+
 fn identifier(c: char) -> bool {
     c == '_' || c.is_alphanumeric() || turbo_unicode::category::general_category(c).is_mark()
 }
@@ -89,11 +103,12 @@ pub fn meridiem_suffix_len(text: &str) -> usize {
 // After a fraction or signed offset, only a written date or clock
 // establishes the comma as a list delimiter.
 fn list_item(text: &str) -> bool {
+    let clock_text = text.strip_prefix('T').unwrap_or(text);
     let end = if text.get(..10).and_then(Date::parse).is_some() {
         10
     } else {
-        let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
-        let (hour, rest) = text.split_at(hour_len);
+        let hour_len = clock_text.bytes().take(2).take_while(u8::is_ascii_digit).count();
+        let (hour, rest) = clock_text.split_at(hour_len);
         let twelve_hour = hour.parse::<u8>().is_ok_and(|h| (1..=12).contains(&h));
         if twelve_hour && meridiem_suffix_len(rest) != 0 {
             return true;
@@ -116,10 +131,11 @@ fn list_item(text: &str) -> bool {
             }
             end += 3;
         }
-        if twelve_hour && meridiem_suffix_len(&text[end..]) != 0 {
+        if twelve_hour && meridiem_suffix_len(&clock_text[end..]) != 0 {
             return true;
         }
-        end
+        end += text.len() - clock_text.len();
+        end + usize::from(text.as_bytes().get(end) == Some(&b'Z'))
     };
     !text[end..].chars().next().is_some_and(identifier)
 }
@@ -157,17 +173,37 @@ fn literal_end(text: &str) -> usize {
     text.len()
 }
 
-/// Whether `c`, glued before a `<` or `>`, makes that sign the end of
+/// Whether `c`, glued before a comparison sign, makes that sign the end of
 /// another operator (`->`, `=>`, `<>`, `!>`, `|>`), which compares nothing.
 /// Timestamps and the grammar's own comparison rules share this test.
 pub(crate) fn operator_char(c: char) -> bool {
-    matches!(c, '!' | '%' | '&' | '*' | '+' | '-' | '/' | '<' | '=' | '>' | '?' | '^' | '|' | '~')
+    matches!(
+        c,
+        '!' | '%'
+            | '&'
+            | '*'
+            | '+'
+            | '-'
+            | '/'
+            | '<'
+            | '='
+            | '>'
+            | '?'
+            | '^'
+            | '|'
+            | '~'
+            | '\u{2264}'
+            | '\u{2265}'
+            | '\u{2a7d}'
+            | '\u{2a7e}'
+    )
 }
 
-/// Finds a complete `>`, `>=`, `<`, or `<=` immediately before a time
-/// expression and returns its byte offset and relation. The input ends at
-/// the expression start and may include horizontal whitespace. Keeping the
-/// original prefix prevents punctuation such as `->` from being split.
+/// Finds a complete `>`, `>=`, `<`, `<=`, `≤`, `≥`, `⩽`, or `⩾` immediately
+/// before a time expression and returns its byte offset and relation. The
+/// input ends at the expression start and may include horizontal whitespace.
+/// Keeping the original prefix prevents punctuation such as `->` from being
+/// split.
 pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
     let prefix = text.trim_end_matches(super::comparison::horizontal_space);
     // A spaced two-character operator (`> =`, `< =`) on one line compares
@@ -188,9 +224,16 @@ pub fn comparison_prefix(text: &str) -> Option<(usize, Relation)> {
             }
         }
     }
-    for (sign, relation) in
-        [(">=", Relation::Since), ("<=", Relation::Until), (">", Relation::After), ("<", Relation::Before)]
-    {
+    for (sign, relation) in [
+        (">=", Relation::Since),
+        ("<=", Relation::Until),
+        ("\u{2265}", Relation::Since),
+        ("\u{2264}", Relation::Until),
+        ("\u{2a7e}", Relation::Since),
+        ("\u{2a7d}", Relation::Until),
+        (">", Relation::After),
+        ("<", Relation::Before),
+    ] {
         if let Some(before) = prefix.strip_suffix(sign) {
             // The sign must start at an operator boundary, and a `>` that
             // closes a markup tag (`<updated>`, `</td>`) compares nothing.
@@ -230,6 +273,7 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
     parser.lex(text, std::iter::empty());
     let mut out = Vec::new();
     let mut breaks = Vec::new();
+    let mut dated = Vec::new();
     // Use the lexer's visible T tokens so a skipped URL cannot produce a row.
     let mut consumed = 0;
     for t in &parser.lexed().lexemes {
@@ -279,18 +323,62 @@ pub(crate) fn parse<'a>(parser: &mut Parser, text: &'a str, region: Option<Regio
             },
         };
         consumed = end;
+        dated.push((start, end));
         let (start, relation) = super::comparison_sign(text, start, end).unwrap_or((start, Relation::None));
-        out.push(Literal { span: Span::new(start as u32, end as u32), local, value, zone, relation, fraction });
+        out.push(Literal {
+            span: Span::new(start as u32, end as u32),
+            local,
+            value,
+            clock: None,
+            zone,
+            relation,
+            fraction,
+        });
     }
+    clock::date_free_clocks(parser, text, &dated, &mut out, &mut breaks);
+    out.sort_by_key(|literal| literal.span.start);
+    breaks.sort_unstable();
     if !breaks.is_empty() {
         parser.lex(text, breaks.into_iter());
     }
     parser.parse_lexed(text);
+    clock::drop_composed(parser, text, &mut out);
     out
 }
 
 impl Literal<'_> {
     pub fn push(&self, times: &mut Times, timex: &mut String) {
+        if let Some(seconds) = self.clock {
+            timex.clear();
+            timex.push('T');
+            timex.push_str(self.local);
+            let mut start = Some(i64::from(seconds));
+            if let Some(zone) = self.zone {
+                if let Some(offset) = zone::offset_for(zone, None) {
+                    zone::suffix(timex, offset).expect("writing to String");
+                } else {
+                    timex.clear();
+                    start = None;
+                }
+            }
+            let end = match self.relation {
+                Relation::Before | Relation::Until => start.take(),
+                _ => None,
+            };
+            times.push(TimeMention {
+                span: self.span,
+                kind: if self.relation == Relation::None { TimeKind::Time } else { TimeKind::TimeRange },
+                grain: if self.local.len() == 5 { TimeGrain::Minute } else { TimeGrain::Second },
+                modifier: Modifier::relation(self.relation),
+                start,
+                end,
+                duration_ms: None,
+                ambiguous: false,
+                relative: false,
+                timex,
+            });
+            return;
+        }
         let Some(value) = self.value else { return };
         timex.clear();
         match self.fraction {
@@ -330,6 +418,7 @@ impl Literal<'_> {
             end,
             duration_ms: None,
             ambiguous: false,
+            relative: false,
             timex,
         });
     }

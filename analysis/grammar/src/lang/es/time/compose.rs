@@ -93,6 +93,13 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_clock_date", DT, &[node(CLOCK), opt_word(","), node(DATE)], en::b_clock_date),
     rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], en::b_clock_date),
     rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], b_bare_date),
+    // A numbered date can include the connector itself: a las 9 del día 3.
+    rr("dt_bare_del_dia", DT, &[node(BARE), node(DATE)], |v, c| {
+        if c.end - c.start < 4 || c.word(c.start + 1) != "del" || c.word(c.start + 2) != "dia" {
+            return None;
+        }
+        b_bare_date(v, c)
+    }),
     rr("dt_clock_el_date", DT, &[node(CLOCK), word("el"), node(DATE)], en::b_clock_date),
     rr("dt_bare_de_day", DT, &[node(BARE), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, true)),
     rr("dt_clock_de_day", DT, &[node(CLOCK), node(DE), node(MDAY)], |v, c| b_clock_of_day(v, c, false)),

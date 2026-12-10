@@ -23,7 +23,7 @@ impl CargoBuild {
         }
     }
 
-    pub(super) fn check(&self) -> Result<()> {
+    pub(crate) fn check(&self) -> Result<()> {
         if !matches!(self.profile.as_str(), "debug" | "release") {
             return Err(format!("unknown Cargo PROFILE {:?}", self.profile));
         }
