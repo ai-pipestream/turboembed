@@ -452,6 +452,23 @@ fn or_earlier_yields_only_to_a_whole_earlier_phrase() {
         found("3pm or earlier this morning", at),
         ["3pm or earlier|timerange|T15|until", "this morning|datetimerange|2016-11-07TMO|"],
     );
+    // The bound yields to `yesterday`, `last` and a glued `-than` as it does to
+    // `today`, `this` and `than`; a plural unit starts no such phrase, and
+    // `6ish` is a bound clock like `6pm`.
+    for (text, phrase) in [
+        ("3pm or earlier yesterday", "earlier yesterday|datetimerange|2016-11-06|start"),
+        ("3pm or earlier last week", "earlier last week|daterange|2016-W44|start"),
+        ("3pm or earlier-than 5pm", "earlier-than 5pm|timerange|T17|before"),
+    ] {
+        assert_eq!(found(text, at), ["3pm|time|T15|", phrase], "{text}");
+    }
+    for text in ["3pm or earlier this weeks", "3pm or earlier in the weeks"] {
+        assert_eq!(found(text, at), ["3pm or earlier|timerange|T15|until"], "{text}");
+    }
+    assert_eq!(
+        found("6ish or earlier Wednesday", at),
+        ["6ish or earlier|timerange|T06|until", "Wednesday|date|XXXX-WXX-3|"],
+    );
     // `earlier than` yields only to a point it can read from the next word.
     assert_eq!(found("3pm or earlier than five pm", at), ["3pm or earlier|timerange|T15|until", "five pm|time|T17|"],);
     assert_eq!(
