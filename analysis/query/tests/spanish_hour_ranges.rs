@@ -1,3 +1,4 @@
+use turbo_analysis::OffsetTable;
 use turbo_analysis_layers::TimeKind;
 use turbo_query::{Date, DateTime, OnePassQueryAnalyzer, QueryComparisonOp, StructuredFilterPayload};
 
@@ -174,4 +175,114 @@ fn hour_unit_durations_stay_durations() {
             "{query}"
         );
     }
+}
+
+/// Glued `2h` / `2horas`, a decomposed `media`, and a following date.
+/// Hour 24 and a counted tail stay durations. The clock's byte span maps
+/// back from UTF-16 and from code points.
+#[test]
+fn glued_half_past_clocks_and_counted_tails() {
+    let analyzer = analyzer();
+    let half = 2 * 3600 + 30 * 60;
+    for (query, surface, end) in [
+        ("hasta las 2h y media", "hasta las 2h y media", half),
+        ("hasta las 2horas y media", "hasta las 2horas y media", half),
+        ("hasta las 2 h y medi\u{0301}a", "hasta las 2 h y medi\u{0301}a", half),
+        ("hasta las 2h y medi\u{0301}a", "hasta las 2h y medi\u{0301}a", half),
+        ("hasta las 2 h y media de la tarde", "hasta las 2 h y media de la tarde", 14 * 3600 + 30 * 60),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.comparison, QueryComparisonOp::Lt, "{query}");
+        assert_eq!(f.surface, surface, "{query}");
+        assert_eq!(
+            (t.kind, t.start_epoch_seconds, t.end_epoch_seconds),
+            (TimeKind::TimeRange, None, Some(end)),
+            "{query}"
+        );
+    }
+
+    for (query, surface, start) in [
+        ("a las 2h y media", "2h y media", half),
+        ("a las 2horas y media", "2horas y media", half),
+        ("a las 2 h y medi\u{0301}a", "2 h y medi\u{0301}a", half),
+        ("a las 14 h", "14 h", 14 * 3600),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.surface, surface, "{query}");
+        assert_eq!((t.kind, t.start_epoch_seconds), (TimeKind::Time, Some(start)), "{query}");
+    }
+
+    let monday = DateTime::parse("2026-07-20T00:00").unwrap().local_seconds();
+    for (query, surface, kind) in [
+        ("hasta las 2 h y media el lunes", "hasta las 2 h y media el lunes", TimeKind::DateTimeRange),
+        ("hasta las 2 h y media del lunes", "hasta las 2 h y media del lunes", TimeKind::DateTimeRange),
+        ("hasta las 2h y media del lunes", "hasta las 2h y media del lunes", TimeKind::DateTimeRange),
+        ("a las 2 h y media del lunes", "2 h y media del lunes", TimeKind::DateTime),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.surface, surface, "{query}");
+        assert_eq!(t.kind, kind, "{query}");
+        let bound = if kind == TimeKind::DateTime { t.start_epoch_seconds } else { t.end_epoch_seconds };
+        assert_eq!(bound, Some(monday + half), "{query}");
+    }
+
+    for (query, surface, duration_ms) in [
+        ("dura 2h y media", "2h y media", 9_000_000),
+        ("hasta las 2h y media de viaje", "hasta las 2h y media", 9_000_000),
+        ("hasta las 2 h y media de la cirug\u{00ed}a", "hasta las 2 h y media", 9_000_000),
+        ("a las 2 h y media de la cirug\u{00ed}a", "2 h y media", 9_000_000),
+        ("hasta las 2 h y media diarias", "hasta las 2 h y media", 9_000_000),
+        ("a las 2 h diarias", "2 h", 2 * 3_600_000),
+        ("a las 2 h de espera", "2 h", 2 * 3_600_000),
+        ("y las 24 h", "24 h", 24 * 3_600_000),
+        ("a las 24 h y media", "24 h y media", 24 * 3_600_000 + 1_800_000),
+        ("hasta las 24 horas y media", "hasta las 24 horas y media", 24 * 3_600_000 + 1_800_000),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.surface, surface, "{query}");
+        assert_eq!(
+            (t.kind, t.duration_ms, t.start_epoch_seconds, t.end_epoch_seconds),
+            (TimeKind::Duration, Some(duration_ms), None, None),
+            "{query}"
+        );
+    }
+
+    for query in
+        ["dura 2 h y media el lunes", "durante las 2 h y media el lunes", "hasta las 2 h y media de viaje el lunes"]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        let [dur, day] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(d) = &dur.payload else { panic!("{query}: {dur:?}") };
+        let StructuredFilterPayload::Temporal(date) = &day.payload else { panic!("{query}: {day:?}") };
+        assert_eq!((d.kind, d.duration_ms), (TimeKind::Duration, Some(9_000_000)), "{query}");
+        assert_eq!((date.kind, date.start_epoch_seconds), (TimeKind::Date, Some(monday)), "{query}");
+    }
+
+    let text = "m\u{00e1}s tarde de las 2 h y medi\u{0301}a";
+    let plan = analyzer.analyze(text).unwrap();
+    let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    let table = OffsetTable::build(text);
+    let (start, end) = (f.span.start, f.span.end);
+    assert_eq!(&text[f.span.range()], text);
+    assert!(text.is_char_boundary(start as usize) && text.is_char_boundary(end as usize));
+    let u16s = table.to_utf16(text, start);
+    let u16e = table.to_utf16(text, end);
+    assert_eq!(table.from_utf16(text, u16s).unwrap(), start);
+    assert_eq!(table.from_utf16(text, u16e).unwrap(), end);
+    let cps = table.to_code_point(text, start);
+    let cpe = table.to_code_point(text, end);
+    assert_eq!(table.from_code_point(text, cps).unwrap(), start);
+    assert_eq!(table.from_code_point(text, cpe).unwrap(), end);
+    assert_ne!(end - start, u16e.0 - u16s.0);
+    let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+    assert_eq!(f.comparison, QueryComparisonOp::Gt);
+    assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, Some(half), None));
 }

@@ -190,6 +190,11 @@ pub(super) static RULES: &[Rule] = &[
     rr("clock_bare_ampm", CLOCK, &[node(BARE), node(AMPM)], en::b_clock_ampm),
     rr("clock_ampm", CLOCK, &[node(CLOCK), node(AMPM)], en::b_clock_ampm),
     rr("clock_bare_h", CLOCK, &[node(DIG), glued_word("h")], |v, c| {
+        // `2h y media` belongs to the half-past rule, including when that
+        // rule leaves a counted duration (`hasta las 2h y media de viaje`).
+        if super::same_line_half_past(c, c.end - 1) {
+            return None;
+        }
         if c.start >= 2 && c.word(c.start - 2) == "a" && after_article(c) {
             crate::time::comparison::horizontal_gaps(c, c.start - 2).then(|| b_hour_word(v, c, false))?
         } else {
@@ -216,6 +221,9 @@ pub(super) static RULES: &[Rule] = &[
     }),
     r("clock_spaced_h_y_media", CLOCK, 3, &[node(DIG), word("h"), word("y"), word("media")], |v, c| {
         b_hour_unit_half(v, c, true)
+    }),
+    r("clock_glued_h_y_media", CLOCK, 3, &[node(DIG), glued_word("h"), word("y"), word("media")], |v, c| {
+        b_hour_unit_half(v, c, false)
     }),
     rr("clock_en_punto", CLOCK, &[node(BARE), word("en"), word("punto")], en::b_same_clock),
     rr("clock_y_media", CLOCK, &[node(BARE), word("y"), word("media")], b_half),

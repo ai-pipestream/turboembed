@@ -72,6 +72,7 @@ fn b_hour_bound(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
         || term(&v[1]).0 > 23
         || c.lexeme(c.end - 1).glued
         || part_follows(c)
+        || super::same_line_half_past(c, c.end - 1)
     {
         return None;
     }
@@ -106,6 +107,11 @@ fn unit_follows(c: &Ctx<'_>) -> bool {
     // `las 2 h de la tarde` is read by the clock rules, as on its own.
     if part_at(c, unit + 1) {
         return false;
+    }
+    // `2h y media` is one half-past clock, or a duration when the hours
+    // are counted. A bare `hasta las 2` must not outrank that reading.
+    if super::same_line_half_past(c, unit) {
+        return true;
     }
     // Only digits can be a bound with its unit, and only an hour is one
     // (`b_hour_bound`).
