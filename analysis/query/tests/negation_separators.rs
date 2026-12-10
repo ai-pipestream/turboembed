@@ -192,6 +192,7 @@ fn a_separator_joins_the_cue_to_each_leading_relation_word() {
         "no anterior a 2016",
         "no desde 2016",
         "no después de 2016",
+        "no despue\u{0301}s de 2016",
         "no DESPUÉS de 2016",
         "no despues de 2016",
         "no hasta 2016",

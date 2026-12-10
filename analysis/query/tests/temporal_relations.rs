@@ -87,6 +87,9 @@ fn spanish_relations() {
     check(&[
         ("antes de las 3 de la tarde", Lt, None, THREE_PM, Before),
         ("después de las 3 de la tarde", Gt, THREE_PM, None, After),
+        ("despue\u{0301}s de las 3 de la tarde", Gt, THREE_PM, None, After),
+        ("DESPUE\u{0301}S de 2016", Gte, local("2017-01-01T00:00"), None, After),
+        ("no despue\u{0301}s de 2016", Lt, None, local("2017-01-01T00:00"), Before),
         ("antes del lunes", Lt, None, local("2026-07-20T00:00"), Before),
         // `después de` a year is after its end, as `after 2016` is.
         ("después de 2016", Gte, local("2017-01-01T00:00"), None, After),
@@ -557,6 +560,7 @@ fn a_cue_after_a_day_range_keeps_the_range() {
         ("del lunes al viernes posterior a las 3", QueryComparisonOp::Gt, "las 3"),
         ("del lunes al viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
         ("del lunes al viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes despue\u{0301}s de las 3", QueryComparisonOp::Gt, "las 3"),
         ("del lunes al viernes despues de las 3", QueryComparisonOp::Gt, "las 3"),
         ("de lunes a viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
         ("del lunes hasta el viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
