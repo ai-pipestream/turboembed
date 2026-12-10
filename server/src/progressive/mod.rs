@@ -265,6 +265,7 @@ fn build_pipeline(
             relations,
             relation_model,
             vocabulary: req.vocabulary.as_ref(),
+            query: pinned.as_ref().and_then(|p| p.query.as_ref()).or(req.query.as_ref()),
             scope,
         },
     )

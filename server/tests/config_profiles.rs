@@ -197,6 +197,12 @@ async fn the_load_refuses_a_profile_that_fails_its_check() {
             "policy `absent` is not a --pii-policy id",
         ),
         (true, format!(r#"[{tokens},"turbo:gliner"]"#), "", "turbo:gliner requires model"),
+        (
+            true,
+            format!(r#"[{tokens},"turbo:extractive-qa"]"#),
+            "",
+            "requires bundle 'TASK_EXTRACTIVE_QA', which is not loaded",
+        ),
     ];
     for (tiny, steps, extra, want) in cases {
         let json = format!(r#"{{"profiles":[{{"name":"p","version":"1","steps":{steps}{extra}}}]}}"#);
@@ -272,4 +278,48 @@ async fn a_profile_redacts_with_the_policy_it_fixes() {
     let (code, turbo, msg) = refusal_of(&mut c, asked).await;
     assert_eq!((code, turbo), (Code::InvalidArgument, TURBO_E_INVALID_ARGUMENT), "{msg}");
     assert!(msg.contains("fixes the turbo-pii:redact policy 'test-policy'; leave pii_redaction unset"), "{msg}");
+}
+
+#[tokio::test]
+async fn a_profile_fixes_the_rerank_and_qa_models() {
+    let (rerank, qa) = (make_rerank_bundle("PAIR_BERT"), make_qa_bundle());
+    let served = |dir: &BundleDir, name: &str| ModelConfig {
+        bundle: dir.0.to_str().unwrap().into(),
+        name: Some(name.into()),
+        ..tiny_model()
+    };
+    let chunks = r#""turbo-structure:blocks","turbo-sentdetect:rules","turbo-tokenize:uax29-untyped",
+        "turbo:structure-boundaries",{"step":"turbo:subwords","model":"tiny-bert-bundle"},"turbo:chunker""#;
+    let json = format!(
+        r#"{{"profiles":[{{"name":"ask-v1","version":"1","steps":[{chunks},
+        {{"step":"turbo:rerank","model":"rerank"}},{{"step":"turbo:extractive-qa","model":"qa"}}]}}]}}"#
+    );
+    let models = vec![tiny_model(), served(&rerank, "other"), served(&rerank, "rerank"), served(&qa, "qa")];
+    let (s, mut c) = start(models, profiles(&json)).await;
+    s.load().await.unwrap();
+
+    let query = |rerank: &str, qa: &str| {
+        Some(PipelineQuery { text: "Which page jams?".into(), rerank_model: rerank.into(), qa_model: qa.into() })
+    };
+    let steps = [&STEPS[..3], &STEPS[5..8], &["turbo:rerank", "turbo:extractive-qa"]].concat();
+    let (by_list, from_steps) =
+        run(&mut c, AnalyzePipelineRequest { query: query("rerank", "qa"), ..request("", &steps, NAME) }).await;
+    let (by_name, from_profile) =
+        run(&mut c, AnalyzePipelineRequest { query: query("", ""), ..request("ask-v1", &[], "") }).await;
+    assert_eq!(by_name, by_list);
+    assert_eq!(by_name[0], "turbo:question");
+    assert_eq!(from_profile.graph, from_steps.graph, "the same graph, byte for byte");
+    let caps = c.capabilities(CapabilitiesRequest {}).await.unwrap().into_inner();
+    let listed = &caps.profiles.last().unwrap().layers;
+    for layer in ["turbo:question", "turbo:reranked<turbo:chunks>", "turbo:answers"] {
+        assert!(listed.iter().any(|l| l == layer), "{layer} not in {listed:?}");
+    }
+
+    // The request names another reranker, or no question.
+    let other = AnalyzePipelineRequest { query: query("other", ""), ..request("ask-v1", &[], "") };
+    let (code, turbo, msg) = refusal_of(&mut c, other).await;
+    assert_eq!((code, turbo), (Code::InvalidArgument, TURBO_E_INVALID_ARGUMENT), "{msg}");
+    assert!(msg.contains("field 20") && msg.contains("leave query.rerank_model empty or name 'rerank'"), "{msg}");
+    let (_, _, msg) = refusal_of(&mut c, request("ask-v1", &[], "")).await;
+    assert!(msg.contains("turbo:rerank requires query.text"), "{msg}");
 }

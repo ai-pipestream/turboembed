@@ -24,11 +24,12 @@ use super::normalize::{
 
 mod block5;
 pub mod heads;
+mod query;
 mod relations;
 
 use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT};
 use crate::pii_policy::Redaction;
-use crate::proto::result::VocabularyBinding;
+use crate::proto::result::{PipelineQuery, VocabularyBinding};
 use crate::state::State;
 use crate::vocabulary::ResolvedVocabulary;
 
@@ -183,6 +184,8 @@ pub(crate) struct StepOptions<'a> {
     pub(crate) relations: Option<ZeroShotRelationConfig>,
     pub(crate) relation_model: &'a str,
     pub(crate) vocabulary: Option<&'a VocabularyBinding>,
+    /// The query, and the models, of the query steps (#3523).
+    pub(crate) query: Option<&'a PipelineQuery>,
     pub(crate) scope: super::cache::CallScope,
 }
 
@@ -214,7 +217,7 @@ pub(crate) fn compile_analyzer_with_state(
     required_bundles: &[&str],
     options: StepOptions<'_>,
 ) -> Result<Analyzer, Failure> {
-    let StepOptions { redaction, open_span, ensemble, relations, relation_model, vocabulary, scope } = options;
+    let StepOptions { redaction, open_span, ensemble, relations, relation_model, vocabulary, query, scope } = options;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -222,6 +225,7 @@ pub(crate) fn compile_analyzer_with_state(
     // A step named by a legacy layer id runs as the step its current id names.
     let canonical: Vec<_> = step_names.iter().map(|&s| turbo_analysis::ids::canonical_layer_name(s)).collect();
     let step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
+    let query = query::resolve(state, &step_vec, query, scope.clone())?;
     let wants_gliner = step_vec.contains(&"turbo:gliner");
     let gliner = if wants_gliner {
         let schema = open_span.ok_or_else(|| bad("turbo:gliner requires open_span labels"))?;
@@ -259,7 +263,18 @@ pub(crate) fn compile_analyzer_with_state(
         embed_cx.as_ref().map(|cx| &*cx.loaded),
         vocabulary,
     )?;
-    compile_pipeline_with(initial_doc, step_names, embed_cx, gliner, voters, relation, profile_name, redaction, &vocab)
+    let models = Steps { embed_cx, gliner, voters, relation, query };
+    compile_pipeline_with(initial_doc, step_names, models, profile_name, redaction, &vocab)
+}
+
+/// What the model steps of a call run on.
+#[derive(Default)]
+pub(super) struct Steps {
+    embed_cx: Option<EmbedContext>,
+    gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
+    voters: Option<ensemble::Voters>,
+    relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
+    query: Option<query::QueryPlan>,
 }
 
 pub(crate) fn compile_pipeline(
@@ -270,21 +285,19 @@ pub(crate) fn compile_pipeline(
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
-    compile_pipeline_with(initial_doc, step_names, embed_cx, None, None, None, profile_name, redaction, vocabulary)
+    let models = Steps { embed_cx, ..Steps::default() };
+    compile_pipeline_with(initial_doc, step_names, models, profile_name, redaction, vocabulary)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn compile_pipeline_with(
     initial_doc: &Document,
     step_names: &[&str],
-    embed_cx: Option<EmbedContext>,
-    gliner: Option<(gliner::GlinerTarget, ExtractionSchema)>,
-    voters: Option<ensemble::Voters>,
-    relation: Option<(relations::RelationTarget, ZeroShotRelationConfig)>,
+    models: Steps,
     profile_name: &str,
     redaction: Option<&Redaction>,
     vocabulary: &ResolvedVocabulary,
 ) -> Result<Analyzer, Failure> {
+    let Steps { embed_cx, gliner, voters, relation, query } = models;
     let redacts = step_names.iter().any(|&s| block5::is_redact_step(s));
     if redaction.is_some() && !redacts {
         return Err(bad("pii_redaction is set but the steps do not include turbo-pii:redact"));
@@ -292,6 +305,7 @@ fn compile_pipeline_with(
     let canonical: Vec<_> = step_names.iter().map(|&s| turbo_analysis::ids::canonical_layer_name(s)).collect();
     let mut step_vec: Vec<&str> = canonical.iter().map(|s| s.as_ref()).collect();
     block5::append_bound_glossary(&mut step_vec, vocabulary);
+    query::with_question(&mut step_vec, query.as_ref());
     let step_names = step_vec.as_slice();
     let step_names = &heads::expand(step_names, embed_cx.as_ref())?[..];
     let who = if profile_name.is_empty() { "pipeline".to_string() } else { format!("profile '{profile_name}'") };
@@ -385,6 +399,11 @@ fn compile_pipeline_with(
             continue;
         }
 
+        let (builder_q, handled_q) = query::add_step(builder, name, query.as_ref(), active_norm_view);
+        builder = builder_q;
+        if handled_q {
+            continue;
+        }
         let (next_builder, handled) =
             block5::add_step(builder, name, embed_cx.as_ref(), &norm_chain, step_names, redaction, vocabulary)?;
         let (next_builder, handled) = match handled {

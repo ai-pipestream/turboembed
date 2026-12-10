@@ -1349,6 +1349,28 @@ message AnalyzePipelineRequest
   // InspectDocumentGraph call (issue #2517 F15). Unset answers no
   // projection, as before.
   optional TypedResultOptions typed_result = 18;
+
+  // The query the turbo:rerank and turbo:extractive-qa steps read, and
+  // the models they run on (#3523). Required by either step; refused
+  // when the steps include neither and no turbo:question.
+  optional PipelineQuery query = 20;
+}
+
+// What the query steps of a pipeline read: the text, written to the
+// document as the turbo:question layer by the turbo:question step, and
+// the served models the steps score and answer with.
+message PipelineQuery
+{
+  // The query turbo:rerank scores the chunks against and the question
+  // turbo:extractive-qa answers. Must not be empty.
+  string text = 1;
+  // A served TASK_RERANK model for turbo:rerank; empty selects the first
+  // served one. Refused when the steps do not include turbo:rerank.
+  string rerank_model = 2;
+  // A served TASK_EXTRACTIVE_QA model for turbo:extractive-qa; empty
+  // selects the first served one. Refused when the steps do not include
+  // turbo:extractive-qa.
+  string qa_model = 3;
 }
 
 // Which view and offsets the progressive Complete event's typed

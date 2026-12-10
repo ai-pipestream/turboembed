@@ -20,7 +20,7 @@ use crate::proto::model_infer_response::InferOutputTensor;
 use crate::proto::result::InputTokens;
 use crate::proto::{InferParameter, ModelInferRequest, ModelInferResponse};
 use crate::results::{MAX_RERANK_ITEMS, f32s};
-use crate::state::{Loaded, Served, Slot, State};
+use crate::state::{Loaded, Served, Slot};
 use crate::status::RERANK_OPTIONS;
 use crate::stream::run::{input_tokens, read_output};
 
@@ -294,10 +294,11 @@ pub fn rerank_options(params: &HashMap<String, InferParameter>) -> Result<turbo_
 }
 
 /// Scores `(query, passage)` pairs across `max_batch`-sized chunks on `slot`,
-/// checking `deadline` before each write and run and returning one raw logit per
-/// candidate in input order (`#2609`).
+/// checking `deadline` before each write and run, counting each run in
+/// `runs` (the server's model executions), and returning one raw logit
+/// per candidate in input order (`#2609`).
 pub(crate) fn score_rerank_batches<P: AsRef<str>>(
-    state: &State,
+    runs: &std::sync::atomic::AtomicU64,
     loaded: &Loaded,
     slot: &Slot,
     query: &str,
@@ -325,7 +326,7 @@ pub(crate) fn score_rerank_batches<P: AsRef<str>>(
             .collect();
         slot.session.write_pairs(&pairs, opts)?;
         check_before_exec(deadline, &loaded.metrics)?;
-        state.stream.runs.fetch_add(1, Ordering::Relaxed);
+        runs.fetch_add(1, Ordering::Relaxed);
         let output = slot.run(pairs.len())?;
         let (dim, dtype, bytes) = read_output(&output, pairs.len())?;
         drop(output);

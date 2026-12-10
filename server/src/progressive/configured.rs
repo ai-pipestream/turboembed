@@ -22,7 +22,7 @@ use crate::api::{Failure, TURBO_E_INVALID_ARGUMENT, TURBO_E_INVALID_STATE};
 use crate::config::{ModelSlot, ProfileConfig};
 use crate::pii_policy::Redaction;
 use crate::proto::result::{
-    AnalyzePipelineRequest, OpenRelationLabel, OpenRelationSchema, OpenSpanSchema, ProfileCapabilities,
+    AnalyzePipelineRequest, OpenRelationLabel, OpenRelationSchema, OpenSpanSchema, PipelineQuery, ProfileCapabilities,
 };
 use crate::state::State;
 
@@ -30,6 +30,7 @@ use crate::state::State;
 const MODEL_FIELD: u32 = 7;
 const PII_REDACTION_FIELD: u32 = 12;
 const RELATION_MODEL_FIELD: u32 = 16;
+const QUERY_FIELD: u32 = 20;
 
 /// A configured profile that passed its check, and the layers its
 /// checked pipeline writes.
@@ -175,8 +176,15 @@ fn check(state: &State, at: usize, p: &ProfileConfig) -> Result<ServedProfile, S
         config::relations(Some(&OpenRelationSchema { labels: vec![label], ..Default::default() }))
     });
     let redaction = p.policy().map(|id| named_policy(state, id)).transpose().map_err(|f| fail(&f.message))?;
+    // A stand-in query, with the models the profile fixes, for the query steps.
+    let query = ["turbo:question", "turbo:rerank", "turbo:extractive-qa"].into_iter().any(has).then(|| PipelineQuery {
+        text: "query".into(),
+        rerank_model: p.model(ModelSlot::Rerank).unwrap_or("").into(),
+        qa_model: p.model(ModelSlot::Qa).unwrap_or("").into(),
+    });
     let options = StepOptions {
         redaction: redaction.as_ref(),
+        query: query.as_ref(),
         open_span,
         relations: relations.flatten(),
         relation_model: p.model(ModelSlot::Relation).unwrap_or(""),
@@ -211,6 +219,9 @@ pub(crate) struct Pinned<'a> {
     pub(crate) model: &'a str,
     pub(crate) relation_model: &'a str,
     pub(crate) redaction: Option<Redaction>,
+    /// The request's query with the rerank and QA models the profile
+    /// fixes; None when it fixes neither.
+    pub(crate) query: Option<PipelineQuery>,
 }
 
 /// The profile's fixed settings against the request's: a request may
@@ -234,6 +245,19 @@ pub(crate) fn pin<'a>(
     let model = slot(p.config.model(ModelSlot::Model), &req.model, MODEL_FIELD, "model")?;
     let relation_model =
         slot(p.config.model(ModelSlot::Relation), &req.relation_model, RELATION_MODEL_FIELD, "relation_model")?;
+    let asked = req.query.as_ref();
+    let rerank = p.config.model(ModelSlot::Rerank);
+    let qa = p.config.model(ModelSlot::Qa);
+    let query = match rerank.is_some() || qa.is_some() {
+        false => None,
+        true => {
+            let mut q = asked.cloned().unwrap_or_default();
+            q.rerank_model =
+                slot(rerank, asked.map_or("", |q| &q.rerank_model), QUERY_FIELD, "query.rerank_model")?.into();
+            q.qa_model = slot(qa, asked.map_or("", |q| &q.qa_model), QUERY_FIELD, "query.qa_model")?.into();
+            Some(q)
+        }
+    };
     let redaction = match p.config.policy() {
         None => None,
         Some(id) if req.pii_redaction.is_some() => {
@@ -242,5 +266,5 @@ pub(crate) fn pin<'a>(
         }
         Some(id) => Some(named_policy(state, id)?),
     };
-    Ok(Pinned { model, relation_model, redaction })
+    Ok(Pinned { model, relation_model, redaction, query })
 }

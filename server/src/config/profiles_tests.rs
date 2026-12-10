@@ -161,6 +161,28 @@ fn a_relation_model_and_an_embed_model_fill_different_fields() {
 }
 
 #[test]
+fn the_rerank_and_qa_models_fill_the_querys_fields() {
+    let json = r#"{"profiles":[{"name":"x","version":"1","steps":[
+        {"step":"turbo:chunk-vectors","model":"e5"},
+        {"step":"turbo:rerank","model":"ms-marco"},
+        {"step":"turbo:extractive-qa","model":"squad"}
+    ]}]}"#;
+    let file = parse(json.as_bytes()).unwrap();
+    let p = &file.profiles[0];
+    assert_eq!(
+        [ModelSlot::Model, ModelSlot::Rerank, ModelSlot::Qa].map(|s| p.model(s)),
+        [Some("e5"), Some("ms-marco"), Some("squad")]
+    );
+    assert_eq!([ModelSlot::Rerank.field(), ModelSlot::Qa.field()], ["query.rerank_model", "query.qa_model"]);
+    let two = r#"{"profiles":[{"name":"x","version":"1","steps":[
+        {"step":"turbo:rerank","model":"ms-marco"},{"step":"turbo:extractive-qa","model":"squad"},
+        {"step":"turbo:rerank","model":"bge"}]}]}"#;
+    let msg = refused(two);
+    assert!(msg.contains("profiles[0].steps[2].model: `bge` differs from `ms-marco`"), "{msg}");
+    assert!(msg.contains("`query.rerank_model`"), "{msg}");
+}
+
+#[test]
 fn check_list_refuses_what_the_reader_refuses() {
     let good = ProfileConfig {
         name: "p".into(),

@@ -13,9 +13,10 @@ use crate::edge::json::{Bad, Read, Reader};
 pub struct ProfileStep {
     pub step: String,
     /// The served model the step runs on. `turbo:zero-shot-relations`
-    /// takes it as the request's `relation_model`, every other step as
-    /// the request's `model`, so the steps of one profile that read
-    /// `model` all name the same one.
+    /// takes it as the request's `relation_model`, `turbo:rerank` as
+    /// `query.rerank_model`, `turbo:extractive-qa` as `query.qa_model`,
+    /// every other step as the request's `model`, so the steps of one
+    /// profile that read `model` all name the same one.
     pub model: Option<String>,
     /// The `--pii-policy` id `turbo-pii:redact` redacts with; required by
     /// that step and refused on any other.
@@ -40,6 +41,10 @@ pub enum ModelSlot {
     Model,
     /// `AnalyzePipelineRequest.relation_model`.
     Relation,
+    /// `AnalyzePipelineRequest.query.rerank_model`.
+    Rerank,
+    /// `AnalyzePipelineRequest.query.qa_model`.
+    Qa,
 }
 
 impl ModelSlot {
@@ -47,6 +52,8 @@ impl ModelSlot {
     pub fn of(step: &str) -> ModelSlot {
         match &*turbo_analysis::ids::canonical_layer_name(step) {
             "turbo:zero-shot-relations" => ModelSlot::Relation,
+            "turbo:rerank" => ModelSlot::Rerank,
+            "turbo:extractive-qa" => ModelSlot::Qa,
             _ => ModelSlot::Model,
         }
     }
@@ -56,6 +63,8 @@ impl ModelSlot {
         match self {
             ModelSlot::Model => "model",
             ModelSlot::Relation => "relation_model",
+            ModelSlot::Rerank => "query.rerank_model",
+            ModelSlot::Qa => "query.qa_model",
         }
     }
 }
@@ -217,7 +226,7 @@ fn read_step(r: &mut Reader<'_>) -> Read<ProfileStep> {
 
 /// The steps that fill one request field must not name two models.
 fn check_models(p: &ProfileConfig) -> Result<(), String> {
-    for slot in [ModelSlot::Model, ModelSlot::Relation] {
+    for slot in [ModelSlot::Model, ModelSlot::Relation, ModelSlot::Rerank, ModelSlot::Qa] {
         let mut first: Option<&str> = None;
         for (at, s) in p.steps.iter().enumerate() {
             let Some(m) = s.model.as_deref().filter(|_| ModelSlot::of(&s.step) == slot) else { continue };

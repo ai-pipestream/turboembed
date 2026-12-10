@@ -114,7 +114,7 @@ settings the operator fixes for it:
 
 | Key | Fixes | A request that names another |
 |---|---|---|
-| `model` | The served model the step runs on: `relation_model` for `turbo:zero-shot-relations`, `model` for every other step, so the steps that read `model` name one model. | `TURBO_E_INVALID_ARGUMENT` naming `model` (field 7) or `relation_model` (field 16); the same name or an empty field is the profile's. |
+| `model` | The served model the step runs on: `relation_model` for `turbo:zero-shot-relations`, `query.rerank_model` for `turbo:rerank`, `query.qa_model` for `turbo:extractive-qa`, `model` for every other step, so the steps that read one field name one model. | `TURBO_E_INVALID_ARGUMENT` naming `model` (field 7), `relation_model` (field 16) or `query` (field 20); the same name or an empty field is the profile's. |
 | `policy` | The `--pii-policy` id `turbo-pii:redact` redacts with. Required on that step and refused on any other. | Any `pii_redaction` is `TURBO_E_INVALID_ARGUMENT` naming field 12. |
 
 ```json
@@ -160,6 +160,44 @@ every profile in it passes the same checks; a definition that changes
 and keeps its `version` is refused, since a profile's output set never
 changes within a version. A refused reload names the profile and keeps
 every profile served before it.
+
+### Query steps
+
+Three steps read the request's `query` (`PipelineQuery`, field 20): the
+query `text`, and the served models in `rerank_model` and `qa_model`.
+An empty model field takes the first served model of the step's task.
+
+| Step | Request fields | Layers written |
+|---|---|---|
+| `turbo:question` | `query.text` | `turbo:question` |
+| `turbo:rerank` | `query.text`, `query.rerank_model` (a `TASK_RERANK` model) | `turbo:reranked<turbo:chunks>` |
+| `turbo:extractive-qa` | `query.text`, `query.qa_model` (a `TASK_EXTRACTIVE_QA` model) | `turbo:answers` |
+
+`turbo:question` writes `query.text` as the `turbo:question` layer and
+runs first; a step list with `turbo:rerank` or `turbo:extractive-qa`
+that leaves it out gets it added. `turbo:rerank` reads the level 0
+chunks of `turbo:chunks`, so its steps include `turbo:chunker` and what
+it reads, and scores each chunk's text against the query as
+`RerankAndHighlight` scores a candidate at its default `query_tokens`,
+`max_tokens` and `stride`: the layer holds the chunks highest score
+first (ties in text order) with the raw scores `RerankAndHighlight`
+reports as `raw_logit`, with no calibration and no highlights.
+`turbo:extractive-qa` answers the query over the source view's text with
+the model's default decoding (`max_answer_tokens` 30, `top_k` 5,
+`null_threshold` 0, non-overlapping spans), as a `ModelInfer` without
+parameters answers: the spans in source bytes, their scores and
+probabilities, and the null score and probability. An empty layer is an
+abstention. Each model step waits for a session of its model in the
+call's priority lane; a cancelled or expired call stops that wait and
+the run between steps, not a model run already started.
+
+A request is refused with `TURBO_E_INVALID_ARGUMENT` naming field 20
+when it sets `query` and lists no query step, gives a query step no
+`query.text`, or names `rerank_model` or `qa_model` without the step
+that reads it. A model field naming a model of another task, or a step
+whose task no served model has, is `TURBO_E_BUNDLE_NOT_FOUND` naming the
+task (`TASK_RERANK`, `TASK_EXTRACTIVE_QA`). Each step is counted under
+its own id in `turbo_kserve_steps_total`.
 
 ### Bundle head steps
 

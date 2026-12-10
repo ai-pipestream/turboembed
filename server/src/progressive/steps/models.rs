@@ -48,5 +48,6 @@ pub fn compile_analyzer_with_models(
     let gliner = models.gliner.map(|(model, schema)| (super::gliner::GlinerTarget::untracked(model), schema));
     let relations =
         models.relations.map(|(model, config)| (super::relations::RelationTarget::untracked(model), config));
-    compile_pipeline_with(initial_doc, step_names, None, gliner, None, relations, "", None, &vocabulary)
+    let models = super::Steps { gliner, relation: relations, ..super::Steps::default() };
+    compile_pipeline_with(initial_doc, step_names, models, "", None, &vocabulary)
 }
