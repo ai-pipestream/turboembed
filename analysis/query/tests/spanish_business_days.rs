@@ -76,6 +76,14 @@ fn spanish_query_business_day_edges_keep_the_qualifier() {
             "2026-07-17",
         ),
         (
+            "2di\u{0301}as ha\u{0301}biles después de hoy",
+            "2026-07-17T00:00",
+            "2di\u{0301}as ha\u{0301}biles después de hoy",
+            "2026-07-21",
+            "2026-07-21",
+            "2026-07-22",
+        ),
+        (
             "4 días hábiles siguientes",
             "2018-08-21T10:00:00",
             "4 días hábiles siguientes",
