@@ -341,3 +341,45 @@ fn half_past_cues_joined_ranges_and_line_breaks() {
         );
     }
 }
+
+/// `media` opens a query window only as the half of an hour unit. After a
+/// spelled or bare number it may count something else, so it opens no
+/// clock, and a day beside the count stays a whole day.
+#[test]
+fn a_counted_y_media_opens_no_clock() {
+    let analyzer = analyzer();
+    for query in [
+        "dos y media personas",
+        "tres y media kilos",
+        "a las dos y media personas",
+        "a las 2 y media personas",
+        "a las seis y media de una cirug\u{00ed}a",
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        assert!(plan.filters.is_empty(), "{query}: {:?}", plan.filters);
+    }
+    for (query, day) in
+        [("hoy a las dos y media personas", "hoy"), ("ma\u{00f1}ana a las tres y media personas", "ma\u{00f1}ana")]
+    {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!((f.surface.as_str(), t.kind, t.duration_ms), (day, TimeKind::Date, Some(86_400_000)), "{query}");
+    }
+    // The unit may be joined to its digits, with any count of digits, and
+    // a noun after the joined unit counts hours as it does after a spaced one.
+    for (query, surface, duration_ms) in [
+        ("hasta las 2horas y media de la cirug\u{00ed}a", "hasta las 2horas y media", 9_000_000),
+        ("123h y media", "123h y media", 123 * 3_600_000 + 1_800_000),
+        ("a las 123horas y media", "123horas y media", 123 * 3_600_000 + 1_800_000),
+    ] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(
+            (f.surface.as_str(), t.kind, t.duration_ms),
+            (surface, TimeKind::Duration, Some(duration_ms)),
+            "{query}"
+        );
+    }
+}
