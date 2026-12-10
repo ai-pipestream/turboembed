@@ -459,6 +459,22 @@ that made it.
   under it. Unset, every highlight is answered. A value that is not
   finite is `TURBO_E_INVALID_ARGUMENT`.
 
+The response's `rerank_input_tokens` (field 6) is the tokens the
+candidates gave the rerank model, in the terms of `ModelInfer`'s
+`input_tokens` ([kserve.md](kserve.md)): the positions the encoder ran.
+A candidate is scored in windows of up to `max_tokens` (the session's
+window when 0), each holding the pair template's special tokens, the
+query as kept under `query_tokens`, and a slice of the candidate, so a
+candidate longer than one window counts every window, the query and the
+special tokens once in each, and with a `stride` under the window the
+overlapping tokens count in each window too. It is summed over every
+candidate scored, also those `top_n` leaves out, and comes from the
+pair encoding the call makes (`turbo_session_pair_tokens`), not from a
+second tokenizer pass. Highlights are not counted: neither the passes
+of `embed_model` or `qa_model` nor the subword pass
+`RERANK_HIGHLIGHT_MODE_SUBWORD_MAXSIM` makes without an `embed_model`.
+It is 0 for a request with no candidates.
+
 `POST /v1/rerank` of [http-json.md](http-json.md) is this call in the
 Cohere and Jina spelling.
 
