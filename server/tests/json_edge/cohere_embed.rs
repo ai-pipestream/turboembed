@@ -190,18 +190,25 @@ async fn truncate_policies_and_output_dimension_match_model_infer() {
     assert_eq!(reply.error().2, grpc_none.message());
     assert!(grpc_none.message().contains("texts[0]"), "{}", grpc_none.message());
 
-    // START -> TRUNCATE_LEFT, END -> TRUNCATE_RIGHT.
+    // START -> TRUNCATE_LEFT, END -> TRUNCATE_RIGHT. The text's head and
+    // tail differ, so the two cuts keep different tokens: one repeated word
+    // gives the same vector either way and cannot tell the mappings apart.
+    let two_ended = format!("{}{}", "apple ".repeat(80), "river ".repeat(80));
+    let mut kept = Vec::new();
     for (cohere, kserve) in [("START", "TRUNCATE_LEFT"), ("END", "TRUNCATE_RIGHT")] {
-        let mut req = texts(&[&long]);
+        let mut req = texts(&[&two_ended]);
         req.parameters.insert("truncate".into(), string_param(kserve));
         let grpc = c.model_infer(req).await.unwrap().into_inner();
-        let reply = post(addr, COHERE_EMBED, &json!({ "model": NAME, "texts": [&long], "truncate": cohere })).await;
+        let reply =
+            post(addr, COHERE_EMBED, &json!({ "model": NAME, "texts": [&two_ended], "truncate": cohere })).await;
         assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
         let body = reply.json();
-        assert_eq!(float_rows(&body), vectors(&grpc));
+        assert_eq!(float_rows(&body), vectors(&grpc), "truncate {cohere}");
         assert_eq!(body["meta"]["truncated_rows"], int_param(&grpc, "truncated_rows"));
         assert!(body["meta"]["truncated_rows"].as_i64().unwrap() >= 1);
+        kept.push(float_rows(&body));
     }
+    assert_ne!(kept[0], kept[1], "START and END kept the same tokens");
 
     s.stop().await;
 }
@@ -279,6 +286,48 @@ async fn output_dimension_zero_equal_and_over_match_model_infer() {
     assert_eq!(reply.error().2, grpc_i8.message());
 
     s.stop().await;
+}
+
+/// A width the model declares under its own: the float rows are that
+/// `output_dim`'s cut, and the int8 pass sends ranges of the asked width,
+/// not the model's, which ModelInfer would refuse as the wrong shape.
+#[tokio::test]
+async fn a_declared_narrower_width_cuts_every_type_as_model_infer_does() {
+    let bundle = crate::parity::matryoshka("mrl-cohere");
+    let (s, mut c, addr) = serve_edge(vec![model(&bundle, 1)], MAX, Serve::default()).await;
+    let name = bundle.file_name().unwrap().to_str().unwrap().to_owned();
+    let inputs = ["hello world", "a second text"];
+    let infer = || {
+        let mut r = with_output_dim(texts(&inputs), 8);
+        r.model_name = name.clone();
+        r
+    };
+    let grpc_f = c.model_infer(infer()).await.unwrap().into_inner();
+    assert_eq!(grpc_f.outputs[0].shape, [2, 8]);
+    let grpc_i = c.model_infer(with_int8(infer(), 8)).await.unwrap().into_inner();
+    let mut ub = infer();
+    ub.parameters.insert("quantization".into(), string_param("QUANTIZE_UBINARY"));
+    let grpc_ub = c.model_infer(ub).await.unwrap().into_inner();
+
+    let reply = post(
+        addr,
+        COHERE_EMBED,
+        &json!({
+            "model": name,
+            "texts": inputs,
+            "output_dimension": 8,
+            "embedding_types": ["float", "int8", "ubinary"]
+        }),
+    )
+    .await;
+    assert_eq!(reply.status, 200, "{}", String::from_utf8_lossy(&reply.body));
+    let body = reply.json();
+    assert_eq!(float_rows(&body), vectors(&grpc_f));
+    assert_eq!(signed_rows(&body, "int8"), raw_rows(&grpc_i, 8));
+    assert_eq!(signed_rows(&body, "ubinary"), raw_rows(&grpc_ub, 1));
+
+    s.stop().await;
+    let _ = std::fs::remove_dir_all(&bundle);
 }
 
 /// Empty texts, a missing model, an unknown input_type, an unknown embedding
