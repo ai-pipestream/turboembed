@@ -123,7 +123,9 @@ fn within_clock_first_working_day_conjunctions_do_not_become_filters() {
     for (language, mixed, control) in [
         ("en", "within one hour and two business days", "within 2 days and 1 hour"),
         ("nl", "binnen een uur en twee werkdagen", "binnen 2 dagen en 1 uur"),
-        ("es", "dentro de una hora y un habil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y un dia habil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y 1 habil", "dentro de 2 días y 1 hora"),
+        ("es", "dentro de una hora y dos días hábiles", "dentro de 2 días y 1 hora"),
     ] {
         let analyzer = OnePassQueryAnalyzer::builder()
             .with_default_language(language)

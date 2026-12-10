@@ -147,7 +147,9 @@ fn within_rejects_clock_first_working_day_conjunctions() {
         (TimeAnnotator::english(), "within the next 30 minutes and 2 weekdays"),
         (TimeAnnotator::dutch(), "binnen een uur en twee werkdagen"),
         (TimeAnnotator::dutch(), "binnen de komende 1 uur en 2 weekdagen"),
-        (TimeAnnotator::spanish(), "dentro de una hora y un hábil"),
+        (TimeAnnotator::spanish(), "dentro de una hora y un día hábil"),
+        (TimeAnnotator::spanish(), "dentro de una hora y 1 hábil"),
+        (TimeAnnotator::spanish(), "dentro de 30 minutos y 2 días laborables"),
         (TimeAnnotator::spanish(), "dentro de próximo 1 hora y 1 hábil"),
     ] {
         let rows = annotator.find(text, ViewId::SOURCE, reference);
