@@ -247,6 +247,21 @@ pub(crate) fn joined_hour(token: &str) -> bool {
     matches!(token.as_bytes(), [b'0'..=b'9', b'h' | b'H'] | [b'0'..=b'9', b'0'..=b'9', b'h' | b'H'])
 }
 
+/// An hour unit as the query tokenizer gives it: `h`, `hora`, `horas`, or
+/// the unit joined to its digits (`2h`, `2horas`).
+pub(crate) fn hour_unit(token: &str) -> bool {
+    let unit = token.trim_start_matches(|c: char| c.is_ascii_digit());
+    ["h", "hora", "horas"].iter().any(|u| unit.eq_ignore_ascii_case(u))
+}
+
+/// The `media` of a half past said with an hour unit: `2 h y media`,
+/// `2h y media`, `2 horas y media`. A `media` after a spelled or bare
+/// number opens nothing by itself: `dos y media personas` counts people.
+pub(crate) fn hour_unit_half(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
+    i >= 2 && folded_word_eq(token(i), "media") && token(i - 1).eq_ignore_ascii_case("y") && hour_unit(token(i - 2))
+}
+
 /// Exclusive token index through the noun of `de` / `de la` after an
 /// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
 /// cut-off `de la` is read as a day part and the hours become a clock.
@@ -264,17 +279,7 @@ pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: u
     let Some(media) = (lo..hi).rev().find(|&k| folded_word_eq(token(k), "media")) else {
         return hi;
     };
-    let unit = media.checked_sub(2);
-    if media < lo + 2
-        || !token(media - 1).eq_ignore_ascii_case("y")
-        || !unit.is_some_and(|u| {
-            let t = token(u);
-            t.eq_ignore_ascii_case("h")
-                || t.eq_ignore_ascii_case("hora")
-                || t.eq_ignore_ascii_case("horas")
-                || joined_hour(t)
-        })
-    {
+    if media < lo + 2 || !token(media - 1).eq_ignore_ascii_case("y") || !hour_unit(token(media - 2)) {
         return hi;
     }
     let mut k = media + 1;

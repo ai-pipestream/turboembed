@@ -126,7 +126,7 @@ impl Annotator for QueryTimeAnnotator {
                     || joined_negation(tok).is_some_and(|at| is_es_time_trigger(&tok[at..], sole_english))
                     || crate::spanish_clock::spaced_hour(text, starts, ends, idx)
                     || crate::spanish_clock::joined_hour(tok)
-                    || crate::spanish_clock::folded_word_eq(tok, "media")
+                    || crate::spanish_clock::hour_unit_half(text, starts, ends, idx)
                     || crate::spanish_clock::range_hour(text, starts, ends, idx)
                     || is_clock_en_punto(idx)
                     || (has_digit && is_standalone_signed_clock(text, starts, ends, idx))
@@ -343,13 +343,10 @@ impl Annotator for QueryTimeAnnotator {
             } else {
                 tok_hi
             };
-            let hour_unit = |k: usize| {
-                word(k, "h") || word(k, "hora") || word(k, "horas") || crate::spanish_clock::joined_hour(token(k))
-            };
             let ends_in_hour_half = half_tail >= tok_lo + 3
                 && crate::spanish_clock::folded_word_eq(token(half_tail - 1), "media")
                 && word(half_tail - 2, "y")
-                && hour_unit(half_tail - 3);
+                && crate::spanish_clock::hour_unit(token(half_tail - 3));
             let half_noun = if self.is_spanish {
                 crate::spanish_clock::hour_half_noun_end(text, starts, ends, tok_lo, tok_hi)
             } else {
