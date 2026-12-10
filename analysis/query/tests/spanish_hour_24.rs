@@ -36,6 +36,8 @@ fn an_undated_bound_at_24h_ends_the_day() {
         ("desde las 9h hasta las 24h", "desde las 9h hasta las 24h", range, "(T09,T24,PT15H)", Some(9 * 3600)),
         ("entre las 22h y las 24h", "entre las 22h y las 24h", range, "(T22,T24,PT2H)", Some(22 * 3600)),
         ("de 9 a 24 horas", "de 9 a 24", range, "(T09,T24,PT15H)", Some(9 * 3600)),
+        ("de 22h a 24h", "de 22h a 24h", range, "(T22,T24,PT2H)", Some(22 * 3600)),
+        ("vuelos de 9h a 24h", "de 9h a 24h", range, "(T09,T24,PT15H)", Some(9 * 3600)),
     ] {
         assert_eq!(
             rows(&analyzer, query),
@@ -102,6 +104,11 @@ fn an_undated_start_at_24h_is_midnight() {
     ] {
         assert_eq!(rows(&analyzer, query), [(surface.to_string(), op, kind, "T24".to_string(), start, end)], "{query}");
     }
+    // A glued-unit range that starts at hour 24 starts at second 0 as well.
+    assert_eq!(
+        rows(&analyzer, "de 24h a 2h"),
+        [("de 24h a 2h".to_string(), range, TimeKind::TimeRange, "(T24,T02,PT2H)".to_string(), Some(0), Some(7200))]
+    );
     for query in
         ["a las 24 horas de mañana", "a las 24h", "a las 24:00", "a las 24", "de 24h a 2h", "entre las 24h y las 2h"]
     {

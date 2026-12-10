@@ -105,6 +105,7 @@ pub fn recipe(base: &Path, o: &Options, work: &Path) -> Result<Recipe> {
         manifest,
         notice: None,
         notice_terms: None,
+        upstream_written_by: None,
         upstream: Vec::new(),
         local,
         bpe_tokenizer: None,

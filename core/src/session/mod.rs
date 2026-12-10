@@ -223,6 +223,10 @@ struct State {
     /// next write.
     row_tokens: Vec<turbo_row_tokens>,
     text_rows: bool,
+    /// What the last pair write gave the encoder for each pair, one per
+    /// pair (turbo_session_pair_tokens): every window's tokens, specials
+    /// included. Readable when `text_rows` is set on a rerank session.
+    pair_tokens: Vec<u64>,
     rerank: Option<rerank::PairBatch>,
     scores: Vec<f32>,
     pooled: Vec<f32>,

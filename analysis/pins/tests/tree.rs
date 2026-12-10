@@ -95,6 +95,27 @@ fn every_bundle_a_record_names_is_pinned() {
     assert!(missing.is_empty(), "record bundles with no pin in analysis/pins/models.txt:\n{}", missing.join("\n"));
 }
 
+/// Every `"package_sha256": "<hex>"` of the benchmark records: the GLiNER
+/// package a session record was made with, by its own manifest.
+#[test]
+fn every_package_a_record_names_is_pinned() {
+    const KEY: &str = "\"package_sha256\": \"";
+    let mut missing = Vec::new();
+    for f in files("benchmarks") {
+        if f.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let text = fs::read_to_string(&f).unwrap();
+        for (at, _) in text.match_indices(KEY) {
+            let hex = text.get(at + KEY.len()..at + KEY.len() + 64).filter(|h| is_hex64(h));
+            if !hex.is_some_and(|hex| pinned_as(hex, Kind::Package)) {
+                missing.push(format!("{} in {}", hex.unwrap_or("no digest"), rel(&f)));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "record packages with no pin in analysis/pins/models.txt:\n{}", missing.join("\n"));
+}
+
 /// A recipe names its upstream at a commit and every file it fetches by
 /// SHA-256, so the bundle fetch refuses anything else.
 #[test]

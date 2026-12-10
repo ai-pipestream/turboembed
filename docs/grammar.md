@@ -282,7 +282,9 @@ where they choose a reading:
   to `T24`. With no date, an end at `T24` is 86400 seconds from midnight
   (the only value past 86399 a time of day takes), and a start at `T24`
   is midnight, second 0: `a las 24 horas de la noche` starts at 0, as
-  `desde las 24h` does. `24:00`, `24:01`, `24:00:01`, `24h01` and `24 h 30` are neither a clock
+  `desde las 24h` does. Exact `24:00` and `24:00:00` keep the midnight
+  reading `T00:00` (second 0), alone, after a sign (`> las 24:00`) and
+  before a date. `24:01`, `24:00:01`, `24h01` and `24 h 30` are neither a clock
   nor a duration; a date after one of them stays the date. Hours counted
   relative to an event, per day or in a row stay durations. Examples include `a las 2
   horas de nacer`, `del ingreso`, `tras la dosis`, `desde`, `contadas`,
@@ -325,6 +327,9 @@ where they choose a reading:
   the time or its slash field opens a comparison instead of closing a
   bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
+  English reads `=2016` as the year 2016, so a second `=` after a whole
+  sign is the year's own: `>= =2016` is from 2016 on, in a document and
+  in a query whichever word starts its time window (`a >= =2016`).
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -369,8 +374,9 @@ where they choose a reading:
   `monday to friday as late as 3pm` and `del lunes al viernes a partir de
   las 3` keep the range and add the bound. `TimeAnnotator` version 40
   marks these readings.
-- In Spanish, after `<`, `>`, `<=` or `>=`, `la` or `las` and a bare
-  hour are a clock only where the clause ends: `> las 3` is after 3:00,
+- In Spanish, after `<`, `>`, `<=`, `>=`, `≤`, `≥`, `⩽` or `⩾`, `la` or
+  `las` and a bare hour are a clock only where the clause ends, in a
+  document and in a query: `> las 3` is after 3:00,
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
   does with no sign. A query also carries a sign across an article to a
@@ -529,7 +535,10 @@ readings of their own are Dutch:
   na pasen`), sets (`elke dinsdag om half tien`, `dinsdagen`, `om de twee
   weken`, `wekelijks`), ranges (`van 1 tot en met 5 juli`, `tussen 3 en 5
   uur`, `de komende drie dagen`) and modifiers (`voor`, `na`, `rond`,
-  `sinds`, `begin`, `medio`, `eind van de maand`).
+  `sinds`, `begin`, `medio`, `eind van de maand`). In a Dutch query,
+  `rond 11 uur` keeps the approximate modifier and the hour from 11:00
+  up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
+  lower bound at 11:00.
 
 The short forms of months and weekdays that are also words (`zo`, `di`,
 `jan`, `vrij`) need a cue before them (`op`, `van`, `tot`, `elke`) or an
@@ -724,6 +733,10 @@ Before a bare number it may be only `la` or `las`, and only where the
 clause ends: `lunes > las 3` and `lunes > las 3 y < las 5` bound the
 hours, while in `ventas del lunes > el 3%` and `lunes > las 3 personas`
 Monday stays a plain day and the number a quantity or a count.
+`El próximo día hábil` and `el siguiente día laborable` name the first
+weekday after the reference date. With a Friday reference they name
+Monday. These phrases skip Saturday and Sunday. A clock or `por la
+mañana` joins that date.
 
 `analysis/grammar/tests/spec/spanish.rs` runs the Spanish models as the
 English ones are run, reading a decimal comma in an expected value as a
@@ -893,6 +906,14 @@ resolve to a date range.
 `next`, `past`, and `within` expressions that mix business days or
 weekday amounts with clock units, such as
 `within the next 2 business days and 1 hour`, do not resolve to a range.
+A clock-first within expression such as `within one hour and two business days`
+also produces no time annotation or time filter. A comma joins the same way
+(`within one hour, two business days`). `or` does not: the hour range stays,
+and so does a calendar range in the same sentence. A paragraph break keeps
+both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
+`dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.
+`dentro de una hora y un hábil` keeps the one-hour range, because a bare
+hábil after a word is an adjective.
 
 ### Specification status
 

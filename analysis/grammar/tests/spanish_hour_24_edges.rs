@@ -82,11 +82,10 @@ fn bare_and_counted_24h_stay_durations() {
 #[test]
 fn hour_24_with_minutes_is_refused_and_a_date_stays_a_date() {
     let reference = Some(DateTime::parse("2026-05-10T12:00").unwrap());
-    for text in ["a las 24:00", "a las 24:01", "a las 24:00:00", "a las 24:00:01", "a las 24h01", "a las 24 h 30"] {
+    for text in ["a las 24:01", "a las 24:00:01", "a las 24h01", "a las 24 h 30"] {
         assert!(rows(text, reference).is_empty(), "{text}");
     }
     for text in [
-        "a las 24:00 del 15 de mayo de 2026",
         "a las 24:01 del 15 de mayo de 2026",
         "a las 24:00:01 del 15 de mayo de 2026",
         "a las 24h01 del 15 de mayo de 2026",
@@ -104,6 +103,22 @@ fn hour_24_with_minutes_is_refused_and_a_date_stays_a_date() {
             )],
             "{text}"
         );
+    }
+    // Exact `24:00` keeps the midnight reading that signed query bounds are
+    // pinned to (`> las 24:00`), alone and before a date.
+    for (text, span, kind, timex, start) in [
+        ("a las 24:00", "24:00", TimeKind::Time, "T00:00", 0),
+        ("a las 24:00:00", "24:00:00", TimeKind::Time, "T00:00:00", 0),
+        ("> las 24:00", "> las 24:00", TimeKind::TimeRange, "T00:00", 0),
+        (
+            "a las 24:00 del 15 de mayo de 2026",
+            "24:00 del 15 de mayo de 2026",
+            TimeKind::DateTime,
+            "2026-05-15T00:00",
+            DateTime::parse("2026-05-15T00:00").unwrap().local_seconds(),
+        ),
+    ] {
+        assert_eq!(rows(text, reference), [(span.to_string(), kind, timex.to_string(), Some(start), None)], "{text}");
     }
     // A real minute unit is still a duration, and ordinary colon clocks stay.
     assert_eq!(
