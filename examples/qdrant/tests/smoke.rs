@@ -90,7 +90,8 @@ fn qdrant_dense_and_calibrated_splade_smoke() {
 
     let col = collection_payload(32);
     assert_eq!(col["vectors"]["dense"]["size"], 32);
-    assert_eq!(col["sparse_vectors"]["splade"]["modifier"], "idf");
+    assert!(col["sparse_vectors"]["splade"].get("modifier").is_none());
+    assert_eq!(col["sparse_vectors"]["splade"]["index"]["datatype"], "uint8");
 
     let upsert = upsert_payload(&points);
     assert_eq!(upsert["points"].as_array().unwrap().len(), 2);

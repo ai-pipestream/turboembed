@@ -3,7 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use turbo_example_opensearch::{OpenSearchPipeline, bulk_ndjson, hybrid_query, index_mapping, rerank_request};
+use turbo_example_opensearch::{
+    OpenSearchPipeline, bulk_ndjson, hybrid_query, index_mapping, rerank_request, search_pipeline,
+};
 use turbo_kserve::config::{DEFAULT_MAX_MESSAGE_BYTES, ModelConfig};
 use turbo_kserve::proto::result::CapabilitiesRequest;
 use turbo_kserve::proto::result::analysis_service_client::AnalysisServiceClient;
@@ -157,9 +159,22 @@ async fn opensearch_hybrid_projection_and_real_rerank_and_highlight() {
         let _: Value = serde_json::from_str(line).unwrap();
     }
 
+    let pipeline_cfg = search_pipeline();
+    assert_eq!(
+        pipeline_cfg["phase_results_processors"][0]["score-ranker-processor"]["combination"]["technique"],
+        "rrf"
+    );
+
     let (q_dense, q_sparse) = pipeline.encode_query("native embeddings").unwrap();
+    assert!(!q_sparse.is_empty());
     let query = hybrid_query("native embeddings", &q_dense, &q_sparse, 5);
-    assert_eq!(query["query"]["hybrid"]["queries"].as_array().unwrap().len(), 3);
+    let subqueries = query["query"]["hybrid"]["queries"].as_array().unwrap();
+    assert_eq!(subqueries.len(), 3);
+    let should = subqueries[1]["bool"]["should"].as_array().unwrap();
+    assert_eq!(should.len(), q_sparse.len());
+    for clause in should {
+        assert_eq!(clause["rank_feature"]["linear"], json!({}));
+    }
 
     // Start an in-process turbo-kserve server with BOTH the rerank model and
     // embed model loaded, and call the real RerankAndHighlight RPC.

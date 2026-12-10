@@ -179,6 +179,7 @@ pub fn schema_sql(dim: usize, vocab_size: u32) -> String {
          \x20 PRIMARY KEY (doc_id, chunk_index)\n\
          );\n\
          CREATE INDEX IF NOT EXISTS document_chunks_hnsw ON document_chunks USING hnsw (embedding vector_cosine_ops);\n\
+         CREATE INDEX IF NOT EXISTS document_chunks_sparse_hnsw ON document_chunks USING hnsw (sparse_terms sparsevec_ip_ops);\n\
          CREATE INDEX IF NOT EXISTS document_chunks_fts ON document_chunks USING gin (fts);\n"
     )
 }
@@ -188,14 +189,14 @@ pub fn schema_sql(dim: usize, vocab_size: u32) -> String {
 /// query (`$3::text`).
 pub fn hybrid_query_sql() -> &'static str {
     "WITH dense AS (\n\
-       SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY embedding <=> $1) AS r\n\
-       FROM document_chunks ORDER BY embedding <=> $1 LIMIT 40\n\
+       SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY embedding <=> $1::vector) AS r\n\
+       FROM document_chunks ORDER BY embedding <=> $1::vector LIMIT 40\n\
      ), sparse AS (\n\
-       SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY sparse_terms <#> $2) AS r\n\
-       FROM document_chunks ORDER BY sparse_terms <#> $2 LIMIT 40\n\
+       SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY sparse_terms <#> $2::sparsevec) AS r\n\
+       FROM document_chunks ORDER BY sparse_terms <#> $2::sparsevec LIMIT 40\n\
      ), lexical AS (\n\
-       SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY ts_rank(fts, plainto_tsquery('english', $3)) DESC) AS r\n\
-       FROM document_chunks WHERE fts @@ plainto_tsquery('english', $3) LIMIT 40\n\
+       SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY ts_rank(fts, plainto_tsquery('english', $3::text)) DESC) AS r\n\
+       FROM document_chunks WHERE fts @@ plainto_tsquery('english', $3::text) LIMIT 40\n\
      )\n\
      SELECT c.doc_id, c.chunk_index, c.start_byte, c.end_byte, c.content,\n\
             COALESCE(1.0 / (60 + d.r), 0) + COALESCE(1.0 / (60 + s.r), 0) + COALESCE(1.0 / (60 + l.r), 0) AS rrf\n\

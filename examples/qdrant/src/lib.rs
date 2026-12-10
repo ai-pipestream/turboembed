@@ -158,14 +158,17 @@ fn encode_sparse_layer(
     Ok(terms)
 }
 
-/// `PUT /collections/{name}` payload with named dense + SPLADE sparse vector spaces.
+/// `PUT /collections/{name}` payload with named dense + calibrated `u8` SPLADE
+/// sparse vector spaces (unmodified dot-product scoring, no BM25 IDF modifier).
 pub fn collection_payload(dim: usize) -> Value {
     json!({
         "vectors": {
             "dense": { "size": dim, "distance": "Cosine" }
         },
         "sparse_vectors": {
-            "splade": { "modifier": "idf" }
+            "splade": {
+                "index": { "datatype": "uint8" }
+            }
         }
     })
 }

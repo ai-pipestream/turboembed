@@ -2,7 +2,7 @@
 
 This example embeds each passage directly as a whole-passage dense vector (`turbo-analysis-embed::VectorAnnotator`), computes learned SPLADE sparse terms (`turbo-analysis-embed::SparseAnnotator`), calibrates an 8-bit `ImpactQuantizer` (`ImpactBits::U8`) over the passage corpus, and emits Qdrant REST API JSON payloads for:
 
-- `PUT /collections/{name}` with a `dense` vector (`Cosine`) and a `splade` sparse vector (`modifier: "idf"`),
+- `PUT /collections/{name}` with a `dense` vector (`Cosine`) and a `splade` sparse vector (`index.datatype: "uint8"`, unmodified dot-product scoring with no `idf` modifier),
 - `PUT /collections/{name}/points` point upsert batches with a point id, the dense vector, calibrated `u8` SPLADE `(indices, values)` on `splade`, and the passage text,
 - `POST /collections/{name}/points/query` hybrid prefetch + Reciprocal Rank Fusion (RRF) using query vectors encoded with the same calibrated quantizer (`QdrantPipeline::encode_query`).
 

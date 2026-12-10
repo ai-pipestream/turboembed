@@ -156,12 +156,38 @@ pub fn bulk_ndjson(index: &str, docs: &[ProjectedDoc]) -> String {
     out
 }
 
-/// OpenSearch hybrid query combining BM25, SPLADE `rank_feature` clauses, and
-/// dense `knn` retrieval.
+/// OpenSearch `PUT /_search/pipeline/hybrid-rrf` payload combining the hybrid
+/// sub-queries with Reciprocal Rank Fusion (`score-ranker-processor`).
+pub fn search_pipeline() -> Value {
+    json!({
+        "description": "Reciprocal Rank Fusion over BM25, SPLADE rank_features, and kNN",
+        "phase_results_processors": [
+            {
+                "score-ranker-processor": {
+                    "combination": {
+                        "technique": "rrf",
+                        "rank_constant": 60
+                    }
+                }
+            }
+        ]
+    })
+}
+
+/// OpenSearch hybrid query combining BM25, linear SPLADE `rank_feature`
+/// clauses (`weight * doc_val`), and dense `knn` retrieval.
 pub fn hybrid_query(query_text: &str, query_dense: &[f32], query_sparse: &BTreeMap<String, f32>, k: usize) -> Value {
     let mut sparse_should: Vec<Value> = query_sparse
         .iter()
-        .map(|(term, weight)| json!({ "rank_feature": { "field": format!("sparse_terms.{term}"), "boost": weight } }))
+        .map(|(term, weight)| {
+            json!({
+                "rank_feature": {
+                    "field": format!("sparse_terms.{term}"),
+                    "linear": {},
+                    "boost": weight
+                }
+            })
+        })
         .collect();
     if sparse_should.is_empty() {
         sparse_should.push(json!({ "match_none": {} }));

@@ -98,8 +98,12 @@ fn pgvector_chunk_embed_and_sql_smoke() {
 
     let ddl = schema_sql(32, vocab);
     assert!(ddl.contains("vector(32)") && ddl.contains("sparsevec(30522)"));
-    assert!(hybrid_query_sql().contains("embedding <=> $1"));
-    assert!(hybrid_query_sql().contains("sparse_terms <#> $2"));
+    assert!(ddl.contains("USING hnsw (embedding vector_cosine_ops)"));
+    assert!(ddl.contains("USING hnsw (sparse_terms sparsevec_ip_ops)"));
+    let query_sql = hybrid_query_sql();
+    assert_eq!(query_sql.matches("embedding <=> $1::vector").count(), 2);
+    assert_eq!(query_sql.matches("sparse_terms <#> $2::sparsevec").count(), 2);
+    assert_eq!(query_sql.matches("plainto_tsquery('english', $3::text)").count(), 2);
 }
 
 #[test]
