@@ -1,11 +1,13 @@
 //! The external HTTP/JSON edge (`--http-listen`, off by default;
 //! docs/http-json.md): third-party wire formats for callers outside the
-//! system, each route a thin adapter over one gRPC call the server
-//! already answers. `POST /v1/embeddings` is ModelInfer and
-//! `GET /v1/models` is Capabilities, in the OpenAI spelling;
-//! `POST /v1/rerank` is RerankAndHighlight in the Cohere and Jina
-//! spelling; `POST /v1/chunks` is AnalyzeDocumentProgressive over the
-//! chunking steps. `POST /v2/embed` is ModelInfer in the Cohere v2 spelling.
+//! system, each route a thin adapter over a gRPC call the server already
+//! answers. `POST /v1/embeddings` is ModelInfer and `GET /v1/models` is
+//! Capabilities, in the OpenAI spelling; `POST /v1/rerank` is
+//! RerankAndHighlight in the Cohere and Jina spelling; `POST /v1/chunks` is
+//! AnalyzeDocumentProgressive over the chunking steps. `POST /v2/embed` is
+//! ModelInfer in the Cohere v2 spelling, running one ModelInfer pass per
+//! distinct quantization requested (up to three encoder runs over the same
+//! texts), all under one shared deadline and counted once in the RPC metrics.
 //!
 //! The rules (AGENTS.md): the gRPC API comes first, so a route adds no
 //! feature and computes nothing, and what it needs from a call is in the
@@ -53,7 +55,8 @@ use crate::tls::TlsConfig;
 /// `POST`: an OpenAI embeddings request, answered by ModelInfer.
 pub const EMBEDDINGS: &str = "/v1/embeddings";
 
-/// `POST`: a Cohere v2 embed request, answered by ModelInfer.
+/// `POST`: a Cohere v2 embed request, answered by one ModelInfer per distinct
+/// quantization requested (up to three passes).
 pub const COHERE_EMBED: &str = "/v2/embed";
 
 /// `GET`: the OpenAI model list, read from Capabilities. `GET` of a name

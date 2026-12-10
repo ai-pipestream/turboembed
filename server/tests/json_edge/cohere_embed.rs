@@ -1,9 +1,12 @@
 //! Cohere-compatible `POST /v2/embed` parity, quantization, prefix, truncation
 //! and guard tests against the in-process gRPC server (docs/http-json.md).
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 use turbo_kserve::AuthConfig;
 
+use crate::guards::{counted, refused_as, says};
 use crate::http::{JSON, call, post, post_with};
 use crate::kserve::*;
 use crate::{COHERE_EMBED, certs, int_param, serve_edge, tiny_edge};
@@ -127,7 +130,12 @@ async fn typed_embeddings_match_model_infer_and_core_quantizers() {
         turbo::quantize::ubinary_row(f32_row, &mut expected);
         assert_eq!(want_ub_bytes[row_idx], expected);
         let expected_ub: Vec<u64> = expected.iter().map(|&b| u64::from(b)).collect();
-        let expected_bin: Vec<i64> = expected.iter().map(|&b| i64::from(b as i8)).collect();
+        let expected_bin: Vec<i64> = expected.iter().map(|&b| i64::from((b ^ 0x80) as i8)).collect();
+        assert_eq!(
+            expected_bin,
+            expected_ub.iter().map(|&u| u as i64 - 128).collect::<Vec<_>>(),
+            "binary must equal ubinary - 128"
+        );
         assert_eq!(got_ub[row_idx], expected_ub);
         assert_eq!(got_bin[row_idx], expected_bin);
     }
@@ -341,6 +349,42 @@ async fn cohere_embed_enforces_auth_method_and_size_limits() {
     let (kind, code, msg) = too_large.error();
     assert_eq!((kind.as_str(), code.as_str()), ("invalid_request_error", "RESOURCE_EXHAUSTED"));
     assert!(msg.contains("4096"), "{msg}");
+
+    s.stop().await;
+}
+
+/// Multi-pass `/v2/embed` enforces one shared `grpc-timeout` deadline across
+/// passes, frees its priority lane on expiry, and counts once as ModelInfer.
+#[tokio::test]
+async fn multi_type_cohere_embed_enforces_single_deadline_and_counts_once() {
+    const MODEL_INFER: &str = "inference.GRPCInferenceService/ModelInfer";
+    let (s, _c, addr) = tiny_edge(1).await;
+    let multi = json!({
+        "model": NAME,
+        "texts": ["hello world"],
+        "embedding_types": ["float", "int8", "ubinary"]
+    });
+
+    let held = s.hold(NAME).unwrap();
+    let waiting = [("x-turbo-priority", "interactive"), ("grpc-timeout", "200m")];
+    let started = std::time::Instant::now();
+    let reply = post_with(addr, COHERE_EMBED, &waiting, &multi).await;
+    assert_eq!(refused_as(&reply), says(504, "server_error", "DEADLINE_EXCEEDED"));
+    assert!(started.elapsed() >= Duration::from_millis(150), "{:?}", started.elapsed());
+    assert_eq!(s.priority_queue_depths(NAME).unwrap(), (0, 0));
+    assert_eq!(counted(&s, MODEL_INFER, "DEADLINE_EXCEEDED"), 1);
+
+    let bad_timeout = post_with(addr, COHERE_EMBED, &[("grpc-timeout", "soon")], &multi).await;
+    assert_eq!(refused_as(&bad_timeout), says(400, "invalid_request_error", "INVALID_ARGUMENT"));
+
+    drop(held);
+    let ok = post_with(addr, COHERE_EMBED, &[("grpc-timeout", "5S")], &multi).await;
+    assert_eq!(ok.status, 200, "{}", String::from_utf8_lossy(&ok.body));
+    let body = ok.json();
+    assert!(body["embeddings"]["float"].is_array());
+    assert!(body["embeddings"]["int8"].is_array());
+    assert!(body["embeddings"]["ubinary"].is_array());
+    assert_eq!(counted(&s, MODEL_INFER, "OK"), 1);
 
     s.stop().await;
 }

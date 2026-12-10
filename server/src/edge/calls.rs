@@ -41,6 +41,49 @@ fn step_failed(step: AnalysisStepFailure) -> Refusal {
 }
 
 impl Edge {
+    /// Parses `grpc-timeout` once for an HTTP request and arms `gone` so a
+    /// client hangup trips this deadline.
+    fn start_deadline(&self, headers: &HeaderMap, gone: &mut Gone<'_>) -> Result<Deadline, Refusal> {
+        let mut metadata = HeaderMap::new();
+        if let Some(value) = headers.get(GRPC_TIMEOUT_HEADER) {
+            metadata.insert(GRPC_TIMEOUT_HEADER, value.clone());
+        }
+        let deadline = Deadline::from_headers(&metadata).map_err(refused)?;
+        if deadline.is_expired() {
+            self.state.metrics.record_cancelled_before_exec();
+            return Err(refused(deadline_status()));
+        }
+        gone.deadline = Some(deadline.clone());
+        Ok(deadline)
+    }
+
+    /// `message` as the request of a gRPC call under an already-started
+    /// `deadline`. `what` names the message in the refusal of one over the limit.
+    fn build_call<T: Message>(
+        &self,
+        what: &str,
+        headers: &HeaderMap,
+        message: T,
+        deadline: &Deadline,
+    ) -> Result<tonic::Request<T>, Refusal> {
+        if message.encoded_len() > self.max_request_bytes {
+            return Err(Refusal::too_large(&format!("the request as {what} message"), self.max_request_bytes));
+        }
+        if deadline.is_expired() {
+            self.state.metrics.record_cancelled_before_exec();
+            return Err(refused(deadline_status()));
+        }
+        let mut metadata = HeaderMap::new();
+        for name in [PRIORITY_HEADER, GRPC_TIMEOUT_HEADER] {
+            if let Some(value) = headers.get(name) {
+                metadata.insert(name, value.clone());
+            }
+        }
+        let mut call = tonic::Request::from_parts(MetadataMap::from_headers(metadata), Default::default(), message);
+        call.extensions_mut().insert(deadline.clone());
+        Ok(call)
+    }
+
     /// `message` as the request of a gRPC call, and the call's deadline.
     /// `what` names the message in the refusal of one over the limit.
     fn call<T: Message>(
@@ -50,41 +93,8 @@ impl Edge {
         message: T,
         gone: &mut Gone<'_>,
     ) -> Result<(tonic::Request<T>, Deadline), Refusal> {
-        self.call_on(what, headers, message, gone, None)
-    }
-
-    /// `call`, using `reuse` when this HTTP request already started its
-    /// `grpc-timeout`. Parsing the header again would start that clock over.
-    fn call_on<T: Message>(
-        &self,
-        what: &str,
-        headers: &HeaderMap,
-        message: T,
-        gone: &mut Gone<'_>,
-        reuse: Option<&Deadline>,
-    ) -> Result<(tonic::Request<T>, Deadline), Refusal> {
-        if message.encoded_len() > self.max_request_bytes {
-            return Err(Refusal::too_large(&format!("the request as {what} message"), self.max_request_bytes));
-        }
-        let mut metadata = HeaderMap::new();
-        for name in [PRIORITY_HEADER, GRPC_TIMEOUT_HEADER] {
-            if let Some(value) = headers.get(name) {
-                metadata.insert(name, value.clone());
-            }
-        }
-        let deadline = match reuse {
-            Some(deadline) => deadline.clone(),
-            None => Deadline::from_headers(&metadata).map_err(refused)?,
-        };
-        if deadline.is_expired() {
-            self.state.metrics.record_cancelled_before_exec();
-            return Err(refused(deadline_status()));
-        }
-        if reuse.is_none() {
-            gone.deadline = Some(deadline.clone());
-        }
-        let mut call = tonic::Request::from_parts(MetadataMap::from_headers(metadata), Default::default(), message);
-        call.extensions_mut().insert(deadline.clone());
+        let deadline = self.start_deadline(headers, gone)?;
+        let call = self.build_call(what, headers, message, &deadline)?;
         Ok((call, deadline))
     }
 
@@ -147,21 +157,17 @@ impl Edge {
         let body = self.read_body(headers, body).await?;
         let request = cohere_embed::parse(&body)?;
         drop(body);
-        let caps = self.capabilities().ok();
-        let bundle = caps.as_ref().and_then(|c| c.bundles.iter().find(|b| b.name == request.model));
-        let warning = cohere_embed::input_type_warning(request.input_type, bundle.map(|b| b.roles.as_slice()));
+        let caps = self.capabilities()?;
+        let bundle = caps.bundles.iter().find(|b| b.name == request.model);
+        let warning = bundle.and_then(|b| cohere_embed::input_type_warning(request.input_type, &b.roles));
         let int8_width = match request.output_dimension {
             Some(d) if d > 0 => usize::try_from(d).ok(),
             _ => bundle.and_then(|b| b.widths.first().copied()).map(|w| w as usize),
         };
+        let deadline = self.start_deadline(headers, gone)?;
         let mut answers = Vec::new();
-        let mut started = None;
         for mode in request.quant_modes() {
-            let (call, deadline) =
-                self.call_on("a ModelInfer", headers, request.to_infer(mode, int8_width), gone, started.as_ref())?;
-            if started.is_none() {
-                started = Some(deadline.clone());
-            }
+            let call = self.build_call("a ModelInfer", headers, request.to_infer(mode, int8_width), &deadline)?;
             let inference = Inference { state: self.state.clone() };
             let answered = async { inference.model_infer(call).await.map_err(refused) };
             let answer = self.reply(Self::within(&deadline, answered).await?.into_inner())?;
@@ -280,11 +286,13 @@ mod tests {
             answered: true,
         };
         let msg = AnalyzePipelineRequest::default();
-        let (_first, started) = edge.call("a ModelInfer", &headers, msg.clone(), &mut gone).unwrap();
+        let started = edge.start_deadline(&headers, &mut gone).unwrap();
         let stop = started.stop_at().unwrap();
+        let first = edge.build_call("a ModelInfer", &headers, msg.clone(), &started).unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-        let (_again, later) = edge.call_on("a ModelInfer", &headers, msg, &mut gone, Some(&started)).unwrap();
-        assert_eq!(later.stop_at(), Some(stop));
+        let again = edge.build_call("a ModelInfer", &headers, msg, &started).unwrap();
+        assert_eq!(first.extensions().get::<Deadline>().and_then(Deadline::stop_at), Some(stop));
+        assert_eq!(again.extensions().get::<Deadline>().and_then(Deadline::stop_at), Some(stop));
         assert_eq!(gone.deadline.as_ref().and_then(Deadline::stop_at), Some(stop));
         let fresh = Deadline::from_headers(&headers).unwrap().stop_at().unwrap();
         assert!(fresh > stop + std::time::Duration::from_millis(20));

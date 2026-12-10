@@ -6,11 +6,11 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::embeddings::tensor;
+use super::embeddings::{check_matrix_shape, odd, read_int_param, tensor, write_float_row};
 use super::error::Refusal;
 use super::json::{self, Bad, Read, Reader};
-use crate::proto::infer_parameter::ParameterChoice;
-use crate::proto::{InferParameter, InferTensorContents, ModelInferRequest, ModelInferResponse};
+use crate::kserve::{int, string};
+use crate::proto::{InferTensorContents, ModelInferRequest, ModelInferResponse};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -220,14 +220,6 @@ fn read_truncate(r: &mut Reader<'_>) -> Read<Truncate> {
     }
 }
 
-fn str_param(s: &str) -> InferParameter {
-    InferParameter { parameter_choice: Some(ParameterChoice::StringParam(s.into())) }
-}
-
-fn int_param(v: i64) -> InferParameter {
-    InferParameter { parameter_choice: Some(ParameterChoice::Int64Param(v)) }
-}
-
 impl CohereEmbedRequest {
     /// Distinct ModelInfer quantization passes needed to satisfy `embedding_types`,
     /// in first-seen order.
@@ -244,8 +236,8 @@ impl CohereEmbedRequest {
 
     /// Builds the ModelInfer request for one quantization pass.
     ///
-    /// For `QuantMode::Int8`, supplies unit-sphere `[-1.0, 1.0]` per-dimension
-    /// ranges (`[2, width]`) so `core/src/quantize.rs` computes the int8 codes
+    /// For `QuantMode::Int8`, supplies `[-1.0, 1.0]` per-dimension ranges
+    /// (`[2, width]`) so `core/src/quantize.rs` computes the int8 codes
     /// directly inside the engine.
     pub(crate) fn to_infer(&self, mode: QuantMode, int8_width: Option<usize>) -> ModelInferRequest {
         let shape = [self.texts.len()];
@@ -256,19 +248,19 @@ impl CohereEmbedRequest {
         if let Some(role) = self.input_type {
             let role = role.prompt_role();
             if role != "PROMPT_NONE" {
-                parameters.insert("prompt_role".into(), str_param(role));
+                parameters.insert("prompt_role".into(), string(role));
             }
         }
         if let Some(t) = self.truncate {
-            parameters.insert("truncate".into(), str_param(t.as_param()));
+            parameters.insert("truncate".into(), string(t.as_param()));
         }
         if let Some(dim) = self.output_dimension {
-            parameters.insert("output_dim".into(), int_param(dim));
+            parameters.insert("output_dim".into(), int(dim));
         }
         match mode {
             QuantMode::Float => {}
             QuantMode::Int8 => {
-                parameters.insert("quantization".into(), str_param("QUANTIZE_INT8"));
+                parameters.insert("quantization".into(), string("QUANTIZE_INT8"));
                 if let Some(width) = int8_width
                     && width > 0
                 {
@@ -284,7 +276,7 @@ impl CohereEmbedRequest {
                 }
             }
             QuantMode::UBinary => {
-                parameters.insert("quantization".into(), str_param("QUANTIZE_UBINARY"));
+                parameters.insert("quantization".into(), string("QUANTIZE_UBINARY"));
             }
         }
         ModelInferRequest {
@@ -301,11 +293,10 @@ impl CohereEmbedRequest {
 
 /// Checks whether the requested `input_type` has a declared prefix on `roles`
 /// (from Capabilities); returns a warning string when ignored.
-pub(crate) fn input_type_warning(input_type: Option<InputType>, roles: Option<&[String]>) -> Option<String> {
+pub(crate) fn input_type_warning(input_type: Option<InputType>, roles: &[String]) -> Option<String> {
     let it = input_type?;
     let role = it.prompt_role();
-    let has_role = role != "PROMPT_NONE" && roles.is_some_and(|rs| rs.iter().any(|r| r == role));
-    if has_role {
+    if role != "PROMPT_NONE" && roles.iter().any(|r| r == role) {
         return None;
     }
     let detail = match it {
@@ -314,17 +305,6 @@ pub(crate) fn input_type_warning(input_type: Option<InputType>, roles: Option<&[
         InputType::Classification | InputType::Clustering => "model has no prefix for this input_type",
     };
     Some(format!("input_type `{}` ignored: {detail}", it.as_str()))
-}
-
-fn odd(what: impl std::fmt::Display) -> Refusal {
-    Refusal::internal(format!("the ModelInfer answer is not one this route can write: {what}"))
-}
-
-fn read_int_param(resp: &ModelInferResponse, name: &str) -> Result<i64, Refusal> {
-    match resp.parameters.get(name).and_then(|p| p.parameter_choice.as_ref()) {
-        Some(ParameterChoice::Int64Param(n)) => Ok(*n),
-        _ => Err(odd(format_args!("it has no {name}"))),
-    }
 }
 
 /// Owned output extracted from one ModelInferResponse so the response's
@@ -365,13 +345,7 @@ fn output_bytes<'a>(
     if pass.datatype != want_dtype {
         return Err(odd(format_args!("its output is {} vectors, not {want_dtype} vectors", pass.datatype)));
     }
-    let [batch, cols] = pass.shape[..] else {
-        return Err(odd(format_args!("its shape is {:?}", pass.shape)));
-    };
-    let (batch, cols) = (batch as usize, cols as usize);
-    if cols == 0 || batch.checked_mul(cols).and_then(|n| n.checked_mul(elem_bytes)) != Some(pass.data.len()) {
-        return Err(odd(format_args!("{} bytes for shape [{batch}, {cols}]", pass.data.len())));
-    }
+    let (batch, cols) = check_matrix_shape(&pass.shape, pass.data.len(), elem_bytes)?;
     Ok((batch, cols, &pass.data))
 }
 
@@ -428,18 +402,7 @@ fn write_embedding_rows(out: &mut String, et: EmbeddingType, pass: &PassOutput) 
                 if r > 0 {
                     out.push(',');
                 }
-                out.push('[');
-                for (k, bytes) in row.as_chunks::<4>().0.iter().enumerate() {
-                    if k > 0 {
-                        out.push(',');
-                    }
-                    if !json::float(out, f32::from_le_bytes(*bytes)) {
-                        return Err(odd(format_args!(
-                            "row {r} holds a value JSON has no number for; ask for embedding_types [\"base64\"]"
-                        )));
-                    }
-                }
-                out.push(']');
+                write_float_row(out, row, r, "embedding_types [\"base64\"]")?;
             }
         }
         EmbeddingType::Base64 => {
@@ -473,9 +436,11 @@ fn write_embedding_rows(out: &mut String, et: EmbeddingType, pass: &PassOutput) 
             });
         }
         EmbeddingType::Binary => {
+            // sentence-transformers / Cohere define binary as ubinary - 128;
+            // flipping bit 7 maps unsigned 0..=255 to signed -128..=127.
             let (_, cols, data) = output_bytes(pass, "UINT8", 1)?;
             write_byte_rows(out, data, cols, |out, b| {
-                let _ = write!(out, "{}", b as i8);
+                let _ = write!(out, "{}", (b ^ 0x80) as i8);
             });
         }
     }
@@ -559,10 +524,10 @@ mod tests {
     #[test]
     fn warns_only_when_input_type_has_no_matching_prefix() {
         let query_only = vec!["PROMPT_QUERY".to_string()];
-        assert_eq!(input_type_warning(None, Some(&query_only)), None);
-        assert_eq!(input_type_warning(Some(InputType::SearchQuery), Some(&query_only)), None);
-        assert!(input_type_warning(Some(InputType::SearchDocument), Some(&query_only)).unwrap().contains("ignored"));
-        assert!(input_type_warning(Some(InputType::Classification), Some(&query_only)).unwrap().contains("ignored"));
-        assert!(input_type_warning(Some(InputType::SearchQuery), Some(&["PROMPT_NONE".into()])).is_some());
+        assert_eq!(input_type_warning(None, &query_only), None);
+        assert_eq!(input_type_warning(Some(InputType::SearchQuery), &query_only), None);
+        assert!(input_type_warning(Some(InputType::SearchDocument), &query_only).unwrap().contains("ignored"));
+        assert!(input_type_warning(Some(InputType::Classification), &query_only).unwrap().contains("ignored"));
+        assert!(input_type_warning(Some(InputType::SearchQuery), &["PROMPT_NONE".into()]).is_some());
     }
 }
