@@ -321,6 +321,14 @@ commit before them must be regenerated where a line says
   additive: unset, each call answers as before (docs/grpc-analysis.md)
   (#3691).
 
+- `RerankAndHighlightResponse.rerank_input_tokens` (field 6): the tokens
+  the candidates gave the rerank model, every window of every candidate
+  scored, from the pair encoding the call makes; highlight passes are
+  not counted. `POST /v1/rerank` answers it as `meta.tokens.input_tokens`
+  and `usage.total_tokens`. The C API gains `turbo_session_pair_tokens`,
+  the per-pair counts after `turbo_rerank_write_pairs`. Both additive
+  (docs/grpc-analysis.md, docs/reranking.md) (#3745).
+
 - `ModelInfer` answers a `TASK_EMBED` request with an `input_tokens`
   response parameter: the tokens its rows gave the model, from the
   tokenizer pass for text rows and from the mask for token rows
