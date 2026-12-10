@@ -1,5 +1,7 @@
 // ---- The small BERT loaded, and the options and texts the embed tests share -
 
+use super::*;
+
 /// The sealed tiny bundle's model, loaded on the CPU.
 pub fn tiny() -> Loaded {
     Loaded::load(&tiny_bundle()).unwrap_or_else(|e| panic!("{e:?}"))

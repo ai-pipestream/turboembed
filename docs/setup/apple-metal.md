@@ -107,4 +107,5 @@ FASTEST) is refused with `TURBO_E_UNSUPPORTED_OPTION` (precision field
 ## Serving
 
 `cargo build --release -p turbo-kserve --features metal`, then
-[../grpc.md](../grpc.md).
+[../grpc.md](../grpc.md). For GLiNER and GLiNER2 packages on Metal, see
+[../gliner.md#device-and-precision-in-the-server](../gliner.md#device-and-precision-in-the-server).

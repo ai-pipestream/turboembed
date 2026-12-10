@@ -23,6 +23,25 @@ footnotes) and wants the chunker to cut along it either sends that
 structure to the server's pipeline call or runs the library; the example
 does both.
 
+## Scope and non-goals
+
+TurboEmbed serves dense embeddings, sparse terms, per-token vectors,
+reranking, extractive QA and the document analysis layers. It does not
+serve autoregressive text generation, chat completions, or image and
+audio endpoints (image and audio modalities remain separate research
+tracks). Combine it with a dedicated generation server when a pipeline
+needs generated answers: TurboEmbed handles retrieval, reranking,
+extraction and analysis, and the generation server produces text.
+
+On the optional HTTP/JSON listener ([http-json.md](http-json.md)),
+unsupported OpenAI generation and media routes answer `501 Not
+Implemented` with an OpenAI-shaped error object rather than a bare 404.
+
+Revisit rule: autoregressive decoding would only be reconsidered for a
+dedicated bidirectional-to-decoder family, such as small
+sequence-to-sequence models for query rewriting or structured
+extraction.
+
 ## Running the server
 
 Getting the binary, its flags and how it stops are in
@@ -119,7 +138,10 @@ from `clients/java`) and a wheel (`turboembed-proto`, from
 assets, not in Maven Central or PyPI: a build takes the jar or wheel
 from the release, or runs the script itself against the proto files of
 the release the server runs. The clients below are written against those
-stubs alone.
+stubs alone. Python callers that want typed calls rather than messages
+can install the `turboembed` client library over the same stubs
+([clients/python](../clients/python/README.md)): embeddings, reranking
+and document analysis, with spans in code points.
 
 ## A document, end to end
 

@@ -86,6 +86,7 @@ fn unicode_signs_bound_spanish_dates_and_clocks() {
         ("≤ el lunes", "≤ el lunes", Lt, None, local("2026-07-21T00:00"), Until),
         ("≥ el lunes", "≥ el lunes", Gte, local("2026-07-20T00:00"), None, Since),
         ("≤ las 9:30", "≤ las 9:30", Lte, None, Some(34_200), Until),
+        ("≤ los 9:30", "≤ los 9:30", Lte, None, Some(34_200), Until),
         ("≥ las 9:30", "≥ las 9:30", Gte, Some(34_200), None, Since),
         ("⩽ las 9:30", "⩽ las 9:30", Lte, None, Some(34_200), Until),
         ("⩾ la 0:00", "⩾ la 0:00", Gte, Some(0), None, Since),
@@ -149,10 +150,18 @@ fn unicode_sign_guards_reject_glued_operators_line_breaks_and_wrong_articles() {
         (&english, "≤\n2016", "2016", Range),
         (&english, "!≤ 2 hours", "2 hours", Eq),
         (&spanish, "!≥ el lunes", "lunes", Range),
-        (&spanish, "≤ los 9:30", "9:30", Range),
+        (&spanish, "≤ un 9:30", "9:30", Range),
         (&spanish, "turno ≤\r\nlas 15:00", "15:00", Range),
     ] {
         let got = row(analyzer, query);
         assert_eq!((got.0.as_str(), got.1, got.4), (surface, op, Plain), "{query}: {got:?}");
+    }
+    for query in ["≤ los 15.00", "≥ el 15.00"] {
+        let plan = spanish.analyze(query).unwrap();
+        assert!(
+            !plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))),
+            "{query}: {:?}",
+            plan.filters
+        );
     }
 }

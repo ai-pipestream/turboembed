@@ -266,6 +266,7 @@ fn create_session(
         mask: vec![0; rows],
         row_tokens: Vec::with_capacity(max_batch as usize),
         text_rows: false,
+        pair_tokens: Vec::with_capacity(max_batch as usize),
         rerank: None,
         scores: vec![0.0; max_batch as usize],
         pooled: vec![0.0; mi.dim as usize],

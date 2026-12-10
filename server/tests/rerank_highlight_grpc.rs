@@ -168,6 +168,8 @@ async fn rerank_and_highlight_modes_calibration_offsets_and_c50_benchmark() {
                     stride: 0,
                     max_answer_tokens: 12,
                     qa_null_threshold: if hl_mode == RerankHighlightMode::ExtractiveQa { Some(100.0) } else { None },
+                    top_n: 0,
+                    highlight_min_score: None,
                 })
                 .await
                 .unwrap()
@@ -231,6 +233,8 @@ async fn rerank_and_highlight_modes_calibration_offsets_and_c50_benchmark() {
         stride: 0,
         max_answer_tokens: 10,
         qa_null_threshold: Some(100.0),
+        top_n: 0,
+        highlight_min_score: None,
     };
 
     // Warmup
@@ -406,5 +410,131 @@ async fn bundle_sidecar_calibrator_loads_once_overrides_and_reloads() {
         .into_inner();
     assert_eq!(ok_override.results.len(), 2);
 
+    server.stop().await;
+}
+
+/// `rerank_input_tokens` is every window the rerank model ran (#3693):
+/// per window the pair's three specials, the kept query and the window's
+/// slice of the candidate. "query" and "passage" are one token each in
+/// the tiny vocabulary, so the counts are worked out by hand: with three
+/// query tokens, 26 of the 32 positions are the candidate's, so "passage
+/// passage" is one window of 3 + 3 + 2 = 8 and 45 passages are the
+/// windows 0..26 and 26..45, 32 + 25 = 57. A stride of 13 adds 13..39,
+/// another 32. Five candidates cross the bundle's max_batch of 4, so the
+/// count sums over the call's writes.
+#[tokio::test]
+async fn rerank_input_tokens_count_every_window_of_every_candidate() {
+    let rerank_dir = make_rerank_bundle("PAIR_BERT");
+    let models = [("rerank", rerank_dir.0.clone()), ("embed", tiny())].map(|(name, dir)| ModelConfig {
+        name: Some(name.into()),
+        bundle: dir.to_str().unwrap().into(),
+        device: Device::Index(cpu()),
+        sessions: 1,
+        precision: 0,
+        max_batch: 0,
+        max_seq: 0,
+    });
+    let server = Server::start("127.0.0.1:0".parse().unwrap(), models.to_vec(), MAX, Serve::default()).await.unwrap();
+    server.load().await.unwrap();
+    let mut client = AnalysisServiceClient::connect(format!("http://{}", server.local_addr()))
+        .await
+        .unwrap()
+        .max_decoding_message_size(MAX);
+
+    let (query, short, long) = ("query query query", "passage passage", "passage ".repeat(45));
+    let texts = [short, long.as_str(), short, long.as_str(), short];
+    let request = |stride: u32, top_n: u32, mode: RerankHighlightMode| RerankAndHighlightRequest {
+        query: query.into(),
+        rerank_model: "rerank".into(),
+        embed_model: if mode == RerankHighlightMode::RangePool { "embed" } else { "" }.into(),
+        candidates: texts
+            .iter()
+            .map(|t| RerankCandidateInputProto { text: t.to_string(), ..Default::default() })
+            .collect(),
+        offsets: ProtoOffsetMode::Utf8 as i32,
+        highlight_mode: mode as i32,
+        query_tokens: 8,
+        max_tokens: 32,
+        stride,
+        top_n,
+        ..Default::default()
+    };
+    let tokenizer = turbo::tokenizer::Tokenizer::load(&Bundle::open(&rerank_dir.0).unwrap()).unwrap();
+    for (stride, by_hand) in [(0, [8, 57]), (13, [8, 89])] {
+        let want: u64 = texts.iter().map(|t| if *t == short { by_hand[0] } else { by_hand[1] }).sum();
+        let windows: u64 = texts
+            .iter()
+            .flat_map(|t| tokenizer.encode_pair(query, t, 8, 32, stride).unwrap())
+            .map(|w| w.ids.len() as u64)
+            .sum();
+        assert_eq!(windows, want, "stride {stride}: the tokenizer's own windows");
+        // Every candidate scored counts, also those top_n leaves out, and
+        // the highlight passes are not counted. The scores stay the call's
+        // own across those passes.
+        let mut baseline: Option<Vec<(u32, u32, u64)>> = None;
+        for (top_n, mode) in [
+            (0, RerankHighlightMode::None),
+            (1, RerankHighlightMode::None),
+            (0, RerankHighlightMode::RangePool),
+            (0, RerankHighlightMode::SubwordMaxsim),
+        ] {
+            let resp = client.rerank_and_highlight(request(stride, top_n, mode)).await.unwrap().into_inner();
+            assert_eq!(resp.rerank_input_tokens, want, "stride {stride}, top_n {top_n}, {mode:?}");
+            assert_eq!(resp.results.len(), if top_n == 0 { texts.len() } else { 1 });
+            let scored: Vec<(u32, u32, u64)> = resp
+                .results
+                .iter()
+                .map(|r| (r.input_index, r.raw_logit.to_bits(), r.calibrated_probability.to_bits()))
+                .collect();
+            if top_n == 0 {
+                match &baseline {
+                    None => baseline = Some(scored),
+                    Some(prev) => assert_eq!(&scored, prev, "stride {stride}, {mode:?} changes the scores"),
+                }
+                if mode != RerankHighlightMode::None {
+                    for r in &resp.results {
+                        let src = texts[r.input_index as usize];
+                        for h in &r.highlights {
+                            let start = h.span_start as usize;
+                            let end = h.span_end as usize;
+                            assert!(src.is_char_boundary(start) && src.is_char_boundary(end), "{h:?}");
+                            assert_eq!(&src[start..end], h.surface, "span text is the source slice");
+                        }
+                    }
+                }
+            } else {
+                assert_eq!(scored[0], baseline.as_ref().unwrap()[0], "top_n keeps the best score");
+            }
+            let echoed = client.round_trip_rerank_and_highlight(resp.clone()).await.unwrap().into_inner();
+            assert_eq!(echoed, resp);
+        }
+    }
+    let none = RerankAndHighlightRequest { candidates: Vec::new(), ..request(0, 0, RerankHighlightMode::None) };
+    assert_eq!(client.rerank_and_highlight(none).await.unwrap().into_inner().rerank_input_tokens, 0);
+
+    // An empty passage is one window of the specials and the kept query,
+    // not zero. An empty query keeps the specials and the passage. One
+    // document is one pair. None of these is the uncut passage length.
+    let counted = |q: &str, docs: &[&str]| -> u64 {
+        docs.iter().flat_map(|d| tokenizer.encode_pair(q, d, 8, 32, 0).unwrap()).map(|w| w.ids.len() as u64).sum()
+    };
+    let ask = |q: &str, docs: &[&str]| RerankAndHighlightRequest {
+        query: q.into(),
+        candidates: docs
+            .iter()
+            .map(|t| RerankCandidateInputProto { text: (*t).to_string(), ..Default::default() })
+            .collect(),
+        ..request(0, 0, RerankHighlightMode::None)
+    };
+    let empty_docs = ["", short];
+    assert_eq!(counted(query, &empty_docs), 6 + 8);
+    let resp = client.rerank_and_highlight(ask(query, &empty_docs)).await.unwrap().into_inner();
+    assert_eq!(resp.results.len(), 2);
+    assert_eq!(resp.rerank_input_tokens, 14);
+    let one = client.rerank_and_highlight(ask(query, &[short])).await.unwrap().into_inner();
+    assert_eq!((one.results.len(), one.rerank_input_tokens), (1, 8));
+    assert_eq!(counted("", &[short]), 5);
+    let bare = client.rerank_and_highlight(ask("", &[short])).await.unwrap().into_inner();
+    assert_eq!(bare.rerank_input_tokens, 5);
     server.stop().await;
 }

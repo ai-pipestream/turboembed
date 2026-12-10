@@ -49,7 +49,7 @@ env:
 # gate-tests in the queue and the hourly run, and the test, fuzz and
 # feature lanes on trusted pull requests and the hourly run. They have no
 # cap on jobs at once, where GitHub's hosted runners are shared by the
-# whole organization. proto and backends-linux need Java, Maven, Python,
+# whole organization. proto and backends-linux need Java, Python,
 # a browser's libraries, the CUDA toolkit and clang 20: in the queue and the
 # hourly run they go to the runners named by TURBO_CI_LINUX_FULL, set once
 # those hosts run the image that carries them (.github/runner/README.md).
@@ -105,8 +105,6 @@ jobs:
         run: bash scripts/hailo-host-ci.sh
       - name: repository-wide limit and identifier checks
         run: cargo test --locked -p turbo-analysis --test known_limits --test legacy_layer_ids --test legacy_model_ids
-      - name: Maven resolution retries and cache cleanup
-        run: scripts/maven-ci-test.sh
       - name: Hourly failure report names failed lanes
         run: scripts/report-main-hourly-test.sh
       - name: Nightly device suite scripts wait, classify and report
@@ -240,14 +238,14 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      # A Maven cache of this job's own (issue #2587): the stub packaging
-      # still builds clients/java/pom.xml with Maven until #2478 moves it
-      # to the Gradle build that java-jni uses.
-      - uses: actions/cache@v4
+      # The stub packaging builds :turboembed-grpc with the clients' Gradle
+      # wrapper (#2478), cached as in java-jni: the wrapper jar checked
+      # against Gradle's published checksums, the open-source cache
+      # provider, and only main saves.
+      - uses: gradle/actions/setup-gradle@v6
         with:
-          path: ~/.m2/repository
-          key: maven-proto-stubs-${{ runner.os }}-${{ hashFiles('clients/java/pom.xml', 'scripts/maven-ci.sh') }}
-          restore-keys: maven-proto-stubs-${{ runner.os }}-
+          cache-provider: basic
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       # uv provides the build Python and the oldest one the wheel declares.
       - uses: astral-sh/setup-uv@v7
       - name: package proto archive and verify Java and Python client stubs against turbo-kserve
@@ -264,7 +262,7 @@ jobs:
             sleep 0.2
           done
           target/debug/turbo-kserve health --addr 127.0.0.1:18089
-          bash scripts/package-proto-stubs.sh v0.1.0 "$RUNNER_TEMP/proto-stubs-dist" 127.0.0.1:18089
+          TURBO_GRADLE_CENTRAL_MIRROR=1 bash scripts/package-proto-stubs.sh v0.1.0 "$RUNNER_TEMP/proto-stubs-dist" 127.0.0.1:18089
           ls -la "$RUNNER_TEMP/proto-stubs-dist"
       - uses: actions/setup-go@v6
         with:
@@ -320,10 +318,6 @@ jobs:
       - name: the demo page in a browser against turbo-kserve
         if: steps.page.outputs.run
         run: bash scripts/e2e-web.sh
-      # actions/cache saves the Maven cache after the job's ordinary steps.
-      - name: keep transient Maven misses out of the saved cache
-        if: always()
-        run: scripts/maven-ci.sh clean-cache
 
   # turbo-bench's throughput CLI across Cargo profile settings. A job of
   # its own, not steps in lint: its record test pins counts over the
@@ -766,8 +760,9 @@ jobs:
         run: cargo clippy --locked -p turbo --features metal --all-targets -- -D warnings
 
   # Both Java bridges consume the same pure API and conformance modules.
-  # JNI runs on Java 21, then Panama on Java 25, against the same native
-  # library. The clients build with Gradle through clients/gradlew (#2451).
+  # JNI runs on Java 21 and again on Java 25, and Panama runs on Java 25,
+  # against the same native library. The clients build with Gradle through
+  # clients/gradlew (#2451).
   java-jni:
     needs: changes
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') || contains(fromJSON(needs.changes.outputs.lanes || '[]'), 'java')
@@ -797,9 +792,9 @@ jobs:
         run: |
           cargo build --locked -p turbo
           nm -D --defined-only target/debug/libturbo.so | grep -c " Java_ai_pipestream_turboembed_jni_TurboJni_"
-      - name: shared API, conformance and JNI tests on Java 21
+      - name: shared API, conformance, JNI and Spring AI tests on Java 21
         working-directory: clients
-        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test :turboembed-spring-ai:test
       # The generated gRPC stubs (Java 17 target) and their smoke programs
       # compile; package-proto-stubs.sh in the proto job runs them.
       - name: the gRPC stub module builds
@@ -809,9 +804,10 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - name: shared API, conformance and Panama tests on Java 25
+      - name: shared API, conformance, JNI, Spring AI and Panama tests on Java 25
         working-directory: clients
-        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-panama:test
+        # :turboembed-jni:test fails by itself if the JEP 472 warning appears.
+        run: ./gradlew --console=plain -I gradle/central-mirror.init.gradle :turboembed-api:test :turboembed-conformance:test :turboembed-jni:test :turboembed-spring-ai:test :turboembed-panama:test
       - name: the Android targets compile
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
