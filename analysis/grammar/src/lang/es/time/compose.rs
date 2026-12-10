@@ -8,7 +8,7 @@ use turbo_analysis_layers::{Modifier, TimeGrain};
 
 use crate::engine::{Ctx, Item, Rule, node, opt_word, word};
 use crate::lang::en::time::compose as en;
-use crate::lang::en::time::{SPELLED, clock_of, date_of, r, term};
+use crate::lang::en::time::{clock_of, date_of, r, term};
 use crate::time::spec::{DateSpec, Part, YearRef};
 use crate::value::Value;
 
@@ -22,12 +22,13 @@ fn clock_said(c: &Ctx<'_>, v: &Value, bare_first: bool) -> Option<()> {
 }
 
 /// `siete del 15`, `6:30 del quince`: an hour of a day of the month.
-/// A spelled cardinal after a bare `de` (`a las 6 de una cirugía`, `de dos
-/// dosis`) counts something; only `del` names the day.
+/// A digit, ordinal, or spelled cardinal after a bare `de` (`a las 6 de una
+/// cirugía`, `de dos dosis`, `de 15 dosis`) counts something; only `del`
+/// names the day.
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
-    let (day, flags) = term(v.last()?);
-    if flags & SPELLED != 0 && !(c.start..c.end).any(|i| c.word(i) == "del") {
+    let (day, _) = term(v.last()?);
+    if !(c.start..c.end).any(|i| c.word(i) == "del") {
         return None;
     }
     let day = u8::try_from(day).ok()?;
