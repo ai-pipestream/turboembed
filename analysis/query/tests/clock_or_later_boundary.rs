@@ -205,3 +205,60 @@ fn a_following_time_stays_its_own_filter() {
         None,
     );
 }
+
+#[test]
+fn an_apostrophe_on_later_stays_outside_the_filter() {
+    let analyzer =
+        OnePassQueryAnalyzer::builder().with_reference_date(Date::new(2026, 7, 14).unwrap()).build().unwrap();
+    let grammar = TimeAnnotator::english();
+    let hour = 54_000;
+    for (query, surface, outside) in [
+        ("3pm or later's", "3pm or later", None),
+        ("3pm or later's appointments", "3pm or later", Some("appointments")),
+        ("3pm or later\u{2019}s appointments", "3pm or later", Some("appointments")),
+        ("3PM OR LATER'S appointments", "3PM OR LATER", Some("appointments")),
+    ] {
+        check(&analyzer, &grammar, query, &[bound(surface, hour)], outside);
+    }
+    check(
+        &analyzer,
+        &grammar,
+        "January 5 or later's notes",
+        &[bound("January 5 or later", local("2027-01-05T00:00"))],
+        Some("notes"),
+    );
+    // A mark between the two words is not the suffix. A line break is.
+    check(&analyzer, &grammar, "3pm or' later appointments", &[plain("3pm", hour, 57_600)], Some("appointments"));
+    check(
+        &analyzer,
+        &grammar,
+        "3pm or\u{2019} later appointments",
+        &[plain("3pm", hour, 57_600)],
+        Some("appointments"),
+    );
+    check(&analyzer, &grammar, "3pm or\nlater appointments", &[plain("3pm", hour, 57_600)], Some("appointments"));
+    check(&analyzer, &grammar, "3pm or\nlater", &[bound("3pm or\nlater", hour)], None);
+
+    let plan = analyzer.analyze("not 3pm or later's appointments").unwrap();
+    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+    assert_eq!(filter.surface, "not 3pm or later");
+    assert_eq!(filter.comparison, QueryComparisonOp::Lt);
+    assert!(!filter.surface.contains("appointments"));
+    assert!(plan.free_text.split_whitespace().any(|token| token == "appointments"));
+
+    check(
+        &analyzer,
+        &grammar,
+        "3pm to 5pm or later's appointments",
+        &[plain("3pm", hour, 57_600), bound("5pm or later", 61_200)],
+        Some("appointments"),
+    );
+
+    check(
+        &analyzer,
+        &grammar,
+        "3pm or later's tomorrow",
+        &[bound("3pm or later", hour), plain("tomorrow", local("2026-07-15T00:00"), local("2026-07-16T00:00"))],
+        None,
+    );
+}
