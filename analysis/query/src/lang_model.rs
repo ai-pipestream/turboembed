@@ -177,6 +177,9 @@ pub(crate) fn is_es_time_trigger(tok: &str, sole_english: bool) -> bool {
     })
 }
 
+/// A lowercase Spanish month name or abbreviation. When the text's only
+/// language is English, abbreviations spelled like English words or months
+/// (`mar`, `may`, `sep`) do not count.
 #[rustfmt::skip]
 pub(crate) fn is_es_month(lower: &str, sole_english: bool) -> bool {
     matches!(lower,
