@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import collections
 import ipaddress
+import math
 from dataclasses import dataclass
 
 import grpc
@@ -115,13 +116,20 @@ def check_priority(priority: str) -> str:
 
 
 def check_call_timeout(timeout) -> None:
-    """Refuse a per-call timeout of exactly 0.
+    """Refuse a per-call timeout that is not a finite, non-zero number.
 
     grpcio treats 0 as a deadline of now and still returns the response when
-    the server answers immediately, so 0 does not expire. ``None`` keeps the
-    client's own deadline. A negative timeout is already spent and the call
-    ends with ``DEADLINE_EXCEEDED``.
+    the server answers immediately, so 0 does not expire; it ends an
+    infinite or NaN timeout at once with ``DEADLINE_EXCEEDED``. ``None``
+    keeps the client's own deadline. A negative timeout is already spent
+    and the call ends with ``DEADLINE_EXCEEDED``.
     """
+    if timeout is None:
+        return
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise TypeError(f"timeout must be a number of seconds or None, not {type(timeout).__name__}")
+    if not math.isfinite(timeout):
+        raise ValueError(f"timeout must be a finite number of seconds (leave it out for the client's), not {timeout!r}")
     if timeout == 0:
         raise ValueError(
             "timeout of 0 does not expire a call; pass a positive number of seconds, or a negative one to expire"

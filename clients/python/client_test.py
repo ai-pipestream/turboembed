@@ -135,6 +135,17 @@ def check_local_refusals() -> None:
         local_refusal(lambda: c.ready(timeout=0))
         local_refusal(lambda: c.inference.ServerReady(kserve.ServerReadyRequest(), timeout=0))
         local_refusal(lambda: c.analysis.Capabilities(analysis.CapabilitiesRequest(), timeout=0))
+        # grpcio ends an infinite or NaN deadline at once, and a str or a
+        # bool is not a number of seconds: refused before anything is sent.
+        for bad in (math.inf, -math.inf, math.nan):
+            local_refusal(lambda t=bad: c.embed(EMBED, ["x"], timeout=t))
+            local_refusal(lambda t=bad: c.embed(EMBED, [], timeout=t))
+            local_refusal(lambda t=bad: c.analyze("text", timeout=t))
+            local_refusal(lambda t=bad: c.ready(timeout=t))
+            local_refusal(lambda t=bad: c.inference.ServerReady(kserve.ServerReadyRequest(), timeout=t))
+        for bad in ("1", True):
+            local_refusal(lambda t=bad: c.rerank("q", ["a"], model=RERANK, timeout=t), TypeError)
+            local_refusal(lambda t=bad: c.ready(timeout=t), TypeError)
         local_refusal(lambda: c.embed(EMBED, [], role="title"))
         local_refusal(lambda: c.embed(EMBED, [], dim=-1))
         local_refusal(lambda: c.embed(EMBED, [], batch_size=0))

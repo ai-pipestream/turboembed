@@ -65,7 +65,7 @@ with Client("localhost:8081") as client:
 | `token` | Sent as `authorization: Bearer <token>` on every call. The client refuses to send it in plaintext to anything but a loopback address, as the Rust client does. |
 | `tls` | `Tls(root_certificates=..., certificate_chain=..., private_key=..., server_name=...)`, PEM bytes. Turns on TLS for a bare `host:port`; the system roots verify the server when `root_certificates` is not given; a client certificate and key make it mutual TLS; `server_name` checks the server's certificate for that name. |
 | `priority` | `interactive` (the default) or `bulk`: the device lane every call asks for (`x-turbo-priority`). `embed` takes its own for one call. |
-| `timeout` | The deadline in seconds of every call that sets none. Each method also takes `timeout=`. A per-call `0` is refused, because gRPC does not expire it; a negative per-call timeout is already spent and ends with `DEADLINE_EXCEEDED`. |
+| `timeout` | The deadline in seconds of every call that sets none. Each method also takes `timeout=`. A per-call `0` is refused, because gRPC does not expire it, and so is an infinite or NaN one, which gRPC ends at once; a negative per-call timeout is already spent and ends with `DEADLINE_EXCEEDED`. |
 | `max_message_bytes` | The largest message sent or received, 64 MiB by default, the server's default request cap. |
 
 The token, lane and deadline are on the channel, so the raw stubs carry

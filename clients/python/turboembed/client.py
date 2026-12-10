@@ -47,8 +47,9 @@ class Client:
     only over TLS or to a loopback address. ``priority`` is the device
     lane every call asks for (``interactive`` or ``bulk``), and ``timeout``
     the deadline in seconds of every call that sets none. A per-call
-    timeout of 0 is refused: gRPC does not expire it. A negative per-call
-    timeout is already spent and ends with ``DEADLINE_EXCEEDED``. Every
+    timeout of 0, infinity or NaN is refused: gRPC does not expire 0 and
+    ends the others at once. A negative per-call timeout is already spent
+    and ends with ``DEADLINE_EXCEEDED``. Every
     call made through the client, raw stubs included, carries these.
 
     A refused call raises :class:`TurboError` from the typed methods; the
