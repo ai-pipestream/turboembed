@@ -1,7 +1,17 @@
 """Check mixed-precision placement on the DFC's DeBERTa layer names."""
 import unittest
+from pathlib import Path
 
-from compile_deberta import feed_forward_script, segment_script
+from compile_deberta import compile_model, feed_forward_script, segment_script
+
+
+# The six-block Hailo-10H script. A twelve-block encoder adds one subtraction
+# after these projection lines; a six-block encoder must not.
+SMALL_CONTEXT = (
+    "context_switch_param(auto_partition_to_buckets=true, berkitizer_min_size=16, "
+    "berkitizer_bucket_size=64, slotter_chances=3)"
+)
+SEGMENT_CONTEXT = "context_switch_param(mode=enabled, slotter_chances=6)"
 
 
 def encoder(blocks):
@@ -15,25 +25,105 @@ def encoder(blocks):
     return layers
 
 
+def projection_lines(count):
+    return [
+        f"quantization_param(conv{i}, precision_mode=a16_w16)"
+        for i in range(1, 3 * count + 1) if i % 3 != 1
+    ]
+
+
+def six_blocks(start):
+    layers = {}
+    for block in range(start, start + 6):
+        for op in ("intermediate/dense", "feed_forward/dense"):
+            name = f"encoder/conv{len(layers) + 1}"
+            layers[name] = {
+                "type": "conv",
+                "original_names": [f"/layers.{block}/{op}/MatMul", f"/layers.{block}/{op}/Add"],
+            }
+        layers[f"encoder/softmax{block}"] = {
+            "type": "softmax",
+            "original_names": [f"/layers.{block}/Softmax"],
+        }
+    return layers
+
+
 class FeedForwardTest(unittest.TestCase):
     def test_projection_and_softmax_precision(self):
         for count in (6, 12):
             with self.subTest(blocks=count):
                 lines = feed_forward_script(encoder(count))
-                expected = [
-                    f"quantization_param(conv{i}, precision_mode=a16_w16)"
-                    for i in range(1, 3 * count + 1) if i % 3 != 1
-                ]
+                expected = projection_lines(count)
                 if count == 12:
                     expected.append("quantization_param(ew_sub_softmax42, precision_mode=a16_w16)")
                 self.assertEqual(lines[:-1], expected)
-                self.assertTrue(lines[-1].startswith("context_switch_param("))
+                self.assertEqual(lines[-1], SMALL_CONTEXT)
+                if count == 6:
+                    self.assertFalse(any("ew_sub_" in line for line in lines))
+
+    def test_other_block_counts_and_gaps_are_rejected(self):
+        for count in (0, 1, 5, 7, 8, 11, 13, 24):
+            with self.subTest(blocks=count):
+                with self.assertRaisesRegex(ValueError, "six or twelve"):
+                    feed_forward_script(encoder(count))
+        with self.assertRaisesRegex(ValueError, "six or twelve"):
+            feed_forward_script({})
+        gapped = encoder(6)
+        for layer in gapped.values():
+            layer["original_names"] = [s.replace("/layers.5/", "/layers.6/") for s in layer["original_names"]]
+        with self.assertRaisesRegex(ValueError, "six or twelve"):
+            feed_forward_script(gapped)
+        # A Hailo-8 suffix is blocks 6-11. It must not pass as the six-block 10H recipe.
+        suffix = encoder(6)
+        for layer in suffix.values():
+            renamed = []
+            for source in layer["original_names"]:
+                block, _, rest = source.removeprefix("/layers.").partition("/")
+                renamed.append(f"/layers.{int(block) + 6}/{rest}")
+            layer["original_names"] = renamed
+        with self.assertRaisesRegex(ValueError, "six or twelve"):
+            feed_forward_script(suffix)
+
+    def test_one_projection_cannot_stand_in_for_both(self):
+        for dropped in ("intermediate/dense", "feed_forward/dense"):
+            with self.subTest(dropped=dropped):
+                layers = encoder(12)
+                for name, layer in list(layers.items()):
+                    if any(f"/{dropped}/MatMul" in source for source in layer["original_names"]):
+                        del layers[name]
+                with self.assertRaisesRegex(ValueError, "two distinct"):
+                    feed_forward_script(layers)
+        add_only = encoder(6)
+        for layer in add_only.values():
+            if any(source.endswith("/feed_forward/dense/MatMul") for source in layer["original_names"]):
+                layer["original_names"] = [s for s in layer["original_names"] if not s.endswith("MatMul")]
+        with self.assertRaisesRegex(ValueError, "two distinct"):
+            feed_forward_script(add_only)
 
     def test_missing_final_softmax_is_rejected(self):
         layers = encoder(12)
         del layers["encoder/softmax42"]
         with self.assertRaisesRegex(ValueError, "final attention softmax"):
             feed_forward_script(layers)
+
+    def test_final_subtraction_is_the_decomposed_block_eleven_softmax(self):
+        layers = encoder(12)
+        layers["encoder/softmax_early"] = {"type": "softmax", "original_names": ["/layers.0/Softmax"]}
+        layers["encoder/softmax_late"] = {"type": "softmax", "original_names": ["/layers.5/Softmax"]}
+        lines = feed_forward_script(layers)
+        widened = [line for line in lines if "ew_sub_" in line]
+        self.assertEqual(widened, ["quantization_param(ew_sub_softmax42, precision_mode=a16_w16)"])
+        self.assertNotIn("softmax_early", "".join(lines))
+        self.assertNotIn("softmax_late", "".join(lines))
+        # The layer may be named like the last softmax and still be the wrong block.
+        wrong = encoder(12)
+        wrong["encoder/softmax42"] = {"type": "softmax", "original_names": ["/layers.5/Softmax"]}
+        with self.assertRaisesRegex(ValueError, "final attention softmax"):
+            feed_forward_script(wrong)
+        nested = encoder(12)
+        nested["encoder/softmax42"]["original_names"] = ["/layers.11/attention/Softmax"]
+        with self.assertRaisesRegex(ValueError, "final attention softmax"):
+            feed_forward_script(nested)
 
     def test_half_a_multilingual_encoder_cannot_pass_as_small(self):
         layers = encoder(12)
@@ -55,8 +145,11 @@ class SegmentTest(unittest.TestCase):
         layers = {f"encoder/softmax{k + 1}": {"type": "softmax", "original_names": [f"/layers.{j}/Softmax"]}
                   for k, j in enumerate(range(6, 12))}
         layers["encoder/slice"] = {"type": "slice", "original_names": ["/layers.0/Slice"]}
-        self.assertEqual(segment_script("suffix", layers)[0],
-                         "quantization_param(ew_sub_softmax6, precision_mode=a16_w16)")
+        layers["encoder/softmax_late"] = {"type": "softmax", "original_names": ["/layers.8/Softmax"]}
+        self.assertEqual(segment_script("suffix", layers), [
+            "quantization_param(ew_sub_softmax6, precision_mode=a16_w16)",
+            SEGMENT_CONTEXT,
+        ])
         with self.assertRaisesRegex(ValueError, "prefix blocks"):
             segment_script("prefix", layers)
         with self.assertRaisesRegex(ValueError, "both feed-forward"):
@@ -64,6 +157,44 @@ class SegmentTest(unittest.TestCase):
         del layers["encoder/softmax4"]
         with self.assertRaisesRegex(ValueError, "suffix blocks"):
             segment_script("suffix", layers)
+
+    def test_prefix_does_not_widen_a_softmax_subtraction(self):
+        layers = {f"encoder/softmax{j}": {"type": "softmax", "original_names": [f"/layers.{j}/Softmax"]}
+                  for j in range(6)}
+        self.assertEqual(segment_script("prefix", layers), [SEGMENT_CONTEXT])
+        with self.assertRaisesRegex(ValueError, "suffix blocks"):
+            segment_script("suffix", layers)
+
+    def test_wide_stage_checks_both_projections_and_only_block_eleven(self):
+        suffix = six_blocks(6)
+        suffix["encoder/softmax_late"] = {"type": "softmax", "original_names": ["/layers.9/Softmax"]}
+        lines = segment_script("suffix", suffix, wide=True)
+        self.assertEqual(
+            [line for line in lines if "ew_sub_" in line],
+            ["quantization_param(ew_sub_softmax11, precision_mode=a16_w16)"],
+        )
+        self.assertEqual(len([line for line in lines if line.startswith("quantization_param(conv")]), 12)
+        self.assertEqual(lines[-1], SEGMENT_CONTEXT)
+        self.assertNotIn("softmax_late", "".join(lines))
+        self.assertNotIn("softmax6", "".join(lines))
+        del suffix["encoder/conv2"]
+        with self.assertRaisesRegex(ValueError, "both feed-forward"):
+            segment_script("suffix", suffix, wide=True)
+        prefix = six_blocks(0)
+        prefix_lines = segment_script("prefix", prefix, wide=True)
+        self.assertFalse(any("ew_sub_" in line for line in prefix_lines))
+        self.assertEqual(len([line for line in prefix_lines if "precision_mode=a16_w16" in line]), 12)
+        self.assertEqual(prefix_lines[-1], SEGMENT_CONTEXT)
+
+
+class TargetTest(unittest.TestCase):
+    def test_segment_and_mixed_precision_stay_on_their_devices(self):
+        with self.assertRaisesRegex(ValueError, "Hailo-8"):
+            compile_model(Path("model"), Path("frames"), "hailo10h", Path("out"), segment="suffix")
+        with self.assertRaisesRegex(ValueError, "Hailo-8"):
+            compile_model(Path("model"), Path("frames"), "hailo10h", Path("out"), True, "prefix")
+        with self.assertRaisesRegex(ValueError, "Hailo-10H"):
+            compile_model(Path("model"), Path("frames"), "hailo8", Path("out"), feed_forward_16=True)
 
 
 if __name__ == "__main__":
