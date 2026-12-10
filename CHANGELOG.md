@@ -868,7 +868,7 @@ In what a release holds:
 - `ProjectSearchDocument` assigns model references in the same order
   for a document and its exported graph, so direct projections, RPC
   replies and sink items agree byte for byte. The graph digest and
-  result ID stay the same (#3766).
+  result ID stay the same (#3783).
 - `AnalyzeDocumentProgressive`: the rule sentence step of the built-in
   profiles (`turbo-sentdetect:rules`) keeps an English abbreviation
   inside its sentence. It was built for the tag `eng`, which selects no
