@@ -4,20 +4,20 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "OpenSearch hybrid index projection (BM25 + rank_features sparse + knn_vector dense) paired with turbo-kserve RerankAndHighlight."
+description = "OpenSearch hybrid index projection (BM25 + SPLADE rank_features + knn_vector dense) paired with turbo-kserve RerankAndHighlight."
 
 [lib]
 name = "turbo_example_opensearch"
 
 [dependencies]
 serde_json = "1"
+turbo = { path = "../../core" }
 turbo-analysis = { path = "../../analysis/core" }
 turbo-analysis-layers = { path = "../../analysis/layers" }
-turbo-sentdetect = { path = "../../analysis/sentdetect" }
-turbo-tokenize = { path = "../../analysis/tokenize" }
 turbo-analysis-embed = { path = "../../analysis/embed" }
 turbo-kserve = { path = "../../server", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tonic = { version = "0.14", default-features = false, features = ["transport", "channel"] }
+turbo-scratch = { path = "../../analysis/scratch" }

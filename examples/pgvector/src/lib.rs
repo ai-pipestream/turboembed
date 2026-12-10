@@ -1,16 +1,18 @@
-//! DP chunking + single-pass chunk vectors + lexical sparse weights formatted
+//! DP chunking + single-pass chunk vectors + SPLADE sparse terms formatted
 //! for PostgreSQL `pgvector` (`vector` + `sparsevec` + `tsvector` hybrid RRF).
 
-use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 
-use turbo_analysis::{Analyzer, Document, Layer, ViewId};
+use turbo::manifest::PromptRole;
+use turbo_analysis::{Analyzer, Annotator, Document, Ix, Layer, View};
 use turbo_analysis_embed::{
-    ChunkVectors, EncoderOptions, SentenceVectors, SubwordAnnotator, VectorAnnotator, VectorOptions,
+    ChunkVectors, EncoderOptions, SentenceVectors, SparseAnnotator, SparseOptions, SubwordAnnotator, VectorAnnotator,
+    VectorOptions,
 };
-use turbo_analysis_layers::{Chunks, Tokens, Vectors};
+use turbo_analysis_layers::{Chunks, SparseTerms, Vectors};
 use turbo_chunker::{Budget, Chunker, Drift, DriftBoundaries};
 
 /// Default chunk budget for the small test bundle (64-token context).
@@ -25,89 +27,111 @@ pub struct PgChunkRow {
     pub end_byte: u32,
     pub text: String,
     pub dense: Vec<f32>,
-    /// Sorted `(1-based pgvector sparsevec index, weight)` pairs.
+    /// Sorted `(1-based pgvector sparsevec index, weight)` pairs from SPLADE.
     pub sparse: Vec<(u32, f32)>,
     pub vocab_size: u32,
 }
 
-/// Builds an in-process TurboEmbed pipeline: sentences, tokens, subwords,
-/// sentence vectors, semantic drift boundaries, DP chunker, and single-pass
-/// chunk vectors.
-pub fn pipeline(bundle: &Path) -> Result<Analyzer, String> {
-    let options = VectorOptions {
-        encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
-        ..VectorOptions::default()
-    };
-    let vectors = Arc::new(VectorAnnotator::open(bundle, &options).map_err(|e| e.to_string())?);
-    let drift = Drift { window: NonZeroU32::new(2).expect("non-zero"), ..Drift::default() };
-    Analyzer::builder()
-        .add(turbo_sentdetect::RuleSentenceDetector::new("en"))
-        .add(turbo_tokenize::SimpleTokenizer::default())
-        .add(SubwordAnnotator::open(bundle).map_err(|e| e.to_string())?)
-        .add(SentenceVectors(Arc::clone(&vectors)))
-        .add(DriftBoundaries { drift })
-        .add(Chunker { budget: BUDGET })
-        .add(ChunkVectors(vectors))
-        .build()
-        .map_err(|e| e.to_string())
-}
-
-/// Runs `analyzer` on `text` and returns one [`PgChunkRow`] per chunk.
-pub fn chunk_and_embed(
-    analyzer: &Analyzer,
-    doc_id: &str,
-    text: &str,
+/// In-process TurboEmbed pipeline combining DP chunking, single-pass dense
+/// chunk vectors, and `SparseAnnotator` SPLADE sparse terms for both document
+/// chunks and queries.
+pub struct PgPipeline {
+    analyzer: Analyzer,
+    sparse_subwords: SubwordAnnotator,
+    sparse_doc: SparseAnnotator,
+    sparse_query: SparseAnnotator,
     vocab_size: u32,
-) -> Result<Vec<PgChunkRow>, String> {
-    let mut docs = [Document::new(text)];
-    analyzer.run(&mut docs).remove(0).map_err(|e| e.to_string())?;
-    let [doc] = docs;
-    let chunks = doc.get::<Chunks>().ok_or("missing Chunks layer")?;
-    let vecs = doc.get::<Vectors<Chunks>>().ok_or("missing Vectors<Chunks> layer")?;
-    let tokens = doc.get::<Tokens>().ok_or("missing Tokens layer")?;
-    let dim = vecs.dim as usize;
-    let mut rows = Vec::with_capacity(chunks.len());
-    for (idx, (_, span)) in chunks.spans.iter().enumerate() {
-        let dense = vecs.data[idx * dim..(idx + 1) * dim].to_vec();
-        let sparse = lexical_sparse(text, tokens, span.start, span.end, vocab_size);
-        rows.push(PgChunkRow {
-            doc_id: doc_id.to_owned(),
-            chunk_index: idx,
-            start_byte: span.start,
-            end_byte: span.end,
-            text: text[span.range()].to_owned(),
-            dense,
-            sparse,
-            vocab_size,
-        });
-    }
-    Ok(rows)
 }
 
-/// Computes deterministic log-TF lexical weights mapped to 1-based `sparsevec`
-/// indices in `1..=vocab_size`.
-fn lexical_sparse(text: &str, tokens: &Tokens, start: u32, end: u32, vocab_size: u32) -> Vec<(u32, f32)> {
-    let mut counts: BTreeMap<u32, u32> = BTreeMap::new();
-    for (_, sp) in tokens.spans.iter() {
-        if sp.start < start || sp.end > end {
-            continue;
-        }
-        let word = text[sp.range()].to_ascii_lowercase();
-        if word.len() < 2 || !word.chars().any(char::is_alphanumeric) {
-            continue;
-        }
-        let bucket = (fnv1a(word.as_bytes()) % u64::from(vocab_size)) as u32 + 1;
-        *counts.entry(bucket).or_insert(0) += 1;
+impl PgPipeline {
+    /// Opens the dense embedding bundle and SPLADE sparse bundle (which may be
+    /// the same bundle when it carries both an embedding encoder and an MLM head).
+    pub fn open(embed_bundle: &Path, sparse_bundle: &Path, sparse_top_k: u32) -> Result<Self, String> {
+        let vec_opts = VectorOptions {
+            encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
+            ..VectorOptions::default()
+        };
+        let vectors = Arc::new(VectorAnnotator::open(embed_bundle, &vec_opts).map_err(|e| e.to_string())?);
+        let drift = Drift { window: NonZeroU32::new(2).expect("non-zero"), ..Drift::default() };
+        let analyzer = Analyzer::builder()
+            .add(turbo_sentdetect::RuleSentenceDetector::new("en"))
+            .add(turbo_tokenize::SimpleTokenizer::default())
+            .add(SubwordAnnotator::open(embed_bundle).map_err(|e| e.to_string())?)
+            .add(SentenceVectors(Arc::clone(&vectors)))
+            .add(DriftBoundaries { drift })
+            .add(Chunker { budget: BUDGET })
+            .add(ChunkVectors(vectors))
+            .build()
+            .map_err(|e| e.to_string())?;
+
+        let sparse_subwords = SubwordAnnotator::open(sparse_bundle).map_err(|e| e.to_string())?;
+        let doc_opts = SparseOptions {
+            encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
+            prompt: PromptRole::Document,
+            top_k: sparse_top_k,
+            floor: 0.0,
+        };
+        let query_opts = SparseOptions { prompt: PromptRole::Query, ..doc_opts.clone() };
+        let sparse_doc = SparseAnnotator::open(sparse_bundle, &doc_opts).map_err(|e| e.to_string())?;
+        let sparse_query = SparseAnnotator::open(sparse_bundle, &query_opts).map_err(|e| e.to_string())?;
+        let vocab_size = sparse_doc.tokenizer().vocab_size();
+
+        Ok(Self { analyzer, sparse_subwords, sparse_doc, sparse_query, vocab_size })
     }
-    counts.into_iter().map(|(id, c)| (id, (1.0 + c as f32).ln())).collect()
+
+    /// Vocabulary dimension of the sparse bundle, used as `sparsevec(V)`.
+    pub fn vocab_size(&self) -> u32 {
+        self.vocab_size
+    }
+
+    /// Chunks `text`, computes single-pass dense chunk vectors, and encodes
+    /// each chunk's learned SPLADE sparse terms into 1-based `sparsevec` pairs.
+    pub fn chunk_and_embed(&self, doc_id: &str, text: &str) -> Result<Vec<PgChunkRow>, String> {
+        let mut docs = [Document::new(text)];
+        self.analyzer.run(&mut docs).remove(0).map_err(|e| e.to_string())?;
+        let [doc] = docs;
+        let chunks = doc.get::<Chunks>().ok_or("missing Chunks layer")?;
+        let vecs = doc.get::<Vectors<Chunks>>().ok_or("missing Vectors<Chunks> layer")?;
+        let dim = vecs.dim as usize;
+        let mut rows = Vec::with_capacity(chunks.len());
+        for (idx, (_, span)) in chunks.spans.iter().enumerate() {
+            let chunk_text = &text[span.range()];
+            let dense = vecs.data[idx * dim..(idx + 1) * dim].to_vec();
+            let sparse = encode_sparse_pairs(&self.sparse_subwords, &self.sparse_doc, chunk_text)?;
+            rows.push(PgChunkRow {
+                doc_id: doc_id.to_owned(),
+                chunk_index: idx,
+                start_byte: span.start,
+                end_byte: span.end,
+                text: chunk_text.to_owned(),
+                dense,
+                sparse,
+                vocab_size: self.vocab_size,
+            });
+        }
+        Ok(rows)
+    }
+
+    /// Encodes a query string into sorted 1-based `(vocab_id + 1, weight)`
+    /// pairs using the same SPLADE vocabulary as [`Self::chunk_and_embed`],
+    /// ready to pass to [`format_sparsevec`] for `$2::sparsevec`.
+    pub fn encode_query_sparse(&self, query: &str) -> Result<Vec<(u32, f32)>, String> {
+        encode_sparse_pairs(&self.sparse_subwords, &self.sparse_query, query)
+    }
 }
 
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in bytes {
-        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
+fn encode_sparse_pairs(
+    subwords: &SubwordAnnotator,
+    sparse: &SparseAnnotator,
+    text: &str,
+) -> Result<Vec<(u32, f32)>, String> {
+    let doc = Document::new(text);
+    let view = doc.get::<View>().ok_or("missing View layer")?;
+    let pieces = subwords.pieces(view).map_err(|e| e.to_string())?;
+    let (terms,): (SparseTerms<View>,) = sparse.annotate((view, &pieces)).map_err(|e| e.to_string())?;
+    let (ids, weights) = terms.entries(Ix::new(0));
+    // pgvector sparsevec indices are 1-based (1..=vocab_size).
+    Ok(ids.iter().copied().zip(weights.iter().copied()).map(|(id, w)| (id + 1, w)).collect())
 }
 
 /// Formats a dense vector as a `pgvector` literal: `[0.123456,-0.654321]`.
@@ -118,7 +142,6 @@ pub fn format_vector(values: &[f32]) -> String {
         if i > 0 {
             out.push(',');
         }
-        use std::fmt::Write as _;
         let _ = write!(out, "{v:.6}");
     }
     out.push(']');
@@ -134,10 +157,8 @@ pub fn format_sparsevec(entries: &[(u32, f32)], vocab_size: u32) -> String {
         if i > 0 {
             out.push(',');
         }
-        use std::fmt::Write as _;
         let _ = write!(out, "{idx}:{weight:.4}");
     }
-    use std::fmt::Write as _;
     let _ = write!(out, "}}/{vocab_size}");
     out
 }
@@ -163,8 +184,8 @@ pub fn schema_sql(dim: usize, vocab_size: u32) -> String {
 }
 
 /// Reciprocal Rank Fusion hybrid search SQL combining dense cosine distance
-/// (`$1::vector`), sparse inner product (`$2::sparsevec`), and full-text query
-/// (`$3::text`).
+/// (`$1::vector`), SPLADE sparse inner product (`$2::sparsevec`), and full-text
+/// query (`$3::text`).
 pub fn hybrid_query_sql() -> &'static str {
     "WITH dense AS (\n\
        SELECT doc_id, chunk_index, ROW_NUMBER() OVER (ORDER BY embedding <=> $1) AS r\n\
@@ -184,9 +205,4 @@ pub fn hybrid_query_sql() -> &'static str {
      LEFT JOIN lexical l USING (doc_id, chunk_index)\n\
      WHERE d.r IS NOT NULL OR s.r IS NOT NULL OR l.r IS NOT NULL\n\
      ORDER BY rrf DESC LIMIT 10;\n"
-}
-
-/// Ensures the source view is preserved on the analyzed document.
-pub fn source_view() -> ViewId {
-    ViewId::SOURCE
 }

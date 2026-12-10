@@ -1,9 +1,11 @@
 # PostgreSQL `pgvector` hybrid RAG recipe
 
-This example runs TurboEmbed's dynamic-programming chunker (`turbo-chunker`) and single-pass range vectors (`turbo-analysis-embed::ChunkVectors`) over a document, computes lexical sparse weights per chunk, and emits:
+This example runs TurboEmbed's dynamic-programming chunker (`turbo-chunker`), single-pass range vectors (`turbo-analysis-embed::ChunkVectors`), and learned SPLADE sparse terms (`turbo-analysis-embed::SparseAnnotator`) over a document and query, and emits:
 
-- PostgreSQL DDL using `vector(N)` and `sparsevec(V)` with an HNSW index,
-- A Reciprocal Rank Fusion (RRF) hybrid query combining dense cosine distance (`<=>`), sparse inner product (`<#>`), and full-text `ts_rank`.
+- PostgreSQL DDL using `vector(N)` and `sparsevec(V)` with HNSW and GIN indexes (`schema_sql`),
+- Per-chunk dense vectors and 1-based SPLADE `sparsevec` literals (`PgPipeline::chunk_and_embed`, `format_vector`, `format_sparsevec`),
+- Query-side SPLADE sparse vectors in the same vocabulary (`PgPipeline::encode_query_sparse`),
+- A Reciprocal Rank Fusion (RRF) hybrid query combining dense cosine distance (`<=>`), SPLADE sparse inner product (`<#>`), and full-text `ts_rank` (`hybrid_query_sql`).
 
 ## Local smoke test (no Postgres required)
 
@@ -11,4 +13,15 @@ This example runs TurboEmbed's dynamic-programming chunker (`turbo-chunker`) and
 cargo test -p turbo-example-pgvector
 ```
 
-The smoke test runs against `testdata/tiny-bert-bundle` on CPU and verifies chunk offsets, L2-normalized dense vectors, `pgvector` literal formatting (`[v0,v1,...]` and `{idx:weight,...}/vocab`), and the generated SQL.
+The smoke tests attach a deterministic MLM head to `testdata/tiny-bert-bundle` in a scratch directory, run `PgPipeline` on CPU, verify chunk offsets, L2-normalized dense vectors, SPLADE `sparsevec` formatting, and confirm that `encode_query_sparse` lands in the same 1-based vocabulary buckets as the matching chunk.
+
+## Running against a live PostgreSQL server
+
+Apply the generated DDL and run the parameterized hybrid RRF query against a PostgreSQL instance with the `vector` extension installed:
+
+```sh
+export PGHOST=127.0.0.1
+export PGDATABASE=rag
+psql -f schema.sql
+psql -v dense="'[...]'" -v sparse="'{101:0.42}/30522'" -v query="'hybrid retrieval'" -f query.sql
+```

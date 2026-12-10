@@ -2430,22 +2430,25 @@ dependencies = [
  "serde_json",
  "tokio",
  "tonic",
+ "turbo",
  "turbo-analysis",
  "turbo-analysis-embed",
  "turbo-analysis-layers",
  "turbo-kserve",
- "turbo-sentdetect",
- "turbo-tokenize",
+ "turbo-scratch",
 ]
 
 [[package]]
 name = "turbo-example-pgvector"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "turbo",
  "turbo-analysis",
  "turbo-analysis-embed",
  "turbo-analysis-layers",
  "turbo-chunker",
+ "turbo-scratch",
  "turbo-sentdetect",
  "turbo-tokenize",
 ]
@@ -2455,11 +2458,11 @@ name = "turbo-example-qdrant"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "turbo",
  "turbo-analysis",
  "turbo-analysis-embed",
  "turbo-analysis-layers",
- "turbo-sentdetect",
- "turbo-tokenize",
+ "turbo-scratch",
 ]
 
 [[package]]

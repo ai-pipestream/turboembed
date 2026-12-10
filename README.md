@@ -28,9 +28,11 @@ described in [docs/embeddings.md](docs/embeddings.md).
 ## Performance
 
 Every number below is taken from a committed `turbo-bench` receipt under
-`benchmarks/` ([docs/benchmarks.md](docs/benchmarks.md)). Reproduce any
-measurement on your own hardware with
-`cargo run --release -p turbo-bench -- record --bundle <bundle-dir> --device <backend>`.
+`benchmarks/` ([docs/benchmarks.md](docs/benchmarks.md)). Reproduce batch
+embedding measurements with
+`cargo run --release -p turbo-bench -- record --bundle <bundle-dir> --device <backend>`
+and single-pass range measurements with
+`cargo run --release -p turbo-bench -- ranges --bundle <bundle-dir> --device <backend>`.
 
 ### Batch embedding (`sentence-transformers/all-MiniLM-L6-v2`, 32 mixed rows, max seq 256, 1,353 live tokens)
 
@@ -61,9 +63,9 @@ smoke tests against `testdata/tiny-bert-bundle` with no external credentials
 and no live server; see each README):
 
 - [examples/docling](examples/docling/Cargo.toml): docling JSON to DP chunks, vectors, entities and exact offsets ([docs/integration.md](docs/integration.md))
-- [examples/pgvector](examples/pgvector/README.md): DP chunking, single-pass range vectors and lexical sparse weights for PostgreSQL `pgvector` hybrid RRF
-- [examples/qdrant](examples/qdrant/README.md): dense vectors and max-relative quantized sparse impacts for Qdrant hybrid prefetch + RRF
-- [examples/opensearch](examples/opensearch/README.md): BM25 + `rank_features` + `knn_vector` hybrid projection with a `RerankAndHighlight` request builder and round-trip wire smoke
+- [examples/pgvector](examples/pgvector/README.md): DP chunking, single-pass range vectors and SPLADE sparse terms (`SparseAnnotator`) for PostgreSQL `pgvector` hybrid RRF
+- [examples/qdrant](examples/qdrant/README.md): direct passage dense vectors and calibrated `u8`-quantized SPLADE sparse impacts (`SparseAnnotator` + `ImpactQuantizer`) for Qdrant hybrid prefetch + RRF
+- [examples/opensearch](examples/opensearch/README.md): BM25 + SPLADE `rank_features` + `knn_vector` hybrid projection paired with a live in-process `turbo-kserve` `RerankAndHighlight` gRPC call
 
 ## Inference library
 

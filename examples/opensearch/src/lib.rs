@@ -1,14 +1,18 @@
-//! OpenSearch hybrid index projection (`text` BM25 + `rank_features` sparse +
-//! `knn_vector` dense) paired with `turbo-kserve`'s `RerankAndHighlight`.
+//! OpenSearch hybrid index projection (`text` BM25 + `rank_features` SPLADE
+//! sparse terms + `knn_vector` dense passage vectors) paired with
+//! `turbo-kserve`'s `RerankAndHighlight` gRPC service.
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use serde_json::{Value, json};
-use turbo_analysis::{Analyzer, Document};
-use turbo_analysis_embed::{EncoderOptions, SentenceVectors, SubwordAnnotator, VectorAnnotator, VectorOptions};
-use turbo_analysis_layers::{Sentences, Tokens, Vectors};
+use turbo::manifest::PromptRole;
+use turbo_analysis::{Annotator, Document, Ix, Span, Spans, View};
+use turbo_analysis_embed::{
+    EncoderOptions, Input, SparseAnnotator, SparseOptions, SubwordAnnotator, VectorAnnotator, VectorOptions,
+    format_compact_token_key,
+};
+use turbo_analysis_layers::{Chunks, SparseTerms};
 use turbo_kserve::proto::result::{
     OffsetMode, RerankAndHighlightRequest, RerankCandidateInputProto, RerankHighlightMode,
 };
@@ -19,61 +23,99 @@ pub struct ProjectedDoc {
     pub id: String,
     pub content: String,
     pub dense: Vec<f32>,
+    /// Positive SPLADE term weights keyed by compact token id (`#tok_<vocab_id>`).
     pub sparse_terms: BTreeMap<String, f32>,
 }
 
-/// Builds a TurboEmbed pipeline for dense vectors and lexical tokens.
-pub fn pipeline(bundle: &Path) -> Result<Analyzer, String> {
-    let options = VectorOptions {
-        encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
-        ..VectorOptions::default()
-    };
-    let vectors = Arc::new(VectorAnnotator::open(bundle, &options).map_err(|e| e.to_string())?);
-    Analyzer::builder()
-        .add(turbo_sentdetect::RuleSentenceDetector::new("en"))
-        .add(turbo_tokenize::SimpleTokenizer::default())
-        .add(SubwordAnnotator::open(bundle).map_err(|e| e.to_string())?)
-        .add(SentenceVectors(vectors))
-        .build()
-        .map_err(|e| e.to_string())
+/// In-process TurboEmbed pipeline that embeds each document directly and runs
+/// `SparseAnnotator` for SPLADE `rank_features` weights.
+pub struct OpenSearchPipeline {
+    embed_subwords: SubwordAnnotator,
+    vectors_doc: VectorAnnotator,
+    vectors_query: VectorAnnotator,
+    sparse_subwords: SubwordAnnotator,
+    sparse_doc: SparseAnnotator,
+    sparse_query: SparseAnnotator,
 }
 
-/// Projects `(id, text)` pairs into OpenSearch hybrid documents.
-pub fn project_documents(analyzer: &Analyzer, docs: &[(&str, &str)]) -> Result<Vec<ProjectedDoc>, String> {
-    let mut out = Vec::with_capacity(docs.len());
-    for &(id, text) in docs {
-        let mut docs = [Document::new(text)];
-        analyzer.run(&mut docs).remove(0).map_err(|e| e.to_string())?;
-        let [doc] = docs;
-        let vecs = doc.get::<Vectors<Sentences>>().ok_or("missing Vectors<Sentences> layer")?;
-        let tokens = doc.get::<Tokens>().ok_or("missing Tokens layer")?;
-        let dim = vecs.dim as usize;
-        let mut dense = vec![0.0f32; dim];
-        for row in vecs.data.chunks_exact(dim) {
-            for (v, &x) in dense.iter_mut().zip(row) {
-                *v += x;
-            }
-        }
-        let norm: f32 = dense.iter().map(|v| v * v).sum::<f32>().sqrt();
-        if norm > 0.0 {
-            for v in &mut dense {
-                *v /= norm;
-            }
-        }
-        let mut counts: BTreeMap<String, u32> = BTreeMap::new();
-        for (_, sp) in tokens.spans.iter() {
-            let w = text[sp.range()].to_ascii_lowercase();
-            if w.len() >= 2 && w.chars().all(char::is_alphanumeric) {
-                *counts.entry(w).or_insert(0) += 1;
-            }
-        }
-        let sparse_terms = counts.into_iter().map(|(k, c)| (k, (1.0 + c as f32).ln())).collect();
-        out.push(ProjectedDoc { id: id.to_owned(), content: text.to_owned(), dense, sparse_terms });
+impl OpenSearchPipeline {
+    /// Opens the dense embedding bundle and SPLADE sparse bundle (which may be
+    /// the same bundle when it carries both an embedding encoder and an MLM head).
+    pub fn open(embed_bundle: &Path, sparse_bundle: &Path, sparse_top_k: u32) -> Result<Self, String> {
+        let embed_subwords = SubwordAnnotator::open(embed_bundle).map_err(|e| e.to_string())?;
+        let vec_doc_opts = VectorOptions {
+            encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
+            prompt: PromptRole::Document,
+            ..VectorOptions::default()
+        };
+        let vec_query_opts = VectorOptions { prompt: PromptRole::Query, ..vec_doc_opts.clone() };
+        let vectors_doc = VectorAnnotator::open(embed_bundle, &vec_doc_opts).map_err(|e| e.to_string())?;
+        let vectors_query = VectorAnnotator::open(embed_bundle, &vec_query_opts).map_err(|e| e.to_string())?;
+
+        let sparse_subwords = SubwordAnnotator::open(sparse_bundle).map_err(|e| e.to_string())?;
+        let sp_doc_opts = SparseOptions {
+            encoder: EncoderOptions { max_seq: 64, ..EncoderOptions::default() },
+            prompt: PromptRole::Document,
+            top_k: sparse_top_k,
+            floor: 0.0,
+        };
+        let sp_query_opts = SparseOptions { prompt: PromptRole::Query, ..sp_doc_opts.clone() };
+        let sparse_doc = SparseAnnotator::open(sparse_bundle, &sp_doc_opts).map_err(|e| e.to_string())?;
+        let sparse_query = SparseAnnotator::open(sparse_bundle, &sp_query_opts).map_err(|e| e.to_string())?;
+
+        Ok(Self { embed_subwords, vectors_doc, vectors_query, sparse_subwords, sparse_doc, sparse_query })
     }
-    Ok(out)
+
+    /// Projects `(id, text)` pairs into OpenSearch hybrid documents with direct
+    /// whole-passage dense vectors and SPLADE `rank_features` weights.
+    pub fn project_documents(&self, docs: &[(&str, &str)]) -> Result<Vec<ProjectedDoc>, String> {
+        let mut out = Vec::with_capacity(docs.len());
+        for &(id, text) in docs {
+            let dense = embed_whole_text(&self.embed_subwords, &self.vectors_doc, text)?;
+            let sparse_terms = encode_sparse_map(&self.sparse_subwords, &self.sparse_doc, text)?;
+            out.push(ProjectedDoc { id: id.to_owned(), content: text.to_owned(), dense, sparse_terms });
+        }
+        Ok(out)
+    }
+
+    /// Encodes a query into a dense vector and SPLADE `rank_feature` weights
+    /// ready to pass to [`hybrid_query`].
+    pub fn encode_query(&self, query: &str) -> Result<(Vec<f32>, BTreeMap<String, f32>), String> {
+        let dense = embed_whole_text(&self.embed_subwords, &self.vectors_query, query)?;
+        let sparse = encode_sparse_map(&self.sparse_subwords, &self.sparse_query, query)?;
+        Ok((dense, sparse))
+    }
 }
 
-/// OpenSearch index mapping with `text` (BM25), `rank_features` (SPLADE/sparse),
+fn embed_whole_text(subwords: &SubwordAnnotator, vectors: &VectorAnnotator, text: &str) -> Result<Vec<f32>, String> {
+    let doc = Document::new(text);
+    let view = doc.get::<View>().ok_or("missing View layer")?;
+    let pieces = subwords.pieces(view).map_err(|e| e.to_string())?;
+    let mut whole = Spans::<Chunks>::new(view.id());
+    whole.push(Span::new(0, text.len() as u32));
+    let input = Input { subwords: &pieces, sentences: None, chunks: Some(&whole), levels: None };
+    let output = vectors.embed("passage_vectors", &[input]).remove(0).map_err(|e| e.to_string())?;
+    let layer = output.chunks.ok_or("missing whole-passage vector")?;
+    if layer.data.is_empty() {
+        return Err("document produced no dense vector".into());
+    }
+    Ok(layer.data)
+}
+
+fn encode_sparse_map(
+    subwords: &SubwordAnnotator,
+    sparse: &SparseAnnotator,
+    text: &str,
+) -> Result<BTreeMap<String, f32>, String> {
+    let doc = Document::new(text);
+    let view = doc.get::<View>().ok_or("missing View layer")?;
+    let pieces = subwords.pieces(view).map_err(|e| e.to_string())?;
+    let (terms,): (SparseTerms<View>,) = sparse.annotate((view, &pieces)).map_err(|e| e.to_string())?;
+    let (ids, weights) = terms.entries(Ix::new(0));
+    Ok(ids.iter().copied().zip(weights.iter().copied()).map(|(id, w)| (format_compact_token_key(id), w)).collect())
+}
+
+/// OpenSearch index mapping with `text` (BM25), `rank_features` (SPLADE sparse),
 /// and `knn_vector` (dense HNSW).
 pub fn index_mapping(dim: usize) -> Value {
     json!({
@@ -114,7 +156,7 @@ pub fn bulk_ndjson(index: &str, docs: &[ProjectedDoc]) -> String {
     out
 }
 
-/// OpenSearch hybrid query combining BM25, sparse `rank_feature` clauses, and
+/// OpenSearch hybrid query combining BM25, SPLADE `rank_feature` clauses, and
 /// dense `knn` retrieval.
 pub fn hybrid_query(query_text: &str, query_dense: &[f32], query_sparse: &BTreeMap<String, f32>, k: usize) -> Value {
     let mut sparse_should: Vec<Value> = query_sparse

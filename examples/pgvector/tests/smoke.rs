@@ -1,20 +1,83 @@
-use std::path::PathBuf;
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
 
-use turbo_example_pgvector::{
-    chunk_and_embed, format_sparsevec, format_vector, hybrid_query_sql, pipeline, schema_sql,
-};
+use serde_json::{Value, json};
+use turbo_example_pgvector::{PgPipeline, format_sparsevec, format_vector, hybrid_query_sql, schema_sql};
+use turbo_scratch::Scratch;
 
-fn bundle() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle")
+fn tiny_bert() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-bert-bundle")
+}
+
+/// Copies `tiny-bert-bundle` to a scratch directory and appends a deterministic
+/// MLM head so `SparseAnnotator` runs a real SPLADE projection over the bundle.
+fn make_sparse_bundle(name: &str) -> Scratch {
+    let dir = Scratch::at(std::env::temp_dir().join(format!("turbo-example-pgvector-{}-{name}", std::process::id())));
+    let base = tiny_bert();
+    for f in ["tokenizer.json", "reference/reference.safetensors"] {
+        fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        fs::copy(base.join(f), dir.join(f)).unwrap();
+    }
+    let src = fs::read(base.join("weights/model.safetensors")).unwrap();
+    let n = u64::from_le_bytes(src[..8].try_into().unwrap()) as usize;
+    let mut header: serde_json::Map<String, Value> = serde_json::from_slice(&src[8..8 + n]).unwrap();
+    let mut data = src[8 + n..].to_vec();
+    let lin = |start: f32, end: f32, count: usize| {
+        (0..count)
+            .flat_map(|i| {
+                let t = i as f32 / (count - 1) as f32;
+                (start + (end - start) * t).to_le_bytes()
+            })
+            .collect::<Vec<u8>>()
+    };
+    for (tensor, shape, bytes) in [
+        ("mlm.transform.weight", vec![32, 32], lin(-0.2, 0.3, 1024)),
+        ("mlm.transform.bias", vec![32], lin(-0.1, 0.1, 32)),
+        ("mlm.transform.LayerNorm.weight", vec![32], lin(0.8, 1.2, 32)),
+        ("mlm.transform.LayerNorm.bias", vec![32], lin(-0.05, 0.05, 32)),
+        ("mlm.decoder.bias", vec![30522], lin(-0.06, 0.06, 30522)),
+    ] {
+        let at = data.len();
+        data.extend(bytes);
+        header.insert(tensor.into(), json!({ "dtype": "F32", "shape": shape, "data_offsets": [at, data.len()] }));
+    }
+    let mut h = serde_json::to_vec(&header).unwrap();
+    while !h.len().is_multiple_of(8) {
+        h.push(b' ');
+    }
+    let mut weights = (h.len() as u64).to_le_bytes().to_vec();
+    weights.extend(h);
+    weights.extend(data);
+    fs::create_dir_all(dir.join("weights")).unwrap();
+    fs::write(dir.join("weights/model.safetensors"), &weights).unwrap();
+
+    let mut m: Value = serde_json::from_slice(&fs::read(base.join("manifest.json")).unwrap()).unwrap();
+    m["embed"]["sparse"] = json!({ "pooling": "SPARSE_POOLING_MAXLOG" });
+    let tn = m["artifacts"][0]["tensor_names"].as_object_mut().unwrap();
+    tn.insert("mlm_transform_weight".into(), json!("mlm.transform.weight"));
+    tn.insert("mlm_transform_bias".into(), json!("mlm.transform.bias"));
+    tn.insert("mlm_transform_ln_weight".into(), json!("mlm.transform.LayerNorm.weight"));
+    tn.insert("mlm_transform_ln_bias".into(), json!("mlm.transform.LayerNorm.bias"));
+    tn.insert("mlm_decoder_bias".into(), json!("mlm.decoder.bias"));
+    let w = m["files"].as_array_mut().unwrap().iter_mut().find(|f| f["path"] == "weights/model.safetensors").unwrap();
+    w["size"] = json!(weights.len());
+    w["sha256"] = json!(turbo::bundle::sha256_hex(&weights));
+    fs::write(dir.join("manifest.json"), serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    dir
 }
 
 #[test]
 fn pgvector_chunk_embed_and_sql_smoke() {
+    let bundle = make_sparse_bundle("smoke");
     let text = "TurboEmbed runs bidirectional text encoders as native code with no Python runtime. \
                 Single-pass range pooling produces one vector per chunk from one encoder forward pass. \
-                Hybrid retrieval combines dense cosine similarity with sparse lexical term weights in PostgreSQL.";
-    let analyzer = pipeline(&bundle()).unwrap();
-    let rows = chunk_and_embed(&analyzer, "doc-1", text, 30_522).unwrap();
+                Hybrid retrieval combines dense cosine similarity with SPLADE sparse weights in PostgreSQL.";
+    let pipeline = PgPipeline::open(&bundle, &bundle, 64).unwrap();
+    let vocab = pipeline.vocab_size();
+    assert_eq!(vocab, 30_522);
+
+    let rows = pipeline.chunk_and_embed("doc-1", text).unwrap();
     assert!(!rows.is_empty());
     for (i, row) in rows.iter().enumerate() {
         assert_eq!(row.doc_id, "doc-1");
@@ -24,14 +87,38 @@ fn pgvector_chunk_embed_and_sql_smoke() {
         let norm: f32 = row.dense.iter().map(|v| v * v).sum::<f32>().sqrt();
         assert!((norm - 1.0).abs() < 1e-3, "chunk {i} vector not unit normalized: {norm}");
         assert!(!row.sparse.is_empty());
+        assert!(row.sparse.len() <= 64);
         assert!(row.sparse.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(row.sparse.iter().all(|&(id, w)| (1..=vocab).contains(&id) && w.is_finite() && w > 0.0));
         let vec_lit = format_vector(&row.dense);
         assert!(vec_lit.starts_with('[') && vec_lit.ends_with(']'));
         let sp_lit = format_sparsevec(&row.sparse, row.vocab_size);
         assert!(sp_lit.starts_with('{') && sp_lit.ends_with("/30522"));
     }
-    let ddl = schema_sql(32, 30_522);
+
+    let ddl = schema_sql(32, vocab);
     assert!(ddl.contains("vector(32)") && ddl.contains("sparsevec(30522)"));
     assert!(hybrid_query_sql().contains("embedding <=> $1"));
     assert!(hybrid_query_sql().contains("sparse_terms <#> $2"));
+}
+
+#[test]
+fn pgvector_query_sparse_lands_in_same_vocab_bucket_as_chunk() {
+    let bundle = make_sparse_bundle("query");
+    let text = "PostgreSQL vector search uses dense embeddings and SPLADE sparse terms for hybrid retrieval.";
+    let pipeline = PgPipeline::open(&bundle, &bundle, 0).unwrap();
+    let rows = pipeline.chunk_and_embed("doc-q", text).unwrap();
+    assert!(!rows.is_empty());
+
+    let query_sparse = pipeline.encode_query_sparse("retrieval").unwrap();
+    assert!(!query_sparse.is_empty());
+    assert!(query_sparse.windows(2).all(|w| w[0].0 < w[1].0));
+
+    let query_lit = format_sparsevec(&query_sparse, pipeline.vocab_size());
+    assert!(query_lit.starts_with('{') && query_lit.ends_with("/30522"));
+
+    let chunk_buckets: BTreeSet<u32> = rows[0].sparse.iter().map(|&(id, _)| id).collect();
+    let query_buckets: BTreeSet<u32> = query_sparse.iter().map(|&(id, _)| id).collect();
+    let shared: Vec<u32> = chunk_buckets.intersection(&query_buckets).copied().collect();
+    assert!(!shared.is_empty(), "query sparse terms should share vocab buckets with the matching chunk");
 }
