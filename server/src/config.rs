@@ -10,7 +10,13 @@ pub use crate::tls::TlsConfig;
 pub use auth::{ENV_ADMIN_BEARER_TOKENS, ENV_BEARER_TOKENS};
 pub use batching::{BatchingConfig, DEFAULT_MAX_QUEUED_ROWS, ENV_BATCHING, distinct as distinct_batching};
 pub use file::{ENV_CONFIG, FileConfig};
+#[cfg(not(feature = "full"))]
+use lite::profiles;
 pub use model::{Device, ModelConfig, names, names_with};
+#[cfg(feature = "full")]
+pub(crate) use profiles::check_list as check_profiles;
+#[cfg(feature = "full")]
+pub use profiles::{ModelSlot, ProfileConfig, ProfileStep};
 use refused::SWITCH;
 pub(crate) use refused::refused;
 
@@ -83,6 +89,10 @@ pub struct Args {
     pub batching: Vec<BatchingConfig>,
     /// Optional declarative JSON model configuration file (`--config FILE`).
     pub config_file: Option<PathBuf>,
+    /// The analysis profiles the config file defines (`profiles`, #3523),
+    /// checked against the loaded models when the server loads them.
+    #[cfg(feature = "full")]
+    pub profiles: Vec<ProfileConfig>,
 }
 
 /// `--max-message-bytes` when absent: 64 MiB.
@@ -418,8 +428,15 @@ impl Args {
         };
         let mut batching = batching::resolve(batching, &env)?;
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
+        #[cfg(feature = "full")]
+        let mut profiles = Vec::new();
         if let Some(path) = &config_file {
-            let loaded = file::load(path, max_message_bytes)?;
+            #[cfg_attr(not(feature = "full"), allow(unused_mut))]
+            let mut loaded = file::load(path, max_message_bytes)?;
+            #[cfg(feature = "full")]
+            {
+                profiles = std::mem::take(&mut loaded.profiles);
+            }
             file::merge_into(loaded, &mut models, &mut batching)?;
         }
         if let Some(dir) = &bundle_dir {
@@ -459,6 +476,8 @@ impl Args {
             pii_policies,
             batching,
             config_file,
+            #[cfg(feature = "full")]
+            profiles,
         })
     }
 }
@@ -471,6 +490,8 @@ pub mod file;
 mod lite;
 mod model;
 mod pii;
+#[cfg(feature = "full")]
+mod profiles;
 mod refused;
 #[cfg(feature = "full")]
 mod release;

@@ -170,6 +170,8 @@ async fn main() -> ExitCode {
         metrics_listen: args.metrics_listen,
         http_listen: args.http_listen,
         batching: args.batching,
+        #[cfg(feature = "full")]
+        profiles: args.profiles,
         ..Serve::default()
     };
     let server = match Server::start(args.listen, args.models, args.max_message_bytes, serve).await {

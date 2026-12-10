@@ -90,4 +90,19 @@ impl Server {
         sink.close(within).await;
         Some(sink.stats())
     }
+
+    /// Serves `profiles` in place of the configured analysis profiles
+    /// (#3523) when each passes its check against the loaded models and
+    /// none changes the definition of a served profile without a new
+    /// version. A refusal names the profile and keeps every profile served
+    /// before it.
+    pub async fn reload_profiles(
+        &self,
+        profiles: Vec<crate::config::ProfileConfig>,
+    ) -> std::result::Result<(), String> {
+        let state = self.state.clone();
+        tokio::task::spawn_blocking(move || state.profiles.reload(&state, &profiles))
+            .await
+            .map_err(|e| format!("reloading the profiles failed: {e}"))?
+    }
 }

@@ -91,6 +91,12 @@ the light build cannot keep a setting that would silently do nothing:
 --vocabulary-dir: the kserve-lite build does not serve this; it needs the full turbo-kserve (docs/kserve-lite.md)
 ```
 
+A `--config` file's `models` and `batching` are read as in the full
+build. Its `profiles` key defines analysis profiles for
+`AnalyzeDocumentProgressive`, which the light build does not serve, so a
+file that has the key is refused at start the same way, naming
+`profiles`.
+
 ## What the light build links
 
 The light build leaves out the crates only the full services use: the

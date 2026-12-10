@@ -13,8 +13,8 @@ use std::path::Path;
 use turbo::{TURBO_TASK_EMBED, TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK};
 
 pub use embed::EmbedModel;
-pub(crate) use qa::infer_qa;
 pub use qa::{QaModel, qa_options};
+pub(crate) use qa::{answer as answer_qa, infer_qa};
 pub use rerank::rerank_options;
 pub(crate) use rerank::{infer_rerank, rerank_request, score_rerank_batches};
 pub(crate) use rerank_batched::rerank_members;

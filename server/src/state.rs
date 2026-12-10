@@ -153,6 +153,9 @@ pub(crate) struct State {
     /// The analyzers AnalyzeQuery has built, by profile.
     #[cfg(feature = "full")]
     pub(crate) query_analyzers: crate::results::analyze_query::AnalyzerCache,
+    /// The operator's analysis profiles from the config file (#3523).
+    #[cfg(feature = "full")]
+    pub(crate) profiles: crate::progressive::configured::Profiles,
     /// The `--batching` settings a model's load reads its own from.
     batching: Vec<crate::config::BatchingConfig>,
     /// The gRPC methods this server answers (`capabilities::methods`),
@@ -212,6 +215,8 @@ impl State {
             vocabulary_resolver: Arc::default(),
             #[cfg(feature = "full")]
             query_analyzers: Default::default(),
+            #[cfg(feature = "full")]
+            profiles: Default::default(),
             batching: Vec::new(),
             methods: Vec::new(),
         }

@@ -57,6 +57,22 @@ pub(super) fn refuse_env(env: &impl Fn(&str) -> Option<String>) -> Result<(), St
     }
 }
 
+/// The config file's `profiles` key in the light build. Analysis profiles
+/// are served by AnalyzeDocumentProgressive, which this build does not
+/// serve, so the key is refused by name as a full-only flag is, and no
+/// profile is read.
+pub(super) mod profiles {
+    use crate::edge::json::{Bad, Read, Reader};
+
+    /// No value: the light build holds no profile.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum ProfileConfig {}
+
+    pub(in crate::config) fn read(_: &mut Reader<'_>) -> Read<Vec<ProfileConfig>> {
+        Err(Bad(super::refusal("`profiles`")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Args;
@@ -85,6 +101,17 @@ mod tests {
         }
         // The sink's nine, the release's eight, --pii-policy and FLAGS.
         assert_eq!(refused, 21);
+    }
+
+    #[test]
+    fn a_config_file_that_defines_profiles_is_refused_by_name() {
+        let file = br#"{"profiles":[{"name":"mine","version":"1","steps":[{"step":"turbo:chunker"}]}]}"#;
+        let e = super::super::file::parse(file).unwrap_err();
+        assert!(e.contains("`profiles`: the kserve-lite build does not serve this"), "{e}");
+        // The models and batching of a file are read as in the full build.
+        let file = br#"{"models":[{"bundle":"/b/a","device":"cpu","sessions":1}]}"#;
+        let read = super::super::file::parse(file).unwrap();
+        assert_eq!((read.models.len(), read.profiles.len()), (1, 0));
     }
 
     #[test]

@@ -121,7 +121,7 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
         limits: Some(result_limits()),
         server: Some(server_limits()),
         #[cfg(feature = "full")]
-        profiles: crate::progressive::profile_capabilities(),
+        profiles: crate::progressive::profile_capabilities().into_iter().chain(state.profiles.capabilities()).collect(),
         // The light build serves no AnalyzeDocumentProgressive.
         #[cfg(not(feature = "full"))]
         profiles: Vec::new(),
