@@ -21,19 +21,31 @@ fn clock_said(c: &Ctx<'_>, v: &Value, bare_first: bool) -> Option<()> {
     (!bare_first || after_article(c)).then_some(())
 }
 
+/// Whether the match says `del`, which names a day: `a las 6 del 15`.
+fn names_day(c: &Ctx<'_>) -> bool {
+    (c.start..c.end).any(|i| c.word(i) == "del")
+}
+
 /// `siete del 15`, `6:30 del quince`: an hour of a day of the month.
 /// A digit, ordinal, or spelled cardinal after a bare `de` (`a las 6 de una
 /// cirugía`, `de dos dosis`, `de 15 dosis`) counts something; only `del`
 /// names the day.
 fn b_clock_of_day(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
     clock_said(c, &v[0], bare_first)?;
-    let (day, _) = term(v.last()?);
-    if !(c.start..c.end).any(|i| c.word(i) == "del") {
-        return None;
-    }
-    let day = u8::try_from(day).ok()?;
+    names_day(c).then_some(())?;
+    let day = u8::try_from(term(v.last()?).0).ok()?;
     let date = DateSpec::Cal { year: YearRef::Any, month: 0, day, weekday: 0 };
     en::at(c, date, clock_of(c, &v[0])?)
+}
+
+/// `6 de mayo`, `6 del 1º`: an hour of a date. A day with no month after a
+/// bare `de` (`a las 6 de 1ª dosis`, `de 2º turno`) counts something, as in
+/// [`b_clock_of_day`].
+fn b_clock_de_date(v: &[Value], c: &Ctx<'_>, bare_first: bool) -> Option<Value> {
+    clock_said(c, &v[0], bare_first)?;
+    let day_alone = matches!(date_of(c, v.last()?)?, DateSpec::Cal { month: 0, day: 1.., .. });
+    (!day_alone || names_day(c)).then_some(())?;
+    en::b_clock_date(v, c)
 }
 
 fn b_bare_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
@@ -92,8 +104,8 @@ pub(super) static RULES: &[Rule] = &[
     rr("dt_date_around", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(CLOCK)], en::b_date_clock),
     rr("dt_date_around_bare", DT, &[node(DATE), word("alrededor"), node(DE), node(ART), node(BARE)], en::b_date_clock),
     rr("dt_clock_date", DT, &[node(CLOCK), opt_word(","), node(DATE)], en::b_clock_date),
-    rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], en::b_clock_date),
-    rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], b_bare_date),
+    rr("dt_clock_de_date", DT, &[node(CLOCK), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, false)),
+    rr("dt_bare_de_date", DT, &[node(BARE), node(DE), node(DATE)], |v, c| b_clock_de_date(v, c, true)),
     // A numbered date can include the connector itself: a las 9 del día 3.
     rr("dt_bare_del_dia", DT, &[node(BARE), node(DATE)], |v, c| {
         if c.end - c.start < 4 || c.word(c.start + 1) != "del" || c.word(c.start + 2) != "dia" {
