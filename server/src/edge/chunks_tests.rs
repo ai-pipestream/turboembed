@@ -11,6 +11,7 @@ fn request() -> ChunksRequest {
         target_tokens: 0,
         offsets: OffsetMode::Utf8,
         embeddings: true,
+        chunk_text: false,
     }
 }
 
@@ -30,7 +31,7 @@ fn every_field_is_read() {
     assert_eq!(parse(br#"{"model":"m","text":"t"}"#).unwrap(), request());
     let full = parse(
         br#"{"text":"a \u00e9\n","model":"org/m","max_tokens":128,"target_tokens":96,"offsets":"utf16",
-            "return_embeddings":false}"#,
+            "return_embeddings":false,"return_text":true}"#,
     )
     .unwrap();
     let want = ChunksRequest {
@@ -40,10 +41,12 @@ fn every_field_is_read() {
         target_tokens: 96,
         offsets: OffsetMode::Utf16,
         embeddings: false,
+        chunk_text: true,
     };
     assert_eq!(full, want);
     let nulls = parse(
-        br#"{"model":"m","text":"t","max_tokens":null,"target_tokens":null,"offsets":null,"return_embeddings":null}"#,
+        br#"{"model":"m","text":"t","max_tokens":null,"target_tokens":null,"offsets":null,"return_embeddings":null,
+            "return_text":null}"#,
     )
     .unwrap();
     assert_eq!(nulls, request());
@@ -70,6 +73,8 @@ fn a_request_the_route_does_not_take_is_refused_by_name() {
         (with(r#""offsets":"bytes""#), "offsets `bytes` is not \"utf8\", \"utf16\" or \"code_point\""),
         (with(r#""offsets":1"#), "`offsets` takes \"utf8\", \"utf16\" or \"code_point\""),
         (with(r#""return_embeddings":"no""#), "`return_embeddings` takes true or false"),
+        (with(r#""return_text":1"#), "`return_text` takes true or false"),
+        (with(r#""return_text":true,"return_text":false"#), "`return_text` is given twice"),
         (with(r#""input":"t""#), "field `input` is not one this route takes: model, text, max_tokens"),
         (with(r#""overlap":16"#), "field `overlap` is not one this route takes"),
         (with(r#""steps":null"#), "field `steps` is not one this route takes"),
@@ -94,7 +99,7 @@ fn the_request_becomes_the_progressive_call_over_the_chunking_steps() {
         model: "m".into(),
         steps,
         offsets: OffsetMode::Utf8 as i32,
-        typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32 }),
+        typed_result: Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: false }),
         ..Default::default()
     };
     assert_eq!(plain, unset);
@@ -106,8 +111,12 @@ fn the_request_becomes_the_progressive_call_over_the_chunking_steps() {
     let code_point = OffsetMode::CodePoint as i32;
     assert_eq!(
         (asked.offsets, asked.typed_result),
-        (code_point, Some(TypedResultOptions { view: 0, offsets: code_point }))
+        (code_point, Some(TypedResultOptions { view: 0, offsets: code_point, chunk_text: false }))
     );
+    // `return_text` asks the call's projection for each chunk's text, and changes nothing else.
+    let text = ChunksRequest { chunk_text: true, ..request() }.into_grpc();
+    let typed_result = Some(TypedResultOptions { view: 0, offsets: OffsetMode::Utf8 as i32, chunk_text: true });
+    assert_eq!(text, AnalyzePipelineRequest { typed_result, ..plain });
     let target = ChunksRequest { target_tokens: 40, ..request() }.into_grpc();
     assert_eq!(target.chunk_budget, Some(ChunkBudget { max_tokens: 0, target_tokens: 40 }));
 }
@@ -146,7 +155,7 @@ fn complete(layers: Vec<TypedLayer>) -> DocumentGraphResponse {
 }
 
 fn shape(embeddings: bool) -> Shape {
-    Shape { model: "a \"m\"".into(), offsets: OffsetMode::Utf16, embeddings }
+    Shape { model: "a \"m\"".into(), offsets: OffsetMode::Utf16, embeddings, text: false }
 }
 
 fn answer() -> DocumentGraphResponse {
@@ -182,6 +191,25 @@ fn the_answer_is_the_chunks_of_the_typed_projection() {
         "{\"object\":\"list\",\"model\":\"a \\\"m\\\"\",\"offsets\":\"utf16\",\"data\":[\
          {\"object\":\"chunk\",\"index\":0,\"start\":3,\"end\":9,\"level\":0,\"parent\":null,\
          \"tokens\":4,\"over_budget\":false}]}"
+    );
+    // Asked for, each row has the call's text of its chunk, written as a
+    // JSON string, before its vector; a chunk of no text has "".
+    let mut texts = answer();
+    let named = ["a \"Caf\u{e9}\"\n\u{1F680}", "", ""];
+    for (annotation, name) in texts.typed.as_mut().unwrap().layers[1].annotations.iter_mut().zip(named) {
+        let Some(Value::Chunk(chunk)) = &mut annotation.value else { unreachable!() };
+        chunk.text = name.into();
+    }
+    texts.typed.as_mut().unwrap().layers[1].annotations[1].spans[0].end = 0;
+    assert_eq!(
+        render(&texts, &Shape { text: true, ..shape(true) }).unwrap(),
+        "{\"object\":\"list\",\"model\":\"a \\\"m\\\"\",\"offsets\":\"utf16\",\"data\":[\
+         {\"object\":\"chunk\",\"index\":0,\"start\":0,\"end\":40,\"level\":1,\"parent\":null,\
+         \"tokens\":26,\"over_budget\":true,\"text\":\"a \\\"Caf\u{e9}\\\"\\n\u{1F680}\",\"embedding\":[0.5,-0.25]},\
+         {\"object\":\"chunk\",\"index\":1,\"start\":0,\"end\":0,\"level\":0,\"parent\":0,\
+         \"tokens\":7,\"over_budget\":false,\"text\":\"\",\"embedding\":[1,0.1]},\
+         {\"object\":\"chunk\",\"index\":2,\"start\":40,\"end\":40,\"level\":0,\"parent\":null,\
+         \"tokens\":2,\"over_budget\":false,\"text\":\"\",\"embedding\":null}]}"
     );
     let empty = complete(vec![typed_layer(CHUNKS, Vec::new()), typed_layer(VECTORS, Vec::new())]);
     assert_eq!(
@@ -221,8 +249,11 @@ fn an_answer_the_route_cannot_write_is_an_internal_error() {
     let mut split = chunk(0, 4, 3, false);
     split.spans.push(SpanFragment { start: 6, end: 9, ..Default::default() });
     cases.push((layers(vec![split], Vec::new()), false, "chunk 0 is not one span"));
-    for (resp, embeddings, says) in cases {
-        let refusal = render(&resp, &shape(embeddings)).unwrap_err();
+    let mut cases: Vec<_> = cases.into_iter().map(|(resp, embeddings, says)| (resp, shape(embeddings), says)).collect();
+    // A chunk of some text the call answered no text for, when asked.
+    cases.push((layers(one(), Vec::new()), Shape { text: true, ..shape(false) }, "chunk 0 has no text"));
+    for (resp, shape, says) in cases {
+        let refusal = render(&resp, &shape).unwrap_err();
         assert_eq!((refusal.http.as_u16(), refusal.grpc), (500, tonic::Code::Internal));
         assert!(format!("{refusal:?}").contains(says), "{says}: {refusal:?}");
     }

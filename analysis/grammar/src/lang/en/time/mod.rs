@@ -302,8 +302,6 @@ fn keep(rules: &[Rule], node: &Node, ctx: &Ctx<'_>) -> bool {
             crate::time::comparison::horizontal_gaps(&Ctx { end: ctx.end - 1, ..*ctx }, ctx.start)
                 && ctx.after().is_none_or(|a| ctx.lexeme(a).kind == Kind::Punct)
         }
-        "moded_gt" | "moded_lt" | "moded_ge" | "moded_ge_sym" | "moded_ge_slant" | "moded_le" | "moded_le_sym"
-        | "moded_le_slant" => crate::time::comparison::is_time_comparison(ctx),
         // `at the end of 2000` is `the end of 2000` without its article.
         "moded_end_of_the" | "moded_beginning_of_the" | "moded_middle_of_the" | "moded_start_of_the" => {
             !matches!(before, Some("at" | "from")) && !(before == Some("by") && ctx.word(ctx.end - 1) == "week")

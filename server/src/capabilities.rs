@@ -73,7 +73,7 @@ pub(crate) fn listing(state: &State) -> api::Result<CapabilitiesResponse> {
         bundles,
         limits: Some(result_limits()),
         server: Some(server_limits()),
-        profiles: crate::progressive::profile_capabilities(),
+        profiles: crate::progressive::profile_capabilities().into_iter().chain(state.profiles.capabilities()).collect(),
         runtime_warnings,
         runtime_warnings_dropped,
     })

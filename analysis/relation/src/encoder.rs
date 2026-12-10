@@ -281,6 +281,9 @@ impl EncoderStates for DebertaEncoder {
             DebertaEncoder::Cpu(e) => return EncoderStates::states(&**e, ids, at, out),
             DebertaEncoder::Table(t) => t,
         };
+        if ids.len() > t.config.max_sequence {
+            return Err(format!("DeBERTa encoder bundle: {} tokens over max_seq {}", ids.len(), t.config.max_sequence));
+        }
         if at.is_empty() {
             out.clear();
             return Ok(());
@@ -383,5 +386,80 @@ mod tests {
         });
         assert_eq!(beside, alone);
         assert!(encoder.session_statuses().iter().all(|s| !s.active && !s.poisoned));
+    }
+
+    /// `max_seq` below the bundle's is the session's longest row. Over the
+    /// bundle's is refused. A relation session stays one row when
+    /// `max_batch` is larger: the server refuses that request before load.
+    #[test]
+    fn a_lower_max_seq_is_the_session_and_over_the_bundle_is_refused() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+        let over = EncoderOptions { max_seq: 129, device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+        let Err(e) = DebertaEncoder::open_status(&dir, &over) else { panic!("max_seq over the bundle") };
+        assert_eq!((e.code, e.field), (turbo::status::UNSUPPORTED_OPTION, 2), "{e}");
+        assert!(e.message.contains("max_seq 129 is over the model's 128"), "{e}");
+
+        let lower =
+            EncoderOptions { max_batch: 4, max_seq: 16, device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+        let mut encoder = DebertaEncoder::open_status(&dir, &lower).unwrap();
+        assert_eq!(encoder.config().max_sequence, 16);
+        assert_eq!(encoder.model_max_seq(), 128);
+        encoder.open_sessions(2).unwrap();
+        assert_eq!(encoder.session_statuses().len(), 2);
+        let mut out = Vec::new();
+        encoder.states(&[101, 2003, 102], &[0, 2], &mut out).unwrap();
+        assert_eq!(out.len(), 2 * encoder.config().hidden);
+        let too_long = vec![101u32; 17];
+        let err = encoder.states(&too_long, &[0], &mut out).unwrap_err();
+        assert!(err.contains("17 tokens over max_seq 16"), "{err}");
+    }
+
+    /// A row of exactly `max_sequence` is accepted. One token past it is
+    /// refused before the empty-position return, so that input is not a
+    /// success and the caller's buffer stays. The CPU encoder refuses the
+    /// same input through its own sequence check.
+    #[test]
+    fn over_long_ids_with_no_positions_are_refused() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/tiny-deberta-bundle");
+        let options = EncoderOptions { max_seq: 16, device: Device::Cpu, cpu_threads: 1, ..Default::default() };
+        let encoder = DebertaEncoder::open_status(&dir, &options).unwrap();
+        let exact = vec![101u32; 16];
+        let mut out = Vec::new();
+        encoder.states(&exact, &[15], &mut out).unwrap();
+        assert_eq!(out.len(), encoder.config().hidden);
+        let before = match &encoder {
+            DebertaEncoder::Table(t) => t.runs.with_run(|run| (run.rows.len(), run.ranges.clone())),
+            DebertaEncoder::Cpu(_) => panic!("a core bundle"),
+        };
+
+        let mut kept = vec![3.5f32, 4.5];
+        let too_long = vec![101u32; 17];
+        let err = encoder.states(&too_long, &[], &mut kept).unwrap_err();
+        assert!(err.contains("17 tokens over max_seq 16"), "{err}");
+        assert_eq!(kept, vec![3.5, 4.5], "a refusal leaves the caller's buffer");
+        let after = match &encoder {
+            DebertaEncoder::Table(t) => t.runs.with_run(|run| (run.rows.len(), run.ranges.clone())),
+            DebertaEncoder::Cpu(_) => panic!("a core bundle"),
+        };
+        assert_eq!(after, before, "the run stays");
+
+        let mut again = Vec::new();
+        encoder.states(&[101, 2003, 102], &[0, 2], &mut again).unwrap();
+        let fresh = DebertaEncoder::open_status(&dir, &options).unwrap();
+        let mut alone = Vec::new();
+        fresh.states(&[101, 2003, 102], &[0, 2], &mut alone).unwrap();
+        assert_eq!(again, alone, "a valid call after a refusal matches a fresh encoder");
+
+        let cpu = DebertaEncoder::open_cpu(&dir).unwrap();
+        let limit = cpu.config().max_sequence;
+        assert_eq!(limit, 128);
+        let mut cpu_kept = vec![1.0f32];
+        let cpu_long = vec![101u32; limit + 1];
+        let cpu_err = cpu.states(&cpu_long, &[], &mut cpu_kept).unwrap_err();
+        assert!(cpu_err.contains("max_sequence"), "{cpu_err}");
+        assert_eq!(cpu_kept, vec![1.0], "the CPU refusal leaves the caller's buffer");
+        let cpu_exact = vec![101u32; limit];
+        cpu.states(&cpu_exact, &[], &mut cpu_kept).unwrap();
+        assert!(cpu_kept.is_empty(), "a full CPU row with no positions yields no states");
     }
 }
