@@ -403,9 +403,10 @@ impl Annotator for QueryTimeAnnotator {
 /// its opening one.
 ///
 /// The mention holds one sign: a `<` or `>` with its own `=`, glued or
-/// spaced, or a Unicode sign. A second `=` belongs to the operand:
-/// English reads `=2016` as a year, so `>= =2016` is `>=` before that
-/// year, and the whole text is asked about the sign before `=2016`.
+/// spaced, or a Unicode sign. After an ASCII sign, a second `=` belongs
+/// to the operand: English reads `=2016` as a year, so `>= =2016` is
+/// `>=` before that year, and the whole text is asked about the sign
+/// before `=2016`.
 fn refused_sign_operand(text: &str, start: u32, end: u32) -> Option<u32> {
     let surface = &text[start as usize..end as usize];
     let mut rest = surface.chars();
