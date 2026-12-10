@@ -1636,12 +1636,19 @@ __kernel void transpose_f32(__global const float *w, int n_out, int n_in, __glob
 }
 
 /* w [n_out, n_in] in F32 to wt [n_in, n_out] in F16, the layout the
- * XMX linear kernels read. */
-__kernel void narrow_f16_transposed(__global const float *w, int n_out, int n_in, __global half *wt) {
+ * XMX linear kernels read. Every work-item that narrows a finite weight
+ * to infinity sets the shared overflow flag atomically. */
+__kernel void narrow_f16_transposed(__global const float *w, int n_out, int n_in, __global half *wt,
+                                    __global atomic_int *overflow) {
     const size_t n = (size_t)n_out * n_in;
     for (size_t i = get_global_id(0); i < n; i += get_global_size(0)) {
         const size_t k = i / n_out, o = i % n_out;
-        wt[i] = convert_half(w[o * n_in + k]);
+        const float f = w[o * n_in + k];
+        const half h = convert_half(f);
+        if (!isfinite(convert_float(h)) && isfinite(f)) {
+            atomic_fetch_or_explicit(overflow, 1, memory_order_relaxed, memory_scope_device);
+        }
+        wt[i] = h;
     }
 }
 

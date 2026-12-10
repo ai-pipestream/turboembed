@@ -59,7 +59,7 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
     let reference = DateTime::parse("2024-01-08T12:00").unwrap();
     let zoned = TimeAnnotator::english().with_reference(reference).with_time_zones(Region::NorthAmerica);
     // A zone and one mention of every other kind, which each stay a filter.
-    let text = "UTC; tomorrow; next week; 3pm PDT; 3 minutes; tomorrow 8am; 5 to 6pm; Monday 8-9am; every Monday";
+    let text = "UTC; tomorrow; next week; 3pm PDT; 3 minutes; tomorrow 8am; 5 to 6pm; Monday 8-9am; every Monday; every Monday at 9am Pacific time";
     let mut doc = Document::new(text);
     Analyzer::builder().add(zoned).build().unwrap().run(std::slice::from_mut(&mut doc)).remove(0).unwrap();
     assert!(doc.get::<Times>().unwrap().kind.contains(&TimeKind::TimeZone));
@@ -107,6 +107,7 @@ fn ordinary_temporal_filters_survive_alongside_a_zone() {
                 Some(3_600_000)
             ),
             ("every Monday", TimeKind::Set, None, None, None),
+            ("every Monday at 9am Pacific time", TimeKind::Set, None, None, None),
         ]
     );
     assert_eq!(query.temporal_filters().find(|(_, t)| t.kind == TimeKind::Time).unwrap().1.value_text, "T15-07:00");
@@ -144,4 +145,62 @@ fn ordered_step_expects_the_provenance_it_stores() {
     let stored = doc.provenance(Key::<Money>::named(GRAMMAR).id()).unwrap();
     assert_eq!(&expected, stored);
     assert_eq!(step.version(), stored.version);
+}
+
+#[test]
+fn ordered_step_forwards_step_metadata_and_non_cacheable_execution() {
+    use turbo_analysis::{
+        Annotator, Bound, Execution, Key, Locality, Refs, Span, Spans, StageCacheStatus, View, annotate::Step,
+    };
+
+    struct NonCacheableAnnotator;
+
+    impl Annotator for NonCacheableAnnotator {
+        const ID: &'static str = "test:ordered-step-forwarding";
+        type Reads = (View,);
+        type Writes = (Sentences,);
+
+        fn annotate(&self, (view,): Refs<'_, Self>) -> Result<Self::Writes, turbo_analysis::Error> {
+            let mut sentences = Sentences { spans: Spans::new(view.id()) };
+            if !view.text().is_empty() {
+                sentences.spans.push(Span::new(0, view.text().len() as u32));
+            }
+            Ok((sentences,))
+        }
+
+        fn is_cacheable(&self) -> bool {
+            false
+        }
+
+        fn locality(&self) -> Locality {
+            Locality::Partition(Key::<Sentences>::DEFAULT.id())
+        }
+
+        fn cost_hint(&self) -> u32 {
+            42
+        }
+
+        fn execution(&self) -> Option<Execution> {
+            Some(Execution { backend: "test".into(), device: "cpu".into(), precision: "f32".into() })
+        }
+    }
+
+    let expected_locality = Locality::Partition(Key::<Sentences>::DEFAULT.id());
+    let expected_execution = Execution { backend: "test".into(), device: "cpu".into(), precision: "f32".into() };
+    let step = crate::OrderedStep { inner: Bound::new(NonCacheableAnnotator), after: None, skip_when: None };
+
+    assert!(!step.is_cacheable());
+    assert_eq!(step.locality(), expected_locality);
+    assert_eq!(step.cost_hint(), 42);
+    assert_eq!(step.execution().as_ref(), Some(&expected_execution));
+    let splicers = step.splicers();
+    assert_eq!(splicers.len(), 1);
+    assert!(splicers[0].is_some());
+
+    let analyzer = Analyzer::builder().step(step).build().unwrap();
+    let mut doc = Document::new("hello world");
+    let first = analyzer.analyze_incremental(&mut doc).unwrap();
+    assert_eq!(first.step(NonCacheableAnnotator::ID).unwrap().cache_status, StageCacheStatus::Executed);
+    let second = analyzer.analyze_incremental(&mut doc).unwrap();
+    assert_eq!(second.step(NonCacheableAnnotator::ID).unwrap().cache_status, StageCacheStatus::Executed);
 }

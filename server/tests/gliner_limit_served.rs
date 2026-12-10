@@ -67,6 +67,7 @@ async fn refused(
             threshold: Some(0.0),
             nested: false,
             prompts: Vec::new(),
+            token_windows: false,
             ensemble: None,
         }),
         ..Default::default()

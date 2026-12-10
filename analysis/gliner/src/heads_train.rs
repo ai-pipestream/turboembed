@@ -55,7 +55,7 @@ impl super::Heads {
                 w.x.extend_from_slice(&w.ends[j * d..(j + 1) * d]);
             }
             input.spans.extend_from_slice(&w.x);
-            span.run(&w.x, block.len(), &mut w.mid, &mut w.spans)?;
+            span.run(&w.x, block.len(), &mut w.mid, &mut w.spans, &mut w.workers)?;
             let logits = size(&mut w.logits, block.len(), labels);
             scorer.apply(&w.spans, d, block.len(), None, logits, labels, Mode::Plain);
             finite(logits, "span score")?;

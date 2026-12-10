@@ -1,4 +1,5 @@
 use super::*;
+use crate::engine::opt_glued_word;
 
 pub(super) const fn rr(
     name: &'static str,
@@ -111,6 +112,9 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
         RANGE,
         &[word("within"), opt_word("the"), word("next"), node(UNIT), word("and"), node(DUR)],
         |v, c| {
+            if c.has_paragraph_break() {
+                return None;
+            }
             let d = length(i64::from(MILLI), &v[0])?.plus(&duration_of(c, &v[1])?)?;
             emit(c, TimeValue::range(Range::Within { length: d }))
         },
@@ -130,13 +134,24 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     // Bounded and modified points.
     rr("moded_before", MODED, &[word("before"), node(DPOINT)], b_before),
     rr("moded_prior_to", MODED, &[word("prior"), word("to"), node(DPOINT)], b_before),
-    rr("moded_earlier_than", MODED, &[word("earlier"), word("than"), node(DPOINT)], b_before),
+    rr(
+        "moded_earlier_than",
+        MODED,
+        &[word("earlier"), opt_glued_word("-"), word("than"), node(DPOINT)],
+        super::modifiers::b_earlier_than,
+    ),
     rr("moded_by", MODED, &[word("by"), node(DPOINT)], b_before),
-    rr("moded_no_later_than", MODED, &[word("no"), word("later"), word("than"), node(DPOINT)], b_before),
+    // `no later than`, and with a hyphen in either gap: `no-later-than`.
+    rr(
+        "moded_no_later_than",
+        MODED,
+        &[word("no"), opt_glued_word("-"), word("later"), opt_glued_word("-"), word("than"), node(DPOINT)],
+        b_no_later_than,
+    ),
     rr("moded_until", MODED, &[word("until"), node(DPOINT)], b_before),
     rr("moded_till", MODED, &[word("till"), node(DPOINT)], b_before),
     rr("moded_after", MODED, &[word("after"), node(DPOINT)], b_after),
-    rr("moded_later_than", MODED, &[word("later"), word("than"), node(DPOINT)], b_after),
+    rr("moded_later_than", MODED, &[word("later"), opt_glued_word("-"), word("than"), node(DPOINT)], b_later_than),
     rr("moded_greater_than", MODED, &[word("greater"), word("than"), node(DPOINT)], b_after),
     rr("moded_since", MODED, &[word("since"), node(DPOINT)], b_since),
     rr("moded_starting", MODED, &[word("starting"), opt_word("from"), opt_word("on"), node(DPOINT)], b_since),
@@ -145,7 +160,11 @@ pub(in crate::lang::en::time) static RULES: &[Rule] = &[
     rr("moded_any_time_from", MODED, &[word("any"), word("time"), word("from"), node(DPOINT)], b_since),
     rr("moded_as_late_as", MODED, &[word("as"), word("late"), word("as"), node(DPOINT)], b_until),
     rr("moded_ge", MODED, &[word(">"), word("="), node(DPOINT)], b_since),
+    rr("moded_ge_sym", MODED, &[word("\u{2265}"), node(DPOINT)], b_since),
+    rr("moded_ge_slant", MODED, &[word("\u{2a7e}"), node(DPOINT)], b_since),
     rr("moded_le", MODED, &[word("<"), word("="), node(DPOINT)], b_until),
+    rr("moded_le_sym", MODED, &[word("\u{2264}"), node(DPOINT)], b_until),
+    rr("moded_le_slant", MODED, &[word("\u{2a7d}"), node(DPOINT)], b_until),
     rr("moded_gt", MODED, &[word(">"), node(DPOINT)], b_after),
     rr("moded_lt", MODED, &[word("<"), node(DPOINT)], b_before),
     rr("moded_or_later", MODED, &[node(DPOINT), word("or"), word("later")], b_since_after),

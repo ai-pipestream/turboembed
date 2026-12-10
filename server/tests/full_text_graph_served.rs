@@ -96,6 +96,7 @@ fn open_span() -> OpenSpanSchema {
         labels: LABELS.map(str::to_owned).to_vec(),
         threshold: Some(THRESHOLD),
         nested: false,
+        token_windows: false,
         prompts: Vec::new(),
         ensemble: None,
     }

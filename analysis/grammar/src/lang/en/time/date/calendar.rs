@@ -2,7 +2,24 @@ use super::*;
 
 // Years.
 
-pub(in crate::lang) fn b_year_digits(v: &[Value], _: &Ctx<'_>) -> Option<Value> {
+/// Whether an ISO week tail (`-W29`, two digits) is glued to the match:
+/// the digits before it are the week date's year, never a bare year, and
+/// a week number no year has reserves the whole form.
+fn iso_week_tail(c: &Ctx<'_>) -> bool {
+    let glued = |i: usize| c.lexed.lexemes.get(i).is_some_and(|l| l.glued);
+    glued(c.end)
+        && c.is_punct(c.end, '-')
+        && glued(c.end + 1)
+        && c.word(c.end + 1) == "w"
+        && glued(c.end + 2)
+        && c.lexeme(c.end + 2).kind == Kind::Numeral
+        && c.raw(c.end + 2).len() == 2
+}
+
+pub(in crate::lang) fn b_year_digits(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if iso_week_tail(c) {
+        return None;
+    }
     let (y, _) = term(&v[0]);
     (dig_len(&v[0]) == 4 && !dig_zero(&v[0]) && (1000..3000).contains(&y)).then(|| term_value(y, 0))?
 }

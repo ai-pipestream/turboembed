@@ -63,6 +63,6 @@ public final class TestPaths {
     private static boolean looksLikeRepoRoot(Path dir) {
         return Files.isDirectory(dir.resolve("testdata/tiny-bert-bundle"))
                 && Files.isDirectory(dir.resolve("testdata/tiny-bert-heads-bundle"))
-                && Files.isRegularFile(dir.resolve("clients/java-panama/pom.xml"));
+                && Files.isRegularFile(dir.resolve("clients/java-panama/build.gradle"));
     }
 }

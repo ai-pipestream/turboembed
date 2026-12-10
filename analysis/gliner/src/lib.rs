@@ -4,6 +4,7 @@ mod codec;
 mod config;
 mod device;
 mod features;
+mod hailo_projection;
 mod heads;
 mod lora;
 pub mod open_span;
@@ -52,6 +53,7 @@ pub struct Model {
     tokenizer: SentencePiece,
     identity: ModelRef,
     checkpoint_sha256: Option<String>,
+    calibrated_projection_sha256: Option<String>,
     lora: Option<lora::State>,
 }
 /// Where the encoder runs: the CPU encoder itself, or a core bundle through
@@ -104,8 +106,15 @@ impl Model {
         verified: Option<turbo::bundle::VerifiedWeights>,
     ) -> Result<Self, turbo::status::Error> {
         let (table, ec) = device::Table::open(snapshot, options, verified)?;
-        Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
-            .map_err(|m| turbo::status::Error::new(turbo::status::BUNDLE_INVALID, m))
+        let calibrated =
+            hailo_projection::read(snapshot.bundle(), &table.execution.backend, &table.artifact_sha256, heads)?;
+        let mut model = Self::with(Backend::Table(Box::new(table), ec), config, heads, sentencepiece, identity)
+            .map_err(turbo::status::invalid)?;
+        if let Some(bytes) = calibrated {
+            model.heads.apply_hailo_projection(&bytes).map_err(turbo::status::invalid)?;
+            model.calibrated_projection_sha256 = Some(turbo::bundle::sha256_hex(&bytes));
+        }
+        Ok(model)
     }
     fn with(
         encoder: Backend,
@@ -127,7 +136,16 @@ impl Model {
         if tokenizer.len() > encoder.config().vocabulary {
             return Err("gliner tokenizer exceeds encoder vocabulary".into());
         }
-        Ok(Self { encoder, heads, config, tokenizer, identity, checkpoint_sha256: None, lora: None })
+        Ok(Self {
+            encoder,
+            heads,
+            config,
+            tokenizer,
+            identity,
+            checkpoint_sha256: None,
+            calibrated_projection_sha256: None,
+            lora: None,
+        })
     }
     pub fn config(&self) -> &Config {
         &self.config

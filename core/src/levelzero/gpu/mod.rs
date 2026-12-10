@@ -129,7 +129,7 @@ fn counted_device() {
 
 // ---- Contexts ----------------------------------------------------------------------
 
-const LOG_WARNING: u32 = 1;
+pub(crate) const LOG_WARNING: u32 = 1;
 pub(crate) const LOG_INFO: u32 = 2;
 pub(crate) const LOG_DEBUG: u32 = 3;
 

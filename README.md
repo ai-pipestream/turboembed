@@ -262,8 +262,13 @@ network boundary. PII values (tokens, ciphertexts, clear text) are withheld
 by default; releasing them identifies the calling service by its mutual
 TLS client certificate and records an audit event first
 ([grpc-analysis.md](docs/grpc-analysis.md), PII value release).
-`--metrics-listen` serves Prometheus metrics on a separate plaintext
-listener ([grpc.md](docs/grpc.md)).
+`--metrics-listen` serves Prometheus and OpenMetrics metrics on a
+separate plaintext listener ([metrics.md](docs/metrics.md)).
+`--http-listen` answers OpenAI-style `POST /v1/embeddings` and
+`GET /v1/models` for outside callers that cannot speak gRPC, each route
+an adapter over a gRPC call under the same TLS and bearer tokens
+([http-json.md](docs/http-json.md)). It is off by default, and services
+inside the system call gRPC.
 
 `turbo-kserve-demo` (`demo/`) is a small web page and a Connect protocol
 proxy, protobuf only, in front of a running server for trying
@@ -443,7 +448,12 @@ paths select the full set of Rust packages. The merge queue runs the
 hosted checks on the combined commit. At minute 17 of each hour, CI
 requests the full suite on main, including the Linux and Windows test
 shards, fuzz, features, Java and Python clients, parity and backend checks.
-A failed hourly run opens or updates a tracking issue.
+A failed hourly run opens or updates a tracking issue. Once a night the
+CUDA and Level Zero device suites run on main on real GPUs
+(`.github/workflows/device-nightly.yml`, `scripts/device-suite.sh`): a
+lane that fails opens or updates a bug naming the commit range since its
+last passing run, a lane whose device was busy is tracked separately, and
+neither ever gates a merge.
 
 ## Documentation
 
@@ -461,7 +471,7 @@ A failed hourly run opens or updates a tracking issue.
 | Classification and calibration | [dense-classifier.md](docs/dense-classifier.md), [model-routing.md](docs/model-routing.md), [calibration.md](docs/calibration.md) |
 | Chunking and retrieval | [chunker-cut-identity.md](docs/chunker-cut-identity.md), [chunker-text-signals.md](docs/chunker-text-signals.md), [keywords.md](docs/keywords.md), [turboquant.md](docs/turboquant.md), [splate.md](docs/splate.md), [quality-consumers.md](docs/quality-consumers.md) |
 | Training and evaluation | [cut-artifact-storage.md](docs/cut-artifact-storage.md), [encrypted-artifacts.md](docs/encrypted-artifacts.md), [eval-long-documents.md](docs/eval-long-documents.md), [bpe-trainer.md](docs/bpe-trainer.md), [namefinder-crf-evaluation.md](docs/namefinder-crf-evaluation.md), [lemma-case-evaluation.md](docs/lemma-case-evaluation.md) |
-| Server and demo | [integration.md](docs/integration.md), [grpc.md](docs/grpc.md), [grpc-quickstart.md](docs/grpc-quickstart.md), [kserve.md](docs/kserve.md), [grpc-analysis.md](docs/grpc-analysis.md), [grpc-inspect.md](docs/grpc-inspect.md), [grpc-search.md](docs/grpc-search.md), [grpc-sink.md](docs/grpc-sink.md), [grpc-catalog.md](docs/grpc-catalog.md), [grpc-training.md](docs/grpc-training.md), [grpc-vocabulary.md](docs/grpc-vocabulary.md), [demo.md](docs/demo.md) |
+| Server and demo | [integration.md](docs/integration.md), [grpc.md](docs/grpc.md), [grpc-quickstart.md](docs/grpc-quickstart.md), [kserve.md](docs/kserve.md), [grpc-analysis.md](docs/grpc-analysis.md), [grpc-inspect.md](docs/grpc-inspect.md), [grpc-search.md](docs/grpc-search.md), [grpc-sink.md](docs/grpc-sink.md), [grpc-catalog.md](docs/grpc-catalog.md), [grpc-training.md](docs/grpc-training.md), [grpc-vocabulary.md](docs/grpc-vocabulary.md), [http-json.md](docs/http-json.md), [demo.md](docs/demo.md) |
 | Releases | [release.md](docs/release.md) |
 
 ## License

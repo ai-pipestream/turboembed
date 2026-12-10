@@ -1,3 +1,5 @@
+use crate::engine::Grammar;
+
 use super::*;
 
 // Stretches from the reference.
@@ -90,6 +92,34 @@ pub(in crate::lang) fn b_after(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::After)
 }
 
+/// The lexeme after the cue word at `at`, past a hyphen when one follows
+/// it. The rule's item takes only a hyphen glued to the cue word; the word
+/// after the hyphen must be glued to it too, so `later- than` is no cue.
+fn past_cue_hyphen(c: &Ctx<'_>, at: usize) -> Option<usize> {
+    if !c.is_punct(at + 1, '-') {
+        return Some(at + 1);
+    }
+    c.lexeme(at + 2).glued.then_some(at + 2)
+}
+
+/// `no later than 3pm`, `no-later-than 3pm`, `no later-than 3pm`.
+pub(super) fn b_no_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, past_cue_hyphen(c, c.start)?)?;
+    b_before(v, c)
+}
+
+/// `earlier than 3pm`, `earlier-than 3pm`.
+pub(super) fn b_earlier_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
+    b_before(v, c)
+}
+
+/// `later than 3pm`, `later-than 3pm`.
+pub(super) fn b_later_than(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    past_cue_hyphen(c, c.start)?;
+    b_after(v, c)
+}
+
 pub(in crate::lang) fn b_since(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     relate(c, v.last()?, Relation::Since)
 }
@@ -101,7 +131,13 @@ pub(in crate::lang) fn b_until(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
 pub(super) fn b_or_earlier(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
     // Check before building the node so a parent cannot consume the suffix
     // when `earlier` starts its own expression, as in `earlier today`.
-    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct) {
+    // A coordinating `and` or `or` ends this bound just as punctuation does.
+    if c.after().is_some_and(|a| c.lexeme(a).kind != Kind::Punct && !matches!(c.word(a), "and" | "or")) {
+        return None;
+    }
+    // Keep a leading `before` so `before 3pm or earlier` stays `< 15:00`
+    // instead of letting the longer suffix replace it with `<= 15:00`.
+    if c.before().is_some_and(|p| c.word(p) == "before") {
         return None;
     }
     let point = plain(c, &v[0])?;
@@ -222,10 +258,40 @@ pub(in crate::lang) fn b_end_of_day(_: &[Value], c: &Ctx<'_>) -> Option<Value> {
     today_portion(c, Portion::End)
 }
 
+fn is_part_word(word: &str) -> bool {
+    crate::lang::en::time::ENGLISH_TIMES.lexicon().lookup(word).iter().any(|e| e.dim == crate::lang::en::time::PART)
+}
+
+/// Whether a part of the day starts right after the match (`morning`,
+/// `at night`, `in the evening`, `early morning`, `late in the afternoon`).
+fn part_of_day_follows(c: &Ctx<'_>) -> bool {
+    let Some(mut i) = c.after() else { return false };
+    if matches!(c.word(i), "early" | "late" | "later") {
+        i += 1;
+        if i >= c.lexed.len() {
+            return false;
+        }
+    }
+    if matches!(c.word(i), "in" | "at") {
+        i += 1;
+        if i < c.lexed.len() && c.word(i) == "the" {
+            i += 1;
+        }
+        if i >= c.lexed.len() {
+            return false;
+        }
+    }
+    is_part_word(c.word(i))
+}
+
 /// `end of the day tomorrow`, `eod on monday`: the end of the day named
 /// after it, as `end of tomorrow` is. A week or a month after it stays a
-/// mention of its own.
+/// mention of its own, and a day followed by a part of the day (`monday
+/// morning`) stays paired with that part.
 pub(in crate::lang) fn b_end_of_day_date(v: &[Value], c: &Ctx<'_>) -> Option<Value> {
+    if part_of_day_follows(c) {
+        return None;
+    }
     date_of(c, v.last()?).filter(|d| d.is_day())?;
     b_end(v, c)
 }

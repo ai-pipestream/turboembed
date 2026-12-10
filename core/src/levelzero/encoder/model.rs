@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use super::staging::Staging;
+pub(super) use super::transposed::{F16Weights, Transposed};
 use super::*;
 use crate::backend::{
     TURBO_BERT_LAYER_TENSORS, TURBO_FAMILY_BERT, TURBO_FAMILY_DEBERTA_V2, TURBO_FAMILY_ROBERTA, turbo_backend_model,
@@ -24,8 +25,8 @@ pub(crate) struct Model {
     /// The weights sessions compute from, made by the first one.
     pub(super) f32: Mutex<Option<Weights>>,
     /// The linear layers' weights in F16, for the matrix engines, made by
-    /// the first session at FASTEST.
-    pub(super) f16: Mutex<Option<Transposed>>,
+    /// the first session at FASTEST unless a finite linear weight rounds to F16 infinity.
+    pub(super) f16: Mutex<F16Weights>,
     /// The same in F32, for the sessions that compute in F32.
     pub(super) f32t: Mutex<Option<Transposed>>,
     /// A rotary model's cos/sin table on the device (rotary.rs); null for
@@ -33,22 +34,6 @@ pub(crate) struct Model {
     pub(super) rope: *mut c_void,
     /// The span head on the device (head.rs); null without one.
     pub(super) head: *mut c_void,
-}
-
-/// Each layer's linear weights transposed to [n_in, n_out] for the 2D
-/// block reads, in F16 for the matrix engines or in F32, in one
-/// allocation: the fused Q, K and V, the attention output, and the
-/// feed-forward input and output.
-#[derive(Clone)]
-pub(super) struct Transposed {
-    pub(super) layers: Vec<[u64; 4]>,
-    pub(super) alloc: *mut c_void,
-    /// With oneDNN (levelzero-onednn): each layer's four weights packed in
-    /// oneDNN's layout, in one allocation; empty without it.
-    #[cfg_attr(not(feature = "levelzero-onednn"), allow(dead_code))]
-    pub(super) packed: Vec<[u64; 4]>,
-    #[cfg_attr(not(feature = "levelzero-onednn"), allow(dead_code))]
-    pub(super) packed_alloc: *mut c_void,
 }
 
 /// A model's weights in F32 on the device: every tensor, into stored for
@@ -126,130 +111,6 @@ impl Model {
         let w = Weights { tensors, qkv, widened, fused, relative, relative_alloc };
         *f = Some(w.clone());
         Ok(w)
-    }
-
-    /// The linear layers' weights in F16, made on first need from the F32
-    /// ones, and packed for oneDNN where it runs. The lock is held from the
-    /// look to the store, so sessions made at once make them once.
-    pub(super) fn f16_weights(&self, w: &Weights) -> Res<Transposed> {
-        let mut slot = self.f16.lock().unwrap_or_else(|p| p.into_inner());
-        let t = self.transposed(w, &mut slot, "narrow_f16_transposed", 2, "the F16 weights")?;
-        #[cfg(feature = "levelzero-onednn")]
-        if t.packed.is_empty() && !super::rotary::is(self.desc.family) {
-            return self.packed_for_onednn(t, &mut slot);
-        }
-        Ok(t)
-    }
-
-    /// The F16 weights packed in oneDNN's layout as well, kept in `slot`;
-    /// the Transposed without them where oneDNN is not open.
-    #[cfg(feature = "levelzero-onednn")]
-    pub(super) fn packed_for_onednn(&self, t: Transposed, slot: &mut Option<Transposed>) -> Res<Transposed> {
-        let c = self.ctx();
-        let Some(dn) = c.dnnl() else { return Ok(t) };
-        let d = &self.desc;
-        let (h, i) = (d.hidden, d.intermediate);
-        // (k, n) of each layer's four weights, as transposed() orders them.
-        let shapes = [(h, 3 * h), (h, h), (h, i), (i, h)];
-        let mut at = Vec::with_capacity(t.layers.len() * 4);
-        let mut total = 0usize;
-        for _ in &t.layers {
-            for &(k, n) in &shapes {
-                at.push(total as u64);
-                total += round_up(dn.weights_bytes(k, n)?, DEVICE_ALIGN);
-            }
-        }
-        let alloc = c.alloc_device(total)?;
-        let packed = (|| {
-            // oneDNN's handle is the context's, used under its queue lock.
-            let _q = c.lock_queue()?;
-            for (l, layer) in t.layers.iter().enumerate() {
-                for (j, &(k, n)) in shapes.iter().enumerate() {
-                    dn.pack(layer[j], k, n, alloc as u64 + at[l * 4 + j])?;
-                }
-            }
-            Ok(())
-        })();
-        if let Err(e) = packed {
-            c.free(alloc, "the packed F16 weights");
-            return Err(e);
-        }
-        let packed = at.chunks(4).map(|a| [0, 1, 2, 3].map(|j| alloc as u64 + a[j])).collect();
-        let done = Transposed { layers: t.layers, alloc: t.alloc, packed, packed_alloc: alloc };
-        *slot = Some(done.clone());
-        Ok(done)
-    }
-
-    /// The linear layers' weights in F32 transposed, made on first need,
-    /// for linear_sgemm.
-    pub(super) fn f32_transposed(&self, w: &Weights) -> Res<Transposed> {
-        let mut slot = self.f32t.lock().unwrap_or_else(|p| p.into_inner());
-        self.transposed(w, &mut slot, "transpose_f32", 4, "the transposed F32 weights")
-    }
-
-    /// The linear layers' weights transposed to [n_in, n_out] by `kernel`,
-    /// `bytes` a value, kept in `slot`, whose lock the caller holds, for
-    /// the sessions after the first.
-    pub(super) fn transposed(
-        &self,
-        w: &Weights,
-        slot: &mut Option<Transposed>,
-        kernel: &str,
-        bytes: u64,
-        what: &str,
-    ) -> Res<Transposed> {
-        if let Some(h) = slot.as_ref() {
-            return Ok(h.clone());
-        }
-        let c = self.ctx();
-        let d = &self.desc;
-        let (h, i) = (d.hidden as u64, d.intermediate as u64);
-        let base = deberta::layer_base(d);
-        let t = |l: u32, r: u32| w.tensors[(base + l * TURBO_BERT_LAYER_TENSORS + r) as usize];
-        // Each layer's four weights: where they are in F32, and their
-        // outputs and inputs; a rotary model's are its own (rotary.rs).
-        let parts: Vec<_> = if super::rotary::is(d.family) {
-            super::rotary::parts(d, w)
-        } else {
-            (0..d.layers)
-                .flat_map(|l| {
-                    [(w.qkv[l as usize].0, 3 * h, h), (t(l, ATTN_OUT_WEIGHT), h, h)]
-                        .into_iter()
-                        .chain([(t(l, FFN_IN_WEIGHT), i, h), (t(l, FFN_OUT_WEIGHT), h, i)])
-                })
-                .collect()
-        };
-        let mut at = Vec::with_capacity(parts.len());
-        let mut total = 0usize;
-        for &(_, n_out, n_in) in &parts {
-            at.push(total as u64);
-            total += round_up((n_out * n_in * bytes) as usize, DEVICE_ALIGN);
-        }
-        let alloc = c.alloc_device(total)?;
-        let narrowed = (|| {
-            let k = c.kernel(kernel, [WIDE, 1, 1])?;
-            let mut q = c.lock_queue()?;
-            let appended = (|| {
-                for (p, &(src, n_out, n_in)) in parts.iter().enumerate() {
-                    let args =
-                        [Arg::Ptr(src), Arg::I32(n_out as i32), Arg::I32(n_in as i32), Arg::Ptr(alloc as u64 + at[p])];
-                    let groups = [elementwise_groups(n_out * n_in), 1, 1];
-                    k.launch(c, &mut q, kernel, &args, groups)?;
-                }
-                Ok(())
-            })();
-            let synced = c.sync(&mut q);
-            appended?;
-            synced
-        })();
-        if let Err(e) = narrowed {
-            c.free(alloc, what);
-            return Err(e);
-        }
-        let layers = at.chunks(4).map(|a| [0, 1, 2, 3].map(|j| alloc as u64 + a[j])).collect();
-        let half = Transposed { layers, alloc, packed: Vec::new(), packed_alloc: std::ptr::null_mut() };
-        *slot = Some(half.clone());
-        Ok(half)
     }
 
     /// An F16 or BF16 model's tensors widened to F32 in a new allocation.
@@ -345,8 +206,7 @@ impl Drop for Model {
                 c.free(w.relative_alloc, "the relative projections");
             }
         }
-        let h = self.f16.get_mut().unwrap_or_else(|p| p.into_inner());
-        if let Some(h) = h.take() {
+        if let F16Weights::Ready(h) = std::mem::take(self.f16.get_mut().unwrap_or_else(|p| p.into_inner())) {
             if !h.packed_alloc.is_null() {
                 c.free(h.packed_alloc, "the packed F16 weights");
             }
@@ -427,7 +287,7 @@ pub(crate) unsafe extern "C" fn model_load(
                 offsets,
                 counts,
                 f32: Mutex::new(None),
-                f16: Mutex::new(None),
+                f16: Mutex::new(F16Weights::Untried),
                 f32t: Mutex::new(None),
                 rope: std::ptr::null_mut(),
                 head: std::ptr::null_mut(),

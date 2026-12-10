@@ -269,14 +269,14 @@ async fn prometheus_metrics_endpoint_exposes_all_server_metric_families() {
     // in a build with no GPU backend.
     let device = cpu();
     for expected in [
-        "turbo_kserve_rpc_requests_total{service=\"inference.GRPCInferenceService\",method=\"ModelInfer\",code=\"OK\"} 1",
-        "turbo_kserve_rpc_requests_total{service=\"turbo.result.v1.AnalysisService\",method=\"AnalyzeStream\",code=\"OK\"} 1",
-        "turbo_kserve_rpc_duration_seconds_bucket{service=\"inference.GRPCInferenceService\",method=\"ModelInfer\",le=\"+Inf\"} 1",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"inference.GRPCInferenceService/ModelInfer\",rpc_status_code=\"OK\"} 1",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"turbo.result.v1.AnalysisService/AnalyzeStream\",rpc_status_code=\"OK\"} 1",
+        "turbo_kserve_rpc_duration_seconds_bucket{rpc_system_name=\"grpc\",rpc_method=\"inference.GRPCInferenceService/ModelInfer\",rpc_status_code=\"OK\",le=\"+Inf\"} 1",
         "turbo_kserve_inflight_streams 0",
         "turbo_kserve_inflight_documents 0",
         "turbo_kserve_queued_documents 0",
         "turbo_kserve_queued_bytes 0",
-        "turbo_kserve_batch_size_count 2",
+        &format!("turbo_kserve_batch_size_count{{model=\"{NAME}\"}} 2"),
         &format!("turbo_kserve_device_queue_depth{{device=\"{device}\",backend=\"cpu\",kind=\"cpu\"}} 0"),
         &format!("turbo_kserve_device_active_sessions{{device=\"{device}\",backend=\"cpu\",kind=\"cpu\"}} 0"),
         &format!("turbo_kserve_device_idle_sessions{{device=\"{device}\",backend=\"cpu\",kind=\"cpu\"}} 2"),
@@ -390,17 +390,17 @@ async fn grpc_timeout_expires_on_unary_and_mid_stream_without_leaking_sessions()
     assert!(rendered.contains("turbo_kserve_inflight_streams 0"), "{rendered}");
     assert!(rendered.contains("turbo_kserve_inflight_documents 0"), "{rendered}");
     for expected in [
-        "turbo_kserve_rpc_requests_total{service=\"inference.GRPCInferenceService\",method=\"ServerReady\",code=\"OK\"} 1",
-        "turbo_kserve_rpc_requests_total{service=\"inference.GRPCInferenceService\",method=\"ModelInfer\",code=\"DEADLINE_EXCEEDED\"} 1",
-        "turbo_kserve_rpc_requests_total{service=\"turbo.result.v1.AnalysisService\",method=\"AnalyzeDocumentProgressive\",code=\"DEADLINE_EXCEEDED\"} 1",
-        "turbo_kserve_rpc_requests_total{service=\"turbo.result.v1.AnalysisService\",method=\"AnalyzeStream\",code=\"DEADLINE_EXCEEDED\"} 1",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"inference.GRPCInferenceService/ServerReady\",rpc_status_code=\"OK\"} 1",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"inference.GRPCInferenceService/ModelInfer\",rpc_status_code=\"DEADLINE_EXCEEDED\"} 1",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"turbo.result.v1.AnalysisService/AnalyzeDocumentProgressive\",rpc_status_code=\"DEADLINE_EXCEEDED\"} 1",
+        "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"turbo.result.v1.AnalysisService/AnalyzeStream\",rpc_status_code=\"DEADLINE_EXCEEDED\"} 1",
     ] {
         assert!(rendered.contains(expected), "missing {expected:?} in:\n{rendered}");
     }
     assert!(
-        !rendered.contains("method=\"ModelInfer\",code=\"OK\"")
-            && !rendered.contains("method=\"AnalyzeDocumentProgressive\",code=\"OK\"")
-            && !rendered.contains("method=\"AnalyzeStream\",code=\"OK\""),
+        !rendered.contains("/ModelInfer\",rpc_status_code=\"OK\"")
+            && !rendered.contains("/AnalyzeDocumentProgressive\",rpc_status_code=\"OK\"")
+            && !rendered.contains("/AnalyzeStream\",rpc_status_code=\"OK\""),
         "expired RPCs must never record code=OK:\n{rendered}"
     );
     drop(s.hold(NAME).expect("AnalyzeStream deadline expiry must release the session"));
@@ -419,7 +419,7 @@ async fn grpc_timeout_expires_on_unary_and_mid_stream_without_leaking_sessions()
 
     tokio::time::timeout(Duration::from_secs(2), async {
         while !s.metrics().contains(
-            "turbo_kserve_rpc_requests_total{service=\"turbo.result.v1.AnalysisService\",method=\"AnalyzeStream\",code=\"CANCELLED\"} 1",
+            "turbo_kserve_rpc_requests_total{rpc_system_name=\"grpc\",rpc_method=\"turbo.result.v1.AnalysisService/AnalyzeStream\",rpc_status_code=\"CANCELLED\"} 1",
         ) || !s.metrics().contains("turbo_kserve_inflight_streams 0")
         {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -430,7 +430,7 @@ async fn grpc_timeout_expires_on_unary_and_mid_stream_without_leaking_sessions()
 
     let after_abort = s.metrics();
     assert!(
-        !after_abort.contains("method=\"AnalyzeStream\",code=\"OK\""),
+        !after_abort.contains("/AnalyzeStream\",rpc_status_code=\"OK\""),
         "aborted stream must not record code=OK:\n{after_abort}"
     );
     drop(s.hold(NAME).expect("aborted AnalyzeStream must release the session"));

@@ -193,28 +193,36 @@ before requesting either step.
 
 | Step | Request fields | Layers written |
 |---|---|---|
-| `turbo:gliner` | `model`, `open_span` | `Entities`, `Decisions`, `Evidence<Entities>` |
+| `turbo:gliner` | `model`, `open_span` (optional `OpenSpanSchema.ensemble`) | `Entities`, `Decisions`, `Evidence<Entities>` (with `ensemble`: `ner-voter-1` to `ner-voter-8` per voter, plus consensus `Entities` and `Evidence<Entities>`) |
 | `turbo:zero-shot-relations` | `relation_model`, `relations` | `Relations`, `Edges<Entities, Entities>`, `Evidence<Relations>` |
 
 `open_span` carries caller labels, optional parallel aliases or guideline
 prompts, threshold, and flat or nested decoding.
-Its optional `ensemble` names one to seven more loaded GLiNER packages and
-`min_votes`. `model` casts the first vote. Each voter writes `Entities`,
-`Decisions` and `Evidence<Entities>` under its own instance, `ner-voter-1`
-to `ner-voter-8` in that order, and `turbo-namefind:consensus` writes the
-default `Entities` and `Evidence<Entities>`: the mentions of one label whose
-token ranges overlap vote together, a voter counts once, and a mention needs
-`min_votes` voters. Overlaps between kept mentions of different labels keep
-the higher score. The request is refused with `TURBO_E_INVALID_ARGUMENT`
+Its optional `OpenSpanSchema.ensemble` (`EntityEnsemble`) names one to seven
+more loaded GLiNER packages in `additional_models` and a quorum in
+`min_votes`, with `model` casting the first vote. Each voter writes
+`Entities`, `Decisions` and `Evidence<Entities>` under its own instance,
+`ner-voter-1` to `ner-voter-8` in that order, and `turbo-namefind:consensus`
+writes the default `Entities` and `Evidence<Entities>`. The highest-scoring
+unassigned mention groups with unassigned mentions of the same label whose
+token ranges directly overlap its own. Each voter counts once per group.
+A group needs `min_votes` voters to keep its representative. The merger
+then filters overlapping representatives by score.
+
+The request is refused with
+`TURBO_E_INVALID_ARGUMENT` if `ensemble` is set without `turbo:gliner`,
 outside two to eight voters, for `min_votes` of 0 or above the voter count,
-and for two voters with the same `checkpoint_sha256` (see
-[Capabilities](#capabilities)), so an alias or another runtime build of one
-checkpoint counts once.
+for a blank voter name, for a voter without verified checkpoint weights
+(`checkpoint_sha256`), or for two voters with the same `checkpoint_sha256`
+(see [Capabilities](#capabilities)), so an alias or another runtime build of
+one checkpoint counts once. An unloaded, unknown, or non-GLiNER voter name
+is refused with `TURBO_E_BUNDLE_NOT_FOUND`.
 `relations` carries labels with optional thresholds, symmetry, domain/range
-entity kinds, and sentence scoping. Separate model fields let one request run
-GLiNER entities and GLiNER2 relations. `turbo:subwords` uses the GLiNER
-package's own tokenizer when present, including normalized-view projection, so
-smart chunking works without another embedding bundle.
+entity kinds, and sentence scoping. In gRPC, `relations.within_sentence`
+defaults to false, allowing pairs across sentences. Separate model fields
+let one request run GLiNER entities and GLiNER2 relations. `turbo:subwords`
+uses the GLiNER package's own tokenizer when present, including normalized-view
+projection, so smart chunking works without another embedding bundle.
 
 `turbo-tokenize:gliner-words` takes the place of `turbo-tokenize:uax29-untyped`
 for a checkpoint trained with the GLiNER whitespace splitter
@@ -247,17 +255,19 @@ deterministic runs, empty input and a 600-sentence document. A stage the request
 refused by name: `turbo:chunker` without a bundle (it reads
 `turbo:subwords`), `turbo:gliner` without `open_span`,
 `turbo:zero-shot-relations` without relation labels, and an unknown step.
-A document over `turbo:zero-shot-relations`' limits (its mention and
-pair caps, and the GLiNER2 encoder's `max_sequence` of word pieces)
-fails that step with `TURBO_E_CAPACITY`, and the failure message names
-the limit and both counts, for example `step 'turbo:zero-shot-relations'
-failed: over its encoder max_sequence 512, got 528`; never the text.
-With `within_sentence` and sentences, a document over the encoder's
-`max_sequence` is scored again one sentence at a time, each candidate pair
-with its head's sentence text, and a sentence still over it is scored with
-its labels split in halves. Only one label and one sentence over the limit
-fail the step. A split prompt can score a pair differently from one pass
-with every label.
+A document over `turbo:zero-shot-relations`' mention or pair caps fails
+that step with `TURBO_E_CAPACITY`, and the failure message names the
+limit and both counts, never the text. With no candidate pairs, the step
+skips scoring. The GLiNER2 encoder's `max_sequence` counts subwords in the
+full prompt, including the text, labels, and special tokens. When
+`within_sentence` is true and `Sentences` is present, the step retries an
+overflowing prompt only for sentences with candidate pairs. If a sentence
+prompt still exceeds the limit, the step recursively halves its label list.
+If a one-label sentence prompt still exceeds the limit, or sentence retries
+are unavailable, the step reports `TURBO_E_CAPACITY` with the limit and
+both counts, for example `step 'turbo:zero-shot-relations' failed: over its
+encoder max_sequence 512, got 528`. A split-label prompt can score a pair
+differently from one pass with all labels.
 `turbo:gliner` packs whole sentences and never splits one, so a sentence
 over its limits fails that step the same way: `max_tokens` (384 tokens in
 one sentence) and `encoder max_sequence` (the schema prompt, the
@@ -854,6 +864,52 @@ short source gives the source back by hashing guesses, the graph bytes
 hold the source text, and a length tells two values apart when the
 rewrite does not keep it. Versions, the binding and the digest and
 length of the rewrite view the answer is on are kept.
+
+Its quality figures are labelled by the text they were measured on.
+`quality.views` lists one `SearchViewQuality` per view, by
+ascending `view_id`: the source view, labelled `ORIGINAL`, and the
+answer's target view always, then every other view a `turbo:noise`,
+`turbo:artifacts` or `turbo:text_quality` instance sits on, each
+labelled `REWRITTEN`. The measured view is the one the layer instance
+sits on, never the target view, so the same document answers with the
+same `quality.views` on any target. Each entry of `measurements` is one
+layer instance, in one of four states:
+
+| `state` | Meaning | What it carries |
+| --- | --- | --- |
+| `UNASSESSED` | No instance of that kind was written for the view. | Nothing: no layer name, no figure. |
+| `WITHHELD` | An instance exists and the PII disclosure holds it back. | Its layer and instance name only. |
+| `FAILED` | The instance was skipped or failed. | `provenance`, `lineage_views`, the sanitized `error`. |
+| `ASSESSED` | Measured. | `provenance`, `lineage_views` and the figures of its `kind`; a zero is a measured zero. |
+
+Original figures leave only with the source text: on a document holding
+PII that is `pii_output.full_text`, which the server's policy must
+allow. Asking for a rewrite view never grants them. Under
+`rewritten_text` alone every measurement whose `lineage_views` would
+name a view with withheld text is `WITHHELD`, whether it was measured
+clean, measured dirty or failed. That covers the original's own
+measurements, a copy of one projected onto the rewrite view, and a
+rewrite-view measurement made with a source layer. A measurement made
+from the rewrite view alone is given, without the three digests of its
+`provenance`, since each chains the source text digest; the entry's
+`text_sha256` is the listed view's own and empty when that text is
+withheld. `lineage_views` holds exactly the entry's `view_id` for a
+measurement of that view's text alone. Any longer list marks a figure
+that came from another view, and is not a fresh measurement of this
+one. When a view has no instance of a kind the answer says
+`UNASSESSED`. It never fills the gap from the other view.
+
+`quality` fields 1 to 9 are the earlier single summary and keep their
+meaning: the default instances' figures, whichever view each was
+measured on, with no label, and `UNASSESSED` with zero figures for a
+withheld one. A consumer that must know which text a figure describes
+reads `quality.views` and ignores them. These are heuristic signals
+about the measured text, not a calibrated accuracy measure, and the
+figures of two views are two measurements: a rewrite changes ratios,
+readability, lexical diversity and the noise and artifact counts.
+`validate_search_projection` (`RoundTripSearchProjection`, the sink)
+holds a message to all of this. The projection reads the instances a
+document holds: a view no step measured is `UNASSESSED`.
 
 `PiiOutputOptions` on the request (`pii_output`) turns on more:
 
