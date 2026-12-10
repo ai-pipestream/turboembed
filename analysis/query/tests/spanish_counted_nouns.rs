@@ -37,6 +37,11 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     same("lunes a las dos y treinta y cinco personas", "lunes");
     same("entre las 9 y las 14 personas", "personas");
     same("desde las 2 hasta las 3 personas", "personas");
+    // With a day in front the window opens and stops inside the range.
+    same("hoy entre las 2 y las 3 personas", "hoy");
+    same("hoy de las 2 a las 3 personas", "hoy");
+    same("mañana desde las 2 hasta las 3 personas", "mañana");
+    same("desde las 2 a las 3 personas", "personas");
     same("hoy a las 3%", "hoy");
     same("hoy a las 3 por ciento", "hoy");
 
@@ -58,6 +63,7 @@ fn a_query_counted_noun_does_not_keep_the_bare_hour() {
     keeps_clock("hoy a las 14.45 personas");
     keeps_clock("hoy a las 2, personas");
     keeps_clock("lunes a las 2 EST");
+    assert_eq!(surfaces(&analyzer, "hoy entre las 2 y las 3"), ["hoy entre las 2 y las 3"]);
 
     assert_eq!(surfaces(&analyzer, "lunes > las 3 personas"), surfaces(&analyzer, "lunes"));
 }

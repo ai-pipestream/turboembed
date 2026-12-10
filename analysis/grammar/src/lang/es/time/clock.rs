@@ -17,12 +17,29 @@ use super::{AMPM, ART, BARE, CLOCK, DE, DIG, OF_PART, PART, PARTD, after_article
 /// Reject the bare hour before it can form a clock, a dated clock or a
 /// range. Rejecting only the full match would leave its first hour behind.
 fn starts_count(c: &Ctx<'_>) -> bool {
-    use crate::time::comparison::horizontal_gaps;
-
     let Some(next) = c.after() else { return false };
     if !after_article(c) {
         return false;
     }
+    if counted_after(c, next) {
+        return true;
+    }
+    // In a range the noun after the second number also qualifies the first.
+    let Some(head) = c.start.checked_sub(2) else { return false };
+    let bound = next + 2;
+    bound < c.lexed.len()
+        && matches!((c.word(head), c.word(next)), ("entre", "y" | "a" | "hasta") | ("de" | "desde", "a" | "hasta"))
+        && matches!(c.word(next + 1), "la" | "las")
+        && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
+        && counted_after(c, bound + 1)
+}
+
+/// Whether a counted noun starts at `next`, the lexeme after an hour, or
+/// after the hour's minutes: `dos personas`, `dos y media personas`,
+/// `dos y treinta y cinco personas`.
+fn counted_after(c: &Ctx<'_>, next: usize) -> bool {
+    use crate::time::comparison::horizontal_gaps;
+
     let followed_by_noun = |end| {
         end < c.lexed.len()
             && super::counted_noun_follows(&Ctx { end, ..*c })
@@ -31,26 +48,21 @@ fn starts_count(c: &Ctx<'_>) -> bool {
     if followed_by_noun(next) {
         return true;
     }
-    let link = c.word(next);
     if next + 2 >= c.lexed.len() {
         return false;
     }
-    let tail = c.word(next + 1);
-    if matches!(link, "y" | "menos") && (matches!(tail, "media" | "cuarto") || super::counted_number(c, next + 1)) {
-        let minutes = next + 1;
-        let long = matches!(tail, "treinta" | "cuarenta" | "cincuenta")
-            && minutes + 3 < c.lexed.len()
-            && c.word(minutes + 1) == "y"
-            && super::counted_number(c, minutes + 2);
-        return followed_by_noun(minutes + if long { 3 } else { 1 });
+    let minutes = next + 1;
+    let tail = c.word(minutes);
+    if !matches!(c.word(next), "y" | "menos")
+        || !(matches!(tail, "media" | "cuarto") || super::counted_number(c, minutes))
+    {
+        return false;
     }
-    // In a range the noun after the second number also qualifies the first.
-    let Some(head) = c.start.checked_sub(2) else { return false };
-    let bound = next + 2;
-    matches!((c.word(head), link), ("entre", "y" | "a" | "hasta") | ("de" | "desde", "a" | "hasta"))
-        && matches!(tail, "la" | "las")
-        && (c.raw(bound).bytes().all(|b| b.is_ascii_digit()) || super::counted_number(c, bound))
-        && followed_by_noun(bound + 1)
+    let long = matches!(tail, "treinta" | "cuarenta" | "cincuenta")
+        && minutes + 3 < c.lexed.len()
+        && c.word(minutes + 1) == "y"
+        && super::counted_number(c, minutes + 2);
+    followed_by_noun(minutes + if long { 3 } else { 1 })
 }
 
 /// An hour in one or two digits; `00` alone names no hour.

@@ -222,6 +222,8 @@ fn counted_compounds_and_ranges_emit_neither_a_clock_nor_a_partial_bound() {
         "entre las 2 y las 3 personas",
         "entre las dos y las tres personas",
         "de las 2 a las 3 personas",
+        "entre las dos y las tres y media personas",
+        "de las 2 a las 3 y cuarto personas",
         "hasta las tres familias",
         "desde las cuatro personas",
     ] {
