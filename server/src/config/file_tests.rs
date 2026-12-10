@@ -112,6 +112,18 @@ fn refuses_unknown_keys_duplicates_and_invalid_values() {
             "at least 1",
         ),
         (r#"{"models":[{"bundle":"/a","device":"cpu","sessions":1}],"models":[]}"#, "given twice"),
+        (r#"{"models":[{"bundle":"/a","bundle":"/b","device":"cpu","sessions":1}]}"#, "given twice"),
+        (r#"{"batching":{"max_queue_delay_us":1},"batching":{"max_queue_delay_us":2},"models":[]}"#, "given twice"),
+        (
+            r#"{"models":[{"bundle":"/a","device":"cpu","sessions":1,"batching":{"max_queue_delay_us":1,"max_queue_delay_us":2}}]}"#,
+            "given twice",
+        ),
+        (r#"{"models":[{"device":"cpu","sessions":1}]}"#, "model `bundle` is required"),
+        (r#"{"models":[{"bundle":"/a","sessions":1}]}"#, "model `device` is required"),
+        (r#"{"models":[{"bundle":"/a","device":"cpu","sessions":-1}]}"#, "from 0 to"),
+        (r#"{"models":"nope"}"#, "expected an array"),
+        (r#"not json"#, "expected an object"),
+        (r#"{"models":[{"bundle":""#, "does not end"),
         (r#"{"models":[]} trailing"#, "text after the JSON value"),
     ] {
         let err = parse(json.as_bytes()).unwrap_err();
@@ -198,4 +210,175 @@ fn empty_config_models_allowed_with_admin_and_refused_without() {
             .unwrap();
     assert!(ok.models.is_empty());
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn preferred_batch_sizes_match_the_cli_when_unsorted_empty_or_above_max_batch() {
+    // The batcher treats the last preferred size as the largest and drops
+    // any size above the session limit, so the file stores the same sorted
+    // list `--batching` stores. Empty is any size up to max_batch.
+    let unsorted = parse(
+        br#"{"models":[{"bundle":"/b/m","device":"cpu","sessions":1,"max_batch":8,"batching":{"max_queue_delay_us":100,"preferred_batch_sizes":[32,2,8,2]}}]}"#,
+    )
+    .unwrap();
+    let from_cli =
+        crate::config::BatchingConfig::parse("model=m,max_queue_delay_us=100,preferred_batch_sizes=32:2:8:2").unwrap();
+    assert_eq!(unsorted.batching[0], from_cli);
+    assert_eq!(unsorted.batching[0].preferred_batch_sizes, vec![2, 8, 32]);
+    assert!(unsorted.models[0].max_batch < unsorted.batching[0].preferred_batch_sizes[2]);
+
+    let empty = parse(
+        br#"{"models":[{"bundle":"/b/m","device":"cpu","sessions":1,"max_batch":8,"batching":{"max_queue_delay_us":100,"preferred_batch_sizes":[]}}]}"#,
+    )
+    .unwrap();
+    let omitted =
+        parse(br#"{"models":[{"bundle":"/b/m","device":"cpu","sessions":1,"batching":{"max_queue_delay_us":100}}]}"#)
+            .unwrap();
+    assert!(empty.batching[0].preferred_batch_sizes.is_empty());
+    assert_eq!(empty.batching[0].preferred_batch_sizes, omitted.batching[0].preferred_batch_sizes);
+}
+
+#[test]
+fn flag_replaces_the_env_path_and_an_absent_flag_keeps_file_values() {
+    let flag_path = temp_file(
+        "flag-wins",
+        r#"{
+            "batching": {"max_queue_delay_us": 500, "preferred_batch_sizes": [8, 4], "max_queued_rows": 32},
+            "models": [{
+                "bundle": "/bundles/e5-small",
+                "name": "e5",
+                "device": "cpu",
+                "precision": "PRECISION_EXACT",
+                "max_batch": 16,
+                "max_seq": 256,
+                "sessions": 2,
+                "batching": {"max_queue_delay_us": 2000, "preferred_batch_sizes": [8, 2], "max_queued_rows": 64}
+            }]
+        }"#,
+    );
+    let env_path = temp_file("env-other", r#"{"models":[{"bundle":"/b/from-env","device":"cpu","sessions":1}]}"#);
+    let flag = flag_path.to_str().unwrap();
+    let env_of = |path: &std::path::Path| {
+        let owned = path.to_string_lossy().into_owned();
+        move |k: &str| (k == ENV_CONFIG).then(|| owned.clone())
+    };
+
+    let same = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--config", flag].into_iter().map(String::from),
+        env_of(&flag_path),
+    )
+    .unwrap();
+    assert_eq!(same.models.len(), 1);
+    assert_eq!(same.models[0].name(), Some("e5"));
+    assert_eq!(same.config_file.as_deref(), Some(flag_path.as_path()));
+
+    let won = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--config", flag].into_iter().map(String::from),
+        env_of(&env_path),
+    )
+    .unwrap();
+    assert_eq!(won.models[0].name(), Some("e5"));
+    assert_eq!(won.config_file.as_deref(), Some(flag_path.as_path()));
+
+    let kept = Args::parse_with(
+        [
+            "--listen",
+            "127.0.0.1:0",
+            "--max-message-bytes",
+            "1048576",
+            "--config",
+            flag,
+            "--model",
+            "bundle=/other/beta,device=cpu,sessions=1",
+            "--batching",
+            "model=beta,max_queue_delay_us=9",
+        ]
+        .into_iter()
+        .map(String::from),
+        |_| None,
+    )
+    .unwrap();
+    let e5 = kept.models.iter().find(|m| m.name() == Some("e5")).unwrap();
+    assert_eq!(e5.precision, TURBO_PRECISION_EXACT);
+    assert_eq!((e5.max_batch, e5.max_seq, e5.sessions), (16, 256, 2));
+    let e5_batch = kept.batching.iter().find(|b| b.model.as_deref() == Some("e5")).unwrap();
+    assert_eq!(e5_batch.max_queue_delay_us, 2000);
+    assert_eq!(e5_batch.preferred_batch_sizes, vec![2, 8]);
+    assert_eq!(e5_batch.max_queued_rows, 64);
+    let default_batch = kept.batching.iter().find(|b| b.model.is_none()).unwrap();
+    assert_eq!(default_batch.max_queue_delay_us, 500);
+    assert_eq!(default_batch.preferred_batch_sizes, vec![4, 8]);
+    assert_eq!(default_batch.max_queued_rows, 32);
+    assert_eq!(kept.models.iter().find(|m| m.name() == Some("beta")).unwrap().sessions, 1);
+    assert_eq!(kept.batching.iter().find(|b| b.model.as_deref() == Some("beta")).unwrap().max_queue_delay_us, 9);
+
+    let missing = flag_path.parent().unwrap().join("absent.json");
+    let missing_err = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--config", missing.to_str().unwrap()].into_iter().map(String::from),
+        env_of(&env_path),
+    )
+    .unwrap_err();
+    assert!(missing_err.contains("absent.json"), "{missing_err}");
+    assert!(missing_err.contains("No such file") || missing_err.contains("os error 2"), "{missing_err}");
+
+    let _ = std::fs::remove_dir_all(flag_path.parent().unwrap());
+    let _ = std::fs::remove_dir_all(env_path.parent().unwrap());
+}
+
+#[test]
+fn a_bad_config_file_is_refused_before_the_server_starts() {
+    let json = r#"{"models":[{"bundle":"/b/one","device":"cpu","sessions":1}]}"#;
+    assert!(json.len() > 16);
+    let path = temp_file("bounds", json);
+    let p = path.to_str().unwrap();
+    let dir = path.parent().unwrap();
+
+    let over = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--max-message-bytes", "16", "--config", p].into_iter().map(String::from),
+        |_| None,
+    )
+    .unwrap_err();
+    assert!(over.contains("over the limit of 16 bytes"), "{over}");
+
+    let under = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--max-message-bytes", "1048576", "--config", p].into_iter().map(String::from),
+        |_| None,
+    )
+    .unwrap();
+    assert_eq!(under.models[0].name(), Some("one"));
+
+    let not_json = temp_file("not-json", "this is not json");
+    let not_json_err = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--config", not_json.to_str().unwrap()].into_iter().map(String::from),
+        |_| None,
+    )
+    .unwrap_err();
+    assert!(not_json_err.contains("expected an object"), "{not_json_err}");
+
+    let truncated = temp_file("truncated", r#"{"models":[{"bundle":"/b/one""#);
+    let truncated_err = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--config", truncated.to_str().unwrap()].into_iter().map(String::from),
+        |_| None,
+    )
+    .unwrap_err();
+    assert!(truncated_err.contains("does not end") || truncated_err.contains("expected"), "{truncated_err}");
+
+    let dir_err = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--config", dir.to_str().unwrap()].into_iter().map(String::from),
+        |_| None,
+    )
+    .unwrap_err();
+    assert!(dir_err.contains("not a regular file"), "{dir_err}");
+
+    let missing = dir.join("no-such.json");
+    let missing_err = Args::parse_with(
+        ["--listen", "127.0.0.1:0", "--config", missing.to_str().unwrap()].into_iter().map(String::from),
+        |_| None,
+    )
+    .unwrap_err();
+    assert!(missing_err.contains("no-such.json"), "{missing_err}");
+
+    let _ = std::fs::remove_dir_all(dir);
+    let _ = std::fs::remove_dir_all(not_json.parent().unwrap());
+    let _ = std::fs::remove_dir_all(truncated.parent().unwrap());
 }

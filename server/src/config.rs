@@ -406,7 +406,7 @@ impl Args {
         let config_file = from_env(config_file, ENV_CONFIG).map(PathBuf::from);
         let mut profiles = Vec::new();
         if let Some(path) = &config_file {
-            let mut loaded = file::load(path)?;
+            let mut loaded = file::load(path, max_message_bytes)?;
             profiles = std::mem::take(&mut loaded.profiles);
             file::merge_into(loaded, &mut models, &mut batching)?;
         }

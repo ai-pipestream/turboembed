@@ -1,11 +1,14 @@
 //! Declarative JSON model configuration (`--config FILE`, `TURBO_KSERVE_CONFIG`).
 //!
 //! Reads a strict RFC 8259 JSON document using [`crate::edge::json::Reader`]
-//! with no external JSON crate. Unknown keys, duplicate keys, invalid values,
+//! with no external JSON crate. The file is read once at startup and held to
+//! `--max-message-bytes`, the same bound a JSON request body is held to
+//! before that reader sees it. Unknown keys, duplicate keys, invalid values,
 //! and model or batching collisions with CLI flags are refused at parse time.
 //! The optional `profiles` array defines analysis profiles (#3523), read in
 //! [`super::profiles`].
 
+use std::io::Read as _;
 use std::path::Path;
 
 use super::batching::BatchingConfig;
@@ -26,8 +29,31 @@ pub struct FileConfig {
 }
 
 /// Reads and parses a declarative JSON model configuration file from disk.
-pub fn load(path: &Path) -> Result<FileConfig, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("--config {}: {e}", path.display()))?;
+///
+/// `limit` is `--max-message-bytes`. A longer file is refused before the
+/// rest of its bytes are parsed. A directory or other non-file is refused
+/// before it is read.
+pub fn load(path: &Path, limit: usize) -> Result<FileConfig, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("--config {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("--config {}: not a regular file", path.display()));
+    }
+    if meta.len() > limit as u64 {
+        return Err(format!(
+            "--config {}: file is {} bytes, over the limit of {limit} bytes",
+            path.display(),
+            meta.len()
+        ));
+    }
+    let file = std::fs::File::open(path).map_err(|e| format!("--config {}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    // One past the limit, so a file that grew after the metadata check is
+    // still refused without reading the rest.
+    let cap = (limit as u64).saturating_add(1);
+    file.take(cap).read_to_end(&mut bytes).map_err(|e| format!("--config {}: {e}", path.display()))?;
+    if bytes.len() > limit {
+        return Err(format!("--config {}: file is over the limit of {limit} bytes", path.display()));
+    }
     parse(&bytes).map_err(|e| format!("--config {}: {e}", path.display()))
 }
 
