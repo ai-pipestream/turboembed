@@ -60,10 +60,31 @@ fn b_hour_unit_half(v: &[Value], c: &Ctx<'_>, spaced_h: bool) -> Option<Value> {
     let i = c.start;
     if i < 2
         || !matches!(c.word(i - 1), "la" | "las")
-        || !matches!(
-            c.word(i - 2),
-            "a" | "de"
-                | "desde"
+        || !half_past_cue(c, i - 2)
+        || term(&v[0]).0 > 23
+        || (spaced_h && c.lexeme(i + 1).glued)
+        || !crate::time::comparison::horizontal_gaps(c, i - 1)
+        || counted_clock(c)
+    {
+        return None;
+    }
+    let hour = en::b_bare_dig(v, c)?;
+    after(c, &hour, 30)
+}
+
+/// The clock cue at `cue` before `la`/`las` in a half-past clock. `de` is a
+/// cue after a comparison (`antes de`, `después de`, `más tarde de`, `a
+/// partir de`) or as the start of a range (`de las 2 h y media a las 4 h`);
+/// `espera de las 2 h y media` counts hours.
+fn half_past_cue(c: &Ctx<'_>, cue: usize) -> bool {
+    match c.word(cue) {
+        "de" => {
+            cue.checked_sub(1).is_some_and(|w| matches!(c.word(w), "antes" | "despues" | "tarde" | "partir"))
+                || (c.end < c.lexed.len() && matches!(c.word(c.end), "a" | "hasta"))
+        }
+        w => matches!(
+            w,
+            "a" | "desde"
                 | "hasta"
                 | "entre"
                 | "y"
@@ -76,16 +97,8 @@ fn b_hour_unit_half(v: &[Value], c: &Ctx<'_>, spaced_h: bool) -> Option<Value> {
                 | "\u{2265}"
                 | "\u{2a7d}"
                 | "\u{2a7e}"
-        )
-        || term(&v[0]).0 > 23
-        || (spaced_h && c.lexeme(i + 1).glued)
-        || !crate::time::comparison::horizontal_gaps(c, i - 1)
-        || counted_clock(c)
-    {
-        return None;
+        ),
     }
-    let hour = en::b_bare_dig(v, c)?;
-    after(c, &hour, 30)
 }
 
 /// A spelled count of minutes, 1 to 59.

@@ -164,6 +164,11 @@ fn hour_unit_durations_stay_durations() {
         ("durante las 2 h y media", "2 h y media", 9_000_000),
         ("hasta las 2 h y media de espera", "hasta las 2 h y media", 9_000_000),
         ("hasta las 24 h y media", "hasta las 24 h y media", 24 * 3_600_000 + 1_800_000),
+        ("espera de las 2 h y media", "2 h y media", 9_000_000),
+        ("tiempo de espera de las 2 horas y media", "2 horas y media", 9_000_000),
+        // A spaced `2 h` reads as the joined `2h` already does.
+        ("modelo 2 h serie", "2 h", 7_200_000),
+        ("modelo 2h serie", "2h", 7_200_000),
     ] {
         let plan = analyzer.analyze(query).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };

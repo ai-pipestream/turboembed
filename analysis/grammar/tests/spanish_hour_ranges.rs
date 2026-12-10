@@ -171,6 +171,17 @@ fn y_las_and_half_past_hour_units_read_as_clocks() {
         ("durante las 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
         ("hasta las 2 h y media de viaje", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
         ("hasta las 24 h y media", vec![("24 h y media", TimeKind::Duration, "PT24.5H")]),
+        // `de` after a noun counts hours; after a comparison or as a range
+        // start it is a clock cue.
+        ("espera de las 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("duración de las 2 horas y media", vec![("2 horas y media", TimeKind::Duration, "PT2.5H")]),
+        ("antes de las 2 h y media", vec![("antes de las 2 h y media", TimeKind::TimeRange, "T02:30")]),
+        ("después de las 2 horas y media", vec![("después de las 2 horas y media", TimeKind::TimeRange, "T02:30")]),
+        ("a partir de las 2 h y media", vec![("a partir de las 2 h y media", TimeKind::TimeRange, "T02:30")]),
+        (
+            "de las 2 h y media a las 4 h",
+            vec![("de las 2 h y media a las 4 h", TimeKind::TimeRange, "(T02:30,T04,PT1H30M)")],
+        ),
         ("<= las 3 h", vec![("<= las 3 h", TimeKind::TimeRange, "T03")]),
         ("> las 14 h", vec![("> las 14 h", TimeKind::TimeRange, "T14")]),
     ] {
