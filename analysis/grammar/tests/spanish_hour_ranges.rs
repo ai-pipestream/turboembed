@@ -171,6 +171,8 @@ fn y_las_and_half_past_hour_units_read_as_clocks() {
         ("durante las 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
         ("hasta las 2 h y media de viaje", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
         ("hasta las 24 h y media", vec![("24 h y media", TimeKind::Duration, "PT24.5H")]),
+        ("<= las 3 h", vec![("<= las 3 h", TimeKind::TimeRange, "T03")]),
+        ("> las 14 h", vec![("> las 14 h", TimeKind::TimeRange, "T14")]),
     ] {
         let times = annotator.find(text, ViewId::SOURCE, None);
         let rows: Vec<_> =

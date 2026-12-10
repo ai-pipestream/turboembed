@@ -122,6 +122,24 @@ fn lone_clock_bounds_with_hour_units_read_as_clocks() {
         );
     }
 
+    for (query, end) in [("<= las 3 h", 3 * 3600), ("<= las 3 horas", 3 * 3600)] {
+        let plan = analyzer.analyze(query).unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{query}: {f:?}") };
+        assert_eq!(f.comparison, QueryComparisonOp::Lte, "{query}");
+        assert_eq!(
+            (t.kind, t.start_epoch_seconds, t.end_epoch_seconds),
+            (TimeKind::TimeRange, None, Some(end)),
+            "{query}"
+        );
+    }
+    {
+        let plan = analyzer.analyze("> las 14 h").unwrap();
+        let [f] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &f.payload else { panic!("{f:?}") };
+        assert_eq!(f.comparison, QueryComparisonOp::Gt);
+        assert_eq!((t.kind, t.start_epoch_seconds, t.end_epoch_seconds), (TimeKind::TimeRange, Some(14 * 3600), None));
+    }
     for query in ["hasta las 2 h y media", "hasta las 2 horas y media"] {
         let plan = analyzer.analyze(query).unwrap();
         let [f] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
