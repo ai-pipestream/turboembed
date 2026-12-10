@@ -8,7 +8,6 @@
 //! scores as `RerankAndHighlight` scores and answers as `ModelInfer`
 //! answers.
 
-use std::cmp::Ordering;
 use std::sync::Arc;
 
 use turbo::{TURBO_TASK_EXTRACTIVE_QA, TURBO_TASK_RERANK, turbo_rerank_options};
@@ -232,8 +231,7 @@ impl Annotator for RerankStep {
             )
             .map_err(|f| failure(RERANK_STEP, f.message))?
         };
-        let mut order: Vec<usize> = (0..scores.len()).collect();
-        order.sort_by(|&a, &b| scores[b].partial_cmp(&scores[a]).unwrap_or(Ordering::Equal).then(a.cmp(&b)));
+        let order = best_first(&scores);
         let out = Reranked {
             source: Key::DEFAULT,
             items: order.iter().map(|&i| items[i]).collect(),
@@ -244,6 +242,17 @@ impl Annotator for RerankStep {
         turbo_analysis::Layer::check(&out).map_err(|e| failure(RERANK_STEP, e))?;
         Ok((out,))
     }
+}
+
+/// The positions of `scores`, highest first, ties in text order.
+/// `total_cmp` is a total order, so a NaN from the model cannot break the
+/// sort (`partial_cmp` treating NaN as equal to everything is not an
+/// order, and the standard sort may panic on it); `Layer::check` then
+/// refuses the non-finite score.
+fn best_first(scores: &[f32]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+    order
 }
 
 /// Answers the question over the source view with the QA model's
@@ -270,5 +279,30 @@ impl Annotator for QaStep {
         let (answer, _) = crate::tasks::answer_qa(loaded, held, &question.0, view.text(), opts, &Deadline::none())
             .map_err(|f| failure(QA_STEP, f.message))?;
         Ok((Answers::from_decoded(view.id(), answer).map_err(|e| failure(QA_STEP, e))?,))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::best_first;
+
+    #[test]
+    fn best_first_orders_by_score_with_ties_in_text_order() {
+        assert_eq!(best_first(&[0.5, 2.0, 0.5, -1.0, 2.0]), [1, 4, 0, 2, 3]);
+        assert!(best_first(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_nan_score_does_not_break_the_sort() {
+        // Every seventh score NaN among a few hundred: a comparator that
+        // calls NaN equal to everything is not a total order, and the
+        // standard sort panics on most such inputs of this size.
+        let scores: Vec<f32> = (0..300u32).map(|i| if i % 7 == 0 { f32::NAN } else { (i * 37 % 101) as f32 }).collect();
+        let order = best_first(&scores);
+        let mut seen = order.clone();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..scores.len()).collect::<Vec<_>>(), "every chunk exactly once");
+        let finite: Vec<f32> = order.iter().map(|&i| scores[i]).filter(|s| s.is_finite()).collect();
+        assert!(finite.windows(2).all(|w| w[0] >= w[1]), "finite scores highest first");
     }
 }
