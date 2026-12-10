@@ -1,5 +1,6 @@
 //! Boundaries around Spanish hour 24 and midnight before a calendar period.
 
+use turbo_analysis::Layer;
 use turbo_analysis::OffsetTable;
 use turbo_analysis::ViewId;
 use turbo_analysis_layers::{DateTime, TimeKind};
@@ -9,6 +10,8 @@ type Row = (String, TimeKind, String, Option<i64>, Option<i64>);
 
 fn rows(text: &str, reference: Option<DateTime>) -> Vec<Row> {
     let times = TimeAnnotator::spanish().find(text, ViewId::SOURCE, reference);
+    // A document or a query refuses a layer that fails its own check.
+    assert_eq!(times.check(), Ok(()), "{text}");
     times
         .spans
         .iter()
@@ -47,8 +50,9 @@ fn joined_spaced_and_glued_24_before_a_date_round_trip() {
             Some(may_16),
         ),
         ("a las 24 h del lunes", "24 h del lunes", TimeKind::DateTime, "XXXX-WXX-1T24", Some(tuesday)),
-        ("a las 24 horas de la noche", "24 horas de la noche", TimeKind::Time, "T24", Some(86_400)),
-        (noche.as_str(), noche.as_str().trim_start_matches("a las "), TimeKind::Time, "T24", Some(86_400)),
+        // With no date, a start at hour 24 is midnight: second 0 of the day.
+        ("a las 24 horas de la noche", "24 horas de la noche", TimeKind::Time, "T24", Some(0)),
+        (noche.as_str(), noche.as_str().trim_start_matches("a las "), TimeKind::Time, "T24", Some(0)),
         (
             "a las 24horas del 15 de mayo de 2026",
             "24horas del 15 de mayo de 2026",
@@ -147,6 +151,16 @@ fn hasta_las_24h_is_the_end_of_the_day_and_keeps_the_other_bound() {
             Some(32_400),
             Some(86_400),
         )]
+    );
+    // An open start at hour 24 is midnight, second 0, not second 86400.
+    for text in ["desde las 24h", "después de las 24h"] {
+        assert_eq!(rows(text, None), [(text.to_string(), TimeKind::TimeRange, "T24".to_string(), Some(0), None)]);
+    }
+    // Only a time of day folds: a date that starts 86400 seconds after the
+    // epoch keeps its start.
+    assert_eq!(
+        rows("el 2 de enero de 1970", None),
+        [("2 de enero de 1970".to_string(), TimeKind::Date, "1970-01-02".to_string(), Some(86_400), None)]
     );
     // Spaced hour words in a two-bound range stay durations, as before.
     let got = rows("de las 9 horas a las 24 horas", None);

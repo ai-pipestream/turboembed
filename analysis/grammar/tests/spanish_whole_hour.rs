@@ -1,4 +1,4 @@
-use turbo_analysis::ViewId;
+use turbo_analysis::{Layer, ViewId};
 use turbo_analysis_layers::{DateTime, TimeKind};
 use turbo_grammar::TimeAnnotator;
 
@@ -15,6 +15,7 @@ fn assert_mention_at(
     timex: &str,
 ) {
     let times = annotator.find(text, ViewId::SOURCE, reference);
+    assert_eq!(times.check(), Ok(()), "{text}");
     let rows: Vec<_> =
         times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
     assert_eq!(rows, [(span, kind, timex)], "{text}");
@@ -331,8 +332,8 @@ fn spanish_clock_takes_the_date_on_the_next_line() {
 }
 
 /// `a las 24h` / `24 h` / `24 horas` before a date or part of the day is
-/// the end of that day (`T24`, next day's `00:00`), while bare `a las 24h`
-/// or counted 24 hours stay `PT24H`.
+/// the end of that day (`T24`, next day's `00:00`; midnight, second 0,
+/// with no date), while bare `a las 24h` or counted 24 hours stay `PT24H`.
 #[test]
 fn spanish_hour_24_is_end_of_day_before_a_date_or_day_part() {
     let annotator = TimeAnnotator::spanish();
@@ -346,11 +347,13 @@ fn spanish_hour_24_is_end_of_day_before_a_date_or_day_part() {
         for (tail, kind, timex, expected_start) in [
             ("del 15 de mayo de 2026", TimeKind::DateTime, "2026-05-15T24", Some(may_16)),
             ("del lunes", TimeKind::DateTime, "XXXX-WXX-1T24", Some(tuesday)),
-            ("de la noche", TimeKind::Time, "T24", Some(86_400)),
+            // With no date, the start at hour 24 is midnight, second 0.
+            ("de la noche", TimeKind::Time, "T24", Some(0)),
         ] {
             let text = format!("a las 24{unit} {tail}");
             let expected_span = format!("24{unit} {tail}");
             let times = annotator.find(&text, ViewId::SOURCE, reference);
+            assert_eq!(times.check(), Ok(()), "{text}");
             let rows: Vec<_> = times
                 .spans
                 .iter()
