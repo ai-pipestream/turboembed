@@ -137,7 +137,7 @@ curl -s http://127.0.0.1:8080/v1/rerank \
 | `documents` | Required. An array of strings, or of objects with a `text` string. The two may be mixed. | `candidates`, one per document, each its `text` |
 | `top_n` | The most results answered, best first. Left out or 0, every document is answered. | `top_n` |
 | `return_documents` | `true` answers each result with its `document`. `false` is the default, as in Cohere's API; a Jina client that wants the text back sets it. | Not sent: the text is the request's own. |
-| `relevant_spans` | An object. `mode` (required) is `"enabled"` or `"disabled"`. Enabled, each result is answered with the spans of its text that carry the match. `max_spans` is the most spans per result (2 when left out). `threshold` leaves out a span scoring under it. | `highlight_mode` `AUTO` (else `NONE`), `highlight_top_k` the number of documents, `max_snippets_per_candidate`, `highlight_min_score`, and `offsets` `OFFSET_MODE_CODE_POINT` |
+| `relevant_spans` | An object. `mode` (required) is `"enabled"` or `"disabled"`. Enabled, each result is answered with the spans of its text that carry the match. `max_spans` is the most spans per result (2 when left out). `threshold`, when set, leaves out a span scoring under it; left out, every span the call attributes is answered. | `highlight_mode` `AUTO` (else `NONE`), `highlight_top_k` the number of documents, `max_snippets_per_candidate`, `highlight_min_score`, and `offsets` `OFFSET_MODE_CODE_POINT` |
 
 Any other field is refused by name with a 400. That includes Cohere's
 `max_tokens_per_doc` and `priority` and Jina's `max_chunks_per_doc` and
@@ -145,6 +145,8 @@ Any other field is refused by name with a 400. That includes Cohere's
 a document longer than the model's window is scored as the call scores
 it. `null` for one of them, or for an optional field, is the field left
 out. Use the `x-turbo-priority` header for the lane a request waits in.
+With that header absent the call queues as `interactive`, and a
+`grpc-timeout` is what ends the wait.
 
 ```json
 {
@@ -257,7 +259,7 @@ the events of the stream as they happen are on the gRPC call.
 | Header | Meaning |
 |---|---|
 | `Authorization: Bearer TOKEN` | Required when the server has bearer tokens (`--bearer-token`, `--admin-bearer-token`): the tokens that open the route's gRPC call open the route. A missing or wrong token is a 401 on every path of the listener. |
-| `x-turbo-priority: interactive` or `bulk` | The priority lane the request waits in for a session, as on gRPC ([grpc.md](grpc.md)). Without it a request does not wait: a model with every session busy answers 429 at once. |
+| `x-turbo-priority: interactive` or `bulk` | The priority lane the request waits in for a session, as on gRPC ([grpc.md](grpc.md)). With the header absent, `POST /v1/embeddings` does not wait: a model with every session busy answers 429 at once. `POST /v1/rerank` and `POST /v1/chunks` queue as `interactive`, as `RerankAndHighlight` and `AnalyzeDocumentProgressive` do. |
 | `grpc-timeout` | The request's deadline, in gRPC's own spelling (`500m` is 500 milliseconds, `2S` two seconds). A request still waiting or running when it passes is cut and answered 504. |
 
 ## Transport

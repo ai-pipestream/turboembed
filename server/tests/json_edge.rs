@@ -7,6 +7,8 @@
 #[allow(dead_code)]
 #[path = "pii_release/certs.rs"]
 mod certs;
+#[path = "json_edge/bounds.rs"]
+mod bounds;
 #[path = "json_edge/chunks.rs"]
 mod chunks;
 #[path = "common/mod.rs"]
