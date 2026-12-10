@@ -314,6 +314,9 @@ where they choose a reading:
   the time or its slash field opens a comparison instead of closing a
   bracket: `<=2016>` is
   up to and in 2016, and `<2016> = 2019` is before 2016 and from 2019 on.
+  English reads `=2016` as the year 2016, so a second `=` after a whole
+  sign is the year's own: `>= =2016` is from 2016 on, in a document and
+  in a query whichever word starts its time window (`a >= =2016`).
   A bracket of several words closes only around one whole time of at
   most 64 bytes (`<14 July 2026> 2017` leaves both times unsigned), so
   prose between two signs (`limit <2016 and count> 2017`) keeps both
@@ -358,8 +361,9 @@ where they choose a reading:
   `monday to friday as late as 3pm` and `del lunes al viernes a partir de
   las 3` keep the range and add the bound. `TimeAnnotator` version 40
   marks these readings.
-- In Spanish, after `<`, `>`, `<=` or `>=`, `la` or `las` and a bare
-  hour are a clock only where the clause ends: `> las 3` is after 3:00,
+- In Spanish, after `<`, `>`, `<=`, `>=`, `≤`, `≥`, `⩽` or `⩾`, `la` or
+  `las` and a bare hour are a clock only where the clause ends, in a
+  document and in a query: `> las 3` is after 3:00,
   while in `> las 3 personas` and `> las 3 en stock` the number is a
   count and no time is read. After `->` or `=>` the hour reads as it
   does with no sign. A query also carries a sign across an article to a
@@ -518,7 +522,10 @@ readings of their own are Dutch:
   na pasen`), sets (`elke dinsdag om half tien`, `dinsdagen`, `om de twee
   weken`, `wekelijks`), ranges (`van 1 tot en met 5 juli`, `tussen 3 en 5
   uur`, `de komende drie dagen`) and modifiers (`voor`, `na`, `rond`,
-  `sinds`, `begin`, `medio`, `eind van de maand`).
+  `sinds`, `begin`, `medio`, `eind van de maand`). In a Dutch query,
+  `rond 11 uur` keeps the approximate modifier and the hour from 11:00
+  up to 12:00. The explicit direction in `na rond 11 uur` sets a strict
+  lower bound at 11:00.
 
 The short forms of months and weekdays that are also words (`zo`, `di`,
 `jan`, `vrij`) need a cue before them (`op`, `van`, `tot`, `elke`) or an
@@ -885,6 +892,14 @@ resolve to a date range.
 `next`, `past`, and `within` expressions that mix business days or
 weekday amounts with clock units, such as
 `within the next 2 business days and 1 hour`, do not resolve to a range.
+A clock-first within expression such as `within one hour and two business days`
+also produces no time annotation or time filter. A comma joins the same way
+(`within one hour, two business days`). `or` does not: the hour range stays,
+and so does a calendar range in the same sentence. A paragraph break keeps
+both durations. Spanish declines `dentro de una hora y 2 días hábiles`,
+`dentro de una hora y 1 día laborable`, and `dentro de una hora y 1 hábil`.
+`dentro de una hora y un hábil` keeps the one-hour range, because a bare
+hábil after a word is an adjective.
 
 ### Specification status
 

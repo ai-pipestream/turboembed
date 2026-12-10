@@ -275,3 +275,36 @@ fn weekly_schedules_stop_at_line_breaks_and_skipped_addresses() {
         }
     }
 }
+
+#[test]
+fn dutch_approximation_keeps_the_named_grain() {
+    use turbo_analysis_layers::{Relation, TimeGrain};
+    let analyzer = OnePassQueryAnalyzer::builder()
+        .with_default_language("nl")
+        .with_reference_date(Date::new(2026, 7, 14).unwrap())
+        .build()
+        .unwrap();
+    let tomorrow = local("2026-07-15T00:00");
+    for (phrase, grain, start, end) in [
+        ("rond 11 uur", TimeGrain::Hour, 39_600, 43_200),
+        ("omstreeks 11 uur", TimeGrain::Hour, 39_600, 43_200),
+        ("rond 11:15", TimeGrain::Minute, 40_500, 40_560),
+        ("rond morgen", TimeGrain::Day, tomorrow, tomorrow + 86_400),
+        ("rond 2016", TimeGrain::Year, local("2016-01-01T00:00"), local("2017-01-01T00:00")),
+    ] {
+        let query = format!("café 📅 {phrase}");
+        let plan = analyzer.analyze(&query).unwrap();
+        let [filter] = plan.filters.as_slice() else { panic!("{query}: {:?}", plan.filters) };
+        let StructuredFilterPayload::Temporal(t) = &filter.payload else { panic!("{filter:?}") };
+        assert_eq!(&query[filter.span.range()], phrase);
+        assert_eq!((t.modifier.relation, t.grain), (Relation::Approx, grain), "{phrase}");
+        assert_eq!(filter.comparison, QueryComparisonOp::Range, "{phrase}");
+        assert_eq!((t.start_epoch_seconds, t.end_epoch_seconds), (Some(start), Some(end)), "{phrase}");
+        assert!(t.start_inclusive && !t.end_inclusive);
+        assert_eq!(t.duration_ms, Some((end - start) * 1_000));
+    }
+
+    // An explicit direction still controls a clock introduced by `rond`.
+    assert_eq!(row(&analyzer, "na rond 11 uur"), (QueryComparisonOp::Gt, Some(39_600), None, None));
+    assert_eq!(row(&analyzer, "voor rond 11 uur"), (QueryComparisonOp::Lt, None, Some(39_600), None));
+}

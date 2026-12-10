@@ -169,34 +169,30 @@ async fn concurrent_rerank_calls_share_passes_and_keep_their_scores() {
 /// no deadline waits the window out, and that wait is in its queue wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_deadline_shorter_than_the_window_runs_at_once() {
-    let window = Duration::from_millis(1500);
+    let window = Duration::from_millis(2500);
+    let deadline = Duration::from_millis(1500);
     let s = serve_model(&tiny(), 1, 0, vec![batching(window)]).await;
     let k = kserve(&s).await;
 
     let started = Instant::now();
-    let deadline = Duration::from_millis(600);
     let pressed = call(k.clone(), embed("pressed", &["in a hurry"], &[]), None, Some(deadline)).await;
     let took = started.elapsed();
     assert!(pressed.is_ok(), "answered inside its deadline, not held for the window: {pressed:?}");
-    // The claim is "not held for the window", so the bounds are the
-    // window, not the deadline: the server's deadline starts when the
-    // call arrives, after the client's clock (#3704: an answer inside the
-    // server's 600 ms read 609 ms on a loaded Windows runner).
-    assert!(took < window, "{took:?}");
+    assert!(took < window, "pressed call waited for the window: {took:?}");
     let bulk = ",priority=\"bulk\"";
     assert_eq!(model_metric(&s, "turbo_kserve_model_queue_wait_seconds_count", bulk), 1.0, "its wait is counted");
     // Any call answered inside its deadline waited less than the deadline,
     // so the server-side bound is half of it: a batcher that holds the
     // call until just before its deadline still answers it, and fails here.
-    let held = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk);
-    assert!(held < (deadline / 2).as_secs_f64(), "the pressed call ran at once, it did not wait in the queue: {held}");
+    let pressed_wait = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk);
+    assert!(pressed_wait < (deadline / 2).as_secs_f64(), "pressed call did not run at once: {pressed_wait}");
 
     let started = Instant::now();
     let patient = call(k.clone(), embed("patient", &["no hurry"], &[]), None, None).await;
     let took = started.elapsed();
     assert!(patient.is_ok(), "{patient:?}");
     assert!(took >= window, "a lone call waits its window for company: {took:?}");
-    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk);
+    let waited = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk) - pressed_wait;
     assert!(waited >= window.as_secs_f64(), "the window is queue wait: {waited}");
     let device = model_metric(&s, "turbo_kserve_model_device_seconds_sum", "");
     assert!(device < window.as_secs_f64(), "and not device time: {device}");

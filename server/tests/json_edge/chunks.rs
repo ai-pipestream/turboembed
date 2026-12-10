@@ -395,6 +395,8 @@ async fn refusals_and_step_failures_are_the_calls_own() {
     assert_eq!(spans_only.status, 200, "{}", String::from_utf8_lossy(&spans_only.body));
 
     for (request, names) in [
+        (json!({ "model": "", "text": TEXT }), "`model` must not be blank"),
+        (json!({ "model": " \t\u{2003}", "text": TEXT, "return_embeddings": false }), "`model` must not be blank"),
         (json!({ "model": NAME }), "`text` is required"),
         (json!({ "model": NAME, "text": TEXT, "overlap": 8 }), "field `overlap`"),
         (json!({ "model": NAME, "text": TEXT, "offsets": "chars" }), "offsets `chars`"),
@@ -406,7 +408,7 @@ async fn refusals_and_step_failures_are_the_calls_own() {
     }
     let reply = get(addr, CHUNKS).await;
     assert_eq!((reply.status, reply.header("allow")), (405, Some("POST")));
-    for (code, count) in [("OK", 4), ("NOT_FOUND", 2), ("INTERNAL", 1), ("INVALID_ARGUMENT", 4), ("UNIMPLEMENTED", 0)] {
+    for (code, count) in [("OK", 4), ("NOT_FOUND", 2), ("INTERNAL", 1), ("INVALID_ARGUMENT", 6), ("UNIMPLEMENTED", 0)] {
         assert_eq!(counted(&s, ANALYZE_PROGRESSIVE, code), count, "{code}");
     }
     s.stop().await;

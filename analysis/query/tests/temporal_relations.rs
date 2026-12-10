@@ -283,9 +283,22 @@ fn earlier_today_is_the_first_part_of_today() {
 #[test]
 fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
     let analyzer = on_2026_07_14();
-    let plan = analyzer.analyze("no meetings before 3pm").unwrap();
-    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-    assert_eq!((filter.surface.as_str(), filter.comparison), ("before 3pm", QueryComparisonOp::Lt));
+    for (query, surface, op, start, end, relation) in [
+        ("no meetings before 3pm", "before 3pm", QueryComparisonOp::Lt, None, THREE_PM, Relation::Before),
+        ("no, later than 3pm", "later than 3pm", QueryComparisonOp::Gt, THREE_PM, None, Relation::After),
+        ("no. later than 3pm", "later than 3pm", QueryComparisonOp::Gt, THREE_PM, None, Relation::After),
+        ("not: before 3pm", "before 3pm", QueryComparisonOp::Lt, None, THREE_PM, Relation::Before),
+        (
+            "no; earlier than tomorrow",
+            "earlier than tomorrow",
+            QueryComparisonOp::Lt,
+            None,
+            local("2026-07-15T00:00"),
+            Relation::Before,
+        ),
+    ] {
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query}");
+    }
     // A Spanish relation word with no time after it is no filter.
     let plan = analyzer.analyze("vuelos desde Madrid").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");

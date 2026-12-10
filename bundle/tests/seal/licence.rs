@@ -88,21 +88,25 @@ fn recipe_files() -> Vec<PathBuf> {
 }
 
 /// A recipe and the zoo entry for the same commit of the same repository
-/// agree (#1068): both name the same licence, a catalogued model pins the
-/// bytes the zoo pins at each address both fetch, and a fetch through the
-/// recipe asks for what the zoo asks, through the model's own licence or
-/// the recipe's `notice`. Where the zoo asks for restricted-data terms,
+/// agree (#1068): both name the same licence, every recipe fetched from
+/// its source (no `upstream_written_by` script) pins the bytes the zoo
+/// pins at each address both fetch, and a fetch through the recipe asks
+/// for what the zoo asks, through the model's own licence or the
+/// recipe's `notice`. Where the zoo asks for restricted-data terms,
 /// `notice_terms` names the same address, so one acceptance, made with
 /// either tool or on the page, covers both.
 #[test]
 fn a_recipe_asks_at_fetch_for_what_the_zoo_asks_for_the_same_commit() {
     use turbo_zoo::{Index, Licence, Policy};
     let index = Index::builtin();
-    let catalogued: Vec<&str> = turbo_bundle::catalogue::MODELS.iter().map(|(id, _)| *id).collect();
     let mut checked = Vec::new();
+    let mut sha_checked = Vec::new();
     for path in recipe_files() {
         let name = path.strip_prefix(root().join("bundle/recipes")).unwrap().display().to_string();
         let r = Recipe::load(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        if let Some(script) = &r.upstream_written_by {
+            assert!(root().join(script).is_file(), "{name}: upstream_written_by {script} does not exist");
+        }
         let (repository, commit) = r.source().unwrap();
         let at = |repo: &str, commit: &str, file: &str| format!("{repo}/resolve/{commit}/{file}");
         let prefix = at(repository, commit, "");
@@ -120,10 +124,9 @@ fn a_recipe_asks_at_fetch_for_what_the_zoo_asks_for_the_same_commit() {
         for n in needs.iter().filter(|n| n.licence == Licence::RestrictedPublic) {
             assert_eq!(r.notice_terms.as_deref(), Some(n.text.as_str()), "{name}: notice_terms for {}", a.id);
         }
-        // A catalogued model is always fetched from its source; some
-        // by-path recipes are written by a reference script from the
-        // zoo's files instead, under the same names.
-        if catalogued.contains(&r.str_at("/model/id").unwrap()) {
+        // Every recipe fetched from its source (not written locally by a
+        // reference script) must pin the exact bytes the zoo pins.
+        if r.upstream_written_by.is_none() {
             for u in &r.upstream {
                 let url =
                     at(u.repository.as_deref().unwrap_or(repository), u.commit.as_deref().unwrap_or(commit), &u.path);
@@ -131,6 +134,7 @@ fn a_recipe_asks_at_fetch_for_what_the_zoo_asks_for_the_same_commit() {
                     assert_eq!(u.sha256.as_deref(), Some(f.sha256.to_string().as_str()), "{name}: {url}");
                 }
             }
+            sha_checked.push(name.clone());
         }
         checked.push(name);
     }
@@ -138,6 +142,7 @@ fn a_recipe_asks_at_fetch_for_what_the_zoo_asks_for_the_same_commit() {
         ["bge-small-en-v1.5.json", "colbertv2.json", "ms-marco-minilm-l6-v2-rerank.json", "roberta-base-squad2.json"]
     {
         assert!(checked.iter().any(|c| c == want), "{want} has a zoo entry: {checked:?}");
+        assert!(sha_checked.iter().any(|c| c == want), "{want} must have its SHA-256s checked: {sha_checked:?}");
     }
 }
 
@@ -169,6 +174,140 @@ fn a_catalogued_local_only_model_is_fetched_only_once_its_terms_are_accepted() {
         acc.save(&path).unwrap();
         check_notice_with(&r, &consent).unwrap_or_else(|e| panic!("{id}: {e}"));
         fs::remove_file(&path).unwrap();
+    }
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// Runs `turbo-bundle` with `args`, asserts that it fails, and returns
+/// its stderr.
+fn refused_by_cli(args: &[&str]) -> String {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_turbo-bundle")).args(args).output().unwrap();
+    assert!(!out.status.success(), "turbo-bundle {args:?} must fail");
+    String::from_utf8(out.stderr).unwrap()
+}
+
+/// Recipes whose upstream directory is written locally by a reference
+/// script are refused by `fetch` and `make` before any network request
+/// or filesystem write, naming the script and `turbo-bundle reference`.
+#[test]
+fn a_script_written_recipe_is_refused_by_fetch_and_make() {
+    let d = scratch("script-written-fetch");
+    let up = d.join("upstream");
+    let bundle = d.join("bundle");
+    let script = "bundle/reference/gliner_encoder.py";
+    for file in ["gliner2-base-v1-encoder.json", "gliner-small-v2.1-encoder.json", "glirel-large-v0-encoder.json"] {
+        let recipe_path = root().join("bundle/recipes").join(file);
+        let r = Recipe::load(&recipe_path).unwrap_or_else(|e| panic!("{file}: {e}"));
+        assert_eq!(r.upstream_written_by.as_deref(), Some(script), "{file}");
+
+        let e = turbo_bundle::fetch::plan(&r).unwrap_err();
+        assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{file}: {e}");
+
+        let e = turbo_bundle::fetch::fetch(&r, &up, true).unwrap_err();
+        assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{file}: {e}");
+        assert!(!up.exists(), "{file}: refused before writing upstream");
+
+        let stderr = refused_by_cli(&["fetch", "--accept-terms", recipe_path.to_str().unwrap(), up.to_str().unwrap()]);
+        assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{file}: {stderr}");
+        assert!(!up.exists(), "{file}: CLI fetch must not create upstream");
+
+        let stderr = refused_by_cli(&[
+            "make",
+            "--accept-terms",
+            recipe_path.to_str().unwrap(),
+            up.to_str().unwrap(),
+            bundle.to_str().unwrap(),
+        ]);
+        assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{file}: {stderr}");
+        assert!(!up.exists() && !bundle.exists(), "{file}: CLI make must not create directories");
+    }
+    fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn an_invalid_upstream_written_by_path_is_refused_at_recipe_load() {
+    let d = scratch("invalid-script-path");
+    let p = tiny_recipe(&d);
+    let base: Value = serde_json::from_slice(&fs::read(&p).unwrap()).unwrap();
+    for bad in ["", "/abs/script.py", "../escape.py", "a/../b.py"] {
+        let mut r = base.clone();
+        r["upstream_written_by"] = json!(bad);
+        fs::write(&p, serde_json::to_vec_pretty(&r).unwrap()).unwrap();
+        let e = Recipe::load(&p).unwrap_err();
+        assert!(e.contains("relative path"), "{bad:?}: {e}");
+    }
+    // An absolute path is outside the repo. The CLI refuses it at load,
+    // before a download or a directory.
+    let mut r = base.clone();
+    r["upstream_written_by"] = json!("/abs/script.py");
+    fs::write(&p, serde_json::to_vec_pretty(&r).unwrap()).unwrap();
+    let up = d.join("upstream");
+    let stderr = refused_by_cli(&["fetch", "--accept-terms", p.to_str().unwrap(), up.to_str().unwrap()]);
+    assert!(stderr.contains("relative path"), "{stderr}");
+    assert!(!stderr.contains("SHA-256") && !stderr.contains("GET "), "{stderr}");
+    assert!(!up.exists());
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// Omitting the field leaves the recipe fetchable. A typo in the field
+/// name is an unknown field, so load fails and nothing is fetched. A
+/// different script, or a relative path that names no file in this repo,
+/// is refused by fetch and make before a directory exists.
+#[test]
+fn a_missing_mistyped_or_other_script_marker_does_not_silently_fetch() {
+    let d = scratch("script-marker-boundaries");
+    let up = upstream(&d);
+    let p = tiny_recipe(&d);
+    let mut omitted: Value = serde_json::from_slice(&fs::read(&p).unwrap()).unwrap();
+    assert!(omitted.get("upstream_written_by").is_none());
+    for u in omitted["upstream"].as_array_mut().unwrap() {
+        let bytes = fs::read(up.join(u["path"].as_str().unwrap())).unwrap();
+        u["sha256"] = json!(turbo::bundle::sha256_hex(&bytes));
+    }
+    fs::write(&p, serde_json::to_vec_pretty(&omitted).unwrap()).unwrap();
+    let loaded = Recipe::load(&p).unwrap();
+    assert!(loaded.upstream_written_by.is_none());
+    assert!(!turbo_bundle::fetch::plan(&loaded).unwrap().is_empty());
+    turbo_bundle::fetch::fetch(&loaded, &up, true).unwrap();
+    assert!(up.join(turbo_bundle::fetch::PROVENANCE).exists());
+
+    let fresh = d.join("not-fetched");
+    let mut typo = omitted.clone();
+    typo.as_object_mut().unwrap().insert("upstream_writen_by".into(), json!("bundle/reference/gliner_encoder.py"));
+    fs::write(&p, serde_json::to_vec_pretty(&typo).unwrap()).unwrap();
+    let e = Recipe::load(&p).unwrap_err();
+    assert!(e.contains("unknown field") && e.contains("upstream_writen_by"), "{e}");
+    let stderr = refused_by_cli(&["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()]);
+    assert!(stderr.contains("unknown field") && stderr.contains("upstream_writen_by"), "{stderr}");
+    assert!(!stderr.contains("SHA-256") && !stderr.contains("GET "), "{stderr}");
+    assert!(!fresh.exists());
+
+    let bundle = d.join("bundle");
+    for script in ["bundle/reference/cut.py", "not/in/this/repo.py"] {
+        let mut r = omitted.clone();
+        r["upstream_written_by"] = json!(script);
+        fs::write(&p, serde_json::to_vec_pretty(&r).unwrap()).unwrap();
+        let loaded = Recipe::load(&p).unwrap_or_else(|e| panic!("{script}: {e}"));
+        assert_eq!(loaded.upstream_written_by.as_deref(), Some(script), "{script}");
+        let e = turbo_bundle::fetch::plan(&loaded).unwrap_err();
+        assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{script}: {e}");
+        let e = turbo_bundle::fetch::fetch(&loaded, &fresh, true).unwrap_err();
+        assert!(e.contains(script) && e.contains("turbo-bundle reference"), "{script}: {e}");
+        assert!(!fresh.exists(), "{script}");
+
+        let stderr = refused_by_cli(&["fetch", "--accept-terms", p.to_str().unwrap(), fresh.to_str().unwrap()]);
+        assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{script}: {stderr}");
+        assert!(!fresh.exists(), "{script}");
+
+        let stderr = refused_by_cli(&[
+            "make",
+            "--accept-terms",
+            p.to_str().unwrap(),
+            fresh.to_str().unwrap(),
+            bundle.to_str().unwrap(),
+        ]);
+        assert!(stderr.contains(script) && stderr.contains("turbo-bundle reference"), "{script}: {stderr}");
+        assert!(!fresh.exists() && !bundle.exists(), "{script}");
     }
     fs::remove_dir_all(&d).unwrap();
 }
