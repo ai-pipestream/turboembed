@@ -174,7 +174,8 @@ async fn a_deadline_shorter_than_the_window_runs_at_once() {
     let k = kserve(&s).await;
 
     let started = Instant::now();
-    let pressed = call(k.clone(), embed("pressed", &["in a hurry"], &[]), None, Some(Duration::from_millis(600))).await;
+    let deadline = Duration::from_millis(600);
+    let pressed = call(k.clone(), embed("pressed", &["in a hurry"], &[]), None, Some(deadline)).await;
     let took = started.elapsed();
     assert!(pressed.is_ok(), "answered inside its deadline, not held for the window: {pressed:?}");
     // The claim is "not held for the window", so the bounds are the
@@ -184,8 +185,11 @@ async fn a_deadline_shorter_than_the_window_runs_at_once() {
     assert!(took < window, "{took:?}");
     let bulk = ",priority=\"bulk\"";
     assert_eq!(model_metric(&s, "turbo_kserve_model_queue_wait_seconds_count", bulk), 1.0, "its wait is counted");
+    // Any call answered inside its deadline waited less than the deadline,
+    // so the server-side bound is half of it: a batcher that holds the
+    // call until just before its deadline still answers it, and fails here.
     let held = model_metric(&s, "turbo_kserve_model_queue_wait_seconds_sum", bulk);
-    assert!(held < window.as_secs_f64(), "the pressed call did not wait the window in the queue: {held}");
+    assert!(held < (deadline / 2).as_secs_f64(), "the pressed call ran at once, it did not wait in the queue: {held}");
 
     let started = Instant::now();
     let patient = call(k.clone(), embed("patient", &["no hurry"], &[]), None, None).await;
