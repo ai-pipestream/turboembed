@@ -6,6 +6,7 @@
 
 pub(crate) mod cache;
 mod config;
+pub(crate) mod configured;
 #[cfg(test)]
 mod deadline_receipt_tests;
 mod failure;
@@ -57,7 +58,7 @@ pub use profiles::{
 };
 pub(crate) use steps::{
     CHUNKING_STEPS, DEFAULT_STEPS, MINIMAL_STEPS, StepOptions, compile_analyzer_with_state, compile_pipeline,
-    served_encoder_options,
+    served_encoder_options, takes_policy,
 };
 pub use steps::{
     Models, PLACES, compile_analyzer, compile_analyzer_with_models, compile_analyzer_with_redaction, heads,
@@ -204,29 +205,49 @@ fn build_pipeline(
     initial_doc: &Document,
     scope: cache::CallScope,
 ) -> Result<Analyzer, Status> {
+    // An operator's profile from the config file (#3523), when the request
+    // names one: its steps, requirements and the settings it fixes.
+    let configured = match req.steps.is_empty() && find_profile(&req.profile).is_none() {
+        true => state.profiles.find(&req.profile).map_err(plain)?,
+        false => None,
+    };
+    let pinned = configured.as_deref().map(|p| configured::pin(state, p, req)).transpose().map_err(plain)?;
+    let configured_required = configured.as_deref().map(|p| p.required_bundles()).unwrap_or_default();
     let (step_names, profile_name, required_bundles): (Vec<&str>, &str, &[&str]) = if !req.steps.is_empty() {
         (req.steps.iter().map(String::as_str).collect(), "", &[]) // The profile is overridden: a refusal names none.
     } else if let Some(p) = find_profile(req.profile.as_str()) {
         (p.steps.to_vec(), p.name, p.required_bundles)
+    } else if let Some(p) = configured.as_deref() {
+        (p.steps(), p.config.name.as_str(), &configured_required)
     } else {
         match req.profile.as_str() {
             "" | "default" | "standard" => (DEFAULT_STEPS.to_vec(), req.profile.as_str(), &[]),
             "minimal" => (MINIMAL_STEPS.to_vec(), req.profile.as_str(), &[]),
             "chunking" => (CHUNKING_STEPS.to_vec(), req.profile.as_str(), &[]),
             other => {
+                let names = state.profiles.names();
+                let configured = match names.is_empty() {
+                    true => String::new(),
+                    false => format!(", or a configured profile ('{}')", names.join("', '")),
+                };
                 return Err(plain(bad(format!(
-                    "unknown pipeline profile '{other}': expected 'default-v1', 'retrieval-v1', 'minimal-v1', 'annotate-v1', 'default', 'minimal', or 'chunking'"
+                    "unknown pipeline profile '{other}': expected 'default-v1', 'retrieval-v1', 'minimal-v1', 'annotate-v1', 'default', 'minimal', or 'chunking'{configured}"
                 ))));
             }
         }
     };
 
-    let redaction = match &req.pii_redaction {
-        None => None,
-        Some(sel) => Some(
+    let redaction = match (&req.pii_redaction, pinned.as_ref().and_then(|p| p.redaction.clone())) {
+        (_, Some(fixed)) => Some(fixed),
+        (None, None) => None,
+        (Some(sel), None) => Some(
             pii_policy::select(sel, &state.pii_policies, &*state.pii_resolver)
                 .map_err(|e| plain(bad(e.to_string())))?,
         ),
+    };
+    let (model, relation_model) = match &pinned {
+        Some(p) => (p.model, p.relation_model),
+        None => (req.model.as_str(), req.relation_model.as_str()),
     };
     let open_span = config::open_span(req.open_span.as_ref()).map_err(plain)?;
     let relations = config::relations(req.relations.as_ref());
@@ -234,7 +255,7 @@ fn build_pipeline(
         initial_doc,
         &step_names,
         Some(state),
-        &req.model,
+        model,
         profile_name,
         required_bundles,
         StepOptions {
@@ -242,7 +263,7 @@ fn build_pipeline(
             open_span,
             ensemble: req.open_span.as_ref().and_then(|s| s.ensemble.as_ref()),
             relations,
-            relation_model: &req.relation_model,
+            relation_model,
             vocabulary: req.vocabulary.as_ref(),
             scope,
         },

@@ -3,11 +3,14 @@
 //! Reads a strict RFC 8259 JSON document using [`crate::edge::json::Reader`]
 //! with no external JSON crate. Unknown keys, duplicate keys, invalid values,
 //! and model or batching collisions with CLI flags are refused at parse time.
+//! The optional `profiles` array defines analysis profiles (#3523), read in
+//! [`super::profiles`].
 
 use std::path::Path;
 
 use super::batching::BatchingConfig;
 use super::model::{Device, ModelConfig, parse_precision};
+use super::profiles::{self, ProfileConfig};
 use crate::edge::json::{Bad, Read, Reader};
 
 /// The environment variable `--config` reads when absent.
@@ -18,6 +21,8 @@ pub const ENV_CONFIG: &str = "TURBO_KSERVE_CONFIG";
 pub struct FileConfig {
     pub models: Vec<ModelConfig>,
     pub batching: Vec<BatchingConfig>,
+    /// The operator's analysis profiles, in file order.
+    pub profiles: Vec<ProfileConfig>,
 }
 
 /// Reads and parses a declarative JSON model configuration file from disk.
@@ -31,6 +36,7 @@ pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
     let mut r = Reader::new(bytes).map_err(|Bad(m)| m)?;
     let mut models: Option<Vec<(ModelConfig, Option<BatchingConfig>)>> = None;
     let mut default_batching: Option<BatchingConfig> = None;
+    let mut profile_list: Option<Vec<ProfileConfig>> = None;
 
     r.object(|r, key| match key {
         "models" => {
@@ -46,12 +52,21 @@ pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
             default_batching = Some(read_batching(r, None)?);
             Ok(())
         }
-        other => Err(Bad(format!("unknown key `{other}` (expected `models` or `batching`)"))),
+        "profiles" => {
+            profile_list = Some(profiles::read(r)?);
+            Ok(())
+        }
+        other => Err(Bad(format!("unknown key `{other}` (expected `models`, `batching` or `profiles`)"))),
     })
     .and_then(|()| r.end())
     .map_err(|Bad(m)| m)?;
 
-    let raw_models = models.ok_or_else(|| "`models` is required".to_string())?;
+    // A file that only defines profiles serves the models the flags name.
+    let raw_models = match (models, &profile_list) {
+        (Some(m), _) => m,
+        (None, Some(_)) => Vec::new(),
+        (None, None) => return Err("`models` is required (or `profiles`, when the flags name the models)".into()),
+    };
     let mut out_models = Vec::with_capacity(raw_models.len());
     let mut out_batching = Vec::new();
     if let Some(b) = default_batching {
@@ -72,7 +87,7 @@ pub fn parse(bytes: &[u8]) -> Result<FileConfig, String> {
         out_models.push(cfg);
     }
 
-    Ok(FileConfig { models: out_models, batching: out_batching })
+    Ok(FileConfig { models: out_models, batching: out_batching, profiles: profile_list.unwrap_or_default() })
 }
 
 /// Merges file-declared models and batching into CLI/env lists, refusing any

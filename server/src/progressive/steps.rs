@@ -94,6 +94,12 @@ pub(super) fn is_normalizer_step(name: &str) -> bool {
     )
 }
 
+/// Whether `name` is the redact step, the one step a configured profile
+/// fixes a `--pii-policy` for.
+pub(crate) fn takes_policy(name: &str) -> bool {
+    block5::is_redact_step(&turbo_analysis::ids::canonical_layer_name(name))
+}
+
 pub(super) fn step_needs_sparse(name: &str) -> bool {
     matches!(name, "turbo:sparse" | "turbo:sparse-terms" | "sparse_terms")
 }

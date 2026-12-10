@@ -101,6 +101,66 @@ a `head.*` entry) that is not loaded on the server (or does not match
 `TURBO_E_BUNDLE_NOT_FOUND` (`NOT_FOUND`) naming the missing bundle
 requirement.
 
+### Configured profiles
+
+An operator defines more profiles in the `profiles` array of the
+`--config` file (docs/grpc.md); a request names one in `profile` as it
+names a built-in one, and `Capabilities` lists each after the built-in
+ones. A profile is a `name`, a `version`, its ordered `steps` and the
+`required_bundles` it needs loaded (`TASK_EMBED`, `embed.sparse`,
+`head.any` or a `head.*` requirement). A step is its id, as an explicit
+`steps` entry names it, or an object with that id under `step` and the
+settings the operator fixes for it:
+
+| Key | Fixes | A request that names another |
+|---|---|---|
+| `model` | The served model the step runs on: `relation_model` for `turbo:zero-shot-relations`, `model` for every other step, so the steps that read `model` name one model. | `TURBO_E_INVALID_ARGUMENT` naming `model` (field 7) or `relation_model` (field 16); the same name or an empty field is the profile's. |
+| `policy` | The `--pii-policy` id `turbo-pii:redact` redacts with. Required on that step and refused on any other. | Any `pii_redaction` is `TURBO_E_INVALID_ARGUMENT` naming field 12. |
+
+```json
+{
+  "models": [{"bundle": "/bundles/e5-small", "name": "e5", "device": "cpu", "sessions": 2}],
+  "profiles": [{
+    "name": "support-tickets-v1",
+    "version": "1",
+    "steps": [
+      "turbo:normalize", "turbo-structure:blocks", "turbo-sentdetect:rules", "turbo-tokenize:uax29-untyped",
+      "turbo-pii:pii", {"step": "turbo-pii:redact", "policy": "tickets"},
+      "turbo:structure-boundaries", "turbo:subwords", "turbo:chunker",
+      {"step": "turbo:chunk-vectors", "model": "e5"}
+    ],
+    "required_bundles": ["TASK_EMBED"]
+  }]
+}
+```
+
+What a request gives on its own (`open_span` labels, `relations` labels,
+`vocabulary`) it still gives with a configured profile. The file
+reader refuses an unknown key, a name of a built-in profile or legacy
+alias (`default`, `standard`, `minimal`, `chunking`), a name given
+twice, an empty step list, a `policy` missing from the redact step or
+given to another, two models for one request field and an unknown
+capability, each naming the entry and field (`profiles[1].steps[2].policy`).
+
+When the server loads its models it builds each profile's pipeline as a
+request for it would be built, with stand-in labels for `turbo:gliner`
+and `turbo:zero-shot-relations`, and refuses to start on the first
+profile that fails: an unknown step, two steps writing one output, a
+step reading what no step writes, a model that is not served or lacks a
+required capability, or a `policy` that is no `--pii-policy` id. The
+refusal names the profile (``profiles[0] `support-tickets-v1`: ...``).
+`turbo:gliner` must fix its `model`, since no model is selected for it.
+Until the check, a request for a configured profile is
+`TURBO_E_INVALID_STATE` and `Capabilities` lists only the built-in ones.
+The layers `ProfileCapabilities.layers` lists are those the checked
+pipeline writes.
+
+`Server::reload_profiles` serves a new list in place of the old when
+every profile in it passes the same checks; a definition that changes
+and keeps its `version` is refused, since a profile's output set never
+changes within a version. A refused reload names the profile and keeps
+every profile served before it.
+
 ### Bundle head steps
 
 A `TASK_EMBED` bundle may carry learned heads over its encoder
