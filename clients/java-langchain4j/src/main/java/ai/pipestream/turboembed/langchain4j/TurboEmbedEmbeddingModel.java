@@ -70,7 +70,12 @@ public final class TurboEmbedEmbeddingModel implements EmbeddingModel, AutoClose
         return remote(stub, modelName, null);
     }
 
-    /** Creates a remote embedding model calling {@code ModelInfer} on {@code stub} with an optional known dimension. */
+    /**
+     * Creates a remote embedding model calling {@code ModelInfer} on {@code stub}. A non-null
+     * {@code dimension} is sent on every call as the {@code output_dim} parameter, which truncates
+     * the vectors of a model that supports it to that width, and {@link #dimension()} returns it
+     * without a probe call. A null {@code dimension} leaves the model's native width.
+     */
     public static TurboEmbedEmbeddingModel remote(
             GRPCInferenceServiceBlockingStub stub, String modelName, Integer dimension) {
         Objects.requireNonNull(stub, "stub");

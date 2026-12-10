@@ -74,7 +74,14 @@ public final class TurboEmbedDocumentSplitter implements DocumentSplitter, AutoC
         this.modelName = modelName;
     }
 
-    /** Creates an in-process sentence-boundary splitter over {@code analyzer}. */
+    /**
+     * Creates an in-process sentence-boundary splitter over {@code analyzer}.
+     *
+     * <p>{@code maxChunkChars} is a packing target in UTF-16 code units, not a hard bound:
+     * sentences join a chunk while it stays within the target, and one sentence longer than the
+     * target becomes a chunk of its own, unsplit. {@code overlapSentences} repeats that many
+     * trailing sentences at the start of the next chunk.
+     */
     public static TurboEmbedDocumentSplitter inProcess(
             TurboAnalyzer analyzer, int maxChunkChars, int overlapSentences, boolean ownsAnalyzer) {
         Objects.requireNonNull(analyzer, "analyzer");

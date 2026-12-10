@@ -16,8 +16,10 @@ This module implements LangChain4j's `EmbeddingModel`, `ScoringModel`, and
   remote `AnalyzeDocumentProgressive` (structure, rule sentences, subwords,
   structural boundaries, then `turbo:chunker`, with UTF-16 offsets). The
   remote splitter returns the chunker's level-0 cuts. An in-process
-  `TurboAnalyzer` sentence-boundary packer is the other path. Both preserve
-  document metadata and add `chunk_index`, `chunk_start`, and `chunk_end`.
+  `TurboAnalyzer` sentence-boundary packer is the other path; its
+  `maxChunkChars` is a packing target, so one sentence longer than it stays
+  a single chunk. Both preserve document metadata and add `chunk_index`,
+  `chunk_start`, and `chunk_end` (UTF-16 offsets).
 
 ## Testing
 
