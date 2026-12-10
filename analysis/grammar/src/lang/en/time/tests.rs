@@ -387,6 +387,8 @@ fn around_a_day_and_a_clock_is_plain_in_documents_and_approx_in_queries() {
         ("tonight around 8pm", "tonight around 8pm|datetime|2016-11-07T20"),
         ("July 14 around 3:30", "July 14 around 3:30|datetime|XXXX-07-14T03:30"),
         ("July 14, around 3pm", "July 14, around 3pm|datetime|XXXX-07-14T15"),
+        ("July 14 around 3", "July 14 around 3|datetime|XXXX-07-14T03"),
+        ("July 14, around 3", "July 14, around 3|datetime|XXXX-07-14T03"),
     ];
     for (text, want) in cases {
         assert_eq!(doc(text), [format!("{want}|")], "{text}");
@@ -398,6 +400,8 @@ fn around_a_day_and_a_clock_is_plain_in_documents_and_approx_in_queries() {
     let [plain] = query("July 14 at 3pm").try_into().unwrap();
     assert_eq!(body(&around), body(&circa));
     assert_eq!(body(&plain), body(&around).trim_end_matches("approx"));
+    // A line break keeps the day and a bare hour apart.
+    assert_eq!(query("July 14\naround 3"), ["July 14|date|XXXX-07-14|"]);
     assert_eq!(ENGLISH_QUERY_TIMES.name(), "en-query-times");
     assert_eq!(ENGLISH_QUERY_TIMES.rules().len(), ENGLISH_TIMES.rules().len());
 }
