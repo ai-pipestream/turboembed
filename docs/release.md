@@ -90,8 +90,9 @@ enumeration and inference on equipped hosts require separate hardware runs.
 
 Running the workflow by hand (`workflow_dispatch`) is the dry run: it
 builds and checks the release archives and client stubs and keeps them,
-with their sums, as the run's artifacts, and publishes nothing. What
-changed in each release is in `CHANGELOG.md`; what a release may change
+with their sums, as the run's artifacts, and publishes nothing. The
+same dry run starts once a day on `main`; pull requests do not run it.
+What changed in each release is in `CHANGELOG.md`; what a release may change
 is under Versions and compatibility, below.
 
 The same tag pushes two images of the gRPC server to GHCR (Images,
