@@ -168,6 +168,7 @@
       }
     }
   },
+  "upstream_written_by": "bundle/reference/gliner_encoder.py",
   "upstream": [
     {
       "path": "tokenizer.json",

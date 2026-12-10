@@ -1,9 +1,27 @@
-//! Spanish clocks in a query window: `a las 14 h`, `> las 3`, `<= las 15:00`.
-//! The helpers find the sign before a clock article, decide whether a
-//! colon clock after it opens a window of its own, and say how far past
-//! the window the grammar must read to see where the clause ends.
+//! Spanish clocks in a query window: `a las 14 h`, `> las 3`, `<= las 15:00`,
+//! `> las 15.00`, `> las15:00`, `> el 15:00`. The helpers find the sign
+//! before a clock article, decide whether a clock after it opens a window
+//! of its own, and say how far past the window the grammar must read to see
+//! where the clause ends.
 
 use crate::lang_model::signed_window_start;
+
+/// A spaced hour unit after a number, as in `2 h y media` or `20 h`.
+pub(crate) fn spaced_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
+    if i == 0 {
+        return false;
+    }
+    let token = |j: usize| &text[starts[j] as usize..ends[j] as usize];
+    if !token(i).eq_ignore_ascii_case("h") {
+        return false;
+    }
+    let prev = token(i - 1);
+    let gap = &text[ends[i - 1] as usize..starts[i] as usize];
+    !prev.is_empty()
+        && prev.bytes().all(|b| b.is_ascii_digit())
+        && !gap.is_empty()
+        && gap.chars().all(|c| c.is_whitespace() && !turbo_unicode::whitespace::is_line_break(c as u32))
+}
 
 /// An abbreviated hour in a clock range, as in `entre las 9 h y las 14 h`.
 pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> bool {
@@ -23,13 +41,105 @@ pub(crate) fn range_hour(text: &str, starts: &[u32], ends: &[u32], i: usize) -> 
         })
 }
 
+fn is_clock_article(word: &str) -> bool {
+    matches!(folded_article(word), Some("la" | "las"))
+}
+
+/// `la`, `las`, `el`, or `los`, including the forms the Spanish time lexer
+/// folds: a combining mark is dropped and a precomposed accent becomes the
+/// plain letter (`la` + U+0301 + `s` and `lás` are both `las`).
+pub(crate) fn is_signed_article(word: &str) -> bool {
+    folded_article(word).is_some()
+}
+
+fn folded_article(word: &str) -> Option<&'static str> {
+    take_article(word, false).map(|(name, _)| name)
+}
+
+/// The article glued to a clock (`las15:00`, `la` + U+0301 + `s15.00`) and
+/// the clock text after it.
+fn glued_article(text: &str) -> Option<(&'static str, &str)> {
+    take_article(text, true).map(|(name, at)| (name, &text[at..]))
+}
+
+fn take_article(text: &str, stop_at_digit: bool) -> Option<(&'static str, usize)> {
+    let mut buf = [0u8; 3];
+    let mut n = 0usize;
+    for (i, c) in text.char_indices() {
+        if stop_at_digit && c.is_ascii_digit() {
+            return article_name(&buf[..n]).map(|name| (name, i));
+        }
+        match fold_article_byte(c) {
+            Fold::Drop => {}
+            Fold::Letter(b) => {
+                if n == 3 {
+                    return None;
+                }
+                buf[n] = b;
+                n += 1;
+            }
+            Fold::Stop => return None,
+        }
+    }
+    if stop_at_digit { None } else { article_name(&buf[..n]).map(|name| (name, text.len())) }
+}
+
+fn article_name(folded: &[u8]) -> Option<&'static str> {
+    match folded {
+        b"las" => Some("las"),
+        b"los" => Some("los"),
+        b"la" => Some("la"),
+        b"el" => Some("el"),
+        _ => None,
+    }
+}
+
+enum Fold {
+    Drop,
+    Letter(u8),
+    Stop,
+}
+
+/// One letter of an article, folded as the Spanish time lexer folds a word.
+/// Combining accents in U+0300..U+036F drop out.
+fn fold_article_byte(c: char) -> Fold {
+    if ('\u{300}'..='\u{36f}').contains(&c) {
+        return Fold::Drop;
+    }
+    let lower = if c.is_ascii() {
+        if !c.is_ascii_alphabetic() {
+            return Fold::Stop;
+        }
+        c.to_ascii_lowercase()
+    } else {
+        let mut lowered = c.to_lowercase();
+        let Some(first) = lowered.next() else { return Fold::Stop };
+        if lowered.next().is_some() {
+            return Fold::Stop;
+        }
+        turbo_grammar::engine::fold(first)
+    };
+    if lower.is_ascii_lowercase() { Fold::Letter(lower as u8) } else { Fold::Stop }
+}
+
 pub(crate) fn clock_article_sign(text: &str, start: usize, end: usize) -> Option<usize> {
-    let word = &text[start..end];
-    if !word.eq_ignore_ascii_case("la") && !word.eq_ignore_ascii_case("las") {
+    if !is_clock_article(&text[start..end]) {
         return None;
     }
     let sign = signed_window_start(text, start);
     (sign < start).then_some(sign)
+}
+
+fn signed_clock_article(text: &str, start: usize, end: usize) -> bool {
+    let word = &text[start..end];
+    let matched = is_signed_article(word)
+        || glued_article(&text[start..]).is_some_and(|(art, rest)| clock_matches_article(art, rest));
+    matched && signed_window_start(text, start) < start
+}
+
+fn clock_matches_article(article: &str, clock: &str) -> bool {
+    (starts_colon_clock(clock) && is_signed_article(article))
+        || (starts_dotted_clock(clock) && is_clock_article(article))
 }
 
 pub(crate) fn preceding_clock_sign(text: &str, starts: &[u32], ends: &[u32], i: usize) -> Option<usize> {
@@ -77,9 +187,42 @@ pub(crate) fn standalone_clock_sign(text: &str, sign: usize, clock: usize) -> bo
     true
 }
 
-pub(crate) fn starts_colon_clock(text: &str) -> bool {
+fn starts_colon_clock(text: &str) -> bool {
     let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
     hour_len > 0 && matches!(text.as_bytes().get(hour_len..), Some([b':', b'0'..=b'9', ..]))
+}
+
+fn starts_dotted_clock(text: &str) -> bool {
+    let hour_len = text.bytes().take(2).take_while(u8::is_ascii_digit).count();
+    hour_len > 0
+        && matches!(
+            text.as_bytes().get(hour_len..),
+            Some([b'.', b'0'..=b'9', b'0'..=b'9', rest @ ..]) if !rest.first().is_some_and(u8::is_ascii_digit)
+        )
+}
+
+/// Whether token `idx` opens a standalone signed Spanish clock window:
+/// `> las 15:00`, `> las 15.00`, `> las15:00`, `> el 15:00`, `> los 15:00`.
+pub(crate) fn is_standalone_signed_clock(text: &str, starts: &[u32], ends: &[u32], idx: usize) -> bool {
+    let s = starts[idx] as usize;
+    let tail = &text[s..];
+    if let Some(prev) = idx.checked_sub(1)
+        && text[ends[prev] as usize..s].trim().is_empty()
+    {
+        let art_start = starts[prev] as usize;
+        let art = &text[art_start..ends[prev] as usize];
+        let sign = signed_window_start(text, art_start);
+        if sign < art_start && standalone_clock_sign(text, sign, s) && clock_matches_article(art, tail) {
+            return true;
+        }
+    }
+    if let Some((art, rest)) = glued_article(tail) {
+        let sign = signed_window_start(text, s);
+        if sign < s && standalone_clock_sign(text, sign, s) && clock_matches_article(art, rest) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The token after a bare `la` or `las` hour, so a query window can show
@@ -139,7 +282,7 @@ fn is_bare_hour_token(tok: &str) -> bool {
 /// Include the first following word and intervening punctuation so the
 /// grammar can tell a clause boundary from a noun following the hour.
 pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
-    if !(lo..hi).any(|i| clock_article_sign(text, starts[i] as usize, ends[i] as usize).is_some()) {
+    if !(lo..hi).any(|i| signed_clock_article(text, starts[i] as usize, ends[i] as usize)) {
         return ends[hi - 1] as usize;
     }
     let is_word = |i: usize, word: &str| {
@@ -156,6 +299,73 @@ pub(crate) fn spanish_signed_window_end(text: &str, starts: &[u32], ends: &[u32]
 /// The query tokenizer keeps the digits in `14h` with the letter.
 pub(crate) fn joined_hour(token: &str) -> bool {
     matches!(token.as_bytes(), [b'0'..=b'9', b'h' | b'H'] | [b'0'..=b'9', b'0'..=b'9', b'h' | b'H'])
+}
+
+/// Exclusive token index through the noun of `de` / `de la` after an
+/// hour-unit `y media`. `de la cirugía` has to reach the grammar or the
+/// cut-off `de la` is read as a day part and the hours become a clock.
+/// `hi` is the window's exclusive end. The result is at least `hi`.
+pub(crate) fn hour_half_noun_end(text: &str, starts: &[u32], ends: &[u32], lo: usize, hi: usize) -> usize {
+    let n = starts.len();
+    let token = |k: usize| text.get(starts[k] as usize..ends[k] as usize).unwrap_or("");
+    let article = |k: usize| {
+        let t = token(k);
+        t.eq_ignore_ascii_case("el")
+            || t.eq_ignore_ascii_case("la")
+            || t.eq_ignore_ascii_case("los")
+            || t.eq_ignore_ascii_case("las")
+    };
+    let Some(media) = (lo..hi).rev().find(|&k| folded_word_eq(token(k), "media")) else {
+        return hi;
+    };
+    let unit = media.checked_sub(2);
+    if media < lo + 2
+        || !token(media - 1).eq_ignore_ascii_case("y")
+        || !unit.is_some_and(|u| {
+            let t = token(u);
+            t.eq_ignore_ascii_case("h")
+                || t.eq_ignore_ascii_case("hora")
+                || t.eq_ignore_ascii_case("horas")
+                || joined_hour(t)
+        })
+    {
+        return hi;
+    }
+    let mut k = media + 1;
+    if k >= n || !(token(k).eq_ignore_ascii_case("de") || token(k).eq_ignore_ascii_case("del")) {
+        return hi;
+    }
+    k += 1;
+    if k < n && article(k) {
+        k += 1;
+    }
+    if k < n {
+        k += 1;
+    }
+    hi.max(k)
+}
+
+/// `word` after the grammar's accent fold. Combining marks drop, so
+/// `medi\u{0301}a` is `media`. ASCII takes the case-insensitive path.
+pub(crate) fn folded_word_eq(token: &str, word: &str) -> bool {
+    if token.eq_ignore_ascii_case(word) {
+        return true;
+    }
+    if token.is_ascii() {
+        return false;
+    }
+    let mut folded = String::new();
+    for c in token.chars() {
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            if c == '\u{303}' && folded.ends_with('n') {
+                folded.pop();
+                folded.push('ñ');
+            }
+            continue;
+        }
+        folded.extend(c.to_lowercase().map(turbo_grammar::engine::fold));
+    }
+    folded == word
 }
 
 /// Open a window for `a la(s) N h` or `a la(s) Nh`. Only the grammar

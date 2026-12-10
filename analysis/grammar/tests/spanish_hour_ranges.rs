@@ -1,4 +1,4 @@
-use turbo_analysis::ViewId;
+use turbo_analysis::{OffsetTable, ViewId};
 use turbo_analysis_layers::{DateTime, TimeKind};
 use turbo_grammar::TimeAnnotator;
 
@@ -150,5 +150,146 @@ fn a_bound_after_another_cue_keeps_its_clock() {
             times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
         // The day or the season after the clock is a mention of its own.
         assert_eq!(rows[..1], expected, "{text:?}");
+    }
+}
+
+#[test]
+fn y_las_and_half_past_hour_units_read_as_clocks() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, expected) in [
+        ("llegadas el lunes y las 14 h", vec![("lunes", TimeKind::Date, ""), ("14 h", TimeKind::Time, "T14")]),
+        ("llegadas el lunes y las 14 horas", vec![("lunes", TimeKind::Date, ""), ("14 horas", TimeKind::Time, "T14")]),
+        ("hasta las 2 h y media", vec![("hasta las 2 h y media", TimeKind::TimeRange, "T02:30")]),
+        ("hasta las 2 horas y media", vec![("hasta las 2 horas y media", TimeKind::TimeRange, "T02:30")]),
+        ("a las 2 h y media", vec![("2 h y media", TimeKind::Time, "T02:30")]),
+        (
+            "hasta las 2 h y media de la tarde",
+            vec![("hasta las 2 h y media de la tarde", TimeKind::TimeRange, "T14:30")],
+        ),
+        ("durante 20 horas", vec![("20 horas", TimeKind::Duration, "PT20H")]),
+        ("dura 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("durante las 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("hasta las 2 h y media de viaje", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("hasta las 24 h y media", vec![("24 h y media", TimeKind::Duration, "PT24.5H")]),
+        // `de` after a noun counts hours; after a comparison or as a range
+        // start it is a clock cue.
+        ("espera de las 2 h y media", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("duración de las 2 horas y media", vec![("2 horas y media", TimeKind::Duration, "PT2.5H")]),
+        ("antes de las 2 h y media", vec![("antes de las 2 h y media", TimeKind::TimeRange, "T02:30")]),
+        ("después de las 2 horas y media", vec![("después de las 2 horas y media", TimeKind::TimeRange, "T02:30")]),
+        ("a partir de las 2 h y media", vec![("a partir de las 2 h y media", TimeKind::TimeRange, "T02:30")]),
+        (
+            "de las 2 h y media a las 4 h",
+            vec![("de las 2 h y media a las 4 h", TimeKind::TimeRange, "(T02:30,T04,PT1H30M)")],
+        ),
+        ("<= las 3 h", vec![("<= las 3 h", TimeKind::TimeRange, "T03")]),
+        ("> las 14 h", vec![("> las 14 h", TimeKind::TimeRange, "T14")]),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, expected, "{text:?}");
+    }
+}
+
+/// A glued `2h` is the same hour as a spaced `2 h`. `y media` is half past
+/// on that clock, and a counted tail or hour 24 stays a duration. A date
+/// after a duration stays a date; a date after the clock keeps 02:30.
+#[test]
+fn glued_half_past_and_following_dates() {
+    let annotator = TimeAnnotator::spanish();
+    for (text, expected) in [
+        ("hasta las 2h y media", vec![("hasta las 2h y media", TimeKind::TimeRange, "T02:30")]),
+        ("a las 2h y media", vec![("2h y media", TimeKind::Time, "T02:30")]),
+        ("hasta las 2horas y media", vec![("hasta las 2horas y media", TimeKind::TimeRange, "T02:30")]),
+        ("a las 2horas y media", vec![("2horas y media", TimeKind::Time, "T02:30")]),
+        ("a las 2h y media de la tarde", vec![("2h y media de la tarde", TimeKind::Time, "T14:30")]),
+        ("hasta las 2 h y medi\u{0301}a", vec![("hasta las 2 h y medi\u{0301}a", TimeKind::TimeRange, "T02:30")]),
+        ("hasta las 2 h y me\u{0301}dia", vec![("hasta las 2 h y me\u{0301}dia", TimeKind::TimeRange, "T02:30")]),
+        ("hasta las 2h y media de viaje", vec![("2h y media", TimeKind::Duration, "PT2.5H")]),
+        ("hasta las 2 horas y media de viaje", vec![("2 horas y media", TimeKind::Duration, "PT2.5H")]),
+        ("a las 24 h y media", vec![("24 h y media", TimeKind::Duration, "PT24.5H")]),
+        ("hasta las 24 horas y media", vec![("24 horas y media", TimeKind::Duration, "PT24.5H")]),
+        ("y las 24 h", vec![("24 h", TimeKind::Duration, "PT24H")]),
+        ("a las 2 h diarias", vec![("2 h", TimeKind::Duration, "PT2H")]),
+        ("hasta las 2 h y media diarias", vec![("2 h y media", TimeKind::Duration, "PT2.5H")]),
+        ("a las 2 h de espera", vec![("2 h", TimeKind::Duration, "PT2H")]),
+        (
+            "dura 2 h y media el lunes",
+            vec![("2 h y media", TimeKind::Duration, "PT2.5H"), ("lunes", TimeKind::Date, "")],
+        ),
+        (
+            "durante las 2 h y media el lunes",
+            vec![("2 h y media", TimeKind::Duration, "PT2.5H"), ("lunes", TimeKind::Date, "")],
+        ),
+        (
+            "hasta las 2 h y media de viaje el lunes",
+            vec![("2 h y media", TimeKind::Duration, "PT2.5H"), ("lunes", TimeKind::Date, "")],
+        ),
+        (
+            "hasta las 2h y media de viaje el lunes",
+            vec![("2h y media", TimeKind::Duration, "PT2.5H"), ("lunes", TimeKind::Date, "")],
+        ),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, None);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, expected, "{text:?}");
+    }
+
+    let reference = Some(DateTime::parse("2024-01-01T12:00").unwrap());
+    for (text, span, kind, timex) in [
+        (
+            "hasta las 2 h y media el lunes",
+            "hasta las 2 h y media el lunes",
+            TimeKind::DateTimeRange,
+            "XXXX-WXX-1T02:30",
+        ),
+        (
+            "hasta las 2 h y media del lunes",
+            "hasta las 2 h y media del lunes",
+            TimeKind::DateTimeRange,
+            "XXXX-WXX-1T02:30",
+        ),
+        ("a las 2 h y media del lunes", "2 h y media del lunes", TimeKind::DateTime, "XXXX-WXX-1T02:30"),
+        (
+            "hasta las 2h y media del lunes",
+            "hasta las 2h y media del lunes",
+            TimeKind::DateTimeRange,
+            "XXXX-WXX-1T02:30",
+        ),
+        ("a las 2h y media el lunes", "2h y media el lunes", TimeKind::DateTime, "XXXX-WXX-1T02:30"),
+    ] {
+        let times = annotator.find(text, ViewId::SOURCE, reference);
+        let rows: Vec<_> =
+            times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+        assert_eq!(rows, [(span, kind, timex)], "{text:?}");
+    }
+}
+
+/// Byte spans of a half-past clock stay on character boundaries and map
+/// back from UTF-16 and from code points. The phrase holds a precomposed
+/// accent and a decomposed `media`, so the byte length and the UTF-16
+/// length differ.
+#[test]
+fn half_past_offsets_round_trip() {
+    let text = "m\u{00e1}s tarde de las 2 h y medi\u{0301}a";
+    let times = TimeAnnotator::spanish().find(text, ViewId::SOURCE, None);
+    let table = OffsetTable::build(text);
+    let rows: Vec<_> =
+        times.spans.iter().map(|(i, s)| (&text[s.range()], times.get(i).kind, times.get(i).timex)).collect();
+    assert_eq!(rows, [(text, TimeKind::TimeRange, "T02:30")]);
+    for (_, span) in times.spans.iter() {
+        let (start, end) = (span.start, span.end);
+        assert!(text.is_char_boundary(start as usize) && text.is_char_boundary(end as usize));
+        let u16s = table.to_utf16(text, start);
+        let u16e = table.to_utf16(text, end);
+        assert_eq!(table.from_utf16(text, u16s).unwrap(), start);
+        assert_eq!(table.from_utf16(text, u16e).unwrap(), end);
+        let cps = table.to_code_point(text, start);
+        let cpe = table.to_code_point(text, end);
+        assert_eq!(table.from_code_point(text, cps).unwrap(), start);
+        assert_eq!(table.from_code_point(text, cpe).unwrap(), end);
+        assert_ne!(end - start, u16e.0 - u16s.0);
     }
 }

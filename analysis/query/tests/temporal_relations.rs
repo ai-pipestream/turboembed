@@ -87,6 +87,9 @@ fn spanish_relations() {
     check(&[
         ("antes de las 3 de la tarde", Lt, None, THREE_PM, Before),
         ("después de las 3 de la tarde", Gt, THREE_PM, None, After),
+        ("despue\u{0301}s de las 3 de la tarde", Gt, THREE_PM, None, After),
+        ("DESPUE\u{0301}S de 2016", Gte, local("2017-01-01T00:00"), None, After),
+        ("no despue\u{0301}s de 2016", Lt, None, local("2017-01-01T00:00"), Before),
         ("antes del lunes", Lt, None, local("2026-07-20T00:00"), Before),
         // `después de` a year is after its end, as `after 2016` is.
         ("después de 2016", Gte, local("2017-01-01T00:00"), None, After),
@@ -283,9 +286,22 @@ fn earlier_today_is_the_first_part_of_today() {
 #[test]
 fn a_no_that_is_not_next_to_the_relation_changes_nothing() {
     let analyzer = on_2026_07_14();
-    let plan = analyzer.analyze("no meetings before 3pm").unwrap();
-    let [filter] = plan.filters.as_slice() else { panic!("{:?}", plan.filters) };
-    assert_eq!((filter.surface.as_str(), filter.comparison), ("before 3pm", QueryComparisonOp::Lt));
+    for (query, surface, op, start, end, relation) in [
+        ("no meetings before 3pm", "before 3pm", QueryComparisonOp::Lt, None, THREE_PM, Relation::Before),
+        ("no, later than 3pm", "later than 3pm", QueryComparisonOp::Gt, THREE_PM, None, Relation::After),
+        ("no. later than 3pm", "later than 3pm", QueryComparisonOp::Gt, THREE_PM, None, Relation::After),
+        ("not: before 3pm", "before 3pm", QueryComparisonOp::Lt, None, THREE_PM, Relation::Before),
+        (
+            "no; earlier than tomorrow",
+            "earlier than tomorrow",
+            QueryComparisonOp::Lt,
+            None,
+            local("2026-07-15T00:00"),
+            Relation::Before,
+        ),
+    ] {
+        assert_eq!(row(&analyzer, query), (surface.to_owned(), op, start, end, relation), "{query}");
+    }
     // A Spanish relation word with no time after it is no filter.
     let plan = analyzer.analyze("vuelos desde Madrid").unwrap();
     assert!(!plan.filters.iter().any(|f| matches!(f.payload, StructuredFilterPayload::Temporal(_))), "{plan:?}");
@@ -557,6 +573,7 @@ fn a_cue_after_a_day_range_keeps_the_range() {
         ("del lunes al viernes posterior a las 3", QueryComparisonOp::Gt, "las 3"),
         ("del lunes al viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
         ("del lunes al viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
+        ("del lunes al viernes despue\u{0301}s de las 3", QueryComparisonOp::Gt, "las 3"),
         ("del lunes al viernes despues de las 3", QueryComparisonOp::Gt, "las 3"),
         ("de lunes a viernes antes de las 3", QueryComparisonOp::Lt, "las 3"),
         ("del lunes hasta el viernes después de las 3", QueryComparisonOp::Gt, "las 3"),
