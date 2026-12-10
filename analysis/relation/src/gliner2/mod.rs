@@ -198,9 +198,25 @@ impl Gliner2Relations {
         self.encoder.with_encoder_run_for_test(execute);
     }
 
-    /// Activity and poison state of the core encoder session, when present.
+    /// Activity and poison state of the core encoder sessions as one, when
+    /// present: active when any session runs, poisoned when any is.
     pub fn encoder_session_status(&self) -> Option<turbo_analysis_embed::encoder::SessionRunStatus> {
         self.encoder.session_status()
+    }
+
+    /// Activity and poison state of each core encoder session; none for
+    /// the CPU encoder itself.
+    pub fn encoder_session_statuses(&self) -> Vec<turbo_analysis_embed::encoder::SessionRunStatus> {
+        self.encoder.session_statuses()
+    }
+
+    /// The same model with `sessions` encoder sessions on its core bundle,
+    /// so that many calls encode at the same time
+    /// ([`DebertaEncoder::open_sessions`]). A relation call is one row, so
+    /// a session takes one row a run.
+    pub fn with_sessions(mut self, sessions: u32) -> Result<Self, Error> {
+        self.encoder.open_sessions(sessions)?;
+        Ok(self)
     }
 
     /// Full runtime and session placement read back after opening the encoder.

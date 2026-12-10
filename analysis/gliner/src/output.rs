@@ -234,19 +234,21 @@ impl GlinerAnnotator {
             score: Vec::new(),
         };
         let mut decisions = Decisions { logits: Vec::new(), threshold: self.schema.threshold() };
-        for window in windows {
-            let candidates = crate::decode(
-                model.score_packed_with_work(&window.packed, &self.schema, work).map_err(fail)?,
-                &self.schema,
-            );
-            for c in candidates {
-                let start = window.tokens.start + c.start;
-                let end = window.tokens.start + c.end;
-                entities.spans.push(Span::new(starts[start], ends[end - 1]));
-                entities.tokens.push(IxRange::new(start as u32, end as u32));
-                entities.kind.push(Tag(c.label as u16));
-                entities.score.push(c.score as f64);
-                decisions.logits.push(c.logit);
+        // A run of windows goes through the encoder together, as many as
+        // the model's session takes rows.
+        for run in windows.chunks(model.batch_limit().max(1)) {
+            let packed: Vec<&crate::PackedInput> = run.iter().map(|w| &w.packed).collect();
+            let scored = model.score_batch_with_work(&packed, &self.schema, work).map_err(fail)?;
+            for (window, candidates) in run.iter().zip(scored) {
+                for c in crate::decode(candidates, &self.schema) {
+                    let start = window.tokens.start + c.start;
+                    let end = window.tokens.start + c.end;
+                    entities.spans.push(Span::new(starts[start], ends[end - 1]));
+                    entities.tokens.push(IxRange::new(start as u32, end as u32));
+                    entities.kind.push(Tag(c.label as u16));
+                    entities.score.push(c.score as f64);
+                    decisions.logits.push(c.logit);
+                }
             }
         }
         Ok((entities, decisions))

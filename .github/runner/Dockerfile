@@ -17,16 +17,17 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # What the hosted image has that proto and backends-linux need, for the
-# hosts named by TURBO_CI_LINUX_FULL (README.md): Maven, Python and zip for
-# the client stubs, the libraries Playwright's headless Chromium loads, and
-# the CUDA toolkit and clang 20 the CUDA and Level Zero checks build with.
+# hosts named by TURBO_CI_LINUX_FULL (README.md): Python and zip for the
+# client stubs (Gradle comes with clients/gradlew, #2478), the libraries
+# Playwright's headless Chromium loads, and the CUDA toolkit and clang 20
+# the CUDA and Level Zero checks build with.
 # The jobs run without sudo, so ci.yml installs none of this when it finds
 # it here. CUDA_PACKAGE matches ci.yml's (scripts/check-ci-lanes-test.sh).
 ARG CUDA_PACKAGE=12-8
 ARG CUDA_KEYRING_SHA256=d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      maven python3 zip \
+      python3 zip \
       libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 \
       libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 \
       libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
