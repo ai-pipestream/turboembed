@@ -220,7 +220,7 @@ impl Annotator for QueryTimeAnnotator {
                 // `shouldn't last 2 days`) so the grammar reads a duration, not a past range.
                 if lo > 0
                     && token(lo).eq_ignore_ascii_case("last")
-                    && is_last_verb_cue(token(lo - 1))
+                    && is_last_verb_cue(token(lo - 1), lo.checked_sub(2).map(token))
                     && text[ends[lo - 1] as usize..starts[lo] as usize].chars().all(char::is_whitespace)
                 {
                     lo -= 1;
@@ -306,7 +306,7 @@ impl Annotator for QueryTimeAnnotator {
                                         || (!self.is_spanish
                                             && k + 1 == trig_lo
                                             && token(trig_lo).eq_ignore_ascii_case("last")
-                                            && is_last_verb_cue(w))
+                                            && is_last_verb_cue(w, k.checked_sub(1).map(token)))
                                 });
                             (!outer_matters).then(|| {
                                 let (t_lo, t_hi) = (starts[trig_lo] as usize, ends[trig_hi - 1] as usize);

@@ -292,15 +292,34 @@ pub(crate) fn is_negatable_relation(word: &str) -> bool {
     })
 }
 
+/// The auxiliaries `not` may follow and still leave `last` a verb: `will
+/// not last`, `does not last`.
+const NOT_AUXILIARIES: &[&str] =
+    &["will", "would", "should", "shall", "can", "could", "may", "might", "must", "do", "does", "did"];
+
 /// Whether `tok` can precede `last` as a verb cue (`will last`, `shouldn't
-/// last`), as the English time grammar reads it.
+/// last`). `before` is the token in front of `tok`, when there is one.
+///
+/// The cues are the English time grammar's, less the ones a query uses
+/// another way. A bare `do`, `does` or `did` is the main verb or opens a
+/// question about a past range (`what did we do last 2 weeks`, `did last 2
+/// weeks beat forecast`), and a bare `not` negates one (`not last 2 days`),
+/// so those keep the range. `not` is a cue only after an auxiliary.
 ///
 /// The grammar sees the last word the time lexer cuts from the token: one
 /// UAX #29 token such as `can't`, `x.t` or `re:it` ends in the word `t` or
 /// `it`. U+02BC is a letter, so `shouldnʼt` stays one word and is no cue.
-pub(crate) fn is_last_verb_cue(tok: &str) -> bool {
-    let word = tok.rsplit(|c| !is_word_char(c)).next().unwrap_or(tok);
-    with_lowercase(word, |lower| VERB_CUES.contains(&lower))
+pub(crate) fn is_last_verb_cue(tok: &str, before: Option<&str>) -> bool {
+    with_lowercase(last_lexer_word(tok), |lower| match lower {
+        "do" | "does" | "did" => false,
+        "not" => before.is_some_and(|b| with_lowercase(last_lexer_word(b), |aux| NOT_AUXILIARIES.contains(&aux))),
+        _ => VERB_CUES.contains(&lower),
+    })
+}
+
+/// The last word the time lexer cuts from one query token.
+fn last_lexer_word(tok: &str) -> &str {
+    tok.rsplit(|c| !is_word_char(c)).next().unwrap_or(tok)
 }
 
 /// Whether a lowercased Spanish token is an article, a demonstrative,

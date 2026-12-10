@@ -70,8 +70,9 @@ fn verb_cue_before_last_yields_duration_not_past_range() {
         ("can last 2 hours", "2 hours", "PT2H"),
         ("might last 2 hours", "2 hours", "PT2H"),
         ("must last 2 hours", "2 hours", "PT2H"),
-        ("did last 2 hours", "2 hours", "PT2H"),
-        ("do last 2 hours", "2 hours", "PT2H"),
+        ("will not last 2 hours", "2 hours", "PT2H"),
+        ("did not last 2 hours", "2 hours", "PT2H"),
+        ("do not last 2 hours", "2 hours", "PT2H"),
         ("it last 2 hours", "2 hours", "PT2H"),
         ("they last 2 hours", "2 hours", "PT2H"),
         ("which last 2 hours", "2 hours", "PT2H"),
@@ -146,6 +147,17 @@ fn non_verb_last_keeps_past_range_reading() {
         ("will last year", "last year", DateRange, "2025"),
         ("that last week", "last week", DateRange, "2026-W28"),
         ("go to last Friday", "last Friday", Date, "2026-07-10"),
+        // In a query a bare `do`, `does` or `did` is the main verb or opens
+        // a question about a past range, and a bare `not` negates one.
+        ("what did we do last 2 weeks", "last 2 weeks", DateRange, "(2026-07-03,2026-07-17,P2W)"),
+        ("things to do last 3 days of trip", "last 3 days", DateRange, "(2026-07-14,2026-07-17,P3D)"),
+        ("did last 2 weeks revenue beat forecast", "last 2 weeks", DateRange, "(2026-07-03,2026-07-17,P2W)"),
+        ("do last 2 days logs show errors", "last 2 days", DateRange, "(2026-07-15,2026-07-17,P2D)"),
+        ("does last 3 months data include returns", "last 3 months", DateRange, "(2026-04-17,2026-07-17,P3M)"),
+        ("did last 2 hours", "last 2 hours", DateTimeRange, "(2026-07-16T22:00:00,2026-07-17T00:00:00,PT2H)"),
+        ("do last 2 hours", "last 2 hours", DateTimeRange, "(2026-07-16T22:00:00,2026-07-17T00:00:00,PT2H)"),
+        ("not last 2 days", "last 2 days", DateRange, "(2026-07-15,2026-07-17,P2D)"),
+        ("errors not last 2 days", "last 2 days", DateRange, "(2026-07-15,2026-07-17,P2D)"),
     ] {
         assert_eq!(one_pass_row(&analyzer, query), (surface.to_owned(), Range, kind, timex.to_owned()), "{query:?}");
     }
