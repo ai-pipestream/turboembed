@@ -21,26 +21,7 @@ use turbo_kserve::results::search_projection::{SearchProjectionAsk, document_to_
 use turbo_normalize_layers::{PlaceholderKind, Placeholders};
 use turbo_sentdetect::RuleSentenceDetector;
 
-const KINDS: [i32; 3] = [NOISE, ARTIFACTS, TEXT_QUALITY];
-
-fn figures(p: &SearchDocumentProjection, id: u32) -> ((Option<f64>, Option<i64>), Option<i64>, String) {
-    let n = one(p, id, NOISE);
-    (
-        (n.worst_noise_score, n.union_noise_chars),
-        one(p, id, ARTIFACTS).artifact_count,
-        format!("{:?}", one(p, id, TEXT_QUALITY).metrics),
-    )
-}
-
-fn states(p: &SearchDocumentProjection, id: u32) -> Vec<(i32, Option<&str>)> {
-    KINDS.iter().map(|&kind| one(p, id, kind)).map(|m| (m.state, instance(m))).collect()
-}
-
-fn all(state: i32, name: Option<&'static str>) -> Vec<(i32, Option<&'static str>)> {
-    vec![(state, name); 3]
-}
-
-fn reads_of(p: &turbo_kserve::proto::result::SearchDocumentProjection, view: u32, kind: i32) -> Vec<(String, String)> {
+fn reads_of(p: &SearchDocumentProjection, view: u32, kind: i32) -> Vec<(String, String)> {
     one(p, view, kind)
         .provenance
         .as_ref()
@@ -206,6 +187,7 @@ fn measuring_leaves_offset_conversion_of_the_documents_rows_intact() {
         assert_eq!(&wire.chunks, &plain.chunks, "{mode:?}");
         assert_eq!(wire.target_text_len, plain.target_text_len, "{mode:?}");
         assert!(!wire.sentences.is_empty(), "{mode:?}");
+        assert_eq!(wire.sentences.len(), utf8.sentences.len(), "{mode:?}");
         for (row, bytes) in wire.sentences.iter().zip(&utf8.sentences) {
             let (start, end) = match mode {
                 OffsetMode::Utf16 => (
