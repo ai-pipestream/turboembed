@@ -75,7 +75,7 @@ fn build_response(
     task: &str,
     identity: &ModelRef,
     model_max_seq: usize,
-    session_max_seq: usize,
+    (session_max_batch, session_max_seq): (usize, usize),
     execution: &BundleExecution,
 ) -> ModelMetadataResponse {
     let mut properties = HashMap::from([
@@ -84,7 +84,7 @@ fn build_response(
         ("model_info.revision".into(), identity.revision.clone()),
         ("model_info.manifest_sha256".into(), identity.sha256.clone()),
         ("model_info.max_seq".into(), model_max_seq.to_string()),
-        ("session_info.max_batch".into(), "1".into()),
+        ("session_info.max_batch".into(), session_max_batch.to_string()),
         ("session_info.max_seq".into(), session_max_seq.to_string()),
     ]);
     insert_execution_properties(&mut properties, execution);
@@ -112,7 +112,7 @@ pub(super) fn gliner(
         "TASK_OPEN_SPAN",
         identity,
         model.model_max_seq(),
-        model.context_limit(),
+        (model.batch_limit(), model.context_limit()),
         execution,
     ))
 }
@@ -126,7 +126,9 @@ pub(super) fn relations(
     let identity = model.model();
     check_version(&served.name, version, &identity.revision)?;
     let execution = execution(served)?;
-    Ok(build_response(&served.name, "TASK_RELATION", identity, model.model_max_seq(), model.context_limit(), execution))
+    // A relation call is one row, so a relation session takes one.
+    let limits = (1, model.context_limit());
+    Ok(build_response(&served.name, "TASK_RELATION", identity, model.model_max_seq(), limits, execution))
 }
 
 pub(super) fn for_served(served: &Served, version: &str) -> crate::api::Result<ModelMetadataResponse> {
@@ -160,7 +162,7 @@ mod tests {
             parts: Some(ExecutionParts { encoder: cuda_enc, recurrent: cuda_enc, heads: cpu_part }),
         };
         let identity = ModelRef { id: "gliner-test".into(), revision: "rev-1".into(), sha256: "deadbeef".into() };
-        let resp = build_response("gliner", "TASK_OPEN_SPAN", &identity, 512, 256, &exec);
+        let resp = build_response("gliner", "TASK_OPEN_SPAN", &identity, 512, (4, 256), &exec);
         assert_eq!(resp.versions, vec!["rev-1"]);
         assert_eq!(resp.properties.get("device_info.kind").map(String::as_str), Some("DEVICE_GPU"));
         assert_eq!(resp.properties.get("device_info.backend").map(String::as_str), Some("cuda"));
@@ -171,6 +173,7 @@ mod tests {
         assert_eq!(resp.properties.get("execution.parts.heads").map(String::as_str), Some("cpu:0"));
         assert_eq!(resp.properties.get("model_info.max_seq").map(String::as_str), Some("512"));
         assert_eq!(resp.properties.get("session_info.max_seq").map(String::as_str), Some("256"));
+        assert_eq!(resp.properties.get("session_info.max_batch").map(String::as_str), Some("4"));
     }
 
     #[test]

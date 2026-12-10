@@ -214,4 +214,4 @@ impl Drop for DocGuard {
 }
 
 #[cfg(all(test, feature = "full"))]
-mod package_tests;
+pub(crate) mod package_tests;

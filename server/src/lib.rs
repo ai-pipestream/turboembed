@@ -333,17 +333,21 @@ impl Server {
             state.metrics.bind_sink(s.clone());
         }
         #[cfg(feature = "full")]
-        let analysis = analysis::Analysis {
+        let analysis = Arc::new(analysis::Analysis {
             state: state.clone(),
             admin: serve.admin,
             sink: sink.clone(),
             catalog: serve.catalog.clone(),
             pii_policy: serve.pii_output,
             release,
-        };
+        });
         #[cfg(not(feature = "full"))]
-        let analysis = lite::Analysis { state: state.clone(), pii_policy: serve.pii_output };
-        let analysis = AnalysisServiceServer::new(analysis)
+        let analysis = Arc::new(lite::Analysis { state: state.clone(), pii_policy: serve.pii_output });
+        // The edge's routes over the analysis calls answer from here on.
+        if let Some(edge) = &http {
+            edge.serve_analysis(analysis.clone());
+        }
+        let analysis = AnalysisServiceServer::from_arc(analysis)
             .max_decoding_message_size(max_message_bytes)
             .max_encoding_message_size(max_reply_bytes);
         #[cfg(feature = "full")]

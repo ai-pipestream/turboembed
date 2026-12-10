@@ -100,7 +100,7 @@ itself.
 | `--admin-bearer-token TOKEN` | Constant-time SHA-256 bearer token authorizing both read/inference and state-mutating admin RPCs; repeat for multiple tokens. | Off. |
 | `--admin-bearer-token-file PATH` | File holding an admin bearer token authorizing both read/inference and state-mutating admin RPCs (trimmed); repeat for multiple files. | Off. |
 | `--metrics-listen ADDR:PORT` | Serve metrics on `GET /metrics` over HTTP, in the Prometheus text format (`0.0.4`) or OpenMetrics as the scraper asks ([metrics.md](metrics.md)). | Off. |
-| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
+| `--http-listen ADDR:PORT` | Answer the HTTP/JSON routes for outside callers, `POST /v1/embeddings` and `GET /v1/models` in the OpenAI spelling, `POST /v1/rerank` in the Cohere and Jina spelling and `POST /v1/chunks`, each an adapter over a gRPC call, under this server's TLS and bearer tokens ([http-json.md](http-json.md)). | Off. |
 | `--batching SETTINGS` | Gather concurrent `ModelInfer` calls of a model into one device batch: `[model=NAME,]max_queue_delay_us=N[,preferred_batch_sizes=A:B:C][,max_queued_rows=N]`; repeat for more models (Request batching). | Off: every call takes its own session. |
 | `--model SETTINGS` | One served model; repeat for more. | At least one model (from `--model` or `--bundle-dir`) is required unless `--admin` or `--zoo` is set. |
 | `--bundle-dir DIR` | Discover immediate child directories containing `manifest.json` and serve each on `--bundle-device` with 1 session unless overridden by an explicit `--model` of the same name. | Off. |
@@ -143,6 +143,10 @@ itself.
 | `precision` | The tier every session of this model runs at: `PRECISION_MODEL`, `PRECISION_FASTEST` or `PRECISION_EXACT` (docs/autotune.md). | `PRECISION_MODEL`. |
 | `max_batch` | The sessions' batch limit. | 0, the model's. |
 | `max_seq` | The sessions' sequence limit. | 0, the model's. |
+
+A GLiNER or GLiNER2 package takes the same settings
+([gliner.md](gliner.md#sessions-and-limits-in-the-server)). Its
+`max_batch` of 0 is one row a run, not the bundle's limit.
 
 A bundle path may not contain a comma. Two models may not share a name.
 `--listen`, `--max-message-bytes` and `--max-stream-bytes` are refused
@@ -379,7 +383,8 @@ session apart from the device time of each forward pass.
 
 Pass `--http-listen ADDR:PORT` (`TURBO_KSERVE_HTTP_LISTEN`) to answer
 the HTTP/JSON routes of [http-json.md](http-json.md) on another
-listener, for outside callers that speak the OpenAI embeddings API.
+listener, for outside callers that speak the OpenAI embeddings API or
+the Cohere and Jina rerank API, or want chunks over HTTP.
 Each route is an adapter over a gRPC call and is held to that call's
 bearer tokens, limits, lanes and deadlines; the listener serves TLS, and
 asks for client certificates, when the gRPC listener does. Services

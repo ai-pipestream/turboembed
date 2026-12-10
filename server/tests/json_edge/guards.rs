@@ -20,17 +20,17 @@ fn hello() -> Value {
 }
 
 /// `(status, type, code)` of a refusal.
-fn refused_as(reply: &Reply) -> (u16, String, String) {
+pub fn refused_as(reply: &Reply) -> (u16, String, String) {
     let (kind, code, _) = reply.error();
     (reply.status, kind, code)
 }
 
-fn says(status: u16, kind: &str, code: &str) -> (u16, String, String) {
+pub fn says(status: u16, kind: &str, code: &str) -> (u16, String, String) {
     (status, kind.into(), code.into())
 }
 
 /// How many `call`s the metrics counted under `code`.
-fn counted(s: &Server, call: &str, code: &str) -> u64 {
+pub fn counted(s: &Server, call: &str, code: &str) -> u64 {
     let line = format!(
         "turbo_kserve_rpc_requests_total{{rpc_system_name=\"grpc\",rpc_method=\"{call}\",rpc_status_code=\"{code}\"}} "
     );

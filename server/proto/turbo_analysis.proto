@@ -1359,6 +1359,27 @@ message AnalyzePipelineRequest
   // InspectDocumentGraph call (issue #2517 F15). Unset answers no
   // projection, as before.
   optional TypedResultOptions typed_result = 18;
+
+  // The token budget the turbo:chunker step cuts to (#2439); unset is
+  // the selected model's default. Refused when the steps do not include
+  // turbo:chunker.
+  optional ChunkBudget chunk_budget = 19;
+}
+
+// The token budget of the turbo:chunker step, in the tokens of the model
+// the pipeline embeds with: what one chunk's row gives the model, its
+// special tokens and prompt prefix included.
+message ChunkBudget
+{
+  // The most tokens a chunk holds; a single sentence longer than this is
+  // still one chunk, marked over_budget. 0 is the most one window of the
+  // model holds (256 without an embedding model). More than one window
+  // holds, or no more than the tokens every row carries besides its
+  // text, is TURBO_E_INVALID_ARGUMENT naming this field's parent.
+  uint32 max_tokens = 1;
+  // The size the chunker aims at; 0 is half of max_tokens. More than
+  // max_tokens is TURBO_E_INVALID_ARGUMENT.
+  uint32 target_tokens = 2;
 }
 
 // Which view and offsets the progressive Complete event's typed

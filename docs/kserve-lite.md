@@ -24,7 +24,7 @@ the full build. A backend feature (`cuda`, `metal`, `levelzero`, `npu`,
 | `grpc.health.v1.Health` | all | all |
 | `turbo.training.v1.TurboCatalogService` ([grpc-catalog.md](grpc-catalog.md)) | all | all |
 | `grpc.reflection.v1` and `v1alpha` | all | all, listing only the services in this column |
-| The HTTP/JSON edge (`--http-listen`, [http-json.md](http-json.md)) | all | all: its routes map to `ModelInfer` and `Capabilities` |
+| The HTTP/JSON edge (`--http-listen`, [http-json.md](http-json.md)) | all | `POST /v1/embeddings` and `GET /v1/models` (`ModelInfer` and `Capabilities`). `POST /v1/rerank` and `POST /v1/chunks` answer 501, the `UNIMPLEMENTED` of the full-only calls they make |
 | `turbo.result.v1.AnalysisService` ([grpc-analysis.md](grpc-analysis.md)) | all | `Capabilities` and `ProjectChunks` |
 | `turbo.search.v1.TurboSearchService` | all | none |
 | `turbo.vocabulary.v1.TurboVocabularyService` | all | none |

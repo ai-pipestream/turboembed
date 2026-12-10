@@ -1,7 +1,9 @@
+// The package fixtures are built once a process, at one path each: the
+// server's other unit tests take them from here.
 #[path = "../../tests/gliner_progressive/fixture.rs"]
-mod gliner;
+pub(crate) mod gliner;
 #[path = "../../tests/gliner2_progressive/fixture.rs"]
-mod gliner2;
+pub(crate) mod gliner2;
 
 use std::path::PathBuf;
 use std::sync::mpsc::channel;

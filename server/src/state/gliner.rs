@@ -80,15 +80,36 @@ fn load_core(
         };
         failure(served, t.call, err.code, err.field, message)
     };
+    // The model's sessions, as for a bundle: the package is loaded once and
+    // each call takes one of them, so that many calls encode at once.
+    let sessions = served.config.sessions;
     match t.kind {
         PackageKind::Gliner => {
-            let model = Manifest::open_package_on(t.path, options).map_err(map_err)?;
-            Ok(LoadedPackage::Gliner(Arc::new(model)))
+            let model = Manifest::open_package_on(t.path, options).and_then(|m| m.with_sessions(sessions));
+            Ok(LoadedPackage::Gliner(Arc::new(model.map_err(map_err)?)))
         }
         PackageKind::Gliner2 => {
-            let model = Gliner2Relations::open_package_on(t.path, options).map_err(map_err)?;
-            Ok(LoadedPackage::Gliner2(Arc::new(model)))
+            let model = Gliner2Relations::open_package_on(t.path, options).and_then(|m| m.with_sessions(sessions));
+            Ok(LoadedPackage::Gliner2(Arc::new(model.map_err(map_err)?)))
         }
+    }
+}
+
+/// A relation call is one text, one row: a GLiNER2 package's sessions take
+/// one row a run, and a larger `max_batch` is refused, not ignored.
+fn check_max_batch(served: &Served, t: &Target<'_>) -> Result<(), LoadError> {
+    match (t.kind, served.config.max_batch) {
+        (PackageKind::Gliner, _) | (PackageKind::Gliner2, 0 | 1) => Ok(()),
+        (PackageKind::Gliner2, asked) => Err(LoadError {
+            model: served.name.clone(),
+            call: t.call,
+            failure: Failure::new(
+                TURBO_E_UNSUPPORTED_OPTION,
+                1,
+                format!("max_batch {asked}: a GLiNER2 relation call is one row, so its sessions take one row a run"),
+            ),
+            fields: &[],
+        }),
     }
 }
 
@@ -138,6 +159,7 @@ fn load_on_device(
         let options = EncoderOptions {
             device: turbo_analysis_embed::Device::Index(index),
             precision: t.precision,
+            max_batch: served.config.max_batch,
             max_seq: served.config.max_seq,
             ..EncoderOptions::default()
         };
@@ -236,6 +258,7 @@ pub(super) fn load(state: &State, served: &Arc<Served>) -> Result<bool, LoadErro
         has_core: path.join(CORE_BUNDLE_SUBDIR).exists() || path.join(ENCODER_SEAL_FILE).is_file(),
         precision: check_precision(served, call)?,
     };
+    check_max_batch(served, &target)?;
     let rt = state.runtime().map_err(|f| LoadError {
         model: served.name.clone(),
         call: "turbo_runtime_create",
@@ -353,3 +376,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "gliner_sessions_tests.rs"]
+mod sessions_tests;

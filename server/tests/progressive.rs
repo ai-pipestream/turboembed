@@ -64,6 +64,7 @@ async fn progressive_stream_emits_strict_1_based_sequence_and_matches_analyzer_r
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
     };
 
     let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
@@ -199,6 +200,7 @@ async fn progressive_stream_isolates_real_annotator_failure_and_completes_siblin
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
     };
 
     let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
@@ -283,6 +285,7 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
     };
     let mut stream = client.analyze_document_progressive(req).await.unwrap().into_inner();
     let first = stream.next().await.unwrap().unwrap();
@@ -310,6 +313,7 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
     };
     let err = client.analyze_document_progressive(bad_step_req).await.unwrap_err();
     assert_eq!(err.code(), Code::InvalidArgument);
@@ -335,6 +339,7 @@ async fn progressive_stream_cancellation_and_validation_refusals() {
         relation_model: String::new(),
         vocabulary: None,
         typed_result: None,
+        chunk_budget: None,
     };
     let err = client.analyze_document_progressive(bad_model_req).await.unwrap_err();
     assert_eq!(err.code(), Code::NotFound);
